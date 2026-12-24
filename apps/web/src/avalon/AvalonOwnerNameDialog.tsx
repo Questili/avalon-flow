@@ -94,9 +94,6 @@ export function AvalonOwnerNameDialog(
             </div>
           </DialogPanel>
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={busy} onClick={onDone}>
-              {m(AVALON_JOIN_SETUP.skip)}
-            </Button>
             <Button type="submit" disabled={busy || displayName === ""} aria-busy={busy}>
               {m(AVALON_JOIN_SETUP.continue)}
             </Button>

@@ -203,7 +203,6 @@ export const AVALON_JOIN_SETUP = {
   addPhoto: msg("Add photo"),
   changePhoto: msg("Change photo"),
   continue: msg("Continue"),
-  skip: msg("Skip"),
 } as const;
 export const AVALON_JOIN_FAILED =
   "Couldn't join. Try again, or ask your team for a new link if it keeps happening.";

@@ -86,7 +86,8 @@ import {
 } from "./records.ts";
 import { readyMade, starterWords } from "../starters/starters.ts";
 import { defsOf } from "./whole.ts";
-import { capital, listed as listedNames, manyOf } from "./words.ts";
+import { capital, either, listed as listedNames, manyOf } from "./words.ts";
+import { numberFields } from "../serials.ts";
 
 const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const invalid = (message: string) => new AvalonChatError({ reason: "invalid_state", message });
@@ -223,8 +224,9 @@ export const SpacePublishAskInput = Schema.Struct({
     description:
       "Who gets which role in the same tap, when an owner said who. Else only owners open a new Space.",
   }),
-  more: Schema.optional(Schema.Literal(true)).annotate({
-    description: "They asked for more that needs it live: the tap wakes you.",
+  more: Schema.Boolean.annotate({
+    description:
+      "true when anything they asked waits for it to be live, such as putting in a file they sent: the tap then wakes you.",
   }),
 });
 export const SpacePublishAskResult = Schema.Struct({
@@ -801,9 +803,18 @@ export const draftSpace = Effect.fn("SpaceEngineTools.draftSpace")(function* (
       );
     const state = yield* build.startReady(asker, space);
     const answer = drafted(space, state.draft.rev, state.problems);
+    const patterns = Object.values(state.c?.kinds ?? {})
+      .filter((kind) => kind.space === space)
+      .flatMap((kind) =>
+        numberFields(kind).map((one) => `kinds.${kind.name}.fields.${one.name}.pattern`),
+      );
+    const goesOn =
+      patterns.length === 0
+        ? ""
+        : ` If they already number theirs, as in a file they sent, set ${either(patterns)} now to go on from them.`;
     return {
       ...answer,
-      next: `Change only what they asked, with set or clear; space_map({"space": "${space}"}) shows it all. Don't bring up other Spaces it names: they stay out of sight until wanted. ${answer.next}`,
+      next: `Change only what they asked, with set or clear; space_map({"space": "${space}"}) shows it all.${goesOn} Don't bring up other Spaces it names: they stay out of sight until wanted. ${answer.next}`,
     };
   }
   const patching =
@@ -1045,7 +1056,7 @@ const runPublishAsk = Effect.fnUntraced(function* (
   return {
     asked: true as const,
     card: detail.split("\n"),
-    next: `The card is in this chat. Nothing is live until an owner taps it${input.more ? ", which wakes you to do the rest" : ""}. Don't repeat it.${asksCountry ? " Another beside it asks for the company's country: don't ask for it yourself." : ""}`,
+    next: `The card is in this chat. Nothing is live until an owner taps it${input.more ? ", which wakes you to do the rest" : ""}. Don't repeat the card.${asksCountry ? " Another beside it asks for the company's country: don't ask for it yourself." : ""}`,
   };
 });
 

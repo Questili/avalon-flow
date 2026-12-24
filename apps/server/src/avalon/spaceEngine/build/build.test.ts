@@ -452,7 +452,7 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     ]);
     const offered = (place: string): string =>
       first.json.problems.find((one: { place: string }) => one.place === place).fits[0];
-    const early = yield* call("space_publish_ask", { space: "visits" });
+    const early = yield* call("space_publish_ask", { space: "visits", more: false });
     assert.isTrue(early.failed || /problems/.test(early.text), early.text);
     const fixed = yield* call("space_draft", {
       space: "visits",
@@ -464,11 +464,11 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
       },
     });
     assert.isTrue(fixed.json.ok, fixed.text);
-    const unchecked = yield* call("space_publish_ask", { space: "visits" });
+    const unchecked = yield* call("space_publish_ask", { space: "visits", more: false });
     assert.include(unchecked.text, "space_check");
     const check = yield* call("space_check", { space: "visits" });
     assert.strictEqual(check.json.result, "passed", check.text);
-    const asked = yield* call("space_publish_ask", { space: "visits" });
+    const asked = yield* call("space_publish_ask", { space: "visits", more: false });
     assert.isTrue(asked.json.asked, asked.text);
     // Nobody holds a role in it yet, so what a role may do is news to nobody.
     assert.deepStrictEqual(asked.json.card, [
@@ -551,7 +551,7 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     const stops = yield* call("space_check", { space: "visits" });
     assert.strictEqual(stops.json.result, "failed", stops.text);
     assert.include(stops.text, "Say where they go");
-    const unasked = yield* call("space_publish_ask", { space: "visits" });
+    const unasked = yield* call("space_publish_ask", { space: "visits", more: false });
     assert.include(unasked.text, "The last check found problems");
 
     // Changing a live Space: wider access, a new field and a new rule.
@@ -586,7 +586,7 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     assert.isTrue(changed.json.ok, changed.text);
     const rechecked = yield* call("space_check", { space: "visits" });
     assert.strictEqual(rechecked.json.result, "passed", rechecked.text);
-    const again = yield* call("space_publish_ask", { space: "visits" });
+    const again = yield* call("space_publish_ask", { space: "visits", more: false });
     small(again.json.card);
     assert.deepStrictEqual(again.json.card, [
       "Adds place to visits.",
@@ -596,7 +596,7 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     assert.strictEqual(posted.at(-1)!.options[0]!.label, "Update");
     // Who should have it goes with the same tap, named as an owner said it.
     const share = (role: string, person: string) =>
-      call("space_publish_ask", { space: "visits", give: [{ role, person }] });
+      call("space_publish_ask", { space: "visits", more: false, give: [{ role, person }] });
     assert.include((yield* share("boss", "everyone")).text, "has no role");
     assert.isTrue((yield* share("sales", "Nobody Here")).failed);
     assert.include((yield* share("sales", "Rhea")).text, "is an owner here");
@@ -774,7 +774,7 @@ it.effect("an agent asked by someone who isn't an owner can't draft, check or as
     for (const [tool, args] of [
       ["space_draft", { space: "visits", body: VISITS }],
       ["space_check", { space: "visits" }],
-      ["space_publish_ask", { space: "visits" }],
+      ["space_publish_ask", { space: "visits", more: false }],
       [
         "space_manage_ask",
         { space: "clients", change: "give_role", role: "sales", person: "Zoya" },

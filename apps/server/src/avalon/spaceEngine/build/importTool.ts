@@ -355,6 +355,9 @@ export const runImport = Effect.fn("SpaceEngineTools.import")(function* (
     ok: true as const,
     waiting: true as const,
     card: `${question}\n${detail}`,
-    say: "Nothing is saved until they tap. Check the card against what they sent; if it is wrong, send all of it again and the new card takes its place. Don't repeat the card.",
+    say: [
+      "Nothing is saved until they tap. Check the card against what they sent; if it is wrong, send all of it again and the new card takes its place. Don't repeat the card.",
+      ...words.checks,
+    ].join("\n"),
   };
 });

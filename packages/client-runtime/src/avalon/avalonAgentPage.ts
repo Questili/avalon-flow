@@ -272,9 +272,9 @@ export function avalonAgentUsageLine(used: AvalonAgentPage["usedThisMonth"]): st
   return `${used.turns} ${used.turns === 1 ? "reply" : "replies"} this month.`;
 }
 
-/** The company's quiet hours: messages still arrive right away, alerts stay silent. */
-export function avalonAgentQuietLine(hours: AvalonAgentPage["quietHours"]): string {
-  return `Quiet hours ${hours.from}–${hours.to}: messages still arrive right away, with alerts silenced.`;
+/** The company's quiet hours, or null when it has none. */
+export function avalonAgentQuietLine(hours: AvalonAgentPage["quietHours"]): string | null {
+  return hours.from === hours.to ? null : `Quiet hours ${hours.from}–${hours.to}`;
 }
 
 /** The line put in its chat when the owner asks it to rewrite its own character. */
@@ -290,7 +290,7 @@ export function avalonAgentWriteCharacterStarter(name: string, area: string): st
 /** "Changed lately": its last record changes, each opening its record, each with Undo where Avalon can. */
 export const AVALON_AGENT_CHANGES = {
   title: "Changed lately",
-  detail: "Its last 20 changes to tasks, clients, money and docs. Undo puts back what it replaced.",
+  detail: "Undo puts back what it replaced.",
   none: "It hasn't changed anything yet.",
   undo: "Undo",
   undoing: "Undoing…",

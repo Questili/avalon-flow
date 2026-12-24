@@ -242,7 +242,7 @@ describe("an owner nobody has named", () => {
     localStorage.clear();
     {
       await using _again = await gate();
-      await ask.getByRole("button", { name: "Skip" }).click();
+      await ask.getByRole("button", { name: "Close" }).click();
       await expect.element(ask).not.toBeInTheDocument();
     }
     await using _later = await gate();

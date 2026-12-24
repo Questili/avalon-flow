@@ -85,7 +85,7 @@ export const postCard = Effect.fn("SpacePublishCard.post")(function* (
     {
       chatId,
       spaceDraft: draftId,
-      clientMessageId: `space-publish:${lead.wakeupId}:${checkId}`,
+      clientMessageId: `space-publish:${lead.wakeupId}:${checkId}${more ? ":more" : ""}`,
       question: questionOf(card),
       detail,
       options: [

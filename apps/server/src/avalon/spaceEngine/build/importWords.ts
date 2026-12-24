@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 
 import { cutText } from "../../text.ts";
 import { inside, type C, type Node } from "../lang.ts";
+import { isOurs, patternOf } from "../serials.ts";
 import { amountMarks } from "../service/ownAmounts.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { ABOVE_NAMES, type planImport } from "../transfer/importPlan.ts";
@@ -183,6 +184,7 @@ export const importWords = Effect.fn("SpaceImport.words")(function* (
     );
   }
   lines.push(...numbersLine(c, plan.commands, numbers, dry.next ?? {}));
+  const checks = goesElsewhere(c, plan.commands, numbers, dry.next ?? {});
 
   const left = skipped.map((row) => {
     const cells = plan.rows[row - 1]?.cells.map((cell) => cell.trim()).filter(Boolean) ?? [];
@@ -193,7 +195,13 @@ export const importWords = Effect.fn("SpaceImport.words")(function* (
   const unread = check.columns.flatMap(({ header, sample, target }) =>
     target === "skip" && header !== "" && sample !== "" ? [header] : [],
   );
-  if (unread.length > 0) beside.push(`Columns not brought in: ${andMore(unread, COLUMNS_SAID)}`);
+  if (unread.length > 0) {
+    beside.push(`Columns not brought in: ${andMore(unread, COLUMNS_SAID)}`);
+    const own = Object.values(c.kinds).filter((one) => one.part?.to === check.kind);
+    checks.push(
+      `What these columns say is lost: ${andMore(unread, COLUMNS_SAID)}. Where one says something a record keeps, such as ${listed(["a field", "its stage", ...own.map((one) => `${one.name}.…`)])}, send all of it again with that in.`,
+    );
+  }
   if (note !== undefined) beside.push(`Note: ${cutText(note, 600)}`);
   // A sheet's own title is no news to whoever keeps it.
   beside.push(...check.notices.filter((one) => !one.startsWith(ABOVE_NAMES)));
@@ -204,16 +212,12 @@ export const importWords = Effect.fn("SpaceImport.words")(function* (
     /** What the card says once they are in, with what most of them come to. */
     added: marks.say(`Added ${count}. ${lines[0]!}`, 160),
     own: marks.sealed(asker.who.id as AvalonPersonId),
+    /** For the agent alone, before it leaves the card to them. */
+    checks,
   };
 });
 
-/** "6 keep their number, NL/26-27/041 to NL/26-27/046. The next one here is NL/26-27/047." */
-const numbersLine = (
-  c: C,
-  commands: Plan["commands"],
-  numbers: Numbers,
-  next: Readonly<Record<string, string>>,
-) => {
+const broughtNumbers = (commands: Plan["commands"], numbers: Numbers) => {
   const kindOf = new Map(
     commands.flatMap((one) =>
       one.do === "add" && one.as !== undefined ? [[one.as, one.kind]] : [],
@@ -225,7 +229,38 @@ const numbersLine = (
       const key = `${kindOf.get(as)}.${field}`;
       brought.set(key, [...(brought.get(key) ?? []), text]);
     }
-  return [...brought].map(([key, texts]) => {
+  return brought;
+};
+
+/** Numbers that come in one way while the app would write the next another. */
+const goesElsewhere = (
+  c: C,
+  commands: Plan["commands"],
+  numbers: Numbers,
+  next: Readonly<Record<string, string>>,
+) =>
+  [...broughtNumbers(commands, numbers)].flatMap(([key, texts]) => {
+    const [kind = "", field = ""] = key.split(".");
+    const d = c.kinds[kind]?.fields[field]?.d;
+    if (
+      d === undefined ||
+      next[key] === undefined ||
+      texts.some((one) => isOurs(patternOf(d), one))
+    )
+      return [];
+    return [
+      `The next number here is ${next[key]}, which doesn't go on from theirs. To go on, set kinds.${kind}.fields.${field}.pattern in a draft they publish first.`,
+    ];
+  });
+
+/** "6 keep their number, NL/26-27/041 to NL/26-27/046. The next one here is NL/26-27/047." */
+const numbersLine = (
+  c: C,
+  commands: Plan["commands"],
+  numbers: Numbers,
+  next: Readonly<Record<string, string>>,
+) => {
+  return [...broughtNumbers(commands, numbers)].map(([key, texts]) => {
     const kind = key.slice(0, key.indexOf("."));
     const sorted = texts.toSorted((a, b) => a.localeCompare(b, "en", { numeric: true }));
     const range =
