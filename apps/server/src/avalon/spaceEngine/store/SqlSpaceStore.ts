@@ -39,6 +39,7 @@ import { putBack as broughtBack } from "../many/putBack.ts";
 import { siftFor } from "../many/sift.ts";
 import type { C } from "../lang.ts";
 import { oursKey } from "../ours.ts";
+import { withKeyRole } from "../keyRole.ts";
 import { withHeldRoles } from "../roles.ts";
 import { rowTogether } from "../service/together.ts";
 import { numbersNext, wouldSave } from "../service/wouldSave.ts";
@@ -256,7 +257,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       const live: Live =
         ours === had.ours
           ? had
-          : { ...had, ours, details, c: asMet(had.written, had.asleep, details) };
+          : { ...had, ours, details, c: withKeyRole(asMet(had.written, had.asleep, details)) };
       session?.cache.set(`live:${org}`, live);
       return live;
     }
@@ -276,7 +277,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       });
     const written = withHeldRoles(compiled.c);
     const live: Live = {
-      c: asMet(written, asleep, details),
+      c: withKeyRole(asMet(written, asleep, details)),
       written,
       ours: oursKey(written, details),
       details,
