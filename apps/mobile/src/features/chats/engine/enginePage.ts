@@ -284,7 +284,13 @@ export function enginePageItems(
           id: `${block.id}/group/${key}`,
           list: block,
           label: lane.label,
-          detail: lane.total === null ? String(lane.count) : `${lane.count} · ${lane.total}`,
+          // One group that is the whole list would only repeat the number above it.
+          detail:
+            lane.count === block.count
+              ? ""
+              : lane.total === null
+                ? String(lane.count)
+                : `${lane.count} · ${lane.total}`,
         });
         items.push(...rowItems(block, lane.rows, key));
       }
