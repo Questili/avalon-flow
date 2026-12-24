@@ -15,17 +15,13 @@ import type { Raw } from "../types.ts";
 import { insertMany } from "./bulk.ts";
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
-const decodeDiffs = Schema.decodeUnknownOption(
-  Schema.fromJsonString(
-    Schema.Array(
-      Schema.Struct({
-        field: Schema.String,
-        from: Schema.NullOr(Schema.String),
-        to: Schema.NullOr(Schema.String),
-      }),
-    ),
-  ),
-);
+const Diff = Schema.Struct({
+  field: Schema.String,
+  from: Schema.NullOr(Schema.String),
+  to: Schema.NullOr(Schema.String),
+});
+type Diff = typeof Diff.Type;
+const decodeDiffs = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Diff)));
 
 /** The old name of a changed field, by kind first, then for every kind. */
 const FIELDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
@@ -89,6 +85,37 @@ const fieldNamed = (rec: Brought, fields: Readonly<Record<string, Field>>, old: 
   return named !== undefined && fields[named] !== undefined ? named : snake(old);
 };
 const OWN: Readonly<Record<string, string>> = { title: "name" };
+
+/**
+ * A contact's main email or phone and the list of several were two fields, and the old log names
+ * only the one that changed. They are one field now, so each change says the whole list.
+ */
+const wholeLists = (rec: Brought, log: ReadonlyArray<ReadonlyArray<Diff>>) => {
+  if (rec.kind !== "contacts") return log;
+  return [
+    ["email", "emails"],
+    ["phone", "phones"],
+  ].reduce((changes, [one, all]) => {
+    const now = rec.cells[all!];
+    const list = Array.isArray(now) ? now.map(String) : [];
+    const first = (field: string, unnamed: string | null) => {
+      const diff = changes.flat().find((each) => each.field === field);
+      return diff === undefined ? unnamed : diff.from;
+    };
+    let main = first(one!, list[0] ?? null);
+    let several = first(all!, list.length > 1 ? list.join(", ") : null);
+    return changes.map((diffs) => {
+      const from = several ?? main;
+      for (const diff of diffs) {
+        if (diff.field === one) main = diff.to;
+        if (diff.field === all) several = diff.to;
+      }
+      const to = several ?? main;
+      const rest = diffs.filter((diff) => diff.field !== one && diff.field !== all);
+      return from === to ? rest : [...rest, { field: all!, from, to }];
+    });
+  }, log);
+};
 
 const WORDS: Readonly<Record<string, string>> = {
   true: "yes",
@@ -251,19 +278,16 @@ export const planHistory = Effect.fn("SpaceMovein.planHistory")(function* (input
       rec.from.key !== null && brought.idOf.get(rec.from.recordId) === rec.id
         ? (old.get(rec.from.recordId) ?? [])
         : [];
-    const named = new Set(
-      log.flatMap((change) =>
-        Option.getOrElse(decodeDiffs(change.fields), () => []).map((diff) =>
-          fieldNamed(rec, fields, diff.field),
-        ),
-      ),
+    const diffs = wholeLists(
+      rec,
+      log.map((change) => Option.getOrElse(decodeDiffs(change.fields), () => [])),
     );
+    const named = new Set(diffs.flat().map((diff) => fieldNamed(rec, fields, diff.field)));
     let state = "open";
     let dealStage = "new";
-    for (const change of log)
-      for (const diff of Option.getOrElse(decodeDiffs(change.fields), () => []))
-        if (diff.field === "stage" && dealStage === "new" && diff.from !== null)
-          dealStage = nameFrom(diff.from, TAKEN);
+    for (const diff of diffs.flat())
+      if (diff.field === "stage" && dealStage === "new" && diff.from !== null)
+        dealStage = nameFrom(diff.from, TAKEN);
     for (const [index, change] of log.entries()) {
       const was: Record<string, Raw> = {};
       const became: Record<string, Raw> = {};
@@ -274,7 +298,7 @@ export const planHistory = Effect.fn("SpaceMovein.planHistory")(function* (input
           const value = rec.cells[column.name] ?? null;
           if (value !== null && !named.has(column.name)) became[String(column.field)] = value;
         }
-      for (const diff of Option.getOrElse(decodeDiffs(change.fields), () => [])) {
+      for (const diff of diffs[index]!) {
         if (diff.field === "state" || (diff.field === "stage" && rec.kind === "deals")) {
           const at = (text: string) => {
             if (diff.field === "state") state = text;

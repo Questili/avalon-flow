@@ -37,6 +37,32 @@ const ANOTHER: Readonly<Record<string, ReadonlyArray<string>>> = {
 };
 
 /**
+ * The old log has a contact's main email or phone and, once there are two, the list of all of
+ * them. What someone saw was the list if there was one, so that is what each change is read as.
+ * A field no change names has always been what it is today.
+ */
+const joinList = (log: Array<ReadonlyArray<Diff>>, name: string, held: unknown) => {
+  const today = Array.isArray(held) ? held : [];
+  const saw = (told: { one: string | null; all: string | null }) => told.all ?? told.one;
+  const start = (field: string, unnamed: string | null) =>
+    (log.flat().find((diff) => diff.field === field) ?? { from: unnamed }).from;
+  const told = {
+    one: start(name, today[0] ?? null),
+    all: start(`${name}s`, today.length > 1 ? today.join(", ") : null),
+  };
+  for (const [n, diffs] of log.entries()) {
+    const one = diffs.find((diff) => diff.field === name);
+    const all = diffs.find((diff) => diff.field === `${name}s`);
+    if (one === undefined && all === undefined) continue;
+    const from = saw(told);
+    if (one !== undefined) told.one = one.to;
+    if (all !== undefined) told.all = all.to;
+    log[n] = diffs.filter((diff) => diff !== one && diff !== all);
+    if (from !== saw(told)) log[n] = [...log[n]!, { field: name, from, to: saw(told) }];
+  }
+};
+
+/**
  * The history in the new tables against the old log, change by change: who, when, through what, in
  * what order, and each value put back into words against the words the old log has. What the new
  * line has no value for is in `lost`, and has to be told to the owner.
@@ -199,6 +225,9 @@ export const readPast = Effect.fn("SpaceMovein.readPast")(function* (input: {
       }
     };
     const diffsOf = log.map((change) => (parsed(change.fields) ?? []) as ReadonlyArray<Diff>);
+    if (want.kind === "contacts")
+      for (const name of ["email", "phone"])
+        joinList(diffsOf, name, want.cells.get(`${name}s`)?.value);
     let state = "open";
     let deal = old.dealAt(
       diffsOf.flat().find((diff) => diff.field === "stage" && diff.from !== null)?.from ?? null,
