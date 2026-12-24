@@ -348,7 +348,7 @@ const COUNTRY_ALSO: Readonly<Record<string, string>> = {
 const fold = (text: string) =>
   text
     .normalize("NFD")
-    .replace(/\([^)]*\)/g, "")
+    .replace(/\([^()]*\)/g, "")
     .replaceAll("&", "and")
     .toLowerCase()
     .replace(/[^a-z0-9]/g, "");
