@@ -240,6 +240,7 @@ import { avalonChatFeedShown } from "./state/avalonChatEnded";
 import { AvalonAnswerWaiting } from "./components/AvalonAnswerWaiting";
 import { AvalonPausedLine } from "./components/AvalonPausedLine";
 import type { AvalonMentionTarget } from "@t3tools/client-runtime/avalon/avalonGroups";
+import type { AvalonMentionName } from "@t3tools/client-runtime/avalon/avalonMentions";
 import { avalonViewerMemberId } from "@t3tools/client-runtime/avalon/avalonReactions";
 import { AvalonChatPushWatch } from "./notifications/AvalonChatPushWatch";
 import {
@@ -482,6 +483,7 @@ function AvalonLiveChat(props: {
         }
         members={groupMembers ?? summary?.members ?? []}
         mentionable={group ? session.mentionable : undefined}
+        mentionNames={session.mentionNames}
         onlyWhenNamed={
           session.group?.chat.defaultAnswerer === false && session.mentionable.length > 0
         }
@@ -814,6 +816,7 @@ function AvalonChatPage(props: {
   readonly pair?: { readonly privacy: string; readonly open: () => void } | null;
   /** A group's leads, which the composer offers on `@`. */
   readonly mentionable?: ReadonlyArray<AvalonMentionTarget>;
+  readonly mentionNames?: ReadonlyArray<AvalonMentionName>;
   readonly onlyWhenNamed?: boolean;
   /** The host lets this person stop an agent's turn (`avalon.lead.interrupt`). */
   readonly canInterrupt?: boolean;
@@ -916,6 +919,7 @@ function AvalonChatPage(props: {
             groupNotice={props.groupNotice ?? null}
             pausedLine={props.pausedLine ?? null}
             mentionable={props.mentionable}
+            mentionNames={props.mentionNames}
             onlyWhenNamed={props.onlyWhenNamed === true}
             canInterrupt={props.canInterrupt ?? false}
             workingChats={props.workingChats ?? NO_CHATS}
@@ -1153,6 +1157,7 @@ function AvalonChatFeed(props: {
   readonly groupNotice: string | null;
   readonly pausedLine: ReactNode;
   readonly mentionable?: ReadonlyArray<AvalonMentionTarget>;
+  readonly mentionNames?: ReadonlyArray<AvalonMentionName>;
   readonly onlyWhenNamed?: boolean;
   readonly canInterrupt: boolean;
   readonly workingChats: ReadonlyArray<string>;
@@ -1996,6 +2001,8 @@ function AvalonChatFeed(props: {
         editorRef={editorRef}
         ref={composerRef}
         mentionable={props.mentionable}
+        mentionNames={props.mentionNames}
+        viewerMemberId={viewerMemberId}
         onlyWhenNamed={props.onlyWhenNamed === true}
         waiting={waiting.offered || waiting.rows.length > 0 ? waiting : null}
         onMoveWaiting={

@@ -68,6 +68,7 @@ const row = (unread: number): AvalonChatListRow =>
     author: null,
     preview: "Invented line",
     needsYou: false,
+    mark: unread,
     working: false,
     fresh: false,
     retired: false,

@@ -212,7 +212,7 @@ Every screen handles the same seven states. Each state's copy is fixed below.
 - **Outbox keying.** The outbox is keyed by environment and chat, not by person. That holds while an org has one person per device. Once orgs have more than one person, key entries by person too, so one person's unsent messages never go out under another's session.
 - New messages arrive on the stream, live or in a reconnect backlog. While the reader is at the end, the list follows; otherwise a "New messages" pill counts others' messages past the latest one the reader has had on screen.
 
-**Home (`AvalonWaitingScreen`), behind the bell on Chats, titled Notifications.** What needs the person, as the same native cards the chat shows, each with its buttons; under it what Avalon Flow told them. The bell counts what needs them; news alone is a dot, and opening it reads it. Each card links to its message in the chat: "Open in chat" scrolls to it.
+**Home (`AvalonWaitingScreen`), behind the bell on Chats, titled Notifications.** What needs the person, as the same native cards the chat shows, each with its buttons; under it what Avalon Flow told them. The bell counts what needs them; news alone is a dot, and opening it reads it, but for a row that names the person in a comment, which stays unread until they open that record. Each card links to its message in the chat: "Open in chat" scrolls to it.
 
 ### Native cards (`features/chats/widgets/`, new)
 

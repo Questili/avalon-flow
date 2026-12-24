@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AVALON_ENGINE_NOTES_COPY,
   avalonNoteBodyRuns,
+  avalonNoteMentionNames,
   avalonNoteMentionTargets,
   avalonRecordNoteDraftKey,
   makeAvalonEngineNotesHooks,
@@ -16,6 +17,7 @@ import {
   avalonMentionSharedText,
   type AvalonMentionTarget,
 } from "@t3tools/client-runtime/avalon/avalonGroups";
+import { avalonMentionUnclear } from "@t3tools/client-runtime/avalon/avalonMentions";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -96,9 +98,9 @@ export function EngineNotes(props: {
   readonly target: AvalonWorkTarget;
   readonly record: AvalonEngineRow;
   readonly space: AvalonEngineCard;
-  readonly zone: string | null;
+  readonly zone?: string | null;
 }) {
-  const { target, record, space, zone } = props;
+  const { target, record, space } = props;
   const gt = useGT();
   const m = useMessages();
   const locale = engineLocale(useLocale());
@@ -129,6 +131,11 @@ export function EngineNotes(props: {
 
   const targets = avalonNoteMentionTargets(notes.mentionable, names.me ?? null);
   const mention = avalonMentionQuery(body, body.length, targets);
+
+  const unclear =
+    mention === null
+      ? avalonMentionUnclear(body, avalonNoteMentionNames(notes.mentionable), names.me ?? null, m)
+      : null;
 
   const pickMention = (picked: AvalonMentionTarget) => {
     if (mention === null) return;
@@ -256,7 +263,6 @@ export function EngineNotes(props: {
                 <PhoneNoteRow
                   key={note.noteId}
                   note={note}
-                  zone={zone}
                   locale={locale}
                   canRemove={
                     note.canRemove &&
@@ -296,6 +302,15 @@ export function EngineNotes(props: {
               disabled={busy}
               multiline
             />
+            {unclear === null ? null : (
+              <Text
+                textRole="caption"
+                accessibilityLiveRegion="polite"
+                className="text-foreground-muted"
+              >
+                {unclear}
+              </Text>
+            )}
             {mention !== null && mention.matches.length > 0 ? (
               <View className="flex-row flex-wrap gap-2">
                 {mention.matches.map((targetItem) => (
@@ -379,7 +394,6 @@ export function EngineNotes(props: {
 
 function PhoneNoteRow(props: {
   readonly note: AvalonEngineRecordNote;
-  readonly zone: string | null;
   readonly locale: string | undefined;
   readonly canRemove: boolean;
   readonly onRemove: () => void;
@@ -388,7 +402,6 @@ function PhoneNoteRow(props: {
   const { note } = props;
   const m = useMessages();
   const when = formatAvalonWhen(note.createdAt, "dateTime", {
-    zone: props.zone ?? undefined,
     locale: props.locale,
   });
 

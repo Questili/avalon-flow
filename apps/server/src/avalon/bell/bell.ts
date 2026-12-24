@@ -49,6 +49,9 @@ export interface News {
   readonly loud?: "urgent" | "silent";
 }
 
+/** News that a comment on this record names its reader: it stays until they open the record. */
+export const namedOn = (recordId: string) => `${recordId}:comment`;
+
 const encodeIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodeIds = Schema.decodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const Ask = Schema.fromJsonString(
@@ -133,6 +136,7 @@ export const tellOwners = Effect.fn("AvalonBell.tellOwners")(function* (input: {
 
 type Row = {
   readonly seq: number;
+  readonly about: string;
   readonly at: number;
   readonly title: string;
   readonly line: string;
@@ -144,7 +148,7 @@ type Row = {
   readonly urgent: number;
   readonly unread: number;
 };
-const COLUMNS = `seq, at, title, line, records_json AS "recordsJson", wait, unfinished,
+const COLUMNS = `seq, about, at, title, line, records_json AS "recordsJson", wait, unfinished,
   ask_json AS "askJson", to_json AS "toJson", urgent, read_at IS NULL AS unread`;
 
 const namedIn = (row: Row) => (row.recordsJson === null ? [] : decodeIds(row.recordsJson));
@@ -216,13 +220,17 @@ const shown = (
     /** What happened, then when it is due. */
     readonly said: ReadonlyArray<string>;
   };
-  // One row a record: its two newest are said together, and what was read before gives way.
+  // One row a record: its two newest are said together, and what was read before gives way. That
+  // someone named them is always one of the two.
   const out = new Map<string, Shown>();
   for (const row of rows) {
     const ids = namedIn(row);
     const open = ids.filter((id) => words.has(id));
     if (ids.length > 0 && open.length === 0) continue;
-    if (row.unfinished === 1 && !ids.some((id) => truly.get(id)?.done === false)) continue;
+    // A question to someone outlives the work it was asked about.
+    const names = row.about === namedOn(ids[0] ?? "");
+    if (!names && row.unfinished === 1 && !ids.some((id) => truly.get(id)?.done === false))
+      continue;
     if (row.askJson !== null && !figures.has(row.askJson)) continue;
     const [id] = ids;
     const record = ids.length === 1 && id !== undefined ? words.get(id) : undefined;
@@ -239,8 +247,9 @@ const shown = (
     const unread = row.unread === 1;
     const key = record === undefined ? `${row.seq}` : `${id}`;
     const newer = out.get(key);
+    const keeps = names && unread;
     const said = newer?.said ?? [];
-    if (newer !== undefined && (newer.unread !== unread || said.length === 2)) continue;
+    if (newer !== undefined && !keeps && (newer.unread !== unread || said.length === 2)) continue;
     // Two words read alone; "INV-12" needs its Space beside it.
     const alone = record?.of === undefined && /\p{L}\s+\p{L}/u.test(record?.title ?? "");
     out.set(key, {
@@ -250,7 +259,11 @@ const shown = (
       title: record?.title ?? row.title,
       of: record === undefined || alone ? "" : (record.of ?? record.spaceName),
       ...(record === undefined || !alone ? {} : { space: record.spaceName }),
-      said: said.includes(line) ? said : row.wait === null ? [line, ...said] : [...said, line],
+      said: said.includes(line)
+        ? said
+        : row.wait === null
+          ? [line, ...said.slice(-1)]
+          : [...said, line],
       ...(target === undefined ? {} : { to: target }),
       urgent: row.urgent === 1 || newer?.urgent === true,
     });
@@ -322,7 +335,10 @@ export const readBell = Effect.fn("AvalonBell.read")(function* (
   return { items, unread, ...(next === undefined ? {} : { next }) } satisfies AvalonBellPage;
 });
 
-/** Marks everything up to `upTo` read. What was read rings nobody. */
+/**
+ * Marks everything up to `upTo` read, but for what names them (`namedOn`): seen in a list, that
+ * only stops ringing. What was read rings nobody.
+ */
 export const markBellRead = Effect.fn("AvalonBell.markRead")(function* (
   orgId: AvalonOrgId,
   personId: AvalonPersonId,
@@ -330,9 +346,26 @@ export const markBellRead = Effect.fn("AvalonBell.markRead")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
-  const read = yield* sql`UPDATE avalon_bell SET read_at = ${now}, ring = COALESCE(ring, 0)
+  const read = yield* sql`UPDATE avalon_bell SET
+      read_at = CASE WHEN about LIKE ${namedOn("%")} THEN NULL ELSE ${now} END,
+      ring = CASE WHEN about LIKE ${namedOn("%")} THEN 0 ELSE COALESCE(ring, 0) END
     WHERE org_id = ${orgId} AND person_id = ${personId} AND read_at IS NULL AND seq <= ${upTo}
+      AND NOT (about LIKE ${namedOn("%")} AND COALESCE(ring, -1) = 0)
     RETURNING seq`;
+  return read.length > 0;
+});
+
+/** This person opened the record and its comments: that one names them is read. */
+export const markNamedRead = Effect.fn("AvalonBell.markNamedRead")(function* (
+  orgId: AvalonOrgId,
+  personId: AvalonPersonId,
+  recordId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const now = yield* Clock.currentTimeMillis;
+  const read = yield* sql`UPDATE avalon_bell SET read_at = ${now}, ring = 0
+    WHERE org_id = ${orgId} AND person_id = ${personId} AND about = ${namedOn(recordId)}
+      AND replaced = 0 AND read_at IS NULL RETURNING seq`;
   return read.length > 0;
 });
 

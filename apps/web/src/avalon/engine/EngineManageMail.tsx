@@ -176,9 +176,7 @@ function FeedCard(
           </Button>
         )}
       </div>
-      {mail.items === null ? null : (
-        <FeedMail zone={props.zone} mail={mail} items={mail.items} blocked={blocked} />
-      )}
+      {mail.items === null ? null : <FeedMail mail={mail} items={mail.items} blocked={blocked} />}
       <AvalonConfirm
         ask={
           asking === "on"
@@ -207,7 +205,6 @@ function FeedCard(
 
 /** What each mail became, newest first, and what an owner does with one that waits. */
 function FeedMail(props: {
-  readonly zone: EngineManagePartProps["zone"];
   readonly mail: ReturnType<typeof useAvalonFeedMail>;
   readonly items: ReadonlyArray<AvalonEngineFeedItem>;
   readonly blocked: boolean;
@@ -240,8 +237,7 @@ function FeedMail(props: {
               {item.subject || (item.state === "waiting" ? gt`Not read yet` : gt`(no subject)`)}
             </span>
             <span className="text-xs text-muted-foreground">
-              {states[item.state]},{" "}
-              {formatAvalonWhen(item.receivedAt, "dateTime", { zone: props.zone, locale })}
+              {states[item.state]}, {formatAvalonWhen(item.receivedAt, "dateTime", { locale })}
             </span>
             {item.why === null ? null : (
               <span className="text-xs text-foreground wrap-anywhere">{item.why}</span>

@@ -74,7 +74,6 @@ describe("EngineDraftFrame and DraftRoleBar", () => {
           busy={false}
           online
           mayPublish
-          zone="UTC"
           problem={null}
           onCheck={() => undefined}
           onFixOne={onFixOne}

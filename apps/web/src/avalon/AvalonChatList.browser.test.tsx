@@ -35,6 +35,7 @@ const row = (task: AvalonChatSummary["task"]): AvalonChatListRow =>
     author: null,
     preview: "",
     needsYou: false,
+    mark: 0,
     working: false,
     fresh: true,
     retired: false,

@@ -497,7 +497,7 @@ function PageNotes(props: {
   const gt = useGT();
   const m = useMessages();
   const { host, readAt } = props;
-  const time = readAt === null ? null : formatAvalonWhen(readAt, "time", { zone: host.zone });
+  const time = readAt === null ? null : formatAvalonWhen(readAt, "time");
   return (
     <>
       {host.online ? null : (

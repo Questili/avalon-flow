@@ -8,6 +8,8 @@ import {
   AvalonAgentId,
   type AvalonAttachment,
   type AvalonChatError,
+  type AvalonDocReadersInput,
+  type AvalonDocSight,
   type AvalonFilesChangeResult,
   type AvalonFilesUploadResult,
   AvalonOrgId,
@@ -106,6 +108,19 @@ export const confirm = <E, R>(
     const asked = yield* tap();
     if (asked._tag === "changed") return asked;
     return yield* tap(asked.planId);
+  });
+/** A change on a doc's own page as its person makes it: asked who gains by it, then their own tap. */
+export const onPage = <E, R>(
+  change: (
+    asked: { readonly asks: true; readonly plan?: AvalonDocReadersInput["plan"] },
+    tap: { readonly ownTap: true },
+  ) => Effect.Effect<AvalonDocSight, E, R>,
+) =>
+  Effect.gen(function* () {
+    const asked = yield* change({ asks: true }, { ownTap: true });
+    return asked.wider === undefined
+      ? asked
+      : yield* change({ asks: true, plan: asked.wider.planId }, { ownTap: true });
   });
 /** A `wider` answer as a sheet shows it: who would gain, without the plan's id. */
 export const shown = (result: AvalonFilesChangeResult) =>

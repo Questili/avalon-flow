@@ -300,6 +300,42 @@ it.effect("waiting counts only cards still open, in chats the person is still in
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a question about one record stands for it, so the two are one row", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`PRAGMA foreign_keys = OFF`;
+    yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
+        role, joined_at)
+      VALUES ('chat-rhea-meera', ${orgId}, 'chat-rhea', 'person', ${meera}, 'member', ${stamp})`;
+    const before = yield* open(meera);
+    const ask = (id: string, about: ReadonlyArray<string>) =>
+      Effect.gen(function* () {
+        yield* waiting({ id, person: meera, chat: "chat-rhea", reason: "question" });
+        yield* sql`INSERT INTO avalon_asks (org_id, ask_id, serial, agent_id, asker_chat_id,
+            person_id, recipient, chat_id, widget_id, request_key, about_json, question, due_at,
+            expires_at, asked_at, agent_name, person_name, chat_name, buttons_json, protected)
+          VALUES (${orgId}, ${id}, ${about.length}, ${finance}, 'chat-finance', ${meera}, 'person',
+            'chat-rhea', ${`g-${id}`}, ${id}, ${JSON.stringify(about)}, 'Still on track?',
+            ${NOW + DAY}, ${NOW + 7 * DAY}, ${NOW}, 'Finance', 'Meera', 'Finance', '[]', 0)`;
+      });
+    yield* ask("on-track", ["tasks:4"]);
+    // About two of them it is a row beside both: neither may go unseen.
+    yield* ask("both", ["tasks:3", "tasks:6"]);
+    const read = yield* open(meera);
+    const asked = read.rows.flatMap(({ item }) =>
+      item._tag === "spaceWait" && item.wait.asked !== undefined
+        ? [[item.wait.recordId, item.wait.asked]]
+        : [],
+    );
+    assert.deepStrictEqual(asked, [["tasks:4", "on-track"]]);
+    assert.strictEqual(read.counts.needsYou, before.counts.needsYou + 1);
+    // Answered, the record has its own row again.
+    yield* sql`UPDATE avalon_waiting SET resolved_at = ${stamp} WHERE waiting_id = 'on-track'`;
+    assert.notInclude(JSON.stringify((yield* open(meera)).rows), '"asked"');
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("Later and Undo change only the reader's reminders and badge, not the record", () =>
   Effect.gen(function* () {
     yield* seed;

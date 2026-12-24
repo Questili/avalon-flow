@@ -314,12 +314,12 @@ export const avalonInboxAttentionAtom = Atom.family((environmentId: EnvironmentI
   }).pipe(Atom.withLabel(`avalon:inbox-attention:${environmentId}`)),
 );
 
-/** How many unread messages the Avalon inbox holds, for the badge on Chats. */
-export const avalonInboxUnreadAtom = Atom.family((environmentId: EnvironmentId) =>
+/** The number on Chats: the marks of its rows together. */
+export const avalonInboxChatsMarkAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get): number => {
     const result = get(avalonClient.inbox({ environmentId, input: {} }));
-    return result._tag === "Success" ? selectAvalonInboxView(result.value.value).unreadCount : 0;
-  }).pipe(Atom.withLabel(`avalon:inbox-unread:${environmentId}`)),
+    return result._tag === "Success" ? selectAvalonInboxView(result.value.value).chatsMark : 0;
+  }).pipe(Atom.withLabel(`avalon:inbox-chats-mark:${environmentId}`)),
 );
 
 /** How many items are waiting on the viewer in the Avalon inbox, for Home's badge. */

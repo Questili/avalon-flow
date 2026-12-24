@@ -664,6 +664,14 @@ const orderItems = (a: AvalonEngineWaitItem, b: AvalonEngineWaitItem) =>
 
 const NEEDS_THEM_NOW: ReadonlySet<SpaceWaitItem["state"]> = new Set(["late", "today", "open"]);
 
+const recordsBySpace = (all: ReadonlyArray<readonly [space: string, id: string]>) =>
+  Object.fromEntries(
+    [...Map.groupBy(all, ([space]) => space)].map(([space, some]) => [
+      space,
+      new Set(some.map(([, id]) => id)).size,
+    ]),
+  );
+
 /**
  * What waits on `who` now in every live Space, for Waiting on you and the badges, but for what is
  * set aside. What is due later stays in its Space until its day comes.
@@ -678,9 +686,8 @@ export const readMySpaceWaits = Effect.fn("SpaceWaits.readMine")(function* (inpu
 }) {
   const reader = { _tag: "people" as const, people: [input.who.id] };
   const held = new Set(holdsFor(input.holds, reader).map((hold) => hold.recordId));
-  const mine = (yield* readSpaceWaits({ ...input, on: input.who.id, withAbout: true })).filter(
-    (one) => NEEDS_THEM_NOW.has(one.state) && !held.has(one.id),
-  );
+  const theirs = yield* readSpaceWaits({ ...input, on: input.who.id, withAbout: true });
+  const mine = theirs.filter((one) => NEEDS_THEM_NOW.has(one.state) && !held.has(one.id));
   const every = mine
     .map((one): AvalonEngineWaitItem => ({
       space: one.space,
@@ -705,13 +712,13 @@ export const readMySpaceWaits = Effect.fn("SpaceWaits.readMine")(function* (inpu
     const says = [...new Set(some.flatMap((one) => one.say ?? []))];
     return says.length < 2 ? some[0]! : { ...some[0]!, say: says.join(" · ") };
   });
-  const bySpace = Map.groupBy(items, (item) => item.space);
   return {
     asOf: input.moment,
     total: items.length,
     late: items.filter((item) => item.late).length,
-    bySpace: Object.fromEntries([...bySpace].map(([space, some]) => [space, some.length])),
+    bySpace: recordsBySpace(items.map((item) => [item.space, item.recordId])),
     items,
+    yours: recordsBySpace(theirs.map((one) => [one.space, one.id])),
   } satisfies AvalonEngineWaitsResult;
 });
 

@@ -15,7 +15,7 @@ import { viewerOfPeople } from "../work/teamView.ts";
 import { people } from "./docSeed.testkit.ts";
 import { agentOn, flowTest, seedFlow } from "./docFlows.testkit.ts";
 import * as DocItems from "./docItems.ts";
-import { failure, orgId, rhea } from "./files.testkit.ts";
+import { failure, orgId, rhea, onPage } from "./files.testkit.ts";
 import type { FilesActor } from "./visibility.ts";
 
 const tap = (personId: AvalonPersonId): FilesActor => ({ _tag: "person", personId, ownTap: true });
@@ -564,11 +564,13 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
         assert.isTrue(keptFile.item.narrower);
 
         // Owner tapping "Mark as not private" clears avalon_files.audience so teammates can read it.
-        const unlabelled = yield* OwnerDocs.label(asPerson(rhea), {
-          orgId,
-          key: key("D-4"),
-          sensitive: false,
-        });
+        const unlabelled = yield* onPage((asked, own) =>
+          OwnerDocs.label(
+            asPerson(rhea),
+            { orgId, key: key("D-4"), sensitive: false, ...asked },
+            own,
+          ),
+        );
         assert.isFalse(unlabelled.sensitive);
         assert.isUndefined(unlabelled.sensitiveInherited);
         assert.isNull((yield* itemOf("D-4")).audience);
@@ -671,11 +673,13 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
           sensitive: true,
         });
         assert.isTrue(priv.sensitive);
-        const pub = yield* OwnerDocs.label(asPerson(people.member), {
-          orgId,
-          key: key("D-1"),
-          sensitive: false,
-        });
+        const pub = yield* onPage((asked, own) =>
+          OwnerDocs.label(
+            asPerson(people.member),
+            { orgId, key: key("D-1"), sensitive: false, ...asked },
+            own,
+          ),
+        );
         assert.isFalse(pub.sensitive);
 
         // Document templates and starting What we sell stay owner-level, even for a Files holder.

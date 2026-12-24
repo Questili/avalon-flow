@@ -65,6 +65,7 @@ import {
   docMoneyDocsOf,
   docPictureVersionSeen,
   docSeenBy,
+  docsKeptByThemselves,
   docVisible,
 } from "./access.ts";
 import { linksTo, recordNamed, recordsHeld, recordsOpen } from "./homes.ts";
@@ -854,7 +855,7 @@ const revise = Effect.fn("AvalonDocs.revise")(function* (
 });
 
 /** A draft's cards take its new text, and open chats read them again as they may see them now. */
-const refreshCards = Effect.fn("AvalonDocs.refreshCards")(function* (
+export const refreshCards = Effect.fn("AvalonDocs.refreshCards")(function* (
   orgId: AvalonOrgId,
   recordId: string,
   next?: { readonly text: string; readonly version: number; readonly key: string },
@@ -1641,6 +1642,59 @@ export const fileByHand = Effect.fn("AvalonDocs.fileByHand")(function* (
               ? { projectId: filing.projectId }
               : { partyId: null, projectId: null, company: false },
       );
+    }),
+  );
+});
+
+/**
+ * An owner opens a doc that was theirs alone to whoever can open where it is kept: its label comes
+ * off, and one from their own chat is shared. The caller asked whether this person may.
+ */
+export const openByHand = Effect.fn("AvalonDocs.openByHand")(function* (
+  orgId: AvalonOrgId,
+  personId: AvalonPersonId,
+  ref: { readonly key: string },
+) {
+  return yield* transaction(
+    Effect.gen(function* () {
+      const writer: Writer = {
+        actor: { _tag: "person", personId },
+        via: "owner",
+        askedBy: personId,
+      };
+      const { row } = yield* move(orgId, writer, ref, { sensitive: false });
+      if ((yield* docsKeptByThemselves(orgId, [row.recordId])).size > 0)
+        yield* updateDoc(orgId, writer, row.key, { team: true });
+      yield* (yield* AvalonDocFiling).written(orgId, row.recordId);
+    }),
+  );
+});
+
+/** Undo of an opened doc: its label, whose it was, and its sharing are as they were before. */
+export const closeByHand = Effect.fn("AvalonDocs.closeByHand")(function* (
+  orgId: AvalonOrgId,
+  personId: AvalonPersonId,
+  recordId: string,
+  before: {
+    readonly sensitive: number;
+    readonly markedBy: string | null;
+    readonly teamShared: number;
+  },
+) {
+  return yield* transaction(
+    Effect.gen(function* () {
+      const row = yield* docRow(orgId, { recordId }, AVALON_OWNER_LEVEL);
+      yield* updateDoc(
+        orgId,
+        { actor: { _tag: "person", personId }, via: "owner", askedBy: personId },
+        row.key,
+        {
+          sensitive: before.sensitive === 1,
+          markedBy: before.markedBy === null ? null : AvalonPersonId.make(before.markedBy),
+          team: before.teamShared === 1,
+        },
+      );
+      yield* refreshCards(orgId, recordId);
     }),
   );
 });

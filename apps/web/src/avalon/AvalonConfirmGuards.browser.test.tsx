@@ -1,4 +1,3 @@
-import { makeAvalonDocsHooks } from "@t3tools/client-runtime/avalon/react/avalonDocsHooks";
 import {
   EnvironmentId,
   AvalonOrgId,
@@ -7,30 +6,46 @@ import {
   AvalonRecordKey,
   type AvalonDocDetail,
 } from "@t3tools/contracts";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
-import { AvalonConfirm } from "./AvalonConfirm";
-import { avalonClient } from "./avalonClient";
-import { avalonHookApp } from "./avalonHookApp";
+import { ToastProvider } from "../components/ui/toast";
+import { useAvalonDocOpening } from "./AvalonWiderDialog";
 
 const { host } = vi.hoisted(() => ({
-  host: { sent: [] as Array<{ readonly label: string; readonly input: unknown }> },
+  host: {
+    sent: [] as Array<{ readonly label: string; readonly input: unknown }>,
+    answer: (_input: Record<string, unknown>): unknown => ({}),
+  },
 }));
 
-vi.mock(import("../state/use-atom-command"), async () => {
+vi.mock(import("./useAvalonDocs"), async (importOriginal) => {
   const { AsyncResult } = await import("effect/reactivity");
+  const { makeAvalonDocsHooks } =
+    await import("@t3tools/client-runtime/avalon/react/avalonDocsHooks");
+  const { avalonHookApp } = await import("./avalonHookApp");
+  const { avalonFiles } = await import("./useAvalonFiles");
   return {
-    useAtomCommand: ((command: { readonly label: string }) =>
-      async ({ input }: { readonly input: unknown }) => {
-        host.sent.push({ label: command.label, input });
-        return AsyncResult.success({});
-      }) as never,
+    ...(await importOriginal()),
+    ...makeAvalonDocsHooks(
+      {
+        ...avalonHookApp,
+        avalonHostConnected: () => true,
+        useAtomCommand: ((command: { readonly label: string }) =>
+          async ({ input }: { readonly input: Record<string, unknown> }) => {
+            host.sent.push({ label: command.label, input });
+            return AsyncResult.success(host.answer(input));
+          }) as never,
+      },
+      {
+        useAvalonOpenChat: (() => {}) as never,
+        useAvalonPagedList: (() => {}) as never,
+        files: avalonFiles,
+      },
+    ),
   };
 });
 
@@ -78,108 +93,70 @@ function docFixture(patch: Partial<AvalonDocDetail> = {}): AvalonDocDetail {
   };
 }
 
-describe("web destructive AvalonConfirm guards", () => {
-  it("refreshes the open doc after marking it private or not private", async () => {
-    const sent: Array<{ readonly label: string; readonly input: unknown }> = [];
-    const registry = AtomRegistry.make();
-    using refresh = vi.spyOn(registry, "refresh").mockImplementation(() => {});
-    const allowed = Atom.make(true);
-    const { useAvalonDocLabelAction } = makeAvalonDocsHooks(
-      {
-        ...avalonHookApp,
-        avalonClient: {
-          ...avalonClient,
-          docLabel: { ...avalonClient.docLabel, permissionAtom: () => allowed },
-        },
-        registry,
-        avalonHostConnected: () => true,
-        useAtomCommand: ((command: { readonly label: string }) =>
-          async ({ input }: { readonly input: unknown }) => {
-            sent.push({ label: command.label, input });
-            return AsyncResult.success({});
-          }) as never,
-      },
-      {
-        useAvalonOpenChat: (() => () => {}) as never,
-        useAvalonPagedList: (() => ({})) as never,
-        files: {} as never,
-      },
-    );
+describe("a doc opened from its page", () => {
+  it("asks who would see it as Files does, sends that plan, and offers Undo", async () => {
+    const plan = "fp-1";
+    host.answer = (input) =>
+      "batchId" in input
+        ? { _tag: "changed", batchId: "fb-2", items: [] }
+        : "plan" in input || input.sensitive === true
+          ? { ...docFixture(), ...(input.sensitive === true ? {} : { batchId: "fb-1" }) }
+          : {
+              ...docFixture({ sensitive: true }),
+              wider: { _tag: "wider", gains: [{ name: "Tara" }], priced: true, planId: plan },
+            };
     const env = EnvironmentId.make("env_1");
     const orgId = AvalonOrgId.make("org_1");
     const key = AvalonRecordKey.make("D-12");
-
-    function DocLabelHarness(props: { readonly doc: AvalonDocDetail }) {
-      const { action, apply } = useAvalonDocLabelAction({ environmentId: env, orgId }, props.doc);
-      const [asking, setAsking] = useState(false);
+    function Harness(props: { readonly sensitive: boolean }) {
+      const opening = useAvalonDocOpening({ environmentId: env, orgId }, docFixture());
       return (
         <div className="p-6">
-          {action === null ? null : (
-            <button
-              type="button"
-              onClick={() => {
-                if (action.sensitive) void apply();
-                else setAsking(true);
-              }}
-            >
-              {action.label}
-            </button>
-          )}
-          <AvalonConfirm
-            ask={
-              asking && action !== null && !action.sensitive
-                ? { ...action, action: action.label }
-                : null
-            }
-            onConfirm={() => void apply()}
-            onClose={() => setAsking(false)}
-          />
+          <button type="button" onClick={() => opening.change({ sensitive: props.sensitive })}>
+            Change
+          </button>
+          {opening.dialog}
         </div>
       );
     }
-
     await using screen = await render(
       <AppAtomRegistryProvider>
-        <DocLabelHarness doc={docFixture()} />
+        <ToastProvider>
+          <Harness sensitive />
+        </ToastProvider>
       </AppAtomRegistryProvider>,
     );
+    const change = page.getByRole("button", { name: "Change", exact: true });
+    // Closing it asks nothing.
+    await change.click();
+    await expect.poll(() => host.sent).toHaveLength(1);
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
 
-    await page.getByRole("button", { name: "Mark as private", exact: true }).click();
-    await vi.waitFor(() =>
-      expect(sent).toEqual([
-        { label: "avalon:docs:label", input: { orgId, key, sensitive: true } },
-      ]),
-    );
-    expect(refresh).toHaveBeenCalledWith(
-      avalonClient.doc({ environmentId: env, input: { orgId, key } }),
-    );
-
-    refresh.mockClear();
-    sent.length = 0;
-    const earlier = { ...docFixture().version, version: 1 };
     await screen.rerender(
       <AppAtomRegistryProvider>
-        <DocLabelHarness doc={docFixture({ sensitive: true, version: earlier })} />
+        <ToastProvider>
+          <Harness sensitive={false} />
+        </ToastProvider>
       </AppAtomRegistryProvider>,
     );
-
-    await page.getByRole("button", { name: "Mark as not private", exact: true }).click();
-    await expect.element(page.getByRole("alertdialog")).toBeVisible();
-    await page
-      .getByRole("alertdialog")
-      .getByRole("button", { name: "Mark as not private" })
-      .click();
-
-    await vi.waitFor(() =>
-      expect(sent).toEqual([
-        { label: "avalon:docs:label", input: { orgId, key, sensitive: false } },
-      ]),
-    );
-    expect(refresh).toHaveBeenCalledWith(
-      avalonClient.doc({ environmentId: env, input: { orgId, key } }),
-    );
-    expect(refresh).toHaveBeenCalledWith(
-      avalonClient.doc({ environmentId: env, input: { orgId, key, version: 1 } }),
-    );
+    await change.click();
+    const dialog = page.getByRole("alertdialog");
+    await expect
+      .element(
+        dialog.getByText(
+          "Tara would be able to open it there. It has prices, so only people with Money can.",
+        ),
+      )
+      .toBeVisible();
+    await dialog.getByRole("button", { name: "Let them see it" }).click();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect
+      .poll(() => host.sent)
+      .toEqual([
+        { label: "avalon:docs:label", input: { orgId, key, asks: true, sensitive: true } },
+        { label: "avalon:docs:label", input: { orgId, key, asks: true, sensitive: false } },
+        { label: "avalon:docs:label", input: { orgId, key, asks: true, plan, sensitive: false } },
+        { label: "avalon:files:undo", input: { orgId, batchId: "fb-1" } },
+      ]);
   });
 });

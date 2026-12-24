@@ -6,10 +6,7 @@ import { AVALON_APP_COPY } from "@t3tools/client-runtime/avalon/avalonAppCopy";
 import { avalonAttentionBadge } from "@t3tools/client-runtime/avalon/avalonAttention";
 import { AVALON_TEAMMATE_WELCOME } from "@t3tools/client-runtime/avalon/avalonChatListRows";
 import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
-import {
-  avalonBadgeCount,
-  selectAvalonInboxView,
-} from "@t3tools/client-runtime/avalon/avalonInboxModel";
+import { selectAvalonInboxView } from "@t3tools/client-runtime/avalon/avalonInboxModel";
 import { avalonAccessEndedCopy } from "@t3tools/client-runtime/avalon/avalonJoin";
 import {
   avalonDockBack,
@@ -425,33 +422,28 @@ function AvalonHomeTabs(props: {
 }
 
 const NO_BADGES = {};
-/** Unread chats, and what the bell counts. All but Spaces are kept offline per host. */
+/** What Chats counts, and what the bell does. All but Spaces are kept offline per host. */
 function useAvalonDockBadges(target: AvalonWorkTarget | null) {
   const inSpaces = avalonOpenSpaceWaitCount(useAvalonOpen(target));
   const mayRead = useAtomValue(avalonBell.listRead.permissionAtom(target?.environmentId ?? null));
   const news = useAvalonBellUnread(avalonBell, mayRead ? target : null) > 0;
   const { host, state } = useAvalonInbox();
-  const known =
-    state._tag === "ready"
-      ? {
-          unread: avalonBadgeCount(state.inbox.value),
-          waiting: selectAvalonInboxView(state.inbox.value).waiting.length,
-        }
-      : null;
+  const inbox = state._tag === "ready" ? selectAvalonInboxView(state.inbox.value) : null;
+  const known = inbox && { chats: inbox.chatsMark, waiting: inbox.waiting.length };
   const key = host._tag === "host" ? host.environmentId : null;
   const [last, setLast] = useState({ key, counts: known });
   if (
     known !== null &&
     (key !== last.key ||
-      known.unread !== last.counts?.unread ||
+      known.chats !== last.counts?.chats ||
       known.waiting !== last.counts?.waiting)
   ) {
     setLast({ key, counts: known });
   }
   const counts = known ?? (last.key === key ? last.counts : null);
-  const unread = counts === null ? null : avalonAttentionBadge(counts.unread);
+  const chats = counts === null ? null : avalonAttentionBadge(counts.chats);
   return {
-    badges: unread === null ? NO_BADGES : { chats: unread },
+    badges: chats === null ? NO_BADGES : { chats },
     needs: (counts?.waiting ?? 0) + inSpaces,
     news,
   };

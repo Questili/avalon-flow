@@ -11,6 +11,7 @@ import {
   type AvalonDocHistoryInput,
   type AvalonDocLabelInput,
   type AvalonDocReadersInput,
+  type AvalonDocSight,
   type AvalonDocRestoreInput,
   type AvalonDocStartWhatWeSellInput,
   type AvalonDocRenderInput,
@@ -49,11 +50,14 @@ import { docEmbeds } from "./docFiles.ts";
 import * as Docs from "./docs.ts";
 import {
   docClientMoneySeen,
+  docFromOwnersChat,
   docHomeGone,
   docInheritedSensitive,
+  docMoneyDocsOf,
   docOwnMoneyDraft,
   docPictureOrigin,
   docSeenBy,
+  docsKeptByThemselves,
 } from "./access.ts";
 import { recordNamed, recordsOpen } from "./homes.ts";
 import { docLook, docLookedAt } from "./looks.ts";
@@ -294,11 +298,28 @@ const readersWriterOf = (row: RecordRow) => {
     : draftFor;
 };
 
+/** Whether an owner decides who reads this doc because it came from an owner's own chat. */
+const fromOwnersChat = Effect.fn("AvalonDocs.fromOwnersChat")(function* (
+  orgId: AvalonOrgId,
+  recordId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql`SELECT 1 FROM avalon_docs r WHERE r.org_id = ${orgId}
+    AND r.record_id = ${recordId} AND ${docFromOwnersChat(sql)}`;
+  return rows.length > 0;
+});
+
 const readersOf = (
   row: RecordRow,
   readerId: AvalonPersonId,
   ownerLevel: boolean,
+  ownersChat: boolean,
 ): Pick<AvalonDocDetail, "readers" | "readersCan"> => {
+  if (ownersChat)
+    return {
+      readers: row.sensitive === 0 && row.teamShared === 1 ? "team" : "owners",
+      readersCan: ["owners", "team"],
+    };
   const draftFor = readersWriterOf(row);
   if (draftFor === null || (!ownerLevel && draftFor !== readerId)) return {};
 
@@ -380,7 +401,15 @@ const detailOf = Effect.fn("AvalonDocs.detail")(function* (
       ? { editable: true as const }
       : {}),
     ...(yield* kindLabelOf(orgId, row, readerId)),
-    ...(fileOwnersOnly ? {} : readersOf(row, readerId, viewer._tag === "ownerLevel")),
+    ...((yield* docMoneyDocsOf(orgId, [row.recordId])).size > 0 ? { priced: true as const } : {}),
+    ...(fileOwnersOnly
+      ? {}
+      : readersOf(
+          row,
+          readerId,
+          viewer._tag === "ownerLevel",
+          viewer._tag === "ownerLevel" && (yield* fromOwnersChat(orgId, row.recordId)),
+        )),
     ...(viewer._tag === "ownerLevel" ? yield* draftOfFor(orgId, row) : {}),
   } satisfies AvalonDocDetail;
 });
@@ -953,74 +982,142 @@ const onlyWriterMakesDraft = new AvalonChatError({
   message: "Only the person writing this doc can make it a draft again.",
 });
 
+const oldClient = new AvalonChatError({
+  reason: "invalid_state",
+  message: "Update Avalon Flow to let others open this doc.",
+});
+
+/** A person's own tap, or a call made as them (`files/rpcHandlers.ts` `ownTapOf`). */
+type Tap = { readonly ownTap: boolean };
+const NOT_A_TAP: Tap = { ownTap: false };
+
+/**
+ * Opens doc `recordId` from its page as Files opens one: the person is told who would gain it, and
+ * `change` runs when their own tap names that plan. What Undo takes comes back with the doc.
+ */
+const openFromPage = Effect.fn("AvalonDocs.openFromPage")(function* <E, R>(
+  person: PersonIdentity,
+  tap: Tap,
+  recordId: string,
+  ask: "team" | "label",
+  input: Pick<AvalonDocReadersInput, "asks" | "plan">,
+  change: Effect.Effect<unknown, E, R>,
+) {
+  if (input.asks !== true) return yield* oldClient;
+  const opened = yield* (yield* AvalonDocFiling).open(
+    person.orgId,
+    { _tag: "person", personId: person.personId, ownTap: tap.ownTap },
+    recordId,
+    () => change,
+    input.plan,
+    { by: "doc", ask },
+  );
+  return opened._tag === "wider" ? { wider: opened } : { batchId: opened.batchId };
+});
+
+/** Doc `row` is open to who can open where it is kept: no label of its own, nor its file's. */
+const openAlready = Effect.fn("AvalonDocs.openAlready")(function* (
+  orgId: AvalonOrgId,
+  row: RecordRow,
+) {
+  return (
+    row.sensitive === 0 && !(yield* (yield* AvalonDocFiling).ownOwnersLabel(orgId, row.recordId))
+  );
+});
+
 export const setReaders = Effect.fn("AvalonDocs.setReaders")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: AvalonDocReadersInput,
+  tap = NOT_A_TAP,
 ) {
   const { orgId, key, to, rev } = input;
   if (!people.some((one) => one.orgId === orgId)) return yield* Docs.docNotFound(key);
   const sql = yield* SqlClient.SqlClient;
-  return yield* sql.withTransaction(
+  const ref = { key };
+  const allowed = Effect.gen(function* () {
+    const { viewer } = yield* placeRefusals(people, orgId);
+    const { person, teammate } = viewer;
+    const view = teammate ? viewerOfPeople([person.personId]) : AVALON_OWNER_LEVEL;
+    const row = yield* Docs.docRow(orgId, ref, view).pipe(
+      Effect.catchTags({
+        AvalonChatError: (error) => (error.reason === "not_found" ? Docs.docNotFound(key) : error),
+      }),
+    );
+    const draftFor = readersWriterOf(row);
+    const ownersChat = !teammate && (yield* fromOwnersChat(orgId, row.recordId));
+    if (!ownersChat && (draftFor === null || (teammate && draftFor !== person.personId)))
+      return yield* notDraftWriter;
+    if (to === "draft" && !teammate) return yield* onlyWriterMakesDraft;
+    return { person, view, row, draftFor };
+  });
+  const change = sql.withTransaction(
     Effect.gen(function* () {
-      const { viewer } = yield* placeRefusals(people, orgId);
-      const { person, teammate } = viewer;
-      const view = teammate ? viewerOfPeople([person.personId]) : AVALON_OWNER_LEVEL;
-      const ref = { key };
-      const row = yield* Docs.docRow(orgId, ref, view).pipe(
-        Effect.catchTags({
-          AvalonChatError: (error) =>
-            error.reason === "not_found" ? Docs.docNotFound(key) : error,
-        }),
-      );
-      const draftFor = readersWriterOf(row);
-      if (draftFor === null || (teammate && draftFor !== person.personId))
-        return yield* notDraftWriter;
-      if (to === "draft" && !teammate) return yield* onlyWriterMakesDraft;
-
+      const { person, row, draftFor } = yield* allowed;
       const team = to === "team";
       const sensitive = to === "draft";
       const sameLabel = sensitive
         ? row.sensitive === 1 && row.markedBy === draftFor
         : row.sensitive === 0;
-      if (!sameLabel || team !== (row.teamShared === 1)) {
-        // Only this transaction may bypass the generic teammate label/share restriction.
-        const writer = ownerWriter(person);
-        const moved = yield* Docs.move(orgId, writer, ref, { sensitive }, rev);
-        // A move that changed the label already checked the caller's revision.
-        yield* updateDoc(orgId, writer, key, { team }, moved.row.rev === row.rev ? rev : undefined);
-      }
-      return yield* detailOf(orgId, ref, view, person.personId);
+      if (sameLabel && team === (row.teamShared === 1)) return;
+      // Only this transaction may bypass the generic teammate label/share restriction.
+      const writer = ownerWriter(person);
+      const moved = yield* Docs.move(orgId, writer, ref, { sensitive }, rev);
+      // A move that changed the label already checked the caller's revision.
+      yield* updateDoc(orgId, writer, key, { team }, moved.row.rev === row.rev ? rev : undefined);
     }),
   );
+  const { person, view, row } = yield* allowed;
+  const opened =
+    to !== "team"
+      ? yield* Effect.as(change, {})
+      : row.teamShared === 1 && (yield* openAlready(orgId, row))
+        ? {}
+        : yield* openFromPage(person, tap, row.recordId, "team", input, change);
+  const seen: AvalonDocSight = {
+    ...(yield* detailOf(orgId, ref, view, person.personId)),
+    ...opened,
+  };
+  return seen;
 }, workFailure);
 
 /** Raising or lowering a doc's label: owner level, or a Files holder on a doc they can see. */
 export const label = Effect.fn("AvalonDocs.label")(
-  function* (
-    people: ReadonlyArray<PersonIdentity>,
-    { orgId, key, sensitive }: AvalonDocLabelInput,
-  ) {
+  function* (people: ReadonlyArray<PersonIdentity>, input: AvalonDocLabelInput, tap = NOT_A_TAP) {
+    const { orgId, key, sensitive } = input;
     const viewer = yield* filesHolder(people, orgId);
     const { person } = viewer;
     const { owner } = yield* AvalonIdentity;
     const view = viewer.teammate ? viewerOfPeople([person.personId]) : AVALON_OWNER_LEVEL;
     const sql = yield* SqlClient.SqlClient;
-    const updated = yield* sql
+    const change = sql
       .withTransaction(
         Effect.gen(function* () {
           yield* filesAtSave(person, owner);
           if (viewer.teammate) yield* Docs.docRow(orgId, { key }, view);
-          return yield* Docs.move(orgId, ownerWriter(person), { key }, { sensitive });
+          const writer = ownerWriter(person);
+          const moved = yield* Docs.move(orgId, writer, { key }, { sensitive });
+          // Lowered by an owner, a priced doc from their own chat opens to its readers too.
+          if (
+            !sensitive &&
+            !viewer.teammate &&
+            (yield* docsKeptByThemselves(orgId, [moved.row.recordId])).size > 0
+          )
+            yield* updateDoc(orgId, writer, key, { team: true });
         }),
       )
       .pipe(workFailure);
-    if (!sensitive && !viewer.teammate)
-      yield* (yield* AvalonDocFiling).clearOwnersLabel(
-        orgId,
-        person.personId,
-        updated.row.recordId,
-      );
-    return yield* detailOf(orgId, { key }, view, person.personId);
+    const row = yield* Docs.docRow(orgId, { key }, view);
+    const opened = sensitive
+      ? yield* Effect.as(change, {})
+      : (yield* openAlready(orgId, row)) &&
+          (yield* docsKeptByThemselves(orgId, [row.recordId])).size === 0
+        ? {}
+        : yield* openFromPage(person, tap, row.recordId, "label", input, change);
+    const seen: AvalonDocSight = {
+      ...(yield* detailOf(orgId, { key }, view, person.personId)),
+      ...opened,
+    };
+    return seen;
   },
   Effect.catchTags({ SqlError: () => unavailable }),
 );
