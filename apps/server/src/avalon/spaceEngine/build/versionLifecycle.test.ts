@@ -102,12 +102,13 @@ roles:
 screens:
   home:
     now: {figures: [received]}
-    do: {buttons: [add orders]}
+    do: {buttons: [add orders, add payments]}
     all: {list: orders, show: [name, total, paid, left]}
 examples:
   - say: Lumen orders signs for 100 and pays 60, then the rest.
     today: 2026-12-22
     me: zoya
+    people: {zoya: sales}
     steps:
       - {add: orders, as: signs, with: {name: Signs, total: 100}}
       - {add: orders, as: menus, with: {name: Menus, total: 50}}
@@ -168,6 +169,7 @@ examples:
   - say: An open order needs an active client.
     today: 2026-12-22
     me: zoya
+    people: {zoya: sales}
     steps:
       - {add: clients, as: lumen, with: {name: Lumen}}
       - {add: orders, as: signs, with: {name: Signs, client: lumen}}
@@ -198,6 +200,7 @@ examples:
   - say: A visit is written down.
     today: 2026-12-22
     me: zoya
+    people: {zoya: desk}
     steps:
       - {add: visits, as: mill, with: {place: Mill, floor: 2}}
       - {expect: {mill.floor: 2}}

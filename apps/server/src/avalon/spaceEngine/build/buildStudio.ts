@@ -38,6 +38,7 @@ import { roleSays } from "./roleWords.ts";
 import { together } from "./together.ts";
 import { defsOf, neededDrafts, readWhole } from "./whole.ts";
 import { capital, manyOf, roleWord } from "./words.ts";
+import { holding } from "../checker/stories.ts";
 import { NO_SPACES, settledAs } from "../settled.ts";
 
 const OWNER_ROLE = "__owner__";
@@ -130,7 +131,7 @@ const rolesForDef = (
     id: role,
     name: roleWord(role),
     says: [...roleSays(c, def.space, role)],
-    samplePersonId: sampleId,
+    samplePersonId: holding(def, role)[0] ?? sampleId,
   }));
   return [ownerRole, ...defined];
 };

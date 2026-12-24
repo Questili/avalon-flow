@@ -27,7 +27,7 @@ client or a task is. If one ever has to, the design has failed.
 | Role            | What its holders see, are shown and may do. Nothing listed means nothing seen.                                                                                                             |
 | `holds`         | The Spaces kept inside this one, as tabs in one place.                                                                                                                                     |
 | Asleep          | Live and checked with the rest, but met by nobody until an owner wants it. It has no records.                                                                                              |
-| Example         | A short story with the answers the owner expects.                                                                                                                                          |
+| Example         | A short story with the answers the owner expects, and who takes each step.                                                                                                                 |
 
 ## Decisions, and why
 
@@ -263,6 +263,23 @@ on the formulas:
   hidden records that hold up visible ones). Any unfollowed combinations or unexamined states make
   the check `unfinished`.
 
+### Whether people can do their job in it
+
+Every rule can hold in a Space nobody can work in. Two parts of the check look at that.
+
+- **An example is held to what it says.** `people` says what each person in it holds and `who` takes a
+  step. `checker/stories.ts` replays the example and asks, before each such step, whether that person's
+  role allows it and whether a page they are drawn has a button for it. Each role that does anything
+  needs one example of its job. Without `who`, a step is an owner's, as every step once was: that is how
+  a Space could pass while nobody but an owner could finish anything in it.
+- **What is only likely to be wrong is told to whoever builds it** (`checker/walk.ts`, `hard` in the
+  report): a step only an owner has, an add nobody may correct, a wait on someone without the step that
+  ends it, a count of more than its reader can act on. Any of these may be meant, so none stops a Space,
+  and no owner is shown them. An example where an `owner` takes the step says that it is meant.
+
+A failing example stops a Space only where the change broke it. What is so in the live version already is
+told as `hard`, so a Space from before `people` still takes an urgent fix.
+
 ### What "passed" means
 
 A check (`checker/full.ts`) ends as `passed`, `failed` or `unfinished`. Limits count situations,
@@ -283,7 +300,9 @@ and memory caps are only hard stops against a hang or runaway memory, and trippi
   whole company to confirm or expand the cut; an unresolved suspect makes the check `unfinished`.
 - Every example passed, every reachable planted mistake was caught (including `done` tested at every
   stage), and SQL matched the in-memory reader on every checked state.
-- Every page the examples lead to could be drawn and sent, for an owner and for each role.
+- Every page the examples lead to could be drawn and sent, for an owner and for each role, as somebody in
+  the examples who has records there.
+- Everyone an example names could take the steps it gives them, and each role that does anything has one.
 
 **`unfinished` is never `passed`, and cannot be published.** Everything left out is listed under
 `unchecked`. A quick check always returns `unfinished`. A new engine fingerprint (`ENGINE_ID`) makes

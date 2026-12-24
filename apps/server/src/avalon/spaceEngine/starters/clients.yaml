@@ -303,6 +303,7 @@ examples:
   - say: You add Orbit Dental, log a call, and ask Zoya for a quote. Orbit can't be closed until that task is finished.
     today: 2026-12-22
     me: rhea
+    people: { rhea: owner }
     steps:
       - { add: clients, as: orbit, with: { name: Orbit Dental } }
       - { add: contacts, as: ana, with: { name: Ana, client: orbit, billing: "yes" } }
@@ -551,3 +552,16 @@ examples:
       - { expect: { lumen.place: Kerala } }
       - { refuse: { edit: tide, with: { place_of_supply: Karnatka } }, because: type }
       - { refuse: { edit: tide, with: { gstin: 29ABCDE } }, because: type }
+  - say: Zoya in sales adds a prospect, its contact and a call. She corrects the phone number, and marks the contact as left. Rhea closes the client and opens it again.
+    today: 2026-12-22
+    me: zoya
+    people: { zoya: sales, rhea: owner }
+    steps:
+      - { add: clients, as: lumen, with: { name: Lumen Grove, prospect: "yes" } }
+      - { edit: lumen, with: { notes: Wants a quote in January } }
+      - { add: contacts, as: ana, with: { name: Ana, client: lumen, phones: ["98450 12345"] } }
+      - { edit: ana, with: { phones: ["98450 54321"] } }
+      - { add: touches, with: { client: lumen, contact: ana, how: call, at: "2026-12-21T10:00" } }
+      - { move: ana, by: leave }
+      - { move: lumen, by: close, who: rhea }
+      - { move: lumen, by: reopen, who: rhea }

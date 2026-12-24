@@ -617,6 +617,7 @@ examples:
   - say: A second travel budget, a budget of nothing, and a money goal without an amount are refused.
     today: 2026-12-22
     me: rhea
+    people: { rhea: owner }
     steps:
       - {
           add: budgets,
@@ -1257,6 +1258,7 @@ examples:
   - say: The 18,000 tax was due two days ago. It stays late, and still to pay, while you work on it and while the accountant has it. Filing it ends that. So does saying a filing doesn't apply to you.
     today: 2026-12-22
     me: rhea
+    people: { rhea: owner }
     steps:
       - {
           add: dates,
@@ -1274,6 +1276,8 @@ examples:
       - { expect: { gst.late: "yes", gst.still_due: 18000, dates_ahead: 1 } }
       - { move: gst, by: hand_over }
       - { expect: { gst.late: "yes", gst.still_due: 18000, dates_ahead: 1 } }
+      - { move: gst, by: file }
+      - { move: gst, by: reopen }
       - { move: gst, by: file }
       - { expect: { gst.late: "no", gst.still_due: 0, dates_ahead: 0, going_out: 0 } }
   - say: On 22 December the last seven days are 15 to 21 December. 14,000 came in, 1,000 went back and 2,000 was spent, so you kept 11,000. Money from the 14th or from today isn't in it. Tax held back, and an advance put on an invoice, bring nothing new.
@@ -1342,3 +1346,23 @@ examples:
       - { expect: { visits.stale: "yes", stale_numbers: 2 } }
       - { move: seats, by: drop }
       - { expect: { seats.stale: "no", stale_numbers: 1 } }
+  - say: Zoya keeps the goals. She sets one, moves its day and marks it reached. Dev keeps the numbers, and records this month's visitors.
+    today: 2026-12-22
+    me: zoya
+    people: { zoya: goals_keeper, dev: numbers_keeper }
+    steps:
+      - {
+          add: goals,
+          as: ten,
+          with:
+            {
+              what: Finish ten projects,
+              counts: projects done,
+              target_number: 10,
+              due: 2027-03-31,
+            },
+        }
+      - { edit: ten, with: { due: 2027-04-30 } }
+      - { move: ten, by: reach }
+      - { add: numbers, as: visitors, with: { name: Visitors }, who: dev }
+      - { add: readings, with: { number: visitors, at: "2026-12-22T00:00", value: 1200 }, who: dev }

@@ -325,6 +325,8 @@ export type Def = {
     say: string;
     today: string;
     me?: string;
+    /** What each of them holds here: a role of this Space, `space/role` of another, or `owner`. */
+    people?: Record<string, string | string[]>;
     company?: Record<string, unknown>;
     steps: Record<string, any>[];
   }[];

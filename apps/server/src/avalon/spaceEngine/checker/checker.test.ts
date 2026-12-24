@@ -16,7 +16,7 @@ import * as FIRST_MONTHS from "../fixtures/firstMonths.ts";
 import { load, PLANTS } from "../plants.ts";
 import { starterSources } from "../starters/starters.ts";
 import { waysOut } from "./wayOut.ts";
-import type { CheckAsk } from "../types.ts";
+import type { CheckAsk, Source } from "../types.ts";
 import { yaml } from "../yaml.ts";
 import { changesBetween } from "./changes.ts";
 import { fullCheck } from "./full.ts";
@@ -147,33 +147,68 @@ const inYaml = (name: string) => ({
   version: 1,
   body: NodeFS.readFileSync(new URL(`../fixtures/${name}.yaml`, import.meta.url), "utf8"),
 });
-const HARD: ReadonlyArray<readonly [string, ReadonlyArray<readonly [string, RegExp]>]> = [
-  [
-    "repairs",
-    [
-      ["kinds.jobs.moves", /"Finish".*front_desk or technician.*\(finish\)/],
-      ["kinds.jobs.waits", /At "In repair" or "Waiting parts", jobs wait on technician/],
-    ],
-  ],
-  [
-    "leave",
-    [
-      ["roles.staff.requests", /staff can add requests and never correct one/],
-      ["roles.manager.requests", /manager can add requests/],
-      ["figures.to_approve", /"To approve" also counts what its reader is never asked/],
-    ],
-  ],
-];
+/** The same Space as written before its examples said who does what. */
+const untold = (source: Source): Source => ({
+  ...source,
+  body: source.body.replace(/^ +people: .*\n/gm, "").replaceAll(/,\s+who: \w+/g, ""),
+});
+const lines = (all: ReadonlyArray<{ readonly at: string; readonly say: string }> = []) =>
+  all.map(({ at, say }) => `${at} ${say}`);
+const inBody = (source: Source, from: string, to: string): Source => {
+  expect(source.body).toContain(from);
+  return { ...source, body: source.body.replace(from, to) };
+};
+const checked = (source: Source, before: ReadonlyArray<Source> = []) => {
+  const { result, problems, hard } = fullCheck({ sources: [source], before, depth: "full" });
+  return { result, hard: lines(hard), stops: problems.map(({ place, say }) => `${place} ${say}`) };
+};
 
 describe("what people would find hard", () => {
-  it.each(HARD)("is told of %s, which passes all the same", (name, hard) => {
-    const ask: CheckAsk = { sources: [inYaml(name)], before: [], depth: "full" };
-    const report = fullCheck(ask);
-    expect(report).toMatchObject({ result: "passed", problems: [] });
-    expect(report.hard?.map((one) => one.at)).toEqual(hard.map(([at]) => `${name}: ${at}`));
-    for (const [at, [, say]] of hard.entries()) expect(report.hard?.[at]?.say).toMatch(say);
-    // Nothing is said of a Space that isn't being changed.
-    expect(fullCheck({ ...ask, before: ask.sources }).hard).toBeUndefined();
+  const repairs = inYaml("repairs");
+  const leave = inYaml("leave");
+  const FINISH = "do: [edit, start, wait_parts]";
+
+  it("stops a Space whose own example has someone take a step they can't", () => {
+    const { result, stops, hard } = checked(repairs);
+    expect(result).toBe("failed");
+    expect(stops).toEqual([
+      expect.stringMatching(
+        /^repairs: roles\.technician\.jobs .*zoya .*"finish" on jobs.*isn't in do/,
+      ),
+    ]);
+    expect(hard).toEqual([
+      expect.stringMatching(/kinds\.jobs\.moves .*"Finish".*front_desk or technician/),
+      expect.stringMatching(/kinds\.jobs\.waits At "In repair" or "Waiting parts", jobs wait on/),
+    ]);
+    const mended = checked(inBody(repairs, FINISH, "do: [edit, start, wait_parts, finish]"));
+    expect(mended).toEqual({ result: "passed", hard: [], stops: [] });
+  });
+
+  it("only tells the builder what may be meant", () => {
+    const { result, hard } = checked(leave);
+    expect(result).toBe("passed");
+    expect(hard).toEqual([
+      expect.stringMatching(/roles\.staff\.requests .*never correct one/),
+      expect.stringMatching(/roles\.manager\.requests .*never correct one/),
+      expect.stringMatching(/figures\.to_approve "To approve" also counts/),
+    ]);
+  });
+
+  it("wants an example of each job, and lets a live Space without them take a fix", () => {
+    const old = untold(repairs);
+    const missing = [
+      expect.stringMatching(/roles\.front_desk No example shows/),
+      expect.stringMatching(/roles\.technician No example shows/),
+    ];
+    expect(checked(old)).toMatchObject({ result: "failed", stops: missing });
+    const fix = inBody(old, FINISH, "do: [edit, start, wait_parts, finish]");
+    expect(checked(fix, [old])).toEqual({ result: "passed", stops: [], hard: missing });
+    // What only this change breaks still stops it.
+    const mended = inBody(repairs, FINISH, "do: [edit, start, wait_parts, finish]");
+    expect(checked(repairs, [mended]).result).toBe("failed");
+    expect(checked(inBody(repairs, "name: Repairs", "name: Repair desk"), [repairs]).result).toBe(
+      "passed",
+    );
   });
 });
 

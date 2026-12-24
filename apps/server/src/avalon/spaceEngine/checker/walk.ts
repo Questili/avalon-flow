@@ -17,6 +17,7 @@ import { heldIn, knownBy, offeredIn, withHeldRoles } from "../roles.ts";
 import { atStage, finishes, nameOf, stageOnly } from "../service/shapes.ts";
 import { figureLabel, labelOf, stageLabel } from "../service/words.ts";
 import { grantsBy } from "../sight.ts";
+import { isOwners, type Taken } from "./stories.ts";
 
 /** A place in a definition, and what is hard for people there. */
 export type Hard = { readonly at: string; readonly say: string };
@@ -27,18 +28,26 @@ const does = (grants: ReadonlyArray<CGrant>, act: string) => grants.some((one) =
 const parts = (node: Node | undefined): ReadonlyArray<Node> =>
   node === undefined ? [] : node.op === "and" ? inside(node).flatMap(parts) : [node];
 
-/** Steps no role may take, on records their holders open. */
-function onlyOwners(c: C, def: Def, roles: ReadonlyArray<Role>, kind: string): ReadonlyArray<Hard> {
+/** Steps no role may take, on records their holders open, that no example gives an owner. */
+function onlyOwners(
+  c: C,
+  def: Def,
+  roles: ReadonlyArray<Role>,
+  kind: string,
+  taken: ReadonlyArray<Taken>,
+): ReadonlyArray<Hard> {
   const moves = Object.entries(c.kinds[kind]!.d.moves ?? {});
   const open = roles.filter(({ on }) => on(kind).length > 0);
-  const left = moves.filter(([move]) => !open.some(({ on }) => does(on(kind), move)));
+  const left = moves.filter(
+    ([move]) => !isOwners(taken, kind, move) && !open.some(({ on }) => does(on(kind), move)),
+  );
   if (open.length === 0 || left.length === 0) return [];
   const steps = left.map(([move, one]) => quoted(labelOf(move, one as object)));
   const names = left.map(([move]) => move).join(", ");
   return [
     {
       at: `kinds.${kind}.moves`,
-      say: `Only an owner can take these steps on ${manyOf(def, kind)}: ${listed(steps)}. If that is part of the job of ${either(open.map((one) => one.role))}, add it to their do (${names}).`,
+      say: `Only an owner can take these steps on ${manyOf(def, kind)}: ${listed(steps)}. If that is part of the job of ${either(open.map((one) => one.role))}, add it to their do (${names}). If an owner does it, have an example say so: people: {<name>: owner}.`,
     },
   ];
 }
@@ -161,7 +170,11 @@ function miscounted(c: C, def: Def): ReadonlyArray<Hard> {
 }
 
 /** What is hard for the people of one Space, by its own roles. */
-export function walked(company: C, def: Def): ReadonlyArray<Hard> {
+export function walked(
+  company: C,
+  def: Def,
+  taken: ReadonlyArray<Taken> = [],
+): ReadonlyArray<Hard> {
   const c = withHeldRoles(company);
   const roles = offeredIn(def).map((role): Role => {
     const held = [role, ...alsoIn(def, role)].map((one) => heldIn(def.space, one));
@@ -170,7 +183,7 @@ export function walked(company: C, def: Def): ReadonlyArray<Hard> {
   const kinds = Object.keys(def.kinds ?? {}).filter((kind) => c.kinds[kind]?.part === undefined);
   return [
     ...kinds.flatMap((kind) => [
-      ...onlyOwners(c, def, roles, kind),
+      ...onlyOwners(c, def, roles, kind, taken),
       ...uncorrected(c, def, roles, kind),
       ...unanswered(c, def, roles, kind),
     ]),

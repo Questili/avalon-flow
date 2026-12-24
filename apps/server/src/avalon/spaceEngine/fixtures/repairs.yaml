@@ -107,7 +107,8 @@ screens:
 examples:
   - say: Three phones come in. One is late, one is waiting for parts, one is collected and paid.
     today: 2026-12-22
-    me: ravi
+    me: maya
+    people: { maya: front_desk, ravi: technician, zoya: technician }
     steps:
       - { add: customers, as: asha, with: { name: Asha Rao, phone: "9845012345" } }
       - { add: customers, as: ben, with: { name: Ben Cole, phone: "9845054321" } }
@@ -146,12 +147,12 @@ examples:
               iphone.done: false,
             },
         }
-      - { move: pixel, by: start, with: { technician: ravi } }
+      - { move: pixel, by: start, with: { technician: ravi }, who: ravi }
       - { expect: { pixel.done: false } }
-      - { move: pixel, by: wait_parts }
+      - { move: pixel, by: wait_parts, who: ravi }
       - { expect: { pixel.done: false, open_jobs: 3 } }
-      - { move: galaxy, by: start, with: { technician: zoya } }
-      - { move: galaxy, by: finish, with: { quote: 3500 } }
+      - { move: galaxy, by: start, with: { technician: zoya }, who: zoya }
+      - { move: galaxy, by: finish, with: { quote: 3500 }, who: zoya }
       - { expect: { galaxy.balance: 3500, galaxy.done: false, open_jobs: 2, ready_jobs: 1 } }
       - { move: galaxy, by: collect }
       - { expect: { galaxy.done: true, ready_jobs: 0 } }

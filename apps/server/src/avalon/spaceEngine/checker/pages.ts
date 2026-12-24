@@ -12,6 +12,7 @@ import { heldIn, offeredIn } from "../roles.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { drawPage } from "../service/pageBuilder.ts";
 import type { Source, Who } from "../types.ts";
+import { holding } from "./stories.ts";
 
 const ORG = "check";
 /** Records of one kind whose own page is drawn. */
@@ -43,7 +44,8 @@ const holderOf = (
   screens: ReadonlyArray<string>,
 ): Who => {
   const roles = [role, ...alsoIn(def, role)].map((one) => heldIn(def.space, one));
-  return people
+  const said = holding(def, role);
+  return (said.length > 0 ? said : people)
     .map((id): Who => ({ id, owner: false, roles }))
     .map((who) => ({ who, rows: rowsIn(draw, who, screens) }))
     .reduce((best, one) => (one.rows > best.rows ? one : best)).who;

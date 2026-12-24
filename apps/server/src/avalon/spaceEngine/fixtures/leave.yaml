@@ -71,6 +71,7 @@ examples:
   - say: Zoya has 20 days and takes a week. Arjun's request is refused, and nobody approves their own.
     today: 2026-12-22
     me: maya
+    people: { maya: manager, zoya: staff, arjun: staff }
     company: { days_off: [sat, sun], holidays: [] }
     steps:
       - { add: allowances, as: zoya_days, with: { person: zoya, days: 20 } }
@@ -87,6 +88,7 @@ examples:
               starts: 2026-12-28,
               ends: 2027-01-01,
             },
+          who: zoya,
         }
       - {
           expect:
@@ -111,6 +113,7 @@ examples:
               starts: 2026-12-21,
               ends: 2026-12-22,
             },
+          who: arjun,
         }
       - { expect: { flu.days_off: 0 } }
       - { move: flu, by: refuse, with: { note: Please send a note first } }
@@ -155,8 +158,9 @@ examples:
               starts: 2027-01-11,
               ends: 2027-01-12,
             },
+          who: arjun,
         }
-      - { move: asks, by: cancel }
+      - { move: asks, by: cancel, who: arjun }
       - { expect: { asks.done: true } }
   - say: "Settles figures.leave__to_approve"
     today: 2026-12-22

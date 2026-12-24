@@ -1,4 +1,6 @@
 // full.ts: every part of a check, one after another, in one report. It runs in the checker's own process.
+import { AVALON_DEFAULT_HOME_CURRENCY as HOME } from "@t3tools/contracts";
+
 import { playExamples } from "../examples.ts";
 import type { CheckAsk, CheckReport } from "../types.ts";
 import { behaviourOf, joinedKey } from "./behaviour.ts";
@@ -9,6 +11,7 @@ import { ofThisSearch, SEARCH_ID, type Pass } from "./passes.ts";
 import { MOST_LINES, type Step } from "./protocol.ts";
 import { readCompany, type Read } from "./read.ts";
 import { inOrder, narrowed, search } from "./search.ts";
+import { asTold, leansOn } from "./stories.ts";
 import { touchedBy, type Touched } from "./touched.ts";
 import { walked, type Hard } from "./walk.ts";
 
@@ -176,7 +179,22 @@ export function checkOnce(
   const isChanged = ({ space, body }: (typeof sources)[number]) =>
     !before.some((one) => one.space === space && one.body === body);
   const changed = new Set(sources.filter(isChanged).map((one) => one.space));
-  for (const def of [defs].flat()) if (changed.has(def.space)) hard.push(...walked(c, def));
+  for (const def of [defs].flat()) {
+    if (!changed.has(def.space) && !leansOn(def, changed)) continue;
+    const { taken, broken } = asTold(c, sources, def, HOME);
+    const was = live && [live.defs].flat().find((one) => one.space === def.space);
+    const had =
+      was === undefined || broken.length === 0
+        ? []
+        : asTold(live!.c, inOrder(ask.before), was, HOME).broken;
+    for (const { at, say, same } of broken) {
+      const line = { at: `${def.space}: ${at}`, say };
+      // What is live already must still take an urgent change, so only what this one breaks stops it.
+      if (had.some((one) => one.same === same)) hard.push(line);
+      else add(line.at, say);
+    }
+    if (changed.has(def.space)) hard.push(...walked(c, def, taken));
+  }
   notices.push(CANNOT_KNOW);
   done = of;
   const whole = report();

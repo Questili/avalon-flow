@@ -40,7 +40,7 @@ figures:
 roles:
   team:
     items: {see: all}
-    loans: {see: "holder = me", do: [add, give_back]}
+    loans: {see: "holder = me", do: [add, edit, give_back]}
 screens:
   home:
     now: {figures: [late, lent_now]}
@@ -50,8 +50,9 @@ examples:
   - say: We own two cameras and Zoya has both. One is late, one is due today, and nobody can borrow a third.
     today: 2026-12-22
     me: zoya
+    people: {zoya: team, rhea: owner}
     steps:
-      - {add: items, as: camera, with: {name: Camera, owned: 2}}
+      - {add: items, as: camera, with: {name: Camera, owned: 2}, who: rhea}
       - {add: loans, as: shoot, with: {what_for: Spring shoot, item: camera, back_by: 2026-12-20}}
       - {add: loans, as: trip, with: {what_for: Day trip, item: camera, back_by: 2026-12-22}}
       - {expect: {camera.free: 0, shoot.late: "yes", trip.late: "no", shoot.done: false, late: 1, lent_now: 2}}
@@ -190,6 +191,8 @@ Examples (space_check fails any rule, value or stage no example settles, and ret
     {together: [{add: ...}, {add: ...}]}, {day: 2026-12-25},
     {expect: {a.val: 10, a.done: false, paid: 500, "paid in 2026-12": 500}},
     {refuse: {add: k, with: {...}}, because: rule_name} # or the stage of an unnamed always, only_if, unique, apart, closed, locked, needs, from, type
+  people: {ravi: technician, zoya: [sales, clients/sales], rhea: owner} # on an example: what each holds
+  who: ravi # on a step: who takes it, else me. Each role that does anything needs an example of its whole job, taken by someone with only that role; a step they can't take fails the check
   Cover: every value and figure (an "on" money figure both bare AND "in YYYY-MM"; several currencies as "47200 + 200 USD"),
     record.done at every stage, 1 refusal per rule, only_if, unique and apart, and just inside and outside each test.
 

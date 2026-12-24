@@ -50,6 +50,7 @@ export const peopleIn = (def: Def, c: C): ReadonlyArray<string> => {
   };
   for (const example of def.examples ?? []) {
     add(example.me);
+    for (const id of Object.keys(example.people ?? {})) add(id);
     const kinds = new Map<string, string>();
     for (const step of example.steps.flatMap(stepsIn)) {
       const kind = String(
@@ -78,7 +79,7 @@ export const playInto = Effect.fn("SpaceBuild.play")(function* (
     onDay?.(example.today);
     const ids = new Map<string, string>();
     const kinds = new Map<string, string>();
-    const who: Who = { id: example.me ?? "owner", owner: true, roles: [] };
+    const teller: Who = { id: example.me ?? "owner", owner: true, roles: [] };
     for (const [at, whole] of example.steps.entries()) {
       if (whole.day !== undefined) {
         onDay?.(String(whole.day));
@@ -103,6 +104,7 @@ export const playInto = Effect.fn("SpaceBuild.play")(function* (
       });
       if (!commands.length) continue;
       const known = new Set(ids.values());
+      const who = typeof whole.who === "string" ? { ...teller, id: whole.who } : teller;
       const done = yield* store.act(orgId, who, {
         requestId: `example-${story}-${at}`,
         via: "example",

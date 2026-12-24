@@ -663,3 +663,23 @@ examples:
           expect:
             { spec.web_links: ["https://avalonflow.app/specs", "https://avalonflow.app/brief"] },
         }
+  - say: Zoya adds a task to her project and finishes it. Dev in sales adds one for a client and hands it to Zoya. Meera takes one out of the project.
+    today: 2026-12-22
+    me: rhea
+    people:
+      {
+        zoya: [team, projects/team],
+        dev: [sales, clients/sales],
+        meera: [takes_tasks_out, team, projects/team],
+      }
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: projects, as: site, with: { name: Website, people: [zoya, meera] } }
+      - { add: tasks, as: copy, with: { what: Write the copy, project: site }, who: zoya }
+      - { edit: copy, with: { due: 2026-12-24 }, who: zoya }
+      - { move: copy, by: start, who: zoya }
+      - { move: copy, by: finish, who: zoya }
+      - { add: tasks, as: quote, with: { what: Send the quote, client: orbit }, who: dev }
+      - { edit: quote, with: { owner: zoya }, who: dev }
+      - { add: tasks, as: photos, with: { what: Pick the photos, project: site }, who: meera }
+      - { move: photos, by: take_out, who: meera }

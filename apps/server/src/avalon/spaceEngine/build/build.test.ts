@@ -137,6 +137,7 @@ examples:
   - say: Zoya visits Lumen for three hours.
     today: 2026-12-22
     me: zoya
+    people: {zoya: [sales, clients/sales]}
     steps:
       - {add: clients, as: lumen, with: {name: Lumen}}
       - {add: visits, as: v, with: {why: Measure the shop, client: lumen, day: 2026-12-22}}
@@ -155,6 +156,7 @@ const story = (waits: boolean, given: Record<string, string> = {}) => [
     say: "Zoya visits Lumen for three hours.",
     today: "2026-12-22",
     me: "zoya",
+    people: { zoya: ["sales", "clients/sales"] },
     steps: [
       { add: "clients", as: "lumen", with: { name: "Lumen" } },
       {
@@ -460,7 +462,7 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
       set: {
         "kinds.visits.fields.client.to": offered("kinds.visits.fields.client"),
         "figures.hours_spent": `sum(visits.${offered("figures.hours_spent")} where stage = 'done')`,
-        "roles.sales.visits.do": ["add", "edit", offered("roles.sales.visits.do")],
+        "roles.sales.visits.do": ["add", "wait", offered("roles.sales.visits.do")],
       },
     });
     assert.isTrue(fixed.json.ok, fixed.text);
@@ -468,6 +470,21 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     assert.include(unchecked.text, "space_check");
     const check = yield* call("space_check", { space: "visits" });
     assert.strictEqual(check.json.result, "passed", check.text);
+    // It could go live, but whoever builds it hears first what people would be stuck on.
+    assert.deepStrictEqual(
+      check.json.hard.map((one: { at: string }) => one.at),
+      ["visits: roles.sales.visits"],
+    );
+    assert.match(check.json.next, /hard.*space_draft/);
+    const eased = yield* call("space_draft", {
+      space: "visits",
+      rev: fixed.json.rev,
+      set: { "roles.sales.visits.do": ["add", "edit", "wait", "finish"] },
+    });
+    assert.isTrue(eased.json.ok, eased.text);
+    const mended = yield* call("space_check", { space: "visits" });
+    assert.isUndefined(mended.json.hard, mended.text);
+    assert.strictEqual(mended.json.next, "Run space_publish_ask next.");
     const asked = yield* call("space_publish_ask", { space: "visits", more: false });
     assert.isTrue(asked.json.asked, asked.text);
     // Nobody holds a role in it yet, so what a role may do is news to nobody.
@@ -544,7 +561,11 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     // A step can't go while records may be in it: the checker stops it before anyone is asked.
     const dropped = yield* call("space_draft", {
       space: "visits",
-      set: { "kinds.visits.moves.finish.from": ["planned"], examples: story(false) },
+      set: {
+        "kinds.visits.moves.finish.from": ["planned"],
+        "roles.sales.visits.do": ["add", "edit", "finish"],
+        examples: story(false),
+      },
       clear: ["kinds.visits.stages.waiting", "kinds.visits.moves.wait"],
     });
     assert.isTrue(dropped.json.ok, dropped.text);
@@ -559,6 +580,7 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
       space: "visits",
       set: {
         "roles.sales.visits.see": "all",
+        "roles.sales.visits.do": ["add", "edit", "wait", "finish"],
         "kinds.visits.stages": { planned: {}, waiting: {}, done: { locks: true } },
         "kinds.visits.moves.wait": { from: ["planned"], to: "waiting" },
         "kinds.visits.moves.finish.from": ["planned", "waiting"],
