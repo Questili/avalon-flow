@@ -17,6 +17,8 @@ import { readable } from "../service/words.ts";
 import { starterSources } from "../starters/starters.ts";
 import { makeSqlSpaceStore } from "../store/SqlSpaceStore.ts";
 import type { CheckAsk, SpaceStore } from "../types.ts";
+import { pinnedInCompany, stageIsDone } from "./inspect.ts";
+import { numbersOfKind } from "./numbers.ts";
 import { isLooksOnly, rewriteSpaceBody } from "./rewrite.ts";
 
 const ORG = "org_adjust";
@@ -388,10 +390,18 @@ it.effect(
       assert.isDefined(last);
       assert.strictEqual(last!._tag, "finished");
       if (last!._tag === "finished") {
-        // Updating max_seats from 30 -> 50 means the example testing seats: 31 now fails unless updated or tested;
-        // verify that changing a stage + choice alone passes cleanly below!
-        assert.isTrue(last.report.result === "failed" || last.report.result === "passed");
+        // Its story of 31 seats being refused isn't true at 50, so the owner reads that it goes.
+        assert.strictEqual(last.report.result, "passed", JSON.stringify(last.report));
+        const { card } = yield* build.askToPublish(OWNER, "pipeline");
+        assert.include(card.lines, "Changes “At most 30 seats per deal.” from 30 to 50.");
+        assert.isTrue(card.lines.some((line) => line.startsWith("No longer holds: “A deal moves")));
       }
+
+      // Once an agent edits it, its author has to show what it means, as for any other draft.
+      const { rev } = applied.draft;
+      yield* build.patch(OWNER, { space: "pipeline", rev, set: { icon: "target" } });
+      const again = (yield* Stream.runCollect(build.check(OWNER, "pipeline"))).at(-1);
+      assert.strictEqual(again?._tag === "finished" && again.report.result, "failed");
 
       // Now test add stage + remove choice (without invalidating the 31-seat example) -> must PASS fullCheck!
       const cleanPatch = {
@@ -1006,6 +1016,34 @@ it("changes one language's words, keeps what a story expects, and leaves fixed c
 
   const fixed = rewrite({ choices: [{ field: "open_to_all", options: ["yes"] }] });
   assert.include(fixed.problems[0]?.say, "yes/no option");
+});
+
+it("every step and number Settings offers on what ships leaves all of it true", () => {
+  const sources = starterSources();
+  const { c } = compileSources(sources);
+  const tried = (space: string, patch: AvalonEngineAdjustKindPatch) => {
+    const { body } = sources.find((one) => one.space === space)!;
+    const next = rewriteSpaceBody({ sources, companyC: c, space, body, patch: { kinds: [patch] } });
+    const what = `${space} ${JSON.stringify(patch)}`;
+    if (next.problems.length > 0) assert.include(next.problems[0]!.say, "is an end or locks", what);
+    else assert.deepStrictEqual(playExamples(next.c!), [], what);
+    return next;
+  };
+  for (const { name: kind, space, stages, d } of Object.values(c.kinds)) {
+    const now: Array<{ id?: string; label: string }> = stages.map((id) => ({ id, label: id }));
+    if (now.length > 1)
+      for (const at of [0, 1, now.length]) {
+        const { c: after } = tried(space, {
+          kind,
+          stages: now.toSpliced(at, 0, { label: "Paused" }),
+        });
+        if (after === undefined) continue;
+        assert.isFalse(at < 2 && stageIsDone(after, after.kinds[kind]!, "paused"), kind);
+        assert.isUndefined(pinnedInCompany(after, space).stages.get(`${kind}:paused`));
+      }
+    for (const { id, value } of numbersOfKind(d, c.kinds[kind]!))
+      tried(space, { kind, numbers: [{ id, value: value + 1 }] });
+  }
 });
 
 it("taking any open step out of the shipped Deals leaves its examples true", () => {

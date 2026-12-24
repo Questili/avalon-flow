@@ -171,10 +171,11 @@ const plainChanges = (
   beforeDef: Def,
   afterDef: Def,
   naming: Naming,
+  typed?: ReadonlyArray<string>,
 ): ReadonlyArray<string> => [
   ...new Set([
-    ...cardLines({ before, after, look: [], held, naming }).lines,
-    ...structuralDiff(beforeDef, afterDef),
+    ...cardLines({ before, after, look: [], held, naming, typed }).lines,
+    ...(typed === undefined ? structuralDiff(beforeDef, afterDef) : []),
   ]),
 ];
 
@@ -514,6 +515,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
           liveDef,
           whole.def,
           naming,
+          draft.typed,
         );
 
       if (prevBody !== undefined && prevBody !== draft.body) {

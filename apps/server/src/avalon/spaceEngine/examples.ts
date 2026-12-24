@@ -300,6 +300,11 @@ function playOne(c: C, ex: Example, story: string, seen?: Seen): string[] {
 /** Everything in the definition's stories that didn't come out as written. */
 export const playExamples = (c: C, def: Def = c.def, seen?: Seen): string[] =>
   storiesOf(def).flatMap(({ ex, called }) => playOne(c, ex, called, seen));
+/** Which of a Space's own stories, by their place in it, don't come out as written. */
+export const brokenStories = (c: C, space: string): ReadonlyArray<number> =>
+  storiesOf(c.def)
+    .filter((one) => one.space === undefined || one.space === space)
+    .flatMap(({ ex, called }, at) => (playOne(c, ex, called).length > 0 ? [at] : []));
 /** Each story by its number. Read together, every Space's own begin again at 1, and say whose they are. */
 const storiesOf = (def: Def) => {
   const all = def.examples ?? [];
@@ -310,6 +315,6 @@ const storiesOf = (def: Def) => {
     const space = joined ? spaceOf(ex) : undefined;
     const n = (count.get(space) ?? 0) + 1;
     count.set(space, n);
-    return { ex, called: space === undefined ? `${n}` : `${n} of ${space}` };
+    return { ex, space, called: space === undefined ? `${n}` : `${n} of ${space}` };
   });
 };

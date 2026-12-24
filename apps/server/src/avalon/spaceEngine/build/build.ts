@@ -154,6 +154,8 @@ type DraftSave = {
   readonly back?: number;
   /** Set only by Settings when records need to move out of removed steps or choices. */
   readonly adjust?: AdjustPlan;
+  /** Set only by Settings: its lines on what the owner changed. */
+  readonly typed?: ReadonlyArray<string>;
   /** Set only for what a ready-made Space stands on. */
   readonly brought?: true;
 };
@@ -410,6 +412,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         keepBoth: [...new Set([...(was?.keepBoth ?? []), ...(input.keepBoth ?? [])])],
         ...(input.back === undefined ? {} : { back: input.back }),
         ...(input.adjust === undefined ? {} : { adjust: input.adjust }),
+        ...(input.typed === undefined ? {} : { typed: input.typed }),
         ...(input.brought === undefined ? {} : { brought: input.brought }),
       };
       if (yield* drafts.save(draft, was)) return yield* stateOf(draft);
@@ -636,6 +639,9 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
                       ? state.against
                       : before.sources,
                 depth: "full",
+                ...(state.draft.typed === undefined || state.beside.length > 0
+                  ? {}
+                  : { byHand: true }),
               },
               asker.orgId,
             )
@@ -823,6 +829,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const { lines, brief } = cardLines({
       before: sideOf(before, awakeSources(company)),
       after: sideOf(c, awake),
+      typed: draft.typed,
       stops: stoppedBy(before, c, yield* deps.watches?.(asker.orgId) ?? Effect.succeed([])),
       lostViews: lostViews(before, c, yield* deps.views?.(asker.orgId) ?? Effect.succeed([])),
       numbers: new Map(numbers),
