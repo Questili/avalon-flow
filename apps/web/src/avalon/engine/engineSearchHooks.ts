@@ -14,7 +14,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { avalonHookApp } from "../avalonHookApp";
 import { avalonSchedule, type AvalonWorkTarget } from "../useAvalonWork";
 
-export const avalonEngineSearchClient = makeAvalonEngineSearchClient(avalonHookApp.runtime);
+const avalonEngineSearchClient = makeAvalonEngineSearchClient(avalonHookApp.runtime);
 
 export interface AvalonEngineQuickAddRequest {
   readonly target: AvalonWorkTarget;
