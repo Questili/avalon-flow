@@ -241,7 +241,6 @@ export const AVALON_SEARCH = {
     detail: "Tasks, clients, contacts, projects, docs and money, by any words in them.",
   },
   failed: "Couldn't search",
-  includeClosed: "Include closed and archived",
   narrow: (count: number) => `These are the best ${count}. Add a word to narrow.`,
 } as const;
 
@@ -1316,7 +1315,6 @@ export function avalonSearchHit(
 
 export interface AvalonSearchState {
   readonly text: string;
-  readonly closed: boolean;
   /** Null before anything was asked. */
   readonly hits: ReadonlyArray<AvalonSearchHit> | null;
   /** Chat messages, from a search that asks for them and a host that finds them. */
@@ -1330,7 +1328,6 @@ export interface AvalonSearchState {
 
 export const AVALON_SEARCH_INITIAL: AvalonSearchState = {
   text: "",
-  closed: false,
   hits: null,
   messages: [],
   answered: "",
@@ -1470,7 +1467,6 @@ export const avalonSearchNothing = (text: string, scope: AvalonViewerScope = AVA
 export function createAvalonSearch(options: {
   readonly read: (input: {
     readonly text: string;
-    readonly closed: boolean;
     readonly limit: number;
   }) => Promise<AtomCommandResult<AvalonSearchResult, unknown>>;
   readonly onChange: (state: AvalonSearchState) => void;
@@ -1487,7 +1483,7 @@ export function createAvalonSearch(options: {
   const ask = async () => {
     const mine = ++generation;
     const text = state.text.trim().slice(0, AVALON_SEARCH_MAX);
-    const result = await options.read({ text, closed: state.closed, limit: AVALON_SEARCH_LIMIT });
+    const result = await options.read({ text, limit: AVALON_SEARCH_LIMIT });
     if (mine !== generation) return;
     if (AsyncResult.isSuccess(result))
       set({
@@ -1524,11 +1520,6 @@ export function createAvalonSearch(options: {
       if (text === state.text) return;
       set({ text });
       queue(AVALON_TYPING_PAUSE_MS);
-    },
-    setClosed: (closed: boolean) => {
-      if (closed === state.closed) return;
-      set({ closed });
-      queue(0);
     },
     retry: () => queue(0),
     // Back must re-read under current permissions, even when that next read fails.

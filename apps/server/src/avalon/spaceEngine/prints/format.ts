@@ -13,12 +13,12 @@ export const formatIsoDay = (day: string, locale: string): string => {
   return formatAvalonWhen(ms, "dateYear", { zone: "UTC", locale });
 };
 
+/** A record keeps the company's own clock time, with no zone; only a moment that names one is turned. */
 const formatDateTime = (value: string, locale: string, zone: string): string => {
-  const parsed = Date.parse(
-    value.endsWith("Z") || /[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`,
-  );
+  const isMoment = value.endsWith("Z") || /[+-]\d\d:\d\d$/.test(value);
+  const parsed = Date.parse(isMoment ? value : `${value}Z`);
   if (Number.isNaN(parsed)) return value;
-  return formatAvalonWhen(parsed, "dateTimeYear", { zone, locale });
+  return formatAvalonWhen(parsed, "dateTimeYear", { zone: isMoment ? zone : "UTC", locale });
 };
 
 const formatNumber = (value: number, type: Extract<T, { t: "num" }>, locale: string): string => {

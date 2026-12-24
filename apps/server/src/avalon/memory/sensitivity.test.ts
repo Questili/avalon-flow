@@ -33,7 +33,6 @@ import {
   reaching,
   shareable,
   storedLabels,
-  suggest,
   visibility,
 } from "./sensitivity.ts";
 
@@ -66,11 +65,7 @@ it.effect("only a stored authorisation of the exact words lets the team know an 
     const shared = item("shared", "Invented status.\n", false);
     yield* authorise(orgId, "shared", fingerprint(shared), "owner_setting");
     // A file that says "not sensitive", the nightly pass, or a lead's word: none is enough.
-    yield* classify(
-      orgId,
-      new Map([["nightly", { sensitive: false, content: fingerprint(item("nightly", "x")) }]]),
-    );
-    yield* suggest(orgId, "hinted", fingerprint(item("hinted", "Invented hint.\n", false)));
+    yield* classify(orgId, new Map([["nightly", false]]));
     // Review of 17822434f4: a grant an earlier build's chat stored is not one this build honours.
     const labelled = item("labelled", "Invented chat grant.\n", false);
     const sql = yield* SqlClient.SqlClient;
@@ -115,13 +110,9 @@ it.effect("only a stored authorisation of the exact words lets the team know an 
         saidLabels,
       ),
     );
-    assert.strictEqual(visibility(item("nightly", "x"), labels), "suggested");
-    assert.strictEqual(visibility(item("hinted", "Invented hint.\n", false), labels), "suggested");
-    // A suggestion is of particular words: other words aren't suggested.
-    assert.strictEqual(
-      visibility(item("hinted", "Invented other.\n", false), labels),
-      "only_owner",
-    );
+    // The nightly pass's look, or a file's say-so, lets the team know nothing.
+    assert.strictEqual(visibility(item("nightly", "x"), labels), "only_owner");
+    assert.strictEqual(visibility(item("hinted", "Invented hint.\n", false), labels), "only_owner");
     yield* hold(orgId, "shared");
     assert.isFalse(reaches("shared", shared, yield* storedLabels(orgId)));
   }).pipe(Effect.provide(layer)),
@@ -182,47 +173,6 @@ it("a shared turn is given a fixed projection, and every head field is accounted
   );
 });
 
-it.effect("a suggestion is of the latest words, and an owner's word ends it", () =>
-  Effect.gen(function* () {
-    yield* org;
-    const first = item("first", "Invented one.\n", false);
-    const second = item("second", "Invented two.\n", false);
-    yield* suggest(orgId, "first", fingerprint(first));
-    yield* suggest(orgId, "first", fingerprint(first));
-    yield* suggest(orgId, "second", fingerprint(second));
-    const before = yield* storedLabels(orgId);
-    assert.strictEqual(before.suggested.get("first"), fingerprint(first));
-    assert.strictEqual(before.suggested.get("second"), fingerprint(second));
-    yield* authorise(orgId, "first", fingerprint(first), "owner_confirmed");
-    yield* authorise(orgId, "second", fingerprint(second), "owner_confirmed");
-    const reworded = fingerprint({ ...first, body: "Invented reworded.\n" });
-    yield* suggest(orgId, "first", reworded);
-    const after = yield* storedLabels(orgId);
-    assert.deepStrictEqual([...after.suggested], [["first", reworded]]);
-    // What the team already knows needs no suggestion.
-    yield* suggest(orgId, "second", fingerprint(second));
-    assert.isFalse((yield* storedLabels(orgId)).suggested.has("second"));
-  }).pipe(Effect.provide(layer)),
-);
-
-// Review of 69b673e063: a grant of a kind no longer honoured still kept the owner from being asked.
-it.effect("a grant this build doesn't honour never stands in for asking the owner", () =>
-  Effect.gen(function* () {
-    yield* org;
-    const sql = yield* SqlClient.SqlClient;
-    const legacy = item("legacy", "Invented legacy grant.\n", false);
-    const unkinded = item("unkinded", "Invented grant of no kind.\n", false);
-    yield* sql`INSERT INTO avalon_memory_labels (org_id, item_id, shared_content, shared_how, shared_at)
-      VALUES (${orgId}, 'legacy', ${fingerprint(legacy)}, 'owner_label', 1),
-        (${orgId}, 'unkinded', ${fingerprint(unkinded)}, NULL, 1)`;
-    yield* suggest(orgId, "legacy", fingerprint(legacy));
-    yield* suggest(orgId, "unkinded", fingerprint(unkinded));
-    const labels = yield* storedLabels(orgId);
-    assert.strictEqual(visibility(legacy, labels), "suggested");
-    assert.strictEqual(visibility(unkinded, labels), "suggested");
-  }).pipe(Effect.provide(layer)),
-);
-
 it.each([
   ["Client pays fifty thousand dollars", true],
   ["Client rate: CAD 500", true],
@@ -263,12 +213,17 @@ it("only the owner's own write, the Memory screen and a teammate's words let the
     .toSorted();
   assert.deepStrictEqual(sites, [
     ["avalon/lead/LeadMemory.ts", 'owner !== undefined ? "owner_message" : "teammate"'],
-    ["avalon/memory/MemoryChanges.ts", '"owner_confirmed"'],
     ["avalon/memory/MemoryChanges.ts", '"owner_setting"'],
   ]);
-  // Exactly the kinds those calls store are honoured; a new one is a change to this list.
+  // Exactly the kinds those calls store are honoured, and the yes Memory asked for until
+  // December 2026; a new one is a change to this list.
   assert.sameMembers(
     [...SHARING_KINDS],
-    sites.flatMap(([, how]) => how!.match(/"\w+"/g)!.map((kind) => JSON.parse(kind) as string)),
+    [
+      "owner_confirmed",
+      ...sites.flatMap(([, how]) =>
+        how!.match(/"\w+"/g)!.map((kind) => JSON.parse(kind) as string),
+      ),
+    ],
   );
 });

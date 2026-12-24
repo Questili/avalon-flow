@@ -10,6 +10,7 @@ import { MOST_LINES, type Step } from "./protocol.ts";
 import { readCompany, type Read } from "./read.ts";
 import { inOrder, narrowed, search } from "./search.ts";
 import { touchedBy, type Touched } from "./touched.ts";
+import { unlockedMoney } from "./unlocked.ts";
 
 type Line = CheckReport["problems"][number];
 
@@ -128,6 +129,7 @@ export function checkOnce(
   if (!c.def.examples?.length)
     add("examples", "There are no examples. Add at least one an owner can agree with.");
 
+  for (const { at, say } of unlockedMoney(c, live?.c, ask.written)) add(at, say);
   if (before.length && !live)
     stopped(
       "The version that is live now can't be read by this engine, so the two were not compared.",

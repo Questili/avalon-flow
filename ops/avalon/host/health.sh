@@ -57,6 +57,9 @@ owner_paired() {
   );" 2>/dev/null
 }
 
+# A database from before the move under a build that shows only Spaces, as after restoring one.
+lists_unseen() { shows_spaces "$CURRENT" && [ "$(lists)" = waiting ]; }
+
 health_main() {
   set -uo pipefail
   local json=no separator='{' failed=0 url sha want got version good age newest file modified free
@@ -114,6 +117,9 @@ health_main() {
     local heads=""
     if [[ "$got" =~ ^[0-9]+" "[0-9]+$ ]]; then heads="${got% *}/K${got#* }"; fi
     report migrations false "cannot confirm both migration heads; check avalon-server logs before updating" "$heads"
+  fi
+  if lists_unseen; then
+    report lists false "still where they were before Spaces, so nobody sees them; run update.sh <commit> --rehearse"
   fi
   version="$(fence_version "$FENCE_MARKER")"
   if [ ! -e "$FENCE_MARKER" ] && [ ! -d "$AGENT_OPT_DIR" ]; then

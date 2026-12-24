@@ -1,3 +1,4 @@
+import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
 import { avalonUndoLeft } from "@t3tools/client-runtime/avalon/engine/copy";
 import { makeAvalonBarOrder } from "@t3tools/client-runtime/avalon/engine/barOrder";
 import { makeAvalonEngineHooks } from "@t3tools/client-runtime/avalon/engine/hooks";
@@ -25,7 +26,11 @@ import {
   avalonFilesReleaseUploads,
   avalonFilesUploadDrafts,
 } from "../state/useAvalonFiles";
-import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../state/useAvalonWork";
+import {
+  avalonSchedule,
+  useAvalonWorkDirectory,
+  type AvalonWorkTarget,
+} from "../state/useAvalonWork";
 import type { EngineFileChoices, EngineFileUpload } from "./EngineFileField";
 import type { EngineChoices } from "./EngineFormFields";
 import { engineEditBack, engineMoveBack, type EngineBefore } from "./engineUndo";
@@ -183,13 +188,22 @@ export const avalonEngineDoneAtom = Atom.make<
     })
   | null
 >(null).pipe(Atom.keepAlive);
+let forget = () => {};
 /** Says what was just done, and offers the way back when there is one. */
 export const sayAvalonEngineDone = (
   target: AvalonWorkTarget,
   text: string,
   back: (() => void) | null,
   added?: Omit<AvalonLanded, "at">,
-) => registry.set(avalonEngineDoneAtom, { ...target, text, back, at: Date.now(), added });
+) => {
+  const at = Date.now();
+  registry.set(avalonEngineDoneAtom, { ...target, text, back, at, added });
+  forget();
+  // Its page may be gone before its own eight seconds start, and the next page would show it.
+  forget = avalonSchedule(() => {
+    if (registry.get(avalonEngineDoneAtom)?.at === at) dismissAvalonEngineDone();
+  }, 2 * AVALON_UNDO_MS);
+};
 export const dismissAvalonEngineDone = () => registry.set(avalonEngineDoneAtom, null);
 
 /** Sends what a person does, and keeps the way back for the page to offer. */

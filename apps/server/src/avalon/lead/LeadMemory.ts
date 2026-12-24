@@ -74,7 +74,6 @@ import {
   SharedHead,
   SharedItem,
   storedLabels,
-  suggest,
   teamMemoryOn,
 } from "../memory/sensitivity.ts";
 import { ownerLevel, ownerLevelSql } from "../people/AvalonAccess.ts";
@@ -372,8 +371,7 @@ const OTHERS_REMINDER =
   "Another agent's reminder: use avalon_cancel, which works on the owner's word in their own chat with you.";
 const TEAM_FILTERS = "From a chat other people read, search memory only by kind or linksTo.";
 /** What `memory_label` with sensitive false returns, for the lead to pass on as it is. */
-export const AWAITING_OWNER =
-  "Not shared yet: these wait for your yes in Memory, then the team can know them.";
+export const AWAITING_OWNER = "Not shared: open each in Memory and choose Let the team know.";
 const STOPPED = "Stopped: it doesn't run.";
 // A repeating one has no single run to stop: one already started is not recalled.
 const REPEAT_STOPPED = "Stopped: no further runs. A run already started isn't recalled.";
@@ -1654,7 +1652,7 @@ const make = Effect.gen(function* () {
         )
           yield* markLabelledRead(ctx, "memory", fields.id).pipe(provideSql);
         // Who may know what was just written, from stored rows alone: the owner's own message
-        // or a teammate's own words let the team know it; anything else only suggests it.
+        // or a teammate's own words let the team know it; anything else stays the owner's.
         if (sensitive) return;
         if (shared || owner !== undefined)
           yield* authorise(
@@ -1663,7 +1661,6 @@ const make = Effect.gen(function* () {
             saved,
             owner !== undefined ? "owner_message" : "teammate",
           ).pipe(provideSql);
-        else yield* suggest(ctx.orgId, fields.id, saved).pipe(provideSql);
       }),
     );
     // The writer keeps a new note as the agent's own when its quote isn't in the cited message.
@@ -1969,8 +1966,8 @@ const make = Effect.gen(function* () {
                 sensitive: input.sensitive,
                 sourceEventId: input.sourceEventId,
               },
-              Effect.gen(function* () {
-                yield* writer.stage(ctx.orgId, ctx.wakeupId, {
+              writer
+                .stage(ctx.orgId, ctx.wakeupId, {
                   path,
                   content: `---\n${stringify({
                     ...frontMatter,
@@ -1986,12 +1983,8 @@ const make = Effect.gen(function* () {
                   })}---\n${item.body}`,
                   sourceEventId: input.sourceEventId,
                   label: owner === undefined ? "keep" : "share",
-                });
-                // Chat can't show which words he meant, so his yes in Memory, on the version
-                // shown there, is what lets the team know them.
-                if (owner !== undefined)
-                  yield* suggest(ctx.orgId, item.head.id, fingerprint(item)).pipe(provideSql);
-              }),
+                })
+                .pipe(Effect.asVoid),
             );
           }
           return input.sensitive ? { itemIds } : { itemIds, note: AWAITING_OWNER };

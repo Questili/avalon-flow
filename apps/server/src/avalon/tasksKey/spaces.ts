@@ -84,6 +84,7 @@ const turnOf = Effect.fn("AvalonTasksKeySpaces.turn")(function* (live: LiveTasks
     own: owner && live.reach === "everything",
     wakeupId: null,
     woken: false,
+    keyed: true,
   } satisfies SpaceTurn;
 }, kept);
 

@@ -200,6 +200,8 @@ export type CheckAsk = {
   readonly sources: ReadonlyArray<Source>;
   readonly before: ReadonlyArray<Source>;
   readonly depth: "quick" | "full";
+  /** The Spaces someone wrote anew, when not all: an earlier version coming back isn't asked what it meant. */
+  readonly written?: ReadonlyArray<string>;
 };
 export type CheckReport = AvalonEngineCheckReport;
 

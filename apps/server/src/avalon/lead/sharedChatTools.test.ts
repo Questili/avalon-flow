@@ -356,8 +356,8 @@ it.effect(
         const roomPosts = () => sql`SELECT message_id FROM avalon_messages WHERE org_id = ${orgId}
           AND chat_id = ${group} ORDER BY message_id`;
         const before = yield* roomPosts();
-        // A personal scheduled run uses the same tools and access as the teammate's typed turn:
-        // own and shared tasks work, relays reach named teammates, and owner-only tools stay refused.
+        // A personal scheduled run has the teammate's access: what it changes waits on a card for
+        // their tap, relays reach named teammates, and owner-only tools stay refused.
         const store = yield* SpaceRecords.spaceStore();
         yield* worksInTasks(orgId, teammate.personId, owner.personId);
         const added = yield* call("space_do", {
@@ -366,18 +366,8 @@ it.effect(
           ],
         });
         assert.isTrue(added.ok, added.text);
-        const task = "tasks:1";
-        for (const change of [{ notes: "My note" }, { with: ["dev"] }]) {
-          const edit = yield* call("space_do", {
-            commands: [{ do: "edit", id: task, with: change }],
-          });
-          assert.isTrue(edit.ok, edit.text);
-        }
-        assert.deepInclude((yield* store.record(orgId, systemWho(), task))?.cells, {
-          owner: teammate.personId,
-          what: "My own reminder task",
-          notes: "My note",
-        });
+        assert.include(added.text, "waits for a tap on the card in this chat");
+        assert.isUndefined(yield* store.record(orgId, systemWho(), "tasks:1"));
         const relayed = yield* call("avalon_relay", {
           to: "Dev Kulkarni",
           text: "Reminder to send Friday status.",

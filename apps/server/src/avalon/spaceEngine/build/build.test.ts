@@ -38,7 +38,7 @@ import type { AvalonChatService } from "../../chat/AvalonChatService.ts";
 import { AvalonIdentity } from "../../chat/AvalonIdentity.ts";
 import { AvalonServer, type Services } from "../../AvalonServer.ts";
 import { AvalonLevelGate } from "../../lead/LevelGate.ts";
-import { recordAudience, turnAudience } from "../../lead/Audience.ts";
+import { chatAsker, recordAudience, turnAudience } from "../../lead/Audience.ts";
 import * as AvalonEventQueue from "../../lead/AvalonEventQueue.ts";
 import { markOutside, outsideStamp, stampKey } from "../../lead/OutsideContent.ts";
 import { turnSensitive } from "../../work/sensitiveReads.ts";
@@ -2835,6 +2835,28 @@ it.effect(
       VALUES ('zoya-too', ${orgId}, 'own-chat', 'person', ${zoya}, 'member', 0)`;
       assert.isTrue(Exit.isFailure(yield* Effect.exit(find)));
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a routine its owner set reads Spaces for them, and changes nothing without a tap", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const { on, client } = yield* jobs;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO avalon_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
+        source_event, said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at)
+      VALUES ('task-r', ${orgId}, 'routine', ${lead}, 'own-chat', 'ask', ${rhea}, 'owner_only', 'sha',
+        'inbox', 0, 0)`;
+    yield* sql`UPDATE avalon_events SET tag = 'deferral.due', json = json_object('_tag', 'deferral.due',
+        'chatId', 'own-chat', 'subject', json_object('type', 'scheduled_task', 'itemId', 'routine'))
+      WHERE event_id = 'ask-event'`;
+    assert.strictEqual(yield* chatAsker(turn), rhea);
+    const find = callOn(on, "space_find", { id: client });
+    const offered = yield* callOn(on, "space_do", {
+      commands: [{ do: "edit", id: client, with: { phone: "9" } }],
+    });
+    assert.isTrue(offered.json.waiting, offered.text);
+    assert.strictEqual((yield* find).json.rows[0].fields.phone, "1");
+  }).pipe(Effect.provide(layer)),
 );
 
 /** A later turn of the same chat, asked by the same person. */

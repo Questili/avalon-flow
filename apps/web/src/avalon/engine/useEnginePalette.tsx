@@ -50,7 +50,7 @@ export function useAvalonEnginePalette(input: {
     pageContext,
     input.enabled && input.target !== null,
   );
-  const { state } = useAvalonEngineSearch(input.enabled ? input.target : null, input.query, true);
+  const { state } = useAvalonEngineSearch(input.enabled ? input.target : null, input.query);
 
   const addItems: ReadonlyArray<CommandPaletteActionItem> =
     input.target === null

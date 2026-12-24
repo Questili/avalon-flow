@@ -39,6 +39,7 @@ import { putBack as broughtBack } from "../many/putBack.ts";
 import { siftFor } from "../many/sift.ts";
 import type { C } from "../lang.ts";
 import { oursKey } from "../ours.ts";
+import { withKeyRole } from "../keyRole.ts";
 import { withHeldRoles } from "../roles.ts";
 import { rowTogether } from "../service/together.ts";
 import { numbersNext, wouldSave } from "../service/wouldSave.ts";
@@ -256,7 +257,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       const live: Live =
         ours === had.ours
           ? had
-          : { ...had, ours, details, c: asMet(had.written, had.asleep, details) };
+          : { ...had, ours, details, c: withKeyRole(asMet(had.written, had.asleep, details)) };
       session?.cache.set(`live:${org}`, live);
       return live;
     }
@@ -268,9 +269,15 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     const sources = spaces.map(({ space, version, body }) => ({ space, version, body }));
     const asleep = yield* asleepIn(org);
     const catalog = yield* provide(readCatalog(org));
-    const written = withHeldRoles(compileSources(sources).c);
+    const compiled = compileSources(sources, true);
+    if (compiled.problems.length > 0)
+      yield* Effect.logError("A company's Spaces have parts this version can't read", {
+        org,
+        problems: compiled.problems.map(({ message, place }) => `${place}: ${message}`),
+      });
+    const written = withHeldRoles(compiled.c);
     const live: Live = {
-      c: asMet(written, asleep, details),
+      c: withKeyRole(asMet(written, asleep, details)),
       written,
       ours: oursKey(written, details),
       details,
@@ -1197,7 +1204,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     const away = (yield* newest(org)).filter(
       (one) => one.live === 0 && sources.some((source) => source.space === one.space),
     );
-    const before = away.length ? compileSources([...live.sources, ...away]) : undefined;
+    const before = away.length ? compileSources([...live.sources, ...away], true) : undefined;
     const wasC = before?.problems.length === 0 ? before.c : live.c;
     const asked = rulesToAsk(live.c, c);
     const kinds = new Set([...kindsAtRisk(wasC, c), ...asked.kinds]);

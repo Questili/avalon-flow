@@ -57,7 +57,7 @@ interface AvalonMemoryTarget {
   readonly orgId: AvalonOrgId;
 }
 
-/** Compact cap per non-suggested section before "Show all". */
+/** Compact cap per section before "Show all". */
 const SHOWN = AVALON_MEMORY_SECTION_PREVIEW_COUNT;
 
 /** What the owner's leads remember, and who may know each thing. */
@@ -92,7 +92,6 @@ function AvalonMemoryBody({
   const listAtom = avalonClient.memory({ environmentId, input: { orgId } });
   const result = useAtomValue(listAtom);
   const setVisibility = useAtomCommand(avalonClient.memorySetVisibility, { reportFailure: false });
-  const confirm = useAtomCommand(avalonClient.memoryConfirm, { reportFailure: false });
   const forget = useAtomCommand(avalonClient.memoryForget, { reportFailure: false });
   const setTeamMemory = useAtomCommand(avalonClient.memorySetTeamMemory, { reportFailure: false });
   const canSetTeamMemory = useAtomValue(
@@ -115,7 +114,6 @@ function AvalonMemoryBody({
     createAvalonMemoryActions({
       orgId,
       setVisibility: (input) => setVisibility({ environmentId, input }),
-      confirmSuggestions: (input) => confirm({ environmentId, input }),
       forget: (input) => forget({ environmentId, input }),
       setTeamMemory: (input) => setTeamMemory({ environmentId, input }),
       update: setEdits,
@@ -187,34 +185,17 @@ function AvalonMemoryBody({
         </AvalonSettingsSection>
       ) : (
         groups.map((group, index) => {
-          const isSuggested = group.row.state === "suggested";
           const searching = search.trim() !== "";
-          const isCollapsed = !isSuggested && !searching && collapsed.has(group.row.key);
+          const isCollapsed = !searching && collapsed.has(group.row.key);
           const visible =
-            isSuggested || searching || showAll.has(group.row.key)
-              ? group.items
-              : group.items.slice(0, SHOWN);
+            searching || showAll.has(group.row.key) ? group.items : group.items.slice(0, SHOWN);
           return (
             <AvalonSettingsSection
               key={group.row.key}
               title={`${group.row.title} · ${group.items.length}`}
-              // What a group is for only matters while there is something in it to decide.
-              {...(isSuggested ? { description: group.row.hint } : {})}
               problem={index === 0 ? itemsProblem : null}
               action={
-                isSuggested && view.confirmAll !== null ? (
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    onClick={() => {
-                      if (view.confirmAll === null) return;
-                      setChanged("items");
-                      void actions.confirmAll(list, view.confirmAll);
-                    }}
-                  >
-                    {view.confirmAll.label}
-                  </Button>
-                ) : !isSuggested && !searching ? (
+                !searching ? (
                   <Button
                     size="xs"
                     variant="ghost"
@@ -255,10 +236,7 @@ function AvalonMemoryBody({
                       onOpen={() => setOpened(item.itemId)}
                     />
                   ))}
-                  {isSuggested ||
-                  searching ||
-                  showAll.has(group.row.key) ||
-                  group.items.length <= SHOWN ? null : (
+                  {searching || showAll.has(group.row.key) || group.items.length <= SHOWN ? null : (
                     <AvalonSettingsShowAll
                       label={AVALON_SETTINGS_COPY.showAll(group.items.length)}
                       onShow={() => setShowAll(new Set(showAll).add(group.row.key))}

@@ -12,8 +12,6 @@ import {
   type AvalonMemoryRules,
   type AvalonMemorySaveRulesInput,
   type AvalonAgentId,
-  type AvalonMemoryConfirmSuggestionsInput,
-  type AvalonMemoryConfirmSuggestionsResult,
   type AvalonMemoryForgetInput,
   type AvalonMemoryForgetResult,
   type AvalonMemoryItemId,
@@ -60,7 +58,6 @@ import type { MemoryItem } from "./MemoryCache.ts";
 import type { AvalonDecision, MemoryUndo, MemoryWriter } from "./MemoryWriter.ts";
 import {
   authorise,
-  bindSuggestions,
   fingerprint,
   hold,
   setTeamMemory,
@@ -114,11 +111,6 @@ export class AvalonMemoryChanges extends Context.Service<
       people: ReadonlyArray<PersonIdentity>,
       input: AvalonMemorySetVisibilityInput,
     ) => Effect.Effect<AvalonMemorySetVisibilityResult, AvalonChatError>;
-    /** The owner confirms suggestions that the team could know items; the owner only. */
-    readonly confirmSuggestions: (
-      people: ReadonlyArray<PersonIdentity>,
-      input: AvalonMemoryConfirmSuggestionsInput,
-    ) => Effect.Effect<AvalonMemoryConfirmSuggestionsResult, AvalonChatError>;
     /**
      * The owner removes one item: marked no longer true, so no lead uses it again, and kept in
      * history.
@@ -600,11 +592,7 @@ const make = Effect.gen(function* () {
       const all = yield* port.items(input.orgId);
       const at = yield* Clock.currentTimeMillis;
       const items = input.forgotten === true ? forgottenOnes(all, at) : current(all, at);
-      const labels = yield* storedLabels(input.orgId).pipe(
-        NodeSqliteClient.readOnly,
-        Effect.flatMap((stored) => bindSuggestions(input.orgId, items, stored)),
-        provideSql,
-      );
+      const labels = yield* storedLabels(input.orgId).pipe(NodeSqliteClient.readOnly, provideSql);
       const provenance = yield* provenanceOf(input.orgId, person.personId, items).pipe(
         NodeSqliteClient.readOnly,
       );
@@ -657,46 +645,6 @@ const make = Effect.gen(function* () {
           yield* outsideOf(input.orgId, person.personId, [next]),
         ),
       };
-    }, failed),
-    confirmSuggestions: Effect.fn("AvalonMemoryChanges.confirmSuggestions")(function* (
-      people,
-      input,
-    ) {
-      const { person, port } = yield* ownerOf(people, input.orgId);
-      const items = current(yield* port.items(input.orgId), yield* Clock.currentTimeMillis);
-      const labels = yield* storedLabels(input.orgId).pipe(provideSql);
-      const asked = new Set<string>(input.itemIds);
-      // Confirmed only as the version listed; one sent without it stays suggested.
-      const listedAs = new Map(Object.entries(input.versions));
-      const counts = new Map<string, number>();
-      for (const { head } of items) counts.set(head.id, (counts.get(head.id) ?? 0) + 1);
-      // Still suggested as these very words (`visibility`), and they are the words listed.
-      const chosen = items.filter(
-        (item) =>
-          asked.has(item.head.id) &&
-          counts.get(item.head.id) === 1 &&
-          visibility(item, labels) === "suggested" &&
-          listedAs.get(item.head.id) === fingerprint(item),
-      );
-      const confirmed = [];
-      for (const item of chosen) {
-        // The file records who let the team know it; the stored row is what decides it.
-        const { head } = yield* port.relabel(input.orgId, {
-          itemId: item.head.id,
-          sensitive: false,
-          person: person.personId,
-        });
-        const next = { head, body: item.body };
-        // Still suggested above, so these are the words suggested and listed; nothing else.
-        const words = fingerprint(item);
-        if (fingerprint(next) !== words) continue;
-        yield* authorise(input.orgId, item.head.id, words, "owner_confirmed").pipe(provideSql);
-        confirmed.push(next);
-      }
-      const after = yield* storedLabels(input.orgId).pipe(provideSql);
-      const provenance = yield* provenanceOf(input.orgId, person.personId, confirmed);
-      const outside = yield* outsideOf(input.orgId, person.personId, confirmed);
-      return { items: confirmed.map((item) => listed(item, after, provenance, outside)) };
     }, failed),
     forget: Effect.fn("AvalonMemoryChanges.forget")(function* (people, input) {
       const { port } = yield* ownerOf(people, input.orgId);

@@ -67,6 +67,8 @@ export { follow, PLAIN, type Check } from "./refuse.ts";
 export type { Cmd, Who } from "./types.ts";
 
 const NONE = "Not found.";
+const UNRULED =
+  "Nothing can be saved in Spaces now, because this version of Avalon Flow can't read all of their rules. An owner can put that right by publishing a corrected version.";
 export const NUMBER_USED = "This number is already used.";
 const NUMBER_UNSEEN =
   "A number here is already on a record you can't open, so nothing was saved. Ask an owner to do this.";
@@ -1002,6 +1004,7 @@ export function* decideInTurns(
   numbers?: Numbers,
   round?: Round,
 ): Turns<Answer> {
+  if (c.unruled) return refusal(0, { no: UNRULED, rule: "unruled" });
   const bring = bringing(c, state, who, cmds, numbers);
   if (!("s" in bring)) return bring;
   let { s } = bring;

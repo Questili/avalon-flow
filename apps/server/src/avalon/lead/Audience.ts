@@ -483,13 +483,8 @@ const dueSetters = Effect.fnUntraced(function* (turn: Turn) {
   );
 });
 
-/**
- * The one person still here who asked in this turn: the sole typed author, or the setter behind a
- * due reminder or routine (a live schedule's, or the one typist whose message a memory item came
- * from). Reactions, record changes and forwarded origins never count.
- */
-export const chatAsker = Effect.fn("AvalonAudience.chatAsker")(function* (turn: Turn) {
-  if (yield* aborted(turn)) return null;
+/** Everyone whose own typed message or tapped card is in this turn. */
+export const turnTypists = Effect.fn("AvalonAudience.turnTypists")(function* (turn: Turn) {
   const sql = yield* SqlClient.SqlClient;
   const typed = yield* sql<{ personId: string }>`
     SELECT DISTINCT m.author_person_id AS "personId"
@@ -505,7 +500,17 @@ export const chatAsker = Effect.fn("AvalonAudience.chatAsker")(function* (turn: 
       AND e.wakeup_id = ${turn.wakeupId}
       AND e.tag IN ('chat.message', 'widget.action')
     ORDER BY m.author_person_id`;
-  const askers = new Set(typed.map((row) => row.personId));
+  return typed.map((row) => row.personId);
+});
+
+/**
+ * The one person still here who asked in this turn: the sole typed author, or the setter behind a
+ * due reminder or routine (a live schedule's, or the one typist whose message a memory item came
+ * from). Reactions, record changes and forwarded origins never count.
+ */
+export const chatAsker = Effect.fn("AvalonAudience.chatAsker")(function* (turn: Turn) {
+  if (yield* aborted(turn)) return null;
+  const askers = new Set(yield* turnTypists(turn));
   // As `turnActors`: a due item with no setter is nobody's ask, and whoever its words are from asks.
   for (const one of yield* dueSetters(turn)) {
     if (one.setter === null) return null;

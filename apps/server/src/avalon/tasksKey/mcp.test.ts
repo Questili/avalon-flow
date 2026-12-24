@@ -933,6 +933,115 @@ it.effect("a key revoked while its write is under way leaves nothing behind", ()
   }).pipe(Effect.provide(layer)),
 );
 
+const LEDGER_YAML = `space: ledger
+name: Ledger
+kinds:
+  accounts:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      keeper: { type: person }
+      private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
+  jobs:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      account: { type: link, to: accounts }
+      hours: { type: number, places: 0 }
+    stages: { open: {}, shut: {} }
+    moves: { close: { from: [open], to: shut } }
+    values:
+      hidden: "if(blank(account), 'no', account.private)"
+      mine: "if(account.keeper = me, 'yes', 'no')"
+  notes:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
+figures: { all_hours: "sum(jobs.hours)" }
+roles:
+  rep:
+    accounts: { see: "private = 'no' and keeper = me", show: all, do: [] }
+    jobs: { see: "hidden = 'no' and mine = 'yes' and stage = 'open'", show: all, do: [add] }
+`;
+
+it.effect("an owner's key gets nothing kept to owners, and can't change it either", () =>
+  Effect.gen(function* () {
+    const { orgId, rhea, zoya } = yield* team;
+    const store = yield* SpaceRecords;
+    const put = yield* store.publish(orgId, {
+      over: 0,
+      checkId: "check",
+      by: rhea.personId,
+      sources: [{ space: "ledger", version: 1, body: LEDGER_YAML }],
+    });
+    assert.isTrue(put.ok);
+    const who = { id: rhea.personId, owner: true, roles: [] };
+    const seeded = yield* store.act(orgId, who, {
+      requestId: "seed",
+      via: "app",
+      commands: [
+        {
+          do: "add",
+          kind: "accounts",
+          as: "orbit",
+          with: { name: "Orbit", keeper: zoya.personId },
+        },
+        { do: "add", kind: "accounts", as: "quiet", with: { name: "Quiet", private: "yes" } },
+        { do: "add", kind: "jobs", as: "a", with: { name: "Sign", account: "$orbit", hours: 2 } },
+        { do: "add", kind: "jobs", as: "b", with: { name: "Buyout", account: "$quiet", hours: 5 } },
+        { do: "move", id: "$a", by: "close" },
+        { do: "add", kind: "notes", with: { name: "Draft", private: "yes" } },
+      ],
+    });
+    if (!("ok" in seeded)) return yield* Effect.die(JSON.stringify(seeded));
+    const id = (as: string) => seeded.wrote.find((one) => one.as === as)!.id;
+
+    const key = yield* TasksKeys.issue(rhea.app, { orgId, reach: "everything" });
+    const client = yield* (yield* reachEndpoint)(key.secret);
+    const call = (name: string, args: object) =>
+      Effect.map(client.request("tools/call", { name, arguments: args }), decodeToolResult);
+    const titles = (found: unknown) =>
+      (found as { rows: Array<{ title: string }> }).rows.map((row) => row.title);
+
+    // Whoever keeps it and however far it is, all but what is marked, or under one that is.
+    assert.deepStrictEqual(titles((yield* call("space_find", { kind: "accounts" })).body), [
+      "Orbit",
+    ]);
+    const jobs = (yield* call("space_find", { kind: "jobs" })).body as { leftOut?: string[] };
+    assert.deepStrictEqual(titles(jobs), ["Sign"]);
+    assert.include(jobs.leftOut?.join(" "), "only what this person can open");
+    assert.include((yield* call("space_find", { figure: "ledger.all_hours" })).body as object, {
+      value: "2",
+    });
+    for (const args of [{ id: id("quiet") }, { id: id("b"), history: true }])
+      assert.include((yield* call("space_find", args)).text, "There is no record");
+    assert.notInclude((yield* call("space_find", { search: "Quiet" })).text, "Quiet");
+    // No role opens notes, so a mark on one keeps it from nobody and the key works with them all.
+    assert.deepStrictEqual(titles((yield* call("space_find", { kind: "notes" })).body), ["Draft"]);
+
+    for (const command of [
+      { do: "edit", id: id("quiet"), with: { private: "no" } },
+      { do: "move", id: id("b"), by: "close" },
+      { do: "add", kind: "jobs", with: { name: "Next", account: id("quiet") } },
+    ]) {
+      const refused = yield* call("space_do", { commands: [command] });
+      assert.include(refused.text, "no record", JSON.stringify(command));
+      assert.notInclude(refused.text, "Buyout");
+    }
+    const added = (yield* call("space_do", {
+      commands: [{ do: "add", kind: "accounts", with: { name: "Hush", private: "yes" } }],
+    })).body as { ok: boolean; saved: unknown[]; note: string };
+    assert.isTrue(added.ok);
+    assert.lengthOf(added.saved, 0);
+    assert.include(added.note, "kept to owners");
+    assert.strictEqual((yield* store.list(orgId, who, { kind: "accounts" }))?.count, 3);
+    assert.isFalse(
+      Object.keys((yield* store.company(orgId)).c.roles).some((one) => one.includes("key")),
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("company stop switch and key revocation refuse an open MCP session at once", () =>
   Effect.gen(function* () {
     const { orgId, rhea, zoya } = yield* team;

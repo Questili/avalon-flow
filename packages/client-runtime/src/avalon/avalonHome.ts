@@ -29,7 +29,8 @@ export function avalonHomeParts(
 } {
   const recordOf = (item: AvalonBellItem) => (item.to?._tag === "record" ? item.to.key : null);
   const rows = avalonSpaceWaitRows(waits, open, bySpace);
-  // One folded away keeps its news below: nothing above says it.
+  // One folded away keeps its news below, but not that it is due: its fold says so.
+  const waiting = new Set(waits.map((item) => item.recordId));
   const shown = new Set(rows.flatMap((row) => (row._tag === "wait" ? [row.item.recordId] : [])));
   return {
     waits: rows.map((row) => {
@@ -39,7 +40,9 @@ export function avalonHomeParts(
     }),
     news: told.filter((item) => {
       const record = recordOf(item);
-      return record === null || !shown.has(record);
+      return (
+        record === null || (!shown.has(record) && (item.said !== undefined || !waiting.has(record)))
+      );
     }),
   };
 }

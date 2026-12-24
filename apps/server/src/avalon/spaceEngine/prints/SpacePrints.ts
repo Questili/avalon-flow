@@ -615,6 +615,9 @@ const make = Effect.gen(function* () {
         record: input.record,
         ...(input.variant === undefined ? {} : { variant: input.variant }),
       });
+      // Read again, since keeping the PDF on the record changed it: the card holds to this version.
+      const row = yield* asker.store.record(asker.org, asker.who, input.record);
+      if (row === undefined) return yield* notTheirs;
 
       const chosen = mailConnections[0];
       if (chosen === undefined)
@@ -700,7 +703,8 @@ const make = Effect.gen(function* () {
         mimeType: "application/pdf",
         bytes: pdf.bytes.length,
         label: labelParts.length > 0 ? labelParts.join(" · ") : null,
-        entryRecordId: null,
+        entryRecordId: row.id,
+        entryRev: row.rev,
         fileId,
         ...(plain === undefined ? {} : { plain: true as const }),
       };
@@ -743,7 +747,7 @@ const make = Effect.gen(function* () {
               pin_digest, payload_json, agent_id, wakeup_id, chat_id, entry_record_id, proposed_at,
               account, sign_in_gen, outside_from, teammate_held, shared_held, asked_by, mail_key)
             VALUES (${input.orgId}, ${askId}, ${conn.connectionId}, ${MAIL_TOOL.send},
-              ${conn.pinDigest}, ${payload}, ${lead.agentId}, ${`print:${askId}`}, ${chatId}, NULL,
+              ${conn.pinDigest}, ${payload}, ${lead.agentId}, ${`print:${askId}`}, ${chatId}, ${row.id},
               ${now}, ${conn.accountLabel}, ${conn.signInGen}, NULL, 0, 0, NULL,
               ${mailKey(prepared.subject)})`;
           const plans = yield* sendPlans(input.orgId, askId, card.send);
@@ -765,13 +769,13 @@ const make = Effect.gen(function* () {
               }),
             })
             .pipe(Effect.provideService(AvalonChatService, chats.value));
-          const [row] = yield* sql<{ widgetId: AvalonWidgetId; chatId: AvalonChatId }>`SELECT
+          const [asked] = yield* sql<{ widgetId: AvalonWidgetId; chatId: AvalonChatId }>`SELECT
               widget_id AS "widgetId", chat_id AS "chatId"
             FROM avalon_asks WHERE org_id = ${input.orgId} AND ask_id = ${opened.askId}`;
-          if (row === undefined) return yield* unavailable;
-          yield* sql`UPDATE avalon_connection_asks SET widget_id = ${row.widgetId}
+          if (asked === undefined) return yield* unavailable;
+          yield* sql`UPDATE avalon_connection_asks SET widget_id = ${asked.widgetId}
             WHERE org_id = ${input.orgId} AND ask_id = ${askId} AND widget_id IS NULL`;
-          return row;
+          return asked;
         }),
       );
 

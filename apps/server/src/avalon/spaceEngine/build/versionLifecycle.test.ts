@@ -1361,3 +1361,54 @@ it.effect("what sleeps goes with what it stands on, and comes back asleep", () =
     assert.sameDeepMembers([...(yield* store.company(orgId)).sources], [...sources]);
   }).pipe(Effect.provide(layer)),
 );
+
+/** Tips are added up and nothing ever locks one. */
+const TIPS = (space: string, more = "") => `space: ${space}
+name: ${space === "front" ? "Front" : "Desk"}
+${more}kinds:
+  ${space}_tips:
+    title: why
+    fields:
+      why: {type: text, need: true}
+      amount: {type: money, need: true}
+figures:
+  tipped: "sum(${space}_tips.amount)"
+roles:
+  team:
+    ${space}_tips: {see: all, do: [add]}
+screens:
+  home:
+    now: {figures: [tipped]}
+    all: {list: ${space}_tips, show: [why, amount]}
+examples:
+  - say: Two tips add up.
+    today: 2026-12-22
+    me: zoya
+    steps:
+      - {add: ${space}_tips, with: {why: Lunch, amount: 10}}
+      - {add: ${space}_tips, with: {why: Dinner, amount: 20}}
+      - {expect: {tipped: 30}}
+`;
+
+it.effect("money left open is asked about in what is new, not in a version coming back", () =>
+  Effect.gen(function* () {
+    const { build, seedLive, runCheck } = yield* setup();
+    const desk = {
+      space: "desk",
+      version: 1,
+      body: ORDERS_V1.replace("space: orders", "space: desk"),
+    };
+    yield* seedLive([{ space: "front", version: 1, body: TIPS("front", "holds: [desk]\n") }, desk]);
+    yield* seedLive([{ space: "front", version: 2, body: TIPS("front") }, desk]);
+    yield* build.archive(rhea, "desk");
+    yield* build.draftSave(rhea, { space: "desk", body: TIPS("desk") });
+
+    // Version 1 of Front holds Desk, so Desk's new draft would go live with it.
+    yield* build.goBack(rhea, { space: "front", version: 1 });
+    const { report } = yield* runCheck("front");
+    assert.deepEqual(
+      report.problems.map((one) => one.place),
+      ["desk: kinds.desk_tips.posted"],
+    );
+  }).pipe(Effect.provide(layer)),
+);

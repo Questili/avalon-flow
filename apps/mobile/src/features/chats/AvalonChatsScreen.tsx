@@ -276,13 +276,6 @@ function AvalonChatsForHost({
                 personId={myPersonId}
               />
             ) : null}
-            {newLeadAt === null || !(AVALON_ONLY || docked) ? null : (
-              <AvalonMemoryEntry
-                environmentId={newLeadAt.environmentId}
-                orgId={newLeadAt.orgId}
-                waitingOnly
-              />
-            )}
             {
               // Where Avalon is the whole app, or a dock is drawn under the list, these are
               // Settings pages and tabs, and the list is chats.
@@ -434,7 +427,7 @@ function useAvalonChatsBar(
   const environmentId = target?.environmentId ?? NO_ENVIRONMENT;
   const canAddGroup = useAtomValue(avalonClient.groupCreate.permissionAtom(environmentId));
   const canAddTeammate = useAtomValue(avalonClient.inviteCreate.permissionAtom(environmentId));
-  const base = { title: "Avalon Flow", ...bar };
+  const base = { title: gt`Chats`, ...bar };
   if (!target) return base;
   const message = {
     id: "person",
