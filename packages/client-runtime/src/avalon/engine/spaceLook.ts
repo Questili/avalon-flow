@@ -1215,21 +1215,28 @@ export function spaceLook(page: AvalonEnginePageView, context: AvalonLookContext
   const about = page.about?.row;
   const blocks = page.blocks.flatMap((block): ReadonlyArray<AvalonBlockLook> => {
     switch (block._tag) {
-      case "figures":
-        return block.items.length === 0
+      case "figures": {
+        // A count of nothing says nothing beside one that counts something.
+        const isNone = (one: AvalonEngineFigure) =>
+          one.value === 0 && one.period === undefined && one.partly !== true;
+        const items = block.items.every(isNone)
+          ? block.items
+          : block.items.filter((one) => !isNone(one));
+        return items.length === 0
           ? []
           : [
               {
                 _tag: "figures",
                 id: block.id,
-                items: block.items.map((one) => {
+                items: items.map((one) => {
                   const look = avalonFigureLook(one, context);
                   // Which Space it is from is worth its room only where two would read the same.
-                  const clashes = block.items.filter(({ label }) => label === one.label).length > 1;
+                  const clashes = items.filter(({ label }) => label === one.label).length > 1;
                   return clashes ? look : { ...look, from: null };
                 }),
               },
             ];
+      }
       case "bars": {
         const bars = barsLook(block, context);
         return bars.series.some((one) => one.bars.length > 0) ? [bars] : [];
