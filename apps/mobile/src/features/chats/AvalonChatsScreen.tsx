@@ -43,7 +43,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { AvalonMemoryEntry } from "./AvalonMemoryScreen";
 import { AvalonTeammateFirstStep } from "./AvalonTeammateFirstStep";
-import { AvalonSpaceAskSender } from "./engine/AvalonReadyMadeSpaces";
+import { AvalonSpaceAskSender } from "./components/AvalonReadyMadeSpaces";
 import { useEngineMayStart } from "./engine/useEngineBuild";
 import { AvalonTeamEntry } from "./AvalonTeamScreen";
 import { AvalonConnectAi } from "./components/AvalonIntro";

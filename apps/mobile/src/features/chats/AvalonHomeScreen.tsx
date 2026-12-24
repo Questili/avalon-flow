@@ -44,7 +44,7 @@ import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "./components/Avalo
 import { AvalonTabContext, avalonTabFoot } from "./components/AvalonTab";
 import { AvalonWorkFrame } from "./components/AvalonWorkPieces";
 import { AvalonChatsList, useAvalonChatsBar } from "./AvalonChatsScreen";
-import { AvalonStart } from "./engine/AvalonReadyMadeSpaces";
+import { AvalonStart } from "./components/AvalonReadyMadeSpaces";
 import { AvalonFilesPage } from "./AvalonFilesScreen";
 import { AvalonHomeSpaceTab } from "./AvalonHomeSpaceTab";
 import {

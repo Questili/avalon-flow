@@ -198,7 +198,7 @@ export function ProviderAuthenticationSection({
               />
             </T>
           </span>
-        ) : (
+        ) : title && !active && !signedIn && !needsExternalSetup ? undefined : (
           <span role="status">{accountDescription}</span>
         )
       }

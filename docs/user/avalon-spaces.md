@@ -4,11 +4,20 @@ A Space is a place Avalon Flow builds for anything your company tracks: equipmen
 stock, maintenance or orders. Each Space has its own records, steps, rules, totals, views and
 access. **Chats** and **Files** stay built in, and everything else your company keeps is a Space.
 
+## Add a ready-made Space
+
+An owner chooses **New Space** in the **+** menu, on the web or the phone. A new company's Home shows the
+same list. **Add** puts a Space to use at once; tap its name first to see it with an invented company's
+records. Only owners can open it until you share it.
+
+A ready-made Space comes with only what it can't do without: Invoices brings Clients. Add another
+later, such as Projects, and its links appear in the ones you have, like a project on an invoice.
+
 ## Ask for a Space
 
-Only an owner or co-owner can ask for or change a Space, in their own direct chat with their
-**Chief of staff** (never in a group chat). Choose **+** beside **Spaces** in the web sidebar, or
-message your Chief of staff on your phone:
+For anything else, say what you need to keep track of under **Something else** in **New Space**, and it goes
+to your **Chief of staff**. Only an owner or co-owner can ask for or change a Space, in their own direct chat
+with it (never in a group chat):
 
 > Make a Space for equipment loans. Track what we own and who has it out, stop anyone borrowing
 > more than we have, and let teammates see only their own loans.
@@ -25,7 +34,8 @@ being built.
 
 Only owners see drafts: under **Drafts** in the web sidebar, in the command palette, under **All
 Spaces → Being built** on a phone, or from **Look at it first** on the chat card. A draft opens its
-real screens with made-up records from its examples; nothing you do in it is saved.
+real screens with made-up records. In changes to a Space you already use you can try things out, and nothing
+you do there is saved.
 
 Before going live, Avalon Flow runs a full check (started by your Chief of staff or with **Check
 it** on the draft). It can take a few minutes and carries on if you leave:
@@ -48,9 +58,6 @@ another way.
 
 Don't want it? **Discard** on the draft throws it away for good, or ask your Chief of staff to. What is
 live stays as it is.
-
-A ready-made Space comes with only what it can't do without: Invoices brings Clients. Start another
-later, such as Projects, and its links appear in the ones you have, like a project on an invoice.
 
 ## Use a Space
 

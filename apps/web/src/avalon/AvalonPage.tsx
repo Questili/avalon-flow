@@ -242,7 +242,18 @@ function AvalonCompanyLanding(props: AvalonWorkTarget) {
   const owner = useAvalonOwnerLevel(props.environmentId);
   const none = read._tag === "ready" && read.value.spaces.length === 0;
   const starts = none && owner;
-  const waiting = useAvalonSpaceAskSends(props, useAvalonTellChief(props), m);
+  const tellChief = useAvalonTellChief(props);
+  const waiting = useAvalonSpaceAskSends(
+    props,
+    tellChief === null
+      ? null
+      : (words) => {
+          // Somebody else may have signed the account in while this one's sheet was open.
+          appAtomRegistry.set(avalonAiAccountsAtom, null);
+          return tellChief(words);
+        },
+    m,
+  );
   const first = useAvalonFirstAgent(props, starts || waiting || read._tag === "loading");
   if (
     first !== null &&

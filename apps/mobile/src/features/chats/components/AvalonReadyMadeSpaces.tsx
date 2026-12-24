@@ -24,25 +24,25 @@ import { RowPressable } from "../../../components/ui/RowPressable";
 import { useEnvironmentScope } from "../../../state/session";
 import { useAvalonAgentModelOptions } from "../AvalonAgentModelRow";
 import { avalonHaptics } from "../avalonHaptics";
-import { AvalonLoadFailed } from "../components/AvalonLoadFailed";
-import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "../components/AvalonSkeletons";
-import { AvalonWorkTextField } from "../components/AvalonWorkPieces";
+import { AvalonLoadFailed } from "./AvalonLoadFailed";
+import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "./AvalonSkeletons";
+import { AvalonWorkTextField } from "./AvalonWorkPieces";
 import { retryAvalonAccess } from "../state/avalonClient";
 import { readAvalonIsHome } from "../state/avalonHome";
 import { avalonHomeTabAtom } from "../state/avalonHomeTab";
 import { useAvalonHostAt } from "../state/useAvalonHost";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { appAtomRegistry } from "../../../state/atom-registry";
-import { engineIcon } from "./engineIcon";
-import { useAvalonEngineOwner } from "./govern/useAvalonEngineGovern";
-import { avalonEngineShownAtom } from "./useAvalonEngine";
+import { engineIcon } from "../engine/engineIcon";
+import { useAvalonEngineOwner } from "../engine/govern/useAvalonEngineGovern";
+import { avalonEngineShownAtom } from "../engine/useAvalonEngine";
 import {
   useAvalonEngineStarterAdd,
   useAvalonEngineStarters,
   useAvalonSpaceAsk,
   useAvalonSpaceAskSends,
   useEngineTellChief,
-} from "./useEngineBuild";
+} from "../engine/useEngineBuild";
 import { useAvalonFirstAgent } from "../state/useAvalonFirstAgent";
 
 /** Adding one, with what to say when it wasn't. Back from the new Space is Home. */

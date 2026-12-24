@@ -345,7 +345,15 @@ company definition it was compared with. Going back to an earlier version drafts
 checks live records against it (`store/fits.ts`), runs the check, and publishes it as a new version
 number. Which Spaces sleep is read from the history alone, so it goes wherever the history goes. Only
 an owner's tap wakes one, on the usual card; it needs no new check while the engine that last passed
-it is the same. Archiving is blocked while another live Space uses its kinds, unless it is empty and
+it is the same. **Adding a ready-made Space is the same publish in one tap.** `starterAdd` (`build/buildStudio.ts`) drafts it
+as it ships, runs the same check and publishes that draft, for the owner who tapped and by no tool. It
+refuses one somebody has changed, or one that stands on a draft somebody has changed: those go live
+from their own draft page, where what changed can be read. It gives nobody a role. A failed check
+leaves the draft with its report for an agent, and tells the person only that it wasn't added. What a
+ready-made Space shows before that is one invented company (`starters/samples.ts`). Its own examples
+are the checker's cases, and the invented company never reaches the checker.
+
+Archiving is blocked while another live Space uses its kinds, unless it is empty and
 none needs it: then it goes to sleep. What sleeps goes and comes back with what it stands on.
 Bringing an archived Space
 back goes straight live only if the engine and every Space beside it are unchanged, otherwise it

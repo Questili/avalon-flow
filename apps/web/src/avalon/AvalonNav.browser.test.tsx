@@ -37,9 +37,7 @@ const makeSpace = (space: string, name: string, paused = false): AvalonEngineCar
 
 const fixture = vi.hoisted(() => ({
   engine: null as unknown,
-  chief: false,
   owner: null as unknown,
-  ask: vi.fn(async (): Promise<string | null> => null),
   waits: {} as Readonly<Record<string, number>>,
 }));
 
@@ -107,11 +105,6 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
   };
 });
 
-vi.mock(import("./avalonNavSpaces"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  useAvalonNewSpaceAsk: () => (fixture.chief ? fixture.ask : null),
-}));
-
 vi.mock(import("./useAvalonHost"), async (importOriginal) => {
   const host = Atom.make<AvalonHost>({ _tag: "searching" }).pipe(Atom.keepAlive);
   return {
@@ -142,6 +135,7 @@ import {
   setEngineNavPrefs,
 } from "./avalonEngineNavPrefs";
 import { registerAvalonListCommands } from "./avalonListSwitch";
+import { avalonNewSpaceAtom } from "./avalonNavSpaces";
 import { AvalonNav } from "./AvalonNav";
 import { AvalonShellPhoneBar } from "./AvalonShellPhoneBar";
 import { avalonHostAtom } from "./useAvalonHost";
@@ -157,7 +151,6 @@ const setup = (
   options?: {
     spaces?: ReadonlyArray<AvalonEngineCard>;
     drafts?: ReadonlyArray<AvalonEngineDraftCard>;
-    chief?: boolean;
   },
 ) => {
   setEngineNavPrefs(engineNavStorageKey(target, "person-rhea"), EMPTY_ENGINE_NAV_PREFS);
@@ -165,8 +158,6 @@ const setup = (
     spaces: options?.spaces ?? DEFAULT_SPACES,
     drafts: options?.drafts ?? [],
   });
-  fixture.chief = options?.chief ?? true;
-  fixture.ask.mockClear();
   appAtomRegistry.set(fixture.owner as Atom.Writable<boolean>, true);
   appAtomRegistry.set(avalonHostAtom as Atom.Writable<AvalonHost>, hostWith(connected));
 };
@@ -242,7 +233,7 @@ describe("AvalonNav and AvalonShellPhoneBar", () => {
   });
 
   it("shows one clear way to start when a company has no Spaces yet", async () => {
-    setup(true, { spaces: [], drafts: [], chief: true });
+    setup(true, { spaces: [], drafts: [] });
     await using _viewport = keepViewport();
     await page.viewport(1280, 800);
     await using screen = await render(
@@ -258,12 +249,11 @@ describe("AvalonNav and AvalonShellPhoneBar", () => {
       { router: path() },
     );
     const nav = screen.getByRole("navigation", { name: "Avalon Flow" });
-    const startButton = nav.getByRole("button", { name: "Start your first Space" });
+    const startButton = nav.getByRole("button", { name: "New Space" }).last();
     await expect.element(startButton).toBeVisible();
     await userEvent.click(startButton);
-    await expect
-      .element(page.getByRole("dialog", { name: "What do you need to keep track of?" }))
-      .toBeVisible();
+    expect(appAtomRegistry.get(avalonNewSpaceAtom)).not.toBeNull();
+    appAtomRegistry.set(avalonNewSpaceAtom, null);
   });
 
   it("supports personal reorder (menu and Alt+Arrow), Hide for me, Hidden fold, and long list overflow", async () => {
@@ -277,7 +267,7 @@ describe("AvalonNav and AvalonShellPhoneBar", () => {
       makeSpace("s7", "Eta"),
       makeSpace("s8", "Theta"),
     ];
-    setup(true, { spaces: many, chief: true });
+    setup(true, { spaces: many });
     await using _viewport = keepViewport();
     await page.viewport(1280, 800);
     await using screen = await render(
