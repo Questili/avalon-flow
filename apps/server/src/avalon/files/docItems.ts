@@ -1,5 +1,7 @@
 import {
+  AVALON_DOC_CARD,
   AvalonChatError,
+  type AvalonFileAudience,
   type AvalonFilesChangeResult,
   type AvalonFilesWhenWider,
   type AvalonOrgId,
@@ -69,6 +71,34 @@ const docItem = Effect.fn("AvalonFiles.docs.item")(function* (
 const personOf = (actor: FilesActor): Effect.Effect<AvalonPersonId, AvalonChatError> =>
   actor._tag === "person" ? Effect.succeed(actor.personId) : Effect.fail(PERSON_ONLY);
 
+/**
+ * Open chats read again the cards of the docs among these items and in these folders, as their
+ * viewers may see them now.
+ */
+const refreshCardsIn = Effect.fn("AvalonFiles.docs.refreshCardsIn")(function* (
+  orgId: AvalonOrgId,
+  ids: ReadonlyArray<string>,
+) {
+  const { sql } = (yield* AvalonFiles).own;
+  const docs = yield* sql<{ recordId: string }>`SELECT f.record_id AS "recordId" FROM avalon_files f
+    WHERE f.org_id = ${orgId} AND f.record_id IN (SELECT json_extract(w.state_json, '$.recordId')
+        FROM avalon_widgets w WHERE w.org_id = ${orgId} AND w.type = ${AVALON_DOC_CARD})
+      AND (f.file_id IN ${sql.in(ids)} OR EXISTS (
+        SELECT 1 FROM json_each(f.chain_json) up
+        WHERE up.value IN ${sql.in(ids)}))
+    ORDER BY f.record_id`;
+  for (const { recordId } of docs) yield* Docs.refreshCards(orgId, recordId);
+});
+/** `change`, then the cards of the docs it reached. */
+const thenCards = <E, R>(
+  orgId: AvalonOrgId,
+  ids: ReadonlyArray<string>,
+  change: Effect.Effect<AvalonFilesChangeResult, E, R>,
+) =>
+  Effect.tap(change, (done) =>
+    done._tag === "changed" ? refreshCardsIn(orgId, ids) : Effect.void,
+  );
+
 /** The doc's change, then its file placed as this person's, in one new batch. */
 const throughDoc = Effect.fn("AvalonFiles.docs.change")(function* <E, R>(
   orgId: AvalonOrgId,
@@ -124,18 +154,13 @@ export const label = Effect.fn("AvalonFiles.docs.label")(function* (
   to: "owners" | null,
   plan?: string,
 ) {
-  const files = yield* AvalonFiles;
   const doc = yield* docItem(orgId, actor, [id]);
   if (
     doc === undefined ||
     to === "owners" ||
     !(yield* docsKeptByThemselves(orgId, [doc.recordId])).has(doc.recordId)
-  ) {
-    const labelled = yield* files.label(orgId, actor, id, to, plan);
-    if (doc !== undefined && labelled._tag === "changed")
-      yield* Docs.refreshCards(orgId, doc.recordId);
-    return labelled;
-  }
+  )
+    return yield* thenCards(orgId, [id], (yield* AvalonFiles).label(orgId, actor, id, to, plan));
   return yield* (yield* AvalonDocFiling).open(
     orgId,
     actor,
@@ -144,6 +169,17 @@ export const label = Effect.fn("AvalonFiles.docs.label")(function* (
     plan,
     { by: "files", ask: "open" },
   );
+});
+
+export const setAudience = Effect.fn("AvalonFiles.docs.setAudience")(function* (
+  orgId: AvalonOrgId,
+  actor: FilesActor,
+  id: string,
+  audience: AvalonFileAudience,
+  plan?: string,
+) {
+  const files = yield* AvalonFiles;
+  return yield* thenCards(orgId, [id], files.setAudience(orgId, actor, id, audience, plan));
 });
 
 const deleted = (wanted: boolean) =>
@@ -174,7 +210,7 @@ export const move = (
   toId: string,
   whenWider?: AvalonFilesWhenWider,
   plan?: string,
-) => placeDoc(orgId, actor, ids, toId, whenWider, plan);
+) => thenCards(orgId, ids, placeDoc(orgId, actor, ids, toId, whenWider, plan));
 
 /**
  * A doc put in a folder, its file moved by `change` (a move, or Files' Undo of one) and its doc
@@ -334,14 +370,9 @@ export const undo = Effect.fn("AvalonFiles.docs.undo")(function* (
   const step = steps.find((one) => DOC_UNDOABLE.has(one.op));
   if (step === undefined || steps.some((one) => one.doc !== 1 || one.fileId !== step.fileId)) {
     const undone = yield* files.undo(orgId, actor, batchId, plan);
-    // A label taken off or put back changes what the doc's cards show, too.
+    // A label or folder put back changes what the docs' cards show, too.
     if (undone._tag === "changed")
-      for (const doc of yield* sql<{ recordId: string }>`SELECT DISTINCT f.record_id AS "recordId"
-          FROM avalon_file_changes h JOIN avalon_files f ON f.org_id = h.org_id
-            AND f.file_id = h.file_id
-          WHERE h.org_id = ${orgId} AND h.batch_id = ${batchId} AND h.op = 'label'
-            AND f.record_id IS NOT NULL ORDER BY 1`)
-        yield* Docs.refreshCards(orgId, doc.recordId);
+      yield* refreshCardsIn(orgId, [...new Set(steps.map((one) => one.fileId))]);
     return undone;
   }
   // Said only to someone who sees the doc, as Files' own Undo does.
@@ -360,10 +391,14 @@ export const undo = Effect.fn("AvalonFiles.docs.undo")(function* (
         : step.op === "rename" && step.fromName !== null
           ? yield* rename(orgId, actor, step.fileId, step.fromName)
           : step.op === "move" && step.fromParent !== null
-            ? yield* placeDoc(orgId, actor, [step.fileId], step.fromParent, undefined, plan, {
-                batchId,
-                labelled: steps.some((one) => one.op === "label" && one.fileId === step.fileId),
-              })
+            ? yield* thenCards(
+                orgId,
+                [step.fileId],
+                placeDoc(orgId, actor, [step.fileId], step.fromParent, undefined, plan, {
+                  batchId,
+                  labelled: steps.some((one) => one.op === "label" && one.fileId === step.fileId),
+                }),
+              )
             : yield* KEPT;
   if (undone._tag === "changed")
     yield* sql`UPDATE avalon_file_changes SET undone_in = ${undone.batchId}

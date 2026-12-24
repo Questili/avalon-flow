@@ -92,6 +92,8 @@ import * as AskPerson from "./askPerson.ts";
 import * as DraftCards from "../work/draftCards.ts";
 import * as LeadDocs from "../docs/leadDocs.ts";
 import * as OwnerDocs from "../docs/ownerDocs.ts";
+import { AvalonFiles } from "../files/AvalonFiles.ts";
+import * as DocItems from "../files/docItems.ts";
 import { sectionsOf } from "../docs/docBody.ts";
 import * as Questions from "./openQuestions.ts";
 import { approvalOf, approvedDocOrigin, type DraftKind, madeUnderApproval } from "./approval.ts";
@@ -3057,6 +3059,24 @@ it.effect("a teammate's drafts are cards of their own, and Send to raises one Ap
         (yield* Effect.flip(press("zoya", mailCards[1]!.widgetId))).message,
         "This draft couldn't go to Rhea Rao from here. Ask in this chat instead.",
       );
+      // A doc whose place closes is refreshed in open chats too: its folder kept to owners, or a move.
+      const files = Context.get(services, AvalonFiles);
+      const byOwner = { _tag: "person", personId: team.owner.personId, ownTap: true } as const;
+      const [item] = yield* sql<{ fileId: string; parentId: string }>`SELECT file_id AS "fileId",
+          parent_id AS "parentId" FROM avalon_files
+        WHERE org_id = ${orgId} AND record_id = (SELECT record_id FROM avalon_docs
+          WHERE org_id = ${orgId} AND key = ${posts[1]!.key})`;
+      const company = yield* files.folderFor(orgId, "company");
+      let shownAt = (yield* team.widgetOf(cards[1]!.widgetId)).revision;
+      for (const change of [
+        DocItems.setAudience(orgId, byOwner, item!.parentId, "owners"),
+        DocItems.move(orgId, byOwner, [item!.fileId], company),
+      ]) {
+        yield* change.pipe(Effect.provideContext(services));
+        const next = (yield* team.widgetOf(cards[1]!.widgetId)).revision;
+        assert.isAbove(next, shownAt);
+        shownAt = next;
+      }
     }).pipe(Effect.provide(layer)),
   ),
 );
