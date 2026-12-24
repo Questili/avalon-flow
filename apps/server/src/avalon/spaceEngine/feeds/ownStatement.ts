@@ -20,7 +20,7 @@ import { shortHash } from "../../shortHash.ts";
 import { capText } from "../../text.ts";
 import { homeCurrency, textLocale } from "../../work/companyProfile.ts";
 import type { FileOutcome } from "../../work/statements/statementFiles.ts";
-import { readIsolated } from "../../work/statements/statementReader.ts";
+import { readStatementIsolated } from "../../work/statements/statementReader.ts";
 import type { SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
 import type { Cmd } from "../types.ts";
 import {
@@ -146,7 +146,11 @@ export const makeOwnStatement = (deps: {
     const { asker, target } = place;
     const { orgId } = asker;
     const home = yield* homeCurrency(orgId);
-    const outcome = yield* readIsolated(Buffer.from(input.data, "base64"), home, input.password);
+    const outcome = yield* readStatementIsolated(
+      Buffer.from(input.data, "base64"),
+      home,
+      input.password,
+    );
     const problem = problemIn(outcome);
     if (problem !== undefined || outcome._tag !== "read")
       return problem ?? stopped(`This file can't be read. ${ELSE}`);

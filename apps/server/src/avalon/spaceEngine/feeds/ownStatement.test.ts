@@ -117,7 +117,7 @@ describe("a person's own statement", () => {
       assert.strictEqual(statement?.made, 2);
       const items = yield* itemsOf(zoya, statement!.feedId);
       const theirs = items.find((one) => one.subject.startsWith("FIGMA"))!;
-      assert.deepStrictEqual(theirs.can, ["undo"]);
+      assert.deepStrictEqual(theirs.can, ["undo", "never"]);
       yield* feeds.item([zoya], {
         orgId,
         feedId: statement!.feedId,
@@ -254,6 +254,8 @@ describe("a person's own statement", () => {
       ).toString("base64");
       const usd = linesIn(yield* read(dollars));
       assert.strictEqual(usd.currency, "USD");
+      // It prints no totals, which is said.
+      assert.include(usd.check, "aren't enough balances");
       assert.deepStrictEqual(
         usd.lines.map((line) => line.minor),
         [2_000, -500],
@@ -263,7 +265,16 @@ describe("a person's own statement", () => {
         const answer = yield* read(data, undefined, who);
         return answer._tag === "problem" ? answer.say : assert.fail(JSON.stringify(answer));
       });
-      const off = yield* says(card([["2026-12-02", "NOTELY", 20]], 999));
+      const off = yield* says(
+        card(
+          [
+            ["2026-12-02", "NOTELY", 20],
+            ["2026-12-03", "ORBIT CABS", 250],
+            ["2026-12-05", "PAYMENT RECEIVED", -50],
+          ],
+          999,
+        ),
+      );
       assert.include(off, "It doesn't add up");
       assert.include(off, "none are shown");
       assert.include(yield* says(fixture("scanned.pdf")), "is a scan");
@@ -357,8 +368,11 @@ describe("a person's own statement", () => {
       const ended = yield* each;
       assert.strictEqual(ended[1]!._tag, "Failure");
       const failure = JSON.stringify(ended[1]);
+      // What a call answers isn't written down with it, only why one failed (`formatTraceExit`).
       const traced = spans.map((span) => {
-        const status = span.status._tag === "Ended" ? String(JSON.stringify(span.status.exit)) : "";
+        const end = span.status;
+        const status =
+          end._tag === "Ended" && end.exit._tag === "Failure" ? JSON.stringify(end.exit) : "";
         return `${span.name} ${JSON.stringify([...span.attributes])} ${JSON.stringify(span.events)} ${status}`;
       });
       assert.isAbove(traced.length, 10);

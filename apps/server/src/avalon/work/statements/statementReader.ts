@@ -178,6 +178,7 @@ export const runReader = Effect.fn("AvalonStatements.runReader")(
     password?: Redacted.Redacted<string>,
     limits: ReaderLimits = READER_LIMITS,
     sheet?: string,
+    asStatement = false,
   ) {
     const executable = yield* HostProcess.ExecutablePath;
     const isExecutable = yield* HostProcess.IsExecutable;
@@ -194,6 +195,7 @@ export const runReader = Effect.fn("AvalonStatements.runReader")(
       "__avalon-statement",
       `--home=${home}`,
       ...(sheet === undefined ? [] : [`--sheet=${encodeURIComponent(sheet)}`]),
+      ...(asStatement ? ["--statement"] : []),
       ...(limits.precheck === false ? ["--no-precheck"] : []),
     ];
     const scoped =
@@ -289,3 +291,14 @@ export const readIsolated = (
   limits: ReaderLimits = READER_LIMITS,
   sheet?: string,
 ) => Effect.map(runReader(bytes, home, password, limits, sheet), (run) => run.outcome);
+
+/** Only ever a statement: a card's list that prints no totals is one too, and says it isn't checked. */
+export const readStatementIsolated = (
+  bytes: Uint8Array,
+  home: string,
+  password?: Redacted.Redacted<string>,
+) =>
+  Effect.map(
+    runReader(bytes, home, password, READER_LIMITS, undefined, true),
+    (run) => run.outcome,
+  );
