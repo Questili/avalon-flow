@@ -484,7 +484,15 @@ it.effect("only the owner sees what the leads remember and chooses who may know 
       { reason: "not_found" },
     );
     assert.deepStrictEqual(retired, []);
+    // A conversation that may have read it isn't gone on with.
+    yield* sql`PRAGMA foreign_keys = OFF`;
+    yield* sql`INSERT INTO avalon_session_seen (org_id, agent_id, thread_id, chat_id, wakeup_id,
+        provider_thread_id, native_session_id, snapshot_json, summary)
+      VALUES (${orgId}, ${agentId}, 'seen-thread', 'seen-chat', 'seen-wake', 'provider-thread',
+        'native-session', '{}', 'Invented summary')`;
+    yield* sql`PRAGMA foreign_keys = ON`;
     assert.deepStrictEqual(yield* memory.forget([owner], forgotten), { itemId: "later" });
+    assert.isEmpty(yield* sql`SELECT 1 FROM avalon_session_seen`);
     assert.deepStrictEqual(retired, [{ itemId: "later", by: "owner" }]);
     yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
       VALUES ('priya', ${orgId}, 'priya', 'Priya', '2026-11-09T00:00:00Z', 'member')`;

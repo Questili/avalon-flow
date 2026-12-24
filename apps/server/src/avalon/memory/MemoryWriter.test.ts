@@ -254,6 +254,57 @@ it.effect(
           restored: true,
         });
 
+        // What a person forgets, older versions too, is in nothing an agent is given.
+        yield* writer.stage(orgA, "w-2", {
+          path: "claims/clm-2.md",
+          content: claimMd({ id: "clm-2", title: "Newer claim" }),
+          supersedes: "clm-1",
+        });
+        yield* writer.commitWakeup(orgA, "w-2", "completed");
+        const newer = AvalonMemoryItemId.make("clm-2");
+        const given = Effect.fn("test.given")(function* () {
+          const view = { lead: leadA };
+          const { index } = yield* memory.readPromptSnapshot(
+            orgA,
+            (yield* memory.prepareWakeup(orgA, undefined, view)).head,
+            view,
+          );
+          return {
+            found: (yield* memory.query(orgA, { text: "claim" }, view)).map(({ id }) => id),
+            read: yield* Effect.forEach(["clm-1", "clm-2"], (id) =>
+              memory.readItemQuietly(orgA, AvalonMemoryItemId.make(id), view).pipe(
+                Effect.as(true),
+                Effect.orElseSucceed(() => false),
+              ),
+            ),
+            index: ["clm-1", "clm-2"].map((id) => index.includes(`${id}.md`)),
+          };
+        });
+        const before = yield* given();
+        // One replaced by an item that stands is history, with the way to the new one.
+        expect(before).toEqual({
+          found: ["clm-1", "clm-2"],
+          read: [true, true],
+          index: [true, true],
+        });
+        const { head: from } = yield* memory.prepareWakeup(orgA);
+        yield* writer.retire(orgA, { itemId: newer, by: "owner" });
+        expect(yield* given()).toEqual({
+          found: [],
+          read: [false, false],
+          index: [false, false],
+        });
+        const { head: to } = yield* memory.prepareWakeup(orgA);
+        const { items: changes } = yield* memory.changedItems!(orgA, from, to, {
+          limit: 10,
+          excludeSubjects: new Set(),
+        });
+        expect(changes.map(({ path, head }) => [path, head])).toEqual([
+          ["claims/clm-2.md", undefined],
+        ]);
+        yield* writer.restore(orgA, { itemId: newer });
+        expect(yield* given()).toEqual(before);
+
         // Record decision
         expect(
           yield* writer.recordDecision(orgA, {

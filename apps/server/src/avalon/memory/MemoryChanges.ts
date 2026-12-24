@@ -705,6 +705,9 @@ const make = Effect.gen(function* () {
       );
       if (known.length !== 1) return yield* notFound;
       yield* port.retire(input.orgId, { itemId: input.itemId, by: "owner" });
+      // A conversation that already read it, and the summary it left, must not carry it on: each
+      // agent's next turn starts from its chat.
+      yield* sql`DELETE FROM avalon_session_seen WHERE org_id = ${input.orgId}`;
       return { itemId: input.itemId };
     }, failed),
     restore: Effect.fn("AvalonMemoryChanges.restore")(function* (people, input) {

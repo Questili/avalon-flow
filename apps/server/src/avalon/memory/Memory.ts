@@ -40,6 +40,7 @@ import {
   outsideIndexRef,
 } from "./buildIndex.ts";
 import {
+  forgottenAmong,
   memoryDateMillis as dateMillis,
   openBy,
   parseFrontMatter,
@@ -457,6 +458,8 @@ interface Snapshot extends MemorySyncSnapshot {
   readonly files: ReadonlyMap<string, string>;
   readonly sha256s: ReadonlyMap<string, string>;
   readonly rulesPresent: boolean;
+  /** The files an agent's view leaves out (`forgottenAmong`). */
+  readonly forgotten: ReadonlyArray<string>;
   index?: string;
 }
 
@@ -960,7 +963,16 @@ const make = Effect.gen(function* () {
       seen.add(head.id);
       items.push({ head, body: parsed.success.body });
     }
-    return { items, duplicateIds };
+    if (view === undefined) return { items, duplicateIds, forgotten: [] };
+    const gone = forgottenAmong(
+      items.map(({ head }) => head),
+      yield* Clock.currentTimeMillis,
+    );
+    return {
+      items: items.filter(({ head }) => !gone.has(head)),
+      duplicateIds,
+      forgotten: items.flatMap(({ head }) => (gone.has(head) ? [head.path] : [])),
+    };
   });
 
   const buildSnapshotFromSlots = Effect.fn("Memory.buildSnapshotFromSlots")(function* (
@@ -975,9 +987,10 @@ const make = Effect.gen(function* () {
       files.set(file, entry.content);
       sha256s.set(file, entry.sha256);
     }
-    const { items, duplicateIds } = yield* parseItems(orgId, files, view);
+    const { items, duplicateIds, forgotten } = yield* parseItems(orgId, files, view);
     const head = computeScopeHead(slots);
     const snapshot: Snapshot = {
+      forgotten,
       branch,
       head,
       items,
@@ -1543,7 +1556,15 @@ const make = Effect.gen(function* () {
             }
             snapshot = yield* buildSnapshotFromSlots(orgId, matchedBranch, baseSlots);
           }
-          const headsByPath = new Map(snapshot.items.map((item) => [item.head.path, item.head]));
+          const gone = forgottenAmong(
+            snapshot.items.map(({ head }) => head),
+            yield* Clock.currentTimeMillis,
+          );
+          const headsByPath = new Map(
+            snapshot.items.flatMap(({ head }) =>
+              gone.has(head) ? [] : [[head.path, head] as const],
+            ),
+          );
           const seen = new Set<string>();
           const items: Array<ChangedItem> = [];
           let overflow = 0;
@@ -1625,28 +1646,34 @@ const make = Effect.gen(function* () {
                 }
               }
             }
-            const heads = snapshot.items.map(({ head }) => head);
+            // Forgotten since this turn's memory was pinned counts too.
+            const gone = new Set([...snapshot.forgotten, ...current.forgotten]);
+            const known = snapshot.items.filter(({ head }) => !gone.has(head.path));
+            const heads = known.map(({ head }) => head);
             const items = yield* withRuns(orgId, heads).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
               Effect.mapError(
                 (cause) => new MemoryError({ orgId, operation: "promptSnapshot", cause }),
               ),
             );
-            const bodies = new Map(snapshot.items.map(({ head, body }) => [head.path, body]));
+            const bodies = new Map(known.map(({ head, body }) => [head.path, body]));
             const runsChanged = items.some((head, at) => head !== heads[at]);
-            const index = runsChanged
-              ? buildIndex(
-                  items.map((head) => {
-                    const body = bodies.get(head.path);
-                    return body === undefined ? head : { ...head, body };
-                  }),
-                  yield* cache
-                    .lastReads(orgId)
-                    .pipe(Effect.orElseSucceed(() => Object.fromEntries<number>([]))),
-                  yield* Clock.currentTimeMillis,
-                  yield* cache.ownerTimeZone(orgId),
-                )
-              : (snapshot.index ?? snapshot.files.get("INDEX.md") ?? "");
+            // An index kept from before still lists what was forgotten since.
+            const isStale = [...gone].some((file) => snapshot.index?.includes(`(${file})`));
+            const index =
+              runsChanged || isStale
+                ? buildIndex(
+                    items.map((head) => {
+                      const body = bodies.get(head.path);
+                      return body === undefined ? head : { ...head, body };
+                    }),
+                    yield* cache
+                      .lastReads(orgId)
+                      .pipe(Effect.orElseSucceed(() => Object.fromEntries<number>([]))),
+                    yield* Clock.currentTimeMillis,
+                    yield* cache.ownerTimeZone(orgId),
+                  )
+                : (snapshot.index ?? snapshot.files.get("INDEX.md") ?? "");
             // Owner standing rules stay strictly separate from agent-writable pinned memory slots.
             const rules = standing.files.get("rules.md") ?? "";
             return {
