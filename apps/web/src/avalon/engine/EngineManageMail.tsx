@@ -1,5 +1,6 @@
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import {
+  avalonMailCan,
   useAvalonFeedMail,
   type AvalonMailActs,
 } from "@t3tools/client-runtime/avalon/engine/mailPlan";
@@ -217,6 +218,11 @@ function FeedMail(props: {
     held: gt({ context: "state of a mail, a person has to decide" })`Needs a look`,
     skipped: gt({ context: "state of a mail, no record is made" })`Passed over`,
   };
+  const does = {
+    again: gt`Read it again`,
+    add: gt`Add it anyway`,
+    skip: gt`Pass over`,
+  };
   return (
     <section className="flex flex-col gap-2">
       <SpaceHeading title={gt`Its mail`} />
@@ -241,36 +247,19 @@ function FeedMail(props: {
                 {gt`Already there: ${{ title: record.title }}`}
               </span>
             ))}
-            {item.state === "held" ? (
-              <span className="flex flex-wrap gap-2">
-                {item.same.length > 0 ? null : (
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={blocked}
-                    onClick={() => void mail.decide(item, "again")}
-                  >
-                    {gt`Read it again`}
-                  </Button>
-                )}
+            <span className="flex flex-wrap gap-2 empty:hidden">
+              {avalonMailCan(item).map((what) => (
                 <Button
+                  key={what}
                   size="xs"
-                  variant="outline"
+                  variant={what === "skip" ? "ghost" : "outline"}
                   disabled={blocked}
-                  onClick={() => void mail.decide(item, "add")}
+                  onClick={() => void mail.decide(item, what)}
                 >
-                  {gt`Add it anyway`}
+                  {does[what]}
                 </Button>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  disabled={blocked}
-                  onClick={() => void mail.decide(item, "skip")}
-                >
-                  {gt`Pass over`}
-                </Button>
-              </span>
-            ) : null}
+              ))}
+            </span>
           </li>
         ))}
       </ol>

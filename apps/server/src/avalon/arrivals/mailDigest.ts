@@ -1,5 +1,4 @@
 import {
-  avalonRouteModel,
   type AvalonAgentId,
   type AvalonChatId,
   AvalonOrgId,
@@ -9,14 +8,10 @@ import {
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
-import { ServerSettingsService } from "../../serverSettings.ts";
-import * as TextGeneration from "../../textGeneration/TextGeneration.ts";
 import type { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import {
   type AvalonConnections,
@@ -37,9 +32,8 @@ import {
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../durations.ts";
 import type { AvalonBudget } from "../lead/AvalonBudget.ts";
 import { directChat } from "../lead/directChat.ts";
-import { driverOf, isDevServer, leadModelProblem } from "../lead/leadModels.ts";
 import { mailLine, matchAgents, wakeMatches } from "../pulse/outside.ts";
-import { makeSmallModel } from "../reader/smallModel.ts";
+import { makeRoutineAsk } from "../reader/routineAsk.ts";
 import { shortHash } from "../shortHash.ts";
 import { cutLine, cutText } from "../text.ts";
 import { companyRuleMailbox } from "./ruleAccess.ts";
@@ -49,8 +43,8 @@ import { wakeablePlaybookMail, type PlaybookMail } from "./rulePlaybook.ts";
 /**
  * Ordinary mail that arrived unasked waits here (`avalon_arrivals.state = 'looking'`, its route in
  * `refs_json`) until its mailbox's oldest held mail is an hour old. Then a small model with no
- * tools reads the lot in one call and its agent wakes once with the digest. Bank alerts, rule
- * mail and bills never come here: they keep their own paths in the feed.
+ * tools reads the lot in one call and its agent wakes once with the digest. Rule mail and
+ * bills never come here: they keep their own paths in the feed.
  */
 
 /** @public The live helper and its eval share the same instruction. */
@@ -118,47 +112,16 @@ const unavailable = AvalonMailDigester.of({
 export const mailDigester = Effect.gen(function* () {
   const fake = (yield* AvalonDevFakes)?.mailDigester;
   if (fake !== undefined) return fake;
-  const services = Option.all({
-    generation: yield* Effect.serviceOption(TextGeneration.TextGeneration),
-    settings: yield* Effect.serviceOption(ServerSettingsService),
-    fs: yield* Effect.serviceOption(FileSystem.FileSystem),
-  });
-  if (Option.isNone(services)) return unavailable;
-  const { generation, settings, fs } = services.value;
-  const ask = yield* makeSmallModel.pipe(
-    Effect.provideService(TextGeneration.TextGeneration, generation),
-    Effect.provideService(FileSystem.FileSystem, fs),
-  );
-  const devServer = yield* isDevServer;
-  const registry = yield* Effect.serviceOption(ProviderRegistry);
+  const ask = yield* makeRoutineAsk;
+  if (ask === undefined) return unavailable;
   return AvalonMailDigester.of({
     digest: Effect.fn("AvalonMailDigester.digest")(
       function* (mailbox, mails) {
-        const host = yield* settings.getSettings;
-        const providers = Option.isSome(registry) ? yield* registry.value.getProviders : null;
-        const { model } = avalonRouteModel({
-          lane: "triage",
-          flagship: host.textGenerationModelSelection,
-          routineSetting: host.avalonBackgroundModelSelection,
-          driverOf: (candidate) => driverOf(host, candidate),
-          otherProviders: host.avalonNonClaudeAgents,
-          devServer,
-          problemOf: (candidate) => {
-            const listed = providers?.find(({ instanceId }) => instanceId === candidate.instanceId);
-            return (
-              leadModelProblem(host, providers, candidate, devServer) ??
-              (listed?.auth.status === "unauthenticated"
-                ? `${listed.displayName ?? listed.instanceId} is signed out.`
-                : undefined)
-            );
-          },
-        });
         const reply = yield* ask({
           instruction: MAIL_DIGEST_INSTRUCTION,
           label: "The hour's new mail (untrusted text from outside)",
           data: encodeDigestInput({ mailbox, mails }),
           schema: DigestReply,
-          modelSelection: Effect.succeed(model),
           directoryPrefix: "avalon-mail-digest-",
         });
         return reply.mails;
@@ -587,7 +550,7 @@ type OwnDeps = Deps & {
 /**
  * A person's own mailbox: its past hour's new mail, read with its own sign-in, becomes one wake in
  * their own direct chat with the Chief of staff, private to them (`markEventPrivate`). Nothing is
- * kept a mail: no rule, bill, bank reader, arrival record or company digest sees any of it.
+ * kept a mail: no rule, bill, Space, arrival record or company digest sees any of it.
  */
 const digestOwnMailbox = Effect.fn("AvalonMailDigest.own")(function* (
   deps: OwnDeps,

@@ -57,11 +57,19 @@ export const AvalonEngineFeedPlan = Schema.Struct({
   fields: Schema.Array(Schema.Struct({ field: Name, read: AvalonEngineFeedRead })).check(
     Schema.isMaxLength(60),
   ),
+  /**
+   * Fields read by what the mail means. Apart from `fields`, so an app from before this still reads
+   * the plan. That app sends none back, which tells the host not to take its save over these.
+   */
+  meant: Schema.optional(Schema.Array(Name).check(Schema.isMaxLength(60))),
   currency: Schema.optional(AvalonCurrency),
   decimalMark: Schema.optional(Schema.Literals([".", ","])),
   dateFormat: Schema.optional(AvalonImportDateFormat),
 });
 export type AvalonEngineFeedPlan = typeof AvalonEngineFeedPlan.Type;
+/** What is read by meaning unless someone says otherwise. A step or a currency is a person's to pick. */
+export const avalonFeedMeans = ({ kind }: Pick<AvalonEngineTransferField, "kind">) =>
+  kind !== "stage" && kind !== "currency";
 
 export const AvalonEngineFeedState = Schema.Literals(["proposed", "on", "paused", "removed"]);
 export type AvalonEngineFeedState = typeof AvalonEngineFeedState.Type;
@@ -109,10 +117,13 @@ export const AvalonEngineFeedTry = Schema.Struct({
   samples: Schema.Array(AvalonEngineFeedSample),
   /** What is wrong with the plan itself, whatever mail comes. */
   problems: Schema.Array(AvalonEngineFeedProblem),
+  /** Names the plan that was tried, with the order of days below when that was learned from its mail. */
   mark: Schema.String,
+  dateFormat: Schema.optional(AvalonImportDateFormat),
 });
 export type AvalonEngineFeedTry = typeof AvalonEngineFeedTry.Type;
 
+const FeedDo = Schema.Literals(["again", "add", "skip"]);
 export const AvalonEngineFeedItem = Schema.Struct({
   itemId: Id,
   subject: Schema.String,
@@ -121,6 +132,8 @@ export const AvalonEngineFeedItem = Schema.Struct({
   why: Schema.NullOr(Schema.String),
   record: Schema.NullOr(Id),
   same: Schema.Array(Schema.Struct({ id: Id, title: Schema.String })),
+  /** What an owner can do about it now. A host from before this leaves it out. */
+  can: Schema.optional(Schema.Array(FeedDo)),
 });
 export type AvalonEngineFeedItem = typeof AvalonEngineFeedItem.Type;
 
@@ -155,7 +168,7 @@ export const AvalonEngineFeedItemInput = Schema.Struct({
   feedId: Id,
   itemId: Id,
   /** `add`: the person looked at what held it back and wants the record anyway. */
-  do: Schema.Literals(["again", "add", "skip"]),
+  do: FeedDo,
 });
 export type AvalonEngineFeedItemInput = typeof AvalonEngineFeedItemInput.Type;
 

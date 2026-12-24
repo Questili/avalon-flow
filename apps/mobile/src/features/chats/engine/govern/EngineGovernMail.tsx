@@ -1,5 +1,6 @@
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import {
+  avalonMailCan,
   useAvalonFeedMail,
   type AvalonMailActs,
 } from "@t3tools/client-runtime/avalon/engine/mailPlan";
@@ -252,6 +253,12 @@ function Mail(props: {
     held: gt({ context: "state of a mail, a person has to decide" })`Needs a look`,
     skipped: gt({ context: "state of a mail, no record is made" })`Passed over`,
   };
+  const can = avalonMailCan(item);
+  const does = {
+    again: gt`Read it again`,
+    add: gt`Add it anyway`,
+    skip: gt`Pass over`,
+  };
   const when = formatAvalonWhen(item.receivedAt, "dateTime", {
     locale,
   });
@@ -264,31 +271,18 @@ function Mail(props: {
         ...item.same.map((record) => gt`Already there: ${{ title: record.title }}`),
       ].join("\n")}
       meta={
-        item.state !== "held" ? undefined : (
+        can.length === 0 ? undefined : (
           <View className="flex-row flex-wrap gap-2 pt-2">
-            {item.same.length > 0 ? null : (
+            {can.map((what) => (
               <Button
+                key={what}
                 size="compact"
                 tone="outline"
-                label={gt`Read it again`}
+                label={does[what]}
                 disabled={blocked}
-                onPress={() => onDecide("again")}
+                onPress={() => onDecide(what)}
               />
-            )}
-            <Button
-              size="compact"
-              tone="outline"
-              label={gt`Add it anyway`}
-              disabled={blocked}
-              onPress={() => onDecide("add")}
-            />
-            <Button
-              size="compact"
-              tone="outline"
-              label={gt`Pass over`}
-              disabled={blocked}
-              onPress={() => onDecide("skip")}
-            />
+            ))}
           </View>
         )
       }

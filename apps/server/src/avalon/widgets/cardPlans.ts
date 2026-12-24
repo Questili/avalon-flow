@@ -10,6 +10,7 @@ import {
   type AvalonOrgId,
   AvalonPersonId,
   AvalonHandoverThing,
+  AvalonEngineFeedPlan,
   AvalonEngineTriggerAction,
   AvalonEngineTriggerWhen,
   type AvalonWidgetId,
@@ -663,6 +664,15 @@ export const CardPlan = Schema.Union([
       Schema.Struct({ do: Schema.Literal("move_into"), into: Schema.String }),
       Schema.Struct({
         do: Schema.Literals(["take_out", "pause", "resume", "archive", "bring_back"]),
+      }),
+      /** One sender's mail becomes records, by exactly this plan (`spaceEngine/feeds/mailCard.ts`). */
+      Schema.Struct({
+        do: Schema.Literal("take_mail"),
+        plan: AvalonEngineFeedPlan,
+        /** How that mail was read when the card was made. */
+        over: Schema.NullOr(
+          Schema.Struct({ feedId: Schema.String, mark: Schema.String, state: Schema.String }),
+        ),
       }),
     ]),
   }),
