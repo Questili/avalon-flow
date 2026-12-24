@@ -75,10 +75,10 @@ describe("Avalon's Settings while its host is offline", () => {
     expectAvalonScreenAccessible();
 
     // Another host's company takes over, under the same company id: nothing typed goes along.
+    using _usual = { [Symbol.dispose]: () => void (shown.host = "env-1") };
     shown.host = "env-2";
     shown.changed();
     await expect.element(rules).toHaveValue("");
-    shown.host = "env-1";
   });
 });
 
