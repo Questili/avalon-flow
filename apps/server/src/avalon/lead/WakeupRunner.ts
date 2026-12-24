@@ -2109,8 +2109,18 @@ const make = Effect.gen(function* () {
       yield* capture(row, false, snapshot).pipe(Effect.ensuring(endDisposable(row)), Effect.ignore);
       const acted =
         interrupted !== false && (yield* AvalonEventQueue.actedAlready(row).pipe(provideSql));
-      if (acted) yield* finishWakeup(row, "failed", null, failure);
-      else if (interrupted === "retry") {
+      if (acted) {
+        // The host shut down before a turn someone had stopped could settle: still their stop.
+        const ending =
+          interrupted !== true
+            ? "failed"
+            : (yield* wasStopped(row))
+              ? "interrupted"
+              : (yield* paused(row.orgId))
+                ? "stopped"
+                : "failed";
+        yield* finishWakeup(row, ending, null, failure);
+      } else if (interrupted === "retry") {
         const lane = Option.isSome(bridge) ? yield* bridge.value.lane(row) : Option.none();
         const released = yield* queue.release({
           orgId: row.orgId,

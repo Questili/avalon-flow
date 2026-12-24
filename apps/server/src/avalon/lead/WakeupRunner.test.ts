@@ -2989,6 +2989,8 @@ describe("WakeupRunner", () => {
   );
   it.effect.each([
     { how: "stopped", status: "interrupted", state: "done", troubles: 0 },
+    // The host shuts down, as for a restart, before the stopped run has settled.
+    { how: "stopped, then shut down", status: "interrupted", state: "done", troubles: 0 },
     { how: "failed", status: "failed", state: "failed", troubles: 1 },
   ] as const)(
     "Stop all agents after a turn acted is a person's stop, not trouble to try again ($how)",
@@ -3027,9 +3029,10 @@ describe("WakeupRunner", () => {
               runId: runs[0]!.id,
               commandId: CommandId.make("stop-all"),
             });
-            yield* (yield* EffectWorker.OrchestrationEffectWorkerV2).drain();
+            if (how === "stopped") yield* (yield* EffectWorker.OrchestrationEffectWorkerV2).drain();
+            else yield* Fiber.interrupt(fiber);
           }
-          yield* Fiber.join(fiber);
+          if (how !== "stopped, then shut down") yield* Fiber.join(fiber);
           assert.deepStrictEqual(yield* sql`SELECT status FROM avalon_wakeups`, [{ status }]);
           assert.deepStrictEqual(yield* sql`SELECT state FROM avalon_events`, [{ state }]);
           assert.lengthOf(yield* sql`SELECT 1 FROM avalon_troubles`, troubles);
@@ -3041,7 +3044,12 @@ describe("WakeupRunner", () => {
         }).pipe(
           Effect.provide(
             harnessWith(
-              how === "failed" ? { holdRunning: hold, failed: true } : { untilInterrupted: true },
+              how === "failed"
+                ? { holdRunning: hold, failed: true }
+                : {
+                    untilInterrupted: true,
+                    ...(how === "stopped" ? {} : { holdInterrupt: hold }),
+                  },
               ReplyBridge.layer.pipe(Layer.provideMerge(hostCare)),
             ),
           ),
