@@ -61,6 +61,8 @@ const openClaude = Effect.fn("ClaudeAdapter.avalon.test.open")(function* (
   options: {
     readonly fileSystem?: FileSystem.FileSystem;
     readonly query?: FakeClaudeQueryOptions;
+    /** The session each process, in the order they open, is a copy of. */
+    readonly copiedFrom?: ReadonlyArray<string | undefined>;
   } = {},
 ) {
   const fileSystem = options.fileSystem ?? (yield* FileSystem.FileSystem);
@@ -70,6 +72,7 @@ const openClaude = Effect.fn("ClaudeAdapter.avalon.test.open")(function* (
     manual: true,
     ...options.query,
   });
+  let opened = 0;
   const adapter = yield* ClaudeAdapter.makeClaudeAdapter({
     instanceId: ClaudeAdapter.CLAUDE_DEFAULT_INSTANCE_ID,
     settings: DEFAULT_CLAUDE_SETTINGS,
@@ -79,24 +82,36 @@ const openClaude = Effect.fn("ClaudeAdapter.avalon.test.open")(function* (
     path: yield* Path.Path,
     random: yield* SecureRandom.SecureRandom,
     idAllocator: yield* IdAllocator.IdAllocatorV2,
-    queryRunner: fake.runner,
+    queryRunner: {
+      ...fake.runner,
+      open: (input) =>
+        fake.runner.open(input).pipe(
+          Effect.map((query) => {
+            const copiedFrom = options.copiedFrom?.[opened++];
+            return copiedFrom === undefined ? query : { ...query, copiedFrom };
+          }),
+        ),
+    },
     resolveSettings: async () => ({ effective: {}, provenance: {}, sources: [] }),
   });
-  const harness = yield* AdapterHarness.open(adapter, {
-    threadId: THREAD_ID,
-    providerSessionId: ProviderSessionId.make("provider-session-claude-avalon-test"),
-    modelSelection: MODEL_SELECTION,
-    runtimePolicy: RUNTIME_POLICY,
-    promptSuggestions: Effect.succeed(false),
-    backgroundCompaction: Effect.succeed(false),
+  const openThread = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const harness = yield* AdapterHarness.open(adapter, {
+      threadId,
+      providerSessionId: ProviderSessionId.make(`provider-session-${threadId}`),
+      modelSelection: MODEL_SELECTION,
+      runtimePolicy: RUNTIME_POLICY,
+      promptSuggestions: Effect.succeed(false),
+      backgroundCompaction: Effect.succeed(false),
+    });
+    const thread = yield* harness.ensureThread({
+      threadId,
+      title: "Claude test thread",
+      modelSelection: MODEL_SELECTION,
+      runtimePolicy: RUNTIME_POLICY,
+    });
+    return { harness, thread };
   });
-  const thread = yield* harness.ensureThread({
-    threadId: THREAD_ID,
-    title: "Claude test thread",
-    modelSelection: MODEL_SELECTION,
-    runtimePolicy: RUNTIME_POLICY,
-  });
-  return { harness, thread, claude: fake.controller };
+  return { ...(yield* openThread(THREAD_ID)), openThread, claude: fake.controller };
 });
 
 describe("ClaudeAdapter native resume history", () => {
@@ -130,6 +145,71 @@ describe("ClaudeAdapter native resume history", () => {
       "stopped-tool",
     );
   });
+});
+
+describe("ClaudeAdapter usage of a copied session", () => {
+  const COPY = "22222222-2222-4222-8222-222222222222";
+  const SEARCH = "claude-haiku-4-5";
+  const zero = { cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+  /** A result as Claude Code reports it: what the turn itself used, and the session's totals. */
+  const result = (
+    own: readonly [number, number],
+    totals: Record<string, readonly [number, number]>,
+  ) =>
+    F.result({
+      result: "OK",
+      usage: { ...zero, input_tokens: own[0], output_tokens: own[1] },
+      modelUsage: Object.fromEntries(
+        Object.entries(totals).map(([model, [inputTokens, outputTokens]]) => [
+          model,
+          {
+            inputTokens,
+            outputTokens,
+            cacheReadInputTokens: 0,
+            cacheCreationInputTokens: 0,
+            webSearchRequests: 0,
+            costUSD: 0,
+            contextWindow: 200_000,
+            maxOutputTokens: 32_000,
+          },
+        ]),
+      ),
+    });
+
+  it.effect.each([true, false])(
+    "charges a copy only for its own work (source measured here: %s)",
+    (measured) =>
+      Effect.gen(function* () {
+        const ids = [NATIVE_SESSION, COPY];
+        const h = yield* openClaude({
+          query: { allocateSessionId: Effect.sync(() => ids.shift() ?? COPY) },
+          copiedFrom: [undefined, measured ? NATIVE_SESSION : "opened before a restart"],
+        });
+        const earlier = yield* h.thread.startTurn("Earlier.");
+        yield* h.claude.emitAll([
+          F.init({ claude_code_version: "2.1.355" }),
+          result([1147, 9], { [MODEL_SELECTION.model]: [1147, 9] }),
+        ]);
+        yield* h.harness.awaitTerminal(earlier);
+
+        const copy = yield* h.openThread(ThreadId.make("thread-claude-avalon-copy"));
+        yield* copy.thread.startTurn("On a copy.");
+        // Its totals begin with the source's 1,147. Its web search is only in the totals.
+        yield* h.claude.emitAll([
+          F.init({ claude_code_version: "2.1.355", session_id: COPY }),
+          result([590, 5], { [MODEL_SELECTION.model]: [1737, 14], [SEARCH]: [13_225, 524] }),
+        ]);
+        const { providerTurn } = yield* copy.harness.awaitEventOf(
+          "provider_turn.updated",
+          (event) => event.providerTurn.status === "completed",
+        );
+        assert.include(providerTurn.turnTokenUsage ?? {}, { inputTokens: 590, outputTokens: 5 });
+        assert.deepEqual(
+          providerTurn.turnTokenUsage?.otherUsage,
+          measured ? { inputTokens: 13_225, outputTokens: 524 } : undefined,
+        );
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
 });
 
 describe("ClaudeAdapter turns whose query ends before they attach", () => {

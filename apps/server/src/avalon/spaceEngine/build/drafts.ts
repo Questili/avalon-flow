@@ -53,6 +53,11 @@ export type SpaceDraft = {
   readonly brought?: true;
   /** Record moves planned by Settings for removed steps or choices. Cleared by any other edit. */
   readonly adjust?: AdjustPlan;
+  /**
+   * What an owner changed by hand in Settings, one line each, and all that is in it. Any other edit
+   * makes it an ordinary draft, whose author has to show with examples what it means.
+   */
+  readonly typed?: ReadonlyArray<string>;
   readonly check?: DraftCheck;
   readonly asked?: {
     /** The check and what it gives, as `sealOf` makes them one. */

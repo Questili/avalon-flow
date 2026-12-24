@@ -705,10 +705,12 @@ export function cardLines(input: {
   readonly stops?: ReadonlyArray<string>;
   /** Everyone whom an owner's answer can come from. */
   readonly owners?: ReadonlyArray<Pick<CompanyPerson, "id" | "name">>;
+  /** What an owner changed by hand, in the words Settings had for it. */
+  readonly typed?: ReadonlyArray<string> | undefined;
   readonly naming: Naming;
 }): { readonly lines: ReadonlyArray<string>; readonly brief: ReadonlyArray<string> } {
   const { before, after, held, gives = [], people = [], acts = [], places = [] } = input;
-  const { lostViews = 0, stops: watches = [] } = input;
+  const { lostViews = 0, stops: watches = [], typed } = input;
   const isNew: IsNew = (kind) => {
     const home = after.c.kinds[kind]?.space;
     return home !== undefined && !before.spaces.has(home);
@@ -738,7 +740,7 @@ export function cardLines(input: {
   const unasked = unaskedOf(before, after, [...held, ...gives], input.owners ?? []);
   /** What people may do or see, lose, get and be stopped by; `said` are the steps `gains` names. */
   const notices = (said: ReadonlySet<string>): ReadonlyArray<Line> => [
-    ...must([...people, ...works.more, ...stops.more]),
+    ...must([...people, ...(typed ?? []), ...works.more, ...stops.more]),
     ...unasked,
     ...losses.map(({ say, short }, at) => ({
       say,
@@ -766,7 +768,7 @@ export function cardLines(input: {
           },
         ]),
     ...must(lookOf(after, input.look)),
-    ...adds.adds(said),
+    ...(typed === undefined ? adds.adds(said) : []),
     ...hides,
     ...itself().map((say, at) => ({ say, short: asked[at]!, must: true })),
     ...must([...works.itself, ...acts]),
@@ -774,7 +776,8 @@ export function cardLines(input: {
     ...stops.stops,
     ...lines([...works.stops, ...works.how, ...totalsOf(before, after)]),
   ];
-  const inside = [...stops.inside, ...works.inside, ...adds.inside];
+  const inside =
+    typed === undefined ? [...stops.inside, ...works.inside, ...adds.inside] : stops.inside;
   const toldSteps = new Set(gains.flatMap((one) => one.steps));
   const ways = waysOf(gains);
   const most = notices(toldSteps);

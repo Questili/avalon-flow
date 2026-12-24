@@ -413,6 +413,10 @@ describe("a Space's import and export", () => {
     const saved: Array<AvalonEngineFeedPlan> = [];
     const turned: Array<{ readonly to: string; readonly mark: string }> = [];
     const done: Array<string> = [];
+    const read = ({ fields, meant = [] }: AvalonEngineFeedPlan) => [
+      ...fields.map(({ field }) => field),
+      ...meant,
+    ];
     const tryOut = async (plan: AvalonEngineFeedPlan): Promise<AvalonEngineFeedTry> => ({
       fields: [
         { name: "name", label: "Name", kind: "text", need: true, hasStart: false },
@@ -435,13 +439,13 @@ describe("a Space's import and export", () => {
           received: "2026-12-21 09:30",
           text: "Parcel: Blue crate\nIt was sent out today.",
           values: Object.fromEntries(
-            plan.fields.map(({ field }) => [field, field === "name" ? "Blue crate" : "Out"]),
+            read(plan).map((field) => [field, field === "name" ? "Blue crate" : "Out"]),
           ),
           problems: [],
           same: [],
         },
       ],
-      problems: plan.fields.some(({ field }) => field === "name")
+      problems: read(plan).includes("name")
         ? []
         : [{ field: "name", label: "Name", say: "Name has to be filled." }],
       mark: `mark-${plan.fields.length}`,
@@ -512,7 +516,9 @@ describe("a Space's import and export", () => {
     await screen.getByLabelText("Sender's address").fill("alerts@lark.example");
     await screen.getByRole("button", { name: "Show its mail" }).click();
     const on = screen.getByRole("button", { name: "Turn on" });
-    await expect.element(on).toBeDisabled();
+    // Every field starts by meaning, tried already, so there is nothing to set up.
+    await expect.element(screen.getByLabelText("How to fill Name")).toHaveTextContent("By meaning");
+    await expect.element(on).toBeEnabled();
 
     await screen.getByLabelText("How to fill Name").click();
     await page.getByRole("option", { name: "Read from the mail" }).click();
@@ -546,6 +552,7 @@ describe("a Space's import and export", () => {
             read: { _tag: "words", part: "text", pick: [{ has: "sent out", means: "Out" }] },
           },
         ],
+        meant: [],
       },
     ]);
     expect(turned).toEqual([{ to: "on", mark: "mark-2" }]);

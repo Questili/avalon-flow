@@ -110,7 +110,7 @@ Printed pages (kinds.<k>.prints): [] for none, a list of names for the record's 
   Only names go here: work things out in values. Empty lines and zero amounts are left out.
 
 Stages, posted facts, rules and overlaps (under kinds.<k>)
-  stages: {draft: {}, sent: {}, paid: {locks: true}} # locks: true stops edits
+  stages: {draft: {}, sent: {}, chased: {like: sent}, paid: {locks: true}} # locks: true stops edits; like: sent counts as sent wherever a formula names sent
   moves:
     send: {from: [draft], to: sent, asks: [due], sets: {sent_on: "today"}, tap: true, only_if: {say: "Future only.", is: "due >= today"}}
     done: {from: [planned], to: done, offers: [photos]}   # asks must be filled in; offers may stay empty. With neither it is one tap, so add them only when needed

@@ -199,10 +199,18 @@ export type KindDef = {
   posted?: boolean;
   currency?: string;
   fields: Record<string, FieldDef>;
-  /** `always` is so for as long as a record is at the stage, whatever changes anywhere. */
+  /**
+   * `always` is so for as long as a record is at the stage, whatever changes anywhere. A stage `like`
+   * another counts as that one wherever a formula names it, in any Space.
+   */
   stages?: Record<
     string,
-    { locks?: boolean; always?: OnlyIf | Record<string, OnlyIf>; closes?: ClosesDef }
+    {
+      locks?: boolean;
+      like?: string;
+      always?: OnlyIf | Record<string, OnlyIf>;
+      closes?: ClosesDef;
+    }
   >;
   moves?: Record<
     string,
@@ -1019,6 +1027,15 @@ function build(
       );
     return n;
   };
+  /** The stages that count as one of these, where a formula asks for a record's stage. */
+  const alikeTo = (asked: Node, of: ReadonlyArray<string>): ReadonlyArray<string> => {
+    let at = asked;
+    while (at.op === "via" || at.op === "this") at = at.x;
+    if (at.op !== "stage") return [];
+    return Object.entries(def.kinds[at.kind]?.stages ?? {}).flatMap(([name, stage]) =>
+      stage?.like !== undefined && of.includes(stage.like) && !of.includes(name) ? [name] : [],
+    );
+  };
   // A division inside a product is read again as part of the product, so each step is typed once.
   const typed = new WeakMap<Plain, { s: Scope; node: Node }>();
   const type = (r: Plain, s: Scope): Node => {
@@ -1547,6 +1564,14 @@ function build(
                 `"${x.v}" is never one of its choices.`,
                 (y.ty as { of: string[] }).of,
               );
+        if (r.o === "=" || r.o === "!=") {
+          const [asked, lit] = a.op === "lit" ? [b, a] : [a, b];
+          const alike = lit.op === "lit" ? alikeTo(asked, [String(lit.v)]) : [];
+          if (alike.length > 0) {
+            const of = [String((lit as { v: unknown }).v), ...alike];
+            return { op: "in", not: r.o === "!=", a: asked, of, ty: { t: "bool" } };
+          }
+        }
         return {
           op: "cmp",
           o: r.o,
@@ -1564,7 +1589,13 @@ function build(
         for (const x of r.of)
           if (!of.includes(x))
             throw new Problem(s.place, `"${x}" is never one of its choices.`, of);
-        return { op: "in", not: r.not, a, of: r.of, ty: { t: "bool" } };
+        return {
+          op: "in",
+          not: r.not,
+          a,
+          of: [...r.of, ...alikeTo(a, r.of)],
+          ty: { t: "bool" },
+        };
       }
       case "has": {
         const a = type(r.a, s);
@@ -1855,6 +1886,17 @@ function build(
           ...(x.tell ? { tell: true } : {}),
         });
       });
+    for (const [stage, x] of Object.entries(d.stages ?? {})) {
+      const others = ck.stages.filter((one) => one !== stage && !d.stages![one]?.like);
+      if (x?.like !== undefined && !others.includes(x.like))
+        problems.push(
+          new Problem(
+            `${at}.stages.${stage}.like`,
+            `Name another stage of ${k} that isn't like one itself.`,
+            others,
+          ),
+        );
+    }
     for (const [stage, x] of Object.entries(d.stages ?? {}))
       for (const [name, { say, is, tell }] of testsIn(x?.always, stage))
         guard(() => {

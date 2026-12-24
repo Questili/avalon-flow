@@ -8,6 +8,7 @@ import { isMap, isSeq, Pair, parseDocument } from "yaml";
 import { isTree, problem, readBody, treeOf, type ProblemLine } from "../build/body.ts";
 import { manyOf } from "../build/words.ts";
 import { compileSources } from "../company.ts";
+import { brokenStories } from "../examples.ts";
 import { formulaOf, type C, type Def, type OnlyIf } from "../lang.ts";
 import { iconOf } from "../service/icons.ts";
 import { kindWords, labelOf } from "../service/words.ts";
@@ -133,6 +134,11 @@ export function rewriteSpaceBody(input: {
     };
   }
 
+  const bodyOf = (of: typeof doc) => of.toString({ lineWidth: 0 });
+  const sourcesWith = (of: typeof doc) =>
+    sources.map((one) =>
+      one.space === space ? { ...one, version: one.version + 1, body: bodyOf(of) } : one,
+    );
   const pinned = pinnedInCompany(companyC, space);
   const summary: Array<string> = [];
   const problems: Array<ProblemLine> = [];
@@ -303,6 +309,10 @@ export function rewriteSpaceBody(input: {
             }
           }
           stageMap.items = nextPairs;
+          // Nothing asks about a step that goes, so one that counted like it is its own now.
+          for (const { value } of nextPairs)
+            if (isMap(value) && removed.includes(String(value.get("like") ?? "")))
+              value.delete("like");
 
           const desiredOrder = desired.map((one) => one.id);
           if (
@@ -736,7 +746,7 @@ export function rewriteSpaceBody(input: {
     }
   }
 
-  const nextBody = doc.toString({ lineWidth: 0 });
+  let nextBody = bodyOf(doc);
   if (problems.length > 0) {
     return {
       body: nextBody,
@@ -777,10 +787,8 @@ export function rewriteSpaceBody(input: {
     };
   }
 
-  const nextSources = sources.map((one) =>
-    one.space === space ? { ...one, version: one.version + 1, body: nextBody } : one,
-  );
-  const compiled = compileSources(nextSources);
+  let { def } = afterRead;
+  let compiled = compileSources(sourcesWith(doc));
   if (compiled.problems.length > 0) {
     return {
       body: nextBody,
@@ -801,6 +809,18 @@ export function rewriteSpaceBody(input: {
     removedChoices.length === 0 &&
     isLooksOnly(beforeDef, afterRead.def);
 
+  // What an owner changes by hand decides, so a story it makes untrue is told and goes.
+  // Joined stories keep each Space's own order, so these count its own examples.
+  const untrue = looksOnly ? [] : brokenStories(compiled.c, space);
+  const stories = doc.getIn(["examples"], true);
+  if (untrue.length > 0 && isSeq(stories)) {
+    summary.push(...untrue.map((at) => `No longer holds: “${def.examples?.[at]?.say ?? ""}”`));
+    stories.items = stories.items.filter((_, at) => !untrue.includes(at));
+    nextBody = bodyOf(doc);
+    def = readBody(space, nextBody).def ?? def;
+    compiled = compileSources(sourcesWith(doc));
+  }
+
   return {
     body: nextBody,
     kind: looksOnly ? "looks" : "meaning",
@@ -810,7 +830,7 @@ export function rewriteSpaceBody(input: {
     choiceMoves,
     removedStages,
     removedChoices,
-    def: afterRead.def,
+    def,
     c: compiled.c,
   };
 }

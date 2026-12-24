@@ -84,6 +84,15 @@ describe("a pass that ships", () => {
     const rule = { clear: ["kinds.tasks.rules.repeat_needs_date"] };
     expect(known(patched(core, "tasks", rule), core)?.result).not.toBe("passed");
   });
+
+  it("answers an owner's own change for no one else, even one that touches no records", () => {
+    const sources = patched(core, "tasks", { set: { "figures.target": "40" } });
+    const keyFor = (byHand: boolean) =>
+      checkOnce({ sources, before: core, depth: "full", byHand }, { known: [], searches: false })
+        .key;
+    expect(keyFor(true)).toBeDefined();
+    expect(keyFor(true)).not.toBe(keyFor(false));
+  });
 });
 
 describe("what a definition does", () => {

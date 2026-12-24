@@ -400,6 +400,7 @@ it.effect(
       assert.isUndefined(again.options.forkSession);
       assert.isUndefined(again.leadingCacheBlock);
       assert.deepStrictEqual(again.offered[0]?.message.content, message.message.content);
+      assert.strictEqual(again.copiedFrom, "native", "its totals begin with its own earlier ones");
     }).pipe(Effect.provide(claudeForkFixture)),
 );
 
@@ -436,6 +437,7 @@ it.effect(
         ],
       );
       assert.deepStrictEqual(result.offered[0]?.message.content, turn);
+      assert.strictEqual(result.copiedFrom, "native", "the copy's own totals, not the parent's");
     }).pipe(Effect.provide(claudeForkFixture)),
 );
 
