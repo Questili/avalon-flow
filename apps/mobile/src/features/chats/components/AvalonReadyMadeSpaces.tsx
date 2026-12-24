@@ -163,14 +163,16 @@ export function AvalonReadyMadeSpaces(props: {
                 {adds.adding === one.space ? (
                   <AddingReadyMade />
                 ) : (
-                  <Button
-                    size="compact"
-                    tone="secondary"
-                    label={m(COPY.add)}
-                    accessibilityLabel={gt`Add ${{ name: one.name }}`}
-                    disabled={adds.disabled}
-                    onPress={() => void adds.add(one)}
-                  />
+                  <View>
+                    <Button
+                      size="compact"
+                      tone="secondary"
+                      label={m(COPY.add)}
+                      accessibilityLabel={gt`Add ${{ name: one.name }}`}
+                      disabled={adds.disabled}
+                      onPress={() => void adds.add(one)}
+                    />
+                  </View>
                 )}
               </View>
             ),
