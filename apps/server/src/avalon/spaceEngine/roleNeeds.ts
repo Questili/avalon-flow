@@ -1,7 +1,7 @@
 // roleNeeds.ts: what a role can't show by itself, because its records follow others it doesn't open.
 import type { C } from "./lang.ts";
 import { heldIn, withAlso } from "./roles.ts";
-import { grantsBy, topKind } from "./sight.ts";
+import { allReads, grantsBy, topKind } from "./sight.ts";
 
 /** The first kind on the way up that is closed, and whether every record needs one. */
 type Closed = { readonly on: string; readonly all: boolean };
@@ -105,4 +105,21 @@ export const leastFirst = (c: C, space: string, on: string, roles: ReadonlyArray
     .map((role) => ({ role, gives: gives(role) }))
     .toSorted((a, b) => a.gives.map((one, at) => one - b.gives[at]!).find((by) => by !== 0) ?? 0)
     .map((one) => one.role);
+};
+
+/**
+ * Whether these roles let someone answer what a record of this kind waits on them for: change it,
+ * or change what it takes to be done, as a payment does an invoice. Removing it answers nothing.
+ */
+export const mayAnswer = (c: C, held: ReadonlyArray<string>, kind: string): boolean => {
+  const { done, waits } = c.kinds[kind]!;
+  const does = (of: string, answers: (act: string) => boolean) =>
+    held.some((role) => grantsBy(c, role, of).some((grant) => [...grant.do].some(answers)));
+  if (does(kind, (act) => act !== "add" && act !== "reverse")) return true;
+  const beside = [done, ...waits.map((wait) => wait.while)].flatMap((node) =>
+    node === undefined ? [] : allReads(c, node, kind).map((read) => read.kind),
+  );
+  return beside.some(
+    (of) => of !== "" && c.kinds[of] !== undefined && of !== kind && does(of, () => true),
+  );
 };

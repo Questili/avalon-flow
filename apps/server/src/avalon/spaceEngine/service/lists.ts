@@ -27,6 +27,7 @@ import {
   isLong,
   isPast,
   mentioned,
+  mixesStages,
   recordDoables,
   stageLabels,
   standing,
@@ -293,7 +294,8 @@ export const specOf = (
       name === "all" && block.words === undefined
         ? kindWords(list.kind, words.d as never).many
         : labelOf(name, block),
-    show: list.show,
+    // Records at several steps that nothing else tells apart say which.
+    show: mixesStages(room.c, list) ? [...list.show, "stage"] : list.show,
     views: typeof block.as === "string" ? [block.as] : (block.as ?? ["rows"]),
     by: block.by,
     on: block.on,

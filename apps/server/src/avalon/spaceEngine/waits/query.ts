@@ -16,6 +16,7 @@ import { timeIn } from "../../work/money.ts";
 import { kindOfId } from "../engine.ts";
 import { ANY, asksWho, canLeaveAllOut, type C, type CKind, type Node, type Wait } from "../lang.ts";
 import { addDate } from "../reader.ts";
+import { mayAnswer } from "../roleNeeds.ts";
 import { heldIn, withAlso } from "../roles.ts";
 import { companyFacts } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
@@ -93,14 +94,11 @@ const readRoom = Effect.fn("SpaceWaits.room")(function* (orgId: string, store: S
     facts: yield* companyFacts(orgId),
     holding: [...roles],
     owners,
-    /** People no record of this kind can wait on: they left, or no role of theirs opens it. */
+    /** People no record of this kind can wait on: they left, or their roles let them only look at it. */
     shutOut: (kind: string): ReadonlySet<string> =>
       new Set(
         people.flatMap(({ id }) =>
-          owners.has(id) ||
-          roles.get(id)?.some((role) => Sight.grantsBy(company.c, role, kind).length > 0)
-            ? []
-            : [id],
+          owners.has(id) || mayAnswer(company.c, roles.get(id) ?? [], kind) ? [] : [id],
         ),
       ),
   };
@@ -365,6 +363,8 @@ const rowsOver = Effect.fn("SpaceWaits.rows")(function* (
   if (asked !== undefined && ids!.length === 0) return none;
   const isAsked = wait.while !== undefined && asked !== undefined && asksWho(room.c, wait.while);
   const shutOut = room.shutOut(kind.name);
+  // What they can't answer is asked of the owners, and not of them as well.
+  if (wait.who !== undefined && on !== undefined && shutOut.has(on)) return none;
   const src = waitingOver(
     room,
     who,

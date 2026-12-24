@@ -85,7 +85,7 @@ roles:
     bookings:
       see: "hidden_note = 'no'"
       show: [patient, doctor, stage]
-      do: [add]
+      do: [add, finish]
   doctor_role:
     bookings:
       see: "doctor = me and hidden_note = 'no'"
@@ -119,10 +119,10 @@ kinds:
       hidden: { type: choice, of: ["yes", "no"], start: "'no'" }
 roles:
   front_desk:
-    trips: { see: all, show: [name, guide, leaves, stage] }
+    trips: { see: all, show: [name, guide, leaves, stage], do: [edit] }
     stops: { see: "hidden = 'no'", show: [trip, day] }
   doctor_role:
-    trips: { see: all, show: [name, guide, leaves, stage] }
+    trips: { see: all, show: [name, guide, leaves, stage], do: [edit] }
 screens:
   home:
     open: { list: trips, show: [name, guide, leaves] }
@@ -1232,40 +1232,41 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
     }).pipe(Effect.provide(makeLayer())),
   );
 
-  it.effect("falls to the owners when whoever holds it has left, or may no longer open it", () =>
-    Effect.gen(function* () {
-      yield* seedOrg();
-      yield* actAs(rhea, [
-        { do: "add", kind: "tasks", with: { what: "Late", owner: dev, due: "2026-12-20" } },
-        { do: "add", kind: "tasks", with: { what: "Soon", owner: dev, due: "2026-12-23" } },
-        { do: "add", kind: "tasks", with: { what: "Hers", owner: zoya, due: "2026-12-20" } },
-      ]);
-      const lists = (person: AvalonPersonId) =>
-        waitingOn(person).pipe(Effect.map(({ items }) => items.map((item) => item.title)));
-      assert.deepStrictEqual(yield* lists(rhea), []);
+  it.effect(
+    "falls to the owners when whoever holds it has left, or may only look at it or not even that",
+    () =>
+      Effect.gen(function* () {
+        yield* seedOrg();
+        yield* actAs(rhea, [
+          { do: "add", kind: "tasks", with: { what: "Late", owner: dev, due: "2026-12-20" } },
+          { do: "add", kind: "tasks", with: { what: "Soon", owner: dev, due: "2026-12-23" } },
+          { do: "add", kind: "tasks", with: { what: "Hers", owner: zoya, due: "2026-12-20" } },
+        ]);
+        const lists = (person: AvalonPersonId) =>
+          waitingOn(person).pipe(Effect.map(({ items }) => items.map((item) => item.title)));
+        assert.deepStrictEqual(yield* lists(rhea), []);
 
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE avalon_people SET removed_at = '2026-12-22T09:00:00.000Z'
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE avalon_people SET removed_at = '2026-12-22T09:00:00.000Z'
         WHERE org_id = ${orgId} AND person_id = ${dev}`;
-      assert.deepStrictEqual(yield* lists(rhea), ["Late"]);
-      assert.deepStrictEqual(yield* lists(zoya), ["Hers"]);
-      const loads = yield* readWaitLoads(orgId, "2026-12-22T10:00", "2026-12-29");
-      assert.strictEqual(loads.get(dev), undefined);
-      assert.deepStrictEqual(loads.get(rhea), { open: 2, late: 1, soon: 2 });
-      yield* sweepOrg(orgId, BASE_MS);
-      assert.sameMembers(
-        [...(yield* bellOf(rhea))],
-        ["Late · Tasks · Was due 20 Dec", "Soon · Tasks · Due tomorrow"],
-      );
+        assert.deepStrictEqual(yield* lists(rhea), ["Late"]);
+        assert.deepStrictEqual(yield* lists(zoya), ["Hers"]);
+        const loads = yield* readWaitLoads(orgId, "2026-12-22T10:00", "2026-12-29");
+        assert.strictEqual(loads.get(dev), undefined);
+        assert.deepStrictEqual(loads.get(rhea), { open: 2, late: 1, soon: 2 });
+        yield* sweepOrg(orgId, BASE_MS);
+        assert.sameMembers(
+          [...(yield* bellOf(rhea))],
+          ["Late · Tasks · Was due 20 Dec", "Soon · Tasks · Due tomorrow"],
+        );
 
-      yield* (yield* SpaceRecords.SpaceRecords).setRoles(orgId, {
-        space: "tasks",
-        person: zoya,
-        roles: [],
-        by: rhea,
-      });
-      assert.deepStrictEqual(yield* lists(rhea), ["Late", "Hers"]);
-    }).pipe(Effect.provide(makeLayer())),
+        const store = yield* SpaceRecords.SpaceRecords;
+        for (const roles of [["opens_tasks"], []]) {
+          yield* store.setRoles(orgId, { space: "tasks", person: zoya, roles, by: rhea });
+          assert.deepStrictEqual(yield* lists(rhea), ["Late", "Hers"]);
+          assert.deepStrictEqual(yield* lists(zoya), []);
+        }
+      }).pipe(Effect.provide(makeLayer())),
   );
 });
 

@@ -937,6 +937,8 @@ export function avalonTabActs(
 
 /** Fewer lines than this aren't worth a tap to see. */
 const WORTH_FOLDING = 3;
+/** A record says this much of itself; the rest of a long one is a tap away. */
+const MOST_FIELDS = 15;
 
 type RecordBlock = Extract<AvalonEnginePageView["blocks"][number], { readonly _tag: "record" }>;
 
@@ -982,12 +984,14 @@ function recordLook(
   const quiet = cells.filter((one) => saysNothing(one, block.row.cells[one.name]));
   // What the Space works out for itself and comes to nothing is only looked for, never read.
   const folded = quiet.length < WORTH_FOLDING ? quiet.filter((one) => one.column.worked) : quiet;
+  const fields = cells.filter((one) => !folded.includes(one));
+  const most = fields.length - MOST_FIELDS < WORTH_FOLDING ? fields.length : MOST_FIELDS;
   return {
     _tag: "record",
     id: block.id,
     row: block.row,
-    fields: cells.filter((one) => !folded.includes(one)),
-    folded,
+    fields: fields.slice(0, most),
+    folded: [...fields.slice(most), ...folded],
   };
 }
 

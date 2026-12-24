@@ -373,9 +373,30 @@ const answerable = (rights: Rights, field: CKind["fields"][string]) =>
   field.ty.to === ANY ||
   rights.opens(field.ty.to);
 
+/** A form with no more than this shows all of it; a longer one shows what it needs, up to the second. */
+const [WHOLE_FORM, SHORT_FORM] = [8, 6];
+/** What a kind that doesn't say asks first: all it needs, and the first others there is room for. */
+const asksOf = (kind: CKind): ReadonlyArray<string> => {
+  if (kind.d.asks !== undefined) return kind.d.asks;
+  const fields = Object.values(kind.fields).filter(
+    ({ d }) =>
+      d.type !== "serial" && d.auto !== true && (d.need_at?.includes(kind.stages[0] ?? "") ?? true),
+  );
+  if (fields.length <= WHOLE_FORM) return [];
+  const needed = fields.filter(
+    ({ d, start }) => d.need_at !== undefined || (d.need === true && start === undefined),
+  );
+  // What a later step asks for isn't known yet.
+  const asked = new Set(Object.values(kind.d.moves ?? {}).flatMap((move) => move.asks ?? []));
+  const others = fields.filter((one) => !needed.includes(one) && !asked.has(one.name));
+  const room = Math.max(SHORT_FORM - needed.length, 0);
+  const first = new Set([...needed, ...others.slice(0, room)]);
+  return fields.filter((one) => first.has(one)).map((one) => one.name);
+};
+
 /** What an add form asks, in its order: what the kind says to ask first, then what it needs. */
 const askedFirst = (kind: CKind) => {
-  const asks = kind.d.asks ?? [];
+  const asks = asksOf(kind);
   const start = kind.stages[0] ?? "";
   const place = (field: CKind["fields"][string]) => {
     const at = asks.indexOf(field.name);
@@ -386,7 +407,7 @@ const askedFirst = (kind: CKind) => {
   return {
     /** The move out of the first stage asks for it then, so an add form doesn't. */
     later: (field: CKind["fields"][string]) =>
-      asks.length > 0 &&
+      kind.d.asks !== undefined &&
       !asks.includes(field.name) &&
       !field.d.need &&
       Object.values(kind.d.moves ?? {}).some(
@@ -839,12 +860,41 @@ const finishes = (c: C, kind: CKind, stage: string) =>
   stageOnly(c, kind, kind.done) &&
   atStage(c, kind, kind.done, stage) === true;
 
+/** The stages a list's records can be at. */
+const heldAt = (c: C, { kind: name, where }: CList) => {
+  const kind = c.kinds[name]!;
+  if (where === undefined) return kind.stages;
+  return kind.stages.filter((stage) => atStage(c, kind, where, stage) !== false);
+};
 /** True when every stage this list can hold is a finished one, so it is history. */
 export const isPast = (c: C, list: CList) => {
   const kind = c.kinds[list.kind]!;
   if (list.where === undefined || kind.stages.length === 0) return false;
-  const held = kind.stages.filter((stage) => atStage(c, kind, list.where!, stage) !== false);
+  const held = heldAt(c, list);
   return held.length > 0 && held.every((stage) => finishes(c, kind, stage));
+};
+/**
+ * True when a list can hold several open stages, or several finished ones, and shows nothing that
+ * says which. A finished record beside an open one is drawn apart from it already.
+ */
+export const mixesStages = (c: C, list: CList) => {
+  const kind = c.kinds[list.kind]!;
+  if (list.show.includes("stage")) return false;
+  const [done, open] = [true, false].map((is) =>
+    heldAt(c, list).filter((stage) => finishes(c, kind, stage) === is),
+  );
+  if (done!.length < 2 && open!.length < 2) return false;
+  // A choice worked out from the stage, such as "Overdue", stands for it. A yes or no doesn't.
+  return !list.show.some((name) => {
+    const value = kind.values[name];
+    return (
+      value?.node.ty.t === "choice" &&
+      !value.node.ty.of.every((one) => one === "yes" || one === "no") &&
+      allReads(c, value.node, kind.name).some(
+        (read) => read.name === "stage" && read.steps.length === 0,
+      )
+    );
+  });
 };
 export const mentionsMe = (node: Node | undefined) => {
   let found = false;
