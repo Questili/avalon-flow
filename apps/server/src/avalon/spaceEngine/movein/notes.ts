@@ -135,8 +135,11 @@ export const leftBeside = Effect.fn("SpaceMovein.leftBeside")(function* (
   );
   yield* ask(
     "bills_waiting",
-    sql`SELECT sha256 AS id, name FROM avalon_bill_reads WHERE org_id = ${orgId}
-        AND dismissed_at IS NULL AND record_id IS NULL AND state IN ('waiting', 'reading', 'read')`,
+    // A photo of several bills is read as one, then each bill in it on its own: those are what waits.
+    sql`SELECT b.sha256 AS id, b.name FROM avalon_bill_reads b WHERE b.org_id = ${orgId}
+        AND b.dismissed_at IS NULL AND b.record_id IS NULL AND b.state IN ('waiting', 'reading', 'read')
+        AND NOT EXISTS (SELECT 1 FROM avalon_bill_reads c
+          WHERE c.org_id = b.org_id AND c.parent_sha256 = b.sha256)`,
   );
   yield* ask(
     "social_posts",
