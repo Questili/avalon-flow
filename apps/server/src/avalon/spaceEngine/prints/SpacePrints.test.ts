@@ -1106,9 +1106,10 @@ kinds:
     assert.deepStrictEqual(say(prints + fields("      pdf: {type: file, print: leter}\n")), [
       'notices has no print called "leter".',
     ]);
-    assert.deepStrictEqual(say(prints + fields("      pdf: {type: text, print: letter}\n")), [
-      "Only a field for one file can keep a print.",
-    ]);
+    assert.deepStrictEqual(
+      say(prints + fields("      pdf: {type: file, many: true, print: letter}\n")),
+      ["Only a field for one file can keep a print."],
+    );
     assert.deepStrictEqual(
       say(prints + fields(`${one}      again: {type: file, print: letter}\n`)),
       ['Another field already keeps "letter".'],
