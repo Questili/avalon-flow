@@ -11,6 +11,7 @@ import {
   type Access,
   type Holder,
 } from "./peopleWords.ts";
+import type { CompanyPerson } from "./govern.ts";
 import { isYesNo, whichOf } from "./ruleWords.ts";
 import {
   capital,
@@ -652,7 +653,7 @@ const unaskedOf = (
   before: Side,
   after: Side,
   holders: ReadonlyArray<Holder>,
-  owners: ReadonlyArray<string>,
+  owners: ReadonlyArray<Pick<CompanyPerson, "id" | "name">>,
 ): ReadonlyArray<Line> =>
   Object.values(after.c.kinds).flatMap((kind) => {
     const had = before.c.kinds[kind.name]?.waits.filter((one) => canLeaveAllOut(before.c, one));
@@ -662,14 +663,14 @@ const unaskedOf = (
     const [on] = new Set(fresh.map((one) => one.on));
     if (on === undefined) return [];
     const many = manyOf(after.def, kind.name);
-    const some = new Set([
-      ...owners,
-      ...holders.flatMap(({ space, role, name }) =>
-        space === kind.space && role === on ? [name] : [],
+    const some = new Map<string | null, string>([
+      ...owners.map(({ id, name }) => [id, name] as const),
+      ...holders.flatMap(({ space, role, person, name }) =>
+        space === kind.space && role === on ? [[person, name] as const] : [],
       ),
     ]);
-    const [only] = some;
-    return some.size === 1 && only !== "everyone"
+    const [only] = some.values();
+    return some.size === 1 && !some.has(null)
       ? must([
           `Only ${only} can be asked about ${many}, so nobody is asked about one that leaves them out.`,
         ])
@@ -702,8 +703,8 @@ export function cardLines(input: {
   readonly lostViews?: number;
   /** What owners switched on themselves that has nothing left to watch, by name. */
   readonly stops?: ReadonlyArray<string>;
-  /** Everyone whom an owner's answer can come from, by name. */
-  readonly owners?: ReadonlyArray<string>;
+  /** Everyone whom an owner's answer can come from. */
+  readonly owners?: ReadonlyArray<Pick<CompanyPerson, "id" | "name">>;
   readonly naming: Naming;
 }): { readonly lines: ReadonlyArray<string>; readonly brief: ReadonlyArray<string> } {
   const { before, after, held, gives = [], people = [], acts = [], places = [] } = input;

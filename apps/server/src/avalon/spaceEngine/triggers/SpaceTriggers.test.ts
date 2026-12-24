@@ -1888,6 +1888,9 @@ describe("SpaceTriggers", () => {
       assert.lengthOf(yield* queuedEvents(), 1);
       assert.include((yield* said).runs.map((run) => run.summary).join(), "round in a loop");
       // A time that passed an hour ago was due, and is the company's for whoever reads it elsewhere.
+      yield* sql`INSERT INTO avalon_trigger_settings (org_id, time_zone, morning_brief, evening_summary,
+          dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
+        VALUES (${orgId}, 'UTC', '08:30', '18:00', '02:00', 0, 1, '09:00', '[]')`;
       yield* lend("Tent", { due: "2026-12-22T09:00", holder: "zoya" });
       yield* sql`UPDATE avalon_people SET time_zone = 'Asia/Kolkata' WHERE person_id = ${rhea}`;
       yield* triggers.tickOrg(orgId);

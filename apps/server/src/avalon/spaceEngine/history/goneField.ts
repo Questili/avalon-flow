@@ -34,6 +34,7 @@ export const goneField = Effect.fn("SpaceHistory.goneField")(function* (input: {
       space === now.space || body.includes(kind) ? [space] : [],
     ),
     word: field,
+    what: `${kind}.${field}`,
     has: (one) => one.kinds[kind]?.fields[field] !== undefined,
   });
   return then !== undefined && canHave(then, who, kind, field)

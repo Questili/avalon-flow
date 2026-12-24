@@ -10,6 +10,7 @@ import {
   ProviderInstanceId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -47,7 +48,13 @@ import {
 } from "../../questions/AvalonAsks.testkit.ts";
 import { PreparedJson } from "../../connections/Sending.ts";
 import { sha256Hex } from "../../shortHash.ts";
-import { newCompanyProfileJson, type ProfilePatch, setProfile } from "../../work/companyProfile.ts";
+import {
+  CompanyAsOf,
+  newCompanyProfileJson,
+  type ProfilePatch,
+  readProfile,
+  setProfile,
+} from "../../work/companyProfile.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "../build/build.ts";
 import { sqlDrafts } from "../build/drafts.ts";
 import { compileSources } from "../company.ts";
@@ -1125,6 +1132,35 @@ describe("SpacePrints", () => {
       assert.deepStrictEqual(yield* Effect.forEach(out, page), before);
       yield* company({ country: "US", gstin: null, placeOfSupply: "Texas", address: "1 Main St" });
       assert.deepStrictEqual(yield* Effect.forEach(out, page), before);
+      // What is changed on it since is on its page. The company still isn't.
+      yield* act(rhea, [
+        { do: "move", id: invoiceId, by: "change_due", with: { due: "2027-01-15" } },
+        { do: "move", id: invoiceId, by: "rename", with: { what: "Cartons" } },
+        {
+          do: "add",
+          kind: "payments",
+          with: { invoice: invoiceId, how: "money received", amount: 50000, paid_on: "2026-12-26" },
+        },
+      ]);
+      const changed = yield* page(invoiceId);
+      const of = ({ company, pay, facts, totals, inWords, heading }: PrintDocumentData) => ({
+        company,
+        pay,
+        facts,
+        inWords,
+        heading,
+        taxes: totals.slice(0, 4),
+      });
+      assert.deepStrictEqual(of(changed), of(before[0]!));
+      assert.include(JSON.stringify(changed.dates), "15 Jan 2027");
+      // Nothing may be saved while the company is read as it was.
+      const now = (yield* readProfile(orgId)).address;
+      const inside = yield* company({ tradeName: "Then" }).pipe(
+        Effect.provideService(CompanyAsOf, 1),
+        Effect.exit,
+      );
+      assert.isTrue(Exit.isFailure(inside));
+      assert.strictEqual((yield* readProfile(orgId)).address, now);
 
       // What hasn't gone out follows the company, and one sent again is what it was sent as last.
       assert.notDeepEqual(yield* page(id("draft")), draft);

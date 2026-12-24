@@ -1162,6 +1162,8 @@ const make = Effect.gen(function* () {
     }
     const lost = yield* lostSays(store, orgId, outline, when);
     if (lost !== undefined) return yield* stop(orgId, trigger, lost);
+    const problem = validateWhen(company, space, when);
+    if (problem !== undefined) return yield* stop(orgId, trigger, problem.message);
     const who = yield* store.who(orgId, { id: trigger.madeBy, owner: true });
     if (trigger.asleep) {
       const at = yield* Clock.currentTimeMillis;

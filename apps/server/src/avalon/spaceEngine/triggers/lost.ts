@@ -22,7 +22,7 @@ const isThere = (c: C, space: string, when: When): boolean => {
     return key.startsWith(`${space}__`) && (type === "num" || type === "money");
   }
   const kind = c.kinds[when.kind];
-  if (kind === undefined) return false;
+  if (kind?.space !== space) return false;
   if (when._tag === "stage") return kind.stages.includes(when.stage);
   if (when._tag === "given") return isPersonField(c, when.kind, when.field);
   return when._tag !== "late" || kindHasLateWait(c, when.kind, when.wait);
@@ -43,7 +43,7 @@ const nameOf = (when: When) => {
 const thing = (then: C, now: C, space: string, when: When): string => {
   if (when._tag === "figure")
     return `the total “${figureLabel(then, figureKeyOf(space, when.figure))}”`;
-  if (now.kinds[when.kind] === undefined) return `“${kindManyWord(then, when.kind)}”`;
+  if (now.kinds[when.kind]?.space !== space) return `“${kindManyWord(then, when.kind)}”`;
   if (when._tag === "stage") return `the step “${stageWord(then, when.kind, when.stage)}”`;
   if (when._tag === "given")
     return `“${labelOf(when.field, then.kinds[when.kind]?.fields[when.field]?.d)}”`;
@@ -64,6 +64,12 @@ export const lostSays = Effect.fn("SpaceTriggers.lostSays")(function* (
     store,
     spaces: [space],
     word: nameOf(when),
+    what: [
+      when._tag,
+      "kind" in when ? when.kind : "",
+      when._tag === "late" ? (when.wait ?? "") : "",
+      nameOf(when),
+    ].join("."),
     has: (one) => isThere(one, space, when),
   });
   return `${name} no longer has ${thing(then ?? c, c, space, when)}, which this watches.`;

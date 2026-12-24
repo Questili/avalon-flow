@@ -148,7 +148,7 @@ export const newCompanyProfileJson = encodeProfile({
 
 /**
  * The change of a record (`avalon_engine_changes.seq`) that everything here reads the company as of,
- * its details, currency and locale alike. Undefined is now. Never write inside one.
+ * its details, currency and locale alike. Undefined is now. `setProfile` refuses inside one.
  */
 export const CompanyAsOf = Context.Reference<number | undefined>(
   "t3/avalon/work/companyProfile/CompanyAsOf",
@@ -563,6 +563,9 @@ export const setProfile = Effect.fn("AvalonCompanyProfile.set")(function* (
   rev: number | undefined,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  // It would save what the company said then over what it says now.
+  if ((yield* CompanyAsOf) !== undefined)
+    return yield* Effect.die(new Error("Company details can't be changed while read as of then."));
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       const { data, pending, waiting, countryAsk, rev: storedRev } = yield* storedProfile(orgId);

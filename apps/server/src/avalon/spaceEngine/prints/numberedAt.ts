@@ -26,6 +26,7 @@ export const numberedAt = Effect.fn("SpacePrints.numberedAt")(function* (
     return undefined;
   const sql = yield* SqlClient.SqlClient;
   // One brought over from the old app has a history that may not say when: then it is since it came.
+  // A kind's number is one company's alone, so its fields are too.
   const [change] = yield* sql<{ seq: number | null }>`SELECT COALESCE(MAX(CASE WHEN
         (json_extract(c.became, '$.stage') = ${step.to} AND
           COALESCE(json_extract(c.was, '$.stage'), ${step.from[0] ?? ""}) IN ${sql.in(step.from)})

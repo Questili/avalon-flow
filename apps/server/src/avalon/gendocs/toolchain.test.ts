@@ -328,7 +328,10 @@ it.effect("a page is made only with the font of each script it holds", () => {
     assert.deepStrictEqual(yield* asked("北京公司", "CN"), ["Failure", "NotoSansSC"]);
     assert.deepStrictEqual(yield* asked("شركة", "KW"), ["Failure", "NotoSansArabic"]);
     assert.deepStrictEqual(yield* asked("Pizza 🍕, 1 © 2026 ™"), ["Failure", "NotoEmoji"]);
-    assert.deepStrictEqual(yield* asked("© 2026 ™ ★ #1"), ["Success"]);
+    assert.deepStrictEqual(yield* asked("© 2026 ™ ★ #1 ❤ ☺ ✔"), ["Success"]);
+    // Typed as text, with nothing after them that asks for an emoji.
+    for (const bare of ["\u{1F321}", "\u2716"])
+      assert.deepStrictEqual(yield* asked(bare), ["Failure", "NotoEmoji"]);
   }).pipe(
     Effect.provide(
       layer.pipe(

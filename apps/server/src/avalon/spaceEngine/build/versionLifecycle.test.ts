@@ -1003,6 +1003,10 @@ it.effect("a publish card says when a wait can ask nobody", () =>
       card.lines,
       "If everyone asked about requests is left out of one, nobody is asked about it.",
     );
+    // Two people of one name are still two who can be asked.
+    yield* sql`UPDATE avalon_people SET display_name = 'Rhea' WHERE person_id = 'meera'`;
+    const alike = yield* build.askToPublish(rhea, "leave", []);
+    assert.notInclude(alike.card.lines.join(" "), "Only Rhea");
     yield* sql`UPDATE avalon_people SET removed_at = ${at} WHERE person_id <> 'rhea'`;
     const { brief } = yield* build.askToPublish(rhea, "leave", []);
     assert.include(
