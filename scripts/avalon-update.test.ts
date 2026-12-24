@@ -296,7 +296,7 @@ run_update() {
 run() { mkdir shut; (cd shut; chmod 0 .; set -euo pipefail; main "$@") >said 2>&1; echo "$* status $?"; rmdir shut; cat said >&2; }
 undo() { ln -sfn "$HOST/home/kin-builds/old" home/avalon-current; }
 wrote() { mkdir -p "$1/$2"; echo "$3" >"$1/$2/plan.md"; }
-plans() { (cd "$NEW" && find . -type f -printf '%P:' -exec cat {} \; | LC_ALL=C sort | tr '\n' ' '); echo; }
+plans() { (cd "$NEW" && find . -type f -printf '%P\n' | LC_ALL=C sort | while read -r f; do printf '%s:' "$f"; cat "$f"; done | tr '\n' ' '); echo; }
 `;
 
   onLinux(
