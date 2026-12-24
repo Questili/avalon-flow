@@ -20,6 +20,7 @@ import {
   type Late,
   type Def,
   type Node,
+  type Read,
   type T,
   takenBy,
 } from "../lang.ts";
@@ -464,6 +465,8 @@ export const addDoable = (
   const link = fields.find(
     ({ ty }) => (ty.t === "link" || ty.t === "links") && ty.to === about?.kind,
   );
+  if (link?.ty.t === "link" && about !== undefined && refusesNew(asking, kind, link.name, about))
+    return;
   /** What the record it is added to already says, such as the amount still owed. */
   const told = (node: Node | undefined): Raw => {
     if (node?.op !== "via" || node.link !== link?.name) return null;
@@ -756,6 +759,41 @@ const refusedNow = (
   return (
     (kind.only[move] ?? []).some(({ node }) => blocked(node, false)) ||
     kind.rules.some(({ node }) => blocked(node, true))
+  );
+};
+
+/**
+ * Whether a kind's own rules refuse any record added to this one, whatever is filled in, from what is
+ * shown of this one alone: money can't be recorded on a draft.
+ */
+const refusesNew = (
+  { c, me, today, now }: Asking,
+  kind: CKind,
+  link: string,
+  about: NonNullable<Parameters<typeof addDoable>[2]>,
+): boolean => {
+  const { stage, cells = {} } = about;
+  const parent = c.kinds[about.kind]!;
+  const told = ({ steps: [step, ...further], name }: Read) =>
+    step === undefined
+      ? name === link
+      : "up" in step &&
+        step.up === link &&
+        further.length === 0 &&
+        (name === "stage" ? stage != null : name in cells && name in parent.fields);
+  const one: Rec = {
+    ...plainRecord(about.id, about.kind, stage ?? ""),
+    cur: about.currency ?? "",
+    f: amountsIn(parent, cells),
+  };
+  const state = empty(c, today);
+  const at = cx(c, { ...state, ...(now && { now }), by: { ...state.by, [about.kind]: [one] } }, me);
+  const added = { ...plainRecord(`${kind.name}:0`, kind.name, ""), f: { [link]: about.id } };
+  return kind.rules.some(
+    ({ node }) =>
+      allReads(c, node, kind.name).every(told) &&
+      !asksCompany(node) &&
+      run(at, node, added) === false,
   );
 };
 

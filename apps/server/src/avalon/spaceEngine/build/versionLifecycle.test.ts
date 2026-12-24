@@ -22,10 +22,14 @@ import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { ENGINE_ID } from "../checker/engineId.ts";
 import { fullCheck } from "../checker/full.ts";
+import { LEAVE } from "../fixtures/leave.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import type { CheckAsk, Cmd } from "../types.ts";
 import { planFor, sealPlans } from "../../widgets/cardPlans.ts";
+import { watchesOf } from "../triggers/lost.ts";
+import { ensureTriggerTables } from "../triggers/schema.ts";
+import { keptViews } from "../views/lostViews.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
 import { starterSources } from "../starters/starters.ts";
 import * as Tools from "./tools.ts";
@@ -244,6 +248,7 @@ const setup = (
     const scope = yield* Scope.make();
     let checks = 0;
     const drafts = yield* sqlDrafts;
+    yield* ensureTriggerTables();
     const race: {
       between?: Effect.Effect<void>;
       publishing?: Effect.Effect<void>;
@@ -275,6 +280,8 @@ const setup = (
       },
       engine: ENGINE_ID,
       people: (org) => peopleIn(org).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+      views: (org) => keptViews(org).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+      watches: (org) => watchesOf(org).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
       checks: makeJoinedChecks(scope),
       check: (ask) => {
         checks += 1;
@@ -984,6 +991,85 @@ roles:
     roles: {see: all, do: [add, edit]}
     candidates: {see: all, do: [add, edit, hire]}
 `;
+
+it.effect("a publish card says when a wait can ask nobody", () =>
+  Effect.gen(function* () {
+    const { sql, build, runCheck } = yield* setup(passCheck);
+    yield* build.draftSave(rhea, { space: "leave", body: LEAVE });
+    yield* runCheck("leave");
+    const gives = [{ role: "approver", person: "dev" }];
+    const { card } = yield* build.askToPublish(rhea, "leave", gives);
+    assert.include(
+      card.lines,
+      "If everyone asked about requests is left out of one, nobody is asked about it.",
+    );
+    // Two people of one name are still two who can be asked.
+    yield* sql`UPDATE avalon_people SET display_name = 'Rhea' WHERE person_id = 'meera'`;
+    const alike = yield* build.askToPublish(rhea, "leave", []);
+    assert.notInclude(alike.card.lines.join(" "), "Only Rhea");
+    yield* sql`UPDATE avalon_people SET removed_at = ${at} WHERE person_id <> 'rhea'`;
+    const { brief } = yield* build.askToPublish(rhea, "leave", []);
+    assert.include(
+      brief,
+      "Only Rhea can be asked about requests, so nobody is asked about one that leaves them out.",
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a publish card names the watches a change switches off", () =>
+  Effect.gen(function* () {
+    const { sql, build, runCheck, publishBody } = yield* setup(passCheck);
+    const body = HIRING.concat(
+      "figures: {waiting: \"count(candidates where stage = 'applied')\"}\n",
+    );
+    yield* publishBody("hiring", body);
+    const watch = (id: string, name: string, when: string) =>
+      sql`INSERT INTO avalon_engine_triggers (org_id, trigger_id, space, name, when_json,
+          action_json, made_by, state, cursor_seq, started_at, created_at, updated_at)
+        VALUES (${orgId}, ${id}, 'hiring', ${name}, ${when}, '{}', 'rhea', 'active', 0, 0, 0, 0)`;
+    yield* watch(
+      "a",
+      "Many waiting",
+      '{"_tag":"figure","figure":"waiting","side":"above","threshold":3}',
+    );
+    yield* watch("b", "Somebody new", '{"_tag":"added","kind":"candidates"}');
+    yield* build.draftSave(rhea, { space: "hiring", body: HIRING });
+    yield* runCheck("hiring");
+    const { card, brief } = yield* build.askToPublish(rhea, "hiring");
+    assert.include(card.lines, "Switches off “Many waiting”: what it watches goes.");
+    assert.include(brief, "Switches off 1 automation: what it watches goes.");
+    assert.notInclude(card.lines.join(" "), "Somebody new");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a publish card counts the saved views it breaks, and says no more of them", () =>
+  Effect.gen(function* () {
+    const { sql, build, runCheck, publishBody } = yield* setup(passCheck);
+    const body = HIRING.concat("screens:\n  home:\n    all: {list: candidates, show: [name]}\n");
+    yield* publishBody("hiring", body);
+    const keep = (id: string, owner: string, spec: string) =>
+      sql`INSERT INTO avalon_engine_saved_views (org_id, view_id, space, screen, block, owner_id,
+          shared, name, spec, updated_at)
+        VALUES (${orgId}, ${id}, 'hiring', 'home', 'home.all', ${owner}, 0,
+          'Private words', ${spec}, 0)`;
+    yield* keep("sorted", "dev", '{"sort":{"name":"notes","down":true}}');
+    yield* keep("other", "dev", '{"sort":{"name":"name","down":true}}');
+    yield* sql`UPDATE avalon_people SET removed_at = ${at} WHERE person_id = 'meera'`;
+    yield* keep("left", "meera", '{"filters":[{"name":"notes","contains":"x"}]}');
+    yield* build.draftSave(rhea, {
+      space: "hiring",
+      body: body.replace("      notes: {type: text}\n", ""),
+    });
+    yield* runCheck("hiring");
+    const { card } = yield* build.askToPublish(rhea, "hiring");
+    const { lines } = card;
+    assert.include(lines, "1 saved view uses something this removes, so it goes too.");
+    assert.notInclude(lines.join(" "), "Private words");
+    yield* keep("filtered", "dev", '{"filters":[{"name":"notes","contains":"x"}]}');
+    const again = yield* build.askToPublish(rhea, "hiring");
+    assert.include(again.brief, "2 saved views use something this removes, so they go too.");
+  }).pipe(Effect.provide(layer)),
+);
 
 it.effect("one owner's tap publishes a Space and gives its roles, together or not at all", () =>
   Effect.gen(function* () {

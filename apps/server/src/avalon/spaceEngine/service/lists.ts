@@ -98,7 +98,7 @@ export type Grouped = { readonly type: T; readonly values: ReadonlyArray<Raw> };
 const FIRST_PAGE = 40;
 const SHORT_PAGE = 10;
 export const PICK = "pick.";
-const LINKED = "linked.";
+export const LINKED = "linked.";
 
 export const begin = Effect.fn("SpacePages.begin")(function* (drawing: Drawing) {
   const company: Company = yield* drawing.store.company(drawing.org);

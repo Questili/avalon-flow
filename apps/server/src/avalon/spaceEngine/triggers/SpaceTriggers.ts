@@ -59,6 +59,7 @@ import { momentOf } from "./moment.ts";
 import { figureKeyOf, figureNumber, isCrossed, kindHasLateWait, periodRange } from "./evaluate.ts";
 import { lastDueDay, readLate, type LateHit } from "./late.ts";
 import { agentsHere, givenBy, isLateAgent, lateAgents } from "./lateAgent.ts";
+import { isPersonField, lostSays } from "./lost.ts";
 import { readNeeds } from "./needs.ts";
 import { automationSays, whenSays, wireAction, wireWhen } from "./say.ts";
 import {
@@ -173,14 +174,6 @@ const together = (
 
 /** What a company's Spaces do by themselves: what their definitions name, and what all of them do. */
 const everyAutomation = ({ c }: Company) => [...c.automations, ...lateAgents(c)];
-
-const isPersonField = (
-  { c }: Company,
-  { kind, field }: Extract<AvalonEngineTriggerWhen, { readonly _tag: "given" }>,
-) => {
-  const type = c.kinds[kind]?.fields[field]?.ty.t;
-  return type === "person" || type === "people";
-};
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -388,7 +381,7 @@ const make = Effect.gen(function* () {
         `Kind "${when.kind}" has no step "${when.stage}".${kind.stages.length ? ` Steps: ${kind.stages.join(", ")}.` : " It has no steps."}`,
       );
     }
-    if (when._tag === "given" && !isPersonField(company, when)) {
+    if (when._tag === "given" && !isPersonField(company.c, when.kind, when.field)) {
       return invalid(`Kind "${when.kind}" has no person field "${when.field}".`);
     }
     if (when._tag === "late") {
@@ -676,6 +669,9 @@ const make = Effect.gen(function* () {
           WHERE org_id = ${input.orgId} AND trigger_id = ${input.triggerId}`;
       } else {
         const company = yield* store.company(input.orgId);
+        const outline = outlinesFor(company).find((one) => one.space === existing.space);
+        const lost = outline && (yield* lostSays(store, input.orgId, outline, existing.when));
+        if (lost !== undefined) return yield* invalid(lost);
         const problem = validateWhen(company, existing.space, existing.when);
         if (problem !== undefined) return yield* problem;
         // It acts as whoever switches it on, so it has to work for them: their chats, their access.
@@ -1164,6 +1160,8 @@ const make = Effect.gen(function* () {
           WHERE org_id = ${orgId} AND trigger_id = ${triggerId}`;
       return;
     }
+    const lost = yield* lostSays(store, orgId, outline, when);
+    if (lost !== undefined) return yield* stop(orgId, trigger, lost);
     const problem = validateWhen(company, space, when);
     if (problem !== undefined) return yield* stop(orgId, trigger, problem.message);
     const who = yield* store.who(orgId, { id: trigger.madeBy, owner: true });

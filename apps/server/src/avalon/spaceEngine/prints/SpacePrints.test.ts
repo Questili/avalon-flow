@@ -10,6 +10,7 @@ import {
   ProviderInstanceId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -47,7 +48,13 @@ import {
 } from "../../questions/AvalonAsks.testkit.ts";
 import { PreparedJson } from "../../connections/Sending.ts";
 import { sha256Hex } from "../../shortHash.ts";
-import { newCompanyProfileJson, type ProfilePatch, setProfile } from "../../work/companyProfile.ts";
+import {
+  CompanyAsOf,
+  newCompanyProfileJson,
+  type ProfilePatch,
+  readProfile,
+  setProfile,
+} from "../../work/companyProfile.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "../build/build.ts";
 import { sqlDrafts } from "../build/drafts.ts";
 import { compileSources } from "../company.ts";
@@ -1051,6 +1058,127 @@ describe("SpacePrints", () => {
       assert.strictEqual(receipt.party?.name, "Kaveri Foods");
       assert.deepStrictEqual(said(receipt.totals), ["Amount received: ₹30,040.96"]);
       assert.include(said(receipt.facts), "Towards: INV/26-27/001");
+    }).pipe(Effect.provide(makeFullLayer())),
+  );
+
+  it.effect("prints what went out with the company as it was then, whatever it is now", () =>
+    Effect.gen(function* () {
+      const { invoiceId, clientId } = yield* seedCompany();
+      const sql = yield* SqlClient.SqlClient;
+      const company = (patch: ProfilePatch) =>
+        setProfile(orgId, { _tag: "person", personId: rhea.personId }, patch, undefined);
+      yield* company({
+        gstin: "29AABCT1234F1Z5",
+        bank: { accountNumber: "000111222333", ifsc: "SMPL0000001" },
+      });
+      const prints = yield* SpacePrints.SpacePrints;
+      const page = Effect.fn("test.page")(function* (record: string) {
+        yield* prints.print([rhea], { orgId, space: "invoices", record });
+        return lastSheet!.data;
+      });
+      const bill = { kind: "invoices", with: { client: clientId, what: "Print", tax_percent: 18 } };
+      const { wrote } = yield* act(rhea, [
+        { do: "move", id: invoiceId, by: "issue", with: { issued: "2026-11-20" } },
+        {
+          do: "add",
+          kind: "payments",
+          as: "pay",
+          with: {
+            invoice: invoiceId,
+            how: "money received",
+            amount: 100000,
+            paid_on: "2026-11-25",
+          },
+        },
+        { do: "add", kind: "receipts", as: "receipt", with: { payment: "$pay" } },
+        {
+          do: "add",
+          kind: "credit_notes",
+          as: "credit",
+          with: { invoice: invoiceId, amount: 11800 },
+        },
+        {
+          do: "add",
+          kind: "credit_notes",
+          as: "later",
+          with: { invoice: invoiceId, amount: 11800 },
+        },
+        { do: "add", kind: "quotes", as: "quote", with: { ...bill.with, typed_total: 118000 } },
+        { do: "add", ...bill, as: "draft", with: { ...bill.with, typed_total: 118000 } },
+      ]);
+      const id = (as: string) => wrote.find((one) => one.as === as)!.id;
+      yield* act(rhea, [
+        { do: "move", id: id("receipt"), by: "issue" },
+        { do: "move", id: id("credit"), by: "issue", with: { issued: "2026-11-26" } },
+        {
+          do: "move",
+          id: id("quote"),
+          by: "send",
+          with: { dated: "2026-11-20", valid_until: "2026-12-20" },
+        },
+      ]);
+      const out = [invoiceId, id("receipt"), id("credit"), id("quote")];
+      const before = yield* Effect.forEach(out, page);
+      assert.include(JSON.stringify(before[0]), "State: Karnataka (29)");
+      const draft = yield* page(id("draft"));
+
+      // Nothing was kept of these when they went out: they came before this was kept, or from the old app.
+      assert.isEmpty(
+        yield* sql`SELECT 1 FROM avalon_company_profile_past WHERE until_seq >=
+        (SELECT MAX(seq) FROM avalon_engine_changes)`,
+      );
+      yield* company({ legalName: "Tidewater Kerala LLP", address: "1 Hill Road, Kochi" });
+      yield* company({ gstin: "32AABCT1234F1Z5", bank: { accountNumber: "999888777" } });
+      assert.deepStrictEqual(yield* Effect.forEach(out, page), before);
+      yield* company({ country: "US", gstin: null, placeOfSupply: "Texas", address: "1 Main St" });
+      assert.deepStrictEqual(yield* Effect.forEach(out, page), before);
+      // What is changed on it since is on its page. The company still isn't.
+      yield* act(rhea, [
+        { do: "move", id: invoiceId, by: "change_due", with: { due: "2027-01-15" } },
+        { do: "move", id: invoiceId, by: "rename", with: { what: "Cartons" } },
+        {
+          do: "add",
+          kind: "payments",
+          with: { invoice: invoiceId, how: "money received", amount: 50000, paid_on: "2026-12-26" },
+        },
+      ]);
+      const changed = yield* page(invoiceId);
+      const of = ({ company, pay, facts, totals, inWords, heading }: PrintDocumentData) => ({
+        company,
+        pay,
+        facts,
+        inWords,
+        heading,
+        taxes: totals.slice(0, 4),
+      });
+      assert.deepStrictEqual(of(changed), of(before[0]!));
+      assert.include(JSON.stringify(changed.dates), "15 Jan 2027");
+      // Nothing may be saved while the company is read as it was.
+      const now = (yield* readProfile(orgId)).address;
+      const inside = yield* company({ tradeName: "Then" }).pipe(
+        Effect.provideService(CompanyAsOf, 1),
+        Effect.exit,
+      );
+      assert.isTrue(Exit.isFailure(inside));
+      assert.strictEqual((yield* readProfile(orgId)).address, now);
+
+      // What hasn't gone out follows the company, and one sent again is what it was sent as last.
+      assert.notDeepEqual(yield* page(id("draft")), draft);
+      yield* act(rhea, [
+        { do: "move", id: id("later"), by: "issue", with: { issued: "2026-12-01" } },
+      ]);
+      const later = yield* page(id("later"));
+      assert.deepStrictEqual(later.company.address, ["1 Main St"]);
+      assert.deepStrictEqual(
+        later.totals.slice(1, 3).map((one) => one.label),
+        ["CGST at 9%", "SGST at 9%"],
+      );
+      yield* act(rhea, [{ do: "move", id: id("quote"), by: "void" }]);
+      yield* act(rhea, [{ do: "move", id: id("quote"), by: "restore" }]);
+      assert.deepStrictEqual((yield* page(id("quote"))).company.address, ["1 Main St"]);
+      yield* act(rhea, [{ do: "move", id: id("quote"), by: "send" }]);
+      yield* company({ address: "2 Main St" });
+      assert.deepStrictEqual((yield* page(id("quote"))).company.address, ["1 Main St"]);
     }).pipe(Effect.provide(makeFullLayer())),
   );
 

@@ -14,7 +14,7 @@ import { holdsFor, type Hold } from "../../pulse/holds.ts";
 import { ownerLevelPeople } from "../../people/AvalonAccess.ts";
 import { timeIn } from "../../work/money.ts";
 import { kindOfId } from "../engine.ts";
-import { ANY, asksWho, type C, type CKind, type Node, type Wait } from "../lang.ts";
+import { ANY, asksWho, canLeaveAllOut, type C, type CKind, type Node, type Wait } from "../lang.ts";
 import { addDate } from "../reader.ts";
 import { heldIn, withAlso } from "../roles.ts";
 import { companyFacts } from "../service/companyFacts.ts";
@@ -805,6 +805,41 @@ export const readWaitLoads = Effect.fn("SpaceWaits.loads")(function* (
           { open: one.open.size, late: one.late.size, soon: one.soon.size },
         ]),
       );
+    }),
+    orgId,
+  );
+});
+
+/**
+ * The role a record waits on while nobody can be asked: each who holds it, and each owner, is left out
+ * by who they are, as in a company of one. Only for whoever is shown what says that it waits.
+ */
+export const readUnasked = Effect.fn("SpaceWaits.unasked")(function* (
+  orgId: string,
+  moment: string,
+  who: Who,
+  id: string,
+) {
+  const store = yield* spaceStore();
+  const { c } = yield* store.company(orgId);
+  const kind = c.kinds[kindOfId(id)];
+  const waits = kind?.waits.filter((one) => canLeaveAllOut(c, one)) ?? [];
+  if (kind?.done === undefined || waits.length === 0) return undefined;
+  return yield* inOnePicture(
+    Effect.gen(function* () {
+      const room = yield* roomFor(orgId, store);
+      if (room.company.paused.has(kind.space)) return undefined;
+      for (const wait of waits) {
+        // Nobody by that name, so left out by nothing: whoever joined now would be asked.
+        const open = waitingOver(room, EVERYTHING, moment, kind, wait, [], [id]);
+        const shown = waitingOver(room, who, moment, kind, wait, [], [id], true);
+        if (open === undefined || shown === undefined) continue;
+        if ((yield* run(open.select("1", open.open))).length === 0) continue;
+        if ((yield* run(shown.select("1", []))).length === 0) continue;
+        const asked = yield* askedOver(room, moment, kind, wait, { ids: [id], truly: true });
+        if (asked.size === 0) return wait.on;
+      }
+      return undefined;
     }),
     orgId,
   );

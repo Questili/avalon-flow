@@ -931,8 +931,9 @@ describe("SpaceTriggers", () => {
         const listed = (yield* triggers.list(as(rhea), { orgId })).triggers;
         const gone = listed.find((one) => one.triggerId === step.triggerId)!;
         assert.strictEqual(gone.state, "paused");
-        assert.include(gone.pausedWhy ?? "", 'has no step "out"');
-        assert.include((yield* toldTo(rhea)).at(-1)!.line, 'has no step "out"');
+        const why = "Equipment Loans no longer has the step “Checked out”, which this watches.";
+        assert.strictEqual(gone.pausedWhy, why);
+        assert.strictEqual((yield* toldTo(rhea)).at(-1)!.line, `Switched off. ${why}`);
         assert.strictEqual(listed.find((one) => one.triggerId === late.triggerId)!.state, "active");
       }).pipe(Effect.provide(baseLayer)),
   );
@@ -1887,6 +1888,9 @@ describe("SpaceTriggers", () => {
       assert.lengthOf(yield* queuedEvents(), 1);
       assert.include((yield* said).runs.map((run) => run.summary).join(), "round in a loop");
       // A time that passed an hour ago was due, and is the company's for whoever reads it elsewhere.
+      yield* sql`INSERT INTO avalon_trigger_settings (org_id, time_zone, morning_brief, evening_summary,
+          dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
+        VALUES (${orgId}, 'UTC', '08:30', '18:00', '02:00', 0, 1, '09:00', '[]')`;
       yield* lend("Tent", { due: "2026-12-22T09:00", holder: "zoya" });
       yield* sql`UPDATE avalon_people SET time_zone = 'Asia/Kolkata' WHERE person_id = ${rhea}`;
       yield* triggers.tickOrg(orgId);

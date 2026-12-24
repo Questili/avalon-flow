@@ -187,7 +187,7 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
      avalon_auth_paired_sessions avalon_auth_pairing_link_makers avalon_auth_session_keys
      avalon_bill_mail avalon_bill_requests avalon_bill_sender_mail avalon_bill_senders avalon_budget
      avalon_budget_charges avalon_budget_limits avalon_cache_parts avalon_chat_levels avalon_chat_members
-     avalon_client_builds avalon_company_profile avalon_company_settings avalon_connection_calls
+     avalon_client_builds avalon_company_profile avalon_company_profile_past avalon_company_settings avalon_connection_calls
      avalon_connection_cursors avalon_connection_tools avalon_connection_turn_spend avalon_connections
      avalon_cursor avalon_deferral_runs avalon_discussions avalon_dream_charges avalon_dream_runs
      avalon_executions avalon_file_copies avalon_file_plans avalon_floor_grants

@@ -40,7 +40,7 @@ import * as AvalonEventQueue from "../../lead/AvalonEventQueue.ts";
 import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import * as AvalonShell from "./old/AvalonShell.ts";
-import { readProfile } from "../../work/companyProfile.ts";
+import { CompanyAsOf, readProfile, setProfile } from "../../work/companyProfile.ts";
 import { migrateTaskCommentsForRecord } from "../../work/taskCommentCarryOver.ts";
 import * as AvalonImport from "./old/AvalonImport.testkit.ts";
 import * as AvalonRecords from "./old/AvalonRecords.ts";
@@ -55,6 +55,8 @@ import type { Def } from "../lang.ts";
 import type { Raw, Source } from "../types.ts";
 import { columnOf, readCatalog, tableOf } from "../store/catalog.ts";
 import { columnsOf, fieldsOf } from "../store/load.ts";
+import { numberedAt } from "../prints/numberedAt.ts";
+import { spaceStore } from "../service/SpaceRecords.ts";
 import { makeSqlSpaceStore } from "../store/SqlSpaceStore.ts";
 import * as AvalonChat from "../../chat/layer.ts";
 import { heldFiles } from "../../chat/keptFiles.ts";
@@ -2265,6 +2267,28 @@ describe("Space movein one-time transfer", () => {
         );
         assert.strictEqual(yield* movedRecord(orgId, rows.invRow.recordId), there.wanted.invoice);
         const sql = yield* SqlClient.SqlClient;
+        // They went out before anything was kept of the company: its next change alters none of them.
+        const now = yield* readProfile(orgId);
+        yield* setProfile(
+          orgId,
+          { _tag: "person", personId: ownerId },
+          { address: "Moved away" },
+          undefined,
+        );
+        const store = yield* spaceStore();
+        const out = yield* store.list(
+          orgId,
+          { id: ownerId, owner: true, roles: [] },
+          { kind: "invoices", size: 200 },
+        );
+        const issued = out!.rows.filter((row) => row.stage !== "draft");
+        assert.isNotEmpty(issued);
+        for (const { id } of issued) {
+          const asOf = yield* numberedAt(store, orgId, id);
+          assert.isDefined(asOf, id);
+          const then = yield* readProfile(orgId).pipe(Effect.provideService(CompanyAsOf, asOf));
+          assert.deepStrictEqual([id, then.address], [id, now.address]);
+        }
         const made = yield* sql<{ body: string }>`SELECT body FROM avalon_engine_versions
           WHERE space IN ('plans', 'vehicles')`;
         // The owner can't change a Space the checker finds a fault in.

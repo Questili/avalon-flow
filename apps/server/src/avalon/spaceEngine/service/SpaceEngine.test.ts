@@ -31,6 +31,7 @@ import { starterSources } from "../starters/starters.ts";
 import { tableOf } from "../store/catalog.ts";
 import { inTurn } from "../store/readTurns.ts";
 import { makeMemoryStore } from "./memoryStore.ts";
+import { LEAVE } from "../fixtures/leave.ts";
 import * as SpaceEngine from "./SpaceEngine.ts";
 import * as SpaceRecords from "./SpaceRecords.ts";
 
@@ -495,9 +496,15 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       const made = yield* act("rhea", [
         { do: "add", kind: "invoices", as: "bill", with: { what: "Site", client, typed_total } },
         { do: "move", id: "$bill", by: "issue", with: { issued: TODAY } },
+        { do: "add", kind: "invoices", as: "draft", with: { what: "Site", client, typed_total } },
       ]);
       const bill = idOf(made, "bill");
       const { about } = yield* page("rhea", "invoices", bill);
+      // Its rules take no money on a draft, whatever is filled in; a credit note may be prepared.
+      const draft = yield* page("rhea", "invoices", idOf(made, "draft"));
+      const adds = draft.about!.can.flatMap((one) => (one.id === "add" ? [one.kind] : []));
+      assert.notInclude(adds, "payments");
+      assert.include(adds, "credit_notes");
       const pay = about?.can.find((one) => one.kind === "payments");
       const offered = (name: string) => pay?.asks.find((one) => one.name === name)?.start;
       assert.deepEqual(offered("amount"), { _tag: "money", amounts: [typed_total] });
@@ -781,6 +788,106 @@ it.effect(
       yield* act("rhea", many, "when-full");
       assert.strictEqual(yield* clients, before! + many.length);
     }).pipe(Effect.provide(STORES.database)),
+);
+
+it.effect("names a field that was taken out of a Space, only to someone who was shown it", () =>
+  Effect.gen(function* () {
+    const store = yield* SpaceRecords.SpaceRecords;
+    yield* seed;
+    const publish = Effect.fnUntraced(function* (version: number, fields: string) {
+      const { definition, sources: live } = yield* store.company(orgId);
+      const body = `space: gear
+name: Gear
+kinds:
+  items:
+    title: name
+    fields:
+      name: { type: text, need: true }
+${fields}
+roles:
+  team: { items: { see: all, show: [name${fields.includes("colour") ? ", colour" : ""}], do: [add, edit] } }
+`;
+      const done = yield* store.publish(orgId, {
+        sources: [...live.filter((one) => one.space !== "gear"), { space: "gear", version, body }],
+        over: definition,
+        checkId: "gear",
+        by: "rhea",
+      });
+      assert.isTrue(done.ok, JSON.stringify(done));
+    });
+    const colour = "      colour: { type: text, words: Colour }\n";
+    const cost = "      cost: { type: number, words: What we paid }\n";
+    yield* publish(1, colour + cost);
+    yield* store.setRoles(orgId, { space: "gear", person: "dev", roles: ["team"], by: "rhea" });
+    const { wrote } = (yield* act("dev", [
+      { do: "add", kind: "items", as: "tent", with: { name: "Tent", colour: "red" } },
+    ])) as Extract<AvalonEngineActResult, { readonly _tag: "done" }>;
+    const told = Effect.fnUntraced(function* (person: string, sent: Record<string, string>) {
+      const add = yield* act(person, [
+        { do: "add", kind: "items", with: { name: "Kayak", ...sent } },
+      ]);
+      const edit = yield* act(person, [{ do: "edit", id: wrote[0]!.id, with: sent }]);
+      return [add, edit].map((one) => (one._tag === "refused" ? one.say : one._tag));
+    });
+    const plain = Array(2).fill("You can't change that here.");
+    assert.deepStrictEqual(yield* told("dev", { cost: "5" }), plain);
+    yield* publish(2, "");
+    const gone = Array(2).fill("This Space no longer has “Colour”.");
+    assert.deepStrictEqual(yield* told("dev", { colour: "blue" }), gone);
+    assert.deepStrictEqual(yield* told("rhea", { colour: "blue" }), gone);
+    // Hidden from Dev while it was there, it sounds as it did then, and as one there never was.
+    assert.deepStrictEqual(yield* told("dev", { cost: "5" }), plain);
+    assert.deepStrictEqual(yield* told("dev", { made_up: "5" }), plain);
+  }).pipe(Effect.provide(STORES.database)),
+);
+
+it.effect("a record says when nobody can be asked for the answer it waits for", () =>
+  Effect.gen(function* () {
+    const store = yield* SpaceRecords.SpaceRecords;
+    yield* seed;
+    const { definition, sources: live } = yield* store.company(orgId);
+    const leave = { space: "leave", version: 1, body: LEAVE };
+    const done = yield* store.publish(orgId, {
+      sources: [...live, leave],
+      over: definition,
+      checkId: "leave",
+      by: "rhea",
+    });
+    assert.isTrue(done.ok, JSON.stringify(done));
+    const ask = (person: string) =>
+      Effect.map(
+        act(person, [
+          {
+            do: "add",
+            kind: "requests",
+            as: "trip",
+            with: { called: person, first_day: "2027-02-03" },
+          },
+        ]),
+        (made) => idOf(made, "trip"),
+      );
+    const said = (person: string, id: string) =>
+      Effect.map(page(person, "leave", id), (view) => view.about?.unasked);
+    yield* store.setRoles(orgId, { space: "leave", person: "dev", roles: ["team"], by: "rhea" });
+    const [hers, his] = [yield* ask("rhea"), yield* ask("dev")];
+    assert.strictEqual(
+      yield* said("rhea", hers),
+      "Nobody here can be asked about this. Someone else needs the role “Approver”.",
+    );
+    // Dev's own waits on Rhea, and once refused nothing waits.
+    assert.isUndefined(yield* said("rhea", his));
+    assert.isUndefined(yield* said("dev", his));
+    yield* store.setRoles(orgId, {
+      space: "leave",
+      person: "nita",
+      roles: ["approver"],
+      by: "rhea",
+    });
+    assert.isUndefined(yield* said("rhea", hers));
+    yield* store.setRoles(orgId, { space: "leave", person: "nita", roles: [], by: "rhea" });
+    yield* act("rhea", [{ do: "move", id: hers, by: "refuse", with: { answer: "Too busy" } }]);
+    assert.isUndefined(yield* said("rhea", hers));
+  }).pipe(Effect.provide(STORES.database)),
 );
 
 it.effect("says who got to a record first, only to someone who may know it", () =>

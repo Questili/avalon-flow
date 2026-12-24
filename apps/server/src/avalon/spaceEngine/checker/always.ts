@@ -1,5 +1,5 @@
 // always.ts: laws that a definition shows by itself, for any company there can be. Only what it can't show is searched.
-import { asksWho, type C, type CKind, type Node, type Wait } from "../lang.ts";
+import { canLeaveAllOut, type C, type CKind, type Node, type Wait } from "../lang.ts";
 import { allReads } from "../sight.ts";
 import { Company, isKept, isNum, TOO_MUCH, type Given } from "./company.ts";
 import { times } from "./linear.ts";
@@ -141,7 +141,7 @@ export function holdersOf(
         p.ev(w.who!, "r", 0) !== null,
     );
   return (kind, w) => {
-    if (!w.who) return w.while && asksWho(c, w.while) ? "unless left out" : "always";
+    if (!w.who) return canLeaveAllOut(c, w) ? "unless left out" : "always";
     if (isHeld(withFilled(c, false), kind, w)) return "always";
     const is = isHeld(withFilled(c, true), kind, w);
     return is ? "unless cleared" : is === undefined ? "unsure" : "no";

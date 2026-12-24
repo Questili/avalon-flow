@@ -116,9 +116,11 @@ kinds:
           need: true,
           start: "1",
         }
-      # What its page said when it went out: a company that moves changes no old invoice.
+      # What its page said when it went out. The page itself always prints with the company as it was then:
+      # these are for a credit note made of it later.
       headed: { words: Headed, type: text, auto: true }
       tax_called: { words: Tax charged as, type: text, auto: true }
+      half_tax_called: { words: Second half charged as, type: text, auto: true }
       second_tax_called: { words: Second tax charged as, type: text, auto: true }
       noted: { words: Said of its tax, type: text, auto: true }
     stages:
@@ -146,6 +148,7 @@ kinds:
           tax_parts: "if(splits_here = 'yes', 2, 1)"
           headed: heading_now
           tax_called: tax_name_now
+          half_tax_called: company.state_tax_name
           second_tax_called: company.second_tax_name
           noted: note_now
         only_if:
@@ -201,6 +204,7 @@ kinds:
       # Without both places nobody knows which tax it is, also where they were filled in after it was issued.
       tax_name_now: "if(splits_here = 'yes', company.central_tax_name, if(blank(company.state_tax_name) or blank(company.state) or blank(billed_place), company.tax_name, company.interstate_tax_name))"
       first_tax_name: "if(blank(tax_called), tax_name_now, tax_called)"
+      half_tax_name: "if(blank(half_tax_called), company.state_tax_name, half_tax_called)"
       second_tax_name: "if(blank(second_tax_called), company.second_tax_name, second_tax_called)"
       # One rate for all of it, or none to name.
       one_rate: { is: "if(is_one_rate = 'yes', tax_percent, 0)", unit: "%" }
@@ -494,6 +498,7 @@ kinds:
       half_tax: "if(in_halves = 'yes', round((tax - second_tax) / 2), 0)"
       first_tax: "tax - half_tax - second_tax"
       first_tax_name: "invoice.first_tax_name"
+      half_tax_name: "invoice.half_tax_name"
       second_tax_name: "invoice.second_tax_name"
     rules:
       more_than_nothing: { say: "A credit note is more than nothing.", is: "amount > 0" }
@@ -520,7 +525,7 @@ kinds:
         totals:
           - { show: taxable, words: company.before_tax_name }
           - { show: first_tax, called: first_tax_name, at: first_rate }
-          - { show: half_tax, called: company.state_tax_name, at: half_rate }
+          - { show: half_tax, called: half_tax_name, at: half_rate }
           - { show: second_tax, called: second_tax_name, at: one_second_rate }
           - { show: amount, words: Total credited, big: true }
         in_words: [{ show: amount, words: company.amount_in_words_name }]
@@ -2748,6 +2753,7 @@ examples:
               tax_parts: 2,
               headed: Bill,
               tax_called: Old GST,
+              half_tax_called: UTGST,
               second_tax_called: Cess,
               noted: Charged in Karnataka,
             },
@@ -2760,6 +2766,7 @@ examples:
               old.is_registered: "yes",
               old.document: Bill,
               old.first_tax_name: Old GST,
+              old.half_tax_name: UTGST,
               old.second_tax_name: Cess,
               old.tax_note: Charged in Karnataka,
               old.first_tax: 90,

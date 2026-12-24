@@ -146,6 +146,16 @@ const SCRIPT_FONTS: ReadonlyArray<{
     sha256: "e618af7bf999df192ed4f388eba2e563f2b5015034e9cbb317b5bd793bd7334d",
     writes: ({ text }) => /\p{Script=Telugu}/u.test(text),
   },
+  // In one colour, as the rest of a page. Those typed as text (❤, ☎) are in the fonts there already,
+  // but for the ones named here and every one past U+1F000.
+  {
+    path: "ofl/notoemoji/NotoEmoji[wght].ttf",
+    sha256: "de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551",
+    writes: ({ text }) =>
+      /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F|(?=[\u{1F000}-\u{1FAFF}])\p{Extended_Pictographic}|[\u26B0\u26B1\u26C8\u26CF\u26D1\u26D3\u26E9\u26F0\u26F1\u26F4\u26F7-\u26F9\u2716\u303D\u3297\u3299]/u.test(
+        text,
+      ),
+  },
 ];
 const MAX_FONT_BYTES = 20 * 1024 * 1024;
 const MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024;

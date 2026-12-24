@@ -12,6 +12,7 @@ import * as Layer from "effect/Layer";
 
 import { ServerConfig } from "../../config.ts";
 import * as Vcs from "../../vcs/VcsProcess.ts";
+import { PRINT_TEMPLATE } from "../spaceEngine/prints/template.ts";
 import { runCapped } from "../runCapped.ts";
 import { decodeProblem } from "./brand.ts";
 import { sampleInputs } from "./recipeLabels.ts";
@@ -39,6 +40,38 @@ const layerOf = (limits = Render.RENDER_LIMITS) =>
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-render-" })),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
+
+/** Everything a record's page may say, unsaid. */
+const EMPTY_PAGE = {
+  heading: "Invoice",
+  title: null,
+  stamp: null,
+  serial: "1",
+  unnumbered: false,
+  dates: [],
+  facts: [],
+  tables: [],
+  totals: [],
+  inWords: null,
+  below: [],
+  notes: [],
+  foot: null,
+  printedOn: null,
+  pay: [],
+  sign: null,
+  paper: "a4",
+  company: {
+    name: "Tidewater",
+    subtitle: null,
+    address: [],
+    lines: [],
+    logo: null,
+    primaryColor: null,
+    secondaryColor: null,
+    font: null,
+    footer: null,
+  },
+};
 
 /** A recipe committed to the workspace as an agent's change would be. */
 const commitRecipe = (name: string, files: Readonly<Record<string, string>>, link?: string) =>
@@ -235,6 +268,26 @@ What is left.
           [undefined, undefined, undefined],
         );
         assert.isString(yield* renderer.drawable({ bytes: garbled, extension: "jpg" }));
+      }),
+  );
+
+  it.effect.skipIf(typst === undefined)(
+    "breaks a name with no spaces in a record's page, so it runs over nothing",
+    () =>
+      Effect.gen(function* () {
+        const renderer = yield* Render.AvalonDocRenderer;
+        const pagesWith = Effect.fnUntraced(function* (name: string) {
+          const made = yield* renderer.sheet({
+            template: PRINT_TEMPLATE,
+            data: { ...EMPTY_PAGE, party: { label: "To", name, lines: [] } },
+            files: [],
+            day: "2026-11-20",
+          });
+          assert(made._tag === "made", JSON.stringify(made));
+          return made.files[0]!.pages;
+        });
+        assert.strictEqual(yield* pagesWith("Kaveri Foods"), 1);
+        assert.isAbove((yield* pagesWith("Kaverifoods".repeat(800))) ?? 0, 1);
       }),
   );
 

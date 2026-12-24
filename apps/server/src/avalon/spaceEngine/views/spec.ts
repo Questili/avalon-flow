@@ -5,6 +5,7 @@ import type {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
+import type { CKind } from "../lang.ts";
 import {
   canSet,
   listBlock,
@@ -72,22 +73,21 @@ export const resolveListSpec = Effect.fn("SpaceViews.resolveListSpec")(function*
   } satisfies ResolvedListSpec;
 });
 
-const sortable = (room: Room, kindName: string, name: string): boolean => {
-  const kind = room.c.kinds[kindName]!;
+/** Whether a list of this kind can be put in order by it at all. */
+export const sortsBy = (kind: CKind, name: string): boolean => {
   const ty = typeIn(kind, name);
-  if (!ty || !room.rights.reads(kindName, name)) return false;
-  if (isLong(kind, name)) return false;
+  if (!ty || isLong(kind, name)) return false;
   // Sorting by linked ids leaks which records share a link this person can't open.
   // Amounts in several currencies have no one size to put them in order by.
   if (ty.t === "money" && ty.cur === "each") return false;
   return !["link", "links", "file", "files", "people", "texts"].includes(ty.t);
 };
+const sortable = (room: Room, kind: string, name: string) =>
+  room.rights.reads(kind, name) && sortsBy(room.c.kinds[kind]!, name);
 
-const groupable = (room: Room, kindName: string, name: string): boolean => {
-  const kind = room.c.kinds[kindName]!;
-  const ty = typeIn(kind, name);
-  return ty !== undefined && room.rights.reads(kindName, name) && GROUPABLE.has(ty.t);
-};
+export const groupsBy = (kind: CKind, name: string) => GROUPABLE.has(typeIn(kind, name)?.t ?? "");
+const groupable = (room: Room, kind: string, name: string) =>
+  room.rights.reads(kind, name) && groupsBy(room.c.kinds[kind]!, name);
 
 /**
  * Checks whether every field and linked record id in a query or saved view is readable by this

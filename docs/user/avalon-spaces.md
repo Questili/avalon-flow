@@ -99,6 +99,10 @@ for that Space.
 - **Taking it off** a record leaves it in Files.
 - **Deleting it in Files** doesn't take it off a record. It is kept for as long as a record uses it.
 - **Printing** an invoice or a quote as an owner saves the PDF on the record.
+- **An invoice, credit note, receipt or quote that went out** always prints with your company's name,
+  address, tax details and bank account as they were that day. Changing Company details, even to fix a
+  typing mistake, changes only what you send after that. If one that went out has to say something else,
+  void it and make a new one.
 - **Agents** you ask can put a file on a record, or read one you can open.
 
 ## Find a Space
