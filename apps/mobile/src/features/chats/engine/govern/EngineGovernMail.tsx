@@ -34,7 +34,6 @@ export function EngineGovernMail(props: {
   readonly space: string;
   readonly spaceName: string;
   readonly kinds: AvalonEngineCard["kinds"];
-  readonly zone: string | null;
   readonly online: boolean;
   /** What this person paid themselves, from their own mailbox. */
   readonly own?: boolean;
@@ -76,7 +75,6 @@ export function EngineGovernMail(props: {
                 kind={kinds.find((one) => one.kind === feed.plan.kind)?.one ?? feed.plan.kind}
                 acts={acts}
                 blocked={governBlocked({ ...acts, online })}
-                zone={props.zone}
                 onEdit={() => {
                   acts.clear();
                   props.onEdit(feed.feedId);
@@ -126,7 +124,6 @@ function Sender(props: {
   readonly kind: string;
   readonly acts: AvalonMailActs;
   readonly blocked: boolean;
-  readonly zone: string | null;
   readonly onEdit: () => void;
   readonly onProblem: () => void;
 }) {
@@ -234,7 +231,6 @@ function Sender(props: {
         <Mail
           key={item.itemId}
           item={item}
-          zone={props.zone}
           blocked={blocked}
           onDecide={(what) => void mail.decide(item, what).then(said)}
         />
@@ -261,7 +257,6 @@ function Sender(props: {
 /** What one mail became, and what an owner does with one that waits for them. */
 function Mail(props: {
   readonly item: AvalonEngineFeedItem;
-  readonly zone: string | null;
   readonly blocked: boolean;
   readonly onDecide: (what: AvalonEngineFeedDo) => void;
 }) {
@@ -286,7 +281,6 @@ function Mail(props: {
     undo: m(AVALON_ENGINE_MAIL_COPY.takeItOut),
   };
   const when = formatAvalonWhen(item.receivedAt, "dateTime", {
-    zone: props.zone ?? undefined,
     locale,
   });
   return (

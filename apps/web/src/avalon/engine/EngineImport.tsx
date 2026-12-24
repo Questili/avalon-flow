@@ -59,7 +59,6 @@ export function EngineImportPanel(props: {
   /** A file already in hand, checked as soon as this opens. */
   readonly given?: AvalonImportGiven | undefined;
   readonly online: boolean;
-  readonly zone?: string | undefined;
   readonly calls?: AvalonImportCalls | undefined;
 }) {
   const gt = useGT();
@@ -307,7 +306,6 @@ export function EngineImportPanel(props: {
           kind={picked}
           calls={calls}
           online={online}
-          zone={props.zone}
           disabled={blocked}
           onAgain={review === null ? (check) => void importing.again(check) : undefined}
           onUndo={(run) => setAsking({ batch: run.batch, label: run.file ?? run.kindLabel })}

@@ -2,6 +2,7 @@ import {
   formatAvalonWhen,
   avalonDueElsewhere,
   avalonTimeName,
+  type AvalonBellItem,
   type AvalonEngineWaitItem,
   type AvalonOpenItem,
   type AvalonOpenRead,
@@ -15,27 +16,39 @@ export type AvalonOpenBillBatch = Extract<AvalonOpenItem, { readonly _tag: "bill
 
 export interface AvalonOpenSpaceWaitsSummary {
   readonly items: ReadonlyArray<AvalonEngineWaitItem>;
+  /** What an open question is about, by the question's waiting id: said on its row, in no count. */
+  readonly asked: ReadonlyMap<string, AvalonEngineWaitItem>;
   readonly total: number;
   readonly bySpace: Readonly<Record<string, number>>;
   /** Batches of scanned bills still to be decided on; in `total` too. */
   readonly batches: ReadonlyArray<AvalonOpenBillBatch>;
 }
 
+const NONE_ASKED: ReadonlyMap<string, AvalonEngineWaitItem> = new Map();
 const EMPTY_SPACE_WAITS: AvalonOpenSpaceWaitsSummary = {
   items: EMPTY_ITEMS,
+  asked: NONE_ASKED,
   total: 0,
   bySpace: EMPTY_BY_SPACE,
   batches: EMPTY_BATCHES,
 };
 
-/** All waiting records from live Spaces in the open list, in server priority order. */
+const allSpaceWaits = (read: AvalonOpenRead) =>
+  read.rows.flatMap((row) => (row.item._tag === "spaceWait" ? [row.item.wait] : []));
+
+/** Waiting records from live Spaces that have a row of their own, in server priority order. */
 export function avalonOpenSpaceWaits(
   read: AvalonOpenRead | null | undefined,
 ): ReadonlyArray<AvalonEngineWaitItem> {
   if (read == null) return EMPTY_ITEMS;
-  const items = read.rows.flatMap((row) => (row.item._tag === "spaceWait" ? [row.item.wait] : []));
+  const items = allSpaceWaits(read).filter((item) => item.asked === undefined);
   return items.length === 0 ? EMPTY_ITEMS : items;
 }
+
+const avalonAskedSpaceWaits = (read: AvalonOpenRead) =>
+  new Map(
+    allSpaceWaits(read).flatMap((item) => (item.asked === undefined ? [] : [[item.asked, item]])),
+  );
 
 const avalonOpenBillBatches = (read: AvalonOpenRead): ReadonlyArray<AvalonOpenBillBatch> => {
   const batches = read.rows.flatMap((row) => (row.item._tag === "billBatch" ? [row.item] : []));
@@ -47,7 +60,7 @@ const NONE_OPEN: ReadonlySet<string> = new Set();
 export function avalonOpenSpaceWaitCount(read: AvalonOpenRead | null | undefined): number {
   if (read == null) return 0;
   return (
-    avalonSpaceWaitRows(avalonOpenSpaceWaits(read), NONE_OPEN, avalonOpenSpaceCounts(read)).length +
+    avalonSpaceWaitRows(avalonOpenSpaceWaits(read), NONE_OPEN, ownRowCounts(read)).length +
     avalonOpenBillBatches(read).length
   );
 }
@@ -65,6 +78,14 @@ export function avalonOpenSpaceCounts(
   return counts;
 }
 
+/** The same count without those that stand under an open question. */
+const ownRowCounts = (read: AvalonOpenRead): Readonly<Record<string, number>> => {
+  const counts = { ...avalonOpenSpaceCounts(read) };
+  for (const { space } of avalonAskedSpaceWaits(read).values())
+    if (counts[space] !== undefined) counts[space] -= 1;
+  return counts;
+};
+
 export function avalonOpenSpaceWaitsSummary(
   read: AvalonOpenRead | null | undefined,
 ): AvalonOpenSpaceWaitsSummary {
@@ -72,9 +93,10 @@ export function avalonOpenSpaceWaitsSummary(
   const items = avalonOpenSpaceWaits(read);
   const total = avalonOpenSpaceWaitCount(read);
   const batches = avalonOpenBillBatches(read);
-  const bySpace = avalonOpenSpaceCounts(read);
-  if (items.length === 0 && total === 0) return EMPTY_SPACE_WAITS;
-  return { items, total, bySpace, batches };
+  const bySpace = ownRowCounts(read);
+  const asked = avalonAskedSpaceWaits(read);
+  if (items.length === 0 && total === 0 && asked.size === 0) return EMPTY_SPACE_WAITS;
+  return { items, asked, total, bySpace, batches };
 }
 
 const formatDay = (by: string, now: Date, zone: string) => {
@@ -123,6 +145,33 @@ export function avalonSpaceWaitParts(
 export function avalonSpaceWaitDetail(item: AvalonEngineWaitItem, now: Date): string {
   const { due, rest } = avalonSpaceWaitParts(item, now);
   return [due ?? "", rest].filter((part) => part !== "").join(" · ");
+}
+
+/** The record a question's row is about, which its name there opens, and what is said of it. */
+export function avalonAskedRecord(item: AvalonEngineWaitItem | undefined, now: Date) {
+  if (item === undefined) return null;
+  const { due } = avalonSpaceWaitParts(item, now);
+  const { space, recordId, title } = item;
+  return { space, recordId, title, detail: [due, item.say].filter(Boolean).join(" · ") };
+}
+
+/** News of a record an open question is about goes on the question's row until read, and leaves the rest. */
+export function avalonAskedNews(
+  asked: AvalonOpenSpaceWaitsSummary["asked"],
+  told: ReadonlyArray<AvalonBellItem>,
+): Pick<AvalonOpenSpaceWaitsSummary, "asked"> & { readonly told: ReadonlyArray<AvalonBellItem> } {
+  if (asked.size === 0) return { asked, told };
+  const isOf = (item: AvalonBellItem, recordId: string) =>
+    item.to?._tag === "record" && item.to.key === recordId;
+  return {
+    asked: new Map(
+      [...asked].map(([waitingId, wait]) => {
+        const said = told.find((item) => item.unread && isOf(item, wait.recordId))?.said;
+        return [waitingId, said === undefined ? wait : { ...wait, say: said }];
+      }),
+    ),
+    told: told.filter((item) => ![...asked.values()].some((wait) => isOf(item, wait.recordId))),
+  };
 }
 
 /** This many alike are all shown; of more, only the first few until the reader asks for the rest. */

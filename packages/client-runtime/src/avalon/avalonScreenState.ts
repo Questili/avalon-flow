@@ -678,7 +678,7 @@ export function avalonWaitingRowView(
     (message === null || message.status === "deleted" || message.body === "" ? null : message.body);
   return {
     title: text ?? (chat === undefined ? label : `Open the chat with ${chatTitle}`),
-    about: text === null && chat === undefined ? chatTitle : `${label} · ${chatTitle}`,
+    about: [text === null && chat === undefined ? [] : [label], chatTitle].flat().join(" · "),
     label,
     chatTitle,
     text,

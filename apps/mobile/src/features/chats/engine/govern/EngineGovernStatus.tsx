@@ -30,7 +30,6 @@ export function EngineGovernStatus(props: {
   readonly space: string;
   readonly spaceName: string;
   readonly paused: boolean;
-  readonly zone: string | null;
   readonly online: boolean;
   readonly peopleState: ReturnType<typeof useAvalonEnginePeople>;
   readonly archiveState: ReturnType<typeof useAvalonEngineArchive>;
@@ -148,13 +147,7 @@ export function EngineGovernStatus(props: {
           <ListRowLayout label={gt`Can't be archived right now`} description={stays} />
         )}
       </ListSection>
-      <EngineDone
-        target={target}
-        zone={props.zone}
-        locale={locale}
-        online={online}
-        state={notesState}
-      />
+      <EngineDone target={target} locale={locale} online={online} state={notesState} />
     </>
   );
 }
@@ -162,7 +155,6 @@ export function EngineGovernStatus(props: {
 /** Everything an owner did to the Space itself, newest first. */
 function EngineDone(props: {
   readonly target: AvalonWorkTarget;
-  readonly zone: string | null;
   readonly locale: string;
   readonly online: boolean;
   readonly state: ReturnType<typeof useAvalonEngineNotes>;
@@ -187,7 +179,6 @@ function EngineDone(props: {
           ) : (
             notes.map((note) => {
               const when = formatAvalonWhen(note.at, "dateTime", {
-                zone: props.zone ?? undefined,
                 locale: engineLocale(props.locale),
               });
               return (

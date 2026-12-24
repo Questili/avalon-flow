@@ -74,12 +74,13 @@ describe("engine history helpers", () => {
     const when = (at: string) =>
       avalonEngineHistoryLine(makeEntry(4, { at: Date.parse(at) }), {
         now: Date.parse("2026-12-22T10:05:00+05:30"),
-        zone: "Asia/Kolkata",
+        zone: "America/New_York",
+        readerZone: "Asia/Kolkata",
         locale: "en-IN",
       }).when;
     expect(when("2026-12-22T10:05:40+05:30")).toBe("Just now");
     expect(when("2026-12-22T09:50:00+05:30")).toBe("15 minutes ago");
-    // The company's day, not the host's: both of these are the 21st in UTC.
+    // The reader's day, not the company's: both of these are the 21st in New York.
     expect(when("2026-12-22T00:30:00+05:30")).toBe("Today, 12:30 am");
     expect(when("2026-12-21T16:10:00+05:30")).toBe("Yesterday, 4:10 pm");
     expect(when("2026-12-15T16:10:00+05:30")).toBe("15 Dec, 4:10 pm");

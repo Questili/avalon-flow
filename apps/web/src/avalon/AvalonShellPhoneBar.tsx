@@ -12,7 +12,7 @@ import { cn } from "../lib/utils";
 import { engineIcon } from "./engine/engineIcon";
 import { avalonBarOrderAtom, avalonEngineShownAtom } from "./engine/avalonEngineHooks";
 import { orderEngineSpaces, useAvalonEngineNavPrefs } from "./avalonEngineNavPrefs";
-import { avalonInboxUnreadAtom } from "./avalonListSwitch";
+import { avalonInboxChatsMarkAtom } from "./avalonListSwitch";
 import { useAvalonHomeMark } from "./useAvalonHomeMark";
 import { avalonHostKeptTarget, useAvalonHost } from "./useAvalonHost";
 
@@ -59,7 +59,7 @@ function AvalonShellPhoneTabs(target: AvalonScreenTarget) {
   const m = useMessages();
   const { environmentId, orgId } = target;
   const pathname = useLocation({ select: (location) => location.pathname });
-  const unread = useAtomValue(avalonInboxUnreadAtom(environmentId));
+  const chatsMark = avalonAttentionBadge(useAtomValue(avalonInboxChatsMarkAtom(environmentId)));
   const mark = useAvalonHomeMark(target);
   const engine = useAtomValue(avalonEngineShownAtom(target));
   const { prefs } = useAvalonEngineNavPrefs(target);
@@ -78,7 +78,6 @@ function AvalonShellPhoneTabs(target: AvalonScreenTarget) {
   const isHome = /^\/avalon(?:\/[^/]+\/[^/]+)?\/?$/.test(pathname);
   const isChats = !isHome && !isFiles && engineAt === null && !pathname.includes("/scheduled");
 
-  const unreadBadge = avalonAttentionBadge(unread);
   const tabs: ReadonlyArray<ShellTab | null> = [
     {
       id: "home",
@@ -104,12 +103,12 @@ function AvalonShellPhoneTabs(target: AvalonScreenTarget) {
       icon: MessagesSquareIcon,
       active: isChats,
       target: { to: "/avalon/$environmentId/$orgId/chats", params: { environmentId, orgId } },
-      ...(unreadBadge === null
+      ...(chatsMark === null
         ? {}
         : {
             badge: {
-              text: unreadBadge,
-              label: gt`${{ count: unreadBadge }} unread`,
+              text: chatsMark,
+              label: gt`${{ count: chatsMark }} unread or waiting on you`,
               urgent: false,
             },
           }),

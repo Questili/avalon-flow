@@ -42,7 +42,6 @@ export function EngineDraftFrame(props: {
   readonly online: boolean;
   /** Whether this device may publish Spaces. */
   readonly mayPublish: boolean;
-  readonly zone: string | undefined;
   /** Why the last try didn't go through. */
   readonly problem: string | null;
   readonly onCheck: () => void;
@@ -68,7 +67,7 @@ export function EngineDraftFrame(props: {
   const again = report?.result === "unfinished";
   const savedAt =
     studio !== null && studio.savedAt > 0
-      ? formatAvalonWhen(studio.savedAt, "dateTimeYear", { zone: props.zone, locale })
+      ? formatAvalonWhen(studio.savedAt, "dateTimeYear", { locale })
       : null;
 
   if (draft.live === true) {

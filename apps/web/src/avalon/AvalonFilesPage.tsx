@@ -1,3 +1,4 @@
+import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 import { AVALON_IMPORT_FILE } from "@t3tools/client-runtime/avalon/engine/importFile";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -6,6 +7,7 @@ import {
   avalonFileActionLabel,
   avalonFileActions,
   avalonFileMoreLabel,
+  avalonFileClosed,
   avalonFileOwnersOnlySwitch,
   avalonFileRow,
   avalonFilesBrowse,
@@ -20,10 +22,7 @@ import {
   avalonFilesUploadRefused,
   avalonFilesUploading,
   avalonFilesWhere,
-  avalonFilesWiderText,
   avalonFilesAgainTitle,
-  avalonFilesWiderTitle,
-  avalonFilesWidenLabel,
   type AvalonFileAction,
   type AvalonFileIcon,
   type AvalonFilesOutcome,
@@ -121,6 +120,7 @@ import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { cn } from "../lib/utils";
 import { AvalonFilesDisplayControls } from "./AvalonFilesDisplayControls";
 import { AvalonConfirm } from "./AvalonConfirm";
+import { AvalonWiderDialog } from "./AvalonWiderDialog";
 import { avalonClient } from "./avalonClient";
 import { avalonTakeLostFocus } from "./avalonFocus";
 import { avalonImportFromFiles } from "./engine/importFile";
@@ -165,6 +165,7 @@ const ROW =
   "flex min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-2 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset";
 
 type Wider = {
+  readonly text: string;
   readonly gains: ReadonlyArray<{ readonly name: string }>;
   readonly planId: AvalonFilePlanId;
 } & (
@@ -180,6 +181,12 @@ type Wider = {
   // Lifting an item's own "owners only": it widens or it doesn't happen.
   | { readonly kind: "ownersOnly"; readonly item: AvalonFileItem }
 );
+
+const question = ({
+  text,
+  gains,
+  planId,
+}: Extract<AvalonFilesOutcome, { readonly _tag: "wider" }>) => ({ text, gains, planId });
 
 /** Files of theirs an upload found there under the same names, until they say what to do. */
 type Again = {
@@ -229,6 +236,7 @@ export function AvalonFilesPage(
   const display = useAvalonFilesDisplay();
   const changes = useAvalonFilesChanges(props, m);
   const { canChange, canEmpty, canLabel } = changes;
+  const ownerLevel = useAvalonOwnerLevel(environmentId);
   const found = useAvalonFilesSearch(props, m);
   const starter = useAvalonWhatWeSellStart(props);
   const openedRow = useRef<HTMLButtonElement | null>(null);
@@ -336,7 +344,7 @@ export function AvalonFilesPage(
     const outcome = await changes.undo(batchId, plan);
     if (outcome._tag === "done") setArriving(null);
     if (outcome._tag === "wider") {
-      setWider({ kind: "undo", batchId, title, gains: outcome.gains, planId: outcome.planId });
+      setWider({ kind: "undo", batchId, title, ...question(outcome) });
       return;
     }
     shown(settle(outcome));
@@ -357,8 +365,7 @@ export function AvalonFilesPage(
         ids,
         to,
         canKeepNarrow: outcome.canKeepNarrow,
-        gains: outcome.gains,
-        planId: outcome.planId,
+        ...question(outcome),
       });
       return null;
     }
@@ -369,7 +376,7 @@ export function AvalonFilesPage(
     setProblem(null);
     const outcome = await changes.ownersOnly(item, on, plan);
     if (outcome._tag === "wider") {
-      setWider({ kind: "ownersOnly", item, gains: outcome.gains, planId: outcome.planId });
+      setWider({ kind: "ownersOnly", item, ...question(outcome) });
       return;
     }
     shown(settle(outcome));
@@ -661,8 +668,7 @@ export function AvalonFilesPage(
   if (gone) {
     body = (
       <AvalonWorkNotice
-        title={m(AVALON_FILES.folderGone)}
-        detail={m(AVALON_FILES.viewerGoneDetail)}
+        {...avalonFileClosed(AVALON_FILES.folderGone, ownerLevel, m)}
         action={
           <Button size="sm" variant="outline" onClick={() => openFolder(null)}>
             <ArrowLeftIcon />
@@ -947,7 +953,7 @@ export function AvalonFilesPage(
         onClose={() => setSending(null)}
       />
       <AgainDialog again={again} />
-      <WiderDialog
+      <AvalonWiderDialog
         wider={wider}
         onChoose={(whenWider) => {
           const asked = wider;
@@ -1600,45 +1606,6 @@ function AgainDialog(props: { readonly again: Again | null }) {
             {m(AVALON_FILES.keepBoth)}
           </Button>
           <Button onClick={() => again?.answer("version")}>{m(AVALON_FILES.newVersion)}</Button>
-        </AlertDialogFooter>
-      </AlertDialogPopup>
-    </AlertDialog>
-  );
-}
-
-/** Moving into a folder more people may open: say who, and let the person choose. */
-function WiderDialog(props: {
-  readonly wider: Wider | null;
-  readonly onChoose: (whenWider: AvalonFilesWhenWider) => void;
-  readonly onClose: () => void;
-}) {
-  const m = useMessages();
-  return (
-    <AlertDialog
-      open={props.wider !== null}
-      onOpenChange={(next) => {
-        if (!next) props.onClose();
-      }}
-    >
-      <AlertDialogPopup>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{avalonFilesWiderTitle(props.wider?.gains ?? [], m)}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {props.wider === null ? "" : avalonFilesWiderText(props.wider.gains, m)}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="outline" />}>
-            {m(AVALON_FILES.cancel)}
-          </AlertDialogClose>
-          {props.wider && "canKeepNarrow" in props.wider && props.wider.canKeepNarrow ? (
-            <Button variant="outline" onClick={() => props.onChoose("keepNarrow")}>
-              {m(AVALON_FILES.keepNarrow)}
-            </Button>
-          ) : null}
-          <Button onClick={() => props.onChoose("widen")}>
-            {avalonFilesWidenLabel(props.wider?.gains ?? [], m)}
-          </Button>
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

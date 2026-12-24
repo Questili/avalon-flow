@@ -12,7 +12,7 @@ coding agent you set up then can't connect, add it again from Settings. On GitHu
 A [Space](./avalon-spaces.md) holds what your company keeps track of, such as jobs, orders or bills.
 On your phone, tap **All Spaces** (the grid at the top of Notifications, behind the bell on Chats) to open any Space you can see, and
 **Being built** drafts for owners. Pin up to three there to keep them in the bottom bar, after
-**Home**, **Chats** and **Files**. Until you choose, the bar has the two with the most waiting on you.
+**Home**, **Chats** and **Files**. Until you choose, the bar has the two with the most waiting on you or the most of your own open work.
 
 To search on your phone, pull down at the top of Chats and type. It finds conversations; tap
 **Search everywhere** under them to look in every Space, doc and chat you can open. In Files, open
@@ -372,9 +372,10 @@ private chat with an agent.
 ## Your own coding agent
 
 A coding agent key lets your own coding agent, such as Claude Code, Antigravity, Codex or OpenCode, work in
-Avalon Flow as you, with what you can see and do. An owner's key leaves out what is kept to owners:
-records marked **Owners only**, and those under a client or project that is. Where no role opens a
-list, or one opens all of it whatever is marked, the key reads all of it too. It says when a list or
+Avalon Flow as you, with what you can see and do. An owner's key leaves out what is kept private:
+records marked **Owners only** or **Private**, your own too, and those under a client or project that
+is. What people keep to themselves until they share it, the key reads once it is shared. Where no role
+opens a list, or one opens all of it whatever is marked, the key reads all of it too. It says when a list or
 a total leaves some out. New keys default to **Spaces only**: they
 find, add, change and move records in the Spaces you can open, under those Spaces' rules, and see no
 chats or agents.
@@ -496,8 +497,9 @@ doesn't override an **Owners only** mark. Only the person who saved mail from th
 can see it, even if someone else is an owner.
 
 Owners can turn **Owners only** on or off from a file or folder's item menu
-(except on docs, Trash or items Avalon Flow keeps to owners itself). Turning it off asks you to
-confirm before opening the item to more people. A teammate's own draft has **Who reads** on it.
+(except on Trash or items Avalon Flow keeps to owners itself). Turning it off names who could
+then open the item and asks you to confirm. **Who reads** on a doc's own page asks the same.
+**Undo** closes it again. A doc with prices only ever opens to people with Money.
 
 A page someone uploaded is shown as its text, never run; a picture or video shows as itself, as it
 does in a chat; open a PDF or a written doc in place, and download anything else.

@@ -48,7 +48,7 @@ import { targetOf } from "../components/AvalonFormShell";
 import { avalonHookApp } from "../state/avalonHookApp";
 import { importCalls, useEngineMayImport } from "./importCalls";
 import { useAvalonHostAt } from "../state/useAvalonHost";
-import { useAvalonWorkZone, type AvalonWorkTarget } from "../state/useAvalonWork";
+import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { pickEngineImportFile } from "./engineImportFile";
 import { avalonImportGiven, type AvalonImportFrom } from "./importFile";
 import { EngineImportReview, PickRow } from "./EngineImportReview";
@@ -122,7 +122,6 @@ function Import(props: {
   const m = useMessages();
   const online = avalonHostLink(useAvalonHostAt(target.environmentId)) === "connected";
   const may = useEngineMayImport(target.environmentId);
-  const { zone } = useAvalonWorkZone(target);
   const calls = importCalls(target.environmentId);
   const importing = useAvalonImport({
     orgId: target.orgId,
@@ -368,7 +367,6 @@ function Import(props: {
           besides={applied?.batch}
           calls={calls}
           online={online}
-          zone={zone}
           disabled={blocked}
           onUndo={undo}
           onAgain={(check) => void importing.again(check)}
@@ -509,7 +507,6 @@ function Runs(props: {
   readonly besides: string | undefined;
   readonly calls: Pick<AvalonImportCalls, "runs">;
   readonly online: boolean;
-  readonly zone: string | null;
   readonly disabled: boolean;
   readonly onUndo: (batch: string, label: string) => void;
   readonly onAgain: (check: AvalonEngineTransferCheckInput) => void;
@@ -548,7 +545,6 @@ function Runs(props: {
       {(runs ?? []).map((run) => {
         const label = run.file ?? run.kindLabel;
         const when = formatAvalonWhen(run.at, "dateTimeYear", {
-          zone: props.zone ?? undefined,
           locale,
         });
         return (

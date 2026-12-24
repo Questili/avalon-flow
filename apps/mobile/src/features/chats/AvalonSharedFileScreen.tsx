@@ -60,8 +60,8 @@ export function AvalonSharedFileScreen({ route }: StaticScreenProps<AvalonShared
       <AvalonWorkFrame title={m(AVALON_SHARED_FILE.title)} form onClose={close}>
         <EmptyState
           variant="plain"
-          title={m(AVALON_FILES.viewerGone)}
-          detail={m(AVALON_FILES.viewerGoneDetail)}
+          title={m(AVALON_FILES.viewerGone.title)}
+          detail={m(AVALON_FILES.viewerGone.detail)}
         />
       </AvalonWorkFrame>
     );

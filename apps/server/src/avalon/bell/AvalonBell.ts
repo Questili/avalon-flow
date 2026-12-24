@@ -18,7 +18,7 @@ import { AvalonPushSender } from "../push/AvalonPushSenderService.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { settledAs } from "../spaceEngine/settled.ts";
 import { personHoldNow } from "../triggers/quietHold.ts";
-import { markBellRead, readBell, unreadBell } from "./bell.ts";
+import { markBellRead, markNamedRead, readBell, unreadBell } from "./bell.ts";
 
 /** While records keep changing, how long one look at what still stands covers them. */
 const REST_MS = 10_000;
@@ -39,6 +39,12 @@ export class AvalonBell extends Context.Service<
       orgId: AvalonOrgId,
       personId: AvalonPersonId,
       upTo: number,
+    ) => Effect.Effect<void, AvalonChatError>;
+    /** This person has the record and its comments open. */
+    readonly opened: (
+      orgId: AvalonOrgId,
+      personId: AvalonPersonId,
+      recordId: string,
     ) => Effect.Effect<void, AvalonChatError>;
   }
 >()("t3/avalon/bell/AvalonBell") {}
@@ -160,19 +166,27 @@ const make = Effect.gen(function* () {
     withSql,
   );
 
-  const markRead = Effect.fn("AvalonBell.markRead")(
-    function* (orgId: AvalonOrgId, personId: AvalonPersonId, upTo: number) {
-      if (!(yield* markBellRead(orgId, personId, upTo))) return;
+  const markedRead = Effect.fnUntraced(
+    function* (
+      orgId: AvalonOrgId,
+      personId: AvalonPersonId,
+      mark: ReturnType<typeof markBellRead>,
+    ) {
+      if (!(yield* mark)) return;
       yield* touch(orgId, "bell");
       yield* push.settle(orgId, { kinds: ["b"], personId });
     },
     settledAs("The bell wasn't marked read"),
     withSql,
   );
+  const markRead = (orgId: AvalonOrgId, personId: AvalonPersonId, upTo: number) =>
+    markedRead(orgId, personId, markBellRead(orgId, personId, upTo));
+  const opened = (orgId: AvalonOrgId, personId: AvalonPersonId, recordId: string) =>
+    markedRead(orgId, personId, markNamedRead(orgId, personId, recordId));
 
   yield* (yield* Scheduler.Scheduler).register("avalon-bell", tick);
 
-  return AvalonBell.of({ tick, list, markRead });
+  return AvalonBell.of({ tick, list, markRead, opened });
 });
 
 export const layer = Layer.effect(AvalonBell, make);

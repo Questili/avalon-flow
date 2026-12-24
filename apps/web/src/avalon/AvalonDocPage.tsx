@@ -1,6 +1,7 @@
 import { useGT, useMessages } from "gt-react";
 import {
   AVALON_FILES,
+  avalonFileClosed,
   avalonDocInTrash,
   avalonFilesOutcome,
 } from "@t3tools/client-runtime/avalon/avalonFiles";
@@ -492,7 +493,7 @@ export function AvalonDocPage(
         <AvalonWorkNotice
           {...(state._tag === "private"
             ? AVALON_DOCS.privateNow(state.by)
-            : { title: m(AVALON_DOCS.gone.title), detail: m(AVALON_DOCS.gone.detail) })}
+            : avalonFileClosed(AVALON_DOCS.gone, ownerLevel, m))}
           action={
             <Button size="sm" variant="outline" onClick={() => onGo(null)}>
               {backToPlace}

@@ -23,7 +23,6 @@ import { Spinner } from "../../components/ui/spinner";
 import { AVALON_ENGINE_PATH } from "../avalonPlaceSearch";
 import { AvalonLoadFailed } from "../AvalonWorkParts";
 import { useAvalonHostAt } from "../useAvalonHost";
-import { useAvalonWorkZone } from "../useAvalonWork";
 import { EngineImportPanel } from "./EngineImport";
 import { importCalls } from "./engineTransferCalls";
 import {
@@ -46,7 +45,6 @@ function EngineImportFileSheet(props: { readonly request: AvalonImportFileReques
   const m = useMessages();
   const navigate = useNavigate();
   const online = avalonHostLink(useAvalonHostAt(target.environmentId)) === "connected";
-  const { zone } = useAvalonWorkZone(target);
   const spaces = avalonEngineHooks.useAvalonEngineSpaces(target);
   const [into, setInto] = useState<{
     readonly space: AvalonEngineCard;
@@ -104,7 +102,6 @@ function EngineImportFileSheet(props: { readonly request: AvalonImportFileReques
                 kind={into.kind}
                 given={file}
                 online={online}
-                zone={zone ?? undefined}
               />
             </>
           ) : spaces._tag === "failed" ? (

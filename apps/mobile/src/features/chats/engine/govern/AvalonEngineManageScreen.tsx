@@ -12,7 +12,7 @@ import { ListSection } from "../../../../components/ui/ListSection";
 import { AvalonWorkFrame } from "../../components/AvalonWorkPieces";
 import { targetOf } from "../../components/AvalonFormShell";
 import { useAvalonHostAt } from "../../state/useAvalonHost";
-import { useAvalonWorkZone, type AvalonWorkTarget } from "../../state/useAvalonWork";
+import type { AvalonWorkTarget } from "../../state/useAvalonWork";
 import { engineIcon } from "../engineIcon";
 import { EngineRulesByChat } from "../EngineRulesByChat";
 import { useEngineAskChief } from "../useEngineBuild";
@@ -101,7 +101,6 @@ function OwnMail({
   const { space } = params;
   const navigation = useNavigation();
   const spaces = useAvalonEngineSpaces(target);
-  const { zone } = useAvalonWorkZone(target);
   const online = avalonHostLink(useAvalonHostAt(target.environmentId)) === "connected";
   const card =
     spaces._tag === "ready" ? spaces.value.spaces.find((one) => one.space === space) : undefined;
@@ -117,7 +116,7 @@ function OwnMail({
         ) : null}
       </AvalonWorkFrame>
     );
-  const shared = { target, space, spaceName: card.name, zone, online, kinds: card.kinds };
+  const shared = { target, space, spaceName: card.name, online, kinds: card.kinds };
   return params.feed === undefined ? (
     <EngineGovernMail
       {...shared}
@@ -146,7 +145,6 @@ function Manage({ target, params }: ManageProps) {
   const navigation = useNavigation();
   const spaces = useAvalonEngineSpaces(target);
   const archiveState = useAvalonEngineArchive(target);
-  const { zone } = useAvalonWorkZone(target);
   const online = avalonHostLink(useAvalonHostAt(target.environmentId)) === "connected";
   const all = spaces._tag === "ready" ? spaces.value.spaces : [];
   const card = all.find((one) => one.space === space);
@@ -167,7 +165,6 @@ function Manage({ target, params }: ManageProps) {
           <EngineArchivedBody
             target={target}
             away={surface.away}
-            zone={zone}
             online={online}
             archiveState={archiveState}
             onRestored={() => {}}
@@ -180,7 +177,6 @@ function Manage({ target, params }: ManageProps) {
     target,
     space,
     spaceName: card?.name ?? params.name ?? space,
-    zone,
     online,
   };
   const open = (next: Omit<AvalonEngineManageParams, keyof AvalonWorkTarget>) =>
@@ -319,7 +315,6 @@ interface PartProps {
   readonly target: AvalonWorkTarget;
   readonly space: string;
   readonly spaceName: string;
-  readonly zone: string | null;
   readonly online: boolean;
 }
 

@@ -89,7 +89,7 @@ function AvalonWaitingOneAsk(props: AvalonWaitingAskProps & { readonly askId: Av
     <>
       <RowPressable
         accessibilityRole="button"
-        accessibilityLabel={`${row.label}, ${row.chatTitle}. ${[row.text, row.excerpt].filter(Boolean).join(" ")}`}
+        accessibilityLabel={`${row.about}. ${[row.text, row.excerpt].filter(Boolean).join(" ")}`}
         accessibilityHint={AVALON_ASK_PHONE_COPY.openHint}
         onPress={() => {
           avalonHaptics.selection();
@@ -107,10 +107,10 @@ function AvalonWaitingOneAsk(props: AvalonWaitingAskProps & { readonly askId: Av
           <View className="flex-row items-baseline gap-2">
             <Text
               textRole="caption"
-              numberOfLines={1}
+              numberOfLines={2}
               className="min-w-0 flex-1 font-t3-medium text-foreground-muted"
             >
-              {row.label} · {row.chatTitle}
+              {row.about}
             </Text>
             <Text textRole="caption" className="shrink-0 text-foreground-muted tabular-nums">
               {when}
@@ -216,10 +216,10 @@ function AvalonWaitingQuestion(props: AvalonWaitingAskProps) {
           <View className="flex-row items-baseline gap-2">
             <Text
               textRole="caption"
-              numberOfLines={1}
+              numberOfLines={2}
               className="min-w-0 flex-1 font-t3-medium text-foreground-muted"
             >
-              {row.label} · {row.chatTitle}
+              {row.about}
             </Text>
             <Text textRole="caption" className="shrink-0 text-foreground-muted tabular-nums">
               {when}
