@@ -67,6 +67,7 @@ import {
   type AvalonMessageRef,
   AvalonPersonId,
   type AvalonReactionEmoji,
+  type AvalonDocFile,
   type AvalonWidget,
   avalonWhenFormat,
 } from "@t3tools/contracts";
@@ -255,6 +256,8 @@ export function AvalonMessageRow(props: {
   /** A direct chat names nobody over a bubble, so it draws no author's face either; undefined until read. */
   readonly direct: boolean | undefined;
   readonly widget: AvalonWidget | undefined;
+  /** Files a mail card opens itself (`avalonMailedPapers`). */
+  readonly papers?: ReadonlyArray<AvalonDocFile> | undefined;
   readonly environmentId: EnvironmentId;
   readonly orgId: string;
   readonly viewerPersonId: AvalonPersonId | null;
@@ -340,6 +343,7 @@ export function AvalonMessageRow(props: {
     props.group === undefined ? (
       <AvalonCard
         widget={props.widget}
+        papers={props.papers}
         environmentId={props.environmentId}
         orgId={props.orgId}
         viewerPersonId={props.viewerPersonId}
