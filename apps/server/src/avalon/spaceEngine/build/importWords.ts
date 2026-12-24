@@ -7,6 +7,7 @@ import {
 import * as Effect from "effect/Effect";
 
 import { cutText } from "../../text.ts";
+import { fold } from "../../work/nameMatch.ts";
 import { inside, type C, type Node } from "../lang.ts";
 import { isOurs, patternOf } from "../serials.ts";
 import { amountMarks } from "../service/ownAmounts.ts";
@@ -194,14 +195,18 @@ export const importWords = Effect.fn("SpaceImport.words")(function* (
   });
   const beside: Array<string> = [];
   if (left.length > 0) beside.push(`Left out: ${andMore(left, ROWS_SAID)}`);
-  const unread = [
-    ...new Set([
-      ...check.columns.flatMap(({ header, sample, target }) =>
-        target === "skip" && header !== "" && sample !== "" ? [header] : [],
-      ),
-      ...leave,
-    ]),
+  const dropped = check.columns.filter(({ header, target }) => target === "skip" && header !== "");
+  const kept = new Set([
+    ...check.columns.flatMap(({ header, target }) => (target === "skip" ? [] : [fold(header)])),
+    ...check.fields.flatMap(({ name, label }) => [fold(name), fold(label)]),
+  ]);
+  for (const { header } of dropped) kept.delete(fold(header));
+  const theirs = [
+    ...dropped.flatMap(({ header, sample }) => (sample === "" ? [] : [header])),
+    // `leave` may also name a field no row says, which is no column of theirs.
+    ...leave.filter((one) => !kept.has(fold(one))),
   ];
+  const unread = [...Map.groupBy(theirs, fold).values()].map(([first]) => cutText(first!, 40));
   if (unread.length > 0) beside.push(`Columns not brought in: ${andMore(unread, COLUMNS_SAID)}`);
   if (note !== undefined) beside.push(`Note: ${cutText(note, 600)}`);
   // A sheet's own title is no news to whoever keeps it.

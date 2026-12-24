@@ -339,7 +339,11 @@ export const manageFromCard = Effect.fn("SpaceManageCard.manage")(function* (
 
 /** An owner's tap on a publish card. A tap that no longer fits publishes nothing and says why. */
 export const publishFromCard = Effect.fn("SpacePublishCard.publish")(function* (
-  tap: { readonly orgId: AvalonOrgId; readonly personId: AvalonPersonId },
+  tap: {
+    readonly orgId: AvalonOrgId;
+    readonly personId: AvalonPersonId;
+    readonly chatId: string;
+  },
   plan: { readonly draftId: string; readonly checkId: string; readonly more?: boolean | undefined },
 ) {
   const build = yield* SpaceBuildHost;
@@ -349,7 +353,7 @@ export const publishFromCard = Effect.fn("SpacePublishCard.publish")(function* (
   const sql = yield* SqlClient.SqlClient;
   const others = yield* sql`SELECT 1 FROM avalon_card_plans p
     JOIN avalon_widgets w USING (org_id, chat_id, widget_id)
-    WHERE p.org_id = ${orgId} AND w.closed_at IS NULL
+    WHERE p.org_id = ${orgId} AND p.chat_id = ${tap.chatId} AND w.closed_at IS NULL
       AND json_extract(p.plan_json, '$.kind') = 'space_publish'
       AND json_extract(p.plan_json, '$.draftId') <> ${plan.draftId} LIMIT 1`;
   return yield* build.publish(asker, { draftId: plan.draftId, checkId: plan.checkId }).pipe(

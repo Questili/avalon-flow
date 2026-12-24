@@ -492,7 +492,7 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     // Nothing is live before the owner's tap.
     assert.lengthOf((yield* store.company(orgId)).sources, 1);
     const tap = (personId: AvalonPersonId) =>
-      publishFromCard({ orgId, personId }, sealed).pipe(
+      publishFromCard({ orgId, personId, chatId: "own-chat" }, sealed).pipe(
         Effect.provideService(SpaceBuildHost, build),
       );
     assert.isTrue("refused" in (yield* tap(zoya)), "only an owner's tap counts");
@@ -3657,7 +3657,7 @@ it.effect("an agent brings in a register with one card, and one take-back remove
 
     const asked = yield* bring({
       skip: [6],
-      leave: ["Rep"],
+      leave: ["Rep", "rep", "client"],
       note: "Row 6 is INV 042 again.",
     });
     assert.isTrue(asked.json.waiting, asked.text);

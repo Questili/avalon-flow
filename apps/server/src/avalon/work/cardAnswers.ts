@@ -105,7 +105,7 @@ export const answerChoice = Effect.fn("AvalonCardAnswers.answer")(function* (
         reason: "not_allowed",
         message: "Publish a Space from its card's own buttons.",
       });
-    return yield* publishFromCard(input, input.plan);
+    return yield* publishFromCard({ ...input, chatId: input.widget.chatId }, input.plan);
   }
   if (input.plan?.kind === "space_manage") {
     if (input.via !== "tap")
