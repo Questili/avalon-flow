@@ -37,6 +37,16 @@ const givenOf = (
   );
 };
 
+/** The stories a Space is drawn with: its own, or the first of each Space whose records are all it shows. */
+export const storiesOf = (def: Def, defs: Iterable<Def>): NonNullable<Def["examples"]> =>
+  def.examples?.length
+    ? def.examples
+    : [...defs].flatMap((one) =>
+        Object.keys(def.uses ?? {}).some((kind) => one.kinds?.[kind] !== undefined)
+          ? (one.examples?.slice(0, 1) ?? [])
+          : [],
+      );
+
 /** A story's step, or the steps it saves at once. */
 export const stepsIn = (step: Record<string, unknown>): ReadonlyArray<Record<string, unknown>> =>
   Array.isArray(step.together) ? step.together.map(treeOf) : [step];

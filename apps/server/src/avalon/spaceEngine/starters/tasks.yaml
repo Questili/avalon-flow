@@ -374,18 +374,16 @@ screens:
       }
     team:
       {
-        instead_of: mine,
         words: Team,
         list: tasks,
         where: "finished = 'no' and suggested = 'no'",
         show: [what, owner, stage, due, client, project],
-        as: [rows, board, table, calendar],
+        as: [rows, board, calendar],
         by: stage,
         on: due,
       }
     waiting:
       {
-        instead_of: mine,
         words: Waiting on others,
         list: tasks,
         where: "stage = 'waiting' and suggested = 'no'",
@@ -394,7 +392,6 @@ screens:
       }
     suggested:
       {
-        instead_of: mine,
         words: Suggested,
         list: tasks,
         where: "finished = 'no' and suggested = 'yes'",
@@ -410,7 +407,6 @@ screens:
       }
     dropped:
       {
-        instead_of: done,
         words: Dropped,
         list: tasks,
         where: "stage in ('dropped', 'mistake')",

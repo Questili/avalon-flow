@@ -198,7 +198,6 @@ screens:
       }
     closed:
       {
-        instead_of: pipeline,
         words: Closed,
         list: deals,
         where: "result != 'open'",

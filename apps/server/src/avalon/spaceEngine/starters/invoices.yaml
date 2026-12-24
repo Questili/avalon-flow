@@ -1116,14 +1116,13 @@ screens:
         list: invoices,
         where: "owing = 'yes'",
         show: [number, what, client, status, due_on, days_late, owed],
-        as: [rows, table, calendar],
+        as: [rows, calendar],
         on: due,
         sort: due_on,
         total: owed,
       }
     drafts:
       {
-        instead_of: open,
         words: Drafts,
         list: invoices,
         where: "stage = 'draft'",
@@ -1132,7 +1131,6 @@ screens:
       }
     paid:
       {
-        instead_of: open,
         words: Paid,
         list: invoices,
         where: "status = 'paid'",
@@ -1140,12 +1138,10 @@ screens:
         sort: -issued,
       }
     all: {
-        instead_of: open,
         words: All invoices,
         list: invoices,
         # No total: void and draft ones are in it, and what they come to was never billed.
         show: [number, what, client, status, issued, due_on, owed, total],
-        as: [rows, table],
       }
     quotes:
       {
@@ -1157,7 +1153,6 @@ screens:
       }
     accepted:
       {
-        instead_of: quotes,
         words: Ready to invoice,
         list: quotes,
         where: "left_to_invoice = 'yes'",
@@ -1165,12 +1160,15 @@ screens:
       }
     all_quotes:
       {
-        instead_of: quotes,
         words: All quotes,
         list: quotes,
         show: [number, what, client, stage, valid_until, total],
         sort: -dated,
       }
+    months: { words: Received by month, figures: ["received by month"], as: bars }
+  others:
+    words: Advances and credit notes
+    do: { buttons: [add advances] }
     credit_notes:
       { words: Credit notes, list: credit_notes, show: [number, invoice, reason, amount, stage] }
     advances:
@@ -1183,13 +1181,11 @@ screens:
       }
     receipts:
       {
-        instead_of: advances,
         words: Receipts,
         list: receipts,
         show: [number, dated, stage, paid, in_advance],
         sort: -dated,
       }
-    months: { words: Received by month, figures: ["received by month"], as: bars }
   invoice:
     of: invoices
     top:

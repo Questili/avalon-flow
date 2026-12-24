@@ -234,7 +234,6 @@ screens:
       }
     prospects:
       {
-        instead_of: all,
         words: Prospects,
         list: clients,
         where: "stage = 'active' and standing = 'prospect'",
@@ -243,7 +242,6 @@ screens:
       }
     vendors:
       {
-        instead_of: all,
         words: Vendors,
         list: clients,
         where: "stage = 'active' and type = 'vendor'",
@@ -252,7 +250,6 @@ screens:
       }
     closed:
       {
-        instead_of: all,
         words: Closed,
         list: clients,
         where: "stage = 'closed'",

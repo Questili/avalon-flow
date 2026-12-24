@@ -246,9 +246,17 @@ screens:
         list: dates,
         where: "stage not in ('filed', 'not_applicable')",
         show: [what, sort, due, late, stage, amount],
-        as: [rows, calendar, table],
+        as: [rows, calendar],
         on: due,
         sort: due,
+      }
+    past_dates:
+      {
+        words: Filed,
+        list: dates,
+        where: "stage in ('filed', 'not_applicable')",
+        show: [what, sort, due, stage, amount],
+        sort: -due,
       }
     goals:
       {
@@ -257,8 +265,28 @@ screens:
         show: [what, counts, target_money, target_number, reached_so_far, counted, behind, due],
         sort: due,
       }
+    past_goals:
+      {
+        words: Reached and dropped,
+        list: goals,
+        where: "stage != 'open'",
+        show: [what, counts, target_money, target_number, stage, due],
+        sort: -due,
+      }
     budgets: { list: budgets, show: [category, project, month, month_ends, spent, limit, level] }
-    numbers: { list: numbers, show: [name, now, unit, last_seen, stale, looks_after] }
+    numbers:
+      {
+        list: numbers,
+        where: "stage = 'open'",
+        show: [name, now, unit, last_seen, stale, looks_after],
+      }
+    past_numbers:
+      {
+        words: No longer watched,
+        list: numbers,
+        where: "stage = 'dropped'",
+        show: [name, now, unit, last_seen],
+      }
     months: { figures: ["kept by month"], as: bars }
   budget:
     of: budgets

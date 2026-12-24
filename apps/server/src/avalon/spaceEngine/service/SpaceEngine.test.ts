@@ -669,7 +669,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
           "Invoices:home.coming_in",
           "Spending:home.to_pay",
           "Spending:home.going_out",
-          "Spending:home.renewing",
+          "Spending:home.partners",
           "Bank:home.accounts",
         ]);
         const barsBlock = ownerOverview.blocks.find((block) => block._tag === "bars");
@@ -769,7 +769,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
         const devLists = devOverview.blocks.flatMap((block) =>
           block._tag === "list" ? [block.id] : [],
         );
-        assert.sameMembers(devLists, ["home.owed", "home.coming_in", "home.recent_in"]);
+        assert.sameMembers(devLists, ["home.owed", "home.coming_in"]);
         assert.strictEqual(
           (yield* Effect.flip(
             engine.list(as("dev"), {

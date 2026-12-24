@@ -269,13 +269,12 @@ screens:
         list: projects,
         where: "stage = 'open'",
         show: [name, client, lead, health, reason, target, open_tasks, late_tasks],
-        as: [rows, table, calendar],
+        as: [rows, calendar],
         on: target,
         sort: target,
       }
     campaigns:
       {
-        instead_of: all,
         words: Campaigns,
         list: projects,
         where: "stage = 'open' and campaign = 'yes'",
@@ -283,13 +282,7 @@ screens:
         sort: target,
       }
     past:
-      {
-        instead_of: all,
-        words: Past,
-        list: projects,
-        where: "stage != 'open'",
-        show: [name, client, lead, stage],
-      }
+      { words: Past, list: projects, where: "stage != 'open'", show: [name, client, lead, stage] }
   project:
     of: projects
     top:

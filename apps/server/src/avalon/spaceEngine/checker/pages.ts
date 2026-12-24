@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
-import { playInto } from "../build/played.ts";
+import { playInto, storiesOf } from "../build/played.ts";
 import { alsoIn, type Def } from "../lang.ts";
 import { heldIn, offeredIn } from "../roles.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
@@ -26,13 +26,14 @@ export function undrawn(
 ): ReadonlyArray<{ readonly at: string; readonly say: string }> {
   const found: Array<{ readonly at: string; readonly say: string }> = [];
   for (const def of defs) {
-    const example = def.examples?.at(-1);
+    const examples = storiesOf(def, defs);
+    const example = examples.at(-1);
     if (example === undefined) continue;
     const today = String(example.steps.findLast((step) => step.day)?.day ?? example.today);
     const day = today.slice(0, 10);
     const home = AVALON_DEFAULT_HOME_CURRENCY;
     const store = makeMemoryStore({ sources, today: () => day, home });
-    const played = Effect.runSyncExit(playInto(store, ORG, def, home));
+    const played = Effect.runSyncExit(playInto(store, ORG, { ...def, examples }, home));
     if (Exit.isFailure(played)) {
       found.push({ at: `${def.space}: examples`, say: fault("Its examples", played.cause) });
       continue;

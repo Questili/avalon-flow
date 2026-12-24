@@ -33,7 +33,7 @@ import { namedHolders, type Holder } from "./peopleWords.ts";
 import { markOf, type DraftStore, type SpaceDraft } from "./drafts.ts";
 import type { CompanyPerson } from "./govern.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
-import { playInto, stepsIn } from "./played.ts";
+import { playInto, stepsIn, storiesOf } from "./played.ts";
 import { roleSays } from "./roleWords.ts";
 import { together } from "./together.ts";
 import { defsOf, neededDrafts, readWhole } from "./whole.ts";
@@ -62,14 +62,7 @@ const played = Effect.fn("SpaceStudio.played")(function* (
   asleep: ReadonlySet<string>,
   details: CompanyDetails | undefined,
 ) {
-  // One that only shows other Spaces' records has none of its own to tell.
-  const examples = def.examples?.length
-    ? def.examples
-    : [...defsOf(sources).values()].flatMap((one) =>
-        Object.keys(def.uses ?? {}).some((kind) => one.kinds[kind] !== undefined)
-          ? (one.examples?.slice(0, 1) ?? [])
-          : [],
-      );
+  const examples = storiesOf(def, defsOf(sources).values());
   let now = examples[0]?.today ?? "2026-01-01";
   const store = makeMemoryStore({
     sources,

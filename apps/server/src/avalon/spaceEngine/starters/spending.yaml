@@ -288,18 +288,16 @@ screens:
         list: expenses,
         where: "to_pay != 0",
         show: [what, vendor, category, late, due, to_pay],
-        as: [rows, table, calendar],
+        as: [rows, calendar],
         on: due,
         sort: pay_on,
         total: to_pay,
       }
     all: {
-        instead_of: to_pay,
         words: All expenses,
         list: expenses,
         # No total: void ones are in it.
         show: [what, vendor, category, status, bought, amount],
-        as: [rows, table],
         sort: -bought,
       }
     partners:
@@ -334,7 +332,6 @@ screens:
       }
     cancelled:
       {
-        instead_of: subscriptions,
         words: Cancelled,
         list: subscriptions,
         where: "stage = 'cancelled'",

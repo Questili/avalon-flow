@@ -29,57 +29,33 @@ screens:
       list: invoices
       where: "owing = 'yes'"
       show: [number, what, client, status, due_on, owed]
-      as: [rows, table, calendar]
+      as: [rows, calendar]
       on: due
       sort: due_on
       total: owed
     coming_in:
       words: Coming in, 30 days
-      instead_of: owed
       list: invoices
       where: "owing = 'yes' and not blank(due_on) and due_on >= today and due_on <= today + 30"
       show: [number, what, client, due_on, owed]
       sort: due_on
       total: owed
-    recent_in:
-      words: Payments in
-      instead_of: owed
-      list: payments
-      show: [invoice, paid_on, how, amount]
-      sort: -paid_on
-      total: amount
     to_pay:
       words: Bills to pay
       list: expenses
       where: "to_pay != 0"
       show: [what, vendor, category, late, due, to_pay]
-      as: [rows, table, calendar]
+      as: [rows, calendar]
       on: due
       sort: pay_on
       total: to_pay
     going_out:
       words: Going out, 30 days
-      instead_of: to_pay
       list: expenses
       where: "to_pay != 0 and not blank(pay_on) and pay_on <= today + 30"
       show: [what, vendor, category, due, to_pay]
       sort: pay_on
       total: to_pay
-    renewing:
-      words: Renewing, 30 days
-      instead_of: to_pay
-      list: subscriptions
-      where: "renewing = 'yes'"
-      show: [what, cycle, renews, amount]
-      sort: renews
-      total: amount
-    recent_out:
-      words: Payments out
-      instead_of: to_pay
-      list: money_out
-      show: [expense, paid_on, how, amount]
-      sort: -paid_on
-      total: amount
     partners:
       words: To pay back
       list: expenses
@@ -94,7 +70,6 @@ screens:
       show: [name, bank, last_digits, balance]
     statements:
       words: Statements to check
-      instead_of: accounts
       list: statements
       where: "stage = 'to_check'"
       show: [account, starts, ends, closing, off_by]
@@ -133,3 +108,17 @@ screens:
       by: funded_by
       sort: -bought
       total: owed_back
+  payments:
+    words: Payments
+    recent_in:
+      words: Payments in
+      list: payments
+      show: [invoice, paid_on, how, amount]
+      sort: -paid_on
+      total: amount
+    recent_out:
+      words: Payments out
+      list: money_out
+      show: [expense, paid_on, how, amount]
+      sort: -paid_on
+      total: amount
