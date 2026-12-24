@@ -60,6 +60,7 @@ import { fieldWord } from "../build/words.ts";
 import { SpaceRecords } from "./SpaceRecords.ts";
 import { unseenBy } from "./unseen.ts";
 import { settledAs } from "../settled.ts";
+import { withUnasked } from "../waits/unasked.ts";
 import { activePersonIn } from "./chatRefs.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
@@ -297,7 +298,11 @@ const make = Effect.gen(function* () {
   const page = Effect.fn("SpaceEngine.page")(
     function* (people: People, input: AvalonEnginePageInput) {
       const one = yield* asker(people, input.orgId);
-      return yield* withReadSession(sql, drawPage(one, input)).pipe(Effect.flatMap(theirs));
+      const drawn = drawPage(one, input).pipe(
+        Effect.flatMap(theirs),
+        Effect.flatMap((view) => withUnasked(one, view)),
+      );
+      return yield* withReadSession(sql, drawn);
     },
     settled,
     withSql,

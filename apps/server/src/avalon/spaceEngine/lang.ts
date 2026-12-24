@@ -2786,6 +2786,10 @@ export function asksWho(c: Pick<C, "kinds">, n: Node): boolean {
   return (named !== undefined && asksWho(c, named)) || inside(n).some((m) => asksWho(c, m));
 }
 
+/** Whether who somebody is can leave each of those a wait asks out of it, so that it asks nobody. */
+export const canLeaveAllOut = (c: Pick<C, "kinds">, wait: Wait) =>
+  wait.who === undefined && wait.while !== undefined && asksWho(c, wait.while);
+
 /** What a sum's own parts read on the record it stands on. A sum further in has its own. */
 const throughThis = (n: Node): Node[] =>
   n.op === "this" ? [n.x] : n.op === "agg" ? [] : inside(n).flatMap(throughThis);

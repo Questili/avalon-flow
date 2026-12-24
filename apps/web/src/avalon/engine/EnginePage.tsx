@@ -648,6 +648,11 @@ function EngineRecordPage(props: {
         )}
       </div>
       <PageNotes host={host} readAt={null} space={page.space} />
+      {page.about?.unasked === undefined ? null : (
+        <Alert variant="warning">
+          <AlertDescription>{page.about.unasked}</AlertDescription>
+        </Alert>
+      )}
       {avalonPageTabs(look).map((block) => draw(block, true))}
       {host.made === true || row === undefined ? null : (
         <EngineNotes host={host} record={row} space={page.space} />

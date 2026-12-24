@@ -1,4 +1,4 @@
-import { testsIn, type C, type Def } from "../lang.ts";
+import { canLeaveAllOut, testsIn, type C, type Def } from "../lang.ts";
 import { heldIn } from "../roles.ts";
 import { labelOf, optionLabel } from "../service/words.ts";
 import { itselfSays } from "./can.ts";
@@ -647,6 +647,35 @@ const waysOf = (access: ReadonlyArray<Access>) => [
   access.length ? [allOf(access, "more")] : [],
 ];
 
+/** New waits that may ask nobody, as everyone they ask can be left out by who they are. */
+const unaskedOf = (
+  before: Side,
+  after: Side,
+  holders: ReadonlyArray<Holder>,
+  owners: ReadonlyArray<string>,
+): ReadonlyArray<Line> =>
+  Object.values(after.c.kinds).flatMap((kind) => {
+    const had = before.c.kinds[kind.name]?.waits.filter((one) => canLeaveAllOut(before.c, one));
+    const fresh = kind.waits.filter(
+      (one) => canLeaveAllOut(after.c, one) && !had?.some(({ on }) => on === one.on),
+    );
+    const [on] = new Set(fresh.map((one) => one.on));
+    if (on === undefined) return [];
+    const many = manyOf(after.def, kind.name);
+    const some = new Set([
+      ...owners,
+      ...holders.flatMap(({ space, role, name }) =>
+        space === kind.space && role === on ? [name] : [],
+      ),
+    ]);
+    const [only] = some;
+    return some.size === 1 && only !== "everyone"
+      ? must([
+          `Only ${only} can be asked about ${many}, so nobody is asked about one that leaves them out.`,
+        ])
+      : lines([`If everyone asked about ${many} is left out of one, nobody is asked about it.`]);
+  });
+
 /** The number each serial field, as "kind.field", gives next where its pattern changed. */
 type Numbers = ReadonlyMap<string, string>;
 
@@ -673,6 +702,8 @@ export function cardLines(input: {
   readonly lostViews?: number;
   /** What owners switched on themselves that has nothing left to watch, by name. */
   readonly stops?: ReadonlyArray<string>;
+  /** Everyone whom an owner's answer can come from, by name. */
+  readonly owners?: ReadonlyArray<string>;
   readonly naming: Naming;
 }): { readonly lines: ReadonlyArray<string>; readonly brief: ReadonlyArray<string> } {
   const { before, after, held, gives = [], people = [], acts = [], places = [] } = input;
@@ -703,9 +734,11 @@ export function cardLines(input: {
       most,
     });
   const asked = itself(ASKED);
+  const unasked = unaskedOf(before, after, [...held, ...gives], input.owners ?? []);
   /** What people may do or see, lose, get and be stopped by; `said` are the steps `gains` names. */
   const notices = (said: ReadonlySet<string>): ReadonlyArray<Line> => [
     ...must([...people, ...works.more, ...stops.more]),
+    ...unasked,
     ...losses.map(({ say, short }, at) => ({
       say,
       short: losses.length <= LOSSES ? short : at === 0 ? less : "",

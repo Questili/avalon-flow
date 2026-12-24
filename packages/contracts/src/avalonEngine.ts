@@ -342,6 +342,8 @@ export const AvalonEnginePageView = Schema.Struct({
       can: Schema.Array(AvalonEngineDoable),
       facts: Schema.optional(AvalonEngineFacts),
       prints: Schema.optional(Schema.Array(AvalonEnginePrintOption)),
+      /** It waits for an answer nobody in the company can be asked for, and what helps. */
+      unasked: Schema.optional(Words),
     }),
   ),
   blocks: Schema.Array(AvalonEngineBlockView),

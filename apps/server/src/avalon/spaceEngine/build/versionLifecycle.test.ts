@@ -22,6 +22,7 @@ import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { ENGINE_ID } from "../checker/engineId.ts";
 import { fullCheck } from "../checker/full.ts";
+import { LEAVE } from "../fixtures/leave.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import type { CheckAsk, Cmd } from "../types.ts";
@@ -990,6 +991,26 @@ roles:
     roles: {see: all, do: [add, edit]}
     candidates: {see: all, do: [add, edit, hire]}
 `;
+
+it.effect("a publish card says when a wait can ask nobody", () =>
+  Effect.gen(function* () {
+    const { sql, build, runCheck } = yield* setup(passCheck);
+    yield* build.draftSave(rhea, { space: "leave", body: LEAVE });
+    yield* runCheck("leave");
+    const gives = [{ role: "approver", person: "dev" }];
+    const { card } = yield* build.askToPublish(rhea, "leave", gives);
+    assert.include(
+      card.lines,
+      "If everyone asked about requests is left out of one, nobody is asked about it.",
+    );
+    yield* sql`UPDATE avalon_people SET removed_at = ${at} WHERE person_id <> 'rhea'`;
+    const { brief } = yield* build.askToPublish(rhea, "leave", []);
+    assert.include(
+      brief,
+      "Only Rhea can be asked about requests, so nobody is asked about one that leaves them out.",
+    );
+  }).pipe(Effect.provide(layer)),
+);
 
 it.effect("a publish card names the watches a change switches off", () =>
   Effect.gen(function* () {

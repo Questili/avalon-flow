@@ -24,6 +24,7 @@ import { wireBytes } from "../../wireBudget.testkit.ts";
 import { FACTORY, STUDIO } from "../fixtures/firstMonths.ts";
 import { starterSources } from "../starters/starters.ts";
 import { makeMemoryStore } from "./memoryStore.ts";
+import { LEAVE } from "../fixtures/leave.ts";
 import * as SpaceEngine from "./SpaceEngine.ts";
 import * as SpaceRecords from "./SpaceRecords.ts";
 
@@ -817,6 +818,55 @@ roles:
     // Hidden from Dev while it was there, it sounds as it did then, and as one there never was.
     assert.deepStrictEqual(yield* told("dev", { cost: "5" }), plain);
     assert.deepStrictEqual(yield* told("dev", { made_up: "5" }), plain);
+  }).pipe(Effect.provide(STORES.database)),
+);
+
+it.effect("a record says when nobody can be asked for the answer it waits for", () =>
+  Effect.gen(function* () {
+    const store = yield* SpaceRecords.SpaceRecords;
+    yield* seed;
+    const { definition, sources: live } = yield* store.company(orgId);
+    const leave = { space: "leave", version: 1, body: LEAVE };
+    const done = yield* store.publish(orgId, {
+      sources: [...live, leave],
+      over: definition,
+      checkId: "leave",
+      by: "rhea",
+    });
+    assert.isTrue(done.ok, JSON.stringify(done));
+    const ask = (person: string) =>
+      Effect.map(
+        act(person, [
+          {
+            do: "add",
+            kind: "requests",
+            as: "trip",
+            with: { called: person, first_day: "2027-02-03" },
+          },
+        ]),
+        (made) => idOf(made, "trip"),
+      );
+    const said = (person: string, id: string) =>
+      Effect.map(page(person, "leave", id), (view) => view.about?.unasked);
+    yield* store.setRoles(orgId, { space: "leave", person: "dev", roles: ["team"], by: "rhea" });
+    const [hers, his] = [yield* ask("rhea"), yield* ask("dev")];
+    assert.strictEqual(
+      yield* said("rhea", hers),
+      "Nobody here can be asked about this. Someone else needs the role “Approver”.",
+    );
+    // Dev's own waits on Rhea, and once refused nothing waits.
+    assert.isUndefined(yield* said("rhea", his));
+    assert.isUndefined(yield* said("dev", his));
+    yield* store.setRoles(orgId, {
+      space: "leave",
+      person: "nita",
+      roles: ["approver"],
+      by: "rhea",
+    });
+    assert.isUndefined(yield* said("rhea", hers));
+    yield* store.setRoles(orgId, { space: "leave", person: "nita", roles: [], by: "rhea" });
+    yield* act("rhea", [{ do: "move", id: hers, by: "refuse", with: { answer: "Too busy" } }]);
+    assert.isUndefined(yield* said("rhea", hers));
   }).pipe(Effect.provide(STORES.database)),
 );
 

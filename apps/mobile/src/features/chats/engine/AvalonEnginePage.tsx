@@ -861,6 +861,7 @@ function Page(
                 ) : null}
                 {draft}
                 {props.notice}
+                {page.about?.unasked === undefined ? null : <Notice message={page.about.unasked} />}
                 {page.space.paused ? (
                   <Notice
                     icon="pause"

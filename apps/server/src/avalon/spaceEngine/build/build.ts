@@ -828,6 +828,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       numbers: new Map(numbers),
       look: yield* needsLook(state, c, { id: asker.personId, owner: true, roles: [] }),
       held: holders,
+      owners: everyone.flatMap((one) => (one.here && one.owner ? [one.name] : [])),
       gives: given,
       people: [
         ...(unshared.length
