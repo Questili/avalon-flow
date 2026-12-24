@@ -49,9 +49,15 @@ describe("avalonHostStatusView", () => {
     const view = avalonHostStatusView(rows, NOW, can, undefined, true);
     expect(view.rows).toEqual([]);
     expect(view.fine).toBe("Space needs attention. Everything else is working.");
+    const agentsToo = rows.map((row) =>
+      row.area === "agents" ? { ...row, state: "failing" as const } : row,
+    );
+    const both = avalonHostStatusView(agentsToo, NOW, can, undefined, true);
+    expect(both.rows.map((row) => row.area)).toEqual(["agents"]);
+    expect(both.fine).toBeNull();
   });
 
-  it("lists only what is wrong, failing first, and says the rest works", () => {
+  it("lists only what is wrong, failing first, with no line beside it that things work", () => {
     const rows = replace({
       ...fine("memory_writes"),
       state: "failing",
@@ -73,7 +79,7 @@ describe("avalonHostStatusView", () => {
       avalonComputerNeedsAttention(rows.filter((row) => row.state !== "needs_attention")),
     ).toBe(true);
     const view = avalonHostStatusView(rows, NOW, can);
-    expect(view.fine).toBe("Everything else is working.");
+    expect(view.fine).toBeNull();
     expect(view.rows.map((row) => [row.area, row.stateLabel, row.control])).toEqual([
       ["memory_writes", "Failing", null],
       ["last_restart", "Needs attention", "mark_handled"],

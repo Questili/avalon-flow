@@ -252,12 +252,9 @@ function AttentionRow(props: {
     <li aria-label={row.accessibilityLabel} className="flex flex-col gap-1.5 px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm font-medium text-foreground">{row.title}</span>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <AvalonSettingsStatus tone={row.state === "failing" ? "error" : "attention"}>
-            {row.stateLabel}
-          </AvalonSettingsStatus>
-          <span className="text-xs text-muted-foreground tabular-nums">{row.when}</span>
-        </div>
+        <AvalonSettingsStatus tone={row.state === "failing" ? "error" : "attention"}>
+          {row.stateLabel}
+        </AvalonSettingsStatus>
       </div>
       <p className="text-pretty text-base leading-snug text-foreground">{row.sentence}</p>
       {row.action === null ? null : (
@@ -266,6 +263,7 @@ function AttentionRow(props: {
       {row.control === "mark_handled" && props.control !== null ? (
         <p className="text-pretty text-xs text-muted-foreground">{m(COPY.markHandledHint)}</p>
       ) : null}
+      <p className="text-xs text-muted-foreground tabular-nums">{row.when}</p>
       {props.control === null ? null : <div className="pt-1">{props.control}</div>}
       {props.done === null ? null : <DoneLine done={props.done} />}
     </li>
