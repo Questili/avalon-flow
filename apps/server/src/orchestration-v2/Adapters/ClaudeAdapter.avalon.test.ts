@@ -61,6 +61,7 @@ const openClaude = Effect.fn("ClaudeAdapter.avalon.test.open")(function* (
   options: {
     readonly fileSystem?: FileSystem.FileSystem;
     readonly query?: FakeClaudeQueryOptions;
+    readonly continuesSource?: boolean;
   } = {},
 ) {
   const fileSystem = options.fileSystem ?? (yield* FileSystem.FileSystem);
@@ -79,7 +80,19 @@ const openClaude = Effect.fn("ClaudeAdapter.avalon.test.open")(function* (
     path: yield* Path.Path,
     random: yield* SecureRandom.SecureRandom,
     idAllocator: yield* IdAllocator.IdAllocatorV2,
-    queryRunner: fake.runner,
+    queryRunner: {
+      ...fake.runner,
+      open: (input) =>
+        fake.runner
+          .open(input)
+          .pipe(
+            Effect.map((query) =>
+              options.continuesSource === undefined
+                ? query
+                : { ...query, continuesSource: options.continuesSource },
+            ),
+          ),
+    },
     resolveSettings: async () => ({ effective: {}, provenance: {}, sources: [] }),
   });
   const harness = yield* AdapterHarness.open(adapter, {
@@ -130,6 +143,50 @@ describe("ClaudeAdapter native resume history", () => {
       "stopped-tool",
     );
   });
+});
+
+describe("ClaudeAdapter usage of a copied session", () => {
+  it.effect.each([true, false])(
+    "charges a copy only for its own turn (copy: %s)",
+    (continuesSource) =>
+      Effect.gen(function* () {
+        const h = yield* openClaude({ continuesSource });
+        yield* h.thread.startTurn("Continue.");
+        const used = (inputTokens: number, outputTokens: number) => ({
+          inputTokens,
+          outputTokens,
+          cacheReadInputTokens: 0,
+          cacheCreationInputTokens: 0,
+          webSearchRequests: 0,
+          costUSD: 0,
+          contextWindow: 200_000,
+          maxOutputTokens: 32_000,
+        });
+        // As Claude Code 2.1.355 reports it: the turn used 590, and the totals add the source's 1,147.
+        yield* h.claude.emitAll([
+          F.init({ claude_code_version: "2.1.355" }),
+          F.result({
+            result: "OK",
+            usage: {
+              input_tokens: 590,
+              output_tokens: 5,
+              cache_creation_input_tokens: 0,
+              cache_read_input_tokens: 0,
+            },
+            modelUsage: { [MODEL_SELECTION.model]: used(1737, 14) },
+          }),
+        ]);
+        const { providerTurn } = yield* h.harness.awaitEventOf(
+          "provider_turn.updated",
+          (event) => event.providerTurn.status === "completed",
+        );
+        assert.include(providerTurn.turnTokenUsage ?? {}, { inputTokens: 590, outputTokens: 5 });
+        assert.deepEqual(
+          providerTurn.turnTokenUsage?.otherUsage,
+          continuesSource ? undefined : { inputTokens: 1147, outputTokens: 9 },
+        );
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
 });
 
 describe("ClaudeAdapter turns whose query ends before they attach", () => {

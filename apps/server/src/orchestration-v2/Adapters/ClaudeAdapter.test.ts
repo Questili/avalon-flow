@@ -6789,13 +6789,11 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
-  const resumed = ["reopened", "new runtime", "no anchor", "per-process"] as const;
-  it.effect.each([...resumed, "copied", "fresh"] as const)(
+  it.effect.each(["reopened", "new runtime", "no anchor", "fresh", "per-process"] as const)(
     "a resumed process's first result charges only its own growth (%s)",
     (scenario) =>
       Effect.gen(function* () {
-        const h = yield* makeClaudeHarness({ query: { continuesSource: scenario === "copied" } });
-        const opensNew = scenario === "fresh" || scenario === "copied";
+        const h = yield* makeClaudeHarness();
         const zeroUsage = {
           input_tokens: 0,
           output_tokens: 0,
@@ -6837,10 +6835,13 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
               })
             : h.harness;
         const input = yield* h.buildTurnInput("Continue.", {
-          nativeThreadHasTurns: !opensNew,
+          nativeThreadHasTurns: scenario !== "fresh",
         });
         yield* activeHarness.session.startTurn({ ...input, ...(reopen ? { resume: true } : {}) });
-        assert.equal(h.claude.latestOptions()?.resume, opensNew ? undefined : NATIVE_SESSION);
+        assert.equal(
+          h.claude.latestOptions()?.resume,
+          scenario === "fresh" ? undefined : NATIVE_SESSION,
+        );
         const [histIn, histOut] =
           scenario === "fresh" || scenario === "per-process" ? [0, 0] : [1700, 50];
         const [ownIn, ownOut] = scenario === "per-process" ? [2000, 60] : [110, 2];
@@ -6867,9 +6868,7 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
         });
         assert.deepEqual(
           completed.providerTurn.turnTokenUsage?.otherUsage,
-          scenario === "no anchor" || scenario === "copied"
-            ? undefined
-            : { inputTokens: 90_000, outputTokens: 3000 },
+          scenario === "no anchor" ? undefined : { inputTokens: 90_000, outputTokens: 3000 },
         );
       }).pipe(Effect.provide(layerAdapterTest)),
   );
