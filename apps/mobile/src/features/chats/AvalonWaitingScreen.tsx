@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-  avalonAskedDetail,
+  avalonAskedRecord,
   avalonOpenSpaceWaitsSummary,
 } from "@t3tools/client-runtime/avalon/engine/waits";
 import { avalonChatDirect } from "@t3tools/client-runtime/avalon/avalonAskBlocks";
@@ -438,14 +438,36 @@ export function AvalonWaitingScreen() {
                   ...(item.messageId === null ? {} : { message: item.messageId }),
                 });
               const waitingRows = view.waiting.map((item) => {
-                const row = avalonWaitingRowView(
-                  item,
-                  ready.inbox.value.chats,
-                  agentNames,
-                  avalonAskedDetail(home.asked.get(item.waitingId), new Date(nowMs)),
-                );
+                const row = avalonWaitingRowView(item, ready.inbox.value.chats, agentNames);
                 const ask = row.asking === null ? avalonWaitingAskView(item, nowMs) : null;
-                return { item, row, ask };
+                const record = avalonAskedRecord(home.asked.get(item.waitingId), new Date(nowMs));
+                const about =
+                  record === null ? null : (
+                    <RowPressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`${record.title}. ${record.detail}`}
+                      onPress={() => openSpaceWait(record.space, record.recordId)}
+                      className="min-h-11 flex-row items-center gap-3 border-t border-border bg-grouped-card px-4 py-2"
+                    >
+                      <Text
+                        textRole="caption"
+                        numberOfLines={2}
+                        className="min-w-0 flex-1 text-foreground-muted"
+                      >
+                        <Text textRole="caption" className="font-t3-medium text-foreground">
+                          {record.title}
+                        </Text>
+                        {record.detail === "" ? "" : ` · ${record.detail}`}
+                      </Text>
+                      <SymbolView
+                        name="chevron.right"
+                        size={13}
+                        tintColorClassName="accent-icon-muted"
+                        type="monochrome"
+                      />
+                    </RowPressable>
+                  );
+                return { item, row, ask, about };
               });
               return (
                 <>
@@ -453,7 +475,7 @@ export function AvalonWaitingScreen() {
                   {othersSection === null && newsSection === null ? null : (
                     <AvalonHomeHeading title={m(AVALON_HOME.needsYou)} />
                   )}
-                  {waitingRows.map(({ item, row, ask }) => {
+                  {waitingRows.map(({ item, row, ask, about }) => {
                     if (ask !== null) {
                       return (
                         <ListSection key={item.waitingId}>
@@ -469,6 +491,7 @@ export function AvalonWaitingScreen() {
                             {...(row.opensChat ? { onOpenChat: () => openChat(item) } : {})}
                             onReread={reread}
                           />
+                          {about}
                         </ListSection>
                       );
                     }
@@ -547,6 +570,7 @@ export function AvalonWaitingScreen() {
                             {cardBody}
                           </View>
                         )}
+                        {about}
                       </ListSection>
                     );
                   })}

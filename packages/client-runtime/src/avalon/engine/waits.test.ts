@@ -16,7 +16,7 @@ import { avalonCellText } from "./cells.ts";
 import type { AvalonEngineShown } from "./hooks.ts";
 import { avalonBarOrder, avalonSpacePlaces } from "./places.ts";
 import {
-  avalonAskedDetail,
+  avalonAskedRecord,
   avalonAskedNews,
   avalonOpenSpaceCounts,
   avalonOpenSpaceWaitCount,
@@ -137,7 +137,12 @@ describe("client-runtime engine waits helpers", () => {
       asked: new Map([["w1", under]]),
       bySpace: { clinic: 1, tasks: 0 },
     });
-    expect(avalonAskedDetail(under, DateTime.toDate(AS_OF))).toBe("Send deck · Due today");
+    expect(avalonAskedRecord(under, DateTime.toDate(AS_OF))).toEqual({
+      space: "tasks",
+      recordId: "tasks:2",
+      title: "Send deck",
+      detail: "Due today",
+    });
     const news = (key: string) =>
       ({ seq: 1, said: "Rhea gave it to you", to: { _tag: "record", key } }) as AvalonBellItem;
     const home = avalonAskedNews(new Map([["w1", under]]), [news("tasks:2"), news("tasks:9")]);

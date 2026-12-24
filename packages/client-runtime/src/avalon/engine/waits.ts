@@ -147,11 +147,12 @@ export function avalonSpaceWaitDetail(item: AvalonEngineWaitItem, now: Date): st
   return [due ?? "", rest].filter((part) => part !== "").join(" · ");
 }
 
-/** What a question's row says of the record it is about: "Set up the API · Due today". */
-export function avalonAskedDetail(item: AvalonEngineWaitItem | undefined, now: Date) {
+/** The record a question's row is about, which its name there opens, and what is said of it. */
+export function avalonAskedRecord(item: AvalonEngineWaitItem | undefined, now: Date) {
   if (item === undefined) return null;
   const { due } = avalonSpaceWaitParts(item, now);
-  return [item.title, due, item.say].filter(Boolean).join(" · ");
+  const { space, recordId, title } = item;
+  return { space, recordId, title, detail: [due, item.say].filter(Boolean).join(" · ") };
 }
 
 /** News of a record an open question is about goes on the question's row, and leaves the rest. */

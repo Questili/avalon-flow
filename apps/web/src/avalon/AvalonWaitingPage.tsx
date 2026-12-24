@@ -12,7 +12,7 @@ import {
   selectAvalonInboxView,
   type AvalonWaitsForGroup,
 } from "@t3tools/client-runtime/avalon/avalonInboxModel";
-import { avalonAskedDetail } from "@t3tools/client-runtime/avalon/engine/waits";
+import { avalonAskedRecord } from "@t3tools/client-runtime/avalon/engine/waits";
 import {
   avalonDirectory,
   avalonMeIn,
@@ -323,11 +323,10 @@ function AvalonWaitingContent(props: {
               {waiting.length > 0 ? (
                 <ul className="flex flex-col gap-2">
                   {waiting.map((item) => {
-                    const row = avalonWaitingRowView(
-                      item,
-                      chats,
-                      directory.agentNames,
-                      avalonAskedDetail(home.asked.get(item.waitingId), new Date(nowMs)),
+                    const row = avalonWaitingRowView(item, chats, directory.agentNames);
+                    const record = avalonAskedRecord(
+                      home.asked.get(item.waitingId),
+                      new Date(nowMs),
                     );
                     const hasWaitingAsk =
                       row.asking === null && item.ask !== undefined && item.widgetId !== null;
@@ -387,6 +386,27 @@ function AvalonWaitingContent(props: {
                               className="mt-0.5 size-4 shrink-0 text-muted-foreground"
                             />
                           </button>
+                        )}
+                        {record === null ? null : (
+                          <Link
+                            to="/avalon/$environmentId/$orgId/engine/$space"
+                            params={{ environmentId, orgId: item.orgId, space: record.space }}
+                            search={{ record: record.recordId }}
+                            className={cn(
+                              "flex min-h-11 items-center gap-3 border-t px-4 py-2 text-xs text-muted-foreground",
+                              SPACE_HAIRLINE,
+                              SPACE_ROW_STATES,
+                            )}
+                          >
+                            <span className="min-w-0 flex-1 truncate">
+                              <span className="font-medium text-foreground">{record.title}</span>
+                              {record.detail === "" ? null : ` · ${record.detail}`}
+                            </span>
+                            <ChevronRightIcon
+                              aria-hidden
+                              className="size-4 shrink-0 text-muted-foreground rtl:rotate-180"
+                            />
+                          </Link>
                         )}
                         {hasWaitingAsk ? (
                           <div className={cn("border-t px-2 pt-2.5 empty:hidden", SPACE_HAIRLINE)}>
