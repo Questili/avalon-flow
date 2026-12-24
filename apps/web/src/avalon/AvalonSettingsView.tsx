@@ -309,8 +309,13 @@ function AvalonSettingsModal(props: {
             {waiting ? null : (
               <>
                 <AvalonSettingsTabs hub={hub} page={page} onOpen={show} />
-                {/* Keyed by page, so a drill-in left open on one page never shows on the next. */}
-                <AvalonSettingsPageBody key={page} page={page} target={target} />
+                {/* Keyed by the host too: every host calls its company the same, and what was typed
+                    for one must never be saved to another that takes over. */}
+                <AvalonSettingsPageBody
+                  key={`${target.environmentId}:${target.orgId}:${page}`}
+                  page={page}
+                  target={target}
+                />
               </>
             )}
           </AvalonSettingsTrail>
@@ -482,7 +487,7 @@ function AvalonSettingsPageBody(props: {
     case "appearance":
       return <AvalonAppearancePage {...target} />;
     case "team":
-      return <AvalonTeamView key={target.orgId} {...target} />;
+      return <AvalonTeamView {...target} />;
     case "agents":
       return <AvalonAgentsPage {...target} />;
     case "connections":
@@ -490,7 +495,7 @@ function AvalonSettingsPageBody(props: {
     case "memory":
       return <AvalonMemoryPage {...target} />;
     case "rules":
-      return <AvalonRulesPage key={target.orgId} {...target} />;
+      return <AvalonRulesPage {...target} />;
     case "company":
       return <AvalonCompanyPage />;
     case "host":

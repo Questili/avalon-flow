@@ -21,20 +21,19 @@ import {
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
-import { avalonNewLeadTarget } from "./AvalonNewLeadButton";
 import {
   AvalonSettingsLoadFailed,
   AvalonSettingsLoading,
   AvalonSettingsRow,
   AvalonSettingsSection,
 } from "./settings/AvalonSettingsLayout";
-import { useAvalonHost } from "./useAvalonHost";
+import { avalonHostKeptTarget, useAvalonHost } from "./useAvalonHost";
 import { useAvalonStop } from "./useAvalonStop";
 import type { AvalonWorkTarget } from "./useAvalonWork";
 
 /** The company stop switch, first on Agents, for an owner or co-owner; nothing where there is no Avalon. */
 export function AvalonStopSetting() {
-  const target = avalonNewLeadTarget(useAvalonHost());
+  const target = avalonHostKeptTarget(useAvalonHost());
   return target === null ? null : <StopSection {...target} />;
 }
 

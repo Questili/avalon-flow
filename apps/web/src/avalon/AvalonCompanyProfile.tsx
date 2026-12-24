@@ -37,7 +37,6 @@ import { AvalonBrandSection } from "./AvalonBrand";
 import { AvalonCountryCombobox } from "./AvalonCountryCombobox";
 import { AvalonTemplatesSection } from "./AvalonTemplates";
 import { AvalonWorkdaysSection } from "./AvalonWorkdays";
-import { avalonNewLeadTarget } from "./AvalonNewLeadButton";
 import { avalonClient } from "./avalonClient";
 import { AvalonSettingsField, AvalonSettingsFormDialog } from "./settings/AvalonSettingsControls";
 import {
@@ -49,7 +48,12 @@ import {
   AvalonSettingsSection,
 } from "./settings/AvalonSettingsLayout";
 import { AvalonGateFailed } from "./AvalonWorkParts";
-import { avalonHostConnected, useAvalonGate, useAvalonHost } from "./useAvalonHost";
+import {
+  avalonHostConnected,
+  avalonHostKeptTarget,
+  useAvalonGate,
+  useAvalonHost,
+} from "./useAvalonHost";
 import { useAvalonCompanyProfile, useAvalonCountryNeeded } from "./useAvalonCompany";
 import type { AvalonWorkTarget } from "./useAvalonWork";
 
@@ -58,7 +62,7 @@ import type { AvalonWorkTarget } from "./useAvalonWork";
  * Settings → Company details, for whoever runs this Avalon and nobody else.
  */
 export function AvalonCompanyProfileSettings() {
-  const target = avalonNewLeadTarget(useAvalonHost());
+  const target = avalonHostKeptTarget(useAvalonHost());
   if (target === null) return <Notice>{AVALON_COMPANY.noAvalon.detail}</Notice>;
   return <Permitted environmentId={target.environmentId} orgId={target.orgId} />;
 }

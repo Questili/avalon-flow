@@ -15,17 +15,16 @@ import { useState } from "react";
 import { useSearchableSetting } from "../components/settings/settingsSearch";
 import { useAtomCommand } from "../state/use-atom-command";
 import { AvalonConfirm } from "./AvalonConfirm";
-import { avalonNewLeadTarget } from "./AvalonNewLeadButton";
 import { avalonClient } from "./avalonClient";
 import { AvalonSettingsChoice } from "./settings/AvalonSettingsControls";
 import { AvalonSettingsRow, AvalonSettingsStatus } from "./settings/AvalonSettingsLayout";
-import { useAvalonHost } from "./useAvalonHost";
+import { avalonHostKeptTarget, useAvalonHost } from "./useAvalonHost";
 import type { AvalonWorkTarget } from "./useAvalonWork";
 
 /** The owner's daily limit, one row with one choice; nothing shows where there is no Avalon to set. */
 export function AvalonDailyLimitSetting() {
   const searchableSetting = useSearchableSetting();
-  const target = avalonNewLeadTarget(useAvalonHost());
+  const target = avalonHostKeptTarget(useAvalonHost());
   return target === null ? null : (
     <DailyLimit {...target} searchId={searchableSetting("avalon-daily-limit").id} />
   );
