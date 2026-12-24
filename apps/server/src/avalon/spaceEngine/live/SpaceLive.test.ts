@@ -158,10 +158,13 @@ describe("SpaceLive (E4, E14)", () => {
       const codec = makeLiveCursorCodec();
       const c1 = codec.seal("org-1", "dev", TODAY, 10);
       const c2 = codec.seal("org-1", "dev", TODAY, 16);
-      assert.notStrictEqual(c1, c2);
-      // Neither raw sequence nor simple difference is visible in the opaque token.
-      assert.notInclude(c1, "10");
-      assert.notInclude(c2, "16");
+      // The same place never reads the same twice, so two tokens tell nobody how far apart they are.
+      assert.notStrictEqual(c1, codec.seal("org-1", "dev", TODAY, 10));
+      assert.strictEqual(c1.length, c2.length);
+      const plain = Buffer.alloc(8);
+      plain.writeBigUInt64BE(10n);
+      assert.isFalse(Buffer.from(c1.slice(c1.indexOf(".") + 1), "base64url").includes(plain));
+      assert.isUndefined(makeLiveCursorCodec().open("org-1", "dev", TODAY, c1));
       assert.strictEqual(codec.open("org-1", "dev", TODAY, c1), 10);
       assert.strictEqual(codec.open("org-1", "dev", TODAY, c2), 16);
       // Bound to org and person: cannot be replayed by another viewer or org.
