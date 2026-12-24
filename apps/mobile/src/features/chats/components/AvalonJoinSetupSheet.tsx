@@ -105,6 +105,7 @@ export function AvalonJoinSetupSheet(props: {
     <Sheet
       title={m(AVALON_JOIN_SETUP.title)}
       onClose={props.onDone}
+      fullHeight
       dismissDisabled={busy !== null}
     >
       <AvalonScrollView
@@ -188,13 +189,6 @@ export function AvalonJoinSetupSheet(props: {
             loading={busy === "saving"}
             disabled={busy !== null || displayName.trim() === ""}
             onPress={() => void save()}
-          />
-          <Button
-            tone="text"
-            fullWidth
-            label={m(AVALON_JOIN_SETUP.skip)}
-            disabled={busy !== null}
-            onPress={props.onDone}
           />
         </View>
       </AvalonScrollView>

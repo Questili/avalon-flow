@@ -136,7 +136,7 @@ const isUnasked = (
   typed: object,
 ) =>
   !Object.hasOwn(typed, name) &&
-  ((d.auto === true && (ty.t === "choice" || ty.t === "num")) ||
+  ((d.auto === true && (ty.t === "choice" || ty.t === "num" || ty.t === "text")) ||
     (ty.t === "choice" && value === "no"));
 
 /** The amounts a record's own page leads with: what a step on it is really about. */
@@ -304,6 +304,10 @@ type Doing = {
   readonly lines: ReadonlyArray<Line>;
 };
 
+/** "Close client" already names the record; "Close" needs it said after. */
+const withNoun = (verbs: string, noun: string) =>
+  verbs.toLowerCase().endsWith(` ${noun.toLowerCase()}`) ? verbs : `${verbs} ${noun}`;
+
 /** The same done to several records of a kind is one list with a line for each, and all it says. */
 const sectionsOf = (c: C, doings: ReadonlyArray<Doing>): ReadonlyArray<Section> => {
   const alike = new Map<string, Array<Doing>>();
@@ -318,12 +322,12 @@ const sectionsOf = (c: C, doings: ReadonlyArray<Doing>): ReadonlyArray<Section> 
     const noun = oneOf(c.def, kind);
     if (some.length === 1 || some.some((one) => one.title === ""))
       return some.map(({ title, lines }) => ({
-        heading: title ? `${verbs} ${noun}: ${title}` : `${verbs} ${noun}`,
+        heading: title ? `${withNoun(verbs, noun)}: ${title}` : withNoun(verbs, noun),
         lines,
       }));
     return [
       {
-        heading: `${verbs} ${some.length} ${manyOf(c.def, kind)}`,
+        heading: `${withNoun(verbs, noun).slice(0, -noun.length)}${some.length} ${manyOf(c.def, kind)}`,
         lines: some.map(({ title, removes, lines }) => ({
           label: title,
           value:
@@ -708,7 +712,7 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
   const spaces = governingSpaces(company, kindsOf({ commands, revs }));
 
   const naming = (verbs: string, { noun, title }: (typeof said)[number]) =>
-    title ? `${verbs} ${noun} “${title}”` : `${verbs} ${noun}`;
+    title ? `${withNoun(verbs, noun)} “${title}”` : withNoun(verbs, noun);
   const summary = said.map((one) => naming(one.verbs, one));
   const summaryDid = said.map((one) =>
     one.did === undefined ? `Done: ${naming(one.verbs, one)}` : naming(one.did, one),
@@ -737,7 +741,7 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
         : `${did}${sections[0]!.heading.slice(verbs.length)}`;
   }
   if (first !== undefined && (others.length === 0 || addsParts)) {
-    button = say(`${first.verbs} ${first.noun}`, 40);
+    button = say(withNoun(first.verbs, first.noun), 40);
     const count = parts.length === 1 ? oneOf(c.def, partKind!) : manyOf(c.def, partKind ?? "");
     const withParts = addsParts
       ? ` with ${parts.length} ${partKinds.size === 1 ? count : "parts"}`

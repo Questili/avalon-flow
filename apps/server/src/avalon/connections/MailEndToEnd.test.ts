@@ -7479,8 +7479,8 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           const card = cards.at(-1)!;
           // Drafted after the search, which read both accounts: either may be named.
           assert.oneOf(card.question, [
-            `Send this email from Gmail? Drafted after reading text from ${ACCOUNTS}, so check it before you confirm.`,
-            `Send this email from Gmail? Drafted after reading text from ${HELLO}, so check it before you confirm.`,
+            `Send this email from Gmail? Drafted after reading text in ${ACCOUNTS}, so check it before you confirm.`,
+            `Send this email from Gmail? Drafted after reading text in ${HELLO}, so check it before you confirm.`,
           ]);
           assert.deepStrictEqual(
             [card.send?.account, card.send?.from, card.send?.to, card.send?.subject],

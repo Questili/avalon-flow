@@ -371,7 +371,7 @@ const AVALON_SETTINGS_MENU_SPEC: ReadonlyArray<{
   {
     id: "team",
     section: "teamAgents",
-    title: msg("People and agents"),
+    title: msg("Team"),
     pages: ["team", "agents"],
   },
   {

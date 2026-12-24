@@ -504,6 +504,10 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
     .filter(
       (one) =>
         !isBefore(one) &&
+        !(
+          one.parts.length > 0 &&
+          one.parts.every((part) => part.id === null && part.upload === undefined)
+        ) &&
         !(whole === "said" && one.name === block.facts?.level?.left) &&
         !(saysNothing(one, row.cells[one.name]) && one.name !== level && !isNoneLeft(one)) &&
         // One with no number yet goes by such words of its own: "Orbit · Booking app".

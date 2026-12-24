@@ -2521,7 +2521,7 @@ describe("Round 3: a teammate's held ask on a company connection", () => {
           assert.deepStrictEqual(shown.send.askedBy, { name: "Zoya", why: "money" });
           assert.include(
             shown.question,
-            "Drafted after reading text from PostHog, so check it before you confirm.",
+            "Drafted after reading text in PostHog, so check it before you confirm.",
           );
           // A call that might send money isn't called a payment: it can be a courier.
           const [line] = yield* h.sql<{ body: string; askRef: string }>`SELECT body,
@@ -3037,7 +3037,7 @@ describe("Round 4: what the owner sees, shared chats, every asker, and dispatch"
           assert.include(
             (JSON.parse((yield* h.widgetOf(remove.ask!.widgetId!)).state) as { question: string })
               .question,
-            "Drafted after reading text from PostHog",
+            "Drafted after reading text in PostHog",
           );
 
           // A read tool stays open, until it is set to Owner level only.

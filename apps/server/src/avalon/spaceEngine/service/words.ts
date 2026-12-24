@@ -24,7 +24,7 @@ const text = (value: unknown): string | undefined => {
 };
 
 const SHORT_FORMS =
-  /\b(?:ach|bic|csv|gst|gstin|hr|hsn|iban|id|imps|neft|pdf|qr|rtgs|sepa|sku|sms|tds|upi|url|vat)\b/g;
+  /\b(?:ach|bic|csv|cv|gst|gstin|hr|hsn|iban|id|imps|neft|pdf|qr|rtgs|sepa|sku|sms|tds|upi|url|vat)\b/g;
 /** "looks_after" as a person reads it, and "upi" as "UPI". */
 export const readable = (name: string) => {
   const spaced = name

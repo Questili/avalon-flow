@@ -336,13 +336,14 @@ export function avalonAskView(
   const marked = blocks.buttons.findIndex((button) => button.main === true);
   // Several answers stand level: the first is no better than the rest unless the ask says so.
   const isChoice = blocks.buttons.filter((button) => doesOf(button) === "answer").length > 1;
+  const yes = state.options.find((option) => option.kind === "yes")?.optionId;
   const main =
     marked !== -1
       ? marked
       : indexOf("submit") !== -1
         ? indexOf("submit")
         : isChoice
-          ? -1
+          ? blocks.buttons.findIndex((button) => button.id === yes)
           : indexOf("answer");
   const ownerLevel = avalonOwnerLevel(viewer.access ?? undefined);
   const buttons = blocks.buttons.map((button, index): AvalonAskButtonView => ({

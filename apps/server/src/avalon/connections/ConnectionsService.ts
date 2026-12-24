@@ -1112,7 +1112,7 @@ const outsideLabel = Effect.fnUntraced(function* (orgId: AvalonOrgId, source: st
   if (key === "github") return "text from GitHub";
   if (key.startsWith("social:")) return `text from ${key.slice("social:".length)}`;
   const connection = yield* connectionEverById(orgId, key);
-  return connection === undefined ? "outside text" : `text from ${connection.label}`;
+  return connection === undefined ? "outside text" : `text in ${connection.label}`;
 });
 /** Whether the connection is still signed in as the account the card showed. */
 const signedInAsShown = (
