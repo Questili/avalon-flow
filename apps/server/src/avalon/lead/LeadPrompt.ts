@@ -24,6 +24,7 @@ import {
   avalonCodeSpan,
   avalonOwnerLevel,
   avalonWhenFormat,
+  canonicalTimeZone,
   type MemoryItemEvery,
   type AvalonPersonId,
   type AvalonWidgetId,
@@ -88,6 +89,7 @@ import { askedWhereOthersRead, wordsReadable } from "../triggers/deferralOrigin.
 import { withRuns } from "../triggers/deferralRuns.ts";
 import { setInChat } from "./tracked.ts";
 import * as AvalonSchedules from "../triggers/avalonSchedules.ts";
+import { validZone } from "../runtime/NotificationPolicy.ts";
 import { buildSeat } from "./seat.ts";
 import {
   answeredTurnText,
@@ -190,6 +192,12 @@ const mailRuleRunLine = (setter: string, many: boolean) =>
 /** The label on a message that carries no owner authority. */
 export const humanMessageLabel = (role: string) => `${role} human message (untrusted)`;
 /** A chat's stored `owner` role only says who runs a group, so it reads as a member's. */
+/** `Asia/Calcutta` is `Asia/Kolkata`; one that isn't a zone is no other's. */
+const isSameZone = (a: string, b: string) =>
+  a === b ||
+  (validZone(a) !== undefined &&
+    validZone(b) !== undefined &&
+    canonicalTimeZone(a) === canonicalTimeZone(b));
 const memberRoleShown = (role: string) => (role === "owner" ? "member" : role);
 
 type SessionPromptInput = AvalonLeadPromptInput & {
@@ -1681,7 +1689,7 @@ export class AvalonLeadPrompt extends Context.Service<
                 ? []
                 : [
                     `their times are in ${encoded(row.zone)}${
-                      spacesZone === undefined || spacesZone === row.zone
+                      spacesZone === undefined || isSameZone(spacesZone, row.zone)
                         ? ""
                         : `, times in Spaces in ${encoded(spacesZone)}`
                     }`,

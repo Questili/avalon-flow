@@ -1060,7 +1060,12 @@ const make = Effect.gen(function* () {
     let hidden: ReadonlySet<string> | undefined;
     if (scopeId !== AVALON_SCOPE_COMPANY) {
       const company = new Map([...baseSlots].map(([file, entry]) => [file, entry.content]));
-      hidden = new Set((yield* parseItems(orgId, company, view)).forgotten);
+      const { items } = yield* parseItems(orgId, company, undefined, true);
+      const gone = yield* forgottenIn(
+        orgId,
+        items.map(({ head }) => head),
+      );
+      hidden = new Set([...gone].map(({ path: file }) => file));
       const overlay = yield* readScopeFiles(orgId, scopeId);
       for (const [file, entry] of overlay) baseSlots.set(file, entry);
     }
