@@ -663,6 +663,8 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         });
         assert.strictEqual(devOpen.counts.spaceWaits, 2);
         assert.deepStrictEqual(devOpen.counts.spaces, { tasks: 1, clinic: 1 });
+        // What is due later or never is his work too, and Hidden VIP and Rhea's stay unknown here.
+        assert.deepStrictEqual(devOpen.counts.yours, { tasks: 3, clinic: 1 });
         // The pulse holds the late one as a fact too: it is still one row, counted once.
         assert.strictEqual(devOpen.counts.needsYou, 2);
         assert.deepStrictEqual(

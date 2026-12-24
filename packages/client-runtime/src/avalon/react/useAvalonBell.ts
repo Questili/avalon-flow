@@ -2,7 +2,7 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { useEffect, useEffectEvent, useState } from "react";
 
-import type { AvalonOpenSpaceWaitsSummary } from "../engine/waits.ts";
+import { avalonAskedNews, type AvalonOpenSpaceWaitsSummary } from "../engine/waits.ts";
 import type { AvalonBellClient } from "../avalonBellClient.ts";
 import { avalonHomeParts } from "../avalonHome.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
@@ -23,7 +23,7 @@ export function useAvalonHome(
   client: AvalonBellClient,
   target: AvalonScreenTarget | null,
   input: {
-    readonly waits: Pick<AvalonOpenSpaceWaitsSummary, "items" | "bySpace">;
+    readonly waits: Pick<AvalonOpenSpaceWaitsSummary, "items" | "bySpace" | "asked">;
     readonly looking: boolean;
     readonly read: (upTo: number) => void;
   },
@@ -47,8 +47,10 @@ export function useAvalonHome(
   }, [upTo]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a phone's tab stays mounted once left, so leaving it is only heard of here
   useEffect(() => () => setFresh(NOBODY), []);
+  const { asked, told } = avalonAskedNews(input.waits.asked, shown.items ?? []);
   return {
-    ...avalonHomeParts(input.waits.items, open, shown.items ?? [], input.waits.bySpace),
+    ...avalonHomeParts(input.waits.items, open, told, input.waits.bySpace),
+    asked,
     end: shown.end,
     isFresh: (seq: number) => fresh.has(seq),
     /** Shows a fold's rows too. */

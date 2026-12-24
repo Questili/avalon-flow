@@ -4,12 +4,17 @@ import {
   AVALON_FILE_SEND,
   avalonFileSendable,
 } from "@t3tools/client-runtime/avalon/avalonFileSend";
-import { AVALON_FILES, avalonFileVersions } from "@t3tools/client-runtime/avalon/avalonFiles";
+import {
+  AVALON_FILES,
+  avalonFileClosed,
+  avalonFileVersions,
+} from "@t3tools/client-runtime/avalon/avalonFiles";
 import { type AvalonFileId, type AvalonFilesGetResult } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useMessages } from "gt-react";
+import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 import {
   ArrowLeftIcon,
   DownloadIcon,
@@ -123,6 +128,7 @@ export function AvalonFileViewer(
 ) {
   const m = useMessages();
   const gt = useGT();
+  const ownerLevel = useAvalonOwnerLevel(props.environmentId);
   const result = useAvalonFileItem(props, props.fileId);
   const held = Option.getOrNull(AsyncResult.value(result));
   const [versions, setVersions] = useState(false);
@@ -161,10 +167,7 @@ export function AvalonFileViewer(
             <span className="sr-only">{m(AVALON_FILES.opening)}</span>
           </div>
         ) : failure.kind === "gone" || failure.kind === "refused" ? (
-          <AvalonWorkNotice
-            title={m(AVALON_FILES.viewerGone)}
-            detail={m(AVALON_FILES.viewerGoneDetail)}
-          />
+          <AvalonWorkNotice {...avalonFileClosed(AVALON_FILES.viewerGone, ownerLevel, m)} />
         ) : !avalonHostConnected(props.environmentId) ? (
           <AvalonWorkNotice
             title={m(AVALON_OFFLINE_PAGE.title)}
@@ -186,12 +189,7 @@ export function AvalonFileViewer(
   const importRows = avalonImportFromFiles(props, item);
   let shown: ReactNode;
   if (open === null) {
-    shown = (
-      <AvalonWorkNotice
-        title={m(AVALON_FILES.viewerGone)}
-        detail={m(AVALON_FILES.viewerGoneDetail)}
-      />
-    );
+    shown = <AvalonWorkNotice {...avalonFileClosed(AVALON_FILES.viewerGone, ownerLevel, m)} />;
   } else if (bytes._tag === "large" || bytes._tag === "unshown") {
     shown = (
       <AvalonWorkNotice

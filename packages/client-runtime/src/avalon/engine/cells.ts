@@ -98,15 +98,16 @@ function avalonEngineWhen(value: string, context: AvalonLookContext): string {
   return resolver(context)(COPY.dayAt(day, said));
 }
 
-/** When something happened: "Just now", "5 minutes ago", "Yesterday, 4:10 pm". */
-export function avalonEngineMoment(at: number, context: AvalonLookContext): string {
+/** When something happened, on the reader's own clock: "Just now", "5 minutes ago", "Yesterday, 4:10 pm". */
+export function avalonEngineMoment(at: number, company: AvalonLookContext): string {
+  const context = { ...company, zone: company.readerZone ?? deviceZone() };
   const m = resolver(context);
   const minutes = Math.floor((context.now - at) / 60_000);
   // A change made since the page's clock last moved is ahead of it.
   if (minutes < 1) return m(COPY.justNow);
   if (minutes < 60) return m(COPY.minutesAgo(minutes));
   // oxlint-disable-next-line effecttsgo/global-date -- A pure view helper, outside an Effect runtime.
-  const day = avalonEngineDay(avalonLocalDay(new Date(at), context.zone ?? null), context);
+  const day = avalonEngineDay(avalonLocalDay(new Date(at), context.zone), context);
   return m(
     COPY.dayAt(day, formatAvalonWhen(at, "time", { zone: context.zone, locale: context.locale })),
   );

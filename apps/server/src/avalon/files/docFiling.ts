@@ -1,13 +1,21 @@
-import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import {
+  AvalonChatError,
+  type AvalonFilesChangeResult,
+  type AvalonOrgId,
+  type AvalonPersonId,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import type { SqlError } from "effect/sql/SqlError";
+
+import type { FilesActor } from "./visibility.ts";
 
 const unfiled = {
   attached: (_orgId: AvalonOrgId) => Effect.void,
   written: (_orgId: AvalonOrgId, _recordId: string) => Effect.void,
   ownOwnersLabel: (_orgId: AvalonOrgId, _recordId: string) => Effect.succeed(false),
-  clearOwnersLabel: (_orgId: AvalonOrgId, _personId: AvalonPersonId, _recordId: string) =>
-    Effect.void,
+  open: () =>
+    Effect.fail(new AvalonChatError({ reason: "unavailable", message: "Files isn't running." })),
 };
 
 /**
@@ -21,11 +29,18 @@ export class AvalonDocFiling extends Context.Reference<{
   readonly attached: (orgId: AvalonOrgId) => Effect.Effect<void>;
   readonly written: (orgId: AvalonOrgId, recordId: string) => Effect.Effect<void>;
   readonly ownOwnersLabel: (orgId: AvalonOrgId, recordId: string) => Effect.Effect<boolean>;
-  readonly clearOwnersLabel: (
+  /**
+   * The one way a doc is opened to more people, from Files or its own page: `change` runs only once
+   * this person's own tap names a plan that says exactly who gains by it.
+   */
+  readonly open: <E, R>(
     orgId: AvalonOrgId,
-    personId: AvalonPersonId,
+    actor: FilesActor,
     recordId: string,
-  ) => Effect.Effect<void>;
+    change: (personId: AvalonPersonId) => Effect.Effect<unknown, E, R>,
+    plan: string | undefined,
+    how: { readonly by: "files" | "doc"; readonly ask: "open" | "team" | "label" },
+  ) => Effect.Effect<AvalonFilesChangeResult, E | AvalonChatError | SqlError, R>;
 }>("t3/avalon/files/AvalonDocFiling", { defaultValue: () => unfiled }) {}
 
 /** A doc change whose file the caller files itself, as its person's change in their batch. */

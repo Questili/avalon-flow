@@ -1,10 +1,8 @@
 import type { AvalonChatMembersResult } from "@t3tools/contracts";
+import { avalonMentionsIn, type AvalonMentionName } from "@t3tools/shared/avalonMentions";
+import { mSource, msg, type M } from "gt-i18n";
 
-/** One way a member can be named with `@`: their display name, or a person's handle. */
-export interface AvalonMentionName {
-  readonly memberId: string;
-  readonly name: string;
-}
+export type { AvalonMentionName };
 
 type GroupMember = AvalonChatMembersResult["members"][number];
 
@@ -33,64 +31,6 @@ export function avalonMentionNames(
   return names;
 }
 
-const WORD_CHAR = /[\p{L}\p{N}_]/u;
-// The server's `linkableText`: no code, no link someone already wrote, no web address.
-const FENCED = /^\s{0,3}(```|~~~)[^\n]*\n[\s\S]*?(?:^\s{0,3}\1[^\n]*$|(?![\s\S]))/gm;
-const INLINE_CODE = /`[^`\n]*`/g;
-const MARKDOWN_LINK = /!?\[[^\]\n]*\]\([^)\n]*\)/g;
-const BARE_URL = /<?https?:\/\/[^\s<>()]+>?/g;
-const blank = (match: string) => " ".repeat(match.length);
-const linkableText = (body: string) =>
-  body
-    .replace(FENCED, blank)
-    .replace(INLINE_CODE, blank)
-    .replace(MARKDOWN_LINK, blank)
-    .replace(BARE_URL, blank);
-
-interface AvalonMentionSpan {
-  readonly at: number;
-  readonly end: number;
-  readonly memberIds: ReadonlyArray<string>;
-}
-
-/**
- * Where `body` names members with `@`, by the server's own rule (`parseMentions`): longest names
- * first, case-insensitively, at word edges, outside code, links and web addresses. A name several
- * members share names all of them. Spans come in the order they are written.
- */
-function avalonMentionSpans(
-  body: string,
-  names: ReadonlyArray<AvalonMentionName>,
-): ReadonlyArray<AvalonMentionSpan> {
-  if (!body.includes("@") || names.length === 0) return [];
-  const text = linkableText(body);
-  const lower = text.toLowerCase();
-  const byName = new Map<string, Array<string>>();
-  for (const candidate of names) {
-    const key = candidate.name.trim().toLowerCase();
-    if (key.length === 0) continue;
-    const group = byName.get(key);
-    if (group === undefined) byName.set(key, [candidate.memberId]);
-    else if (!group.includes(candidate.memberId)) group.push(candidate.memberId);
-  }
-  const groups = [...byName.entries()].sort(
-    ([a], [b]) => b.length - a.length || a.localeCompare(b),
-  );
-  const spans: Array<AvalonMentionSpan> = [];
-  for (const [name, memberIds] of groups) {
-    const needle = `@${name}`;
-    for (let at = lower.indexOf(needle); at !== -1; at = lower.indexOf(needle, at + 1)) {
-      const end = at + needle.length;
-      const beforeOk = at === 0 || !WORD_CHAR.test(text[at - 1]!);
-      const afterOk = end === text.length || !WORD_CHAR.test(text[end]!);
-      if (!beforeOk || !afterOk) continue;
-      if (!spans.every((span) => end <= span.at || at >= span.end)) continue;
-      spans.push({ at, end, memberIds });
-    }
-  }
-  return spans.sort((a, b) => a.at - b.at);
-}
-
 /**
  * A message's markdown with each `@Name` that named someone the host says it named (`mentioned`,
  * the message's own `mentions`) set in bold. Code, links and web addresses stay as written.
@@ -103,7 +43,7 @@ export function avalonMentionMarkdown(
   if (mentioned.length === 0) return body;
   let out = "";
   let from = 0;
-  for (const span of avalonMentionSpans(body, names)) {
+  for (const span of avalonMentionsIn(body, names).spans) {
     if (!span.memberIds.some((memberId) => mentioned.includes(memberId))) continue;
     // Already bold or italic as written: left alone rather than doubled.
     if (body[span.at - 1] === "*" || body[span.end] === "*") continue;
@@ -112,3 +52,36 @@ export function avalonMentionMarkdown(
   }
   return out + body.slice(from);
 }
+
+/**
+ * What a draft says under itself when an `@` in it fits several, so it names nobody; else null.
+ * `names` is everyone the host reads it against, the `writer` too; people who share a name are
+ * told apart by their handles.
+ */
+export function avalonMentionUnclear(
+  draft: string,
+  names: ReadonlyArray<AvalonMentionName>,
+  writer: string | null,
+  resolve: M = mSource,
+): string | null {
+  const [first] = avalonMentionsIn(draft, names, writer ?? undefined).unclear;
+  if (first === undefined) return null;
+  const ids = new Set(
+    names.flatMap((one) => (first.memberIds.includes(one.memberId) ? [one.memberId] : [])),
+  );
+  const fits = [...ids].map((id) => {
+    const [name = "", handle] = names.flatMap((one) => (one.memberId === id ? [one.name] : []));
+    return { name: name.trim(), handle };
+  });
+  const shown = fits.map(({ name, handle }) =>
+    handle !== undefined && fits.filter((other) => sameName(other.name, name)).length > 1
+      ? `${name} (@${handle})`
+      : name,
+  );
+  const typed = draft.slice(first.at, first.end);
+  return resolve(
+    msg`${{ typed }} could be: ${{ names: [...new Set(shown)].join(", ") }}. Use the full name.`,
+  );
+}
+
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();

@@ -1,5 +1,6 @@
 import {
   AVALON_FILES,
+  avalonFileClosed,
   avalonFilesRefusal,
   type AvalonFilesOutcome,
 } from "@t3tools/client-runtime/avalon/avalonFiles";
@@ -18,7 +19,7 @@ import type {
   AvalonOrgId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import { getMessages } from "gt-react-native";
+import { getMessages, useMessages } from "gt-react-native";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../../../connection/runtime";
@@ -35,6 +36,7 @@ import { MobileSecureStorage } from "../../../persistence/mobile-secure-storage"
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { environmentSession } from "../../../state/session";
 import { uploadComposerAttachmentShared } from "../../../state/composer-attachment-uploads";
+import { useAvalonIsOwnerLevel } from "./avalonChatOnly";
 import { avalonFilesDownload } from "./avalonFilesLocal";
 import { avalonHookApp } from "./avalonHookApp";
 import { avalonDeviceAttachmentSteps } from "./avalonDeviceAttachmentSteps";
@@ -42,6 +44,13 @@ import { avalonLocalAttachment } from "./avalonLocalAttachment";
 import { avalonSendPicked } from "./avalonSendPicked";
 
 export { avalonFilesPick } from "./avalonFilesLocal";
+
+/** What this person reads where a file, doc or folder won't open. */
+export function useAvalonFileClosed(environmentId: EnvironmentId) {
+  const m = useMessages();
+  const ownerLevel = useAvalonIsOwnerLevel(environmentId);
+  return (gone: Parameters<typeof avalonFileClosed>[0]) => avalonFileClosed(gone, ownerLevel, m);
+}
 
 const DISPLAY_KEY = "kin.filesDisplay";
 const savedDisplay = connectionAtomRuntime.atom(

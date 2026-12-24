@@ -168,9 +168,18 @@ export const AVALON_FILES = {
   broughtBack: msg("Brought the earlier version back"),
   versionGone: msg("Its copy is gone, so it can't come back"),
   back: msg({ context: "button, returns to the folder" })`Back`,
-  viewerGone: msg("This file isn't here any more"),
-  viewerGoneDetail: msg("It may have been deleted, or it isn't shared with you."),
-  folderGone: msg("This folder isn't here any more"),
+  viewerGone: {
+    title: msg("This file isn't here any more"),
+    detail: msg("It may have been deleted, or it isn't shared with you."),
+  },
+  folderGone: {
+    title: msg("This folder isn't here any more"),
+    detail: msg("It may have been deleted, or it isn't shared with you."),
+  },
+  closed: {
+    title: msg("You can't open this"),
+    detail: msg("It was deleted, or it isn't shared with you. An owner can share it."),
+  },
   toFiles: msg("Go to Files"),
   tooLarge: msg("This file is too large to show here."),
   cantShow: msg("This file can't be shown here."),
@@ -243,6 +252,18 @@ export type AvalonFilesOutcome =
     }
   | { readonly _tag: "refused"; readonly text: string };
 
+/** The host's question before it lets more people in, as every surface asks it. */
+export const avalonFilesWiderOutcome = (
+  wider: AvalonFilesWider,
+  resolve: M = mSource,
+): Extract<AvalonFilesOutcome, { readonly _tag: "wider" }> => ({
+  _tag: "wider",
+  canKeepNarrow: wider.canKeepNarrow !== false,
+  text: avalonFilesWiderText(wider.gains, resolve, wider.priced),
+  gains: wider.gains,
+  planId: wider.planId,
+});
+
 /** `to` is the folder moved or copied into; Undo is offered on every change but Undo itself. */
 export function avalonFilesOutcome(
   kind: AvalonFileChangeKind,
@@ -259,19 +280,12 @@ export function avalonFilesOutcome(
       ),
     };
   const value = answer.value;
-  if (value._tag === "wider")
-    return {
-      _tag: "wider",
-      canKeepNarrow: value.canKeepNarrow !== false,
-      text: avalonFilesWiderText(value.gains, resolve),
-      gains: value.gains,
-      planId: value.planId,
-    };
+  if (value._tag === "wider") return avalonFilesWiderOutcome(value, resolve);
   const folder = to === null ? null : to.name === "" ? resolve(AVALON_FILES.top) : to.name;
   return {
     _tag: "done",
     text: avalonFilesChangedText(kind, value, folder, resolve),
-    batchId: kind === "undo" ? null : value.batchId,
+    batchId: kind === "undo" || value.already === true ? null : value.batchId,
   };
 }
 
@@ -374,6 +388,20 @@ function avalonFileWhen(at: string, now: Date, resolve: M = mSource): string {
     ? dayFormat.format(date)
     : dayYearFormat.format(date);
 }
+
+/**
+ * What a link to something the host won't open says. An owner sees everything, so to them it is
+ * gone. Anyone else reads one answer, whether it was ever there or not: the host tells neither
+ * apart, because ids can be guessed.
+ */
+export const avalonFileClosed = (
+  gone: { readonly title: string; readonly detail: string },
+  ownerLevel: boolean,
+  resolve: M = mSource,
+) => {
+  const { title, detail } = ownerLevel ? gone : AVALON_FILES.closed;
+  return { title: resolve(title), detail: resolve(detail) };
+};
 
 export interface AvalonFileRowView {
   readonly id: AvalonFileItem["id"];
@@ -529,8 +557,7 @@ export function avalonFileActions(
 /**
  * The "Owners only" switch on one item's menu, for the owner level: on when its own label keeps it
  * to the owners, off when the team's folder decides. Null where no one may change it here: Avalon's
- * own mark (Money, From mail, from outside), a doc without its own owners-only file label, Trash,
- * or the top.
+ * own mark (Money, From mail, from outside), Trash, or the top.
  */
 export function avalonFileOwnersOnlySwitch(
   item: Pick<
@@ -548,7 +575,8 @@ export function avalonFileOwnersOnlySwitch(
   resolve: M = mSource,
 ): { readonly checked: boolean; readonly off: string | null } | null {
   if (item.trashed !== undefined || item.parentId === null || item.bySpace === true) return null;
-  if (item.doc !== undefined && item.narrower !== true) return null;
+  // Who may not even move a doc has no say in who reads it.
+  if (item.doc?.can?.move === false && item.narrower !== true) return null;
   // The host refuses to lift its own mark: no switch there, as with Avalon's own folders.
   const avalonMark =
     item.ownersFixed === true ||
@@ -655,11 +683,18 @@ export function avalonFilesWidenLabel(gains: ReadonlyArray<unknown>, resolve: M 
   return resolve(gains.length === 0 ? AVALON_FILES.widenLater : AVALON_FILES.widen);
 }
 
-/** Who would gain sight of an item moved or copied into a wider folder. */
+/** Who would gain sight of an item, moved or opened; `priced`, for a doc only Money opens. */
 export function avalonFilesWiderText(
   gains: ReadonlyArray<{ readonly name: string }>,
   resolve: M = mSource,
+  priced = false,
 ): string {
+  if (priced)
+    return gains.length === 0
+      ? resolve(
+          msg("It has prices, so only people with Money can open it. Nobody new could right now."),
+        )
+      : `${avalonFilesWiderText(gains, resolve)} ${resolve(msg("It has prices, so only people with Money can."))}`;
   const names = gains.map((gain) => gain.name);
   const count = names.length;
   if (count === 0)

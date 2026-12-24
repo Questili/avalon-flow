@@ -173,6 +173,10 @@ describe("avalon inbox", () => {
     expect(view.rows[1]!.waitingCount).toBe(2);
     expect(view.waitingCount).toBe(3);
     expect(view.unreadCount).toBe(3);
+    // Read or not, what is asked there is on the chat's own number, and once.
+    const marks = Object.fromEntries(view.rows.map((row) => [row.chat.chatId, row.mark]));
+    expect(marks).toMatchObject({ asks: 2, "asks-busy": 1, new: 1, old: 2, idle: 0 });
+    expect(view.chatsMark).toBe(6);
   });
 
   it("counts everything that waits on the viewer, and keeps others' apart, read-only", () => {

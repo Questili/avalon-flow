@@ -814,7 +814,7 @@ export function AvalonChatListItem(props: {
                 {AVALON_THREAD_GROUP_COPY.stalled}
               </Badge>
             ) : null}
-            {unread ? <Badge size="sm">{view.unread}</Badge> : null}
+            {row.mark > 0 ? <Badge size="sm">{row.mark}</Badge> : null}
           </span>
           {row.company && props.me !== undefined ? (
             <AvalonRoomLine environmentId={props.environmentId} chat={chat} me={props.me} />

@@ -10,6 +10,7 @@ import {
   type AvalonPersonId,
   type AvalonTurnChanges,
 } from "@t3tools/contracts";
+import { linkableText } from "@t3tools/shared/avalonMentions";
 import {
   hasThreadLinks,
   parseThreadLinkHref,
@@ -55,24 +56,11 @@ const KEY = /(?<![\p{L}\p{N}-])([A-Z][A-Z0-9]{0,7}-[1-9]\d{0,8})(?![\p{L}\p{N}-]
 /** A key, or the id an agent knows a record by, such as `tasks:12`. */
 const KEY_OR_ID =
   /(?<![\p{L}\p{N}_:-])([A-Z][A-Z0-9]{0,7}-[1-9]\d{0,8}|[a-z][a-z0-9_]*:[1-9]\d*)(?![\p{L}\p{N}_:-])/gu;
-const FENCED = /^\s{0,3}(```|~~~)[^\n]*\n[\s\S]*?(?:^\s{0,3}\1[^\n]*$|(?![\s\S]))/gm;
-const INLINE_CODE = /`[^`\n]*`/g;
-const MARKDOWN_LINK = /!?\[[^\]\n]*\]\([^)\n]*\)/g;
-const BARE_URL = /<?https?:\/\/[^\s<>()]+>?/g;
 const SETTINGS = /(?<![\p{L}\p{N}])Settings(?![\p{L}\p{N}])/gu;
 // Shorter names are ordinary words too often ("HR", "Ops" stay plain).
 const MIN_NAME = 3;
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const blank = (match: string) => " ".repeat(match.length);
-
-/** The text a link may sit in: no code, no link someone already wrote, no web address. */
-export const linkableText = (body: string) =>
-  body
-    .replace(FENCED, blank)
-    .replace(INLINE_CODE, blank)
-    .replace(MARKDOWN_LINK, blank)
-    .replace(BARE_URL, blank);
 
 /** The document numbers a message writes, such as INV-12 or W-3, in order. */
 export const keysIn = (body: string): ReadonlyArray<string> => [

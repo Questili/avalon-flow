@@ -581,8 +581,8 @@ export type AvalonChatServiceShape = {
   }) => Effect.Effect<AvalonWidget, ServiceError>;
   /**
    * Server-only, in the doc write's transaction: its draft cards take the doc's new text (a long
-   * one's opening, with `whole`), and open chats read each card again, as its viewer may see it
-   * now (`docsForViewer`).
+   * one's opening, with `whole`). Without one, who may read it changed: open chats read every card
+   * of it again, as its viewer may see it now (`docsForViewer`).
    */
   readonly refreshDocCards: (input: {
     readonly orgId: AvalonOrgId;
@@ -3355,7 +3355,13 @@ const make = Effect.gen(function* () {
       Option.isSome(existing) && existing.value.body === request.body
         ? existing.value.mentions
         : identity._tag === "person" && chat.kind !== "direct"
-          ? yield* mentionsInChat(sql, identity.orgId, request.chatId, request.body).pipe(
+          ? yield* mentionsInChat(
+              sql,
+              identity.orgId,
+              request.chatId,
+              request.body,
+              member.memberId,
+            ).pipe(
               Effect.mapError((error) =>
                 SqlError.isSqlError(error)
                   ? toPersistenceSqlError("AvalonChatService.mentions")(error)
@@ -5617,19 +5623,18 @@ const make = Effect.gen(function* () {
       const rows = yield* sql<{ widgetId: AvalonWidgetId }>`SELECT widget_id AS "widgetId"
         FROM avalon_widgets WHERE org_id = ${input.orgId} AND type = ${AVALON_DOC_CARD}
           AND json_extract(state_json, '$.recordId') = ${input.recordId}
-          AND json_extract(state_json, '$.draft') IS NOT NULL
+          ${input.text === undefined ? sql`` : sql`AND json_extract(state_json, '$.draft') IS NOT NULL`}
         ORDER BY widget_id`.pipe(
         Effect.mapError(toPersistenceSqlError("AvalonChatService.docCards")),
       );
       for (const { widgetId } of rows) {
         const existing = yield* requireRecord(repo.getWidget({ orgId: input.orgId, widgetId }));
         const card = yield* decodeDocCard(existing.state).pipe(Effect.mapError(() => invalidState));
-        if (card.draft === undefined) continue;
         const widget = yield* repo.updateWidget({
           ...existing,
           audience: "chat",
           state:
-            input.text === undefined
+            input.text === undefined || card.draft === undefined
               ? card
               : {
                   ...card,

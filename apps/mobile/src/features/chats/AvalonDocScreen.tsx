@@ -1,6 +1,7 @@
 import { getComposerDraftSnapshot, setComposerDraftText } from "../../state/use-composer-drafts";
 import { avalonDraftKey } from "./state/avalonDraftKey";
 import { useAvalonIsOwnerLevel } from "./state/avalonChatOnly";
+import { useAvalonFileClosed } from "./state/useAvalonFiles";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AVALON_RETRY, avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { useAtomValue } from "@effect/atom-react";
@@ -82,6 +83,8 @@ import { Chip } from "../../components/ui/Chip";
 import { Notice } from "../../components/ui/Notice";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { AvalonScrollView } from "./components/AvalonScrollView";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { avalonDocLabelAction } from "@t3tools/client-runtime/avalon/avalonTemplates";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { useNowMinuteMs } from "../../lib/clock";
 import { uuidv4 } from "../../lib/uuid";
@@ -107,7 +110,8 @@ import { AvalonWorkFrame } from "./components/AvalonWorkPieces";
 import { AvalonDocFileRows } from "./components/AvalonDocFileRows";
 import { AvalonLinkedSection, useAvalonOpenLinked } from "./components/AvalonLinkedSection";
 import { avalonClient } from "./state/avalonClient";
-import { useAvalonDocLabel } from "./state/useAvalonDocLabel";
+import { AvalonUndoToast } from "./components/AvalonUndoToast";
+import { useAvalonDocOpening } from "./state/useAvalonDocOpening";
 import { useAvalonDoc } from "./state/useAvalonDocs";
 import { useAvalonWorkLink } from "./state/avalonWorkLink";
 import { avalonHostConnected } from "./state/useAvalonHost";
@@ -230,6 +234,7 @@ type DocTarget = AvalonWorkTarget & {
 
 function AvalonDocStates(props: DocTarget) {
   const m = useMessages();
+  const closed = useAvalonFileClosed(props.environmentId);
   const navigation = useNavigation();
   const { state, refresh } = useAvalonDoc(props, props.docKey, props.version, props.card ?? null);
   const { retry, reconnecting } = useAvalonRetry(props.environmentId);
@@ -244,11 +249,7 @@ function AvalonDocStates(props: DocTarget) {
           skeleton={<AvalonDetailSkeleton />}
         />
       ) : state._tag === "gone" ? (
-        <EmptyState
-          variant="plain"
-          title={m(AVALON_DOCS.gone.title)}
-          detail={m(AVALON_DOCS.gone.detail)}
-        />
+        <EmptyState variant="plain" {...closed(AVALON_DOCS.gone)} />
       ) : state._tag === "private" ? (
         <EmptyState variant="plain" {...AVALON_DOCS.privateNow(state.by)} />
       ) : state._tag === "refused" ? (
@@ -429,6 +430,7 @@ function AvalonDocBody(
   const scroll = useRef<ComponentRef<typeof AvalonScrollView>>(null);
   // On iOS the page scrolls under the bar, so a section's top sits that far down the screen.
   const bar = useContentTopInset();
+  const insets = useSafeAreaInsets();
   const offsets = useRef(new Map<string, number>());
   const arrived = useRef(false);
   const [copied, setCopied] = useState<string | null>(null);
@@ -454,7 +456,8 @@ function AvalonDocBody(
   const generated = avalonDocIsGeneratedFile(doc);
   const previous = generated ? null : avalonDocPrevious(doc.version);
   const privacy = doc.readers === undefined ? avalonDocPrivacy(doc) : null;
-  const label = useAvalonDocLabel(target, doc);
+  const opening = useAvalonDocOpening(target, doc, props.onRefresh);
+  const label = opening.canLabel ? avalonDocLabelAction(doc) : null;
   const ownerLevel = useAvalonIsOwnerLevel(environmentId);
   const kind = avalonDocKindOf(doc);
   const chats = inbox.state._tag === "ready" ? inbox.state.inbox.value.chats : [];
@@ -615,9 +618,15 @@ function AvalonDocBody(
           onPress: () =>
             navigation.navigate("AvalonDocHistory", { environmentId, orgId, doc: doc.key }),
         },
-        ...(label.action === null
+        ...(label === null
           ? []
-          : [{ id: "label", title: label.action.label, onPress: label.ask }]),
+          : [
+              {
+                id: "label",
+                title: label.label,
+                onPress: () => opening.change({ sensitive: label.sensitive }),
+              },
+            ]),
       ],
     },
   ];
@@ -788,11 +797,10 @@ function AvalonDocBody(
               <ListSection>
                 <AvalonDocReadersRow
                   environmentId={environmentId}
-                  orgId={orgId}
                   doc={doc}
                   names={names}
-                  disabled={false}
-                  onSettled={props.onRefresh}
+                  pending={opening.pending}
+                  onPick={opening.change}
                 />
               </ListSection>
             ) : null}
@@ -829,8 +837,8 @@ function AvalonDocBody(
                 </Text>
               </View>
             )}
-            {label.problem === null ? null : (
-              <Notice tone="danger" message={label.problem} onDismiss={label.dismiss} />
+            {opening.problem === null ? null : (
+              <Notice tone="danger" message={opening.problem} onDismiss={opening.dismiss} />
             )}
             {!doc.archived ? null : (
               <Notice
@@ -961,6 +969,16 @@ function AvalonDocBody(
           </View>
         </AvalonScrollView>
       </ScreenContent>
+      {opening.done === null ? null : (
+        <AvalonUndoToast
+          over
+          text={opening.done.text}
+          bottom={insets.bottom + 8}
+          paused={opening.pending}
+          onUndo={opening.undo}
+          onDismiss={opening.dismissDone}
+        />
+      )}
       <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />
     </View>
   );

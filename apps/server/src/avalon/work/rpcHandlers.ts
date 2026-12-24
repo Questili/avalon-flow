@@ -6,6 +6,7 @@ import {
   AvalonOpenRpcs,
   AvalonPulseRpcs,
   AvalonRefreshRpcs,
+  type AvalonOrgId,
   type AvalonWorkDiscussInput,
   type AvalonWorkLookedInput,
 } from "@t3tools/contracts";
@@ -19,7 +20,7 @@ import * as Stream from "effect/Stream";
 import { sessionUploadOwner } from "../../assets/AttachmentUpload.ts";
 import { AssetSigner } from "../../assets/AssetSigner.ts";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
-import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
+import { AvalonIdentity, type PersonIdentity } from "../chat/AvalonIdentity.ts";
 import { AvalonGroups } from "../chat/AvalonGroups.ts";
 import { searchMessages } from "../chat/messageSearch.ts";
 import { announceRefreshes, subscribeRefreshes } from "../chat/refreshes.ts";
@@ -36,6 +37,7 @@ import * as CountryAsk from "./countryAsk.ts";
 import * as Docs from "../docs/ownerDocs.ts";
 import * as DraftCards from "./draftCards.ts";
 import * as Export from "./exportBundle.ts";
+import { ownTapOf } from "../files/rpcHandlers.ts";
 import { discuss } from "./taskDiscuss.ts";
 import { workFailure } from "./recordRows.ts";
 import * as Company from "./companyDetails.ts";
@@ -92,6 +94,21 @@ export const makeAvalonWorkHandlers = Effect.fn("makeAvalonWorkHandlers")(functi
     const people = yield* Context.get(services, AvalonIdentity).resolve(session);
     return yield* run(people).pipe(Effect.provideContext(services));
   }, Effect.catchDefect(defect));
+  /** `call`, told whether it is the person's own tap: only that lets more people open a doc. */
+  const tapped = <A, E, R>(
+    orgId: AvalonOrgId,
+    run: (
+      people: ReadonlyArray<PersonIdentity>,
+      tap: { readonly ownTap: boolean },
+    ) => Effect.Effect<A, E, R>,
+  ) =>
+    call((people) =>
+      Effect.gen(function* () {
+        const person = people.find((one) => one.orgId === orgId);
+        const ownTap = person !== undefined && (yield* ownTapOf(session, orgId, person.personId));
+        return yield* run(people, { ownTap });
+      }),
+    );
   const stream = <A, E, R>(
     run: (
       people: Effect.Success<ReturnType<AvalonIdentity["Service"]["resolve"]>>,
@@ -123,7 +140,7 @@ export const makeAvalonWorkHandlers = Effect.fn("makeAvalonWorkHandlers")(functi
         return yield* call((people) => Docs.editSection(people, input));
       }),
       "avalon.docs.readers": Effect.fn("AvalonDocs.rpc.readers")(function* (input) {
-        return yield* call((people) => Docs.setReaders(people, input));
+        return yield* tapped(input.orgId, (people, tap) => Docs.setReaders(people, input, tap));
       }),
       "avalon.docs.sendUp": Effect.fn("AvalonDocs.rpc.sendUp")(function* (input) {
         return yield* call((people) => DraftCards.sendUp(people, input));
@@ -138,7 +155,7 @@ export const makeAvalonWorkHandlers = Effect.fn("makeAvalonWorkHandlers")(functi
         return yield* call((people) => Docs.undoRecipe(people, input));
       }),
       "avalon.docs.label": Effect.fn("AvalonDocs.rpc.label")(function* (input) {
-        return yield* call((people) => Docs.label(people, input));
+        return yield* tapped(input.orgId, (people, tap) => Docs.label(people, input, tap));
       }),
       "avalon.docs.clearRecipeLabel": Effect.fn("AvalonDocs.rpc.clearRecipeLabel")(
         function* (input) {

@@ -266,6 +266,8 @@ const FOLD_ORDER: Record<AvalonInboxFold, number> = { needsYou: 0, working: 1, r
 export interface AvalonInboxRow {
   readonly chat: AvalonChatSummary;
   readonly waitingCount: number;
+  /** Its number in the list: what is unread, and never less than what is asked of the viewer there. */
+  readonly mark: number;
   readonly fold: AvalonInboxFold;
 }
 
@@ -286,6 +288,8 @@ export interface AvalonInboxView {
   /** What waits on others the viewer may see, one group per person (`waitsFor`). */
   readonly waitsFor: ReadonlyArray<AvalonWaitsForGroup>;
   readonly unreadCount: number;
+  /** The rows' marks together: the number on the way to Chats. */
+  readonly chatsMark: number;
   /** `avalonWaitingCount` of `waiting`. */
   readonly waitingCount: number;
 }
@@ -383,7 +387,7 @@ export function selectAvalonInboxView(state: AvalonInboxState): AvalonInboxView 
       const waitingCount = waitingByChat.get(chat.chatId) ?? 0;
       const fold = avalonInboxFold(chat, waitingCount);
       folds[fold] += 1;
-      return { chat, waitingCount, fold };
+      return { chat, waitingCount, mark: Math.max(chat.unread, waitingCount), fold };
     })
     .sort((a, b) => {
       const fold = FOLD_ORDER[a.fold] - FOLD_ORDER[b.fold];
@@ -401,6 +405,7 @@ export function selectAvalonInboxView(state: AvalonInboxState): AvalonInboxView 
       items: [...group.items].sort(byAge),
     })),
     unreadCount: avalonBadgeCount(state),
+    chatsMark: rows.reduce((total, row) => total + row.mark, 0),
     waitingCount: avalonWaitingCount(waiting, state.chats),
   };
 }

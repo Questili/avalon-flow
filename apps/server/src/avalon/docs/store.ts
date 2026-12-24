@@ -367,6 +367,8 @@ export const updateDoc = Effect.fn("AvalonDocsStore.update")(function* (
     readonly category?: string | null;
     readonly owner?: AvalonWorkPrincipal;
     readonly sensitive?: boolean;
+    /** Whose label it is, when Undo puts back one that was there; otherwise whoever sets it. */
+    readonly markedBy?: AvalonPersonId | null;
     readonly team?: boolean;
     readonly state?: "open" | "dropped";
   },
@@ -499,7 +501,7 @@ export const updateDoc = Effect.fn("AvalonDocsStore.update")(function* (
       if (patch.sensitive === true && row.sensitive === 0) {
         changes.push({ field: "sensitive", from: "false", to: "true" });
         sets.sensitive = 1;
-        sets.marked_by_person_id = yield* labelBy;
+        sets.marked_by_person_id = patch.markedBy === undefined ? yield* labelBy : patch.markedBy;
       } else if (patch.sensitive === true && row.markedBy === null) {
         sets.marked_by_person_id = yield* labelBy;
       } else if (
