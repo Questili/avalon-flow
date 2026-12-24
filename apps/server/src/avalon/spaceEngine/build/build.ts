@@ -627,17 +627,31 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
               ? { sources: company.sources, problems: [] }
               : onceMoved(company, state.draft.space, state.draft.adjust);
           if (before.problems.length) return Stream.make(failed(state, before.problems));
+          // An earlier version is held to today's records directly, looked at above.
+          const against =
+            state.draft.back !== undefined
+              ? withoutSpace(company.sources, state.draft.space)
+              : state.draft.adjust === undefined
+                ? state.against
+                : before.sources;
+          const { back } = state.draft;
+          const was = yield* Effect.forEach(
+            state.sources.filter(({ space }) => !against.some((one) => one.space === space)),
+            ({ space }) =>
+              Effect.map(store.versions(asker.orgId, space), (all) => {
+                const isBack = back !== undefined && space === state.draft.space;
+                const found = isBack ? all.find((one) => one.version === back) : all[0];
+                return found === undefined
+                  ? []
+                  : [{ space, version: found.version, body: found.body }];
+              }),
+          );
           const asking = deps
             .check(
               {
                 sources: state.sources,
-                // An earlier version is held to today's records directly, looked at above.
-                before:
-                  state.draft.back !== undefined
-                    ? withoutSpace(company.sources, state.draft.space)
-                    : state.draft.adjust === undefined
-                      ? state.against
-                      : before.sources,
+                before: against,
+                was: was.flat(),
                 depth: "full",
               },
               asker.orgId,

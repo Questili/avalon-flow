@@ -179,19 +179,20 @@ export function checkOnce(
   const isChanged = ({ space, body }: (typeof sources)[number]) =>
     !before.some((one) => one.space === space && one.body === body);
   const changed = new Set(sources.filter(isChanged).map((one) => one.space));
+  const once = inOrder([...before, ...(ask.was ?? [])]);
+  const then = once.length === before.length ? live : readCompany(once, []);
   for (const def of [defs].flat()) {
     if (!changed.has(def.space) && !leansOn(def, changed)) continue;
     const { taken, broken } = asTold(c, sources, def, HOME);
-    const was = live && [live.defs].flat().find((one) => one.space === def.space);
-    const had =
-      was === undefined || broken.length === 0
+    const old = then && [then.defs].flat().find((one) => one.space === def.space);
+    const known =
+      then === undefined || old === undefined || broken.length === 0
         ? []
-        : asTold(live!.c, inOrder(ask.before), was, HOME).broken;
+        : asTold(then.c, once, old, HOME).broken;
     for (const { at, say, same } of broken) {
-      const line = { at: `${def.space}: ${at}`, say };
-      // What is live already must still take an urgent change, so only what this one breaks stops it.
-      if (had.some((one) => one.same === same)) hard.push(line);
-      else add(line.at, say);
+      // What was so in the live version must not hold up an urgent change, only what this one breaks.
+      if (known.some((one) => one.same === same)) hard.push({ at: `${def.space}: ${at}`, say });
+      else add(`${def.space}: ${at}`, say);
     }
     if (changed.has(def.space)) hard.push(...walked(c, def, taken));
   }

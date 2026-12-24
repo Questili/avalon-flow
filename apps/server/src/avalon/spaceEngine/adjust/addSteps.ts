@@ -5,7 +5,15 @@ import { listed, roleWord } from "../build/words.ts";
 import type { Def } from "../lang.ts";
 import { knownBy } from "../roles.ts";
 import { labelOf } from "../service/words.ts";
-import { asMap, flowList, grantsAt, movesIn, stringList, type MoveNode } from "./yamlParts.ts";
+import {
+  asMap,
+  flowList,
+  grantsAt,
+  movesIn,
+  stringList,
+  takenIn,
+  type MoveNode,
+} from "./yamlParts.ts";
 
 type Step = { readonly id: string; readonly label: string };
 
@@ -130,24 +138,24 @@ export function joinSteps(input: {
     if (!isSeq(stories)) continue;
     const each = stories.items.flatMap((story) => {
       const told = isMap(story) ? story.get("steps", true) : undefined;
-      return isSeq(told) ? [told] : [];
+      return isMap(story) && isSeq(told) ? [{ story, told }] : [];
     });
     if (start !== undefined) {
       let said = false;
-      for (const told of each)
+      for (const { story, told } of each)
         told.items = told.items.flatMap((item) => [
           item,
           ...addedHere(item, kind).flatMap((name) => {
             const expect = said ? [] : [{ expect: { [`${name}.done`]: false } }];
             said = true;
-            return [...expect, { move: name, by: start }].map((one) =>
-              doc.createNode(one, { flow: true }),
-            );
+            const step = { move: name, by: start, ...takenIn(doc, story, kind, start, [item]) };
+            return [...expect, step].map((one) => doc.createNode(one, { flow: true }));
           }),
         ]);
     } else if (entry !== undefined)
-      for (const told of each)
-        if (visit(doc, told.items, { kind, moves, step, entry, starts: steps[0]!.id })) break;
+      for (const { story, told } of each)
+        if (visit(doc, story, told.items, { kind, moves, step, entry, starts: steps[0]!.id }))
+          break;
   }
   return { summary, problems };
 }
@@ -163,6 +171,7 @@ const addedHere = (item: unknown, kind: string): ReadonlyArray<string> => {
 /** Sends one record of a story through the new step, where the rest of the story still holds. */
 function visit(
   doc: Document,
+  story: YAMLMap,
   items: Array<unknown>,
   at: {
     readonly kind: string;
@@ -202,7 +211,14 @@ function visit(
       items.splice(
         index + 1 + expects,
         0,
-        doc.createNode({ move: name, by: at.entry }, { flow: true }),
+        doc.createNode(
+          {
+            move: name,
+            by: at.entry,
+            ...takenIn(doc, story, at.kind, at.entry, [rest[next], item]),
+          },
+          { flow: true },
+        ),
         doc.createNode(
           { expect: { [`${name}.done`]: false, ...expect, [`${name}.stage`]: at.step.id } },
           { flow: true },

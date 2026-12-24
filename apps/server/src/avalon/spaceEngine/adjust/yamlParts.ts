@@ -1,5 +1,7 @@
 import { isMap, isSeq, type Document, type Pair, type YAMLMap } from "yaml";
 
+import { alsoIn, grantsIn, type Def } from "../lang.ts";
+
 export const asMap = (doc: Document, path: ReadonlyArray<string>): YAMLMap | undefined => {
   const found = doc.getIn(path, true);
   return isMap(found) ? found : undefined;
@@ -58,4 +60,41 @@ export const movesIn = (moves: YAMLMap): ReadonlyArray<MoveNode> =>
 export const grantsAt = (role: YAMLMap, kind: string): ReadonlyArray<YAMLMap> => {
   const given = role.get(kind, true);
   return (isSeq(given) ? given.items : [given]).filter((one) => isMap(one));
+};
+
+/**
+ * Who takes a step put into a story by hand: whoever is nearest of those the story says may, else an
+ * owner. Nothing where the story says nobody's role, or its teller may.
+ */
+export const takenIn = (
+  doc: Document,
+  story: YAMLMap,
+  kind: string,
+  move: string,
+  near: ReadonlyArray<unknown>,
+): { readonly who?: string } => {
+  const told = story.toJS(doc) as NonNullable<Def["examples"]>[number];
+  if (told.people === undefined) return {};
+  const people = told.people;
+  const me = told.me ?? "owner";
+  const def = doc.toJS() as Def;
+  const may = (person: string) =>
+    [people[person] ?? "owner"]
+      .flat()
+      .some(
+        (role) =>
+          role === "owner" ||
+          [role, ...alsoIn(def, role)].some((one) =>
+            grantsIn(def, one).some(
+              ([on, grants]) =>
+                on === kind && [grants].flat().some((grant) => grant.do?.includes(move)),
+            ),
+          ),
+      );
+  const beside = near.flatMap((one) =>
+    isMap(one) && one.has("who") ? [String(one.get("who"))] : [],
+  );
+  const who = [...beside, me, ...Object.keys(people)].find(may);
+  if (who === undefined) story.setIn(["people", "owner"], "owner");
+  return who === me ? {} : { who: who ?? "owner" };
 };

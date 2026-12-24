@@ -229,7 +229,11 @@ const untold = (c: C, def: Def, taken: ReadonlyArray<Taken>): ReadonlyArray<Brok
         grants.some(({ do: can }) => can.size > 0),
       ),
     );
-    return !acts || taken.some((one) => one.roles.includes(role))
+    // A step in another Space is no story of what they do here.
+    const isShown = taken.some(
+      (one) => one.roles.includes(role) && Object.hasOwn(def.kinds, one.kind),
+    );
+    return !acts || isShown
       ? []
       : [
           {

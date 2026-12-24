@@ -9,6 +9,7 @@ import { memoryDrafts, sqlDrafts } from "../build/drafts.ts";
 import { compileSources } from "../company.ts";
 import { ENGINE_ID } from "../checker/engineId.ts";
 import { fullCheck } from "../checker/full.ts";
+import { asTold } from "../checker/stories.ts";
 import { playExamples } from "../examples.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { readBody } from "../build/body.ts";
@@ -735,11 +736,12 @@ screens:
 examples:
   - say: A paper is written, reviewed and approved.
     today: 2026-12-22
-    me: rhea
+    me: meera
+    people: { zoya: writer, meera: approver }
     steps:
-      - { add: papers, as: a, with: { name: Rivers, topic: east } }
+      - { add: papers, as: a, with: { name: Rivers, topic: east }, who: zoya }
       - { expect: { a.done: false, a.topic: east, a.open_to_all: "no" } }
-      - { move: a, by: submit }
+      - { move: a, by: submit, who: zoya }
       - { expect: { a.done: false } }
       - { move: a, by: approve }
       - { expect: { a.done: true, a.number: P-001 } }
@@ -1040,6 +1042,8 @@ it("taking any open step out of the shipped Deals leaves its examples true", () 
         sources.map((one) => (one === deals ? { ...one, body: next.body } : one)),
       );
       assert.deepStrictEqual(playExamples(after.c!), [], `${from} to ${to}`);
+      const def = readBody("deals", next.body).def!;
+      assert.deepStrictEqual(asTold(after.c!, sources, def, "INR").broken, [], `${from} to ${to}`);
     }
   }
 });

@@ -199,6 +199,8 @@ export type Change = {
 export type CheckAsk = {
   readonly sources: ReadonlyArray<Source>;
   readonly before: ReadonlyArray<Source>;
+  /** Of a Space `before` leaves out, the version that was live once: going back, or out of the archive. */
+  readonly was?: ReadonlyArray<Source>;
   readonly depth: "quick" | "full";
 };
 export type CheckReport = AvalonEngineCheckReport;
