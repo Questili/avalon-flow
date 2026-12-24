@@ -810,6 +810,7 @@ export function rewriteSpaceBody(input: {
     isLooksOnly(beforeDef, afterRead.def);
 
   // What an owner changes by hand decides, so a story it makes untrue is told and goes.
+  // Joined stories keep each Space's own order, so these count its own examples.
   const untrue = looksOnly ? [] : brokenStories(compiled.c, space);
   const stories = doc.getIn(["examples"], true);
   if (untrue.length > 0 && isSeq(stories)) {
