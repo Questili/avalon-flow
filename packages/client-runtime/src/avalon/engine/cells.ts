@@ -5,6 +5,7 @@ import {
   avalonDueElsewhere,
   type AvalonEngineCell,
   type AvalonEngineColumn,
+  type AvalonEngineFile,
   type AvalonEngineValueType,
 } from "@t3tools/contracts";
 import { mSource } from "gt-i18n";
@@ -13,7 +14,6 @@ import { AVALON_DAY_MS } from "../avalonDays.ts";
 import { avalonSpaceAmount, avalonSpaceDay } from "../avalonSpace.ts";
 import { avalonLocalDay } from "../avalonWorkClients.ts";
 import { AVALON_ENGINE_COPY as COPY } from "./copy.ts";
-import { avalonFilePart } from "./files.ts";
 import type {
   AvalonCellLook,
   AvalonCellPart,
@@ -21,6 +21,12 @@ import type {
   AvalonLookContext,
   AvalonLookTone,
 } from "./lookTypes.ts";
+
+export const avalonFilePart = (file: AvalonEngineFile): AvalonCellPart => ({
+  id: file.id,
+  text: file.name,
+  file,
+});
 
 const resolver = (context: AvalonLookContext) => context.m ?? mSource;
 const localeOf = (context: AvalonLookContext) => context.locale ?? "en-GB";

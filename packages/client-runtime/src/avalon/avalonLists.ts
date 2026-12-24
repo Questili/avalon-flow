@@ -187,27 +187,6 @@ export const avalonTotalsText = (totals: AvalonMoneyTotals, nothing = AVALON_MON
 
 // Periods
 
-const MONTHS = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-];
-
-/** "November 2026" for `2026-11`. */
-export function avalonMonthLabel(month: string, short = false): string {
-  const name = MONTHS[Number(month.slice(5, 7)) - 1] ?? month;
-  return `${short ? name.slice(0, 3) : name} ${month.slice(0, 4)}`;
-}
-
 export interface AvalonPeriod {
   readonly from: string;
   readonly to: string;

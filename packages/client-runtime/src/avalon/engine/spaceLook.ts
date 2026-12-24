@@ -11,7 +11,7 @@ import {
 } from "@t3tools/contracts";
 import { mSource } from "gt-i18n";
 
-import { avalonMonthLabel } from "../avalonLists.ts";
+import { avalonMonthLabel } from "../avalonDays.ts";
 import {
   avalonAmountTexts,
   avalonEvenMoney,
@@ -23,7 +23,6 @@ import {
   avalonEngineTime,
   avalonEngineToday,
 } from "./cells.ts";
-import { avalonActLeads } from "./act.ts";
 import { AVALON_ENGINE_COPY as COPY } from "./copy.ts";
 import type {
   AvalonActionsLook,
@@ -879,6 +878,20 @@ function barsLook(
   });
   return { _tag: "bars", id: block.id, label: block.label, series };
 }
+
+/**
+ * Whether a record's main move is what its page asks for. One that jumps past other steps to the
+ * last, such as cancelling what was approved, is there to be found and not urged.
+ */
+export const avalonActLeads = (
+  act: AvalonEngineDoable,
+  stages: ReadonlyArray<string>,
+  stage: string | null | undefined,
+): boolean => {
+  const from = stages.indexOf(stage ?? "");
+  const to = stages.indexOf(act.to ?? "");
+  return from < 0 || to < stages.length - 1 || to - from <= 1;
+};
 
 /**
  * One button stands out: a step on before a step back, never an edit or a way out. A done record
