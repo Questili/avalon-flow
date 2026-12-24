@@ -24,6 +24,7 @@ export const {
   useAvalonEnginePeople,
   useAvalonEnginePersonSpaces,
   useAvalonEngineVersions,
+  useAvalonSpaceLooks,
   useAvalonEngineNotes,
   useAvalonEngineArchive,
   useAvalonEngineFeeds,

@@ -5,6 +5,7 @@ import type {
   AvalonEngineFeedItemInput,
   AvalonEngineFeedPlan,
   AvalonEngineFeedTurnInput,
+  AvalonEngineLooks,
   AvalonEngineNote,
   AvalonEnginePeople,
   AvalonEngineRoleChange,
@@ -167,6 +168,36 @@ export function makeAvalonEngineGovernHooks<R, ER>(
             input: { orgId, space, version, ...(overDraft ? { overDraft } : {}) },
           }),
         ),
+    };
+  }
+
+  /** The Space's printed pages with a look of their own: whether each prints in it, and the switch. */
+  function useAvalonSpaceLooks(target: AvalonScreenTarget, space: string) {
+    const { environmentId, orgId } = target;
+    const { viewer, atom: waiting } = useAvalonLiveScope(target);
+    const atom: Read<AvalonEngineLooks> =
+      viewer === null
+        ? waiting
+        : client.engineLooks({ environmentId, input: { orgId, space, viewer } });
+    const read = avalonWorkReadState(useAtomValue(atom));
+    const refresh = useAtomRefresh(atom);
+    const { run, ...sending } = useSending(environmentId);
+    return {
+      pages: read._tag === "ready" ? read.value.pages : [],
+      /** Why nothing is known of them: never the same as there being none. */
+      failed: read._tag === "failed" ? read : null,
+      refresh,
+      may: useAtomValue(client.engineSetLook.permissionAtom(environmentId)),
+      ...sending,
+      setLook: async (kind: string, on: boolean) => {
+        await run(() =>
+          runAvalonCommand(app.registry, client.engineSetLook, {
+            environmentId,
+            input: { orgId, space, kind, on },
+          }),
+        );
+        refresh();
+      },
     };
   }
 
@@ -396,6 +427,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
     useAvalonEnginePeople,
     useAvalonEnginePersonSpaces,
     useAvalonEngineVersions,
+    useAvalonSpaceLooks,
     useAvalonEngineNotes,
     useAvalonEngineArchive,
     useAvalonEngineFeeds,

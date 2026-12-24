@@ -103,6 +103,12 @@ for that Space.
   address, tax details and bank account as they were that day. Changing Company details, even to fix a
   typing mistake, changes only what you send after that. If one that went out has to say something else,
   void it and make a new one.
+- **Your own look:** ask an agent to change how a page looks, such as "make our invoices dark with a big
+  serif heading". It can set the colours and fonts, how the top, the table and the totals are laid out,
+  and whether whole amounts show ".00", never what a page says. You see one of your own records in it
+  first, and it is used once you tap **Use it**. What already went out keeps the look it had. To go back
+  to the plain page, or bring the look back, open **⋯** on the Space, then **Versions** (**Manage
+  Space**, then **All settings**, on a phone).
 - **Agents** you ask can put a file on a record, or read one you can open.
 
 ## Find a Space

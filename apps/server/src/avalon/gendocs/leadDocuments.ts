@@ -17,6 +17,7 @@ import { recipeLabelled, undoRecipe as undoLabelled } from "./recipeLabels.ts";
 import { REFERENCE_CAPS } from "./references.ts";
 import { AvalonWorkspace } from "./workspace.ts";
 import { TurnEvent } from "../lead/eventIds.ts";
+import { PrintLook } from "../spaceEngine/prints/look.ts";
 import { fileRecordPdf } from "../spaceEngine/prints/recordPdf.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 
@@ -28,10 +29,13 @@ import { REFUSAL_WORDS } from "../refusalWords.ts";
 const recipeName = TrimmedNonEmptyString.check(Schema.isPattern(/^[a-z][a-z0-9-]{1,39}$/));
 export const DocumentInput = Schema.Struct({
   record: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(120))).annotate({
-    description: "Record id, for its own PDF, alone.",
+    description: "Record id, for its own PDF: alone, or with look.",
   }),
   print: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))).annotate({
     description: "Which page.",
+  }),
+  look: Schema.optional(PrintLook).annotate({
+    description: "With record: only what changes. {} reads it.",
   }),
   title: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(120))).annotate({
     description: "Leave out with record.",
@@ -66,6 +70,7 @@ export const DocumentResult = Schema.Struct({
     Schema.Struct({ key: Schema.String, title: Schema.String, version: Schema.Number }),
   ),
   sensitive: Schema.optional(Schema.Literal(true)),
+  look: Schema.optional(PrintLook),
   /** writeRecipe: the folder holding the recipe to edit, until Avalon keeps it. */
   folder: Schema.optional(Schema.String),
   /** writeRecipe: what to do next; a made file: what to call it. */
@@ -230,7 +235,7 @@ export const ofRecord = leadTool("AvalonDocuments.ofRecord", (lead, input: Recor
     if (record === undefined || (input.recipe ?? input.file ?? input.doc) !== undefined)
       return yield* invalid("Nothing was made. record goes alone, or with print.");
     const { answered } = yield* requesterOf(lead, sourceEventId);
-    const { written, sensitive, leavesOut } = yield* fileRecordPdf(
+    const { written, sensitive, leavesOut, plain } = yield* fileRecordPdf(
       lead,
       "avalon_document",
       { record, print },
@@ -248,6 +253,10 @@ export const ofRecord = leadTool("AvalonDocuments.ofRecord", (lead, input: Recor
       documents: [{ key, title: written.row.title, version: written.version.version }],
       ...(sensitive ? { sensitive: true as const } : {}),
       next: `${filedLine([written.row])} To mail it, attach ${key}.${
+        plain === undefined
+          ? ""
+          : ` It is the plain page: its look couldn't be drawn (${plain}). Tell them, and offer to fix the look.`
+      }${
         leavesOut.length
           ? ` It holds only the record's own details, not its ${leavesOut.join(", ")}: never say it does. If they asked for those too, make a file that has them.`
           : ""

@@ -98,7 +98,7 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   avalon_connection_key: "Ask for a service's new key on a private card",
   avalon_connection_note: "Save what a connected account is for",
   avalon_connection_offer: "Offer the owner a service to connect",
-  avalon_document: "Make a record's PDF, a report, sheet, deck",
+  avalon_document: "Make a record's PDF or look, a report, deck",
   avalon_github_comment: "Reply once on the issue that woke you",
   avalon_github_diff: "Read more of the diff you are reviewing",
   avalon_github_link: "Link a GitHub issue or PR to a record",

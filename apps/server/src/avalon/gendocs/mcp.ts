@@ -20,6 +20,7 @@ import * as Lead from "../lead/LeadMemory.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
 import { fileDocument, writeRecipe } from "./agentFiles.ts";
 import * as Documents from "./leadDocuments.ts";
+import { changeLook } from "../spaceEngine/prints/offerLook.ts";
 import { AvalonDocRenderer } from "./render.ts";
 import { AvalonWorkspace } from "./workspace.ts";
 
@@ -60,7 +61,7 @@ export const AvalonDocumentToolkit = turnEventToolkit(
   Tool.make("avalon_document", {
     ...shared,
     description:
-      "Make or file a file someone keeps or sends: a PDF, spreadsheet, deck, image or CSV. Not for a doc you keep current (doc_create) or a chart in chat (avalon_chart). Pass record alone for a record's own PDF, whatever it is, made as it is now and shown as a card. With recipe (from avalon_recipes), Avalon Flow reads the company's details, works out every sum, files it and shows its card; inputs holds only what is yours, never a figure you worked out. A doc becomes a PDF with the report recipe and doc. When neither fits, make the file with your shell (typst is on your PATH) and pass its full path in file. To change how a recipe's documents look, use writeRecipe: the first call gives a folder to edit, the next keeps it once its sample renders; references copies the look of a file the owner sent, never its data (sent with this message, it only prepares the folder: their next message, without a file, edits and keeps it). Only when only the owner is in the turn.",
+      "Make a file someone keeps or sends: a PDF, spreadsheet, deck, image or CSV. To change the design of all invoices or other records (colour, font), pass one as record and look, not a recipe: they tap yes on a preview. Not for a doc you keep current (doc_create) or a chart in chat (avalon_chart). Pass record alone for a record's own PDF. With recipe (from avalon_recipes), Avalon Flow reads the company's details and works out every sum; inputs holds only what is yours, never a figure you worked out. A doc becomes a PDF with the report recipe and doc. When neither fits, make the file with your shell (typst is on your PATH) and pass its path in file. To change a recipe, use writeRecipe: the first call gives a folder, the next keeps it once its sample renders; references copies the look of a file the owner sent, never its data (sent with this message, it only prepares the folder: their next message edits and keeps it). Only when only the owner is in the turn.",
     parameters: Documents.DocumentInput,
     success: Documents.DocumentResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
@@ -94,6 +95,7 @@ export const handlers = McpToolAccess.toLayer(AvalonDocumentToolkit, {
   avalon_document: McpToolAccess.actsAsCaller(
     Effect.fn("AvalonDocumentToolkit.document")(function* (input) {
       const scope = yield* McpInvocationContext;
+      if (input.look !== undefined) return yield* changeLook(scope, input);
       if (input.record !== undefined) return yield* Documents.ofRecord(scope, input);
       const { title } = input;
       if (title === undefined)

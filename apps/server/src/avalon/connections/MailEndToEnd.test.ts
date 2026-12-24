@@ -49,6 +49,7 @@ import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
@@ -89,6 +90,7 @@ import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { AvalonDocRenderer } from "../gendocs/render.ts";
 import { AvalonWorkspace } from "../gendocs/workspace.ts";
+import { setPrintLook } from "../work/companyProfile.ts";
 import * as ChatWake from "../lead/ChatWake.ts";
 import { AvalonBudget } from "../lead/AvalonBudget.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
@@ -7594,10 +7596,16 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
                 render: () => Effect.succeed({ _tag: "failed", reason: "unused" }),
                 drawable: () => Effect.undefined,
                 sheet: ({ data }) =>
-                  Effect.succeed({
-                    _tag: "made",
-                    files: [taken(new TextEncoder().encode(`%PDF-1.4 ${JSON.stringify(data)}`))],
-                  }),
+                  Effect.succeed(
+                    Predicate.hasProperty(data, "look")
+                      ? { _tag: "failed", reason: "unknown variable" }
+                      : {
+                          _tag: "made",
+                          files: [
+                            taken(new TextEncoder().encode(`%PDF-1.4 ${JSON.stringify(data)}`)),
+                          ],
+                        },
+                  ),
                 store: (_orgId, _jobId, file) =>
                   Effect.gen(function* () {
                     const id = `avalon-00000000-0000-4000-8000-${file.sha256.slice(0, 12)}-pdf`;
@@ -7637,6 +7645,8 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
         assert.match(first!.name, /Recall-dashboard\.pdf$/);
         assert.include(first!.label, "3,50,000");
         assert.lengthOf(fake.sent(), 0);
+        assert.notInclude(cards.at(-1)!.question, "plain page");
+        yield* setPrintLook(orgId, owner, "invoices", { look: { accent: "#1d4ed8" } });
 
         // Its doc named after the price changed is made again: the file and the card say the same.
         yield* inStudio(orgId, owner, { do: "edit", id: "invoices:2", with: total(40000000) });
@@ -7646,6 +7656,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           WHERE origin_key LIKE 'print:%'`;
         yield* mail(doc!.key, "Attached, at the new price.");
         const card = cards.at(-1)!;
+        assert.include(card.question, "Your look couldn't be drawn, so the PDF is the plain page.");
         assert.include(card.send!.attachments[0]!.label, "4,00,000");
         assert.lengthOf(fake.sent(), 0);
         assert.deepStrictEqual(yield* tap(card.widgetId, owner), { state: "sent", reason: null });

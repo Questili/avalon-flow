@@ -333,14 +333,14 @@ export const meantFields = (
           });
         const choices = choicesOf(field);
         if (choices === undefined) return { value: tidy(hit[0].replace(/\s+/gu, " ")) };
-        const choice = choiceIn(
-          { ...field, choices, need: false, hasStart: false },
-          means ?? "",
-          "",
-        );
-        return choice === undefined
-          ? { say: `${quoted(printed)} is none of its choices.` }
-          : { value: choice.label };
+        const called = (words: string) =>
+          choiceIn({ ...field, choices, need: false, hasStart: false }, words, "");
+        const choice = called(means ?? "");
+        if (choice === undefined) return { say: `${quoted(printed)} is none of its choices.` };
+        const own = called(printed);
+        return own === undefined || own.label === choice.label
+          ? { value: choice.label }
+          : { say: `The mail says ${quoted(own.label)}, not ${quoted(choice.label)}.` };
       });
     const wrong = read.find((one) => "say" in one);
     const values = [...new Set(read.flatMap((one) => ("value" in one ? [one.value] : [])))];

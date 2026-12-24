@@ -79,7 +79,26 @@ export function makeAvalonEngineGovernClient<R, ER>(
       tag: "avalon.engine.feeds",
     }),
   );
+  const companyMoved = createAvalonRefreshTriggers(runtime)("company");
+  const readLooks = avalonGuardedRead(
+    createAvalonRpcCommand(runtime, {
+      label: "avalon:engine:looks:read",
+      tag: "avalon.engine.looks",
+    }),
+  );
   return {
+    /** The Space's printed pages that have a look of their own. */
+    engineLooks: createAvalonQueryAtomFamily(runtime, {
+      label: "avalon:engine:looks",
+      execute: ({ orgId, space }: AvalonEngineSpaceAsk) => readLooks({ orgId, space }),
+      staleTimeMs: FRESH_MS,
+      refreshTrigger: companyMoved,
+    }),
+    engineSetLook: createAvalonRpcCommand(runtime, {
+      label: "avalon:engine:setLook",
+      tag: "avalon.engine.setLook",
+      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.kind}` },
+    }),
     /** What a Space does by itself: what its definition brings, and what an owner added by hand. */
     engineAutomations: createAvalonQueryAtomFamily(runtime, {
       label: "avalon:engine:automations",

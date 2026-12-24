@@ -843,6 +843,12 @@ const make = Effect.gen(function* () {
     return { plan: clean, json: yield* encodePlan(clean) };
   });
 
+  /** Whether the company's limit for AI leaves room to read mail by meaning. */
+  const hasRoom = (orgId: AvalonOrgId) =>
+    Option.isNone(budget)
+      ? Effect.succeed(true)
+      : Effect.map(budget.value.admit(orgId, "P2"), ({ allowed }) => allowed);
+
   /** Who asks and the plan they mean. One's own is the Space's to say, but for whose mail it is. */
   const asked = Effect.fn("SpaceFeeds.asked")(function* (
     people: People,
@@ -951,6 +957,10 @@ const make = Effect.gen(function* () {
   ) {
     const { orgId } = asker;
     if (Option.isNone(connections)) return yield* unavailable;
+    if (plan.meant !== undefined && !(yield* hasRoom(orgId)))
+      return yield* invalid(
+        "Today's limit for AI is nearly used up. Try again once there is room.",
+      );
     const mailboxes = connections.value;
     const isOwn = person !== null;
     const newest = yield* isOwn
@@ -1361,7 +1371,7 @@ const make = Effect.gen(function* () {
     now: number,
   ) {
     // The company's AI use: while its limit holds turns, the mail waits too.
-    if (Option.isSome(budget) && !(yield* budget.value.admit(orgId, "P2")).allowed) return AI_FULL;
+    if (!(yield* hasRoom(orgId))) return AI_FULL;
     const [today] = yield* sql<{ n: number }>`SELECT n FROM avalon_engine_feed_reads
       WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND day = ${dayOf(now)}`;
     return (today?.n ?? 0) < READS_A_DAY ? undefined : DAY_FULL;
