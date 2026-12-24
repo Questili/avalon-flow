@@ -265,7 +265,7 @@
       "schema": 1307
     },
     "mail_rule": {
-      "desc": 439,
+      "desc": 517,
       "schema": 960
     },
     "memory_label": {
@@ -341,8 +341,8 @@
       "schema": 2225
     },
     "space_manage_ask": {
-      "desc": 180,
-      "schema": 818
+      "desc": 236,
+      "schema": 1430
     },
     "space_publish_ask": {
       "desc": 111,

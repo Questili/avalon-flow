@@ -11,6 +11,7 @@ import { typeOf } from "../build/words.ts";
 import { everyRow, isRowDone } from "../service/chatRefs.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import type { C, CKind } from "../lang.ts";
+import { loadNames } from "../transfer/matching.ts";
 import { labelOf as wordLabel } from "../service/words.ts";
 import type { Company, RawRow } from "../types.ts";
 
@@ -55,16 +56,18 @@ export const recordsThatFit = Effect.fn("SpaceFeeds.recordsThatFit")(function* <
   readonly kind: string;
   /** The mail's own words, to put records it names first. */
   readonly text: string;
+  /** Only these, when the mail names several alike. */
+  readonly among?: ReadonlyArray<string> | undefined;
   /** The new record linked to this one, or undefined when its Space wouldn't save it. */
   readonly linkedTo: (id: string) => Effect.Effect<SpaceWhichAdd | undefined, E, R>;
 }) {
-  const { asker, linkedTo } = input;
+  const { among, asker, linkedTo } = input;
   const { store, orgId, who } = asker;
   const company = yield* store.company(orgId);
   const held = company.c.kinds[input.kind];
   if (held === undefined) return { fits: [], more: false };
-  const open = (yield* everyRow(orgId, who, { kind: input.kind })).filter(
-    (row) => !isRowDone(held, row),
+  const open = (yield* everyRow(orgId, who, { kind: input.kind })).filter((row) =>
+    among === undefined ? !isRowDone(held, row) : among.includes(row.id),
   );
   const lookup = yield* lookupFor(store, orgId, who, company.c, open);
   const text = ` ${fold(input.text)} `;
@@ -125,14 +128,43 @@ export const recordsThatFit = Effect.fn("SpaceFeeds.recordsThatFit")(function* <
   };
 });
 
-const TYPED = new Set(["money", "num", "date", "choice"]);
+/** A number with its hidden part masked, as "XX4821" or "**4821", is what shows of it. */
+const MASK = /^[\p{L}*•.#\s-]*?[xX*•.#]{2,}[\s-]*(?=\d+$)/u;
 
-/** The new record's amounts, days and choices, as its card shows them, without `except`. */
+/** The records whose title, or one of whose texts, is exactly these words. Never one that is only near. */
+export const recordsCalled = Effect.fn("SpaceFeeds.recordsCalled")(function* (
+  asker: SpaceAsker,
+  c: C,
+  kind: string,
+  words: string,
+) {
+  const said = [...new Set([words, words.replace(MASK, "")].map((one) => one.trim()))];
+  const alike = new Set(said.map(fold).filter((one) => one !== ""));
+  const ids = new Set(
+    (yield* loadNames(asker, c, kind))
+      .filter(({ name }) => alike.has(fold(name)))
+      .map(({ id }) => id),
+  );
+  for (const { name, ty } of Object.values(c.kinds[kind]?.fields ?? {})) {
+    if (ty.t !== "text" && ty.t !== "texts") continue;
+    const page = yield* asker.store.list(asker.org, asker.who, {
+      kind,
+      size: SHOWN,
+      filters: [{ name, is: said }],
+    });
+    for (const row of page?.rows ?? []) ids.add(row.id);
+  }
+  return [...ids];
+});
+
+const TYPED = new Set(["money", "num", "date", "choice", "link"]);
+
+/** The new record's links, amounts, days and choices, as its card shows them, without `except`. */
 export const typedFacts = Effect.fn("SpaceFeeds.typedFacts")(function* (
   asker: SpaceAsker,
   company: Company,
   command: SpaceWhichAdd,
-  except: string,
+  except?: string,
 ) {
   const { store, orgId, who } = asker;
   const { c } = company;
@@ -145,7 +177,7 @@ export const typedFacts = Effect.fn("SpaceFeeds.typedFacts")(function* (
   });
   const row = "ok" in tried ? tried.would?.[0] : undefined;
   if (row === undefined) return [];
-  const lookup = yield* lookupFor(store, orgId, who, c, []);
+  const lookup = yield* lookupFor(store, orgId, who, c, [row]);
   return Object.values(kind.fields).flatMap(({ name, d, ty }) => {
     const value = row.cells[name];
     if (name === except || value == null || !(name in command.with) || !TYPED.has(ty.t)) return [];

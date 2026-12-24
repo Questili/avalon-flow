@@ -91,7 +91,7 @@ screens:
     accounts:
       words: In the bank
       list: accounts
-      show: [name, bank, last_digits, balance]
+      show: [name, bank, last_digits, balance, as_of]
     statements:
       words: Statements to check
       instead_of: accounts

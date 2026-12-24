@@ -175,9 +175,12 @@ An owner runs a Space from its **⋯**, on the web or a phone. On a phone, **Peo
   What only changes how it looks is live at once, with **Undo**. A change to rules or steps becomes a
   draft that is checked, and waits for you to publish it. If you take out a step that has records,
   you pick where they go.
-- **From mail** turns mail from a sender you choose into records. You say where each field
-  comes from and try it on that sender's newest mail before you turn it on. A mail that doesn't read
-  cleanly waits for you to look.
+- **From mail** turns mail from a sender you choose into records, such as your bank's alerts into
+  Bank. Its fields are read by meaning, in any language, or you say which words stand around one.
+  You see it done on that sender's newest mail before you turn it on. An offer or a failed payment is
+  passed over. A mail that doesn't read cleanly waits for you to look, and nothing is recorded that
+  the mail doesn't print. Or ask your Chief of staff ("put my bank's mails in Bank"): it tries them,
+  then shows you a card to turn it on.
 
 ## Who sees what
 

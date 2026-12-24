@@ -1,4 +1,5 @@
 import {
+  avalonFeedMeans,
   formatAvalonWhen,
   AVALON_CURRENCY_CODES,
   type AvalonEngineFeed,
@@ -17,9 +18,11 @@ type Feeds = ReturnType<ReturnType<typeof makeAvalonEngineGovernHooks>["useAvalo
 /** Everything an owner does with a Space's mail, apart from reading what is set up. */
 export type AvalonMailActs = Omit<Feeds, "feeds" | "refresh">;
 export type AvalonMailField = AvalonEngineTransferField;
-export type AvalonMailHow = "none" | AvalonEngineFeedRead["_tag"];
+/** How a field is filled. By meaning asks nothing more of the owner; the plan keeps those apart. */
+export type AvalonMailRead = AvalonEngineFeedRead | { readonly _tag: "meaning" };
+export type AvalonMailHow = "none" | AvalonMailRead["_tag"];
 
-export const AVALON_MAIL_HOWS = ["none", "from", "words", "always"] as const;
+export const AVALON_MAIL_HOWS = ["meaning", "from", "words", "always", "none"] as const;
 export const AVALON_MAIL_PARTS = ["text", "subject", "sender", "address", "received"] as const;
 export const AVALON_MAIL_CURRENCIES: ReadonlyArray<string> = [...AVALON_CURRENCY_CODES];
 /** What the contract takes. */
@@ -34,7 +37,8 @@ export const avalonMailCame = (received: string, locale: string | undefined) => 
 };
 
 /** Only what is filled in: a half-written line reads nothing. */
-const finished = (read: AvalonEngineFeedRead): AvalonEngineFeedRead | null => {
+const finished = (read: AvalonMailRead): AvalonEngineFeedRead | null => {
+  if (read._tag === "meaning") return null;
   if (read._tag === "always") {
     const value = read.value.trim();
     return value === "" ? null : { _tag: "always", value };
@@ -56,16 +60,18 @@ const finished = (read: AvalonEngineFeedRead): AvalonEngineFeedRead | null => {
 };
 
 /** What a field starts from when an owner picks another way to fill it. */
-export const avalonMailReadOf = (how: AvalonMailHow): AvalonEngineFeedRead | null =>
+export const avalonMailReadOf = (how: AvalonMailHow): AvalonMailRead | null =>
   how === "none"
     ? null
-    : how === "always"
-      ? { _tag: "always", value: "" }
-      : how === "from"
-        ? { _tag: "from", part: "text" }
-        : { _tag: "words", part: "text", pick: [{ has: "", means: "" }] };
+    : how === "meaning"
+      ? { _tag: "meaning" }
+      : how === "always"
+        ? { _tag: "always", value: "" }
+        : how === "from"
+          ? { _tag: "from", part: "text" }
+          : { _tag: "words", part: "text", pick: [{ has: "", means: "" }] };
 
-type Reads = Readonly<Record<string, AvalonEngineFeedRead>>;
+type Reads = Readonly<Record<string, AvalonMailRead>>;
 type Written = Pick<AvalonEngineFeedPlan, "currency" | "decimalMark" | "dateFormat">;
 
 /**
@@ -85,7 +91,10 @@ export function useAvalonMailPlan(input: {
   const [subject, setSubject] = useState(start?.subject ?? "");
   const [kind, setKind] = useState(start?.kind ?? input.kinds[0]?.kind ?? "");
   const [reads, setReads] = useState<Reads>(() =>
-    Object.fromEntries((start?.fields ?? []).map(({ field, read }) => [field, read])),
+    Object.fromEntries([
+      ...(start?.fields ?? []).map(({ field, read }) => [field, read] as const),
+      ...(start?.meant ?? []).map((field) => [field, { _tag: "meaning" }] as const),
+    ]),
   );
   const [written, setWritten] = useState<Written>({
     currency: start?.currency,
@@ -98,25 +107,29 @@ export function useAvalonMailPlan(input: {
     readonly result: AvalonEngineFeedTry;
   } | null>(null);
 
-  const plan: AvalonEngineFeedPlan = {
+  const planOf = (by: Reads): AvalonEngineFeedPlan => ({
     space: input.space,
     kind,
     address: address.trim(),
     ...(subject.trim() === "" ? {} : { subject: subject.trim() }),
-    fields: Object.entries(reads).flatMap(([field, one]) => {
+    fields: Object.entries(by).flatMap(([field, one]) => {
       const read = finished(one);
       return read === null ? [] : [{ field, read }];
     }),
+    // Sent even when none is, so the host knows this app would have kept them.
+    meant: Object.entries(by).flatMap(([field, one]) => (one._tag === "meaning" ? [field] : [])),
     ...(written.currency === undefined ? {} : { currency: written.currency }),
     ...(written.decimalMark === undefined ? {} : { decimalMark: written.decimalMark }),
     ...(written.dateFormat === undefined ? {} : { dateFormat: written.dateFormat }),
-  };
+  });
+  const plan = planOf(reads);
+  const readsAny = (one: AvalonEngineFeedPlan) => one.fields.length + (one.meant?.length ?? 0) > 0;
   const words = JSON.stringify(plan);
   const [first] = useState(words);
   const shown = tried?.kind === kind ? tried.result : null;
   const current = tried?.plan === words;
   const fields = shown?.fields ?? [];
-  const reading = plan.fields.length > 0;
+  const reading = readsAny(plan);
   const uses = (...kinds: ReadonlyArray<AvalonMailField["kind"]>) =>
     fields.some((field) => kinds.includes(field.kind) && reads[field.name] !== undefined);
 
@@ -134,7 +147,7 @@ export function useAvalonMailPlan(input: {
       setReads({});
     },
     reads,
-    read: (field: string, next: AvalonEngineFeedRead | null) =>
+    read: (field: string, next: AvalonMailRead | null) =>
       setReads((was) => {
         const { [field]: _old, ...rest } = was;
         return next === null ? rest : { ...rest, [field]: next };
@@ -154,14 +167,28 @@ export function useAvalonMailPlan(input: {
     gone:
       shown === null
         ? []
-        : plan.fields.filter(({ field }) => !fields.some((known) => known.name === field)),
+        : Object.keys(reads).filter((field) => !fields.some((known) => known.name === field)),
     reading,
     ready: current && shown !== null && reading && shown.problems.length === 0,
     /** Something was written that closing would lose. */
     typed: words !== first,
     look: async () => {
-      const result = await acts.tryOut(plan);
-      if (result !== null) setTried({ plan: words, kind, result });
+      let tries = plan;
+      let result = await acts.tryOut(tries);
+      if (result !== null && !readsAny(tries)) {
+        // Now that its fields are known, each starts by meaning and the mail is read once more.
+        const all: Reads = Object.fromEntries(
+          result.fields.filter(avalonFeedMeans).map(({ name }) => [name, { _tag: "meaning" }]),
+        );
+        const next = planOf(all);
+        if (shown === null && readsAny(next)) {
+          setReads(all);
+          const read = await acts.tryOut(next);
+          // Without an answer its fields are still there, and the plan still has to be tried.
+          if (read !== null) [tries, result] = [next, read];
+        }
+      }
+      if (result !== null) setTried({ plan: JSON.stringify(tries), kind, result });
       return result !== null;
     },
     keep: async (on: boolean) => {

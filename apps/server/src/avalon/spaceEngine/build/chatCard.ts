@@ -21,7 +21,7 @@ import { turnChat } from "../../lead/Audience.ts";
 import { AvalonLevelGate } from "../../lead/LevelGate.ts";
 import { ownerLevel } from "../../people/AvalonAccess.ts";
 import { shortHash } from "../../shortHash.ts";
-import { sealPlans, type SpaceActFile } from "../../widgets/cardPlans.ts";
+import { type CardPlan, sealPlans, type SpaceActFile } from "../../widgets/cardPlans.ts";
 import type { Lead } from "../../work/leadWork.ts";
 import { choiceCardState } from "../../widgets/choiceCard.ts";
 import { isOwnChat } from "../service/ownAmounts.ts";
@@ -32,6 +32,8 @@ import { SpaceBuildHost, type Redraw } from "./build.ts";
 import { cardText } from "./can.ts";
 import type { ManageChange, Proposed } from "./govern.ts";
 import { listed } from "./words.ts";
+
+const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 /** Publish cards of one draft nobody has answered yet: a new ask replaces them. */
 const unanswered = Effect.fn("SpacePublishCard.unanswered")(function* (
@@ -121,7 +123,7 @@ export const postManageCard = Effect.fn("SpaceManageCard.post")(function* (
   lead: Lead,
   orgId: AvalonOrgId,
   space: string,
-  change: ManageChange,
+  change: Extract<CardPlan, { readonly kind: "space_manage" }>["change"],
   shown: Proposed,
 ) {
   const chat = yield* turnChat(lead);
@@ -143,7 +145,12 @@ export const postManageCard = Effect.fn("SpaceManageCard.post")(function* (
           { label: beside.yes, change: giving([...also, ...beside.roles]) },
           { label: beside.only, change: giving(also) },
         ];
-  const which = "person" in change ? `${change.role}:${change.person}` : "";
+  const which =
+    "person" in change
+      ? `${change.role}:${change.person}`
+      : "plan" in change
+        ? shortHash(toJson(change), 12)
+        : "";
   yield* gate.ask(
     { ...lead, wakeupId: AvalonWakeupId.make(lead.wakeupId) },
     {
@@ -381,8 +388,6 @@ export const publishFromCard = Effect.fn("SpacePublishCard.publish")(function* (
     }),
   );
 });
-
-const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 /**
  * Puts a `space_act` card in the chat, sealed to the exact commands, records and Space versions.

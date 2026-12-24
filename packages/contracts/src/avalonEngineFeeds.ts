@@ -57,11 +57,19 @@ export const AvalonEngineFeedPlan = Schema.Struct({
   fields: Schema.Array(Schema.Struct({ field: Name, read: AvalonEngineFeedRead })).check(
     Schema.isMaxLength(60),
   ),
+  /**
+   * Fields read by what the mail means. Apart from `fields`, so an app from before this still reads
+   * the plan. That app sends none back, which tells the host not to take its save over these.
+   */
+  meant: Schema.optional(Schema.Array(Name).check(Schema.isMaxLength(60))),
   currency: Schema.optional(AvalonCurrency),
   decimalMark: Schema.optional(Schema.Literals([".", ","])),
   dateFormat: Schema.optional(AvalonImportDateFormat),
 });
 export type AvalonEngineFeedPlan = typeof AvalonEngineFeedPlan.Type;
+/** What is read by meaning unless someone says otherwise. A step or a currency is a person's to pick. */
+export const avalonFeedMeans = ({ kind }: Pick<AvalonEngineTransferField, "kind">) =>
+  kind !== "stage" && kind !== "currency";
 
 export const AvalonEngineFeedState = Schema.Literals(["proposed", "on", "paused", "removed"]);
 export type AvalonEngineFeedState = typeof AvalonEngineFeedState.Type;

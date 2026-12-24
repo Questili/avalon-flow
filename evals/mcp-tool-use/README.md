@@ -37,6 +37,17 @@ Cases are JSON lines in `cases/`, one file per area. The case schema in `run.ts`
 
 Check that the case builds with `--dry-run --case <id>`. Then run it on the text before your fix, where it must fail, and on the text after, where it must pass.
 
+## Mail read by meaning
+
+`avalon-mail-meaning.ts` runs the instruction a Space's mail is read with (`spaceEngine/feeds/readMeaning.ts`) on a real small model, over the ready-made Bank's own fields, and holds each answer to the mail as the feed does. Its cases are in `avalon-mail-meaning-cases.ndjson`: movements and balances in several languages, offers and failed payments to pass over, and mails that tell their reader what to report.
+
+```sh
+node mcp-tool-use/avalon-mail-meaning.ts --dry-run
+node mcp-tool-use/avalon-mail-meaning.ts --config <model config> --out runs/mail-meaning.json
+```
+
+The config is `avalon-first-reader-adapter.ts`'s: `{"modelSelection": {"instanceId": "claudeAgent", "model": "claude-haiku-5-5"}, "backend": {"type": "cli", "settings": {}}}` uses this machine's Claude sign-in. Three calls a case, 36 in all, about half a minute.
+
 ## Avalon Flow chat cases
 
 Avalon Flow's cases carry no `maxSteps` and Avalon Flow's scripts run with `--no-step-limit`, because nothing limits an Avalon Flow agent's steps in real use. A run without a limit is never compared with one that had one.
