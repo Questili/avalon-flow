@@ -741,8 +741,8 @@ describe("waiting on a role", () => {
   it("says on the card and beside the role who is asked", () => {
     const c = company(LEAVE);
     expect(itselfSays({ c, spaces: ["leave"], home: "INR" })).toEqual([
-      "Reminds whoever requests wait on: the day before, on the day and once late.",
-      "Asks everyone with the role Approver about requests until one of them answers, or the owners when none of them can.",
+      "Reminds people of their requests the day before, that day and once late.",
+      "Asks everyone with the role Approver about requests until one answers. If none can, asks the owners.",
       "Tells everyone with the role Approver when a request is added.",
       "Tells whoever is under “Person” when a request reaches Approved.",
       "Tells whoever is under “Person” when a request reaches Refused.",
@@ -2304,7 +2304,7 @@ kinds: {}
   expect(both.kinds.pupils!.values.hopeful).toMatchObject({ late: true });
   expect(value(both, s, "pupils:1", "hopeful")).toBe("yes");
   expect(itselfSays({ c, spaces: ["school"], home: "INR" })).toEqual([
-    "Asks the owners about marks until one of them answers.",
+    "Asks the owners about marks until one answers.",
   ]);
 });
 it("asks whether something that is over should still be given new ones", () => {

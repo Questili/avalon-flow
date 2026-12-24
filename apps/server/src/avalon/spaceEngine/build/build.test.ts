@@ -1146,11 +1146,11 @@ ${viewer}`;
       naming: { home: "INR" },
     });
   const good = hiring(sees("[name, stage]"));
-  const cant = "Can't see pay offered, interview notes, why turned down and notes on candidates.";
+  const cant = "Can't see pay offered, interview notes, why turned down and notes.";
   assert.deepStrictEqual(said(hiring(""), good).brief, [`Dev will see all candidates. ${cant}`]);
   // One that forgot to hide the notes reads differently.
   assert.deepStrictEqual(said(hiring(""), hiring(sees("[name, stage, notes]"))).brief, [
-    "Dev will see all candidates. Can't see pay offered, interview notes and why turned down on candidates.",
+    "Dev will see all candidates. Can't see pay offered, interview notes and why turned down.",
   ]);
   assert.deepStrictEqual(said(good, hiring(sees("all"))).lines, [
     "Dev will see pay offered, interview notes, why turned down and notes on candidates.",
@@ -1178,7 +1178,7 @@ ${viewer}`;
   );
   assert.strictEqual(
     given(),
-    "Zoya will see all candidates. Can't see interview notes, why turned down and notes on candidates.",
+    "Zoya will see all candidates. Can't see interview notes, why turned down and notes.",
   );
   assert.deepStrictEqual(said(hiring(sees("all")), good).lines, [
     "Dev will no longer see pay offered, interview notes, why turned down and notes on candidates.",
@@ -1193,11 +1193,11 @@ ${viewer}`;
   const long =
     more + "      agency: {type: text}\n      fee: {type: money}\n      visa: {type: text}\n";
   assert.deepStrictEqual(said(hiring("", long), hiring(sees(five), long)).brief, [
-    "Dev will see all candidates. Can't see all amounts, interview notes, notes, agency and visa on candidates.",
+    "Dev will see all candidates. Can't see all amounts, interview notes, notes, agency and visa.",
   ]);
   const six = `${long}      school: {type: text}\n      city: {type: text}\n`;
   assert.deepStrictEqual(said(hiring("", six), hiring(sees(five), six)).brief, [
-    "Dev will see all candidates. Can't see all amounts, interview notes, notes, agency and 3 other details on candidates.",
+    "Dev will see all candidates. Can't see all amounts, interview notes, notes, agency and 3 other details.",
     "Look at it first for the rest.",
   ]);
 });
@@ -1359,7 +1359,7 @@ roles:
     "Zoya will no longer see stage on some orders.",
   ]);
   assert.deepStrictEqual(said('"holder = me"', "all", ...both), [
-    "Everyone but Zoya will see all orders and can edit and use “shut” on other orders. Can't see spent on orders.",
+    "Everyone but Zoya will see all orders and can edit and use “shut” on other orders. Can't see spent.",
     "Zoya will see place on other orders and can edit other orders.",
   ]);
   // Nobody has the role that changes, or nobody has any.
@@ -3378,10 +3378,10 @@ it.effect("the publish card says who can open it, what it does by itself and wha
     assert.isTrue(asked.card.isNew);
     assert.deepStrictEqual(asked.card.lines, ["Only owners can open it until you share it."]);
     assert.deepStrictEqual(asked.card.itself, [
-      "Reminds whoever loans wait on: the day before, on the day and once late.",
+      "Reminds people of their loans the day before, that day and once late.",
       "Asks Chief when a loan is 3 days late: “Draft a reminder.”",
       "Tells you, whoever is under “Holder” and everyone with the role Team when a loan is added.",
-      "Anything an agent would change or send waits for your tap.",
+      "An agent changes or sends nothing without your tap.",
     ]);
     assert.deepStrictEqual(asked.card.connects, [{ need: "mail", label: "mail", ready: false }]);
     // Connected meanwhile: the same card says so, without being asked for again.
@@ -3397,7 +3397,7 @@ it.effect("the publish card says who can open it, what it does by itself and wha
     assert.deepStrictEqual(next.card.lines, [
       "Now asks Chief when a loan is 5 days late: “Draft a reminder.”",
       "Stops: Tells you, whoever is under “Holder” and everyone with the role Team when a loan is added.",
-      "What it does by itself acts as Ana now. After this it acts as whoever publishes it.",
+      "It now acts by itself as Ana. After this, as whoever publishes it.",
     ]);
     assert.isEmpty(next.card.itself);
     assert.isEmpty(next.card.connects);
