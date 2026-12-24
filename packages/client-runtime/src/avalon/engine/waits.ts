@@ -155,7 +155,7 @@ export function avalonAskedRecord(item: AvalonEngineWaitItem | undefined, now: D
   return { space, recordId, title, detail: [due, item.say].filter(Boolean).join(" · ") };
 }
 
-/** News of a record an open question is about goes on the question's row, and leaves the rest. */
+/** News of a record an open question is about goes on the question's row until read, and leaves the rest. */
 export function avalonAskedNews(
   asked: AvalonOpenSpaceWaitsSummary["asked"],
   told: ReadonlyArray<AvalonBellItem>,
@@ -166,7 +166,7 @@ export function avalonAskedNews(
   return {
     asked: new Map(
       [...asked].map(([waitingId, wait]) => {
-        const said = told.find((item) => isOf(item, wait.recordId))?.said;
+        const said = told.find((item) => item.unread && isOf(item, wait.recordId))?.said;
         return [waitingId, said === undefined ? wait : { ...wait, say: said }];
       }),
     ),
