@@ -2987,6 +2987,75 @@ describe("WakeupRunner", () => {
         }).pipe(Effect.provide(harness({ failed: true }).pipe(Layer.provide(bridge))));
       }).pipe(provideDeterministicTestRuntime),
   );
+  it.effect.each([
+    { how: "stopped", status: "interrupted", state: "done", troubles: 0 },
+    // The host shuts down, as for a restart, before the stopped run has settled.
+    { how: "stopped, then shut down", status: "interrupted", state: "done", troubles: 0 },
+    { how: "failed", status: "failed", state: "failed", troubles: 1 },
+  ] as const)(
+    "Stop all agents after a turn acted is a person's stop, not trouble to try again ($how)",
+    ({ how, status, state, troubles }) =>
+      Effect.gen(function* () {
+        const hold = yield* Deferred.make<void>();
+        yield* Effect.gen(function* () {
+          yield* privateRequest("asked");
+          const sql = yield* SqlClient.SqlClient;
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          const running = yield* threads.streamDomainEvents.pipe(
+            Stream.filter(
+              (event) =>
+                event.type === "provider-turn.updated" && event.payload.status === "running",
+            ),
+            Stream.take(1),
+            Stream.runDrain,
+            Effect.forkScoped,
+          );
+          const fiber = yield* run();
+          yield* Fiber.join(running);
+          yield* sql`INSERT INTO avalon_operations (org_id, op_id, at, operation, mark, actor_kind, via, status)
+            SELECT org_id, 'op', 0, 'mcp:c/book', 'change', 'agent', 'turn:' || wakeup_id, 'ok'
+            FROM avalon_wakeups`;
+          yield* sql`INSERT INTO avalon_org_state (org_id, paused, paused_at, paused_by)
+            VALUES (${orgId}, 1, 1000, 'owner')`;
+          if (how === "failed") yield* Deferred.succeed(hold, undefined);
+          else {
+            const [wake] = yield* sql<{
+              threadId: ThreadId;
+            }>`SELECT thread_id AS "threadId" FROM avalon_wakeups`;
+            const { thread, runs } = yield* threads.getThreadProjection(wake!.threadId);
+            yield* threads.interruptThread({
+              projectId: thread.projectId,
+              threadId: thread.id,
+              runId: runs[0]!.id,
+              commandId: CommandId.make("stop-all"),
+            });
+            if (how === "stopped") yield* (yield* EffectWorker.OrchestrationEffectWorkerV2).drain();
+            else yield* Fiber.interrupt(fiber);
+          }
+          if (how !== "stopped, then shut down") yield* Fiber.join(fiber);
+          assert.deepStrictEqual(yield* sql`SELECT status FROM avalon_wakeups`, [{ status }]);
+          assert.deepStrictEqual(yield* sql`SELECT state FROM avalon_events`, [{ state }]);
+          assert.lengthOf(yield* sql`SELECT 1 FROM avalon_troubles`, troubles);
+          assert.deepStrictEqual(
+            yield* sql`SELECT body FROM avalon_messages WHERE chat_id = 'direct'
+              AND author_kind = 'system' AND body LIKE '%partway%'`,
+            [{ body: "Lead stopped partway. Send a message to have it carry on." }],
+          );
+        }).pipe(
+          Effect.provide(
+            harnessWith(
+              how === "failed"
+                ? { holdRunning: hold, failed: true }
+                : {
+                    untilInterrupted: true,
+                    ...(how === "stopped" ? {} : { holdInterrupt: hold }),
+                  },
+              ReplyBridge.layer.pipe(Layer.provideMerge(hostCare)),
+            ),
+          ),
+        );
+      }).pipe(provideDeterministicTestRuntime),
+  );
   it.effect.each(["killed", "shut down"] as const)(
     "a host %s after a turn acted never runs it again, and its chat hears once",
     (how) =>

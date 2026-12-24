@@ -7,8 +7,10 @@ import {
 import {
   avalonHostLink,
   avalonHostIdToSave,
+  avalonHostOnPage,
   makeAvalonHostAtoms,
   type AvalonHost,
+  type AvalonPageHost,
   type AvalonRouteHost,
 } from "@t3tools/client-runtime/avalon/avalonHost";
 import type { AvalonInboxState } from "@t3tools/client-runtime/avalon/avalonInboxModel";
@@ -24,6 +26,7 @@ import {
   type AvalonOrgId,
   type AvalonOrgsListResult,
 } from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import { Atom, type AsyncResult } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";
@@ -67,7 +70,7 @@ const avalonHostAtAtom = avalonHostAtoms.hostAtAtom;
 /** A named environment as an Avalon host, for screens that let the person pick among several. */
 export const avalonRouteHostAtom = avalonHostAtAtom;
 
-export const avalonHostAtom: Atom.Atom<AvalonHost> = Atom.make((get): AvalonHost => {
+const avalonUsualHostAtom: Atom.Atom<AvalonHost> = Atom.make((get): AvalonHost => {
   const host = get(avalonHostAtoms.hostAtom);
   const toSave = avalonHostIdToSave(host);
   if (toSave !== null && toSave !== savedHost.id) {
@@ -80,6 +83,35 @@ export const avalonHostAtom: Atom.Atom<AvalonHost> = Atom.make((get): AvalonHost
   }
   return host;
 }).pipe(Atom.withLabel("avalon:host:saved"));
+
+/** What the Avalon page last open says of its host; it holds behind the app's own Settings. */
+export const avalonPageHostAtom = Atom.make<AvalonPageHost>({ named: null, covered: false }).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("avalon:host:page"),
+);
+
+export function avalonPageHostIn(pathname: string, searchStr: string): AvalonPageHost {
+  const id = /^\/avalon\/([^/]+)\/[^/]+\/[^/]/.exec(pathname)?.[1];
+  const search = new URLSearchParams(searchStr);
+  return {
+    named: id === undefined ? null : EnvironmentId.make(decodeURIComponent(id)),
+    covered: search.has("settings") || search.has("agent"),
+  };
+}
+
+/** The host the whole screen belongs to (`avalonHostOnPage`); being on a page never saves it. */
+export const avalonHostAtom: Atom.Atom<AvalonHost> = Atom.make((get): AvalonHost => {
+  const usual = get(avalonUsualHostAtom);
+  return avalonHostOnPage({
+    usual,
+    page: get(avalonPageHostAtom),
+    at: (environmentId) => get(avalonHostAtAtom(environmentId)),
+    ...Option.match(get.self<AvalonHost>(), {
+      onNone: () => ({}),
+      onSome: (previous) => ({ previous }),
+    }),
+  });
+}).pipe(Atom.withLabel("avalon:host:on-page"));
 
 /** Whether the host a route names is reachable right now, asked at the moment of a change. */
 export function avalonHostConnected(environmentId: EnvironmentId): boolean {
@@ -113,7 +145,7 @@ export function avalonHostKeptTarget(host: AvalonHost) {
   return me === undefined ? null : { environmentId: host.environmentId, orgId: me.orgId };
 }
 
-/** The connected environment that hosts Avalon. `none` on plain T3 servers and with Avalon off. */
+/** The host of the company on screen. `none` on plain T3 servers and with Avalon off. */
 export function useAvalonHost(): AvalonHost {
   return useAtomValue(avalonHostAtom);
 }

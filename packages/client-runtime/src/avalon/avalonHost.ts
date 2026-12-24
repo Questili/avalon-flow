@@ -260,6 +260,40 @@ export function resolveAvalonHostAt(input: {
   return { _tag: "host", environmentId: candidate.environmentId, connected: true, probe };
 }
 
+/** What the page on screen says of its host. */
+export interface AvalonPageHost {
+  /** The host its address names; null on Home, which is the usual host's or its stand-in's. */
+  readonly named: EnvironmentId | null;
+  /** Settings or an agent's page is open over it, perhaps with something typed. */
+  readonly covered: boolean;
+}
+
+/**
+ * The one host a whole screen belongs to, so the menu and Search never act in another company than
+ * the page: the one its address names, whichever is the usual one now. What is open over Home
+ * keeps the host it was opened for (`previous`). A host with nothing to show leaves the usual one.
+ */
+export function avalonHostOnPage(input: {
+  readonly usual: AvalonHost;
+  readonly page: AvalonPageHost;
+  readonly at: (environmentId: EnvironmentId) => AvalonRouteHost;
+  readonly previous?: AvalonHost;
+}): AvalonHost {
+  const { usual, page, previous } = input;
+  const held =
+    page.covered && previous?._tag === "host" && previous.probe._tag === "ready"
+      ? previous.environmentId
+      : null;
+  const id = page.named ?? held;
+  // As the usual host it also says whom it stands in for.
+  if (id === null || (usual._tag === "host" && usual.environmentId === id)) return usual;
+  const host = input.at(id);
+  if (host._tag === "searching") return host;
+  if (host._tag !== "host") return usual;
+  const waiting = host.probe._tag === "pending" && avalonHostLink(host) !== "offline";
+  return host.probe._tag === "ready" || waiting ? host : usual;
+}
+
 const connectingOf = (candidate: AvalonHostCandidate) =>
   candidate.down === true ? {} : { connecting: true as const };
 
