@@ -496,9 +496,15 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       const made = yield* act("rhea", [
         { do: "add", kind: "invoices", as: "bill", with: { what: "Site", client, typed_total } },
         { do: "move", id: "$bill", by: "issue", with: { issued: TODAY } },
+        { do: "add", kind: "invoices", as: "draft", with: { what: "Site", client, typed_total } },
       ]);
       const bill = idOf(made, "bill");
       const { about } = yield* page("rhea", "invoices", bill);
+      // Its rules take no money on a draft, whatever is filled in; a credit note may be prepared.
+      const draft = yield* page("rhea", "invoices", idOf(made, "draft"));
+      const adds = draft.about!.can.flatMap((one) => (one.id === "add" ? [one.kind] : []));
+      assert.notInclude(adds, "payments");
+      assert.include(adds, "credit_notes");
       const pay = about?.can.find((one) => one.kind === "payments");
       const offered = (name: string) => pay?.asks.find((one) => one.name === name)?.start;
       assert.deepEqual(offered("amount"), { _tag: "money", amounts: [typed_total] });
