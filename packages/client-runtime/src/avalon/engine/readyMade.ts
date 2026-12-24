@@ -12,7 +12,8 @@ export const AVALON_READY_MADE_COPY = {
   archived: msg({ context: "state of a Space put away" })`Archived`,
   notAdded: (name: string) => msg`${{ name }} couldn't be added.`,
   comesWith: (names: string) => msg`Comes with ${{ names }}.`,
-  ownersAdd: msg("No Spaces yet. An owner can add one."),
+  /** True as well where the company has some, none of them open to this person. */
+  ownersAdd: msg("You have no Spaces yet. An owner can open one to you."),
 } as const;
 
 /**

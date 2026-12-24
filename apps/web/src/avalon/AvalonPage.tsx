@@ -292,9 +292,12 @@ function AvalonCompanyLanding(props: AvalonWorkTarget) {
               />
             </AvalonLazy>
           ) : none ? (
-            <p className="px-1 text-sm text-muted-foreground">
-              {m(AVALON_READY_MADE_COPY.ownersAdd)}
-            </p>
+            <div className="flex flex-col gap-4">
+              <p className="px-1 text-sm text-muted-foreground">
+                {m(AVALON_READY_MADE_COPY.ownersAdd)}
+              </p>
+              <AvalonTeammateFirstStep {...props} />
+            </div>
           ) : null
         }
       />

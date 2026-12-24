@@ -43,7 +43,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { AvalonMemoryEntry } from "./AvalonMemoryScreen";
 import { AvalonTeammateFirstStep } from "./AvalonTeammateFirstStep";
-import { AvalonSpaceAskSender } from "./components/AvalonReadyMadeSpaces";
+import { AvalonNoSpaces, AvalonSpaceAskSender } from "./components/AvalonReadyMadeSpaces";
 import { useEngineMayStart } from "./engine/useEngineBuild";
 import { AvalonTeamEntry } from "./AvalonTeamScreen";
 import { AvalonConnectAi } from "./components/AvalonIntro";
@@ -262,7 +262,12 @@ function AvalonChatsForHost({
         }}
         memory={
           <>
-            {newLeadAt === null ? null : <AvalonSpaceAskSender target={newLeadAt} />}
+            {newLeadAt === null ? null : (
+              <>
+                <AvalonSpaceAskSender target={newLeadAt} />
+                <AvalonNoSpaces target={newLeadAt} />
+              </>
+            )}
             {state._tag === "ready" && orgId !== null && myPersonId !== null ? (
               <AvalonJoinedName
                 environmentId={state.environmentId}

@@ -14,7 +14,7 @@ export type AvalonPhoneSpaceTab = `engine:${string}`;
 
 /**
  * Every tab the phone dock can hold: Chats, Files, and the person's chosen Spaces. `start` comes
- * first, and only, while the company has no Space.
+ * first, and only for an owner whose company has no Space.
  */
 export type AvalonPhoneDockTab = "start" | "chats" | "files" | AvalonPhoneSpaceTab;
 
@@ -74,7 +74,7 @@ export function avalonPhoneDockLayout<Card extends AvalonPhoneSpaceCard>(input: 
   readonly chosen: readonly string[] | null;
   /** The default order of Spaces, from `avalonBarOrder`. */
   readonly start: readonly string[];
-  /** The host has said there is no Space yet. */
+  /** The host has said there is no Space yet, to an owner who may add one. */
   readonly none?: boolean;
 }): AvalonPhoneDockLayout<Card> {
   const cards = new Map<string, Card>();

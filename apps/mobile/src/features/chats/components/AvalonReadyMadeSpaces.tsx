@@ -35,7 +35,7 @@ import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { engineIcon } from "../engine/engineIcon";
 import { useAvalonEngineOwner } from "../engine/govern/useAvalonEngineGovern";
-import { avalonEngineShownAtom } from "../engine/useAvalonEngine";
+import { avalonEngineShownAtom, useAvalonEngineSpaces } from "../engine/useAvalonEngine";
 import {
   useAvalonEngineStarterAdd,
   useAvalonEngineStarters,
@@ -245,19 +245,12 @@ function SomethingElse({ target }: { readonly target: AvalonWorkTarget }) {
   );
 }
 
-/** A company's Home until it keeps something here. */
+/** An owner's Home until the company keeps something here. */
 export function AvalonStart({ target }: { readonly target: AvalonWorkTarget }) {
   const m = useMessages();
-  const owner = useAvalonEngineOwner(target.environmentId);
   useAvalonSpaceAskSends(target, useEngineTellChief(target), m);
   // The first agent is made here too, without leaving for its chat: nobody asked for it.
   const first = useAvalonFirstAgent(target, true);
-  if (!owner)
-    return (
-      <Text textRole="body" className="px-2 text-foreground-muted">
-        {m(COPY.ownersAdd)}
-      </Text>
-    );
   return (
     <>
       {first?._tag === "failed" ? <Notice tone="danger" message={first.problem} /> : null}
@@ -270,4 +263,17 @@ export function AvalonStart({ target }: { readonly target: AvalonWorkTarget }) {
 export function AvalonSpaceAskSender({ target }: { readonly target: AvalonWorkTarget }) {
   useAvalonSpaceAskSends(target, useEngineTellChief(target), useMessages());
   return null;
+}
+
+/** Over Chats, for someone with no Space who can't add one. */
+export function AvalonNoSpaces({ target }: { readonly target: AvalonWorkTarget }) {
+  const m = useMessages();
+  const owner = useAvalonEngineOwner(target.environmentId);
+  const read = useAvalonEngineSpaces(target);
+  if (owner || read._tag !== "ready" || read.value.spaces.length > 0) return null;
+  return (
+    <Text textRole="body" className="px-6 py-2 text-foreground-muted">
+      {m(COPY.ownersAdd)}
+    </Text>
+  );
 }
