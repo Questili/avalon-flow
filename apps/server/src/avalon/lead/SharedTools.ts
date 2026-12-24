@@ -405,7 +405,7 @@ const asksForRef = (args: unknown) =>
 export { secretAddressee };
 
 /** What woke this turn was paused, deleted, or is no longer its person's. */
-export const ENDED_REFUSAL =
+const ENDED_REFUSAL =
   "Nothing was done or saved: what started this turn has since been stopped. End it without a message.";
 
 /** Nothing is refused to the person: their files go in as records, or to an owner with the ask. */

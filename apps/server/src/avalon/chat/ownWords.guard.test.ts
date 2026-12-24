@@ -69,6 +69,8 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "avalon/reply/AvalonPresence.ts": [0, 1, 0, SHOWN],
   "avalon/reply/AvalonReplyBridge.ts": [3, 0, 0, SHOWN],
   "avalon/reply/replyLane.ts": [0, 2, 0, OWN_WORD],
+  // Whether a turn goes on once the automation that woke it was stopped: it does if someone wrote too.
+  "avalon/scheduled/personalTools.ts": [0, 1, 0, WAKES],
   "avalon/scheduled/rows.ts": [0, 2, 0, SHOWN],
   "avalon/shell/setUp.ts": [2, 0, 0, SHOWN],
   // The one-time move reads the old entries as the app did.
