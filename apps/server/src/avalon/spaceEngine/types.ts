@@ -306,6 +306,8 @@ export type RolesGiven = {
   /** All given here from now on, or how that follows from what was. */
   readonly roles: ReadonlyArray<string> | ((had: ReadonlyArray<string>) => ReadonlyArray<string>);
   readonly by: string;
+  /** Only while whoever gives it is an owner, looked at in the same transaction. */
+  readonly asOwner?: true;
   /** Only while this version is live, looked at in the same transaction. */
   readonly version?: number;
 };

@@ -827,12 +827,18 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     const now = yield* options.personNow?.(org, who.id) ?? Effect.undefined;
     if (now === undefined) return who;
     if (!now.here) return undefined;
-    if (who.owner && now.owner) return who;
+    if (now.owner) return who;
     const held = yield* provide(rolesOf(org, who.id, c));
     if (who.owner) return { id: who.id, owner: false, roles: held };
     const roles = who.roles.filter((role) => held.includes(role));
     return roles.length === who.roles.length ? who : { ...who, roles };
   });
+  /** Whether this is an owner now, or the app itself: only they change what a Space is. */
+  const stillOwner = (org: string, id: string) =>
+    Effect.map(
+      options.personNow?.(org, id) ?? Effect.undefined,
+      (now) => now === undefined || (now.here && now.owner),
+    );
   // `withTransaction` takes the write lock before anything is read, so nothing moves underneath.
   const act: SpaceStore["act"] = (org, asker, ask) =>
     // A try saves nothing, so it keeps nobody else from writing.
@@ -1305,6 +1311,8 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       .withTransaction(
         Effect.gen(function* () {
           const no = (say: string) => ({ ok: false as const, say });
+          if (!(yield* stillOwner(org, ask.by)))
+            return no("Only an owner can change Spaces, so nothing was published.");
           const live = yield* liveOf(org);
           if (live.definition !== ask.over)
             return no("Something else was published first. Check this again.");
@@ -1382,6 +1390,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
   const pause: SpaceStore["pause"] = (org, space, paused, by) =>
     sql.withTransaction(
       Effect.gen(function* () {
+        if (!(yield* stillOwner(org, by))) return;
         const moved = yield* sql`UPDATE avalon_engine_spaces SET paused = ${paused ? 1 : 0}
           WHERE org_id = ${org} AND space = ${space} AND paused <> ${paused ? 1 : 0}
           RETURNING space`;
@@ -1393,8 +1402,9 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
 
   const setOne = Effect.fn("SpaceStore.setRoles")(function* (
     org: string,
-    { space, person: to, roles: wanted, by, version }: RolesGiven,
+    { space, person: to, roles: wanted, by, version, asOwner }: RolesGiven,
   ) {
+    if (asOwner && !(yield* stillOwner(org, by))) return false;
     const at = yield* Clock.currentTimeMillis;
     const live = yield* liveOf(org);
     const person = to ?? EVERYONE;

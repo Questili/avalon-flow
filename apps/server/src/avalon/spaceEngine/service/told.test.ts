@@ -37,6 +37,21 @@ const DESK = {
         },
         done: "stage = 'finished'",
       },
+      calls: {
+        title: "name",
+        fields: { name: { type: "text", need: true }, plan: { type: "link", to: "plans" } },
+      },
+      plans: {
+        title: "name",
+        fields: {
+          name: { type: "text", need: true },
+          due: { type: "date", need: true },
+          every: { type: "number", places: 0, need: true },
+        },
+        values: { had: "count(calls)" },
+        done: "had > 0",
+        repeats: { on: "due", every: "every", when: "had > 0" },
+      },
       contracts: {
         title: "name",
         fields: {
@@ -51,7 +66,11 @@ const DESK = {
     },
     roles: {
       packer: { boxes: { see: "all", show: "all", do: ["add"] } },
-      crew: { visits: { see: "all", show: ["name", "stage"], do: ["finish", "reopen"] } },
+      crew: {
+        calls: { see: "all", show: "all", do: ["add"] },
+        plans: { see: "due <= today", show: ["name"] },
+        visits: { see: "all", show: ["name", "stage"], do: ["finish", "reopen"] },
+      },
     },
   }),
 };
@@ -142,10 +161,32 @@ it.effect("saves nothing for someone whose rights went while their import was wo
     yield* setAccess("co_owner");
     const lowered = Effect.andThen(setAccess(null), setRoles(["packer"]));
     assert.strictEqual(yield* saveOnce("packer", lowered), 1);
+    // Made an owner, which takes the roles they no longer need.
+    const raised = Effect.andThen(setRoles([]), setAccess("co_owner"));
+    assert.strictEqual(yield* saveOnce("raised", raised), 1);
+    yield* Effect.andThen(setAccess(null), setRoles(["packer"]));
     const left = sql`UPDATE avalon_people SET removed_at = '2026-12-22T01:00:00.000Z'
       WHERE person_id = 'dev'`;
     assert.strictEqual(yield* saveOnce("left", left), "You're no longer in this company.");
-    assert.strictEqual(yield* boxes(store), 2);
+    assert.strictEqual(yield* boxes(store), 3);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("only someone who is an owner at that moment publishes, pauses or gives roles", () =>
+  Effect.gen(function* () {
+    const store = yield* seed;
+    const { definition, sources } = yield* store.company(orgId);
+    const publish = (by: string) =>
+      store.publish(orgId, { sources, over: definition, checkId: "again", by });
+    assert.isFalse((yield* publish("dev")).ok);
+    yield* store.pause(orgId, "desk", true, "dev");
+    const roles = ["packer"];
+    const given = { space: "desk", person: "dev", roles, by: "dev", asOwner: true as const };
+    assert.isFalse(yield* store.setRoles(orgId, given));
+    const now = yield* store.company(orgId);
+    assert.deepStrictEqual([now.definition, now.paused.size], [definition, 0]);
+    assert.isTrue(yield* store.setRoles(orgId, { ...given, by: "rhea" }));
+    assert.isTrue((yield* publish("rhea")).ok);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -209,5 +250,25 @@ it.effect("tells nobody of a record they can't open that their step brought", ()
       changes: 1,
       stays: [],
     });
+
+    // A call brings its plan's next one, which comes later than its crew may look.
+    const transfer = yield* SpaceTransfer.SpaceTransfer;
+    yield* act("rhea", [
+      { do: "add", kind: "plans", with: { name: "Lumen", due: TODAY, every: 7 } },
+    ]);
+    const source = { _tag: "paste" as const, text: "Name,Plan\nRang,Lumen" };
+    const input = { orgId, space: "desk", kind: "calls", source };
+    const checked = yield* transfer.check(as("dev"), input);
+    const got = yield* transfer.apply(as("dev"), {
+      ...input,
+      mapping: checked.mapping,
+      fingerprint: checked.fingerprint,
+      requestId: "calls",
+    });
+    assert.strictEqual(got.added, 1);
+    // An owner takes all of it back, and the list of whoever brought it in says only their part.
+    assert.strictEqual((yield* transfer.undo(as("rhea"), { orgId, batch: got.batch })).removed, 2);
+    const { runs } = yield* transfer.runs(as("dev"), { orgId, space: "desk" });
+    assert.include(runs[0]!.undone, { removed: 1, left: 0 });
   }).pipe(Effect.provide(layer)),
 );

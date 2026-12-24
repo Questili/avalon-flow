@@ -3,7 +3,7 @@ import type { AvalonEngineViewFilter, AvalonEngineViewSort } from "@t3tools/cont
 import type { CompanyDetails } from "../companyDetails.ts";
 import { kindOfId } from "../engine.ts";
 import { ANY, type C, type T } from "../lang.ts";
-import { placesOf } from "../reader.ts";
+import { placesOf, whole } from "../reader.ts";
 import * as Sight from "../sight.ts";
 import {
   counted,
@@ -160,7 +160,7 @@ export function buildViewListSql(
           else if (lower === "false" || lower === "no" || lower === "0") plain.push("0");
         } else if (ty.t === "num" || (ty.t === "money" && !isBag(ty))) {
           const parsed = Number(value);
-          if (Number.isFinite(parsed)) plain.push(q.bind(Math.round(parsed * 10 ** placesOf(ty))));
+          if (Number.isFinite(parsed)) plain.push(q.bind(whole(parsed, placesOf(ty))));
         } else {
           plain.push(q.bind(value));
         }
@@ -201,11 +201,10 @@ export function buildViewListSql(
     if (filter.min !== undefined || filter.max !== undefined || filter.currency !== undefined) {
       if (ty.t !== "num" && ty.t !== "money") parts.push("0");
       else if (isBag(ty)) {
-        const scale = 10 ** placesOf(ty);
         const minBound =
-          filter.min === undefined ? undefined : q.bind(Math.round(filter.min * scale));
+          filter.min === undefined ? undefined : q.bind(whole(filter.min, placesOf(ty)));
         const maxBound =
-          filter.max === undefined ? undefined : q.bind(Math.round(filter.max * scale));
+          filter.max === undefined ? undefined : q.bind(whole(filter.max, placesOf(ty)));
         if (filter.currency !== undefined) {
           const cur = q.bind(filter.currency);
           const val = `(SELECT e.value FROM json_each(${text}) e WHERE e.key = ${cur})`;
@@ -226,11 +225,10 @@ export function buildViewListSql(
           );
         }
       } else {
-        const scale = 10 ** placesOf(ty);
         const minBound =
-          filter.min === undefined ? undefined : q.bind(Math.round(filter.min * scale));
+          filter.min === undefined ? undefined : q.bind(whole(filter.min, placesOf(ty)));
         const maxBound =
-          filter.max === undefined ? undefined : q.bind(Math.round(filter.max * scale));
+          filter.max === undefined ? undefined : q.bind(whole(filter.max, placesOf(ty)));
         if (filter.currency !== undefined && ty.t === "money") {
           if (ty.cur === "home") {
             if (filter.currency !== ask.homeCurrency) parts.push("0");

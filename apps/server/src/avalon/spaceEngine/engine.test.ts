@@ -40,7 +40,7 @@ import { LEAVE } from "./fixtures/leave.ts";
 import { parity, randomly } from "./parity.ts";
 import { heldIn, offeredIn, withAlso, withHeldRoles } from "./roles.ts";
 import { holding, recIn, withRec } from "./recList.ts";
-import { seer } from "./sight.ts";
+import { eyes, fieldFor, seer } from "./sight.ts";
 import { takesNotes } from "./takes.ts";
 import type { Cmd, Raw } from "./types.ts";
 import { yaml } from "./yaml.ts";
@@ -1746,6 +1746,65 @@ ${end === "role" ? `roles: { staff: { things: { see: "v${steps} < 5" } } }` : ""
       expect(said(grown(40, end))).toContain("works through too much");
       expect(company(grown(8, end)).kinds.things).toBeDefined();
     }
+  });
+  it("tells two values with one formula apart, whoever read the other first", () => {
+    const c = company(`space: twins
+name: Twins
+kinds:
+  jobs:
+    title: name
+    fields: { name: { type: text } }
+    values: { logged: added_at, opened: added_at }
+roles: { rep: { jobs: { see: all, show: [name, opened] } } }
+`);
+    const done = decide(c, empty(c, "2026-12-22"), owner, [
+      { do: "add", kind: "jobs", with: { name: "A" } },
+    ]);
+    if (!("ok" in done)) throw new Error("refused");
+    const [job] = done.wrote;
+    const rep = { id: "ana", owner: false, roles: [Object.keys(c.roles)[0]!] };
+    expect(fieldFor(eyes(c, done.state, owner), job!, "logged")).toBeTruthy();
+    expect(fieldFor(eyes(c, done.state, rep), job!, "opened")).toBeTruthy();
+  });
+  it("refuses what goes through a whole list for each record of a whole list", () => {
+    const ranked = (more: string, see = "all") => `space: ranked
+name: Ranked
+kinds:
+  deals:
+    title: name
+    fields: { name: { type: text }, score: { type: number }, starts: { type: date } }
+    values:
+      place: "1 + count(deals where score > this.score)"
+${more}
+roles: { rep: { deals: { see: "${see}", show: all } } }
+`;
+    const twice = "through a whole list again";
+    expect(said(ranked(`      worse: "sum(deals.place where score > this.score)"`))).toContain(
+      twice,
+    );
+    expect(said(ranked(`      worse: "count(deals where place > this.score)"`))).toContain(twice);
+    // Worked out once for all it goes through.
+    expect(
+      company(ranked(`      above: "count(deals where score > this.place)"`)).kinds.deals,
+    ).toBeDefined();
+    // Who may see each one is asked again as they are ranked.
+    expect(said(ranked("", "place < 4"))).toContain("so does deals.place");
+    expect(company(ranked("", "score < 4")).kinds.deals).toBeDefined();
+  });
+  it("refuses sums of sums of sums past what the database plans in time", () => {
+    const chain = (n: number) => `space: chain
+name: Chain
+kinds:
+${Array.from(
+  { length: n },
+  (_, i) => `  k${i}:
+    title: name
+    fields: { name: { type: text }, n: { type: number }${i + 1 < n ? `, up: { type: link, to: k${i + 1} }` : ""} }
+    values: { v: "${i === 0 ? "n" : `sum(k${i - 1}.v)`}" }`,
+).join("\n")}
+`;
+    expect(company(chain(9)).kinds.k8).toBeDefined();
+    expect(said(chain(10))).toContain("adds up something else");
   });
   it("reads a formula of divisions inside divisions once, and refuses values stacked too high", () => {
     const things = (values: string[]) => `space: grown

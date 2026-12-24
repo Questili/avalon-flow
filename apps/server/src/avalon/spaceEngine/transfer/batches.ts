@@ -290,7 +290,9 @@ const undoable = Effect.fn("SpaceTransfer.undoable")(function* (asker: SpaceAske
   const paused = isPausedFor(company, asker.who, batch.kind);
   if (paused !== undefined)
     return yield* invalid(`${paused} is paused, so this can't be undone right now.`);
-  const records = asker.who.owner ? batch.records : toldOf(batch.records);
+  const records: ReadonlyArray<AddedRecord> = asker.who.owner
+    ? batch.records
+    : toldOf(batch.records);
   return { batch: { ...batch, records }, kind };
 });
 
@@ -399,10 +401,13 @@ export const undoTransferBatch = Effect.fn("SpaceTransfer.undo")(function* (
       });
       if ("no" in took) return yield* invalid(took.no);
       const left = took.stayed.length + took.hidden;
+      // Whoever brought it in reads this too, so it counts only what they were told came in.
+      const theirs = new Set(toldOf(batch.records).map((one) => one.id));
+      const stays = took.stayed.filter((one) => theirs.has(one.id)).length + took.hidden;
       const undone: Undone = {
         by: asker.person.personId,
-        removed: batch.records.length - left,
-        left,
+        removed: theirs.size - stays,
+        left: stays,
       };
       const at = yield* Clock.currentTimeMillis;
       // One that took nothing more leaves what an earlier undo wrote down as it was.

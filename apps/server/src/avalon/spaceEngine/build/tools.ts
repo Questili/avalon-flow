@@ -843,6 +843,7 @@ export const draftSpace = Effect.fn("SpaceEngineTools.draftSpace")(function* (
     company.sources.find((one) => one.space === space);
   const known = new Set([
     ...(from === undefined ? [] : kindsNamed(from.body)),
+    ...(from !== undefined && "keepBoth" in from ? from.keepBoth : []),
     ...(input.keep ?? []),
   ]);
   const added = kindsNamed(body ?? patchBody(from?.body ?? "", input as BodyPatch).body).filter(

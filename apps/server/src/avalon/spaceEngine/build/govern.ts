@@ -362,6 +362,7 @@ export const makeSpaceGovern = (deps: Governing) => {
           ...(gave.size > 0 && version !== undefined ? { version } : {}),
           roles: (had) => [...had.filter((role) => !took.has(role)), ...gave],
           by: asker.personId,
+          asOwner: true,
         };
       }),
     );

@@ -3436,6 +3436,9 @@ it.effect("a home-made copy of a ready Space is stopped however it is sent", () 
     assert.isFalse(yield* isStopped({ space: "chores", set, keep: ["tasks"] }));
     const words = { "kinds.tasks.words": { one: "To-do", many: "To-dos" } };
     assert.isFalse(yield* isStopped({ space: "chores", set: words }));
+    const { body } = yield* build.draft(asker, "chores");
+    assert.isFalse(yield* isStopped({ space: "chores", body: `[${body}` }));
+    assert.isFalse(yield* isStopped({ space: "chores", body }));
   }).pipe(Effect.provide(layer)),
 );
 
@@ -3799,6 +3802,31 @@ it.effect("an agent brings in a register with one card, and one take-back remove
     const told = yield* callOn(on, "space_import", { undo: 1 });
     assert.include(told.json.card, planted);
     assert.isDefined(yield* outsideStamp(reader));
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a member who takes an import back learns nothing of what they can't open", () =>
+  Effect.gen(function* () {
+    const body = (name: string) =>
+      `space: ${name}\nname: ${name}\nkinds:\n  ${name}:\n    title: name\n    fields:\n      name: {type: text, need: true}\n`;
+    const roles = "roles:\n  packer:\n    boxes: {see: all, do: [add]}\n";
+    const { kept, on, tapOn, asRhea } = yield* importing([
+      { space: "boxes", version: 1, body: `${body("boxes")}${roles}` },
+      { space: "secrets", version: 1, body: body("secrets") },
+    ]);
+    yield* kept.setRoles(orgId, { space: "boxes", person: zoya, roles: ["packer"], by: rhea });
+    yield* kept.act(orgId, asRhea, {
+      requestId: "secret",
+      via: "rpc",
+      commands: [{ do: "add", kind: "secrets", with: { name: "Hidden" } }],
+    });
+    yield* askedBy(zoya);
+    yield* callOn(on, "space_import", { kind: "boxes", columns: ["name"], rows: [["A1"]] });
+    yield* tapOn(zoya);
+    for (const id of ["secrets:1", "secrets:2", "madeup:1"]) {
+      const { text } = yield* callOn(on, "space_import", { undo: 1, also: [id] });
+      assert.include(text, `isn't a record's id here`);
+    }
   }).pipe(Effect.provide(layer)),
 );
 

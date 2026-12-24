@@ -360,6 +360,9 @@ export const AvalonEnginePageInput = Schema.Struct({
 });
 export type AvalonEnginePageInput = typeof AvalonEnginePageInput.Type;
 
+/** Holds what the last row was sorted by, which may be the longest text a field keeps. */
+export const AvalonEngineListCursor = Schema.String.check(Schema.isMaxLength(300_000));
+
 export const AvalonEngineListInput = Schema.Struct({
   orgId: AvalonOrgId,
   space: Name,
@@ -371,7 +374,9 @@ export const AvalonEngineListInput = Schema.Struct({
     Schema.Array(
       Schema.Struct({
         name: Name,
-        is: Schema.optional(Schema.Array(Schema.NullOr(Schema.String))),
+        is: Schema.optional(
+          Schema.Array(Schema.NullOr(Schema.String)).check(Schema.isMaxLength(100)),
+        ),
         from: Schema.optional(AvalonDay),
         before: Schema.optional(AvalonDay),
       }),
@@ -379,7 +384,7 @@ export const AvalonEngineListInput = Schema.Struct({
   ),
   sort: Schema.optional(Schema.Struct({ name: Name, down: Schema.Boolean })),
   group: Schema.optional(Name),
-  cursor: Schema.optional(Schema.String.check(Schema.isMaxLength(400))),
+  cursor: Schema.optional(AvalonEngineListCursor),
 });
 export type AvalonEngineListInput = typeof AvalonEngineListInput.Type;
 

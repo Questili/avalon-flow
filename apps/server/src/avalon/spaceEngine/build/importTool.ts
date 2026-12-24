@@ -203,7 +203,9 @@ const runUndo = Effect.fn("SpaceEngineTools.importUndo")(function* (
     return yield* invalid(
       "This person has brought nothing in that is still here. What someone else did is under Import in its Space.",
     );
-  const odd = also.find((id) => !isIdHere(c, id));
+  // One they can't open is answered like one there never was.
+  const open = yield* asker.store.titles(asker.org, asker.who, also);
+  const odd = also.find((id) => !isIdHere(c, id) || !open.has(id));
   if (odd !== undefined) return yield* invalid(`"${odd}" isn't a record's id here.`);
   const { gone, changed, kept, hidden, ...from } = yield* previewUndo(asker, batches, also);
   // Whoever wrote the names of what stays may have been outside the company.

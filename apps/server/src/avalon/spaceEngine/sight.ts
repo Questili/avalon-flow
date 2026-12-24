@@ -11,6 +11,7 @@ import {
   type CList,
   type Node,
   type Read,
+  type Val,
 } from "./lang.ts";
 import { cx, find, run, type Cell, type Cx, type Rec, type State } from "./reader.ts";
 import type { Who } from "./types.ts";
@@ -298,10 +299,11 @@ const gives = (c: C, who: Asker, g: CGrant, kind: string, name: string) =>
 export const givers = (c: C, who: Asker, kind: string, name: string): ReadonlyArray<CGrant> =>
   grantsOf(c, who, kind).filter((g) => gives(c, who, g, kind, name));
 
-const valueNodes = new WeakMap<Node, Node>();
-const valueNode = (kind: string, name: string, n: Node): Node => {
-  let v = valueNodes.get(n);
-  if (!v) valueNodes.set(n, (v = { op: "value", kind, name, ty: n.ty }));
+/** By the value, since two of them may share one formula. */
+const valueNodes = new WeakMap<Val, Node>();
+const valueNode = (kind: string, value: Val): Node => {
+  let v = valueNodes.get(value);
+  if (!v) valueNodes.set(value, (v = { op: "value", kind, name: value.name, ty: value.node.ty }));
   return v;
 };
 /** One field or worked-out value of a record. Undefined when this person may not have it. */
@@ -311,7 +313,7 @@ export function fieldFor(e: Eyes, r: Rec, name: string): Cell | undefined {
   const v = k.values[name];
   if (!isListed(c, r.kind, name)) return undefined;
   if (!who.owner && !e.through(r).some((g) => gives(c, who, g, r.kind, name))) return undefined;
-  if (v) return run(e.shown, valueNode(k.name, name, v.node), r);
+  if (v) return run(e.shown, valueNode(k.name, v), r);
   const f = k.facts[name];
   if (f) return run(e.open, f, r);
   return name === "stage" && k.stages.length ? r.stage : (r.f[name] ?? null);

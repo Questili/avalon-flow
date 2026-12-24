@@ -5,7 +5,7 @@ import { AuthAvalonChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { AvalonTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { AvalonChatError, AvalonOrgId } from "./avalonChat.ts";
 import { AvalonDay } from "./avalonMoney.ts";
-import { AvalonEngineListBlock } from "./avalonEngine.ts";
+import { AvalonEngineListBlock, AvalonEngineListCursor } from "./avalonEngine.ts";
 
 const Name = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/));
 const BlockId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
@@ -90,7 +90,7 @@ export const AvalonEngineViewQueryInput = Schema.Struct({
   sort: Schema.optional(AvalonEngineViewSort),
   /** Absent uses the list default; null forces ungrouped; a field name groups by that field. */
   group: Schema.optional(Schema.NullOr(Name)),
-  cursor: Schema.optional(Schema.String.check(Schema.isMaxLength(400))),
+  cursor: Schema.optional(AvalonEngineListCursor),
   size: Schema.optional(
     Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(200)),
   ),
