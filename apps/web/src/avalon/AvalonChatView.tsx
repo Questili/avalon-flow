@@ -1,6 +1,6 @@
 import { AVALON_PEOPLE_CHAT } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
 import { avalonAwayLine } from "@t3tools/client-runtime/avalon/avalonAway";
-import { AvalonComposerNotice } from "./AvalonComposerNotice";
+import { AvalonComposerNotice, AvalonMentionUnclear } from "./AvalonComposerNotice";
 import { AvalonPausedLine } from "./AvalonPausedLine";
 import { AVALON_PAUSED_CHAT } from "@t3tools/client-runtime/avalon/avalonPausedChat";
 import { openAvalonProfile } from "./avalonProfileState";
@@ -165,6 +165,10 @@ import {
   avalonSystemLineText,
   type AvalonMentionTarget,
 } from "@t3tools/client-runtime/avalon/avalonGroups";
+import {
+  avalonMentionUnclear,
+  type AvalonMentionName,
+} from "@t3tools/client-runtime/avalon/avalonMentions";
 import { avalonInboxWorkingChats } from "@t3tools/client-runtime/avalon/avalonChatQuiet";
 import { avalonAskInPlace } from "@t3tools/client-runtime/avalon/avalonAskBlocks";
 import {
@@ -1441,6 +1445,8 @@ function AvalonChatFeed(props: {
               startsTyping={!covered && props.landOn === null}
               onSend={sendMessage}
               mentionable={session.mentionable}
+              mentionNames={session.mentionNames}
+              viewerMemberId={viewerMemberId}
               onlyWhenNamed={props.onlyWhenNamed}
               typing={{
                 environmentId,
@@ -1677,6 +1683,9 @@ function AvalonComposer(props: {
   readonly pendingRefKey: string;
   /** Who the message can name, offered on `@`; a named agent answers it. */
   readonly mentionable: ReadonlyArray<AvalonMentionTarget>;
+  /** Every name the host reads `@` against here, the viewer's own too. */
+  readonly mentionNames: ReadonlyArray<AvalonMentionName>;
+  readonly viewerMemberId: string | null;
   /** The group's agents answer only when named, which the empty box says. */
   readonly onlyWhenNamed: boolean;
   readonly typing: Parameters<typeof useAvalonTypingSender>[0];
@@ -1791,6 +1800,10 @@ function AvalonComposer(props: {
 
   const mention = composer.mention.query;
   const activeMention = composer.mention.active;
+  const unclear =
+    mention === null
+      ? avalonMentionUnclear(text, props.mentionNames, props.viewerMemberId, m)
+      : null;
   const mentionListId = useId();
   const pickMention = (target: AvalonMentionTarget) => {
     const cursor = composer.mention.pick(target);
@@ -1871,6 +1884,7 @@ function AvalonComposer(props: {
   const renderComposer = (speech?: TextFieldSpeech) => (
     <div className="flex flex-col gap-1">
       <AvalonComposerNotice notice={composer.notice} />
+      <AvalonMentionUnclear text={unclear} />
       {mention === null ? null : (
         <div
           id={mentionListId}

@@ -27,7 +27,6 @@ type Automations = ReturnType<typeof useAvalonEngineAutomations>;
 /** What a Space does by itself: each can be switched off without changing the Space. */
 export function EngineGovernAutomations(props: {
   readonly target: AvalonWorkTarget;
-  readonly zone: string | null;
   readonly online: boolean;
   readonly state: Automations;
   readonly onProblem: () => void;
@@ -71,7 +70,6 @@ export function EngineGovernAutomations(props: {
             key={one.triggerId}
             one={one}
             target={target}
-            zone={props.zone}
             blocked={blocked}
             online={online}
             read={state.runs}
@@ -87,7 +85,6 @@ export function EngineGovernAutomations(props: {
 function Automation(props: {
   readonly one: AvalonEngineTrigger;
   readonly target: AvalonWorkTarget;
-  readonly zone: string | null;
   readonly blocked: boolean;
   readonly online: boolean;
   readonly read: Automations["runs"];
@@ -104,8 +101,7 @@ function Automation(props: {
     readonly next: number | undefined;
   } | null>(null);
   const [reading, setReading] = useState(false);
-  const when = (at: number) =>
-    formatAvalonWhen(at, "dateTime", { zone: props.zone ?? undefined, locale });
+  const when = (at: number) => formatAvalonWhen(at, "dateTime", { locale });
   const more = async (before?: number) => {
     setReading(true);
     const page = await props.read(one.triggerId, before);

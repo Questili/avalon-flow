@@ -14,3 +14,13 @@ export function AvalonComposerNotice(props: { readonly notice: string | null }) 
     </p>
   );
 }
+
+/** Under a draft: an `@` in it fits several, so it will tell nobody. */
+export const AvalonMentionUnclear = (props: { readonly text: string | null }) => (
+  <p
+    role="status"
+    className="mx-auto w-full max-w-(--chat-content-max-width) px-1 text-xs text-muted-foreground empty:hidden"
+  >
+    {props.text}
+  </p>
+);

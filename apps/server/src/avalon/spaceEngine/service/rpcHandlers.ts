@@ -15,6 +15,7 @@ import * as Stream from "effect/Stream";
 
 import { sessionUploadOwner } from "../../../assets/AttachmentUpload.ts";
 import type { AuthenticatedSession } from "../../../auth/EnvironmentAuth.ts";
+import { AvalonBell } from "../../bell/AvalonBell.ts";
 import { AvalonIdentity } from "../../chat/AvalonIdentity.ts";
 import { AvalonServer } from "../../AvalonServer.ts";
 import { SpaceSearch } from "../search/SpaceSearch.ts";
@@ -257,8 +258,13 @@ export const makeAvalonEngineHandlers = Effect.fn("makeAvalonEngineHandlers")(fu
       return yield* Context.get(context, SpaceSearch).resolveKey(people, input);
     }),
     "avalon.engine.notes.list": Effect.fn("SpaceEngine.rpc.notesList")(function* (input) {
-      const { context, people } = yield* services;
-      return yield* Context.get(context, SpaceNotes).list(people, input);
+      const { context, engine, people } = yield* services;
+      const listed = yield* Context.get(context, SpaceNotes).list(people, input);
+      const { person } = yield* engine.asker(people, input.orgId);
+      yield* Context.get(context, AvalonBell)
+        .opened(person.orgId, person.personId, input.recordId)
+        .pipe(Effect.ignore({ log: "Warn" }));
+      return listed;
     }),
     "avalon.engine.notes.add": Effect.fn("SpaceEngine.rpc.notesAdd")(function* (input) {
       const { context, people } = yield* services;

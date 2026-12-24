@@ -80,6 +80,10 @@ import {
 } from "../../../state/use-composer-drafts";
 import type { AvalonMentionTarget } from "@t3tools/client-runtime/avalon/avalonGroups";
 import {
+  avalonMentionUnclear,
+  type AvalonMentionName,
+} from "@t3tools/client-runtime/avalon/avalonMentions";
+import {
   avalonDocAskPlaceholder,
   avalonDocSuggestStarter,
   avalonPendingRefAtom,
@@ -194,6 +198,9 @@ export function AvalonComposer({
   readonly ref?: Ref<AvalonComposerHandle>;
   /** The group's people and agents, offered on `@`; an agent named answers. */
   readonly mentionable?: ReadonlyArray<AvalonMentionTarget>;
+  /** Every name the host reads `@` against here, the viewer's own too. */
+  readonly mentionNames?: ReadonlyArray<AvalonMentionName>;
+  readonly viewerMemberId: string | null;
   readonly onlyWhenNamed?: boolean;
   /** What an empty composer's Stop can end; null where this person can stop nothing here. */
   readonly stop: {
@@ -375,6 +382,10 @@ export function AvalonComposer({
     states: uploadStates,
   });
   const mention = selection.start === selection.end ? shared.mention.query : null;
+  const unclear =
+    mention === null
+      ? avalonMentionUnclear(draft.text, props.mentionNames ?? [], props.viewerMemberId, messages)
+      : null;
   const length = draft.text.trim().length;
   // Stop sits beside Send while anything here can be stopped, whatever is typed.
   const stopTargets = shared.stop;
@@ -569,6 +580,15 @@ export function AvalonComposer({
           className="px-1 text-danger-foreground"
         >
           {hint}
+        </Text>
+      )}
+      {unclear === null ? null : (
+        <Text
+          textRole="caption"
+          accessibilityLiveRegion="polite"
+          className="px-1 text-foreground-muted"
+        >
+          {unclear}
         </Text>
       )}
       {mention === null || showsDictation ? null : (

@@ -238,6 +238,7 @@ import RecordChatNames from "./migrations/K324_RecordChatNames.ts";
 import AwayFrom from "./migrations/K325_AwayFrom.ts";
 import TurnsPerChat from "./migrations/K326_TurnsPerChat.ts";
 import CompanyProfilePast from "./migrations/K327_CompanyProfilePast.ts";
+import OpenedDocSight from "./migrations/K328_OpenedDocSight.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -579,6 +580,7 @@ const migrations = {
   "325_AwayFrom": AwayFrom,
   "326_TurnsPerChat": TurnsPerChat,
   "327_CompanyProfilePast": CompanyProfilePast,
+  "328_OpenedDocSight": OpenedDocSight,
 };
 export const avalonMigrationLoader = Migrator.fromRecord(migrations);
 

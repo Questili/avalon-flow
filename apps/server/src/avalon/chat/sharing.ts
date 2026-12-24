@@ -335,10 +335,10 @@ export const readableFrom = (
 
 /** A row of `avalon_messages` (unaliased) this person reads now: in its chat, from their join on. */
 export const personReads = (sql: SqlClient.SqlClient, personId: string | Statement.Fragment) =>
-  sql`EXISTS (SELECT 1 FROM avalon_chat_members reader WHERE reader.org_id = avalon_messages.org_id
-    AND reader.chat_id = avalon_messages.chat_id AND reader.principal_kind = 'person'
-    AND reader.person_id = ${personId} AND reader.left_at IS NULL
-    AND ${readableFrom(sql, sql`avalon_messages.org_id`, sql`COALESCE(reader.joined_seq, 0)`)})`;
+  sql`EXISTS (SELECT 1 FROM avalon_chat_members seat WHERE seat.org_id = avalon_messages.org_id
+    AND seat.chat_id = avalon_messages.chat_id AND seat.principal_kind = 'person'
+    AND seat.person_id = ${personId} AND seat.left_at IS NULL
+    AND ${readableFrom(sql, sql`avalon_messages.org_id`, sql`COALESCE(seat.joined_seq, 0)`)})`;
 
 /** Whether `memberId` may read `messageId`, by `readableBy`; `floorOf` as there. */
 export const memberReads = Effect.fn("AvalonChatSharing.memberReads")(function* (

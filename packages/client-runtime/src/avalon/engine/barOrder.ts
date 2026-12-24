@@ -36,6 +36,7 @@ export function makeAvalonBarOrder(
         order: avalonBarOrder(
           avalonSpacePlaces(spaces),
           avalonOpenSpaceCounts(open),
+          open?.counts.yours ?? {},
           was?.sure === true ? was.order : [],
         ),
         sure: read === null || open !== null,

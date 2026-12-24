@@ -958,11 +958,29 @@ kinds:
     fields:
       name: { type: text, need: true }
       private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
+  errands:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      holder: { type: person, start: "me" }
+      asker: { type: person, start: "me" }
+      private: { type: choice, of: ["yes", "no"], start: "'no'" }
+      shared: { type: choice, of: ["yes", "no"], start: "'no'" }
+    values:
+      hidden: "if(private = 'yes', 'yes', 'no')"
+  diaries:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      holder: { type: person, start: "me" }
+      shared: { type: choice, of: ["yes", "no"], start: "'no'" }
 figures: { all_hours: "sum(jobs.hours)" }
 roles:
   rep:
     accounts: { see: "private = 'no' and keeper = me", show: all, do: [] }
     jobs: { see: "hidden = 'no' and mine = 'yes' and stage = 'open'", show: all, do: [add] }
+    errands: { see: "holder = me or (hidden = 'no' and (asker = me or shared = 'yes'))", do: [] }
+    diaries: { see: "holder = me or shared = 'yes'", do: [] }
 `;
 
 it.effect("an owner's key gets nothing kept to owners, and can't change it either", () =>
@@ -992,6 +1010,10 @@ it.effect("an owner's key gets nothing kept to owners, and can't change it eithe
         { do: "add", kind: "jobs", as: "b", with: { name: "Buyout", account: "$quiet", hours: 5 } },
         { do: "move", id: "$a", by: "close" },
         { do: "add", kind: "notes", with: { name: "Draft", private: "yes" } },
+        { do: "add", kind: "errands", with: { name: "Post it", holder: zoya.personId } },
+        { do: "add", kind: "errands", as: "gift", with: { name: "Gift", private: "yes" } },
+        { do: "add", kind: "diaries", with: { name: "Mine" } },
+        { do: "add", kind: "diaries", with: { name: "Ours", shared: "yes" } },
       ],
     });
     if (!("ok" in seeded)) return yield* Effect.die(JSON.stringify(seeded));
@@ -1019,6 +1041,13 @@ it.effect("an owner's key gets nothing kept to owners, and can't change it eithe
     assert.notInclude((yield* call("space_find", { search: "Quiet" })).text, "Quiet");
     // No role opens notes, so a mark on one keeps it from nobody and the key works with them all.
     assert.deepStrictEqual(titles((yield* call("space_find", { kind: "notes" })).body), ["Draft"]);
+
+    // Someone's own record stays theirs: while it is marked private, or until it is shared.
+    assert.deepStrictEqual(titles((yield* call("space_find", { kind: "errands" })).body), [
+      "Post it",
+    ]);
+    assert.include((yield* call("space_find", { id: id("gift") })).text, "There is no record");
+    assert.deepStrictEqual(titles((yield* call("space_find", { kind: "diaries" })).body), ["Ours"]);
 
     for (const command of [
       { do: "edit", id: id("quiet"), with: { private: "no" } },

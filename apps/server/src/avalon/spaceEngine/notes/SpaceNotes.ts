@@ -27,7 +27,7 @@ import { AvalonAttachmentStore } from "../../chat/AvalonAttachmentStore.ts";
 import { AvalonChatService } from "../../chat/AvalonChatServiceKey.ts";
 import type { PersonIdentity } from "../../chat/AvalonIdentity.ts";
 import { parseMentions, type MentionCandidate } from "../../chat/mentions.ts";
-import { tell } from "../../bell/bell.ts";
+import { namedOn, tell } from "../../bell/bell.ts";
 import { sha256Hex } from "../../shortHash.ts";
 import { peopleWhoSee } from "../live/sight.ts";
 import { isPausedFor } from "../service/lists.ts";
@@ -274,6 +274,7 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
       ? parseMentions(
           body,
           mentionCandidatesOf(yield* mentionableOn(one, company, input.recordId)),
+          AvalonMemberId.make(one.person.personId),
         ).map(String)
       : [];
 
@@ -331,7 +332,7 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
           news: [
             {
               id: `comment:${note.noteId}`,
-              about: `${note.recordId}:comment`,
+              about: namedOn(note.recordId),
               title: kindWords(kind, company.c.kinds[kind]?.d).one,
               line: `${note.author.name} named you in a comment`,
               records: [note.recordId],

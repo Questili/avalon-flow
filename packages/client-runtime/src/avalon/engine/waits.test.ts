@@ -3,6 +3,7 @@ import {
   AvalonOrgId,
   avalonOpenApply,
   avalonOpenDiff,
+  type AvalonBellItem,
   type AvalonEngineWaitItem,
   type AvalonOpenRead,
 } from "@t3tools/contracts";
@@ -15,6 +16,8 @@ import { avalonCellText } from "./cells.ts";
 import type { AvalonEngineShown } from "./hooks.ts";
 import { avalonBarOrder, avalonSpacePlaces } from "./places.ts";
 import {
+  avalonAskedRecord,
+  avalonAskedNews,
   avalonOpenSpaceCounts,
   avalonOpenSpaceWaitCount,
   avalonOpenSpaceWaits,
@@ -115,6 +118,7 @@ describe("client-runtime engine waits helpers", () => {
     expect(avalonOpenSpaceCounts(first)).toEqual({ clinic: 2, tasks: 1 });
     expect(avalonOpenSpaceWaitsSummary(first)).toEqual({
       items: [a],
+      asked: new Map(),
       total: 1,
       bySpace: { clinic: 2, tasks: 1 },
       batches: [],
@@ -124,6 +128,35 @@ describe("client-runtime engine waits helpers", () => {
     const diff = avalonOpenDiff(first, second);
     expect(diff).not.toBeNull();
     expect(avalonOpenApply(first, diff!)).toEqual(second);
+
+    // One an open question is about is said on that question's row, not on a second one.
+    const under = { ...b, asked: "w1" };
+    expect(avalonOpenSpaceWaitCount(readWith([a, under]))).toBe(1);
+    expect(avalonOpenSpaceWaitsSummary(readWith([a, under]))).toMatchObject({
+      items: [a],
+      asked: new Map([["w1", under]]),
+      bySpace: { clinic: 1, tasks: 0 },
+    });
+    expect(avalonAskedRecord(under, DateTime.toDate(AS_OF))).toEqual({
+      space: "tasks",
+      recordId: "tasks:2",
+      title: "Send deck",
+      detail: "Due today",
+    });
+    const news = (key: string, unread = true) =>
+      ({
+        seq: 1,
+        unread,
+        said: "Rhea gave it to you",
+        to: { _tag: "record", key },
+      }) as AvalonBellItem;
+    const home = avalonAskedNews(new Map([["w1", under]]), [news("tasks:2"), news("tasks:9")]);
+    expect(home.told).toEqual([news("tasks:9")]);
+    expect(home.asked.get("w1")?.say).toBe("Rhea gave it to you");
+    // Once the record was opened, the row says what it waits for again.
+    const read = avalonAskedNews(new Map([["w1", under]]), [news("tasks:2", false)]);
+    expect(read.asked.get("w1")).toEqual(under);
+    expect(read.told).toEqual([]);
 
     // Changing only per-Space counts still produces a diff.
     const countsOnly = readWith([a, b], { spaces: { clinic: 1, tasks: 2 } });
@@ -183,17 +216,25 @@ it("starts the bar with what waits most, a place counting what it holds, and nev
     card("todo"),
   ]);
   const waits = { contacts: 4, offers: 1, bills: 7, costs: 5, old: 40, todo: 13 };
-  const order = avalonBarOrder(places, waits);
+  const order = avalonBarOrder(places, waits, {});
   expect(order).toEqual(["todo", "books", "contacts", "offers", "old"]);
   // Finishing most of it leaves the tabs where they are; a Space that is gone makes room.
-  expect(avalonBarOrder(places, { contacts: 4 }, order)).toEqual(order);
-  expect(avalonBarOrder(places.slice(0, 3), { contacts: 4 }, ["todo", "books"])).toEqual([
+  expect(avalonBarOrder(places, { contacts: 4 }, {}, order)).toEqual(order);
+  expect(avalonBarOrder(places.slice(0, 3), { contacts: 4 }, {}, ["todo", "books"])).toEqual([
     "books",
     "contacts",
     "offers",
   ]);
   // Nothing waits: the place that holds others, then the list's own order.
-  expect(avalonBarOrder(places, {})).toEqual(["books", "contacts", "offers", "todo", "old"]);
+  expect(avalonBarOrder(places, {}, {})).toEqual(["books", "contacts", "offers", "todo", "old"]);
+  // Nothing is due yet, but the work is theirs: that goes before a place they only look at.
+  expect(avalonBarOrder(places, { offers: 1 }, { todo: 6, offers: 1 })).toEqual([
+    "offers",
+    "todo",
+    "books",
+    "contacts",
+    "old",
+  ]);
 });
 
 it("decides the bar once what waits is known, and keeps to it while the bar is shown", () => {

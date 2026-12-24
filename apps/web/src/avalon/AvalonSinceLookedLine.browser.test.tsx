@@ -39,14 +39,15 @@ vi.mock(import("./useAvalonOwnerLevel"), async (importOriginal) => ({
   ...(await importOriginal()),
   useAvalonOwnerLevel: () => true,
 }));
-vi.mock(import("./AvalonConfirm"), async (importOriginal) => ({
+vi.mock(import("./AvalonWiderDialog"), async (importOriginal) => ({
   ...(await importOriginal()),
-  useAvalonDocLabel: () => ({
-    action: null,
-    ask: () => {},
-    dialog: <></>,
+  useAvalonDocOpening: () => ({
+    canLabel: false,
+    pending: false,
     problem: null,
     dismiss: () => {},
+    change: () => {},
+    dialog: <></>,
   }),
 }));
 vi.mock(import("./useAvalonHost"), async (importOriginal) => ({

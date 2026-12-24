@@ -1,4 +1,4 @@
-import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import { AvalonChatError, type AvalonOrgId, type AvalonPersonId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -13,9 +13,10 @@ import { AvalonAttachmentStore } from "../chat/AvalonAttachmentStore.ts";
 import { adoptFiles } from "../spaceEngine/files/adopt.ts";
 import { BlobStore, hostBlobsDir } from "../storage/BlobStore.ts";
 import { build } from "./core.ts";
-import { AvalonDocFiling } from "./docFiling.ts";
+import { AvalonDocFiling, filedByCaller } from "./docFiling.ts";
 import { makeDocumentReader } from "./readContents.ts";
 import { withUpkeep } from "./upkeep.ts";
+import type { FilesActor } from "./visibility.ts";
 
 export { ASK_OWNER, OWNERS_ALWAYS } from "./core.ts";
 export type { FilesActor } from "./visibility.ts";
@@ -49,6 +50,11 @@ export const make = Effect.fn("AvalonFiles.make")(function* (roots: {
       yield* makeDocumentReader,
     ),
   );
+});
+
+const notInFiles = new AvalonChatError({
+  reason: "not_found",
+  message: "Avalon Flow couldn't find that file.",
 });
 
 /** How long a write waits for its file to follow, before it lets the rest finish later. */
@@ -89,15 +95,40 @@ export const layer = Layer.effectContext(
             Effect.provideService(SqlClient.SqlClient, sql),
           ),
       ),
-      clearOwnersLabel: Effect.fn("AvalonDocFiling.clearOwnersLabel")(
-        (orgId: AvalonOrgId, personId: AvalonPersonId, recordId: string) =>
-          files.clearDocOwnersLabel(orgId, personId, recordId).pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning("Avalon couldn't clear a doc's owners-only label in Files.", cause),
-            ),
-            Effect.provideService(SqlClient.SqlClient, sql),
+      open: Effect.fn("AvalonDocFiling.open")(function* <E, R>(
+        orgId: AvalonOrgId,
+        actor: FilesActor,
+        recordId: string,
+        change: (personId: AvalonPersonId) => Effect.Effect<unknown, E, R>,
+        plan: string | undefined,
+        how: { readonly by: "files" | "doc"; readonly ask: "open" | "team" | "label" },
+      ) {
+        // The doc's change stands if this fails: the sweep files it later.
+        const follow = files.syncDoc(orgId, recordId, undefined, true).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Avalon couldn't file an opened doc in Files.", cause),
           ),
-      ),
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
+        const file = files.own.rowsBy(sql`f.org_id = ${orgId} AND f.record_id = ${recordId}`);
+        // A doc just written may not be in Files yet.
+        const [row] = yield* Effect.filterOrElse(
+          file,
+          (rows) => rows.length > 0,
+          () => Effect.andThen(follow, file),
+        );
+        if (row === undefined) return yield* notInFiles;
+        const opened = yield* files.openOwnersDoc(
+          orgId,
+          actor,
+          row.fileId,
+          (personId) => filedByCaller(change(personId)),
+          plan,
+          how,
+        );
+        if (opened._tag === "changed") yield* follow;
+        return opened;
+      }),
     };
     return Context.make(AvalonFiles, files).pipe(Context.add(AvalonDocFiling, filing));
   }),

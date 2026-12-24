@@ -32,7 +32,6 @@ export function EngineImportRuns(props: {
   readonly changes: number;
   readonly besides: string | undefined;
   readonly online: boolean;
-  readonly zone: string | undefined;
   readonly disabled: boolean;
   readonly onUndo: (run: AvalonEngineTransferRun) => void;
   /** Absent while another file is being settled. */
@@ -98,7 +97,7 @@ export function EngineImportRuns(props: {
                     {run.file ?? run.kindLabel}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {gt`${{ added: avalonImportSums(run).total }} added by ${{ name: run.byName }}, ${{ when: formatAvalonWhen(run.at, "dateTimeYear", { zone: props.zone, locale }) }}`}
+                    {gt`${{ added: avalonImportSums(run).total }} added by ${{ name: run.byName }}, ${{ when: formatAvalonWhen(run.at, "dateTimeYear", { locale }) }}`}
                   </p>
                   {run.undone === null ? null : (
                     <p className="text-xs text-muted-foreground">

@@ -5,70 +5,22 @@ import {
   type AvalonChatId,
   type AvalonOrgId,
 } from "@t3tools/contracts";
+import { avalonMentionsIn, type AvalonMentionName } from "@t3tools/shared/avalonMentions";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { actorCanSeeChat } from "./memberAccess.ts";
-import { linkableText } from "./messageLinks.ts";
 
-export interface MentionCandidate {
-  readonly memberId: AvalonMemberId;
-  readonly name: string;
-}
+export type MentionCandidate = AvalonMentionName<AvalonMemberId>;
 
-const WORD_CHAR = /[\p{L}\p{N}_]/u;
-
-/**
- * Parses `@Name` mentions from `body` against `candidates`, matching longest names first at any
- * overlapping span (so `@Growth lead` never also matches `Growth`), case-insensitively, outside
- * code blocks, markdown links, and URLs. When multiple members share the exact matched name, every
- * matching member is named deterministically. Returns unique member IDs ordered by first appearance.
- */
-export function parseMentions(
+/** The members `body` names with `@`, each once, in the order they are named. */
+export const parseMentions = (
   body: string,
   candidates: ReadonlyArray<MentionCandidate>,
-): ReadonlyArray<AvalonMemberId> {
-  if (!body.includes("@") || candidates.length === 0) return [];
-  const text = linkableText(body);
-  const lower = text.toLowerCase();
-  const byName = new Map<string, Array<AvalonMemberId>>();
-  for (const candidate of candidates) {
-    const key = candidate.name.trim().toLowerCase();
-    if (key.length === 0) continue;
-    const group = byName.get(key);
-    if (group === undefined) {
-      byName.set(key, [candidate.memberId]);
-    } else if (!group.includes(candidate.memberId)) {
-      group.push(candidate.memberId);
-    }
-  }
-  const groups = [...byName.entries()].toSorted(
-    ([a], [b]) => b.length - a.length || a.localeCompare(b),
-  );
-  const taken: Array<readonly [number, number]> = [];
-  const matches: Array<{ readonly at: number; readonly memberIds: ReadonlyArray<AvalonMemberId> }> =
-    [];
-  for (const [name, memberIds] of groups) {
-    const needle = `@${name}`;
-    for (let at = lower.indexOf(needle); at !== -1; at = lower.indexOf(needle, at + 1)) {
-      const end = at + needle.length;
-      const beforeOk = at === 0 || !WORD_CHAR.test(text[at - 1]!);
-      const afterOk = end === text.length || !WORD_CHAR.test(text[end]!);
-      if (!beforeOk || !afterOk) continue;
-      if (!taken.every(([from, to]) => end <= from || at >= to)) continue;
-      taken.push([at, end]);
-      matches.push({ at, memberIds });
-    }
-  }
-  matches.sort((a, b) => a.at - b.at);
-  const ordered: Array<AvalonMemberId> = [];
-  for (const match of matches) {
-    for (const memberId of match.memberIds) {
-      if (!ordered.includes(memberId)) ordered.push(memberId);
-    }
-  }
-  return ordered;
-}
+  writer?: AvalonMemberId,
+): ReadonlyArray<AvalonMemberId> => [
+  ...new Set(avalonMentionsIn(body, candidates, writer).spans.flatMap((span) => span.memberIds)),
+];
 
 /**
  * Reads active members (agents and people) of `chatId` and returns the member IDs named with `@`
@@ -79,6 +31,7 @@ export const mentionsInChat = Effect.fn("AvalonMentions.inChat")(function* (
   orgId: AvalonOrgId,
   chatId: AvalonChatId,
   body: string,
+  writer: AvalonMemberId,
 ) {
   if (!body.includes("@")) return [] as ReadonlyArray<AvalonMemberId>;
   const [linked] = yield* sql<{ teamId: string | null; taskRecordId: string | null }>`SELECT
@@ -134,5 +87,5 @@ export const mentionsInChat = Effect.fn("AvalonMentions.inChat")(function* (
       candidates.push({ memberId, name: row.handle });
     }
   }
-  return parseMentions(body, candidates);
+  return parseMentions(body, candidates, writer);
 });

@@ -1,0 +1,107 @@
+/** One way a member can be named with `@`: their display name, or a person's handle. */
+export interface AvalonMentionName<Id extends string = string> {
+  readonly memberId: Id;
+  readonly name: string;
+}
+
+export interface AvalonMentionSpan<Id extends string = string> {
+  readonly at: number;
+  readonly end: number;
+  readonly memberIds: ReadonlyArray<Id>;
+}
+
+const WORD_CHAR = /[\p{L}\p{M}\p{N}_]/u;
+/** What may not follow part of a name: `@rhea-marie`, `@rhea.com`, `@types/node`. */
+const RUNS_ON = /^(?:[\p{L}\p{M}\p{N}_]|[-./@][\p{L}\p{N}_])/u;
+const FENCED = /^\s{0,3}(```|~~~)[^\n]*\n[\s\S]*?(?:^\s{0,3}\1[^\n]*$|(?![\s\S]))/gm;
+const INLINE_CODE = /(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)/g;
+const MARKDOWN_LINK = /!?\[[^\]\n]*\]\([^)\n]*\)/g;
+const BARE_URL = /<?https?:\/\/[^\s<>()]+>?/g;
+/** The start of a web address written without `https://`, up to an `@` in it. */
+const WEB_PATH = /[\p{L}\p{N}]\.\p{L}{2,}\/\S*$/u;
+const QUOTED = /^[ \t]{0,3}>[^\n]*$/gm;
+const blank = (match: string) => " ".repeat(match.length);
+/** Lower case at the same length: `İ` alone would grow and shift every place after it. */
+const lowered = (text: string) => text.replaceAll("İ", "i").toLowerCase();
+
+/** The text a link may sit in: no code, no link someone already wrote, no web address. */
+export const linkableText = (body: string) =>
+  body
+    .replace(FENCED, blank)
+    .replace(INLINE_CODE, blank)
+    .replace(MARKDOWN_LINK, blank)
+    .replace(BARE_URL, blank);
+
+/** Where `name`, or as many of its first words as are there, ends from `at`; null without one. */
+const beginsAt = (text: string, at: number, name: string) => {
+  let end = at;
+  let words = 0;
+  for (const word of lowered(name.trim()).split(/\s+/)) {
+    const from = words === 0 ? at : end + (/^[ \t]+/.exec(text.slice(end))?.[0].length ?? 0);
+    if (word === "" || (words > 0 && from === end) || !text.startsWith(word, from)) break;
+    if (RUNS_ON.test(text.slice(from + word.length, from + word.length + 3))) break;
+    end = from + word.length;
+    words += 1;
+  }
+  return words === 0 ? null : { end, words };
+};
+
+/**
+ * Who `body` names with `@`, by the one rule host and apps share: whole names first, the longest
+ * at any place, case-insensitively, at word edges, outside code, quotes, links and web addresses.
+ * A whole name several members share names all of them. The first words of a name count when they
+ * fit one member besides the `writer`; those that fit more name nobody and are `unclear`.
+ */
+export function avalonMentionsIn<Id extends string>(
+  body: string,
+  names: ReadonlyArray<AvalonMentionName<Id>>,
+  writer?: Id,
+): {
+  readonly spans: ReadonlyArray<AvalonMentionSpan<Id>>;
+  readonly unclear: ReadonlyArray<AvalonMentionSpan<Id>>;
+} {
+  if (!body.includes("@") || names.length === 0) return { spans: [], unclear: [] };
+  const text = linkableText(body).replace(QUOTED, blank);
+  const lower = lowered(text);
+  const byName = new Map<string, Array<Id>>();
+  for (const { memberId, name } of names) {
+    const key = lowered(name.trim());
+    if (key === "") continue;
+    const group = byName.get(key);
+    if (group === undefined) byName.set(key, [memberId]);
+    else if (!group.includes(memberId)) group.push(memberId);
+  }
+  const groups = [...byName.entries()].sort(
+    ([a], [b]) => b.length - a.length || a.localeCompare(b),
+  );
+  const spans: Array<AvalonMentionSpan<Id>> = [];
+  const free = (at: number, end: number) =>
+    (at === 0 || !WORD_CHAR.test(text[at - 1]!)) &&
+    !WEB_PATH.test(text.slice(Math.max(0, at - 200), at)) &&
+    spans.every((span) => end <= span.at || at >= span.end);
+  for (const [name, memberIds] of groups) {
+    const needle = `@${name}`;
+    for (let at = lower.indexOf(needle); at !== -1; at = lower.indexOf(needle, at + 1)) {
+      const end = at + needle.length;
+      if (!free(at, end) || (end < text.length && WORD_CHAR.test(text[end]!))) continue;
+      spans.push({ at, end, memberIds });
+    }
+  }
+  const unclear: Array<AvalonMentionSpan<Id>> = [];
+  for (let at = lower.indexOf("@"); at !== -1; at = lower.indexOf("@", at + 1)) {
+    if (!free(at, at + 1)) continue;
+    let best: { words: number; end: number; memberIds: Set<Id> } | undefined;
+    for (const [name, memberIds] of groups) {
+      const others = memberIds.filter((id) => id !== writer);
+      const fits = others.length === 0 ? null : beginsAt(lower, at + 1, name);
+      if (fits === null || (best !== undefined && fits.words < best.words)) continue;
+      if (best === undefined || fits.words > best.words)
+        best = { ...fits, memberIds: new Set(others) };
+      else for (const id of others) best.memberIds.add(id);
+    }
+    if (best === undefined) continue;
+    const span = { at, end: best.end, memberIds: [...best.memberIds] };
+    (span.memberIds.length === 1 ? spans : unclear).push(span);
+  }
+  return { spans: spans.sort((a, b) => a.at - b.at), unclear };
+}

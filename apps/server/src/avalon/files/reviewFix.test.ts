@@ -1,5 +1,15 @@
 import { assert, describe } from "@effect/vitest";
-import { AvalonAgentId, type AvalonPersonId, AvalonRecordKey } from "@t3tools/contracts";
+import {
+  AVALON_DOC_CARD,
+  AvalonAgentId,
+  AvalonChatId,
+  type AvalonDocReadersInput,
+  AvalonMessageId,
+  type AvalonPersonId,
+  AvalonRecordId,
+  AvalonRecordKey,
+  AvalonWidgetId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
@@ -7,6 +17,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { addRecord, editRecord, holdRoles, keepRecord } from "../access/studio.testkit.ts";
+import { docsForViewer } from "../chat/privateDocs.ts";
 import * as Docs from "../docs/docs.ts";
 import * as OwnerDocs from "../docs/ownerDocs.ts";
 import { viewerOfPeople } from "../work/teamView.ts";
@@ -18,7 +29,7 @@ import { read } from "./agentReads.ts";
 import { seedFilesTurn } from "./agentTurn.testkit.ts";
 import * as DocItems from "./docItems.ts";
 import { AvalonFiles } from "./AvalonFiles.ts";
-import { DAY, orgId, rhea } from "./files.testkit.ts";
+import { batchOf, confirm, DAY, onPage, orgId, rhea } from "./files.testkit.ts";
 import type { FilesActor } from "./visibility.ts";
 
 // The review of Files replacing Docs: each harm it ran or read, as a case that failed before its
@@ -70,6 +81,42 @@ const fileOf = Effect.fn("test.fileOf")(function* (recordId: string) {
     WHERE org_id = ${orgId} AND record_id = ${recordId}`;
   return row!;
 });
+
+/** A chat page holding only this doc's card, as it was posted. */
+const cardPage = (recordId: string, key: string) =>
+  ({
+    messages: [],
+    widgets: [
+      {
+        orgId,
+        chatId: AvalonChatId.make("chat"),
+        widgetId: AvalonWidgetId.make(`doc:${recordId}`),
+        messageId: AvalonMessageId.make("card"),
+        widgetClass: "native",
+        type: AVALON_DOC_CARD,
+        revision: 1,
+        state: {
+          recordId: AvalonRecordId.make(recordId),
+          key,
+          title: `Notes ${key}`,
+          version: 1,
+          change: {
+            at: "2026-11-12T00:00:00.000Z",
+            by: { _tag: "person", personId: rhea },
+            kind: "created",
+            summary: `Notes ${key}`,
+          },
+          previousVersion: null,
+        },
+        source: null,
+        feed: null,
+        awaiting: [],
+        pinnedAt: null,
+        closedAt: null,
+        updatedAt: "2026-11-12T00:00:00.000Z",
+      },
+    ],
+  }) satisfies Parameters<typeof docsForViewer>[2];
 
 describe("Files replacing Docs: the review's harms", () => {
   flowTest(
@@ -149,7 +196,13 @@ describe("Files replacing Docs: the review's harms", () => {
           [false, false],
         );
         const readers = (to: "owners" | "team" | "draft") =>
-          OwnerDocs.setReaders(asPerson(lead), { orgId, key: AvalonRecordKey.make("D-40"), to });
+          onPage((asked, own) =>
+            OwnerDocs.setReaders(
+              asPerson(lead),
+              { orgId, key: AvalonRecordKey.make("D-40"), to, ...asked },
+              own,
+            ),
+          );
         // Shared with the team: everyone below the owners, the project open to all (S1).
         yield* readers("team");
         assert.deepStrictEqual(
@@ -766,5 +819,197 @@ describe("Files replacing Docs: the review's harms", () => {
         WHERE org_id = ${orgId} AND parent_id = ${folder} AND trashed_at IS NULL`;
       assert.strictEqual(count!.n, 2);
     }),
+  );
+  flowTest(
+    "a doc from the owner's own chat says it is the owners', and opens only on their answer",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        const sql = yield* SqlClient.SqlClient;
+        yield* doc({ id: "brief", key: "D-70", by: rhea, party: "clients:1" });
+        yield* sql`UPDATE avalon_doc_versions SET audience = 'owner_only' WHERE record_id = 'brief'`;
+        yield* files.syncDoc(orgId, "brief");
+        const { fileId } = yield* fileOf("brief");
+        const key = AvalonRecordKey.make("D-70");
+        const mark = files
+          .get(orgId, tap(rhea), { id: fileId })
+          .pipe(Effect.map(({ item }) => [item.audience, item.narrower === true]));
+        const reads = opens(people.lead, "D-70");
+        assert.deepStrictEqual(yield* mark, ["owners", true]);
+
+        // Asked, nothing has changed yet; nobody below the owners may ask, an agent neither.
+        const asked = yield* DocItems.label(orgId, tap(rhea), fileId, null);
+        if (asked._tag !== "wider") return assert.fail("opening it lets people in: it asks");
+        assert.includeMembers(
+          asked.gains.map((one) => one.personId),
+          [people.lead, people.teammate],
+        );
+        assert.isFalse(yield* reads);
+        const plan = asked.planId;
+        for (const who of [tap(people.lead), agentFor(rhea), tap(people.coOwner)])
+          yield* outcome(DocItems.label(orgId, who, fileId, null, plan));
+        assert.isFalse(yield* reads);
+
+        // Someone joined since: the answer was about other people, so it asks again.
+        yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('new', ${orgId}, 'new', 'New', '2026-11-02T00:00:00Z', 'member')`;
+        yield* holdRoles(orgId, "new" as AvalonPersonId, ["team"]);
+        const again = yield* DocItems.label(orgId, tap(rhea), fileId, null, plan);
+        if (again._tag !== "wider") return assert.fail("other people would see it: it asks again");
+        const opened = yield* DocItems.label(orgId, tap(rhea), fileId, null, again.planId);
+        if (opened._tag !== "changed") return assert.fail("the owner said yes");
+        assert.isTrue(yield* reads);
+        assert.deepStrictEqual(yield* mark, ["team", false]);
+        yield* DocItems.undo(orgId, tap(rhea), opened.batchId);
+        assert.isFalse(yield* reads);
+        assert.deepStrictEqual(yield* mark, ["owners", true]);
+
+        // The doc's own page asks the same way, of the same people; one nobody may open is unknown.
+        const page = (
+          asks: Pick<AvalonDocReadersInput, "asks" | "plan">,
+          own = { ownTap: true },
+          who = rhea,
+        ) => OwnerDocs.setReaders(asPerson(who), { orgId, key, to: "team", ...asks }, own);
+        assert.isFalse(yield* outcome(page({})), "an old client is told to update");
+        const shown = yield* page({ asks: true });
+        assert.deepStrictEqual(shown.wider?.gains, again.gains);
+        assert.strictEqual(shown.readers, "owners");
+        const confirmed = { asks: true as const, plan: shown.wider?.planId };
+        assert.isFalse(yield* outcome(page(confirmed, { ownTap: false })), "not their own tap");
+        assert.isDefined(
+          (yield* page(confirmed, undefined, people.coOwner)).wider,
+          "not their ask",
+        );
+        assert.isFalse(yield* reads);
+        const onIt = yield* page(confirmed);
+        assert.isTrue(yield* reads);
+        yield* DocItems.undo(orgId, tap(rhea), onIt.batchId!);
+        assert.isFalse(yield* reads);
+        const unknown = (personId: AvalonPersonId, asks: string) =>
+          OwnerDocs.setReaders(asPerson(personId), {
+            orgId,
+            key: AvalonRecordKey.make(asks),
+            to: "team",
+          }).pipe(Effect.flip, Effect.map(String));
+        assert.strictEqual(
+          (yield* unknown(people.lead, "D-70")).replace("D-70", "D-99"),
+          yield* unknown(people.lead, "D-99"),
+        );
+      }),
+  );
+
+  flowTest(
+    "a doc with prices names only people with Money, and its plan ends when one more has it",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        const sql = yield* SqlClient.SqlClient;
+        yield* doc({ id: "offer", key: "D-71", by: rhea, party: "clients:1" });
+        yield* sql`UPDATE avalon_docs SET sensitive = 1, category = 'proposal' WHERE record_id = 'offer'`;
+        yield* files.syncDoc(orgId, "offer");
+        const { fileId } = yield* fileOf("offer");
+        const gains = (result: Effect.Success<ReturnType<typeof DocItems.label>>) =>
+          result._tag === "wider" ? result.gains.map((one) => one.personId) : [];
+        const asked = yield* DocItems.label(orgId, tap(rhea), fileId, null);
+        assert.deepStrictEqual(gains(asked), [people.teammate]);
+        if (asked._tag !== "wider") return assert.fail("it asks");
+        yield* sql`UPDATE avalon_people SET sees_money = 1 WHERE person_id = ${people.lead}`;
+        const again = yield* DocItems.label(orgId, tap(rhea), fileId, null, asked.planId);
+        assert.sameMembers(gains(again), [people.lead, people.teammate]);
+        assert.isFalse(yield* opens(people.lead, "D-71"));
+        // Opened, its card shows to people with Money alone, and to no turn others read.
+        yield* sql`UPDATE avalon_people SET sees_money = 0 WHERE person_id = ${people.lead}`;
+        yield* confirm((plan) => DocItems.label(orgId, tap(rhea), fileId, null, plan));
+        // Another owner's tap finds it open already, so it carries nothing to undo.
+        const late = yield* DocItems.label(orgId, tap(rhea), fileId, null);
+        assert.isTrue(late._tag === "changed" && late.already === true);
+        const onCard = (viewer: Parameters<typeof docsForViewer>[1]) =>
+          docsForViewer(orgId, viewer, cardPage("offer", "D-71")).pipe(
+            Effect.map(({ widgets }) => JSON.stringify(widgets).includes("Notes D-71")),
+          );
+        assert.isTrue(yield* onCard({ personId: people.teammate }));
+        assert.isFalse(yield* onCard({ personId: people.lead }));
+        assert.isFalse(yield* onCard({ sharedTurn: true }));
+      }),
+  );
+
+  for (const [what, fields] of [
+    ["a doc from the owner's own chat", {}],
+    ["a teammate's doc", { draftFor: people.lead }],
+  ] as const)
+    flowTest(`Undo of opening ${what} lets nobody new in, wherever it was moved since`, () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        const sql = yield* SqlClient.SqlClient;
+        yield* doc({ id: "moved", key: "D-73", by: people.lead, party: "clients:1", fields });
+        yield* sql`UPDATE avalon_doc_versions SET audience = 'owner_only' WHERE record_id = 'moved'`;
+        yield* files.syncDoc(orgId, "moved");
+        const { fileId } = yield* fileOf("moved");
+        const readers = Effect.filter(Object.values(people), (one) => opens(one, "D-73"));
+        const before = yield* readers;
+        const opened = yield* onPage((asks, own) =>
+          OwnerDocs.setReaders(
+            asPerson(rhea),
+            { orgId, key: AvalonRecordKey.make("D-73"), to: "team", ...asks },
+            own,
+          ),
+        );
+        const company = yield* files.folderFor(orgId, "company");
+        yield* confirm((plan) =>
+          DocItems.move(
+            orgId,
+            tap(rhea),
+            [fileId],
+            company,
+            plan === undefined ? undefined : "widen",
+            plan,
+          ),
+        );
+        assert.isAbove((yield* readers).length, before.length);
+        yield* DocItems.undo(orgId, tap(rhea), opened.batchId!);
+        assert.deepStrictEqual(
+          (yield* readers).filter((one) => !before.includes(one)),
+          [],
+        );
+        const { item } = yield* files.get(orgId, tap(rhea), { id: fileId });
+        assert.strictEqual(item.audience, "owners", "and its file says so");
+      }),
+    );
+
+  flowTest(
+    "Undo of an opened doc puts back its own label, and no card says more than its file",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        const sql = yield* SqlClient.SqlClient;
+        yield* doc({ id: "plan", key: "D-72", by: rhea, party: "clients:1" });
+        yield* sql`UPDATE avalon_docs SET sensitive = 1, marked_by_person_id = ${people.coOwner}
+        WHERE record_id = 'plan'`;
+        yield* files.syncDoc(orgId, "plan");
+        const { fileId } = yield* fileOf("plan");
+        const label = (to: "owners" | null, plan?: string) =>
+          DocItems.label(orgId, tap(rhea), fileId, to, plan);
+        const fields = sql`SELECT d.sensitive, d.marked_by_person_id, d.team_shared, f.audience
+        FROM avalon_docs d JOIN avalon_files f ON f.record_id = d.record_id
+        WHERE d.record_id = 'plan'`;
+        // The doc's card in a chat with her, as the server shows it to her now.
+        const onCard = docsForViewer(
+          orgId,
+          { personId: people.lead },
+          cardPage("plan", "D-72"),
+        ).pipe(Effect.map(({ widgets }) => JSON.stringify(widgets).includes("Notes D-72")));
+        const before = yield* fields;
+        assert.isFalse(yield* onCard);
+        const opened = yield* confirm((plan) => label(null, plan));
+        assert.isTrue(yield* onCard);
+        yield* DocItems.undo(orgId, tap(rhea), batchOf(opened));
+        assert.deepStrictEqual(yield* fields, before);
+        assert.isFalse(yield* onCard);
+
+        // Kept to the owners in Files alone, by its own mark or its folder's, its card is closed too.
+        yield* confirm((plan) => label(null, plan));
+        yield* label("owners");
+        assert.isFalse(yield* onCard);
+      }),
   );
 });

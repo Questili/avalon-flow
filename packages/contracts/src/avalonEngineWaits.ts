@@ -24,6 +24,11 @@ export const AvalonEngineWaitItem = Schema.Struct({
   zone: Schema.optional(Schema.String),
   late: Schema.Boolean,
   dueToday: Schema.Boolean,
+  /**
+   * The waiting row of a question an agent has open to this reader about this record alone:
+   * that row stands for both, and says when this one is due.
+   */
+  asked: Schema.optional(Schema.String.check(Schema.isMaxLength(120))),
 });
 export type AvalonEngineWaitItem = typeof AvalonEngineWaitItem.Type;
 
@@ -33,6 +38,8 @@ export const AvalonEngineWaitsResult = Schema.Struct({
   late: NonNegativeInt,
   /** Waiting records on this viewer per Space id, for sidebar and dock badges. */
   bySpace: Schema.Record(Schema.String, NonNegativeInt),
+  /** Every unfinished record that is this viewer's per Space id: due later, undated or set aside too. */
+  yours: Schema.Record(Schema.String, NonNegativeInt),
   items: Schema.Array(AvalonEngineWaitItem),
 });
 export type AvalonEngineWaitsResult = typeof AvalonEngineWaitsResult.Type;
