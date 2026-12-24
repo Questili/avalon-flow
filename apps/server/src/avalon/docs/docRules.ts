@@ -142,7 +142,7 @@ const docMoneyKind = (sql: SqlClient.SqlClient) =>
       AND mj.entry_record_id IS NOT NULL))`;
 
 /** Doc `r` holds company money: a quote or proposal, an invoice's file, or one made from a record. */
-const docMoneyDoc = (sql: SqlClient.SqlClient) =>
+export const docMoneyDoc = (sql: SqlClient.SqlClient) =>
   sql`(COALESCE(r.category IN ${sql.in(DOC_MONEY_KINDS)}, 0) OR COALESCE(${docMoneyKind(sql)}, 0)
     OR ${docFileVersion(sql, sql`json_valid(fv.file_json) AND json_extract(fv.file_json, '$.number') IS NOT NULL`)})`;
 

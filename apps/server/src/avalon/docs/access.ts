@@ -25,6 +25,7 @@ export {
   docFromOwnersChat,
   docHomeGone,
   docInheritedSensitive,
+  docMoneyDoc,
   docMoneyDocsOf,
   docOwnMoneyDraft,
   docPictureOrigin,

@@ -26,6 +26,7 @@ import {
   docFileClosed,
   docFileGone as avalonDocFileGone,
   docFilesKeptToOwners,
+  docMoneyDoc,
   docOpen,
   docOwnMoneyDraft,
   docSensitiveNow,
@@ -42,9 +43,9 @@ const encodeIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.St
 const decodeCard = Schema.decodeUnknownOption(AvalonDocCardState);
 
 /**
- * Which of `keys` are docs of this org that are private now, but a person's own priced draft. One
- * under a mark in Files is private too, to a person who can't open it and to a turn others read:
- * a card never says more than its file would.
+ * Which of `keys` are docs of this org that are private now, but a person's own priced draft: a card
+ * never says more than its file would. To a person that is any doc they can't open; to a turn
+ * others read, one under a mark in Files or with prices, which not all of them may open.
  */
 export const sensitiveDocs = Effect.fn("AvalonPrivateDocs.sensitive")(function* (
   orgId: AvalonOrgId,
@@ -57,9 +58,8 @@ export const sensitiveDocs = Effect.fn("AvalonPrivateDocs.sensitive")(function* 
     WHERE r.org_id = ${orgId} AND r.key IN ${sql.in([...new Set(keys)])}
       AND ${
         personId === undefined
-          ? sql`(${docSensitiveNow(sql)} OR ${docFilesKeptToOwners(sql)})`
-          : sql`((${docSensitiveNow(sql)}
-                OR (${docFilesKeptToOwners(sql)} AND NOT ${docOpen(sql, personId)}))
+          ? sql`(${docSensitiveNow(sql)} OR ${docFilesKeptToOwners(sql)} OR ${docMoneyDoc(sql)})`
+          : sql`((${docSensitiveNow(sql)} OR NOT ${docOpen(sql, personId)})
               AND (NOT ${docOwnMoneyDraft(sql, personId)} OR ${docFileClosed(sql)}))`
       }
     ORDER BY r.key`;

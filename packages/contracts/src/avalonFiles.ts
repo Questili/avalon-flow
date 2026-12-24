@@ -242,6 +242,8 @@ export type AvalonFilesIdsInput = typeof AvalonFilesIdsInput.Type;
 /** What one tap changed, as one batch Undo reverses; `placed` says where a restore put each. */
 export const AvalonFilesChanged = Schema.TaggedStruct("changed", {
   batchId: AvalonTrimmedText,
+  /** It was so already: nothing changed, so there is nothing to undo. */
+  already: Schema.optional(Schema.Literal(true)),
   items: Schema.Array(AvalonFileItem),
   placed: Schema.optional(
     Schema.Array(

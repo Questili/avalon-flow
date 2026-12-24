@@ -917,8 +917,64 @@ describe("Files replacing Docs: the review's harms", () => {
         const again = yield* DocItems.label(orgId, tap(rhea), fileId, null, asked.planId);
         assert.sameMembers(gains(again), [people.lead, people.teammate]);
         assert.isFalse(yield* opens(people.lead, "D-71"));
+        // Opened, its card shows to people with Money alone, and to no turn others read.
+        yield* sql`UPDATE avalon_people SET sees_money = 0 WHERE person_id = ${people.lead}`;
+        yield* confirm((plan) => DocItems.label(orgId, tap(rhea), fileId, null, plan));
+        // Another owner's tap finds it open already, so it carries nothing to undo.
+        const late = yield* DocItems.label(orgId, tap(rhea), fileId, null);
+        assert.isTrue(late._tag === "changed" && late.already === true);
+        const onCard = (viewer: Parameters<typeof docsForViewer>[1]) =>
+          docsForViewer(orgId, viewer, cardPage("offer", "D-71")).pipe(
+            Effect.map(({ widgets }) => JSON.stringify(widgets).includes("Notes D-71")),
+          );
+        assert.isTrue(yield* onCard({ personId: people.teammate }));
+        assert.isFalse(yield* onCard({ personId: people.lead }));
+        assert.isFalse(yield* onCard({ sharedTurn: true }));
       }),
   );
+
+  for (const [what, fields] of [
+    ["a doc from the owner's own chat", {}],
+    ["a teammate's doc", { draftFor: people.lead }],
+  ] as const)
+    flowTest(`Undo of opening ${what} lets nobody new in, wherever it was moved since`, () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        const sql = yield* SqlClient.SqlClient;
+        yield* doc({ id: "moved", key: "D-73", by: people.lead, party: "clients:1", fields });
+        yield* sql`UPDATE avalon_doc_versions SET audience = 'owner_only' WHERE record_id = 'moved'`;
+        yield* files.syncDoc(orgId, "moved");
+        const { fileId } = yield* fileOf("moved");
+        const readers = Effect.filter(Object.values(people), (one) => opens(one, "D-73"));
+        const before = yield* readers;
+        const opened = yield* onPage((asks, own) =>
+          OwnerDocs.setReaders(
+            asPerson(rhea),
+            { orgId, key: AvalonRecordKey.make("D-73"), to: "team", ...asks },
+            own,
+          ),
+        );
+        const company = yield* files.folderFor(orgId, "company");
+        yield* confirm((plan) =>
+          DocItems.move(
+            orgId,
+            tap(rhea),
+            [fileId],
+            company,
+            plan === undefined ? undefined : "widen",
+            plan,
+          ),
+        );
+        assert.isAbove((yield* readers).length, before.length);
+        yield* DocItems.undo(orgId, tap(rhea), opened.batchId!);
+        assert.deepStrictEqual(
+          (yield* readers).filter((one) => !before.includes(one)),
+          [],
+        );
+        const { item } = yield* files.get(orgId, tap(rhea), { id: fileId });
+        assert.strictEqual(item.audience, "owners", "and its file says so");
+      }),
+    );
 
   flowTest(
     "Undo of an opened doc puts back its own label, and no card says more than its file",

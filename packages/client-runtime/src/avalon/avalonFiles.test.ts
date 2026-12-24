@@ -389,6 +389,9 @@ describe("changes and refusals", () => {
     expect(avalonFilesOutcome("undo", AsyncResult.success(changed), null)).toMatchObject({
       batchId: null,
     });
+    // Someone else had made it so already: there is nothing of this tap's to undo.
+    const already = AsyncResult.success({ ...changed, already: true as const });
+    expect(avalonFilesOutcome("ownersOnly", already, null)).toMatchObject({ batchId: null });
     const gains = [{ personId: maya, name: "Maya Rossi" }];
     expect(
       avalonFilesOutcome(

@@ -163,7 +163,13 @@ const DocSight = Schema.Struct({
 });
 /** What a doc's own fields and its file's label say of who sees it. */
 export type DocSight = typeof DocSight.Type;
-const OpenedSight = Schema.Struct({ before: DocSight, after: DocSight });
+const OpenedSight = Schema.Struct({
+  before: DocSight,
+  after: DocSight,
+  /** Who below the owners could read it before, and whether it was the owners' by what it is. */
+  readers: Schema.Array(Schema.String),
+  kept: Schema.Boolean,
+});
 type OpenedSight = typeof OpenedSight.Type;
 const readSight = Schema.decodeEffect(Schema.fromJsonString(OpenedSight));
 const writeSight = Schema.encodeSync(Schema.fromJsonString(OpenedSight));
@@ -3405,11 +3411,22 @@ export function build(
           const again = yield* runPlanned(draft.steps, verdict, proposal, [id]);
           if (again !== undefined) return again satisfies AvalonFilesChangeResult;
         }
-        return changed(batchId, yield* itemsOf(orgId, viewer, [id]));
+        const done = changed(batchId, yield* itemsOf(orgId, viewer, [id]));
+        return row.audience === audience ? { ...done, already: true as const } : done;
       }),
     );
   });
 
+  /** Who below the owners reads doc `recordId` now, and whether it is the owners' by what it is. */
+  const docReadersNow = (orgId: AvalonOrgId, recordId: string) => ({
+    readers: docTeammateReaders(orgId, recordId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    ),
+    keptByItself: docsKeptByThemselves(orgId, [recordId]).pipe(
+      Effect.map((kept) => kept.has(recordId)),
+      Effect.provideService(SqlClient.SqlClient, sql),
+    ),
+  });
   /** Who doc `recordId` is open to by its own fields, and its file's own label. */
   const docSightOf = Effect.fn("AvalonFiles.docSightOf")(function* (
     orgId: AvalonOrgId,
@@ -3425,7 +3442,7 @@ export function build(
   /**
    * Opens a doc to who can open where it is kept; `open` is the doc's own change. Who gains by it
    * can only be read once it is made, so it is tried and taken back unless this tap's plan names
-   * exactly them. Kept with it is who could see the doc before, which `closeOpenedDoc` puts back.
+   * exactly them. Kept with it is who could read the doc before, which `closeOpenedDoc` holds to.
    * `how.by` is whose rule lets the person: Files' own, or the doc's, asked in `open`.
    */
   const openOwnersDoc = Effect.fn("AvalonFiles.openOwnersDoc")(function* <E, R>(
@@ -3454,9 +3471,7 @@ export function build(
         const recordId = row.recordId;
         const ask: Ask = { key: askKey("doc", id, how.ask), plan };
         const batchId = newBatch();
-        const readers = docTeammateReaders(orgId, recordId).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-        );
+        const { readers, keptByItself } = docReadersNow(orgId, recordId);
         // Avalon's own mark stays, and so does the label on what came from outside.
         const audience = fixed || row.untrusted === 1 ? row.audience : null;
         let asked: { readonly gains: ReadonlyArray<string>; readonly seal: string } | undefined;
@@ -3464,6 +3479,7 @@ export function build(
           .withTransaction(
             Effect.gen(function* () {
               const had = new Set(yield* readers);
+              const wasKept = yield* keptByItself;
               const before = yield* docSightOf(orgId, recordId, id);
               yield* open(personId);
               const after = { ...(yield* docSightOf(orgId, recordId, id)), audience };
@@ -3471,7 +3487,7 @@ export function build(
               planLabel(draft, actor, batchId, chain, audience, {
                 beforeAudience: "owners",
                 afterAudience: audience,
-                docSight: { before, after },
+                docSight: { before, after, readers: [...had], kept: wasKept },
               });
               yield* run(draft.steps);
               const gains = (yield* readers).filter((one) => !had.has(one));
@@ -3520,7 +3536,9 @@ export function build(
   });
   /**
    * Undo of `openOwnersDoc`: the doc and its file are again what they were before, by whoever opened
-   * it or could close it. It only narrows, so it asks nobody. `close` is the doc's own change.
+   * it or could close it. It only narrows, so it asks nobody. `close` is the doc's own change. Where
+   * the doc sits now, or who joined since, may still let in someone who couldn't read it before:
+   * then its file is kept to the owners, who can open it again and be told who that lets in.
    */
   const closeOpenedDoc = Effect.fn("AvalonFiles.closeOpenedDoc")(function* <E, R>(
     orgId: AvalonOrgId,
@@ -3557,9 +3575,12 @@ export function build(
         const undoId = newBatch();
         yield* sql.withTransaction(
           Effect.gen(function* () {
-            const { before, after } = yield* readSight(step.sight).pipe(
-              Effect.mapError(() => stale),
-            );
+            const {
+              before,
+              after,
+              readers: had,
+              kept,
+            } = yield* readSight(step.sight).pipe(Effect.mapError(() => stale));
             const now = yield* docSightOf(orgId, recordId, step.fileId);
             if (
               now.sensitive !== after.sensitive ||
@@ -3569,8 +3590,12 @@ export function build(
             )
               return yield* stale;
             yield* close(personId, recordId, before);
+            const { readers, keptByItself } = docReadersNow(orgId, recordId);
+            const open =
+              (yield* readers).some((one) => !had.includes(one)) ||
+              (kept && !(yield* keptByItself));
             const draft = draftOf(orgId);
-            planLabel(draft, actor, undoId, chain, before.audience, {
+            planLabel(draft, actor, undoId, chain, open ? "owners" : before.audience, {
               beforeAudience: after.audience,
               afterAudience: "owners",
             });

@@ -285,7 +285,7 @@ export function avalonFilesOutcome(
   return {
     _tag: "done",
     text: avalonFilesChangedText(kind, value, folder, resolve),
-    batchId: kind === "undo" ? null : value.batchId,
+    batchId: kind === "undo" || value.already === true ? null : value.batchId,
   };
 }
 
