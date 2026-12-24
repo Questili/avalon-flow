@@ -21,6 +21,8 @@ import { leftovers, type LeftOut, type Topic } from "../compare/left.ts";
 import { todaysFigures } from "../compare/figures.ts";
 import { EVERYONE } from "../store/held.ts";
 import { membersOf, openedBy, type RoleGiven } from "../compare/members.ts";
+import { readyNote } from "../build/goesBy.ts";
+import { starterSources } from "../starters/starters.ts";
 import { compile, type C, type Def } from "../lang.ts";
 import { alikeText } from "../reader.ts";
 import {
@@ -528,6 +530,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
       ON CONFLICT (org_id, name) DO UPDATE SET n = MAX(n, excluded.n)`;
 
   for (const source of sources) {
+    const began = starterSources().find((one) => one.space === source.space);
     yield* sql`INSERT INTO avalon_engine_versions
         (org_id, space, version, body, check_id, by_id, why, at)
       VALUES (${orgId}, ${source.space}, ${source.version}, ${source.body}, 'movein', ${by},
@@ -537,7 +540,13 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
         ${brought.paused.includes(source.space) ? 1 : 0})`;
     yield* sql`INSERT INTO avalon_engine_changes (org_id, at, by_id, via, op, definition, became)
       VALUES (${orgId}, ${now}, ${by}, 'movein', 'publish', ${definition},
-        ${encodeJson({ did: "published", space: source.space, version: source.version, said: ["Moved from the old lists."] })})`;
+        ${encodeJson({
+          did: "published",
+          space: source.space,
+          version: source.version,
+          said: ["Moved from the old lists."],
+          ...(began === undefined ? {} : { ready: readyNote(source.body, { text: began.body }) }),
+        })})`;
   }
   const moment = momentIn(brought.zone)(now);
   const back = yield* readBack({ orgId, c, catalog, old });

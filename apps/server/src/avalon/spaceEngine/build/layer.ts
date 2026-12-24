@@ -167,6 +167,12 @@ export const layer = Layer.effectContext(
       archive: Effect.fn("SpaceBuilding.archive")((asker: SpaceAsker, input: Input<"archive">) =>
         build.archive(askerOf(asker), input.space),
       ),
+      newer: Effect.fn("SpaceBuilding.newer")((asker: SpaceAsker, input: Input<"newer">) =>
+        build.newer(askerOf(asker), input.space),
+      ),
+      takeNewer: Effect.fn("SpaceBuilding.takeNewer")(
+        (asker: SpaceAsker, input: Input<"takeNewer">) => build.takeNewer(askerOf(asker), input),
+      ),
       bringBack: Effect.fn("SpaceBuilding.bringBack")(
         (asker: SpaceAsker, input: Input<"bringBack">) => build.bringBack(askerOf(asker), input),
       ),

@@ -20,6 +20,7 @@ import type { AvalonWorkTarget } from "../../state/useAvalonWork";
 import { engineLocale } from "../enginePage";
 import { EngineGovernLooks } from "./EngineGovernLooks";
 import { GovernBullets, GovernGap, GovernNotice } from "./EngineGovernParts";
+import { EngineNewerReady } from "./EngineNewerReady";
 import {
   governBlocked,
   governGoBackOutcome,
@@ -138,6 +139,7 @@ export function EngineGovernVersions(props: {
           />
         </View>
       )}
+      <EngineNewerReady target={target} space={space} online={online} onProblem={props.onProblem} />
       <EngineGovernLooks target={target} space={space} online={online} />
       {all.length === 0 ? (
         <ListSection>

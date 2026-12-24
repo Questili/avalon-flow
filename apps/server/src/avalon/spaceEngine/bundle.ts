@@ -1,9 +1,10 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the packer calls these with file paths before any runtime exists.
 import * as NodePath from "node:path";
+import * as NodeZlib from "node:zlib";
 
 import { engineFingerprint } from "./checker/fingerprint.ts";
 import { bodyOf } from "./starters/bodies.ts";
-import { STARTERS } from "./starters/starters.ts";
+import { BEFORE, STARTERS } from "./starters/starters.ts";
 
 const here = (file: string) => NodePath.join(import.meta.dirname, file);
 
@@ -23,8 +24,16 @@ export const spaceEnginePlugins = (input: { readonly needsStarters: boolean }) =
       load(id: string) {
         if (NodePath.resolve(id) !== here("starters/bodies.ts")) return;
         isInlined = true;
-        const bodies = Object.fromEntries(STARTERS.map((space) => [space, bodyOf(space)]));
-        return `const BODIES = ${JSON.stringify(bodies)};\nexport const bodyOf = (space) => BODIES[space];`;
+        const bodies = Object.fromEntries(
+          [...STARTERS, ...BEFORE].map((one) => [one, bodyOf(one)]),
+        );
+        const packed = NodeZlib.brotliCompressSync(JSON.stringify(bodies)).toString("base64");
+        return [
+          `import { brotliDecompressSync } from "node:zlib";`,
+          `const packed = () => brotliDecompressSync(Buffer.from("${packed}", "base64"));`,
+          `let bodies;`,
+          `export const bodyOf = (space) => (bodies ??= JSON.parse(packed().toString("utf8")))[space];`,
+        ].join("\n");
       },
       // Left out, only a company's move or its first Space would find out.
       buildEnd() {

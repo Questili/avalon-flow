@@ -198,7 +198,10 @@ export type Change = {
 /** What the checker is given and gives back. It runs in its own process; its answer is the only way to a publish card. */
 export type CheckAsk = {
   readonly sources: ReadonlyArray<Source>;
+  /** What it is held against: what is live, but for what goes with it. */
   readonly before: ReadonlyArray<Source>;
+  /** All that is live, where that is more or other than `before`. */
+  readonly live?: ReadonlyArray<Source>;
   readonly depth: "quick" | "full";
   /** An owner's own change in Settings: tried in full, but no example has to settle what it means. */
   readonly byHand?: boolean;
@@ -222,6 +225,13 @@ export type Company = {
   readonly details?: CompanyDetails | undefined;
 };
 
+/** The ready-made text a version goes by: its own when `text` is absent. */
+export type ReadyNote = {
+  readonly text?: string;
+  /** Some of a newer one didn't fit yet, and is offered again once it does. */
+  readonly part?: true;
+};
+
 /** What someone did to a Space itself, for its owners to read back. Never edited afterwards. */
 export type SpaceNote =
   | {
@@ -233,6 +243,7 @@ export type SpaceNote =
       readonly backTo?: number;
       /** Changed only for another Space, moved or counted in: what it does by itself keeps its maker. */
       readonly beside?: true;
+      readonly ready?: ReadyNote;
     }
   | {
       readonly did: "archived";
@@ -254,6 +265,9 @@ export type SpaceNote =
       readonly engine?: string;
       /** An owner put it away; otherwise it was never met. */
       readonly put?: true;
+      /** Set when it went live asleep, with the ready-made text it goes by. */
+      readonly version?: number;
+      readonly ready?: ReadyNote;
     }
   | {
       readonly did: "woken";
@@ -287,6 +301,7 @@ export type SpaceVersion = {
   readonly why: string | null;
   readonly said: ReadonlyArray<string>;
   readonly backTo?: number;
+  readonly ready?: ReadyNote;
 };
 /** A Space that was ever published, live or archived, with its newest version. */
 export type KeptSpace = Source & {

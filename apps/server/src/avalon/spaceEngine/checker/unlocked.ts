@@ -1,4 +1,4 @@
-import { playExamples } from "../examples.ts";
+import { playExamples, trueStories } from "../examples.ts";
 import { inside, type C, type CKind, type Node } from "../lang.ts";
 
 type Said = { readonly at: string; readonly say: string };
@@ -26,14 +26,18 @@ const summedIn = (c: C): ReadonlyArray<Summed> => {
 /** `kind.field` of everything an example edits. */
 const editedIn = (c: C) => {
   const edited = new Set<string>();
-  playExamples(c, c.def, {
-    done: (cmds) => {
-      for (const cmd of cmds)
-        if (cmd.do === "edit")
-          for (const name of Object.keys(cmd.with ?? {}))
-            edited.add(`${cmd.id.slice(0, cmd.id.lastIndexOf(":"))}.${name}`);
+  playExamples(
+    c,
+    { ...c.def, examples: [...trueStories(c)] },
+    {
+      done: (cmds) => {
+        for (const cmd of cmds)
+          if (cmd.do === "edit")
+            for (const name of Object.keys(cmd.with ?? {}))
+              edited.add(`${cmd.id.slice(0, cmd.id.lastIndexOf(":"))}.${name}`);
+      },
     },
-  });
+  );
   return edited;
 };
 

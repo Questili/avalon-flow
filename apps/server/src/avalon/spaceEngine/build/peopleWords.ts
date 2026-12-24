@@ -604,3 +604,36 @@ export const peopleSay = (input: {
       isSaid(kind) && them.some((one) => grantsOn(eyeOf(before, one.was), kind).length > 0),
   };
 };
+
+/** What a role that nobody has yet will show or let do more, for whoever is given it later. */
+export const gainsUnheld = (input: {
+  readonly before: Side;
+  readonly after: Side;
+  readonly held: ReadonlyArray<Holder>;
+  readonly isNew: (kind: string) => boolean;
+}): ReadonlyArray<Both & { readonly must: true }> => {
+  const { before, after, held, isNew } = input;
+  const c = withHeldRoles(after.c);
+  const had = new Set(
+    withAlso(
+      c,
+      held.map(({ space, role }) => heldIn(space, role)),
+    ),
+  );
+  return Object.keys(c.roles).flatMap((id) => {
+    const [space = "", role] = id.split("/");
+    if (role === undefined || had.has(id)) return [];
+    const one = { space, role, person: `\0${id}`, name: `Whoever gets ${roleWord(role)}` };
+    const { gains } = peopleSay({
+      before,
+      after,
+      held: [...held.filter(({ person }) => person === null), one],
+      isSaid: (kind) => !isNew(kind),
+    });
+    return gains.flatMap(({ who, full, short }) =>
+      who.people.some(({ id }) => id === one.person) && !who.everyone
+        ? [{ say: full, short, must: true as const }]
+        : [],
+    );
+  });
+};

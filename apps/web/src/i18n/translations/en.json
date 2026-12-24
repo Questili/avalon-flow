@@ -14452,5 +14452,11 @@
   "bba7e095c8d9db46": "Reads and sends from this shared mailbox.",
   "1a2a74a70186c67c": "This rule's condition, mail from a sender whose bill was filed before, isn't supported anymore. Choose a sender, subject phrase, file or kind of mail to replace it.",
   "6bafa6e6621ef858": "What the agent does",
-  "b1104ba59db21fa5": "Choose a filter to replace the condition that isn't supported anymore."
+  "b1104ba59db21fa5": "Choose a filter to replace the condition that isn't supported anymore.",
+  "847bd548b72e5de1": ["Newer ready-made ", ["name"]],
+  "9365670c29b6106a": "What you changed stays.",
+  "6125cd4f03e53f94": "Review",
+  "fbf3b7e9e1adb5eb": "Replace what waits?",
+  "ef7c7204fbe8af89": "Another change to this Space isn't live yet. This takes its place.",
+  "e9805b94b2db57b3": "Replace"
 }

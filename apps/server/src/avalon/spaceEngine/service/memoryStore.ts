@@ -673,6 +673,9 @@ export const makeMemoryStore = (options: {
           at: options.now?.() ?? 0,
           why: ask.why ?? null,
           said: note?.did === "published" || note?.did === "woken" ? note.said : [],
+          ...((note?.did === "published" || note?.did === "asleep") && note.ready !== undefined
+            ? { ready: note.ready }
+            : {}),
         };
         room.versions.set(space, [made, ...had]);
       }

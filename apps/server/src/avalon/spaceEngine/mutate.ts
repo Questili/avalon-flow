@@ -13,7 +13,7 @@ import {
   type Rec,
   type State,
 } from "./engine.ts";
-import { major, playExamples } from "./examples.ts";
+import { major, playExamples, trueStories } from "./examples.ts";
 import { print } from "./formula.ts";
 import { allReads } from "./sight.ts";
 import type { Seen } from "./check.ts";
@@ -370,9 +370,13 @@ const pathSteps = (c: C, seen: Seen): Array<Record<string, unknown>> | undefined
 };
 
 /** Stages no example ever reaches, or reaches without saying whether the record is finished there. */
-function unshownStages(c: C, reached: ReadonlyArray<Seen>): Unnoticed[] {
+function unshownStages(
+  c: C,
+  reached: ReadonlyArray<Seen>,
+  examples: ReadonlyArray<Example>,
+): Unnoticed[] {
   const said = new Set<string>();
-  for (const ex of c.def.examples ?? []) {
+  for (const ex of examples) {
     const kindOf = new Map<string, string>();
     const stageOf = new Map<string, string>();
     const prevStageOf = new Map<string, string>();
@@ -521,6 +525,8 @@ export function unnoticed(
   const { c } = compile(def);
   const asksAbout = opts.asksAbout ?? (() => true);
   const all = breaks(c).filter((b) => asksAbout(b.at));
+  // One that is untrue unbroken would be untrue of every slip, and so notice none.
+  const sound = [...trueStories(c)];
   const open = new Map<
     string,
     {
@@ -538,7 +544,7 @@ export function unnoticed(
     const d = broken(def, b);
     const told = (examples: Example[] | undefined) =>
       playExamples(d, { ...c.def, examples: examples ?? [] }).length > 0;
-    if (told(c.def.examples)) {
+    if (told(sound)) {
       caught++;
       continue;
     }
@@ -585,7 +591,7 @@ export function unnoticed(
     return asksAbout(place) && !opts.liveOnly?.has(`${kind}.${stage}`);
   };
   const found: Unnoticed[] = [
-    ...unshownStages(c, reached).filter(canShow),
+    ...unshownStages(c, reached, sound).filter(canShow),
     ...[...open.values()].map(({ at: place, says, examples, fallback, steps }) => {
       const lead =
         says.length === 1
