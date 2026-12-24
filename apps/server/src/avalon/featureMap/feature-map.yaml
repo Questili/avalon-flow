@@ -1649,6 +1649,20 @@ features:
       - apps/server/src/avalon/spaceEngine/transfer/csvFile.test.ts
     walk: [web, phone]
 
+  - id: space-own-mail
+    name: Have what you paid yourself added from your own mail, owed back to you
+    synonyms: [From my mail, Reimburse me, My own card, Expenses from my receipts]
+    tab: spaces
+    web: [home, "section:Spaces", "button:From my mail"]
+    phone: [AvalonEngine, AvalonEngineManage]
+    roles: { owner: both, co_owner: both, lead: both, member: both }
+    tools: [space_manage_ask]
+    note: In the menu of the Space that takes bills, for whoever its rules let add what they paid. Each person sees and runs only their own; an owner isn't told of anyone else's. An agent offers it on a card in that person's own chat.
+    proof:
+      - apps/server/src/avalon/spaceEngine/feeds/ownCharges.test.ts
+      - apps/web/src/avalon/engine/EngineTransfer.browser.test.tsx
+    walk: [phone]
+
   - id: space-archive
     name: Archive or restore a Space
     synonyms: [Archive space, Remove space, Restore space, Bring back space, Unarchive space]

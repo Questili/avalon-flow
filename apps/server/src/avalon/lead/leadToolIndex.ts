@@ -140,7 +140,7 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   space_guide: "How to write a Space",
   space_import: "Bring in a list or file, or take one back",
   space_manage_ask:
-    "Turn mail into records: a sender's, or anyone's own receipts; share or pause a Space",
+    "Have mail become records, a teammate's own receipts too, on their tap; share or pause a Space",
   space_publish_ask: "Ask an owner to publish a checked draft",
   space_trigger: "Set up, pause, remove or check Space triggers",
   t3_attachment_prepare_upload: "Get an upload URL for a file",

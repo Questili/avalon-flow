@@ -189,6 +189,27 @@ An owner runs a Space from its **⋯**, on the web or a phone. On a phone, **Peo
   cleanly waits for you to look, and nothing is recorded that the mail doesn't print. Or ask your Chief of staff ("put my bank's mails in Bank"): it tries them,
   then shows you a card to turn it on.
 
+### What you paid yourself
+
+Paid for something of the company's with your own card? Open **⋯** on Spending, then **From my mail**,
+and add who sends the receipt, or your card's alerts. Your own mailbox has to be connected first, under
+**Settings → Connections**. Or ask an agent in your own chat ("add what I pay to Figma to Spending"),
+and tap its card.
+
+- **New shops:** you are asked once whether it was for the company. **Yes, always** adds it and every
+  later payment there on its own, **Only this one** asks again next time, and **No, never** leaves
+  that shop out for good.
+- **What is added:** an expense paid by you and owed back to you, in the currency the mail prints. A
+  refund comes off what you are owed. An owner is asked to pay you back.
+- **Counted once:** a receipt and the card alert for the same payment make one expense. If somebody
+  already added it by hand, it waits for you to look.
+- **Changed your mind:** **Take it out** removes an expense a mail added.
+
+Only mail from the senders you add is read. Others see the expense, never the mail, and nobody else,
+owners included, can add a sender for you, see your senders or answer for you. It stops if you
+disconnect the mailbox, and what was kept of your mail is deleted if you leave the company; expenses
+already added stay. A teammate needs the **Team** role in Spending.
+
 ## Who sees what
 
 - **Owners** see and do everything in every Space.

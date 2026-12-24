@@ -129,6 +129,28 @@ their own chat, from their own rights. That card seals each amount with the fiel
 them that field. It goes by the field and never by the figure alone: a figure they may see in one
 place is still hidden where an agent wrote it in a note, since there it may be another record's.
 
+### Mail from a person's own mailbox
+
+What someone paid themselves is read from their own mail (`feeds/ownCharges.ts`). The kind that takes
+bills says where it goes: the shop, the amount, who paid and that it is owed back are its
+`takes.bills` slots, so nothing in the engine or on a screen knows what an expense is.
+
+- **Theirs alone.** The feed belongs to the person whose mailbox it is: only they set it up, turn it
+  on, answer its questions or learn that it exists. To an owner it looks like nothing there. An
+  agent can offer it only in that person's own chat, on a card only their tap takes, and the turn is
+  private to them once their mail was read.
+- **One sender, asked of the mail service.** Company feeds go through the arrivals ledger. A person's
+  mailbox has no ledger, and none is made for this: the service is searched for the chosen address, so
+  no other mail is listed, let alone read.
+- **Their rights.** The Space lets a teammate add only what they could open afterwards, which is what
+  they paid. Losing that right, or the last mailbox, stops the feed; leaving the company deletes the
+  feed, its mail's subjects and the shops they answered for. The records stay.
+- **The record says it came from outside, not from what.** No subject or sender is kept with it.
+- **Counting once asks when it can't be sure.** Amounts in two currencies are never converted to
+  compare them: the same shop within days is what makes them one charge. A receipt and its card alert
+  settle by themselves, one alert for one receipt; anything else that looks alike waits for the person.
+  A teammate is told when it looks like a record they can't open, never which.
+
 ## What a Space does by itself
 
 `automations` are part of the definition, so a Space arrives with them working. They are compiled,
