@@ -244,7 +244,12 @@ const decodeFinishInput = Schema.decodeEffect(FinishInput);
 type EnqueueOptions = {
   readonly refusal?: string;
   readonly notBefore?: number;
-  readonly checkInPause?: { readonly until: number; readonly dayEndsAt?: number };
+  readonly checkInPause?: {
+    readonly until: number;
+    readonly dayEndsAt?: number;
+    /** From here on it no longer goes by itself: the next check-in takes what it held. */
+    readonly overAt?: number;
+  };
 };
 
 export class AvalonEventQueueConflict extends Schema.TaggedError<AvalonEventQueueConflict>()(
@@ -906,7 +911,8 @@ const make = Effect.gen(function* () {
             : options?.checkInPause === undefined
               ? json
               : sql`json_set(${json}, '$._checkInPause', json_object(
-                'until', ${options.checkInPause.until}, 'dayEndsAt', ${options.checkInPause.dayEndsAt ?? null}))`
+                'until', ${options.checkInPause.until}, 'dayEndsAt', ${options.checkInPause.dayEndsAt ?? null},
+                'overAt', ${options.checkInPause.overAt ?? null}))`
         },
         ${event.dedupeKey}, ${DateTime.toEpochMillis(event.receivedAt)}, ${now},
         ${options?.notBefore !== undefined && options.notBefore > now ? options.notBefore : null},
@@ -1020,7 +1026,8 @@ const make = Effect.gen(function* () {
       JOIN avalon_leads l ON l.org_id = e.org_id AND l.agent_id = e.agent_id
       JOIN avalon_agents a ON a.org_id = e.org_id AND a.agent_id = e.agent_id
         AND a.retired_at IS NULL AND a.paused_at IS NULL
-      WHERE e.org_id = ${input.orgId} AND e.agent_id = ${input.agentId} AND e.state = 'queued'`;
+      WHERE e.org_id = ${input.orgId} AND e.agent_id = ${input.agentId} AND e.state = 'queued'
+        AND COALESCE(json_extract(e.json, '$._checkInPause.overAt') > ${now}, 1)`;
   };
 
   /**
