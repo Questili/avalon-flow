@@ -7,11 +7,10 @@ import {
   avalonFileSendTooLarge,
   type AvalonFileSendOpened,
 } from "@t3tools/client-runtime/avalon/avalonFileSend";
-import { AVALON_FILES, avalonFilesRefusal } from "@t3tools/client-runtime/avalon/avalonFiles";
+import { AVALON_FILES } from "@t3tools/client-runtime/avalon/avalonFiles";
 import type { AvalonPinnableChat } from "@t3tools/client-runtime/avalon/avalonPins";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
 import { avalonDirectory } from "@t3tools/client-runtime/avalon/avalonScreenState";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, AvalonChatId, AvalonFileItem, AvalonOrgId } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
@@ -35,51 +34,13 @@ import { useServerConfigs } from "../state/entities";
 import { AvalonAvatar } from "./AvalonAvatar";
 import { avalonClient } from "./avalonClient";
 import { avalonDraftKey, avalonIncomingFilesAtom } from "./avalonDraft";
-import { avalonFileDownloadUrl } from "./avalonFileDownload";
+import { avalonFetchFile, avalonOpenFile } from "./avalonFileBytes";
 import { AvalonLoadFailed } from "./AvalonWorkParts";
 import { avalonFiles } from "./useAvalonFiles";
 import { useAvalonHostAt } from "./useAvalonHost";
 import { useAvalonOpenChat } from "./useAvalonOpenChat";
 
 type OpenedFile = AvalonFileSendOpened & { readonly url: string };
-
-/** What the host says of the file now: its name, type and stored size, before any bytes move. */
-async function openFile(
-  environmentId: EnvironmentId,
-  orgId: AvalonOrgId,
-  item: AvalonFileItem,
-  failed: string,
-) {
-  const answer = await runAvalonCommand(appAtomRegistry, avalonFiles.get, {
-    environmentId,
-    input: { orgId, id: item.id },
-  });
-  if (answer._tag !== "Success")
-    return {
-      _tag: "refused" as const,
-      message: avalonFilesRefusal(squashAtomCommandFailure(answer), failed),
-    };
-  const open = answer.value.open;
-  if (open === undefined) return { _tag: "refused" as const, message: failed };
-  return { _tag: "open" as const, ...open };
-}
-
-/** The file's bytes, read with this browser's own session as Download reads them. */
-async function fetchFile(
-  environmentId: EnvironmentId,
-  open: { readonly url: string; readonly name: string; readonly mimeType: string },
-  failed: string,
-) {
-  const link = await avalonFileDownloadUrl(environmentId, open.url);
-  const response =
-    link === null ? null : await fetch(link, { credentials: "include" }).catch(() => null);
-  const blob = response?.ok === true ? await response.blob().catch(() => null) : null;
-  if (blob === null) return { _tag: "refused" as const, message: failed };
-  return {
-    _tag: "read" as const,
-    body: new File([blob], open.name, { type: open.mimeType }),
-  };
-}
 
 /** How many people in the chat can't open the file (`avalon.files.reach`); null when unknown. */
 async function cannotOpen(
@@ -159,8 +120,8 @@ export function AvalonFileSendDialog(props: {
       ...(confirmedCannotOpen === undefined ? {} : { confirmedCannotOpen }),
       maxBytes,
       reach: () => cannotOpen(environmentId, orgId, chat.chatId, item),
-      open: () => openFile(environmentId, orgId, item, m(AVALON_FILES.openFailed)),
-      fetch: (open) => fetchFile(environmentId, open, m(AVALON_FILES.openFailed)),
+      open: () => avalonOpenFile(environmentId, orgId, item, m(AVALON_FILES.openFailed)),
+      fetch: (open) => avalonFetchFile(environmentId, open, m(AVALON_FILES.openFailed)),
       stage: (_open, body) => {
         // The box takes it through its own picker path, which says if it is full.
         appAtomRegistry.set(

@@ -1,0 +1,479 @@
+import { AvalonChatError, type AvalonOrgId, type AvalonSignedMoney } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
+import { addDays } from "../dayText.ts";
+import { AvalonDocFiling } from "../files/docFiling.ts";
+import type { C, CKind } from "../spaceEngine/lang.ts";
+import { everyRow, systemWho, whoFor } from "../spaceEngine/service/chatRefs.ts";
+import { outlinesFor } from "../spaceEngine/service/compose.ts";
+import { rightsOf } from "../spaceEngine/service/rights.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import type { Cmd, Company, RawRow, Who } from "../spaceEngine/types.ts";
+import { fold } from "../work/nameMatch.ts";
+
+/**
+ * Discovers whichever Space kind declares `takes.bills` and reads/writes bill records strictly
+ * through `SpaceRecords` as the acting person. Knows no Space or kind name.
+ */
+export type BillTarget = {
+  readonly space: string;
+  readonly spaceName: string;
+  readonly kind: string;
+  readonly cur: string;
+  readonly amountField: string;
+  readonly dayField: string;
+  readonly fromField: string;
+  readonly titleField: string | undefined;
+  readonly fileField: { readonly name: string; readonly many: boolean } | undefined;
+  readonly taxField: string | undefined;
+  readonly categoryField:
+    | { readonly name: string; readonly choices: ReadonlyArray<string> }
+    | undefined;
+  readonly dueField: string | undefined;
+  readonly payerField: string | undefined;
+  readonly paybackField: { readonly name: string; readonly owed: string } | undefined;
+  readonly notesField: string | undefined;
+  readonly ownerField: string | undefined;
+  readonly voidMove: string | undefined;
+  readonly voidStage: string | undefined;
+};
+
+export type BillTargetState =
+  | { readonly _tag: "ready"; readonly target: BillTarget }
+  | { readonly _tag: "paused"; readonly spaceName: string }
+  | { readonly _tag: "none" };
+
+export type BillRecordBrief = {
+  readonly recordId: string;
+  readonly key: string;
+  readonly rev: number;
+  readonly title: string;
+  readonly stage: string | null;
+  readonly voided: boolean;
+  readonly minor: number | null;
+  readonly currency: string | null;
+  readonly day: string | null;
+  readonly category: string | null;
+  readonly vendor: string | null;
+  readonly tax: AvalonSignedMoney | null;
+};
+
+export const NO_BILL_SPACE = "No Space is set up to take bills yet.";
+export const NO_ROOM_FOR_BILL_PAYER = "This Space has no field for who paid.";
+
+const invalid = (message: string) => new AvalonChatError({ reason: "invalid_state", message });
+const notAllowed = (message: string) => new AvalonChatError({ reason: "not_allowed", message });
+
+export const pausedMessage = (spaceName: string) =>
+  `${spaceName} is paused, so bills can't be added until an owner turns it back on.`;
+
+const targetFromKind = (kind: CKind, company: Company): BillTarget | undefined => {
+  const map = kind.d.takes?.bills;
+  if (!map) return undefined;
+  const field = (slot: string) => {
+    const name = map[slot];
+    return name === undefined ? undefined : kind.fields[name];
+  };
+  const amount = field("amount");
+  const day = field("day");
+  const from = field("from");
+  if (amount?.ty.t !== "money" || day?.ty.t !== "date" || from?.ty.t !== "text") return undefined;
+
+  const titleName = map.title ?? kind.title[0];
+  const titleField =
+    titleName !== undefined && kind.fields[titleName]?.ty.t === "text" ? titleName : undefined;
+  const file = field("file");
+  const fileField =
+    file?.ty.t === "file"
+      ? { name: file.name, many: false }
+      : file?.ty.t === "files"
+        ? { name: file.name, many: true }
+        : undefined;
+  const tax = field("tax");
+  const taxField = tax?.ty.t === "money" ? tax.name : undefined;
+  const category = field("category");
+  const categoryField =
+    category?.ty.t === "choice" ? { name: category.name, choices: category.ty.of } : undefined;
+  const due = field("due");
+  const dueField = due?.ty.t === "date" ? due.name : undefined;
+  const payer = field("payer");
+  const payerField = payer?.ty.t === "person" ? payer.name : undefined;
+  const payback = field("payback");
+  const paybackField =
+    payback?.ty.t === "choice" && payback.ty.of.length > 0
+      ? {
+          name: payback.name,
+          // The first choice a Space lists is what someone who paid a bill is given.
+          owed: payback.ty.of[0]!,
+        }
+      : undefined;
+  const notes = field("notes");
+  const notesField = notes?.ty.t === "text" ? notes.name : undefined;
+  const owner = field("owner");
+  const ownerField = owner?.ty.t === "person" ? owner.name : undefined;
+
+  const moves = kind.d.moves ?? {};
+  const voidMove =
+    map.void_move !== undefined && map.void_move in moves ? map.void_move : undefined;
+  const voidStage = voidMove === undefined ? undefined : moves[voidMove]!.to;
+
+  return {
+    space: kind.space,
+    spaceName: outlinesFor(company).find((one) => one.space === kind.space)?.name ?? kind.space,
+    kind: kind.name,
+    cur: kind.cur,
+    amountField: amount.name,
+    dayField: day.name,
+    fromField: from.name,
+    titleField,
+    fileField,
+    taxField,
+    categoryField,
+    dueField,
+    payerField,
+    paybackField,
+    notesField,
+    ownerField,
+    voidMove,
+    voidStage,
+  };
+};
+
+export const findBillTarget = Effect.fn("AvalonBills.findBillTarget")(function* (
+  orgId: AvalonOrgId,
+) {
+  const store = yield* spaceStore();
+  const company = yield* store.company(orgId);
+  // The check lets one kind in a company take bills (`takes.ts`).
+  const kind = Object.values(company.c.kinds).find((one) => one.d.takes?.bills !== undefined);
+  const target = kind && targetFromKind(kind, company);
+  if (target === undefined) return { _tag: "none" } satisfies BillTargetState;
+  if (company.paused.has(target.space))
+    return { _tag: "paused", spaceName: target.spaceName } satisfies BillTargetState;
+  return { _tag: "ready", target } satisfies BillTargetState;
+});
+
+export const requireBillTarget = Effect.fn("AvalonBills.requireBillTarget")(function* (
+  orgId: AvalonOrgId,
+) {
+  const found = yield* findBillTarget(orgId);
+  if (found._tag === "none") return yield* invalid(NO_BILL_SPACE);
+  if (found._tag === "paused") return yield* invalid(pausedMessage(found.spaceName));
+  return found.target;
+});
+
+export const canAddToKind = (c: C, who: Who, kind: string): boolean =>
+  rightsOf(c, who).may(kind, "add");
+
+export const requireBillPerson = Effect.fn("AvalonBills.requireBillPerson")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  orgId: AvalonOrgId,
+) {
+  const person = people.find((candidate) => candidate.orgId === orgId);
+  if (person === undefined) return yield* notAllowed("You can't add bills here.");
+  const who = yield* whoFor(orgId, person.personId);
+  if (who.owner) return { person, who };
+  const company = yield* (yield* spaceStore()).company(orgId);
+  const found = yield* findBillTarget(orgId);
+  if (found._tag === "ready" && canAddToKind(company.c, who, found.target.kind))
+    return { person, who };
+  return yield* notAllowed(
+    found._tag === "ready"
+      ? `You can't add bills to ${found.target.spaceName}.`
+      : "You can't add bills here.",
+  );
+});
+
+export const checkBillCurrency = (
+  target: BillTarget,
+  currency: string,
+  home: string,
+): string | undefined => {
+  if (target.cur === "@") return undefined;
+  if (target.cur === "home" && currency !== home)
+    return `${target.spaceName} only keeps amounts in ${home}, not ${currency}.`;
+  return undefined;
+};
+
+export const billCategories = Effect.fn("AvalonBills.billCategories")(function* (
+  orgId: AvalonOrgId,
+) {
+  const found = yield* findBillTarget(orgId);
+  return found._tag === "ready" ? (found.target.categoryField?.choices ?? []) : [];
+});
+
+const textCell = (row: RawRow, field: string | undefined): string | null => {
+  if (field === undefined) return null;
+  const value = row.cells[field];
+  return typeof value === "string" ? value : null;
+};
+
+const moneyCell = (row: RawRow, field: string | undefined): number | null => {
+  if (field === undefined) return null;
+  const value = row.cells[field];
+  return typeof value === "number" ? value : null;
+};
+
+const toBrief = (row: RawRow, target: BillTarget): BillRecordBrief => {
+  const minor = moneyCell(row, target.amountField);
+  const taxMinor = moneyCell(row, target.taxField);
+  const vendor = textCell(row, target.fromField);
+  const title = textCell(row, target.titleField) ?? vendor ?? row.id;
+  const day = textCell(row, target.dayField);
+  const category = textCell(row, target.categoryField?.name);
+  const voided = target.voidStage !== undefined && row.stage === target.voidStage;
+  return {
+    recordId: row.id,
+    key: row.id,
+    rev: row.rev,
+    title,
+    stage: row.stage,
+    voided,
+    minor,
+    currency: row.currency,
+    day: day === null ? null : day.slice(0, 10),
+    category,
+    vendor,
+    tax:
+      taxMinor !== null && row.currency !== null
+        ? { minor: taxMinor, currency: row.currency }
+        : null,
+  };
+};
+
+export const readSpaceRecords = Effect.fn("AvalonBills.readSpaceRecords")(function* (
+  orgId: AvalonOrgId,
+  who: Who,
+  target: BillTarget | undefined,
+  ids: ReadonlyArray<string>,
+) {
+  const result = new Map<string, BillRecordBrief>();
+  if (target === undefined || ids.length === 0) return result;
+  const store = yield* spaceStore();
+  const unique = [...new Set(ids.filter((id) => !id.startsWith("bill:") && id.includes(":")))];
+  for (const id of unique) {
+    const row = yield* store.record(orgId, who, id);
+    if (row !== undefined) result.set(id, toBrief(row, target));
+  }
+  return result;
+});
+
+/**
+ * The record that already holds each of these bills' own file, whoever put it there and however.
+ * Told by the file's bytes, since one attached again or picked from Files has an id of its own.
+ */
+export const recordsWithBills = Effect.fn("AvalonBills.recordsWithBills")(function* (
+  orgId: AvalonOrgId,
+  hashes: ReadonlyArray<string>,
+) {
+  const answers = new Map<string, string>();
+  if (hashes.length === 0) return answers;
+  const found = yield* findBillTarget(orgId);
+  if (found._tag !== "ready") return answers;
+  const sql = yield* SqlClient.SqlClient;
+  // oxlint-disable-next-line t3code/avalon-file-reads -- only which record holds the same bytes; nothing of a file is shown.
+  const rows = yield* sql<{ hash: string; id: string }>`WITH same (hash, file) AS (
+      SELECT sha256, attachment_id FROM avalon_bill_reads
+        WHERE org_id = ${orgId} AND sha256 IN ${sql.in(hashes)}
+      UNION SELECT sha256, file_id FROM avalon_files
+        WHERE org_id = ${orgId} AND sha256 IN ${sql.in(hashes)})
+    SELECT same.hash, i.id FROM same
+      JOIN avalon_engine_files h ON h.org_id = ${orgId} AND h.file_id = same.file AND h.held = 1
+      JOIN avalon_engine_ids i ON i.rid = h.rid
+      JOIN avalon_engine_kinds k ON k.kind = i.kind AND k.name = ${found.target.kind}
+    ORDER BY h.rid`;
+  const records = yield* readSpaceRecords(
+    orgId,
+    systemWho(),
+    found.target,
+    rows.map((row) => row.id),
+  );
+  for (const { hash, id } of rows)
+    if (!answers.has(hash) && records.get(id)?.voided === false) answers.set(hash, id);
+  return answers;
+});
+
+export const largestInBillTarget = Effect.fn("AvalonBills.largestInBillTarget")(function* (
+  orgId: AvalonOrgId,
+  who: Who,
+  target: BillTarget,
+  currency: string,
+) {
+  const store = yield* spaceStore();
+  let cursor: string | undefined;
+  do {
+    const answer = yield* store.list(orgId, who, {
+      kind: target.kind,
+      sort: { name: target.amountField, down: true },
+      size: 200,
+      ...(cursor === undefined ? {} : { cursor }),
+    });
+    if (answer === undefined) return 0n;
+    for (const row of answer.rows) {
+      const brief = toBrief(row, target);
+      if (brief.voided || brief.currency !== currency || brief.minor === null) continue;
+      if (brief.minor > 0) return BigInt(brief.minor);
+      return 0n;
+    }
+    cursor = answer.next;
+  } while (cursor !== undefined);
+  return 0n;
+});
+
+export const sameInSpace = Effect.fn("AvalonBills.sameInSpace")(function* (
+  orgId: AvalonOrgId,
+  who: Who,
+  target: BillTarget,
+  vendor: string,
+  day: string,
+  money: { readonly minor: number; readonly currency: string },
+) {
+  const payee = fold(vendor);
+  if (payee === "") return [] as ReadonlyArray<BillRecordBrief>;
+  const rows = yield* everyRow(orgId, who, {
+    kind: target.kind,
+    filters: [
+      { name: target.amountField, is: [money.minor] },
+      { name: target.dayField, from: day, before: addDays(day, 1) },
+    ],
+  });
+  return rows
+    .map((row) => toBrief(row, target))
+    .filter(
+      (brief) =>
+        !brief.voided &&
+        brief.currency === money.currency &&
+        fold(brief.vendor ?? brief.title) === payee,
+    );
+});
+
+/**
+ * Adds one bill, or answers with the records its Space says it looks like. Only a person who has
+ * said they are different (`different: "all"`) gets past that.
+ */
+export const createBillRecord = Effect.fn("AvalonBills.createBillRecord")(function* (
+  orgId: AvalonOrgId,
+  who: Who,
+  target: BillTarget,
+  input: {
+    readonly requestId: string;
+    readonly via: string;
+    /** Where the bill's words came from, when nobody here typed them. */
+    readonly outside?: string | undefined;
+    readonly title: string;
+    readonly vendor: string;
+    readonly day: string;
+    readonly due?: string | undefined;
+    readonly money: { readonly minor: number; readonly currency: string };
+    readonly tax?: { readonly minor: number; readonly currency: string } | undefined;
+    readonly category?: string | undefined;
+    readonly attachmentId: string;
+    readonly paidBy?: string | undefined;
+    readonly notes?: string | undefined;
+    readonly ownerId?: string | undefined;
+    readonly different: "all" | ReadonlyArray<string>;
+  },
+) {
+  const store = yield* spaceStore();
+  const fields: Record<string, unknown> = {
+    ...(target.cur === "@" ? { currency: input.money.currency } : {}),
+    [target.amountField]: { minor: input.money.minor, currency: input.money.currency },
+    [target.dayField]: input.day,
+    [target.fromField]: input.vendor,
+  };
+  if (target.titleField !== undefined && target.titleField !== target.fromField)
+    fields[target.titleField] = input.title;
+  if (target.fileField !== undefined)
+    fields[target.fileField.name] = target.fileField.many
+      ? [input.attachmentId]
+      : input.attachmentId;
+  if (target.taxField !== undefined && input.tax !== undefined)
+    fields[target.taxField] = { minor: input.tax.minor, currency: input.tax.currency };
+  if (target.categoryField !== undefined && input.category !== undefined)
+    fields[target.categoryField.name] = input.category;
+  if (target.dueField !== undefined && input.due !== undefined) fields[target.dueField] = input.due;
+  if (input.paidBy !== undefined) {
+    if (target.payerField === undefined) return yield* invalid(NO_ROOM_FOR_BILL_PAYER);
+    fields[target.payerField] = input.paidBy;
+    if (target.paybackField !== undefined)
+      fields[target.paybackField.name] = target.paybackField.owed;
+  }
+  if (target.notesField !== undefined && input.notes !== undefined)
+    fields[target.notesField] = input.notes;
+  if (target.ownerField !== undefined && input.ownerId !== undefined)
+    fields[target.ownerField] = input.ownerId;
+
+  const command: Cmd = {
+    do: "add",
+    kind: target.kind,
+    with: fields,
+    ...(input.different === "all" ? {} : { notSameAs: input.different }),
+  };
+  const add = (requestId: string, one: Cmd) =>
+    store.act(orgId, who, {
+      requestId,
+      via: input.via,
+      commands: [one],
+      newFiles: new Set([input.attachmentId]),
+      ...(input.outside === undefined ? {} : { outside: input.outside }),
+    });
+  let outcome = yield* add(input.requestId, command);
+  if ("ask" in outcome && input.different === "all")
+    outcome = yield* add(`${input.requestId}:different`, { ...command, notSameAs: outcome.ask });
+  if ("ok" in outcome) {
+    if (target.fileField !== undefined) yield* (yield* AvalonDocFiling).attached(orgId);
+    return { made: outcome.wrote[0]!.id };
+  }
+  if ("ask" in outcome) return { like: outcome.ask[0]! };
+  return yield* mapRefusal(target, outcome);
+});
+
+const mapRefusal = (
+  target: BillTarget,
+  outcome: { readonly no: string; readonly rule: string },
+) => {
+  if (outcome.rule === "role")
+    return Effect.fail(notAllowed(`You can't add bills to ${target.spaceName}.`));
+  if (outcome.rule === "paused") return Effect.fail(invalid(pausedMessage(target.spaceName)));
+  return Effect.fail(invalid(outcome.no));
+};
+
+export const canVoidBillRecord = Effect.fn("AvalonBills.canVoidBillRecord")(function* (
+  orgId: AvalonOrgId,
+  who: Who,
+  target: BillTarget,
+  record: { readonly recordId: string; readonly rev: number },
+) {
+  if (target.voidMove === undefined) return false;
+  const store = yield* spaceStore();
+  const outcome = yield* store.act(orgId, who, {
+    requestId: `dry:void:${record.recordId}:${record.rev}`,
+    via: "bills.check",
+    dry: true,
+    commands: [{ do: "move", id: record.recordId, rev: record.rev, by: target.voidMove }],
+  });
+  return "ok" in outcome;
+});
+
+export const voidBillRecord = Effect.fn("AvalonBills.voidBillRecord")(function* (
+  orgId: AvalonOrgId,
+  who: Who,
+  target: BillTarget,
+  record: { readonly recordId: string; readonly rev: number },
+  requestId: string,
+  via: string,
+) {
+  if (target.voidMove === undefined)
+    return yield* invalid(`Records in ${target.spaceName} can't be voided here.`);
+  const store = yield* spaceStore();
+  const outcome = yield* store.act(orgId, who, {
+    requestId,
+    via,
+    commands: [{ do: "move", id: record.recordId, rev: record.rev, by: target.voidMove }],
+  });
+  if ("ok" in outcome) return;
+  if ("no" in outcome) return yield* mapRefusal(target, outcome);
+  return yield* invalid("The recorded bill couldn't be voided.");
+});

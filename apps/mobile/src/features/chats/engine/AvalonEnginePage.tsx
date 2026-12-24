@@ -1,0 +1,1016 @@
+import { LegendList } from "@legendapp/list/react-native";
+import {
+  avalonActEnds,
+  avalonActIdle,
+  avalonActLabel,
+  avalonActSays,
+  avalonActsBeside,
+} from "@t3tools/client-runtime/avalon/engine/act";
+import {
+  avalonEngineDay,
+  avalonEngineNow,
+  avalonEngineTime,
+} from "@t3tools/client-runtime/avalon/engine/cells";
+import { avalonFormCommand } from "@t3tools/client-runtime/avalon/engine/forms";
+import {
+  AVALON_MANY_NONE,
+  avalonManyHas,
+  avalonManyHeld,
+  avalonManyHold,
+  avalonManyPick,
+  avalonManyToggle,
+  type AvalonManyChosen,
+  type AvalonManyHeld,
+} from "@t3tools/client-runtime/avalon/engine/many";
+import type { AvalonViewQuery } from "@t3tools/client-runtime/avalon/engine/lists";
+import {
+  avalonExportList,
+  avalonImportKinds,
+  type AvalonExportList,
+} from "@t3tools/client-runtime/avalon/engine/transfer";
+import { avalonPrintLabel } from "@t3tools/client-runtime/avalon/engine/prints";
+import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_PINS_COPY } from "@t3tools/client-runtime/avalon/avalonPins";
+import type {
+  AvalonLookContext,
+  AvalonPageLook,
+  AvalonRowLook,
+} from "@t3tools/client-runtime/avalon/engine/lookTypes";
+import { avalonUnused, spaceLook } from "@t3tools/client-runtime/avalon/engine/spaceLook";
+import {
+  useAvalonPageTabs,
+  type AvalonLanded,
+} from "@t3tools/client-runtime/avalon/engine/tabHooks";
+import { avalonViewLook } from "@t3tools/client-runtime/avalon/engine/viewLook";
+import {
+  AVALON_NO_CURRENCY,
+  avalonWhenParts,
+  type AvalonEngineDoable,
+  type AvalonEnginePageView,
+  type AvalonEnginePrintOption,
+  type AvalonEngineRow,
+} from "@t3tools/contracts";
+import { useGT, useLocale, useMessages } from "gt-react-native";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { View } from "react-native";
+
+import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../../components/ui/AppBar.types";
+import { Button } from "../../../components/ui/Button";
+import * as Dialog from "../../../components/ui/Dialog";
+import { EmptyState } from "../../../components/ui/EmptyState";
+import { ListActionRow } from "../../../components/ui/ListActionRow";
+import { ListRow } from "../../../components/ui/ListRow";
+import { ListRowLayout } from "../../../components/ui/ListRowLayout";
+import { ListSection } from "../../../components/ui/ListSection";
+import { Notice } from "../../../components/ui/Notice";
+import { GroupHeading, GroupSlice } from "../../../components/ui/RecordRow";
+import { ScreenContent } from "../../../components/ui/ScreenContent";
+import { TimeMark } from "../../../components/ui/TimeMark";
+import { useContentBottomInset } from "../../../components/ui/useBarInset";
+import { useHardwareBack } from "../../../lib/backHandler";
+import { useNowMinuteMs } from "../../../lib/clock";
+import { NativeScrollView } from "../../../native/NativeScrollViewMarker";
+import { AppText as Text } from "../../../components/ui/AppText";
+import { AppBar } from "../components/AvalonAppBar";
+import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "../components/AvalonSkeletons";
+import { AvalonTabChips } from "../components/AvalonTabChips";
+import { AvalonKeyboardRoom } from "../components/AvalonKeyboardRoom";
+import { useAvalonBottomInset } from "../components/AvalonScrollView";
+import { avalonTabFoot, useAvalonTab } from "../components/AvalonTab";
+import { avalonHaptics } from "../avalonHaptics";
+import { EngineBars, EngineFigures, EngineHead, EngineRecord } from "./EngineBlocks";
+import { EngineListHead } from "./EngineListHead";
+import { engineListMenu, engineListMenus, type EngineListAsk } from "./engineListMenu";
+import { EngineFilterSheet, EngineLinkFilterSheet, EngineViewSheet } from "./EngineListSheets";
+import {
+  EngineListStates,
+  type EngineLists,
+  type EngineListState,
+  type EnginePlace,
+} from "./EngineLists";
+import { EngineManyBar, EngineManySheet, stepNow, useMayChangeMany } from "./EngineMany";
+import { EnginePinSheet } from "./EnginePin";
+import { EngineNotes } from "./EngineNotes";
+import { EngineBoard, EngineRow, type EngineRowActs } from "./EngineRows";
+import { EngineAnswerSheet, EngineMovesSheet } from "./EngineSheets";
+import {
+  engineActs,
+  engineLocale,
+  enginePageItems,
+  type EngineItem,
+  type EngineMove,
+} from "./enginePage";
+import { engineFindsKind } from "./engineQuery";
+import { engineStageOf, type EngineBefore } from "./engineUndo";
+import { engineConfirmed, useEngineActs, type EngineSend } from "./useEngineActs";
+import { useAvalonHomeCurrency } from "../state/useAvalonMoney";
+import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../state/useAvalonWork";
+import type { EnginePlaceBar } from "./useEnginePlace";
+import { useEngineSearch } from "./useEngineSearch";
+
+export interface AvalonEnginePageProps {
+  readonly page: AvalonEnginePageView;
+  readonly zone: string | null;
+  readonly onBack?: (() => void) | undefined;
+  readonly target: AvalonWorkTarget;
+  /** Where its lists are narrowed and read on; null for a draft. */
+  readonly place: EnginePlace | null;
+  readonly send: EngineSend;
+  readonly onOpen: (row: Pick<AvalonEngineRow, "id" | "kind">) => void;
+  readonly onOpenFile: (id: string, name: string) => void;
+  /** Opens the form for what an act asks. `only` narrows a change to one field. */
+  readonly onForm: (doable: AvalonEngineDoable, row: AvalonEngineRow | null, only?: string) => void;
+  /** The tabs over the page, and the name of the Space that holds this one. */
+  readonly bar: EnginePlaceBar | null;
+  /** Opens the PDF print sheet for this record. */
+  readonly onPrint?: ((option: AvalonEnginePrintOption) => void) | undefined;
+  /** Takes out a list as it is narrowed now, or everything here when it names none. */
+  readonly onExport?: ((list: AvalonExportList | null) => void) | undefined;
+  /** Brings a spreadsheet's rows into this Space, starting on the kind its first list holds. */
+  readonly onImport?: ((kind: string | undefined) => void) | undefined;
+  /** Types one field down a list as its reader has it now. */
+  readonly onFill?:
+    | ((list: { readonly block: string; readonly query: AvalonViewQuery }, field: string) => void)
+    | undefined;
+  /** Opens what happened to the record this page is about. */
+  readonly onHistory?: (() => void) | undefined;
+  /** The record just added to it. */
+  readonly landed?: AvalonLanded | null;
+  readonly pull?: { readonly refreshing: boolean; readonly onRefresh: () => void };
+  /** Over the page: what is old, offline or being reconnected. */
+  readonly notice?: ReactNode;
+  /** A draft's page holds made-up records: it can be looked round, and nothing in it is saved. */
+  readonly draft?: ReactNode;
+  /** Floats over the page: the way back from the last change. */
+  readonly over?: ReactNode;
+  /** Owner-only Space management items folded into the bar's overflow menu. */
+  readonly manage?: ReadonlyArray<AppBarMenuItem>;
+}
+
+/** One person's page of a Space, whatever the Space is for. */
+export function AvalonEnginePage(props: AvalonEnginePageProps) {
+  const { names } = useAvalonWorkDirectory(props.target, props.place !== null);
+  const currency = useAvalonHomeCurrency(props.target) ?? AVALON_NO_CURRENCY;
+  return (
+    <EngineListStates
+      page={props.page}
+      target={props.target}
+      me={names.me ?? ""}
+      place={props.place}
+    >
+      {(lists) => <Page {...props} lists={lists} people={names.people} currency={currency} />}
+    </EngineListStates>
+  );
+}
+
+function Page(
+  props: AvalonEnginePageProps & {
+    readonly lists: EngineLists;
+    readonly people: ReadonlyMap<string, string>;
+    /** What an amount without a currency is in. */
+    readonly currency: string;
+  },
+) {
+  const gt = useGT();
+  const m = useMessages();
+  const locale = useLocale();
+  const { draft, lists, onForm, onOpen, zone } = props;
+  const now = avalonEngineNow(props.page.today, useNowMinuteMs(), zone ?? undefined);
+  const acts = useEngineActs(async (commands, was) => {
+    const said = await props.send(commands, was);
+    // Rows stay still under a finger, but not past the change that finger just made.
+    if (said._tag === "done") for (const state of lists.values()) state.showNew();
+    return said;
+  });
+  const [holding, setHolding] = useState<Parameters<EngineRowActs["onHold"]> | null>(null);
+  const [asking, setAsking] = useState<readonly [list: string, ask: EngineListAsk] | null>(null);
+  const [picked, setPicked] = useState<ReadonlyMap<string, string>>(NO_NAMES);
+  const [choosing, setChoosing] = useState<{
+    readonly list: string;
+    readonly held: AvalonManyHeld;
+  } | null>(null);
+  const [changing, setChanging] = useState(false);
+  const [pinning, setPinning] = useState(false);
+  const mayMany = useMayChangeMany(props.target.environmentId);
+  const bottomInset = useAvalonBottomInset() + useContentBottomInset();
+  const tab = useAvalonTab();
+  useHardwareBack(holding !== null || acts.answer !== null || choosing !== null, () => {
+    if (acts.answer !== null) {
+      if (acts.busy === null) acts.clear();
+      return true;
+    }
+    if (holding !== null) {
+      setHolding(null);
+      return true;
+    }
+    if (choosing !== null) {
+      setChoosing(null);
+      return true;
+    }
+    return false;
+  });
+  const page: AvalonEnginePageView = {
+    ...props.page,
+    blocks: props.page.blocks.map((block) =>
+      block._tag === "list" ? (lists.get(block.id)?.block ?? block) : block,
+    ),
+  };
+  const states = [...lists.values()];
+  // One field narrows every list on the page, as it does on every other page.
+  const typed = states[0]?.query.search ?? "";
+  const hold = () => {
+    for (const state of states) state.hold();
+  };
+  const search = (text: string) => {
+    for (const state of states) state.setQuery({ ...state.query, search: text });
+  };
+  const fixed = draft !== undefined || page.space.paused;
+  const context: AvalonLookContext = {
+    now,
+    zone: zone ?? undefined,
+    locale: engineLocale(locale),
+    m,
+  };
+  const base = spaceLook(page, context);
+  const look: AvalonPageLook = {
+    ...base,
+    blocks: base.blocks.map((block) => {
+      const state = block._tag === "list" ? lists.get(block.id) : undefined;
+      return state === undefined
+        ? block
+        : // Records are chosen from rows: a board and a calendar show only some of a list at once.
+          avalonViewLook(
+            block.id === choosing?.list ? { ...state, view: "rows" } : state,
+            context,
+            {
+              about: page.about?.row,
+              undated: gt`No date`,
+            },
+          ).look;
+    }),
+  };
+  const tabs = useAvalonPageTabs(look, props.landed ?? null);
+  const clock = avalonWhenParts(now, zone ?? "UTC");
+  const two = (value: number) => String(value).padStart(2, "0");
+  const unused = draft === undefined ? avalonUnused(page, context) : null;
+  const items = enginePageItems(
+    look,
+    { day: (day) => avalonEngineDay(day, context), undated: gt`No date` },
+    `${clock.isoDay}T${two(clock.hour)}:${two(clock.minute)}`,
+    {
+      picked: tabs.picked,
+      searching: typed.trim() !== "",
+      narrowed: (id) => Boolean(lists.get(id)?.query.filters?.length),
+    },
+  );
+
+  const onScreen = items.flatMap((item) => (item.kind === "head" ? [item.list.id] : [])).join();
+  const openLists = useEffectEvent((ids: string) => {
+    for (const id of ids.split(",")) lists.get(id)?.open();
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host for what a tab holds once it is open, tapped or turned to by what was just added
+  useEffect(() => openLists(onScreen), [onScreen]);
+
+  const typeOf = (name: string) =>
+    page.blocks
+      .flatMap((block) => (block._tag === "record" || block._tag === "list" ? block.columns : []))
+      .find((column) => column.name === name)?.type;
+  const before = (row: AvalonEngineRow, label: string): EngineBefore => ({
+    title: row.title,
+    label,
+    row,
+    stage: engineStageOf(row, page.about),
+    typeOf,
+  });
+  /** A move is told by where it left the record: "Agree the plan: Done". */
+  const became = (doable: AvalonEngineDoable) =>
+    page.space.kinds
+      .find((one) => one.kind === doable.kind)
+      ?.stages.find((stage) => stage.id === doable.to)?.label ?? doable.label;
+
+  /** Asks first, with how many it would add, which only the record's own page says. */
+  const ask = async (step: AvalonEngineDoable, row: AvalonEngineRow) => {
+    const now = await acts.look(row.id, () =>
+      stepNow(
+        props.target.environmentId,
+        { orgId: props.target.orgId, space: page.space.space, record: row.id },
+        step.id,
+        m,
+      ),
+    );
+    if (now === null) return;
+    if (avalonActIdle(now, engineStageOf(row, page.about)))
+      return Dialog.alert(row.title, avalonActSays(now, m) ?? undefined);
+    act(now.asks.length > 0 ? now : { ...now, confirm: true }, row);
+  };
+  const act = (doable: AvalonEngineDoable, row: AvalonEngineRow | null): void => {
+    if (fixed) return;
+    if (doable.adds !== undefined && doable.adds.count === undefined && row !== null)
+      return void ask(doable, row);
+    if (doable.asks.length > 0 || doable.id === "edit") return onForm(doable, row);
+    const made = avalonFormCommand(doable, {}, row ?? undefined);
+    if (!made.ok || made.command === null) return;
+    const { command } = made;
+    engineConfirmed(
+      doable,
+      {
+        title: row?.title ?? doable.label,
+        message: [
+          avalonActSays(doable, m),
+          doable.final === true ? gt`You can't undo this yourself.` : null,
+        ]
+          .filter((one) => one !== null)
+          .join(" "),
+      },
+      () =>
+        void acts
+          .run(doable.label, [command], row === null ? undefined : before(row, became(doable)))
+          .then((done) => {
+            // Nothing is left on this page once the record it is about has gone.
+            if (done && command.do === "reverse" && row?.id === page.about?.row.id)
+              props.onBack?.();
+          }),
+    );
+  };
+  const set = (
+    row: AvalonEngineRow,
+    label: string,
+    name: string,
+    value: string | boolean | null,
+    said = gt`Changed`,
+  ) =>
+    void acts.run(
+      label,
+      [{ do: "edit", id: row.id, rev: row.rev, with: { [name]: value } }],
+      before(row, said),
+    );
+  const pick = (row: AvalonRowLook, move: EngineMove) => {
+    if (move.doable !== null) return act(move.doable, row.row);
+    if (move.command !== null) {
+      const to = row.can.find((one) => `do:${one.id}` === move.id);
+      void acts.run(
+        move.label,
+        [move.command],
+        before(row.row, to === undefined ? gt`Changed` : became(to)),
+      );
+    }
+  };
+  const choosingIn = choosing === null ? undefined : lists.get(choosing.list);
+  const chosen =
+    choosing === null || choosingIn === undefined
+      ? AVALON_MANY_NONE
+      : avalonManyHeld(choosingIn.query, choosing.held);
+  const choose = (list: string, what: AvalonManyChosen) => {
+    const state = lists.get(list);
+    if (state !== undefined) setChoosing({ list, held: avalonManyHold(state.query, what) });
+  };
+  const listOf = ({ block, query }: EngineListState) =>
+    avalonExportList(
+      {
+        space: page.space.space,
+        screen: page.screen.id,
+        ...(props.place?.record === undefined ? {} : { record: props.place.record }),
+      },
+      block,
+      query,
+    );
+  const rowActs: EngineRowActs = {
+    choosing:
+      choosing === null
+        ? undefined
+        : {
+            list: choosing.list,
+            has: (id) => avalonManyHas(chosen, id),
+            onToggle: (row) => choose(choosing.list, avalonManyToggle(chosen, row.id)),
+          },
+    busy: acts.busy,
+    onOpen: (row) => onOpen(row.row),
+    onAct: (doable, row) => act(doable, row.row),
+    onToggle: fixed
+      ? null
+      : (row, { label, name }, value) =>
+          // A tick is told by what it says: "Booking page: Done".
+          set(row.row, label, name, value, value === true || value === "yes" ? label : undefined),
+    onHold: (list, row) => {
+      if (fixed) return;
+      avalonHaptics.longPress();
+      setHolding([list, row]);
+    },
+  };
+
+  const about = page.about ?? null;
+  const { main } = look.can;
+  const pageRow = (doable: AvalonEngineDoable) =>
+    about !== null && doable.id !== "add" && doable.kind === about.row.kind ? about.row : null;
+  const isAdd = (doable: AvalonEngineDoable) => doable.id === "add";
+  const lastStage = (kind: string) =>
+    page.space.kinds.find((one) => one.kind === kind)?.stages.at(-1)?.id;
+  const ends = (doable: AvalonEngineDoable) => avalonActEnds(doable, lastStage(doable.kind));
+  const menuItem = (doable: AvalonEngineDoable) => ({
+    id: `${doable.id}:${doable.kind}`,
+    title: avalonActLabel(doable, m),
+    disabled: avalonActIdle(doable, about?.stage),
+    destructive: ends(doable),
+    onPress: () => act(doable, pageRow(doable)),
+  });
+  // A Space's own page adds from its bar, as every other Space does; a record's page leads with its
+  // next step under the title.
+  const adds = about === null && !fixed ? engineActs(tabs.can).filter(isAdd) : [];
+  const beside = fixed || about === null ? [] : avalonActsBeside(look.can.more);
+  const more = fixed
+    ? []
+    : about === null
+      ? engineActs(look.can).filter((doable) => !isAdd(doable))
+      : look.can.more.filter((doable) => !beside.includes(doable));
+  const [add] = adds;
+  const actions: ReadonlyArray<AppBarAction> =
+    add === undefined || adds.length > 1
+      ? []
+      : [
+          {
+            icon: "plus",
+            accessibilityLabel: add.label,
+            primary: true,
+            onPress: () => act(add, null),
+          },
+        ];
+  const printOptions =
+    about === null || draft !== undefined || props.onPrint === undefined
+      ? []
+      : (about.prints ?? []);
+  const kindLabel =
+    about === null ? undefined : page.space.kinds.find((one) => one.kind === about.row.kind)?.one;
+  const printItems = printOptions.map((option) => ({
+    id: `print:${option.id}`,
+    title: avalonPrintLabel(option, printOptions.length === 1, kindLabel, m),
+    icon: "doc.text",
+    onPress: () => props.onPrint?.(option),
+  }));
+  const { onExport, place } = props;
+  const exportItems: ReadonlyArray<AppBarMenuItem> =
+    onExport === undefined || place === null
+      ? []
+      : [
+          ...states
+            .filter(({ block }) => about === null || block.count > 0)
+            .map((state) => ({
+              id: `export:${state.block.id}`,
+              title: state.block.label,
+              onPress: () => onExport(listOf(state)),
+            })),
+          ...(about === null
+            ? [
+                {
+                  id: "export:all",
+                  title: gt`Everything in ${{ space: page.space.name }}`,
+                  onPress: () => onExport(null),
+                },
+              ]
+            : []),
+        ];
+  const { onImport } = props;
+  const imports = avalonImportKinds(page.space).map((one) => one.kind);
+  // A row brought in on a record's page wouldn't belong to that record, so it is offered only here.
+  const importItems: ReadonlyArray<AppBarMenuItem> =
+    onImport === undefined || about !== null || fixed || imports.length === 0
+      ? []
+      : [
+          {
+            id: "import",
+            title: gt`Import`,
+            icon: "tray.and.arrow.down",
+            onPress: () =>
+              onImport(states.map(({ block }) => block.kind).find((one) => imports.includes(one))),
+          },
+        ];
+  /** Every linked record's name this page knows: those on the list's rows, and those picked here. */
+  const linked = ({ block }: EngineListState) => {
+    const names = new Map(picked);
+    for (const row of block.rows)
+      for (const cell of Object.values(row.cells))
+        if (cell !== null && typeof cell === "object" && cell._tag === "links")
+          for (const one of cell.to) if (one.id !== null) names.set(one.id, one.title);
+    return names;
+  };
+
+  const looks = items.flatMap((item) => {
+    const state = item.kind === "head" ? lists.get(item.list.id) : undefined;
+    if (item.kind !== "head" || state === undefined) return [];
+    const { list } = item;
+    return [
+      {
+        id: list.id,
+        title: list.label,
+        ...engineListMenu({
+          list,
+          state,
+          people: props.people,
+          picked: linked(state),
+          currency: props.currency,
+          onAsk: (one) => setAsking([list.id, one]),
+          onSelect:
+            fixed || props.place === null || !mayMany
+              ? undefined
+              : () => choose(list.id, AVALON_MANY_NONE),
+          onFill:
+            fixed || props.onFill === undefined || !mayMany
+              ? undefined
+              : (field) => props.onFill?.({ block: list.id, query: state.query }, field),
+          now: new Date(now),
+          zone,
+          today: clock.isoDay,
+          fixed: draft !== undefined,
+          onRecord: about !== null,
+          gt,
+          m,
+        }),
+      },
+    ];
+  });
+  const menuOf = new Map(looks.map((one) => [one.id, one]));
+  const lookItems = engineListMenus(looks);
+  const grave = more.filter(ends);
+  const actItems: ReadonlyArray<AppBarMenuItem> = [
+    ...more.filter((doable) => !ends(doable)).map(menuItem),
+    ...printItems,
+    ...(about === null || draft !== undefined
+      ? []
+      : [
+          {
+            id: "pin",
+            title: m(AVALON_PINS_COPY.pinToChat),
+            icon: "pin" as const,
+            onPress: () => setPinning(true),
+          },
+        ]),
+    ...importItems,
+    ...(exportItems.length === 0
+      ? []
+      : [{ id: "export", title: gt`Export`, icon: "square.and.arrow.up", items: exportItems }]),
+    ...(props.manage ?? []),
+    ...(grave.length > 0 ? [{ id: "ends", inline: true, items: grave.map(menuItem) }] : []),
+  ];
+  // A Space's page is mostly looked through, and a record's is mostly acted on.
+  const parts = (about === null ? [lookItems, actItems] : [actItems, lookItems]).filter(
+    (part) => part.length > 0,
+  );
+  const moreItems =
+    parts.length < 2
+      ? parts.flat()
+      : parts.map((part, at) => ({ id: `part:${at}`, inline: true, items: part }));
+  const menus: ReadonlyArray<AppBarMenu> = [
+    ...(adds.length > 1
+      ? [{ title: gt`Add`, icon: "plus" as const, primary: true, items: adds.map(menuItem) }]
+      : []),
+    ...(moreItems.length > 0
+      ? [{ title: gt`More`, icon: "ellipsis" as const, items: moreItems }]
+      : []),
+  ];
+  const searches =
+    unused === null &&
+    about === null &&
+    props.place !== null &&
+    page.blocks.some((block) => block._tag === "list");
+  const bar = useEngineSearch(page.space.name, typed, search);
+
+  const headButton = (doable: AvalonEngineDoable) => {
+    const loading = acts.busy !== null && acts.doing === doable.label;
+    return {
+      id: `${doable.id}:${doable.kind}`,
+      label: avalonActLabel(doable, m),
+      loading,
+      disabled: (acts.busy !== null && !loading) || avalonActIdle(doable, about?.stage),
+      onPress: () => act(doable, pageRow(doable)),
+    };
+  };
+
+  const draw = (item: EngineItem) => {
+    switch (item.kind) {
+      case "headline":
+        return (
+          <EngineHead
+            title={about === null ? null : look.title}
+            head={look.head}
+            next={about === null || main === null || fixed ? null : headButton(main)}
+            beside={beside.map(headButton)}
+          />
+        );
+      case "block": {
+        const block = look.blocks[item.at];
+        if (block?._tag === "figures") return <EngineFigures figures={block} />;
+        if (block?._tag === "bars") {
+          const raw = page.blocks.find((one) => one._tag === "bars" && one.id === block.id);
+          return raw?._tag === "bars" ? <EngineBars block={raw} look={block} /> : null;
+        }
+        if (block?._tag !== "record") return null;
+        const edit = fixed
+          ? undefined
+          : (page.about?.can.find((one) => one.id === "edit") ??
+            (block.row.can.includes("edit")
+              ? { id: "edit", kind: block.row.kind, label: gt`Change`, asks: [], confirm: false }
+              : undefined));
+        return (
+          <EngineRecord
+            record={block}
+            acts={{
+              target: draft === undefined ? props.target : null,
+              busy: acts.busy !== null,
+              onSet:
+                edit === undefined
+                  ? null
+                  : (name, value) => set(block.row, edit.label, name, value),
+              onEdit: edit === undefined ? null : (name) => onForm(edit, block.row, name),
+              onOpen: (id, kind) => onOpen({ id, kind }),
+              onOpenFile: props.onOpenFile,
+            }}
+          />
+        );
+      }
+      case "head": {
+        const state = lists.get(item.list.id);
+        if (state === undefined) return null;
+        return (
+          <EngineListHead
+            list={item.list}
+            tabs={item.tabs}
+            onTab={tabs.pick}
+            state={state}
+            chosen={menuOf.get(item.list.id)?.chosen ?? []}
+            now={new Date(now)}
+            zone={zone}
+            fixed={draft !== undefined}
+          />
+        );
+      }
+      case "group":
+        return <GroupHeading title={item.label} detail={item.detail} />;
+      case "row":
+        return (
+          <GroupSlice first={item.first} last={item.last}>
+            <EngineRow list={item.list} row={item.row} separated={!item.first} acts={rowActs} />
+          </GroupSlice>
+        );
+      case "now":
+        return (
+          <TimeMark
+            now
+            label={gt`Now, ${{ time: avalonEngineTime(`${clock.isoDay}T${two(clock.hour)}:${two(clock.minute)}`, context) ?? "" }}`}
+          />
+        );
+      case "free":
+        return (
+          <TimeMark
+            label={gt`Free until ${{ time: avalonEngineTime(item.until, context) ?? "" }}`}
+          />
+        );
+      case "board":
+        return (
+          <EngineBoard
+            list={item.list}
+            acts={rowActs}
+            onShowList={() => lists.get(item.list.id)?.setView("rows")}
+          />
+        );
+      case "empty": {
+        const state = lists.get(item.list.id);
+        if (state === undefined) return null;
+        if (state.failed !== null)
+          return (
+            <Notice
+              message={state.failed.problem}
+              {...(state.failed.retry
+                ? { action: { label: m(AVALON_RETRY), onPress: state.retry } }
+                : {})}
+            />
+          );
+        if (state.loading)
+          return item.list.block.later === true ? (
+            <AvalonSkeletonStatus label={gt`Loading`}>
+              <AvalonWorkRowSkeletons />
+            </AvalonSkeletonStatus>
+          ) : null;
+        const { query } = state;
+        const narrowed = Boolean(query.search) || Boolean(query.filters?.length);
+        return narrowed ? (
+          <EmptyState
+            variant="plain"
+            title={
+              query.search
+                ? gt`Nothing matches “${{ text: query.search }}”`
+                : gt`Nothing matches these filters`
+            }
+            detail={
+              query.search
+                ? gt`Clear the search to see everything again.`
+                : gt`Clear them to see everything again.`
+            }
+            action={
+              <Button
+                tone="secondary"
+                label={gt`Clear`}
+                onPress={() => {
+                  search("");
+                  state.clearNarrowing();
+                }}
+              />
+            }
+          />
+        ) : item.alone ? (
+          <EmptyState
+            variant="plain"
+            title={item.list.empty}
+            detail={add?.kind === item.list.block.kind ? gt`They show here as you add them.` : ""}
+            action={
+              add?.kind === item.list.block.kind ? (
+                <Button
+                  tone="primary"
+                  icon="plus"
+                  label={add.label}
+                  onPress={() => act(add, null)}
+                />
+              ) : undefined
+            }
+          />
+        ) : (
+          <ListSection>
+            <ListRowLayout label={item.list.empty} disabled />
+            {item.add === null || fixed ? null : (
+              <ListActionRow
+                icon="plus"
+                tone="accent"
+                label={item.add.label}
+                onPress={() => act(item.add!, null)}
+              />
+            )}
+          </ListSection>
+        );
+      }
+      case "add":
+        return fixed ? null : (
+          <GroupSlice first={item.first} last={item.last}>
+            <ListActionRow
+              icon="plus"
+              tone="accent"
+              label={item.doable.label}
+              onPress={() => act(item.doable, null)}
+            />
+          </GroupSlice>
+        );
+      case "foot": {
+        const state = lists.get(item.list.id);
+        if (state === undefined || state.more === null) return null;
+        return (
+          <View className="gap-3">
+            {state.failed === null ? null : (
+              <Notice
+                message={state.failed.problem}
+                {...(state.failed.retry
+                  ? { action: { label: m(AVALON_RETRY), onPress: state.retry } }
+                  : {})}
+              />
+            )}
+            <ListSection>
+              <ListActionRow
+                tone="accent"
+                label={gt`Show more ${{ list: item.list.label }}`}
+                loading={state.loading}
+                onPress={state.failed === null ? state.more : state.retry}
+              />
+            </ListSection>
+          </View>
+        );
+      }
+    }
+  };
+  const last = items.at(-1);
+  const trailingFoot =
+    last?.kind === "foot"
+      ? last
+      : last?.kind === "add" && items.at(-2)?.kind === "foot"
+        ? items.at(-2)
+        : undefined;
+  const { answer } = acts;
+  const asked = asking === null ? undefined : lists.get(asking[0]);
+  const finds = asking?.[1].kind === "filter" ? engineFindsKind(asking[1].column) : null;
+  return (
+    <View collapsable={false} className="flex-1 bg-screen">
+      <AppBar
+        title={
+          about === null
+            ? (props.bar?.title ?? look.title)
+            : (page.space.kinds.find((one) => one.kind === about.row.kind)?.one ?? look.title)
+        }
+        actions={actions}
+        menus={menus}
+        {...(props.onBack === undefined ? {} : { onBack: props.onBack })}
+        {...(searches ? { search: bar } : {})}
+      />
+      <ScreenContent surface="screen">
+        <AvalonKeyboardRoom>
+          <LegendList<EngineItem>
+            renderScrollComponent={NativeScrollView}
+            {...(props.pull ?? {})}
+            className="flex-1"
+            contentInsetAdjustmentBehavior="automatic"
+            keyboardDismissMode="on-drag"
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{
+              paddingTop: 12,
+              paddingBottom: tab === null ? 24 + bottomInset : avalonTabFoot(tab.bottomClearance),
+            }}
+            data={unused === null ? items : NOTHING_YET}
+            keyExtractor={(item) => item.id}
+            getItemType={(item) => item.kind}
+            extraData={{ page, busy: acts.busy, tabs: tabs.picked, locale, choosing }}
+            estimatedItemSize={64}
+            onEndReached={() => {
+              if (trailingFoot?.kind !== "foot") return;
+              const state = lists.get(trailingFoot.list.id);
+              if (state !== undefined && !state.loading && state.failed === null) state.more?.();
+            }}
+            onEndReachedThreshold={0.5}
+            onScrollBeginDrag={hold}
+            ListEmptyComponent={
+              unused === null ? null : (
+                <View className="items-center gap-2 px-12 py-8">
+                  <Text textRole="title" className="text-center font-t3-bold text-foreground">
+                    {unused.title}
+                  </Text>
+                  {unused.detail === null ? null : (
+                    <Text textRole="body" className="text-center text-foreground-muted">
+                      {unused.detail}
+                    </Text>
+                  )}
+                  {unused.add === null || fixed ? null : (
+                    <View className="mt-3">
+                      <Button
+                        tone="primary"
+                        icon="plus"
+                        label={unused.add.label}
+                        onPress={() => act(unused.add!, null)}
+                      />
+                    </View>
+                  )}
+                </View>
+              )
+            }
+            ListHeaderComponent={
+              <View className="gap-3 px-4 pb-1">
+                {about === null && props.bar !== null && props.bar.tabs.length > 0 ? (
+                  <AvalonTabChips label={props.bar.label} tabs={props.bar.tabs} />
+                ) : null}
+                {draft}
+                {props.notice}
+                {page.space.paused ? (
+                  <Notice
+                    icon="pause"
+                    message={gt`This Space is paused. You can look, but nothing in it can change until an owner starts it again.`}
+                  />
+                ) : null}
+              </View>
+            }
+            renderItem={({ item, index }) => (
+              <View
+                className={
+                  index === 0 && item.kind === "head"
+                    ? "px-4 pb-2"
+                    : item.kind === "add" && item.first
+                      ? "px-4 pt-4"
+                      : SPACING[item.kind]
+                }
+                // Rows stay where they are from the moment a finger reaches for one.
+                {...(item.kind === "row" || item.kind === "board" ? { onTouchStart: hold } : {})}
+              >
+                {draw(item)}
+              </View>
+            )}
+            ListFooterComponent={
+              about === null || draft !== undefined || props.place === null ? null : (
+                <View className="gap-6 px-4 pt-6">
+                  {props.onHistory === undefined ? null : (
+                    <ListSection>
+                      <ListRow icon="clock" label={gt`What happened`} onPress={props.onHistory} />
+                    </ListSection>
+                  )}
+                  <EngineNotes
+                    target={props.target}
+                    record={about.row}
+                    space={page.space}
+                    zone={zone}
+                  />
+                </View>
+              )
+            }
+          />
+        </AvalonKeyboardRoom>
+        {acts.problem === null ? null : (
+          <View
+            pointerEvents="box-none"
+            className="absolute inset-x-0 bottom-0 px-4"
+            style={{ paddingBottom: bottomInset + (tab?.bottomClearance ?? 0) + 16 }}
+          >
+            <Notice floating tone="danger" message={acts.problem} onDismiss={acts.clear} />
+          </View>
+        )}
+        {choosing !== null && choosingIn !== undefined ? (
+          <EngineManyBar
+            chosen={chosen}
+            total={choosingIn.block.count}
+            bottom={bottomInset + (tab?.bottomClearance ?? 0) + 12}
+            onChoose={(what) => choose(choosing.list, what)}
+            onChange={() => setChanging(true)}
+            onClose={() => setChoosing(null)}
+          />
+        ) : acts.problem === null ? (
+          props.over
+        ) : null}
+      </ScreenContent>
+      {answer === null ? null : (
+        <EngineAnswerSheet
+          answer={answer}
+          busy={acts.busy !== null}
+          onClose={acts.clear}
+          onOpen={(row) => {
+            acts.clear();
+            onOpen(row);
+          }}
+          onKeepBoth={() => void acts.keepBoth()}
+        />
+      )}
+      {!pinning || about === null ? null : (
+        <EnginePinSheet
+          target={props.target}
+          record={about.row.id}
+          title={look.title}
+          onClose={() => setPinning(false)}
+        />
+      )}
+      {!changing || choosingIn === undefined ? null : (
+        <EngineManySheet
+          now={now}
+          target={props.target}
+          space={page.space.space}
+          pick={avalonManyPick(page.space.space, listOf(choosingIn), chosen)}
+          onChanged={() => {
+            for (const state of lists.values()) state.showNew();
+          }}
+          onSaved={() => {
+            setChanging(false);
+            setChoosing(null);
+          }}
+          onClose={() => setChanging(false)}
+        />
+      )}
+      {asking === null || asked === undefined ? null : asking[1].kind === "view" ? (
+        <EngineViewSheet state={asked} view={asking[1].view} onClose={() => setAsking(null)} />
+      ) : finds !== null ? (
+        <EngineLinkFilterSheet
+          state={asked}
+          target={props.target}
+          space={page.space.space}
+          column={asking[1].column}
+          kind={finds}
+          names={linked(asked)}
+          onPicked={({ id, name }) => setPicked((all) => new Map(all).set(id, name))}
+          onClose={() => setAsking(null)}
+        />
+      ) : (
+        <EngineFilterSheet
+          state={asked}
+          column={asking[1].column}
+          currency={props.currency}
+          now={new Date(now)}
+          zone={zone}
+          onClose={() => setAsking(null)}
+        />
+      )}
+      {holding === null ? null : (
+        <EngineMovesSheet
+          list={holding[0]}
+          row={holding[1]}
+          lastStage={lastStage(holding[1].row.kind)}
+          onClose={() => setHolding(null)}
+          onPick={(move) => pick(holding[1], move)}
+        />
+      )}
+    </View>
+  );
+}
+
+const NO_NAMES: ReadonlyMap<string, string> = new Map();
+const NOTHING_YET: ReadonlyArray<EngineItem> = [];
+
+/** A board runs edge to edge; a row touches the one above it; everything else keeps the page's margin. */
+const SPACING: Record<EngineItem["kind"], string> = {
+  headline: "px-4 pt-2",
+  block: "px-4 pt-3",
+  head: "px-4 pb-2 pt-6",
+  group: "px-4 pb-2 pt-3",
+  row: "px-4",
+  now: "px-4",
+  free: "px-4",
+  board: "pt-1",
+  empty: "px-4",
+  add: "px-4",
+  foot: "px-4 pt-3",
+};

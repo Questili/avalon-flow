@@ -1,7 +1,7 @@
 /**
  * The currency a company in each country keeps its books in: the one in everyday business use there,
  * by ISO 3166 alpha-2 code (with Kosovo's XK) and ISO 4217 code. Antarctica has none. A country
- * with a row in `region.ts` takes the rest of its money from there; any other only its currency.
+ * with a row in `avalonRegion.ts` takes the rest of its money from there; any other only its currency.
  */
 export const COUNTRY_CURRENCIES: Readonly<Record<string, string>> = {
   AD: "EUR",

@@ -10,7 +10,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 
 import { nextScheduledRunAt } from "../../scheduledTasks/Schedule.ts";
 import { iso } from "../dayText.ts";
-import { decodeSchedule, type SourceRow } from "./rows.ts";
+import { decodeSchedule, personAccess, scheduleRows, type SourceRow } from "./rows.ts";
 import { scheduledId } from "./wait.ts";
 
 export const paused = (row: SourceRow) =>
@@ -75,12 +75,17 @@ export const resumeSchedule = Effect.fn("AvalonScheduled.resumeSchedule")(functi
   return nextAt;
 });
 
-/** Shown on the card of a schedule set after outside text, until its person taps Resume. */
-const AFTER_OUTSIDE = "Set after reading outside text, so it starts only when you tap Resume.";
+/** On schedules held before they had a card of their own: their standing card has Start. */
+export const AFTER_OUTSIDE =
+  "Set after reading outside text, so it starts only when you tap Start.";
+/** Shown in Scheduled for one that waits for Start on its card (`widgets/askedCard.ts`). */
+const ON_ITS_CARD = "Starts when you tap Start on its card in chat.";
 
-/** Held for outside text: only Resume starts it, not even one Run now. */
-export const heldAfterOutside = (row: Pick<SourceRow, "pausedAt" | "note">) =>
-  row.pausedAt !== null && row.note === AFTER_OUTSIDE;
+type Held = Pick<SourceRow, "pausedAt" | "note">;
+export const waitsOnCard = (row: Held) => row.pausedAt !== null && row.note === ON_ITS_CARD;
+/** Held for outside text: only Start starts it, not even one Run now. */
+export const heldAfterOutside = (row: Held) =>
+  waitsOnCard(row) || (row.pausedAt !== null && row.note === AFTER_OUTSIDE);
 
 /** Paused before it is saved, so no run slips through; `resumeSchedule` lifts it. */
 export const holdUntilResumed = (
@@ -90,9 +95,31 @@ export const holdUntilResumed = (
   now: number,
 ) =>
   sql`INSERT INTO avalon_scheduled_control (org_id, id, paused_at, paused_by, paused_by_owner, note)
-    VALUES (${orgId}, ${scheduledId("native", itemId)}, ${now}, NULL, 0, ${AFTER_OUTSIDE})
+    VALUES (${orgId}, ${scheduledId("native", itemId)}, ${now}, NULL, 0, ${ON_ITS_CARD})
     ON CONFLICT (org_id, id) DO UPDATE SET paused_at = excluded.paused_at, paused_by = NULL,
       paused_by_owner = 0, note = excluded.note`;
+
+/** Starts one still waiting for its Start, if `personId` may: what the card and a clean edit do. */
+export const startHeld = Effect.fn("AvalonScheduled.startHeld")(function* (
+  sql: SqlClient.SqlClient,
+  orgId: AvalonOrgId,
+  itemId: string,
+  personId: string,
+  now: number,
+) {
+  const [row] = yield* scheduleRows(sql, orgId, {
+    id: scheduledId("native", itemId),
+    reader: personId,
+    includeCheckIns: true,
+  });
+  if (row === undefined) return "gone" as const;
+  if (!paused(row)) return "on" as const;
+  const viewer = yield* personAccess(sql, orgId, personId);
+  if (viewer === undefined || !canResume({ personId, access: viewer.access }, row))
+    return "refused" as const;
+  yield* resumeSchedule(sql, orgId, row, now);
+  return "started" as const;
+});
 
 export const resumedCard = (
   { pauseNote: _note, ...card }: AvalonScheduledTaskCard,

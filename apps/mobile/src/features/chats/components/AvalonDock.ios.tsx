@@ -5,6 +5,7 @@ import { useControlTheme } from "../../../components/ui/useControlTheme";
 import { useFloatingWorkspaceTabs } from "../../layout/workspace/useSystemWorkspaceTabBar";
 import { workspaceDockBottomClearance } from "../../layout/workspace/workspace-tabs-state";
 import { avalonDockShownBadges } from "../avalonBar";
+import type { AvalonPhoneDockTab } from "../avalonPhoneDock";
 import type { AvalonDockProps } from "./AvalonDock";
 import {
   avalonDockNativeSymbols,
@@ -34,7 +35,7 @@ const NativeSidebarTabBar = requireNativeView<
  * The workspace's floating dock, over the foot of the tab: always T3's native bar, so its glass
  * stays whatever a person pins. Avalon names the symbol of each place the bar has no icon for.
  */
-export function AvalonDock(props: AvalonDockProps) {
+export function AvalonDock<Tab extends string = AvalonPhoneDockTab>(props: AvalonDockProps<Tab>) {
   const m = useMessages();
   const compact = useFloatingWorkspaceTabs();
   const titles = avalonDockNativeTitles(props.titles, m);

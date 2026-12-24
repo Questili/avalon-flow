@@ -1,6 +1,8 @@
 import { sha256Hex } from "../shortHash.ts";
 
 import {
+  AVALON_MONEY_MARK,
+  AVALON_MONEY_WORD,
   AvalonMemoryItemId,
   MemoryItemKind,
   type AvalonOrgId,
@@ -510,8 +512,8 @@ export const looksLikeSecret = (text: string) => {
   );
 };
 
-const CURRENCY_CODES = "inr|usd|cad|aud|nzd|sgd|hkd|eur|gbp|chf|jpy|cny|aed|sar|qar|zar";
-const MONEY_WORDS = `rupees?|dollars?|euros?|pounds?|dirhams?|bucks|lakhs?|lacs?|crores?|${CURRENCY_CODES}`;
+const MONEY_WORDS = `(?:lakhs?|lacs?|crores?|${AVALON_MONEY_WORD})(?![\\p{L}_])`;
+const MONEY_BEFORE = `(?:${AVALON_MONEY_MARK}|(?<![\\p{L}\\p{N}_])${AVALON_MONEY_WORD}(?![\\p{L}_]))`;
 const NUMBER_WORDS =
   "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|lakhs?|lacs?|crores?";
 // A key's known prefix, then its characters with spaces or separators put between them.
@@ -519,17 +521,19 @@ const KEY_PREFIX =
   /\b(?:sk|pk|rk|ghp|gho|ghu|ghs|ghr|glpat|xox[abprs]|whsec)\s*[-_]\s*(?:[A-Za-z0-9]+\s*[-_]\s*)?[A-Za-z0-9](?:[\s._-]{0,3}[A-Za-z0-9]){5,}/i;
 // Money: a currency sign or code beside a number, or a number with a money word, in digits or words.
 const MONEY_PATTERNS = [
-  new RegExp(`(?:[$€£¥₹]|\\b(?:rs|${CURRENCY_CODES})\\.?)\\s?\\d`, "i"),
-  new RegExp(`\\b\\d[\\d,.]*\\s?(?:k\\s)?(?:${MONEY_WORDS})\\b`, "i"),
-  new RegExp(`\\b(?:(?:${NUMBER_WORDS})[\\s-]+(?:and[\\s-]+)?)+(?:${MONEY_WORDS})\\b`, "i"),
-  new RegExp(`(?:[$€£¥₹]|\\b(?:rs|${CURRENCY_CODES})\\.?)\\s?(?:${NUMBER_WORDS})\\b`, "i"),
+  new RegExp(`${MONEY_BEFORE}\\s?\\d`, "iu"),
+  new RegExp(`\\b\\d[\\d,.]*\\s?(?:k\\s)?(?:${AVALON_MONEY_MARK}|${MONEY_WORDS})`, "iu"),
+  new RegExp(`\\b(?:(?:${NUMBER_WORDS})[\\s-]+(?:and[\\s-]+)?)+${MONEY_WORDS}`, "iu"),
+  new RegExp(`${MONEY_BEFORE}\\s?(?:${NUMBER_WORDS})\\b`, "iu"),
 ];
 /** Text that states an amount of money, which a Work title never may (an entry's amount field does). */
 export const mentionsMoney = (text: string) => MONEY_PATTERNS.some((pattern) => pattern.test(text));
 const SENSITIVE_PATTERNS = [
   ...MONEY_PATTERNS,
-  // Bank details: IBAN and IFSC shapes, an account number, or any long run of digits.
+  // Bank details: IBAN and IFSC shapes, a bank's code, an account number, or any long run of digits.
   /\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b/,
+  /\b[A-Z]{2}\d{2}(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,4})?\b/,
+  /\b(?:sort code|routing (?:number|no)|bsb|iban)\b[^.\n]{0,12}\d/i,
   /\b[A-Z]{4}0[A-Z0-9]{6}\b/,
   /\b(?:a\/c|acct|account)\b[^.\n]{0,24}\d{6,}/i,
   /\b\d{9,18}\b/,

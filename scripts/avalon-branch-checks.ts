@@ -372,7 +372,6 @@ export const AVALON_SHARED_HOOKS_DIR = "packages/client-runtime/src/avalon/react
 /** Hook files still in both apps, each for a reason; an entry goes when its pair does. */
 export const AVALON_HOOK_FILES_IN_BOTH: Readonly<Record<string, string>> = {
   "useAvalonHost.ts": "each app finds its host through its own connection and pairing",
-  "useAvalonMoneyLive.ts": "web counts its own session as owner level; the phone reads the host",
   "useAvalonOpenChat.ts": "each app opens a chat through its own navigation and draft store",
 };
 /** Hooks written in both apps' copies of one file, each for a reason; an entry goes with its copy. */

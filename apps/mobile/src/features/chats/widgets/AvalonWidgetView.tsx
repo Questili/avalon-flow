@@ -35,11 +35,8 @@ import { AvalonDocCard } from "./AvalonDocCard";
 import { AvalonHostTroubleCard } from "./AvalonHostTroubleCard";
 import { AvalonMailRuleCard } from "./AvalonMailRuleCard";
 import { AvalonMemoryChangesCard } from "./AvalonMemoryChangesCard";
-import { AvalonMoneyInCheckCard } from "./AvalonMoneyInCheckCard";
 import { AvalonOwnerCheckCard } from "./AvalonOwnerCheckCard";
-import { AvalonStatementPasswordCard, AvalonStatementReviewCard } from "./AvalonStatementCards";
 import { AvalonTaskCard } from "./AvalonTaskCard";
-import { AvalonUiBlock } from "./AvalonUiBlock";
 import { AvalonVisual } from "./AvalonVisual";
 import { SecretRequestCard } from "../../threads/SecretRequestCard";
 
@@ -63,7 +60,6 @@ export const AvalonWidgetView = memo(function AvalonWidgetView(props: {
   readonly heldFor?: string | null;
   /** The viewer may only read this chat: a draft's card offers no Send to. */
   readonly readOnly?: boolean;
-  readonly onUiReply?: ((text: string) => void) | undefined;
   /** The chat's agents by id, for the doc card's "by Growth". */
   readonly agentNames?: ReadonlyMap<string, string>;
   /** The message's own long press, for a card that takes presses across its whole face. */
@@ -120,20 +116,6 @@ export const AvalonWidgetView = memo(function AvalonWidgetView(props: {
       );
     case "country":
       return <AvalonCountryCard country={view.country} environmentId={props.environmentId} />;
-    case "ui":
-      return (
-        <AvalonUiBlock
-          environmentId={props.environmentId}
-          input={{
-            orgId: view.widget.orgId,
-            chatId: view.widget.chatId,
-            messageId: view.widget.messageId,
-            figureId: view.ref.figureId,
-          }}
-          figure={view.ref}
-          onReply={props.onUiReply}
-        />
-      );
     case "chart":
       return <AvalonChartCard view={view.chart} />;
     case "visual":
@@ -156,12 +138,6 @@ export const AvalonWidgetView = memo(function AvalonWidgetView(props: {
           {...(props.onLongPress === undefined ? {} : { onLongPress: props.onLongPress })}
         />
       );
-    case "statement_review":
-      return <AvalonStatementReviewCard review={view.review} environmentId={props.environmentId} />;
-    case "statement_password":
-      return (
-        <AvalonStatementPasswordCard password={view.password} environmentId={props.environmentId} />
-      );
     case "secret_request":
       return <AvalonSecretRequest environmentId={props.environmentId} item={view.item} />;
     case "bill_batch":
@@ -172,8 +148,6 @@ export const AvalonWidgetView = memo(function AvalonWidgetView(props: {
           ownerLevel={access === null || avalonOwnerLevel(access)}
         />
       );
-    case "money_in_check":
-      return <AvalonMoneyInCheckCard check={view.check} />;
     case "host_trouble":
       return <AvalonHostTroubleCard widget={view.widget} environmentId={props.environmentId} />;
     case "mail_rule":

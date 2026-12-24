@@ -1,3 +1,4 @@
+import { AVALON_IMPORT_FILE } from "@t3tools/client-runtime/avalon/engine/importFile";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AVALON_FILES,
@@ -20,6 +21,7 @@ import {
   avalonFilesUploading,
   avalonFilesWhere,
   avalonFilesWiderText,
+  avalonFilesAgainTitle,
   avalonFilesWiderTitle,
   avalonFilesWidenLabel,
   type AvalonFileAction,
@@ -121,6 +123,7 @@ import { AvalonFilesDisplayControls } from "./AvalonFilesDisplayControls";
 import { AvalonConfirm } from "./AvalonConfirm";
 import { avalonClient } from "./avalonClient";
 import { avalonTakeLostFocus } from "./avalonFocus";
+import { avalonImportFromFiles } from "./engine/importFile";
 import { AvalonFileSendDialog } from "./AvalonFileSendDialog";
 import { AvalonLoadFailed, AvalonWorkNotice, AvalonWorkRowSkeletons } from "./AvalonWorkParts";
 import { AvalonSettingsFormDialog } from "./settings/AvalonSettingsControls";
@@ -178,6 +181,12 @@ type Wider = {
   | { readonly kind: "ownersOnly"; readonly item: AvalonFileItem }
 );
 
+/** Files of theirs an upload found there under the same names, until they say what to do. */
+type Again = {
+  readonly names: ReadonlyArray<string>;
+  readonly answer: (same: "version" | "beside" | null) => void;
+};
+
 type Picking = { readonly kind: "move" | "copy"; readonly items: ReadonlyArray<AvalonFileItem> };
 
 /**
@@ -232,6 +241,7 @@ export function AvalonFilesPage(
   const [renaming, setRenaming] = useState<AvalonFileItem | null>(null);
   const [picking, setPicking] = useState<Picking | null>(null);
   const [wider, setWider] = useState<Wider | null>(null);
+  const [again, setAgain] = useState<Again | null>(null);
   const [sending, setSending] = useState<AvalonFileItem | null>(null);
   const canPost = useAtomValue(avalonClient.send.permissionAtom(environmentId));
   const [emptying, setEmptying] = useState<{
@@ -420,7 +430,19 @@ export function AvalonFilesPage(
           uploadAvalonFile(environmentId, file, held, m(AVALON_FILES.uploadFailed)),
         ),
       ).catch(() => null);
-      const outcome = attachments === null ? null : await changes.upload(at, attachments);
+      let left = false;
+      const outcome =
+        attachments === null
+          ? null
+          : await changes.upload(at, attachments, async (names) => {
+              const same = await new Promise<"version" | "beside" | null>((answer) =>
+                setAgain({ names, answer }),
+              );
+              setAgain(null);
+              left = same === null;
+              return same;
+            });
+      if (left) break;
       if (outcome === null || outcome._tag !== "done") {
         setLost(at, {
           files: files.slice(start),
@@ -626,6 +648,7 @@ export function AvalonFilesPage(
       canLabel={!recent && canLabel}
       onOwnersOnly={(on) => void ownersOnly(item, on)}
       onSend={!recent && canPost && avalonFileSendable(item) ? () => setSending(item) : null}
+      onImport={recent ? undefined : avalonImportFromFiles({ environmentId, orgId }, item)}
       selected={props.selected !== null && fileKey(item) === props.selected}
       onAct={(action, row) => {
         if (row && item.kind !== "folder") openedRow.current = row;
@@ -923,6 +946,7 @@ export function AvalonFilesPage(
         item={sending}
         onClose={() => setSending(null)}
       />
+      <AgainDialog again={again} />
       <WiderDialog
         wider={wider}
         onChoose={(whenWider) => {
@@ -1135,6 +1159,8 @@ function FileRow(props: {
   readonly onOwnersOnly: (on: boolean) => void;
   /** Send to chat, for a file this person may post; null where it isn't offered. */
   readonly onSend: (() => void) | null;
+  /** Its rows go to a Space; only a spreadsheet has any. */
+  readonly onImport: (() => void) | undefined;
   readonly selected?: boolean;
   readonly onAct: (action: AvalonFileAction, row?: HTMLButtonElement) => void;
 }) {
@@ -1217,7 +1243,10 @@ function FileRow(props: {
         >
           {m(AVALON_FILES.restore)}
         </Button>
-      ) : inTrash ? null : actions.length === 0 && sight === null && props.onSend === null ? (
+      ) : inTrash ? null : actions.length === 0 &&
+        sight === null &&
+        props.onSend === null &&
+        props.onImport === undefined ? (
         grid ? null : (
           <span aria-hidden className="w-7 shrink-0 sm:w-6" />
         )
@@ -1238,6 +1267,9 @@ function FileRow(props: {
             <MenuPopup align="end">
               {props.onSend === null ? null : (
                 <MenuItem onClick={props.onSend}>{m(AVALON_FILE_SEND.action)}</MenuItem>
+              )}
+              {props.onImport === undefined ? null : (
+                <MenuItem onClick={props.onImport}>{m(AVALON_IMPORT_FILE.action)}</MenuItem>
               )}
               {actions.map((one) => (
                 <MenuItem
@@ -1541,6 +1573,36 @@ function FolderPicker(
         </DialogFooter>
       </DialogPopup>
     </Dialog>
+  );
+}
+
+/** Uploading over a file of their own: the next version of it, or a second file beside it. */
+function AgainDialog(props: { readonly again: Again | null }) {
+  const m = useMessages();
+  const { again } = props;
+  return (
+    <AlertDialog
+      open={again !== null}
+      onOpenChange={(next) => {
+        if (!next) again?.answer(null);
+      }}
+    >
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{avalonFilesAgainTitle(again?.names ?? [], m)}</AlertDialogTitle>
+          <AlertDialogDescription>{m(AVALON_FILES.againDetail)}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogClose render={<Button variant="outline" />}>
+            {m(AVALON_FILES.cancel)}
+          </AlertDialogClose>
+          <Button variant="outline" onClick={() => again?.answer("beside")}>
+            {m(AVALON_FILES.keepBoth)}
+          </Button>
+          <Button onClick={() => again?.answer("version")}>{m(AVALON_FILES.newVersion)}</Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
   );
 }
 

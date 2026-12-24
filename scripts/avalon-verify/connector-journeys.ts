@@ -415,12 +415,7 @@ async function setupEnvironment(instanceName: string, tmpDir: string): Promise<R
     };
   }
 
-  // 4. Approve bank sender + bill sender + set up GitHub, Custom MCPs & the Engineering agent
-  await rpc("owner", "avalon.bankSenders.add", {
-    address: "alerts@harborbank.example",
-    bankName: "Harbor Bank",
-    accounts: ["4821"],
-  });
+  // 4. Approve bill sender + set up GitHub, Custom MCPs & the Engineering agent
   await rpc("owner", "avalon.billSenders.add", {
     address: "billing@copperleaf.example",
     name: "Copperleaf Linens",
@@ -842,7 +837,6 @@ async function setupEnvironment(instanceName: string, tmpDir: string): Promise<R
       reply: "Helper probe finished.",
     }),
   );
-  NodeFS.writeFileSync(NodePath.join(verifyDir, "capture-prompts"), "1\n");
   const engDel = await runScript("Engineering", [
     {
       name: "t3_project_create",
@@ -868,7 +862,6 @@ async function setupEnvironment(instanceName: string, tmpDir: string): Promise<R
         (item) => parseToolLines(JSON.stringify(item))[0]!,
       )
     : [];
-  NodeFS.rmSync(NodePath.join(verifyDir, "capture-prompts"), { force: true });
   const promptsDir = NodePath.join(verifyDir, "prompts");
   let helperChildTools: ReadonlyArray<string> = [];
   if (NodeFS.existsSync(promptsDir)) {
@@ -1373,22 +1366,32 @@ async function evaluateCell(ctx: RunContext, cell: JourneyCell): Promise<ProbeOu
           },
         },
         {
-          name: "payment_record",
+          name: "space_do",
           arguments: {
-            amount: 42500,
-            currency: "INR",
-            direction: "in",
-            counterparty: "Lumen Studio",
-            note: `NEFT credit ${ctx.runId}`,
+            commands: [
+              {
+                do: "add",
+                kind: "payments",
+                with: {
+                  invoice: "invoices:1",
+                  how: "money received",
+                  amount: "4,250",
+                  paid_on: new Date(ctx.now).toISOString().slice(0, 10),
+                  note: `NEFT credit ${ctx.runId}`,
+                },
+              },
+            ],
           },
         },
       ]);
       const pay = res[1];
-      const ok = Boolean(pay && !pay.isError);
+      const ok = Boolean(pay && !pay.isError && pay.text.includes("waits for a tap on the card"));
       return {
         pass: ok,
         verdict: ok ? "PASS" : "FAIL",
-        detail: ok ? "payment_record card posted" : (pay?.text ?? "missing").slice(0, 160),
+        detail: ok
+          ? "the payment waits for a tap on its card"
+          : (pay?.text ?? "missing").slice(0, 160),
       };
     }
 
@@ -1422,15 +1425,19 @@ async function evaluateCell(ctx: RunContext, cell: JourneyCell): Promise<ProbeOu
           },
         },
         {
-          name: "record_create",
+          name: "space_do",
           arguments: {
-            records: [
+            commands: [
               {
-                list: "expenses",
-                title: `Domain renewal ${ctx.runId}`,
-                amount: "3200",
-                currency: "INR",
-                fields: { fundedBy: "person:kin-default-owner", reimbursement: "owed" },
+                do: "add",
+                kind: "expenses",
+                with: {
+                  what: `Domain renewal ${ctx.runId}`,
+                  amount: "3,200",
+                  bought: new Date(ctx.now).toISOString().slice(0, 10),
+                  funded_by: "me",
+                  payback: "owed",
+                },
               },
             ],
           },

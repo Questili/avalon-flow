@@ -4,7 +4,6 @@ import {
   AVALON_GATE_FAILED,
   avalonTeamAccessAtom,
 } from "@t3tools/client-runtime/avalon/avalonAccess";
-import { avalonSeesClients } from "@t3tools/client-runtime/avalon/avalonWorkClients";
 import type { AvalonAccessMeResult } from "@t3tools/contracts";
 import { Fragment, type ReactNode } from "react";
 
@@ -18,24 +17,20 @@ import { AvalonGateView, AvalonWorkFrame } from "./AvalonWorkPieces";
 /** Remount locally held results and the query together if the viewer or their reach changes. */
 export function AvalonResultGate(
   props: AvalonWorkTarget & {
-    readonly method: "search" | "workRead";
     readonly title: string;
     readonly renderFallback?: (failure: ReactNode) => ReactNode;
     readonly refused: { readonly title: string; readonly detail: string };
     readonly children: (me: AvalonAccessMeResult) => ReactNode;
   },
 ) {
-  const { environmentId, orgId, method, title, refused } = props;
+  const { environmentId, orgId, title, refused } = props;
   const navigation = useNavigation();
-  const gate = useAvalonGate(
-    avalonClient[method].permissionStateAtom(environmentId),
-    environmentId,
-  );
+  const gate = useAvalonGate(avalonClient.search.permissionStateAtom(environmentId), environmentId);
   const atom = avalonTeamAccessAtom(connectionAtomRuntime, environmentId, orgId);
   const access = useAtomValue(atom);
   const retry = useAtomRefresh(atom);
   const me = access._tag === "Success" ? access.value : null;
-  if (gate !== null || !me || (method === "workRead" && !avalonSeesClients(me))) {
+  if (gate !== null || !me) {
     const problem =
       gate === null && access._tag === "Failure" ? (
         <AvalonLoadFailed

@@ -31,7 +31,6 @@ import {
   HardDriveIcon,
   KeyRoundIcon,
   PlugIcon,
-  TrendingUpIcon,
   BrainIcon,
   UsersIcon,
   type LucideIcon,
@@ -55,7 +54,6 @@ import {
 } from "../components/ui/sidebar";
 import { isChatOnlySession } from "./avalonChatOnlySession";
 import { cn } from "../lib/utils";
-import { AvalonCheckInsPage } from "./AvalonCheckIns";
 import { AvalonConnectServer } from "./AvalonConnectServer";
 import { avalonClient } from "./avalonClient";
 import { AvalonSettingsNotifications } from "./settings/AvalonNotificationsPage";
@@ -67,20 +65,13 @@ import {
 } from "./avalonSettingsAddress";
 import { AvalonTeamView } from "./AvalonTeamView";
 import { avalonHostKeptTarget, useAvalonHost } from "./useAvalonHost";
-import { useAvalonSectionOn } from "./useAvalonShell";
-import {
-  useAvalonOwnerLevel,
-  useAvalonPlaceReach,
-  useAvalonSeesClients,
-} from "./useAvalonOwnerLevel";
+import { useAvalonOwnerLevel, useAvalonPlaceReach } from "./useAvalonOwnerLevel";
 import { AvalonAgentsPage } from "./settings/AvalonAgentsPage";
 import { AvalonAppearancePage } from "./settings/AvalonAppearancePage";
 import { AvalonCompanyPage } from "./settings/AvalonCompanyPage";
 import { AvalonConnectionsPage } from "./settings/AvalonConnectionsPage";
-import { AvalonDealsPage } from "./settings/AvalonDealsPage";
 import { AVALON_GUIDE_COPY } from "@t3tools/client-runtime/avalon/avalonGuides";
 import { AvalonGuidesPage } from "./settings/AvalonGuidesPage";
-import { AvalonSectionsPage } from "./settings/AvalonSectionsPage";
 import { AvalonHostPage } from "./settings/AvalonHostPage";
 import { AvalonMemoryPage } from "./settings/AvalonMemoryPage";
 import {
@@ -95,7 +86,7 @@ import {
   AVALON_SETTINGS_TITLE,
   AvalonSettingsModalFrame,
 } from "./settings/AvalonSettingsModalFrame";
-import { AvalonSettingsSubpage, AvalonSettingsTrail } from "./settings/AvalonSettingsSubpage";
+import { AvalonSettingsTrail } from "./settings/AvalonSettingsSubpage";
 import type { AvalonSettingsTarget } from "./settings/avalonSettingsTarget";
 
 const MENU_ICON: Readonly<Record<AvalonSettingsMenuId, LucideIcon>> = {
@@ -107,10 +98,9 @@ const MENU_ICON: Readonly<Record<AvalonSettingsMenuId, LucideIcon>> = {
   activity: EyeIcon,
 };
 
-// An entry whose one page is not its namesake (a teammate's Deals) keeps that page's own icon.
+// An entry whose one page is not its namesake (a teammate's Notifications) keeps that page's own icon.
 const PAGE_ICON: Partial<Record<AvalonSettingsPage, LucideIcon>> = {
   notifications: BellIcon,
-  deals: TrendingUpIcon,
   host: HardDriveIcon,
 };
 
@@ -146,10 +136,6 @@ const THIS_COMPUTER = [
 
 function useAvalonSettingsGroups(environmentId: EnvironmentId): ReadonlyArray<AvalonSettingsGroup> {
   const ownerLevel = useAvalonOwnerLevel(environmentId);
-  // A teammate's Deals page goes with Deals; the owner level keeps it, for its switch.
-  const seesClients = useAvalonSeesClients(environmentId);
-  const dealsOn = useAvalonSectionOn(environmentId, "deals");
-  const deals = seesClients && dealsOn;
   const company = useAtomValue(avalonClient.companyRead.permissionAtom(environmentId));
   const agents = useAtomValue(avalonClient.leadCreate.permissionAtom(environmentId));
   const rules = useAtomValue(avalonClient.memorySaveRules.permissionAtom(environmentId));
@@ -160,7 +146,6 @@ function useAvalonSettingsGroups(environmentId: EnvironmentId): ReadonlyArray<Av
     company,
     computer: !isChatOnlySession(),
     notifications: true,
-    deals,
     agents,
     rules,
     team,
@@ -257,8 +242,6 @@ function AvalonSettingsModal(props: {
   // A section this person can't open shows their own profile, not a refusal.
   const page = avalonSettingsPageOf(wanted, groups);
   const waiting = !atIndex && page !== wanted && !known;
-  const hasSpaces = groups.some((group) => group.pages.includes("sections"));
-  const dealsUnderSpaces = hasSpaces && page === "deals";
   const hub = avalonSettingsMenu(groups).find((entry) => entry.pages.includes(page));
   const show = (section: AvalonSettingsPage | "") => openAvalonSettings(router.history, section);
   const landing = useAvalonSettingLanding();
@@ -301,10 +284,8 @@ function AvalonSettingsModal(props: {
               <span className="truncate">{AVALON_SETTINGS_TITLE}</span>
             </WorkspaceBreadcrumbItem>
             <WorkspaceBreadcrumbSeparator />
-            <WorkspaceBreadcrumbItem current={!dealsUnderSpaces}>
-              <h2 className="truncate">
-                {AVALON_SETTINGS_PAGE_TITLES[dealsUnderSpaces ? "sections" : page]}
-              </h2>
+            <WorkspaceBreadcrumbItem current>
+              <h2 className="truncate">{AVALON_SETTINGS_PAGE_TITLES[page]}</h2>
             </WorkspaceBreadcrumbItem>
             <span ref={setTrailSlot} className="contents" />
           </WorkspaceBreadcrumb>
@@ -325,20 +306,12 @@ function AvalonSettingsModal(props: {
           )}
         >
           <AvalonSettingsTrail value={{ back: backSlot, trail: trailSlot, scroller }}>
-            {waiting || dealsUnderSpaces ? null : (
-              <AvalonSettingsTabs hub={hub} page={page} onOpen={show} />
-            )}
-            {/* Keyed by page, so a drill-in left open on one page never shows on the next. */}
-            {waiting ? null : dealsUnderSpaces ? (
-              <AvalonSettingsSubpage
-                title={AVALON_SETTINGS_PAGE_TITLES.deals}
-                backTo={AVALON_SETTINGS_PAGE_TITLES.sections}
-                onBack={() => show("sections")}
-              >
-                <AvalonDealsPage {...target} />
-              </AvalonSettingsSubpage>
-            ) : (
-              <AvalonSettingsPageBody key={page} page={page} target={target} />
+            {waiting ? null : (
+              <>
+                <AvalonSettingsTabs hub={hub} page={page} onOpen={show} />
+                {/* Keyed by page, so a drill-in left open on one page never shows on the next. */}
+                <AvalonSettingsPageBody key={page} page={page} target={target} />
+              </>
             )}
           </AvalonSettingsTrail>
         </div>
@@ -377,10 +350,7 @@ function AvalonSettingsMenu(props: {
               {entries.map((entry) => {
                 const [first] = entry.pages;
                 const Icon = entry.icon;
-                const active =
-                  props.active !== null &&
-                  (entry.pages.includes(props.active) ||
-                    (props.active === "deals" && entry.pages.includes("sections")));
+                const active = props.active !== null && entry.pages.includes(props.active);
                 return (
                   <SidebarMenuItem key={entry.id}>
                     <SidebarMenuButton
@@ -515,14 +485,8 @@ function AvalonSettingsPageBody(props: {
       return <AvalonTeamView key={target.orgId} {...target} />;
     case "agents":
       return <AvalonAgentsPage {...target} />;
-    case "check-ins":
-      return <AvalonCheckInsPage {...target} />;
     case "connections":
       return <AvalonConnectionsPage />;
-    case "sections":
-      return <AvalonSectionsPage target={target} />;
-    case "deals":
-      return <AvalonDealsPage {...target} />;
     case "memory":
       return <AvalonMemoryPage {...target} />;
     case "rules":

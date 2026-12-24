@@ -15,7 +15,7 @@ export interface AvalonCurrencyInfo {
   readonly symbol: string;
   /** "indian" groups lakh and crore (12,34,567); "western" groups thousands. */
   readonly grouping: "indian" | "western";
-  /** The major and minor unit as a document writes them in words. */
+  /** The major and minor unit as a document writes them in words: the code and nothing where unknown. */
   readonly major: string;
   readonly minor: string;
 }
@@ -39,17 +39,22 @@ const ROWS: Readonly<Record<string, Partial<Omit<AvalonCurrencyInfo, "code" | "d
   GBP: { symbol: "£", major: "Pounds", minor: "Pence" },
   AED: { major: "Dirhams", minor: "Fils" },
   SGD: { symbol: "S$", major: "Singapore Dollars", minor: "Cents" },
-  AUD: { symbol: "A$" },
-  BRL: { symbol: "R$" },
-  CAD: { symbol: "CA$" },
+  AUD: { symbol: "A$", minor: "Cents" },
+  BHD: { minor: "Fils" },
+  BRL: { symbol: "R$", minor: "Centavos" },
+  CAD: { symbol: "CA$", minor: "Cents" },
   CNY: { symbol: "CN¥" },
-  HKD: { symbol: "HK$" },
+  HKD: { symbol: "HK$", minor: "Cents" },
   ILS: { symbol: "₪" },
   JPY: { symbol: "¥", major: "Yen" },
   KRW: { symbol: "₩" },
-  MXN: { symbol: "MX$" },
-  NZD: { symbol: "NZ$" },
-  PHP: { symbol: "₱" },
+  KWD: { minor: "Fils" },
+  MXN: { symbol: "MX$", minor: "Centavos" },
+  NZD: { symbol: "NZ$", minor: "Cents" },
+  OMR: { minor: "Baisa" },
+  PHP: { symbol: "₱", minor: "Centavos" },
+  QAR: { minor: "Dirhams" },
+  SAR: { minor: "Halalas" },
   TWD: { symbol: "NT$" },
   VND: { symbol: "₫" },
   XCD: { symbol: "EC$" },
@@ -58,16 +63,13 @@ const ROWS: Readonly<Record<string, Partial<Omit<AvalonCurrencyInfo, "code" | "d
 const words = (list: string) => new Set(list.split(/\s+/));
 const ZERO = words(ZERO_DECIMALS);
 const THREE = words(THREE_DECIMALS);
-/** The home currency of a profile stored before companies chose theirs, and of one never saved. */
+/** ISO 4217's own code for no currency: what a company keeps until its country is chosen. Never stored on money. */
+export const AVALON_NO_CURRENCY = "XXX";
+/** The home currency of a profile stored before companies chose theirs, and of a Space's own examples. */
 export const AVALON_DEFAULT_HOME_CURRENCY = "INR";
 /** Every ISO 4217 code Avalon accepts. */
 export const AVALON_CURRENCY_CODES: ReadonlySet<string> = words(CODES);
 export const isAvalonCurrency = (code: string) => AVALON_CURRENCY_CODES.has(code);
-/** Every code whose minor units are `decimals` below its major one. */
-export const avalonCurrenciesWithDecimals = (decimals: number): ReadonlyArray<string> =>
-  [...AVALON_CURRENCY_CODES].filter(
-    (code) => (ZERO.has(code) ? 0 : THREE.has(code) ? 3 : 2) === decimals,
-  );
 
 /** A currency's description; an unknown code reads as its code with two decimals. */
 export const avalonCurrency = (code: string): AvalonCurrencyInfo => {
@@ -75,7 +77,7 @@ export const avalonCurrency = (code: string): AvalonCurrencyInfo => {
   return {
     code,
     decimals: ZERO.has(code) ? 0 : THREE.has(code) ? 3 : 2,
-    symbol: row.symbol ?? `${code}\u00a0`,
+    symbol: code === AVALON_NO_CURRENCY ? "" : (row.symbol ?? `${code}\u00a0`),
     grouping: row.grouping ?? "western",
     major: row.major ?? code,
     minor: row.minor ?? "",
@@ -91,8 +93,6 @@ export const avalonImpliedRate = (owed: AvalonMoney, received: AvalonMoney): str
   const micros = (numerator * 2n + denominator) / (denominator * 2n);
   return `${micros / microsPerUnit}.${String(micros % microsPerUnit).padStart(6, "0")}`;
 };
-
-export const avalonRateShown = (rate: string): string => rate.replace(/(\.\d{2}\d*?)0+$/, "$1");
 
 /** Digits grouped with commas: thousands, or lakh and crore (12,34,567). */
 export const avalonGroupDigits = (digits: string, grouping: AvalonCurrencyInfo["grouping"]) =>
@@ -130,7 +130,20 @@ export interface AvalonMoneyFormat {
   /** The bare exact number a spreadsheet or a form field takes: `-1200.50`, no symbol or grouping. */
   readonly bare?: boolean;
   readonly minus?: string;
+  /** Written as this locale writes numbers, for a page someone keeps: `€1.234,56`. */
+  readonly locale?: string;
 }
+
+/** The thousands and decimal marks of a locale; none where it writes them as English does. */
+const marksOf = (locale: string | undefined) => {
+  if (locale === undefined) return undefined;
+  const parts = new Intl.NumberFormat(locale).formatToParts(12345.5);
+  const mark = (type: string) => parts.find((one) => one.type === type)?.value;
+  return {
+    group: (mark("group") ?? ",").replace("\u202f", "\u00a0"),
+    decimal: mark("decimal") ?? ".",
+  };
+};
 
 /** An exact amount as people read it: `₹4,20,000.00`, `$1,200.50`, `¥1,200`, `-PKR 1,500`. */
 export const formatAvalonMoney = (
@@ -152,9 +165,12 @@ export const formatAvalonMoney = (
       ? `.${part.toString().padStart(info.decimals, "0")}`
       : "";
   const whole = (size / unit).toString();
-  return format.bare === true
-    ? `${sign}${whole}${fraction}`
-    : `${sign}${info.symbol}${avalonGroupDigits(whole, info.grouping)}${fraction}`;
+  if (format.bare === true) return `${sign}${whole}${fraction}`;
+  const marks = marksOf(format.locale);
+  const grouped = avalonGroupDigits(whole, info.grouping);
+  return marks === undefined
+    ? `${sign}${info.symbol}${grouped}${fraction}`
+    : `${sign}${info.symbol}${grouped.replaceAll(",", marks.group)}${fraction.replace(".", marks.decimal)}`;
 };
 
 const escape = (text: string) => text.replace(/[$()*+.?[\\\]^{|}]/g, "\\$&");
@@ -168,13 +184,43 @@ const NAMED: ReadonlyArray<readonly [RegExp, string]> = [
 ]
   .sort(([a], [b]) => b.length - a.length)
   .map(([symbol, code]) => [new RegExp(`(?<!\\p{L})${escape(symbol)}`, "gu"), code] as const);
-const SPOKEN: ReadonlyArray<readonly [RegExp, string]> = [
+/** Words and marks people write for a currency beside its code and its symbol. */
+export const AVALON_SPOKEN_CURRENCIES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\brs\.?(?=\s|\d|$)|\brupees?\b/giu, "INR"],
+  [/￥|円/gu, "JPY"],
+  [/元/gu, "CNY"],
+  [/(?<!\p{L})zł(?!\p{L})/giu, "PLN"],
+  [/(?<!\p{L})kč(?!\p{L})/giu, "CZK"],
+  [/₺/gu, "TRY"],
+  [/₴/gu, "UAH"],
+  [/₦/gu, "NGN"],
+  [/฿/gu, "THB"],
+  [/د\.إ\.?/gu, "AED"],
+  [/ر\.س\.?/gu, "SAR"],
+  [/د\.ك\.?/gu, "KWD"],
 ];
+/** Currencies written with one mark: it means the one the amount would be in anyway, where that is among them. */
+const SHARED: Readonly<Record<string, ReadonlySet<string>>> = {
+  USD: words(
+    "ARS AUD BBD BMD BND BSD BZD CAD CLP COP CUP DOP FJD GYD HKD JMD KYD LRD MXN NAD NZD SBD SGD SRD TTD TWD UYU XCD",
+  ),
+  GBP: words("EGP FKP GIP LBP SDG SHP SSP SYP"),
+  JPY: words("CNY"),
+  CNY: words("TWD HKD MOP"),
+  INR: words("LKR MUR NPR PKR SCR"),
+};
+/** Marks that name one currency and no other. */
+const PLAIN_MARK = /^(?:US\$|円|\p{L}+[$¥])$/u;
+/** The currency a mark or word says, where the amount would else be in `fallback`. */
+export const avalonMarkedCurrency = (code: string, said: string, fallback: string): string =>
+  !PLAIN_MARK.test(said.trim()) && SHARED[code]?.has(fallback) === true ? fallback : code;
 const MULTIPLIERS: ReadonlyArray<readonly [RegExp, bigint]> = [
   [/\b(?:crores?|cr)\b/giu, 10_000_000n],
   [/\b(?:lakhs?|lacs?|lakh)\b/giu, 100_000n],
-  [/\b(?:millions?|mn)\b/giu, 1_000_000n],
+  [/\b(?:billions?|bn|mrd)\b/giu, 1_000_000_000n],
+  [/\b(?:millions?|mn|mio)\b/giu, 1_000_000n],
+  [/[億亿]/gu, 100_000_000n],
+  [/[万萬]/gu, 10_000n],
   [/\b(?:thousand|k)\b|(?<=\d)k\b/giu, 1_000n],
 ];
 // Read in an amount only, never when spotting money in a title, where "5 m" or "10L" is a size.
@@ -217,9 +263,9 @@ export const parseAvalonMoney = (
 ): { readonly money: AvalonMoney } | { readonly error: string } => {
   let rest = text.trim().replace(/\/-$/u, "").replace(ROUGHLY, "");
   const named = new Set<string>();
-  for (const [pattern, code] of [...NAMED, ...SPOKEN])
-    rest = rest.replace(pattern, () => {
-      named.add(code);
+  for (const [pattern, code] of [...NAMED, ...AVALON_SPOKEN_CURRENCIES])
+    rest = rest.replace(pattern, (said) => {
+      named.add(avalonMarkedCurrency(code, said, fallback));
       return " ";
     });
   rest = rest.replace(/\b[A-Za-z]{3}\b/gu, (word) => {
@@ -234,7 +280,7 @@ export const parseAvalonMoney = (
       multiplier *= factor;
       return " ";
     });
-  const signed = rest.replace(/[\s_]/gu, "");
+  const signed = rest.replace(/[\s_]|(?<=\d)['’](?=\d{3}(?!\d))/gu, "");
   const negative = /^[-\u2212]/u.test(signed);
   const number = negative ? signed.slice(1) : signed;
   const quoted = text.slice(0, 40);
@@ -268,6 +314,16 @@ export const parseAvalonMoney = (
     return { error: `${quoted} is too large an amount.` };
   return { money: { minor: Number(negative ? -minor : minor), currency } };
 };
+
+/** RegExp source, for the "u" flag: a mark any currency is written with, before or after a figure. */
+export const AVALON_MONEY_MARK = String.raw`(?:\p{Sc}|円|元|د\.إ|ر\.س|د\.ك)`;
+/** RegExp source, for "iu": a word or code that says money. Codes that are also English words are out. */
+export const AVALON_MONEY_WORD = `(?:${[
+  String.raw`rs\.?|kr\.?|zł|kč|rupees?|dollars?|bucks|euros?|pounds?|dirhams?|riyals?|dinars?|yen|yuan|rmb|reais|pesos?|francs?|kron(?:er|or|ur)|liras?|baht|ringgit|rupiah|shekels?|nairas?|shillings?|rand`,
+  ...[...AVALON_CURRENCY_CODES].filter(
+    (code) => !/^(?:ALL|AMD|ANG|BAM|BOB|COP|CUP|GEL|LAK|MAD|MOP|PEN|RON|SOS|TOP|TRY)$/.test(code),
+  ),
+].join("|")})`;
 
 const EDGES = /^[("'“‘[]+|[)"'”’\]:;,!?]+$|\.$/gu;
 /**

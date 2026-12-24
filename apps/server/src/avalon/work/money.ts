@@ -7,18 +7,11 @@ import {
   type AvalonCurrencyRate,
   type AvalonMoney,
   type AvalonMoneyAbout,
-  type AvalonOrgId,
-  formatAvalonWhen,
-  AVALON_TEXT_LOCALE,
   parseAvalonMoney,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as SqlClient from "effect/sql/SqlClient";
 
-import { homeCurrency } from "./companyProfile.ts";
 import { fixedPointRate } from "./rateText.ts";
-import { countedEntry } from "./recordRows.ts";
 
 /**
  * Exact money: integer minor units per ISO currency, parsed, summed and grouped in code with
@@ -49,14 +42,8 @@ export const parseAmount = (
 export const formatMoney = (money: AvalonMoney) => formatMinor(BigInt(money.minor), money.currency);
 
 /** Exact minor units of any size, `-₹1,200.50` below zero; never through a float. */
-export const formatMinor = (minor: bigint, currency: string) =>
+const formatMinor = (minor: bigint, currency: string) =>
   formatAvalonMoney(minor, currency, { cents: "always" });
-
-/** `minor` rounded to a whole major unit: rupees, dollars, yen. */
-export const roundToWhole = (minor: number, currency: string) => {
-  const unit = 10 ** currencyDigits(currency);
-  return Math.round(minor / unit) * unit;
-};
 
 /** A line people read: `₹4,20,000`, with paise only when there are some. */
 export const formatMoneyPlain = (money: AvalonMoney) =>
@@ -132,11 +119,7 @@ export const dayIn = (ms: number, zone: string) =>
 /** An instant as `zone`'s own clock reads it, with its offset: `2026-12-05T00:16:00.000+14:00`. */
 export const timeIn = (ms: number, zone: string) =>
   DateTime.formatIsoOffset(DateTime.makeZonedUnsafe(ms, { timeZone: zone }));
-export const dayOrTime = (at: string, allDay: boolean, zone: string) =>
-  allDay ? dayIn(Date.parse(at), zone) : timeIn(Date.parse(at), zone);
-/** `Mon 23 Nov 2026`: the day an instant falls on in `zone`, beside a due's machine value. */
-export const dayWords = (ms: number, zone: string) =>
-  formatAvalonWhen(ms, "dayYear", { zone, locale: AVALON_TEXT_LOCALE }).replace(/,/g, "");
+
 /** `2026-11` from a day. */
 export const monthOf = (day: string) => day.slice(0, 7);
 /**
@@ -164,25 +147,10 @@ export const shiftMonth = (month: string, count: number) => {
 const CHECK_IT = "Check it, or pass confirmed true if it is right.";
 const EMPTY_LIST_MAJOR = 10_000_000n;
 
-/** The largest counted amount of a list in one currency, but for `except`; 0 when none. */
-export const largestIn = Effect.fn("AvalonMoney.largestIn")(function* (
-  orgId: AvalonOrgId,
-  list: string,
-  currency: string,
-  except?: string,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ largest: number | null }>`SELECT MAX(r.amount_minor) AS largest
-    FROM avalon_records r WHERE r.org_id = ${orgId} AND r.register_id = ${list}
-      AND r.currency = ${currency} AND r.amount_minor >= 0 AND ${countedEntry(sql)}
-      AND r.record_id <> ${except ?? ""}`;
-  return BigInt(row?.largest ?? 0);
-});
-
 /**
  * Why an amount an agent or an import is about to save reads like a slip: over a thousand times
  * the largest counted entry of its list in its currency, or with none there, over 10 million in
- * the home currency. A person's form asks the same once (`askSlip`).
+ * the home currency.
  */
 export const farAbove = (
   listName: string,
@@ -199,58 +167,6 @@ export const farAbove = (
   return money.currency === home && size > EMPTY_LIST_MAJOR * 10n ** BigInt(currencyDigits(home))
     ? `${formatMoney(money)} is far above what ${listName} holds so far. ${CHECK_IT}`
     : undefined;
-};
-
-/**
- * A person's form's amount `farAbove` flags, refused with the list's name and its largest entry
- * (null when it holds none) for the form to ask; saved again with `amountConfirmed`, it stands.
- */
-export const askSlip = Effect.fn("AvalonMoney.askSlip")(function* (
-  orgId: AvalonOrgId,
-  def: { readonly id: string; readonly name: string },
-  money: AvalonMoney,
-  except?: string,
-) {
-  if (money.minor < 0) return;
-  const largest = yield* largestIn(orgId, def.id, money.currency, except);
-  if (farAbove(def.name, money, largest, yield* homeCurrency(orgId)) === undefined) return;
-  return yield* new AvalonChatError({
-    reason: "invalid_state",
-    message:
-      largest > 0n
-        ? `${formatMoneyPlain(money)} is far above anything in ${def.name} so far (the largest is ${formatAvalonMoney(largest, money.currency)}). Check the amount.`
-        : `${formatMoneyPlain(money)} is far above what ${def.name} holds so far. Check the amount.`,
-    farAbove: {
-      list: def.name,
-      largest: largest > 0n ? { minor: Number(largest), currency: money.currency } : null,
-    },
-  });
-});
-
-/** One unit price times its decimal quantity, rounded half up once in minor units. */
-export const pricedQuantity = (text: string, minor: number) => {
-  const quantity = /^(\d{1,9})(?:\.(\d{1,3}))?$/u.exec(text);
-  if (quantity === null) return undefined;
-  const places = quantity[2] ?? "";
-  const den = 10n ** BigInt(places.length);
-  const product = BigInt(minor) * BigInt(`${quantity[1]}${places}`);
-  return product / den + (2n * (product % den) >= den ? 1n : 0n);
-};
-
-/** What typed lines come to before tax, each quantity times rate rounded half up; none if unread. */
-export const linesBeforeTax = (
-  lines: ReadonlyArray<{ readonly quantity: string; readonly rate: string }>,
-  currency: string,
-): AvalonMoney | undefined => {
-  let total = 0n;
-  for (const line of lines) {
-    const rate = parseAmount(line.rate, currency);
-    if ("error" in rate || rate.money.currency !== currency) return undefined;
-    const amount = pricedQuantity(line.quantity, rate.money.minor);
-    if (amount === undefined) return undefined;
-    total += amount;
-  }
-  return total > BigInt(Number.MAX_SAFE_INTEGER) ? undefined : { minor: Number(total), currency };
 };
 
 /** An invoice dated after its own due day, as days in the owner's zone. */

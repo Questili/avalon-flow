@@ -5,6 +5,14 @@
 #   ~/t3code/ops/avalon/host/update.sh --tip         # origin/main's tip, unchecked
 #   ~/t3code/ops/avalon/host/update.sh --sync-tools  # refresh /var/lib/avalon-agent/tools after CLI upgrades
 #
+# The one update that moves a company's lists into Spaces takes two runs, and a third undoes it:
+#
+#   ~/t3code/ops/avalon/host/update.sh <commit> --rehearse       # builds it and tries the move on a copy; the server stays up
+#   ~/t3code/ops/avalon/host/update.sh <commit> --agreed <code>  # updates and moves, with the code the rehearsal printed
+#   ~/t3code/ops/avalon/host/update.sh --undo-move               # the lists and the build from before the move
+#
+# Each can be run again after it was cut off, and goes on from there.
+#
 # Fetches the release branch into the clone, builds the commit in its own worktree (~/avalon-builds/<sha>): install,
 # the server's Avalon contract tests, Avalon's name on the web app, build, and a check that the web
 # app the build serves is named Avalon with Avalon's icons. Only when all of that passes does it stop
@@ -29,6 +37,10 @@ DB="$HOME/.t3/userdata/statev2.sqlite"
 BACKUP_DIR="${AVALON_UPDATE_BACKUPS:-$HOME/avalon-update-backups}"
 SERVICE_ENV="$HOME/.t3/service.env"
 STATE_LOCK="$HOME/.t3/.avalon-state.lock"
+# Where root's clone has the script for a host from before the rename.
+ADOPT=/root/avalon-ops/ops/avalon/host/adopt-kin-host.sh
+# What `avalon movein --apply` is given, when this update moves the lists too.
+MOVE=()
 AGENT_TOOLS_DIR="${AVALON_AGENT_TOOLS_DIR:-/var/lib/avalon-agent/tools}"
 AGENT_OPT_DIR="${AVALON_AGENT_OPT_DIR:-/opt/avalon-agent}"
 # Written by backup.sh after each nightly run.
@@ -58,12 +70,37 @@ hand_over() {
 
 fetch_deploy_ref() {
   local ref=refs/remotes/origin/main
-  git -C "$REPO" fetch origin "+refs/heads/main:$ref" || return
+  git -C "$REPO" fetch -q origin "+refs/heads/main:$ref" || return
   git -C "$REPO" cat-file -e "$ref:ops/avalon/host/update.sh" 2>/dev/null || {
     say "origin/main does not contain the Avalon Flow updater; refusing to deploy from that branch."
     return 1
   }
   echo "$ref"
+}
+
+# fast_forward <commit> [another git command for it]: brings the clone to it, or leaves a clone that is
+# ahead alone. A run cut off here leaves half the new files, which git then takes for somebody's changes;
+# the note says they are ours.
+fast_forward() {
+  local note to="$1"
+  shift
+  [ $# -gt 0 ] || set -- merge -q --ff-only
+  note="$(git -C "$REPO" rev-parse --absolute-git-dir)/avalon-update-merging"
+  if [ -e "$note" ]; then
+    rm -f "$(dirname "$note")/index.lock"
+    git -C "$REPO" reset -q --hard || { say "couldn't finish the last run's update of $REPO; is its disk full? Nothing else changed."; return 1; }
+  elif [ -z "$(git -C "$REPO" status --porcelain --untracked-files=no)" ]; then
+    : >"$note" || return 1
+  fi
+  if ! git -C "$REPO" "$@" "$to"; then
+    if [ -e "$note" ]; then
+      say "couldn't bring $REPO to $to. Nothing else changed. Put right what git says above, then run this again."
+    else
+      say "$REPO has changes that aren't from a release. Nothing changed. Put them away with: git -C $REPO stash. Then run this again."
+    fi
+    return 1
+  fi
+  rm -f "$note"
 }
 
 # The commit to deploy. Never the tip by default: a merge after the release check would ship unchecked.
@@ -96,11 +133,12 @@ user_bus() {
 # What a stopped server's message tells the owner to run, from any avalon shell.
 STATUS="XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user status avalon-server"
 
-# Highest migration id in a build's source: the T3 ones (NNN_Name.ts) and Avalon's (KNNN_Name.ts).
+# Highest migration id in a build's source: the T3 ones (NNN_Name.ts) and Avalon's (KNNN_Name.ts), which
+# a build from before the rename has under kin.
 build_heads() {
   local t3 avalon
   t3="$(ls "$1/apps/server/src/persistence/Migrations" | sed -n 's/^0*\([0-9][0-9]*\)_.*\.ts$/\1/p' | sort -n | tail -n1)"
-  avalon="$(ls "$1/apps/server/src/avalon/persistence/migrations" | sed -n 's/^K0*\([0-9][0-9]*\)_.*\.ts$/\1/p' | sort -n | tail -n1)"
+  avalon="$(ls "$1"/apps/server/src/{avalon,kin}/persistence/migrations 2>/dev/null | sed -n 's/^K0*\([0-9][0-9]*\)_.*\.ts$/\1/p' | sort -n | tail -n1)"
   echo "${t3:-0} ${avalon:-0}"
 }
 
@@ -135,8 +173,10 @@ running_work() {
 }
 
 # Waits up to TURN_WAIT seconds for running agent turns and dreams to end, saying what it waits for.
+# What the database shows running while no server is, was cut off and won't end.
 wait_for_turns() {
   local running waited=0
+  systemctl --user --quiet is-active avalon-server || systemctl --user --quiet is-active kin-server || return 0
   running="$(running_work)"
   [ "$running" -gt 0 ] || return 0
   say "waiting for $running running agent turn(s) or dream to finish before stopping the server (up to ${TURN_WAIT}s)."
@@ -155,16 +195,32 @@ wait_for_turns() {
 # Files beside the database that a new build may rewrite as it starts.
 SETTINGS_FILES=(settings.json keybindings.json)
 
-# A consistent copy of the database and the settings before the new build migrates them. Sets BACKUP.
-backup_db() {
+# keep_settings <folder>: a private copy of them, in place of any that was there.
+keep_settings() {
   local file
-  BACKUP=""
-  rm -rf "$BACKUP_DIR/.settings"
-  (umask 077 && mkdir -p "$BACKUP_DIR/.settings") || return 1
+  rm -rf "$1"
+  (umask 077 && mkdir -p "$1") || return 1
   for file in "${SETTINGS_FILES[@]}"; do
-    [ ! -f "$(dirname "$DB")/$file" ] || cp -p "$(dirname "$DB")/$file" "$BACKUP_DIR/.settings/" ||
+    [ ! -f "$(dirname "$DB")/$file" ] || cp -p "$(dirname "$DB")/$file" "$1/" ||
       { say "couldn't back up $file."; return 1; }
   done
+}
+
+# put_settings_back <folder>: each is copied beside its place first, so a full disk damages none.
+put_settings_back() {
+  local file at ok=0
+  for file in "${SETTINGS_FILES[@]}"; do
+    [ -f "$1/$file" ] || continue
+    at="$(dirname "$DB")/$file"
+    { cp -p "$1/$file" "$at.restoring" && mv -f "$at.restoring" "$at"; } || ok=1
+  done
+  return "$ok"
+}
+
+# A consistent copy of the database and the settings before the new build migrates them. Sets BACKUP.
+backup_db() {
+  BACKUP=""
+  keep_settings "$BACKUP_DIR/.settings" || return 1
   [ -f "$DB" ] || return 0
   local stamp
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -173,6 +229,73 @@ backup_db() {
   (umask 077 && sqlite3 -readonly "$DB" ".backup '$BACKUP'") || { say "couldn't back up $DB to $BACKUP."; return 1; }
   [ "$(sqlite3 -readonly "$BACKUP" 'PRAGMA quick_check;')" = ok ] || { say "the backup $BACKUP failed its integrity check."; return 1; }
   say "backed up the database to $BACKUP."
+}
+
+# Where the company's old lists are: `waiting` for the move, `moved`, `none` when there never were any,
+# or `unreadable`, which must never pass for none.
+lists() {
+  local has some
+  [ -f "$DB" ] || { echo none; return; }
+  has=" $(sqlite3 -readonly "$DB" "SELECT group_concat(name, ' ') FROM sqlite_schema
+    WHERE name IN ('avalon_records', 'kin_records', 'avalon_engine_movein');" 2>/dev/null) " || { echo unreadable; return; }
+  if [[ "$has" = *" avalon_engine_movein "* ]]; then
+    some="$(sqlite3 -readonly "$DB" 'SELECT EXISTS (SELECT 1 FROM avalon_engine_movein);' 2>/dev/null)" || { echo unreadable; return; }
+    if [ "$some" = 1 ]; then echo moved; return; fi
+  fi
+  if [[ "$has" != *_records* ]]; then echo none; return; fi
+  some="$(avalon_rows "$DB" 'SELECT EXISTS (SELECT 1 FROM avalon_records);')" || { echo unreadable; return; }
+  if [ "$some" = 1 ]; then echo waiting; else echo none; fi
+}
+
+# Whether a build shows Spaces, and so has no screens for the old lists.
+shows_spaces() { [ -f "$1/apps/server/src/avalon/spaceEngine/movein/command.ts" ]; }
+
+# movein <build> <node version> [args]: that build's `avalon movein` on this host's data. Prints what it
+# says without its steps for doing this by hand, which set AGREE to the code it asks for and AWAY to
+# how long it says the server will be away.
+movein() {
+  local build="$1" node_version="$2" said status=0
+  shift 2
+  said="$(AVALON_ENABLED=true T3CODE_HOME="$HOME/.t3" mise exec "node@$node_version" -- \
+    node "$build/apps/server/dist/bin.mjs" avalon movein "$@")" || status=$?
+  AGREE="$(printf '%s\n' "$said" | sed -n '/^By hand:/,$s/.*--agreed \([0-9a-f]*\).*/\1/p')"
+  AWAY="$(printf '%s\n' "$said" | sed -n '/^By hand:/,$s/^ *The server is away for \(.*\)\.$/\1/p')"
+  printf '%s\n' "$said" | sed '/^By hand:/,$d'
+  return "$status"
+}
+
+# The copies of the database from right before the move, under a name prune_backups leaves alone. Each
+# has a folder `<copy>.before` with the settings of that moment and the build that ran then.
+moves_kept() { ls -1d "$BACKUP_DIR"/before-spaces-*.sqlite 2>/dev/null || true; }
+
+# drop_moves_kept [copy]: removes them all but that one, and what cut-off runs left of others.
+drop_moves_kept() {
+  local one
+  for one in "$BACKUP_DIR"/before-spaces-*; do
+    if [ -n "${1:-}" ] && [[ "$one" = "$1"* ]]; then continue; fi
+    rm -rf "$one"
+  done
+}
+
+# Moves the lists with the server stopped: all of them, or nothing changes. The move takes its own
+# copy of the database first. Sets BACKUP.
+move_lists() {
+  local sha="$1" build="$2" node_version="$3" previous="$4"
+  keep_settings "$BACKUP_DIR/.settings" || return 1
+  if [ "$(lists)" = moved ]; then
+    # A run that was cut off had moved them already, so its copy is the one to go back to.
+    BACKUP="$(moves_kept | tail -n1)"
+    [ -n "$BACKUP" ] || { say "the lists have moved, but the copy from before that isn't in $BACKUP_DIR any more."; return 1; }
+    say "the lists had moved already, in a run that was cut off."
+    return 0
+  fi
+  # Not moved, so the database holds all that copies from cut-off or undone moves do.
+  drop_moves_kept
+  BACKUP="$BACKUP_DIR/before-spaces-$(date -u +%Y%m%dT%H%M%SZ)-${sha:0:12}.sqlite"
+  if keep_settings "$BACKUP.before" && printf '%s\n' "$previous" >"$BACKUP.before/build" &&
+    { movein "$build" "$node_version" --apply "${MOVE[@]}" --backup "$BACKUP" || true; } && [ "$(lists)" = moved ]; then return 0; fi
+  drop_moves_kept
+  return 1
 }
 
 # KEEP_BACKUPS_BACKED_UP when the last nightly backup succeeded within 36 hours, else KEEP_BACKUPS.
@@ -204,6 +327,7 @@ disk_of() {
 # space_short [build bytes]: empty when every disk the update writes to has room for it plus
 # SPACE_HEADROOM; otherwise one sentence naming the short disk. The database counts once for its
 # backup copy, and twice beside itself: a migration may grow it, and a rollback copies it back.
+# The clone's own files are small beside SPACE_HEADROOM, but git leaves half of them on a full disk.
 space_short() {
   local db=0 ext disk free mount dir bytes label
   local -A need=() what=()
@@ -218,7 +342,7 @@ space_short() {
     need[$mount]=$((${need[$mount]:-0} + bytes))
     what[$mount]+="${what[$mount]:+, }$label"
   done < <(printf '%s\n' "$BACKUP_DIR|$db|the database backup" "$(dirname "$DB")|$((2 * db))|room to migrate and roll back the database" \
-    ${1:+"$BUILDS|$1|the new build"})
+    ${1:+"$BUILDS|$1|the new build"} ${REPO:+"$REPO|1|the scripts"})
   for mount in "${!need[@]}"; do
     free="$(disk_of "$mount")"
     free="${free#* }"
@@ -296,10 +420,14 @@ switch_to() {
 }
 
 # Puts back the backup taken before this update; the migrated database is kept beside it as
-# $DB.failed-<sha>. Every step is checked: on failure it puts back what it moved and returns 1.
+# $DB.failed-<sha>, or with the next free number after that: it may be the only copy of somebody's work.
+# The way back from a move says after-move for failed: clean-temp.sh removes old failed ones, never those.
+# Every step is checked: on failure it puts back what it moved and returns 1.
 # Sets MIGRATED to where the migrated database is afterwards.
 restore_db() {
-  local sha="$1" kept="$DB.failed-${1:0:12}" tmp="$DB.restoring" ext moved=()
+  local sha="$1" name="$DB.${2:-failed}-${1:0:12}" kept tmp="$DB.restoring" ext n=1 moved=()
+  kept="$name"
+  while [ -e "$kept" ]; do n=$((n + 1)); kept="$name-$n"; done
   MIGRATED="$DB"
   rm -f "$tmp" "$tmp-wal" "$tmp-shm"
   # Copied and checked beside the database first, so a failed copy changes nothing.
@@ -312,8 +440,11 @@ restore_db() {
     return 1
   fi
   rm -f "$tmp-wal" "$tmp-shm"
-  # The migrated database's -wal and -shm go with it: a stale WAL beside the restored file would be replayed into it.
-  for ext in "" -wal -shm; do
+  # The migrated database's -wal and -shm go with it: a stale WAL beside the restored file would be
+  # replayed into it. Folded in where that works, and moved first, so a run cut off here still has a
+  # database that says what it is, and the next run takes it to the same name.
+  if [ -f "$DB" ]; then sqlite3 "$DB" 'PRAGMA wal_checkpoint(TRUNCATE);' >/dev/null 2>&1 || true; fi
+  for ext in -wal -shm ""; do
     [ -e "$DB$ext" ] || continue
     if mv -f "$DB$ext" "$kept$ext"; then moved+=("$ext"); else
       put_back "$kept" ${moved[@]+"${moved[@]}"}
@@ -412,13 +543,15 @@ sync_agent_tools() {
     # Inherit the tools folder's setgid group (avalon-agent) without calling chmod on parent
     # dirs (which would clear S_ISGID for non-members on Linux).
     umask 027
-    local src rel dst parent stage old stamp stamp_file
+    local src rel dst parent stage old stamp stamp_file tools="$HOME/.t3/avalon-tools"
+    # Under its old name until adopt-kin-host.sh has run; the same files after it.
+    [ -d "$tools" ] || tools="$HOME/.t3/kin-tools"
     local cp_args=(-RP --preserve=mode,timestamps)
     cp --version >/dev/null 2>&1 || cp_args=(-RP)
     for pair in \
       "$HOME/.local/share/mise/installs|mise/installs" \
       "$HOME/.local/share/claude|claude" \
-      "$HOME/.t3/avalon-tools|avalon-tools" \
+      "$tools|avalon-tools" \
       "$HOME/.local/share/fonts|fonts"; do
       src="${pair%%|*}"
       rel="${pair#*|}"
@@ -491,7 +624,6 @@ stop_server() {
 # Stops avalon-litestream before a database swap/rollback and verifies it is no longer running or activating.
 LITESTREAM_WAS_ACTIVE=""
 stop_litestream_if_active() {
-  LITESTREAM_WAS_ACTIVE=""
   local state=""
   state="$(systemctl --user show -P ActiveState avalon-litestream 2>/dev/null || true)"
   if [ "$state" = "active" ] || [ "$state" = "activating" ] || [ "$state" = "reloading" ] ||
@@ -524,12 +656,8 @@ restart_litestream_if_needed() {
 
 # Back to the previous build's settings, env file, units and link after a failure. Returns 1 if any step fails.
 restore_previous() {
-  local previous="$1" ok=0 file
-  for file in "${SETTINGS_FILES[@]}"; do
-    [ -f "$BACKUP_DIR/.settings/$file" ] || continue
-    { cp -p "$BACKUP_DIR/.settings/$file" "$(dirname "$DB")/$file.restoring" &&
-      mv -f "$(dirname "$DB")/$file.restoring" "$(dirname "$DB")/$file"; } || ok=1
-  done
+  local previous="$1" ok=0
+  put_settings_back "$BACKUP_DIR/.settings" || ok=1
   if [ -f "$ENV_FILE.prev" ]; then mv -f "$ENV_FILE.prev" "$ENV_FILE" || ok=1; fi
   install_units "$previous" || ok=1
   switch_to "$previous" || ok=1
@@ -546,12 +674,106 @@ acquire_state_lock() {
   flock -n 8
 }
 
+node_version_of() {
+  sed -n '/"engines"/,/}/s/.*"node": *"\([^"]*\)".*/\1/p' "$1/package.json" | head -n1
+}
+
+# Whether the build that runs is from before the rename: it writes agents' files in the old sandbox, so
+# only adopt-kin-host.sh, which can copy them, may put a new build in its place.
+before_rename() {
+  if [ -L "$HOME/kin-current" ]; then return 0; fi
+  [[ "$(readlink "$HOME/avalon-current" 2>/dev/null)" == */kin-builds/* ]]
+}
+
+# The oldest sqlite3 that opens the database once this version has used it, and the one here when that
+# is older.
+SQLITE_NEEDED=3.44
+sqlite_too_old() {
+  local have
+  have="$(sqlite3 --version 2>/dev/null | cut -d' ' -f1)" || true
+  if [ "$(printf '%s\n%s\n' "$SQLITE_NEEDED" "${have:-0}" | sort -V | head -n1)" != "$SQLITE_NEEDED" ]; then echo "${have:-missing}"; fi
+}
+
+# undo_move: back to the lists, the settings and the build from right before the move to Spaces. What was
+# written since is lost to the app; the database that has it is kept beside the restored one. Cut off
+# anywhere, it can be run again: it never puts the copy over a database that is back already.
+undo_move() {
+  local build running problem kept
+  running="$(readlink "$CURRENT" 2>/dev/null || true)"
+  BACKUP="$(moves_kept | tail -n1)"
+  if [ -z "$BACKUP" ] || ! build="$(cat "$BACKUP.before/build" 2>/dev/null)" || [ -z "$build" ]; then
+    say "there is no copy from right before a move in $BACKUP_DIR, so there is nothing to go back to. Nothing changed."
+    return 1
+  fi
+  if [ ! -f "$build/apps/server/dist/bin.mjs" ]; then
+    say "the build to go back to, $build, isn't on this host any more. Nothing changed; the copy from before the move is $BACKUP."
+    return 1
+  fi
+  if ! acquire_state_lock; then
+    say "another update or restore is already running ($STATE_LOCK). Nothing changed."
+    return 1
+  fi
+  if ! stop_server rollback; then
+    say "could not verify avalon-server stopped, so nothing was restored. See $STATUS."
+    return 1
+  fi
+  if ! stop_litestream_if_active; then
+    systemctl --user start avalon-server || true
+    say "nothing was restored; the server runs ${running:-nothing} again."
+    return 1
+  fi
+  if [ "$(lists)" = waiting ]; then
+    # No glob in the variable: `ls` finds none on a host where the move never got that far.
+    kept="$(ls -1dt "$DB".after-move-* 2>/dev/null | grep -Ev -- '-(wal|shm)$' | head -n1 || true)"
+    say "the lists from before the move are back already."
+  elif restore_db "$(basename "${running:-unknown}")" after-move; then
+    kept="$MIGRATED"
+  else
+    systemctl --user start avalon-server || true
+    restart_litestream_if_needed
+    say "nothing was restored; the server runs ${running:-nothing} again. Run this again when that is put right."
+    return 1
+  fi
+  # Once the link says so, the old build may have run since: its settings are newer than the copy's.
+  if [ "$running" != "$build" ] && ! put_settings_back "$BACKUP.before"; then
+    say "the lists are back, but the settings from before the move are not. avalon-server is stopped. Make room on the disk, then run this again."
+    return 1
+  fi
+  if ! { write_env_file "$(node_version_of "$build")" "$(basename "$build")" && install_units "$build" && switch_to "$build" &&
+    systemctl --user daemon-reload && systemctl --user restart avalon-server; }; then
+    say "the lists are back, but $build couldn't be started. avalon-server is stopped. Run this again; if it says the same, see $STATUS."
+    return 1
+  fi
+  rm -f "$ENV_FILE.prev"
+  restart_litestream_if_needed
+  problem="$(health "$build")"
+  if [ -n "$problem" ]; then
+    say "the lists are back and $build was started, but it is not healthy: $problem. Run this again; if it says the same, see $STATUS."
+    return 1
+  fi
+  say "you are back on the version from before the move, with the lists, files and settings of that moment. It is running and healthy."
+  say "mail and posts sent after the move really went out, but the app no longer knows it. Check your sent mail before you tap Send or Confirm on an older card."
+  [ -z "$kept" ] || say "what was written after the move is only in $kept. Nothing deletes that file."
+  if before_rename && [ -d "$AGENT_TOOLS_DIR" ]; then
+    say "what sandboxed agents wrote in their folders after the move stays in ${AGENT_TOOLS_DIR%/tools}/work. Nothing deletes it, and it is there again if you move again."
+  fi
+}
+
+# What the owner is told once the lists are in Spaces, also by a run that finds it all done.
+say_way_back() {
+  local backup
+  backup="$(moves_kept | tail -n1)"
+  if [ "$(lists)" != moved ] || [ ! -f "$backup.before/build" ]; then return 0; fi
+  say "the lists are in Spaces. To go back to how it was, without anything written from now on, run: $SELF --undo-move"
+}
+
 # From a finished build to a running one: stop, back up, switch, start, check, and go back on failure.
 # Every way out ends with one update.sh: line saying what runs now.
 deploy() {
   local sha="$1" build="$2" previous="$3" node_version="$4" before problem
   local has_previous=""
-  if [ -n "$previous" ] && [ "$previous" != "$build" ] && [ -f "$previous/apps/server/dist/bin.mjs" ]; then has_previous=1; fi
+  # A move can also happen under the build that runs: then that one is started again if it fails.
+  if [ -n "$previous" ] && { [ "$previous" != "$build" ] || [ "${#MOVE[@]}" -gt 0 ]; } && [ -f "$previous/apps/server/dist/bin.mjs" ]; then has_previous=1; fi
   if ! acquire_state_lock; then
     say "another update or restore is already running ($STATE_LOCK). Nothing changed; the server still runs ${previous:-nothing}."
     return 1
@@ -575,16 +797,23 @@ deploy() {
     fi
     return 1
   fi
-  if ! backup_db "$sha"; then
+  # The move compares the whole database with its copy, so nothing else may write to it meanwhile.
+  if [ "${#MOVE[@]}" -gt 0 ] && ! stop_litestream_if_active; then problem=1; fi
+  if [ -n "$problem" ] || ! { if [ "${#MOVE[@]}" -gt 0 ]; then move_lists "$sha" "$build" "$node_version" "$previous"; else backup_db "$sha"; fi; }; then
     systemctl --user start avalon-server || true
+    restart_litestream_if_needed
     say "nothing changed; the server runs ${previous:-nothing} again."
     return 1
   fi
-  # Nothing has touched the database yet, so a failure here only needs the previous files and a start.
   if ! { write_env_file "$node_version" "${PUBLISHED:-}" && install_units "$build" && touch "$build" && switch_to "$build" &&
     systemctl --user daemon-reload; }; then
-    say "couldn't switch to $sha (env file, units or link); the database is untouched."
-    if [ -z "$has_previous" ]; then
+    say "couldn't switch to $sha (env file, units or link)."
+    # Only a move has touched the database by now.
+    if [ "${#MOVE[@]}" -gt 0 ] && ! { stop_litestream_if_active && restore_db "$sha"; }; then
+      rm -f "$CURRENT"
+      LITESTREAM_WAS_ACTIVE=""
+      say "couldn't put the database back either; avalon-server is stopped. Good copy from before the move: $BACKUP."
+    elif [ -z "$has_previous" ]; then
       rm -f "$CURRENT"
       say "no previous build; avalon-server is stopped."
     elif restore_previous "$previous" && systemctl --user start avalon-server; then
@@ -592,9 +821,11 @@ deploy() {
     else
       say "couldn't put $previous back; avalon-server is stopped. See $STATUS."
     fi
+    restart_litestream_if_needed
     return 1
   fi
   systemctl --user restart avalon-server || true
+  if [ "${#MOVE[@]}" -gt 0 ]; then restart_litestream_if_needed; fi
   problem="$(health "$build")"
   if [ -z "$problem" ]; then
     rm -f "$ENV_FILE.prev"
@@ -603,6 +834,10 @@ deploy() {
       say "couldn't turn on the hourly temp clean; see systemctl --user status avalon-temp-clean.timer."
     prune_builds "$build" "$previous"
     prune_backups
+    if [ "${#MOVE[@]}" -gt 0 ]; then
+      drop_moves_kept "$BACKUP"
+      say_way_back
+    fi
     if [ -n "$has_previous" ] && [ "$(fence_version "$previous/ops/avalon/host/fence-version")" != "$(fence_version "$build/ops/avalon/host/fence-version")" ]; then
       say "sandbox version changed. $sha is running; as root, update /root/avalon-ops to $sha and rerun /root/avalon-ops/ops/avalon/host/setup.sh."
       return 42
@@ -611,7 +846,7 @@ deploy() {
   fi
 
   say "$sha is not healthy: $problem."
-  touch "$build/.failed" || true
+  [ "$previous" = "$build" ] || touch "$build/.failed" || true
   if ! stop_server rollback; then
     say "ROLLBACK STOPPED: could not verify avalon-server stopped. Left $build and $DB in place. Check systemctl --user status avalon-server before recovery. Backup: ${BACKUP:-none}."
     return 1
@@ -623,7 +858,7 @@ deploy() {
     return 1
   fi
   # The previous build goes back with its own Node version, and its own schema when this one migrated.
-  if [ "$(db_state)" != "$before" ] && [ -n "$BACKUP" ]; then
+  if [ -n "$BACKUP" ] && { [ "${#MOVE[@]}" -gt 0 ] || [ "$(db_state)" != "$before" ]; }; then
     MIGRATED="$DB"
     if ! stop_litestream_if_active || ! restore_db "$sha"; then
       # Down with its data intact beats up and empty: never start on a database we couldn't restore.
@@ -651,9 +886,16 @@ deploy() {
 
 main() {
   set -euo pipefail
-  if [ -e "$HOME/kin-current" ]; then
-    say "this host still has its old layout. As root, run adopt-kin-host.sh first (README.md, \"A host from before the rename\")."
-    exit 1
+  # On a host with a build from before the rename, adopt-kin-host.sh does the move, in one stop with all
+  # that only root can do. Until then only what stops nothing, or goes back, runs here.
+  local old_build=""
+  if before_rename; then
+    old_build=1
+    if [ -L "$HOME/kin-current" ]; then CURRENT="$HOME/kin-current"; ENV_FILE="$HOME/.config/kin/kin-server.env"; fi
+    case "${AVALON_ADOPTING:-} ${1:-} ${2:-}" in
+      "1 "* | " --sync-tools "* | " --undo-move "* | *" --rehearse") ;;
+      *) say "this host still runs the version from before the rename. As root, run $ADOPT --rehearse. Nothing changed."; exit 1 ;;
+    esac
   fi
   case "$(id -un)" in
     avalon | kin) ;; # kin: a host from before the rename keeps its account.
@@ -665,11 +907,15 @@ main() {
     exit 0
   fi
   user_bus
+  # Read only this one: sourcing the file would replace this shell's PATH with the unit's.
+  local named=""
+  if [ -f "$ENV_FILE" ]; then named="$(sed -n 's/^\(AVALON\|KIN\)_REPO=//p' "$ENV_FILE" | tail -n1)"; fi
+  REPO="${named:-$HOME/t3code}"
+  if [ "${1:-}" = "--undo-move" ]; then
+    undo_move
+    exit
+  fi
 
-  # Read only AVALON_REPO: sourcing the file would replace this shell's PATH with the unit's.
-  local AVALON_REPO=""
-  if [ -f "$ENV_FILE" ]; then AVALON_REPO="$(sed -n 's/^AVALON_REPO=//p' "$ENV_FILE" | tail -n1)"; fi
-  REPO="${AVALON_REPO:-$HOME/t3code}"
   # The build (install, compile, cc) and its tests write here, not to a small /tmp.
   TMPDIR="$(avalon_tmpdir)"
   export TMPDIR
@@ -682,10 +928,22 @@ main() {
   esac
   [ -f "$REPO/.env" ] || { say "$REPO/.env is missing (cp .env.example .env)."; exit 1; }
 
-  DEPLOY_REF="$(fetch_deploy_ref)"
+  # The first look at the disk, before git changes a file. The second counts the build.
+  local short
+  short="$(space_short)"
+  if [ -n "$short" ]; then
+    say "not enough disk space: $short. Nothing changed."
+    exit 1
+  fi
+  if [ -n "${2:-}" ] && [ -f "$BUILDS/$1/apps/server/dist/.built" ]; then
+    # A rehearsal fetched and built it, so a network that is down can't stop this halfway.
+    DEPLOY_REF=refs/remotes/origin/main
+  else
+    DEPLOY_REF="$(fetch_deploy_ref)"
+  fi
   SHA="$(deploy_target "${1:-}")"
   # An older commit than the clone's leaves the clone as it is; the build is a worktree at $SHA.
-  git -C "$REPO" merge --ff-only "$SHA"
+  fast_forward "$SHA"
   hand_over "$@"
   # The memory repo's memory-check fetches its pin from GitHub, so only a pushed commit is offered.
   PUBLISHED="$SHA"
@@ -693,59 +951,138 @@ main() {
   BUILD="$BUILDS/$SHA"
   PREVIOUS="$(readlink "$CURRENT" 2>/dev/null || true)"
 
-  if [ "$PREVIOUS" = "$BUILD" ] && [ -f "$BUILD/apps/server/dist/bin.mjs" ]; then
+  local rehearse="" where spaces=""
+  where="$(lists)"
+  if git -C "$REPO" cat-file -e "$SHA:apps/server/src/avalon/spaceEngine/movein/command.ts" 2>/dev/null; then spaces=1; fi
+  short="$(sqlite_too_old)"
+  if [ -n "$spaces" ] && [ -n "$short" ]; then
+    say "this host's sqlite3 is $short, and this version needs $SQLITE_NEEDED or newer to check, back up and go back. Nothing changed. Put a newer one from https://sqlite.org/download.html at /usr/local/bin/sqlite3, then run this again."
+    exit 1
+  fi
+  if [ -n "$spaces" ] && [ "$where" = unreadable ]; then
+    say "couldn't read $DB, so nothing changed: $(sqlite3 -readonly "$DB" 'SELECT count(*) FROM sqlite_schema;' 2>&1 | tail -n1)"
+    exit 1
+  fi
+  case "${2:-}" in
+    "")
+      if [ -n "$spaces" ] && [ "$where" = waiting ]; then
+        say "this version keeps your lists in Spaces, and they haven't moved yet. Nothing changed. Try the move first, while the server stays up: $SELF $SHA --rehearse"
+        exit 1
+      fi ;;
+    --rehearse)
+      rehearse=1
+      if [ "$where" = moved ] && [ -n "$PREVIOUS" ] && ! shows_spaces "$PREVIOUS"; then
+        say "the lists have moved already, in a run that was cut off. Nothing changed now. Finish it with: $(if [ -n "$old_build" ]; then echo "sudo $ADOPT"; else echo "$SELF $SHA"; fi) --agreed $(cat "$BUILD/.rehearsed" 2>/dev/null)"
+        exit 1
+      fi
+      if [ "$where" = moved ]; then say_way_back; say "nothing is left to rehearse. Nothing changed."; exit 0; fi ;;
+    --agreed)
+      [ -n "${3:-}" ] || { say "add the code the rehearsal printed: $SELF $SHA --agreed <code>. Nothing changed."; exit 1; }
+      # A code that was mistyped is found here, and not once the server is down.
+      if [ "$where" = waiting ] && [ -s "$BUILD/.rehearsed" ] && [ "$(cat "$BUILD/.rehearsed")" != "$3" ]; then
+        say "$3 isn't the code the last rehearsal printed. Nothing changed. Read its list again: $SELF $SHA --rehearse"
+        exit 1
+      fi
+      # Moved long ago, or never any lists: then this is an update like any other.
+      if [ "$where" = waiting ] || { [ "$where" = moved ] && ! shows_spaces "$PREVIOUS"; }; then MOVE=("${@:2}"); fi ;;
+    *) say "unknown option $2. Nothing changed."; exit 1 ;;
+  esac
+
+  # A run cut off while it went back can leave the new build chosen, on lists that haven't moved.
+  local ran
+  ran="$(moves_kept | tail -n1)"
+  ran="$(cat "$ran.before/build" 2>/dev/null || true)"
+  if [ "$where" = waiting ] && [ "$PREVIOUS" = "$BUILD" ] && [ -f "$ran/apps/server/dist/bin.mjs" ]; then PREVIOUS="$ran"; fi
+
+  if [ "$PREVIOUS" = "$BUILD" ] && [ -f "$BUILD/apps/server/dist/bin.mjs" ] && [ -z "$rehearse" ] && [ "${#MOVE[@]}" -eq 0 ]; then
+    # A run cut off after the switch leaves it chosen and perhaps not started.
+    local problem=""
+    if [ "$(systemctl --user show -P ActiveState avalon-server)" != active ]; then
+      say "$SHA is chosen but wasn't running; starting it."
+      systemctl --user start avalon-server || true
+      problem="$(health "$BUILD")"
+    fi
+    if [ -n "$problem" ]; then
+      say "$SHA is not healthy: $problem. See $STATUS."
+      say_way_back
+      exit 1
+    fi
     say "already running $SHA."
+    say_way_back
     exit 0
   fi
 
-  # A build is about the size of the one running now.
-  local short
-  short="$(space_short "$( [ -d "$PREVIOUS" ] && du -sb "$PREVIOUS/" | cut -f1 || echo 0)")"
-  if [ -n "$short" ]; then
-    say "not enough disk space: $short. Nothing changed; the server still runs ${PREVIOUS:-nothing}."
-    exit 1
-  fi
-  mkdir -p "$BUILDS"
-  if [ -e "$BUILD" ]; then git -C "$REPO" worktree remove --force "$BUILD" 2>/dev/null || rm -rf "$BUILD"; fi
-  git -C "$REPO" worktree prune
-  git -C "$REPO" worktree add --detach "$BUILD" "$SHA"
-  trap 'say "build of $SHA failed; the server still runs ${PREVIOUS:-nothing}."; git -C "$REPO" worktree remove --force "$BUILD" 2>/dev/null || rm -rf "$BUILD"' ERR
-  # The build's .env may hold only the public identifiers .env.example names: anything that can
-  # read the build can read it. Settings and secrets go in ~/.t3/service.env.
-  local allowed extra node_version lib
-  allowed="$(sed -n 's/^#\{0,1\} *\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$BUILD/.env.example" | sort -u)"
-  extra="$(sed -n 's/^ *\(export \)\{0,1\}\([A-Za-z_][A-Za-z0-9_]*\)=.*/\2/p' "$REPO/.env" | sort -u |
-    comm -23 - <(printf '%s\n' "$allowed") | tr '\n' ' ')"
-  if [ -n "$extra" ]; then
-    say "$REPO/.env sets ${extra}which .env.example doesn't name. The build's .env is for public identifiers only, so remove them; server settings go in ~/.t3/service.env."
-    false
-  fi
-  cp -p "$REPO/.env" "$BUILD/.env"
+  local node_version
+  if [ -n "${2:-}" ] && [ -f "$BUILD/apps/server/dist/.built" ] && [ ! -e "$BUILD/.failed" ]; then
+    say "using the build of $SHA that is here already."
+    node_version="$(node_version_of "$BUILD")"
+  else
+    # A build is about the size of the one running now.
+    short="$(space_short "$( [ -d "$PREVIOUS" ] && du -sb "$PREVIOUS/" | cut -f1 || echo 0)")"
+    if [ -n "$short" ]; then
+      say "not enough disk space: $short. Nothing changed; the server still runs ${PREVIOUS:-nothing}."
+      exit 1
+    fi
+    mkdir -p "$BUILDS"
+    if [ -e "$BUILD" ]; then git -C "$REPO" worktree remove --force "$BUILD" 2>/dev/null || rm -rf "$BUILD"; fi
+    git -C "$REPO" worktree prune
+    git -C "$REPO" worktree add --quiet --detach "$BUILD" "$SHA"
+    trap 'say "build of $SHA failed; the server still runs ${PREVIOUS:-nothing}."; git -C "$REPO" worktree remove --force "$BUILD" 2>/dev/null || rm -rf "$BUILD"' ERR
+    # The build's .env may hold only the public identifiers .env.example names: anything that can
+    # read the build can read it. Settings and secrets go in ~/.t3/service.env.
+    local allowed extra lib
+    allowed="$(sed -n 's/^#\{0,1\} *\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$BUILD/.env.example" | sort -u)"
+    extra="$(sed -n 's/^ *\(export \)\{0,1\}\([A-Za-z_][A-Za-z0-9_]*\)=.*/\2/p' "$REPO/.env" | sort -u |
+      comm -23 - <(printf '%s\n' "$allowed") | tr '\n' ' ')"
+    if [ -n "$extra" ]; then
+      say "$REPO/.env sets ${extra}which .env.example doesn't name. The build's .env is for public identifiers only, so remove them; server settings go in ~/.t3/service.env."
+      false
+    fi
+    cp -p "$REPO/.env" "$BUILD/.env"
 
-  node_version="$(sed -n '/"engines"/,/}/s/.*"node": *"\([^"]*\)".*/\1/p' "$BUILD/package.json" | head -n1)"
-  [ -n "$node_version" ] || { say "no engines.node in package.json."; false; }
-  mise install "node@$node_version"
+    node_version="$(node_version_of "$BUILD")"
+    [ -n "$node_version" ] || { say "no engines.node in package.json."; false; }
+    mise install "node@$node_version"
 
-  cd "$BUILD"
-  # Unattended, like scripts/setup-worktree.ts: a stale lockfile must fail, not be rewritten.
-  mise exec "node@$node_version" -- vp i --frozen-lockfile -- --yes </dev/null
-  (cd apps/server && mise exec "node@$node_version" -- vp test run avalon-contract)
-  if ! sync_agent_tools; then
-    say "warning: could not sync agent tools to $AGENT_TOOLS_DIR; continuing update. Re-run update.sh --sync-tools once fixed."
+    cd "$BUILD"
+    # Unattended, like scripts/setup-worktree.ts: a stale lockfile must fail, not be rewritten.
+    mise exec "node@$node_version" -- vp i --frozen-lockfile -- --yes </dev/null
+    (cd apps/server && mise exec "node@$node_version" -- vp test run avalon-contract)
+    if ! sync_agent_tools; then
+      say "warning: could not sync agent tools to $AGENT_TOOLS_DIR; continuing update. Re-run update.sh --sync-tools once fixed."
+    fi
+    check_opt_runner_drift "$BUILD"
+    # Brand the served web app and host diagnostics without moving service or data identities.
+    mise exec "node@$node_version" -- node scripts/avalon-brand.ts --scope web --scope host --in-place
+    # Settings › Get help copies the commit the served web app was built from.
+    VITE_AVALON_BUILD_COMMIT="$SHA" mise exec "node@$node_version" -- vp run build:desktop
+    [ -f apps/server/dist/bin.mjs ] || { say "the build wrote no apps/server/dist/bin.mjs."; false; }
+    for lib in echarts mermaid d3; do
+      [ -f "apps/server/dist/visual-lib/$lib.js" ] || { say "the build wrote no apps/server/dist/visual-lib/$lib.js, so visuals would draw without it."; false; }
+    done
+    # The client the server serves, not the source: packaging copies its own icons over it.
+    mise exec "node@$node_version" -- node scripts/avalon-served-brand.ts apps/server/dist/client
+    touch apps/server/dist/.built
+    trap - ERR
   fi
-  check_opt_runner_drift "$BUILD"
-  # Brand the served web app and host diagnostics without moving service or data identities.
-  mise exec "node@$node_version" -- node scripts/avalon-brand.ts --scope web --scope host --in-place
-  # Settings › Get help copies the commit the served web app was built from.
-  VITE_AVALON_BUILD_COMMIT="$SHA" mise exec "node@$node_version" -- vp run build:desktop
-  [ -f apps/server/dist/bin.mjs ] || { say "the build wrote no apps/server/dist/bin.mjs."; false; }
-  for lib in echarts mermaid d3; do
-    [ -f "apps/server/dist/visual-lib/$lib.js" ] || { say "the build wrote no apps/server/dist/visual-lib/$lib.js, so visuals would draw without it."; false; }
-  done
-  # The client the server serves, not the source: packaging copies its own icons over it.
-  mise exec "node@$node_version" -- node scripts/avalon-served-brand.ts apps/server/dist/client
-  trap - ERR
 
+  if [ -n "$rehearse" ]; then
+    if [ "$where" = none ]; then
+      say "this company has no lists to move. Nothing stopped."
+      AGREE=none AWAY="about a minute"
+    else
+      movein "$BUILD" "$node_version" "${@:3}" || { say "nothing changed; the server still runs ${PREVIOUS:-nothing}."; exit 1; }
+    fi
+    printf '%s\n' "${AGREE:=none}" >"$BUILD/.rehearsed.new" && mv -f "$BUILD/.rehearsed.new" "$BUILD/.rehearsed"
+    say "nothing changed yet, and nothing stopped. $AGREE is the code for the list above."
+    say "to say yes to it, run this. The server is away for ${AWAY:-a few minutes} while it runs:"
+    if [ -n "$old_build" ]; then
+      say "  sudo $ADOPT --agreed $AGREE${3:+ ${*:3}}"
+    else
+      say "  $SELF $SHA --agreed $AGREE${3:+ ${*:3}}"
+    fi
+    exit 0
+  fi
   deploy "$SHA" "$BUILD" "$PREVIOUS" "$node_version"
 }
 

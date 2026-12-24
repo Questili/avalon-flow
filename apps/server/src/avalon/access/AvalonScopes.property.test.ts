@@ -19,9 +19,9 @@ import * as Schema from "effect/Schema";
 import { scopesLayer, seedCompany } from "./AvalonScopes.testkit.ts";
 import {
   chatScope,
+  docScope,
   fileScope,
   narrowerScope,
-  recordScope,
   type FileNodeFacts,
 } from "./scopeBackfill.ts";
 
@@ -38,80 +38,54 @@ const isPrivate = (scope: AvalonScopeId) => parseAvalonScopeId(scope)?.kind === 
 
 // Where existing things start: the rules alone, over every combination of facts.
 
-const recordFacts = Arbitrary.all({
-  registerId: pick(["work", "milestones", "docs", "projects", "clients", "deals", "invoices"]),
+const PROJECT = avalonProjectScopeId(AvalonRecordId.make("p1"));
+const CLIENT = avalonProjectScopeId(AvalonRecordId.make("c1"));
+const docFacts = Arbitrary.all({
   privateTo: pickOrNull(["ada", "bo"]),
-  bank: flag,
   labelled: flag,
   ownersDoc: flag,
   draft: flag,
-  closedList: flag,
   purged: flag,
-  computedGoal: flag,
   picture: pickOrNull(["open", "kept"]),
   money: flag,
-  teamList: flag,
   teamShared: flag,
   companyHome: flag,
-  project: pickOrNull(["p1", "gone"]),
+  project: pickOrNull(["here", "gone"]),
   client: pickOrNull(["here", "gone"]),
 });
 
 it.prop(
-  "an entry that is labelled, owner-only, the bank's or money never starts in the company",
-  [recordFacts],
+  "a doc that is labelled, owner-only, money or filed under something gone never starts in the company",
+  [docFacts],
   ([raw]) => {
     const facts = {
       ...raw,
       privateTo: raw.privateTo === null ? null : AvalonPersonId.make(raw.privateTo),
-      project:
-        raw.project === null
-          ? null
-          : raw.project === "gone"
-            ? ("gone" as const)
-            : AvalonRecordId.make(raw.project),
+      project: raw.project === "here" ? PROJECT : raw.project,
+      client: raw.client === "here" ? CLIENT : raw.client,
     };
-    const scope = recordScope(AvalonRecordId.make("r1"), facts);
+    const scope = docScope(facts);
     const closed =
-      facts.bank ||
       facts.labelled ||
       facts.ownersDoc ||
       facts.draft ||
-      facts.closedList ||
       facts.purged ||
-      facts.computedGoal ||
-      (facts.registerId === "docs" && (facts.project === "gone" || facts.client === "gone"));
-    if (facts.privateTo !== null) assert.strictEqual(scope, avalonPrivateScopeId(facts.privateTo));
-    else {
-      assert.isFalse(isPrivate(scope));
-      if (closed) assert.strictEqual(scope, AVALON_SCOPE_OWNERS);
-      else if (facts.money) assert.include([FINANCE, AVALON_SCOPE_OWNERS], scope);
-    }
+      facts.project === "gone" ||
+      facts.client === "gone";
+    if (facts.privateTo !== null)
+      return assert.strictEqual(scope, avalonPrivateScopeId(facts.privateTo));
+    assert.isFalse(isPrivate(scope));
+    if (closed) return assert.strictEqual(scope, AVALON_SCOPE_OWNERS);
+    if (facts.money) return assert.include([FINANCE, AVALON_SCOPE_OWNERS], scope);
     if (scope === AVALON_SCOPE_COMPANY) {
-      assert.isFalse(closed || facts.money || facts.privateTo !== null);
-      assert.isTrue(facts.teamList || facts.teamShared || facts.companyHome);
+      assert.isTrue(facts.teamShared || facts.companyHome);
       // A picture opens only when shared and its latest version was made where others read.
       if (facts.picture !== null) assert.isTrue(facts.picture === "open" && facts.teamShared);
-      // A doc whose project or client is gone opens to no one below the owners.
-      assert.isFalse(
-        facts.registerId === "docs" &&
-          (facts.project === "gone" || facts.client === "gone") &&
-          !facts.teamList,
-      );
+      else assert.isTrue(facts.project === null && facts.client === null);
     }
-    // A task or milestone shared with the team is the company's, in a project or not.
-    if (
-      (facts.registerId === "work" || facts.registerId === "milestones") &&
-      facts.privateTo === null &&
-      !closed &&
-      !facts.money &&
-      facts.picture === null &&
-      facts.teamShared
-    )
-      assert.strictEqual(scope, AVALON_SCOPE_COMPANY);
-    // Being filed under a project opens a project's scope only to what nothing above closed.
-    if (parseAvalonScopeId(scope)?.kind === "project" && facts.registerId !== "projects")
-      assert.isTrue(facts.project !== null && facts.project !== "gone" && !closed && !facts.money);
+    // Being filed under a record opens that record's scope, the project's before the client's.
+    if (parseAvalonScopeId(scope)?.kind === "project")
+      assert.strictEqual(scope, facts.project ?? facts.client);
   },
 );
 
@@ -120,7 +94,7 @@ const SCOPES = {
   owners: AVALON_SCOPE_OWNERS,
   finance: FINANCE,
   sales: SALES,
-  project: avalonProjectScopeId(AvalonRecordId.make("p1")),
+  project: PROJECT,
 } as const;
 const OWN = [
   avalonPrivateScopeId(AvalonPersonId.make("ada")),
@@ -329,16 +303,17 @@ const install = (w: World) =>
     const tag = `w${companies}`;
     const seeded = yield* seedCompany(
       tag,
-      NAMES.map((id, at) => ({ id, ...peopleOf(w)[at]! })),
+      NAMES.map((id, at) => ({ id, ...peopleOf(w)[at]!, removed: false })),
     );
     for (const [at, id] of PROJECTS.entries())
-      yield* seeded.addRecord({
-        id,
-        list: "projects",
-        owner: w.projects[at]!.lead,
-        fields: { members: w.projects[at]!.members.map((name) => `person:${seeded.person(name)}`) },
+      yield* seeded.addHome(id, "projects", {
+        lead: seeded.person(w.projects[at]!.lead),
+        crew: w.projects[at]!.members.map(seeded.person),
       });
+    // A project can't take on someone who has left, so they leave while still named on it.
+    for (const [at, id] of NAMES.entries()) if (peopleOf(w)[at]!.removed) yield* seeded.leave(id);
     yield* seeded.scopes.syncMemberships(seeded.orgId);
+    for (const id of PROJECTS) yield* seeded.scopes.openWithRecord(seeded.orgId, seeded.record(id));
     const scope = (key: ScopeKey): AvalonScopeId =>
       key === "owners"
         ? AVALON_SCOPE_OWNERS
@@ -354,9 +329,8 @@ const install = (w: World) =>
                   ? avalonPrivateScopeId(seeded.person(key.slice(4)))
                   : avalonProjectScopeId(seeded.record(key));
     for (const [at, key] of w.entries.entries())
-      yield* seeded.addRecord({
+      yield* seeded.addDoc({
         id: `e${at}`,
-        list: "docs",
         ...(key === null ? {} : { scope: scope(key) }),
       });
     return { ...seeded, scope };
@@ -454,12 +428,12 @@ layer(scopesLayer)("access scopes", (it) => {
           if (actor === undefined) continue;
           const exit = yield* Effect.exit(
             s.scopes.transferScope(s.orgId, actor, {
-              table: "avalon_records",
+              table: "avalon_docs",
               entityId: s.record(`e${at}`),
               nextScopeId: s.scope(move.to),
             }),
           );
-          const now = yield* s.scopeOf("avalon_records", s.record(`e${at}`));
+          const now = yield* s.scopeOf("avalon_docs", s.record(`e${at}`));
           const sees = from !== null && by.length > 0 && by.every((n) => model.inScope(from, n));
           const same = from === move.to;
           // Widening is by how the two scopes are made as well as by who is in them today: the

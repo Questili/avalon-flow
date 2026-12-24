@@ -1,8 +1,8 @@
-import type { avalonBankSenderAddressSegments } from "@t3tools/client-runtime/avalon/avalonBankSenders";
+import type { avalonSenderAddressSegments } from "@t3tools/client-runtime/avalon/avalonSenderAddress";
 
 /** A sender's address whole, its domain stronger, breaking only after an @ or a dot. */
 export function AvalonSenderAddress(props: {
-  readonly segments: ReturnType<typeof avalonBankSenderAddressSegments>;
+  readonly segments: ReturnType<typeof avalonSenderAddressSegments>;
 }) {
   return (
     <span>

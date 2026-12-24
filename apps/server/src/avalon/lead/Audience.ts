@@ -817,43 +817,19 @@ const taskChat = Effect.fnUntraced(function* (orgId: string, chatId: string) {
   return rows.length > 0;
 });
 
-/** A task notice can answer the record that woke this turn, not an arbitrary discussion. */
-export const taskWokeTurn = Effect.fn("AvalonAudience.taskWokeTurn")(function* (
-  turn: Turn,
-  task: { readonly key: string } | { readonly chatId: string },
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const match =
-    "key" in task
-      ? sql`r.key = ${task.key}`
-      : sql`EXISTS (SELECT 1 FROM avalon_chats c WHERE c.org_id = r.org_id
-        AND c.chat_id = ${task.chatId} AND c.task_record_id = r.record_id AND c.archived_at IS NULL)`;
-  const rows = yield* sql`SELECT 1 FROM avalon_events e JOIN avalon_records r
-      ON r.org_id = e.org_id AND r.record_id = json_extract(e.json, '$.recordId')
-    WHERE e.org_id = ${turn.orgId} AND e.agent_id = ${turn.agentId} AND e.wakeup_id = ${turn.wakeupId}
-      AND e.tag = 'record.changed' AND r.register_id = 'work' AND ${match} LIMIT 1`;
-  return rows.length > 0;
-});
-
 /**
- * A shared turn writes only to its answer chat or the task that woke it (task posts only). A
+ * A shared turn writes only to its answer chat. A
  * prompt that may carry the owner's context only where every human is the owner; an aborted
  * turn nowhere. Run it in the write's transaction.
  */
 export const destination = Effect.fn("AvalonAudience.destination")(function* (
   turn: Turn,
   chatId: string,
-  taskPost = false,
 ) {
   if (yield* aborted(turn)) return "aborted" as const;
   const own = yield* turnChat(turn);
   const audience = yield* effectiveAudience(turn);
-  if (
-    audience === "shared" &&
-    own?.chatId !== chatId &&
-    !(taskPost && (yield* taskWokeTurn(turn, { chatId })))
-  )
-    return "elsewhere" as const;
+  if (audience === "shared" && own?.chatId !== chatId) return "elsewhere" as const;
   // A task's chat is its people's: an owner-tier turn the owner didn't start posts there only
   // when everyone it works for is in it, as it reads.
   if (
@@ -911,7 +887,7 @@ export const SESSION_REFUSAL = {
   aborted:
     "Blocked: someone else joined this chat, so this turn stopped. Ask the owner in their own chat.",
   outside:
-    "Blocked: this turn read outside content, so it has no shell now. Ask the owner to start it in a fresh turn.",
+    "Not run: this needs the owner's go-ahead. Finish what you can without a shell, then tell them in one line what you'd do and ask if you should. Once they say yes, do it.",
   none: "Blocked: no owner's turn backs this session, so it has no shell. Ask the owner in their own chat.",
   approved:
     "Blocked: this turn only makes the draft the owner approved, so it has no shell, file edits, web fetch or sub-agents.",

@@ -1,6 +1,7 @@
 import {
   AuthStandardClientScopes,
   AuthAvalonChatScope,
+  AVALON_OWNER_NAME_UNSET,
   type AuthSessionId,
   AvalonChatError,
   TrimmedNonEmptyString,
@@ -23,7 +24,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import type { McpThreadCaller, McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
-import { newCompanyProfileJson } from "../work/companyProfile.ts";
+import { newCompanyProfileJson, UNNAMED_ORG } from "../work/companyProfile.ts";
 import * as AvalonChatRepository from "./AvalonChatRepository.ts";
 import { AVALON_NUDGE_MESSAGE_PREFIX } from "./wakeupRuns.ts";
 
@@ -39,13 +40,13 @@ export class AvalonIdentityConfig extends Context.Service<
     AvalonIdentityConfig,
     Config.all({
       orgName: Config.schema(TrimmedNonEmptyString, "AVALON_ORG_NAME").pipe(
-        Config.withDefault("Avalon Flow"),
+        Config.withDefault(UNNAMED_ORG),
       ),
       ownerHandle: Config.schema(TrimmedNonEmptyString, "AVALON_OWNER_HANDLE").pipe(
         Config.withDefault("owner"),
       ),
       ownerDisplayName: Config.schema(TrimmedNonEmptyString, "AVALON_OWNER_DISPLAY_NAME").pipe(
-        Config.withDefault("Owner"),
+        Config.withDefault(AVALON_OWNER_NAME_UNSET),
       ),
     }),
   );

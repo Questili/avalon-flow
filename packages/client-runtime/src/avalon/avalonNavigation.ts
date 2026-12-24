@@ -1,122 +1,11 @@
 /**
- * Avalon's navigation, one model for web and phone: the five destinations, and what Settings (the
+ * Avalon's navigation, one model for web and phone: the phone's tabs, and what Settings (the
  * gear on Chats) holds for each person.
  */
 
-import {
-  avalonPrimarySpace,
-  type AvalonShell,
-  type AvalonSpaceBar,
-  type AvalonSpaceListResult,
-} from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 
-import { avalonSectionName, avalonSectionOn } from "./avalonShell.ts";
 import { AVALON_RULES_COPY } from "./avalonRules.ts";
-
-export type AvalonDestination = "chats" | "tasks" | "money" | "clients" | "files";
-
-export { avalonPrimarySpace };
-
-type ListedSpace = (typeof AvalonSpaceListResult.Type.spaces)[number];
-export type AvalonNavigationSpace = Pick<
-  ListedSpace,
-  "id" | "name" | "shared" | "archived" | "customized"
-> &
-  Partial<Pick<ListedSpace, "mine">>;
-
-export function avalonPrimaryLayout(
-  spaces: readonly AvalonNavigationSpace[],
-  destination: AvalonDestination,
-  seesClients = true,
-) {
-  if (!avalonPrimarySpace(destination)) return null;
-  if (destination === "clients" && !seesClients) return null;
-  const space = spaces.find((item) => item.id === destination && !item.archived);
-  if (!space) return null;
-  return { name: space.name, customized: space.customized === true || space.mine === true };
-}
-
-const AVALON_DESTINATION_NAMES: Readonly<Record<AvalonDestination, string>> = {
-  chats: "Chats",
-  tasks: "Tasks",
-  money: "Money",
-  clients: "Clients",
-  files: "Files",
-};
-
-/** A destination's name as this company says it: Clients renamed reads "Patients". */
-export const avalonDestinationName = (
-  destination: AvalonDestination,
-  shell: AvalonShell | null | undefined,
-): string =>
-  destination === "clients"
-    ? avalonSectionName(shell, "clients")
-    : AVALON_DESTINATION_NAMES[destination];
-
-/** A newer Spaces answer can drop a place before the old destinations refresh. Hosts
- * without primary Spaces keep their place links; a lead can still open Projects in Clients' slot. */
-export function avalonSpaceDestinations(
-  destinations: readonly AvalonDestination[],
-  directory: {
-    readonly spaces: readonly AvalonNavigationSpace[];
-    readonly bar?: AvalonSpaceBar | undefined;
-  } | null,
-  seesClients: boolean,
-) {
-  if (!directory?.bar) return destinations;
-  const { spaces } = directory;
-  if (!spaces.some(({ id }) => id === "tasks")) return destinations;
-  return destinations.filter(
-    (place) =>
-      (place !== "money" && place !== "clients") ||
-      spaces.some(({ id }) => id === place) ||
-      (place === "clients" && avalonPlaceSpace(spaces, place, seesClients) !== null),
-  );
-}
-
-/** A lead without general client access opens Projects in the Clients position. */
-export function avalonPlaceSpace(
-  spaces: ReadonlyArray<AvalonNavigationSpace>,
-  destination: AvalonDestination,
-  seesClients: boolean,
-): { readonly space: string; readonly name: string | null } | null {
-  const projects = spaces.find((space) => space.id === "projects" && !space.archived);
-  if (destination === "clients" && !seesClients && projects !== undefined)
-    return { space: projects.id, name: projects.name };
-  const layout = avalonPrimaryLayout(spaces, destination, seesClients);
-  if (layout === null) return null;
-  return { space: destination, name: layout.customized ? layout.name : null };
-}
-
-/**
- * Whether a Space this viewer has gets no row of its own in the nav or the palette: Projects
- * while it stands in Clients' place, and Prospects for anyone without every client, as on the
- * phone. A layout is a preference, never a grant.
- */
-export function avalonSpaceFolded(
-  space: AvalonNavigationSpace,
-  destinations: ReadonlyArray<AvalonDestination>,
-  seesClients: boolean,
-): boolean {
-  const clients = destinations.includes("clients");
-  if (space.id === "prospects") return !(clients && seesClients);
-  return space.id === "projects" && !space.archived && clients && !seesClients;
-}
-
-/**
- * A Space's name in the nav and the palette: a place's starter, archived or not, goes by the
- * place's name as this company says it ("Patients"); one the viewer or the team renamed keeps its own.
- */
-export function avalonSpaceName(
-  space: AvalonNavigationSpace,
-  shell: AvalonShell | null | undefined,
-) {
-  const place = avalonPrimarySpace(space.id);
-  return place === null || space.customized === true || space.mine === true
-    ? space.name
-    : avalonDestinationName(place, shell);
-}
 
 /** Places the host has answered it won't show this viewer, which a grant can't tell apart. */
 export interface AvalonPlacesRefused {
@@ -125,50 +14,11 @@ export interface AvalonPlacesRefused {
 }
 
 /**
- * Chats, then Tasks when the viewer may read Work, then each place the host hasn't refused: every
- * one for the owner or a co-owner, for anyone else the ones the host says they reach, none until
- * it has. A place whose section the company turned off is gone for everyone. Files is everyone's
- * who reads Work. A destination the viewer can't open is absent, never disabled.
- */
-export function avalonDestinations(input: {
-  readonly work: boolean;
-  readonly ownerLevel: boolean;
-  readonly refused: AvalonPlacesRefused;
-  readonly reaches: AvalonPlacesRefused | null;
-  readonly shell?: AvalonShell | null | undefined;
-}): ReadonlyArray<AvalonDestination> {
-  if (!input.work) return ["chats"];
-  const shown = (place: keyof AvalonPlacesRefused) =>
-    avalonSectionOn(input.shell, place) &&
-    !input.refused[place] &&
-    (input.ownerLevel || input.reaches?.[place] === true);
-  return [
-    "chats",
-    "tasks",
-    ...(shown("money") ? (["money"] as const) : []),
-    ...(shown("clients") ? (["clients"] as const) : []),
-    "files",
-  ];
-}
-
-/**
- * The dock to draw: the live one once the host has said who this is; until then the one this device
- * last drew, so a cold start offline keeps its places; Chats alone with neither. Each place still
- * reads live and says offline or loading, never refused, until the host answers.
- */
-export function avalonDockShown<Tab extends string = AvalonDestination>(input: {
-  readonly live: ReadonlyArray<Tab> | null;
-  readonly cached: ReadonlyArray<Tab> | null;
-}): { readonly tabs: ReadonlyArray<Tab | "chats">; readonly known: boolean } {
-  return { tabs: input.live ?? input.cached ?? ["chats"], known: input.live !== null };
-}
-
-/**
  * The tab to show for the one the person is in. Only the host taking that place away moves them
  * (`leave`: to Chats, for good); a place not known yet shows Chats meanwhile and comes back, and a
  * place appearing never opens itself.
  */
-export function avalonDockSelection<Tab extends string = AvalonDestination>(input: {
+export function avalonDockSelection<Tab extends string>(input: {
   readonly held: Tab;
   readonly tabs: ReadonlyArray<Tab>;
   readonly known: boolean;
@@ -184,30 +34,13 @@ export function avalonDockSelection<Tab extends string = AvalonDestination>(inpu
 export const avalonDockBack = <Tab extends string>(shown: Tab | "chats"): "chats" | null =>
   shown === "chats" ? null : "chats";
 
-/**
- * The web's rule for the place in its address, where the phone has `avalonDockSelection`: it never
- * navigates. The page follows the host both ways where it is: its content while the place is this
- * person's, its refusal once the host has said it isn't, its own loading until the host has said.
- */
-export function avalonPlaceInPlace(input: {
-  readonly held: AvalonDestination;
-  readonly tabs: ReadonlyArray<AvalonDestination>;
-  readonly known: boolean;
-}): "shown" | "refused" | "pending" {
-  if (input.tabs.includes(input.held)) return "shown";
-  return input.known ? "refused" : "pending";
-}
-
 export type AvalonSettingsPage =
   | "profile"
   | "notifications"
   | "appearance"
   | "team"
   | "agents"
-  | "check-ins"
   | "connections"
-  | "sections"
-  | "deals"
   | "memory"
   | "rules"
   | "company"
@@ -220,10 +53,7 @@ const AVALON_SETTINGS_PAGES: ReadonlyArray<AvalonSettingsPage> = [
   "appearance",
   "team",
   "agents",
-  "check-ins",
   "connections",
-  "sections",
-  "deals",
   "memory",
   "rules",
   "company",
@@ -237,10 +67,7 @@ export const AVALON_SETTINGS_PAGE_TITLES: Readonly<Record<AvalonSettingsPage, st
   appearance: "Appearance",
   team: "Team",
   agents: "Agents",
-  "check-ins": "Check-ins",
   connections: "Connections",
-  sections: "Spaces",
-  deals: "Prospects",
   memory: "Memory",
   rules: AVALON_RULES_COPY.title,
   company: "Company details",
@@ -267,8 +94,8 @@ const AVALON_SETTINGS_HUB_PAGES: Readonly<
   profile: ["profile", "appearance"],
   notifications: ["notifications"],
   team: ["team"],
-  agents: ["agents", "check-ins", "memory"],
-  workspace: ["company", "rules", "sections", "deals"],
+  agents: ["agents", "memory"],
+  workspace: ["company", "rules"],
   connections: ["connections"],
   activity: ["host"],
 };
@@ -289,10 +116,6 @@ const AVALON_SETTINGS_HUBS = Object.keys(
 
 const isAvalonSettingsHub = (raw: string | undefined): raw is AvalonSettingsHub =>
   AVALON_SETTINGS_HUBS.some((hub) => hub === raw);
-
-/** The hub that holds a page. */
-export const avalonSettingsHubOf = (page: AvalonSettingsPage): AvalonSettingsHub =>
-  AVALON_SETTINGS_HUBS.find((hub) => AVALON_SETTINGS_HUB_PAGES[hub].includes(page)) ?? "profile";
 
 export interface AvalonSettingsHubEntry {
   readonly id: AvalonSettingsHub;
@@ -352,8 +175,6 @@ export function avalonSettingsGroups(input: {
   readonly computer: boolean;
   readonly notifications: boolean;
   readonly company?: boolean;
-  /** The company's deal stages: the owner level changes them, a teammate with Clients on reads. */
-  readonly deals?: boolean;
   readonly agents?: boolean;
   readonly rules?: boolean;
   /** The owner level, or a teammate handed `people`: `inviteCreate.permissionAtom`. */
@@ -371,9 +192,8 @@ export function avalonSettingsGroups(input: {
       avalonSettingsGroup("company", [
         ...(input.team === true ? (["team"] as const) : []),
         ...(input.company === true ? (["company", "host"] as const) : []),
-        ...(input.agents === true ? (["agents", "check-ins"] as const) : []),
+        ...(input.agents === true ? (["agents"] as const) : []),
         ...(input.rules === true ? (["rules"] as const) : []),
-        ...(input.deals === true ? (["deals"] as const) : []),
         "connections",
       ]),
     ];
@@ -382,12 +202,9 @@ export function avalonSettingsGroups(input: {
     avalonSettingsGroup("company", [
       "team",
       "agents",
-      "check-ins",
       ...(input.rules === true ? (["rules"] as const) : []),
       "memory",
       "company",
-      "sections",
-      "deals",
       "connections",
       "host",
     ]),
@@ -484,16 +301,6 @@ export const AVALON_SETTINGS_SECTION_TITLES: Readonly<Record<AvalonSettingsSecti
   workspace: msg("Workspace"),
 };
 
-const AVALON_SETTINGS_HUB_SECTION: Readonly<Record<AvalonSettingsHub, AvalonSettingsSection>> = {
-  profile: "account",
-  notifications: "account",
-  team: "teamAgents",
-  agents: "teamAgents",
-  workspace: "workspace",
-  connections: "workspace",
-  activity: "workspace",
-};
-
 const AVALON_PHONE_ROW_SECTION: Readonly<Record<AvalonPhoneSettingsRow, AvalonSettingsSection>> = {
   profile: "account",
   notifications: "account",
@@ -512,10 +319,6 @@ const AVALON_PHONE_ROW_SECTION: Readonly<Record<AvalonPhoneSettingsRow, AvalonSe
   stop: "workspace",
 };
 
-/** The group that lists a page, so a deep link opens with its group in view. */
-export const avalonSettingsSectionOf = (page: AvalonSettingsPage): AvalonSettingsSection =>
-  AVALON_SETTINGS_HUB_SECTION[avalonSettingsHubOf(page)];
-
 export interface AvalonSettingsSectionEntry<Item> {
   readonly id: AvalonSettingsSection;
   readonly title: string;
@@ -533,23 +336,6 @@ function avalonSections<Item>(
       ? []
       : [{ id, title: AVALON_SETTINGS_SECTION_TITLES[id], items: held }];
   });
-}
-
-/**
- * Web's Settings hub in four groups: each hub `avalonSettingsGroups` gives this person, once, under
- * its group. This computer's own settings, where the session may open them, sit under System.
- */
-export function avalonSettingsSections(groups: ReadonlyArray<AvalonSettingsGroup>): {
-  readonly sections: ReadonlyArray<AvalonSettingsSectionEntry<AvalonSettingsHubEntry>>;
-  readonly computer: boolean;
-} {
-  return {
-    sections: avalonSections(
-      groups.flatMap((group) => group.hubs),
-      (hub) => AVALON_SETTINGS_HUB_SECTION[hub.id],
-    ),
-    computer: groups.some((group) => group.id === "computer"),
-  };
 }
 
 export type AvalonSettingsMenuId =
@@ -585,8 +371,8 @@ const AVALON_SETTINGS_MENU_SPEC: ReadonlyArray<{
   {
     id: "team",
     section: "teamAgents",
-    title: msg("Team & agents"),
-    pages: ["team", "agents", "check-ins"],
+    title: msg("Team"),
+    pages: ["team", "agents"],
   },
   {
     id: "rules",
@@ -597,8 +383,8 @@ const AVALON_SETTINGS_MENU_SPEC: ReadonlyArray<{
   {
     id: "workspace",
     section: "workspace",
-    title: msg("Workspace"),
-    pages: ["company", "rules", "sections", "deals"],
+    title: msg("Company"),
+    pages: ["company", "rules"],
   },
   {
     id: "connections",
@@ -624,10 +410,7 @@ export function avalonSettingsMenuEntries(
 ): ReadonlyArray<AvalonSettingsMenuEntry> {
   const shown = new Set(groups.flatMap((group) => group.pages));
   return AVALON_SETTINGS_MENU_SPEC.flatMap((entry) => {
-    // Owners manage Prospects inside Spaces; teammates with only Prospects keep it directly reachable.
-    const pages = entry.pages.filter(
-      (page) => shown.has(page) && !(page === "deals" && shown.has("sections")),
-    );
+    const pages = entry.pages.filter((page) => shown.has(page));
     const [only] = pages;
     if (only === undefined) return [];
     const singleOther = pages.length === 1 && only !== entry.id;
@@ -653,7 +436,7 @@ export function avalonPhoneSettingsSections(
 /** Where the phone says what moved off it, written once so web and phone can both show it. */
 export const AVALON_SET_UP_ON_COMPUTER = {
   line: msg(
-    "Company details, brand and templates, the daily limit, and an agent's character and model are set up in Avalon Flow on your computer.",
+    "Brand and templates, the daily limit, and an agent's character and model are set up in Avalon Flow on your computer.",
   ),
   agents: msg(
     "The model new agents start on, and agents on other providers, are set up in Avalon Flow on your computer.",
@@ -686,9 +469,7 @@ export function avalonSettingsPageOf(
 /** Where an old app Settings address for an Avalon page now lives in Avalon's Settings. */
 export const AVALON_SETTINGS_MOVED: Readonly<Record<string, AvalonSettingsPage>> = {
   company: "company",
-  "check-ins": "check-ins",
+  "check-ins": "profile",
   "avalon-connections": "connections",
   approvals: "profile",
-  deals: "deals",
-  sections: "sections",
 };

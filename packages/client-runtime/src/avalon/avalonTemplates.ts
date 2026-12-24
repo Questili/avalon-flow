@@ -12,7 +12,6 @@ import { avalonWorkActorName, type AvalonWorkNames } from "./avalonWork.ts";
 
 /** Web Settings: one row per template, each opening what can be done with it. */
 export const AVALON_TEMPLATES_SETTINGS = {
-  detail: "How Avalon Flow makes your documents.",
   open: (title: string) => `Open template: ${title}`,
   done: "Done",
   privateLabel: "Keep what it makes private",
@@ -82,11 +81,6 @@ const changedBy = (recipe: AvalonRecipe, names: AvalonWorkNames) =>
       ? avalonWorkActorName({ _tag: "agent", agentId: recipe.changedBy.agentId }, names)
       : avalonWorkActorName({ _tag: "person", personId: recipe.changedBy.personId }, names);
 
-/** The template a list's documents are made with: its default, else the first there is. */
-export const avalonDefaultTemplate = <T extends Pick<AvalonRecipe, "default">>(
-  templates: ReadonlyArray<T>,
-): T | null => templates.find((one) => one.default === true) ?? templates[0] ?? null;
-
 /** Templates by what they make, invoices first, each with who changed it last and when. */
 export function avalonTemplateGroups(
   recipes: ReadonlyArray<AvalonRecipe>,
@@ -124,15 +118,6 @@ export function avalonTemplateGroups(
       templates,
     }));
 }
-
-export const AVALON_NOTES = {
-  earlier: (count: number) => (count === 1 ? "1 earlier version" : `${count} earlier versions`),
-  first: "First version",
-  restore: "Restore",
-  restoreTitle: "Restore this version of the notes?",
-  restoreDetail:
-    "It replaces the notes now, as a new change. The current notes stay in the history.",
-};
 
 export interface AvalonNotesVersion {
   readonly key: string;
@@ -213,7 +198,3 @@ export function avalonDocLabelAction(doc: {
         detail: "Only owners will be able to read it, and agents only in your own chats.",
       };
 }
-
-/** Whether the notes were ever changed, so cleared notes still offer their earlier versions. */
-export const avalonHasNotesHistory = (item: Pick<AvalonRecordDetail, "changes">) =>
-  item.changes.some((change) => change.fields.some((field) => field.field === "notes"));

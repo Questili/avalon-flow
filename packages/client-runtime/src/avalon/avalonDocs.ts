@@ -63,7 +63,7 @@ import { avalonWorkReadState, type AvalonWorkReadState } from "./avalonWorkForms
 import { avalonCount } from "./avalonCount.ts";
 import { avalonDaysBetween } from "./avalonDays.ts";
 import { formatAvalonTime } from "./avalonScreenState.ts";
-import { avalonSectionNamed, avalonSectionOn } from "./avalonShell.ts";
+import { avalonSectionNamed } from "./avalonShell.ts";
 import type { AvalonShell } from "@t3tools/contracts";
 
 export const AVALON_DOCS = {
@@ -244,58 +244,6 @@ export const AVALON_SEARCH = {
   includeClosed: "Include closed and archived",
   narrow: (count: number) => `These are the best ${count}. Add a word to narrow.`,
 } as const;
-
-/**
- * What search looks through, as the company's sections have it: "tasks, patients, docs". Money is
- * named only to someone who can open it, since the host finds none for a teammate without it.
- */
-function searchKinds(
-  shell: AvalonShell | null | undefined,
-  detailed: boolean,
-  seesMoney: boolean,
-): ReadonlyArray<string> {
-  const clients = avalonSectionOn(shell, "clients");
-  return [
-    "tasks",
-    ...(!clients
-      ? []
-      : detailed
-        ? [avalonSectionNamed(shell, "clients"), "contacts", "projects"]
-        : [avalonSectionNamed(shell, "clients")]),
-    "docs",
-    ...(seesMoney && avalonSectionOn(shell, "money") ? ["money"] : []),
-  ];
-}
-
-const andList = (parts: ReadonlyArray<string>) =>
-  parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
-
-/** The search box's placeholder, naming only the sections the company has on. */
-export const avalonSearchPlaceholder = (shell?: AvalonShell | null, seesMoney = true) =>
-  `Search ${andList(searchKinds(shell, false, seesMoney))}`;
-
-/** What the empty search box says it looks through: the owner level finds what memory keeps too. */
-export const avalonSearchHint = (
-  scope: AvalonViewerScope,
-  shell?: AvalonShell | null,
-  seesMoney = true,
-) => {
-  const kinds = searchKinds(shell, true, seesMoney);
-  const listed = kinds.map((kind, index) => (index === 0 ? upperFirst(kind) : kind));
-  return scope.all
-    ? {
-        title: AVALON_SEARCH.hint.title,
-        detail: `${listed.join(", ")}, and the decisions your agents remember, ${SEARCH_BY}`,
-      }
-    : {
-        title: AVALON_SEARCH.hint.title,
-        detail: `${andList(listed)} you can see, ${SEARCH_BY}`,
-      };
-};
-
-const SEARCH_BY = "by any words in them. Messages in your chats too.";
-
-const upperFirst = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
 // When and who
 
@@ -557,13 +505,6 @@ export function avalonDocSections(
   ];
 }
 
-export interface AvalonDocOutlineRow {
-  readonly id: string;
-  readonly title: string;
-  /** 0 for the shallowest heading in the doc, 1 for the next level down, and so on. */
-  readonly depth: number;
-}
-
 export type AvalonDocReaders = NonNullable<AvalonDocDetail["readers"]>;
 
 export const AVALON_DOC_READERS = {
@@ -577,8 +518,9 @@ export const AVALON_DOC_READERS = {
   },
   answer: {
     writerDraft: "Draft. The owners read it too; nobody else does.",
-    writerOwners: "The owners read it.",
-    writerOwnersProject: (project: string) => `The owners and the people on ${project} read it.`,
+    writerOwners: "You and the owners read it.",
+    writerOwnersProject: (project: string) =>
+      `You, the owners and the people on ${project} read it.`,
     team: "Everyone on the team reads it.",
     ownerDraft: (name: string) => `${name}'s draft. Only ${name} and the owners read it.`,
     ownerOwners: (name: string) => `${name} and the owners read it.`,
@@ -665,13 +607,6 @@ export const avalonDocPrivacy = (
     ? AVALON_DOC_READERS.answer.writerDraft
     : AVALON_DOC_READERS.answer.ownerDraft(reader.name);
 };
-
-export type AvalonDocReadState =
-  | { readonly _tag: "loading" }
-  | { readonly _tag: "gone" }
-  | { readonly _tag: "refused" }
-  | { readonly _tag: "failed" }
-  | { readonly _tag: "ready"; readonly doc: AvalonDocDetail; readonly stale: boolean };
 
 /** A doc's read: the reader's own draft an owner kept to owners only is private now, not gone. */
 export type AvalonDocState =
@@ -950,20 +885,6 @@ export function avalonRecordRef(record: {
   };
 }
 
-/** A Space (or one of its pages) pointed at from the composer. */
-export function avalonSpaceRef(space: {
-  readonly space: string;
-  readonly page?: string | null;
-  readonly title: string;
-}): AvalonMessageRef {
-  return {
-    _tag: "space",
-    space: space.space,
-    ...(space.page != null && space.page.trim() !== "" ? { page: space.page } : {}),
-    title: space.title,
-  };
-}
-
 /** The title the host gives any reference its reader may not see, whatever it points at. */
 const AVALON_HIDDEN_REF_TITLE = "a private document";
 const AVALON_HIDDEN_REF = {
@@ -1169,8 +1090,8 @@ export function avalonDocSendUpProblem(result: AtomCommandResult<unknown, unknow
 export interface AvalonDocFileFacts {
   /** "2 pages · 142 KB"; the size alone when its pages weren't counted. */
   readonly facts: string;
-  /** "Draft · v1", "Issued · QST/26-27/014", or "v2" for a file that is neither. */
-  readonly badge: string;
+  /** "Draft · v2", "Issued · QST/26-27/014", or "v2" for a file that is neither. A first version isn't numbered. */
+  readonly badge: string | null;
 }
 
 export function avalonDocFileFacts(
@@ -1195,10 +1116,14 @@ export function avalonDocFileFacts(
     facts: pages === null ? size : `${pages} · ${size}`,
     // A draft can carry the number it will get: it is issued only once it stops being a draft.
     badge: file.draft
-      ? resolve(msg`Draft · v${{ version }}`)
+      ? version === 1
+        ? resolve(msg`Draft`)
+        : resolve(msg`Draft · v${{ version }}`)
       : file.number !== null
         ? resolve(msg`Issued · ${{ number: file.number }}`)
-        : resolve(msg`v${{ version }}`),
+        : version === 1
+          ? null
+          : resolve(msg`v${{ version }}`),
   };
 }
 
@@ -1274,7 +1199,10 @@ export interface AvalonSearchHitView {
   readonly accessibilityLabel: string;
 }
 
-type AvalonRecordKind = Extract<AvalonMessageLinkTarget, { readonly _tag: "record" }>["kind"];
+type AvalonRecordKind = Exclude<
+  Extract<AvalonMessageLinkTarget, { readonly _tag: "record" }>["kind"],
+  "record"
+>;
 
 const SEARCH_HIT_RECORD: Record<Exclude<AvalonSearchKind, "memory">, AvalonRecordKind> = {
   work: "task",

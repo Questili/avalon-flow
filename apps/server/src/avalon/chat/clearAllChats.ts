@@ -1,4 +1,9 @@
-import { AVALON_PEOPLE_CHAT_TEAM_PREFIX, AvalonChatId, type AvalonOrgId } from "@t3tools/contracts";
+import {
+  AVALON_PEOPLE_CHAT_TEAM_PREFIX,
+  AvalonChatId,
+  type AvalonOrgId,
+  AvalonWakeupId,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -7,6 +12,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { Fragment } from "effect/sql/Statement";
 
+import { actedAlready } from "../lead/AvalonEventQueue.ts";
 import { syncAskOperations } from "../operations/Operations.ts";
 import { pauseTriggers } from "../triggers/AvalonTriggerStore.ts";
 import { deferralTriggerId } from "../triggers/deferrals.ts";
@@ -176,8 +182,11 @@ const HISTORY = new Set([
   "avalon_bill_reads.chat_id",
   "avalon_bill_reads.card_chat_id",
   "avalon_connection_asks.chat_id",
+  "avalon_doc_changes.chat_id",
   "avalon_doc_jobs.chat_id",
+  "avalon_doc_links.chat_id",
   "avalon_doc_versions.chat_id",
+  "avalon_docs.source_chat_id",
   "avalon_gate_hits.chat_id",
   "avalon_github_repo_prefs.notify_chat_id",
   "avalon_helper_batches.chat_id",
@@ -465,6 +474,10 @@ const clearInTransaction = Effect.fn("AvalonClearAllChats.clearInTransaction")(f
     const ids = stopped.map((row) => row.wakeupId);
     yield* sql`UPDATE avalon_events SET state = 'done' WHERE org_id = ${orgId}
       AND wakeup_id IN ${sql.in(ids)} AND state = 'claimed' AND replied_at IS NOT NULL`;
+    for (const wakeupId of ids)
+      if (yield* actedAlready({ orgId, wakeupId: AvalonWakeupId.make(wakeupId) }))
+        yield* sql`UPDATE avalon_events SET state = 'failed' WHERE org_id = ${orgId}
+          AND wakeup_id = ${wakeupId} AND state = 'claimed'`;
     yield* sql`UPDATE avalon_events SET state = 'queued', wakeup_id = NULL WHERE org_id = ${orgId}
       AND wakeup_id IN ${sql.in(ids)} AND state = 'claimed'`;
   }
@@ -561,14 +574,11 @@ const clearInTransaction = Effect.fn("AvalonClearAllChats.clearInTransaction")(f
       ${answersChat(sql)}
       OR ${commented})`;
 
-  // Pushes about chats; what a remaining push was about stays.
+  // Pushes about chats.
   yield* sql`DELETE FROM avalon_push_sent WHERE org_id = ${orgId}
     AND (chat_id IS NOT NULL OR message_id IS NOT NULL)`;
   yield* sql`DELETE FROM avalon_push_outcomes WHERE org_id = ${orgId}
     AND (chat_id IS NOT NULL OR message_id IS NOT NULL)`;
-  yield* sql`DELETE FROM avalon_push_about WHERE org_id = ${orgId}
-    AND ref NOT IN (SELECT topic FROM avalon_push_sent WHERE org_id = ${orgId})
-    AND ref NOT IN (SELECT message_id FROM avalon_messages WHERE org_id = ${orgId})`;
 
   const problemsAfter = yield* foreignKeyProblems();
   const added = [...problemsAfter].filter((problem) => !problemsBefore.has(problem));

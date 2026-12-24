@@ -1,59 +1,26 @@
 import {
   AvalonAgentId,
-  AvalonBillBatchId,
   AvalonDocSectionId,
   AvalonFileId,
-  AvalonListId,
-  AvalonPersonId,
   AvalonRecordKey,
   AvalonWidgetId,
-  type AvalonWorkPrincipal,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 import type { AvalonDocWhere } from "./AvalonDocPage";
-import {
-  AVALON_PLACE_PATH,
-  AVALON_PROSPECTS_SPACE,
-  AVALON_SPACE_PATH,
-  type AvalonPlace,
-} from "./avalonPlacePaths";
 
-export { AVALON_PLACE_PATH, AVALON_PROSPECTS_SPACE, AVALON_SPACE_PATH, type AvalonPlace };
+export const AVALON_FILES_PATH = "/avalon/$environmentId/$orgId/files";
+export const AVALON_ENGINE_PATH = "/avalon/$environmentId/$orgId/engine/$space";
+/** Opens any record by its id, or by a key it had before, in the Space it lives in. */
+export const AVALON_RECORD_PATH = "/avalon/$environmentId/$orgId/record/$record";
 
-/** The page a space opens a deal on when its layout names none; the space draws it whole. */
-export const AVALON_SPACE_DEAL_PAGE = "deal";
+/** The scanned bills to check, under no Space: keeping one writes it into the company's Space. */
+export const AVALON_BILLS_PATH = "/avalon/$environmentId/$orgId/bills";
 
-/** The place an address's last part names; anything else is Tasks. */
-export const avalonPlaceNamed = (segment: string | undefined): AvalonPlace =>
-  segment === "money" || segment === "clients" || segment === "files" ? segment : "tasks";
+/** What Files has open: a file, or a doc at a version, section or comparison. */
+export type AvalonFilesOpen = { readonly file: AvalonFileId } | AvalonDocWhere;
 
-export type AvalonRecordWhere =
-  | { readonly party: AvalonRecordKey }
-  | { readonly project: AvalonRecordKey }
-  | { readonly list: AvalonListId }
-  | { readonly dates: true }
-  | { readonly subscriptions: true }
-  | { readonly bills: AvalonBillBatchId | null }
-  | AvalonMoneyWhere
-  | { readonly file: AvalonFileId }
-  | AvalonDocWhere;
-
-const AVALON_MONEY_PAGES = ["bank", "month", "outlook", "look", "more", "entries"] as const;
-export type AvalonMoneyPageName = (typeof AVALON_MONEY_PAGES)[number];
-export type AvalonMoneyWhere = { readonly money: AvalonMoneyPageName; readonly figure?: string };
-export type AvalonInvalidLink = "doc" | "task" | "client" | "project";
-
-export interface AvalonPlaceSearch {
-  task?: AvalonRecordKey;
-  list?: AvalonListId;
-  client?: AvalonRecordKey;
-  project?: AvalonRecordKey;
-  dates?: true;
-  subscriptions?: true;
-  bills?: AvalonBillBatchId | true;
-  money?: AvalonMoneyPageName;
-  figure?: string;
+export interface AvalonFilesSearch {
   doc?: AvalonRecordKey;
   v?: number;
   card?: AvalonWidgetId;
@@ -64,16 +31,7 @@ export interface AvalonPlaceSearch {
   folder?: AvalonFileId;
   view?: "trash";
   file?: AvalonFileId;
-  open?: AvalonPlaceDialog;
-  tab?: "deals" | "projects";
-  person?: AvalonPersonId;
-  invalidLink?: AvalonInvalidLink;
 }
-
-const AVALON_PLACE_DIALOGS = ["new", "search", "import", "invoice", "expense"] as const;
-export type AvalonPlaceDialog = (typeof AVALON_PLACE_DIALOGS)[number];
-const isDialog = (raw: unknown): raw is AvalonPlaceDialog =>
-  AVALON_PLACE_DIALOGS.some((dialog) => dialog === raw);
 
 export interface AvalonAgentSearch {
   agent?: AvalonAgentId;
@@ -92,49 +50,17 @@ export function validatedSearch<T extends object>(
 const isAgent = Schema.is(AvalonAgentId);
 const isKey = Schema.is(AvalonRecordKey);
 const isFile = Schema.is(AvalonFileId);
-const isPerson = Schema.is(AvalonPersonId);
-const isList = Schema.is(AvalonListId);
 const isSection = Schema.is(AvalonDocSectionId);
 const isCard = Schema.is(AvalonWidgetId);
-const isBatch = Schema.is(AvalonBillBatchId);
-const isMoneyPage = (raw: unknown): raw is AvalonMoneyPageName =>
-  AVALON_MONEY_PAGES.some((page) => page === raw);
-const isFigure = (raw: unknown): raw is string =>
-  typeof raw === "string" && raw.trim() !== "" && raw.length <= 400;
-const isEmptyParam = (raw: unknown) =>
-  raw === undefined || raw === "" || (typeof raw === "string" && raw.trim() === "");
 const versionOf = (raw: unknown) => {
   const version = Number(raw);
   return Number.isSafeInteger(version) && version > 0 ? version : undefined;
 };
-const CLIENT = "client";
-
-export function avalonSpaceOwnerOf(raw: unknown): AvalonWorkPrincipal | null {
-  if (typeof raw !== "string") return null;
-  const at = raw.indexOf(":");
-  if (at < 0) return null;
-  const [tag, id] = [raw.slice(0, at), raw.slice(at + 1)];
-  if (tag === "person" && isPerson(id)) return { _tag: "person", personId: id };
-  if (tag === "agent" && isAgent(id)) return { _tag: "agent", agentId: id };
-  return null;
-}
-
-export const avalonSpaceOwnerParam = (principal: AvalonWorkPrincipal): string =>
-  principal._tag === "person" ? `person:${principal.personId}` : `agent:${principal.agentId}`;
 
 export const validateAvalonAgentSearch = (raw: Record<string, unknown>): AvalonAgentSearch =>
   validatedSearch(raw, ["agent"], isAgent(raw.agent) ? { agent: raw.agent } : {});
 
-const PLACE_SEARCH_KEYS: ReadonlyArray<keyof AvalonPlaceSearch> = [
-  "task",
-  "list",
-  CLIENT,
-  "project",
-  "dates",
-  "subscriptions",
-  "bills",
-  "money",
-  "figure",
+const FILES_SEARCH_KEYS: ReadonlyArray<keyof AvalonFilesSearch> = [
   "doc",
   "v",
   "card",
@@ -145,44 +71,13 @@ const PLACE_SEARCH_KEYS: ReadonlyArray<keyof AvalonPlaceSearch> = [
   "folder",
   "view",
   "file",
-  "open",
-  "tab",
-  "person",
-  "invalidLink",
 ];
 
-const isInvalidLink = (raw: unknown): raw is AvalonInvalidLink =>
-  raw === "doc" || raw === "task" || raw === "client" || raw === "project";
-
-function invalidLinkOf(raw: Record<string, unknown>): AvalonInvalidLink | undefined {
-  if (!isEmptyParam(raw.doc) && !isKey(raw.doc)) return "doc";
-  if (!isEmptyParam(raw[CLIENT]) && !isKey(raw[CLIENT])) return "client";
-  if (!isEmptyParam(raw.project) && !isKey(raw.project)) return "project";
-  if (!isEmptyParam(raw.task) && !isKey(raw.task)) return "task";
-  return isInvalidLink(raw.invalidLink) ? raw.invalidLink : undefined;
-}
-
-export function validateAvalonPlaceSearch(raw: Record<string, unknown>): AvalonPlaceSearch {
+export function validateAvalonFilesSearch(raw: Record<string, unknown>): AvalonFilesSearch {
   const v = versionOf(raw.v);
   const changes = versionOf(raw.changes);
   const from = versionOf(raw.from);
-  const invalidLink = invalidLinkOf(raw);
-  return validatedSearch<AvalonPlaceSearch>(raw, PLACE_SEARCH_KEYS, {
-    ...(isKey(raw.task) ? { task: raw.task } : {}),
-    ...(isList(raw.list) ? { list: raw.list } : {}),
-    ...(isKey(raw[CLIENT]) ? { client: raw[CLIENT] } : {}),
-    ...(isKey(raw.project) ? { project: raw.project } : {}),
-    ...(raw.dates === true ? { dates: true } : {}),
-    ...(raw.subscriptions === true ? { subscriptions: true } : {}),
-    ...(raw.bills === true || raw.bills === ""
-      ? { bills: true }
-      : isBatch(raw.bills)
-        ? { bills: raw.bills }
-        : {}),
-    ...(isMoneyPage(raw.money) ? { money: raw.money } : {}),
-    ...(isMoneyPage(raw.money) && raw.money === "entries" && isFigure(raw.figure)
-      ? { figure: raw.figure }
-      : {}),
+  return validatedSearch<AvalonFilesSearch>(raw, FILES_SEARCH_KEYS, {
     ...(isKey(raw.doc) ? { doc: raw.doc } : {}),
     ...(v === undefined ? {} : { v }),
     ...(isCard(raw.card) ? { card: raw.card } : {}),
@@ -193,23 +88,10 @@ export function validateAvalonPlaceSearch(raw: Record<string, unknown>): AvalonP
     ...(isFile(raw.folder) ? { folder: raw.folder } : {}),
     ...(raw.view === "trash" ? { view: "trash" as const } : {}),
     ...(isFile(raw.file) ? { file: raw.file } : {}),
-    ...(isDialog(raw.open) ? { open: raw.open } : {}),
-    ...(raw.tab === "projects" || raw.tab === "deals" ? { tab: raw.tab } : {}),
-    ...(isPerson(raw.person) ? { person: raw.person } : {}),
-    ...(invalidLink === undefined ? {} : { invalidLink }),
   });
 }
 
-export function avalonDealAddress(search: Pick<AvalonPlaceSearch, "tab" | "task">) {
-  const deal = search.task !== undefined && search.task.startsWith("DL-") ? search.task : null;
-  if (deal === null && search.tab !== "deals") return null;
-  return {
-    to: AVALON_SPACE_PATH,
-    search: deal === null ? {} : { page: AVALON_SPACE_DEAL_PAGE, open: deal },
-  };
-}
-
-export function avalonRecordOf(search: AvalonPlaceSearch): AvalonRecordWhere | null {
+export function avalonFilesOpen(search: AvalonFilesSearch): AvalonFilesOpen | null {
   if (search.doc !== undefined)
     return {
       doc: search.doc,
@@ -226,52 +108,64 @@ export function avalonRecordOf(search: AvalonPlaceSearch): AvalonRecordWhere | n
           }),
       ...(search.history === true ? { history: true } : {}),
     };
-  if (search.file !== undefined) return { file: search.file };
-  if (search[CLIENT] !== undefined) return { party: search[CLIENT] };
-  if (search.project !== undefined) return { project: search.project };
-  if (search.list !== undefined) return { list: search.list };
-  if (search.dates === true) return { dates: true };
-  if (search.subscriptions === true) return { subscriptions: true };
-  if (search.bills === true) return { bills: null };
-  if (isBatch(search.bills)) return { bills: search.bills };
-  if (isMoneyPage(search.money))
-    return search.money === "entries" && isFigure(search.figure)
-      ? { money: "entries", figure: search.figure }
-      : search.money === "entries"
-        ? null
-        : { money: search.money };
-  return null;
+  return search.file === undefined ? null : { file: search.file };
 }
 
-export function avalonPlaceOfRecord(record: AvalonRecordWhere | null): AvalonPlace {
-  if (record === null) return "tasks";
-  if ("party" in record || "project" in record) return "clients";
-  if ("dates" in record || "subscriptions" in record || "bills" in record || "money" in record)
-    return "money";
-  if ("list" in record)
-    return record.list === "invoices" || record.list === "expenses" || record.list === "quotes"
-      ? "money"
-      : "tasks";
-  return "files";
+export function avalonFilesSearchOf(open: AvalonFilesOpen | null): AvalonFilesSearch {
+  if (open === null) return {};
+  if ("file" in open) return { file: open.file };
+  return {
+    doc: open.doc,
+    ...(open.version === undefined ? {} : { v: open.version }),
+    ...(open.card === undefined ? {} : { card: open.card }),
+    ...(open.section === undefined ? {} : { section: open.section }),
+    ...(open.changes === undefined
+      ? {}
+      : {
+          changes: open.changes.to,
+          ...(open.changes.from === undefined ? {} : { from: open.changes.from }),
+        }),
+    ...(open.history === true ? { history: true } : {}),
+  };
 }
 
-export function avalonPlaceOfWork(search: AvalonPlaceSearch & { readonly show?: unknown }): {
-  readonly place: AvalonPlace;
-  readonly search: AvalonPlaceSearch;
-} {
-  const { show, ...rest } = search;
-  const kept =
-    show === "dates" && avalonRecordOf(rest) === null ? { ...rest, dates: true as const } : rest;
-  const record = avalonRecordOf(kept);
-  if (record !== null) return { place: avalonPlaceOfRecord(record), search: kept };
-  if (show === "projects") return { place: "clients", search: { ...kept, tab: "projects" } };
-  const place: AvalonPlace =
-    show === "clients"
-      ? "clients"
-      : show === "money"
-        ? "money"
-        : show === "docs" || show === "files"
-          ? "files"
-          : "tasks";
-  return { place, search: kept };
+/** Pages under a company that are gone. A bookmark or a sent link may still name one. */
+export const AVALON_OLD_PAGES: ReadonlySet<string> = new Set([
+  "bell",
+  "clients",
+  "list",
+  "lists",
+  "money",
+  "numbers",
+  "space",
+  "tasks",
+  "waiting",
+  "work",
+]);
+
+/** Where an address of a page that is gone goes: the doc or record it named, else the company's home. */
+export function avalonOldAddress(
+  raw: Record<string, unknown>,
+  params: { readonly environmentId: string; readonly orgId: string },
+) {
+  const { environmentId, orgId } = params;
+  if (isKey(raw.doc) || isFile(raw.file))
+    return {
+      to: AVALON_FILES_PATH,
+      params: { environmentId, orgId },
+      search: validateAvalonFilesSearch(raw),
+      replace: true,
+    } as const;
+  const record = ["task", "open", "client", "project"].map((name) => raw[name]).find(isKey);
+  return record === undefined
+    ? ({
+        to: "/avalon/$environmentId/$orgId",
+        params: { environmentId, orgId },
+        replace: true,
+      } as const)
+    : ({
+        to: AVALON_RECORD_PATH,
+        params: { environmentId, orgId, record },
+        replace: true,
+      } as const);
 }

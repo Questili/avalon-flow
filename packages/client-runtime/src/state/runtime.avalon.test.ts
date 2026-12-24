@@ -1,11 +1,6 @@
-import { describe, expect, it, vi } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 
-import {
-  EnvironmentId,
-  AvalonOrgId,
-  type AvalonSpaceInput,
-  type AvalonMoneySubscribeInput,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts";
 
 import * as Deferred from "effect/Deferred";
 
@@ -34,8 +29,6 @@ import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 
 import type * as RpcSession from "../rpc/session.ts";
 
-import { makeAvalonClient } from "../avalon/avalonClient.ts";
-import { makeAvalonScreenReads } from "../avalon/avalonScreenReads.ts";
 import type { QueryPersistence } from "./queryPersistence.ts";
 
 import {
@@ -312,154 +305,5 @@ describe("environment query lifecycle", () => {
         expect(Option.getOrNull(AsyncResult.value(registry.get(atom)))).toBe(2);
       }),
     ),
-  );
-});
-
-describe("Space and Money subscriptions", () => {
-  it.effect("keeps only the current Space live, without borrowing another viewer’s answer", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const active = new Set<string>();
-        const rpcSession = {
-          client: {
-            "avalon.spaces.subscribe": ({ space }: AvalonSpaceInput) =>
-              Stream.unwrap(
-                Effect.acquireRelease(
-                  Effect.sync(() => active.add(space)),
-                  () =>
-                    Effect.sync(() => {
-                      active.delete(space);
-                    }),
-                ).pipe(
-                  Effect.as(Stream.succeed({ space, rev: 1 }).pipe(Stream.concat(Stream.never))),
-                ),
-              ),
-          },
-        } as unknown as RpcSession.RpcSession;
-        const { runtime } = yield* makeEnvironmentQueryHarness(Effect.void, { rpcSession });
-        const registry = AtomRegistry.make();
-        yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
-        const { avalonClient } = makeAvalonClient(runtime, registry);
-        const read = (space: string, viewer = "a", visible = true) =>
-          avalonClient.spaceLive(
-            {
-              environmentId: QUERY_ENVIRONMENT.environmentId,
-              input: { orgId: AvalonOrgId.make("org"), space, homeOnly: true },
-            },
-            { viewer, active: visible },
-          );
-        let close = () => {};
-        for (let i = 0; i < 20; i++) {
-          close();
-          const id = "saved-" + i;
-          const atom = read(id);
-          close = registry.mount(atom);
-          const value = yield* AtomRegistry.getResult(registry, atom, { suspendOnWaiting: false });
-          expect(value.space).toBe(id);
-          yield* Effect.yieldNow;
-          expect([...active]).toEqual([id]);
-        }
-        expect(registry.get(read("saved-19", "b"))._tag).toBe("Initial");
-        close();
-        yield* Effect.yieldNow;
-        expect(active.size).toBe(0);
-        expect(registry.get(read("saved-0"))).toMatchObject({
-          _tag: "Success",
-          value: { space: "saved-0" },
-        });
-      }),
-    ),
-  );
-
-  it.effect(
-    "shares one Money stream across summary and page parts and releases after its idle grace",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-          yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
-          const active = new Set<AvalonMoneySubscribeInput>();
-          const openedParts: Array<ReadonlyArray<string>> = [];
-          let opened = 0;
-          const rpcSession = {
-            client: {
-              "avalon.money.subscribe": (input: AvalonMoneySubscribeInput) =>
-                Stream.unwrap(
-                  Effect.acquireRelease(
-                    Effect.sync(() => {
-                      opened += 1;
-                      openedParts.push([...input.parts]);
-                      active.add(input);
-                    }),
-                    () =>
-                      Effect.sync(() => {
-                        active.delete(input);
-                      }),
-                  ).pipe(
-                    Effect.as(
-                      Stream.succeed({
-                        _tag: "snapshot",
-                        hash: "a",
-                        live: { summary: { open: 1 }, cash: { asOf: "today" }, budgets: {} },
-                      }).pipe(Stream.concat(Stream.never)),
-                    ),
-                  ),
-                ),
-            },
-          } as unknown as RpcSession.RpcSession;
-          const { runtime } = yield* makeEnvironmentQueryHarness(Effect.void, { rpcSession });
-          const registry = AtomRegistry.make({ timeoutResolution: 50 });
-          yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
-          const { avalonClient } = makeAvalonClient(runtime, registry);
-          const reads = makeAvalonScreenReads(avalonClient, registry);
-          const target = {
-            environmentId: QUERY_ENVIRONMENT.environmentId,
-            orgId: AvalonOrgId.make("org"),
-          };
-          const scope = { viewer: "a", active: true };
-          const summary = reads.moneyLive(target, "summary", true, true, scope)!.atom;
-          const cash = reads.moneyLive(target, "cash", true, true, scope)!.atom;
-          const budgets = reads.moneyLive(target, "budgets", true, true, scope)!.atom;
-          // React's useSyncExternalStore reads snapshot before mounting; grace TTL avoids interrupting it.
-          registry.get(summary);
-          registry.get(cash);
-          yield* Effect.yieldNow;
-          const closeSummary = registry.mount(summary);
-          const closeCash = registry.mount(cash);
-          const closeBudgets = registry.mount(budgets);
-          yield* Effect.yieldNow;
-          expect(AsyncResult.getOrThrow(registry.get(cash))).toEqual({ asOf: "today" });
-          expect(AsyncResult.getOrThrow(registry.get(summary))).toEqual({ open: 1 });
-          expect(opened).toBe(1);
-          expect(openedParts[0]).toHaveLength(7);
-          expect(active.size).toBe(1);
-          // Home's summary-only read stays on the narrow `["summary"]` stream.
-          const homeSummary = reads.moneyLive(target, "summary", true, true, scope, true)!.atom;
-          const closeHomeSummary = registry.mount(homeSummary);
-          yield* Effect.yieldNow;
-          expect(AsyncResult.getOrThrow(registry.get(homeSummary))).toEqual({ open: 1 });
-          expect(opened).toBe(2);
-          expect(openedParts[1]).toEqual(["summary"]);
-          closeHomeSummary();
-          closeBudgets();
-          closeSummary();
-          yield* Effect.yieldNow;
-          expect(active.size).toBe(2);
-          const paused = registry.mount(
-            reads.moneyLive(target, "cash", true, true, { ...scope, active: false })!.atom,
-          );
-          closeCash();
-          yield* Effect.yieldNow;
-          yield* Effect.sync(() => vi.advanceTimersByTime(1_200));
-          yield* Effect.yieldNow;
-          expect(active.size).toBe(0);
-          expect(
-            registry.get(
-              reads.moneyLive(target, "cash", true, true, { viewer: "b", active: true })!.atom,
-            )._tag,
-          ).toBe("Initial");
-          paused();
-        }),
-      ),
   );
 });

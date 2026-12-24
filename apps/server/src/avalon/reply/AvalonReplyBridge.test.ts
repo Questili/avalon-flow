@@ -82,7 +82,9 @@ import {
 } from "../chat/WakeupAuthority.testkit.ts";
 import * as Avalon from "../layer.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
-import * as LeadDocs from "../work/leadDocs.ts";
+import * as LeadDocs from "../docs/leadDocs.ts";
+import { addRecord, openStudio } from "../access/studio.testkit.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import * as LeadDelivery from "../lead/LeadDelivery.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
@@ -1222,20 +1224,19 @@ it.effect.each(["heading", "long page", "long line", "indented code"] as const)(
 
 it.effect("names a record in a reply part however long the name makes it", () =>
   Effect.gen(function* () {
-    const { fake, runId, complete, posted, owner, sql } = yield* setup({
+    const { fake, runId, complete, posted, owner } = yield* setup({
       ask: "What should I do?",
     });
-    yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-      VALUES (${owner.orgId}, 'work', 'Work', 'W', 1, 0)`;
-    yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state,
-      owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json)
-      VALUES (${owner.orgId}, 'loading-slot', 'work', 'W-1', 'Confirm Tidewater loading slot', 'open',
-        'person', ${owner.personId}, 'person', 'fixture', 0, 0, '{}')`;
-    const body = `${"a".repeat(15_996)} W-1`;
+    yield* openStudio(owner.orgId);
+    const id = yield* addRecord(owner.orgId, "tasks", { title: "Confirm Tidewater loading slot" });
+    const body = `${"a".repeat(15_999 - id.length)} ${id}`;
     fake.items = [text("a", 1, body, runId)];
     yield* complete;
     const [stored] = yield* posted;
-    assert.strictEqual(stored?.body, `${"a".repeat(15_996)} Confirm Tidewater loading slot`);
+    assert.strictEqual(
+      stored?.body,
+      `${"a".repeat(15_999 - id.length)} Confirm Tidewater loading slot`,
+    );
   }).pipe(Effect.provide(layer)),
 );
 
@@ -1603,6 +1604,56 @@ it.effect.each([false, true])(
     }).pipe(Effect.provide(layer)),
 );
 
+/** An invented Space where each of `items` was due back from the owner 14 days before 1970. */
+const lateInASpace = Effect.fn("test.lateInASpace")(function* (
+  owner: { readonly orgId: AvalonOrgId; readonly personId: AvalonPersonId },
+  items: ReadonlyArray<string>,
+) {
+  const store = yield* spaceStore();
+  const { definition } = yield* store.company(owner.orgId);
+  const published = yield* store.publish(owner.orgId, {
+    sources: [
+      {
+        space: "kit",
+        version: 1,
+        body: `
+space: kit
+name: Camera Kit
+kinds:
+  loans:
+    title: item
+    fields:
+      item: { type: text, need: true }
+      holder: { type: person, need: true }
+      back_by: { type: date }
+    stages: { out: {}, returned: {} }
+    done: "stage = 'returned'"
+    waits: { on: holder, by: back_by }
+`,
+      },
+    ],
+    over: definition,
+    checkId: "kit",
+    by: owner.personId,
+  });
+  assert.isTrue(published.ok, JSON.stringify(published));
+  const made = yield* store.act(
+    owner.orgId,
+    { id: owner.personId, owner: true, roles: [] },
+    {
+      requestId: "kit-loans",
+      via: "test",
+      commands: items.map((item, index) => ({
+        do: "add" as const,
+        kind: "loans",
+        as: `loan${index}`,
+        with: { item, holder: owner.personId, back_by: "1969-12-18" },
+      })),
+    },
+  );
+  assert.isTrue("ok" in made, JSON.stringify(made));
+});
+
 const LONG = "One quote waits on your answer. ".repeat(490);
 it.effect.each<{
   readonly name: string;
@@ -1619,7 +1670,7 @@ it.effect.each<{
   readonly failed?: true;
   /** The evening summary's own day; the test clock's, in the company's UTC, is 1970-01-01. */
   readonly day?: string;
-  /** An invoice of the company's, 14 days past due. */
+  /** A Space has something of the owner's 14 days past due. */
   readonly overdue?: true;
   /** The turn made its page with avalon_visual before it wrote. */
   readonly page?: true;
@@ -1725,46 +1776,35 @@ it.effect.each<{
     stored: [],
   },
   {
-    name: "its own Money section, and an invoice overdue",
+    name: "its own section for Spaces, and something overdue",
     scheduleId: "checkin-morning",
     overdue: true,
     written: [
-      "## Needs you\n- One card waits.\n\n## Money\n- Nothing new came in.\n\n## Coming up\n- M-1 on 5 Dec.",
+      "## Needs you\n- One card waits.\n\n## From your Spaces\n- Nothing new came in.\n\n## Coming up\n- M-1 on 5 Dec.",
     ],
     stored: [
-      "## Needs you\n- One card waits.\n\n## Money\n- Nothing new came in.\n- Corran Tiles owes €1,200 on CT/101, 14 days overdue; no reminder sent through Avalon Flow yet.\n\n## Coming up\n- M-1 on 5 Dec.",
+      "## Needs you\n- One card waits.\n\n## From your Spaces\n- Nothing new came in.\n- Tripod (Camera Kit), 14 days overdue.\n\n## Coming up\n- M-1 on 5 Dec.",
     ],
   },
   {
-    name: "its own Money section names the client's debt",
+    name: "its own section for Spaces names what is overdue",
     scheduleId: "checkin-morning",
     overdue: true,
-    written: [
-      "## Needs you\n- One card waits.\n\n## Money\n- Corran Tiles: €1,200, 14 days overdue.",
-    ],
-    stored: [
-      "## Needs you\n- One card waits.\n\n## Money\n- Corran Tiles: €1,200, 14 days overdue.",
-    ],
+    written: ["## Needs you\n- One card waits.\n\n## From your Spaces\n- The tripod is still out."],
+    stored: ["## Needs you\n- One card waits.\n\n## From your Spaces\n- The tripod is still out."],
   },
   {
-    name: "its own Money section names the invoice by its number",
-    scheduleId: "checkin-morning",
-    overdue: true,
-    written: ["## Needs you\n- One card waits.\n\n## Money\n- CT/101 is still unpaid."],
-    stored: ["## Needs you\n- One card waits.\n\n## Money\n- CT/101 is still unpaid."],
-  },
-  {
-    name: "a quiet morning, and an invoice overdue",
+    name: "a quiet morning, and something overdue",
     scheduleId: "checkin-morning",
     overdue: true,
     written: [],
     stored: [
-      `${ReplyBridge.QUIET_PAGE}\n\n## Money\n\n- Corran Tiles owes €1,200 on CT/101, 14 days overdue; no reminder sent through Avalon Flow yet.`,
+      `${ReplyBridge.QUIET_PAGE}\n\n## From your Spaces\n\n- Tripod (Camera Kit), 14 days overdue.`,
     ],
   },
   // The turn was given Avalon's lines for its page (`pulse.page-lines`): nothing follows the page.
   {
-    name: "its own page, and an invoice overdue",
+    name: "its own page, and something overdue",
     scheduleId: "checkin-morning",
     overdue: true,
     page: true,
@@ -1855,23 +1895,7 @@ it.effect.each<{
     });
     yield* sql`INSERT INTO avalon_trigger_settings VALUES (${owner.orgId}, 'UTC', '08:30', '18:30',
       '03:00', 0, 1, '09:00', '[]')`;
-    if (row.overdue === true) {
-      yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in,
-          created_at)
-        VALUES (${owner.orgId}, 'clients', 'Clients', 'C', 1, 0),
-          (${owner.orgId}, 'invoices', 'Invoices', 'INV', 1, 0)`;
-      for (const [id, list, key, title, state, minor, due] of [
-        ["r-c1", "clients", "C-1", "Corran Tiles", "open", null, null],
-        ["r-inv1", "invoices", "INV-1", "Tiling", "waiting", 120000, -14 * 86_400_000],
-      ] as const)
-        yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state,
-            owner_kind, owner_id, party_id, due_at, amount_minor, currency, created_by_kind,
-            origin_key, created_at, updated_at, fields_json)
-          VALUES (${owner.orgId}, ${id}, ${list}, ${key}, ${title}, ${state}, 'person',
-            ${owner.personId}, ${list === "invoices" ? "r-c1" : null}, ${due}, ${minor},
-            ${minor === null ? null : "EUR"}, 'person', ${id}, 0, 0,
-            ${list === "invoices" ? '{"number":"CT/101"}' : "{}"})`;
-    }
+    if (row.overdue === true) yield* lateInASpace(owner, ["Tripod"]);
     if (row.posted !== undefined) {
       const lead = Option.getOrThrow(
         yield* identity.agentForWakeup({ orgId: owner.orgId, wakeupId }),
@@ -2041,6 +2065,7 @@ it.effect.each([
           snapshot_json, updated_at)
         VALUES (${owner.orgId}, 'follow-up', 'started', ${due}, 'start', '{}', ${due})`;
     }
+    yield* lateInASpace(owner, ["Tripod"]);
     fake.items = row.written.map((body, index) => text(`t${index}`, index + 1, body, runId));
     if (row.skip === true) yield* bridge.skip({ orgId: owner.orgId, wakeupId });
     yield* complete;
@@ -2054,7 +2079,7 @@ it.effect.each([
         ? bodies[0]!.split(`\n\n${figures}`)
         : [bodies[0]!, bodies[1]!.slice(figures.length)];
     assert.strictEqual(page, row.words);
-    assert.include(after, "Goals: none set");
+    assert.include(after, "Tripod (Camera Kit), 14 days overdue.");
     if (row.measured === true)
       assert.include(
         after,
@@ -4463,6 +4488,8 @@ it.effect("a reaction-only ending leaves a question steered mid-turn for the nex
       ],
     );
 
+    // The run has ended by the time its turn does; the chat's next turn waits for its thread.
+    yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = ${runId}`;
     const next = yield* Effect.scoped(
       queue.claim({
         orgId: owner.orgId,
@@ -4729,6 +4756,25 @@ const narration = (ordinal: number, runId: RunId): OrchestrationV2TurnItem => ({
     strength: "strong",
   },
 });
+it.effect.each([
+  { how: "to each other", quiet: true },
+  { how: "naming the agent", mentions: true, quiet: false },
+])("a group message $how may be skipped: $quiet", ({ mentions, quiet }) =>
+  Effect.gen(function* () {
+    const { fake, complete, posted, sql, wakeupId, owner, bridge } = yield* setup({
+      lane: "own-group",
+      ask: "I'll bring the samples at 4 then",
+    });
+    if (mentions) yield* sql`UPDATE avalon_messages SET mentions_json = '["group-lead"]'`;
+    const skip = bridge.skip({ orgId: owner.orgId, wakeupId });
+    if (quiet) yield* skip;
+    else assert.strictEqual((yield* Effect.flip(skip)).reason, "person waiting");
+    yield* complete;
+    assert.strictEqual(fake.rescues, quiet ? 0 : 1);
+    if (quiet) assert.deepStrictEqual(yield* posted, []);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each([false, true])(
   "a hand-back may skip unless the wake also has an owner message (owner message: %s)",
   (withOwnerMessage) =>
@@ -6216,31 +6262,25 @@ it.effect.each(["send", "split", "fallback"] as const)(
 
 it.effect("a morning send makes the page, tells only named facts, and leaves text voice on", () =>
   Effect.gen(function* () {
-    const keys = ["task_late:W-1:due=-86400000", "task_late:W-2:due=-86400000"];
+    const keys = [1, 2].map((n) => `space_wait:kit:loans:${n}:waits:due=1969-12-18`);
     const { bridge, owner, orgId, wakeupId, chatId, sql, fake, runId, complete } = yield* setupSend(
       {
         event: checkInEvent("checkin-morning", { factKeys: keys }),
       },
     );
-    yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-      VALUES (${orgId}, 'work', 'Work', 'W', 1, 0)`;
-    for (const [index, title] of ["Loading slot", "Gate permit"].entries()) {
-      const key = `W-${index + 1}`;
-      yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state,
-        owner_kind, owner_id, due_at, created_by_kind, origin_key, created_at, updated_at, fields_json)
-        VALUES (${orgId}, ${key}, 'work', ${key}, ${title}, 'open', 'person', ${owner.personId},
-          -86400000, 'person', ${key}, 0, 0, '{}')`;
+    // The second was given back since, so nothing says it and it isn't told.
+    yield* lateInASpace(owner, ["Loading slot"]);
+    for (const key of keys)
       yield* sql`INSERT INTO avalon_pulse_told (org_id, person_id, event_id, fact_key, sig, told_at)
-        SELECT ${orgId}, ${owner.personId}, event_id, ${keys[index]!}, 'late', 0
+        SELECT ${orgId}, ${owner.personId}, event_id, ${key}, 'late', 0
         FROM avalon_events WHERE wakeup_id = ${wakeupId}`;
-    }
     const lane = Option.getOrThrow(yield* bridge.lane({ orgId, agentId, wakeupId }));
     assert.strictEqual(lane.voice, "text");
     const sent = yield* bridge.send({
       orgId,
       wakeupId,
       level: "now",
-      text: "## Needs you\n\nW-1 is overdue.",
+      text: "## Needs you\n\nLoading slot is overdue.",
     });
     fake.items = [text("final", 2, "## Coming up\n\nA call at 11:00.", runId)];
     yield* complete;

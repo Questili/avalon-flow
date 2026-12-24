@@ -11,8 +11,9 @@ CHIEF="$(q "select agent_id from avalon_leads where name = 'Chief of staff'")"
 ZOYA="$(q "select person_id from avalon_people where display_name = 'Zoya Sheikh'")"
 RHEA="$(q "select person_id from avalon_people where display_name = 'Rhea Kapoor'")"
 MINE="Answer me in Hindi ($RUN)."
-character() { q "select count(*) from avalon_doc_versions v join avalon_records r on r.org_id = v.org_id and r.record_id = v.record_id where r.origin_key = 'kin-character:$CHIEF' and v.body like '%$RUN%'"; }
+character() { q "select count(*) from avalon_doc_versions v join avalon_docs r on r.org_id = v.org_id and r.record_id = v.record_id where r.origin_key = 'kin-character:$CHIEF' and v.body like '%$RUN%'"; }
 
+[[ "$(q "select count(*) from avalon_docs where origin_key = 'kin-character:$CHIEF'")" == 1 ]] || fail "the Chief of staff has no character doc to watch"
 out="$(kv tool chief people_update "{\"instructions\":\"$MINE\"}" --as-turn-of zoya --say "from now on, answer me in Hindi" --raw 2>&1 || true)"
 expect_in "$out" "Saved their own instructions" "people_update didn't save Zoya's instructions: $out"
 expect_row "select 1 from avalon_agent_instructions where agent_id = '$CHIEF' and person_id = '$ZOYA' and body = '$MINE'" "not stored as Zoya's"

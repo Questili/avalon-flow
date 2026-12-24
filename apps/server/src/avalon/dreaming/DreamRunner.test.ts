@@ -495,10 +495,8 @@ const ownerEdits = Effect.fn("test.ownerEdits")(function* (atMs: number) {
   yield* sql`UPDATE avalon_people SET access = 'owner' WHERE person_id = 'owner'`;
   yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
     VALUES (${orgId}, 'docs', 'Docs', 'D', 1, 0) ON CONFLICT DO NOTHING`;
-  yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-      owner_id, created_by_kind, origin_key, sensitive, created_at, updated_at)
-    VALUES (${orgId}, 'r-D-1', 'docs', 'D-1', 'Invented rates', 'agent', 'lead', 'agent',
-      'r-D-1', 0, 0, 0) ON CONFLICT DO NOTHING`;
+  yield* sql`INSERT INTO avalon_docs (org_id, record_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, sensitive, created_at, updated_at)
+        VALUES (${orgId}, 'r-D-1', 'D-1', 'Invented rates', 'agent', 'lead', 'agent', 'r-D-1', 0, 0, 0) ON CONFLICT DO NOTHING`;
   const [latest] = yield* sql<{ version: number }>`SELECT COALESCE(MAX(version), 0) AS version
     FROM avalon_doc_versions WHERE org_id = ${orgId} AND record_id = 'r-D-1'`;
   const first = latest!.version + 1;
@@ -617,10 +615,8 @@ it.live("a night lands without a new item refused only for its edit quote, and s
       yield* sql`UPDATE avalon_people SET access = 'owner' WHERE person_id = 'owner'`;
       yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
         VALUES (${orgId}, 'docs', 'Docs', 'D', 1, 0)`;
-      yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, created_by_kind, origin_key, sensitive, created_at, updated_at)
-        VALUES (${orgId}, 'r-D-1', 'docs', 'D-1', 'Invented rates', 'agent', 'lead', 'agent',
-          'r-D-1', 0, 0, 0)`;
+      yield* sql`INSERT INTO avalon_docs (org_id, record_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, sensitive, created_at, updated_at)
+        VALUES (${orgId}, 'r-D-1', 'D-1', 'Invented rates', 'agent', 'lead', 'agent', 'r-D-1', 0, 0, 0)`;
       for (const [version, by, body] of [
         [1, "lead", "Our rate is 45 an hour. Invoices are due within 30 days."],
         [2, "owner", "Our rate is 50 an hour. Invoices are due within 30 days."],

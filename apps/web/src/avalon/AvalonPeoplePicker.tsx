@@ -7,8 +7,6 @@ import { useGT } from "gt-react";
 import { CheckIcon } from "lucide-react";
 import { type ReactElement, type RefObject, useId, useRef, useState } from "react";
 
-import { Checkbox } from "../components/ui/checkbox";
-import { Input } from "../components/ui/input";
 import {
   Combobox,
   ComboboxItem,
@@ -17,7 +15,6 @@ import {
   ComboboxSearchInput,
   ComboboxTrigger,
 } from "../components/ui/combobox";
-import { Radio, RadioGroup } from "../components/ui/radio-group";
 import { announce } from "../lib/announce";
 import { AvalonAvatar } from "./AvalonAvatar";
 
@@ -142,84 +139,5 @@ export function AvalonPeoplePickerButton(
         )}
       </ComboboxPopup>
     </Combobox>
-  );
-}
-
-/**
- * The same picker as a list in a sheet, for choosing one (a project's lead) or several (a
- * project's people) before saving.
- */
-export function AvalonPeoplePickerList(
-  props: PickerInput & {
-    readonly disabled?: boolean;
-  } & (
-      | {
-          readonly several: false;
-          readonly picked: string | null;
-          readonly onPick: (key: string) => void;
-        }
-      | {
-          readonly several: true;
-          readonly picked: ReadonlyArray<string>;
-          readonly onPick: (picked: ReadonlyArray<string>) => void;
-        }
-    ),
-) {
-  const [query, setQuery] = useState("");
-  const view = avalonPeoplePicker({ ...props, query });
-  const disabled = props.disabled === true;
-  const groups = view.groups.map((group) => (
-    <div key={group.title} className="flex flex-col">
-      <p className="px-2 pt-3 pb-1 text-xs font-medium text-muted-foreground">{group.title}</p>
-      {group.rows.map((row) => (
-        <label
-          key={row.key}
-          className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 hover:bg-accent"
-        >
-          {props.several ? (
-            <Checkbox
-              checked={props.picked.includes(row.key)}
-              disabled={disabled || row.invited === true}
-              onCheckedChange={(checked) =>
-                props.onPick(
-                  checked
-                    ? [...props.picked, row.key]
-                    : props.picked.filter((key) => key !== row.key),
-                )
-              }
-            />
-          ) : (
-            <Radio value={row.key} disabled={disabled || row.invited === true} />
-          )}
-          <PickerRowText row={row} />
-        </label>
-      ))}
-    </div>
-  ));
-  return (
-    <div className="flex flex-col gap-1">
-      <Input
-        autoFocus
-        type="search"
-        value={query}
-        onChange={(event) => setQuery(event.currentTarget.value)}
-        placeholder={AVALON_PEOPLE_PICKER.search}
-        aria-label={AVALON_PEOPLE_PICKER.search}
-      />
-      {props.several ? (
-        groups
-      ) : (
-        <RadioGroup
-          value={props.picked ?? ""}
-          disabled={disabled}
-          onValueChange={(value) => props.onPick(String(value))}
-        >
-          {groups}
-        </RadioGroup>
-      )}
-      {view.empty === null ? null : (
-        <p className="px-2 py-3 text-sm text-muted-foreground">{view.empty}</p>
-      )}
-    </div>
   );
 }

@@ -7,8 +7,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
-import { cutBillPage } from "../work/billCutter.ts";
-import { TILE_MAX_PIXELS } from "../work/billCutterProtocol.ts";
+import { cutBillPage } from "../bills/billCutter.ts";
+import { TILE_MAX_PIXELS } from "../bills/billCutterProtocol.ts";
 
 const MAX_BYTES = 16 * 1024 * 1024;
 const tileWrites = Semaphore.makeUnsafe(1);

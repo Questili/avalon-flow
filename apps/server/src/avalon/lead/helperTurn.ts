@@ -35,7 +35,6 @@ export const HELPER_TOOLS: ReadonlySet<string> = new Set([
   "memory_search",
   "memory_read",
   "avalon_github_read",
-  "statement_rows",
   "bills_list",
   "files_list",
   "files_read",
@@ -45,7 +44,7 @@ export const HELPER_REFUSAL =
   "A research helper only reads, so nothing ran. Put what you would do, and why, in your findings; the agent that started you decides.";
 
 export const HELPER_SESSION_REFUSAL =
-  "A research helper reads through Avalon Flow's read tools only, so this didn't run. Use them (avalon_connection_call for mail, records_query, doc_read, files_read and the rest you were given).";
+  "A research helper reads through Avalon Flow's read tools only, so this didn't run. Use them (avalon_connection_call for mail, space_find, doc_read, files_read and the rest you were given).";
 
 /** Whether this turn started research helpers: every task its run hands out is then one. */
 export const isHelperTurn = Effect.fn("AvalonResearchHelpers.isHelperTurn")(function* (turn: Turn) {

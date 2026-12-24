@@ -1,0 +1,567 @@
+import {
+  type AvalonEngineBlockView,
+  type AvalonEngineCard,
+  type AvalonEngineDoable,
+  type AvalonEngineFigure,
+  type AvalonEngineListInput,
+  type AvalonEnginePageView,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import { addDate, nextMonth, topAggs } from "../engine.ts";
+import { walk, type Node } from "../lang.ts";
+import { CurrentReadSession } from "../store/readSession.ts";
+import type { ListAnswer, ListAsk, Raw, RawRow } from "../types.ts";
+import { type SpaceOutline } from "./compose.ts";
+import { printOptionsOf } from "../prints/words.ts";
+import {
+  answering,
+  addDoable,
+  cellOf,
+  columnOf,
+  factCells,
+  factsOf,
+  fitting,
+  isPast,
+  mentionsMe,
+  PRIVATE,
+  recordDoables,
+  saysLate,
+  stageLabels,
+  titleOf,
+  typeIn,
+  valueType,
+  type Lookup,
+} from "./shapes.ts";
+import { figureLabel, kindCountLabel, labelOf, optionLabel, partLabel, readable } from "./words.ts";
+import { pickNone } from "./pickNone.ts";
+import {
+  type Drawing,
+  type ListSpec,
+  PICK,
+  begin,
+  type Room,
+  askingOf,
+  askerOf,
+  homeOf,
+  figureRef,
+  cardOf,
+  blocksOf,
+  specOf,
+  plainColumns,
+  linkedSpecs,
+  paused,
+  rowView,
+  readLookup,
+  type PageInput,
+  openPage,
+  pickSpec,
+  listSpec,
+  canSet,
+  readsIn,
+  listBlock,
+  type Grouped,
+} from "./lists.ts";
+
+type Changes = Pick<AvalonEngineListInput, "search" | "filters" | "sort" | "group" | "cursor">;
+/** A block whose records are read but whose ids don't have names yet. */
+type Drawn = {
+  readonly rank: number;
+  readonly rows: ReadonlyArray<RawRow>;
+  readonly grouped?: Grouped | undefined;
+  readonly draw: (lookup: Lookup) => AvalonEngineBlockView | undefined;
+};
+
+/** Lists after the first on a page start shorter; each reads on by itself. */
+const NEXT_PAGE = 20;
+const VIEWS = ["rows", "board", "calendar"] as const;
+const RANK = { buttons: 0, waiting: 1, record: 2, figures: 3, bars: 4, list: 5, past: 6 } as const;
+const PERIODS: Readonly<Record<string, (today: string) => { from: string; before: string }>> = {
+  today: (today) => ({ from: today, before: addDate(today, 1, "days") ?? today }),
+  this_month: (today) => ({
+    from: `${today.slice(0, 7)}-01`,
+    before: `${nextMonth(today.slice(0, 7))}-01`,
+  }),
+  last_month: (today) => {
+    const [year, month] = today.split("-").map(Number) as [number, number];
+    const last = month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, "0")}`;
+    return { from: `${last}-01`, before: `${today.slice(0, 7)}-01` };
+  },
+  this_year: (today) => ({
+    from: `${today.slice(0, 4)}-01-01`,
+    before: `${Number(today.slice(0, 4)) + 1}-01-01`,
+  }),
+};
+
+/** A list with only what this person may read in it, and only the ways to view it that work for them. */
+const readList = Effect.fnUntraced(function* (
+  room: Room,
+  spec: ListSpec,
+  about: RawRow | undefined,
+  changes: Changes = {},
+) {
+  const kind = room.c.kinds[spec.kind]!;
+  const reads = readsIn(room, spec.kind);
+  const show = spec.show.filter((name) => reads(name) && name !== spec.linked?.field);
+  const splits = (name: string) => ["choice", "person", "link"].includes(typeIn(kind, name)!.t);
+  const by = reads(spec.by) && canSet(room, spec.kind, spec.by) ? spec.by : undefined;
+  const on = reads(spec.on) ? spec.on : undefined;
+  const views = VIEWS.filter(
+    (view) =>
+      spec.views.includes(view) &&
+      (view !== "board" || by !== undefined) &&
+      (view !== "calendar" || on !== undefined),
+  ).toSorted((a, b) => spec.views.indexOf(a) - spec.views.indexOf(b));
+  const names = [
+    changes.sort?.name,
+    changes.group,
+    ...(changes.filters ?? []).map((one) => one.name),
+  ];
+  if (names.some((name) => name !== undefined && !reads(name))) return;
+  if (changes.group !== undefined && !splits(changes.group)) return;
+  const isLink = (name: string) => ["link", "links"].includes(typeIn(kind, name)!.t);
+  // The order of linked ids would show which records share one this person can't open.
+  if (changes.sort !== undefined && isLink(changes.sort.name)) return;
+  const wanted = (changes.filters ?? [])
+    .filter((filter) => isLink(filter.name))
+    .flatMap((filter) => filter.is ?? [])
+    .filter((id) => id !== null);
+  if (wanted.length > 0) {
+    const open = yield* room.store.titles(room.org, room.who, wanted);
+    if (wanted.some((id) => !open.has(id))) return;
+  }
+  const group = changes.group ?? (views.includes("board") && !spec.later ? by : undefined);
+  const answer: ListAnswer | undefined = yield* room.store.list(room.org, room.who, {
+    kind: spec.kind,
+    ...(spec.list === undefined ? {} : { list: spec.list.id }),
+    ...(spec.linked === undefined ? {} : { linked: spec.linked }),
+    ...(changes.search === undefined ? {} : { search: changes.search }),
+    ...(changes.filters === undefined ? {} : { filters: changes.filters as never }),
+    ...(changes.sort === undefined ? {} : { sort: changes.sort }),
+    ...(group === undefined ? {} : { group }),
+    ...(changes.cursor === undefined ? {} : { cursor: changes.cursor }),
+    size: spec.later ? 0 : spec.size,
+  } satisfies ListAsk);
+  if (answer === undefined) return;
+  return listBlock(room, spec, about, { show, views, by, on, group }, answer);
+});
+
+/** The kind a figure counts or adds up. */
+const countedIn = (room: Room, node: Node) => {
+  const kinds: Array<string> = [];
+  walk(node, (one) => {
+    if (one.op === "agg") kinds.push(one.kind);
+  });
+  return room.c.kinds[kinds[0] ?? ""];
+};
+/** What splits a figure, in the middle of a sentence: "month", "part of the product". */
+const splitWord = (room: Room, space: string, written: string) => {
+  const { key, period: by } = figureRef(space, written);
+  const node = room.c.figures[key]?.node;
+  const kind = node && countedIn(room, node);
+  const isField = kind !== undefined && by !== undefined && by !== "month" && by !== "stage";
+  return (isField ? partLabel(kind, by) : readable(by ?? "")).toLowerCase();
+};
+/** What the parts of a figure split by a choice, a person or a record are called. */
+const partNames = Effect.fnUntraced(function* (
+  room: Room,
+  node: Node,
+  by: string | undefined,
+  keys: ReadonlyArray<string>,
+) {
+  const kind = countedIn(room, node);
+  const type = kind && by !== undefined ? typeIn(kind, by) : undefined;
+  if (kind === undefined || by === undefined || type === undefined || keys.length === 0)
+    return (): string | undefined => undefined;
+  if (by === "stage") {
+    const steps = new Map(stageLabels(kind).map((one) => [one.id, one.label]));
+    return (key: string) => steps.get(key);
+  }
+  if (type.t === "choice")
+    return (key: string) => optionLabel(key, kind.d.fields[by] as { words?: unknown } | undefined);
+  if (type.t === "link") {
+    const titles = yield* room.store.titles(room.org, room.who, keys);
+    return (key: string) => titles.get(key) ?? PRIVATE;
+  }
+  if (type.t === "person") {
+    const people = yield* room.people(keys);
+    return (key: string) => people.get(key) ?? "Someone";
+  }
+  return () => undefined;
+});
+
+const readFigure = Effect.fnUntraced(function* (room: Room, space: string, written: string) {
+  const { fromSpace, key, how, period } = figureRef(space, written);
+  const figure = room.c.figures[key];
+  if (figure === undefined || !room.rights.figure(key)) return;
+  const span = how === "in" ? PERIODS[period]?.(room.today) : undefined;
+  const answer = yield* room.store.figure(room.org, room.who, {
+    name: key,
+    ...span,
+    ...(how === "by" && period ? { by: period } : {}),
+  });
+  if (answer === undefined) return;
+  const partly = room.rights.leavesOut(key);
+  // Nothing they may add up: an empty total would read as the company having none.
+  if (partly && (answer.value === null || Object.keys(Object(answer.value)).length === 0)) return;
+  const type = figure.node.ty;
+  const cell = (value: Raw) =>
+    cellOf(type, value, null, {
+      titles: new Map(),
+      people: new Map(),
+      files: new Map(),
+      home: room.home,
+    });
+  const source =
+    fromSpace === space
+      ? undefined
+      : room.outlines.find((outline) => outline.space === fromSpace)?.name;
+  const names = yield* partNames(
+    room,
+    figure.node,
+    how === "by" ? period : undefined,
+    (answer.parts ?? []).map((part) => part.key),
+  );
+  const drawn: AvalonEngineFigure = {
+    name: written,
+    label: figureLabel(room.c, key),
+    ...(source === undefined ? {} : { from: source }),
+    type: valueType(type),
+    value: cell(answer.value),
+    ...(saysLate(figure.late, answer.value) ? { late: true } : {}),
+    ...(partly ? { partly } : {}),
+    ...(how === "in" ? { period: readable(period) } : {}),
+    ...(answer.parts
+      ? {
+          parts: answer.parts.map(({ key, value }) => {
+            const label = names(key);
+            return { key, ...(label === undefined ? {} : { label }), value: cell(value) };
+          }),
+        }
+      : {}),
+  };
+  return drawn;
+});
+
+/** The record's own actions: what the author put on its page first, then the rest it has. */
+const aboutView = (
+  room: Room,
+  about: RawRow,
+  buttons: ReadonlyArray<string>,
+  lookup: Lookup,
+  adds: ReadonlyMap<string, number>,
+) => {
+  const { c, rights } = room;
+  const kind = c.kinds[about.kind]!;
+  const asking = { ...askingOf(room), lookup };
+  const begins = buttons
+    .filter((button) => button.startsWith("add "))
+    .flatMap((button) => addDoable(asking, button.slice(4), about) ?? []);
+  const own = recordDoables(asking, about.kind, {
+    own: true,
+    first: buttons,
+    edits: Object.keys(kind.fields).filter((name) => rights.reads(about.kind, name)),
+    row: about,
+  }).map((one) => {
+    const count = adds.get(one.id);
+    return one.adds === undefined || count === undefined
+      ? one
+      : { ...one, adds: { count, what: kindCountLabel(c, kind.makes[one.id]!.kind, count) } };
+  });
+  const fits = fitting(c, rights, about, own, askerOf(room));
+  const written = (one: AvalonEngineDoable) => (one.id === "add" ? `add ${one.kind}` : one.id);
+  const place = (one: AvalonEngineDoable) => {
+    const at = buttons.indexOf(written(one));
+    return at === -1 ? buttons.length : at;
+  };
+  const can = paused(room, about.kind)
+    ? []
+    : [...begins, ...own.filter((one) => fits.includes(one.id))].toSorted(
+        (a, b) => place(a) - place(b),
+      );
+  const facts = factsOf(
+    c,
+    rights,
+    about.kind,
+    answering(c, about, room.who.id, room.now ?? `${room.today}T00:00`),
+  );
+  const prints = printOptionsOf(kind, rights);
+  return {
+    row: rowView(room, about, factCells(facts), can, lookup),
+    ...(about.stage === null || !rights.reads(about.kind, "stage") ? {} : { stage: about.stage }),
+    can,
+    ...(Object.keys(facts).length === 0 ? {} : { facts }),
+    ...(prints.length === 0 ? {} : { prints }),
+  };
+};
+
+/** One person's page. Undefined when there is no such page for them, whatever the reason. */
+export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
+  drawing: Drawing,
+  input: PageInput,
+) {
+  const room = yield* begin(drawing);
+  const opened = yield* openPage(room, input);
+  if (opened === undefined) return;
+  const { outline, screen, about, held } = opened;
+  const written = held.flatMap((one) => specOf(room, outline, one, about) ?? []);
+  const lead =
+    written.find((spec) => mentionsMe(spec.list?.where)) ??
+    written.find((spec) => room.c.kinds[spec.kind]!.waits.length > 0) ??
+    written[0];
+  const specs = written.map((spec) =>
+    spec === lead ? spec : { ...spec, size: Math.min(spec.size, NEXT_PAGE) },
+  );
+  const linked = about === undefined ? [] : linkedSpecs(room, about, specs);
+  const session = yield* CurrentReadSession;
+  const uses = [
+    ...[...specs, ...linked].flatMap((spec) =>
+      spec.linked === undefined ? [{ kind: spec.kind, where: spec.list?.where }] : [],
+    ),
+    ...held.flatMap(({ block }) =>
+      (block.figures ?? []).flatMap((asked) => {
+        const { key, how } = figureRef(outline.space, asked);
+        const figure = room.c.figures[key];
+        return figure === undefined || how === "in" ? [] : topAggs(figure.node);
+      }),
+    ),
+  ];
+  for (const kind of Object.keys(room.c.kinds))
+    session?.uses?.set(
+      kind,
+      uses.flatMap((one) => (one.kind === kind ? [one.where] : [])),
+    );
+  const blocks: Array<Drawn> = [];
+  let seen = false;
+  const buttons = held.flatMap(({ block }) => block.buttons ?? []);
+
+  const waits = (spec: ListSpec) =>
+    room.c.kinds[spec.kind]!.waits.length > 0 &&
+    !(spec.list && isPast(room.c, spec.list)) &&
+    (about !== undefined || spec === lead);
+  // The tab that opens is the first of its place, or when that is empty the next that holds something.
+  const filled = new Set<string>();
+  const placeOf = (spec: ListSpec) => spec.insteadOf ?? spec.id;
+  const firstOf = (spec: ListSpec) => Number(spec.id !== placeOf(spec));
+  const reads = new Map<ListSpec, Effect.Success<ReturnType<typeof readList>>>();
+  for (const spec of specs.toSorted((a, b) => firstOf(a) - firstOf(b))) {
+    const later = input.oneTab === true && filled.has(placeOf(spec));
+    const read = yield* readList(room, later ? { ...spec, later } : spec, about);
+    reads.set(spec, read);
+    if (read !== undefined && read.count > 0) filled.add(placeOf(spec));
+  }
+  for (const spec of [...specs, ...linked]) {
+    const read = reads.has(spec) ? reads.get(spec) : yield* readList(room, spec, about);
+    // A list the engine added says nothing while it is empty.
+    if (read === undefined || (spec.auto === true && read.count === 0)) continue;
+    seen ||= read.count > 0;
+    const past = spec.list !== undefined && isPast(room.c, spec.list);
+    const rank = waits(spec) ? RANK.waiting : past ? RANK.past : RANK.list;
+    blocks.push({ rank, rows: read.rows, grouped: read.grouped, draw: read.draw });
+  }
+
+  for (const { id, name, block } of held) {
+    if (block.figures === undefined) continue;
+    const items: Array<AvalonEngineFigure> = [];
+    for (const asked of block.figures) {
+      const figure = yield* readFigure(room, outline.space, asked);
+      if (figure) items.push(figure);
+    }
+    // A total split by month or by a choice is always bars: as one number it would lose the split.
+    const split = items.filter((one) => block.as === "bars" || one.parts !== undefined);
+    const whole = items.filter((one) => !split.includes(one));
+    if (whole.length > 0)
+      blocks.push({
+        rank: RANK.figures,
+        rows: [],
+        draw: () => ({ _tag: "figures", id, items: whole }),
+      });
+    // Each has its own months, people or choices along the bottom, so only like goes with like.
+    for (const [by, series] of Map.groupBy(split, (one) => one.name.split(" by ")[1] ?? ""))
+      blocks.push({
+        rank: RANK.bars,
+        rows: [],
+        draw: () => ({
+          _tag: "bars",
+          id: whole.length === 0 && series.length === split.length ? id : `${id}.${by}`,
+          label:
+            block.as === "bars" && series.length === split.length
+              ? labelOf(name, block)
+              : `${series.map((one) => one.label).join(", ")} by ${splitWord(room, outline.space, series[0]!.name)}`,
+          series,
+        }),
+      });
+  }
+
+  // Lists that leave some out can all be empty in a Space that is in use.
+  if (about === undefined)
+    for (const kind of new Set([...outline.kinds, ...specs.map((spec) => spec.kind)])) {
+      if (seen) break;
+      const spec = pickSpec(room, kind);
+      const read = spec && (yield* readList(room, { ...spec, size: 1 }, undefined));
+      seen = read !== undefined && read.count > 0;
+    }
+
+  if (about === undefined) {
+    blocks.push({
+      rank: RANK.buttons,
+      rows: [],
+      draw: (lookup) => {
+        const asking = {
+          ...askingOf(room),
+          lookup,
+        };
+        const adds = buttons
+          .filter((button) => button.startsWith("add "))
+          .map((button) => button.slice(4));
+        // A Space with nothing in it always offers a way to begin, by what needs no other record.
+        const begins = seen
+          ? []
+          : written
+              .map((spec) => spec.kind)
+              .filter((kind) =>
+                Object.values(room.c.kinds[kind]!.fields).every(
+                  (field) => field.d.need !== true || field.ty.t !== "link",
+                ),
+              )
+              .slice(0, 1);
+        const can = (adds.length > 0 ? adds : begins)
+          .filter((kind) => !paused(room, kind))
+          .flatMap((kind) => addDoable(asking, kind) ?? []);
+        return can.length === 0 ? undefined : { _tag: "buttons", id: `${screen}.do`, can };
+      },
+    });
+  } else {
+    const kind = room.c.kinds[about.kind]!;
+    const chosen = held.flatMap(({ block }) => block.record ?? []);
+    const names = (
+      chosen.length > 0 ? chosen : [...Object.keys(kind.fields), ...Object.keys(kind.values)]
+    ).filter(
+      (name) => name !== "stage" && name !== kind.title[0] && room.rights.reads(about.kind, name),
+    );
+    const lead = held.flatMap(({ block }) => block.lead ?? []).filter((one) => names.includes(one));
+    blocks.push({
+      rank: RANK.record,
+      rows: [about],
+      draw: (lookup) => ({
+        _tag: "record",
+        id: `${screen}.record`,
+        columns: names.map((name) => columnOf(room.c, room.rights, about.kind, name)),
+        row: rowView(room, about, names, [], lookup),
+        ...(lead.length === 0 ? {} : { lead }),
+      }),
+    });
+  }
+
+  const found = yield* readLookup(
+    room,
+    blocks.flatMap((block) => block.rows),
+    blocks.map((block) => block.grouped),
+  );
+  // A new record's form names the record its page is about, which no row may point at yet.
+  const lookup =
+    about === undefined
+      ? found
+      : {
+          ...found,
+          titles: new Map([...found.titles, [about.id, titleOf(room.c, about, found)]]),
+        };
+  const shownKinds = [
+    ...specs.map((spec) => spec.kind),
+    ...buttons.filter((button) => button.startsWith("add ")).map((button) => button.slice(4)),
+  ];
+  const adds = about && (yield* room.store.adds(room.org, room.who, about.id));
+  const spaceCard = cardOf(room, outline, outline.kinds.length === 0 ? shownKinds : [])!;
+  const page: AvalonEnginePageView = {
+    space: spaceCard,
+    screen: {
+      id: screen,
+      title:
+        about === undefined
+          ? (spaceCard.screens.find((one) => one.id === screen)?.label ?? outline.name)
+          : titleOf(room.c, about, lookup),
+    },
+    today: room.today,
+    seq: room.company.seq ?? 0,
+    ...(about === undefined
+      ? {}
+      : { about: aboutView(room, about, buttons, lookup, adds ?? new Map()) }),
+    blocks: blocks.toSorted((a, b) => a.rank - b.rank).flatMap((block) => block.draw(lookup) ?? []),
+    ...(about === undefined && !seen ? { unused: true } : {}),
+  };
+  return page;
+});
+
+/**
+ * One list again, searched, filtered, sorted or further down. `pick.<kind>` is every record of a
+ * kind this person can open, for choosing what to link to.
+ */
+export const drawList = Effect.fn("SpacePages.drawList")(function* (
+  drawing: Drawing,
+  input: PageInput & { readonly screen: string; readonly block: string } & Changes,
+) {
+  const room = yield* begin(drawing);
+  const spec = yield* listSpec(room, input);
+  if (spec === undefined) return;
+  const read = yield* readList(room, spec.spec, spec.about, input);
+  if (read === undefined) return;
+  const drawn = read.draw(yield* readLookup(room, read.rows, [read.grouped]));
+  if (!input.block.startsWith(PICK) || drawn?._tag !== "list") return drawn;
+  if (drawn.count > 0 || drawn.can.some((one) => one.id === "add")) return drawn;
+  const { kind } = spec.spec;
+  const stopped = paused(room, kind) ? homeOf(room, kind)?.name : undefined;
+  return { ...drawn, empty: yield* pickNone(drawing, room.company, kind, stopped, input.search) };
+});
+export const drawSpaces = Effect.fn("SpacePages.drawSpaces")(function* (drawing: Drawing) {
+  const room = yield* begin(drawing);
+  return room.outlines
+    .filter((outline) => !room.holders.has(outline.space))
+    .flatMap((outline) => {
+      const card = cardOf(room, outline);
+      const parts = outline.holds.flatMap((space) => {
+        const part = room.outlines.find((one) => one.space === space);
+        return part === undefined ? [] : (cardOf(room, part) ?? []);
+      });
+      // A paused holder's parts are rows of their own, where the list itself comes to them.
+      const inside = parts.filter((part) => part.inside !== undefined);
+      return card === undefined || saysNoMore(room, outline, parts) ? inside : [card, ...inside];
+    });
+});
+
+/** A holder with no records of its own only repeats its part to someone who can open just that one. */
+const saysNoMore = (room: Room, outline: SpaceOutline, parts: ReadonlyArray<AvalonEngineCard>) => {
+  const [only, ...others] = parts;
+  if (room.who.owner || outline.kinds.length > 0 || only === undefined || others.length > 0)
+    return false;
+  const from = Object.keys(outline.screens).flatMap((screen) =>
+    blocksOf(room, outline, screen).flatMap(({ block, list }) => [
+      ...(list === undefined ? [] : [homeOf(room, list.kind)?.space]),
+      ...(block.figures ?? [])
+        .map((one) => figureRef(outline.space, one))
+        .filter(({ key }) => room.rights.figure(key))
+        .map(({ fromSpace }) => fromSpace),
+    ]),
+  );
+  return from.every((space) => space === only.space);
+};
+
+/** These records as rows, leaving out any this person can't open. */
+export const drawRows = Effect.fn("SpacePages.drawRows")(function* (
+  drawing: Drawing,
+  ids: ReadonlyArray<string>,
+  /** These fields instead of the ones a plain list shows. */
+  only?: ReadonlyArray<string>,
+) {
+  const room = yield* begin(drawing);
+  const rows: Array<RawRow> = [];
+  for (const id of ids) {
+    const row = yield* room.store.record(room.org, room.who, id);
+    if (row) rows.push(row);
+  }
+  const lookup = yield* readLookup(room, rows);
+  return rows.map((row) => {
+    const names = (only ?? plainColumns(room, row.kind)).filter((name) =>
+      room.rights.reads(row.kind, name),
+    );
+    return rowView(room, row, names, [], lookup);
+  });
+});

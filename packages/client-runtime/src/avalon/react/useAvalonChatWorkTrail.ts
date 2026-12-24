@@ -32,6 +32,8 @@ export interface AvalonWorkTrailStep {
 }
 
 export interface AvalonWorkTrail {
+  /** More than the line under the feed says: several steps, a hand-off or a worker. */
+  readonly saysMore: boolean;
   readonly steps: ReadonlyArray<AvalonWorkTrailStep>;
   /** When the earliest step still moving started, for one elapsed timer; null when none moves. */
   readonly startedAt: string | null;
@@ -45,17 +47,14 @@ export interface AvalonWorkTrail {
 }
 
 const EMPTY_TRAIL: AvalonWorkTrail = {
+  saysMore: false,
   steps: [],
   startedAt: null,
   elapsedMs: null,
   stoppable: null,
 };
 
-/**
- * Presence, hand-offs, working task cards and progress updates as one plain-English trail. An
- * agent's own progress update says more than its tool label, so it wins; the label reads as
- * "-ing" words otherwise.
- */
+/** Presence, hand-offs and working task cards as one plain-English trail, in "-ing" words. */
 export function avalonWorkTrail(input: {
   readonly presence: ReadonlyArray<AvalonPresence>;
   readonly widgets: ReadonlyArray<AvalonWidget>;
@@ -78,14 +77,12 @@ export function avalonWorkTrail(input: {
         : [],
     ),
   );
+  const saysMore = items.length > 1 || items.some((item) => item.kind !== "agent");
   const steps = items.map((item): AvalonWorkTrailStep => {
     const presence = item.agentId === null ? undefined : byAgent.get(item.agentId);
-    const label = presence?.label?.trim() || null;
     const text =
       item.kind === "agent" && presence !== undefined
-        ? item.doing !== null && item.doing !== label
-          ? item.doing
-          : (avalonWorkTrailText(presence, input.now) ?? item.state)
+        ? (avalonWorkTrailText(presence, input.now) ?? item.state)
         : item.held
           ? item.state
           : `${item.state}…`;
@@ -111,17 +108,12 @@ export function avalonWorkTrail(input: {
   const startedAt = moving[0] ?? null;
   const started = startedAt === null ? Number.NaN : Date.parse(startedAt);
   return {
+    saysMore,
     steps,
     startedAt,
     elapsedMs: Number.isNaN(started) ? null : Math.max(0, input.now - started),
     stoppable,
   };
-}
-
-/** "2:05": the trail's one timer, in minutes and seconds. */
-export function avalonWorkTrailElapsed(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
 /**

@@ -10,22 +10,11 @@ import * as Stream from "effect/Stream";
  * fails as readonly); `readRpcs.test.ts` runs each on a database with readers.
  */
 const READS = [
-  "avalon.work.summary",
-  "avalon.work.list",
-  "avalon.work.subscribe",
   "avalon.pulse.read",
   "avalon.pulse.subscribe",
   "avalon.people.list",
   "avalon.access.me",
-  "avalon.money.subscribe",
-  // The Money stream's own builders, asked one at a time.
-  "avalon.work.money",
-  "avalon.work.cash",
-  "avalon.work.outlook",
-  "avalon.work.budgets",
-  "avalon.work.receipts",
-  "avalon.work.lists",
-  // What a teammate's screens should read again, Money's lists among it.
+  // What a teammate's screens should read again.
   "avalon.refreshes.subscribe",
   // Whether Avalon is stopped, and the agents a person may chat with.
   "avalon.org.get",

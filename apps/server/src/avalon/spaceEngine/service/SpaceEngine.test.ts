@@ -1,0 +1,1239 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, describe, it } from "@effect/vitest";
+import {
+  AvalonEngineActInput,
+  AvalonEngineActResult,
+  type AvalonEngineCommand,
+  AvalonEngineListBlock,
+  AvalonEnginePageView,
+  AvalonOrgId,
+  AvalonPersonId,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
+
+import { ServerConfig } from "../../../config.ts";
+import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
+import { newCompanyProfileJson, setProfile } from "../../work/companyProfile.ts";
+import budget from "../../avalonWireBudget.json" with { type: "json" };
+import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
+import { wireBytes } from "../../wireBudget.testkit.ts";
+import { FACTORY, STUDIO } from "../fixtures/firstMonths.ts";
+import { starterSources } from "../starters/starters.ts";
+import { makeMemoryStore } from "./memoryStore.ts";
+import * as SpaceEngine from "./SpaceEngine.ts";
+import * as SpaceRecords from "./SpaceRecords.ts";
+
+// Invented company, people and records only.
+const orgId = AvalonOrgId.make("org");
+const TODAY = "2026-12-22";
+const sources = starterSources();
+const readAct = Schema.decodeEffect(AvalonEngineActInput);
+const sendAct = Schema.encodeEffect(AvalonEngineActResult);
+const sendPage = Schema.encodeEffect(AvalonEnginePageView);
+const sendList = Schema.encodeEffect(AvalonEngineListBlock);
+const database = AvalonPersistence.layer.pipe(
+  Layer.provideMerge(makeMigratedSqliteLayer()),
+  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-space-engine-" })),
+  Layer.provideMerge(NodeServices.layer),
+);
+const inMemory = Layer.sync(SpaceRecords.SpaceRecords, () =>
+  makeMemoryStore({ sources, today: () => TODAY }),
+);
+/** Both stores must draw the same pages and hide the same things. */
+const STORES = {
+  memory: SpaceEngine.layer.pipe(Layer.provideMerge(inMemory), Layer.provideMerge(database)),
+  database: SpaceEngine.layer.pipe(
+    Layer.provideMerge(SpaceRecords.layer),
+    Layer.provideMerge(database),
+  ),
+};
+
+const as = (name: string, org = orgId) => [
+  { _tag: "person" as const, orgId: org, personId: AvalonPersonId.make(name) },
+];
+let asked = 0;
+const act = Effect.fnUntraced(function* (
+  name: string,
+  commands: ReadonlyArray<AvalonEngineCommand>,
+  requestId = `request-${(asked += 1)}`,
+) {
+  const engine = yield* SpaceEngine.SpaceEngine;
+  const input = yield* readAct({
+    orgId,
+    requestId,
+    commands,
+  });
+  const result = yield* engine.act(as(name), input);
+  yield* sendAct(result);
+  return result;
+});
+const page = Effect.fnUntraced(function* (name: string, space: string, record?: string) {
+  const engine = yield* SpaceEngine.SpaceEngine;
+  const view = yield* engine.page(as(name), { orgId, space, ...(record ? { record } : {}) });
+  yield* sendPage(view);
+  return view;
+});
+const idOf = (result: AvalonEngineActResult, name: string) => {
+  if (result._tag !== "done") throw new Error(JSON.stringify(result));
+  return result.wrote.find((one) => one.as === name)!.id;
+};
+
+/** Rhea owns. Dev leads one project of a client he can't open. Nita has a role and nothing to do. */
+const seed = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const at = `${TODAY}T00:00:00.000Z`;
+  yield* TestClock.setTime(1_797_919_200_000);
+  yield* sql`INSERT INTO avalon_orgs VALUES (${orgId}, 'Invented Ambermill', ${at})`;
+  yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+    VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${at}, 'owner'),
+      ('dev', ${orgId}, 'dev', 'Dev', ${at}, NULL),
+      ('nita', ${orgId}, 'nita', 'Nita', ${at}, NULL),
+      ('gone', ${orgId}, 'gone', 'Gone', ${at}, NULL)`;
+  yield* sql`UPDATE avalon_people SET removed_at = ${at} WHERE person_id = 'gone'`;
+  const store = yield* SpaceRecords.SpaceRecords;
+  const { definition } = yield* store.company(orgId);
+  if ((yield* store.company(orgId)).sources.length === 0)
+    assert.isTrue(
+      (yield* store.publish(orgId, { sources, over: definition, checkId: "check", by: "rhea" })).ok,
+    );
+  // A role is held in one Space, so whoever works in two is given it in both.
+  for (const person of ["dev", "nita", "gone"]) {
+    yield* store.setRoles(orgId, {
+      space: "tasks",
+      person,
+      roles: ["team"],
+      by: "rhea",
+    });
+    yield* store.setRoles(orgId, { space: "projects", person, roles: ["team"], by: "rhea" });
+  }
+  const made = yield* act("rhea", [
+    { do: "add", kind: "clients", as: "client", with: { name: "HIDDEN Lumen" } },
+    {
+      do: "add",
+      kind: "projects",
+      as: "app",
+      with: { name: "Booking app", client: "$client", lead: "dev", value: 98765432 },
+    },
+    {
+      do: "add",
+      kind: "tasks",
+      as: "api",
+      with: { what: "Build the API", owner: "dev", project: "$app", due: "2026-12-20" },
+    },
+    {
+      do: "add",
+      kind: "projects",
+      as: "other",
+      with: { name: "HIDDEN rebrand", client: "$client" },
+    },
+    {
+      do: "add",
+      kind: "tasks",
+      with: { what: "HIDDEN pay review", project: "$app", private: "yes" },
+    },
+    { do: "add", kind: "deals", with: { name: "HIDDEN deal", client: "$client", value: 12345678 } },
+  ]);
+  return {
+    client: idOf(made, "client"),
+    app: idOf(made, "app"),
+    api: idOf(made, "api"),
+    other: idOf(made, "other"),
+  };
+});
+const noneHidden = (seen: unknown, ids: ReadonlyArray<string>) => {
+  const text = JSON.stringify(seen);
+  for (const hidden of ["HIDDEN", "98765432", "12345678", ...ids.map((id) => `"${id}"`)])
+    assert.notInclude(text, hidden);
+};
+
+describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", (kept) => {
+  const layer = STORES[kept];
+  it.effect("draws each person's page with nothing hidden anywhere in it", () =>
+    Effect.gen(function* () {
+      const { client, app, api, other } = yield* seed;
+      const engine = yield* SpaceEngine.SpaceEngine;
+
+      const whole = yield* page("rhea", "clients", client);
+      assert.strictEqual(whole.screen.title, "HIDDEN Lumen");
+      const linked = whole.blocks.filter((block) => block._tag === "list" && block.from);
+      assert.sameMembers(
+        linked.map((block) => (block._tag === "list" ? block.from : "")),
+        ["Invoices", "Projects", "Tasks", "Deals"],
+      );
+
+      const tags = ["Pune, west", "Retainer"];
+      const quoted = yield* act("rhea", [
+        { do: "edit", id: client, with: { tags } },
+        {
+          do: "add",
+          kind: "quotes",
+          as: "quote",
+          with: { what: "HIDDEN quote", client, valid_until: "2026-12-01" },
+        },
+      ]);
+      const tagged = (yield* page("rhea", "clients", client)).blocks.flatMap((block) =>
+        block._tag === "record" && block.row.cells.tags !== undefined ? [block.row.cells.tags] : [],
+      );
+      assert.deepEqual(tagged, [{ _tag: "texts", texts: tags }]);
+      // Its day has passed, but nobody waits on a quote until it is sent.
+      const quote = idOf(quoted, "quote");
+      const unsent = yield* page("rhea", "invoices", quote);
+      assert.deepInclude(unsent.about?.row, { done: false });
+      assert.isUndefined(unsent.about?.row.late);
+      yield* act("rhea", [
+        {
+          do: "move",
+          id: quote,
+          by: "send",
+          with: { dated: "2026-11-20", valid_until: "2026-12-01" },
+        },
+      ]);
+      assert.isTrue((yield* page("rhea", "invoices", quote)).about?.row.late);
+
+      for (const [space, record] of [
+        ["projects", app],
+        ["tasks", api],
+        ["projects", undefined],
+        ["tasks", undefined],
+      ] as const)
+        noneHidden(yield* page("dev", space, record), [client, other]);
+      const task = yield* page("dev", "tasks", api);
+      assert.strictEqual(task.about?.can[0]?.id, "finish");
+      assert.include(task.about?.row, { done: false, late: true });
+      const record = task.blocks.find((block) => block._tag === "record");
+      assert.deepEqual(record?._tag === "record" && record.row.cells.client, {
+        _tag: "links",
+        to: [{ id: null, title: "Private" }],
+      });
+      const picked = yield* engine.list(as("dev"), {
+        orgId,
+        space: "tasks",
+        screen: "home",
+        block: "pick.projects",
+        search: "hidden",
+      });
+      yield* sendList(picked);
+      assert.strictEqual(picked.count, 0);
+      assert.strictEqual(picked.empty, "No projects match. Rhea can add one.");
+      const projects = { orgId, space: "projects", screen: "home", block: "home.all" };
+      for (const probe of [
+        { sort: { name: "value", down: true } },
+        { sort: { name: "client", down: true } },
+        { filters: [{ name: "client", is: [client] }] },
+      ])
+        assert.strictEqual(
+          (yield* Effect.flip(engine.list(as("dev"), { ...projects, ...probe }))).message,
+          "You can't open this.",
+        );
+      const grouped = yield* engine.list(as("dev"), { ...projects, group: "client" });
+      assert.deepEqual(grouped.groups, [{ value: "private", label: "Private", count: 1 }]);
+      noneHidden(grouped, [client, other]);
+
+      // His role says what is late, and never offers to change `suggested`.
+      const plain = yield* page("dev", "tasks", api);
+      assert.include(plain.about?.row, { done: false, late: true });
+      const asked = plain.about?.can.flatMap((one) => one.asks.map(({ name }) => name)) ?? [];
+      assert.notInclude(asked, "suggested");
+
+      noneHidden(yield* page("nita", "tasks"), [client, app, api, other]);
+      noneHidden(yield* engine.spaces(as("nita"), orgId), [client, app, api, other]);
+      const missing = yield* Effect.flip(page("nita", "tasks", "tasks:999"));
+      for (const [space, id] of [
+        ["tasks", api],
+        ["projects", app],
+        ["clients", client],
+        ["deals", undefined],
+      ] as const)
+        assert.deepEqual(yield* Effect.flip(page("nita", space, id)), missing);
+      const refused = yield* act("nita", [{ do: "move", id: api, by: "finish" }]);
+      assert.strictEqual(refused._tag, "refused");
+      noneHidden(refused, [client, app, api, other]);
+
+      for (const people of [as("gone"), as("rhea", AvalonOrgId.make("elsewhere")), []])
+        assert.strictEqual(
+          (yield* Effect.flip(engine.page(people, { orgId, space: "tasks" })))._tag,
+          "AvalonChatError",
+        );
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "a page carries what its definition says about looks, and no part for a locked record",
+    () =>
+      Effect.gen(function* () {
+        const { client } = yield* seed;
+        const made = yield* act("rhea", [
+          {
+            do: "add",
+            kind: "invoices",
+            as: "inv",
+            with: { what: "Site", client, due: "2026-12-10" },
+          },
+          { do: "add", kind: "lines", with: { invoice: "$inv", what: "Work", qty: 1, rate: 5000 } },
+        ]);
+        const invoice = idOf(made, "inv");
+        const lines = Effect.map(page("rhea", "invoices", invoice), (view) =>
+          view.blocks.flatMap((one) =>
+            one._tag === "list" && one.kind === "lines"
+              ? [one.can.some((can) => can.id === "add")]
+              : [],
+          ),
+        );
+        assert.deepEqual(yield* lines, [true]);
+        yield* act("rhea", [
+          { do: "move", id: invoice, by: "issue", with: { issued: "2026-12-01" } },
+        ]);
+        assert.deepEqual(yield* lines, [false]);
+
+        const home = yield* page("rhea", "invoices");
+        assert.strictEqual(home.space.icon, "document");
+        const steps = home.space.kinds.find((one) => one.kind === "quotes")!.stages;
+        assert.deepEqual(
+          steps.filter((one) => one.done).map((one) => one.id),
+          ["accepted", "void"],
+        );
+        const figures = home.blocks.flatMap((one) => (one._tag === "figures" ? one.items : []));
+        assert.deepEqual(
+          figures.filter((one) => one.late).map((one) => one.name),
+          ["overdue"],
+        );
+        // Accepting a quote or ending a subscription takes more thought than one tap on a row.
+        const lists = home.blocks.filter((one) => one._tag === "list");
+        assert.isTrue(lists.every((one) => one._tag === "list" && one.facts?.tick === undefined));
+      }).pipe(Effect.provide(layer)),
+  );
+  it.effect("a total says when some of it is hidden, and is left out when all of it is", () =>
+    Effect.gen(function* () {
+      const { client } = yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      for (const [space, role] of [
+        ["clients", "sales"],
+        ["deals", "sales"],
+      ] as const)
+        yield* store.setRoles(orgId, { space, person: "nita", roles: [role], by: "rhea" });
+      const openValue = (name: string) =>
+        Effect.map(page(name, "deals"), (view) => {
+          const one = view.blocks
+            .flatMap((block) => (block._tag === "figures" ? block.items : []))
+            .find((figure) => figure.name === "open_value");
+          return one && [one.value, one.partly];
+        });
+      const inr = (minor: number) => ({
+        _tag: "money" as const,
+        amounts: [{ minor, currency: "INR" }],
+      });
+      assert.isUndefined(yield* openValue("nita"));
+      const added = yield* act("nita", [
+        { do: "add", kind: "deals", as: "deal", with: { name: "Website", client, value: 50_000 } },
+      ]);
+      assert.isString(idOf(added, "deal"));
+      assert.deepEqual(yield* openValue("nita"), [inr(50_000), true]);
+      assert.deepEqual(yield* openValue("rhea"), [inr(12_395_678), undefined]);
+    }).pipe(Effect.provide(layer)),
+  );
+  it.effect("saves a client, project and task together, or nothing", () =>
+    Effect.gen(function* () {
+      const { client } = yield* seed;
+      const together = [
+        { do: "add", kind: "clients", as: "c", with: { name: "Orbit" } },
+        { do: "add", kind: "projects", as: "p", with: { name: "Site", client: "$c" } },
+        { do: "add", kind: "tasks", as: "t", with: { what: "Draw it", project: "$p" } },
+      ] as const satisfies ReadonlyArray<AvalonEngineCommand>;
+      const made = yield* act("rhea", together, "once");
+      assert.deepEqual(yield* act("rhea", together, "once"), made);
+      const orbit = yield* page("rhea", "clients", idOf(made, "c"));
+      assert.include(JSON.stringify(orbit.blocks), "Draw it");
+
+      const before = yield* page("rhea", "clients");
+      const refused = yield* act("rhea", [
+        { do: "add", kind: "clients", as: "c", with: { name: "Tidewell" } },
+        { do: "move", id: client, by: "close" },
+      ]);
+      assert.include(refused, { _tag: "refused", step: 1 });
+      assert.deepEqual(yield* page("rhea", "clients"), before);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("refuses an amount given in a currency the record doesn't keep", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const amount = (currency: string) => ({ minor: 50_000, currency });
+      const made = yield* act("rhea", [
+        {
+          do: "add",
+          kind: "invoices",
+          as: "invoice",
+          with: { what: "Invented audit", currency: "USD", typed_total: amount("USD") },
+        },
+      ]);
+      const invoice = idOf(made, "invoice");
+      yield* act("rhea", [{ do: "move", id: invoice, by: "issue", with: { issued: TODAY } }]);
+      const pay = (currency: string) =>
+        act("rhea", [
+          {
+            do: "add",
+            kind: "payments",
+            as: "payment",
+            with: { invoice, how: "money received", amount: amount(currency), paid_on: TODAY },
+          },
+        ]);
+      assert.include(yield* pay("INR"), {
+        _tag: "refused",
+        say: "This is kept in USD.",
+        field: "amount",
+      });
+      yield* pay("USD");
+      const shown = (yield* page("rhea", "invoices", invoice)).blocks.flatMap((block) =>
+        block._tag === "list" && block.kind === "payments"
+          ? block.rows.map((row) => row.cells.amount)
+          : [],
+      );
+      assert.deepEqual(shown, [{ _tag: "money", amounts: [amount("USD")] }]);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("keeps a page of 40 rows inside its wire budget", () =>
+    Effect.gen(function* () {
+      const { app } = yield* seed;
+      yield* act(
+        "rhea",
+        Array.from({ length: 45 }, (_, at) => ({
+          do: "add" as const,
+          kind: "tasks",
+          with: { what: `Invented task ${at}`, owner: "rhea", project: app, due: "2027-01-10" },
+        })),
+      );
+      const view = yield* page("rhea", "tasks");
+      const [list] = view.blocks.filter((block) => block._tag === "list");
+      assert.lengthOf(list?._tag === "list" ? list.rows : [], 40);
+      const measured = {
+        "engine.home.bytes": wireBytes(AvalonEnginePageView, view),
+        "engine.home.list.bytes": wireBytes(AvalonEngineListBlock, list),
+        "engine.record.bytes": wireBytes(
+          AvalonEnginePageView,
+          yield* page("rhea", "projects", app),
+        ),
+      };
+      for (const [key, bytes] of Object.entries(measured))
+        assert.isAtMost(bytes, budget[key as keyof typeof measured], JSON.stringify(measured));
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("asked for one tab at a time, reads that one and counts the others", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      for (const name of ["rhea", "dev", "nita"])
+        for (const space of ["tasks", "projects"]) {
+          const whole = yield* page(name, space);
+          const one = yield* engine.page(as(name), { orgId, space, oneTab: true });
+          const lists = (view: AvalonEnginePageView) =>
+            view.blocks.flatMap((block) => (block._tag === "list" ? [block] : []));
+          assert.deepStrictEqual(
+            lists(one).map((list) => [list.id, list.count]),
+            lists(whole).map((list) => [list.id, list.count]),
+          );
+          const places = Map.groupBy(lists(one), (list) => list.insteadOf ?? list.id);
+          for (const tabs of places.values()) {
+            const filled = tabs.filter((list) => list.count > 0);
+            const [open] = filled.filter((list) => list.later === undefined);
+            assert.deepStrictEqual(
+              open?.rows,
+              open && lists(whole).find((list) => list.id === open.id)!.rows,
+            );
+            assert.strictEqual(
+              filled.filter((list) => list.later).length,
+              Math.max(0, filled.length - 1),
+            );
+          }
+        }
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("pauses a Space for everyone and says so only to those who can open it", () =>
+    Effect.gen(function* () {
+      const { api } = yield* seed;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const pause = { orgId, space: "tasks", paused: true };
+      assert.strictEqual(
+        (yield* Effect.flip(engine.pause(as("dev"), pause))).reason,
+        "not_allowed",
+      );
+      assert.isTrue((yield* engine.pause(as("rhea"), pause)).paused);
+      assert.include(yield* act("dev", [{ do: "move", id: api, by: "finish" }]), {
+        _tag: "refused",
+        step: 0,
+      });
+      assert.deepEqual((yield* page("dev", "tasks", api)).about?.can, []);
+      yield* engine.pause(as("rhea"), { ...pause, paused: false });
+      yield* act("dev", [{ do: "move", id: api, by: "finish" }]);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("offers what the record a form opens on says, and keeps nothing nobody chose", () =>
+    Effect.gen(function* () {
+      const { client } = yield* seed;
+      const typed_total = { minor: 100_000, currency: "INR" };
+      const made = yield* act("rhea", [
+        { do: "add", kind: "invoices", as: "bill", with: { what: "Site", client, typed_total } },
+        { do: "move", id: "$bill", by: "issue", with: { issued: TODAY } },
+      ]);
+      const bill = idOf(made, "bill");
+      const { about } = yield* page("rhea", "invoices", bill);
+      const pay = about?.can.find((one) => one.kind === "payments");
+      const offered = (name: string) => pay?.asks.find((one) => one.name === name)?.start;
+      assert.deepEqual(offered("amount"), { _tag: "money", amounts: [typed_total] });
+      assert.strictEqual(offered("paid_on"), TODAY);
+      assert.isUndefined(about?.can.find((one) => one.id === "add" && one.kind === "lines"));
+      const blank = yield* act("rhea", [
+        {
+          do: "add",
+          kind: "payments",
+          with: { invoice: bill, how: "money received", paid_on: TODAY },
+        },
+      ]);
+      assert.notStrictEqual(blank._tag, "done");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "omits moves already ruled out by visible fields while keeping them where they fit",
+    () =>
+      Effect.gen(function* () {
+        const { api } = yield* seed;
+        const made = yield* act("rhea", [
+          {
+            do: "add",
+            kind: "tasks",
+            as: "promise",
+            with: { what: "Send wireframes", owner: "rhea", type: "promise" },
+          },
+        ]);
+        const promise = idOf(made, "promise");
+        const plain = yield* page("rhea", "tasks", api);
+        const promised = yield* page("rhea", "tasks", promise);
+        assert.notInclude(plain.about?.row.can ?? [], "made_by_mistake");
+        assert.include(promised.about?.row.can ?? [], "made_by_mistake");
+        const finish = plain.about?.can.find((one) => one.id === "finish");
+        assert.deepEqual(finish?.backSteps?.doing, ["reopen", "start"]);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "draws a cross-Space overview page with each viewer's own rights and zero trace of unseen Spaces",
+    () =>
+      Effect.gen(function* () {
+        const { client, app } = yield* seed;
+        const engine = yield* SpaceEngine.SpaceEngine;
+        const store = yield* SpaceRecords.SpaceRecords;
+
+        // Seed Bank, Invoices and Spending records (plus a private invoice dev/nita can never see).
+        const created = yield* act("rhea", [
+          {
+            do: "add",
+            kind: "accounts",
+            as: "acc",
+            with: {
+              name: "HIDDEN Main bank",
+              bank: "HDFC",
+              opening: { minor: 5_000_000, currency: "INR" },
+              opened_on: "2026-12-01",
+            },
+          },
+          {
+            do: "add",
+            kind: "invoices",
+            as: "open_inv",
+            with: {
+              what: "Booking sprint",
+              client,
+              project: app,
+              due: "2026-12-30",
+              typed_total: { minor: 100_000, currency: "INR" },
+            },
+          },
+          {
+            do: "add",
+            kind: "invoices",
+            as: "priv_inv",
+            with: {
+              what: "HIDDEN private invoice",
+              client,
+              project: app,
+              private: "yes",
+              due: "2026-12-30",
+              typed_total: { minor: 777_700, currency: "INR" },
+            },
+          },
+          {
+            do: "add",
+            kind: "expenses",
+            as: "bill",
+            with: {
+              what: "HIDDEN cloud bill",
+              amount: { minor: 25_000, currency: "INR" },
+              due: "2026-12-28",
+            },
+          },
+          {
+            do: "add",
+            kind: "subscriptions",
+            as: "sub",
+            with: {
+              what: "HIDDEN Figma plan",
+              amount: { minor: 4_500, currency: "INR" },
+              cycle: "monthly",
+              renews: "2027-01-05",
+            },
+          },
+        ]);
+        const openInv = idOf(created, "open_inv");
+        const privInv = idOf(created, "priv_inv");
+        const issued = yield* act("rhea", [
+          { do: "move", id: openInv, by: "issue", with: { issued: "2026-12-10" } },
+          { do: "move", id: privInv, by: "issue", with: { issued: "2026-12-10" } },
+        ]);
+        assert.strictEqual(issued._tag, "done");
+
+        // Owner sees Bank, Invoices and Spending together, each block naming its source Space.
+        const ownerOverview = yield* page("rhea", "overview");
+        assert.strictEqual(ownerOverview.space.space, "overview");
+        assert.strictEqual(ownerOverview.space.name, "Money");
+        const figBlock = ownerOverview.blocks.find((block) => block._tag === "figures");
+        assert.isDefined(figBlock);
+        const figureFroms =
+          figBlock?._tag === "figures"
+            ? figBlock.items.map((one) => `${one.from}:${one.label}`)
+            : [];
+        assert.includeMembers(figureFroms, [
+          "Bank:In the bank",
+          "Invoices:Owed",
+          "Spending:To pay",
+        ]);
+        const listFroms = ownerOverview.blocks.flatMap((block) =>
+          block._tag === "list" ? [`${block.from}:${block.id}`] : [],
+        );
+        assert.includeMembers(listFroms, [
+          "Invoices:home.owed",
+          "Invoices:home.coming_in",
+          "Spending:home.to_pay",
+          "Spending:home.going_out",
+          "Spending:home.renewing",
+          "Bank:home.accounts",
+        ]);
+        const barsBlock = ownerOverview.blocks.find((block) => block._tag === "bars");
+        assert.strictEqual(barsBlock?._tag, "bars");
+        if (barsBlock?._tag === "bars")
+          assert.sameMembers(
+            barsBlock.series.map((one) => one.from),
+            ["Invoices", "Spending"],
+          );
+        // Opening a record from overview uses its home Space's record screen.
+        const openedInv = yield* page("rhea", "overview", openInv);
+        assert.strictEqual(openedInv.space.space, "invoices");
+        assert.strictEqual(openedInv.about?.row.id, openInv);
+
+        // Next 30 days screen draws coming in, going out and renewing together.
+        const next30 = yield* engine.page(as("rhea"), {
+          orgId,
+          space: "overview",
+          screen: "next_30_days",
+        });
+        yield* sendPage(next30);
+        assert.includeMembers(
+          next30.blocks.flatMap((block) => (block._tag === "list" ? [block.id] : [])),
+          ["next_30_days.coming_in", "next_30_days.going_out", "next_30_days.renewing"],
+        );
+
+        // Nita has no roles in Bank, Invoices or Spending: overview leaves zero trace.
+        const nitaSpaces = yield* engine.spaces(as("nita"), orgId);
+        assert.notInclude(
+          nitaSpaces.spaces.map((one) => one.space),
+          "overview",
+        );
+        assert.strictEqual(
+          (yield* Effect.flip(page("nita", "overview"))).message,
+          "You can't open this.",
+        );
+
+        // Dev gets project_lead on Invoices ONLY: sees his project's non-private invoice, zero trace of Bank/Spending/private.
+        yield* store.setRoles(orgId, {
+          space: "invoices",
+          person: "dev",
+          roles: ["project_lead"],
+          by: "rhea",
+        });
+        const devSpaces = yield* engine.spaces(as("dev"), orgId);
+        // One part is all he can open, so the place is that one tab, under the holder's name.
+        const places = (cards: typeof devSpaces.spaces) =>
+          cards.flatMap((one) =>
+            one.space === "overview" || one.inside !== undefined
+              ? [`${one.inside?.name ?? "-"}:${one.space}`]
+              : [],
+          );
+        assert.deepEqual(places(devSpaces.spaces), ["Money:invoices"]);
+        const ownerSpaces = (yield* engine.spaces(as("rhea"), orgId)).spaces;
+        assert.deepEqual(places(ownerSpaces), [
+          "-:overview",
+          "Money:invoices",
+          "Money:spending",
+          "Money:bank",
+        ]);
+        // Each has its own icon, and someone who can open one part still sees the holder's.
+        assert.deepEqual(
+          [
+            ownerSpaces.find((one) => one.space === "overview"),
+            devSpaces.spaces.find((one) => one.space === "invoices"),
+          ].map((one) => [one?.icon, one?.inside?.icon]),
+          [
+            ["money", undefined],
+            ["document", "money"],
+          ],
+        );
+        // Paused, it holds nothing: he keeps his one row, and gains none for the paused holder.
+        yield* engine.pause(as("rhea"), { orgId, space: "overview", paused: true });
+        const whilePaused = (yield* engine.spaces(as("dev"), orgId)).spaces;
+        assert.deepEqual(places(whilePaused), []);
+        assert.include(
+          whilePaused.map((one) => one.space),
+          "invoices",
+        );
+        yield* engine.pause(as("rhea"), { orgId, space: "overview", paused: false });
+        // The holder keeps `kinds: []` in the list so record links still route to home Spaces.
+        assert.deepEqual(ownerSpaces.find((one) => one.space === "overview")?.kinds, []);
+        const devOverview = yield* page("dev", "overview");
+        const devText = JSON.stringify(devOverview);
+        for (const forbidden of ["Bank", "Spending", "HIDDEN", "777700", "25000", "4500", privInv])
+          assert.notInclude(devText, forbidden);
+        assert.include(devText, "Booking sprint");
+        const devFigs = devOverview.blocks.find((block) => block._tag === "figures");
+        const devOwed =
+          devFigs?._tag === "figures"
+            ? devFigs.items.find((one) => one.name === "invoices.owed")?.value
+            : undefined;
+        assert.deepEqual(devOwed, {
+          _tag: "money",
+          amounts: [{ minor: 100_000, currency: "INR" }],
+        });
+        const devLists = devOverview.blocks.flatMap((block) =>
+          block._tag === "list" ? [block.id] : [],
+        );
+        assert.sameMembers(devLists, ["home.owed", "home.coming_in", "home.recent_in"]);
+        assert.strictEqual(
+          (yield* Effect.flip(
+            engine.list(as("dev"), {
+              orgId,
+              space: "overview",
+              screen: "home",
+              block: "home.accounts",
+            }),
+          )).message,
+          "You can't open this.",
+        );
+      }).pipe(Effect.provide(layer)),
+  );
+});
+
+it.effect(
+  "says the disk is full in plain words, keeps nothing half saved, and saves once there is room",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const owner = { id: "rhea", owner: true, roles: [] };
+      const many = Array.from({ length: 40 }, (_, at): AvalonEngineCommand => ({
+        do: "add",
+        kind: "clients",
+        with: { name: `Invented client ${at} ${"x".repeat(150)}` },
+      }));
+      const clients = Effect.map(
+        store.list(orgId, owner, { kind: "clients" }),
+        (all) => all?.count,
+      );
+      const [pages] = yield* sql<{ n: number }>`SELECT page_count AS n FROM pragma_page_count`;
+      yield* sql.unsafe(`PRAGMA max_page_count = ${pages!.n}`);
+      const before = yield* clients;
+      const full = yield* Effect.flip(act("rhea", many, "when-full"));
+      assert.propertyVal(full, "reason", "limit");
+      assert.include(full.message, "out of disk space");
+      assert.strictEqual(yield* clients, before);
+      yield* sql.unsafe("PRAGMA max_page_count = 1000000");
+      yield* act("rhea", many, "when-full");
+      yield* act("rhea", many, "when-full");
+      assert.strictEqual(yield* clients, before! + many.length);
+    }).pipe(Effect.provide(STORES.database)),
+);
+
+it.effect("says who got to a record first, only to someone who may know it", () =>
+  Effect.gen(function* () {
+    const store = yield* SpaceRecords.SpaceRecords;
+    const problems = (show: string) => `space: desk
+name: Desk
+kinds:
+  problems:
+    title: what
+    fields:
+      what: { type: text, need: true }
+      with: { type: person, words: Looked after by }
+    stages: { new: {}, taken: { words: Being worked on } }
+    moves:
+      take: { from: [new], to: taken, sets: { with: me } }
+roles:
+  helper: { problems: { see: all, show: [${show}], do: [take, edit] } }
+`;
+    const publish = Effect.fnUntraced(function* (show: string, version: number) {
+      const { definition, sources: live } = yield* store.company(orgId);
+      const desk = { space: "desk", version, body: problems(show) };
+      const others = live.filter((one) => one.space !== "desk");
+      const done = yield* store.publish(orgId, {
+        sources: [...others, desk],
+        over: definition,
+        checkId: "desk",
+        by: "rhea",
+      });
+      assert.isTrue(done.ok, JSON.stringify(done));
+    });
+    yield* seed;
+    yield* publish("what, stage, with", 1);
+    for (const person of ["dev", "nita"])
+      yield* store.setRoles(orgId, { space: "desk", person, roles: ["helper"], by: "rhea" });
+    const id = idOf(
+      yield* act("rhea", [{ do: "add", kind: "problems", as: "p", with: { what: "No sound" } }]),
+      "p",
+    );
+    const take = (rev?: number): AvalonEngineCommand => ({
+      do: "move",
+      id,
+      by: "take",
+      ...(rev === undefined ? {} : { rev }),
+    });
+    assert.strictEqual((yield* act("dev", [take(1)]))._tag, "done");
+    const second = yield* act("nita", [take()]);
+    // The hour is told in the company's zone, which is this computer's until one is set.
+    assert.match(
+      second._tag === "refused" ? second.say : "",
+      /^It is at “Being worked on” now: Dev moved it there at \d+:\d\d [ap]m\. Looked after by: Dev\.$/u,
+    );
+    assert.propertyVal(
+      yield* act("nita", [take(1)]),
+      "say",
+      "Dev changed this since you opened it. It is at “Being worked on” now. Looked after by: Dev.",
+    );
+    assert.include(JSON.stringify(yield* act("dev", [take()])), "now: you moved it there");
+    // Shown neither the step nor whom it is with, Nita hears no more than before.
+    yield* publish("what", 2);
+    for (const rev of [undefined, 1])
+      assert.notMatch(JSON.stringify(yield* act("nita", [take(rev)])), /Dev|worked/);
+    yield* publish("what, stage, with", 3);
+    // Two people's edits of one record: different fields both stand, the same one is shown first.
+    const edit = (person: string, rev: number, fields: Record<string, string>) =>
+      act(person, [{ do: "edit", id, rev, with: fields }]);
+    const { rev } = (yield* store.record(orgId, { id: "rhea", owner: true, roles: [] }, id))!;
+    assert.strictEqual((yield* edit("rhea", rev, { what: "No picture" }))._tag, "done");
+    assert.strictEqual((yield* edit("dev", rev, { with: "nita" }))._tag, "done");
+    const beaten = yield* edit("dev", rev, { what: "No sound at all" });
+    const over = beaten._tag === "refused" ? beaten.over : undefined;
+    assert.deepEqual(over, { rev: rev + 2, by: "Rhea", cells: { what: "No picture" } });
+    assert.strictEqual((yield* edit("dev", over!.rev, { what: "No sound" }))._tag, "done");
+  }).pipe(Effect.provide(STORES.database)),
+);
+
+it.effect("names only who is in the company, and lets who left go back where they were", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    const task = (owner: string) =>
+      act("rhea", [{ do: "add", kind: "tasks", as: "t", with: { what: "Call them", owner } }]);
+    const give = (id: string, owner: string) => act("rhea", [{ do: "edit", id, with: { owner } }]);
+    const no = { _tag: "refused" as const, say: "This person isn't in the company." };
+    for (const who of ["rhea-ambermill", "gone"]) assert.deepInclude(yield* task(who), no);
+    const id = idOf(yield* task("nita"), "t");
+    const other = idOf(yield* task("dev"), "t");
+    yield* sql`UPDATE avalon_people SET removed_at = '2026-12-22' WHERE person_id = 'nita'`;
+    assert.deepInclude(yield* give(other, "nita"), no);
+    assert.strictEqual((yield* give(id, "dev"))._tag, "done");
+    assert.strictEqual((yield* give(id, "nita"))._tag, "done");
+    // What another field holds or held is never answered, whole or in part.
+    const store = yield* SpaceRecords.SpaceRecords;
+    yield* store.setRoles(orgId, { space: "tasks", person: "dev", roles: ["team"], by: "rhea" });
+    yield* act("rhea", [{ do: "edit", id: other, with: { promised_in: "Quietly 942" } }]);
+    for (const guess of ["Quietly 942", "Quietly", "nita"])
+      assert.deepInclude(
+        yield* act("dev", [{ do: "edit", id: other, with: { waiting_on: guess } }]),
+        no,
+      );
+  }).pipe(Effect.provide(STORES.database)),
+);
+
+it.effect(
+  "a row is late when its definition says so, not when the day it is asked by has passed",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const { definition } = yield* store.company(orgId);
+      const body = `space: desk
+name: Desk
+kinds:
+  asks:
+    title: what
+    fields:
+      what: { type: text, need: true }
+      who: { type: person, need: true, start: me }
+      by: { type: date, need: true }
+    stages: { open: {}, closed: {} }
+    moves: { close: { from: [open], to: closed } }
+    values: { overdue: { is: "if(by + 7 < today, 'yes', 'no')", late: true } }
+    done: "stage = 'closed'"
+    waits: { on: who, by: by, while: "stage = 'open'", say: Answer }
+figures: { asked: "count(asks)" }
+screens:
+  home:
+    now: { figures: [asked, asked by who] }
+`;
+      const published = yield* store.publish(orgId, {
+        sources: [...sources, { space: "desk", version: 1, body }],
+        over: definition,
+        checkId: "desk",
+        by: "rhea",
+      });
+      assert.isTrue(published.ok);
+      const ask = (as: string, by: string) => ({
+        do: "add" as const,
+        kind: "asks",
+        as,
+        with: { what: as, by },
+      });
+      const added = yield* act("rhea", [ask("lately", "2026-12-20"), ask("ages", "2026-11-01")]);
+      const late = yield* Effect.forEach(["lately", "ages"], (name) =>
+        Effect.map(page("rhea", "desk", idOf(added, name)), (one) => one.about?.row.late),
+      );
+      assert.deepEqual(late, [undefined, true]);
+      // A split stands as bars with people's names, though nobody asked for bars.
+      const { blocks } = yield* page("rhea", "desk");
+      const drawn = blocks.flatMap((one) => (one._tag === "bars" ? one.series : []));
+      assert.deepEqual(
+        drawn.flatMap((one) => (one.parts ?? []).map(({ label, value }) => [label, value])),
+        [["Rhea", 2]],
+      );
+      assert.isTrue(blocks.some((one) => one._tag === "figures" && one.items.length === 1));
+    }).pipe(Effect.provide(STORES.database)),
+);
+
+it.effect("shows how much is left only of what other records use up", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const { definition } = yield* store.company(orgId);
+    const body = `space: dues
+name: Dues
+kinds:
+  dues:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      full: { type: money, need: true }
+      discount: { type: money, need: true, start: "0" }
+    values: { net: "full - discount", paid: "sum(bits.amount)", still: "full - paid" }
+    rules:
+      fits: { say: "Too much off.", is: "discount <= full" }
+      over: { say: "Too much paid.", is: "paid <= full" }
+  bits:
+    title: due
+    fields:
+      due: { type: link, to: dues, need: true }
+      amount: { type: money, need: true }
+`;
+    const published = yield* store.publish(orgId, {
+      sources: [...sources, { space: "dues", version: 1, body }],
+      over: definition,
+      checkId: "dues",
+      by: "rhea",
+    });
+    assert.isTrue(published.ok);
+    const added = yield* act("rhea", [
+      { do: "add", kind: "dues", as: "one", with: { name: "December", full: 300000 } },
+    ]);
+    const about = (yield* page("rhea", "dues", idOf(added, "one"))).about;
+    assert.deepEqual(about?.facts?.level, { left: "still", of: "full" });
+  }).pipe(Effect.provide(STORES.database)),
+);
+it.effect(
+  "a list can be added to, and a record's page never holds the list of its kind's name",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const { definition } = yield* store.company(orgId);
+      const body = `space: school
+name: School
+kinds:
+  pupils: { title: name, fields: { name: { type: text, need: true }, phone: { type: text } } }
+screens:
+  home: { all: { list: pupils } }
+  pupils: { all: { list: pupils } }
+`;
+      const published = yield* store.publish(orgId, {
+        sources: [...sources, { space: "school", version: 1, body }],
+        over: definition,
+        checkId: "school",
+        by: "rhea",
+      });
+      assert.isTrue(published.ok);
+      const saved = yield* act("rhea", [
+        { do: "add", kind: "pupils", as: "one", with: { name: "Ana", phone: "12" } },
+      ]);
+      // Nobody wrote a button for adding one, so its list has it.
+      const home = yield* page("rhea", "school");
+      assert.isTrue(
+        home.blocks.some((one) => one._tag === "list" && one.can.some(({ id }) => id === "add")),
+      );
+      const drawn = yield* page("rhea", "school", idOf(saved, "one"));
+      assert.deepEqual(
+        drawn.blocks.map((block) => block._tag),
+        ["record"],
+      );
+    }).pipe(Effect.provide(STORES.database)),
+);
+
+it.effect.each(["memory", "database"] as const)(
+  "offers no change to what a month closed, and links to the cheapest, in the %s store",
+  (kept) =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const publish = Effect.fnUntraced(function* (space: string, body: string) {
+        const { definition, sources: live } = yield* store.company(orgId);
+        const sources = [...live, { space, version: 1, body }];
+        const ask = { sources, over: definition, checkId: space, by: "rhea" };
+        const done = yield* store.publish(orgId, ask);
+        assert.isTrue(done.ok, JSON.stringify(done));
+      });
+      yield* publish("studio", STUDIO);
+      const month = { name: "November", starts: "2026-11-01", ends: "2026-11-30" };
+      const hour = { what: "Logo", who: "$ana", day: "2026-11-30", spent: 1 };
+      const saved = yield* act("rhea", [
+        { do: "add", kind: "people", as: "ana", with: { name: "Ana", rate: 1000 } },
+        { do: "add", kind: "months", as: "nov", with: month },
+        { do: "add", kind: "hours", as: "old", with: hour },
+        { do: "add", kind: "hours", as: "new", with: { ...hour, day: "2026-12-01" } },
+      ]);
+      const offered = Effect.fnUntraced(function* () {
+        const { about, blocks } = yield* page("rhea", "studio", idOf(saved, "old"));
+        const list = (yield* page("rhea", "studio")).blocks.find(
+          (block) => block._tag === "list" && block.kind === "hours",
+        );
+        assert.isDefined(list, JSON.stringify(blocks));
+        const rows = list?._tag === "list" ? list.rows : [];
+        const can = (name: string) => rows.find((row) => row.id === idOf(saved, name))?.can;
+        return { page: about?.can.map((one) => one.id), old: can("old"), new: can("new") };
+      });
+      const before = yield* offered();
+      assert.sameMembers([...before.old!], ["edit", "bill"]);
+      assert.includeMembers([...before.page!], ["edit", "bill", "reverse"]);
+      yield* act("rhea", [{ do: "move", id: idOf(saved, "nov"), by: "close" }]);
+      const closed = yield* offered();
+      assert.deepEqual([closed.old, closed.page], [["bill"], ["bill"]]);
+      assert.deepEqual(closed.new, before.new);
+
+      // Each kind is one Space's: the studio has months, and Invoices has quotes.
+      yield* publish(
+        "factory",
+        FACTORY.replaceAll("months", "periods").replaceAll("quotes", "prices"),
+      );
+      const bought = yield* act("rhea", [
+        { do: "add", kind: "suppliers", as: "ace", with: { name: "Ace" } },
+        { do: "add", kind: "suppliers", as: "bolt", with: { name: "Bolt" } },
+        { do: "add", kind: "items", as: "nail", with: { name: "Nail" } },
+        { do: "add", kind: "prices", with: { item: "$nail", supplier: "$ace", price: 12 } },
+        { do: "add", kind: "prices", with: { item: "$nail", supplier: "$bolt", price: 10 } },
+      ]);
+      const items = (yield* page("rhea", "factory")).blocks.find(
+        (block) => block._tag === "list" && block.kind === "items",
+      );
+      assert.include(JSON.stringify(items), `"id":"${idOf(bought, "bolt")}"`);
+      assert.notInclude(JSON.stringify(items), idOf(bought, "ace"));
+    }).pipe(Effect.provide(STORES[kept])),
+);
+
+it.effect("counts working days by the company's own days off and holidays, as they are now", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const { definition } = yield* store.company(orgId);
+    const body = `space: leave
+name: Leave
+kinds:
+  requests:
+    title: why
+    fields:
+      why: { type: text }
+      first_day: { type: date, need: true }
+      last_day: { type: date, need: true }
+      days_off: { type: number, places: 1, need: true, start: "workdays(first_day, last_day)" }
+    values: { worked: "workdays(first_day, last_day)", back: "add_workdays(last_day, 1)" }
+`;
+    const published = yield* store.publish(orgId, {
+      sources: [...sources, { space: "leave", version: 1, body }],
+      over: definition,
+      checkId: "leave",
+      by: "rhea",
+    });
+    assert.isTrue(published.ok);
+    const company = (patch: Parameters<typeof setProfile>[2]) =>
+      setProfile(orgId, { _tag: "person", personId: "rhea" }, patch, undefined);
+    const owner = { id: "rhea", owner: true, roles: [] };
+    const ask = Effect.fnUntraced(function* () {
+      const saved = yield* act("rhea", [
+        {
+          do: "add",
+          kind: "requests",
+          as: "one",
+          with: { first_day: "2026-12-25", last_day: "2026-12-28" },
+        },
+      ]);
+      const id = idOf(saved, "one");
+      return Effect.map(store.record(orgId, owner, id), (row) => {
+        const { days_off, worked, back } = row!.cells;
+        return [days_off, worked, back];
+      });
+    });
+    const first = yield* ask();
+    assert.deepEqual(yield* first, [2, 2, "2026-12-29"]);
+    // What was saved stays; what is worked out moves with the company's list.
+    yield* company({ holidays: [{ day: "2026-12-25", name: "Christmas" }] });
+    assert.deepEqual(yield* first, [2, 1, "2026-12-29"]);
+    assert.deepEqual(yield* yield* ask(), [1, 1, "2026-12-29"]);
+    // A country brings its own week, until an owner sets one; the next country brings its own again.
+    yield* company({ country: "SA" });
+    assert.deepEqual(yield* first, [2, 2, "2026-12-29"]);
+    const own = yield* company({ daysOff: [0, 1] });
+    assert.deepEqual(own.daysOff, [0, 1]);
+    assert.deepEqual(yield* first, [2, 1, "2026-12-29"]);
+    assert.deepEqual((yield* company({ country: "GB" })).daysOff, [0, 6]);
+  }).pipe(Effect.provide(STORES.database)),
+);
+
+it.effect(
+  "a step that also adds a record is offered to who may add it, and asks first only where it can't be undone",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const { definition } = yield* store.company(orgId);
+      const body = `space: school
+name: School
+kinds:
+  groups:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      phone: { type: text, as: phone }
+    stages: { on: {}, resting: {}, over: {} }
+    moves:
+      take_names: { from: [on], to: on, makes: { kind: days, link: group } }
+      rest: { from: [on], to: resting, makes: { kind: days, link: group } }
+      go_on: { from: [resting], to: on }
+      end: { from: [on], to: over, makes: { kind: days, link: group } }
+  days:
+    title: day
+    fields:
+      group: { type: link, to: groups, need: true }
+      day: { type: date, need: true, start: today }
+    values: { phone: "group.phone" }
+roles:
+  teacher:
+    groups: { see: all, do: [take_names, rest, go_on, end] }
+    days: { see: all, do: [add] }
+  helper:
+    groups: { see: all, do: [take_names, go_on] }
+    days: { see: all }
+  door:
+    groups: { see: all, show: [name], do: [take_names] }
+    days: { see: all, do: [add] }
+`;
+      const published = yield* store.publish(orgId, {
+        sources: [...sources, { space: "school", version: 1, body }],
+        over: definition,
+        checkId: "school",
+        by: "rhea",
+      });
+      assert.isTrue(published.ok);
+      yield* store.setRoles(orgId, {
+        space: "school",
+        person: "dev",
+        roles: ["teacher"],
+        by: "rhea",
+      });
+      yield* store.setRoles(orgId, {
+        space: "school",
+        person: "nita",
+        roles: ["helper"],
+        by: "rhea",
+      });
+      const added = yield* act("rhea", [
+        { do: "add", kind: "groups", as: "one", with: { name: "Physics" } },
+      ]);
+      const id = idOf(added, "one");
+      const can = (yield* page("dev", "school", id)).about!.can;
+      const step = (name: string) => can.find((one) => one.id === name);
+      assert.deepInclude(step("take_names"), { makes: "days", confirm: false });
+      assert.deepInclude(step("rest"), { makes: "days", confirm: false, back: { on: "go_on" } });
+      assert.strictEqual(step("end")?.confirm, true);
+      const helps = (yield* page("nita", "school", id)).about!.can.map((one) => one.id);
+      assert.deepEqual(helps, []);
+      // Her card doesn't show the stage, so the page can't rule her step out.
+      yield* store.setRoles(orgId, {
+        space: "school",
+        person: "nita",
+        roles: ["door"],
+        by: "rhea",
+      });
+      const blind = (yield* page("nita", "school", id)).about!;
+      assert.deepEqual([blind.stage, blind.row.can], [undefined, ["take_names"]]);
+      const taken = yield* act("dev", [{ do: "move", id, by: "take_names" }]);
+      const made =
+        taken._tag === "done" ? taken.wrote.find((one) => one.kind === "days") : undefined;
+      const record = (yield* page("dev", "school", made!.id)).blocks.find(
+        (one) => one._tag === "record",
+      );
+      const phone = record?._tag === "record" && record.columns.find((one) => one.name === "phone");
+      assert.deepInclude(phone, { worked: true, type: { _tag: "text", as: "phone" } });
+      const undone = yield* act("dev", [{ do: "reverse", id: made!.id }]);
+      assert.strictEqual(undone._tag, "done");
+    }).pipe(Effect.provide(STORES.database)),
+);
+
+it.effect("saves no amount before a new company's country is chosen, and everything else", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const at = `${TODAY}T00:00:00.000Z`;
+    yield* sql`INSERT INTO avalon_orgs VALUES (${orgId}, 'Invented Ambermill', ${at})`;
+    yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${at}, 'owner')`;
+    yield* sql`INSERT INTO avalon_company_profile (org_id, profile_json, rev, updated_at,
+        updated_by_kind, updated_by_id)
+      VALUES (${orgId}, ${yield* newCompanyProfileJson}, 1, 0, 'person', 'rhea')`;
+    yield* store.publish(orgId, { sources, over: 0, checkId: "check", by: "rhea" });
+    const invoice = (typed?: { readonly minor: number; readonly currency: string }) =>
+      act("rhea", [
+        {
+          do: "add",
+          kind: "invoices",
+          with: { what: "Rebrand", ...(typed ? { typed_total: typed } : {}) },
+        },
+      ]);
+    const fee = { minor: 500_000, currency: "INR" };
+    assert.include((yield* Effect.flip(invoice(fee))).message, "country isn't chosen yet");
+    assert.strictEqual((yield* invoice())._tag, "done");
+    const by = { _tag: "person", personId: AvalonPersonId.make("rhea") } as const;
+    yield* setProfile(orgId, by, { country: "IN" }, undefined);
+    assert.strictEqual((yield* invoice(fee))._tag, "done");
+  }).pipe(Effect.provide(STORES.database)),
+);

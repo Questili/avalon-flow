@@ -4,6 +4,8 @@ import {
   AvalonAgentId,
   AvalonChatId,
   AvalonEvent,
+  AvalonOrgId,
+  AvalonPersonId,
   AvalonMessageId,
   AvalonRoutineCard,
   AvalonWidgetId,
@@ -34,6 +36,7 @@ import {
   type AvalonDeferralGithubReaderShape,
   type GithubLinkState,
 } from "../triggers/deferralGithub.ts";
+import { addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
 import { deferralWidgetId } from "../triggers/deferrals.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import * as Queue from "./AvalonEventQueue.ts";
@@ -322,7 +325,7 @@ const deferralCard: Setup = Effect.gen(function* () {
 
 const checkInLinks = [
   "https://github.com/tidewater/app/pull/41",
-  "W-12",
+  "tasks:1",
   "https://github.com/tidewater/app/issues/44",
 ];
 const accountsCommitment: [string, string] = [
@@ -353,12 +356,9 @@ const seedCheckIn = Effect.gen(function* () {
       'oauth', 'closed', 'active', 'rhea@tidewater.example', 0, 0, 'owner'),
       (${orgId}, 'zoya', 'google', 'Zoya mail', 'builtin', 'gmail.googleapis.com',
       'oauth', 'closed', 'active', 'zoya@tidewater.example', 0, 0, 'zoya')`;
-  yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-    VALUES (${orgId}, 'work', 'Work', 'W', 1, 0)`;
-  yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state,
-      owner_kind, owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at)
-    VALUES (${orgId}, 'r-W-12', 'work', 'W-12', 'Invented site copy', 'done',
-      'person', 'owner', 'person', 'owner', 'o-W-12', 0, 0)`;
+  const by = AvalonPersonId.make("owner");
+  const task = yield* addTask(orgId, by, { title: "Invented site copy" });
+  yield* writeAs(orgId, by, [{ do: "move", id: task, by: "finish" }]);
 });
 
 const readMorning = Effect.fn("test.readMorning")(function* (wakeupId?: string) {
@@ -383,7 +383,8 @@ it.effect("morning keeps the four-day-old commitment beside the live company mai
         Effect.provideService(Statement.CurrentTransformer, transformer),
         Effect.provideService(Statement.SpanPropagationEnabled, true),
       );
-      assert.lengthOf(statements, 23);
+      // A fixed cost, whatever the records: one load of the company's Spaces is 11 of these.
+      assert.lengthOf(statements, 41);
       assert.include(facts.dueToday[0], {
         title: "Rhea to sign in to the Accounts mailbox",
         written: "Thu 5 Nov, 4 days ago",
@@ -456,7 +457,7 @@ it.effect("morning shows the live state from a secondary link to Work", () =>
     Effect.gen(function* () {
       yield* seedCheckIn;
       const facts = yield* readMorning();
-      assert.include(facts.now?.lines ?? [], "W-12 Invented site copy: done");
+      assert.include(facts.now?.lines ?? [], "tasks:1 Invented site copy: Done");
     }),
   ),
 );
@@ -479,9 +480,11 @@ it.effect("a teammate lead does not receive live state for a private record or a
     Effect.gen(function* () {
       yield* seedCheckIn;
       const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE avalon_records SET sensitive = 1 WHERE org_id = ${orgId} AND key = 'W-12'`;
+      yield* writeAs(orgId, AvalonPersonId.make("owner"), [
+        { do: "edit", id: "tasks:1", with: { private: "yes" } },
+      ]);
       const owner = yield* readMorning("rhea-checkin");
-      assert.include(owner.now.lines, "W-12 Invented site copy: done");
+      assert.include(owner.now.lines, "tasks:1 Invented site copy: Done");
       assert.isTrue(yield* turnSensitive(orgId, "rhea-checkin"));
       yield* sql`UPDATE avalon_agents SET owner_person_id = 'zoya' WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
       const teammate = yield* readMorning();
@@ -603,7 +606,9 @@ it.effect("a member's lead gets no live state and marks nothing sensitive", () =
     Effect.gen(function* () {
       yield* seedCheckIn;
       const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE avalon_records SET sensitive = 1 WHERE org_id = ${orgId} AND key = 'W-12'`;
+      yield* writeAs(orgId, AvalonPersonId.make("owner"), [
+        { do: "edit", id: "tasks:1", with: { private: "yes" } },
+      ]);
       yield* sql`UPDATE avalon_agents SET owner_person_id = 'zoya' WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
       const facts = yield* readMorning("zoya-checkin");
       assert.notProperty(facts, "now");
@@ -612,36 +617,41 @@ it.effect("a member's lead gets no live state and marks nothing sensitive", () =
   ),
 );
 
-it.effect("a Work key in another company or no longer there adds no line and marks nothing", () =>
-  withFixture(
-    [
+it.effect(
+  "a record of another company or one that isn't there adds no line and marks nothing",
+  () =>
+    withFixture(
       [
-        "commitments/com-keys.md",
-        memoryFile("com-keys", {
-          kind: "commitment",
-          title: "Check the other keys",
-          due: "2026-11-09T08:00Z",
-          recorded_at: "2026-11-08T00:30:00Z",
-          links: ["W-77", "W-99"],
-        }),
+        [
+          "commitments/com-keys.md",
+          memoryFile("com-keys", {
+            kind: "commitment",
+            title: "Check the other keys",
+            due: "2026-11-09T08:00Z",
+            recorded_at: "2026-11-08T00:30:00Z",
+            links: ["tasks:2", "tasks:99"],
+          }),
+        ],
       ],
-    ],
-    Effect.gen(function* () {
-      yield* seedCheckIn;
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO avalon_orgs VALUES ('other-org', 'Other', ${timestamp})`;
-      yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-        VALUES ('other-org', 'work', 'Work', 'W', 1, 0)`;
-      yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state,
-          owner_kind, owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at, sensitive)
-        VALUES ('other-org', 'r-W-77', 'work', 'W-77', 'Invented other secret', 'open',
-          'person', 'owner', 'person', 'owner', 'o-W-77', 0, 0, 1)`;
-      const facts = yield* readMorning("keys-checkin");
-      assert.notInclude(facts.now.lines.join("\n"), "W-77");
-      assert.notInclude(facts.now.lines.join("\n"), "W-99");
-      assert.isFalse(yield* turnSensitive(orgId, "keys-checkin"));
-    }),
-  ),
+      Effect.gen(function* () {
+        yield* seedCheckIn;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`INSERT INTO avalon_orgs VALUES ('other-org', 'Other', ${timestamp})`;
+        const other = AvalonOrgId.make("other-org");
+        const by = AvalonPersonId.make("other-owner");
+        yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES (${by}, ${other}, 'other', 'Other', ${timestamp}, 'owner')`;
+        yield* addTask(other, by, { title: "Invented other work" });
+        assert.strictEqual(
+          yield* addTask(other, by, { title: "Invented other secret", also: { private: "yes" } }),
+          "tasks:2",
+        );
+        const facts = yield* readMorning("keys-checkin");
+        assert.notInclude(facts.now.lines.join("\n"), "other secret");
+        assert.notInclude(facts.now.lines.join("\n"), "tasks:");
+        assert.isFalse(yield* turnSensitive(orgId, "keys-checkin"));
+      }),
+    ),
 );
 
 const agedItem = (id: string, recordedAt: string, due: string): [string, string] => [
@@ -709,7 +719,7 @@ it.effect("a GitHub read that never answers leaves the morning facts whole after
         "https://github.com/tidewater/app/pull/41: Avalon Flow couldn't check it now",
         "https://github.com/tidewater/app/issues/44: Avalon Flow couldn't check it now",
         "https://github.com/acme/app/pull/7: Avalon Flow couldn't check it now",
-        "W-12 Invented site copy: done",
+        "tasks:1 Invented site copy: Done",
       ]);
       assert.lengthOf(facts.dueToday, 1);
     }),
@@ -742,7 +752,7 @@ it.effect("a company with nothing linked reads GitHub only for its reviews and a
         statements.filter((statement) => statement.includes("avalon_connections")),
         1,
       );
-      assert.lengthOf(statements, 15);
+      assert.lengthOf(statements, 26);
     }),
     {
       linkReader: {
@@ -1011,24 +1021,23 @@ it.effect(
         yield* sql`INSERT INTO avalon_trigger_settings (org_id, time_zone, morning_brief, evening_summary,
           dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
         VALUES (${orgId}, 'Etc/GMT-9', '09:00', '18:00', '02:00', 0, 1, '09:00', '{}')`;
-        yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-        VALUES (${orgId}, 'work', 'work', 'W', 1, 0)`;
-        yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state,
-          owner_kind, owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at)
-        VALUES (${orgId}, 'r-W-6', 'work', 'W-6', 'Beta release to two pilot clinics', 'done',
-          'person', 'owner', 'person', 'owner', 'o-W-6', 0, 0)`;
-        const done = (at: number) =>
-          sql`INSERT INTO avalon_record_changes (org_id, record_id, rev, at, actor_kind, actor_id, via,
-            kind, fields_json)
-          VALUES (${orgId}, 'r-W-6', 2, ${at}, 'person', 'owner', 'owner', 'updated',
-            '[{"field":"state","from":"open","to":"done"}]')`;
+        const by = AvalonPersonId.make("owner");
+        yield* TestClock.setTime(Date.parse("2026-11-07T10:00:00.000Z"));
+        const task = yield* addTask(orgId, by, { title: "Beta release to two pilot clinics" });
+        const move = (name: string, at: string) =>
+          TestClock.setTime(Date.parse(at)).pipe(
+            Effect.andThen(writeAs(orgId, by, [{ do: "move", id: task, by: name }])),
+          );
         const content = yield* RoutineContent.AvalonRoutineContent;
-        yield* done(Date.parse("2026-11-08T14:59:00.000Z"));
+        yield* move("finish", "2026-11-08T14:59:00.000Z");
+        yield* TestClock.setTime(now);
         assert.isNull(yield* content.eveningFacts(orgId, agentId));
-        yield* done(Date.parse("2026-11-09T00:32:54.000Z"));
+        yield* move("reopen", "2026-11-09T00:32:00.000Z");
+        yield* move("finish", "2026-11-09T00:32:54.000Z");
+        yield* TestClock.setTime(now);
         const facts = yield* content.eveningFacts(orgId, agentId);
         assert.deepStrictEqual(JSON.parse(facts ?? "{}").today, {
-          finished: ["W-6 Beta release to two pilot clinics (task): marked done by Owner (owner)"],
+          finished: ["tasks:1 Beta release to two pilot clinics (Task): marked done by Owner"],
         });
         // Failed cache maintenance is not a failed wake-up.
         const at = Date.parse("2026-11-09T00:40:00.000Z");

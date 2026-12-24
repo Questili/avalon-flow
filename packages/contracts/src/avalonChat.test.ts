@@ -5,9 +5,6 @@ import * as Struct from "effect/Struct";
 
 import * as Avalon from "./avalonChat.ts";
 import { AVALON_FIGURE_SCHEME, AVALON_MESSAGE_PAGES_MAX } from "./avalonEmbed.ts";
-import { AvalonCheckRun } from "./avalonApprovals.ts";
-import { AvalonListUpdateInput } from "./avalonFinance.ts";
-import { AvalonPushRegisterDeviceInput } from "./avalonPush.ts";
 import { AuthAvalonChatScope, AuthAvalonTasksScope, sessionGrantsScope } from "./auth.ts";
 import { AVALON_RPC_AGGREGATES, avalonRpcAccess } from "./avalonRpcs.ts";
 import { IsoDateTime, AvalonText, AvalonTrimmedText } from "./baseSchemas.ts";
@@ -226,7 +223,9 @@ type SchemaName = {
 }[keyof typeof Avalon];
 
 const turnChange = {
-  key: "W-25",
+  key: "tasks:25",
+  kind: "record" as const,
+  space: "tasks",
   title: "Invented pricing page",
   what: "given to Finance",
   change: { agentId: "agent-1", seq: 12 },
@@ -239,39 +238,14 @@ const pinMeta = { pinId, pinnedAt: at, pinnedBy: "Rhea" };
 const livePins = [
   {
     ...pinMeta,
-    _tag: "task",
-    key: "W-142",
+    _tag: "record",
+    key: "tasks:142",
+    space: "tasks",
     title: "Check the cold room",
     state: "open",
     dueAt: at,
     dueAllDay: true,
-    steps: { done: 2, total: 5 },
     late: false,
-  },
-  {
-    ...pinMeta,
-    _tag: "project",
-    key: "P-73",
-    name: "Tidewater Freight",
-    state: "doing",
-    targetAt: at,
-    targetAllDay: false,
-    done: 7,
-    total: 12,
-    late: 2,
-  },
-  {
-    ...pinMeta,
-    _tag: "goal",
-    key: "G-22",
-    title: "Juniper Cold Chain rollouts",
-    state: "open",
-    measure: "manual",
-    unit: "rollouts",
-    current: 62,
-    target: 100,
-    dueOn: "2026-11-20",
-    behind: true,
   },
 ];
 const samples = {
@@ -282,6 +256,7 @@ const samples = {
   AvalonPersonId: ["person-1"],
   AvalonAgentId: ["agent-1"],
   AvalonAskId: ["ASK-1"],
+  AvalonSpaceRefId: ["tasks"],
   AvalonAskRefEnded: [
     { ending: "answered", at: "2026-12-01T09:00:00.000Z" },
     { ending: "expired", at: "2026-12-09T00:00:00.000Z" },
@@ -289,24 +264,6 @@ const samples = {
   AvalonAskRefAsked: [
     { agent: "Chief", what: "payment" },
     { agent: "Chief", what: "action" },
-  ],
-  AvalonToolLapsed: [
-    {
-      tool: "refund_payment",
-      connection: "Payments",
-      mail: false,
-      mode: true,
-      ownerOnly: false,
-      why: "sendsMoney",
-    },
-    {
-      tool: "Archive (archive_record)",
-      connection: "Records",
-      mail: false,
-      mode: false,
-      ownerOnly: true,
-      why: "replaced",
-    },
   ],
   AvalonChatId: ["chat-1"],
   AvalonMemberId: ["member-1"],
@@ -618,8 +575,10 @@ const samples = {
     { _tag: "hidden", pinId },
   ],
   AvalonChatPinsInput: [pinsInput],
-  AvalonChatPinInput: [{ ...pinsInput, key: "P-73" }],
+  AvalonChatPinInput: [{ ...pinsInput, key: "projects:73" }],
   AvalonChatUnpinInput: [{ ...pinsInput, pinId }],
+  AvalonChatPinnedInInput: [{ orgId: pinsInput.orgId, key: "projects:73" }],
+  AvalonChatPinnedInResult: [{ pins: [] }, { pins: [{ chatId: pinsInput.chatId, pinId }] }],
   AvalonChatPinsResult: [{ pins: [] }, { pins: livePins }],
   AvalonChatHistoryInput: [{ chatId: "chat-1", beforeSeq: 2, limit: 100 }],
   AvalonChatHistoryResult: [
@@ -780,7 +739,8 @@ const samples = {
   AvalonChatTaskState: ["open", "doing", "waiting", "done", "dropped"],
   AvalonChatTaskRef: [
     {
-      key: "W-12",
+      key: "tasks:12",
+      space: "tasks",
       title: "Fix deploy",
       state: "open",
       dueAt: at,
@@ -790,7 +750,8 @@ const samples = {
       steps: { done: 1, total: 3 },
     },
     {
-      key: "W-12",
+      key: "tasks:12",
+      space: "tasks",
       title: "Fix deploy",
       state: "open",
       dueAt: at,
@@ -802,7 +763,7 @@ const samples = {
       nextStep: "Roll back the cache",
     },
   ],
-  AvalonChatRecordRef: [{ registerId: "purchase_orders", key: "PO-1", title: "Spring order" }],
+  AvalonChatRecordRef: [{ space: "stock", key: "orders:1", title: "Spring order" }],
   AvalonDocMessageRefInput: [
     { _tag: "doc", key: "D-12", version: 1, section: null },
     { _tag: "doc", key: "D-12", version: 2, section: "terms" },
@@ -830,6 +791,7 @@ const samples = {
       sectionTitle: "Payment terms",
     },
   ],
+  AvalonRecordName: ["D-12", "task:12"],
   AvalonRecordMessageRef: [
     { _tag: "record", key: "W-4", title: "Send revised brief", kind: "task" },
     {
@@ -917,45 +879,6 @@ describe("Avalon chat contracts", () => {
   });
 
   it.each([
-    { schema: Avalon.AvalonChat, value: { ...chat, title: "a\u0000b" } },
-    { schema: Avalon.AvalonOrg, value: { ...org, name: "a\u0000b" } },
-    { schema: Avalon.AvalonPerson, value: { ...person, displayName: "a\u0000b" } },
-    { schema: Avalon.AvalonPerson, value: { ...person, githubLogin: "a\u0000b" } },
-    { schema: Avalon.AvalonAgent, value: { ...agent, displayName: "a\u0000b" } },
-    { schema: Avalon.AvalonWidget, value: { ...widget, type: "a\u0000b" } },
-    { schema: Avalon.AvalonWidget, value: { ...widget, feed: { kind: "a\u0000b", key: "key" } } },
-    { schema: Avalon.AvalonWidget, value: { ...widget, feed: { kind: "kind", key: "a\u0000b" } } },
-    ...["title", "model", "lastError"].map((field) => ({
-      schema: Avalon.AvalonTaskCardState,
-      value: { ...task, [field]: "a\u0000b" },
-    })),
-    { schema: AvalonCheckRun, value: { name: "a\u0000b", required: true, status: "passed" } },
-    {
-      schema: AvalonPushRegisterDeviceInput,
-      value: {
-        orgId: "org",
-        token: "a".repeat(64),
-        platform: "ios",
-        apsEnvironment: "production",
-        deviceLabel: "a\u0000b",
-      },
-    },
-    ...["a\u0000b", "a\nb", "a\tb", "a\u0007b", "a\u009fb"].flatMap((label) => [
-      {
-        schema: AvalonListUpdateInput,
-        value: { orgId: "org", list: "dates", rev: 1, name: label },
-      },
-      {
-        schema: AvalonListUpdateInput,
-        value: { orgId: "org", list: "dates", rev: 1, categoryLabels: { gst: label } },
-      },
-    ]),
-  ])("rejects NUL text %#", ({ schema, value }) => {
-    const codec: Schema.Codec<unknown> = schema;
-    expect(() => Schema.decodeSync(codec)(value)).toThrow();
-  });
-
-  it.each([
     { schema: Avalon.AvalonMessagesReactInput, value: { messageId: "m", emoji: "🦄", on: true } },
     {
       schema: Avalon.AvalonChoiceCardState,
@@ -965,16 +888,6 @@ describe("Avalon chat contracts", () => {
   ])("rejects out-of-range values %#", ({ schema, value }) => {
     const codec: Schema.Codec<unknown> = schema;
     expect(() => Schema.decodeSync(codec)(value)).toThrow();
-  });
-
-  it("a list update's null still stops a watch once it has crossed the wire as JSON", () => {
-    const decode = Schema.decodeUnknownSync(Schema.toCodecJson(AvalonListUpdateInput));
-    const base = { orgId: "org", list: "stock", rev: 1 };
-    expect(decode({ ...base, remindOn: null, check: null })).toEqual({
-      ...base,
-      remindOn: null,
-      check: null,
-    });
   });
 
   it.each([0, 101, 1.5])("rejects history limit %s", (limit) => {

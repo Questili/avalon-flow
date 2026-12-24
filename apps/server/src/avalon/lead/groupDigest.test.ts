@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { AvalonAgentId, AvalonChatId, AvalonMemberId, AvalonWidgetId } from "@t3tools/contracts";
-import { scopesNamed } from "../access/AvalonScopes.testkit.ts";
+import { addTask, worksInTasks } from "../spaceEngine/tasks.testkit.ts";
 import { actorCanSeeChat } from "../chat/memberAccess.ts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -288,27 +288,18 @@ it.effect(
   "buildAddedAgentGroupDigest judges a task chat with only owners in it by everyone who can see the task",
   () =>
     Effect.gen(function* () {
-      const { chat, repo, records, sql } = yield* seed();
-      const writer = {
-        actor: { _tag: "person", personId: rhea.personId },
-        via: "owner",
-        askedBy: rhea.personId,
-      } as const;
+      const { chat, repo, sql } = yield* seed();
       const owner = { _tag: "agent", agentId } as const;
-      const { row: task } = yield* records.create(orgId, writer, {
+      const task = yield* addTask(orgId, rhea.personId, {
         title: "Invented dock task",
-        originKey: "digest-task",
-        owner,
+        ownerId: agentId,
+        also: { shared: "yes" },
       });
-      const { row: hidden } = yield* records.create(orgId, writer, {
+      const hidden = yield* addTask(orgId, rhea.personId, {
         title: "Invented hidden task",
-        originKey: "digest-hidden",
-        owner,
+        also: { private: "yes" },
       });
-      yield* sql`UPDATE avalon_records SET team_shared = 1 WHERE org_id = ${orgId} AND record_id = ${task.recordId}`;
-      yield* scopesNamed(orgId);
-      yield* sql`UPDATE avalon_records SET sensitive = 1 WHERE org_id = ${orgId} AND record_id = ${hidden.recordId}`;
-      yield* scopesNamed(orgId);
+      yield* worksInTasks(orgId, zoya.personId, rhea.personId);
       const taskChatId = AvalonChatId.make("digest-task-chat");
       yield* repo.createChat({
         orgId,
@@ -321,7 +312,7 @@ it.effect(
         createdAt: at,
         archivedAt: null,
       });
-      yield* sql`UPDATE avalon_chats SET task_record_id = ${task.recordId}, shared_from_seq = 1
+      yield* sql`UPDATE avalon_chats SET task_record_id = ${task}, shared_from_seq = 1
         WHERE org_id = ${orgId} AND chat_id = ${taskChatId}`;
       for (const principal of [rhea, meera, owner]) {
         const id = principal._tag === "person" ? principal.personId : principal.agentId;
@@ -371,7 +362,7 @@ it.effect(
       });
       yield* card("plain", "task", { title: "Print labels for Dock 4" });
       yield* card("priced", "task", { title: "Confidential Q4 payroll run ($95,000)" });
-      yield* card("record", "task", { title: "Invented record card", recordId: hidden.recordId });
+      yield* card("record", "task", { title: "Invented record card", recordId: hidden });
       yield* card("unknown", "invented_kind", { title: "Invented unknown kind" });
       yield* card("deleted", "task", { title: "Invented deleted card" }, false);
 
@@ -397,27 +388,17 @@ it.effect(
   "buildAddedAgentGroupDigest judges a task chat's cards by a teammate put on the task later",
   () =>
     Effect.gen(function* () {
-      const { chat, repo, records, sql } = yield* seed();
-      const writer = {
-        actor: { _tag: "person", personId: rhea.personId },
-        via: "owner",
-        askedBy: rhea.personId,
-      } as const;
+      const { chat, repo, sql } = yield* seed();
       const owner = { _tag: "agent", agentId } as const;
       // No teammate sees this task yet; only Zoya sees her own record.
-      const { row: task } = yield* records.create(orgId, writer, {
+      const task = yield* addTask(orgId, rhea.personId, {
         title: "Invented quiet task",
-        originKey: "digest-later-task",
-        owner,
+        ownerId: agentId,
       });
-      const { row: zoyas } = yield* records.create(orgId, writer, {
+      const zoyas = yield* addTask(orgId, rhea.personId, {
         title: "Invented Zoya task",
-        originKey: "digest-zoya-task",
-        owner,
+        ownerId: zoya.personId,
       });
-      yield* sql`UPDATE avalon_records SET owner_kind = 'person', owner_id = ${zoya.personId}
-        WHERE org_id = ${orgId} AND record_id = ${zoyas.recordId}`;
-      yield* scopesNamed(orgId);
       const taskChatId = AvalonChatId.make("digest-later-chat");
       yield* repo.createChat({
         orgId,
@@ -430,7 +411,7 @@ it.effect(
         createdAt: at,
         archivedAt: null,
       });
-      yield* sql`UPDATE avalon_chats SET task_record_id = ${task.recordId}, shared_from_seq = 1
+      yield* sql`UPDATE avalon_chats SET task_record_id = ${task}, shared_from_seq = 1
         WHERE org_id = ${orgId} AND chat_id = ${taskChatId}`;
       for (const principal of [rhea, owner]) {
         const id = principal._tag === "person" ? principal.personId : principal.agentId;
@@ -472,13 +453,13 @@ it.effect(
           audience: "chat",
         });
       });
-      yield* card("own", { title: `Follow up on ${task.key}`, recordId: task.recordId });
-      yield* card("zoyas", { title: "Invented Zoya card", recordId: zoyas.recordId });
+      yield* card("own", { title: `Follow up on ${task}`, recordId: task });
+      yield* card("zoyas", { title: "Invented Zoya card", recordId: zoyas });
       yield* card("priced", { title: "Confidential Q4 payroll run ($95,000)" });
-      // Zoya's record's key merely starts with this task's key: it is still hers alone.
-      const longer = `${task.key}0`;
-      yield* sql`UPDATE avalon_records SET key = ${longer}
-        WHERE org_id = ${orgId} AND record_id = ${zoyas.recordId}`;
+      // A record whose id merely starts with this task's is another one, for owners alone.
+      let longer = zoyas;
+      while (!longer.startsWith(`${task}0`))
+        longer = yield* addTask(orgId, rhea.personId, { title: "Invented filler" });
       yield* card("longer", { title: `Chase ${longer} today` });
 
       yield* addMidGroupAgent(taskChatId);
@@ -490,7 +471,7 @@ it.effect(
       });
 
       assert.isDefined(digest);
-      assert.include(digest!, `Follow up on ${task.key}`);
+      assert.include(digest!, `Follow up on ${task}`);
       assert.notInclude(digest!, "Invented Zoya card");
       assert.notInclude(digest!, "$95,000");
       assert.notInclude(digest!, `Chase ${longer}`);

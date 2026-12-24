@@ -66,19 +66,14 @@ vi.mock(import("./useAvalonBills"), () => ({
   useAvalonCanScanBills: (() => state.canScan) as never,
 }));
 
-vi.mock(import("./useAvalonMoney"), async (importOriginal) => ({
+vi.mock(import("./useAvalonCompany"), async (importOriginal) => ({
   ...(await importOriginal()),
-  useAvalonLists: (() => ({
-    state: { _tag: "ready", value: { lists: [] }, stale: false },
-    refresh: () => {},
-  })) as never,
   useAvalonHomeCurrency: (() => "INR") as never,
 }));
 
 import "~/index.css";
 import { render } from "../../test/render";
 import { AvalonBillsPage } from "./AvalonBills";
-import { AvalonBillsLink } from "./AvalonBillsLink";
 
 // Invented company, people and payees only.
 const target = { environmentId: EnvironmentId.make("env-1"), orgId: AvalonOrgId.make("ambermill") };
@@ -105,7 +100,6 @@ function setup() {
     bill(1, {
       state: "read",
       read: { vendor: "Sample Cloud", amount: "49", currency: "USD" },
-      expense: { key: AvalonRecordKey.make("EXP-4"), rev: 1, title: "Sample Cloud, Nov 2026" },
     }),
     bill(2, {
       state: "duplicate",
@@ -116,7 +110,7 @@ function setup() {
     bill(4, {
       state: "unreadable",
       read: { vendor: "Tidewater Freight", date: "2026-11-03", amount: "1180000", currency: "CAD" },
-      problem: "The amount is far above the rest of Expenses: check it.",
+      problem: "The amount is far above your other bills: check it.",
       readClean: true,
     }),
   ];
@@ -144,28 +138,17 @@ function setup() {
 }
 
 describe("bills added in bulk", () => {
-  it("offers Scanned bills on Expenses before the first batch, only to who may scan", async () => {
-    setup();
-    state.none = true;
-    state.canScan = true;
-    const onOpen = vi.fn();
-    await using view = await render(<AvalonBillsLink {...target} onOpen={onOpen} />);
-    await userEvent.click(page.getByRole("button", { name: /Scanned bills/ }));
-    await expect.element(page.getByText("No bills scanned yet")).toBeVisible();
-    expect(onOpen).toHaveBeenCalledWith(null);
-    state.canScan = false;
-    await view.rerender(<AvalonBillsLink {...target} onOpen={onOpen} />);
-    await expect
-      .element(page.getByRole("button", { name: /Scanned bills/ }))
-      .not.toBeInTheDocument();
-  });
-
   it("offers each bill what its state allows, and sends the tap that was made", async () => {
     const host = setup();
-    const onOpenKey = vi.fn();
+    const onOpenRecord = vi.fn();
     await using screen = await render(
       <AppAtomRegistryProvider>
-        <AvalonBillsPage {...target} batchId="b-1" onOpenKey={onOpenKey} onOpenBatch={() => {}} />
+        <AvalonBillsPage
+          {...target}
+          batchId="b-1"
+          onOpenRecord={onOpenRecord}
+          onOpenBatch={() => {}}
+        />
       </AppAtomRegistryProvider>,
     );
     await expect
@@ -185,12 +168,12 @@ describe("bills added in bulk", () => {
     await userEvent.click(screen.getByRole("button", { name: "Open bill-1.jpg" }));
     await userEvent.click(page.getByRole("button", { name: "Close image preview" }));
 
-    await userEvent.click(screen.getByRole("button", { name: "Keep: Sample Cloud, $49.00" }));
-    expect(host.act).toHaveBeenLastCalledWith(expect.objectContaining({ key: SHA(1) }), "keep");
-    await userEvent.click(screen.getByRole("button", { name: "Drop: Sample Cloud, $49.00" }));
-    expect(host.act).toHaveBeenLastCalledWith(expect.objectContaining({ key: SHA(1) }), "drop");
-    await userEvent.click(screen.getByRole("button", { name: "Edit: Sample Cloud, $49.00" }));
-    expect(onOpenKey).toHaveBeenLastCalledWith("EXP-4");
+    // Read cleanly, not kept: looked over in its form, or dismissed. It has no record to open yet.
+    await expect
+      .element(screen.getByRole("button", { name: "Fix and keep: Sample Cloud, $49.00" }))
+      .toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss: Sample Cloud, $49.00" }));
+    expect(host.act).toHaveBeenLastCalledWith(expect.objectContaining({ key: SHA(1) }), "dismiss");
 
     await userEvent.click(
       screen.getByRole("button", { name: /^Add anyway: Tidewater Freight, \S+2,350\.00$/ }),
@@ -202,7 +185,7 @@ describe("bills added in bulk", () => {
     await userEvent.click(
       screen.getByRole("button", { name: /^Open original: Tidewater Freight, \S+2,350\.00$/ }),
     );
-    expect(onOpenKey).toHaveBeenLastCalledWith("EXP-2");
+    expect(onOpenRecord).toHaveBeenLastCalledWith("EXP-2");
 
     await userEvent.click(screen.getByRole("button", { name: "Read again: Bill 3" }));
     expect(host.act).toHaveBeenLastCalledWith(
@@ -211,9 +194,6 @@ describe("bills added in bulk", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Dismiss: Bill 3" }));
     expect(host.act).toHaveBeenLastCalledWith(expect.objectContaining({ key: SHA(3) }), "dismiss");
-    await expect
-      .element(screen.getByRole("button", { name: "Keep: Bill 3" }))
-      .not.toBeInTheDocument();
     // Read cleanly with a figure to check: fixed in place, since reading again reads the same.
     await expect.element(screen.getByText("CA$1,180,000.00")).toBeVisible();
     await expect
@@ -221,9 +201,8 @@ describe("bills added in bulk", () => {
         screen.getByRole("button", { name: "Fix and keep: Tidewater Freight, CA$1,180,000.00" }),
       )
       .toBeVisible();
-    // Nothing read off it at all: entered by hand.
     await expect
-      .element(screen.getByRole("button", { name: "Enter by hand: Bill 3" }))
+      .element(screen.getByRole("button", { name: "Fix and keep: Bill 3" }))
       .toBeVisible();
     await expect
       .element(
@@ -257,13 +236,10 @@ describe("bills added in bulk", () => {
     ];
     await using screen = await render(
       <AppAtomRegistryProvider>
-        <AvalonBillsPage {...target} batchId="b-1" onOpenKey={() => {}} onOpenBatch={() => {}} />
+        <AvalonBillsPage {...target} batchId="b-1" onOpenRecord={() => {}} onOpenBatch={() => {}} />
       </AppAtomRegistryProvider>,
     );
     await expect.element(screen.getByText("Needs its date")).toBeVisible();
-    await expect
-      .element(screen.getByRole("button", { name: "Enter by hand: Harbor Cafe, $1,200.00" }))
-      .not.toBeInTheDocument();
     await userEvent.click(
       screen.getByRole("button", { name: "Fix and keep: Harbor Cafe, $1,200.00" }),
     );
@@ -321,7 +297,7 @@ describe("bills added in bulk", () => {
     };
     const page_ = () => (
       <AppAtomRegistryProvider>
-        <AvalonBillsPage {...target} batchId="b-1" onOpenKey={() => {}} onOpenBatch={() => {}} />
+        <AvalonBillsPage {...target} batchId="b-1" onOpenRecord={() => {}} onOpenBatch={() => {}} />
       </AppAtomRegistryProvider>
     );
     await using screen = await render(page_());

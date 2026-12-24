@@ -21,7 +21,6 @@ import { AppText } from "../../components/ui/AppText";
 import { Chip } from "../../components/ui/Chip";
 import { AvalonChatsView } from "./AvalonChatsScreen";
 import { AvalonMemoryEntryRow } from "./AvalonMemoryScreen";
-import { AvalonWorkEntryRow } from "./AvalonWorkScreen";
 import { AvalonLeadProfileView } from "./AvalonLeadScreen";
 import type { AvalonInboxState } from "@t3tools/client-runtime/avalon/avalonInboxModel";
 import type {
@@ -291,17 +290,12 @@ export function AvalonChatsCatalog() {
           onRetry={() => setNote("Retry pressed")}
           memory={
             <>
-              <AvalonWorkEntryRow
-                summary="3 late · 2 waiting · 6 due this week"
-                onPress={() => setNote("Opens Work")}
-              />
               <AvalonMemoryEntryRow
                 summary="3 things are waiting for your yes"
                 onPress={() => setNote("Opens Memory")}
               />
             </>
           }
-          onOpenWaiting={() => setNote("Opens Waiting on you")}
           onOpenChat={(chatId) => setNote(`Opens chat ${chatId}`)}
         />
       </View>

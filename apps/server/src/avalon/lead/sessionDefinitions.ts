@@ -1,16 +1,9 @@
 import type { AvalonOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
-import { defaultRecipes } from "../gendocs/recipeDefaults.ts";
 import { recipeLabelled } from "../gendocs/recipeLabels.ts";
 import { AvalonWorkspace } from "../gendocs/workspace.ts";
-import * as AvalonShell from "../shell/AvalonShell.ts";
-import { sectionOfRegister } from "../shell/sections.ts";
-import { formatMinor } from "../work/money.ts";
 import { requireOwnerZone } from "../work/recordRows.ts";
-import { allLists, type FieldDef } from "../work/registers.ts";
-import { findBankList } from "../work/statements/bankList.ts";
 
 const Definition = Schema.Struct({
   key: Schema.String,
@@ -24,86 +17,18 @@ type Definition = typeof Definition.Type;
 
 export const SessionDefinitions = Schema.Struct({
   standingRules: Schema.String,
-  lists: Schema.Array(
-    Schema.Struct({ ...Definition.fields, archivedAt: Schema.NullOr(Schema.Number) }),
-  ),
-  budgets: Schema.Array(Definition),
   recipes: Schema.Array(Definition),
-  moneyOn: Schema.Boolean,
   zone: Schema.String,
 });
 export type SessionDefinitions = typeof SessionDefinitions.Type;
-
-const fieldsText = (
-  fields: ReadonlyArray<Pick<FieldDef, "key" | "type" | "choices" | "retired">>,
-) =>
-  `fields: ${
-    fields
-      .filter((field) => field.retired !== true)
-      .map(
-        ({ key, type, choices }) =>
-          `${key} (${type}${choices?.length ? `: ${choices.join(", ")}` : ""})`,
-      )
-      .join(", ") || "none"
-  }`;
 
 // The runner supplies rules from an owner-only briefing and calls this only for the owner seat.
 export const readSessionDefinitions = Effect.fn("AvalonSessionDefinitions.read")(function* (
   orgId: AvalonOrgId,
   standingRules: string,
 ) {
-  const sql = yield* SqlClient.SqlClient;
   const workspace = yield* AvalonWorkspace;
-  const shell = yield* AvalonShell.get(orgId);
-  const moneyOn = AvalonShell.sectionOn(shell, "money");
-  const bank = (yield* findBankList(orgId))?.id;
-  const lists: ReadonlyArray<Definition & { readonly archivedAt: number | null }> = [
-    ...(yield* allLists(orgId)).values(),
-  ].flatMap((def) => {
-    if (def.builtIn !== null) return [];
-    const section = sectionOfRegister({
-      id: def.id,
-      payments: def.payments === true ? 1 : null,
-      bankRegister: def.id === bank ? 1 : 0,
-    });
-    if (section !== null && !AvalonShell.sectionOn(shell, section)) return [];
-    return [
-      {
-        key: def.id,
-        name: def.name,
-        value: fieldsText(def.fields),
-        revision: def.rev,
-        archivedAt: def.archivedAt,
-      },
-    ];
-  });
-  const budgetRows = moneyOn
-    ? yield* sql<{
-        key: string;
-        category: string | null;
-        project: string | null;
-        currency: string;
-        limit: number;
-        at: number;
-        who: string | null;
-      }>`SELECT b.budget_id AS key, b.category, b.project_id AS project, b.currency,
-        b.limit_minor AS "limit", b.set_at AS at, COALESCE(p.display_name, a.display_name) AS who
-        FROM avalon_money_budgets b
-        LEFT JOIN avalon_people p ON p.org_id = b.org_id AND b.set_by_kind = 'person' AND p.person_id = b.set_by_id
-        LEFT JOIN avalon_agents a ON a.org_id = b.org_id AND b.set_by_kind = 'agent' AND a.agent_id = b.set_by_id
-        WHERE b.org_id = ${orgId} ORDER BY b.budget_id`
-    : [];
-  const budgets: ReadonlyArray<Definition> = budgetRows.map((row) => ({
-    key: row.key,
-    name: [row.category, row.project === null ? null : `project ${row.project}`]
-      .filter((part) => part !== null)
-      .join(", "),
-    value: `monthly limit: ${formatMinor(BigInt(row.limit), row.currency)} (${row.currency})`,
-    at: row.at,
-    ...(row.who === null ? {} : { who: row.who }),
-  }));
   const catalog = yield* workspace.recipes(orgId);
-  const defaults = yield* defaultRecipes(orgId, catalog);
   const recipes: ReadonlyArray<Definition> = yield* Effect.forEach(catalog, (recipe) =>
     recipeLabelled(orgId, recipe).pipe(
       Effect.map((labelled) => ({
@@ -112,7 +37,6 @@ export const readSessionDefinitions = Effect.fn("AvalonSessionDefinitions.read")
         value: [
           recipe.kind,
           `inputs: ${recipe.inputs.map(({ name, type }) => `${name} (${type})`).join(", ") || "none"}`,
-          ...(defaults.has(recipe.name) ? ["default recipe"] : []),
           ...(recipe.sensitive || labelled ? ["confidential"] : []),
         ].join("; "),
         revision: recipe.commit,
@@ -123,10 +47,7 @@ export const readSessionDefinitions = Effect.fn("AvalonSessionDefinitions.read")
   );
   return {
     standingRules: standingRules.trim() === "" ? "" : standingRules,
-    lists,
-    budgets,
     recipes,
-    moneyOn,
     zone: yield* requireOwnerZone(orgId),
   };
 });

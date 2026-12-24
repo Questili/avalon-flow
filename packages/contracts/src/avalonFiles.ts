@@ -20,6 +20,7 @@ import {
   AvalonMessageFileChip,
   AvalonOrgId,
   AvalonPersonId,
+  AvalonRecordName,
 } from "./avalonChat.ts";
 import { AvalonRecordKey } from "./avalonWork.ts";
 
@@ -73,6 +74,8 @@ export const AvalonFileItem = Schema.Struct({
   role: Schema.optional(AvalonTrimmedText),
   /** This folder is or contains a filing home only an owner can move to Trash. */
   canTrash: Schema.optional(Schema.Literal(false)),
+  /** Open to this viewer through a Space's record, where it is changed; here it is only read. */
+  bySpace: Schema.optional(Schema.Literal(true)),
   /** An Avalon document: it opens in the doc reader, with its history. */
   doc: Schema.optional(
     Schema.Struct({
@@ -102,7 +105,13 @@ export const AvalonFileItem = Schema.Struct({
    * before Files held it, kept until a person deletes it.
    */
   trashed: Schema.optional(
-    Schema.Struct({ at: IsoDateTime, by: AvalonFileBy, daysLeft: Schema.optional(NonNegativeInt) }),
+    Schema.Struct({
+      at: IsoDateTime,
+      by: AvalonFileBy,
+      daysLeft: Schema.optional(NonNegativeInt),
+      /** A record holds it, so it is kept until it is taken off there. Told to the owners alone. */
+      onRecord: Schema.optional(Schema.Literal(true)),
+    }),
   ),
 });
 export type AvalonFileItem = typeof AvalonFileItem.Type;
@@ -118,10 +127,10 @@ export const AvalonFilesListInput = Schema.Struct({
   /** Trash, or the most recently changed files, instead of a folder. */
   view: Schema.optional(Schema.Literals(["trash", "recent"])),
   /**
-   * Instead of `folderId`, the folder a client's or project's files are filed in, by its key:
+   * Instead of `folderId`, the folder a client's or project's files are filed in, by its id:
    * none (an empty list) until one is filed there, or when this reader can't open it.
    */
-  filedUnder: Schema.optional(AvalonRecordKey),
+  filedUnder: Schema.optional(AvalonRecordName),
 });
 export type AvalonFilesListInput = typeof AvalonFilesListInput.Type;
 const TrashRevision = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/));
@@ -186,6 +195,12 @@ export const AvalonFilesUploadInput = Schema.Struct({
     Schema.isMinLength(1),
     Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_ATTACHMENTS),
   ),
+  /**
+   * For a file this same person put in this folder under the same name: `ask` answers `again` and
+   * keeps nothing yet, `version` saves over it as its next version. Absent or `beside`, and beside
+   * anyone else's always, the new one is numbered.
+   */
+  same: Schema.optional(Schema.Literals(["ask", "version", "beside"])),
 });
 export type AvalonFilesUploadInput = typeof AvalonFilesUploadInput.Type;
 
@@ -250,6 +265,11 @@ export const AvalonFilesWider = Schema.TaggedStruct("wider", {
   planId: AvalonFilePlanId,
 });
 export type AvalonFilesWider = typeof AvalonFilesWider.Type;
+/** Nothing changed yet: this person's own files of these names are there already (`same: "ask"`). */
+export const AvalonFilesAgain = Schema.TaggedStruct("again", { names: Schema.Array(AvalonText) });
+export type AvalonFilesAgain = typeof AvalonFilesAgain.Type;
+export const AvalonFilesUploadResult = Schema.Union([AvalonFilesChanged, AvalonFilesAgain]);
+export type AvalonFilesUploadResult = typeof AvalonFilesUploadResult.Type;
 export const AvalonFilesChangeResult = Schema.Union([AvalonFilesChanged, AvalonFilesWider]);
 export type AvalonFilesChangeResult = typeof AvalonFilesChangeResult.Type;
 
@@ -435,7 +455,11 @@ export const AvalonFilesRpcs = [
     error,
   }),
   Rpc.make(AVALON_FILES_WS_METHODS.makeFolder, { payload: AvalonFilesMakeFolderInput, ...change }),
-  Rpc.make(AVALON_FILES_WS_METHODS.upload, { payload: AvalonFilesUploadInput, ...change }),
+  Rpc.make(AVALON_FILES_WS_METHODS.upload, {
+    payload: AvalonFilesUploadInput,
+    success: AvalonFilesUploadResult,
+    error,
+  }),
   Rpc.make(AVALON_FILES_WS_METHODS.move, { payload: AvalonFilesMoveInput, ...change }),
   Rpc.make(AVALON_FILES_WS_METHODS.copy, { payload: AvalonFilesMoveInput, ...change }),
   Rpc.make(AVALON_FILES_WS_METHODS.rename, { payload: AvalonFilesRenameInput, ...change }),

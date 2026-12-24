@@ -18,6 +18,7 @@ import type {
   AvalonPersonId,
   AvalonSendTry,
 } from "@t3tools/contracts";
+import { formatAvalonWhen } from "@t3tools/contracts";
 import { Image as ExpoImage } from "expo-image";
 import {
   clearAvalonAsk,
@@ -88,7 +89,6 @@ import {
   avalonChoiceInlineView,
   avalonChoiceInlineDirty,
   AVALON_CHOICE_INLINE_COPY,
-  avalonChoiceLessonLine,
   avalonSendEditControls,
   avalonSendEditedLine,
   avalonSendEditHeld,
@@ -109,7 +109,6 @@ import {
   AVALON_CHOICE_DRAFT_COPY,
   AVALON_CHOICE_OPEN_LABEL,
   type AvalonChoiceDraftView,
-  type AvalonChoiceOpen,
   type AvalonSendEditBusy,
   type AvalonChoiceCardStatus,
   type AvalonChoiceCardView,
@@ -761,16 +760,12 @@ const reviewState = Atom.family((key: string) =>
     editing: AvalonSendEditing | null;
     busy: AvalonSendEditBusy;
     ack: AvalonSendEditAck | null;
-    lesson: string | null;
-    why: string | null;
     feedback: string;
     sentRevision: number | null;
   }>({
     editing: avalonSendEditHeld(key),
     busy: null,
     ack: null,
-    lesson: null,
-    why: null,
     feedback: "",
     sentRevision: null,
   }),
@@ -834,44 +829,11 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
   const sendEdited = useAtomCommand(avalonClient.connectionSendEdited, { reportFailure: false });
   const saveEdited = useAtomCommand(avalonClient.connectionSaveEdited, { reportFailure: false });
   const atom = reviewState(heldKey);
-  const { editing, busy: editBusy, ack, lesson, why, sentRevision } = useAtomValue(atom);
+  const { editing, busy: editBusy, ack, sentRevision } = useAtomValue(atom);
   const updateReview = (changes: Partial<Atom.Type<typeof atom>>) =>
     appAtomRegistry.set(atom, { ...appAtomRegistry.get(atom), ...changes });
   const setEditing = (next: AvalonSendEditing | null) => updateReview({ editing: next });
-  const setWhy = (text: string | null) => updateReview({ why: text });
-  const saveInstructions = useAtomCommand(avalonClient.instructionsAppendLine, {
-    reportFailure: false,
-  });
   const inline = avalonChoiceInlineView(choice);
-  const decline = inline.actions.decline;
-  const saveLesson = async (reason: string) => {
-    const failed = messages(AVALON_CHOICE_INLINE_COPY.lessonFailed);
-    const chat = appAtomRegistry.get(
-      avalonClient.chat({ environmentId, input: { chatId: choice.chatId } }),
-    );
-    const author = Option.getOrNull(AsyncResult.value(chat))?.value.messages.find(
-      (message) => message.messageId === choice.messageId,
-    )?.author;
-    if (
-      author?._tag !== "agent" ||
-      !appAtomRegistry.get(avalonClient.instructionsAppendLine.permissionAtom(environmentId))
-    )
-      return updateReview({ lesson: failed });
-    const input = { orgId: choice.orgId, agentId: author.agentId };
-    const note = avalonChoiceLessonLine(reason);
-    if (note === null) return updateReview({ lesson: failed });
-    updateReview({ lesson: messages(AVALON_CHOICE_INLINE_COPY.lessonSaving) });
-    const result = await saveInstructions({
-      environmentId,
-      input: { ...input, line: note },
-    });
-    updateReview({
-      lesson:
-        AsyncResult.isSuccess(result) && result.value.body.split("\n").includes(note)
-          ? messages(AVALON_CHOICE_INLINE_COPY.lessonSaved)
-          : failed,
-    });
-  };
   const [lastStatus, setLastStatus] = useState<AvalonChoiceCardStatus>(null);
   // The try the person ticked they checked the sent mail for; the press reads it when it posts.
   // It counts only while the card's warning names that try (`avalonSendTicked`).
@@ -930,7 +892,6 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
   const busy = switching || pending !== null || editBusy !== null;
   const choose = (id: string) => {
     if (busy) return;
-    if (id === decline?.id && choice.send !== null && why === null) return setWhy("");
     if (id === inline.actions.confirm?.id && dirty) return void sendEdit();
     void press(id);
   };
@@ -963,10 +924,9 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
           setLastStatus(next);
           if (next?.behind) props.onTapped?.();
           if (!next?.holding) return;
-          if (next.optionId === decline?.id && why?.trim()) void saveLesson(why.trim());
           if (choice.send !== null) {
             avalonSendEditHold(heldKey, null);
-            updateReview({ why: null, editing: null, feedback: "" });
+            updateReview({ editing: null, feedback: "" });
           }
           props.onTapped?.();
         },
@@ -978,19 +938,26 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
         ticked: setTicked,
       },
     });
+  const navigation = useNavigation();
+  const published = lastStatus?.holding === true ? choice.outcome?.space : null;
+  const goThere = useEffectEvent((space: string) =>
+    navigation.navigate("AvalonEngine", {
+      environmentId: String(environmentId),
+      orgId: String(choice.orgId),
+      space,
+      asks: choice.outcome?.unheld,
+    }),
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- what this reader's tap put live arrives with the chat, not with the tap's own answer
+  useEffect(() => {
+    if (published != null) goThere(published);
+  }, [published]);
   const leave = useEffectEvent(() => {
     if (appAtomRegistry.get(atom).busy !== null) return;
     if (avalonSendEditLeaveSaves(shownEdit, editBusy, editable)) void saveEdit(true);
     else if (shownEdit !== null && avalonSendEditUnsaved(shownEdit))
       avalonSendEditHold(heldKey, shownEdit);
   });
-  const navigation = useNavigation();
-  const openMade = (open: AvalonChoiceOpen) => {
-    const target = { environmentId: String(environmentId), orgId: String(choice.orgId) };
-    if (open.subscriptions === true) navigation.navigate("AvalonSubscriptions", target);
-    else navigation.navigate("AvalonList", { ...target, list: open.list });
-  };
-  const made = choice.outcome?.open ?? null;
   const editorOpen = editing !== null && editable;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- unsaved words are kept when the app goes to the background, the chat loses focus or is left.
   useEffect(() => {
@@ -1150,10 +1117,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
                 : sentLabel !== null && props.viewerPersonId !== null
                   ? { label: sentLabel, personId: props.viewerPersonId }
                   : null,
-            outcome:
-              choice.outcome === null
-                ? null
-                : { text: choice.outcome.text, refused: choice.outcome.refused },
+            outcome: choice.outcome,
             closedLine: avalonChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs)),
           },
           messages,
@@ -1166,340 +1130,312 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
     canAct &&
     sendTapOwner === null &&
     status?.behind !== true;
-  const declining = why !== null && decline !== null;
-  const prompt = messages(AVALON_CHOICE_INLINE_COPY.why);
-  const submit = () => {
-    if (declining) choose(decline.id);
-  };
   const grouped = fromPicker === null && shownEdit === null && choice.draft?.open == null;
   return (
-    <AvalonReviewStatusLine
-      choice={choice}
-      viewerPersonId={props.viewerPersonId}
-      now={new Date(nowMs)}
-      question={question}
-      outcome={undone ?? ended?.outcome ?? null}
-      undo={undoButton}
-      lesson={lesson}
-      notice={phase === "open" ? null : noticeLine(undoOffer?.notice ?? status?.notice)}
-    >
-      <View className="w-full gap-3 rounded-[20px] bg-card-alt p-4">
-        <View
-          // Grouped for VoiceOver, except around Change, the editor or a draft's Open: a group hides them.
-          accessible={grouped}
-          accessibilityLabel={avalonChoiceAccessibilityLabel(
-            choice,
-            answered?.text ?? null,
-            edited,
-            {
-              message: true,
-            },
-          )}
-          className="gap-1.5"
-        >
-          {blocks === null ||
-          !avalonAskForShown(
-            blocks.addressedTo,
-            props.viewerPersonId,
-            props.direct === true,
-          ) ? null : (
-            <AvalonAskFor
-              addressedTo={blocks.addressedTo}
-              environmentId={environmentId}
-              orgId={choice.orgId}
-              viewerPersonId={props.viewerPersonId}
-            />
-          )}
-          {choice.askedBy === null ? null : (
-            <Text textRole="footnote" className="text-foreground-secondary">
-              {choice.askedBy}
-            </Text>
-          )}
-          <AvalonAddressSentence
-            text={question}
-            textRole="headline"
-            className="font-t3-bold text-foreground"
-          />
-          {blocks !== null ? (
-            <AvalonAskShows show={blocks.show} fold={cardFold} />
-          ) : choice.send !== null ? (
-            <SendDetail
-              send={choice.send}
-              edited={edited}
-              pickFrom={fromPicker}
-              editor={
-                shownEdit === null ? null : (
-                  <SendEditor
-                    draft={shownEdit.draft}
-                    busy={busy}
-                    problem={shownEdit.problem}
-                    onChange={(draft) => setEditing({ ...shownEdit, draft })}
-                  />
-                )
-              }
-            />
-          ) : choice.draft !== null ? (
-            <ChoiceDraft
-              draft={choice.draft}
-              choice={choice}
-              environmentId={environmentId}
-              onOpen={(open) =>
-                navigation.navigate("AvalonDoc", {
-                  environmentId: String(environmentId),
-                  orgId: String(choice.orgId),
-                  doc: open.key,
-                  v: String(open.version),
-                })
-              }
-            />
-          ) : choice.detail === null ? null : (
-            <AvalonFoldText text={choice.detail} fold={cardFold}>
-              {(shown) => (
-                <Text textRole="footnote" className="text-foreground-secondary">
-                  {shown}
-                </Text>
-              )}
-            </AvalonFoldText>
-          )}
-        </View>
-        {choice.send !== null && shownEdit === null && choice.send.folds ? (
-          <SendFold send={choice.send} />
-        ) : null}
-        {choice.image === null ? null : (
-          <ChoiceImage environmentId={environmentId} image={choice.image} />
-        )}
-        {sendTapOwner !== null ||
-        warnedView.send?.mayHaveGone == null ||
-        answered !== null ||
-        phase !== "open" ? null : (
-          <SendMayHaveGone
-            line={warnedView.send.mayHaveGone.line}
-            grouped={grouped}
-            checked={checked}
-            disabled={!canAct || pending !== null || editBusy !== null}
-            onChange={tick}
-          />
-        )}
-        {ended !== null || answered !== null || phase !== "open" ? (
-          <>
-            {phase === "open" ? notice : null}
-            <Text textRole="footnote" className="font-t3-medium text-foreground-secondary">
-              {ended?.outcome ??
-                answered?.text ??
-                dismissed?.text ??
-                (phase === "expired"
-                  ? avalonChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs))
-                  : null)}
-            </Text>
-            {made === null ? null : (
-              <Button
-                tone="text"
-                size="compact"
-                label={AVALON_CHOICE_OPEN_LABEL}
-                onPress={() => openMade(made)}
+    <>
+      <AvalonReviewStatusLine
+        choice={choice}
+        viewerPersonId={props.viewerPersonId}
+        now={new Date(nowMs)}
+        question={question}
+        ended={ended?.outcome ?? null}
+        undone={undone ?? null}
+        undo={undoButton}
+        notice={phase === "open" ? null : noticeLine(undoOffer?.notice ?? status?.notice)}
+      >
+        <View className="w-full gap-3 rounded-[20px] bg-card-alt p-4">
+          <View
+            // Grouped for VoiceOver, except around Change, the editor or a draft's Open: a group hides them.
+            accessible={grouped}
+            accessibilityLabel={avalonChoiceAccessibilityLabel(
+              choice,
+              answered?.text ?? null,
+              edited,
+              {
+                message: true,
+              },
+            )}
+            className="gap-1.5"
+          >
+            {blocks === null ||
+            !avalonAskForShown(
+              blocks.addressedTo,
+              props.viewerPersonId,
+              props.direct === true,
+            ) ? null : (
+              <AvalonAskFor
+                addressedTo={blocks.addressedTo}
+                environmentId={environmentId}
+                orgId={choice.orgId}
+                viewerPersonId={props.viewerPersonId}
               />
             )}
-            {phase === "open" ? null : <AuditTime choice={choice} environmentId={environmentId} />}
-          </>
-        ) : sendTapOwner !== null ? (
-          <SendTapOwnerLine
-            personId={sendTapOwner}
-            environmentId={environmentId}
-            orgId={choice.orgId}
-          />
-        ) : !canAct ? (
-          <Text textRole="footnote" className="text-foreground-muted">
-            {AVALON_DEVICE_COPY.cantAct("phone", "answer")}
-          </Text>
-        ) : blocks !== null ? (
-          <>
-            {notice}
-            {status?.behind === true ? null : (
-              <>
-                <AvalonAskInputs
-                  ask={wordsOnTap === null ? blocks.ask : []}
-                  filled={filled}
-                  disabled={pending !== null || !blocks.mayTap}
-                  environmentId={environmentId}
-                  orgId={choice.orgId}
-                  widgetId={choice.widgetId}
-                  onFill={fill}
-                />
-                {files === null ? null : (
-                  <Text
-                    textRole="footnote"
-                    accessibilityLiveRegion="polite"
-                    className={cn(
-                      "px-1",
-                      files === "uploading" ? "text-foreground-muted" : "text-danger-foreground",
-                    )}
-                  >
-                    {files === "uploading"
-                      ? messages(AVALON_ASK_FILE_UPLOADING)
-                      : gt`The file didn't upload: ${{ reason: files.failed }} Answering tries it again.`}
-                  </Text>
-                )}
-                {!avalonAskSharedShown(props.direct, blocks.mayTap) ? null : (
-                  <Text textRole="footnote" className="px-1 text-foreground-muted">
-                    {messages(AVALON_ASK_SHARED_COPY)}
-                  </Text>
-                )}
-                <AvalonAskButtons
-                  buttons={blocks.buttons}
-                  pending={pending}
-                  disabled={files === "uploading"}
-                  opens={wordsOnTap === null ? null : { buttonId: wordsOnTap.button.id }}
-                  onTap={(button) => {
-                    if (button.id === wordsOnTap?.button.id) return setWordsOpen((open) => !open);
-                    if (button.main) avalonHaptics.confirm();
-                    else avalonHaptics.selection();
-                    void tapAsk(blocks, button);
-                  }}
-                >
-                  {wordsOnTap === null || !wordsOpen ? null : (
-                    <AvalonAskWordsBox
-                      label={wordsOnTap.input.label}
-                      value={filled[wordsOnTap.input.id] ?? ""}
-                      sending={pending === wordsOnTap.button.id}
-                      onChange={(value) => fill(wordsOnTap.input.id, value)}
-                      onCancel={() => setWordsOpen(false)}
-                      onSend={() => {
-                        avalonHaptics.confirm();
-                        void tapAsk(blocks, wordsOnTap.button);
-                      }}
-                    />
-                  )}
-                </AvalonAskButtons>
-              </>
-            )}
-            {blocks.status === null ? null : (
-              <Text textRole="footnote" className="text-foreground-muted">
-                {blocks.status}
+            {choice.askedBy === null ? null : (
+              <Text textRole="footnote" className="text-foreground-secondary">
+                {choice.askedBy}
               </Text>
             )}
-          </>
-        ) : (
-          <>
-            {notice}
-            {status?.behind ? null : (
-              <View className="flex-row flex-wrap items-center gap-2">
-                {stopOptions.map((option) => {
-                  const confirm = option.id === inline.actions.confirm?.id;
-                  const negative = choice.send !== null && option.id === decline?.id;
-                  if (declining && negative) return null;
-                  return (
-                    <Button
-                      key={option.id}
-                      tone={confirm ? "primary" : "outline"}
-                      size="compact"
-                      label={
-                        confirm && dirty
-                          ? messages(AVALON_CHOICE_INLINE_COPY.sendEdits)
-                          : option.label
-                      }
-                      accessibilityHint={option.action ?? "Sends this as your reply"}
-                      loading={pending === option.id || (confirm && editBusy === "sending")}
-                      disabled={
-                        busy ||
-                        declining ||
-                        (confirm && dirty
-                          ? controls?.send.disabled
-                          : avalonSendCheckPending(choice, ticked, option.id))
-                      }
-                      onPress={() => {
-                        if (confirm) avalonHaptics.confirm();
-                        else avalonHaptics.selection();
-                        choose(option.id);
-                      }}
+            <AvalonAddressSentence
+              text={question}
+              textRole="headline"
+              className="font-t3-bold text-foreground"
+            />
+            {blocks !== null ? (
+              <AvalonAskShows show={blocks.show} fold={cardFold} />
+            ) : choice.send !== null ? (
+              <SendDetail
+                send={choice.send}
+                edited={edited}
+                pickFrom={fromPicker}
+                editor={
+                  shownEdit === null ? null : (
+                    <SendEditor
+                      draft={shownEdit.draft}
+                      busy={busy}
+                      problem={shownEdit.problem}
+                      onChange={(draft) => setEditing({ ...shownEdit, draft })}
                     />
-                  );
-                })}
-                {dirty && controls !== null && !declining ? (
-                  <>
-                    <Button
-                      label={controls.save.label}
-                      tone="text"
-                      size="compact"
-                      disabled={busy || controls.save.disabled}
-                      onPress={() => void saveEdit(true)}
-                    />
-                    <Button
-                      label={controls.discard.label}
-                      tone="text"
-                      size="compact"
-                      disabled={busy}
-                      onPress={() => void discardEdit()}
-                    />
-                  </>
-                ) : null}
-              </View>
+                  )
+                }
+              />
+            ) : choice.draft !== null ? (
+              <ChoiceDraft
+                draft={choice.draft}
+                choice={choice}
+                environmentId={environmentId}
+                onOpen={(open) =>
+                  navigation.navigate("AvalonDoc", {
+                    environmentId: String(environmentId),
+                    orgId: String(choice.orgId),
+                    doc: open.key,
+                    v: String(open.version),
+                  })
+                }
+              />
+            ) : choice.detail === null ? null : (
+              <AvalonFoldText text={choice.detail} fold={cardFold}>
+                {(shown) => (
+                  <Text textRole="footnote" className="text-foreground-secondary">
+                    {shown}
+                  </Text>
+                )}
+              </AvalonFoldText>
             )}
-          </>
-        )}
-        {openForViewer && declining ? (
-          <View className="flex-row flex-wrap items-center gap-2">
-            <SendField
-              label={prompt}
-              className="w-full flex-row items-center gap-2 rounded-xl bg-subtle px-3"
-              accessibilityLabel={prompt}
-              value={why ?? ""}
-              editable={!busy}
-              placeholder={messages(AVALON_CHOICE_INLINE_COPY.whyHint)}
-              onChangeText={setWhy}
-              onSubmitEditing={submit}
-              returnKeyType="send"
-              maxLength={240}
+          </View>
+          {choice.send !== null && shownEdit === null && choice.send.folds ? (
+            <SendFold send={choice.send} />
+          ) : null}
+          {choice.image === null ? null : (
+            <ChoiceImage environmentId={environmentId} image={choice.image} />
+          )}
+          {sendTapOwner !== null ||
+          warnedView.send?.mayHaveGone == null ||
+          answered !== null ||
+          phase !== "open" ? null : (
+            <SendMayHaveGone
+              line={warnedView.send.mayHaveGone.line}
+              grouped={grouped}
+              checked={checked}
+              disabled={!canAct || pending !== null || editBusy !== null}
+              onChange={tick}
             />
-            <Button
-              label={decline.label}
-              tone="outline"
-              size="compact"
-              loading={pending === decline.id}
-              disabled={busy}
-              onPress={submit}
+          )}
+          {ended !== null || answered !== null || phase !== "open" ? (
+            <>
+              {phase === "open" ? notice : null}
+              <Text textRole="footnote" className="font-t3-medium text-foreground-secondary">
+                {ended?.outcome ??
+                  answered?.text ??
+                  dismissed?.text ??
+                  (phase === "expired"
+                    ? avalonChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs))
+                    : null)}
+              </Text>
+              {phase === "open" ? null : (
+                <AuditTime choice={choice} environmentId={environmentId} />
+              )}
+            </>
+          ) : sendTapOwner !== null ? (
+            <SendTapOwnerLine
+              personId={sendTapOwner}
+              environmentId={environmentId}
+              orgId={choice.orgId}
             />
+          ) : !canAct ? (
+            <Text textRole="footnote" className="text-foreground-muted">
+              {AVALON_DEVICE_COPY.cantAct("phone", "answer")}
+            </Text>
+          ) : blocks !== null ? (
+            <>
+              {notice}
+              {status?.behind === true ? null : (
+                <>
+                  <AvalonAskInputs
+                    ask={wordsOnTap === null ? blocks.ask : []}
+                    filled={filled}
+                    disabled={pending !== null || !blocks.mayTap}
+                    environmentId={environmentId}
+                    orgId={choice.orgId}
+                    widgetId={choice.widgetId}
+                    onFill={fill}
+                  />
+                  {files === null ? null : (
+                    <Text
+                      textRole="footnote"
+                      accessibilityLiveRegion="polite"
+                      className={cn(
+                        "px-1",
+                        files === "uploading" ? "text-foreground-muted" : "text-danger-foreground",
+                      )}
+                    >
+                      {files === "uploading"
+                        ? messages(AVALON_ASK_FILE_UPLOADING)
+                        : gt`The file didn't upload: ${{ reason: files.failed }} Answering tries it again.`}
+                    </Text>
+                  )}
+                  {!avalonAskSharedShown(props.direct, blocks.mayTap) ? null : (
+                    <Text textRole="footnote" className="px-1 text-foreground-muted">
+                      {messages(AVALON_ASK_SHARED_COPY)}
+                    </Text>
+                  )}
+                  <AvalonAskButtons
+                    buttons={blocks.buttons}
+                    pending={pending}
+                    disabled={files === "uploading"}
+                    opens={wordsOnTap === null ? null : { buttonId: wordsOnTap.button.id }}
+                    onTap={(button) => {
+                      if (button.id === wordsOnTap?.button.id) return setWordsOpen((open) => !open);
+                      if (button.main) avalonHaptics.confirm();
+                      else avalonHaptics.selection();
+                      void tapAsk(blocks, button);
+                    }}
+                  >
+                    {wordsOnTap === null || !wordsOpen ? null : (
+                      <AvalonAskWordsBox
+                        label={wordsOnTap.input.label}
+                        value={filled[wordsOnTap.input.id] ?? ""}
+                        sending={pending === wordsOnTap.button.id}
+                        onChange={(value) => fill(wordsOnTap.input.id, value)}
+                        onCancel={() => setWordsOpen(false)}
+                        onSend={() => {
+                          avalonHaptics.confirm();
+                          void tapAsk(blocks, wordsOnTap.button);
+                        }}
+                      />
+                    )}
+                  </AvalonAskButtons>
+                </>
+              )}
+              {blocks.status === null ? null : (
+                <Text textRole="footnote" className="text-foreground-muted">
+                  {blocks.status}
+                </Text>
+              )}
+            </>
+          ) : (
+            <>
+              {notice}
+              {status?.behind ? null : (
+                <View className="flex-row flex-wrap items-center gap-2">
+                  {stopOptions.map((option) => {
+                    const confirm = option.id === inline.actions.confirm?.id;
+                    return (
+                      <Button
+                        key={option.id}
+                        tone={confirm ? "primary" : "outline"}
+                        size="compact"
+                        label={
+                          confirm && dirty
+                            ? messages(AVALON_CHOICE_INLINE_COPY.sendEdits)
+                            : option.label
+                        }
+                        accessibilityHint={option.action ?? "Sends this as your reply"}
+                        loading={pending === option.id || (confirm && editBusy === "sending")}
+                        disabled={
+                          busy ||
+                          (confirm && dirty
+                            ? controls?.send.disabled
+                            : avalonSendCheckPending(choice, ticked, option.id))
+                        }
+                        onPress={() => {
+                          if (confirm) avalonHaptics.confirm();
+                          else avalonHaptics.selection();
+                          choose(option.id);
+                        }}
+                      />
+                    );
+                  })}
+                  {dirty && controls !== null ? (
+                    <>
+                      <Button
+                        label={controls.save.label}
+                        tone="text"
+                        size="compact"
+                        disabled={busy || controls.save.disabled}
+                        onPress={() => void saveEdit(true)}
+                      />
+                      <Button
+                        label={controls.discard.label}
+                        tone="text"
+                        size="compact"
+                        disabled={busy}
+                        onPress={() => void discardEdit()}
+                      />
+                    </>
+                  ) : null}
+                  {choice.spaceDraft === null ? null : (
+                    <Button
+                      tone="text"
+                      size="compact"
+                      label={gt`Look at it first`}
+                      onPress={() =>
+                        navigation.navigate("AvalonEngine", {
+                          environmentId: String(environmentId),
+                          orgId: String(choice.orgId),
+                          space: choice.spaceDraft!,
+                          draft: choice.spaceDraft!,
+                        })
+                      }
+                    />
+                  )}
+                </View>
+              )}
+            </>
+          )}
+          {openForViewer && dismissible ? (
             <Button
-              label={gt`Back`}
+              label={AVALON_CHOICE_DISMISS_COPY.dismiss}
+              accessibilityLabel={AVALON_CHOICE_DISMISS_COPY.dismissName}
               tone="text"
               size="compact"
+              loading={dismissing}
               disabled={busy}
-              onPress={() => setWhy(null)}
+              onPress={() => void dismiss()}
             />
-          </View>
-        ) : null}
-        {openForViewer && dismissible ? (
-          <Button
-            label={AVALON_CHOICE_DISMISS_COPY.dismiss}
-            accessibilityLabel={AVALON_CHOICE_DISMISS_COPY.dismissName}
-            tone="text"
-            size="compact"
-            loading={dismissing}
-            disabled={busy}
-            onPress={() => void dismiss()}
-          />
-        ) : null}
-        {decided === null ? null : (
-          <Text textRole="footnote" className="text-foreground-muted">
-            {decided}
-          </Text>
-        )}
-        {props.ask?.told == null ? null : (
-          <Text textRole="footnote" className="text-foreground-muted">
-            {props.ask.told}
-          </Text>
-        )}
-        {blocks?.status == null || openAsk ? null : (
-          <Text textRole="footnote" className="text-foreground-muted">
-            {blocks.status}
-          </Text>
-        )}
-        {undone === null && undoOffer === null ? null : (
-          <Text textRole="footnote" className="text-foreground-muted">
-            {undone ?? undoOffer?.line}
-          </Text>
-        )}
-      </View>
-    </AvalonReviewStatusLine>
+          ) : null}
+          {decided === null ? null : (
+            <Text textRole="footnote" className="text-foreground-muted">
+              {decided}
+            </Text>
+          )}
+          {props.ask?.told == null ? null : (
+            <Text textRole="footnote" className="text-foreground-muted">
+              {props.ask.told}
+            </Text>
+          )}
+          {blocks?.status == null || openAsk ? null : (
+            <Text textRole="footnote" className="text-foreground-muted">
+              {blocks.status}
+            </Text>
+          )}
+          {undone === null && undoOffer === null ? null : (
+            <Text textRole="footnote" className="text-foreground-muted">
+              {undone ?? undoOffer?.line}
+            </Text>
+          )}
+        </View>
+      </AvalonReviewStatusLine>
+    </>
   );
 });
 
@@ -1521,7 +1457,7 @@ function AuditTime({
     (choice.answer !== null || choice.closed ? widget?.updatedAt : choice.expiresAtMs);
   return at == null || at === Number.POSITIVE_INFINITY ? null : (
     <Text textRole="footnote" className="text-foreground-muted">
-      {new Date(at).toLocaleString()}
+      {formatAvalonWhen(new Date(at), "dayTime")}
     </Text>
   );
 }

@@ -183,21 +183,19 @@ export const showQueuedLine = Effect.fn("AvalonChatWake.showQueued")(
   Effect.catchCause((cause) => Effect.logWarning("Avalon queue line failed", { cause })),
 );
 
-export const admitTeammateTurn = Effect.fn("AvalonChatWake.admitted")(function* (
+const admitTeammateTurn = Effect.fn("AvalonChatWake.admitted")(function* (
   message: AvalonMessage,
   personId: AvalonPersonId,
   target: { readonly agentId: AvalonAgentId; readonly name: string; readonly direct: boolean },
   dedupeKey: string,
   options: {
     readonly dailyTurns: number;
-    readonly cardTap?: boolean;
     readonly catchingUp?: boolean;
   },
 ) {
   const sql = yield* SqlClient.SqlClient;
   const repo = yield* AvalonChatRepository;
   const hub = yield* AvalonChatHub;
-  const cardTap = options.cardTap ?? false;
   const catchingUp = options.catchingUp ?? false;
   const noticeServices = Effect.provideContext(
     Context.make(SqlClient.SqlClient, sql).pipe(
@@ -244,10 +242,6 @@ export const admitTeammateTurn = Effect.fn("AvalonChatWake.admitted")(function* 
   if (used.turns < options.dailyTurns || !(yield* teammatesLimited(message.orgId).pipe(access)))
     return null;
   yield* rememberNoTurn(message, "person_turn_limit").pipe(access);
-  if (cardTap) {
-    yield* blocked("cap.teammate_turns", "silent");
-    return "limit";
-  }
   if (catchingUp) {
     yield* unansweredNotice(
       { ...message, personId },
@@ -291,7 +285,7 @@ export const admitTeammateTurn = Effect.fn("AvalonChatWake.admitted")(function* 
   return body;
 });
 
-export const enqueueWakeEvent = (
+const enqueueWakeEvent = (
   sql: SqlClient.SqlClient,
   queue: AvalonEventQueue["Service"],
   event: AvalonEvent,

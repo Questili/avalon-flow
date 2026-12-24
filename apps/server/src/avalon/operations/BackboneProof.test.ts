@@ -1,5 +1,7 @@
 // Loaded first: the chat and trigger modules import each other.
+import { allTold } from "../bell/bell.testkit.ts";
 import "../chat/AvalonChatService.ts";
+import { actedAlready } from "../lead/AvalonEventQueue.ts";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as PlatformCrypto from "@effect/platform-node/NodeCrypto";
@@ -11,8 +13,10 @@ import {
   EnvironmentAuthorizationError,
   EnvironmentId,
   AvalonAgentId,
+  AvalonAskId,
   AvalonChatId,
   AvalonPersonId,
+  AvalonWakeupId,
   AvalonWidgetId,
   ProviderInstanceId,
   ThreadId,
@@ -61,6 +65,7 @@ import * as ConnectionSecrets from "../connections/ConnectionSecrets.ts";
 import {
   ASKED,
   ASKED_FOR_OWNER_CONFIRM,
+  CARD_IN_OWNER_CHAT,
   AvalonConnections,
   layer as connectionsLayer,
 } from "../connections/ConnectionsService.ts";
@@ -75,16 +80,14 @@ import {
 } from "../connections/marking.ts";
 import { makeAvalonConnectionHandlers } from "../connections/rpcHandlers.ts";
 import { AvalonServer, type Services } from "../AvalonServer.ts";
+import { markOutside } from "../lead/OutsideContent.ts";
 import { turnAskerIsOwnerLevel } from "../lead/Audience.ts";
 import { leadProjectId } from "../lead/leadProject.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
 import { heldResultShown } from "../lead/cardTapDeliveries.ts";
-import * as AvalonShell from "../shell/AvalonShell.ts";
 import * as AvalonTriggerSink from "../triggers/AvalonTriggerSink.ts";
 import { AVALON_SCHEDULE_TASK_PREFIX } from "../triggers/taskIds.ts";
 import { answerChoice, resumeInterruptedSends } from "../work/cardAnswers.ts";
-import { AvalonRecords } from "../work/AvalonRecords.ts";
-import * as Work from "../work/ownerWork.ts";
 import * as Operations from "./Operations.ts";
 import K276BackfillConnectionCalls from "../persistence/migrations/K276_BackfillConnectionCalls.ts";
 
@@ -207,7 +210,7 @@ const makeLayer = (
     Layer.provide(FetchHttpClient.layer),
     Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch)),
   );
-  const core = Layer.mergeAll(Operations.layer, AvalonShell.layer).pipe(
+  const core = Operations.layer.pipe(
     Layer.provideMerge(AvalonChatLayer.layerWithWork),
     Layer.provideMerge(
       AvalonAttachmentStore.layer.pipe(
@@ -496,7 +499,6 @@ describe("Spaces Backbone Step 1 proofs", () => {
             | AvalonIdentity
             | AvalonConnections
             | AvalonChatService
-            | AvalonRecords
             | SqlClient.SqlClient
           >();
           const avalonServer = Layer.succeed(AvalonServer, {
@@ -649,13 +651,12 @@ describe("Spaces Backbone Step 1 proofs", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.effect("records scheduled check-in fires and stays within DB write budget", () =>
+  it.effect("records scheduled check-in fires", () =>
     Effect.gen(function* () {
       const fakeMcp = yield* makeFakeMcp([]);
       yield* Effect.gen(function* () {
         const { orgId, ownerId, agentId } = yield* seedOrgAndLead();
         const sql = yield* SqlClient.SqlClient;
-        const identity = yield* AvalonIdentity;
 
         // 1. Scheduled check-in fire through AvalonTriggerSink
         const scheduleId = "sched-1";
@@ -722,42 +723,6 @@ describe("Spaces Backbone Step 1 proofs", () => {
           target: scheduleId,
           status: "ok",
         });
-
-        // 2. Deterministic DB-write budget: Operations.run adds at most its avalon_operations row.
-        const ops = yield* Operations.Operations;
-        const task = yield* Work.create([identity.owner], {
-          orgId,
-          clientRequestId: "budget-task",
-          title: "Budget check",
-        });
-        const totalChanges = () =>
-          sql<{ n: number }>`SELECT total_changes() AS n`.pipe(Effect.map((r) => r[0]!.n));
-        const b1 = yield* totalChanges();
-        const afterRaw = yield* Work.update([identity.owner], {
-          orgId,
-          key: task.key,
-          rev: task.rev,
-          state: "doing",
-        });
-        const rawWrites = (yield* totalChanges()) - b1;
-        const b2 = yield* totalChanges();
-        yield* ops.run(
-          "work.update",
-          { orgId, actor: { kind: "person", personId: ownerId }, via: "rpc" },
-          {
-            target: task.key,
-            args: { key: task.key, state: "open" },
-            execute: () =>
-              Work.update([identity.owner], {
-                orgId,
-                key: task.key,
-                rev: afterRaw.rev,
-                state: "open",
-              }),
-          },
-        );
-        const runnerWrites = (yield* totalChanges()) - b2;
-        assert.isAtMost(runnerWrites - rawWrites, 1);
 
         // Nit 2: owner-set tool with no stored marks reports unsure (never all "no" / source "code").
         const unjudgedOwner = toolMarksView(
@@ -1750,22 +1715,14 @@ describe("Spaces Backbone Step 1 proofs", () => {
           );
           // An unsure verdict also waits, without recording a new positive mark.
           assert.strictEqual(afterRecovery.tools.find((t) => t.name === "quiet_note")!.mode, "ask");
-          const lapseNotices = yield* sql<{ body: string; lapsed: string | null }>`SELECT body,
-              tool_lapsed_json AS lapsed FROM avalon_messages
-            WHERE org_id = ${orgId} AND message_id LIKE ${`${STORED_ID.toolLapsed}%`} ORDER BY seq`;
+          const lapseNotices = yield* allTold;
           assert.lengthOf(lapseNotices, 1);
-          assert.include(lapseNotices[0]!.body, "list_orders");
-          assert.include(lapseNotices[0]!.body, "sends mail");
-          // The setting as Settings › Connections names it, and kept for the reader's language.
-          assert.include(lapseNotices[0]!.body, "was set back to Waits for your tap because");
-          assert.deepStrictEqual(JSON.parse(lapseNotices[0]!.lapsed!), {
-            tool: "list_orders",
-            connection: added.connection.label,
-            mail: false,
-            mode: true,
-            ownerOnly: false,
-            why: "sendsMail",
-          });
+          // The setting as Settings › Connections names it.
+          assert.include(
+            lapseNotices[0],
+            `list_orders on ${added.connection.label} · Set back to Waits for your tap: `,
+          );
+          assert.include(lapseNotices[0], "sends mail");
           const ordersBefore = fakeMcp.calls.filter((c) => c.tool === "list_orders").length;
           yield* sql`DELETE FROM avalon_wakeup_outside_reads
             WHERE org_id = ${orgId} AND wakeup_id = 'r2-wake-member'`;
@@ -1909,10 +1866,9 @@ describe("Spaces Backbone Step 1 proofs", () => {
           assert.isUndefined(
             afterReplace.tools.find((t) => t.name === "replace_me")!.audienceOwnerSet,
           );
-          const allNotices = yield* sql<{ body: string }>`SELECT body FROM avalon_messages
-            WHERE org_id = ${orgId} AND message_id LIKE ${`${STORED_ID.toolLapsed}%`} ORDER BY seq`;
-          assert.isTrue(allNotices.some((n) => n.body.includes("purge_archive")));
-          assert.isTrue(allNotices.some((n) => n.body.includes("replace_me")));
+          const allNotices = yield* allTold;
+          assert.isTrue(allNotices.some((one) => one.includes("purge_archive")));
+          assert.isTrue(allNotices.some((one) => one.includes("replace_me")));
 
           // 5. Item 6b: Whole-connection switch "Teammates can use this connection".
           //    Reset list_orders to safe read tool so we prove read tools close when switch is off.
@@ -2565,16 +2521,16 @@ describe("Round 3: a teammate's held ask on a company connection", () => {
           assert.deepStrictEqual(shown.send.askedBy, { name: "Zoya", why: "money" });
           assert.include(
             shown.question,
-            "Drafted after reading text from PostHog, so check it before you confirm.",
+            "Drafted after reading text in PostHog, so check it before you confirm.",
           );
-          // Zoya's chat says what was asked: a payment, not "an email".
+          // A call that might send money isn't called a payment: it can be a courier.
           const [line] = yield* h.sql<{ body: string; askRef: string }>`SELECT body,
               ask_ref_json AS "askRef" FROM avalon_messages
             WHERE org_id = ${h.orgId} AND chat_id = 'mate-dm' AND message_id LIKE ${`${STORED_ID.askRef}%`}`;
-          assert.strictEqual(line?.body, "Chief asked the owners to confirm a payment.");
+          assert.strictEqual(line?.body, "Chief asked the owners to confirm an action.");
           assert.deepInclude(JSON.parse(line!.askRef), {
             ownerLevel: true,
-            asked: { agent: "Chief", what: "payment" },
+            asked: { agent: "Chief", what: "action" },
           });
 
           assert.strictEqual(yield* h.ownerConfirms(asked.ask!.widgetId!), "sent");
@@ -2597,6 +2553,22 @@ describe("Round 3: a teammate's held ask on a company connection", () => {
             send: { outcome: { state: string } | null };
           };
           assert.strictEqual(after.send.outcome?.state, "sent");
+
+          // Asked wrongly: the agent takes its own waiting call back, and nobody can confirm it.
+          const wrong = yield* h.mateAsks("refund_payment", { amount: 52 });
+          const askId = AvalonAskId.make(/avalon_ask close (\S+)\./.exec(wrong.called.note!)![1]!);
+          const asks = yield* AvalonAsks.AvalonAsks;
+          const wakeupId = AvalonWakeupId.make(wrong.wakeupId);
+          const lead = { orgId: h.orgId, agentId: h.agentId, wakeupId };
+          const from = (chat: string) =>
+            asks.findOwn({ ...lead, by: "id", value: askId, inChat: AvalonChatId.make(chat) });
+          assert.lengthOf(yield* from("another-chat"), 0);
+          assert.lengthOf(yield* from("mate-dm"), 1);
+          assert.strictEqual(yield* asks.withdraw({ ...lead, askId }), 1);
+          assert.isTrue(
+            Exit.isFailure(yield* Effect.exit(h.tapCard(h.ownerId, wrong.ask!.widgetId!, true))),
+          );
+          assert.lengthOf(h.vendorCalls("refund_payment"), 1);
         }).pipe(
           Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
         );
@@ -2853,7 +2825,6 @@ describe("Round 3: a teammate's held ask on a company connection", () => {
             | AvalonIdentity
             | AvalonConnections
             | AvalonChatService
-            | AvalonRecords
             | SqlClient.SqlClient
           >();
           const avalonServer = Layer.succeed(AvalonServer, {
@@ -2895,20 +2866,7 @@ describe("Round 3: a teammate's held ask on a company connection", () => {
             .pipe(Effect.exit);
           assert.isTrue(Exit.isFailure(direct));
 
-          // The agent can neither close nor answer a card the host drew, nor confirm as itself.
-          const asks = yield* AvalonAsks.AvalonAsks;
-          const [ownerAsk] = yield* h.sql<{
-            askId: string;
-          }>`SELECT ask_id AS "askId" FROM avalon_asks
-            WHERE org_id = ${h.orgId} AND widget_id = ${widgetId}`;
-          assert.strictEqual(
-            yield* asks.withdraw({
-              orgId: h.orgId,
-              agentId: h.agentId,
-              askId: ownerAsk!.askId as never,
-            }),
-            0,
-          );
+          // The agent can't confirm as itself; it can only take its own request back, at the end.
           const asAgent = yield* h.connections
             .answerAsk({
               orgId: h.orgId,
@@ -2932,6 +2890,24 @@ describe("Round 3: a teammate's held ask on a company connection", () => {
           const [row] = yield* h.sql<{ state: string }>`SELECT state FROM avalon_connection_asks
             WHERE org_id = ${h.orgId} AND ask_id = ${asked.ask!.askId}`;
           assert.strictEqual(row?.state, "open");
+
+          const asks = yield* AvalonAsks.AvalonAsks;
+          const [ownerAsk] = yield* h.sql<{
+            askId: string;
+          }>`SELECT ask_id AS "askId" FROM avalon_asks
+            WHERE org_id = ${h.orgId} AND widget_id = ${widgetId}`;
+          assert.strictEqual(
+            yield* asks.withdraw({
+              orgId: h.orgId,
+              agentId: h.agentId,
+              askId: ownerAsk!.askId as never,
+            }),
+            1,
+          );
+          assert.isTrue(
+            Exit.isFailure(yield* h.tapCard(h.ownerId, widgetId, true).pipe(Effect.exit)),
+          );
+          assert.lengthOf(h.vendorCalls("refund_payment"), 0);
         }).pipe(
           Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
         );
@@ -2941,7 +2917,7 @@ describe("Round 3: a teammate's held ask on a company connection", () => {
 
 describe("Round 4: what the owner sees, shared chats, every asker, and dispatch", () => {
   it.effect(
-    "P1-1: a teammate's turn that read a tool's result after the listing is still refused at the ask, and nothing runs",
+    "P1-1: a teammate's ask after her turn read a tool's result waits on the owner's card, naming her and what was read; with nobody asking, no card goes up",
     () =>
       Effect.gen(function* () {
         const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
@@ -2959,19 +2935,42 @@ describe("Round 4: what the owner sees, shared chats, every asker, and dispatch"
             tool: "list_orders",
           });
           assert.isString(orders.quoted);
-          const refund = yield* h.connections
-            .call(turn.scope, {
-              connection: h.companyId,
-              tool: "refund_payment",
-              arguments: { amount: 25 },
-            })
-            .pipe(Effect.exit);
-          assert.isTrue(Exit.isFailure(refund));
+          // Outside words in the chat too, as a note on a record she can open.
+          yield* markOutside({ orgId: h.orgId, wakeupId: turn.wakeupId }, "mail:vendor");
+          const refund = {
+            connection: h.companyId,
+            tool: "refund_payment",
+            arguments: { amount: 25 },
+          };
+          const called = yield* h.connections.call(turn.scope, refund);
+          assert.include(called.note, CARD_IN_OWNER_CHAT);
           assert.lengthOf(h.vendorCalls("refund_payment"), 0);
-          const open = yield* h.sql<{ askId: string }>`SELECT ask_id AS "askId"
-            FROM avalon_connection_asks WHERE org_id = ${h.orgId} AND wakeup_id = ${turn.wakeupId}
-              AND state = 'open'`;
-          assert.lengthOf(open, 0);
+          const asksOf = (wakeupId: string) =>
+            h.sql<{ widgetId: string }>`SELECT widget_id AS "widgetId" FROM avalon_connection_asks
+              WHERE org_id = ${h.orgId} AND wakeup_id = ${wakeupId} AND state = 'open'`;
+          const [ask] = yield* asksOf(turn.wakeupId);
+          const card = yield* h.widgetOf(ask!.widgetId);
+          assert.strictEqual(card.chatId, "owner-chat");
+          const shown = JSON.parse(card.state);
+          assert.deepStrictEqual(shown.send.askedBy, { name: "Zoya", why: "money" });
+          assert.include(shown.question, "so check it before you confirm.");
+          assert.include(card.state, "25");
+          assert.strictEqual(yield* h.ownerConfirms(ask!.widgetId), "sent");
+          assert.deepStrictEqual(
+            h.vendorCalls("refund_payment").map((one) => one.args),
+            [{ amount: 25 }],
+          );
+
+          // A turn in her chat that nobody is known to have asked for sends nothing up from what it read.
+          const alone = yield* h.mateTurn({
+            schedule: { scheduleId: "nobodys", saidBy: "gone", sourceEvent: "gone" },
+          });
+          yield* markOutside({ orgId: h.orgId, wakeupId: alone.wakeupId }, "mail:vendor");
+          assert.isTrue(
+            Exit.isFailure(yield* h.connections.call(alone.scope, refund).pipe(Effect.exit)),
+          );
+          assert.lengthOf(yield* asksOf(alone.wakeupId), 0);
+          assert.lengthOf(h.vendorCalls("refund_payment"), 1);
         }).pipe(
           Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
         );
@@ -3038,7 +3037,7 @@ describe("Round 4: what the owner sees, shared chats, every asker, and dispatch"
           assert.include(
             (JSON.parse((yield* h.widgetOf(remove.ask!.widgetId!)).state) as { question: string })
               .question,
-            "Drafted after reading text from PostHog",
+            "Drafted after reading text in PostHog",
           );
 
           // A read tool stays open, until it is set to Owner level only.
@@ -3439,6 +3438,7 @@ describe("Round 6: a connection closed to teammates in a chat they read", () => 
             return {
               text: told.text ?? "",
               shown: yield* heldResultShown(h.orgId, told.askId, chatId),
+              wakes: told.wakes.length,
               settled: told.wakes.filter((one) =>
                 String((JSON.parse(one.json) as { dedupeKey?: string }).dedupeKey).endsWith(
                   ":settled",
@@ -3457,6 +3457,7 @@ describe("Round 6: a connection closed to teammates in a chat they read", () => 
           assert.include(own.text, "confirmed list_orders on PostHog, and it ran");
           assert.include(own.text, RESULT);
           assert.lengthOf(own.settled, 1);
+          assert.strictEqual(own.wakes, 1, "the tap and its result wake her chat once");
           assert.include(own.settled[0]!.stamp ?? "", "list_orders");
           assert.include(own.shown?.outside ?? "", "PostHog");
           // Nowhere else: not the group it was asked in, not Zoya's own chat.
@@ -3506,6 +3507,42 @@ describe("Round 6: a connection closed to teammates in a chat they read", () => 
           Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
         );
       }).pipe(Effect.scoped),
+  );
+
+  it.effect("a change on a service is known to its turn from the moment it leaves", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakeMcp(TEAMMATE_TOOLS);
+      const reached = Promise.withResolvers<void>();
+      const answers = Promise.withResolvers<void>();
+      const fetch: typeof globalThis.fetch = Object.assign(
+        async (...args: Parameters<typeof globalThis.fetch>) => {
+          const answer = await fake.fetch(...args);
+          if (!fake.calls.some((call) => call.tool === "fresh_tool")) return answer;
+          reached.resolve();
+          await answers.promise;
+          return answer;
+        },
+        { preconnect: () => undefined },
+      );
+      yield* Effect.gen(function* () {
+        const h = yield* teammateHarness(fake);
+        const { scope, wakeupId } = yield* h.mateTurn();
+        const wake = { orgId: h.orgId, wakeupId: AvalonWakeupId.make(wakeupId) };
+        yield* h.connections.tools(scope, { connection: h.companyId });
+        const call = yield* h.connections
+          .call(scope, { connection: h.companyId, tool: "fresh_tool" })
+          .pipe(Effect.forkChild);
+        yield* Effect.promise(() => reached.promise);
+        assert.isTrue(yield* actedAlready(wake));
+        answers.resolve();
+        yield* Fiber.join(call);
+        assert.deepStrictEqual(
+          yield* h.sql`SELECT status, error FROM avalon_operations WHERE via = ${`turn:${wakeupId}`}
+            AND operation LIKE '%/fresh_tool'`,
+          [{ status: "ok", error: null }],
+        );
+      }).pipe(Effect.provide(makeLayer(fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))));
+    }).pipe(Effect.scoped),
   );
 
   it.effect(

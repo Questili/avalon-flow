@@ -2,10 +2,12 @@ import * as NodeSqlite from "node:sqlite";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqliteClient from "./nodeSqliteClient.ts";
@@ -88,5 +90,33 @@ it.effect("a read after the client closed fails and opens no new reader", () =>
     );
     const late = yield* Effect.exit(sql`SELECT value FROM counters`.pipe(SqliteClient.readOnly));
     assert.isTrue(Exit.isFailure(late));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("the writer looks after its own WAL again once the checkpoint worker is gone", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const { filename } = yield* makeTempDatabase;
+    const gone = yield* Deferred.make<void>();
+    const warned = Logger.make(() => {
+      Deferred.doneUnsafe(gone, Effect.void);
+    });
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const every = sql`PRAGMA wal_autocheckpoint`;
+      assert.deepEqual(yield* every, [{ wal_autocheckpoint: 20_000 }]);
+      // The writer has its file open; the checkpoint worker opens it at its first look, and can't.
+      yield* fs.rename(filename, `${filename}.moved`);
+      yield* fs.makeDirectory(filename);
+      yield* sql`SELECT 1`;
+      yield* Deferred.await(gone);
+      assert.deepEqual(yield* every, [{ wal_autocheckpoint: 4000 }]);
+    }).pipe(
+      Effect.provide(
+        SqliteClient.layer({ filename, writerWorker: true }).pipe(
+          Layer.provideMerge(Logger.layer([warned])),
+        ),
+      ),
+    );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

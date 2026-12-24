@@ -4,6 +4,7 @@ import {
   type ChatImageAttachment,
   isProviderSendTurnSupportedImageMimeType,
   type AvalonEvent,
+  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import { isPdf, mimeOf } from "../../files/declaredType.ts";
@@ -20,12 +21,14 @@ import {
 } from "../../../attachmentStore.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
-import { billPhotoForModel } from "../../work/billPhotoForModel.ts";
+import { billPhotoForModel } from "../../bills/billPhotoForModel.ts";
 import { readPdfPages } from "../../work/statements/statementFiles.ts";
 import { PDF_PAGE_IMAGES, type PageBudget, renderPdfPages } from "./pdfPageImages.ts";
 
-/** About 50k tokens across a turn's documents: a long contract, not a book. */
-export const TURN_TEXT_CHARS = 200_000;
+/** About 25k tokens across a turn's documents: a long contract, not a book. */
+export const TURN_TEXT_CHARS = 100_000;
+/** Room for Avalon's own notes on one file: its name, path and left-out pages. */
+const FILE_NOTE_CHARS = 2_000;
 // Neutralize a file's own frame markers without adding characters that skew the cut count.
 const FRAME_MARKER =
   /[[\uff3b]([\t \p{Zs}\p{Cf}]*(?:text|end)[\t \p{Zs}\p{Cf}]+of\b[^\]\uff3d\n\v\f\r\x1c-\x1e\u0085\u2028\u2029]*)([\]\uff3d])?/giu;
@@ -201,7 +204,16 @@ export class AvalonTurnContent extends Context.Service<
                 own.reduce((total, attachment) => total + attachment.sizeBytes, 0),
             ),
           };
-          let chars = TURN_TEXT_CHARS;
+          // T3 refuses a longer turn outright, so the files give way to the turn's own words.
+          let chars = Math.max(
+            0,
+            Math.min(
+              TURN_TEXT_CHARS,
+              PROVIDER_SEND_TURN_MAX_INPUT_CHARS -
+                input.text.length -
+                FILE_NOTE_CHARS * (kept.length + 1),
+            ),
+          );
           let voiceBytes = VOICE_BYTES;
           let fileShown = false;
           // Margins, line breaks and page marks count against the budget; the cut counts the file's own.

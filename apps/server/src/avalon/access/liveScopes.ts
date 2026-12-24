@@ -4,9 +4,9 @@ import type * as SqlClient from "effect/sql/SqlClient";
 
 import type { AvalonScopeActor, AvalonScopeTransfer } from "./AvalonScopes.ts";
 
-// What the writes to people, entries and chats ask of `AvalonScopes`, inside their own transactions.
-// `AvalonScopes` names an entry's scope from Work's own facts, so it loads Work; Work's writers load
-// this instead, and `AvalonScopes` only when one of them first writes.
+// What the writes to people, docs, chats and Spaces ask of `AvalonScopes`, inside their own
+// transactions. `AvalonScopes` asks the Spaces who opens a record, so it loads them; those writers
+// load this instead, and `AvalonScopes` only when one of them first writes.
 
 const over = (sql: SqlClient.SqlClient) =>
   Effect.map(
@@ -18,12 +18,15 @@ export const liveScopes = (sql: SqlClient.SqlClient) => ({
   /** `AvalonScopes.syncMemberships`: who is in which scope, after a change to people or projects. */
   syncMemberships: (orgId: AvalonOrgId) =>
     Effect.flatMap(over(sql), (scopes) => scopes.syncMemberships(orgId)),
-  /** `AvalonScopes.followRecordFacts`: these entries are in the scope they have by what they are now. */
-  followRecordFacts: (orgId: AvalonOrgId, recordIds: ReadonlyArray<string>) =>
-    Effect.flatMap(over(sql), (scopes) => scopes.followRecordFacts(orgId, recordIds)),
-  /** `AvalonScopes.followListFacts`: the same for every entry of these lists, or of the company. */
-  followListFacts: (orgId: AvalonOrgId, lists?: ReadonlyArray<string>) =>
-    Effect.flatMap(over(sql), (scopes) => scopes.followListFacts(orgId, lists)),
+  /** `AvalonScopes.followDocFacts`: these docs are in the scope they have by what they are now. */
+  followDocFacts: (orgId: AvalonOrgId, recordIds: ReadonlyArray<string>) =>
+    Effect.flatMap(over(sql), (scopes) => scopes.followDocFacts(orgId, recordIds)),
+  /** `AvalonScopes.followRecords`: who opens these records of a Space, or every one filed under. */
+  followRecords: (orgId: AvalonOrgId, records?: ReadonlyArray<string>) =>
+    Effect.flatMap(over(sql), (scopes) => scopes.followRecords(orgId, records)),
+  /** `AvalonScopes.openWithRecord`: a folder is made for this record, so its scope says who opens it. */
+  openWithRecord: (orgId: AvalonOrgId, record: string) =>
+    Effect.flatMap(over(sql), (scopes) => scopes.openWithRecord(orgId, record)),
   /** `AvalonScopes.turnReach`: the scopes a turn reads by, and who else reads where it answers. */
   turnReach: (
     orgId: AvalonOrgId,

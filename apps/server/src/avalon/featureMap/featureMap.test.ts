@@ -36,9 +36,9 @@ describe("Avalon feature map", () => {
   const base: Feature = {
     id: "tasks-assign",
     name: "Give a task to someone",
-    tab: "tasks",
+    tab: "files",
     web: ["tasks", "?task", "sheet:Give it to"],
-    phone: ["tab:tasks", "AvalonWorkItem", "AvalonWorkAssign"],
+    phone: ["tab:files", "AvalonWorkItem", "AvalonWorkAssign"],
     roles: { owner: "both", co_owner: "both", lead: "both", member: "none" },
     form: true,
     tools: ["record_assign", "record_get"],
@@ -68,16 +68,16 @@ describe("Avalon feature map", () => {
     [{ tools: ["record_get"] }, 'agent tool "record_assign" is in no feature'],
     [{ proof: ["gone.ts"] }, "proof file gone.ts is missing"],
     [
-      { phone: ["tab:tasks", "AvalonWorkItem"] },
+      { phone: ["tab:files", "AvalonWorkItem"] },
       'phone screen "AvalonWorkAssign" is in no feature',
     ],
     [
-      { phone: ["tab:tasks", "AvalonWorkItem", "AvalonWorkAssign", "AvalonNope"] },
+      { phone: ["tab:files", "AvalonWorkItem", "AvalonWorkAssign", "AvalonNope"] },
       'no phone screen "AvalonNope"',
     ],
     [{ web: ["tasks", "?list"] }, "a form that is not a sheet"],
     [
-      { phone: ["tab:tasks", "AvalonWorkItem", "AvalonWorkAssign", "AvalonWork"] },
+      { phone: ["tab:files", "AvalonWorkItem", "AvalonWorkAssign", "AvalonWork"] },
       "opens a page from a sheet",
     ],
     [{ web: ["tasks", "?task", "sheet:A", "sheet:B", "sheet:C"] }, "4 levels deep (at most 3)"],

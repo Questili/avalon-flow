@@ -22,9 +22,12 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "avalon/chat/AvalonChatService.ts": [6, 0, 0, SHOWN],
   "avalon/chat/AvalonGroups.ts": [1, 0, 0, SHOWN],
   "avalon/chat/inboxGroupRows.ts": [1, 0, 0, SHOWN],
+  // Which messages can carry the names an agent wrote, so its links show; a person's have none.
+  "avalon/chat/messageLinks.ts": [1, 0, 0, SHOWN],
   "avalon/chat/messageSearch.ts": [4, 0, 0, SHOWN],
   "avalon/chat/messageView.ts": [1, 0, 0, SHOWN],
-  "avalon/chat/privateDocs.ts": [1, 0, 0, AUDIENCE],
+  // An agent's answer to what someone wrote stays; nothing is trusted for it.
+  "avalon/chat/ownMessages.ts": [1, 0, 0, SHOWN],
   "avalon/chat/systemNotice.ts": [1, 2, 0, SHOWN],
   "avalon/connections/Sending.ts": [1, 0, 0, SHOWN],
   "avalon/connections/privateTurn.ts": [0, 2, 0, OWN_WORD],
@@ -36,7 +39,7 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "avalon/lead/ChatSharing.ts": [2, 2, 0, AUDIENCE],
   "avalon/lead/ChatWake.ts": [3, 0, 0, WAKES],
   // `fromOwnerAlone` reads the wake's events: the owner's own group words, copied, are still his.
-  "avalon/lead/Handoff.ts": [2, 4, 0, OWN_WORD],
+  "avalon/lead/Handoff.ts": [3, 4, 0, OWN_WORD],
   "avalon/lead/AvalonBudget.ts": [0, 5, 0, SHOWN],
   "avalon/lead/AvalonEventQueue.ts": [2, 9, 0, WAKES],
   "avalon/lead/AvalonLevels.ts": [1, 3, 0, SHOWN],
@@ -44,7 +47,7 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "avalon/lead/LeadAccess.ts": [0, 1, 0, SHOWN],
   // Grades key-sent words "external", below a copy's "member": both are not typed.
   "avalon/lead/LeadMemory.ts": [0, 0, 1, OWN_WORD],
-  "avalon/lead/LeadPrompt.ts": [8, 5, 0, SHOWN],
+  "avalon/lead/LeadPrompt.ts": [8, 3, 0, SHOWN],
   "avalon/lead/OwnerNotices.restart.ts": [0, 2, 0, ROUTINE],
   "avalon/lead/OutsideContent.ts": [0, 1, 0, OWN_WORD],
   "avalon/lead/Retirement.ts": [1, 0, 0, SHOWN],
@@ -56,10 +59,8 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "avalon/lead/secretAddressee.ts": [0, 2, 0, OWN_WORD],
   "avalon/lead/sessionAudience.ts": [2, 8, 0, AUDIENCE],
   "avalon/lead/workFor.ts": [4, 0, 0, SHOWN],
-  "avalon/people/AvalonAccess.ts": [0, 7, 0, OWN_WORD],
   // A key's task change or comment has no message row: its event says it.
   "avalon/pulse/holds.ts": [0, 2, 1, OWN_WORD],
-  "avalon/pulse/plainFactCardTap.ts": [1, 0, 0, TAP],
   "avalon/pulse/weekMeasure.ts": [2, 0, 0, SHOWN],
   "avalon/push/turnAsks.ts": [1, 0, 0, SHOWN],
   "avalon/questions/approval.ts": [0, 1, 0, ROUTINE],
@@ -68,29 +69,27 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "avalon/reply/AvalonPresence.ts": [0, 1, 0, SHOWN],
   "avalon/reply/AvalonReplyBridge.ts": [3, 0, 0, SHOWN],
   "avalon/reply/replyLane.ts": [0, 2, 0, OWN_WORD],
+  // Whether a turn goes on once the automation that woke it was stopped: it does if someone wrote too.
+  "avalon/scheduled/personalTools.ts": [0, 1, 0, WAKES],
   "avalon/scheduled/rows.ts": [0, 2, 0, SHOWN],
   "avalon/shell/setUp.ts": [2, 0, 0, SHOWN],
+  // The one-time move reads the old entries as the app did.
+  "avalon/spaceEngine/movein/old/recordRows.ts": [0, 2, 0, OWN_WORD],
   "avalon/tasksKey/chat.ts": [1, 0, 0, SHOWN],
   "avalon/triggers/deferralOrigin.ts": [0, 3, 0, SHOWN],
   "avalon/triggers/ownerCheck.ts": [1, 3, 0, TAP],
   "avalon/agentReasons/AvalonWhy.ts": [3, 1, 0, SHOWN],
   "avalon/agentReasons/triggerSources.ts": [1, 0, 0, SHOWN],
   "avalon/agentReasons/turnWrites.ts": [1, 0, 0, SHOWN],
-  "avalon/work/bills.ts": [1, 2, 0, OWN_WORD],
+  "avalon/bills/bills.ts": [1, 2, 0, OWN_WORD],
   // A doc page a coding agent wrote through a key is decided as a key's send: it waits for a tap.
-  "avalon/work/docFiles.ts": [0, 0, 2, OWN_WORD],
+  "avalon/docs/docFiles.ts": [0, 0, 2, OWN_WORD],
   // The transcript credits the message's author; it never treats the text as an instruction.
   "avalon/work/exportBundle.ts": [1, 0, 0, SHOWN],
-  // `fileNamed` finds the owner's own file, a take-private copy's too; the password is the word.
-  // `hideTyped` hides a typed value wherever it stands; hiding more is the safe side.
-  "avalon/work/leadStatements.ts": [2, 0, 2, OWN_WORD],
   // `askedBy` drops a key's events; the task history labels what a key sent.
-  "avalon/work/leadWork.ts": [1, 2, 5, OWN_WORD],
-  "avalon/work/recordRows.ts": [0, 2, 0, OWN_WORD],
-  "avalon/work/registers.ts": [0, 2, 0, OWN_WORD],
+  "avalon/work/leadWork.ts": [1, 2, 1, OWN_WORD],
   // Stamps carried-over coding-agent comments with KEY_SENT_STORED so typedSql keeps excluding them.
   "avalon/work/taskCommentCarryOver.ts": [0, 0, 2, OWN_WORD],
-  "avalon/work/taskDiscuss.ts": [1, 0, 0, SHOWN],
 };
 
 const HUMAN = /author_kind\s*(?:=\s*'human'|IN\s*\('human')|author\._tag\s*[!=]==\s*"human"/g;

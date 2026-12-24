@@ -37,7 +37,7 @@ export function openHistory() {
   readBy = ownerLevel(viewer) || onTask ? viewer : "denied";
 }
 
-// work/ownerWork.ts:1561-1579; work/AvalonRecords.ts:4074-4079; work/taskDiscuss.ts:syncTaskChatAfterRecordChange.
+// work/taskDiscuss.ts:syncTaskChatAfterRecordChange.
 // Reassignment updates automatic holding-agent routing when no manual override is set.
 export function reassign() {
   if (!chat || holder !== "finance") return;

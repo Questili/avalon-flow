@@ -1,0 +1,218 @@
+import { type AvalonChoiceOutcome, type AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Predicate from "effect/Predicate";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { cutText } from "../../text.ts";
+import type { SpaceWhichAdd, SpaceWhichPlan } from "../../widgets/cardPlans.ts";
+import { fold } from "../../work/nameMatch.ts";
+import { formatValue, lookupFor, resolveSpaceStore } from "../build/actCard.ts";
+import { typeOf } from "../build/words.ts";
+import { everyRow, isRowDone } from "../service/chatRefs.ts";
+import type { SpaceAsker } from "../service/SpaceEngine.ts";
+import type { C, CKind } from "../lang.ts";
+import { labelOf as wordLabel } from "../service/words.ts";
+import type { Company, RawRow } from "../types.ts";
+
+/**
+ * The records a mail's new record could point at, when the mail doesn't say which. Nothing here
+ * knows what the kinds are: a record fits when its Space would save the new one linked to it.
+ */
+
+const SHOWN = 4;
+/** Records asked of the Space for one mail, likeliest first. Past these the card says there are more. */
+const TRIED = 25;
+
+export type Fit = {
+  readonly command: SpaceWhichAdd;
+  readonly title: string;
+  readonly line: string;
+};
+
+const cellsOf = (c: C, row: Pick<RawRow, "kind" | "cells">, type: string) =>
+  Object.entries(row.cells).filter(
+    ([name, value]) => value !== null && typeOf(c, row.kind, name)?.t === type,
+  );
+/** Amounts in minor units, whatever they are in: this only puts likely records first. */
+const minorsOf = (value: unknown): ReadonlyArray<number> =>
+  (typeof value === "object" && value !== null ? Object.values(value) : [value]).filter(
+    (one): one is number => typeof one === "number" && one !== 0,
+  );
+
+/** What a record's own page leads with; else its first amount and day. */
+const leading = (c: C, kind: CKind, row: RawRow) => {
+  const led = Object.values(c.def.screens ?? {})
+    .filter((screen) => screen?.of === kind.name)
+    .flatMap((screen) => Object.values(screen ?? {}))
+    .flatMap((block) => (Predicate.hasProperty(block, "lead") ? [block.lead].flat() : []))
+    .filter((name): name is string => typeof name === "string");
+  if (led.length > 0) return led;
+  return ["money", "date"].flatMap((type) => cellsOf(c, row, type)[0]?.[0] ?? []);
+};
+
+export const recordsThatFit = Effect.fn("SpaceFeeds.recordsThatFit")(function* <E, R>(input: {
+  readonly asker: SpaceAsker;
+  readonly kind: string;
+  /** The mail's own words, to put records it names first. */
+  readonly text: string;
+  /** The new record linked to this one, or undefined when its Space wouldn't save it. */
+  readonly linkedTo: (id: string) => Effect.Effect<SpaceWhichAdd | undefined, E, R>;
+}) {
+  const { asker, linkedTo } = input;
+  const { store, orgId, who } = asker;
+  const company = yield* store.company(orgId);
+  const held = company.c.kinds[input.kind];
+  if (held === undefined) return { fits: [], more: false };
+  const open = (yield* everyRow(orgId, who, { kind: input.kind })).filter(
+    (row) => !isRowDone(held, row),
+  );
+  const lookup = yield* lookupFor(store, orgId, who, company.c, open);
+  const text = ` ${fold(input.text)} `;
+  const names = (row: RawRow) =>
+    [row.id, ...cellsOf(company.c, row, "link").map(([, id]) => String(id))]
+      .map((id) => fold(lookup.titles.get(id) ?? ""))
+      .filter((name) => name.length > 2);
+  const named = (row: RawRow) => names(row).some((name) => text.includes(` ${name} `));
+
+  const fits = new Map<string, SpaceWhichAdd>();
+  let tried = 0;
+  const ask = Effect.fnUntraced(function* (row: RawRow) {
+    tried += 1;
+    const command = yield* linkedTo(row.id);
+    if (command !== undefined) fits.set(row.id, command);
+    return command;
+  });
+  const byName = open.toSorted((a, b) => Number(named(b)) - Number(named(a)));
+  // The first that fits tells what amounts the mail came to, which then puts equal ones first.
+  let first: SpaceWhichAdd | undefined;
+  while (first === undefined && tried < Math.min(TRIED, byName.length))
+    first = yield* ask(byName[tried]!);
+  if (first === undefined) return { fits: [], more: open.length > tried };
+  const seen = new Set(byName.slice(0, tried).map((row) => row.id));
+  const amounts = new Set(
+    Object.entries(first.with).flatMap(([name, value]) =>
+      typeOf(company.c, first.kind, name)?.t === "money" ? minorsOf(value) : [],
+    ),
+  );
+  const rank = (row: RawRow) =>
+    Number(
+      cellsOf(company.c, row, "money").some(([, value]) =>
+        minorsOf(value).some((one) => amounts.has(one)),
+      ),
+    ) *
+      2 +
+    Number(named(row));
+  const ranked = open.toSorted((a, b) => rank(b) - rank(a));
+  for (const row of ranked) {
+    if (tried >= TRIED) break;
+    if (!seen.has(row.id)) yield* ask(row);
+  }
+  const best = ranked.filter((row) => fits.has(row.id));
+  const say = (row: RawRow): Fit => {
+    const facts = [
+      ...cellsOf(company.c, row, "link").map(([name]) => name),
+      ...leading(company.c, held, row),
+    ].map((name) => formatValue(lookup, row, name, row.cells[name], ""));
+    return {
+      command: fits.get(row.id)!,
+      title: lookup.titles.get(row.id) || row.id,
+      line: cutText([...new Set(facts)].filter((fact) => fact !== "").join(", "), 200),
+    };
+  };
+  return {
+    fits: best.slice(0, SHOWN).map(say),
+    more: best.length > SHOWN || open.length > tried,
+  };
+});
+
+const TYPED = new Set(["money", "num", "date", "choice"]);
+
+/** The new record's amounts, days and choices, as its card shows them, without `except`. */
+export const typedFacts = Effect.fn("SpaceFeeds.typedFacts")(function* (
+  asker: SpaceAsker,
+  company: Company,
+  command: SpaceWhichAdd,
+  except: string,
+) {
+  const { store, orgId, who } = asker;
+  const { c } = company;
+  const kind = c.kinds[command.kind]!;
+  const tried = yield* store.act(orgId, who, {
+    requestId: "feed-which",
+    via: "feed-which",
+    commands: [command],
+    dry: true,
+  });
+  const row = "ok" in tried ? tried.would?.[0] : undefined;
+  if (row === undefined) return [];
+  const lookup = yield* lookupFor(store, orgId, who, c, []);
+  return Object.values(kind.fields).flatMap(({ name, d, ty }) => {
+    const value = row.cells[name];
+    if (name === except || value == null || !(name in command.with) || !TYPED.has(ty.t)) return [];
+    return [`${wordLabel(name, d)}: ${formatValue(lookup, row, name, value)}`];
+  });
+});
+
+/** Whether the mail still waits for this answer, and the Space would still save the record. */
+export const whichWaits = Effect.fn("SpaceFeeds.whichWaits")(function* (
+  tap: { readonly orgId: AvalonOrgId; readonly personId: string; readonly owner: boolean },
+  plan: SpaceWhichPlan,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [item] = yield* sql`SELECT 1 FROM avalon_engine_feed_items WHERE org_id = ${tap.orgId}
+    AND feed_id = ${plan.feedId} AND item_id = ${plan.itemId} AND state = 'held'`;
+  if (item === undefined) return "this mail no longer waits for an answer";
+  if (plan.command === null) return undefined;
+  const store = yield* resolveSpaceStore;
+  const tried = yield* store.act(
+    tap.orgId,
+    yield* store.who(tap.orgId, { id: tap.personId, owner: tap.owner }),
+    { requestId: "feed-which", via: "feed-which", commands: [plan.command], dry: true },
+  );
+  if ("ok" in tried) return undefined;
+  return "no" in tried
+    ? `${plan.title} can't take it now (${tried.no.replace(/\.$/, "")})`
+    : "a record like it is already there";
+});
+
+/** Makes the mail's record as the tapper, linked to the one they chose, in the tap's transaction. */
+export const runWhich = Effect.fn("SpaceFeeds.runWhich")(function* (
+  tap: {
+    readonly orgId: AvalonOrgId;
+    readonly personId: string;
+    readonly owner: boolean;
+    readonly now: number;
+  },
+  plan: SpaceWhichPlan,
+) {
+  if (plan.command === null)
+    return {
+      title: "Left as it is",
+      text: `Nothing was added. The mail stays in ${plan.spaceName} under Manage, From mail.`,
+    } satisfies AvalonChoiceOutcome;
+  const { orgId } = tap;
+  const store = yield* resolveSpaceStore;
+  const saved = yield* store.act(
+    orgId,
+    yield* store.who(orgId, { id: tap.personId, owner: tap.owner }),
+    {
+      // The feed's own id for this mail, so no other road makes its record twice.
+      requestId: `feed:${plan.feedId}:${plan.itemId}`,
+      via: `feed:${plan.feedId}`,
+      outside: plan.outside,
+      commands: [plan.command],
+    },
+  );
+  const made = "ok" in saved ? saved.wrote[0] : undefined;
+  if (made === undefined)
+    return {
+      title: "Nothing was done",
+      text: `${"no" in saved ? saved.no : "A record like it is already there."} Nothing was added. The mail stays in ${plan.spaceName} under Manage, From mail.`,
+      refused: true as const,
+    } satisfies AvalonChoiceOutcome;
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`UPDATE avalon_engine_feed_items SET state = 'made', why = NULL, record_id = ${made.id},
+      done_at = ${tap.now}, done_by = ${AvalonPersonId.make(tap.personId)}
+    WHERE org_id = ${orgId} AND feed_id = ${plan.feedId} AND item_id = ${plan.itemId}`;
+  return { title: "Added", text: `Saved on ${plan.title}.` } satisfies AvalonChoiceOutcome;
+});

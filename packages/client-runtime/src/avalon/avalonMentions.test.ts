@@ -2,56 +2,10 @@ import type { AvalonChatMembersResult } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  avalonMentionedMembers,
   avalonMentionMarkdown,
   avalonMentionNames,
   type AvalonMentionName,
 } from "./avalonMentions.ts";
-
-// Copied from the server's `apps/server/src/avalon/chat/mentions.test.ts`: the same rule, both sides.
-describe("avalonMentionedMembers, the server's parseMentions cases", () => {
-  const candidates: ReadonlyArray<AvalonMentionName> = [
-    { memberId: "growth", name: "Growth" },
-    { memberId: "growth-lead", name: "Growth lead" },
-    { memberId: "tech-lead", name: "Tech lead" },
-    { memberId: "priya", name: "Priya" },
-  ];
-
-  it("matches longest name first so @Growth lead never also names Growth", () => {
-    expect(avalonMentionedMembers("@Growth lead can you check?", candidates)).toEqual([
-      "growth-lead",
-    ]);
-    expect(avalonMentionedMembers("@Growth and @Growth lead", candidates)).toEqual([
-      "growth",
-      "growth-lead",
-    ]);
-  });
-
-  it("returns mentions in order of appearance, deduplicated, across agents and people", () => {
-    expect(
-      avalonMentionedMembers("Hey @Priya, ask @Tech lead and @Priya again", candidates),
-    ).toEqual(["priya", "tech-lead"]);
-  });
-
-  it("ignores emails, partial words, inline code, and fenced code blocks", () => {
-    expect(avalonMentionedMembers("mail@Priya @Priyank `@Tech lead`", candidates)).toEqual([]);
-    expect(avalonMentionedMembers("```\n@Tech lead\n```\nHello @growth lead!", candidates)).toEqual(
-      ["growth-lead"],
-    );
-  });
-
-  it("names every matching member when a name is shared, while a fuller form names only its match", () => {
-    const shared = [
-      { memberId: "z-sam-1", name: "Sam" },
-      { memberId: "z-sam-1", name: "Sam Patel" },
-      { memberId: "a-sam-2", name: "Sam" },
-      { memberId: "a-sam-2", name: "Sam Lee" },
-    ];
-    expect(avalonMentionedMembers("@Sam can you check?", shared)).toEqual(["z-sam-1", "a-sam-2"]);
-    expect(avalonMentionedMembers("@Sam Patel can you check?", shared)).toEqual(["z-sam-1"]);
-    expect(avalonMentionedMembers("@Sam Lee can you check?", shared)).toEqual(["a-sam-2"]);
-  });
-});
 
 describe("avalonMentionNames", () => {
   it("reads each current member's name and each person's differing handle, as the server does", () => {
@@ -95,6 +49,20 @@ describe("avalonMentionMarkdown", () => {
       "**@Finance** and **@zoya-s**, check?",
     );
     expect(avalonMentionMarkdown("@Sam?", names, ["sam-2"])).toBe("**@Sam**?");
+  });
+
+  it("reads names as the server does: the longest first, whole words only, a shared name as each", () => {
+    const both = [...names, { memberId: "fin-lead", name: "Finance lead" }];
+    expect(avalonMentionMarkdown("@Finance lead, check?", both, ["fin-lead"])).toBe(
+      "**@Finance lead**, check?",
+    );
+    expect(avalonMentionMarkdown("@Finance lead, check?", both, ["fin"])).toBe(
+      "@Finance lead, check?",
+    );
+    expect(avalonMentionMarkdown("@Financer and @finance", names, all)).toBe(
+      "@Financer and **@finance**",
+    );
+    expect(avalonMentionMarkdown("@Sam", names, ["sam-1"])).toBe("**@Sam**");
   });
 
   it("leaves alone what the host did not name", () => {

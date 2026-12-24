@@ -6,8 +6,8 @@ import { createCanvas, ImageData } from "@napi-rs/canvas";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 
-import { cutBillPage } from "../src/avalon/work/billCutter.ts";
-import type { BillBox, BillPageInput } from "../src/avalon/work/billCutterProtocol.ts";
+import { cutBillPage } from "../src/avalon/bills/billCutter.ts";
+import type { BillBox, BillPageInput } from "../src/avalon/bills/billCutterProtocol.ts";
 
 const grid = [15, 348, 681];
 const boxes: ReadonlyArray<BillBox> = grid.flatMap((y) =>

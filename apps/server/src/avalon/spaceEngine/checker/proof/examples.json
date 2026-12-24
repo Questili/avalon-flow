@@ -1,0 +1,3409 @@
+{
+  "kennel": [
+    {
+      "say": "Settles kinds.stays.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "stays",
+          "as": "stays_1",
+          "with": {
+            "dog": "stays dog 1"
+          }
+        },
+        {
+          "expect": {
+            "stays_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.stays.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "stays",
+          "as": "stays_1",
+          "with": {
+            "dog": "stays dog 1"
+          }
+        },
+        {
+          "move": "stays_1",
+          "by": "arrive",
+          "with": {}
+        },
+        {
+          "expect": {
+            "stays_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.stays.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "stays",
+          "as": "stays_1",
+          "with": {
+            "dog": "stays dog 1"
+          }
+        },
+        {
+          "move": "stays_1",
+          "by": "arrive",
+          "with": {}
+        },
+        {
+          "move": "stays_1",
+          "by": "leave",
+          "with": {}
+        },
+        {
+          "expect": {
+            "stays_1.done": true
+          }
+        }
+      ]
+    }
+  ],
+  "ferry_sound": [
+    {
+      "say": "Settles kinds.trips.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "trips",
+          "as": "trips_1",
+          "with": {
+            "name": "trips name 1",
+            "slot": "early"
+          }
+        },
+        {
+          "expect": {
+            "trips_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.trips.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "trips",
+          "as": "trips_1",
+          "with": {
+            "name": "trips name 1",
+            "slot": "early"
+          }
+        },
+        {
+          "move": "trips_1",
+          "by": "sail",
+          "with": {}
+        },
+        {
+          "expect": {
+            "trips_1.done": true
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.shifts.rules.shifts_time",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "trips",
+          "as": "trips_1",
+          "with": {
+            "name": "trips name 1",
+            "slot": "early"
+          }
+        },
+        {
+          "move": "trips_1",
+          "by": "sail",
+          "with": {}
+        },
+        {
+          "add": "shifts",
+          "as": "shifts_1",
+          "with": {
+            "trip": "trips_1"
+          }
+        },
+        {
+          "refuse": {
+            "edit": "trips_1",
+            "with": {
+              "slot": "late"
+            }
+          },
+          "because": "shifts_time"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.shifts.rules.shifts_time",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "trips",
+          "as": "trips_1",
+          "with": {
+            "name": "trips name 1",
+            "slot": "early"
+          }
+        },
+        {
+          "add": "shifts",
+          "as": "shifts_1",
+          "with": {
+            "trip": "trips_1"
+          }
+        },
+        {
+          "edit": "trips_1",
+          "with": {
+            "slot": "late"
+          }
+        }
+      ]
+    }
+  ],
+  "lost_parcel": [
+    {
+      "say": "Settles kinds.parcels.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "parcels",
+          "as": "parcels_1",
+          "with": {
+            "to": "parcels to 1"
+          }
+        },
+        {
+          "expect": {
+            "parcels_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.parcels.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "parcels",
+          "as": "parcels_1",
+          "with": {
+            "to": "parcels to 1"
+          }
+        },
+        {
+          "move": "parcels_1",
+          "by": "lose",
+          "with": {}
+        },
+        {
+          "expect": {
+            "parcels_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.parcels.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "parcels",
+          "as": "parcels_1",
+          "with": {
+            "to": "parcels to 1"
+          }
+        },
+        {
+          "move": "parcels_1",
+          "by": "arrive",
+          "with": {}
+        },
+        {
+          "expect": {
+            "parcels_1.done": true
+          }
+        }
+      ]
+    }
+  ],
+  "wedding_cake": [
+    {
+      "say": "Settles kinds.cakes.rules.melts",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "cakes",
+          "as": "cakes_1",
+          "with": {
+            "for": "cakes for 1",
+            "size": "large",
+            "filling": "cream",
+            "icing": "fondant"
+          }
+        },
+        {
+          "move": "cakes_1",
+          "by": "order",
+          "with": {}
+        },
+        {
+          "refuse": {
+            "move": "cakes_1",
+            "by": "bake",
+            "with": {}
+          },
+          "because": "melts"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.cakes.rules.melts",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "cakes",
+          "as": "cakes_1",
+          "with": {
+            "for": "cakes for 1",
+            "size": "large",
+            "filling": "cream",
+            "icing": "butter"
+          }
+        },
+        {
+          "move": "cakes_1",
+          "by": "order",
+          "with": {}
+        },
+        {
+          "move": "cakes_1",
+          "by": "bake",
+          "with": {}
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.cakes.rules.melts",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "cakes",
+          "as": "cakes_1",
+          "with": {
+            "for": "cakes for 1",
+            "size": "large",
+            "filling": "jam",
+            "icing": "fondant"
+          }
+        },
+        {
+          "move": "cakes_1",
+          "by": "order",
+          "with": {}
+        },
+        {
+          "move": "cakes_1",
+          "by": "bake",
+          "with": {}
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.cakes.rules.melts",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "cakes",
+          "as": "cakes_1",
+          "with": {
+            "for": "cakes for 1",
+            "size": "small",
+            "filling": "cream",
+            "icing": "fondant"
+          }
+        },
+        {
+          "move": "cakes_1",
+          "by": "order",
+          "with": {}
+        },
+        {
+          "move": "cakes_1",
+          "by": "bake",
+          "with": {}
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.cakes.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "cakes",
+          "as": "cakes_1",
+          "with": {
+            "for": "cakes for 1",
+            "size": "small",
+            "filling": "jam",
+            "icing": "butter"
+          }
+        },
+        {
+          "expect": {
+            "cakes_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.cakes.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "cakes",
+          "as": "cakes_1",
+          "with": {
+            "for": "cakes for 1",
+            "size": "small",
+            "filling": "jam",
+            "icing": "butter"
+          }
+        },
+        {
+          "move": "cakes_1",
+          "by": "order",
+          "with": {}
+        },
+        {
+          "expect": {
+            "cakes_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.cakes.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "cakes",
+          "as": "cakes_1",
+          "with": {
+            "for": "cakes for 1",
+            "size": "small",
+            "filling": "jam",
+            "icing": "butter"
+          }
+        },
+        {
+          "move": "cakes_1",
+          "by": "order",
+          "with": {}
+        },
+        {
+          "move": "cakes_1",
+          "by": "bake",
+          "with": {}
+        },
+        {
+          "expect": {
+            "cakes_1.done": true
+          }
+        }
+      ]
+    }
+  ],
+  "ferry_two_bookings": [
+    {
+      "say": "Settles kinds.trips.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "trips",
+          "as": "trips_1",
+          "with": {
+            "name": "trips name 1",
+            "slot": "early"
+          }
+        },
+        {
+          "expect": {
+            "trips_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.trips.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "trips",
+          "as": "trips_1",
+          "with": {
+            "name": "trips name 1",
+            "slot": "early"
+          }
+        },
+        {
+          "move": "trips_1",
+          "by": "sail",
+          "with": {}
+        },
+        {
+          "expect": {
+            "trips_1.done": true
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.shifts.rules.shifts_time",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "trips",
+          "as": "trips_1",
+          "with": {
+            "name": "trips name 1",
+            "slot": "early"
+          }
+        },
+        {
+          "move": "trips_1",
+          "by": "sail",
+          "with": {}
+        },
+        {
+          "add": "shifts",
+          "as": "shifts_1",
+          "with": {
+            "trip": "trips_1"
+          }
+        },
+        {
+          "refuse": {
+            "edit": "trips_1",
+            "with": {
+              "slot": "late"
+            }
+          },
+          "because": "shifts_time"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.shifts.rules.shifts_time",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "trips",
+          "as": "trips_1",
+          "with": {
+            "name": "trips name 1",
+            "slot": "early"
+          }
+        },
+        {
+          "add": "shifts",
+          "as": "shifts_1",
+          "with": {
+            "trip": "trips_1"
+          }
+        },
+        {
+          "edit": "trips_1",
+          "with": {
+            "slot": "late"
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.refuels.rules.refuels_time",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "trips",
+          "as": "trips_1",
+          "with": {
+            "name": "trips name 1",
+            "slot": "early"
+          }
+        },
+        {
+          "move": "trips_1",
+          "by": "sail",
+          "with": {}
+        },
+        {
+          "refuse": {
+            "add": "refuels",
+            "with": {
+              "trip": "trips_1"
+            }
+          },
+          "because": "refuels_time"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.refuels.rules.refuels_time",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "trips",
+          "as": "trips_1",
+          "with": {
+            "name": "trips name 1",
+            "slot": "early"
+          }
+        },
+        {
+          "move": "trips_1",
+          "by": "sail",
+          "with": {}
+        },
+        {
+          "edit": "trips_1",
+          "with": {
+            "slot": "late"
+          }
+        },
+        {
+          "add": "refuels",
+          "as": "refuels_1",
+          "with": {
+            "trip": "trips_1"
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.refuels.rules.refuels_time",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "trips",
+          "as": "trips_1",
+          "with": {
+            "name": "trips name 1",
+            "slot": "early"
+          }
+        },
+        {
+          "add": "refuels",
+          "as": "refuels_1",
+          "with": {
+            "trip": "trips_1"
+          }
+        }
+      ]
+    }
+  ],
+  "ferry_two_spaces": [
+    {
+      "say": "Settles kinds.trips.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "trips",
+          "as": "trips_1",
+          "with": {
+            "name": "trips name 1",
+            "slot": "early"
+          }
+        },
+        {
+          "expect": {
+            "trips_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.trips.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "trips",
+          "as": "trips_1",
+          "with": {
+            "name": "trips name 1",
+            "slot": "early"
+          }
+        },
+        {
+          "move": "trips_1",
+          "by": "sail",
+          "with": {}
+        },
+        {
+          "expect": {
+            "trips_1.done": true
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.shifts.rules.shifts_time",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "trips",
+          "as": "trips_1",
+          "with": {
+            "name": "trips name 1",
+            "slot": "early"
+          }
+        },
+        {
+          "move": "trips_1",
+          "by": "sail",
+          "with": {}
+        },
+        {
+          "add": "shifts",
+          "as": "shifts_1",
+          "with": {
+            "trip": "trips_1"
+          }
+        },
+        {
+          "refuse": {
+            "edit": "trips_1",
+            "with": {
+              "slot": "late"
+            }
+          },
+          "because": "shifts_time"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.shifts.rules.shifts_time",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "trips",
+          "as": "trips_1",
+          "with": {
+            "name": "trips name 1",
+            "slot": "early"
+          }
+        },
+        {
+          "add": "shifts",
+          "as": "shifts_1",
+          "with": {
+            "trip": "trips_1"
+          }
+        },
+        {
+          "edit": "trips_1",
+          "with": {
+            "slot": "late"
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.refuels.rules.refuels_time",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "trips",
+          "as": "trips_1",
+          "with": {
+            "name": "trips name 1",
+            "slot": "early"
+          }
+        },
+        {
+          "move": "trips_1",
+          "by": "sail",
+          "with": {}
+        },
+        {
+          "refuse": {
+            "add": "refuels",
+            "with": {
+              "trip": "trips_1"
+            }
+          },
+          "because": "refuels_time"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.refuels.rules.refuels_time",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "trips",
+          "as": "trips_1",
+          "with": {
+            "name": "trips name 1",
+            "slot": "early"
+          }
+        },
+        {
+          "move": "trips_1",
+          "by": "sail",
+          "with": {}
+        },
+        {
+          "edit": "trips_1",
+          "with": {
+            "slot": "late"
+          }
+        },
+        {
+          "add": "refuels",
+          "as": "refuels_1",
+          "with": {
+            "trip": "trips_1"
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.refuels.rules.refuels_time",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "trips",
+          "as": "trips_1",
+          "with": {
+            "name": "trips name 1",
+            "slot": "early"
+          }
+        },
+        {
+          "add": "refuels",
+          "as": "refuels_1",
+          "with": {
+            "trip": "trips_1"
+          }
+        }
+      ]
+    }
+  ],
+  "one_space_blocks_another": [
+    {
+      "say": "Settles kinds.trips.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "trips",
+          "as": "trips_1",
+          "with": {
+            "name": "trips name 1",
+            "slot": "early"
+          }
+        },
+        {
+          "expect": {
+            "trips_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.trips.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "trips",
+          "as": "trips_1",
+          "with": {
+            "name": "trips name 1",
+            "slot": "early"
+          }
+        },
+        {
+          "move": "trips_1",
+          "by": "sail",
+          "with": {}
+        },
+        {
+          "expect": {
+            "trips_1.done": true
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.shifts.rules.ashore",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "trips",
+          "as": "trips_1",
+          "with": {
+            "name": "trips name 1",
+            "slot": "early"
+          }
+        },
+        {
+          "move": "trips_1",
+          "by": "sail",
+          "with": {}
+        },
+        {
+          "refuse": {
+            "add": "shifts",
+            "with": {
+              "trip": "trips_1"
+            }
+          },
+          "because": "ashore"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.shifts.rules.ashore",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "trips",
+          "as": "trips_1",
+          "with": {
+            "name": "trips name 1",
+            "slot": "early"
+          }
+        },
+        {
+          "add": "shifts",
+          "as": "shifts_1",
+          "with": {
+            "trip": "trips_1"
+          }
+        }
+      ]
+    }
+  ],
+  "water_test": [
+    {
+      "say": "Settles kinds.pools.rules.safe",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "move": "pools_1",
+          "by": "start",
+          "with": {}
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.rules.safe",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "move": "pools_1",
+          "by": "start",
+          "with": {}
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "a",
+            "smell": "a",
+            "acid": "a"
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.rules.safe",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "move": "pools_1",
+          "by": "start",
+          "with": {}
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "e",
+            "smell": "e",
+            "acid": "a"
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.rules.safe",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "move": "pools_1",
+          "by": "start",
+          "with": {}
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "a",
+            "smell": "a",
+            "acid": "e"
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.rules.safe",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "move": "pools_1",
+          "by": "start",
+          "with": {}
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "e",
+            "smell": "a",
+            "acid": "e"
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.rules.safe",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "move": "pools_1",
+          "by": "start",
+          "with": {}
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "a",
+            "smell": "e",
+            "acid": "e"
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "move": "pools_1",
+          "by": "start",
+          "with": {}
+        },
+        {
+          "expect": {
+            "pools_1.done": true
+          }
+        }
+      ]
+    }
+  ],
+  "raft": [
+    {
+      "say": "Settles kinds.rafts.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "rafts",
+          "as": "rafts_1",
+          "with": {
+            "name": "rafts name 1"
+          }
+        },
+        {
+          "expect": {
+            "rafts_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.rafts.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "rafts",
+          "as": "rafts_1",
+          "with": {
+            "name": "rafts name 1"
+          }
+        },
+        {
+          "move": "rafts_1",
+          "by": "ride",
+          "with": {}
+        },
+        {
+          "expect": {
+            "rafts_1.done": true
+          }
+        }
+      ]
+    }
+  ],
+  "locker": [
+    {
+      "say": "Settles kinds.lockers.rules.own",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "lockers",
+          "as": "lockers_1",
+          "with": {
+            "holder": "ana",
+            "payer": "ana"
+          }
+        },
+        {
+          "move": "lockers_1",
+          "by": "give_back",
+          "with": {}
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.lockers.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "lockers",
+          "as": "lockers_1",
+          "with": {
+            "holder": "ana",
+            "payer": "ana"
+          }
+        },
+        {
+          "expect": {
+            "lockers_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.lockers.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "lockers",
+          "as": "lockers_1",
+          "with": {
+            "holder": "ana",
+            "payer": "ana"
+          }
+        },
+        {
+          "move": "lockers_1",
+          "by": "give_back",
+          "with": {}
+        },
+        {
+          "expect": {
+            "lockers_1.done": true
+          }
+        }
+      ]
+    }
+  ],
+  "freight": [
+    {
+      "say": "Settles kinds.crates.values.by",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "crates",
+          "as": "crates_1",
+          "with": {
+            "kilos": 1
+          }
+        },
+        {
+          "expect": {
+            "crates_1.by": "bike",
+            "crates_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.crates.values.by",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "crates",
+          "as": "crates_1",
+          "with": {
+            "kilos": 6
+          }
+        },
+        {
+          "expect": {
+            "crates_1.by": "van",
+            "crates_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.crates.values.by",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "crates",
+          "as": "crates_1",
+          "with": {
+            "kilos": 20
+          }
+        },
+        {
+          "expect": {
+            "crates_1.by": "van",
+            "crates_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.crates.values.by",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "crates",
+          "as": "crates_1",
+          "with": {
+            "kilos": 5
+          }
+        },
+        {
+          "expect": {
+            "crates_1.by": "bike",
+            "crates_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.crates.rules.carried",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "crates",
+          "as": "crates_1",
+          "with": {
+            "kilos": 1
+          }
+        },
+        {
+          "move": "crates_1",
+          "by": "leave",
+          "with": {}
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.crates.rules.carried",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "crates",
+          "as": "crates_1",
+          "with": {
+            "kilos": 6
+          }
+        },
+        {
+          "move": "crates_1",
+          "by": "leave",
+          "with": {}
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.crates.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "crates",
+          "as": "crates_1",
+          "with": {
+            "kilos": 1
+          }
+        },
+        {
+          "move": "crates_1",
+          "by": "leave",
+          "with": {}
+        },
+        {
+          "expect": {
+            "crates_1.done": true,
+            "crates_1.by": "bike"
+          }
+        }
+      ]
+    }
+  ],
+  "waiting_list": [],
+  "market_stall": [
+    {
+      "say": "Settles figures.market__takings",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "stalls",
+          "as": "stalls_1",
+          "with": {
+            "name": "stalls name 1"
+          }
+        },
+        {
+          "add": "sales",
+          "as": "sales_1",
+          "with": {
+            "stall": "stalls_1",
+            "amount": 100
+          }
+        },
+        {
+          "expect": {
+            "takings": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.market__takings",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "stalls",
+          "as": "stalls_1",
+          "with": {
+            "name": "stalls name 1"
+          }
+        },
+        {
+          "move": "stalls_1",
+          "by": "shut",
+          "with": {}
+        },
+        {
+          "add": "sales",
+          "as": "sales_1",
+          "with": {
+            "stall": "stalls_1",
+            "amount": 100
+          }
+        },
+        {
+          "expect": {
+            "takings": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.stalls.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "stalls",
+          "as": "stalls_1",
+          "with": {
+            "name": "stalls name 1"
+          }
+        },
+        {
+          "expect": {
+            "stalls_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.stalls.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "stalls",
+          "as": "stalls_1",
+          "with": {
+            "name": "stalls name 1"
+          }
+        },
+        {
+          "move": "stalls_1",
+          "by": "shut",
+          "with": {}
+        },
+        {
+          "expect": {
+            "stalls_1.done": true
+          }
+        }
+      ]
+    }
+  ],
+  "two_signatures": [
+    {
+      "say": "Settles kinds.openings.rules.two",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "openings",
+          "as": "openings_1",
+          "with": {
+            "asked_by": "ana",
+            "signed_by": "ana"
+          }
+        },
+        {
+          "refuse": {
+            "move": "openings_1",
+            "by": "open",
+            "with": {}
+          },
+          "because": "two"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.openings.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "openings",
+          "as": "openings_1",
+          "with": {
+            "asked_by": "ana",
+            "signed_by": "ana"
+          }
+        },
+        {
+          "expect": {
+            "openings_1.done": false
+          }
+        }
+      ]
+    }
+  ],
+  "matching_pair": [
+    {
+      "say": "Settles kinds.frames.rules.match",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "refuse": {
+            "add": "frames",
+            "with": {
+              "wood": "oak",
+              "stain": "pine"
+            }
+          },
+          "because": "match"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.frames.rules.match",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "frames",
+          "as": "frames_1",
+          "with": {
+            "wood": "pine",
+            "stain": "pine"
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.frames.rules.match",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "frames",
+          "as": "frames_1",
+          "with": {
+            "wood": "oak",
+            "stain": "oak"
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.frames.rules.match",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "refuse": {
+            "add": "frames",
+            "with": {
+              "wood": "pine",
+              "stain": "oak"
+            }
+          },
+          "because": "match"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.frames.rules.oak_only",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "frames",
+          "as": "frames_1",
+          "with": {
+            "wood": "pine",
+            "stain": "pine"
+          }
+        },
+        {
+          "refuse": {
+            "move": "frames_1",
+            "by": "hang",
+            "with": {}
+          },
+          "because": "oak_only"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.frames.rules.oak_only",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "frames",
+          "as": "frames_1",
+          "with": {
+            "wood": "oak",
+            "stain": "oak"
+          }
+        },
+        {
+          "move": "frames_1",
+          "by": "hang",
+          "with": {}
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.frames.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "frames",
+          "as": "frames_1",
+          "with": {
+            "wood": "oak",
+            "stain": "oak"
+          }
+        },
+        {
+          "expect": {
+            "frames_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.frames.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "frames",
+          "as": "frames_1",
+          "with": {
+            "wood": "oak",
+            "stain": "oak"
+          }
+        },
+        {
+          "move": "frames_1",
+          "by": "hang",
+          "with": {}
+        },
+        {
+          "expect": {
+            "frames_1.done": true
+          }
+        }
+      ]
+    }
+  ],
+  "needed_later": [
+    {
+      "say": "Settles kinds.repairs.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "repairs",
+          "as": "repairs_1",
+          "with": {
+            "what": "repairs what 1"
+          }
+        },
+        {
+          "expect": {
+            "repairs_1.done": false
+          }
+        }
+      ]
+    }
+  ],
+  "three_tests": [
+    {
+      "say": "Settles kinds.pools.values.dirty",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "d",
+            "smell": "a",
+            "acid": "b"
+          }
+        },
+        {
+          "expect": {
+            "pools_1.dirty": 0,
+            "pools_1.done": false,
+            "pools_1.foul": 0,
+            "pools_1.sour": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.values.dirty",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "d",
+            "smell": "b",
+            "acid": "a"
+          }
+        },
+        {
+          "expect": {
+            "pools_1.dirty": 0,
+            "pools_1.done": false,
+            "pools_1.foul": 0,
+            "pools_1.sour": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.values.dirty",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "a",
+            "smell": "a",
+            "acid": "a"
+          }
+        },
+        {
+          "expect": {
+            "pools_1.dirty": 0,
+            "pools_1.done": false,
+            "pools_1.foul": 0,
+            "pools_1.sour": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.values.dirty",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "b",
+            "smell": "a",
+            "acid": "a"
+          }
+        },
+        {
+          "expect": {
+            "pools_1.dirty": 0,
+            "pools_1.done": false,
+            "pools_1.foul": 0,
+            "pools_1.sour": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.values.dirty",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "c",
+            "smell": "a",
+            "acid": "a"
+          }
+        },
+        {
+          "expect": {
+            "pools_1.dirty": 0,
+            "pools_1.done": false,
+            "pools_1.foul": 0,
+            "pools_1.sour": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.values.dirty",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "d",
+            "smell": "c",
+            "acid": "a"
+          }
+        },
+        {
+          "expect": {
+            "pools_1.dirty": 0,
+            "pools_1.done": false,
+            "pools_1.foul": 0,
+            "pools_1.sour": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.values.dirty",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "d",
+            "smell": "d",
+            "acid": "a"
+          }
+        },
+        {
+          "expect": {
+            "pools_1.dirty": 0,
+            "pools_1.done": false,
+            "pools_1.foul": 0,
+            "pools_1.sour": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.values.dirty",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "d",
+            "smell": "a",
+            "acid": "c"
+          }
+        },
+        {
+          "expect": {
+            "pools_1.dirty": 0,
+            "pools_1.done": false,
+            "pools_1.foul": 0,
+            "pools_1.sour": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.values.dirty",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "d",
+            "smell": "a",
+            "acid": "d"
+          }
+        },
+        {
+          "expect": {
+            "pools_1.dirty": 0,
+            "pools_1.done": false,
+            "pools_1.foul": 0,
+            "pools_1.sour": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.values.foul",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "a",
+            "smell": "d",
+            "acid": "b"
+          }
+        },
+        {
+          "expect": {
+            "pools_1.foul": 0,
+            "pools_1.done": false,
+            "pools_1.dirty": 0,
+            "pools_1.sour": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.values.foul",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "b",
+            "smell": "d",
+            "acid": "a"
+          }
+        },
+        {
+          "expect": {
+            "pools_1.foul": 0,
+            "pools_1.done": false,
+            "pools_1.dirty": 0,
+            "pools_1.sour": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.values.foul",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "c",
+            "smell": "d",
+            "acid": "a"
+          }
+        },
+        {
+          "expect": {
+            "pools_1.foul": 0,
+            "pools_1.done": false,
+            "pools_1.dirty": 0,
+            "pools_1.sour": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.values.foul",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "a",
+            "smell": "b",
+            "acid": "a"
+          }
+        },
+        {
+          "expect": {
+            "pools_1.foul": 0,
+            "pools_1.done": false,
+            "pools_1.dirty": 0,
+            "pools_1.sour": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.values.foul",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "a",
+            "smell": "c",
+            "acid": "a"
+          }
+        },
+        {
+          "expect": {
+            "pools_1.foul": 0,
+            "pools_1.done": false,
+            "pools_1.dirty": 0,
+            "pools_1.sour": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.values.foul",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "a",
+            "smell": "d",
+            "acid": "c"
+          }
+        },
+        {
+          "expect": {
+            "pools_1.foul": 0,
+            "pools_1.done": false,
+            "pools_1.dirty": 0,
+            "pools_1.sour": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.values.foul",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "a",
+            "smell": "d",
+            "acid": "d"
+          }
+        },
+        {
+          "expect": {
+            "pools_1.foul": 0,
+            "pools_1.done": false,
+            "pools_1.dirty": 0,
+            "pools_1.sour": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.values.sour",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "b",
+            "smell": "a",
+            "acid": "d"
+          }
+        },
+        {
+          "expect": {
+            "pools_1.sour": 0,
+            "pools_1.done": false,
+            "pools_1.dirty": 0,
+            "pools_1.foul": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.values.sour",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "c",
+            "smell": "a",
+            "acid": "d"
+          }
+        },
+        {
+          "expect": {
+            "pools_1.sour": 0,
+            "pools_1.done": false,
+            "pools_1.dirty": 0,
+            "pools_1.foul": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.values.sour",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "a",
+            "smell": "b",
+            "acid": "d"
+          }
+        },
+        {
+          "expect": {
+            "pools_1.sour": 0,
+            "pools_1.done": false,
+            "pools_1.dirty": 0,
+            "pools_1.foul": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.values.sour",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "a",
+            "smell": "c",
+            "acid": "d"
+          }
+        },
+        {
+          "expect": {
+            "pools_1.sour": 0,
+            "pools_1.done": false,
+            "pools_1.dirty": 0,
+            "pools_1.foul": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.values.sour",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "a",
+            "smell": "a",
+            "acid": "b"
+          }
+        },
+        {
+          "expect": {
+            "pools_1.sour": 0,
+            "pools_1.done": false,
+            "pools_1.dirty": 0,
+            "pools_1.foul": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.values.sour",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "a",
+            "smell": "a",
+            "acid": "c"
+          }
+        },
+        {
+          "expect": {
+            "pools_1.sour": 0,
+            "pools_1.done": false,
+            "pools_1.dirty": 0,
+            "pools_1.foul": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.rules.safe",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "move": "pools_1",
+          "by": "start",
+          "with": {}
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "a",
+            "smell": "d",
+            "acid": "a"
+          }
+        },
+        {
+          "add": "tests",
+          "as": "tests_2",
+          "with": {
+            "pool": "pools_1",
+            "colour": "d",
+            "smell": "a",
+            "acid": "a"
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.rules.safe",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "move": "pools_1",
+          "by": "start",
+          "with": {}
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "a",
+            "smell": "a",
+            "acid": "d"
+          }
+        },
+        {
+          "add": "tests",
+          "as": "tests_2",
+          "with": {
+            "pool": "pools_1",
+            "colour": "d",
+            "smell": "a",
+            "acid": "a"
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.rules.safe",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "move": "pools_1",
+          "by": "start",
+          "with": {}
+        },
+        {
+          "add": "tests",
+          "as": "tests_1",
+          "with": {
+            "pool": "pools_1",
+            "colour": "a",
+            "smell": "a",
+            "acid": "d"
+          }
+        },
+        {
+          "add": "tests",
+          "as": "tests_2",
+          "with": {
+            "pool": "pools_1",
+            "colour": "a",
+            "smell": "d",
+            "acid": "a"
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.pools.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "pools",
+          "as": "pools_1",
+          "with": {
+            "name": "pools name 1"
+          }
+        },
+        {
+          "move": "pools_1",
+          "by": "start",
+          "with": {}
+        },
+        {
+          "expect": {
+            "pools_1.done": true,
+            "pools_1.dirty": 0,
+            "pools_1.foul": 0,
+            "pools_1.sour": 0
+          }
+        }
+      ]
+    }
+  ],
+  "minibus": [
+    {
+      "say": "Settles kinds.buses.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "buses",
+          "as": "buses_1",
+          "with": {
+            "name": "buses name 1"
+          }
+        },
+        {
+          "expect": {
+            "buses_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.buses.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "buses",
+          "as": "buses_1",
+          "with": {
+            "name": "buses name 1"
+          }
+        },
+        {
+          "move": "buses_1",
+          "by": "drive",
+          "with": {}
+        },
+        {
+          "expect": {
+            "buses_1.done": true
+          }
+        }
+      ]
+    }
+  ],
+  "guest_house": [
+    {
+      "say": "Settles kinds.guests.moves.arrive.only_if",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "guests",
+          "as": "guests_1",
+          "with": {
+            "arrives": "2026-12-22",
+            "leaves": "2026-12-22"
+          }
+        },
+        {
+          "refuse": {
+            "move": "guests_1",
+            "by": "arrive",
+            "with": {}
+          },
+          "because": "only_if"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.guests.moves.arrive.only_if",
+      "today": "2026-12-23",
+      "steps": [
+        {
+          "add": "guests",
+          "as": "guests_1",
+          "with": {
+            "arrives": "2026-12-22",
+            "leaves": "2026-12-22"
+          }
+        },
+        {
+          "refuse": {
+            "move": "guests_1",
+            "by": "arrive",
+            "with": {}
+          },
+          "because": "only_if"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.guests.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "guests",
+          "as": "guests_1",
+          "with": {
+            "arrives": "2026-12-22",
+            "leaves": "2026-12-22"
+          }
+        },
+        {
+          "expect": {
+            "guests_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.guests.done",
+      "today": "2026-12-23",
+      "steps": [
+        {
+          "add": "guests",
+          "as": "guests_1",
+          "with": {
+            "arrives": "2026-12-22",
+            "leaves": "2027-01-01"
+          }
+        },
+        {
+          "move": "guests_1",
+          "by": "arrive",
+          "with": {}
+        },
+        {
+          "expect": {
+            "guests_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.guests.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "guests",
+          "as": "guests_1",
+          "with": {
+            "arrives": "2026-12-22",
+            "leaves": "2026-12-22"
+          }
+        },
+        {
+          "move": "guests_1",
+          "by": "cancel",
+          "with": {}
+        },
+        {
+          "expect": {
+            "guests_1.done": true
+          }
+        }
+      ]
+    }
+  ],
+  "seed_order": [
+    {
+      "say": "Settles kinds.orders.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "orders",
+          "as": "orders_1",
+          "with": {
+            "plant": "a",
+            "soil": "a",
+            "pot": "a"
+          }
+        },
+        {
+          "expect": {
+            "orders_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.orders.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "orders",
+          "as": "orders_1",
+          "with": {
+            "plant": "a",
+            "soil": "a",
+            "pot": "a"
+          }
+        },
+        {
+          "move": "orders_1",
+          "by": "send",
+          "with": {}
+        },
+        {
+          "expect": {
+            "orders_1.done": true
+          }
+        }
+      ]
+    }
+  ],
+  "quiet_room": [],
+  "two_hats": [],
+  "raffle": [
+    {
+      "say": "Settles kinds.draws.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "draws",
+          "as": "draws_1",
+          "with": {
+            "name": "draws name 1",
+            "drawer": "ana"
+          }
+        },
+        {
+          "expect": {
+            "draws_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.draws.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "draws",
+          "as": "draws_1",
+          "with": {
+            "name": "draws name 1",
+            "drawer": "ana"
+          }
+        },
+        {
+          "move": "draws_1",
+          "by": "draw",
+          "with": {}
+        },
+        {
+          "expect": {
+            "draws_1.done": true
+          }
+        }
+      ]
+    }
+  ],
+  "new_question": [
+    {
+      "say": "Settles kinds.classes.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "level": "first"
+          }
+        },
+        {
+          "expect": {
+            "classes_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.classes.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "level": "first"
+          }
+        },
+        {
+          "move": "classes_1",
+          "by": "end",
+          "with": {}
+        },
+        {
+          "expect": {
+            "classes_1.done": true
+          }
+        }
+      ]
+    }
+  ],
+  "library_rule": [
+    {
+      "say": "Settles kinds.loans.rules.paid",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "loans",
+          "as": "loans_1",
+          "with": {
+            "state": "torn",
+            "late": "no"
+          }
+        },
+        {
+          "move": "loans_1",
+          "by": "give_back",
+          "with": {}
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.loans.rules.paid",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "loans",
+          "as": "loans_1",
+          "with": {
+            "state": "fine",
+            "late": "yes"
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.loans.rules.paid",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "loans",
+          "as": "loans_1",
+          "with": {
+            "state": "fine",
+            "late": "yes"
+          }
+        },
+        {
+          "move": "loans_1",
+          "by": "give_back",
+          "with": {}
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.loans.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "loans",
+          "as": "loans_1",
+          "with": {
+            "state": "fine",
+            "late": "yes"
+          }
+        },
+        {
+          "expect": {
+            "loans_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.loans.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "loans",
+          "as": "loans_1",
+          "with": {
+            "state": "fine",
+            "late": "yes"
+          }
+        },
+        {
+          "move": "loans_1",
+          "by": "give_back",
+          "with": {}
+        },
+        {
+          "expect": {
+            "loans_1.done": true
+          }
+        }
+      ]
+    }
+  ],
+  "guest_house_long_stay": [
+    {
+      "say": "Settles kinds.guests.rules.nights",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "refuse": {
+            "add": "guests",
+            "with": {
+              "arrives": "2026-12-22",
+              "leaves": "2026-12-22"
+            }
+          },
+          "because": "nights"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.guests.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "guests",
+          "as": "guests_1",
+          "with": {
+            "arrives": "2026-12-22",
+            "leaves": "2027-01-01"
+          }
+        },
+        {
+          "expect": {
+            "guests_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.guests.done",
+      "today": "2026-12-23",
+      "steps": [
+        {
+          "add": "guests",
+          "as": "guests_1",
+          "with": {
+            "arrives": "2026-12-22",
+            "leaves": "2027-01-01"
+          }
+        },
+        {
+          "move": "guests_1",
+          "by": "arrive",
+          "with": {}
+        },
+        {
+          "expect": {
+            "guests_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.guests.done",
+      "today": "2026-12-23",
+      "steps": [
+        {
+          "add": "guests",
+          "as": "guests_1",
+          "with": {
+            "arrives": "2026-12-22",
+            "leaves": "2027-01-01"
+          }
+        },
+        {
+          "move": "guests_1",
+          "by": "arrive",
+          "with": {}
+        },
+        {
+          "move": "guests_1",
+          "by": "leave",
+          "with": {}
+        },
+        {
+          "expect": {
+            "guests_1.done": true
+          }
+        }
+      ]
+    }
+  ],
+  "torn_books": [
+    {
+      "say": "Settles kinds.loans.only_if",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "refuse": {
+            "add": "loans",
+            "with": {
+              "state": "torn"
+            }
+          },
+          "because": "only_if"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.loans.only_if",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "loans",
+          "as": "loans_1",
+          "with": {
+            "state": "fine"
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.loans.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "loans",
+          "as": "loans_1",
+          "with": {
+            "state": "fine"
+          }
+        },
+        {
+          "expect": {
+            "loans_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.loans.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "loans",
+          "as": "loans_1",
+          "with": {
+            "state": "fine"
+          }
+        },
+        {
+          "move": "loans_1",
+          "by": "give_back",
+          "with": {}
+        },
+        {
+          "expect": {
+            "loans_1.done": true
+          }
+        }
+      ]
+    }
+  ],
+  "garden": [
+    {
+      "say": "Settles kinds.visits.rules.reach",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "gardens",
+          "as": "gardens_1",
+          "with": {
+            "soil": "sand",
+            "size": "large"
+          }
+        },
+        {
+          "add": "visits",
+          "as": "visits_1",
+          "with": {
+            "garden": "gardens_1"
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.visits.rules.reach",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "gardens",
+          "as": "gardens_1",
+          "with": {
+            "soil": "loam",
+            "size": "large"
+          }
+        },
+        {
+          "add": "visits",
+          "as": "visits_1",
+          "with": {
+            "garden": "gardens_1"
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.visits.rules.reach",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "gardens",
+          "as": "gardens_1",
+          "with": {
+            "soil": "peat",
+            "size": "large"
+          }
+        },
+        {
+          "add": "visits",
+          "as": "visits_1",
+          "with": {
+            "garden": "gardens_1"
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.visits.rules.reach",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "gardens",
+          "as": "gardens_1",
+          "with": {
+            "soil": "chalk",
+            "size": "large"
+          }
+        },
+        {
+          "add": "visits",
+          "as": "visits_1",
+          "with": {
+            "garden": "gardens_1"
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.visits.rules.reach",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "gardens",
+          "as": "gardens_1",
+          "with": {
+            "soil": "clay",
+            "size": "middling"
+          }
+        },
+        {
+          "add": "visits",
+          "as": "visits_1",
+          "with": {
+            "garden": "gardens_1"
+          }
+        }
+      ]
+    }
+  ],
+  "same_rule_name": [
+    {
+      "say": "Settles kinds.trips.rules.in_time",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "trips",
+          "as": "trips_1",
+          "with": {
+            "name": "trips name 1",
+            "hours": 9
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.shifts.rules.in_time",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "trips",
+          "as": "trips_1",
+          "with": {
+            "name": "trips name 1",
+            "hours": 9
+          }
+        },
+        {
+          "add": "shifts",
+          "as": "shifts_1",
+          "with": {
+            "trip": "trips_1"
+          }
+        }
+      ]
+    }
+  ],
+  "empty_shelf": [
+    {
+      "say": "Settles kinds.shelves.rules.empty",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "shelves",
+          "as": "shelves_1",
+          "with": {
+            "name": "shelves name 1"
+          }
+        },
+        {
+          "move": "shelves_1",
+          "by": "take_down",
+          "with": {}
+        },
+        {
+          "refuse": {
+            "add": "jars",
+            "with": {
+              "shelf": "shelves_1",
+              "name": "jars name 1"
+            }
+          },
+          "because": "empty"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.shelves.rules.empty",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "shelves",
+          "as": "shelves_1",
+          "with": {
+            "name": "shelves name 1"
+          }
+        },
+        {
+          "add": "jars",
+          "as": "jars_1",
+          "with": {
+            "shelf": "shelves_1",
+            "name": "jars name 1"
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.shelves.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "shelves",
+          "as": "shelves_1",
+          "with": {
+            "name": "shelves name 1"
+          }
+        },
+        {
+          "expect": {
+            "shelves_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.shelves.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "shelves",
+          "as": "shelves_1",
+          "with": {
+            "name": "shelves name 1"
+          }
+        },
+        {
+          "move": "shelves_1",
+          "by": "take_down",
+          "with": {}
+        },
+        {
+          "expect": {
+            "shelves_1.done": true
+          }
+        }
+      ]
+    }
+  ],
+  "rowing_boat": [
+    {
+      "say": "Settles kinds.boats.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "boats",
+          "as": "boats_1",
+          "with": {
+            "name": "boats name 1"
+          }
+        },
+        {
+          "expect": {
+            "boats_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.boats.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "boats",
+          "as": "boats_1",
+          "with": {
+            "name": "boats name 1"
+          }
+        },
+        {
+          "move": "boats_1",
+          "by": "row",
+          "with": {}
+        },
+        {
+          "expect": {
+            "boats_1.done": true
+          }
+        }
+      ]
+    }
+  ],
+  "phase_out": [
+    {
+      "say": "Settles kinds.orders.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "orders",
+          "as": "orders_1",
+          "with": {
+            "what": "orders what 1"
+          }
+        },
+        {
+          "expect": {
+            "orders_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.orders.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "orders",
+          "as": "orders_1",
+          "with": {
+            "what": "orders what 1"
+          }
+        },
+        {
+          "move": "orders_1",
+          "by": "send",
+          "with": {}
+        },
+        {
+          "expect": {
+            "orders_1.done": true
+          }
+        }
+      ]
+    }
+  ],
+  "night_shift": [
+    {
+      "say": "Settles kinds.shifts.moves.close.only_if",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "shifts",
+          "as": "shifts_1",
+          "with": {
+            "place": "shifts place 1",
+            "worked_on": "2026-12-22"
+          }
+        },
+        {
+          "refuse": {
+            "move": "shifts_1",
+            "by": "close",
+            "with": {
+              "worked_on": "2026-12-22"
+            }
+          },
+          "because": "only_if"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.shifts.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "shifts",
+          "as": "shifts_1",
+          "with": {
+            "place": "shifts place 1",
+            "worked_on": "2026-12-22"
+          }
+        },
+        {
+          "expect": {
+            "shifts_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.shifts.done",
+      "today": "2026-12-23",
+      "steps": [
+        {
+          "add": "shifts",
+          "as": "shifts_1",
+          "with": {
+            "place": "shifts place 1",
+            "worked_on": "2026-12-22"
+          }
+        },
+        {
+          "move": "shifts_1",
+          "by": "close",
+          "with": {}
+        },
+        {
+          "expect": {
+            "shifts_1.done": true
+          }
+        }
+      ]
+    }
+  ]
+}

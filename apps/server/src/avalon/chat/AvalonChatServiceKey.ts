@@ -3,6 +3,7 @@ import * as Context from "effect/Context";
 import type { AvalonChatServiceShape } from "./AvalonChatService.ts";
 
 export type {
+  ChoiceAheadHandler,
   ChoiceAnswerHandler,
   ChoiceDismissHandler,
   ChoiceRefusedHandler,

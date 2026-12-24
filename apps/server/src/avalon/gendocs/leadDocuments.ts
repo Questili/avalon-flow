@@ -1,180 +1,75 @@
 import {
   AvalonChatError,
-  AvalonDay,
-  type AvalonOrgId,
   AvalonPersonId,
   AvalonRecordKey,
-  AvalonTrimmedText,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { isOrgPaused } from "../lead/orgState.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
-import { shown } from "../work/leadDocs.ts";
-import { proposeMoney } from "../work/leadMoney.ts";
-import { proposeIssue } from "../work/moneyPropose.ts";
-import { followsCodingAgent, outsideRead } from "../lead/OutsideContent.ts";
-import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
-import { AvalonAsks } from "../questions/AvalonAsks.ts";
-import { AVALON_OWN_REFUSAL, refuseAvalonOwn } from "../people/AvalonAccess.ts";
-import { notRegisteredFact, readProfile, recordingCurrency } from "../work/companyProfile.ts";
-import { AvalonRecords } from "../work/AvalonRecords.ts";
-import { isMoney, parseFields } from "../work/lists.ts";
-import { formatMoney, parseAmount } from "../work/money.ts";
-import {
-  isSuggestion,
-  suggestedStateLabel,
-  UNISSUED_INVOICE,
-  workFailure,
-} from "../work/recordRows.ts";
-import { regionOf } from "../work/region.ts";
-import { isInvoiceDraft, isUnissuedDraft, listDef, stateLabel } from "../work/registers.ts";
+import { shown } from "../docs/leadDocs.ts";
 import { admitted, askedBy, type Lead, leadTool, sourceOf, writerFor } from "../work/leadWork.ts";
-import { issueEntry } from "./amounts.ts";
-import { entryInputs } from "./entryInputs.ts";
-import { invoiceExample } from "./invoiceExample.ts";
-import { prepareInvoiceDetails } from "./invoiceDetailsSetup.ts";
-import { showNumberedDocuments } from "./invoiceCards.ts";
-import { givenForKey, makeDocument, remakeForEntry, type Requester } from "./make.ts";
-import * as Numbers from "./numbering.ts";
-import { invoiceFromQuote } from "./quotes.ts";
-import { proposalOutcome, type ReceiptRequest } from "./receiptProposals.ts";
-import { againstRefusal, createsMoney, makeReceipt } from "./receipts.ts";
-import { defaultRecipes } from "./recipeDefaults.ts";
+import { givenForKey, makeDocument, type Requester } from "./make.ts";
 import { recipeLabelled, undoRecipe as undoLabelled } from "./recipeLabels.ts";
 import { REFERENCE_CAPS } from "./references.ts";
 import { AvalonWorkspace } from "./workspace.ts";
 import { TurnEvent } from "../lead/eventIds.ts";
+import { fileRecordPdf } from "../spaceEngine/prints/recordPdf.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 
 /**
- * `avalon_recipes`, `avalon_issue`, `avalon_recipe_undo`, `avalon_receipt`, and `avalon_document`: a recipe's
- * file made in the call, or a file the agent made in its own session, filed as it is.
+ * `avalon_recipes`, `avalon_recipe_undo` and `avalon_document`: a recipe's file made in the call, or a file
+ * the agent made in its own session, filed as it is.
  */
 
 const recipeName = TrimmedNonEmptyString.check(Schema.isPattern(/^[a-z][a-z0-9-]{1,39}$/));
 export const DocumentInput = Schema.Struct({
-  title: TrimmedNonEmptyString.check(Schema.isMaxLength(120)).pipe(
-    Schema.annotateEncoded({
-      description: "Title the owner would use, e.g. October accounts pack.",
-    }),
-  ),
+  record: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(120))).annotate({
+    description: "Record id, for its own PDF, alone.",
+  }),
+  print: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))).annotate({
+    description: "Which page.",
+  }),
+  title: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(120))).annotate({
+    description: "Leave out with record.",
+  }),
   recipe: Schema.optional(recipeName).annotate({
-    description: "Recipe from avalon_recipes, or the one to write.",
-  }),
-  entry: Schema.optional(AvalonRecordKey).annotate({
-    description: "Target entry key, e.g. INV-12.",
-  }),
-  example: Schema.optional(AvalonRecordKey).annotate({
-    description:
-      "Owner-chosen issued invoice key. With entry (same-client draft), reuse its lines, terms and layout. Pass only changed inputs. Never issues.",
-  }),
-  from: Schema.optional(AvalonRecordKey).annotate({
-    description:
-      "Quote key to invoice. Use the invoice recipe, no entry, lines or billing overrides; copies its lines to a draft.",
+    description: "From avalon_recipes, or the one to write.",
   }),
   doc: Schema.optional(AvalonRecordKey).annotate({
-    description: "Doc key to render with the report recipe; don't copy its text into inputs.",
+    description: "Doc key the report recipe lays out.",
   }),
-  inputs: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)).annotate({
-    description: "Only named recipe inputs the owner gave you.",
-  }),
+  inputs: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   file: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(4096))).annotate({
-    description:
-      "No recipe: full path to your PDF, PNG, JPEG, WebP, SVG, CSV, XLSX, DOCX, PPTX, Markdown, text or JSON.",
+    description: "Full path to your PDF, image, CSV, XLSX, DOCX, PPTX, Markdown, text or JSON.",
   }),
-  writeRecipe: Schema.optional(Schema.Boolean).annotate({
-    description: "Write or change the named recipe.",
-  }),
+  writeRecipe: Schema.optional(Schema.Boolean),
   references: Schema.optional(
     Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(128))).check(
       Schema.isMaxLength(REFERENCE_CAPS.files),
     ),
   ).annotate({
-    description:
-      "First writeRecipe call: names of owner files to copy in look only (PDF, PNG, JPEG, WebP, SVG).",
+    description: "First writeRecipe call: names of owner files (PDF or image) to copy the look of.",
   }),
   sourceEventId: TurnEvent,
 });
-export type DocumentInput = typeof DocumentInput.Type;
-/** An invoice or quote as its record stands after the call. */
-const OnRecord = Schema.Struct({
-  key: Schema.String,
-  state: Schema.String,
-  total: Schema.optional(Schema.String),
-  tax: Schema.optional(Schema.String),
-  /** What the company details lack that its document needs. */
-  missing: Schema.optional(Schema.Array(Schema.String)),
-  /** The company said it is not registered for its tax. */
-  taxNote: Schema.optional(Schema.String),
-});
+export type RecordInput = typeof DocumentInput.Type;
+/** A file no record names: the agent does. */
+export type DocumentInput = RecordInput & { readonly title: string };
 export const DocumentResult = Schema.Struct({
   recipe: Schema.NullOr(Schema.String),
-  /** The number the file carries; `null` for a draft or an unnumbered recipe. */
-  number: Schema.NullOr(Schema.String),
-  draft: Schema.Boolean,
   /** The docs made or filed, already shown as a card in the chat. */
   documents: Schema.Array(
     Schema.Struct({ key: Schema.String, title: Schema.String, version: Schema.Number }),
   ),
   sensitive: Schema.optional(Schema.Literal(true)),
-  /** The draft a quote was invoiced as, made in the call. */
-  entry: Schema.optional(Schema.String),
   /** writeRecipe: the folder holding the recipe to edit, until Avalon keeps it. */
   folder: Schema.optional(Schema.String),
   /** writeRecipe: what to do next; a made file: what to call it. */
   next: Schema.optional(Schema.String),
-  record: Schema.optional(OnRecord),
-});
-
-/**
- * An invoice or quote as stored: its state, total and tax, and the company details its document
- * needs and lacks, so what is said of it is what the books say.
- */
-export const onRecord = Effect.fn("AvalonDocuments.onRecord")(function* (
-  orgId: AvalonOrgId,
-  key: string | undefined,
-) {
-  if (key === undefined) return undefined;
-  const row = yield* (yield* AvalonRecords).get(orgId, key);
-  if (row === undefined || (row.registerId !== "invoices" && row.registerId !== "quotes"))
-    return undefined;
-  const def = yield* listDef(orgId, row.registerId);
-  const label = def === undefined ? row.state : stateLabel(def, row.state);
-  const tax = parseFields(row.fieldsJson).tax;
-  const profile = yield* readProfile(orgId);
-  // The profile keeps a tax number only where its Company details offer one (`gstin`, India's).
-  const region = regionOf(profile.country);
-  const taxNumber = region?.keepsTaxNumber === true ? region.taxIdLabel : undefined;
-  const taxNote = notRegisteredFact(profile);
-  const missing = [
-    ...(taxNumber !== undefined && profile.gstin === null && taxNote === undefined
-      ? [`tax number (${taxNumber})`]
-      : []),
-    ...(row.registerId === "invoices" &&
-    profile.bank.accountNumber === null &&
-    profile.bank.upi === null
-      ? ["bank details"]
-      : []),
-  ];
-  return {
-    key: row.key,
-    state: isSuggestion(row)
-      ? suggestedStateLabel(row.registerId, row.state)
-      : isInvoiceDraft(row.registerId, row.state)
-        ? UNISSUED_INVOICE
-        : label,
-    ...(row.amountMinor === null || row.currency === null
-      ? {}
-      : { total: formatMoney({ minor: row.amountMinor, currency: row.currency }) }),
-    ...(tax !== undefined && tax !== null && isMoney(tax) ? { tax: formatMoney(tax) } : {}),
-    ...(missing.length === 0 ? {} : { missing }),
-    ...(taxNote === undefined ? {} : { taxNote }),
-  } satisfies typeof OnRecord.Type;
 });
 
 const RecipeInputRow = Schema.Struct({
@@ -190,7 +85,7 @@ const AgentInputRow = RecipeInputRow.mapFields(({ from: _from, ...fields }) => f
 export const RecipesInput = Schema.Struct({
   recipe: Schema.optional(recipeName).annotate({
     description:
-      "One recipe to read in full: adds the inputs Avalon Flow reads itself (from is where), the fields it computes and its output files.",
+      "One recipe in full: also the inputs Avalon Flow reads itself, the fields it computes and its output files.",
   }),
 });
 export const RecipesResult = Schema.Struct({
@@ -199,14 +94,10 @@ export const RecipesResult = Schema.Struct({
       name: Schema.String,
       title: Schema.String,
       description: Schema.String,
-      list: Schema.NullOr(Schema.String),
-      numbered: Schema.Boolean,
       /** Starts only from an owner-only turn, and makes a sensitive doc. */
       confidential: Schema.Boolean,
       /** The inputs the agent gives, with their rules and table columns. */
       agentInputs: Schema.Array(AgentInputRow),
-      /** The one to use for its list unless the owner asks for another. */
-      default: Schema.optional(Schema.Literal(true)),
       /** Only when one recipe is read. */
       kind: Schema.optional(Schema.String),
       storedInputs: Schema.optional(Schema.Array(RecipeInputRow)),
@@ -231,7 +122,6 @@ export const recipes = leadTool(
       const labelled = yield* Effect.forEach(stored, (recipe) =>
         recipeLabelled(lead.orgId, recipe),
       );
-      const defaults = yield* defaultRecipes(lead.orgId, all);
       return {
         recipes: stored.map((recipe, index) => {
           const inputs = recipe.inputs.map((one) => ({
@@ -246,13 +136,10 @@ export const recipes = leadTool(
             name: recipe.name,
             title: recipe.title,
             description: recipe.description,
-            list: recipe.list,
-            numbered: recipe.numbered,
             confidential: recipe.sensitive || labelled[index] === true,
             agentInputs: inputs
               .filter((one) => one.from === "agent")
               .map(({ from: _from, ...row }) => row),
-            ...(defaults.has(recipe.name) ? { default: true as const } : {}),
             ...(input.recipe === undefined
               ? {}
               : {
@@ -307,267 +194,70 @@ export const make = leadTool("AvalonDocuments.make", (lead, input: DocumentInput
   Effect.gen(function* () {
     yield* admitted(lead, "avalon_document", input);
     if (yield* isOrgPaused(lead.orgId)) return yield* denied(REFUSAL_WORDS.paused);
-    const requester = yield* requesterOf(lead, input.sourceEventId);
-    if (
-      input.example !== undefined &&
-      (input.from !== undefined || input.doc !== undefined || input.file !== undefined)
-    )
-      return yield* invalid(
-        "Use example with an invoice draft, not with from, doc or file. Nothing was made.",
-      );
-    const exampleKey = input.example;
-    const example =
-      exampleKey === undefined
-        ? undefined
-        : yield* invoiceExample(lead.orgId, exampleKey, input.entry);
-    if (
-      example !== undefined &&
-      input.inputs?.lines === undefined &&
-      (!Array.isArray(example.given.lines) || example.given.lines.length === 0)
-    )
-      return yield* invalid(
-        "The example has no saved line items. Provide the lines to use with its layout. Nothing was made.",
-      );
-    const recipe = example?.recipe ?? input.recipe!;
-    const target =
-      input.entry === undefined
-        ? undefined
-        : yield* (yield* AvalonRecords).get(lead.orgId, input.entry);
-    const draft = target !== undefined && (yield* isUnissuedDraft(lead.orgId, target));
-    const fromQuoteDraft =
-      input.from !== undefined &&
-      input.entry === undefined &&
-      (yield* (yield* AvalonWorkspace).recipes(lead.orgId)).some(
-        (candidate) => candidate.name === recipe && candidate.list === "invoices",
-      );
-    if (draft || fromQuoteDraft) {
-      const next = yield* prepareInvoiceDetails(lead);
-      if (next !== undefined) return { recipe, number: null, draft: true, documents: [], next };
-    }
-    const quoted = input.from === undefined ? undefined : yield* fromQuote(lead, input, requester);
-    const entry = quoted?.entry ?? input.entry;
-    const given = quoted?.given ?? { ...example?.given, ...input.inputs };
-    const admit = stillAdmitted(lead, "avalon_document", input);
-    const admitCurrentExample =
-      exampleKey === undefined
-        ? admit
-        : admit.pipe(
-            Effect.andThen(
-              invoiceExample(lead.orgId, exampleKey, input.entry).pipe(
-                Effect.provideService(AvalonRecords, yield* AvalonRecords),
-                Effect.flatMap((fresh) =>
-                  stableStringify(fresh) === stableStringify(example)
-                    ? Effect.void
-                    : Effect.fail(
-                        invalid(
-                          "The example changed while Avalon Flow was rendering. Nothing was made; ask again.",
-                        ),
-                      ),
-                ),
-                workFailure,
-              ),
-            ),
-          );
+    const { recipe } = input;
+    if (recipe === undefined) return yield* invalid("Name the recipe in recipe. Nothing was made.");
+    const given = input.inputs ?? {};
     const made = yield* makeDocument({
       orgId: lead.orgId,
       recipe,
-      ...(example === undefined ? {} : { recipeCommit: example.commit }),
-      entry,
       given,
       doc: input.doc,
       title: input.title,
-      requester,
-      jobKey: `agent:${lead.wakeupId}:${input.sourceEventId}:${recipe}${example === undefined ? "" : `:${example.commit}`}:${entry ?? ""}:${input.title}:${stableStringify(givenForKey(given, input.doc))}${input.doc === undefined ? "" : `:${input.doc}`}`,
-      admit: admitCurrentExample,
+      requester: yield* requesterOf(lead, input.sourceEventId),
+      jobKey: `agent:${lead.wakeupId}:${input.sourceEventId}:${recipe}::${input.title}:${stableStringify(givenForKey(given, input.doc))}${input.doc === undefined ? "" : `:${input.doc}`}`,
+      admit: stillAdmitted(lead, "avalon_document", input),
     });
-    const row =
-      entry === undefined ? undefined : yield* (yield* AvalonRecords).get(lead.orgId, entry);
-    yield* showNumberedDocuments(lead, row, made.number, made.written);
-    const record = yield* onRecord(lead.orgId, entry);
+    for (const one of made.written) yield* shown(lead, one, true);
     return {
       recipe: made.recipe,
-      number: made.number,
-      draft: made.draft,
       documents: made.documents.map((doc) => ({
         key: doc.key,
         title: doc.title,
         version: doc.version,
       })),
       ...(made.sensitive ? { sensitive: true as const } : {}),
-      ...(quoted === undefined ? {} : { entry: quoted.entry }),
       ...(made.documents.length === 0 ? {} : { next: filedLine(made.documents) }),
-      ...(record === undefined ? {} : { record }),
+    };
+  }),
+);
+
+/** `avalon_document` with a record: its own page, as whoever asked could print it. */
+export const ofRecord = leadTool("AvalonDocuments.ofRecord", (lead, input: RecordInput) =>
+  Effect.gen(function* () {
+    yield* admitted(lead, "avalon_document", input);
+    if (yield* isOrgPaused(lead.orgId)) return yield* denied(REFUSAL_WORDS.paused);
+    const { record, print, sourceEventId } = input;
+    if (record === undefined || (input.recipe ?? input.file ?? input.doc) !== undefined)
+      return yield* invalid("Nothing was made. record goes alone, or with print.");
+    const { answered } = yield* requesterOf(lead, sourceEventId);
+    const { written, sensitive, leavesOut } = yield* fileRecordPdf(
+      lead,
+      "avalon_document",
+      { record, print },
+      answered === null
+        ? undefined
+        : {
+            messageId: answered.messageId,
+            author: { _tag: "person", personId: answered.personId },
+          },
+    );
+    yield* shown(lead, written, true);
+    const { key } = written.row;
+    return {
+      recipe: null,
+      documents: [{ key, title: written.row.title, version: written.version.version }],
+      ...(sensitive ? { sensitive: true as const } : {}),
+      next: `${filedLine([written.row])} To mail it, attach ${key}.${
+        leavesOut.length
+          ? ` It holds only the record's own details, not its ${leavesOut.join(", ")}: never say it does. If they asked for those too, make a file that has them.`
+          : ""
+      }`,
     };
   }),
 );
 
 const filedLine = (documents: ReadonlyArray<{ readonly title: string }>) =>
   `Filed, with its card in the chat, which shows what is in it. Say in one line that ${documents.map((doc) => JSON.stringify(doc.title)).join(" and ")} ${documents.length > 1 ? "are" : "is"} ready, never its key, and nothing the card shows.`;
-
-/**
- * An invoice draft from a quote, with the quote's own inputs the invoice recipe takes: its lines and
- * client exactly as quoted. Only what a quote doesn't carry may be given beside them.
- */
-const fromQuote = Effect.fn("AvalonDocuments.fromQuote")(function* (
-  lead: Lead,
-  input: DocumentInput,
-  requester: Requester,
-) {
-  if (input.entry !== undefined)
-    return yield* invalid("Pass from to invoice a quote, or entry, not both. Nothing was made.");
-  const recipe = (yield* (yield* AvalonWorkspace).recipes(lead.orgId)).find(
-    (one) => one.name === input.recipe,
-  );
-  if (recipe === undefined || recipe.list !== "invoices")
-    return yield* invalid(
-      "A quote is invoiced with the invoices list's recipe, such as invoice. Nothing was made.",
-    );
-  const own = new Set(recipe.inputs.filter((one) => one.from === "agent").map((one) => one.name));
-  const quoted = yield* entryInputs(lead.orgId, input.from!);
-  const copied = Object.fromEntries(Object.entries(quoted).filter(([name]) => own.has(name)));
-  const overriding = Object.keys(input.inputs ?? {}).filter(
-    (name) => Object.hasOwn(copied, name) || QUOTED.has(name),
-  );
-  if (overriding.length > 0)
-    return yield* invalid(
-      `from copies ${input.from}'s lines and client exactly, so ${overriding.join(", ")} can't be given with it. Make the invoice from the quote first, then change the draft. Nothing was made.`,
-    );
-  const made = yield* invoiceFromQuote(lead.orgId, requester.writer, input.from!);
-  return { entry: made.entry.key, given: { ...copied, ...input.inputs } };
-});
-
-/** The invoice's inputs that say what is billed, and to whom: a quote's, never given beside it. */
-const QUOTED = new Set(["lines", "billTo", "gstRate", "exportUnderLut"]);
-
-export const IssueInput = Schema.Struct({
-  entry: AvalonRecordKey.annotate({
-    description: "The draft to issue or the entry to void, such as INV-12.",
-  }),
-  void: Schema.optional(Schema.Boolean).annotate({
-    description: "Void it instead: it keeps its number, and the number is never used again.",
-  }),
-  unvoid: Schema.optional(Schema.Boolean).annotate({
-    description:
-      "Take a void back: it is owed again with the number it had, or paid if its payments cover it.",
-  }),
-  sourceEventId: TurnEvent,
-});
-export const IssueResult = Schema.Struct({
-  entry: Schema.String,
-  number: Schema.NullOr(Schema.String),
-  state: Schema.String,
-  /** False when it already had its number. */
-  issued: Schema.Boolean,
-  /** Its documents, made again with the number, each a new version of the same doc. */
-  documents: Schema.Array(
-    Schema.Struct({ key: Schema.String, title: Schema.String, version: Schema.Number }),
-  ),
-  problems: Schema.Array(Schema.String),
-  /** Said plainly when its number follows entries dated after it: tell the owner. */
-  notice: Schema.optional(Schema.String),
-  /** What happened, in a line: the agent has nothing to check. */
-  next: Schema.optional(Schema.String),
-  record: Schema.optional(OnRecord),
-});
-
-/** What issuing did, so an agent asking again trusts it instead of re-checking. */
-const issuedLine = (
-  number: string,
-  issued: boolean,
-  remade: { readonly documents: ReadonlyArray<unknown>; readonly problems: ReadonlyArray<unknown> },
-) => {
-  const as = `${issued ? "Issued" : "Already issued"} as ${number}.`;
-  if (remade.documents.length > 0)
-    return `${as} Its documents were made again with the number and posted in this chat. Tell the owner the number.`;
-  if (remade.problems.length > 0) return `${as} Its documents couldn't be made: see problems.`;
-  return issued
-    ? as
-    : `${as} Its documents already carry the number; there is nothing more to make.`;
-};
-
-export const issue = leadTool("AvalonDocuments.issue", (lead, input: typeof IssueInput.Type) =>
-  Effect.gen(function* () {
-    yield* admitted(lead, "avalon_issue", input);
-    yield* sourceOf(lead, input.sourceEventId);
-    const writer = yield* writerFor(lead);
-    if (input.void === true && input.unvoid === true)
-      return yield* new AvalonChatError({
-        reason: "invalid_state",
-        message: "Pass void or unvoid, not both. Nothing changed.",
-      });
-    // After outside text, an entry's number is the owner's tap on a card that shows what it issues.
-    if (
-      input.void !== true &&
-      input.unvoid !== true &&
-      (yield* outsideRead(lead)) &&
-      !(yield* followsCodingAgent(lead)) &&
-      (yield* Numbers.numberPreview(lead.orgId, input.entry)).number !== null
-    ) {
-      // Read here, so a caller with no chat (no card to post) needn't carry them.
-      const asks = yield* Effect.serviceOption(AvalonAsks);
-      const chat = yield* Effect.serviceOption(AvalonChatService);
-      if (Option.isNone(asks) || Option.isNone(chat))
-        return yield* new AvalonChatError({
-          reason: "unavailable",
-          message: "Avalon Flow is unavailable.",
-        });
-      const asked = yield* proposeIssue(lead, input.entry).pipe(
-        Effect.provideService(AvalonAsks, asks.value),
-        Effect.provideService(AvalonChatService, chat.value),
-      );
-      const row = yield* (yield* AvalonRecords).get(lead.orgId, input.entry);
-      const def = row === undefined ? undefined : yield* listDef(lead.orgId, row.registerId);
-      return {
-        entry: row?.key ?? input.entry,
-        number: null,
-        state: row === undefined || def === undefined ? "draft" : stateLabel(def, row.state),
-        issued: false,
-        documents: [],
-        problems: [],
-        next: `Not issued: this turn read outside text, so ${asked.to} issues it with one tap on the card in ${asked.where}, which shows what it issues and the number it takes. Say so in one line; never say it is issued.`,
-      };
-    }
-    const result =
-      input.void === true
-        ? yield* Numbers.voidEntry(lead.orgId, writer, input.entry)
-        : input.unvoid === true
-          ? yield* Numbers.unvoidEntry(lead.orgId, writer, input.entry)
-          : yield* issueEntry(lead.orgId, writer, input.entry);
-    // Asked again, it makes any of its documents that don't carry the number yet.
-    const remade =
-      input.void !== true &&
-      input.unvoid !== true &&
-      result.number !== null &&
-      result.state !== "dropped"
-        ? yield* remakeForEntry({
-            orgId: lead.orgId,
-            entryKey: result.key,
-            requester: yield* requesterOf(lead, input.sourceEventId),
-            admit: stillAdmitted(lead, "avalon_issue", input),
-          })
-        : { documents: [], written: [], problems: [] };
-    const row = yield* (yield* AvalonRecords).get(lead.orgId, result.key);
-    yield* showNumberedDocuments(lead, row, result.number, remade.written);
-    const record = yield* onRecord(lead.orgId, result.key);
-    return {
-      entry: result.key,
-      number: result.number,
-      state: result.state,
-      issued: result.issued,
-      documents: remade.documents.map((doc) => ({
-        key: doc.key,
-        title: doc.title,
-        version: doc.version,
-      })),
-      problems: remade.problems,
-      ...("notice" in result && result.notice !== undefined ? { notice: result.notice } : {}),
-      ...(input.void === true || input.unvoid === true || result.number === null
-        ? {}
-        : { next: issuedLine(result.number, result.issued, remade) }),
-      ...(record === undefined ? {} : { record }),
-    };
-  }),
-);
 
 export const UndoInput = Schema.Struct({
   recipe: TrimmedNonEmptyString.check(Schema.isPattern(/^[a-z][a-z0-9-]{1,39}$/)).pipe(
@@ -610,179 +300,6 @@ export const undoRecipe = leadTool(
         commit: undone.commit,
         removed: undone.removed,
         next: undoneLine(input.recipe, undone.removed),
-      };
-    }),
-);
-
-export const ReceiptInput = Schema.Struct({
-  proposal: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(40))).annotate({
-    description: "A proposal this tool returned earlier: returns the receipt its Confirm made.",
-  }),
-  payment: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(120))).annotate({
-    description: "The paymentId of a payment recorded on an invoice, as record_get lists them.",
-  }),
-  entry: Schema.optional(AvalonRecordKey).annotate({
-    description: "A receipt entry already made, such as an advance.",
-  }),
-  advance: Schema.optional(
-    Schema.Struct({
-      client: Schema.optional(AvalonRecordKey),
-      amount: TrimmedNonEmptyString.check(Schema.isMaxLength(40)),
-      receivedOn: AvalonDay,
-    }),
-  ).annotate({
-    description:
-      "Money received before any invoice: the client's key, the amount as the owner said it, and the day.",
-  }),
-  against: Schema.optional(AvalonRecordKey).annotate({
-    description: "An invoice to set the advance against, once.",
-  }),
-  towards: Schema.optional(AvalonTrimmedText.check(Schema.isMaxLength(300))),
-  mode: Schema.optional(AvalonTrimmedText.check(Schema.isMaxLength(40))),
-  reference: Schema.optional(AvalonTrimmedText.check(Schema.isMaxLength(120))),
-  sourceEventId: TurnEvent,
-});
-const ReceiptMade = Schema.Struct({
-  status: Schema.Literal("made"),
-  receipt: Schema.String,
-  number: Schema.NullOr(Schema.String),
-  documents: Schema.Array(
-    Schema.Struct({ key: Schema.String, title: Schema.String, version: Schema.Number }),
-  ),
-  problems: Schema.Array(Schema.String),
-  sensitive: Schema.Literal(true),
-});
-const ReceiptProposed = Schema.Struct({
-  status: Schema.Literal("proposed"),
-  proposal: Schema.String,
-  /** What the owner's card shows, line by line. */
-  shown: Schema.Array(Schema.String),
-  next: Schema.String,
-  sensitive: Schema.Literal(true),
-});
-export const ReceiptResult = Schema.Union([ReceiptMade, ReceiptProposed]);
-
-export const RECEIPT_PROPOSED_NEXT =
-  "Nothing is recorded or numbered yet. Avalon Flow showed the owner this money on a card; ask in one short line to check it and tap Confirm. Their tap records it and makes its receipt; in a later turn, call avalon_receipt with this proposal to read what was made.";
-const RECEIPT_NO_CARD_NEXT =
-  "Nothing was recorded. Avalon Flow couldn't show the owner a card to confirm this money, so ask them to record it themselves in Money.";
-
-/** `avalon_receipt`: a numbered receipt and its PDF, shown as a card; asking again returns it. */
-export const receipt = leadTool(
-  "AvalonDocuments.receipt",
-  (lead, input: typeof ReceiptInput.Type) =>
-    Effect.gen(function* () {
-      yield* admitted(lead, "avalon_receipt", input);
-      if (yield* isOrgPaused(lead.orgId)) return yield* denied(REFUSAL_WORDS.paused);
-      const requester = yield* requesterOf(lead, input.sourceEventId);
-      let request: ReceiptRequest;
-      if (input.proposal !== undefined)
-        request = {
-          key: yield* proposalOutcome({
-            orgId: lead.orgId,
-            agentId: lead.agentId,
-            proposalId: input.proposal,
-          }),
-        };
-      else {
-        const amount =
-          input.advance === undefined
-            ? undefined
-            : parseAmount(
-                input.advance.amount,
-                yield* recordingCurrency(lead.orgId, { saved: true }),
-              );
-        if (amount !== undefined && "error" in amount) return yield* amount.error;
-        request = {
-          ...(input.payment === undefined ? {} : { paymentId: input.payment }),
-          ...(input.entry === undefined ? {} : { key: input.entry }),
-          ...(input.advance === undefined || amount === undefined
-            ? {}
-            : {
-                advance: {
-                  ...(input.advance.client === undefined ? {} : { client: input.advance.client }),
-                  amount: amount.money,
-                  receivedOn: input.advance.receivedOn,
-                },
-              }),
-          ...(input.against === undefined ? {} : { against: input.against }),
-          ...(input.towards === undefined ? {} : { towards: input.towards }),
-          ...(input.mode === undefined ? {} : { mode: input.mode }),
-          ...(input.reference === undefined ? {} : { reference: input.reference }),
-        };
-        const target =
-          request.against === undefined
-            ? undefined
-            : yield* (yield* AvalonRecords).get(lead.orgId, request.against);
-        const unpayable =
-          target === undefined ? undefined : yield* againstRefusal(lead.orgId, target);
-        if (unpayable !== undefined) return yield* unpayable;
-        // Money received no live payment holds yet is the owner's to confirm, never the agent's.
-        if (yield* createsMoney(lead.orgId, request)) {
-          // Refused now as the tap would refuse it: an entry with no amount or day to record.
-          const entry =
-            request.key === undefined
-              ? undefined
-              : yield* (yield* AvalonRecords).get(lead.orgId, request.key);
-          if (
-            entry !== undefined &&
-            (entry.amountMinor === null ||
-              entry.amountMinor <= 0 ||
-              entry.currency === null ||
-              entry.dateAt === null)
-          )
-            return yield* invalid(
-              `${entry.key} has no amount or day received, so it can't be recorded as money received. Set both, then ask again. Nothing was numbered.`,
-            );
-          // Setting an advance against an invoice was refused in a turn no person started; still is.
-          if (request.key !== undefined && request.against !== undefined)
-            yield* refuseAvalonOwn(lead.orgId, requester.writer, AVALON_OWN_REFUSAL.payment);
-          const asked = yield* proposeMoney(
-            lead,
-            request,
-            "Record this money as received and make its receipt?",
-          );
-          return {
-            status: "proposed" as const,
-            proposal: asked.proposal,
-            shown: asked.shown,
-            next: asked.card === undefined ? RECEIPT_NO_CARD_NEXT : RECEIPT_PROPOSED_NEXT,
-            sensitive: true as const,
-          };
-        }
-      }
-      const made = yield* makeReceipt({
-        orgId: lead.orgId,
-        writer: requester.writer,
-        requester,
-        paymentId: request.paymentId,
-        key: request.key,
-        advance:
-          request.advance === undefined
-            ? undefined
-            : {
-                client: request.advance.client,
-                amount: request.advance.amount,
-                receivedOn: request.advance.receivedOn,
-                originKey: `receipt:advance:agent:${lead.wakeupId}`,
-              },
-        against: request.against,
-        extras: { towards: request.towards, mode: request.mode, reference: request.reference },
-        receiptOnly: true,
-        admit: stillAdmitted(lead, "avalon_receipt", input),
-      });
-      for (const written of made.made?.written ?? []) yield* shown(lead, written, true);
-      return {
-        status: "made" as const,
-        receipt: made.key,
-        number: made.number,
-        documents: (made.made?.documents ?? []).map((doc) => ({
-          key: doc.key,
-          title: doc.title,
-          version: doc.version,
-        })),
-        problems: made.problems,
-        sensitive: true as const,
       };
     }),
 );

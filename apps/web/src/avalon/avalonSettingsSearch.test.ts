@@ -58,7 +58,7 @@ describe("Settings search for a check-in by any of its old names", () => {
   it.each(["brief", "briefs", "morning brief", "evening summary", "routine", "check-in"])(
     "%s lands on check-ins",
     (query) => {
-      expect(firstFound(query)).toMatch(/^(Check-ins|Your check-ins)$/);
+      expect(firstFound(query)).toBe("Your check-ins");
     },
   );
 });

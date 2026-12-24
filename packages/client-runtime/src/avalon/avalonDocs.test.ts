@@ -25,9 +25,7 @@ import {
   AVALON_SEARCH,
   AVALON_SEARCH_INITIAL,
   AVALON_SEARCH_LIMIT,
-  avalonSearchCategoryGroups,
   avalonSearchFull,
-  avalonSearchHint,
   avalonSearchMessageRow,
   AVALON_DOCS,
   avalonDocChangeItem,
@@ -569,14 +567,14 @@ describe("avalonDocReaders", () => {
     [
       "writer, owners (no project)",
       { readers: "owners" as const, readersCan: all, sensitive: false },
-      "The owners read it.",
+      "You and the owners read it.",
       allChoices,
       null,
     ],
     [
       "writer, owners (project)",
       { readers: "owners" as const, readersCan: all, project, sensitive: false },
-      "The owners and the people on Lumen Grove app read it.",
+      "You, the owners and the people on Lumen Grove app read it.",
       allChoices,
       null,
     ],
@@ -918,42 +916,6 @@ describe("createAvalonSearch", () => {
     expect(versionView.accessibilityLabel).toContain(`Saved after reading: ${source}`);
     expect(avalonDocVersionView(version(), 1, names, now).afterReading).toBeNull();
   });
-
-  it("groups search hits by category and drops technical ID examples from the empty hint", () => {
-    const hint = avalonSearchHint({ all: true, money: true }, null, true);
-    expect(hint.detail).not.toContain("W-12");
-    const hit = (key: string, kind: "work" | "clients" | "docs" | "invoices") =>
-      avalonSearchHit({
-        recordId: AvalonRecordId.make(key),
-        key,
-        kind,
-        title: key,
-        snippet: "",
-        sensitive: false,
-        closed: false,
-        updatedAt: version().at,
-      });
-    const groups = avalonSearchCategoryGroups(
-      [hit("W-1", "work"), hit("D-1", "docs"), hit("C-1", "clients"), hit("I-1", "invoices")],
-      [
-        avalonSearchMessageRow({
-          chatId: AvalonChatId.make("c1"),
-          messageId: AvalonMessageId.make("m1"),
-          chat: "Ops",
-          author: "Zoya",
-          at: version().at,
-          excerpt: "hello",
-        }),
-      ],
-    );
-    expect(groups.map((group) => [group.id, group.label, group.count])).toEqual([
-      ["tasks", "Tasks", 1],
-      ["people", "People & Clients", 1],
-      ["files", "Files & Docs", 1],
-      ["money", "Money", 1],
-      ["messages", "Messages", 1],
-    ]);
-  });
 });
 
 describe("a made file on its chat card", () => {
@@ -965,9 +927,9 @@ describe("a made file on its chat card", () => {
   };
 
   it("says its pages and size, and is Issued only once it has a number and isn't a draft", () => {
-    expect(avalonDocFileFacts(file, 1)).toEqual({ facts: "2 pages · 142 KB", badge: "Draft · v1" });
+    expect(avalonDocFileFacts(file, 1)).toEqual({ facts: "2 pages · 142 KB", badge: "Draft" });
     // A draft may already carry the number it will get: still a draft.
-    expect(avalonDocFileFacts({ ...file, number: "QST/26-27/014" }, 1).badge).toBe("Draft · v1");
+    expect(avalonDocFileFacts({ ...file, number: "QST/26-27/014" }, 1).badge).toBe("Draft");
     expect(avalonDocFileFacts({ ...file, draft: false, number: "QST/26-27/014" }, 3)).toEqual({
       facts: "2 pages · 142 KB",
       badge: "Issued · QST/26-27/014",

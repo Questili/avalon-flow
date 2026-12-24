@@ -28,6 +28,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
+import { tellOwners } from "../bell/bell.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import type { AgentIdentity } from "../chat/AvalonIdentity.ts";
@@ -52,7 +53,8 @@ import {
 } from "./Audience.ts";
 import * as AvalonLevels from "./AvalonLevels.ts";
 import { directKey } from "./LeadAccess.ts";
-import { chatMessagesShown, OUTSIDE_ASK, outsideStamp } from "./OutsideContent.ts";
+import { chatMessagesShown, OUTSIDE_ASK } from "./OutsideContent.ts";
+import { outsideBar } from "./ownFiles.ts";
 import { readablePrivately } from "../connections/privateCarry.ts";
 import { privateTo } from "../connections/privateTurn.ts";
 import { mailboxPerson } from "../connections/turnMailbox.ts";
@@ -113,10 +115,6 @@ type AskToInput = AskInput & {
 };
 type ChartInput = Parameters<AvalonChatService["Service"]["chart"]>[1];
 type VisualInput = Parameters<AvalonChatService["Service"]["visual"]>[1];
-type UiInput = Parameters<AvalonChatService["Service"]["stageUi"]>[1] & {
-  /** Every word and number the figure shows as written (`compileUi`). */
-  readonly literals: ReadonlyArray<string>;
-};
 type ReadInput = Parameters<AvalonChatService["Service"]["read"]>[1];
 
 /**
@@ -223,14 +221,6 @@ export class AvalonLevelGate extends Context.Service<
       agent: AgentIdentity,
       input: VisualInput,
     ) => Effect.Effect<AvalonWidget | { readonly figure: string }, AvalonChatError>;
-    /**
-     * `avalon_ui`'s figure, gated like a post: what it shows as written is checked against everyone
-     * behind the turn. Its Space rows are read later for each viewer with their own rights.
-     */
-    readonly ui: (
-      agent: AgentIdentity,
-      input: UiInput,
-    ) => Effect.Effect<{ readonly figure: string }, AvalonChatError>;
     /** `avalon_picture`'s image, gated like a post; `seen` is what it shows, checked like a visual's. */
     readonly picture: (
       agent: AgentIdentity,
@@ -407,24 +397,27 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  // Said once per wake-up in the lead's owner chat, so a routine's lost post isn't silent.
+  // Told once per wake-up, so a routine's lost post isn't silent.
   const tellOwner = Effect.fn("AvalonLevelGate.tellOwner")(
     function* (turn: Turn, chatId: AvalonChatId) {
-      const [row] = yield* sql<{ ownerChatId: string; name: string; title: string | null }>`
-        SELECT l.owner_chat_id AS "ownerChatId", l.name, c.title FROM avalon_leads l
+      const [row] = yield* sql<{ name: string; title: string | null }>`
+        SELECT l.name, c.title FROM avalon_leads l
         JOIN avalon_chats c ON c.org_id = l.org_id AND c.chat_id = ${chatId}
         WHERE l.org_id = ${turn.orgId} AND l.agent_id = ${turn.agentId}
         ORDER BY l.agent_id`;
       if (row === undefined) return false;
-      yield* chat.notice({
+      yield* tellOwners({
         orgId: turn.orgId,
-        chatId: AvalonChatId.make(row.ownerChatId),
-        messageId: AvalonMessageId.make(`${STORED_ID.privateDestination}${turn.wakeupId}`),
-        audience: "owner",
-        body: `${row.name} couldn't post in ${row.title ?? "a group"}: other people are in it.`,
+        news: {
+          id: `${STORED_ID.privateDestination}${turn.wakeupId}`,
+          title: row.title ?? "A group",
+          line: `${row.name} couldn't post here: other people are in it`,
+          to: { _tag: "chat", chatId },
+        },
       });
       return true;
     },
+    Effect.provideService(SqlClient.SqlClient, sql),
     Effect.catchCause((cause) =>
       Effect.logWarning("Avalon could not tell the owner about a withheld post", { cause }).pipe(
         Effect.as(true),
@@ -498,10 +491,10 @@ const make = Effect.gen(function* () {
                     );
               if (!AvalonLevels.atLeast(level, "L1") && !(yield* isOwnerChat(agent, chatId)))
                 return yield* notAllowed;
-              // Only task-key posts carry an opener. Recheck the actual destination after it runs.
+              // A post that opens its chat first is checked against the chat it opened.
               const turn = yield* turnOf(agent);
               if (turn === undefined) return yield* notAllowed;
-              const where = yield* destination(turn, chatId, open !== undefined).pipe(
+              const where = yield* destination(turn, chatId).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
               );
               if (where === "moved" || where === "aborted")
@@ -592,7 +585,7 @@ const make = Effect.gen(function* () {
     function* (agent: AgentIdentity, chatId: AvalonChatId, personId: AvalonPersonId) {
       if (agent.wakeupId === undefined) return;
       const turn = { orgId: agent.orgId, agentId: agent.agentId, wakeupId: agent.wakeupId };
-      if ((yield* outsideStamp(turn)) === undefined) return;
+      if ((yield* outsideBar(turn)) === undefined) return;
       if ((yield* turnChat(turn))?.chatId === chatId) return;
       const asker = yield* turnAsker(turn);
       if (
@@ -940,10 +933,6 @@ const make = Effect.gen(function* () {
     visual: Effect.fn("AvalonLevelGate.visual")(function* (agent, input) {
       yield* everyoneSees(agent, `${input.title}\n${input.html.replace(/<[^>]*>/g, " ")}`);
       return yield* gated("gated visual", agent, input.chatId, chat.visual(agent, input));
-    }),
-    ui: Effect.fn("AvalonLevelGate.ui")(function* (agent, { literals, ...input }) {
-      yield* everyoneSees(agent, literals.join("\n"));
-      return yield* gated("gated ui", agent, input.chatId, chat.stageUi(agent, input));
     }),
     picture: Effect.fn("AvalonLevelGate.picture")(function* (agent, { seen, ...input }) {
       yield* everyoneSees(agent, seen);

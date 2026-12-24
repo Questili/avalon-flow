@@ -4,9 +4,8 @@ import type { RightPanelSurface } from "../rightPanelStore";
 import type { AvalonDocWhere } from "./AvalonDocPage";
 import type { AvalonPreviewFile } from "./AvalonFilePreview";
 
-/** What sits beside a chat: a task or money entry, a doc of words where it was left, or a made file. */
+/** What sits beside a chat: a doc of words where it was left, or a made file. */
 export type AvalonSideItem =
-  | { readonly kind: "record"; readonly key: string; readonly title: string }
   | {
       readonly kind: "doc";
       readonly key: string;

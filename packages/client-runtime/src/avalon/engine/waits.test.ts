@@ -1,0 +1,167 @@
+import {
+  EnvironmentId,
+  AvalonOrgId,
+  avalonOpenApply,
+  avalonOpenDiff,
+  type AvalonEngineWaitItem,
+  type AvalonOpenRead,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { describe, expect, it } from "vite-plus/test";
+
+import { makeAvalonBarOrder } from "./barOrder.ts";
+import type { AvalonEngineShown } from "./hooks.ts";
+import { avalonBarOrder, avalonSpacePlaces } from "./places.ts";
+import {
+  avalonOpenSpaceCounts,
+  avalonOpenSpaceWaitCount,
+  avalonOpenSpaceWaits,
+  avalonOpenSpaceWaitsSummary,
+  avalonSpaceWaitRows,
+} from "./waits.ts";
+
+const AS_OF = DateTime.makeUnsafe("2026-12-22T10:00:00.000Z");
+
+const item = (over: Partial<AvalonEngineWaitItem> = {}): AvalonEngineWaitItem => ({
+  space: "clinic",
+  spaceName: "Clinic",
+  kind: "bookings",
+  kindLabel: "Booking",
+  recordId: "bookings:1",
+  wait: "waits",
+  title: "Asha",
+  by: "2026-12-20",
+  late: true,
+  dueToday: false,
+  ...over,
+});
+
+const readWith = (
+  items: ReadonlyArray<AvalonEngineWaitItem>,
+  counts?: Partial<AvalonOpenRead["counts"]>,
+): AvalonOpenRead => {
+  const spaces: Record<string, number> = {};
+  for (const one of items) spaces[one.space] = (spaces[one.space] ?? 0) + 1;
+  return {
+    asOf: AS_OF,
+    counts: {
+      needsYou: items.length,
+      waiting: 0,
+      spaceWaits: items.length,
+      spaces,
+      ...counts,
+    },
+    rows: items.map((wait) => ({
+      id: `space:${wait.recordId}:${wait.wait}`,
+      late: wait.late,
+      item: { _tag: "spaceWait", wait },
+    })),
+  };
+};
+
+describe("client-runtime engine waits helpers", () => {
+  it("extracts space waits, uncapped totals, per-Space badge counts, and diff/apply updates", () => {
+    const a = item({ space: "clinic", recordId: "bookings:1", title: "Asha", late: true });
+    const b = item({
+      space: "tasks",
+      spaceName: "Tasks",
+      kind: "tasks",
+      kindLabel: "Task",
+      recordId: "tasks:2",
+      title: "Send deck",
+      by: "2026-12-22",
+      late: false,
+      dueToday: true,
+    });
+    const first = readWith([a], { spaceWaits: 3, spaces: { clinic: 2, tasks: 1 } });
+    expect(avalonOpenSpaceWaits(first)).toEqual([a]);
+    expect(avalonOpenSpaceWaitCount(first)).toBe(3);
+    expect(avalonOpenSpaceCounts(first)).toEqual({ clinic: 2, tasks: 1 });
+    expect(avalonOpenSpaceWaitsSummary(first)).toEqual({
+      items: [a],
+      total: 3,
+      bySpace: { clinic: 2, tasks: 1 },
+      batches: [],
+    });
+
+    const second = readWith([a, b]);
+    const diff = avalonOpenDiff(first, second);
+    expect(diff).not.toBeNull();
+    expect(avalonOpenApply(first, diff!)).toEqual(second);
+
+    // Changing only per-Space counts still produces a diff.
+    const countsOnly = readWith([a, b], { spaces: { clinic: 1, tasks: 2 } });
+    expect(avalonOpenDiff(second, countsOnly)).not.toBeNull();
+  });
+});
+
+it("folds a long run of the same request, so what comes after it is still in sight", () => {
+  const fees = Array.from({ length: 9 }, (_, i) => item({ recordId: `dues:${i}`, kind: "dues" }));
+  const one = item({ recordId: "problems:1", kind: "problems", space: "support" });
+  const rows = avalonSpaceWaitRows([...fees, one], new Set(), {});
+  expect(rows.map((row) => (row._tag === "rest" ? row.count : row.item.recordId))).toEqual([
+    "dues:0",
+    "dues:1",
+    "dues:2",
+    6,
+    "problems:1",
+  ]);
+  const rest = rows.find((row) => row._tag === "rest")!;
+  expect(avalonSpaceWaitRows([...fees, one], new Set([rest.key]), {})).toHaveLength(10);
+  expect(avalonSpaceWaitRows(fees.slice(0, 5), new Set(), {})).toHaveLength(5);
+  // More wait there than were sent: no number is better than a wrong one.
+  const cut = avalonSpaceWaitRows([...fees, one], new Set(), { [fees[0]!.space]: 240 });
+  expect(cut.find((row) => row._tag === "rest")?.count).toBeNull();
+});
+
+it("starts the bar with what waits most, a place counting what it holds, and never moves a held one", () => {
+  const card = (space: string, inside?: string, paused = false) => ({
+    space,
+    name: space,
+    paused,
+    ...(inside === undefined ? {} : { inside: { space: inside, name: inside } }),
+  });
+  const places = avalonSpacePlaces([
+    card("contacts"),
+    card("offers"),
+    card("books"),
+    card("bills", "books"),
+    card("costs", "books"),
+    card("old", undefined, true),
+    card("todo"),
+  ]);
+  const waits = { contacts: 4, offers: 1, bills: 7, costs: 5, old: 40, todo: 13 };
+  const order = avalonBarOrder(places, waits);
+  expect(order).toEqual(["todo", "books", "contacts", "offers", "old"]);
+  // Finishing most of it leaves the tabs where they are; a Space that is gone makes room.
+  expect(avalonBarOrder(places, { contacts: 4 }, order)).toEqual(order);
+  expect(avalonBarOrder(places.slice(0, 3), { contacts: 4 }, ["todo", "books"])).toEqual([
+    "books",
+    "contacts",
+    "offers",
+  ]);
+  // Nothing waits: the place that holds others, then the list's own order.
+  expect(avalonBarOrder(places, {})).toEqual(["books", "contacts", "offers", "todo", "old"]);
+});
+
+it("decides the bar once what waits is known, and keeps to it while the bar is shown", () => {
+  const target = { environmentId: EnvironmentId.make("env"), orgId: AvalonOrgId.make("org") };
+  const spaces = ["contacts", "todo"].map((space) => ({ space, name: space, paused: false }));
+  const streamed = Atom.make<boolean | null>(null);
+  const live = Atom.make<AsyncResult.AsyncResult<AvalonOpenRead, unknown>>(AsyncResult.initial());
+  const open = (counts: Record<string, number>) =>
+    AsyncResult.success({ rows: [], counts: { spaces: counts } } as unknown as AvalonOpenRead);
+  const at = makeAvalonBarOrder(
+    { openStreamed: () => streamed, openLive: () => live } as never,
+    () => Atom.make({ spaces, drafts: [] } as unknown as AvalonEngineShown),
+  )(target);
+  const registry = AtomRegistry.make();
+  const seen: Array<ReadonlyArray<string> | null> = [];
+  registry.subscribe(at, (order) => seen.push(order), { immediate: true });
+  registry.set(streamed, true);
+  registry.set(live, open({ todo: 2 }));
+  registry.set(live, open({ contacts: 9 }));
+  expect(seen).toEqual([null, ["todo", "contacts"]]);
+  expect(registry.get(at)).toEqual(["todo", "contacts"]);
+});

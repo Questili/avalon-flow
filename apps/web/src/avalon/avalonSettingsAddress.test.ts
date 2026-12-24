@@ -14,9 +14,9 @@ describe("openAvalonSettingsInstead", () => {
     const history = createMemoryHistory({
       initialEntries: ["/avalon/env/org/chat-1?agent=finance&tab=x"],
     });
-    openAvalonSettingsInstead(history, "check-ins", "agent");
+    openAvalonSettingsInstead(history, "memory", "agent");
     expect(`${history.location.pathname}${history.location.search}`).toBe(
-      "/avalon/env/org/chat-1?tab=x&settings=check-ins",
+      "/avalon/env/org/chat-1?tab=x&settings=memory",
     );
     closeAvalonSettings(history);
     expect(history.location.search).toBe("?agent=finance&tab=x");

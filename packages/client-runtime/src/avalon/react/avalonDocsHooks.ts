@@ -22,16 +22,15 @@ import {
 import type { AvalonFilesClient } from "../avalonFilesClient.ts";
 import { avalonListSend } from "../avalonLists.ts";
 import { avalonDocLabelAction } from "../avalonTemplates.ts";
-import { avalonWhatWeSellAnswer } from "../avalonSetUp.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import { createAvalonPagedList, mapPage } from "../avalonWorkList.ts";
 import type { AvalonHookApp, AvalonUseOpenChat } from "./avalonHookApp.ts";
-import { avalonSchedule, type AvalonWorkHooks } from "./avalonWorkHooks.ts";
+import { avalonSchedule, type AvalonPeopleHooks } from "./avalonPeopleHooks.ts";
 
 /** The app's own hooks and Files client Docs' hooks read through. */
 export interface AvalonDocsUses {
   readonly useAvalonOpenChat: AvalonUseOpenChat;
-  readonly useAvalonPagedList: AvalonWorkHooks["useAvalonPagedList"];
+  readonly useAvalonPagedList: AvalonPeopleHooks["useAvalonPagedList"];
   /** A doc lives in Files: Files' change key says when an open one may have changed. */
   readonly files: AvalonFilesClient;
 }
@@ -39,12 +38,6 @@ export interface AvalonDocsUses {
 const noList: Atom.Atom<AsyncResult.AsyncResult<AvalonFilesListResult, unknown>> = Atom.make(
   AsyncResult.initial(),
 );
-
-const noDocAtom: Atom.Atom<AsyncResult.AsyncResult<AvalonDocDetail, unknown>> = Atom.make(
-  AsyncResult.initial(),
-);
-
-const NO_WORDS = { text: "" };
 
 /** One doc, its history, What we sell and search, on one app's client. */
 export function makeAvalonDocsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: AvalonDocsUses) {
@@ -75,24 +68,6 @@ export function makeAvalonDocsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Aval
     if (held === null) return undefined;
     const key = held.items.find((item) => item.doc?.whatWeSell === true)?.doc?.key;
     return key === undefined ? null : { key };
-  }
-
-  /**
-   * The answer a new company gave to what it sells, read from What we sell; null when it has none,
-   * undefined until read. Off, it reads nothing.
-   */
-  function useAvalonWhatWeSellAnswer(target: AvalonScreenTarget, enabled: boolean) {
-    const row = useAvalonWhatWeSell(target, enabled);
-    const atom =
-      row === undefined || row === null
-        ? noDocAtom
-        : avalonClient.doc({
-            environmentId: target.environmentId,
-            input: { orgId: target.orgId, key: row.key },
-          });
-    const detail = Option.getOrNull(AsyncResult.value(useAtomValue(atom)));
-    if (row === null) return null;
-    return detail === null ? undefined : avalonWhatWeSellAnswer(detail.body);
   }
 
   /**
@@ -157,16 +132,12 @@ export function makeAvalonDocsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Aval
     key: AvalonRecordKey,
     seq: number | null,
   ) {
-    return useAvalonPagedList<typeof NO_WORDS, AvalonDocVersion>(
-      NO_WORDS,
+    return useAvalonPagedList<AvalonDocVersion>(
       (onChange) =>
         createAvalonPagedList({
-          initial: NO_WORDS,
-          sameFilter: () => true,
           idOf: (version) => String(version.version),
           onChange,
-          schedule: avalonSchedule,
-          read: async (_filter, page) =>
+          read: async (page) =>
             mapPage(
               await runAvalonCommand(registry, avalonClient.docHistory, {
                 environmentId,
@@ -257,7 +228,6 @@ export function makeAvalonDocsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Aval
   return {
     useAvalonDocLabelAction,
     useAvalonWhatWeSell,
-    useAvalonWhatWeSellAnswer,
     useAvalonWhatWeSellStart,
     useAvalonDoc,
     useAvalonDocHistory,

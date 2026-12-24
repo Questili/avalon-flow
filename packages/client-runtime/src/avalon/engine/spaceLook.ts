@@ -1,0 +1,1215 @@
+import {
+  avalonEndsWithDay,
+  type AvalonEngineBlockView,
+  type AvalonEngineColumn,
+  type AvalonEngineDoable,
+  type AvalonEngineFacts,
+  type AvalonEngineFigure,
+  type AvalonEngineListBlock,
+  type AvalonEnginePageView,
+  type AvalonEngineRow,
+} from "@t3tools/contracts";
+import { mSource } from "gt-i18n";
+
+import { avalonMonthLabel } from "../avalonLists.ts";
+import {
+  avalonAmountTexts,
+  avalonEvenMoney,
+  avalonCellLate,
+  avalonCellLook,
+  avalonCellText,
+  avalonDaysFrom,
+  avalonEngineDay,
+  avalonEngineTime,
+  avalonEngineToday,
+} from "./cells.ts";
+import { avalonActLeads } from "./act.ts";
+import { AVALON_ENGINE_COPY as COPY } from "./copy.ts";
+import type {
+  AvalonActionsLook,
+  AvalonBarsLook,
+  AvalonBlockLook,
+  AvalonCellLook,
+  AvalonCellRole,
+  AvalonFigureLook,
+  AvalonLaneLook,
+  AvalonListLook,
+  AvalonListView,
+  AvalonLookContext,
+  AvalonLookLeadKind,
+  AvalonPageLook,
+  AvalonRecordLook,
+  AvalonRowLead,
+  AvalonRowLook,
+  AvalonTabsLook,
+} from "./lookTypes.ts";
+
+export type * from "./lookTypes.ts";
+
+const STAGE = "stage";
+const TABLE_COLUMNS = 4;
+const SECOND_LINE = 3;
+/** Fewer rows than this say what they share themselves. */
+const SAID_ONCE = 4;
+const MOST_DOTS = 12;
+const FIGURE_PLACES = 2;
+const NO_LEAD: AvalonRowLead = { _tag: "none" };
+
+/** The order things take on a row's second line; what isn't here waits on the record. */
+const SECOND: Partial<Record<AvalonCellRole, number>> = {
+  person: 0,
+  date: 1,
+  time: 1,
+  link: 2,
+  choice: 3,
+  yesno: 4,
+  number: 4,
+  text: 4,
+  phone: 4,
+  email: 4,
+  address: 4,
+  web: 4,
+  amount: 5,
+};
+
+const resolver = (context: AvalonLookContext) => context.m ?? mSource;
+const same = (one: AvalonEngineDoable, other: AvalonEngineDoable) =>
+  one.id === other.id && one.kind === other.kind;
+const distinct = (all: ReadonlyArray<AvalonEngineDoable>) =>
+  all.filter((one, at) => all.findIndex((other) => same(one, other)) === at);
+
+/** What a list's rows start with in this view: first match wins, and only the definition decides. */
+function avalonListLead(
+  block: Pick<AvalonEngineListBlock, "views" | "on" | "columns" | "facts">,
+  view = block.views[0],
+): AvalonLookLeadKind {
+  const { facts, columns } = block;
+  const on = columns.find((one) => one.name === block.on);
+  if (facts?.posted) return "entry";
+  if (view === "calendar" && on?.type._tag === "date" && on.type.time) return "time";
+  if (facts?.tick !== undefined) return "tick";
+  if (facts?.check !== undefined) return "name";
+  if (facts?.level !== undefined) return "level";
+  if (columns.some((one) => one.name === STAGE && one.type._tag === "choice")) return "stage";
+  if (columns.some((one) => one.type._tag === "file")) return "file";
+  return "name";
+}
+
+/** The yes or no this list's rows tick in place, when it shows it. */
+export const avalonCheckColumn = (list: Pick<AvalonListLook, "block" | "lead">) =>
+  list.lead === "name"
+    ? (list.block.columns.find((one) => one.name === list.block.facts?.check) ?? null)
+    : null;
+
+const single = (cell: AvalonEngineRow["cells"][string] | undefined) => {
+  if (typeof cell === "number") return { size: cell, currency: null };
+  if (cell === null || typeof cell !== "object" || cell._tag !== "money") return null;
+  const [only, another] = cell.amounts;
+  return only === undefined || another !== undefined
+    ? null
+    : { size: only.minor, currency: only.currency };
+};
+
+function levelLead(
+  row: AvalonEngineRow,
+  level: NonNullable<AvalonEngineFacts["level"]>,
+  columns: ReadonlyArray<AvalonEngineColumn>,
+  context: AvalonLookContext,
+): AvalonRowLead {
+  const left = single(row.cells[level.left]);
+  const whole = single(row.cells[level.of]);
+  if (left === null || whole === null || left.currency !== whole.currency) return NO_LEAD;
+  // An amount with nothing left that isn't finished hasn't begun: a full bar would read as paid.
+  if (left.currency !== null && left.size === 0 && !row.done) return NO_LEAD;
+  const used = Math.min(Math.max(whole.size - left.size, 0), Math.max(whole.size, 0));
+  // With nothing used there is no share to draw.
+  if (used === 0) return NO_LEAD;
+  const m = resolver(context);
+  const type =
+    columns.find((one) => one.name === level.left)?.type ??
+    (left.currency === null ? ({ _tag: "number" } as const) : ({ _tag: "money" } as const));
+  const plain =
+    type._tag === "number"
+      ? { _tag: "number" as const, ...(type.places === undefined ? {} : { places: type.places }) }
+      : type;
+  const leftCell = row.cells[level.left];
+  const above = left.size > whole.size;
+  const text = above
+    ? m(COPY.left(avalonCellText(type, leftCell, context) ?? ""))
+    : m(
+        COPY.leftOf(
+          avalonCellText(plain, leftCell, context) ?? "",
+          avalonCellText(type, row.cells[level.of], context) ?? "",
+        ),
+      );
+  const countable =
+    left.currency === null &&
+    Number.isInteger(whole.size) &&
+    Number.isInteger(left.size) &&
+    whole.size >= 1 &&
+    whole.size <= MOST_DOTS;
+  const near = left.currency === null && left.size <= 1 && whole.size > 1;
+  return {
+    _tag: "level",
+    share: whole.size <= 0 ? 0 : used / whole.size,
+    dots: countable ? { on: used, of: whole.size } : null,
+    text,
+    tone: row.done ? "done" : near ? "near" : "active",
+  };
+}
+
+function stageLead(
+  row: AvalonEngineRow,
+  column: AvalonEngineColumn | undefined,
+  context: AvalonLookContext,
+): AvalonRowLead {
+  if (column?.type._tag !== "choice") return NO_LEAD;
+  const text = avalonCellText(column.type, row.cells[column.name], context);
+  if (text === null) return NO_LEAD;
+  const at = column.type.of.findIndex((one) => one.id === row.cells[column.name]);
+  return {
+    _tag: "stage",
+    text,
+    step: at + 1,
+    of: column.type.of.length,
+    tone: row.done ? "done" : at > 0 ? "active" : "plain",
+  };
+}
+
+const doablesOf = (row: AvalonEngineRow, can: ReadonlyArray<AvalonEngineDoable>) =>
+  can.filter((one) => one.kind === row.kind && one.id !== "add" && row.can.includes(one.id));
+const oneTap = (doable: AvalonEngineDoable) =>
+  !doable.confirm && doable.asks.length === 0 && doable.adds === undefined;
+
+function tickLead(
+  row: AvalonEngineRow,
+  tick: string,
+  can: ReadonlyArray<AvalonEngineDoable>,
+): AvalonRowLead {
+  const moves = doablesOf(row, can).filter((one) => one.to !== undefined);
+  const [back, another] = moves;
+  const run = row.done
+    ? another === undefined
+      ? back
+      : undefined
+    : moves.find((one) => one.id === tick);
+  return { _tag: "tick", on: row.done === true, run: run && oneTap(run) ? run : null };
+}
+
+interface ListPlan {
+  readonly block: AvalonEngineListBlock;
+  readonly context: AvalonLookContext;
+  readonly lead: AvalonLookLeadKind;
+  /** What the lead draws, so nothing says it twice. */
+  readonly leadColumn: AvalonEngineColumn | undefined;
+  readonly titleColumn: AvalonEngineColumn | null;
+  /** The row's own title only repeats the page or the lead. */
+  readonly retitled: boolean;
+  readonly trailing: AvalonEngineColumn | undefined;
+  readonly columns: ReadonlyArray<AvalonEngineColumn>;
+  readonly group: string | undefined;
+}
+
+function leadColumnOf(block: AvalonEngineListBlock, lead: AvalonLookLeadKind) {
+  const { columns } = block;
+  if (lead === "entry") return columns.find((one) => one.type._tag === "date");
+  if (lead === "time") return columns.find((one) => one.name === block.on);
+  if (lead === "stage") return columns.find((one) => one.name === STAGE);
+  if (lead === "file") return columns.find((one) => one.type._tag === "file");
+  return undefined;
+}
+
+function rowLead(plan: ListPlan, row: AvalonEngineRow): AvalonRowLead {
+  const { block, context, lead, leadColumn } = plan;
+  const cell = leadColumn === undefined ? undefined : row.cells[leadColumn.name];
+  switch (lead) {
+    case "entry":
+      return typeof cell === "string"
+        ? { _tag: "date", text: avalonEngineDay(cell, context) }
+        : NO_LEAD;
+    case "time": {
+      const text = typeof cell === "string" ? avalonEngineTime(cell, context) : null;
+      const lasts = block.lasts === undefined ? undefined : row.cells[block.lasts];
+      return text === null
+        ? NO_LEAD
+        : { _tag: "time", text, minutes: typeof lasts === "number" ? lasts : null };
+    }
+    case "tick":
+      return tickLead(row, block.facts?.tick ?? "", block.can);
+    case "level":
+      return block.facts?.level === undefined
+        ? NO_LEAD
+        : levelLead(row, block.facts.level, block.columns, context);
+    case "stage":
+      // Its lane is headed by the step already.
+      return plan.group === STAGE ? NO_LEAD : stageLead(row, leadColumn, context);
+    case "file": {
+      if (leadColumn === undefined) return NO_LEAD;
+      const { parts } = avalonCellLook(leadColumn, cell, context);
+      return parts.length === 0 ? NO_LEAD : { _tag: "file", files: parts };
+    }
+    case "name":
+      return NO_LEAD;
+  }
+}
+
+function leadSpoken(lead: AvalonRowLead, context: AvalonLookContext): string | null {
+  const m = resolver(context);
+  switch (lead._tag) {
+    case "date":
+    case "level":
+    case "stage":
+      return lead.text;
+    case "time":
+      return lead.minutes === null ? lead.text : `${lead.text}, ${m(COPY.minutes(lead.minutes))}`;
+    case "tick":
+      return m(lead.on ? COPY.done : COPY.notDone);
+    default:
+      return null;
+  }
+}
+
+/** A bare number says nothing by itself: "Quantity 300". */
+const bare = (cell: AvalonCellLook) =>
+  cell.role === "amount" ||
+  (cell.column.type._tag === "number" && cell.column.type.unit === undefined);
+/** A definition writes yes or no as a choice of the two. */
+const isYesNo = (cell: AvalonCellLook) =>
+  cell.role === "yesno" ||
+  (cell.column.type._tag === "choice" &&
+    cell.column.type.of.length === 2 &&
+    cell.column.type.of.every((one) => one.id === "yes" || one.id === "no"));
+const isNothing = (value: AvalonEngineRow["cells"][string] | undefined) =>
+  value === 0 ||
+  (value !== null &&
+    typeof value === "object" &&
+    value._tag === "money" &&
+    value.amounts.every((one) => one.minor === 0));
+/** "Urgent" says it; "No" says nothing, nor does a count of none. */
+const saysNothing = (cell: AvalonCellLook, value: AvalonEngineRow["cells"][string] | undefined) =>
+  cell.text === null ||
+  (isYesNo(cell) && (value === "no" || value === false)) ||
+  (cell.column.worked && isNothing(value));
+/** "Days 3", and "Rating out of 5: 4" where the label ends in a number of its own. */
+const withLabel = (label: string, text: string | null) =>
+  `${label}${/\d$/.test(label) ? ":" : ""} ${text}`;
+const labelled = (cell: AvalonCellLook) =>
+  bare(cell) ? withLabel(cell.label, cell.text) : (cell.text ?? "");
+
+/**
+ * What a definition calls the thing it marks: a choice such as "Overdue", the name of what is a
+ * "Yes", or a count with its name. Nothing when what it marks is a day, which "Late" says.
+ */
+function markWord(cells: ReadonlyArray<AvalonCellLook>, marks: ReadonlySet<string>) {
+  const said = cells.filter((one) => marks.has(one.name));
+  const choice = said.find((one) => one.column.type._tag === "choice");
+  if (choice) return isYesNo(choice) ? choice.label : (choice.text ?? undefined);
+  const count = said.find((one) => one.column.type._tag === "number");
+  return count && labelled(count);
+}
+
+function rowTitle(
+  plan: ListPlan,
+  row: AvalonEngineRow,
+  cells: ReadonlyArray<AvalonCellLook>,
+): string {
+  const m = resolver(plan.context);
+  const { titleColumn } = plan;
+  if (!plan.retitled) {
+    const shown =
+      titleColumn === null
+        ? null
+        : avalonCellText(titleColumn.type, row.cells[titleColumn.name], plan.context);
+    return shown ?? (row.title.trim() || m(COPY.untitled));
+  }
+  const own =
+    titleColumn === null
+      ? null
+      : avalonCellText(titleColumn.type, row.cells[titleColumn.name], plan.context);
+  const { leadColumn, trailing } = plan;
+  // What the lead and the end already say isn't said again; then the row does without a name.
+  const others = cells.filter(
+    (one) => one.text !== null && one.name !== leadColumn?.name && one.name !== trailing?.name,
+  );
+  // Whoever looks after it isn't its name; "Draft" is nearer, and what the host calls it next.
+  const isKeeper = (one: AvalonCellLook) =>
+    one.column.type._tag === "person" && !row.title.includes(one.text ?? "");
+  const other =
+    others.find((one) => !isKeeper(one))?.text ?? (others.length > 0 ? row.title.trim() : "");
+  return own ?? (other || (leadColumn === undefined ? m(COPY.untitled) : ""));
+}
+
+/** A stay said once, "Dec 28 – Dec 30", in place of its first and last day. One day is just that day. */
+function stays(
+  cells: ReadonlyArray<AvalonCellLook>,
+  row: AvalonEngineRow,
+  context: AvalonLookContext,
+) {
+  const ends = new Map<string, AvalonCellLook>();
+  for (const first of cells) {
+    const { until } = first.column;
+    if (until === undefined || first.text === null || typeof row.cells[until] !== "string")
+      continue;
+    ends.set(until, first);
+  }
+  return cells.flatMap((one) => {
+    const { until } = one.column;
+    if (ends.has(one.name)) return [];
+    const last = until === undefined ? undefined : row.cells[until];
+    if (until === undefined || ends.get(until) !== one || last === row.cells[one.name])
+      return [one];
+    const end = avalonCellLook({ ...one.column, name: until }, last, context, one.tone);
+    // Its words are its own: another row may end on the same day and start on another.
+    const column = { ...end.column, type: { _tag: "text" as const } };
+    return [{ ...one, name: until, column, text: `${one.text} – ${end.text}` }];
+  });
+}
+
+const dayColumn = (name: string): AvalonEngineColumn => ({
+  name,
+  label: "",
+  type: { _tag: "date", time: false },
+  worked: true,
+  editable: false,
+});
+
+/** The fields that say late now, and whether it is. What a definition marks late decides over a passed day. */
+function lateness(columns: ReadonlyArray<AvalonEngineColumn>, row: AvalonEngineRow) {
+  const marks = columns.filter((one) => one.late !== undefined);
+  const saysSo = new Set(
+    marks.filter((one) => avalonCellLate(one, row.cells[one.name])).map((one) => one.name),
+  );
+  const isLate = row.done !== true && (marks.length > 0 ? saysSo.size > 0 : row.late === true);
+  return { isLate, saysSo };
+}
+
+/** A row nothing is used of: how many it has is worth saying, but not that one is one, or an amount twice. */
+function wholeOf({ block }: ListPlan, row: AvalonEngineRow): "all" | "said" | null {
+  const { level } = block.facts ?? {};
+  if (level === undefined) return null;
+  const left = single(row.cells[level.left]);
+  if (left === null || left.size === 0 || left.size !== single(row.cells[level.of])?.size)
+    return null;
+  return left.currency !== null || left.size === 1 ? "said" : "all";
+}
+
+/** "Due back tomorrow", "Paid on Dec 20": a day in a row says which day it is. */
+function namedDay(one: AvalonCellLook, context: AvalonLookContext): string {
+  const m = resolver(context);
+  const text = one.text ?? "";
+  const isNear = [COPY.today, COPY.tomorrow, COPY.yesterday].some((day) => text.startsWith(m(day)));
+  return isNear
+    ? m(
+        COPY.onDay(
+          one.label.replace(/ on$/, ""),
+          text.charAt(0).toLocaleLowerCase() + text.slice(1),
+        ),
+      )
+    : m(COPY.onDay(one.label, text));
+}
+
+function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
+  const { block, context } = plan;
+  const m = resolver(context);
+  const lead = rowLead(plan, row);
+  const due = block.facts?.due;
+  const dueShown = plan.columns.some((one) => one.name === due) || plan.leadColumn?.name === due;
+  const { isLate, saysSo } = lateness(plan.block.columns, row);
+  const cells = plan.columns.map((column) => {
+    const cell = avalonCellLook(
+      column,
+      row.cells[column.name],
+      context,
+      isLate && (saysSo.has(column.name) || column.name === due) ? "late" : "plain",
+    );
+    return isYesNo(cell) && saysNothing(cell, row.cells[column.name])
+      ? { ...cell, text: null, tone: "quiet" as const }
+      : cell;
+  });
+  const word = markWord(cells, saysSo);
+  const late = isLate ? (word ?? m(COPY.late)) : null;
+  const title = rowTitle(plan, row, cells);
+  // A row whose own amount is blank, or works out to nothing, says another it does have.
+  const says = (one: AvalonCellLook) => !saysNothing(one, row.cells[one.name]);
+  const whole = wholeOf(plan, row);
+  const own = cells.find(
+    (one) =>
+      one.name === plan.trailing?.name &&
+      one.text !== null &&
+      !(whole === "said" && one.column.type._tag === "number"),
+  );
+  const last =
+    own !== undefined && says(own)
+      ? own
+      : (cells.findLast((one) => one.column.type._tag === "money" && says(one)) ?? own);
+  // "7.5 hrs" beside "40 hrs" has to say which is which.
+  const isTwin = ({ name, column: { type } }: AvalonCellLook) =>
+    type._tag === "number" &&
+    type.unit !== undefined &&
+    plan.block.columns.some(
+      (other) =>
+        other.name !== name && other.type._tag === "number" && other.type.unit === type.unit,
+    );
+  const named = (one: AvalonCellLook) =>
+    isTwin(one) && one.text !== null ? withLabel(one.label, one.text) : labelled(one);
+  // Beside another amount, or in place of the list's own, an amount has to say which it is.
+  const isOneOfSome =
+    last?.name !== plan.trailing?.name ||
+    cells.filter((one) => one.column.type._tag === "money" && says(one)).length > 1;
+  const trailing = last && (isOneOfSome || isTwin(last)) ? { ...last, text: named(last) } : last;
+  const led = lead._tag === "none" ? undefined : plan.leadColumn?.name;
+  const level = lead._tag === "level" ? block.facts?.level?.left : undefined;
+  const rank = (one: AvalonCellLook) => (one.name === level ? -1 : SECOND[one.role]!);
+  // A list that shows no day still says since when a late one is late.
+  const since =
+    late && !dueShown && due !== undefined && row.cells[due] != null
+      ? [avalonCellLook(dayColumn(due), row.cells[due], context, "late")]
+      : [];
+  const line = [...since, ...stays(cells, row, context)];
+  const dueOn = line.some((one) => one.name === due && one.text !== null) ? row.cells[due!] : null;
+  // Beside the day it is due, the day it began is only looked for on the record.
+  const isBefore = (one: AvalonCellLook) => {
+    const day = row.cells[one.name];
+    return (
+      one.name !== due &&
+      one.column.type._tag === "date" &&
+      !one.column.worked &&
+      typeof dueOn === "string" &&
+      typeof day === "string" &&
+      day.slice(0, 10) <= dueOn.slice(0, 10)
+    );
+  };
+  // "Late" already says what its day is, and a stay is its own days.
+  const isNamedDay = (one: AvalonCellLook) =>
+    one.column.type._tag === "date" &&
+    one.label !== "" &&
+    one.column.until === undefined &&
+    !(late !== null && one.name === due);
+  const isLateWord = (one: AvalonCellLook) =>
+    late !== null && (isYesNo(one) ? one.label : labelled(one)) === late;
+  // Beside a warning, none left is what it is about.
+  const isNoneLeft = (one: AvalonCellLook) =>
+    late !== null && one.column.type._tag === "number" && row.cells[one.name] === 0;
+  // An open circle already says it hasn't moved from its first step.
+  const isUnmoved = (one: AvalonCellLook) =>
+    lead._tag === "tick" &&
+    one.name === STAGE &&
+    one.column.type._tag === "choice" &&
+    row.cells[STAGE] === one.column.type.of[0]?.id;
+  // A job known by its number and its name needs both before any other fact.
+  const names = row.title.split(PARTED);
+  const isNamePart = (one: AvalonCellLook) =>
+    names.length > 1 && one.text !== null && names.includes(one.text);
+  const second = line
+    .filter(
+      (one) =>
+        !isBefore(one) &&
+        !(
+          one.parts.length > 0 &&
+          one.parts.every((part) => part.id === null && part.upload === undefined)
+        ) &&
+        !(whole === "said" && one.name === block.facts?.level?.left) &&
+        !(saysNothing(one, row.cells[one.name]) && one.name !== level && !isNoneLeft(one)) &&
+        // One with no number yet goes by such words of its own: "Orbit · Booking app".
+        !(one.text !== null && [title, ...title.split(PARTED)].includes(one.text)) &&
+        one !== last &&
+        one.name !== led &&
+        one.name !== plan.group &&
+        !isLateWord(one) &&
+        !isUnmoved(one) &&
+        SECOND[one.role] !== undefined,
+    )
+    .sort((a, b) => Number(isNamePart(b)) - Number(isNamePart(a)) || rank(a) - rank(b))
+    .slice(0, SECOND_LINE)
+    .map((one) => ({
+      ...one,
+      text:
+        one.name === level && lead._tag === "level"
+          ? lead.text
+          : isYesNo(one)
+            ? one.label
+            : whole === "all" && one.name === block.facts?.level?.left
+              ? m(COPY.left(one.text ?? ""))
+              : isNamedDay(one)
+                ? namedDay(one, context)
+                : named(one),
+    }));
+  const spoken = [
+    leadSpoken(lead, context),
+    title,
+    ...second.filter((one) => one.name !== level).map((one) => one.text),
+    last === undefined || last.name === level ? null : named(last),
+    // Three facts may leave no room for the word itself.
+    late !== null && second.some((one) => one.text === late) ? null : late,
+  ].filter((one) => one !== null);
+  return {
+    id: row.id,
+    row,
+    lead,
+    title,
+    second,
+    trailing: trailing ?? null,
+    tone: row.done ? "done" : late !== null ? "late" : "plain",
+    late,
+    cells,
+    can: doablesOf(row, block.can),
+    spoken: spoken.join(", "),
+  };
+}
+
+/** What a row ends with: what its list adds up, else its last amount, or number that says what it counts. */
+const trailingOf = ({ columns, totals }: AvalonEngineListBlock) =>
+  columns.find((one) => one.name === totals && one.type._tag === "money") ??
+  columns.findLast((one) => one.type._tag === "money") ??
+  columns.findLast((one) => one.type._tag === "number" && one.type.unit !== undefined);
+
+/** What stands between the parts of a title. */
+const PARTED = " · ";
+/** The column a row's title is written from: the same text in every row that has it filled. */
+function titleColumnOf(block: AvalonEngineListBlock, context: AvalonLookContext) {
+  if (block.rows.length === 0) return block.columns.find((one) => one.type._tag === "text") ?? null;
+  const says = (column: AvalonEngineColumn, row: AvalonEngineRow) => {
+    const cell = row.cells[column.name];
+    if (cell === null || cell === undefined) return null;
+    if (column.type._tag === "date" && typeof cell === "string")
+      return !row.title.includes(PARTED) && avalonEndsWithDay(row.title, cell);
+    return cell === row.title || avalonCellText(column.type, cell, context) === row.title;
+  };
+  const whole = block.columns.find((column) => {
+    const answers = block.rows.map((row) => says(column, row));
+    return answers.includes(true) && !answers.includes(false);
+  });
+  if (whole !== undefined) return whole;
+  // Known by several things, each with a column of its own: the first names it, the rest are beside it.
+  const titles = block.rows.map((row) => row.title.split(PARTED));
+  const shown = titles[0]!.map((_, at) =>
+    block.columns.find((column) =>
+      block.rows.every((row, index) => {
+        const cell = row.cells[column.name] ?? null;
+        const part = titles[index]![at];
+        return column.type._tag === "date" && typeof cell === "string"
+          ? part !== undefined && avalonEndsWithDay(part, cell)
+          : part !== undefined && avalonCellText(column.type, cell, context) === part;
+      }),
+    ),
+  );
+  const isEach = titles.every((one) => one.length === shown.length);
+  return isEach && shown.every((one) => one !== undefined) ? (shown[0] ?? null) : null;
+}
+
+const linksTo = (row: AvalonEngineRow, name: string, id: string) => {
+  const cell = row.cells[name];
+  return (
+    cell !== null &&
+    typeof cell === "object" &&
+    cell._tag === "links" &&
+    cell.to.length === 1 &&
+    cell.to[0]?.id === id
+  );
+};
+
+export interface AvalonListLookOptions {
+  /** The record whose page this list is on. */
+  readonly about?: AvalonEngineRow | undefined;
+  /** The field the reader grouped by, when it isn't the list's own `by`. */
+  readonly group?: string | undefined;
+  /** The view the reader picked, when it isn't the first. */
+  readonly view?: AvalonListView | undefined;
+}
+
+function lanesOf(
+  plan: ListPlan,
+  block: AvalonEngineListBlock,
+  group: string,
+): ReadonlyArray<AvalonLaneLook> {
+  const { context } = plan;
+  const m = resolver(context);
+  const column = block.columns.find((one) => one.name === group);
+  const keyOf = (row: AvalonEngineRow): string => {
+    const cell = row.cells[group];
+    if (cell === null || cell === undefined) return "";
+    if (typeof cell !== "object") return String(cell);
+    if (cell._tag === "people") return cell.who.map((one) => one.id).join(",");
+    if (cell._tag === "links") return cell.to.map((one) => one.id ?? one.title).join(",");
+    return "";
+  };
+  const labelOf = (row: AvalonEngineRow) =>
+    (column === undefined ? null : avalonCellText(column.type, row.cells[group], context)) ??
+    m(COPY.none);
+  const held = new Map<string, Array<AvalonEngineRow>>();
+  for (const row of block.rows) held.set(keyOf(row), [...(held.get(keyOf(row)) ?? []), row]);
+
+  const choices = column?.type._tag === "choice" ? column.type.of : [];
+  const known: ReadonlyArray<{
+    readonly value: string;
+    readonly label: string;
+    readonly count?: number;
+    readonly total?: AvalonEngineRow["cells"][string] | undefined;
+  }> = [
+    // A board keeps a lane for every step, so a card can be dropped on an empty one.
+    ...choices.map(
+      (one) =>
+        block.groups?.find((other) => other.value === one.id) ?? {
+          value: one.id,
+          label: one.label,
+          ...(block.groups === undefined ? {} : { count: 0 }),
+        },
+    ),
+    ...(block.groups ?? []).filter((one) => !choices.some((other) => other.id === one.value)),
+  ];
+  const others = [...held]
+    .filter(([value]) => !known.some((one) => one.value === value))
+    .map(([value, rows]) => ({ value, label: labelOf(rows[0]!), count: rows.length }));
+  const ended = new Set(
+    group === STAGE ? choices.flatMap((one) => (one.done ? [one.id] : [])) : [],
+  );
+  // A list of finished records keeps its lanes: folding all of them would show nothing.
+  const folds = known.some((one) => !ended.has(one.value));
+  const grouped: ListPlan = { ...plan, group };
+  return [...known, ...others].map((one) => ({
+    value: one.value === "" ? null : one.value,
+    label: one.label,
+    count: one.count ?? held.get(one.value)?.length ?? 0,
+    total: "total" in one ? avalonCellText({ _tag: "money" }, one.total, context) : null,
+    rows: (held.get(one.value) ?? []).map((row) => rowLook(grouped, row)),
+    folded: folds && ended.has(one.value),
+  }));
+}
+
+export function avalonListLook(
+  block: AvalonEngineListBlock,
+  given: AvalonLookContext,
+  options: AvalonListLookOptions = {},
+): AvalonListLook {
+  const { rows } = block;
+  const context = avalonEvenMoney(given, [
+    block.total,
+    ...(block.groups ?? []).map((one) => one.total),
+    ...rows.flatMap((row) => Object.values(row.cells)),
+  ]);
+  const { about } = options;
+  const lead = avalonListLead(block, options.view);
+  const leadColumn = leadColumnOf(block, lead);
+  const written = titleColumnOf(block, context);
+  const repeats =
+    rows.length > 0 &&
+    ((about !== undefined && rows.every((one) => one.title === about.title)) ||
+      (written !== null &&
+        written === leadColumn &&
+        (lead === "entry" || lead === "time" || lead === "stage")));
+  const trailing = trailingOf(block);
+  const titleColumn = repeats
+    ? (block.columns.find(
+        (one) =>
+          one !== written &&
+          one !== leadColumn &&
+          one !== trailing &&
+          one.type._tag !== "file" &&
+          one.type._tag !== "person" &&
+          rows.some((row) => avalonCellText(one.type, row.cells[one.name], context) !== null),
+      ) ?? null)
+    : written;
+  const group = options.group ?? block.by;
+
+  const whole = rows.length === block.count;
+  const spare = block.columns.filter((one) => one !== titleColumn && !(repeats && one === written));
+  const shared = spare.flatMap(
+    (column): Array<{ column: AvalonEngineColumn; say: AvalonCellLook | null }> => {
+      const [first, ...rest] = rows;
+      if (first === undefined || column === leadColumn || column === trailing) return [];
+      if (about !== undefined && rows.every((row) => linksTo(row, column.name, about.id)))
+        return [{ column, say: null }];
+      if (!whole || rest.length === 0 || column.name === group) return [];
+      if (column.name === block.facts?.due && rows.some((row) => row.late)) return [];
+      const look = avalonCellLook(column, first.cells[column.name], context);
+      const alike = rest.every(
+        (row) => avalonCellText(column.type, row.cells[column.name], context) === look.text,
+      );
+      if (!alike) return [];
+      if (look.tone === "quiet" || saysNothing(look, first.cells[column.name]))
+        return [{ column, say: null }];
+      return rows.length < SAID_ONCE ? [] : [{ column, say: look }];
+    },
+  );
+  const columns = spare.filter((one) => !shared.some((other) => other.column === one));
+
+  const plan: ListPlan = {
+    block,
+    context,
+    lead,
+    leadColumn,
+    titleColumn,
+    retitled: repeats,
+    trailing,
+    columns,
+    group: undefined,
+  };
+  const views = block.views.filter(
+    (one) =>
+      one === "rows" ||
+      (one === "board" && block.by !== undefined) ||
+      (one === "calendar" && block.on !== undefined),
+  );
+  const open = views[0] ?? "rows";
+  const picked = options.view;
+  return {
+    _tag: "list",
+    id: block.id,
+    label: block.label,
+    block,
+    from: block.from ?? null,
+    lead,
+    view: picked !== undefined && views.includes(picked) ? picked : open,
+    views: views.length === 0 ? ["rows"] : views,
+    table: columns.length + 1 >= TABLE_COLUMNS,
+    titleColumn,
+    columns,
+    ends: trailing ?? null,
+    same: shared.flatMap((one) => (one.say === null ? [] : [one.say])),
+    rows: rows.map((row) => rowLook(plan, row)),
+    lanes: group === undefined ? [] : lanesOf(plan, block, group),
+    add: block.can.find((one) => one.id === "add" && one.kind === block.kind) ?? null,
+    count: block.count,
+    total: avalonCellText({ _tag: "money" }, block.total, context),
+    empty: block.empty,
+    next: block.next ?? null,
+  };
+}
+
+export function avalonFigureLook(
+  figure: AvalonEngineFigure,
+  context: AvalonLookContext,
+): AvalonFigureLook {
+  // The label already says what is counted, and one word can't agree with every number.
+  // A worked number carries more places than anyone reads at a glance.
+  const type =
+    figure.type._tag === "number"
+      ? {
+          _tag: "number" as const,
+          ...(figure.type.unit === "%" ? { unit: "%" } : {}),
+          ...(figure.type.places !== undefined && figure.type.places <= FIGURE_PLACES
+            ? { places: figure.type.places }
+            : {}),
+        }
+      : figure.type;
+  const text = avalonCellText(type, figure.value, context);
+  const amounts = avalonAmountTexts(figure.value, context);
+  // Split by month and drawn as one number, it is the sum of all of them.
+  const partly = figure.partly ? resolver(context)(COPY.someHidden) : null;
+  return {
+    name: figure.name,
+    label: figure.label,
+    text,
+    each: amounts.length > 0 ? amounts : text === null ? [] : [text],
+    period: figure.period ?? null,
+    partly,
+    from: figure.from ?? null,
+    late: figure.late === true,
+    spoken: [
+      figure.from,
+      figure.label,
+      figure.period,
+      text ?? resolver(context)(COPY.none),
+      partly ?? undefined,
+      figure.late ? resolver(context)(COPY.late) : undefined,
+    ]
+      .filter((one) => one !== undefined)
+      .join(", "),
+  };
+}
+
+const MONTH = /^\d{4}-\d\d$/;
+function barsLook(
+  block: Extract<AvalonEngineBlockView, { readonly _tag: "bars" }>,
+  given: AvalonLookContext,
+): AvalonBarsLook {
+  const context = avalonEvenMoney(
+    given,
+    block.series.flatMap((figure) => [
+      figure.value,
+      ...(figure.parts ?? []).map((part) => part.value),
+    ]),
+  );
+  const series = block.series.flatMap((figure) => {
+    const parts = figure.parts ?? [];
+    const currencies = new Set(
+      parts.flatMap(({ value }) =>
+        value !== null && typeof value === "object" && value._tag === "money"
+          ? value.amounts.map((one) => one.currency)
+          : [],
+      ),
+    );
+    const scales: ReadonlyArray<string | null> = currencies.size === 0 ? [null] : [...currencies];
+    return scales.map((currency) => {
+      const sizes = parts.map(({ key, label, value }) => {
+        const size =
+          value !== null && typeof value === "object" && value._tag === "money"
+            ? (value.amounts.find((one) => one.currency === currency)?.minor ?? 0)
+            : typeof value === "number"
+              ? value
+              : 0;
+        const cell =
+          currency === null
+            ? size
+            : { _tag: "money" as const, amounts: [{ minor: size, currency }] };
+        return { key, label, size, text: avalonCellText(figure.type, cell, context) ?? "" };
+      });
+      const most = Math.max(...sizes.map((one) => Math.abs(one.size)), 0);
+      const base =
+        figure.from === undefined || figure.from === figure.label
+          ? figure.label
+          : `${figure.from}: ${figure.label}`;
+      return {
+        name: currency === null ? figure.name : `${figure.name}:${currency}`,
+        label: scales.length > 1 && currency !== null ? `${base}, ${currency}` : base,
+        total: avalonCellText(figure.type, figure.value, context),
+        bars: sizes.map((one) => {
+          const label =
+            one.label ?? (MONTH.test(one.key) ? avalonMonthLabel(one.key, true) : one.key);
+          return {
+            key: one.key,
+            label,
+            text: one.text,
+            share: most === 0 ? 0 : one.size / most,
+            spoken: `${label}, ${one.text}`,
+          };
+        }),
+      };
+    });
+  });
+  return { _tag: "bars", id: block.id, label: block.label, series };
+}
+
+/**
+ * One button stands out: a step on before a step back, never an edit or a way out. A done record
+ * asks for nothing (a paid invoice), but to make the next record from it until the page lists one.
+ */
+function pageActions(page: AvalonEnginePageView): AvalonActionsLook {
+  const { about } = page;
+  const done = about?.row.done === true;
+  const buttons = page.blocks.flatMap((one) => (one._tag === "buttons" ? one.can : []));
+  const adds = page.blocks.flatMap((one) =>
+    one._tag === "list" && one.from === undefined ? one.can.filter((can) => can.id === "add") : [],
+  );
+  const all = distinct([...buttons, ...(page.about?.can ?? adds)]);
+  const ends = (one: AvalonEngineDoable) => {
+    const last = page.space.kinds.find((kind) => kind.kind === one.kind)?.stages.at(-1);
+    return (one.confirm || done) && one.to !== undefined && one.to === last?.id;
+  };
+  const settled = (one: AvalonEngineDoable) =>
+    done &&
+    (one.id === "add" || (one.asks.length > 0 && one.to !== undefined && one.to === about?.stage));
+  const isMade = (kind: string) =>
+    page.blocks.some((one) => one._tag === "list" && one.kind === kind && one.count > 0);
+  const makes = all.filter((one) => one.makes !== undefined && !isMade(one.makes));
+  const next = done ? distinct([...buttons, ...makes]) : all;
+  const open = next.filter(
+    (one) => one.id !== "edit" && one.id !== "reverse" && !ends(one) && !settled(one),
+  );
+  const put = open.filter((one) => buttons.includes(one));
+  const stages = (page.space.kinds.find((kind) => kind.kind === about?.row.kind)?.stages ?? []).map(
+    (one) => one.id,
+  );
+  const urged = (put.length > 0 ? put : open).filter(
+    (one) => about === undefined || avalonActLeads(one, stages, about.stage),
+  );
+  const back = (one: AvalonEngineDoable) =>
+    one.to !== undefined && stages.indexOf(one.to) < stages.indexOf(about?.stage ?? "");
+  const main = urged.find((one) => !back(one)) ?? urged[0] ?? null;
+  const rest = all.filter((one) => one !== main);
+  // What ends the record is never in the middle of a menu, where a finger could slip onto it.
+  return { main, more: [...rest.filter((one) => !ends(one)), ...rest.filter(ends)] };
+}
+
+/** The main button adds what the open tab shows; what it stood for waits behind it. */
+export function avalonTabActs(
+  can: AvalonActionsLook,
+  { block }: AvalonListLook,
+): AvalonActionsLook {
+  const all = can.main === null ? can.more : [can.main, ...can.more];
+  const main = all.find((one) => one.id === "add" && one.kind === block.kind);
+  return main === undefined ? can : { main, more: all.filter((one) => one !== main) };
+}
+
+/** Fewer lines than this aren't worth a tap to see. */
+const WORTH_FOLDING = 3;
+
+type RecordBlock = Extract<AvalonEnginePageView["blocks"][number], { readonly _tag: "record" }>;
+
+const cellsOf = (page: AvalonEnginePageView, block: RecordBlock, given: AvalonLookContext) => {
+  const context = avalonEvenMoney(given, Object.values(block.row.cells));
+  const { isLate, saysSo } = lateness(block.columns, block.row);
+  return block.columns.map((column) =>
+    avalonCellLook(
+      column,
+      block.row.cells[column.name],
+      context,
+      isLate && (saysSo.has(column.name) || column.name === page.about?.facts?.due)
+        ? "late"
+        : "plain",
+    ),
+  );
+};
+/** A blank field that goes with another choice than this record's has nothing to say here. */
+const applies = (block: RecordBlock, cell: AvalonCellLook) =>
+  cell.text !== null ||
+  (cell.column.applies ?? []).every((by) => {
+    const said = block.row.cells[by.field];
+    return typeof said !== "string" || by.is.includes(said);
+  });
+/** Worked out only to say late or not: the head of the record's own page says that by its day. */
+const isLateMark = (page: AvalonEnginePageView, cell: AvalonCellLook) =>
+  page.about !== undefined && cell.column.worked && cell.column.late !== undefined && isYesNo(cell);
+const leads = (block: RecordBlock, cell: AvalonCellLook) =>
+  cell.text !== null && block.lead?.includes(cell.name) === true;
+
+function recordLook(
+  page: AvalonEnginePageView,
+  block: RecordBlock,
+  context: AvalonLookContext,
+): AvalonRecordLook {
+  const cells = cellsOf(page, block, context).filter(
+    (one) =>
+      (one.text !== null || one.column.editable) &&
+      !leads(block, one) &&
+      !isLateMark(page, one) &&
+      applies(block, one),
+  );
+  const quiet = cells.filter((one) => saysNothing(one, block.row.cells[one.name]));
+  // What the Space works out for itself and comes to nothing is only looked for, never read.
+  const folded = quiet.length < WORTH_FOLDING ? quiet.filter((one) => one.column.worked) : quiet;
+  return {
+    _tag: "record",
+    id: block.id,
+    row: block.row,
+    fields: cells.filter((one) => !folded.includes(one)),
+    folded,
+  };
+}
+
+function headOf(page: AvalonEnginePageView, context: AvalonLookContext): AvalonPageLook["head"] {
+  const { about } = page;
+  if (about === undefined) return null;
+  const { facts } = about;
+  const own = page.blocks.filter((one) => one._tag === "record");
+  const columns = own.flatMap((one) => one.columns);
+  // What the page says of the record holds only its facts; its fields stand in its own block.
+  const row: AvalonEngineRow = {
+    ...about.row,
+    cells: Object.assign({}, ...own.map((one) => one.row.cells), about.row.cells),
+  };
+  const { isLate, saysSo } = lateness(columns, row);
+  const stages = page.space.kinds.find((one) => one.kind === row.kind)?.stages ?? [];
+  const key = page.blocks.flatMap((block) => {
+    if (block._tag !== "record" || block.lead === undefined) return [];
+    const cells = cellsOf(page, block, context).filter((one) => leads(block, one));
+    return block.lead.flatMap((name) => cells.find((one) => one.name === name) ?? []);
+  });
+  // "Overdue" says more than the step it was worked out from, so it takes that step's place.
+  const status = key.find(
+    (one) => one.column.type._tag === "choice" && (saysSo.has(one.name) ? isLate : !isYesNo(one)),
+  );
+  const word = status && isYesNo(status) ? status.label : status?.text;
+  const levelled =
+    facts?.level === undefined || key.length > 0
+      ? NO_LEAD
+      : levelLead(row, facts.level, columns, context);
+  const stands =
+    levelled._tag !== "none" || about.stage === undefined || stages.length === 0
+      ? levelled
+      : stageLead(
+          { ...row, cells: { ...row.cells, [STAGE]: about.stage } },
+          {
+            name: STAGE,
+            label: STAGE,
+            type: { _tag: "choice", of: stages },
+            worked: false,
+            editable: false,
+          },
+          context,
+        );
+  const lead: AvalonRowLead =
+    word == null || stands._tag !== "stage"
+      ? stands
+      : {
+          ...stands,
+          text: word,
+          tone: isLate ? "late" : stands.tone,
+        };
+  const due = facts?.due === undefined ? null : row.cells[facts.due];
+  const days =
+    isLate && typeof due === "string" ? avalonDaysFrom(due, avalonEngineToday(context)) : 0;
+  const m = resolver(context);
+  if (lead._tag === "none" && !isLate && key.length === 0) return null;
+  const said = markWord(
+    columns.map((one) => avalonCellLook(one, row.cells[one.name], context, "late")),
+    saysSo,
+  );
+  // The step's place or a number at the top already says it, in red.
+  const isSaid =
+    (said !== undefined && lead._tag === "stage" && lead.text === said) ||
+    key.some((one) => saysSo.has(one.name) && !isYesNo(one) && one !== status);
+  return {
+    lead,
+    key: key.filter(
+      (one) =>
+        (one !== status || lead._tag !== "stage") &&
+        !(isYesNo(one) && saysNothing(one, row.cells[one.name])),
+    ),
+    text: lead._tag === "level" || lead._tag === "stage" ? lead.text : null,
+    late: !isLate
+      ? null
+      : days > 0
+        ? m(COPY.daysLate(days))
+        : isSaid
+          ? null
+          : (said ?? m(COPY.late)),
+  };
+}
+
+/** Figures, then ledgers and lists, then what other Spaces link here, then fields and charts. */
+function place(block: AvalonBlockLook, record: boolean): number {
+  if (block._tag === "figures") return 0;
+  if (block._tag === "list") {
+    if (block.from !== null) return 3;
+    return record && block.lead === "entry" ? 1 : 2;
+  }
+  return block._tag === "record" ? 4 : 5;
+}
+
+/** With no records anywhere, the first thing to add is the one that needs no other to be there. */
+function needsFirst(
+  kind: string,
+  adds: ReadonlyArray<AvalonEngineDoable | null>,
+  met: ReadonlySet<string> = new Set(),
+): string {
+  const seen = new Set([...met, kind]);
+  const add = adds.find((one) => one?.kind === kind);
+  const needs = [
+    ...(add?.asks ?? []).flatMap(({ need, type }) =>
+      need && type._tag === "link" ? [type.kind] : [],
+    ),
+    ...(add?.holds ?? []),
+  ];
+  const before = needs.find((one) => !seen.has(one) && adds.some((other) => other?.kind === one));
+  return before === undefined ? kind : needsFirst(before, adds, seen);
+}
+
+/**
+ * A Space nobody has used yet says so, and leads to the first record. Null when it holds any.
+ * What its first list shows comes first: other records often need one of those.
+ * A page whose lists are all closed to the reader says that instead.
+ */
+export function avalonUnused(
+  page: AvalonEnginePageView,
+  context: AvalonLookContext,
+): {
+  readonly title: string;
+  readonly detail: string | null;
+  readonly add: AvalonEngineDoable | null;
+} | null {
+  const m = resolver(context);
+  // A total over the records they may open is left out while there are none, and a blank page would
+  // look broken.
+  if (page.unused !== true)
+    return page.about === undefined && page.blocks.every((one) => one._tag === "buttons")
+      ? { title: m(COPY.pageClosed), detail: m(COPY.pageClosedAsk), add: null }
+      : null;
+  const { main, more } = pageActions(page);
+  const adds = [main, ...more].filter((one) => one !== null && one.id === "add");
+  const kinds = page.blocks.flatMap((one) => (one._tag === "list" ? [one.kind] : []));
+  const wanted =
+    kinds.find((one) => adds.some((add) => add?.kind === one)) ??
+    adds[0]?.kind ??
+    kinds[0] ??
+    page.space.kinds[0]?.kind;
+  const kind = wanted === undefined ? undefined : needsFirst(wanted, adds);
+  const many = page.space.kinds.find((one) => one.kind === kind)?.many;
+  if (many === undefined) return null;
+  const add = adds.find((one) => one?.kind === kind) ?? null;
+  return {
+    title: m(COPY.nothingYet(many.toLocaleLowerCase())),
+    detail: add === null ? m(COPY.noneAdded) : null,
+    add,
+  };
+}
+
+/** Lists that are ways in to one place share it as tabs, where the first of them stood. */
+export function avalonPageTabs(
+  look: AvalonPageLook,
+): ReadonlyArray<AvalonBlockLook | AvalonTabsLook> {
+  const placeOf = (block: AvalonBlockLook) =>
+    block._tag === "list" ? (block.block.insteadOf ?? block.id) : block.id;
+  const lists = look.blocks.filter((one) => one._tag === "list");
+  return look.blocks.flatMap((block): ReadonlyArray<AvalonBlockLook | AvalonTabsLook> => {
+    if (block._tag !== "list") return [block];
+    const id = placeOf(block);
+    const beside = lists.filter((one) => placeOf(one) === id);
+    if (beside.length < 2) return [block];
+    if (beside[0] !== block) return [];
+    const open = beside.find((one) => one.id === id) ?? block;
+    return [{ _tag: "tabs", id, open: open.id, lists: beside }];
+  });
+}
+
+/** A page's empty lists step aside while another list on it holds something. */
+export function avalonPageHolds(
+  blocks: ReadonlyArray<AvalonBlockLook | AvalonTabsLook>,
+): ReadonlyArray<AvalonBlockLook | AvalonTabsLook> {
+  const holds = (block: AvalonBlockLook | AvalonTabsLook) =>
+    block._tag === "list"
+      ? block.count > 0
+      : block._tag === "tabs" && block.lists.some((one) => one.count > 0);
+  return blocks.some(holds)
+    ? blocks.filter((one) => (one._tag !== "list" && one._tag !== "tabs") || holds(one))
+    : blocks;
+}
+
+/** From a page to how it is drawn. One function for every app; it never names a colour or a size. */
+export function spaceLook(page: AvalonEnginePageView, context: AvalonLookContext): AvalonPageLook {
+  const about = page.about?.row;
+  const blocks = page.blocks.flatMap((block): ReadonlyArray<AvalonBlockLook> => {
+    switch (block._tag) {
+      case "figures":
+        return block.items.length === 0
+          ? []
+          : [
+              {
+                _tag: "figures",
+                id: block.id,
+                items: block.items.map((one) => {
+                  const look = avalonFigureLook(one, context);
+                  // Which Space it is from is worth its room only where two would read the same.
+                  const clashes = block.items.filter(({ label }) => label === one.label).length > 1;
+                  return clashes ? look : { ...look, from: null };
+                }),
+              },
+            ];
+      case "bars": {
+        const bars = barsLook(block, context);
+        return bars.series.some((one) => one.bars.length > 0) ? [bars] : [];
+      }
+      case "buttons":
+        return [];
+      case "record":
+        return [recordLook(page, block, context)];
+      case "list": {
+        const look = avalonListLook(block, context, { about });
+        // A list from the Space the reader is already in doesn't name it.
+        return [look.from === page.space.name ? { ...look, from: null } : look];
+      }
+    }
+  });
+  return {
+    title: page.screen.title.trim() || page.space.name,
+    head: headOf(page, context),
+    can: pageActions(page),
+    blocks: blocks
+      .map((block, at) => ({ block, at }))
+      .sort(
+        (a, b) =>
+          place(a.block, about !== undefined) - place(b.block, about !== undefined) || a.at - b.at,
+      )
+      .map((one) => one.block),
+  };
+}

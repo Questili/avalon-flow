@@ -4,23 +4,18 @@ import {
   type AvalonOrgId,
   AvalonPersonId,
   AvalonAgentId as AgentId,
-  AvalonRecordKey,
-  AvalonRecordSide,
-  AvalonRecordState,
   type AvalonWorkPrincipal,
-  AVALON_DISMISSED_FIELD,
-  AVALON_TAKEN_DEFAULT_FIELD,
-  AVALON_WAITED_DONE_FIELD,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
-import type { Patch } from "../work/AvalonRecords.ts";
-import { isClosed, parseChanges } from "../work/recordRows.ts";
-import { type AvalonViewer, listMoneySeenBy, privateListField, seenBy } from "../work/teamView.ts";
+import { docSeenBy } from "../docs/access.ts";
+import type { updateDoc } from "../docs/store.ts";
+import { recentChangesFor, type RecentChange } from "../spaceEngine/history/recent.ts";
+import { parseChanges } from "../work/recordRows.ts";
+import type { AvalonViewer } from "../work/teamView.ts";
 
 /** How many of an agent's changes its page lists. */
 const AGENT_CHANGES_SHOWN = 20;
@@ -30,8 +25,7 @@ type FieldChange = {
   readonly from: string | null;
   readonly to: string | null;
 };
-export const isState = Schema.is(AvalonRecordState);
-const isSide = Schema.is(AvalonRecordSide);
+type DocPatch = Parameters<typeof updateDoc>[3];
 
 /** "person:<id>" or "agent:<id>", as a change records who held or waited. */
 const principalOf = (shown: string): AvalonWorkPrincipal | undefined => {
@@ -44,100 +38,31 @@ const principalOf = (shown: string): AvalonWorkPrincipal | undefined => {
       ? { _tag: "agent", agentId: AgentId.make(id) }
       : undefined;
 };
-export const millisOf = (shown: string | null) => {
-  if (shown === null) return null;
-  const at = Date.parse(shown);
-  return Number.isFinite(at) ? at : undefined;
-};
-
 /**
- * Words that ride along with a move and go when it is put back; nothing to restore of their own.
- * `AVALON_TAKEN_DEFAULT_FIELD` names the question whose default made the change (`defaultTaken.ts`),
- * `AVALON_DISMISSED_FIELD` the one whose dismissal did (`dismissed.ts`), `AVALON_WAITED_DONE_FIELD` the
- * card on which the person it waited on said it was done (`factCards.ts`).
- */
-export const ALONG = new Set([
-  "reason",
-  "handedBack",
-  "untold",
-  AVALON_TAKEN_DEFAULT_FIELD,
-  AVALON_DISMISSED_FIELD,
-  AVALON_WAITED_DONE_FIELD,
-]);
-
-/**
- * What putting back one change's old values writes, or undefined when Avalon can't do it on its own:
- * amounts, list details, a client or project moved (kept by key) and a doc's text. Links: `linkOf`.
+ * What putting back one change's old values writes, or undefined when Avalon Flow can't do it on
+ * its own: a doc made, its text, or the client or project it was filed under. Links: `linkOf`.
  */
 export const reversal = (change: {
   readonly kind: string;
-  readonly registerId: string;
-  readonly state: string;
   readonly fields: ReadonlyArray<FieldChange>;
-}): Patch | undefined => {
-  if (change.kind === "created")
-    return ["work", "clients", "projects"].includes(change.registerId) &&
-      isState(change.state) &&
-      !isClosed(change.state)
-      ? { state: "dropped" }
-      : undefined;
+}): DocPatch | undefined => {
   if (change.kind !== "updated") return undefined;
-  const patch: Record<string, unknown> = {};
+  const patch: { -readonly [K in keyof DocPatch]: DocPatch[K] } = {};
   for (const { field, from } of change.fields) {
-    if (ALONG.has(field)) continue;
-    switch (field) {
-      case "title":
-        if (from === null || from.trim() === "") return undefined;
-        patch.title = from;
-        break;
-      case "notes":
-        patch.notes = from ?? "";
-        break;
-      case "state":
-        if (from === null || !isState(from)) return undefined;
-        patch.state = from;
-        break;
-      case "owner": {
-        const owner = from === null ? undefined : principalOf(from);
-        if (owner === undefined) return undefined;
-        patch.owner = owner;
-        break;
-      }
-      case "waitingOn": {
-        const waitingOn = from === null ? null : principalOf(from);
-        if (waitingOn === undefined) return undefined;
-        patch.waitingOn = waitingOn;
-        break;
-      }
-      case "due":
-      case "date": {
-        const at = millisOf(from);
-        if (at === undefined) return undefined;
-        patch[field === "due" ? "dueAt" : "dateAt"] = at;
-        break;
-      }
-      case "dueAllDay":
-        if (from !== "true" && from !== "false") return undefined;
-        patch.dueAllDay = from === "true";
-        break;
-      case "category":
-        patch.category = from;
-        break;
-      case "side":
-        if (from === null || !isSide(from)) return undefined;
-        patch.side = from;
-        break;
-      case "repo":
-        patch.repo = from;
-        break;
-      case "alsoOn":
-        patch.fields = { alsoOn: from === null ? null : from.split(", ") };
-        break;
-      default:
-        return undefined;
-    }
+    if (field === "title") {
+      if (from === null || from.trim() === "") return undefined;
+      patch.title = from;
+    } else if (field === "state") {
+      if (from !== "open" && from !== "dropped") return undefined;
+      patch.state = from;
+    } else if (field === "owner") {
+      const owner = from === null ? undefined : principalOf(from);
+      if (owner === undefined) return undefined;
+      patch.owner = owner;
+    } else if (field === "category") patch.category = from;
+    else return undefined;
   }
-  return Object.keys(patch).length === 0 ? undefined : (patch as Patch);
+  return Object.keys(patch).length === 0 ? undefined : patch;
 };
 
 /** What a "linked" change put on, for Undo to take off. */
@@ -154,122 +79,75 @@ export const linkOf = (change: {
 
 export type Row = {
   readonly seq: number;
+  readonly agentId: string;
   readonly recordId: string;
   readonly at: number;
   readonly key: string;
   readonly title: string;
-  readonly registerId: string;
-  readonly state: string;
   readonly kind: "created" | "updated" | "linked";
   readonly fieldsJson: string;
   readonly wakeupId: string | null;
   readonly since: number;
-  readonly sinceOther: number;
   readonly nextJson: string | null;
   readonly linkLive: number;
   readonly otherKey: string | null;
   readonly otherTitle: string | null;
-  readonly otherSeen: number;
+  readonly newOwner: string | null;
 };
 
 /** Whether `next` put back exactly what `change` replaced, as an Undo of it writes. */
-export const putBack = (
-  change: { readonly kind: string; readonly fields: ReadonlyArray<FieldChange> },
+const putBack = (
+  change: { readonly fields: ReadonlyArray<FieldChange> },
   next: ReadonlyArray<FieldChange>,
-) => {
-  if (change.kind === "created")
-    return next.some((one) => one.field === "state" && one.to === "dropped");
-  const own = change.fields.filter((one) => !ALONG.has(one.field));
-  return (
-    own.length > 0 &&
-    own.every((one) =>
-      next.some((back) => back.field === one.field && back.from === one.to && back.to === one.from),
-    )
+) =>
+  change.fields.length > 0 &&
+  change.fields.every((one) =>
+    next.some((back) => back.field === one.field && back.from === one.to && back.to === one.from),
   );
-};
 
-// Creating a child doesn't edit its parent. Check incoming references even when this viewer
-// can't see the child, returning only a blocker, never its identity (as in importUndo.usersOf).
-const creationBlocked = (
-  sql: SqlClient.SqlClient,
-) => sql`CASE WHEN c.kind = 'created' AND r.register_id IN ('clients','projects') THEN
-    r.rev <> c.rev
-    OR EXISTS (SELECT 1 FROM avalon_records child WHERE child.org_id = r.org_id AND child.party_id = r.record_id)
-    OR EXISTS (SELECT 1 FROM avalon_records child WHERE child.org_id = r.org_id AND child.project_id = r.record_id)
-    OR EXISTS (SELECT 1 FROM avalon_record_links k WHERE k.org_id = r.org_id AND k.kind = 'record' AND k.target = r.record_id)
-    OR EXISTS (SELECT 1 FROM avalon_doc_jobs d WHERE d.org_id = r.org_id AND d.entry_record_id = r.record_id)
-    OR EXISTS (SELECT 1 FROM avalon_client_touches t WHERE t.org_id = r.org_id AND t.party_id = r.record_id)
-    OR EXISTS (SELECT 1 FROM avalon_records child, json_each(child.fields_json) field
-      WHERE child.org_id = r.org_id AND child.record_id <> r.record_id AND instr(child.fields_json, r.record_id)
-        AND field.type = 'text' AND field.value = r.record_id)
-    ELSE 0 END`;
-
-/** What every listed change reads, `c` with its entry `r`, as this viewer may see it. */
-export const changeSql = (sql: SqlClient.SqlClient, viewer: AvalonViewer) => {
-  // What stands in the way of undoing `c`: for an add, any later change; for an update, a later
-  // one to the same field. A link is its own thing: it goes back while it is there.
-  const later = (only: Statement.Fragment) => sql`FROM avalon_record_changes l
-    WHERE l.org_id = c.org_id AND l.record_id = c.record_id AND l.seq > c.seq
-      AND l.actor_kind <> 'system' AND ${only}`;
-  const inTheWay = sql`(c.kind = 'created' OR (c.kind = 'updated' AND l.kind <> 'linked'
-    AND EXISTS (SELECT 1 FROM json_each(l.fields_json) lf, json_each(c.fields_json) cf
-      WHERE json_extract(lf.value, '$.field') = json_extract(cf.value, '$.field')
-        AND json_extract(cf.value, '$.field') NOT IN ${sql.in([...ALONG])})))`;
-  const linked = sql`json_extract(c.fields_json, '$[0].to')`;
-  const fields =
-    viewer._tag === "ownerLevel"
-      ? sql`c.fields_json`
-      : sql`CASE WHEN ${listMoneySeenBy(sql, viewer)} THEN c.fields_json ELSE (
-      SELECT json_group_array(json(f.value)) FROM json_each(c.fields_json) f
-      WHERE json_extract(f.value, '$.field') NOT IN ('amount', 'payment', 'payments')
-        AND NOT ${privateListField(sql, sql`json_extract(f.value, '$.field')`)}
-    ) END`;
-  return {
-    columns: sql`c.seq, c.record_id AS "recordId", c.at, r.key, r.title, r.register_id AS "registerId",
-        r.state, c.kind, ${fields} AS "fieldsJson", c.wakeup_id AS "wakeupId",
-        c.kind <> 'linked' AND (EXISTS (SELECT 1 ${later(inTheWay)}) OR ${creationBlocked(sql)}) AS since,
-        EXISTS (SELECT 1 ${later(sql`l.kind <> 'linked'`)}) AS "sinceOther",
-        (SELECT l.fields_json ${later(inTheWay)} ORDER BY l.seq LIMIT 1) AS "nextJson",
-        c.kind = 'linked' AND EXISTS (SELECT 1 FROM avalon_record_links k WHERE k.org_id = c.org_id
-          AND k.record_id = c.record_id AND k.kind = json_extract(c.fields_json, '$[0].field')
-          AND k.created_at = c.at AND COALESCE(k.label, k.target) = ${linked}) AS "linkLive",
-        o.key AS "otherKey", o.title AS "otherTitle",
-        EXISTS (SELECT 1 FROM avalon_records r WHERE r.org_id = o.org_id
-          AND r.record_id = o.record_id AND ${seenBy(sql, viewer)}) AS "otherSeen"`,
-    // A link both ways is one change: the half back to the entry linked first isn't listed.
-    listed: sql`NOT (c.kind = 'linked' AND EXISTS (SELECT 1 FROM avalon_record_changes p
-          WHERE p.org_id = c.org_id AND p.kind = 'linked' AND p.actor_kind = c.actor_kind
-            AND p.actor_id = c.actor_id AND p.seq < c.seq AND p.at BETWEEN c.at - 5000 AND c.at
-            AND p.record_id = ${linked}
-            AND json_extract(p.fields_json, '$[0].to') = c.record_id))`,
-  };
-};
-
-/** A record link names the other end by id, or by key when it was given a label. */
-export const otherEnd = (sql: SqlClient.SqlClient) => {
-  const linked = sql`json_extract(c.fields_json, '$[0].to')`;
-  return sql`LEFT JOIN avalon_records o ON c.kind = 'linked'
-    AND json_extract(c.fields_json, '$[0].field') = 'record' AND o.org_id = c.org_id
-    AND (o.record_id = ${linked} OR o.key = ${linked})`;
-};
-
-export const rowsOf = Effect.fn("AvalonAgentChanges.rows")(function* (
+/** The doc changes `where` keeps, `c` with its doc `d`, newest first, as this viewer may see them. */
+export const docChangeRows = Effect.fn("AvalonAgentChanges.docRows")(function* (
   viewer: AvalonViewer,
-  orgId: AvalonOrgId,
-  agentId: AvalonAgentId,
-  seq?: number,
+  where: (sql: SqlClient.SqlClient) => Statement.Fragment,
+  limit: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const change = changeSql(sql, viewer);
-  return yield* sql<Row>`SELECT ${change.columns}
-      FROM avalon_record_changes c
-      JOIN avalon_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
-      ${otherEnd(sql)}
-      WHERE c.org_id = ${orgId} AND c.actor_kind = 'agent' AND c.actor_id = ${agentId}
-        AND ${seenBy(sql, viewer)}
-        ${seq === undefined ? sql`` : sql`AND c.seq = ${seq}`}
-        AND ${change.listed}
-      ORDER BY c.seq DESC LIMIT ${AGENT_CHANGES_SHOWN}`;
+  const linked = sql`json_extract(c.fields_json, '$[0].to')`;
+  const later = sql`FROM avalon_doc_changes l
+    WHERE l.org_id = c.org_id AND l.record_id = c.record_id AND l.seq > c.seq
+      AND l.actor_kind <> 'system' AND l.kind <> 'linked' AND EXISTS (
+        SELECT 1 FROM json_each(l.fields_json) lf, json_each(c.fields_json) cf
+        WHERE json_extract(lf.value, '$.field') = json_extract(cf.value, '$.field'))`;
+  return yield* sql<Row>`SELECT c.seq, c.actor_id AS "agentId", c.record_id AS "recordId", c.at,
+      d.key, d.title, c.kind, c.fields_json AS "fieldsJson", c.wakeup_id AS "wakeupId",
+      c.kind <> 'linked' AND EXISTS (SELECT 1 ${later}) AS since,
+      (SELECT l.fields_json ${later} ORDER BY l.seq LIMIT 1) AS "nextJson",
+      c.kind = 'linked' AND EXISTS (SELECT 1 FROM avalon_doc_links k
+        WHERE k.org_id = c.org_id AND k.record_id = c.record_id
+          AND k.kind = json_extract(c.fields_json, '$[0].field') AND k.created_at = c.at
+          AND COALESCE(k.label, k.target) = ${linked}) AS "linkLive",
+      o.key AS "otherKey", o.title AS "otherTitle",
+      (SELECT COALESCE(p.display_name, a.display_name) FROM json_each(c.fields_json) f
+        LEFT JOIN avalon_people p ON p.org_id = c.org_id
+          AND 'person:' || p.person_id = json_extract(f.value, '$.to')
+        LEFT JOIN avalon_agents a ON a.org_id = c.org_id
+          AND 'agent:' || a.agent_id = json_extract(f.value, '$.to')
+        WHERE json_extract(f.value, '$.field') = 'owner' LIMIT 1) AS "newOwner"
+    FROM avalon_doc_changes c
+    JOIN avalon_docs d ON d.org_id = c.org_id AND d.record_id = c.record_id
+    LEFT JOIN avalon_docs o ON c.kind = 'linked' AND json_extract(c.fields_json, '$[0].field') = 'record'
+      AND o.org_id = c.org_id AND (o.record_id = ${linked} OR o.key = ${linked})
+      AND EXISTS (SELECT 1 FROM avalon_docs r WHERE r.org_id = o.org_id AND r.record_id = o.record_id
+        AND ${docSeenBy(sql, viewer)})
+    WHERE ${where(sql)} AND c.actor_kind = 'agent'
+      AND EXISTS (SELECT 1 FROM avalon_docs r WHERE r.org_id = c.org_id AND r.record_id = c.record_id
+        AND ${docSeenBy(sql, viewer)})
+      -- A link both ways is one change: the half back to the doc linked first isn't listed.
+      AND NOT (c.kind = 'linked' AND EXISTS (SELECT 1 FROM avalon_doc_changes p
+        WHERE p.org_id = c.org_id AND p.kind = 'linked' AND p.actor_kind = c.actor_kind
+          AND p.actor_id = c.actor_id AND p.seq < c.seq AND p.at BETWEEN c.at - 5000 AND c.at
+          AND p.record_id = ${linked} AND json_extract(p.fields_json, '$[0].to') = c.record_id))
+    ORDER BY c.at DESC, c.seq DESC LIMIT ${limit}`;
 });
 
 export const changeOf = (row: Row): AvalonAgentChange => {
@@ -278,9 +156,9 @@ export const changeOf = (row: Row): AvalonAgentChange => {
   const base = {
     seq: row.seq,
     at: DateTime.formatIso(DateTime.makeUnsafe(row.at)),
-    key: AvalonRecordKey.make(row.key),
+    key: row.key,
     title: row.title,
-    registerId: row.registerId,
+    registerId: "docs",
     kind: row.kind,
     fields: fields.map((one) => ({ field: one.field, from: one.from, to: one.to })),
   };
@@ -295,21 +173,64 @@ export const changeOf = (row: Row): AvalonAgentChange => {
         ? {}
         : {
             linkedTo:
-              row.otherKey === null || row.otherTitle === null || row.otherSeen !== 1
+              row.otherKey === null || row.otherTitle === null
                 ? null
-                : { key: AvalonRecordKey.make(row.otherKey), title: row.otherTitle },
+                : { key: row.otherKey, title: row.otherTitle },
           }),
     };
   }
-  // Nothing is in the way of a change Avalon can't put back anyway.
-  const since = row.since === 1 && reversal(change) !== undefined;
+  const back = reversal(change) !== undefined;
+  // Nothing is in the way of a change that can't be put back anyway.
+  const since = row.since === 1 && back;
   return {
     ...base,
-    undo: !since && reversal(change) !== undefined,
+    undo: !since && back,
     since,
     ...(row.nextJson !== null && putBack(change, parseChanges(row.nextJson))
       ? { undone: true }
       : {}),
-    ...(since && row.kind === "created" && row.sinceOther !== 1 ? { linkedSince: true } : {}),
   };
 };
+
+/** A change to a record, as an agent's page lists it. It is undone from the record's own history. */
+const spaceChangeOf = ({ entry }: RecentChange): AvalonAgentChange => ({
+  seq: entry.seq,
+  at: DateTime.formatIso(DateTime.makeUnsafe(entry.at)),
+  key: entry.record.id,
+  title: entry.record.title,
+  registerId: entry.record.kind,
+  kind: entry.op === "add" ? "created" : "updated",
+  fields: entry.changes.map((one) => ({ field: one.label, from: one.from, to: one.to })),
+  undo: false,
+  since: false,
+});
+
+/** The agent's last changes this viewer sees, on records and docs, newest first. */
+export const agentChanges = Effect.fn("AvalonAgentChanges.list")(function* (
+  viewer: AvalonViewer,
+  orgId: AvalonOrgId,
+  agentId: AvalonAgentId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const docs = yield* docChangeRows(
+    viewer,
+    (sql) => sql`c.org_id = ${orgId} AND c.actor_id = ${agentId}`,
+    AGENT_CHANGES_SHOWN,
+  );
+  const turns = yield* sql<{
+    wakeupId: string;
+  }>`SELECT wakeup_id AS "wakeupId" FROM avalon_wakeups w
+    WHERE w.org_id = ${orgId} AND w.agent_id = ${agentId} AND EXISTS (
+      SELECT 1 FROM avalon_engine_changes h WHERE h.org_id = w.org_id
+        AND h.via >= 'turn:' AND h.via < 'turn;'
+        AND h.via >= 'turn:' || w.wakeup_id AND h.via < 'turn:' || w.wakeup_id || ';')
+    ORDER BY w.started_at DESC LIMIT ${AGENT_CHANGES_SHOWN}`;
+  const { items } = yield* recentChangesFor(viewer, {
+    orgId,
+    wakeups: turns.map((one) => one.wakeupId),
+    limit: AGENT_CHANGES_SHOWN,
+  });
+  return [...docs.map(changeOf), ...items.map(spaceChangeOf)]
+    .toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at) || b.seq - a.seq)
+    .slice(0, AGENT_CHANGES_SHOWN);
+});

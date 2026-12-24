@@ -23,12 +23,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
 import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
+import { holds } from "../people/handoverRows.ts";
 import { ownsAgent } from "../people/AvalonAccess.ts";
+import { validZone } from "../runtime/NotificationPolicy.ts";
 import * as AvalonSchedules from "../triggers/avalonSchedules.ts";
 import { nativeTapPending } from "../triggers/nativeTap.ts";
-import { validZone } from "../runtime/NotificationPolicy.ts";
-import { setWeeklyPipeline, weeklyPipelineOf } from "../work/dealStages.ts";
-import { holds } from "../people/handoverRows.ts";
+import { workingDays } from "../work/companyProfile.ts";
 import { ownerOnly, viewerOf } from "../work/ownerWork.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { coveredToday } from "./checkIn.ts";
@@ -36,11 +36,10 @@ import { BRIEF_SLUGS, onHostClock } from "./checkInSeeds.ts";
 import { morningJson, morningOf, pageReaders } from "./personMorning.ts";
 
 /**
- * Check-ins as Avalon Settings shows them, in the owner's time. Run now, off, on and remove are taps
- * the schedules' next pass applies, as a card's are; a new time or a new check-in saves the task now.
+ * Check-ins as Settings shows them, in the owner's time. Run now, off, on and remove are taps
+ * the schedules' next pass applies; a new time or a new check-in saves the task now.
  */
 
-const WEEKLY = "checkin-weekly";
 const invalid = (message: string) => new AvalonChatError({ reason: "invalid_state", message });
 const unread = <A, R>(
   self: Effect.Effect<A, AvalonChatError | SqlError.SqlError | Schema.SchemaError, R>,
@@ -59,25 +58,21 @@ const leadsOf = (sql: SqlClient.SqlClient, orgId: AvalonOrgId) =>
       AND a.role = 'lead' AND a.retired_at IS NULL
     WHERE l.org_id = ${orgId} ORDER BY a.created_at, l.agent_id`;
 
-/**
- * A time and days said in `said`: as the host runs them, and as kept in its person's own zone
- * (`anchorZone`), which `followOwnerZone` holds them to.
- */
 const keptTime = Effect.fn("AvalonCheckIns.keptTime")(function* (
   orgId: AvalonOrgId,
   row: { readonly agentId: string; readonly scheduleId?: string | undefined },
   said: { readonly at: string; readonly days: ReadonlyArray<number>; readonly zone: string },
   now: number,
 ) {
-  const host = AvalonSchedules.hostTimeZone();
-  const every = onHostClock(said.at, said.days, said.zone, host, now);
-  const zone = yield* AvalonSchedules.anchorZone(orgId, row);
-  return { every, ownerTime: { ...onHostClock(every.at, every.days, host, zone, now), zone } };
+  const person = yield* AvalonSchedules.anchorZone(orgId, row);
+  return {
+    every: onHostClock(said.at, said.days, said.zone, AvalonSchedules.hostTimeZone(), now),
+    ownerTime: { ...said, ...(said.zone === person ? {} : { named: true }) },
+  };
 });
 
 const read = Effect.fn("AvalonCheckIns.read")(function* (orgId: AvalonOrgId, viewer: string) {
   const sql = yield* SqlClient.SqlClient;
-  // Shown on the reader's clock; each one runs and counts its day on its person's.
   const zone = yield* AvalonSchedules.anchorZone(orgId, { personId: viewer });
   const now = yield* Clock.currentTimeMillis;
   const host = AvalonSchedules.hostTimeZone();
@@ -90,7 +85,6 @@ const read = Effect.fn("AvalonCheckIns.read")(function* (orgId: AvalonOrgId, vie
       (control) => [control.id, control] as const,
     ),
   );
-  const pipeline = yield* weeklyPipelineOf(orgId);
   const checkIns = [];
   for (const { row, task, on, live, nextRunAt } of rows) {
     if (row.checkIn !== 1 || row.deletedAt !== null) continue;
@@ -99,7 +93,7 @@ const read = Effect.fn("AvalonCheckIns.read")(function* (orgId: AvalonOrgId, vie
     const control = controls.get(scheduledId("native", row.scheduleId));
     const held = control !== undefined && heldAfterOutside(control);
     const own = onHostClock(every.at, every.days, host, zone, now);
-    const anchor = yield* AvalonSchedules.anchorZone(orgId, row);
+    const anchor = yield* AvalonSchedules.scheduleZone(orgId, row);
     const covered = yield* coveredToday({
       orgId,
       scheduleId: row.scheduleId,
@@ -109,7 +103,6 @@ const read = Effect.fn("AvalonCheckIns.read")(function* (orgId: AvalonOrgId, vie
       zone: anchor,
       now,
     });
-    // Set in a turn private to one person: anyone else reads only that it exists.
     const hidden = row.privateTo !== null && row.privateTo !== viewer;
     checkIns.push({
       scheduleId: row.scheduleId,
@@ -124,7 +117,6 @@ const read = Effect.fn("AvalonCheckIns.read")(function* (orgId: AvalonOrgId, vie
       ...(held && control.note !== null ? { pauseNote: control.note } : {}),
       runNowPending: yield* nativeTapPending(sql, row),
       ...(covered === undefined ? {} : { coveredToday: covered }),
-      ...(row.scheduleId === WEEKLY ? { numbers: pipeline ? ["pipeline" as const] : [] } : {}),
     });
   }
   return {
@@ -191,14 +183,12 @@ export const save = Effect.fn("AvalonCheckIns.save")(function* (
     scheduleId,
     existing: existing !== undefined,
     chatId: existing?.chatId ?? AvalonChatId.make(lead.chatId),
-    // Not the seed's: it keeps the owner's time it was set at (`followOwnerZone`).
     sourceEvent: `${STORED_ID.settings}check-ins:${input.orgId}`,
     saidBy: person.personId,
     title: input.title,
     prompt: input.what,
     every,
     ownerTime,
-    // Seeded ones run somewhere around their time; a new one too, so they don't all land at once.
     around: existing === undefined || existing.looseAt !== null,
     checkIn: true,
     now,
@@ -228,7 +218,7 @@ export const act = Effect.fn("AvalonCheckIns.act")(function* (
           if (!current) return yield* invalid("That check-in is no longer available.");
           if (paused(current))
             return yield* invalid(
-              "This check-in is paused, so turn it on in Check-ins before running it.",
+              "This check-in is paused, so turn it on in Scheduled before running it.",
             );
           if (current.runState === "running")
             return yield* invalid("This check-in is already running.");
@@ -275,9 +265,7 @@ export const act = Effect.fn("AvalonCheckIns.act")(function* (
       break;
     case "numbers_on":
     case "numbers_off":
-      if (row.scheduleId !== WEEKLY)
-        return yield* invalid("Only the weekly brief adds the pipeline to its numbers.");
-      yield* setWeeklyPipeline(input.orgId, input.action === "numbers_on", now);
+      // Figures are now chosen by each Space's own brief definition, not a check-in switch.
       break;
   }
   return yield* read(input.orgId, viewer.personId);
@@ -287,7 +275,7 @@ export const act = Effect.fn("AvalonCheckIns.act")(function* (
 const pageOf = Effect.fn("AvalonBriefs.page")(function* (orgId: AvalonOrgId, personId: string) {
   const [reader] = yield* pageReaders(orgId, personId);
   if (reader === undefined) return undefined;
-  const { at, days, on } = morningOf(reader.hours, reader.morning);
+  const { at, days, on } = morningOf(reader.hours, reader.morning, yield* workingDays(orgId));
   return {
     zone: validZone(reader.zone) ?? (yield* ownerZone(orgId)),
     brief: { kind: "morning" as const, at, days: [...days], around: false, on, page: true },
@@ -296,8 +284,7 @@ const pageOf = Effect.fn("AvalonBriefs.page")(function* (orgId: AvalonOrgId, per
 
 /**
  * The seeded check-ins this person receives, as their briefs: those whose agent posts to them.
- * The same rows the chat moves (`avalon_schedule` with replaces) and Check-ins lists. Whoever gets
- * none of those may get Avalon's own morning page instead (`pageReaders`), listed as its morning one.
+ * Whoever gets none of those may get Avalon Flow's own morning page instead (`pageReaders`).
  */
 const briefsOf = Effect.fn("AvalonBriefs.read")(function* (orgId: AvalonOrgId, personId: string) {
   const sql = yield* SqlClient.SqlClient;
@@ -320,7 +307,7 @@ const briefsOf = Effect.fn("AvalonBriefs.read")(function* (orgId: AvalonOrgId, p
     const every = task === undefined ? undefined : AvalonSchedules.everyOf(task, row.looseAt);
     if (task === undefined || every === undefined) continue;
     const own = onHostClock(every.at, every.days, host, zone, now);
-    const anchor = yield* AvalonSchedules.anchorZone(orgId, row);
+    const anchor = yield* AvalonSchedules.scheduleZone(orgId, row);
     briefs.push({
       kind,
       at: own.at,
@@ -342,6 +329,7 @@ const briefsOf = Effect.fn("AvalonBriefs.read")(function* (orgId: AvalonOrgId, p
   }
   return { zone, briefs };
 });
+
 const shown = Effect.fn("AvalonBriefs.shown")(function* (orgId: AvalonOrgId, personId: string) {
   const read = yield* briefsOf(orgId, personId);
   const page = read.briefs.length === 0 ? yield* pageOf(orgId, personId) : undefined;
@@ -367,11 +355,6 @@ export const briefs = Effect.fn("AvalonBriefs.list")(function* (
   return yield* shown(orgId, person.personId);
 }, unread);
 
-/**
- * A new time or days saves the task now, and only those: how it fires and its wording, approved
- * or waiting for a confirm, stay. On and off are taps the schedules' next pass applies. Only what
- * the person changed is taken, onto the brief as it is now, so an old form puts nothing back.
- */
 export const saveBrief = Effect.fn("AvalonBriefs.save")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: AvalonBriefSaveInput,
@@ -397,7 +380,6 @@ export const saveBrief = Effect.fn("AvalonBriefs.save")(function* (
   const days = taken("days") ? input.days.toSorted((a, b) => a - b) : brief.days;
   const on = taken("on") ? input.on : brief.on;
   if (!("row" in brief)) {
-    // From now on: a time already past today, or a page already sent today, waits for the next one.
     if (at !== brief.at || days.join() !== brief.days.join() || on !== brief.on)
       yield* sql`UPDATE avalon_people SET morning_json = ${morningJson({ at, days, on, since: now })}
         WHERE org_id = ${input.orgId} AND person_id = ${person.personId}`;
@@ -418,14 +400,12 @@ export const saveBrief = Effect.fn("AvalonBriefs.save")(function* (
       scheduleId: row.scheduleId,
       existing: true,
       chatId: row.chatId,
-      // Not the seed's: it keeps the owner's time it was set at (`followOwnerZone`).
       sourceEvent: `${STORED_ID.settings}briefs:${input.orgId}`,
       saidBy: person.personId,
       title: task.title,
       prompt: task.prompt,
       every,
       ownerTime,
-      // As it fires now: one made exact on T3's screen stays exact.
       around: brief.around,
       checkIn: true,
       keepWording: true,

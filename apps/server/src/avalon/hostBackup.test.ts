@@ -7,7 +7,6 @@ import {
   AvalonAgentId,
   AvalonEventId,
   AvalonHostTroubleCard,
-  AvalonChatId,
   AvalonOrgId,
   AvalonPersonId,
   AvalonTriggerFireId,
@@ -39,6 +38,7 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import { allTold, withNextTold } from "./bell/bell.testkit.ts";
 import * as Statement from "effect/sql/Statement";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -1416,45 +1416,45 @@ it.effect("a Back up now that fails tells the owner, even with a recent good bac
       },
     }),
   );
-  return Effect.gen(function* () {
-    yield* seed;
-    const care = yield* AvalonHostCare.AvalonHostCare;
-    const fs = yield* FileSystem.FileSystem;
-    const statusFile = (yield* Path.Path).join(
-      (yield* ServerConfig.ServerConfig).stateDir,
-      HostBackup.BACKUP_STATUS_FILE,
-    );
-    const hub = yield* Hub.AvalonChatHub;
-    const events = yield* Stream.toQueue(yield* hub.subscribeAll, { capacity: "unbounded" });
-    assert.deepStrictEqual(yield* care.backUpNow(orgId), { started: true });
-    yield* Deferred.await(started);
-    // backup.sh records its own failure, as it does when the backup drive is missing.
-    yield* fs.writeFileString(
-      statusFile,
-      JSON.stringify({
-        ranAt: DAY_START,
-        ok: false,
-        lastGoodAt: lastGood,
-        error: "the volume is not mounted",
-      }),
-    );
-    yield* Deferred.succeed(ended, undefined);
-    let posted = yield* Queue.take(events);
-    while (posted.type !== "message.posted") posted = yield* Queue.take(events);
-    assert.strictEqual(posted.message.chatId, "rhea-chief");
-    assert.match(posted.message.body, /^Back up now failed: the volume is not mounted\. /);
-    assert.include(posted.message.body, "The last good backup is still the one from");
-    // The good backup is recent, so no backup trouble opened: this notice is how it's heard.
-    assert.deepStrictEqual(yield* cards, []);
-  }).pipe(
-    Effect.scoped,
-    Effect.provide(
-      servicesWith({ AVALON_CHECKOUT: "/srv/avalon-current" }, runner, (fs) => ({
-        ...fs,
-        // Nightly backups are set up on this host: its backup.env is there.
-        exists: (path) =>
-          path.endsWith("/.config/avalon/backup.env") ? Effect.succeed(true) : fs.exists(path),
-      })).pipe(withFixtureClock(DAY_START)),
+  return withNextTold((nextTold) =>
+    Effect.gen(function* () {
+      yield* seed;
+      const care = yield* AvalonHostCare.AvalonHostCare;
+      const fs = yield* FileSystem.FileSystem;
+      const statusFile = (yield* Path.Path).join(
+        (yield* ServerConfig.ServerConfig).stateDir,
+        HostBackup.BACKUP_STATUS_FILE,
+      );
+      assert.deepStrictEqual(yield* care.backUpNow(orgId), { started: true });
+      yield* Deferred.await(started);
+      // backup.sh records its own failure, as it does when the backup drive is missing.
+      yield* fs.writeFileString(
+        statusFile,
+        JSON.stringify({
+          ranAt: DAY_START,
+          ok: false,
+          lastGoodAt: lastGood,
+          error: "the volume is not mounted",
+        }),
+      );
+      yield* Deferred.succeed(ended, undefined);
+      yield* nextTold;
+      const [failed, ...more] = yield* allTold;
+      assert.deepStrictEqual(more, []);
+      assert.match(failed!, /^rhea: Back up now failed · the volume is not mounted\. /);
+      assert.include(failed, "The last good backup is from");
+      // The good backup is recent, so no backup trouble opened: this notice is how it's heard.
+      assert.deepStrictEqual(yield* cards, []);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        servicesWith({ AVALON_CHECKOUT: "/srv/avalon-current" }, runner, (fs) => ({
+          ...fs,
+          // Nightly backups are set up on this host: its backup.env is there.
+          exists: (path) =>
+            path.endsWith("/.config/avalon/backup.env") ? Effect.succeed(true) : fs.exists(path),
+        })).pipe(withFixtureClock(DAY_START)),
+      ),
     ),
   );
 });
@@ -1588,10 +1588,11 @@ it.effect(
       yield* Deferred.await(reading);
       yield* Scope.close(second, Exit.void);
       assert.deepStrictEqual(seen, ["cat", "start"]);
-      // The recheck's no-good-backup notice, then the tapped run's own.
-      const posted = yield* notices;
-      assert.lengthOf(posted, 2);
-      assert.match(posted[1]!, /^Back up now failed: The backup stopped before it could record/);
+      // The recheck's card in the chat, and the tapped run's own row in the bell.
+      assert.lengthOf(yield* notices, 1);
+      const rung = yield* allTold;
+      assert.lengthOf(rung, 1);
+      assert.match(rung[0]!, /Back up now failed · The backup stopped before it could record/);
 
       // A result that can't be recorded holds the stop for ten seconds at most.
       holdRead = "for good";
@@ -1606,7 +1607,7 @@ it.effect(
       yield* TestClock.adjust("10 seconds");
       yield* Fiber.join(stopping);
       assert.include(warnings, "Avalon gave up recording a tapped backup's result");
-      assert.lengthOf(yield* notices, 2);
+      assert.lengthOf(yield* allTold, 1);
     }).pipe(
       Effect.provide(
         Layer.merge(
@@ -1799,7 +1800,7 @@ it.effect("clears temporary files below 20% free and tells the owner once if it 
       (folder) => space({ "/home": left })(folder),
       freed,
     );
-    assert.lengthOf(yield* notices, 0);
+    assert.lengthOf(yield* allTold, 0);
     yield* HostBackup.warnIfLowOnSpace(
       orgId,
       ["/avalon-tmp", "/home"],
@@ -1813,30 +1814,20 @@ it.effect("clears temporary files below 20% free and tells the owner once if it 
       clean,
     );
     assert.strictEqual(cleans, 2);
-    assert.deepStrictEqual(yield* notices, [HostBackup.LOW_ON_SPACE]);
+    assert.deepStrictEqual(yield* allTold, [`rhea: Low on space · ${HostBackup.LOW_ON_SPACE}`]);
     const missing = (yield* Path.Path).join((yield* ServerConfig.ServerConfig).stateDir, "gone");
     yield* HostBackup.warnIfLowOnSpace(orgId, [missing]);
     assert.propertyVal(yield* statusFor("disk_space"), "state", "needs_attention");
     yield* HostBackup.warnIfLowOnSpace(orgId, ["/home"], space({ "/home": 50 }), clean);
     assert.propertyVal(yield* statusFor("disk_space"), "state", "ok");
     yield* HostBackup.warnIfLowOnSpace(orgId, ["/home"], space({ "/home": 5 }), clean);
-    assert.lengthOf(yield* notices, 1);
+    assert.lengthOf(yield* allTold, 1);
     yield* TestClock.adjust(24 * HOUR);
     yield* HostBackup.warnIfLowOnSpace(orgId, ["/home"], space({ "/home": 5 }), clean);
-    assert.lengthOf(yield* notices, 1);
+    assert.lengthOf(yield* allTold, 1);
     yield* HostBackup.warnIfLowOnSpace(orgId, ["/home"], space({ "/home": 50 }), clean);
     yield* HostBackup.warnIfLowOnSpace(orgId, ["/home"], space({ "/home": 5 }), clean);
-    assert.lengthOf(yield* notices, 2);
-    const repo = yield* Repository.AvalonChatRepository;
-    const at = yield* Clock.currentTimeMillis;
-    yield* repo.clearChat({
-      orgId,
-      chatId: AvalonChatId.make("rhea-chief"),
-      clearedAt: DateTime.formatIso(DateTime.makeUnsafe(at)),
-      clearedAtMs: at,
-    });
-    yield* HostBackup.warnIfLowOnSpace(orgId, ["/home"], space({ "/home": 5 }), clean);
-    assert.isEmpty(yield* notices);
+    assert.lengthOf(yield* allTold, 2);
   }).pipe(Effect.provide(services.pipe(withFixtureClock(NOW)))),
 );
 
@@ -1848,7 +1839,7 @@ it.effect("keeps skipped-work status through quiet restarts", () =>
     yield* TestClock.adjust(3 * HOUR - minute);
     yield* OfflineCatchUp.markStarted();
     yield* OfflineCatchUp.deliverPending();
-    assert.deepStrictEqual(yield* notices, []);
+    assert.deepStrictEqual(yield* allTold, []);
 
     const sql = yield* SqlClient.SqlClient;
     const from = DAY_START + 3 * HOUR - minute;
@@ -1898,8 +1889,8 @@ it.effect("keeps skipped-work status through quiet restarts", () =>
           'also recorded in another connected mailbox')`;
     yield* OfflineCatchUp.deliverPending();
     const first =
-      "Avalon Flow was offline from 12:59 pm to 4:00 pm. Caught up 3 messages; 3 older messages, 2 scheduled runs and 1 check-in were skipped. Open the affected chat or scheduled task to try the work again.";
-    assert.deepStrictEqual(yield* notices, [first]);
+      "rhea: Avalon Flow was offline · From 12:59 pm to 4:00 pm. Caught up 3 messages; 3 older messages, 2 scheduled runs and 1 check-in were skipped.";
+    assert.deepStrictEqual(yield* allTold, [first]);
     assert.deepInclude(yield* statusFor("last_restart"), {
       state: "needs_attention",
       since: DateTime.formatIso(DateTime.makeUnsafe(start)),
@@ -1921,14 +1912,14 @@ it.effect("keeps skipped-work status through quiet restarts", () =>
     yield* TestClock.adjust(minute / 2);
     yield* OfflineCatchUp.markStarted();
     yield* OfflineCatchUp.deliverPending();
-    assert.deepStrictEqual(yield* notices, [first]);
+    assert.deepStrictEqual(yield* allTold, [first]);
 
     assert.deepStrictEqual(yield* observation, unhandled);
 
     yield* TestClock.adjust(4 * HOUR);
     yield* OfflineCatchUp.markStarted();
     yield* OfflineCatchUp.deliverPending();
-    assert.deepStrictEqual(yield* notices, [first]);
+    assert.deepStrictEqual(yield* allTold, [first]);
     assert.deepStrictEqual(yield* observation, unhandled);
     assert.deepStrictEqual(yield* cards, []);
     assert.lengthOf(yield* sql`SELECT event_id FROM avalon_events`, 4);
@@ -1982,11 +1973,11 @@ it.effect("Mark as handled clears only the named restart, once, and never a newe
       sentence: "Avalon Flow started.",
       action: null,
     });
-    assert.lengthOf(yield* notices, 2);
+    assert.lengthOf(yield* allTold, 2);
   }).pipe(Effect.provide(daytimeServices)),
 );
 
-it.effect("holds the offline notice during the same quiet hours as the backup notice", () =>
+it.effect("the bell says what was skipped at once, also in quiet hours, and counts it once", () =>
   Effect.gen(function* () {
     yield* seed;
     yield* OfflineCatchUp.markStarted();
@@ -1996,28 +1987,16 @@ it.effect("holds the offline notice during the same quiet hours as the backup no
       { ref: "older", reason: "older_than_a_day", at: NOW - HOUR },
     ]);
     yield* OfflineCatchUp.deliverPending();
-    assert.lengthOf(yield* notices, 0);
+    const told = yield* allTold;
+    assert.lengthOf(told, 1);
+    assert.match(told[0]!, /· From .+ to .+\. 1 older message was skipped\.$/);
     assert.propertyVal(yield* statusFor("last_restart"), "state", "needs_attention");
-    // Counted once: a skip recorded after that does not change what the held notice says.
     yield* recordSkips(orgId, "check_in", [
       { ref: "ns:late", reason: "time_passed", at: NOW - HOUR },
     ]);
-    // Held from before skips were recorded: its skips stay unknown.
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`UPDATE avalon_org_state SET offline_notices_json = json_insert(offline_notices_json,
-      '$[#]', json_object('from', ${NOW - 8 * HOUR}, 'to', ${NOW - 7 * HOUR}, 'caughtUp', 2))
-      WHERE org_id = ${orgId}`;
     yield* TestClock.setTime(DAY_START);
     yield* OfflineCatchUp.deliverPending();
-    yield* OfflineCatchUp.deliverPending();
-    assert.deepStrictEqual(
-      (yield* notices).map((body) =>
-        body.replace(/^Avalon Flow was offline from .+? to .+?\./, ""),
-      ),
-      [
-        " 1 older message was skipped. Open the affected chat or scheduled task to try the work again.",
-      ],
-    );
+    assert.deepStrictEqual(yield* allTold, told);
     assert.lengthOf(yield* cards, 0);
   }).pipe(Effect.provide(services.pipe(withFixtureClock(NOW - 4 * HOUR)))),
 );
@@ -2068,114 +2047,108 @@ it.effect("writes the offline line with known counts, omitted counts and singula
     for (const [counts, tail] of cases)
       assert.strictEqual(
         offlineCatchUpWords("Monday", "Tuesday", counts),
-        `Avalon Flow was offline from Monday to Tuesday.${tail}`,
+        `From Monday to Tuesday.${tail}`,
       );
   }),
 );
 
-it.effect("publishes the bare system line after the chat and scheduled startup passes", () =>
-  Effect.gen(function* () {
-    yield* seed;
-    yield* OfflineCatchUp.markStarted();
-    yield* TestClock.setTime(DAY_START);
-    const sql = yield* SqlClient.SqlClient;
-    yield* recordSkips(orgId, "message", [
-      { ref: "older-than-retention", reason: "older_than_a_day", at: DAY_START - 31 * 24 * HOUR },
-    ]);
-    const oldSkip = sql`SELECT ref FROM avalon_offline_skips WHERE ref = 'older-than-retention'`;
-    const hub = yield* Hub.AvalonChatHub;
-    const events = yield* Stream.toQueue(yield* hub.subscribeAll, { capacity: "unbounded" });
-    const initialPass = Context.get(
-      yield* Layer.build(OfflineCatchUp.layer),
-      OfflineCatchUp.InitialPass,
-    );
-    assert.isDefined(initialPass);
-    if (initialPass === undefined) return;
-    yield* initialPass.started;
-    const heartbeat = sql<{
-      at: number;
-    }>`SELECT last_alive_at AS at FROM avalon_org_state WHERE org_id = ${orgId}`;
-    assert.deepStrictEqual(yield* heartbeat, [{ at: DAY_START }]);
-    assert.strictEqual((yield* initialPass.lastAlive)?.get(orgId), DAY_START - 4 * HOUR);
-    assert.deepInclude(yield* statusFor("last_restart"), {
-      state: "ok",
-      since: DateTime.formatIso(DateTime.makeUnsafe(DAY_START)),
-    });
-    assert.deepStrictEqual(yield* oldSkip, [{ ref: "older-than-retention" }]);
-    // Recorded by a first pass: the line is read only after a pass begun once they all ended.
-    yield* recordSkips(orgId, "message", [
-      { ref: "older", reason: "older_than_a_day", at: DAY_START - HOUR },
-    ]);
-
-    const scheduler = yield* Layer.build(Scheduler.layer);
-    yield* initialPass.observe(Context.get(scheduler, Scheduler.Scheduler)).register(
-      "avalon-arrivals",
-      sql`INSERT INTO avalon_events (org_id, event_id, agent_id, tag, priority, json, received_at, queued_at)
-        VALUES (${orgId}, 'on-start', 'chief', 'chat.message', 'P2', '{"messageId":"on-start"}',
-          ${DAY_START - HOUR}, ${DAY_START})`.pipe(Effect.asVoid),
-    );
-    yield* initialPass.sourcesRegistered(true);
-    assert.lengthOf(yield* notices, 0);
-    yield* initialPass.chatDone([]);
-    // Two ticks of the five-second scheduler: the second begins after every first pass ended.
-    yield* TestClock.adjust("10 seconds");
-    const posted = yield* Queue.take(events);
-    assert.deepStrictEqual(yield* heartbeat, [{ at: DAY_START }]);
-    assert.deepStrictEqual(yield* oldSkip, []);
-    assert.strictEqual(posted.type, "message.posted");
-    if (posted.type === "message.posted") {
-      assert.strictEqual(posted.message.author._tag, "system");
-      assert.strictEqual(posted.message.widgetId, null);
-      assert.strictEqual(
-        posted.message.body,
-        "Avalon Flow was offline from 6:00 am to 10:00 am. Caught up 1 message; 1 older message was skipped. Open the affected chat or scheduled task to try the work again.",
-      );
-    }
-  }).pipe(Effect.scoped, Effect.provide(services.pipe(withFixtureClock(DAY_START - 4 * HOUR)))),
-);
-
-it.effect(
-  "reports genuine downtime after a failed chat scan without including the intervening uptime",
-  () =>
+it.effect("tells of the downtime after the chat and scheduled startup passes", () =>
+  withNextTold((nextTold) =>
     Effect.gen(function* () {
       yield* seed;
       yield* OfflineCatchUp.markStarted();
       yield* TestClock.setTime(DAY_START);
       const sql = yield* SqlClient.SqlClient;
-      yield* recordSkips(orgId, "scheduled", [
-        { ref: "during-downtime", reason: "time_passed", at: DAY_START - HOUR },
+      yield* recordSkips(orgId, "message", [
+        { ref: "older-than-retention", reason: "older_than_a_day", at: DAY_START - 31 * 24 * HOUR },
       ]);
-      const buildPass = Effect.gen(function* () {
-        const context = yield* Layer.build(OfflineCatchUp.layer);
-        const pass = Context.get(context, OfflineCatchUp.InitialPass);
-        if (pass === undefined) return yield* Effect.die("Initial pass unavailable");
-        return pass;
-      });
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const pass = yield* buildPass;
-          yield* pass.started;
-          yield* pass.chatDone(null);
-          yield* TestClock.adjust(5 * HOUR);
-          assert.deepStrictEqual(yield* sql`SELECT last_alive_at FROM avalon_org_state`, [
-            { last_alive_at: DAY_START + 5 * HOUR },
-          ]);
-          assert.deepStrictEqual(yield* notices, []);
-        }),
+      const oldSkip = sql`SELECT ref FROM avalon_offline_skips WHERE ref = 'older-than-retention'`;
+      const initialPass = Context.get(
+        yield* Layer.build(OfflineCatchUp.layer),
+        OfflineCatchUp.InitialPass,
       );
+      assert.isDefined(initialPass);
+      if (initialPass === undefined) return;
+      yield* initialPass.started;
+      const heartbeat = sql<{
+        at: number;
+      }>`SELECT last_alive_at AS at FROM avalon_org_state WHERE org_id = ${orgId}`;
+      assert.deepStrictEqual(yield* heartbeat, [{ at: DAY_START }]);
+      assert.strictEqual((yield* initialPass.lastAlive)?.get(orgId), DAY_START - 4 * HOUR);
+      assert.deepInclude(yield* statusFor("last_restart"), {
+        state: "ok",
+        since: DateTime.formatIso(DateTime.makeUnsafe(DAY_START)),
+      });
+      assert.deepStrictEqual(yield* oldSkip, [{ ref: "older-than-retention" }]);
+      // Recorded by a first pass: the line is read only after a pass begun once they all ended.
+      yield* recordSkips(orgId, "message", [
+        { ref: "older", reason: "older_than_a_day", at: DAY_START - HOUR },
+      ]);
 
-      yield* TestClock.adjust("2 minutes");
-      const hub = yield* Hub.AvalonChatHub;
-      const events = yield* Stream.toQueue(yield* hub.subscribeAll, { capacity: "unbounded" });
-      const pass = yield* buildPass;
-      assert.strictEqual((yield* pass.lastAlive)?.get(orgId), DAY_START - 4 * HOUR);
-      yield* pass.sourcesRegistered(false);
-      yield* pass.chatDone([]);
-      yield* Queue.take(events);
-      assert.deepStrictEqual(yield* notices, [
-        "Avalon Flow was offline from 6:00 am to 10:00 am. 1 scheduled run was skipped. Open the affected chat or scheduled task to try the work again.",
+      const scheduler = yield* Layer.build(Scheduler.layer);
+      yield* initialPass.observe(Context.get(scheduler, Scheduler.Scheduler)).register(
+        "avalon-arrivals",
+        sql`INSERT INTO avalon_events (org_id, event_id, agent_id, tag, priority, json, received_at, queued_at)
+        VALUES (${orgId}, 'on-start', 'chief', 'chat.message', 'P2', '{"messageId":"on-start"}',
+          ${DAY_START - HOUR}, ${DAY_START})`.pipe(Effect.asVoid),
+      );
+      yield* initialPass.sourcesRegistered(true);
+      assert.lengthOf(yield* allTold, 0);
+      yield* initialPass.chatDone([]);
+      // Two ticks of the five-second scheduler: the second begins after every first pass ended.
+      yield* TestClock.adjust("10 seconds");
+      yield* nextTold;
+      assert.deepStrictEqual(yield* heartbeat, [{ at: DAY_START }]);
+      assert.deepStrictEqual(yield* oldSkip, []);
+      assert.deepStrictEqual(yield* allTold, [
+        "rhea: Avalon Flow was offline · From 6:00 am to 10:00 am. Caught up 1 message; 1 older message was skipped.",
       ]);
     }).pipe(Effect.scoped, Effect.provide(services.pipe(withFixtureClock(DAY_START - 4 * HOUR)))),
+  ),
+);
+
+it.effect(
+  "reports genuine downtime after a failed chat scan without including the intervening uptime",
+  () =>
+    withNextTold((nextTold) =>
+      Effect.gen(function* () {
+        yield* seed;
+        yield* OfflineCatchUp.markStarted();
+        yield* TestClock.setTime(DAY_START);
+        const sql = yield* SqlClient.SqlClient;
+        yield* recordSkips(orgId, "scheduled", [
+          { ref: "during-downtime", reason: "time_passed", at: DAY_START - HOUR },
+        ]);
+        const buildPass = Effect.gen(function* () {
+          const context = yield* Layer.build(OfflineCatchUp.layer);
+          const pass = Context.get(context, OfflineCatchUp.InitialPass);
+          if (pass === undefined) return yield* Effect.die("Initial pass unavailable");
+          return pass;
+        });
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const pass = yield* buildPass;
+            yield* pass.started;
+            yield* pass.chatDone(null);
+            yield* TestClock.adjust(5 * HOUR);
+            assert.deepStrictEqual(yield* sql`SELECT last_alive_at FROM avalon_org_state`, [
+              { last_alive_at: DAY_START + 5 * HOUR },
+            ]);
+            assert.deepStrictEqual(yield* allTold, []);
+          }),
+        );
+
+        yield* TestClock.adjust("2 minutes");
+        const pass = yield* buildPass;
+        assert.strictEqual((yield* pass.lastAlive)?.get(orgId), DAY_START - 4 * HOUR);
+        yield* pass.sourcesRegistered(false);
+        yield* pass.chatDone([]);
+        yield* nextTold;
+        assert.deepStrictEqual(yield* allTold, [
+          "rhea: Avalon Flow was offline · From 6:00 am to 10:00 am. 1 scheduled run was skipped.",
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(services.pipe(withFixtureClock(DAY_START - 4 * HOUR)))),
+    ),
 );
 
 const stoppedMailbox = {

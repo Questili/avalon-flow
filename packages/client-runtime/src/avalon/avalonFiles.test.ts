@@ -14,7 +14,6 @@ import {
   AVALON_FILES_MAX_BYTES,
   avalonFileActionLabel,
   avalonFileAuthor,
-  avalonFileViewerSearch,
   avalonFileViewerTarget,
   avalonFileVersions,
   avalonFileActions,
@@ -72,12 +71,6 @@ describe("avalonFileViewerTarget", () => {
     });
     expect(avalonFileViewerTarget({ doc: "not a key" })).toBeNull();
     expect(avalonFileViewerTarget({})).toBeNull();
-    expect(
-      avalonFileViewerSearch({ _tag: "doc", key: "D-4" as never, section: "pricing" }),
-    ).toEqual({
-      doc: "D-4",
-      section: "pricing",
-    });
   });
 });
 
@@ -171,12 +164,12 @@ describe("avalonFileVersions", () => {
 });
 
 describe("avalonFileRow", () => {
-  it("marks a doc saved after an outside read as from outside, as main's Docs list did", () => {
+  it("marks a file from outside, and not a doc an agent wrote after reading one", () => {
     expect(avalonFileRow(item({}), names, now).untrusted).toBe(false);
     expect(
       avalonFileRow(item({ afterReading: "mail from Lena Rao: Launch terms" }), names, now)
         .untrusted,
-    ).toBe(true);
+    ).toBe(false);
     expect(avalonFileRow(item({ untrusted: true }), names, now).untrusted).toBe(true);
   });
   it("says what a row is, who changed it and when, in a person's words", () => {

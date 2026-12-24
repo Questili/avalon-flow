@@ -5,7 +5,6 @@ import { AuthSessionId, AvalonPersonId, type AvalonTasksKey } from "@t3tools/con
 
 import { formatAvalonTime } from "./avalonScreenState.ts";
 import {
-  AVALON_TASKS_KEYS_COPY,
   AVALON_TASKS_KEY_STAND_IN,
   avalonTasksKeyGuide,
   avalonTasksKeyLabelCheck,
@@ -80,14 +79,12 @@ describe("avalonTasksKeyLabelCheck", () => {
 });
 
 describe("avalonTasksKeyRemoveCopy", () => {
-  it("uses Coding agent keys as the unified label and says what stops working", () => {
-    expect(AVALON_TASKS_KEYS_COPY.title).toBe("Coding agent keys");
-    expect(AVALON_TASKS_KEYS_COPY.foldedTitle).toBe("Coding agent keys");
+  it("says what stops working", () => {
     expect(avalonTasksKeyRemoveCopy("Work laptop", null).detail).toBe(
-      "The connected AI app using this coding agent key stops reaching your tasks on its next call. A removed key can't be brought back; make a new one to connect again.",
+      "The connected AI app using this coding agent key stops reaching your Spaces and chats on its next call. A removed key can't be brought back; make a new one to connect again.",
     );
     expect(avalonTasksKeyRemoveCopy("Work laptop", "Dev").detail).toBe(
-      "The connected AI app using this coding agent key stops reaching Dev's tasks on its next call. A removed key can't be brought back; Dev can make a new one to connect again.",
+      "The connected AI app using this coding agent key stops reaching Dev's Spaces and chats on its next call. A removed key can't be brought back; Dev can make a new one to connect again.",
     );
   });
 });
@@ -99,8 +96,8 @@ describe("avalonTasksKeyMade", () => {
     expect(panel.addressNote).toBeNull();
     expect(panel.lines).toEqual([
       "Copy it now. Avalon Flow won't show this key again. If you lose it, remove it and make another.",
-      "Your connected AI app can work on tasks as you do in Work, including your tasks on private projects. It can also read the projects, clients and docs you can see in Avalon Flow, money if you have Money, and, for owners, team memory.",
-      "A task shows its project's key even if you can't open that project. Other entries marked private, or under a private client or project, stay out of every key.",
+      "Your connected AI app acts as you across the Spaces you can open, your chats, and your agents. Owners can also draft and check Spaces.",
+      "Records and fields hidden from you stay hidden everywhere, including counts and search. Publishing Spaces, role changes, and secret approvals always stay in Avalon Flow.",
       `Expires ${formatAvalonTime(new Date(key().expiresAt), new Date(key().createdAt))}, in 30 days. Make a new key then to keep going.`,
     ]);
     expect(panel.setups.map((setup) => [setup.agent, setup.text])).toEqual([

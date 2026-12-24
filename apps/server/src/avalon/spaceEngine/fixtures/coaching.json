@@ -1,0 +1,1062 @@
+{
+  "space": "coaching",
+  "name": "Coaching",
+  "kinds": {
+    "people": {
+      "title": "name",
+      "fields": {
+        "name": {
+          "type": "text",
+          "need": true
+        },
+        "email": {
+          "type": "text",
+          "need": true
+        },
+        "coach": {
+          "type": "person",
+          "need": true
+        }
+      },
+      "unique": ["email"]
+    },
+    "programmes": {
+      "title": "person",
+      "currency": "own",
+      "fields": {
+        "person": {
+          "type": "link",
+          "to": "people",
+          "need": true
+        },
+        "coach": {
+          "type": "person",
+          "need": true
+        },
+        "bought": {
+          "type": "number",
+          "unit": "sessions",
+          "need": true
+        },
+        "fee": {
+          "type": "money",
+          "need": true
+        },
+        "starts": {
+          "type": "date",
+          "start": "today"
+        }
+      },
+      "stages": {
+        "active": {},
+        "paused": {},
+        "ended": {
+          "locks": true
+        }
+      },
+      "moves": {
+        "pause": {
+          "from": ["active"],
+          "to": "paused"
+        },
+        "resume": {
+          "from": ["paused"],
+          "to": "active"
+        },
+        "end": {
+          "from": ["active", "paused"],
+          "to": "ended",
+          "tap": true
+        }
+      },
+      "values": {
+        "held": "count(meetings where stage = 'held')",
+        "planned": "count(meetings where stage = 'planned')",
+        "left": "bought - held - planned",
+        "paid": "sum(fees.amount where how != 'refund') - sum(fees.amount where how = 'refund')",
+        "owed": "if(stage = 'ended', 0, fee - paid)",
+        "note_count": "count(meetings where not blank(private_note))"
+      },
+      "rules": {
+        "enough": {
+          "say": "No sessions are left.",
+          "is": "left >= 0"
+        },
+        "paid_fits": {
+          "say": "Payments can't go below nothing or above the fee.",
+          "is": "paid >= 0 and paid <= fee"
+        },
+        "nothing_planned": {
+          "say": "Hold or cancel what is planned first.",
+          "is": "stage != 'ended' or planned = 0"
+        }
+      },
+      "done": "stage = 'ended'",
+      "waits": {
+        "on": "coach",
+        "by": "starts"
+      }
+    },
+    "meetings": {
+      "title": "at",
+      "fields": {
+        "programme": {
+          "type": "link",
+          "to": "programmes",
+          "need": true
+        },
+        "coach": {
+          "type": "person",
+          "need": true
+        },
+        "at": {
+          "type": "date",
+          "time": true,
+          "need": true,
+          "lasts": "minutes"
+        },
+        "minutes": {
+          "type": "number",
+          "unit": "min",
+          "need": true,
+          "start": "60"
+        },
+        "private_note": {
+          "type": "text",
+          "long": true
+        }
+      },
+      "stages": {
+        "planned": {},
+        "held": {},
+        "cancelled": {
+          "locks": true
+        }
+      },
+      "moves": {
+        "hold": {
+          "from": ["planned"],
+          "to": "held"
+        },
+        "cancel": {
+          "from": ["planned"],
+          "to": "cancelled"
+        },
+        "undo": {
+          "from": ["held"],
+          "to": "planned",
+          "tap": true
+        }
+      },
+      "unique": {
+        "fields": ["coach", "at"],
+        "where": "stage = 'planned'",
+        "say": "That coach is busy then."
+      },
+      "rules": {
+        "running": {
+          "say": "This programme isn't running.",
+          "is": "stage != 'planned' or programme.stage = 'active' or programme.stage = 'paused'"
+        }
+      },
+      "done": "stage in ('held', 'cancelled')",
+      "waits": {
+        "on": "coach",
+        "by": "at"
+      }
+    },
+    "fees": {
+      "posted": true,
+      "title": "paid_on",
+      "currency": "programme",
+      "fields": {
+        "programme": {
+          "type": "link",
+          "to": "programmes",
+          "need": true
+        },
+        "how": {
+          "type": "choice",
+          "of": ["bank", "card", "refund"],
+          "need": true
+        },
+        "amount": {
+          "type": "money",
+          "need": true
+        },
+        "paid_on": {
+          "type": "date",
+          "need": true,
+          "start": "today"
+        }
+      },
+      "same": ["programme", "how", "amount", "paid_on"]
+    }
+  },
+  "figures": {
+    "income": "sum(fees.amount on paid_on where how != 'refund') - sum(fees.amount on paid_on where how = 'refund')",
+    "sessions_held": "count(meetings on at where stage = 'held')",
+    "owed": "sum(programmes.owed)"
+  },
+  "roles": {
+    "coach": {
+      "people": {
+        "see": "coach = me",
+        "do": ["add", "edit"]
+      },
+      "programmes": {
+        "see": "coach = me",
+        "show": ["person", "coach", "bought", "starts", "held", "planned", "left", "stage"],
+        "do": ["pause", "resume"]
+      },
+      "meetings": {
+        "see": "coach = me",
+        "do": ["add", "edit", "hold", "cancel"]
+      }
+    },
+    "assistant": {
+      "people": {
+        "see": "all",
+        "do": ["add", "edit"]
+      },
+      "programmes": {
+        "see": "all",
+        "show": ["person", "coach", "bought", "fee", "starts", "stage"],
+        "do": ["add"]
+      },
+      "meetings": {
+        "see": "all",
+        "show": ["programme", "coach", "at", "minutes", "stage"],
+        "do": ["add", "cancel"]
+      }
+    }
+  },
+  "screens": {
+    "home": {
+      "now": {
+        "figures": ["sessions_held in this_month", "income in this_month", "owed"]
+      },
+      "week": {
+        "list": "meetings",
+        "where": "stage = 'planned'",
+        "show": ["at", "programme", "coach"],
+        "sort": "at"
+      },
+      "running": {
+        "list": "programmes",
+        "where": "stage != 'ended'",
+        "show": ["person", "left", "owed"],
+        "total": "owed"
+      }
+    }
+  },
+  "examples": [
+    {
+      "say": "Two sessions are bought, one is held, a third can't be booked, and money given back shows.",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "people",
+          "as": "mia",
+          "with": {
+            "name": "Mia",
+            "email": "mia@x.org",
+            "coach": "lee"
+          }
+        },
+        {
+          "add": "programmes",
+          "as": "pr",
+          "with": {
+            "person": "mia",
+            "coach": "lee",
+            "bought": 2,
+            "fee": 9000
+          }
+        },
+        {
+          "add": "meetings",
+          "as": "m1",
+          "with": {
+            "programme": "pr",
+            "coach": "lee",
+            "at": "2026-12-23T10:00"
+          }
+        },
+        {
+          "refuse": {
+            "add": "meetings",
+            "with": {
+              "programme": "pr",
+              "coach": "lee",
+              "at": "2026-12-23T10:30"
+            }
+          },
+          "because": "apart"
+        },
+        {
+          "add": "meetings",
+          "as": "m2",
+          "with": {
+            "programme": "pr",
+            "coach": "lee",
+            "at": "2026-12-23T11:00"
+          }
+        },
+        {
+          "refuse": {
+            "add": "meetings",
+            "with": {
+              "programme": "pr",
+              "coach": "lee",
+              "at": "2026-12-24T11:00"
+            }
+          },
+          "because": "enough"
+        },
+        {
+          "move": "m1",
+          "by": "hold"
+        },
+        {
+          "add": "fees",
+          "with": {
+            "programme": "pr",
+            "how": "bank",
+            "amount": 9000
+          }
+        },
+        {
+          "expect": {
+            "pr.left": 0,
+            "pr.held": 1,
+            "pr.owed": 0,
+            "income": 9000,
+            "sessions_held": 1
+          }
+        },
+        {
+          "refuse": {
+            "move": "pr",
+            "by": "end"
+          },
+          "because": "nothing_planned"
+        },
+        {
+          "move": "m2",
+          "by": "cancel"
+        },
+        {
+          "add": "fees",
+          "with": {
+            "programme": "pr",
+            "how": "refund",
+            "amount": 4000
+          }
+        },
+        {
+          "move": "pr",
+          "by": "end"
+        },
+        {
+          "expect": {
+            "income": 5000,
+            "pr.done": true
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.sessions_held",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "people",
+          "as": "people_1",
+          "with": {
+            "name": "people name 1",
+            "email": "people email 1",
+            "coach": "ana"
+          }
+        },
+        {
+          "add": "programmes",
+          "as": "programmes_1",
+          "with": {
+            "person": "people_1",
+            "coach": "ana",
+            "bought": 1,
+            "fee": 100
+          }
+        },
+        {
+          "add": "meetings",
+          "as": "meetings_1",
+          "with": {
+            "programme": "programmes_1",
+            "coach": "ana",
+            "at": "2026-12-22T10:00",
+            "private_note": "meetings private_note 1"
+          }
+        },
+        {
+          "move": "meetings_1",
+          "by": "cancel",
+          "with": {}
+        },
+        {
+          "expect": {
+            "sessions_held": 0,
+            "owed": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.programmes.values.held",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "people",
+          "as": "people_1",
+          "with": {
+            "name": "people name 1",
+            "email": "people email 1",
+            "coach": "ana"
+          }
+        },
+        {
+          "add": "programmes",
+          "as": "programmes_1",
+          "with": {
+            "person": "people_1",
+            "coach": "ana",
+            "bought": 1,
+            "fee": 100
+          }
+        },
+        {
+          "add": "meetings",
+          "as": "meetings_1",
+          "with": {
+            "programme": "programmes_1",
+            "coach": "ana",
+            "at": "2026-12-22T10:00",
+            "private_note": "meetings private_note 1"
+          }
+        },
+        {
+          "move": "meetings_1",
+          "by": "cancel",
+          "with": {}
+        },
+        {
+          "expect": {
+            "programmes_1.held": 0,
+            "programmes_1.done": false,
+            "programmes_1.planned": 0,
+            "programmes_1.left": 1,
+            "programmes_1.paid": 0,
+            "programmes_1.owed": 100,
+            "programmes_1.note_count": 1,
+            "owed": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.programmes.values.paid",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "people",
+          "as": "people_1",
+          "with": {
+            "name": "people name 1",
+            "email": "people email 1",
+            "coach": "ana"
+          }
+        },
+        {
+          "add": "programmes",
+          "as": "programmes_1",
+          "with": {
+            "person": "people_1",
+            "coach": "ana",
+            "bought": 1,
+            "fee": 100
+          }
+        },
+        {
+          "add": "fees",
+          "as": "fees_1",
+          "with": {
+            "programme": "programmes_1",
+            "how": "card",
+            "amount": 100
+          }
+        },
+        {
+          "expect": {
+            "programmes_1.paid": 100,
+            "programmes_1.done": false,
+            "programmes_1.held": 0,
+            "programmes_1.planned": 0,
+            "programmes_1.left": 1,
+            "programmes_1.owed": 0,
+            "programmes_1.note_count": 0,
+            "income": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.programmes.values.owed",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "people",
+          "as": "people_1",
+          "with": {
+            "name": "people name 1",
+            "email": "people email 1",
+            "coach": "ana"
+          }
+        },
+        {
+          "add": "programmes",
+          "as": "programmes_1",
+          "with": {
+            "person": "people_1",
+            "coach": "ana",
+            "bought": 1,
+            "fee": 100
+          }
+        },
+        {
+          "move": "programmes_1",
+          "by": "end",
+          "with": {}
+        },
+        {
+          "expect": {
+            "programmes_1.owed": 0,
+            "programmes_1.done": true,
+            "programmes_1.held": 0,
+            "programmes_1.planned": 0,
+            "programmes_1.left": 1,
+            "programmes_1.paid": 0,
+            "programmes_1.note_count": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.programmes.values.owed",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "people",
+          "as": "people_1",
+          "with": {
+            "name": "people name 1",
+            "email": "people email 1",
+            "coach": "ana"
+          }
+        },
+        {
+          "add": "programmes",
+          "as": "programmes_1",
+          "with": {
+            "person": "people_1",
+            "coach": "ana",
+            "bought": 1,
+            "fee": 100
+          }
+        },
+        {
+          "move": "programmes_1",
+          "by": "pause",
+          "with": {}
+        },
+        {
+          "expect": {
+            "programmes_1.owed": 100,
+            "programmes_1.done": false,
+            "programmes_1.held": 0,
+            "programmes_1.planned": 0,
+            "programmes_1.left": 1,
+            "programmes_1.paid": 0,
+            "programmes_1.note_count": 0,
+            "owed": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.programmes.rules.paid_fits",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "people",
+          "as": "people_1",
+          "with": {
+            "name": "people name 1",
+            "email": "people email 1",
+            "coach": "ana"
+          }
+        },
+        {
+          "add": "programmes",
+          "as": "programmes_1",
+          "with": {
+            "person": "people_1",
+            "coach": "ana",
+            "bought": 1,
+            "fee": 100
+          }
+        },
+        {
+          "refuse": {
+            "add": "fees",
+            "with": {
+              "programme": "programmes_1",
+              "how": "bank",
+              "amount": 100.01
+            }
+          },
+          "because": "paid_fits"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.programmes.rules.paid_fits",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "people",
+          "as": "people_1",
+          "with": {
+            "name": "people name 1",
+            "email": "people email 1",
+            "coach": "ana"
+          }
+        },
+        {
+          "add": "programmes",
+          "as": "programmes_1",
+          "with": {
+            "person": "people_1",
+            "coach": "ana",
+            "bought": 1,
+            "fee": 100
+          }
+        },
+        {
+          "refuse": {
+            "add": "fees",
+            "with": {
+              "programme": "programmes_1",
+              "how": "refund",
+              "amount": 100
+            }
+          },
+          "because": "paid_fits"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.programmes.rules.nothing_planned",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "people",
+          "as": "people_1",
+          "with": {
+            "name": "people name 1",
+            "email": "people email 1",
+            "coach": "ana"
+          }
+        },
+        {
+          "add": "programmes",
+          "as": "programmes_1",
+          "with": {
+            "person": "people_1",
+            "coach": "ana",
+            "bought": 1,
+            "fee": 100
+          }
+        },
+        {
+          "move": "programmes_1",
+          "by": "pause",
+          "with": {}
+        },
+        {
+          "add": "meetings",
+          "as": "meetings_1",
+          "with": {
+            "programme": "programmes_1",
+            "coach": "ana",
+            "at": "2026-12-22T10:00",
+            "private_note": "meetings private_note 1"
+          }
+        },
+        {
+          "expect": {
+            "owed": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.meetings.rules.running",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "people",
+          "as": "people_1",
+          "with": {
+            "name": "people name 1",
+            "email": "people email 1",
+            "coach": "ana"
+          }
+        },
+        {
+          "add": "programmes",
+          "as": "programmes_1",
+          "with": {
+            "person": "people_1",
+            "coach": "ana",
+            "bought": 1,
+            "fee": 100
+          }
+        },
+        {
+          "move": "programmes_1",
+          "by": "end",
+          "with": {}
+        },
+        {
+          "refuse": {
+            "add": "meetings",
+            "with": {
+              "programme": "programmes_1",
+              "coach": "ana",
+              "at": "2026-12-22T10:00",
+              "private_note": "meetings private_note 1"
+            }
+          },
+          "because": "running"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.meetings.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "people",
+          "as": "people_1",
+          "with": {
+            "name": "people name 1",
+            "email": "people email 1",
+            "coach": "ana"
+          }
+        },
+        {
+          "add": "programmes",
+          "as": "programmes_1",
+          "with": {
+            "person": "people_1",
+            "coach": "ana",
+            "bought": 1,
+            "fee": 100
+          }
+        },
+        {
+          "add": "meetings",
+          "as": "meetings_1",
+          "with": {
+            "programme": "programmes_1",
+            "coach": "ana",
+            "at": "2026-12-22T10:00",
+            "private_note": "meetings private_note 1"
+          }
+        },
+        {
+          "expect": {
+            "meetings_1.done": false,
+            "owed": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.meetings.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "people",
+          "as": "people_1",
+          "with": {
+            "name": "people name 1",
+            "email": "people email 1",
+            "coach": "ana"
+          }
+        },
+        {
+          "add": "programmes",
+          "as": "programmes_1",
+          "with": {
+            "person": "people_1",
+            "coach": "ana",
+            "bought": 1,
+            "fee": 100
+          }
+        },
+        {
+          "add": "meetings",
+          "as": "meetings_1",
+          "with": {
+            "programme": "programmes_1",
+            "coach": "ana",
+            "at": "2026-12-22T10:00",
+            "private_note": "meetings private_note 1"
+          }
+        },
+        {
+          "move": "meetings_1",
+          "by": "hold",
+          "with": {}
+        },
+        {
+          "expect": {
+            "meetings_1.done": true,
+            "sessions_held": 1,
+            "owed": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.meetings.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "people",
+          "as": "people_1",
+          "with": {
+            "name": "people name 1",
+            "email": "people email 1",
+            "coach": "ana"
+          }
+        },
+        {
+          "add": "programmes",
+          "as": "programmes_1",
+          "with": {
+            "person": "people_1",
+            "coach": "ana",
+            "bought": 1,
+            "fee": 100
+          }
+        },
+        {
+          "add": "meetings",
+          "as": "meetings_1",
+          "with": {
+            "programme": "programmes_1",
+            "coach": "ana",
+            "at": "2026-12-22T10:00",
+            "private_note": "meetings private_note 1"
+          }
+        },
+        {
+          "move": "meetings_1",
+          "by": "cancel",
+          "with": {}
+        },
+        {
+          "expect": {
+            "meetings_1.done": true,
+            "owed": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.meetings.apart",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "people",
+          "as": "people_1",
+          "with": {
+            "name": "people name 1",
+            "email": "people email 1",
+            "coach": "ana"
+          }
+        },
+        {
+          "add": "programmes",
+          "as": "programmes_1",
+          "with": {
+            "person": "people_1",
+            "coach": "ana",
+            "bought": 1,
+            "fee": 100
+          }
+        },
+        {
+          "add": "meetings",
+          "as": "meetings_1",
+          "with": {
+            "programme": "programmes_1",
+            "coach": "ana",
+            "at": "2026-12-22T10:00",
+            "private_note": "meetings private_note 1"
+          }
+        },
+        {
+          "edit": "programmes_1",
+          "with": {
+            "bought": 2
+          }
+        },
+        {
+          "add": "meetings",
+          "as": "meetings_2",
+          "with": {
+            "programme": "programmes_1",
+            "coach": "ana",
+            "at": "2027-01-01T10:00",
+            "private_note": "meetings private_note 2"
+          }
+        },
+        {
+          "move": "meetings_1",
+          "by": "hold",
+          "with": {}
+        },
+        {
+          "edit": "meetings_2",
+          "with": {
+            "at": "2026-12-22T10:00"
+          }
+        },
+        {
+          "expect": {
+            "sessions_held": 1,
+            "owed": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.meetings.apart",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "people",
+          "as": "people_1",
+          "with": {
+            "name": "people name 1",
+            "email": "people email 1",
+            "coach": "ana"
+          }
+        },
+        {
+          "add": "programmes",
+          "as": "programmes_1",
+          "with": {
+            "person": "people_1",
+            "coach": "ana",
+            "bought": 1,
+            "fee": 100
+          }
+        },
+        {
+          "add": "meetings",
+          "as": "meetings_1",
+          "with": {
+            "programme": "programmes_1",
+            "coach": "ana",
+            "at": "2026-12-22T10:00",
+            "private_note": "meetings private_note 1"
+          }
+        },
+        {
+          "move": "meetings_1",
+          "by": "cancel",
+          "with": {}
+        },
+        {
+          "add": "meetings",
+          "as": "meetings_2",
+          "with": {
+            "programme": "programmes_1",
+            "coach": "ana",
+            "at": "2026-12-22T10:00",
+            "private_note": null
+          }
+        },
+        {
+          "expect": {
+            "owed": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Only meetings with a private note are counted as notes.",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "people",
+          "as": "lena",
+          "with": {
+            "name": "Lena",
+            "email": "lena@example.com",
+            "coach": "ana"
+          }
+        },
+        {
+          "add": "programmes",
+          "as": "p",
+          "with": {
+            "person": "lena",
+            "coach": "ana",
+            "bought": 5,
+            "fee": 100
+          }
+        },
+        {
+          "add": "meetings",
+          "with": {
+            "programme": "p",
+            "coach": "ana",
+            "at": "2026-12-23T10:00"
+          }
+        },
+        {
+          "add": "meetings",
+          "with": {
+            "programme": "p",
+            "coach": "ana",
+            "at": "2026-12-24T10:00",
+            "private_note": "Tired"
+          }
+        },
+        {
+          "expect": {
+            "p.note_count": 1,
+            "p.planned": 2,
+            "p.left": 3
+          }
+        }
+      ]
+    }
+  ]
+}

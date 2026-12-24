@@ -18,6 +18,7 @@ type NoticeQueue = Queue.Queue<AvalonDesktopNotice>;
 type Recipient = {
   readonly personId: AvalonPersonId;
   readonly delivery: "ring" | "quiet" | "badge";
+  readonly title: string;
   readonly subject?: AvalonPushSubject | undefined;
   readonly landing?: AvalonPushLanding | undefined;
 };
@@ -34,7 +35,7 @@ export class AvalonDesktopNotices extends Context.Service<
     readonly listening: (orgId: AvalonOrgId, personId: AvalonPersonId) => Effect.Effect<boolean>;
     readonly offer: (
       orgId: AvalonOrgId,
-      push: Omit<AvalonDesktopNotice, "ring"> & { readonly exceptSession?: string },
+      push: Omit<AvalonDesktopNotice, "ring" | "title"> & { readonly exceptSession?: string },
       recipients: ReadonlyArray<Recipient>,
     ) => Effect.Effect<void>;
   }
@@ -80,11 +81,11 @@ export const layer = Layer.sync(AvalonDesktopNotices, () => {
         const people = orgs.get(orgId);
         if (people === undefined) return;
         let body: string | undefined;
-        for (const { personId, delivery, subject, landing } of recipients) {
+        for (const { personId, delivery, title, subject, landing } of recipients) {
           const sessions = people.get(personId);
           if (sessions === undefined || delivery === "badge") continue;
           const notice = {
-            title: push.title,
+            title,
             body: (body ??= avalonPushFit(push.body, 4096)),
             ring: delivery === "ring",
             data: {

@@ -3,6 +3,7 @@ import type { AvalonPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { addRecord } from "../access/studio.testkit.ts";
 import { people } from "./docSeed.testkit.ts";
 import { flowTest, seedFlow } from "./docFlows.testkit.ts";
 import * as DocItems from "./docItems.ts";
@@ -29,22 +30,17 @@ describe("the one rule for files", () => {
       const sql = yield* SqlClient.SqlClient;
       yield* files.syncDocs(orgId);
       // Every kind of gate: a task's folder, a labelled task, a label, Money, Trash.
-      yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at, state,
-          sensitive, marked_by_person_id, team_shared)
-        VALUES (${orgId}, 't-own', 'work', 'T-8', 'Own task', 'person', ${people.member}, 'person',
-            ${people.member}, 'test:t8', 1, 1, 'doing', 0, NULL, 0),
-          (${orgId}, 't-marked', 'work', 'T-7', 'Marked task', 'person', ${people.lead}, 'person',
-            ${people.lead}, 'test:t7', 1, 1, 'doing', 1, ${people.lead}, 0)`;
-      yield* files.folderFor(orgId, "task:t-own");
-      yield* files.folderFor(orgId, "task:t-marked");
-      yield* files.folderFor(orgId, "project:p2");
+      const own = yield* addRecord(orgId, "tasks", { title: "Own task", holder: people.member });
+      const kept = yield* addRecord(orgId, "tasks", { title: "Marked task", kept: "yes" });
+      yield* files.folderFor(orgId, `task:${own}`);
+      yield* files.folderFor(orgId, `task:${kept}`);
+      yield* files.folderFor(orgId, "project:projects:2");
       const [d1] = yield* sql<{ fileId: string }>`SELECT f.file_id AS "fileId" FROM avalon_files f
-        JOIN avalon_records r ON r.org_id = f.org_id AND r.record_id = f.record_id
+        JOIN avalon_docs r ON r.org_id = f.org_id AND r.record_id = f.record_id
         WHERE f.org_id = ${orgId} AND r.key = 'D-1'`;
       yield* files.label(orgId, tap(rhea), d1!.fileId, "owners");
       const [d4] = yield* sql<{ fileId: string }>`SELECT f.file_id AS "fileId" FROM avalon_files f
-        JOIN avalon_records r ON r.org_id = f.org_id AND r.record_id = f.record_id
+        JOIN avalon_docs r ON r.org_id = f.org_id AND r.record_id = f.record_id
         WHERE f.org_id = ${orgId} AND r.key = 'D-4'`;
       yield* DocItems.trash(orgId, tap(rhea), [d4!.fileId]);
 

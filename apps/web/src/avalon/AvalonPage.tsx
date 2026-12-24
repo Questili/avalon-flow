@@ -1,46 +1,48 @@
 import { useAtomValue } from "@effect/atom-react";
-import { Outlet, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
-import { useGT, useMessages } from "gt-react";
 import { AVALON_HOST_STATUS_COPY } from "@t3tools/client-runtime/avalon/avalonHostStatus";
 import { useAvalonComputerAttention } from "@t3tools/client-runtime/avalon/react/useAvalonComputerAttention";
-import { AvalonComputerAttention, AvalonSettingsIcon } from "./AvalonSettingsIcon";
-import { avalonClient } from "./avalonClient";
+import { Navigate, Outlet, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
+import { useMessages } from "gt-react";
 
 import { Button } from "../components/ui/button";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
-import { SidebarInset } from "../components/ui/sidebar";
+import { SidebarInset, useSidebar } from "../components/ui/sidebar";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { AvalonChatList } from "./AvalonChatList";
+import { avalonClient } from "./avalonClient";
 import { AvalonDesktopAlerts } from "./AvalonDesktopAlerts";
 import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
-import { AvalonPhoneBar } from "./AvalonPhoneBar";
-import { AVALON_MAIN_ID } from "./AvalonSidebar";
-import { AvalonChatList } from "./AvalonChatList";
-import { useAvalonSignedOutHost } from "./avalonSignedOutHostState";
-import { AvalonNewLeadButton, avalonNewLeadTarget } from "./AvalonNewLeadButton";
-import { avalonLazy, AvalonLazy } from "./AvalonLazy";
-import { AvalonLoadingLine } from "./AvalonPageLine";
-import { startAvalonOutbox } from "./avalonOutbox";
-import { AvalonPicturesHost } from "./avalonPictures";
 import { AvalonFilePreviewHost } from "./AvalonFilePreview";
-import { avalonPeoplePickAtom } from "./avalonPeoplePickerState";
-import { AvalonProfileSheetGate } from "./AvalonProfileSheetGate";
+import { AvalonFirstAgentLine, useAvalonFirstAgent } from "./AvalonFirstAgent";
+import { AvalonFirstSpaceCard } from "./AvalonFirstSpaceCard";
+import { avalonGroupFormAtom } from "./avalonGroupForm";
+import { AvalonLazy, avalonLazy } from "./AvalonLazy";
+import { avalonLeadFormAtom } from "./avalonLeadForm";
+import { AvalonNewLeadButton, avalonNewLeadTarget } from "./AvalonNewLeadButton";
 import { AvalonAlertNotice, AvalonMessageAlerts } from "./AvalonNotifications";
 import { AvalonOnboardingCard } from "./AvalonOnboardingCard";
-import { AvalonTodayDueSection, useAvalonTodayDue } from "./AvalonToday";
-import { AvalonUpdatedLine } from "./AvalonUpdatedLine";
-import { AvalonWaitingBody } from "./AvalonWaitingPage";
-import { avalonGroupFormAtom } from "./avalonGroupForm";
-import { avalonLeadFormAtom } from "./avalonLeadForm";
+import { AvalonOwnerNameGate } from "./AvalonOwnerNameGate";
+import { startAvalonOutbox } from "./avalonOutbox";
+import { AvalonLoadingLine } from "./AvalonPageLine";
+import { avalonPeoplePickAtom } from "./avalonPeoplePickerState";
+import { AvalonPicturesHost } from "./avalonPictures";
+import { AvalonProfileSheetGate } from "./AvalonProfileSheetGate";
 import { openAvalonSettings } from "./avalonSettingsAddress";
+import { AvalonComputerAttention, AvalonSettingsIcon } from "./AvalonSettingsIcon";
+import { AvalonShellPhoneBar } from "./AvalonShellPhoneBar";
+import { AVALON_MAIN_ID } from "./AvalonSidebar";
+import { AvalonUpdatedLine } from "./AvalonUpdatedLine";
+import { AvalonHomePage } from "./AvalonWaitingPage";
+import { avalonWaitingWatcher } from "./avalonWaitingWatcher";
+import { closeAvalonImportFile, avalonImportFileAtom } from "./engine/importFile";
+import { avalonEngineQuickAddAtom } from "./engine/engineSearchHooks";
 import {
   AVALON_SETTINGS_TITLE,
   AvalonSettingsModalHost,
 } from "./settings/AvalonSettingsModalFrame";
 import { useAvalonHost } from "./useAvalonHost";
 import type { AvalonWorkTarget } from "./useAvalonWork";
-import { avalonWaitingWatcher } from "./avalonWaitingWatcher";
 
 const AvalonAgentPageHost = avalonLazy(() =>
   import("./AvalonAgentPage").then((module) => ({ default: module.AvalonAgentPageHost })),
@@ -51,14 +53,16 @@ const AvalonLeadDialogHost = avalonLazy(() =>
 const AvalonGroupDialogHost = avalonLazy(() =>
   import("./AvalonGroupDialog").then((module) => ({ default: module.AvalonGroupDialogHost })),
 );
+const EngineQuickAddHost = avalonLazy(() =>
+  import("./engine/EngineQuickAddDialog").then((module) => ({
+    default: module.EngineQuickAddHost,
+  })),
+);
 const AvalonPeoplePickerLazy = avalonLazy(() =>
   import("./AvalonPeopleChat").then((module) => ({ default: module.AvalonPeoplePickerHost })),
 );
-const AvalonConnectServer = avalonLazy(() =>
-  import("./AvalonConnectServer").then((module) => ({ default: module.AvalonConnectServer })),
-);
-const AvalonSignedOutHost = avalonLazy(() =>
-  import("./AvalonConnectServer").then((module) => ({ default: module.AvalonSignedOutHost })),
+const EngineImportFileHost = avalonLazy(() =>
+  import("./engine/EngineImportFile").then((module) => ({ default: module.EngineImportFileHost })),
 );
 
 function AvalonPeoplePickerGate() {
@@ -74,6 +78,7 @@ function AvalonPeoplePickerGate() {
     </AvalonLazy>
   );
 }
+
 export function AvalonDialogsWhenOpen() {
   const opensAgent = useSearch({
     from: "/_chat/avalon",
@@ -82,6 +87,8 @@ export function AvalonDialogsWhenOpen() {
   const navigate = useNavigate();
   const lead = useAtomValue(avalonLeadFormAtom);
   const group = useAtomValue(avalonGroupFormAtom);
+  const engineQuickAdd = useAtomValue(avalonEngineQuickAddAtom);
+  const importing = useAtomValue(avalonImportFileAtom);
   return (
     <>
       <AvalonLazy
@@ -107,11 +114,20 @@ export function AvalonDialogsWhenOpen() {
       >
         {group === null ? null : <AvalonGroupDialogHost />}
       </AvalonLazy>
+      <AvalonLazy
+        line
+        fallback={<AvalonLoadingLine />}
+        onDismiss={() => appAtomRegistry.set(avalonEngineQuickAddAtom, null)}
+      >
+        {engineQuickAdd === null ? null : <EngineQuickAddHost />}
+      </AvalonLazy>
+      <AvalonLazy line fallback={<AvalonLoadingLine />} onDismiss={closeAvalonImportFile}>
+        {importing === null ? null : <EngineImportFileHost />}
+      </AvalonLazy>
     </>
   );
 }
 
-/** The gear on Chats on a narrow window, where there is no sidebar corner for it. */
 function AvalonSettingsButton() {
   const router = useRouter();
   const target = avalonNewLeadTarget(useAvalonHost());
@@ -132,7 +148,7 @@ function AvalonSettingsButton() {
   );
 }
 
-/** Avalon's page: the open chat. The chat list is the app sidebar (see `AvalonSidebar`). */
+/** Avalon's page: the open chat or Space. Navigation and chats live in `AvalonSidebar`. */
 export function AvalonPage() {
   startAvalonOutbox();
   avalonWaitingWatcher.start();
@@ -141,12 +157,13 @@ export function AvalonPage() {
       <span id={AVALON_MAIN_ID} tabIndex={-1} className="outline-none" />
       <AvalonUpdatedLine otherwise={<AvalonAlertNotice />} />
       <Outlet />
-      <AvalonPhoneBar />
+      <AvalonShellPhoneBar />
       <AvalonDialogsWhenOpen />
       <AvalonPicturesHost />
       <AvalonFilePreviewHost />
       <AvalonProfileSheetGate />
       <AvalonPeoplePickerGate />
+      <AvalonOwnerNameGate />
       <AvalonMessageAlerts />
       <AvalonDesktopAlerts />
       <AvalonSettingsModalHost />
@@ -154,81 +171,63 @@ export function AvalonPage() {
   );
 }
 
-const noChat = (
-  <Empty size="compact">
-    <EmptyHeader>
-      <EmptyTitle>No chat open</EmptyTitle>
-      <EmptyDescription>Pick a chat from the list to read and reply.</EmptyDescription>
-    </EmptyHeader>
-  </Empty>
+/** The gear, where there is no sidebar corner for it. */
+const narrowSettings = (
+  <span className="contents md:hidden">
+    <AvalonSettingsButton />
+  </span>
 );
 
-const wideOnlyNoChat = <div className="contents max-md:hidden">{noChat}</div>;
-
-function AvalonHomeLanding(props: AvalonWorkTarget) {
-  const gt = useGT();
-  const due = useAvalonTodayDue(props);
-  return (
-    <AvalonWaitingBody
-      {...props}
-      showHeading
-      hideEmptyOnNarrow
-      above={<AvalonOnboardingCard {...props} />}
-      emptyDescription={gt`Nothing waiting on you right now. Pick a chat or Space from the sidebar.`}
-      hasBelowItems={due.shows}
-      below={<AvalonTodayDueSection {...props} due={due} />}
-    />
+/** `/avalon`: Home, with a new company's first steps over what needs the person. */
+export function AvalonHome() {
+  const target = avalonNewLeadTarget(useAvalonHost());
+  return target === null ? (
+    <AvalonHomePage actions={narrowSettings} />
+  ) : (
+    <AvalonCompanyLanding environmentId={target.environmentId} orgId={target.orgId} />
   );
 }
 
-/**
- * Avalon with no chat open: Waiting on you directly, followed by Today's due tasks when present, or
- * a calm centered empty state when caught up. A narrow window has no sidebar beside the page, so
- * the chat list follows here; a wide one already shows the list in the sidebar.
- */
-export function AvalonNoChat() {
-  const host = useAvalonHost();
-  const target = avalonNewLeadTarget(host);
-  const signedOut = useAvalonSignedOutHost(host);
+function AvalonCompanyLanding(props: AvalonWorkTarget) {
+  const first = useAvalonFirstAgent(props);
+  if (first !== null)
+    return <AvalonFirstAgentLine environmentId={props.environmentId} first={first} />;
+  return (
+    // An unfinished set-up list and "All caught up" never stand together.
+    <div className="contents has-[[data-avalon-setup]]:[&_[data-avalon-caught-up]]:hidden">
+      <AvalonHomePage
+        actions={narrowSettings}
+        above={
+          <div className="flex flex-col gap-4 empty:hidden">
+            <AvalonOnboardingCard {...props} />
+            <AvalonFirstSpaceCard {...props} />
+          </div>
+        }
+      />
+    </div>
+  );
+}
+
+/** The chat list as a page, for a narrow window. A wide one has it in the sidebar. */
+export function AvalonChatsPage() {
+  const { isMobile } = useSidebar();
+  if (!isMobile) return <Navigate to="/avalon" replace />;
   return (
     <>
-      <WorkspacePageHeader
-        electron={hasDesktopWindowChrome}
-        // A wide window's landing sits on the space canvas under this bar.
-        className="md:border-b md:border-border/70"
-      >
-        <WorkspaceBreadcrumb ariaLabel="Avalon Flow" className="md:hidden">
+      <WorkspacePageHeader electron={hasDesktopWindowChrome}>
+        <WorkspaceBreadcrumb ariaLabel="Avalon Flow">
           <WorkspaceBreadcrumbItem current>
             <h1 className="truncate">Chats</h1>
           </WorkspaceBreadcrumbItem>
         </WorkspaceBreadcrumb>
-        <div className="ms-auto flex items-center gap-1 md:hidden">
+        <div className="ms-auto flex items-center gap-1">
           <AvalonSettingsButton />
           <AvalonNewLeadButton />
         </div>
       </WorkspacePageHeader>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        {signedOut !== null ? (
-          <div className="contents max-md:hidden">
-            <AvalonLazy fallback={<AvalonLoadingLine />}>
-              <AvalonSignedOutHost host={signedOut} />
-            </AvalonLazy>
-          </div>
-        ) : host._tag === "none" ? (
-          <div className="contents max-md:hidden">
-            <AvalonLazy fallback={<AvalonLoadingLine />}>
-              <AvalonConnectServer />
-            </AvalonLazy>
-          </div>
-        ) : target === null ? (
-          wideOnlyNoChat
-        ) : (
-          <AvalonHomeLanding environmentId={target.environmentId} orgId={target.orgId} />
-        )}
-        <nav aria-label="Avalon Flow chats" className="px-2 pb-2 md:hidden">
-          <AvalonChatList />
-        </nav>
-      </div>
+      <nav aria-label="Avalon Flow chats" className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+        <AvalonChatList />
+      </nav>
     </>
   );
 }

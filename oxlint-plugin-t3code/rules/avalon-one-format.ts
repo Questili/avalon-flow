@@ -19,7 +19,7 @@ const HOME =
 const WHEN =
   "Write a day or a time through `formatAvalonWhen` or `avalonWhenFormat` (contracts avalonWhen.ts), with the reader's zone and, on the server, the company's `textLocale` (work/companyProfile.ts).";
 const LOCALE =
-  "A locale comes from one place: the company's `textLocale` (work/companyProfile.ts) on the server, the device's on a client. A country's locale is a row of its region (work/region.ts).";
+  "A locale comes from one place: the company's `textLocale` (work/companyProfile.ts) on the server, the device's on a client. A country's locale is a row of its region (contracts avalonRegion.ts).";
 const HOST =
   "Ask `avalonIsLocalOnlyHost` (contracts avalonPeople.ts) whether a host is reachable only from this machine.";
 

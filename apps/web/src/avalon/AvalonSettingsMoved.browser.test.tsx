@@ -1,6 +1,5 @@
 import {
   avalonSettingsGroups,
-  avalonSettingsHubOf,
   type AvalonSettingsPage,
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -28,22 +27,16 @@ import { AvalonSettingsMoved } from "./AvalonSettingsView";
 
 // The page each moved app address hands Avalon's Settings, as its route file passes it.
 const ROUTE_PAGE: Partial<Record<SettingsPath, AvalonSettingsPage>> = {
-  "/settings/check-ins": "check-ins",
   "/settings/company": "company",
-  "/settings/deals": "deals",
-  "/settings/sections": "sections",
   "/settings/avalon-connections": "connections",
   "/settings/avalon-profile": "profile",
 };
 
 // The page of Avalon's Settings that draws each Avalon setting the app's search offers.
 const HOLDS: Readonly<Record<string, AvalonSettingsPage>> = {
-  "avalon-check-ins": "check-ins",
   "avalon-my-check-ins": "profile",
-  "avalon-deals": "deals",
-  "avalon-sections": "sections",
   "company-details": "company",
-  "avalon-bank-senders": "connections",
+  "avalon-working-days": "company",
   "avalon-bill-senders": "connections",
   "avalon-time-zone": "company",
   "avalon-daily-limit": "company",
@@ -66,12 +59,7 @@ const HOLDS: Readonly<Record<string, AvalonSettingsPage>> = {
 };
 
 // Found by the page's own name: the page opens with no row to land on, so none is asked for.
-const WHOLE_PAGE: ReadonlySet<string> = new Set([
-  "avalon-sections",
-  "avalon-memory",
-  "avalon-rules",
-  "avalon-host",
-]);
+const WHOLE_PAGE: ReadonlySet<string> = new Set(["avalon-memory", "avalon-rules", "avalon-host"]);
 
 const avalonEntries = () => AVALON_SETTINGS_SEARCH_ITEMS;
 
@@ -92,12 +80,11 @@ describe("an app settings address that moved into Avalon's Settings", () => {
       ownerLevel: true,
       computer: false,
       notifications: true,
-      deals: true,
       rules: true,
     }).flatMap((group) => group.hubs);
     expect(hubs).toHaveLength(7);
     for (const held of [...Object.values(HOLDS), ...Object.values(ROUTE_PAGE)])
-      expect(hubs.find((hub) => hub.id === avalonSettingsHubOf(held))?.pages).toContain(held);
+      expect(hubs.some((hub) => hub.pages.includes(held))).toBe(true);
 
     for (const item of avalonEntries()) {
       const found = "targetId" in item && item.targetId !== undefined ? item.targetId : item.id;

@@ -35,8 +35,8 @@ import { DREAM_LEFT_OUT_PREFIX } from "../dreaming/checkDream.ts";
 import * as Avalon from "../layer.ts";
 import { dormantLeadDependencies } from "../lead/layer.testkit.ts";
 import { makeAvalonHandlers } from "../rpcHandlers.ts";
-import { AvalonRecords } from "../work/AvalonRecords.ts";
-import * as OwnerDocs from "../work/ownerDocs.ts";
+import * as Docs from "../docs/docs.ts";
+import * as OwnerDocs from "../docs/ownerDocs.ts";
 import { AvalonMemoryChanges, type AvalonMemoryUndo } from "./MemoryChanges.ts";
 import { authorise, fingerprint, suggest } from "./sensitivity.ts";
 
@@ -658,7 +658,6 @@ it.effect("a search while memory can't be read fails as unavailable, never as no
     const avalon = yield* Avalon.AvalonServer;
     const services = Option.getOrThrow(avalon.services);
     const memory = Context.get(services, AvalonMemoryChanges);
-    const records = Context.get(services, AvalonRecords);
     yield* pairSession(session.sessionId);
     const [owner] = yield* Context.get(services, AvalonIdentity).resolve(session);
     assert.isDefined(owner);
@@ -684,19 +683,18 @@ it.effect("a search while memory can't be read fails as unavailable, never as no
     assert.deepStrictEqual(yield* memory.search([teammate], input), []);
     assert.deepStrictEqual(yield* memory.search([owner], { ...input, text: "  " }), []);
 
-    const { row } = yield* records.create(
+    const { row } = yield* Docs.create(
       orgId,
+      { actor: { _tag: "person", personId: owner.personId }, via: "owner" },
+      {},
       {
-        actor: { _tag: "person", personId: owner.personId },
-        via: "owner",
-        askedBy: owner.personId,
-      },
-      {
-        originKey: "invented-terms",
         title: "Invented terms",
+        body: "Invented.",
+        summary: "Created",
         owner: { _tag: "person", personId: owner.personId },
+        originKey: "invented-terms",
       },
-    );
+    ).pipe(Effect.provide(services));
     const searchInput = { ...input, everything: true as const };
     const result = yield* OwnerDocs.search([owner], searchInput).pipe(Effect.provide(services));
     assert.deepStrictEqual(

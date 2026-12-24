@@ -1,0 +1,337 @@
+import { AVALON_ENGINE_SAMPLES } from "@t3tools/client-runtime/avalon/engine/samples.testkit";
+import {
+  AvalonOrgId,
+  type EnvironmentId,
+  type AvalonEngineCommand,
+  type AvalonEnginePageView,
+} from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import "~/index.css";
+import { render } from "../../../test/render";
+import type { AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
+import { StillListRead, type EngineHost } from "./engineHost";
+import { EnginePage, type EnginePageState } from "./EnginePage";
+
+const makeHost = (over: Partial<EngineHost> = {}): EngineHost => ({
+  target: { environmentId: "env" as EnvironmentId, orgId: AvalonOrgId.make("org") },
+  me: "person_rhea",
+  people: [
+    { id: "person_rhea", name: "Rhea Kapoor" },
+    { id: "person_zoya", name: "Zoya Khan" },
+    { id: "person_arjun", name: "Arjun Patel" },
+  ],
+  zone: "Asia/Kolkata",
+  now: Date.parse("2026-12-22T10:05:00+05:30"),
+  currency: "INR",
+  country: "IN",
+  online: true,
+  may: true,
+  ListRead: StillListRead,
+  act: async () => ({ _tag: "done", seq: 419, wrote: [] }),
+  saves: 0,
+  open: () => undefined,
+  ...over,
+});
+
+const ready = (view: AvalonEnginePageView): EnginePageState => ({
+  _tag: "ready",
+  page: view,
+  readAt: null,
+});
+
+function Screen(props: {
+  readonly view: AvalonEnginePageView;
+  readonly host?: Partial<EngineHost>;
+}) {
+  return (
+    <div className="flex h-dvh flex-col bg-background text-foreground">
+      <EnginePage
+        state={ready(props.view)}
+        record={null}
+        host={makeHost(props.host)}
+        main={false}
+      />
+    </div>
+  );
+}
+
+describe("EnginePage", () => {
+  it("says which field is missing, keeps the keyboard there, and sends once it is filled", async () => {
+    const sent: AvalonEngineCommand[] = [];
+    await using screen = await render(
+      <Screen
+        view={AVALON_ENGINE_SAMPLES.emptySpace}
+        host={{
+          act: async (commands) => {
+            sent.push(...commands);
+            return { _tag: "done", seq: 419, wrote: [] };
+          },
+        }}
+      />,
+    );
+    await screen.getByRole("button", { name: "Add item" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "Add item" });
+    await dialog.getByRole("button", { name: "Add", exact: true }).click();
+    await expect.element(dialog.getByText("Fill this in.")).toBeVisible();
+    const name = dialog.getByRole("textbox", { name: "Name" });
+    await expect.element(name).toHaveFocus();
+    expect(sent).toEqual([]);
+    await userEvent.keyboard("Blue thread{Enter}");
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toEqual({ do: "add", kind: "items", with: { name: "Blue thread" } });
+  });
+
+  it("picks a state by its code, and takes plain words where no states are known", async () => {
+    const sent: AvalonEngineCommand[] = [];
+    const add = {
+      id: "add",
+      kind: "items",
+      label: "Add item",
+      confirm: false,
+      asks: [
+        { name: "where", label: "Where from", type: { _tag: "text", as: "place" }, need: true },
+      ],
+    } as const;
+    const view: AvalonEnginePageView = {
+      ...AVALON_ENGINE_SAMPLES.emptySpace,
+      blocks: [{ _tag: "buttons", id: "home.do", can: [add] }],
+    };
+    const act: EngineHost["act"] = async (commands) => {
+      sent.push(...commands);
+      return { _tag: "done", seq: 419, wrote: [] };
+    };
+    {
+      await using screen = await render(<Screen view={view} host={{ act }} />);
+      await screen.getByRole("button", { name: "Add item" }).first().click();
+      const dialog = page.getByRole("dialog", { name: "Add item" });
+      await dialog.getByRole("combobox", { name: "Where from" }).fill("29");
+      await page.getByRole("option", { name: /Karnataka/ }).click();
+      await dialog.getByRole("button", { name: "Add", exact: true }).click();
+      await expect
+        .poll(() => sent)
+        .toEqual([{ do: "add", kind: "items", with: { where: "Karnataka" } }]);
+    }
+    await using screen = await render(<Screen view={view} host={{ act, country: "GB" }} />);
+    await screen.getByRole("button", { name: "Add item" }).first().click();
+    await expect
+      .element(page.getByRole("dialog").getByRole("textbox", { name: "Where from" }))
+      .toBeVisible();
+  });
+
+  it("shows why a move is refused, and opens the record that would let it through", async () => {
+    const opened: string[] = [];
+    const refused: AvalonEngineAnswer = {
+      _tag: "refused",
+      say: "Finish every step before this task is done.",
+      step: 0,
+      fix: [{ id: "steps:4", kind: "steps", rev: 1, title: "Check the size", cells: {}, can: [] }],
+    };
+    await using screen = await render(
+      <Screen
+        view={AVALON_ENGINE_SAMPLES.projectPage}
+        host={{ act: async () => refused, open: (row) => opened.push(row?.id ?? "") }}
+      />,
+    );
+    await screen.getByRole("button", { name: /Mark done: Photograph the new menu/ }).click();
+    const dialog = page.getByRole("dialog");
+    await expect
+      .element(dialog.getByRole("alert"))
+      .toHaveTextContent("Finish every step before this task is done.");
+    await dialog.getByRole("button", { name: "Check the size" }).click();
+    expect(opened).toEqual(["steps:4"]);
+  });
+
+  it("moves a board's card with the keyboard, by the move that ends in that lane", async () => {
+    const sent: AvalonEngineCommand[] = [];
+    await page.viewport(1440, 900);
+    await using screen = await render(
+      <Screen
+        view={AVALON_ENGINE_SAMPLES.taskBoard}
+        host={{
+          act: async (commands) => {
+            sent.push(...commands);
+            return { _tag: "done", seq: 419, wrote: [] };
+          },
+        }}
+      />,
+    );
+    const card = screen.container.querySelector<HTMLElement>('[data-avalon-row="tasks:2"]')!;
+    card.focus();
+    await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
+    await expect.poll(() => sent).toEqual([{ do: "move", id: "tasks:2", rev: 1, by: "start" }]);
+    await expect.element(card).toHaveFocus();
+  });
+
+  it("ticks a checklist step in place and closes an open record pane on Escape", async () => {
+    const sent: AvalonEngineCommand[] = [];
+    const opened: Array<string | null> = [];
+    const stepsRecord: AvalonEnginePageView = {
+      ...AVALON_ENGINE_SAMPLES.emptySpace,
+      about: {
+        row: { id: "tasks:4", kind: "tasks", rev: 1, title: "Name a contact", cells: {}, can: [] },
+        can: [],
+      },
+      screen: { id: "task", title: "Name a contact" },
+      blocks: [
+        {
+          _tag: "list",
+          id: "task.steps",
+          label: "Steps",
+          kind: "steps",
+          views: ["rows"],
+          facts: { check: "ticked" },
+          columns: [
+            {
+              name: "what",
+              label: "Step",
+              type: { _tag: "text" },
+              worked: false,
+              editable: true,
+            },
+            {
+              name: "ticked",
+              label: "Done",
+              type: {
+                _tag: "choice",
+                of: [
+                  { id: "yes", label: "Yes" },
+                  { id: "no", label: "No" },
+                ],
+              },
+              worked: false,
+              editable: true,
+            },
+          ],
+          can: [{ id: "edit", kind: "steps", label: "Edit step", asks: [], confirm: false }],
+          rows: [
+            {
+              id: "steps:1",
+              kind: "steps",
+              rev: 2,
+              title: "Check the old email",
+              cells: { what: "Check the old email", ticked: "no" },
+              can: ["edit"],
+            },
+          ],
+          count: 1,
+          empty: "No steps yet.",
+        },
+      ],
+    };
+    await using screen = await render(
+      <div className="flex h-dvh flex-col bg-background text-foreground">
+        <EnginePage
+          state={ready(AVALON_ENGINE_SAMPLES.emptySpace)}
+          record={ready(stepsRecord)}
+          host={makeHost({
+            act: async (commands) => {
+              sent.push(...commands);
+              return { _tag: "done", seq: 420, wrote: [{ id: "steps:1", kind: "steps", rev: 3 }] };
+            },
+            open: (row) => opened.push(row?.id ?? null),
+          })}
+          main={false}
+        />
+      </div>,
+    );
+    await screen.getByRole("button", { name: "Mark done: Check the old email" }).click();
+    await expect
+      .poll(() => sent)
+      .toEqual([{ do: "edit", id: "steps:1", rev: 2, with: { ticked: "yes" } }]);
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => opened).toEqual([null]);
+  });
+
+  it("folds a record's blank fields, shows its few moves as buttons, and leads back on a phone", async () => {
+    const opened: Array<string | null> = [];
+    const text = (name: string, label: string) => ({
+      name,
+      label,
+      type: { _tag: "text" as const },
+      worked: false,
+      editable: true,
+    });
+    const row = {
+      id: "items:1",
+      kind: "items",
+      rev: 1,
+      title: "Blue thread",
+      cells: {
+        name: "Blue thread",
+        helpers: { _tag: "people" as const, who: [{ id: "person_zoya", name: "Zoya Khan" }] },
+      },
+      can: ["edit", "sell", "scrap"],
+    };
+    const { space } = AVALON_ENGINE_SAMPLES.emptySpace;
+    const record: AvalonEnginePageView = {
+      ...AVALON_ENGINE_SAMPLES.emptySpace,
+      space: {
+        ...space,
+        kinds: [
+          {
+            kind: "items",
+            one: "Item",
+            many: "Items",
+            stages: [
+              { id: "held", label: "Held" },
+              { id: "scrapped", label: "Scrapped" },
+            ],
+          },
+        ],
+      },
+      about: {
+        row,
+        stage: "held",
+        can: [
+          { id: "count", kind: "items", label: "Count it", asks: [], confirm: false },
+          { id: "rename", kind: "items", label: "Rename", asks: [], confirm: true, to: "held" },
+          { id: "scrap", kind: "items", label: "Scrap", asks: [], confirm: true, to: "scrapped" },
+        ],
+      },
+      screen: { id: "item", title: "Blue thread" },
+      blocks: [
+        {
+          _tag: "record",
+          id: "item.record",
+          row,
+          columns: [
+            text("name", "Name"),
+            text("shelf", "Shelf"),
+            text("maker", "Maker"),
+            text("notes", "Notes"),
+            {
+              ...text("helpers", "Helpers"),
+              type: { _tag: "person" as const, many: true },
+            },
+          ],
+        },
+      ],
+    };
+    await page.viewport(390, 844);
+    await using screen = await render(
+      <div className="flex h-dvh flex-col bg-background text-foreground">
+        <EnginePage
+          state={ready(AVALON_ENGINE_SAMPLES.emptySpace)}
+          record={ready(record)}
+          host={makeHost({ open: (one) => opened.push(one?.id ?? null) })}
+          main={false}
+        />
+      </div>,
+    );
+    await expect.element(screen.getByText("Name", { exact: true })).toBeVisible();
+    // A field for several people that holds one still reads as a name.
+    await expect.element(screen.getByText("Zoya Khan", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Shelf", { exact: true })).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "More details" }).click();
+    await expect.element(screen.getByText("Shelf", { exact: true })).toBeVisible();
+
+    // One or two other moves stand beside the main one.
+    for (const name of ["Count it", "Rename", "Scrap"])
+      await expect.element(screen.getByRole("button", { name, exact: true })).toBeVisible();
+
+    await screen.getByRole("button", { name: /^Back to / }).click();
+    expect(opened).toEqual([null]);
+  });
+});

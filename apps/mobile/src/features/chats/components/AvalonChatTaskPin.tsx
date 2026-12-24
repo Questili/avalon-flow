@@ -22,9 +22,7 @@ import { useNowMinuteMs } from "../../../lib/clock";
 import { cn } from "../../../lib/cn";
 import { avalonClient } from "../state/avalonClient";
 import { useAvalonPinZones } from "../state/useAvalonPins";
-import { useAvalonTaskPinToggle } from "../state/useAvalonWork";
 import { useAvalonTaskDiscussWords } from "./avalonTaskDiscussWords";
-import { AvalonTasksUndoToast } from "./AvalonTasksUndoToast";
 import { AvalonWorkStateSymbol } from "./AvalonWorkStateSymbol";
 import { avalonLines, useAvalonTextGrows } from "./avalonTextGrows";
 
@@ -37,9 +35,6 @@ export function AvalonChatTaskPin(props: {
   readonly task: AvalonChatTaskRef;
   readonly zones: AvalonPinZones;
   readonly onOpen: () => void;
-  readonly onToggle?: (() => void) | undefined;
-  readonly toggleLabel?: string | undefined;
-  readonly toggleDisabled?: boolean | undefined;
 }) {
   const resolve = useMessages();
   const words = useAvalonTaskDiscussWords();
@@ -62,10 +57,10 @@ export function AvalonChatTaskPin(props: {
           <Text textRole="footnote" className="font-t3-medium text-foreground">
             {state}
           </Text>
-          {holder === null ? null : ` · ${holder}`}
+          {holder === null ? null : `${state === null ? "" : " · "}${holder}`}
           {due === null ? null : (
             <>
-              {" · "}
+              {state === null && holder === null ? null : " · "}
               <Text
                 textRole="footnote"
                 className={cn(view.late ? "text-danger-foreground" : "text-foreground-muted")}
@@ -95,75 +90,17 @@ export function AvalonChatTaskPin(props: {
       />
     </>
   );
-  if (props.onToggle === undefined) {
-    return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityHint={words.openTask}
-        onPress={props.onOpen}
-        className="min-h-11 flex-row items-center gap-3 border-b border-border-subtle px-4 py-1.5 active:opacity-70"
-      >
-        <AvalonWorkStateSymbol state={view.state} late={view.late} size={16} />
-        {content}
-      </Pressable>
-    );
-  }
   return (
-    <View className="min-h-11 flex-row items-center border-b border-border-subtle pr-4">
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={props.toggleLabel ?? view.title}
-        disabled={props.toggleDisabled}
-        onPress={props.onToggle}
-        className="h-11 w-11 items-center justify-center pl-1 active:opacity-60"
-      >
-        <AvalonWorkStateSymbol state={view.state} late={view.late} size={16} />
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityHint={words.openTask}
-        onPress={props.onOpen}
-        className="min-h-11 min-w-0 flex-1 flex-row items-center gap-3 py-1.5 active:opacity-70"
-      >
-        {content}
-      </Pressable>
-    </View>
-  );
-}
-
-function AvalonChatTaskPinLiveRow(props: {
-  readonly environmentId: EnvironmentId;
-  readonly orgId: AvalonOrgId;
-  readonly task: AvalonChatTaskRef;
-  readonly zones: AvalonPinZones;
-  readonly onOpen: () => void;
-}) {
-  const pinToggle = useAvalonTaskPinToggle(
-    { environmentId: props.environmentId, orgId: props.orgId },
-    props.task,
-  );
-  return (
-    <>
-      <AvalonChatTaskPin
-        task={props.task}
-        zones={props.zones}
-        onOpen={props.onOpen}
-        onToggle={pinToggle.allowed ? pinToggle.toggle : undefined}
-        toggleLabel={`${pinToggle.label}: ${props.task.title}`}
-        toggleDisabled={pinToggle.busy}
-      />
-      {pinToggle.notice === null ? null : (
-        <AvalonTasksUndoToast
-          key={pinToggle.notice.id}
-          text={pinToggle.notice.text}
-          bottom={null}
-          onUndo={pinToggle.notice.undo}
-          onDismiss={pinToggle.dismiss}
-        />
-      )}
-    </>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint={words.openTask}
+      onPress={props.onOpen}
+      className="min-h-11 flex-row items-center gap-3 border-b border-border-subtle px-4 py-1.5 active:opacity-70"
+    >
+      <AvalonWorkStateSymbol state={view.state} late={view.late} size={16} />
+      {content}
+    </Pressable>
   );
 }
 
@@ -190,18 +127,17 @@ export function AvalonChatTaskPinLive(props: {
   const zones = useAvalonPinZones({ environmentId, orgId }, props.personId, task !== null);
   if (task === null) return null;
   return (
-    <AvalonChatTaskPinLiveRow
+    <AvalonChatTaskPin
       key={task.key}
-      environmentId={environmentId}
-      orgId={orgId}
       task={task}
       zones={zones}
       onOpen={() =>
         navigation.dispatch(
-          StackActions.push("AvalonWorkItem", {
+          StackActions.push("AvalonEngineRecord", {
             environmentId: String(environmentId),
             orgId: props.orgId,
-            task: task.key,
+            space: task.space,
+            record: task.key,
           }),
         )
       }

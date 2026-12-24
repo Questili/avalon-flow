@@ -5,7 +5,6 @@ import type { MailArrival, MailAutomation } from "../connections/MailProvider.ts
 import { automationOf } from "../connections/MailSignals.ts";
 import { looksLikeSignInMail } from "../connections/mailSecretGuard.ts";
 import { senderVerdictForAddress } from "../connections/MailText.ts";
-import { recordName } from "../work/recordRows.ts";
 
 /**
  * What a new mail is, from its headers and Avalon's own rows, in a fixed order: the first rule that
@@ -45,13 +44,8 @@ export type ArrivalHeaders = Pick<
   | "hasFile"
 >;
 
-export type ArrivalContact = {
-  readonly key: string;
-  readonly title: string;
-  readonly clientId: string | null;
-  readonly clientKey: string | null;
-  readonly clientTitle: string | null;
-};
+/** Whose address it is, and the record they belong to, each as its kind, id and title. */
+export type ArrivalContact = { readonly said: string; readonly of: string | null };
 
 /** Avalon's rows that decide a class, read in the feed's transaction. Addresses are lower case. */
 export type ArrivalRows = {
@@ -60,12 +54,12 @@ export type ArrivalRows = {
   /** This mailbox's threads Avalon sent mail in, and the agent whose mail it was. */
   readonly sentThreads: ReadonlyMap<string, string>;
   readonly contacts: ReadonlyMap<string, ArrivalContact>;
-  /** Open invoices and quotes; `unique` when no other entry shows the same issued number. */
+  /** Open papers a subject may name; `unique` when no other record shows the same number. */
   readonly money: ReadonlyArray<{
-    readonly key: string;
-    readonly list: string;
+    readonly names: ReadonlyArray<string>;
     readonly number: string | null;
     readonly unique: boolean;
+    readonly said: string;
   }>;
 };
 
@@ -74,7 +68,6 @@ type ArrivalLook = {
   readonly by: "finance" | "chief" | { readonly agentId: string };
   /** Suggested match text; the outside watch keeps its own routing. */
   readonly matched: string;
-  readonly clientId?: string;
 };
 
 type Classified = {
@@ -116,8 +109,7 @@ export const isAutomatedNotice = (
   return automation === "notice" || (automation === "automated" && NOTICE_SUBJECT.test(subject));
 };
 
-const contactLine = (contact: ArrivalContact) =>
-  `contact ${contact.key} ${contact.title}${contact.clientKey === null ? "" : ` of client ${contact.clientKey} ${contact.clientTitle ?? ""}`.trimEnd()}`;
+const contactLine = ({ said, of }: ArrivalContact) => (of === null ? said : `${said} of ${of}`);
 const UNKNOWN_LINE = "a sender Avalon Flow doesn't know yet: maybe a new enquiry";
 const REPLY_LINE = "a reply to mail Avalon Flow sent in this thread";
 const NOTICE_SUBJECT_REASON = "automated mail whose subject says “";
@@ -186,19 +178,18 @@ export const classify = (mail: ArrivalHeaders, rows: ArrivalRows): Classified =>
     const reason = capText(`This mail failed the sender checks for ${from}.`, 200);
     return { class: "failed_checks", reason, look: { by: "chief", matched: reason } };
   }
-  const client = contact?.clientId == null ? {} : { clientId: contact.clientId };
-  const byKey = rows.money.find((row) => keyIn(row.key, mail.subject));
+  const byKey = rows.money.find((row) => row.names.some((name) => keyIn(name, mail.subject)));
   const byNumber = rows.money.find(
     (row) =>
       row.number !== null && row.number.trim() !== "" && numberIn(row.number.trim(), mail.subject),
   );
   const named = byKey ?? (byNumber?.unique === true ? byNumber : undefined);
   if (named !== undefined) {
-    const matched = `${named.list === "invoices" ? "invoice" : "quote"} ${recordName(named.key, named.number)}`;
+    const matched = named.said;
     return {
       class: "names_money",
       reason: capText(`names ${matched}`, 200),
-      look: { by: "finance", matched, ...client },
+      look: { by: "finance", matched },
     };
   }
   if (contact !== undefined) {
@@ -206,7 +197,7 @@ export const classify = (mail: ArrivalHeaders, rows: ArrivalRows): Classified =>
     return {
       class: "client",
       reason: capText(matched, 200),
-      look: { by: "chief", matched, ...client },
+      look: { by: "chief", matched },
     };
   }
   const automation = automationOf(mail, from);

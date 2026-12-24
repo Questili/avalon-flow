@@ -5,9 +5,9 @@ export const AVALON_CORE = [
   "avalon_send",
   "avalon_skip",
   "avalon_ask",
-  "record_get",
-  "records_query",
-  "record_create",
+  "space_find",
+  "space_do",
+  "space_map",
   "doc_create",
 ] as const;
 export const isCore = (name: string) => (AVALON_CORE as ReadonlyArray<string>).includes(name);

@@ -14,6 +14,9 @@ with the owner's access. Open it on the device you use most:
   Get the app from the [download page](https://app.avalonflow.app/download), which also says how to
   open it the first time.
 
+Avalon Flow asks your name once, so your team and your agents know what to call you. If you skip it,
+you are shown as "Owner" until you set a name in your profile or tell your Chief of staff.
+
 The link works once and only for a short time. If it has expired or was already used, the page shows
 an error instead of opening Avalon Flow. Ask the person who sent it for a new one. To add your other
 devices later, choose **Link a device** under **Your devices**, once for each: on the web in **Settings →
@@ -21,9 +24,9 @@ Profile**, on the phone under **Advanced** once connected (**Settings → Advanc
 
 ## 2. Sign in an AI account
 
-Your agents need an AI account before they can work. In Chats, choose **Create Chief of staff**. If no
-account is signed in yet, the form says so. Choose **Sign in to an AI account**. You can also go there
-yourself under **Settings → Team & agents → AI accounts**.
+Your agents need an AI account before they can work. If one is signed in already, your Chief of staff's
+chat is open when you arrive and you can skip this step. If not, choose **Connect AI account**. You can
+also go there yourself under **Settings → Team & agents → AI accounts**.
 
 - **Claude:** choose **Sign in** and open the sign-in page. Sign in at Claude. It shows a one-time code.
   Copy the whole code, including the part after `#`, paste it into **Paste the code** and choose
@@ -43,20 +46,18 @@ screen, and it signs that device in as you. See [If you lose your devices](./ava
 
 ## 4. Your first conversation
 
-Back in **Create Chief of staff**, answer **What does your company sell, and to whom?** in a line, or
-leave it and the Chief asks you in its first chat. Choose **Create agent**. Your Chief of staff opens
-in Chats.
+Go back to Chats. Your Chief of staff is there, ready for your first message.
 
 Tell it about the company the way you would tell a new colleague:
 
 > We design websites for dental clinics. Our clients are Lumen Grove and Orbit Dental. Every month we
 > send each of them an invoice and a short report. Harbourline is talking to us about a new site.
 
-It adds what you describe and tells you what it did in a line. Clients and their projects appear in
-**Clients**, work in **Tasks**, invoices in **Money**, and open deals in **Prospects** (on the phone,
-**Clients → Prospects**). Ask for a Space for the way you work ("Make me a Space for the monthly
-reports"), and it appears under **More spaces** in your sidebar, or under **Settings → Spaces** on
-the phone. Ask for something to happen every week, and it shows under **Scheduled**.
+It adds what you describe to the Spaces you have and tells you what it did in a line. Ask for a Space
+for anything your company tracks ("Make a Space for equipment loans"), and the Chief of staff builds
+it as a draft under **Drafts** in your sidebar (or **All Spaces → Being built** on the phone), runs a
+check, and sends a card for you to tap when it's ready to go live; see [Spaces](./avalon-spaces.md). Ask
+for something to happen every week, and it shows under **Scheduled**.
 
 ## 5. Invite your team
 
@@ -65,24 +66,23 @@ link for you. Send it yourself; it works once, for a week, and stops working if 
 device you made it on. They open it in a browser, tap **Join with link or QR** in the phone app, or paste it
 into the desktop app.
 
-| Who    | Sees                                                                                                                                                                                                                                                                                        |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owner  | Everything in the company (except another owner's private chats). Can add teammates and change settings.                                                                                                                                                                                    |
-| Member | Their own tasks, their projects' and the team's. Client names and contacts while **Can see Clients** is on (it starts on). No money, unless you turn on **Can see Money**, which shows read-only figures you share and their projects' quotes and invoices. Leading a project adds nothing. |
+| Who    | Sees                                                                                                                                                           |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owner  | Everything in the company (except another owner's private chats). Can add teammates, build and publish Spaces, and change settings.                            |
+| Member | The Spaces an owner gives them a role in, as far as that role goes, and the files they may open. No money papers, unless you turn on **Can see money papers**. |
 
 Everyone starts as a member. To change that, open them under **Settings → Team** and set **Access**.
 The full list is in [Who sees and does what](./avalon.md#who-sees-and-does-what).
 
 ## 6. Make it yours
 
-Each person arranges their own bar: the Spaces between **Chats** and **Files**, on the phone's bottom
-bar and at the top of the web sidebar. On the web, use the **…** beside a Space to pin it or move it.
-On the phone, open **Settings → Spaces**, pin up to three, and open **Bottom bar** to reorder them. Or
-ask your agent: "put Prospects on my bar". Your order follows you across devices and doesn't change
-anyone else's.
+Each person arranges their own Spaces. On the web, use the **…** beside a Space in the sidebar to move
+it or hide it. On the phone, open **All Spaces** and pin up to three to the bottom bar. It doesn't
+change anyone else's.
 
-Owners can ask the Chief of staff for new lists, Spaces and workflows in their own chat
-with it. A workflow arrives as a draft. Open its Space and choose **Turn on** when it looks right.
+Owners can ask the Chief of staff for new Spaces in their own direct chat with
+it. A new Space arrives as a draft you can look through with made-up records before its check passes
+and you tap its publish card; see [Spaces](./avalon-spaces.md).
 
 ## 7. Stop things
 
@@ -94,9 +94,11 @@ with it. A workflow arrives as a draft. Open its Space and choose **Turn on** wh
 - **A workflow:** ask the Chief of staff to pause, resume or run it, or in its Space choose
   **Pause**. Waiting runs hold until you resume. **Stop pending runs** ends them. **Remove** takes a
   paused workflow away and keeps its history.
-- **A Space you no longer use:** ask the Chief of staff to archive it. A card lists the workflows
-  that will pause, and nothing changes until you confirm. Ask to restore it later; its workflows come
-  back paused.
+- **A Space you want to pause or put away:** on the web, open the Space and choose **⋯ → Pause or
+  archive** (**Status**), or ask your Chief of staff in your own chat from any device and confirm
+  on the card it sends. Pausing stops changes while keeping the Space readable; archiving hides it
+  while keeping its records, versions and roles so you can bring it back later. See
+  [Spaces](./avalon-spaces.md#pause-archive-and-bring-back).
 - **Everything at once:** **Stop all agents** in Settings (on the web, under **Team & agents →
   Agents**; on the phone, under **Advanced**). Messages wait, and nothing goes out until you choose **Resume**.
 

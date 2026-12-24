@@ -31,7 +31,7 @@ it.each([
     "apps/server/src/avalon/persistence/AvalonMigrations.ts",
     ["leaver", "budgets", "wire", "avalonTree", "serverTree"],
   ],
-  ["apps/server/src/avalon/work/mcp/docTools.ts", ["budgets", "wire", "avalonTree", "serverTree"]],
+  ["apps/server/src/avalon/docs/mcp/docTools.ts", ["budgets", "wire", "avalonTree", "serverTree"]],
   ["apps/server/src/avalon/work/leadWork.ts", ["budgets", "wire", "avalonTree", "serverTree"]],
   [
     "apps/server/src/avalon/mcp/agentContextBudget.json",
@@ -85,20 +85,13 @@ it.each([
   ],
 ] as const)("runs cross-file checks for %s", (file, checks) => {
   const tests = {
-    coverage: [
-      "apps/server/src/avalon/work/counted.test.ts",
-      "apps/server/src/avalon/featureMap/featureMap.test.ts",
-    ],
+    coverage: ["apps/server/src/avalon/featureMap/featureMap.test.ts"],
     wire: [
       "apps/server/src/avalon/wireBudget.test.ts",
-      "apps/server/src/avalon/work/counted.test.ts",
       "apps/server/src/avalon/featureMap/featureMap.test.ts",
       "evals/mcp-tool-use/avalon-checks.test.ts",
     ],
-    rpc: [
-      "apps/server/src/avalon/tasksKey/reach.test.ts",
-      "apps/server/src/avalon/rpcAccess.test.ts",
-    ],
+    rpc: ["apps/server/src/avalon/rpcAccess.test.ts"],
     pattern: ["evals/mcp-tool-use/pattern.test.ts"],
     case: ["evals/mcp-tool-use/avalon-checks.test.ts"],
     leaver: ["apps/server/src/avalon/people/leaver.test.ts"],
@@ -116,7 +109,6 @@ it.each([
     ],
     limits: [
       "apps/server/src/avalon/triggers/scheduledTasks.test.ts",
-      "apps/server/src/avalon/work/AvalonRecords.test.ts",
       "apps/server/src/avalon/connections/MailEndToEnd.test.ts",
       "apps/server/src/avalon/host/sessionUpkeep.test.ts",
       "apps/server/src/avalon/reply/AvalonReplyBridge.test.ts",
@@ -146,7 +138,6 @@ it.each([
       "apps/server/src/avalon/arrivals/AvalonMailRules.test.ts",
       "apps/server/src/avalon/lead/ChatWake.test.ts",
       "apps/server/src/avalon/memory/sensitivity.test.ts",
-      "apps/server/src/avalon/work/statements/bankSenders.test.ts",
     ],
     migrations: ["apps/server/src/avalon/persistence/migratedSqlite.test.ts"],
     toolkits: ["apps/server/src/avalon/lead/AgentSession.test.ts"],
@@ -210,7 +201,7 @@ it.effect("runs every adapter's seat snapshots when what builds a seat changes",
 
 it("checks an Avalon model only when its folder or its runner changed", () => {
   assert.deepStrictEqual(modelsFor(["verification/avalon/checkin/CheckIn.tla"]), ["checkin"]);
-  assert.deepStrictEqual(modelsFor(["verification/avalon/money/view.ts"]), ["money"]);
+  assert.deepStrictEqual(modelsFor(["verification/avalon/send/view.ts"]), ["send"]);
   assert.deepStrictEqual(modelsFor(["scripts/avalon-model.ts"]), Object.keys(MODEL_COVERS));
   assert.deepStrictEqual(
     modelsFor(["apps/server/src/avalon/work/money.ts", "docs/avalon/RULES.md"]),
@@ -241,8 +232,8 @@ it("shards reply across invariants and each temporal property without dropping a
   assert.deepStrictEqual([...coveredProps].toSorted(), [...all.properties].toSorted());
   assert.throws(() => resolveRules(replyCfg, "NotARule"), /Unknown rule NotARule/);
   // Smaller models stay unsharded.
-  assert.deepStrictEqual(ciModelJobs(["verification/avalon/tasks/Tasks.tla"]), [
-    { label: "tasks", model: "tasks", rules: "" },
+  assert.deepStrictEqual(ciModelJobs(["verification/avalon/send/Send.tla"]), [
+    { label: "send", model: "send", rules: "" },
   ]);
 });
 
@@ -312,14 +303,15 @@ it("re-checks invariants cleanly when a combined TLC pass stops on a temporal pr
 it("runs no model on a change to covered code, and still asks to re-confirm it", () => {
   const cardAnswers = "apps/server/src/avalon/work/cardAnswers.ts";
   assert.deepStrictEqual(modelsFor([cardAnswers]), []);
-  assert.deepStrictEqual(modelsToReconfirm([cardAnswers]), ["send", "money", "questions"]);
+  assert.deepStrictEqual(modelsToReconfirm([cardAnswers]), ["send", "questions"]);
 });
 
 it("asks to re-confirm a model whose covered code changed without it", () => {
   const queue = "apps/server/src/avalon/lead/AvalonEventQueue.ts";
-  assert.deepStrictEqual(modelsToReconfirm([queue]), ["reply", "checkin"]);
+  assert.deepStrictEqual(modelsToReconfirm([queue]), ["reply", "checkin", "turns"]);
   assert.deepStrictEqual(modelsToReconfirm([queue, "verification/avalon/reply/Reply.tla"]), [
     "checkin",
+    "turns",
   ]);
   assert.deepStrictEqual(modelsToReconfirm(["scripts/avalon-model.ts"]), []);
 });
@@ -332,7 +324,7 @@ it.effect("keeps branch and model steps ordered when a model is skipped", () =>
       "HEAD",
       [
         "verification/avalon/checkin/CheckIn.tla",
-        "verification/avalon/money/view.ts",
+        "verification/avalon/send/view.ts",
         "apps/server/src/avalon/lead/AvalonEventQueue.ts",
       ],
       (name, args) => ({ name, run: Effect.succeed({ ok: true, output: args.join(" ") }) }),
@@ -340,18 +332,18 @@ it.effect("keeps branch and model steps ordered when a model is skipped", () =>
 
     assert.deepStrictEqual(
       checks.steps.map(({ name }) => name),
-      ["PR reminders", "avalon branch", "avalon bounded work", "avalon model money"],
+      ["PR reminders", "avalon branch", "avalon bounded work", "avalon model send"],
     );
     assert.deepStrictEqual(
-      yield* checks.steps.find(({ name }) => name === "avalon model money")!.run,
+      yield* checks.steps.find(({ name }) => name === "avalon model send")!.run,
       {
         ok: true,
-        output: "exec node scripts/avalon-model.ts money --if-java",
+        output: "exec node scripts/avalon-model.ts send --if-java",
       },
     );
     assert.isFalse(checks.cacheable);
     assert.include(checks.notes[0], "checkin: NOT RUN");
-    assert.include(checks.notes[1], "reply: covered code changed");
+    assert.include(checks.notes[1], "reply, turns: covered code changed");
   }).pipe(
     Effect.provide([
       ConfigProvider.layer(
@@ -640,7 +632,6 @@ it.each([
       "apps/server/src/avalon/lead/deferredTools.test.ts",
       "apps/server/src/avalon/mcp/layer.test.ts",
       "apps/server/src/avalon/wireBudget.test.ts",
-      "apps/server/src/avalon/work/counted.test.ts",
       "apps/server/src/avalon/featureMap/featureMap.test.ts",
       "evals/mcp-tool-use/avalon-checks.test.ts",
       // Whole-tree tests that read all of apps/server/src (avalon) rather than import it.
@@ -655,7 +646,6 @@ it.each([
       "apps/server/src/avalon/arrivals/AvalonMailRules.test.ts",
       "apps/server/src/avalon/lead/ChatWake.test.ts",
       "apps/server/src/avalon/memory/sensitivity.test.ts",
-      "apps/server/src/avalon/work/statements/bankSenders.test.ts",
     ].sort(),
   );
 });

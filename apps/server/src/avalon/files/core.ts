@@ -14,12 +14,15 @@ import {
   type AvalonFileItem,
   type AvalonFileStep,
   type AvalonFilesActivityInput,
+  type AvalonFilesChanged,
   type AvalonFilesChangeResult,
   type AvalonFilesListResult,
   type AvalonFilesProblem,
   type AvalonFilesWhenWider,
   type AvalonOrgId,
   type AvalonPersonId,
+  type AvalonFilesAgain,
+  type AvalonFilesUploadInput,
 } from "@t3tools/contracts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Duration from "effect/Duration";
@@ -33,6 +36,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import type * as Statement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 
+import { liveScopes } from "../access/liveScopes.ts";
 import { settledSignals } from "../hashedLive.ts";
 import type { PendingUploadOwner } from "../../assets/AttachmentUpload.ts";
 import { sha256Hex, shortHash } from "../shortHash.ts";
@@ -47,7 +51,7 @@ import {
   clearFileOutsideStamp,
   fileOutsideStamps,
   isDirectPersonHandEdit,
-  OUTSIDE_FILES,
+  OUTSIDE_REFUSAL,
   standingTitle,
   outsideStamp,
   renderSource,
@@ -57,16 +61,14 @@ import type { FilingPlan } from "../widgets/cardPlans.ts";
 import { writtenByEarlierCleanTurn } from "../lead/outsideLabels.ts";
 import { isOwnerLevelSql } from "../people/AvalonAccess.ts";
 import { holds } from "../people/handoverRows.ts";
-import { docFileActions } from "../work/docs.ts";
-import {
-  docOpenBelowOwner,
-  fileOpen,
-  AVALON_OWNER_LEVEL,
-  seenBy,
-  viewerOfPeople,
-} from "../work/teamView.ts";
+import { docOpenBelowOwner, docSeenBy } from "../docs/access.ts";
+import { docFileActions } from "../docs/docs.ts";
+import { currentRecordId } from "../spaceEngine/service/chatRefs.ts";
+import { fileOpen } from "./fileSight.ts";
+import { AVALON_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
 import { iso } from "../work/recordRows.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
+import { heldFiles } from "../spaceEngine/store/held.ts";
 import { recordBlobRef, withBlobRefGuard } from "../storage/BlobRefs.ts";
 import { type BlobStore, matchesStoredFile } from "../storage/BlobStore.ts";
 import { type AgentSaveTarget, saveMimeType } from "./saveTarget.ts";
@@ -86,6 +88,7 @@ import {
   readContents,
   type makeDocumentReader,
 } from "./readContents.ts";
+import { chatFiles } from "../gendocs/brand.ts";
 import { blobCopyId, docStored, isBlobCopy, type Stored } from "./stored.ts";
 import * as V from "./visibility.ts";
 import {
@@ -130,7 +133,7 @@ const refused = (message: string) => new AvalonChatError({ reason: "not_allowed"
 const invalid = (message: string) => new AvalonChatError({ reason: "invalid_state", message });
 export const ASK_OWNER =
   "Only a person can let more people see a file, from their own Avalon Flow app. Ask the owner to do it.";
-export { OUTSIDE_FILES };
+const BY_SPACE = "This is on a record. Change it there.";
 const OWNERS_ONLY = "Only an owner can do that, from their own Avalon Flow app.";
 /** Money and From mail, and every folder under their roles: the owners' by rule, wherever they go. */
 export const ownersRole = (role: string) => role === "found" || moneyRole(role) || role === "mail";
@@ -258,6 +261,8 @@ export function build(
   const recordsSeen = withSql(V.recordsSeen);
   const viewerOf = withSql(V.viewerOf);
   const visible = withSql(V.visible);
+  const readable = withSql(V.readable);
+  const heldByRecords = withSql(heldFiles);
   const readOutsideStamp = withSql(outsideStamp);
   const readFileOutsideStamps = withSql(fileOutsideStamps);
   const writeFileOutsideStamp = withSql(setFileOutsideStamp);
@@ -273,19 +278,36 @@ export function build(
     const rank = (audience: Audience) => (audience === "owners" ? 0 : audience === null ? 1 : 2);
     return rank(after) > rank(before);
   };
-  /** One item this viewer may see, live (not in Trash) unless `trashed` is asked; else not found. */
+  /**
+   * One item this viewer may see, live (not in Trash) unless `trashed` is asked; else not found.
+   * What is open only through a Space is read here and changed on its record.
+   */
   const seen = Effect.fn("AvalonFiles.seen")(function* (
     orgId: AvalonOrgId,
     viewer: Viewer,
     fileId: string,
     where: "live" | "trashed" | "either" = "live",
+    to: "change" | "read" = "change",
   ) {
-    const chain = (yield* visible(orgId, viewer, [fileId])).get(fileId);
+    const find = to === "read" ? readable : visible;
+    const chain = (yield* find(orgId, viewer, [fileId])).get(fileId);
     if (chain === undefined) return yield* notFound;
+    if (to === "change" && chain.at(-1)!.bySpace === true) return yield* refused(BY_SPACE);
     const inTrash = trashedIn(chain);
     if ((where === "live" && inTrash) || (where === "trashed" && chain.at(-1)!.trashedAt === null))
       return yield* notFound;
     return chain;
+  });
+
+  /** What this viewer may see and change here: what is open only through a Space is left out. */
+  const changeable = Effect.fn("AvalonFiles.changeable")(function* (
+    orgId: AvalonOrgId,
+    viewer: Viewer,
+    ids: ReadonlyArray<string>,
+  ) {
+    const shown = yield* visible(orgId, viewer, ids);
+    for (const [id, chain] of shown) if (chain.at(-1)!.bySpace === true) shown.delete(id);
+    return shown;
   });
 
   const itemOf = (
@@ -293,6 +315,7 @@ export function build(
     now: number,
     afterReading?: string,
     docCan?: { readonly rename: boolean; readonly move: boolean; readonly trash: boolean },
+    onRecord = false,
   ): AvalonFileItem => {
     const row = chain.at(-1)!;
     const parentAudience = audienceOf(chain.slice(0, -1));
@@ -319,6 +342,7 @@ export function build(
           }),
       ...(row.kind === "file" && row.bytes !== null ? { bytes: row.bytes } : {}),
       ...(row.kind === "file" && row.mimeType !== null ? { mimeType: row.mimeType } : {}),
+      ...(row.bySpace === true ? { bySpace: true as const } : {}),
       ...(row.untrusted === 1 ? { untrusted: true as const } : {}),
       ...(afterReading === undefined ? {} : { afterReading }),
       changedAt: iso(row.changedAt),
@@ -329,7 +353,8 @@ export function build(
             trashed: {
               at: iso(row.trashedAt),
               by: byOf(row.trashedByKind, row.trashedById, row.trashedByKey),
-              ...(row.trashKept === 1
+              ...(onRecord ? { onRecord: true as const } : {}),
+              ...(row.trashKept === 1 || onRecord
                 ? {}
                 : { daysLeft: Math.max(0, Math.ceil((row.trashedAt + TRASH_MS - now) / DAY_MS)) }),
             },
@@ -402,6 +427,15 @@ export function build(
   ) {
     const labels = yield* outsideLabelsFor(orgId, viewer, chains, actor);
     const access = yield* docAccessFor(orgId, viewer, chains);
+    // A record a teammate can't open is never told to them, so only the owner level hears of one.
+    const onRecords = viewer.all
+      ? yield* heldByRecords(
+          orgId,
+          chains.flatMap((chain) =>
+            chain.at(-1)!.trashedAt === null ? [] : [chain.at(-1)!.fileId],
+          ),
+        )
+      : new Set<string>();
     const protectedIds = new Set<string>();
     if (!viewer.all) {
       const folders: string[] = [];
@@ -430,6 +464,7 @@ export function build(
         now,
         labels.get(row.fileId),
         row.recordId === null ? undefined : access.get(row.recordId),
+        onRecords.has(row.fileId),
       );
       return protectedIds.has(row.fileId) ? { ...item, canTrash: false } : item;
     };
@@ -846,7 +881,7 @@ export function build(
   ) {
     if (actor._tag !== "agent") return;
     const stamp = yield* readOutsideStamp({ orgId, wakeupId: actor.wakeupId as never });
-    if (stamp !== undefined) return yield* refused(OUTSIDE_FILES);
+    if (stamp !== undefined) return yield* refused(OUTSIDE_REFUSAL);
   });
   /** Whether `actor` is owner-level or holds the Files handover (never opens unseen items). */
   const hasFiles = Effect.fn("AvalonFiles.hasFiles")(function* (
@@ -875,6 +910,17 @@ export function build(
     if (!(yield* hasFiles(orgId, actor, viewer))) return yield* refused(OWNERS_ONLY);
   });
   const lockedChange = <A, E, R>(effect: Effect.Effect<A, E, R>) => lock.withPermits(1)(effect);
+  /** For a change inside a tap's transaction, which must never wait for a writer waiting on it. */
+  const lockedNow = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    lock
+      .withPermitsIfAvailable(1)(effect)
+      .pipe(
+        Effect.flatMap(Effect.fromOption),
+        Effect.catchTags({
+          NoSuchElementError: () =>
+            new AvalonChatError({ reason: "conflict", message: "Files is busy. Tap again." }),
+        }),
+      );
 
   /**
    * Who may open each item, as it stands or as a change would leave it: its folders' audiences,
@@ -1503,6 +1549,8 @@ export function build(
       "make",
     );
     yield* run(draft.steps);
+    const record = roleRecord(role);
+    if (record !== undefined) yield* liveScopes(sql).openWithRecord(orgId, record);
     return made.fileId;
   });
   const initializeTree = Effect.fn("AvalonFiles.initializeTree")(function* (orgId: AvalonOrgId) {
@@ -1568,17 +1616,17 @@ export function build(
     }
     return out;
   });
-  /** The live folder Avalon files a client's or project's work in, by the record's key. */
+  /** The live folder Avalon files a client's or project's work in, by the record's id or old key. */
   const filedFolder = Effect.fn("AvalonFiles.filedFolder")(function* (
     orgId: AvalonOrgId,
     key: string,
   ) {
-    const [record] = yield* sql<{ recordId: string; registerId: string }>`SELECT
-        record_id AS "recordId", register_id AS "registerId" FROM avalon_records
-      WHERE org_id = ${orgId} AND key = ${key} AND register_id IN ('clients', 'projects')`;
-    if (record === undefined) return undefined;
-    const role = `${record.registerId === "clients" ? "client" : "project"}:${record.recordId}`;
-    return (yield* roleRow(orgId, role))?.fileId;
+    const id = yield* currentRecordId(orgId, key).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
+    if (id === undefined) return undefined;
+    return ((yield* roleRow(orgId, `project:${id}`)) ?? (yield* roleRow(orgId, `client:${id}`)))
+      ?.fileId;
   });
   const trashRevision = (rows: ReadonlyArray<Row>) =>
     sha256Hex(
@@ -1594,7 +1642,7 @@ export function build(
         WHERE org_id = ${orgId} AND trashed_at IS NOT NULL
         ORDER BY trashed_at DESC, serial DESC LIMIT ${PAGE} OFFSET ${offset}`,
       TRASH_PAGE,
-      () => true,
+      trashedIn,
     ),
   );
   const list = Effect.fn("AvalonFiles.list")(function* (
@@ -1643,7 +1691,13 @@ export function build(
       };
       return page;
     }
-    const folderChain = yield* seen(orgId, viewer, filed ?? input.folderId ?? root.fileId);
+    const folderChain = yield* seen(
+      orgId,
+      viewer,
+      filed ?? input.folderId ?? root.fileId,
+      "live",
+      "read",
+    );
     const folder = folderChain.at(-1)!;
     if (folder.kind !== "folder") return yield* notFound;
     const children = yield* rowsBy(
@@ -1656,7 +1710,7 @@ export function build(
     );
     const visibleChains = children
       .filter((child) => open.has(child.fileId))
-      .map((child) => [...folderChain, child])
+      .map((child) => [...folderChain, open.get(child.fileId)!.at(-1)!])
       .toSorted((a, b) =>
         a.at(-1)!.kind !== b.at(-1)!.kind
           ? a.at(-1)!.kind === "folder"
@@ -1696,7 +1750,7 @@ export function build(
       if (next === undefined) return yield* notFound;
       at = next.fileId;
     }
-    return yield* seen(orgId, viewer, at);
+    return yield* seen(orgId, viewer, at, "live", "read");
   });
 
   const get = Effect.fn("AvalonFiles.get")(function* (
@@ -1708,7 +1762,7 @@ export function build(
     yield* rootOf(orgId);
     const chain =
       "id" in input
-        ? yield* seen(orgId, viewer, input.id, "either")
+        ? yield* seen(orgId, viewer, input.id, "either", "read")
         : yield* resolvePath(orgId, viewer, input.path);
     const row = chain.at(-1)!;
     const now = yield* Clock.currentTimeMillis;
@@ -1741,7 +1795,7 @@ export function build(
     fileId: string,
   ) {
     const viewer = yield* viewerOf(orgId, actor);
-    const chain = (yield* visible(orgId, viewer, [fileId])).get(fileId);
+    const chain = (yield* readable(orgId, viewer, [fileId])).get(fileId);
     const row = chain?.at(-1);
     if (chain === undefined || row === undefined || row.kind !== "file" || trashedIn(chain))
       return undefined;
@@ -1788,7 +1842,7 @@ export function build(
     const viewer = yield* viewerOf(orgId, actor);
     const chain =
       "id" in ref
-        ? yield* seen(orgId, viewer, ref.id)
+        ? yield* seen(orgId, viewer, ref.id, "live", "read")
         : yield* resolvePath(orgId, viewer, ref.path);
     const row = chain.at(-1)!;
     if (row.kind !== "file") return yield* notFound;
@@ -1818,6 +1872,45 @@ export function build(
       ...body,
       ...(sensitive ? { sensitive: true as const } : {}),
       ...(row.untrusted === 1 || upload !== undefined ? { untrusted: true as const } : {}),
+    };
+  });
+  /** A file sent in this chat, by its name. Whoever asks has checked that the turn answers there. */
+  const readSent = Effect.fn("AvalonFiles.readSent")(function* (
+    orgId: AvalonOrgId,
+    chatId: string,
+    name: string,
+    offset: number,
+  ) {
+    const [sent] = yield* chatFiles(orgId, chatId, [name]);
+    const [size] =
+      sent === undefined
+        ? []
+        : yield* sql<{ bytes: number }>`SELECT json_extract(j.value, '$.sizeBytes') AS bytes
+            FROM avalon_message_attachments a
+            JOIN avalon_messages m ON m.org_id = a.org_id AND m.message_id = a.message_id,
+              json_each(COALESCE(m.attachments_json, '[]')) j
+            WHERE a.org_id = ${orgId} AND a.attachment_id = ${sent.attachmentId}
+              AND json_extract(j.value, '$.id') = a.attachment_id LIMIT 1`;
+    const path =
+      sent === undefined
+        ? null
+        : resolveAttachmentPathById({
+            attachmentsDir: roots.attachmentsDir,
+            attachmentId: sent.attachmentId,
+          });
+    if (sent === undefined || size === undefined || path === null)
+      return yield* invalid(`There is no file “${name}” in Files or this chat.`);
+    const stored = { bytes: size.bytes, path, root: roots.attachmentsDir };
+    return {
+      id: sent.attachmentId,
+      name: sent.name ?? name,
+      revision: sent.attachmentId,
+      untrusted: true as const,
+      ...(yield* readContents(
+        { ...stored, name: sent.name ?? name, mimeType: sent.mimeType },
+        offset,
+        extract,
+      )),
     };
   });
   const search = Effect.fn("AvalonFiles.search")(function* (
@@ -2004,6 +2097,58 @@ export function build(
     return undefined;
   });
 
+  // What each stored text says, folded for looking through; as with the hosts, those bytes never change.
+  const foldedTexts = new Map<string, string>();
+  const FOLDED_KEPT = 200;
+  const FOLDED_CHARS = 200_000;
+  const SEARCHED = 200;
+  const SEARCH_MS = 3_000;
+  /**
+   * Live files `actor` may open whose text has every one of these words, newest first. Only their
+   * names: whoever reads one does it through `readForAgent`, which says whose text it is.
+   */
+  const searchText = Effect.fn("AvalonFiles.searchText")(function* (
+    orgId: AvalonOrgId,
+    actor: Extract<FilesActor, { readonly _tag: "agent" }>,
+    words: ReadonlyArray<string>,
+    limit: number,
+  ) {
+    if (words.length === 0) return [];
+    const until = (yield* Clock.currentTimeMillis) + SEARCH_MS;
+    // A doc's own text is searched where docs are.
+    const rows = yield* sql<{ fileId: string; sha256: string; mimeType: string | null }>`SELECT
+        file_id AS "fileId", sha256, mime_type AS "mimeType" FROM avalon_files
+      WHERE org_id = ${orgId} AND kind = 'file' AND trashed_at IS NULL AND sha256 IS NOT NULL
+        AND record_id IS NULL
+      ORDER BY changed_at DESC, serial DESC LIMIT ${SEARCHED}`;
+    const readable = rows.filter((row) => isReadableFileMime(row.mimeType));
+    if (readable.length === 0) return [];
+    const viewer = yield* viewerOf(orgId, actor);
+    const shown = yield* visible(
+      orgId,
+      viewer,
+      readable.map((row) => row.fileId),
+    );
+    const found: Array<{ readonly id: string; readonly name: string }> = [];
+    for (const row of readable) {
+      if (found.length >= limit || (yield* Clock.currentTimeMillis) > until) break;
+      const chain = shown.get(row.fileId);
+      if (chain === undefined || trashedIn(chain)) continue;
+      const key = hostsKeyOf(row.sha256, row.mimeType);
+      let text = foldedTexts.get(key);
+      if (text === undefined) {
+        const copy = yield* verifiedCopyOf(orgId, row.sha256);
+        const read = copy === undefined ? undefined : yield* textOf(copy, row.mimeType);
+        text = (read ?? "").slice(0, FOLDED_CHARS).toLowerCase();
+        if (foldedTexts.size >= FOLDED_KEPT) foldedTexts.delete(foldedTexts.keys().next().value!);
+        foldedTexts.set(key, text);
+      }
+      if (words.every((word) => text.includes(word)))
+        found.push({ id: row.fileId, name: chain.at(-1)!.name });
+    }
+    return found;
+  });
+
   const changed = (
     batchId: string,
     items: ReadonlyArray<AvalonFileItem>,
@@ -2013,7 +2158,7 @@ export function build(
       readonly elsewhere: boolean;
       readonly renamed?: string;
     }>,
-  ): AvalonFilesChangeResult => ({
+  ): AvalonFilesChanged => ({
     _tag: "changed",
     batchId,
     items,
@@ -2085,6 +2230,8 @@ export function build(
     name: string,
     content: Content,
     extra: Omit<NewRow, "kind" | "name" | "parentId"> & { readonly mimeType: string },
+    /** An agent's file after an outside read, which then carries the turn's outside mark. */
+    allowOutsideSave = false,
   ) {
     const draft = draftOf(orgId);
     const made = yield* planNew(
@@ -2095,9 +2242,46 @@ export function build(
       { ...extra, kind: "file", name },
       "make",
       content,
+      "change",
+      allowOutsideSave,
     );
     yield* run(draft.steps);
     return made.fileId;
+  });
+
+  /**
+   * This person's own files in a folder, by the names they want to use again: every version was put
+   * there by them, and the one there now is kept, so Undo and an earlier version still work.
+   */
+  const ownNamed = Effect.fn("AvalonFiles.ownNamed")(function* (
+    orgId: AvalonOrgId,
+    viewer: Viewer,
+    actor: FilesActor,
+    parentId: string,
+    names: ReadonlyArray<string>,
+  ) {
+    const own = new Map<string, Row>();
+    if (actor._tag !== "person") return own;
+    const wanted = new Set(names.map(nameKey));
+    const rows = (yield* rowsBy(sql`f.org_id = ${orgId} AND f.parent_id = ${parentId}
+      AND f.trashed_at IS NULL AND f.kind = 'file' AND f.record_id IS NULL AND f.source_key IS NULL
+      AND NOT EXISTS (SELECT 1 FROM avalon_file_changes c WHERE c.org_id = f.org_id
+        AND c.file_id = f.file_id AND c.op IN ('make', 'write', 'copy')
+        AND NOT (c.actor_kind = 'person' AND c.actor_id = ${actor.personId}))
+      ORDER BY f.serial`)).filter((row) => wanted.has(nameKey(row.name)));
+    const open = yield* changeable(
+      orgId,
+      viewer,
+      rows.map((row) => row.fileId),
+    );
+    for (const row of rows)
+      if (
+        !own.has(nameKey(row.name)) &&
+        open.has(row.fileId) &&
+        (yield* verifiedCopyOf(orgId, row.sha256)) !== undefined
+      )
+        own.set(nameKey(row.name), row);
+    return own;
   });
 
   const upload = Effect.fn("AvalonFiles.upload")(function* (
@@ -2106,6 +2290,7 @@ export function build(
     parentId: string,
     attachments: ReadonlyArray<AvalonAttachment>,
     uploader: PendingUploadOwner,
+    same: AvalonFilesUploadInput["same"] = "beside",
   ) {
     if (Option.isNone(store)) return yield* invalid("Uploads aren't available on this host.");
     const viewer = yield* viewerOf(orgId, actor);
@@ -2114,6 +2299,11 @@ export function build(
     const names = attachments.map((attachment) => checkName(attachment.name));
     const bad = names.find((name) => typeof name !== "string");
     if (bad !== undefined && typeof bad !== "string") return yield* invalid(bad.refused);
+    const mine = () => ownNamed(orgId, viewer, actor, parentId, names as ReadonlyArray<string>);
+    if (same === "ask") {
+      const again = [...(yield* mine()).values()].map((row) => row.name);
+      if (again.length > 0) return { _tag: "again", names: again } satisfies AvalonFilesAgain;
+    }
     const claimed = yield* store.value.claim(attachments, uploader);
     return yield* lockedChange(
       Effect.gen(function* () {
@@ -2121,6 +2311,7 @@ export function build(
         const batchId = newBatch();
         const draft = draftOf(orgId, viewer);
         const ids: Array<string> = [];
+        const over = same === "version" ? yield* mine() : new Map<string, Row>();
         for (const attachment of claimed.attachments) {
           const path = resolveAttachmentPathById({
             attachmentsDir: roots.attachmentsDir,
@@ -2128,6 +2319,14 @@ export function build(
           });
           if (path === null) return yield* notFound;
           const name = checkName(attachment.name) as string;
+          const content = yield* keepStoreFile(orgId, path);
+          const had = over.get(nameKey(name));
+          if (had !== undefined) {
+            over.delete(nameKey(name));
+            yield* planWrite(draft, actor, batchId, yield* chainNow(draft, had.fileId), content);
+            ids.push(had.fileId);
+            continue;
+          }
           const made = yield* planNew(
             draft,
             actor,
@@ -2135,7 +2334,7 @@ export function build(
             parent,
             { kind: "file", name, mimeType: attachment.mimeType },
             "upload",
-            yield* keepStoreFile(orgId, path),
+            content,
           );
           ids.push(made.fileId);
         }
@@ -2921,11 +3120,17 @@ export function build(
   const purge = Effect.fn("AvalonFiles.purge")(function* (
     orgId: AvalonOrgId,
     actor: FilesActor,
-    rows: ReadonlyArray<Row>,
+    asked: ReadonlyArray<Row>,
     viewer?: Viewer,
   ) {
     const batchId = newBatch();
     const indexed = yield* rowsBy(sql`f.org_id = ${orgId} ORDER BY f.serial`);
+    // A record that holds a file keeps it: it stays in Trash until it is taken off there.
+    const onRecords = yield* heldByRecords(
+      orgId,
+      indexed.flatMap((row) => (row.kind === "file" ? [row.fileId] : [])),
+    );
+    const rows = asked.filter((row) => !onRecords.has(row.fileId));
     const byId = new Map(indexed.map((row) => [row.fileId, row]));
     const bySlot = new Map(rows.map((row) => [row.fileId, [row]]));
     const descendants: Array<{
@@ -2948,9 +3153,9 @@ export function build(
             descendants.map((one) => one.row.fileId),
           );
     const hidden = new Set(
-      shown === undefined
-        ? []
-        : descendants.flatMap((one) => (shown.has(one.row.fileId) ? [] : [one.row.fileId])),
+      descendants.flatMap(({ row: { fileId } }) =>
+        onRecords.has(fileId) || shown?.has(fileId) === false ? [fileId] : [],
+      ),
     );
     const keptHidden: Array<{ readonly row: Row; readonly slot: Row; readonly reach: string }> = [];
     for (const one of descendants) {
@@ -3220,7 +3425,7 @@ export function build(
         const kept = yield* keptIn(orgId, steps);
         const ids = [...new Set(steps.map((step) => step.fileId))];
         const asked = ids.filter((id) => !kept.has(id));
-        if ((yield* visible(orgId, viewer, asked)).size !== asked.length) return yield* notFound;
+        if ((yield* changeable(orgId, viewer, asked)).size !== asked.length) return yield* notFound;
         // A version comes back only for who could open the file when it was written.
         for (const step of steps) {
           if (step.op !== "write" || viewer.all) continue;
@@ -3372,7 +3577,7 @@ export function build(
                 Effect.gen(function* () {
                   const liveViewer = yield* viewerOf(orgId, actor);
                   if (
-                    (yield* visible(orgId, liveViewer, asked)).size !== asked.length ||
+                    (yield* changeable(orgId, liveViewer, asked)).size !== asked.length ||
                     (yield* seenNow(draft, liveViewer, [...destinations.values()])).size !==
                       destinations.size
                   )
@@ -3422,7 +3627,7 @@ export function build(
             AND file_id = ${fileId}
           ORDER BY seq DESC LIMIT 1`;
         if (version === undefined || version.afterSha === null) return yield* notFound;
-        if (!(yield* visible(orgId, viewer, [fileId])).has(fileId)) return yield* notFound;
+        if (!(yield* changeable(orgId, viewer, [fileId])).has(fileId)) return yield* notFound;
         if (!versionSeen(viewer, version.readersJson)) return yield* notFound;
         const draft = draftOf(orgId, viewer);
         const chain = yield* chainNow(draft, fileId);
@@ -3561,7 +3766,9 @@ export function build(
     if ("id" in target && (row.kind !== "file" || row.recordId !== null || row.sourceKey !== null))
       return yield* refused("Change the source document instead of replacing this file.");
     if (!chain.some((node) => roleRecord(node.role) !== undefined))
-      return yield* refused("Save this file in a client or project folder.");
+      return yield* refused(
+        "Save this file in a record's own folder, or write it as a company doc.",
+      );
     // A file of that name already there, which this turn sees, is the one it saves over; one it
     // can't see is passed over, never chosen and then dropped.
     const same =
@@ -3844,8 +4051,8 @@ export function build(
   ) {
     const viewer = yield* viewerOf(orgId, actor);
     yield* rootOf(orgId);
-    if (input.folderId !== undefined) yield* seen(orgId, viewer, input.folderId, "either");
-    if (input.fileId !== undefined) yield* seen(orgId, viewer, input.fileId, "either");
+    if (input.folderId !== undefined) yield* seen(orgId, viewer, input.folderId, "either", "read");
+    if (input.fileId !== undefined) yield* seen(orgId, viewer, input.fileId, "either", "read");
     return yield* readActivity(orgId, viewer, input);
   });
   /** Read-only activity feed for company export: applies the same visibility rules without seeding the tree. */
@@ -3955,8 +4162,8 @@ export function build(
       docsViewer === null
         ? [{ total: 0 }]
         : yield* sql<{ total: number }>`SELECT COALESCE(SUM(r.rev), 0) AS total
-            FROM avalon_records r
-            WHERE r.org_id = ${orgId} AND r.register_id = 'docs' AND ${seenBy(sql, docsViewer)}`;
+            FROM avalon_docs r
+            WHERE r.org_id = ${orgId} AND ${docSeenBy(sql, docsViewer)}`;
     return `${latest.changes[0]?.id ?? ""}:${viewer.all ? (all?.seq ?? 0) : 0}:${docs?.total ?? 0}`;
   });
   const changes = (orgId: AvalonOrgId, actor: FilesActor) =>
@@ -4146,10 +4353,12 @@ export function build(
     exportPage,
     exportActivity,
     findWebAddress,
+    searchText,
     agentWroteOutsideRule,
     filing,
     newFolderId: (orgId: AvalonOrgId) => freshId(draftOf(orgId)),
     readForAgent,
+    readSent,
     saveForAgent,
     check,
     docHasOwnOwnersLabel,
@@ -4162,6 +4371,7 @@ export function build(
       rootOf,
       ensureFolder,
       lockedChange,
+      lockedNow,
       chainOf,
       addFile,
       keepStoreFile,

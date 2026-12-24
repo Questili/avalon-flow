@@ -2,7 +2,6 @@ import type { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
@@ -11,8 +10,12 @@ import { historyFloor, visibleToPeople } from "../chat/sharing.ts";
 import { endedBy } from "../memory/frontMatter.ts";
 import * as Memory from "../memory/Memory.ts";
 import { reaching } from "../memory/sensitivity.ts";
-import { listDef, sensitiveKeys } from "../work/registers.ts";
-import { AVALON_OWNER_LEVEL, seenBy, viewerOfPeople } from "../work/teamView.ts";
+import { docSeenBy } from "../docs/access.ts";
+import { parseVia } from "../spaceEngine/history/describe.ts";
+import { ensureNotesSchema } from "../spaceEngine/notes/store.ts";
+import { findSpaceRecordsWithUrl, systemWho, whoFor } from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import { AVALON_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
 import { CHAT_ANSWER_TAGS, effectiveAudience, peopleBehind, turnChat } from "./Audience.ts";
 import {
   storedWebFileFinder,
@@ -35,35 +38,76 @@ interface StoredAddressMatcher {
   };
 }
 
-const parseFieldsJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
-
-const collectFieldStrings = (
-  value: unknown,
-  out: Array<string>,
-  skipKeys?: ReadonlySet<string>,
-  depth = 0,
-): void => {
-  if (depth > 6 || value === null || value === undefined) return;
-  if (typeof value === "string") {
-    if (value !== "") out.push(value);
-    return;
-  }
-  if (Array.isArray(value)) {
-    for (const item of value) collectFieldStrings(item, out, undefined, depth + 1);
-    return;
-  }
-  if (typeof value === "object") {
-    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-      if (skipKeys?.has(key)) continue;
-      collectFieldStrings(entry, out, undefined, depth + 1);
+/**
+ * An address a Space record or a person's note on one holds, as every one of `people` may read it
+ * (the owner when undefined). A value counts only when a person wrote it, or an earlier turn that
+ * had read nothing from outside; one a feed, an import or a coding agent wrote never does.
+ */
+const spaceAddress = Effect.fnUntraced(function* (
+  turn: Turn,
+  host: string,
+  matchText: StoredAddressMatcher["matchText"],
+  people: ReadonlyArray<string> | undefined,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const store = yield* spaceStore();
+  const viewers =
+    people === undefined
+      ? [systemWho()]
+      : yield* Effect.forEach(people, (person) => whoFor(turn.orgId, person));
+  const cleanWriter = Effect.fnUntraced(function* (via: string) {
+    const by = parseVia(via);
+    if (by.kind === "direct") return "person" as const;
+    if (by.kind !== "turn") return undefined;
+    const [clean] = yield* sql`SELECT 1 FROM (SELECT ${by.wakeupId} AS wakeup_id) w
+      WHERE ${writtenByEarlierCleanTurn(sql, turn, "w.wakeup_id")}`;
+    return clean === undefined ? undefined : ("turn" as const);
+  });
+  for (const { id, cKind } of yield* findSpaceRecordsWithUrl(turn.orgId, host)) {
+    const rows = yield* Effect.forEach(viewers, (who) => store.record(turn.orgId, who, id));
+    const [first] = rows;
+    if (first === undefined || rows.some((row) => row === undefined)) continue;
+    const history = (yield* store.history(turn.orgId, systemWho(), id)) ?? [];
+    for (const { name } of Object.values(cKind.fields)) {
+      const texts = [first.cells[name]]
+        .flat()
+        .filter(
+          (text): text is string =>
+            typeof text === "string" &&
+            text.toLowerCase().includes(host) &&
+            rows.every((row) => [row?.cells[name]].flat().includes(text)),
+        );
+      if (texts.length === 0) continue;
+      const wrote = history.findLast((change) => name in change.became);
+      const writer = wrote === undefined ? undefined : yield* cleanWriter(wrote.via);
+      if (writer === undefined) continue;
+      for (const text of texts) {
+        const found = matchText(text, writer === "person");
+        if (found !== undefined) return found;
+      }
     }
   }
-};
+  yield* ensureNotesSchema();
+  const notes = yield* sql<{ recordId: string; body: string }>`
+    SELECT record_id AS "recordId", body FROM avalon_engine_record_notes
+    WHERE org_id = ${turn.orgId} AND removed_at IS NULL AND author_kind = 'person'
+      AND instr(lower(body), ${host}) > 0
+    ORDER BY created_at DESC`;
+  for (const note of notes) {
+    const found = matchText(note.body, true);
+    if (found === undefined) continue;
+    const seen = yield* Effect.forEach(viewers, (who) =>
+      store.record(turn.orgId, who, note.recordId),
+    );
+    if (seen.every((row) => row !== undefined)) return found;
+  }
+  return undefined;
+});
 
 /**
  * Checks whether an address matching `matcher` appears verbatim in the company's own stored
- * material that `turn` can read: earlier chat messages in chats it reads, client/deal/work
- * records and links, notes/comments/touches, docs, files, and memory.
+ * material that `turn` can read: earlier chat messages in chats it reads, Space records and
+ * the notes on them, docs, files, and memory.
  */
 export const findStoredWebAddress = Effect.fn("AvalonOutsideContent.findStoredWebAddress")(
   function* (
@@ -158,150 +202,30 @@ export const findStoredWebAddress = Effect.fn("AvalonOutsideContent.findStoredWe
       }
     }
 
-    // 2. Records (clients, deals, projects, tasks, contacts, docs, lists), links, notes/comments, touches, docs.
+    // 2. Records in Spaces and the notes on them, then docs.
     if (!sharedBlocked) {
       const viewer = ownerOnly ? AVALON_OWNER_LEVEL : viewerOfPeople(people);
-      const cleanRecord = sql`
-      NOT EXISTS (
-        SELECT 1 FROM avalon_record_changes c
-        LEFT JOIN avalon_event_outside o
-          ON o.org_id = c.org_id AND o.event_id = 'record-change:' || c.record_id || ':' || c.seq
-        WHERE c.org_id = r.org_id AND c.record_id = r.record_id
-          AND c.seq > COALESCE(r.outside_cleared_seq, 0)
-          AND (
-            c.coding_agent_key IS NOT NULL
-            OR c.actor_kind = 'system'
-            OR (c.actor_kind = 'agent'
-              AND (o.event_id IS NOT NULL OR NOT ${earlierClean("c.wakeup_id")}))
-          )
-      )
-      AND NOT EXISTS (
-        SELECT 1 FROM avalon_record_changes c
-        WHERE c.org_id = r.org_id AND c.record_id = r.record_id AND c.wakeup_id = ${turn.wakeupId}
-      )`;
-
-      // Check both the record and the link's own change provenance (even if `outside_cleared_seq`
-      // later advanced when a person edited another field on the record).
-      const recordLinks = yield* sql<{ target: string; personTyped: number }>`
-      SELECT l.target,
-        CASE WHEN NOT EXISTS (
-          SELECT 1 FROM avalon_record_changes c
-          WHERE c.org_id = l.org_id AND c.record_id = l.record_id
-            AND (c.actor_kind <> 'person' OR c.coding_agent_key IS NOT NULL)
-        ) THEN 1 ELSE 0 END AS "personTyped"
-      FROM avalon_record_links l
-      JOIN avalon_records r ON r.org_id = l.org_id AND r.record_id = l.record_id
-      WHERE l.org_id = ${turn.orgId} AND l.kind = 'url'
-        AND instr(lower(l.target), ${host}) > 0
-        AND ${seenBy(sql, viewer)}
-        AND ${cleanRecord}
-        AND NOT EXISTS (
-          SELECT 1 FROM avalon_record_changes c
-          LEFT JOIN avalon_event_outside o
-            ON o.org_id = c.org_id AND o.event_id = 'record-change:' || c.record_id || ':' || c.seq
-          WHERE c.org_id = l.org_id AND c.record_id = l.record_id
-            AND c.kind = 'linked'
-            AND (instr(c.fields_json, l.target) > 0
-              OR (COALESCE(l.label, '') <> '' AND instr(c.fields_json, l.label) > 0))
-            AND (
-              c.coding_agent_key IS NOT NULL
-              OR c.actor_kind = 'system'
-              OR c.wakeup_id = ${turn.wakeupId}
-              OR o.event_id IS NOT NULL
-              OR (c.actor_kind = 'agent' AND NOT ${earlierClean("c.wakeup_id")})
-            )
-        )`;
-      for (const row of recordLinks) {
-        const found = matchText(row.target, row.personTyped === 1);
-        if (found !== undefined) return found;
-      }
-
-      const records = yield* sql<{
-        registerId: string;
-        title: string;
-        notes: string;
-        fieldsJson: string;
-        personTyped: number;
-      }>`
-      SELECT r.register_id AS "registerId", r.title, r.notes, r.fields_json AS "fieldsJson",
-        CASE WHEN NOT EXISTS (
-          SELECT 1 FROM avalon_record_changes c
-          WHERE c.org_id = r.org_id AND c.record_id = r.record_id
-            AND (c.actor_kind <> 'person' OR c.coding_agent_key IS NOT NULL)
-        ) THEN 1 ELSE 0 END AS "personTyped"
-      FROM avalon_records r
-      WHERE r.org_id = ${turn.orgId}
-        AND (
-          instr(lower(r.title), ${host}) > 0
-          OR instr(lower(r.notes), ${host}) > 0
-          OR instr(lower(r.fields_json), ${host}) > 0
-        )
-        AND ${seenBy(sql, viewer)}
-        AND ${cleanRecord}`;
-      const hiddenByRegister = new Map<string, ReadonlySet<string> | null>();
-      for (const row of records) {
-        const allowBare = row.personTyped === 1;
-        const fromText = matchText(row.title, allowBare) ?? matchText(row.notes, allowBare);
-        if (fromText !== undefined) return fromText;
-        if (row.fieldsJson.toLowerCase().includes(host)) {
-          const parsed = parseFieldsJson(row.fieldsJson);
-          if (Option.isNone(parsed)) continue;
-          let hidden: ReadonlySet<string> | null | undefined;
-          if (!ownerOnly) {
-            hidden = hiddenByRegister.get(row.registerId);
-            if (hidden === undefined) {
-              const def = yield* listDef(turn.orgId, row.registerId);
-              hidden = def === undefined ? null : new Set(sensitiveKeys(def));
-              hiddenByRegister.set(row.registerId, hidden);
-            }
-            if (hidden === null) continue;
-          }
-          const strings: Array<string> = [];
-          collectFieldStrings(parsed.value, strings, hidden ?? undefined);
-          for (const value of strings) {
-            const found = matchText(value, allowBare);
-            if (found !== undefined) return found;
-          }
-        }
-      }
-
-      // A comment names no turn, so only a person's own count.
-      const comments = yield* sql<{ body: string }>`
-      SELECT c.body
-      FROM avalon_record_comments c
-      JOIN avalon_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
-      WHERE c.org_id = ${turn.orgId} AND c.removed_at IS NULL
-        AND c.author_kind = 'person'
-        AND c.outside_source IS NULL
-        AND c.coding_agent_key IS NULL
-        AND instr(lower(c.body), ${host}) > 0
-        AND ${seenBy(sql, viewer)}`;
-      for (const row of comments) {
-        const found = matchText(row.body, true);
-        if (found !== undefined) return found;
-      }
-
-      // Client touches carry no `outside_source` or `wakeup_id`, so only person-logged touches count.
-      const touches = yield* sql<{ note: string }>`
-      SELECT t.note
-      FROM avalon_client_touches t
-      JOIN avalon_records r ON r.org_id = t.org_id AND r.record_id = t.party_id
-      WHERE t.org_id = ${turn.orgId} AND t.removed_at IS NULL
-        AND t.logged_by_kind = 'person'
-        AND NOT ${sql.literal(keyRequestSql("t.origin_key"))}
-        AND instr(lower(t.note), ${host}) > 0
-        AND ${seenBy(sql, viewer)}`;
-      for (const row of touches) {
-        const found = matchText(row.note, true);
-        if (found !== undefined) return found;
-      }
+      const fromSpaces = yield* spaceAddress(
+        turn,
+        host,
+        matchText,
+        ownerOnly ? undefined : people,
+      ).pipe(
+        Effect.catchTags({
+          PersistenceSqlError: (cause) =>
+            Effect.logWarning("Avalon couldn't look for a web address in Spaces", cause).pipe(
+              Effect.as(undefined),
+            ),
+        }),
+      );
+      if (fromSpaces !== undefined) return fromSpaces;
 
       const docVersions = yield* sql<{ body: string; personTyped: number }>`
       SELECT v.body,
         CASE WHEN v.actor_kind = 'person' THEN 1 ELSE 0 END AS "personTyped"
       FROM avalon_doc_versions v
-      JOIN avalon_records r ON r.org_id = v.org_id AND r.record_id = v.record_id
-      WHERE v.org_id = ${turn.orgId} AND r.register_id = 'docs'
+      JOIN avalon_docs r ON r.org_id = v.org_id AND r.record_id = v.record_id
+      WHERE v.org_id = ${turn.orgId}
         AND v.outside_source IS NULL
         AND COALESCE(v.wakeup_id, '') <> ${turn.wakeupId}
         AND (
@@ -309,7 +233,7 @@ export const findStoredWebAddress = Effect.fn("AvalonOutsideContent.findStoredWe
           OR (v.actor_kind = 'agent' AND ${earlierClean("v.wakeup_id")})
         )
         AND instr(lower(v.body), ${host}) > 0
-        AND ${seenBy(sql, viewer)}`;
+        AND ${docSeenBy(sql, viewer)}`;
       for (const row of docVersions) {
         const found = matchText(row.body, row.personTyped === 1);
         if (found !== undefined) return found;

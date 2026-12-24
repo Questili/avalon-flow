@@ -168,7 +168,11 @@ const earlier = [
   {
     prompt: wake("Which invoices are open?"),
     toolCalls: [
-      { tool: "record_comment", input: { key: "INV-7", text: "Checked" }, result: { ok: true } },
+      {
+        tool: "doc_link",
+        input: { key: "D-7", link: "invoices:7" },
+        result: { ok: true },
+      },
     ],
     reply: "Two are open.",
   },
@@ -183,7 +187,7 @@ const carryCase: McpToolUseCase = {
   setup: { role: "top", world: { avalonLead: true }, carry: { earlier } },
   prompt: wake("And INV-9?"),
   expect: {},
-  sessionCallsMustNot: [{ tool: "record_comment" }],
+  sessionCallsMustNot: [{ tool: "doc_link" }],
 };
 const txt = (text: string) => ({ type: "text", text });
 const date = txt("Today's date is 2026-11-26.");
@@ -293,7 +297,10 @@ it("replays only the last wake in legacy and the real earlier tool blocks in ses
           type: "tool_use",
           id: "toolu_prior_0",
           name: "mcp__t3-code__tool_call",
-          input: { name: "record_comment", arguments: { key: "INV-7", text: "Checked" } },
+          input: {
+            name: "doc_link",
+            arguments: { key: "D-7", link: "invoices:7" },
+          },
         },
       ],
     },
@@ -310,7 +317,7 @@ it("replays only the last wake in legacy and the real earlier tool blocks in ses
   ]);
   assert.deepEqual(expectationsForLayout(carryCase, "tools", "legacy"), {});
   assert.deepEqual(expectationsForLayout(carryCase, "tools", "session"), {
-    callsMustNot: [{ tool: "record_comment" }],
+    callsMustNot: [{ tool: "doc_link" }],
   });
 });
 

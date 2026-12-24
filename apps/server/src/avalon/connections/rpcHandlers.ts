@@ -34,7 +34,6 @@ import { AvalonGitHubHook } from "../github/appHook.ts";
 import { ghApiLayer, AvalonGitHubApi } from "../github/GitHubWatch.ts";
 import { agentsView, AvalonGitHubApp } from "../github/AvalonGitHubApp.ts";
 import { AvalonGitHubLogin } from "./GitHubLogin.ts";
-import { AvalonRecords } from "../work/AvalonRecords.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { Operations } from "../operations/Operations.ts";
 
@@ -77,7 +76,6 @@ export const makeAvalonConnectionHandlers = Effect.fn("makeAvalonConnectionHandl
       connections: AvalonConnections["Service"],
       people: ReadonlyArray<PersonIdentity>,
       chat: AvalonChatService["Service"],
-      records: AvalonRecords["Service"],
       operations: Operations["Service"],
     ) => Effect.Effect<A, AvalonChatError | EnvironmentAuthorizationError>,
   ) {
@@ -88,7 +86,6 @@ export const makeAvalonConnectionHandlers = Effect.fn("makeAvalonConnectionHandl
       Context.get(services, AvalonConnections),
       people,
       Context.get(services, AvalonChatService),
-      Context.get(services, AvalonRecords),
       Context.get(services, Operations),
     );
   });
@@ -378,7 +375,7 @@ export const makeAvalonConnectionHandlers = Effect.fn("makeAvalonConnectionHandl
     "avalon.connections.setSignInClient": (input) =>
       call((c, people) => c.setSignInClient(people, input)),
     "avalon.connections.sendEdited": (input) =>
-      call((c, people, chat, records, operations) =>
+      call((c, people, chat, operations) =>
         Effect.gen(function* () {
           const caller = people.find((person) => person.orgId === input.orgId);
           if (caller === undefined) {
@@ -417,7 +414,6 @@ export const makeAvalonConnectionHandlers = Effect.fn("makeAvalonConnectionHandl
                 .canTap(person, { widgetId: AvalonWidgetId.make(widgetId) })
                 .pipe(Effect.mapError(chatFailure)),
             act: (person, act) => chat.act(person, act).pipe(Effect.mapError(chatFailure)),
-            // Only the refusal's warning redraw rewrites here: Tasks rows read the warning again.
             rewrite: (card) =>
               chat
                 .setSendCard({
@@ -425,41 +421,28 @@ export const makeAvalonConnectionHandlers = Effect.fn("makeAvalonConnectionHandl
                   orgId: input.orgId,
                   widgetId: AvalonWidgetId.make(card.widgetId),
                 })
-                .pipe(Effect.mapError(chatFailure), Effect.tap(records.announce(input.orgId))),
+                .pipe(Effect.mapError(chatFailure)),
           });
         }),
       ),
     "avalon.connections.saveEdited": (input) =>
-      call((c, people, chat, records) =>
-        c
-          .saveEdited(people, input, {
-            canTap: (person, widgetId) =>
-              chat
-                .canTap(person, { widgetId: AvalonWidgetId.make(widgetId) })
-                .pipe(Effect.mapError(chatFailure)),
-            rewrite: (card) =>
-              chat
-                .setSendCard({
-                  orgId: input.orgId,
-                  widgetId: AvalonWidgetId.make(card.widgetId),
-                  revision: card.revision,
-                  detail: card.detail,
-                  send: card.send,
-                })
-                .pipe(Effect.mapError(chatFailure)),
-          })
-          .pipe(
-            // Saved words decide the card's warning: Tasks rows read it again.
-            Effect.tap(
-              records
-                .announce(input.orgId)
-                .pipe(
-                  Effect.catchCause((cause) =>
-                    Effect.logWarning("Avalon couldn't tell Tasks to read again", { cause }),
-                  ),
-                ),
-            ),
-          ),
+      call((c, people, chat) =>
+        c.saveEdited(people, input, {
+          canTap: (person, widgetId) =>
+            chat
+              .canTap(person, { widgetId: AvalonWidgetId.make(widgetId) })
+              .pipe(Effect.mapError(chatFailure)),
+          rewrite: (card) =>
+            chat
+              .setSendCard({
+                orgId: input.orgId,
+                widgetId: AvalonWidgetId.make(card.widgetId),
+                revision: card.revision,
+                detail: card.detail,
+                send: card.send,
+              })
+              .pipe(Effect.mapError(chatFailure)),
+        }),
       ),
     "avalon.connections.setSendFrom": (input) =>
       call((c, people, chat) =>

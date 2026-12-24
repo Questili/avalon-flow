@@ -104,6 +104,50 @@ export function NoValue(props: { readonly label: string; readonly large?: boolea
   );
 }
 
+/** How far along something is, from 0 to 1. The words beside it say the same. */
+export function ShareBar(props: {
+  readonly share: number;
+  readonly near?: boolean;
+  readonly className?: string;
+}) {
+  const share = Math.max(0, Math.min(1, props.share));
+  return (
+    <span
+      aria-hidden
+      className={cn("h-1 overflow-hidden rounded-full bg-muted", props.className ?? "w-full")}
+    >
+      <span
+        className={cn(
+          "block h-full rounded-full",
+          props.near === true ? "bg-warning" : "bg-primary",
+        )}
+        style={{ width: `${Math.round(share * 100)}%` }}
+      />
+    </span>
+  );
+}
+
+/** The same for a few whole things: one dot each, the used ones filled. */
+export function ShareDots(props: {
+  readonly on: number;
+  readonly of: number;
+  readonly near?: boolean;
+}) {
+  return (
+    <span aria-hidden className="flex shrink-0 items-center gap-1">
+      {Array.from({ length: props.of }, (_, at) => (
+        <span
+          key={at}
+          className={cn(
+            "size-1.5 rounded-full",
+            at >= props.on ? "bg-muted" : props.near === true ? "bg-warning" : "bg-primary",
+          )}
+        />
+      ))}
+    </span>
+  );
+}
+
 /** A person as their initials, on the colour their id picks everywhere, and name. */
 export function PersonValue(props: {
   readonly id: string;
@@ -113,25 +157,32 @@ export function PersonValue(props: {
   return (
     <span className={cn("inline-flex min-w-0 items-center gap-1.5", props.className)}>
       <span aria-hidden className="shrink-0">
-        <AvalonInitials seed={props.id} name={props.name} size={18} />
+        <AvalonInitials seed={`person:${props.id}`} name={props.name} size={18} />
       </span>
       <span className="truncate">{props.name}</span>
     </span>
   );
 }
 
-/** A choice as a pill in its shade. */
+/** Only steps have an order to shade: in "Urgent: No" a deeper blue would say something false. */
+const isStep = (field: AvalonSpaceField) => field.name === "stage" || field.name === "state";
+
+/**
+ * A choice: a step still going is a pill in its shade, one that says the record is late a red
+ * pill, and a finished step or any other choice is only its words.
+ */
 export function ChoiceValue(props: {
   readonly field: AvalonSpaceField;
   readonly id: string;
   readonly name: string;
+  readonly tone?: "late" | "done" | undefined;
 }) {
-  const tone = choiceTone(props.field, props.id);
+  if (props.tone === "late") return <Badge variant="error">{props.name}</Badge>;
+  const tone =
+    props.tone === "done" || !isStep(props.field) ? null : choiceTone(props.field, props.id);
+  if (tone === null) return <span className="truncate">{props.name}</span>;
   return (
-    <Badge
-      variant="label"
-      style={tone === null ? undefined : ({ "--label": tone.light } as React.CSSProperties)}
-    >
+    <Badge variant="label" style={{ "--label": tone.light } as React.CSSProperties}>
       <ToneDot tone={tone} />
       {props.name}
     </Badge>

@@ -6,17 +6,26 @@ import {
   type AvalonChatMembersResult,
   type AvalonLeadsListResult,
   type AvalonMemberId,
+  type AvalonPeopleListResult,
   type AvalonPerson,
+  type AvalonPersonId,
   type AvalonMessage,
   type AvalonPrincipal,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { mSource, msg, type M } from "gt-i18n";
 
-import { AVALON_ACCESS_LABELS, avalonNamesakeHandle } from "./avalonTeam.ts";
+import {
+  AVALON_ACCESS_LABELS,
+  avalonNamesakeHandle,
+  avalonPickablePeople,
+  avalonPickLine,
+} from "./avalonTeam.ts";
+import { avalonDomainLabel } from "./avalonLeadPresentation.ts";
+import { avalonTaskChatAddsText } from "./avalonTaskDiscuss.ts";
+import { AVALON_WORK_ASSIGN } from "./avalonWork.ts";
 import { AVALON_RETIRED_LABEL } from "./avalonAgentRetire.ts";
 import { avalonAskRefAskedLine, avalonAskRefStatus } from "./avalonAskBlocks.ts";
-import { avalonToolLapsedLine } from "./avalonConnections.ts";
 import { avalonAgentAvatar, type AvalonAvatarView } from "./avalonScreenState.ts";
 import { avalonFailureText } from "./avalonAnswers.ts";
 
@@ -24,16 +33,12 @@ const NO_AGENTS: ReadonlySet<string> = new Set();
 
 export const AVALON_GROUP_NAME_MAX = AVALON_GROUP_TITLE_MAX_LENGTH;
 
-/** Under the people picker: what they may ask of the group's agents, and of an agent by a task. */
-export const AVALON_GROUP_PEOPLE_NOTE =
-  "Anyone in a group can talk things through with its agents. Only an owner can have an agent start work in the group. A task given to an agent elsewhere runs with the giver's access, never more.";
-
 type GroupMember = AvalonChatMembersResult["members"][number];
 
 /** A system line as its reader reads it: Avalon's "now manages this group" line in their language. */
 export function avalonSystemLineText(
   row: {
-    readonly message: Pick<AvalonMessage, "groupManager" | "askRef" | "toolLapsed">;
+    readonly message: Pick<AvalonMessage, "groupManager" | "askRef">;
     readonly text: string;
   },
   resolve: M = mSource,
@@ -43,8 +48,6 @@ export function avalonSystemLineText(
     const { name } = manager;
     return resolve(msg`${{ name }} now manages this group.`);
   }
-  if (row.message.toolLapsed !== undefined)
-    return avalonToolLapsedLine(row.message.toolLapsed, resolve);
   const asked =
     row.message.askRef !== undefined && "asked" in row.message.askRef
       ? row.message.askRef.asked
@@ -90,7 +93,7 @@ export const avalonGroupDeletes = (
  * The agents a group's form offers: the viewer's own, with their area, then every other agent
  * they may message (a teammate's whole list). The host checks each one again.
  */
-export function avalonGroupAgentChoices(
+function avalonGroupAgentChoices(
   leads: Pick<AvalonLeadsListResult, "leads" | "messageable" | "contacts">,
 ): ReadonlyArray<{
   readonly agentId: AvalonAgentId;
@@ -421,81 +424,200 @@ export function avalonApplyMention(
 
 /** Making or changing a group: who answers and who can still be added. */
 export const AVALON_GROUP_FORM = {
-  newGroup: "New group",
-  addTo: "Add to group",
+  newGroup: msg("New group"),
+  addTo: msg("Add to group"),
+  name: msg("Name"),
+  /** In the empty name box until someone is picked; then it shows the name the group will get. */
+  nameOptional: msg("Optional"),
+  search: msg("Search people and agents"),
+  picked: msg("Picked"),
+  loading: msg("Loading people and agents"),
+  loadFailed: msg("Couldn't load everyone"),
+  historyFromJoin: msg("They see only messages sent after they join."),
   readers: msg("Who can read new messages"),
   addMembers: "Add agents or people",
   inviteReaders: msg("Invite invoice readers"),
-  invoiceInvite: msg(
-    "Only people who can read this invoice can join. They see messages sent after they join.",
-  ),
   invoiceFull: msg("No other invoice readers to invite."),
-  nameAnother: "Name another agent with @ in a message to ask it instead.",
   noAgent: "No agent is in this group, so messages here get no answer from one.",
   closeDetail: "The group closes for everyone in it. This can't be undone.",
   removeDetail: (name: string, agent: boolean) =>
     agent
       ? `${name} stops answering here. You can add it back any time.`
       : `${name} stops seeing this group and its files. You can add them back any time.`,
-  allAdded: "Every agent and person you could add is already in this group.",
-  loading: "Loading your agents and people…",
-  answersHint: msg(
-    "The first agent you choose coordinates general questions. Mention an agent with @ to ask them directly. You can change the coordinator in group details.",
-  ),
   answers: msg("Group coordinator"),
   onlyWhenNamed: msg("Only when named"),
   onlyWhenNamedHint: msg(
     "A message that names no agent gets no answer. Name one with @ to ask it.",
   ),
-  stepOf: (step: number, total: number) => msg`Step ${{ step }} of ${{ total }}`,
-  stepNameTitle: msg("Name your group"),
-  stepNameHint: msg("Choose a clear name for this group chat."),
-  stepPeopleTitle: msg("Add people"),
-  stepPeopleHint: msg("Optional. You can add teammates now or later."),
-  stepAgentsTitle: msg("Add agents"),
-  stepAgentsHint: msg("Optional. Pick agents to help in this group."),
-  searchPeople: msg("Search people"),
-  searchAgents: msg("Search agents"),
-  noMatchingPeople: msg("No matching people"),
-  noMatchingAgents: msg("No matching agents"),
-  tryDifferentName: msg("Try a different name."),
-  noTeammatesYet: msg("No teammates to add yet"),
-  noTeammatesYetDetail: msg("You can create the group now and invite teammates later."),
-  noAgentsYet: msg("No agents to add yet"),
-  noAgentsYetDetail: msg("You can create the group now and add agents later."),
   everyoneHere: msg("Everyone is already here"),
-  groupNameLabel: msg("Group name"),
-  coordinator: msg("Coordinator"),
-  makeCoordinator: msg("Make coordinator"),
-  next: msg("Next"),
-  back: msg("Back"),
-  skip: msg("Skip"),
   create: msg("Create"),
-  createGroup: msg("Create group"),
-  selectedCount: (count: number) => msg`${{ count }} selected`,
-  showMore: (remaining: number) => msg`Show more (${{ remaining }})`,
+  add: msg("Add"),
 } as const;
 
-export const AVALON_GROUP_PICKER_PAGE_SIZE = 25;
-
-/** Moves a selected agent to index 0 so it becomes the group's coordinator. */
-export function avalonGroupPromoteCoordinator(
-  agentIds: ReadonlyArray<AvalonAgentId>,
-  agentId: AvalonAgentId,
-): ReadonlyArray<AvalonAgentId> {
-  if (agentIds[0] === agentId) return agentIds;
-  return [agentId, ...agentIds.filter((held) => held !== agentId)];
+/** Someone the group form can add: a teammate or an agent, in one list. */
+export interface AvalonGroupChoice {
+  readonly key: string;
+  readonly principal: AvalonPrincipal;
+  readonly name: string;
+  /** "Agent", the handle of a namesake, or "Invited"; null where the name says enough. */
+  readonly line: string | null;
+  readonly avatar: AvalonAvatarView;
+  /** Invited and not joined yet, so shown and not pickable. */
+  readonly waiting: boolean;
+  /** What a search matches, in lower case. */
+  readonly words: string;
 }
 
-/** Case-insensitive filter for group picker entries by display name and optional secondary text. */
-export function avalonGroupFilterItems<Item>(
-  items: ReadonlyArray<Item>,
-  query: string,
-  fields: (item: Item) => ReadonlyArray<string | null | undefined>,
-): ReadonlyArray<Item> {
-  const words = query.trim().toLocaleLowerCase();
-  if (words === "") return items;
-  return items.filter((item) =>
-    fields(item).some((field) => field != null && field.toLocaleLowerCase().includes(words)),
+/**
+ * Everyone the form can add, A to Z, with those still to join last. Adding to a group (`group`)
+ * leaves out who is in it, and an invoice's chat takes only people who can read the invoice.
+ */
+export function avalonGroupChoices(
+  input: {
+    readonly leads: Pick<AvalonLeadsListResult, "leads" | "messageable" | "contacts"> | null;
+    readonly people: Pick<AvalonPeopleListResult, "people" | "joined" | "apart"> | null;
+    readonly invited: ReadonlyArray<AvalonPersonId>;
+    readonly me: ReadonlySet<string>;
+    readonly group: Pick<AvalonChatMembersResult, "members" | "invoiceReaders"> | null;
+  },
+  resolve: M = mSource,
+): ReadonlyArray<AvalonGroupChoice> {
+  const { leads, people, group } = input;
+  const inGroup = new Set<string>(
+    (group?.members ?? []).flatMap((member) =>
+      member.leftAt !== null
+        ? []
+        : [
+            member.principal._tag === "agent"
+              ? member.principal.agentId
+              : member.principal.personId,
+          ],
+    ),
   );
+  const readers = group?.invoiceReaders;
+  const agents =
+    leads === null || readers !== undefined
+      ? []
+      : avalonGroupAgentChoices(leads).filter((agent) => !inGroup.has(agent.agentId));
+  const persons =
+    people === null
+      ? []
+      : avalonPickablePeople(
+          people.people.filter(
+            (person) =>
+              !input.me.has(person.personId) &&
+              !inGroup.has(person.personId) &&
+              (readers === undefined || readers.includes(person.personId)),
+          ),
+          people.joined,
+          input.invited,
+          people.apart,
+        );
+  const listed = persons.map((entry) => entry.person);
+  const choice = (
+    principal: AvalonPrincipal,
+    name: string,
+    line: string | null,
+    also: string,
+    waiting = false,
+  ): AvalonGroupChoice => ({
+    key: principal._tag === "agent" ? `agent:${principal.agentId}` : `person:${principal.personId}`,
+    principal,
+    name,
+    line,
+    avatar: avatarOf(principal, name),
+    waiting,
+    words: `${name} ${line ?? ""} ${also}`.toLocaleLowerCase(),
+  });
+  return [
+    ...agents.map((agent) => {
+      const area = agent.domain === null ? null : avalonDomainLabel(agent.domain);
+      const shared = agents.some(
+        (other) =>
+          other.agentId !== agent.agentId && other.name.toLowerCase() === agent.name.toLowerCase(),
+      );
+      return choice(
+        { _tag: "agent", agentId: agent.agentId },
+        agent.name,
+        avalonPickLine(resolve(msg("Agent")), shared ? area : null),
+        area ?? "",
+      );
+    }),
+    ...persons.map(({ person, invited }) =>
+      choice(
+        { _tag: "person", personId: person.personId },
+        person.displayName,
+        avalonPickLine(
+          avalonNamesakeHandle(listed, person),
+          invited ? AVALON_WORK_ASSIGN.invited : null,
+        ),
+        person.handle,
+        invited,
+      ),
+    ),
+  ].sort((a, b) => Number(a.waiting) - Number(b.waiting) || a.name.localeCompare(b.name));
+}
+
+/** The choices a search leaves: every word typed is somewhere in what the row says. */
+export function avalonGroupChoicesFound(
+  choices: ReadonlyArray<AvalonGroupChoice>,
+  query: string,
+): ReadonlyArray<AvalonGroupChoice> {
+  const typed = query
+    .toLocaleLowerCase()
+    .split(/\s+/)
+    .filter((word) => word !== "");
+  return choices.filter((choice) => typed.every((word) => choice.words.includes(word)));
+}
+
+/** What the form says over the group it adds to: its title, one consequence, and nobody left. */
+export function avalonGroupAddWords(
+  group: Pick<AvalonChatMembersResult, "chat" | "invoiceReaders"> | null,
+  resolve: M = mSource,
+) {
+  const invoice = group?.invoiceReaders !== undefined;
+  const task = group?.chat.task;
+  return {
+    title: resolve(invoice ? AVALON_GROUP_FORM.inviteReaders : AVALON_GROUP_FORM.addTo),
+    // The host puts whoever joins a task's chat on the task too, so that is the one to know.
+    line:
+      task === undefined
+        ? resolve(AVALON_GROUP_FORM.historyFromJoin)
+        : avalonTaskChatAddsText(task.title, resolve),
+    empty: resolve(invoice ? AVALON_GROUP_FORM.invoiceFull : AVALON_GROUP_FORM.everyoneHere),
+  };
+}
+
+/**
+ * The name a group gets when none is typed: who is in it, the maker last because every member
+ * reads the same name. People go by first name unless two share it; "+3" stands for the rest.
+ */
+export function avalonGroupAutoName(
+  picked: ReadonlyArray<Pick<AvalonGroupChoice, "name" | "principal">>,
+  maker: string | null,
+): string {
+  if (picked.length === 0) return "";
+  const first = (name: string) => {
+    const [word = name] = name.trim().split(/\s+/);
+    // "Dr. Rao" isn't "Dr.".
+    return word.endsWith(".") ? name.trim() : word;
+  };
+  const people = [
+    ...picked.flatMap((one) => (one.principal._tag === "person" ? [one.name] : [])),
+    ...(maker === null ? [] : [maker]),
+  ];
+  const short = (name: string) =>
+    people.filter((other) => first(other) === first(name)).length > 1 ? name.trim() : first(name);
+  const names = [
+    ...picked.map((one) => (one.principal._tag === "person" ? short(one.name) : one.name.trim())),
+    ...(maker === null ? [] : [short(maker)]),
+  ];
+  for (let shown = names.length; shown > 0; shown -= 1) {
+    const rest = names.length - shown;
+    const title = `${names.slice(0, shown).join(", ")}${rest === 0 ? "" : ` +${rest}`}`;
+    if (title.length <= AVALON_GROUP_NAME_MAX) return title;
+  }
+  // One name alone is too long; a cut never leaves half of an emoji.
+  const cut = names[0]!.slice(0, AVALON_GROUP_NAME_MAX - 10).replace(/[\uD800-\uDBFF]$/, "");
+  return names.length === 1 ? `${cut}…` : `${cut}… +${names.length - 1}`;
 }

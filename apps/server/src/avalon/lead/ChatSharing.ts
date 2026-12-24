@@ -31,7 +31,7 @@ import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
 import { historyFloor } from "../chat/sharing.ts";
 import { standingReminderBody } from "../triggers/standingReminder.ts";
 import { abortChatTurns } from "./Audience.ts";
-import { didVisibleWork } from "./AvalonEventQueue.ts";
+import { actedAlready, didVisibleWork } from "./AvalonEventQueue.ts";
 import { cardAudience } from "./LeadDelivery.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "./orgLeads.ts";
 import { noticeExcerpt, postPrivateNotice } from "./privateNoticeChat.ts";
@@ -126,8 +126,13 @@ export const onPersonJoined = Effect.fn("AvalonChatSharing.onPersonJoined")(func
       AND m.message_id = json_extract(e.json, '$.messageId') AND m.seq >= ${chat.floor})`;
   yield* sql`UPDATE avalon_events AS e SET state = 'done'
     WHERE ${stillReadable} AND ${heldByAborted} AND e.replied_at IS NOT NULL`;
+  // What a turn that already acted held stays with it, for `finish` to end.
+  const acted = yield* Effect.filter(turns, ({ wakeupId }) =>
+    actedAlready({ orgId: input.orgId, wakeupId: AvalonWakeupId.make(wakeupId) }),
+  );
   yield* sql`UPDATE avalon_events AS e SET state = 'queued', wakeup_id = NULL
-    WHERE ${stillReadable} AND ${heldByAborted} AND e.replied_at IS NULL`;
+    WHERE ${stillReadable} AND ${heldByAborted} AND e.replied_at IS NULL
+      AND e.wakeup_id NOT IN ${sql.in(acted.map((turn) => turn.wakeupId))}`;
   return {
     turns,
     threads,

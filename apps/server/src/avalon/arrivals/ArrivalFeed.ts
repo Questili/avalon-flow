@@ -1,4 +1,4 @@
-import { AVALON_TEXT_LOCALE, avalonMailGapText, AvalonOrgId } from "@t3tools/contracts";
+import { avalonMailGapText, AvalonOrgId } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { textLocale } from "../work/companyProfile.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
 import { AvalonAttachmentStore } from "../chat/AvalonAttachmentStore.ts";
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
@@ -26,13 +27,10 @@ import { AvalonHostCare } from "../host/AvalonHostCare.ts";
 import { AvalonBudget } from "../lead/AvalonBudget.ts";
 import { AvalonEventQueue } from "../lead/AvalonEventQueue.ts";
 import { mailLine } from "../pulse/outside.ts";
-import { sectionOnFor } from "../shell/AvalonShell.ts";
-import { billsOnMail, pruneHeldBillMail } from "../work/billMail/billSenderArrivals.ts";
-import { offer } from "../work/billMail/billSenderCards.ts";
-import { readBillMail } from "../work/billMail/billMailReads.ts";
-import { AvalonRecords } from "../work/AvalonRecords.ts";
+import { billsOnMail, pruneHeldBillMail } from "../bills/billMail/billSenderArrivals.ts";
+import { offer } from "../bills/billMail/billSenderCards.ts";
+import { readBillMail } from "../bills/billMail/billMailReads.ts";
 import { ownerZone } from "../work/recordRows.ts";
-import { quietBankSenderAddresses } from "../work/statements/bankSenderRows.ts";
 import * as ArrivalStore from "./ArrivalStore.ts";
 import { catchUpMailGap, finishExpiredMailGaps, gapErrorKind } from "./mailGapCatchUp.ts";
 import { type ArrivalRows, classify, senderOf } from "./classify.ts";
@@ -94,7 +92,6 @@ export class AvalonArrivalFeed extends Context.Service<
     readonly read: (
       orgId: AvalonOrgId,
       connectionId: string,
-      moneyOn?: boolean,
     ) => Effect.Effect<FeedRead, AvalonArrivalFeedError>;
     readonly catchUpGap: (
       orgId: AvalonOrgId,
@@ -118,9 +115,7 @@ const make = Effect.gen(function* () {
     readonly orgId: AvalonOrgId;
     readonly connectionId: string;
     readonly rows: ArrivalRows;
-    readonly quiet: ReturnType<typeof quietBankSenderAddresses>;
     readonly connected: boolean;
-    readonly moneyOn: boolean;
     readonly arrival: MailArrival;
     readonly parked: ArrivalStore.Parked | undefined;
     readonly now: number;
@@ -133,7 +128,6 @@ const make = Effect.gen(function* () {
       orgId,
       connectionId: input.connectionId,
       mail: arrival,
-      moneyOn: input.moneyOn,
       now,
     };
     // A company address already approved for bills is independent of ordinary arrival classes.
@@ -147,13 +141,7 @@ const make = Effect.gen(function* () {
     const from = arrival.fromAddress?.toLowerCase() ?? facts.fromAddress;
     const mailKey = from === null ? null : ArrivalStore.mailKeyOf(orgId, from, arrival.internetId);
     const elsewhere = yield* ArrivalStore.recordedElsewhere(orgId, mailKey, arrivalId);
-    const look =
-      elsewhere ||
-      !input.connected ||
-      (classified.look !== undefined &&
-        (yield* input.quiet).has(normalizeAddress(arrival.fromAddress) ?? ""))
-        ? undefined
-        : classified.look;
+    const look = elsewhere || !input.connected ? undefined : classified.look;
     const made = yield* ArrivalStore.claim(
       orgId,
       {
@@ -186,7 +174,7 @@ const make = Effect.gen(function* () {
   });
 
   const read = Effect.fn("AvalonArrivalFeed.read")(
-    function* (orgId: AvalonOrgId, connectionId: string, tickMoneyOn?: boolean) {
+    function* (orgId: AvalonOrgId, connectionId: string) {
       const found = yield* connections.changes(orgId, connectionId);
       if (found._tag === "off") return { off: true, more: false, recorded: [] } satisfies FeedRead;
       const now = yield* Clock.currentTimeMillis;
@@ -202,10 +190,8 @@ const make = Effect.gen(function* () {
       ];
       const startedOn =
         messageIds.length === 0 ? new Set<string>() : yield* activeRuleIds(orgId, connectionId);
-      const moneyOn =
-        tickMoneyOn ?? (messageIds.length > 0 && (yield* sectionOnFor(orgId, "money")));
       const approved = new Set(
-        !moneyOn || messageIds.length === 0
+        messageIds.length === 0
           ? []
           : (yield* sql<{ address: string }>`SELECT address FROM avalon_bill_senders
               WHERE org_id = ${orgId} AND state = 'approved'`).map((row) => row.address),
@@ -223,7 +209,6 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           let rows: ArrivalRows | undefined;
           const connection = yield* companyRuleMailbox(orgId, connectionId);
-          const quiet = yield* Effect.cached(quietBankSenderAddresses(orgId, moneyOn));
           const recorded: Array<string> = [];
           const playbook = new Map<string, PlaybookMail>();
           const ruleCandidates = new Set<string>();
@@ -268,14 +253,13 @@ const make = Effect.gen(function* () {
               connectionId,
               found.addresses,
               reads.flatMap((read) => ("arrival" in read ? [senderOf(read.arrival)] : [])),
+              reads.flatMap((read) => ("arrival" in read ? [read.arrival.subject] : [])),
             );
             const arrived = yield* arrive({
               orgId,
               connectionId,
               rows,
-              quiet,
               connected: connection !== undefined,
-              moneyOn,
               arrival: result.arrival,
               parked: retried,
               now,
@@ -304,7 +288,6 @@ const make = Effect.gen(function* () {
                     ...(typeof look.by === "string"
                       ? { domain: look.by }
                       : { domain: "chief" as const, replyAgentId: look.by.agentId }),
-                    ...(look.clientId === undefined ? {} : { clientId: look.clientId }),
                     arrivalId,
                     mailClass,
                   }
@@ -365,7 +348,7 @@ const make = Effect.gen(function* () {
                 found.gap,
                 avalonMailGapText(
                   { mailbox: connection.account ?? connection.label, ...found.gap },
-                  { zone: yield* ownerZone(orgId), locale: AVALON_TEXT_LOCALE },
+                  { zone: yield* ownerZone(orgId), locale: yield* textLocale(orgId) },
                 ),
               );
             yield* connections.changesSeen(orgId, connectionId, found.cursor);
@@ -415,7 +398,6 @@ const runtimeLayer = Layer.effectDiscard(
     const store = yield* Effect.serviceOption(AvalonAttachmentStore);
     const repo = yield* Effect.serviceOption(AvalonChatRepository);
     const hub = yield* Effect.serviceOption(AvalonChatHub);
-    const records = yield* Effect.serviceOption(AvalonRecords);
     const care = Option.getOrUndefined(yield* Effect.serviceOption(AvalonHostCare));
     const digest = {
       connections,
@@ -426,22 +408,20 @@ const runtimeLayer = Layer.effectDiscard(
     const mailboxStopped = care?.mailboxStopped;
     const mailboxesRead = care?.mailboxesRead;
     const drain =
-      Option.isSome(store) && Option.isSome(repo) && Option.isSome(hub) && Option.isSome(records)
-        ? (orgId: AvalonOrgId, now: number, moneyOn: boolean) =>
-            readBillMail(orgId, now, moneyOn).pipe(
+      Option.isSome(store) && Option.isSome(repo) && Option.isSome(hub)
+        ? (orgId: AvalonOrgId, now: number) =>
+            readBillMail(orgId, now).pipe(
               Effect.provideService(AvalonConnections, connections),
               Effect.provideService(AvalonEventQueue, queue),
               Effect.provideService(AvalonAttachmentStore, store.value),
               Effect.provideService(AvalonChatRepository, repo.value),
               Effect.provideService(AvalonChatHub, hub.value),
-              Effect.provideService(AvalonRecords, records.value),
             )
         : () => Effect.logDebug("Avalon bill mail reader services are unavailable");
     const due = new Map<
       string,
       { readonly at: number; readonly failures: number; readonly stoppedSince?: number }
     >();
-    let moneyWasOff = new Set<AvalonOrgId>();
     let pruned = Number.NEGATIVE_INFINITY;
     // A person's own mailbox is theirs alone (`turnMailbox.ts`): never read for the company.
     const watched = sql`preset IN ${sql.in(MAIL_PRESETS)} AND removed_at IS NULL
@@ -504,32 +484,14 @@ const runtimeLayer = Layer.effectDiscard(
             org_id AS "orgId", connection_id AS "connectionId", COALESCE(last_ok_at, created_at) AS since
           FROM avalon_connections WHERE ${watched} AND state = 'active'
           ORDER BY org_id, created_at, connection_id`.pipe(NodeSqliteClient.readOnly);
-        const companies = new Map<AvalonOrgId, { moneyOn: boolean; billWorkDue: boolean } | null>();
+        const billWorkDue = new Set<AvalonOrgId>();
         const active = new Set<string>();
         for (const { orgId: company, connectionId, since } of rows) {
           const key = `${company}\0${connectionId}`;
           active.add(key);
-          let scan = companies.get(company);
-          if (scan === undefined) {
-            scan = yield* sectionOnFor(company, "money").pipe(
-              // A waiting bill can resume before the next mailbox read is due.
-              Effect.map((moneyOn) => ({
-                moneyOn,
-                billWorkDue: moneyOn && moneyWasOff.has(company),
-              })),
-              Effect.catch((cause) =>
-                Effect.logWarning("Avalon couldn't read a company's Money setting", {
-                  orgId: company,
-                  cause,
-                }).pipe(Effect.as(null)),
-              ),
-            );
-            companies.set(company, scan);
-          }
-          if (scan === null) continue;
           const next = due.get(key);
           if (next !== undefined && now < next.at) continue;
-          const exit = yield* Effect.exit(feed.read(company, connectionId, scan.moneyOn));
+          const exit = yield* Effect.exit(feed.read(company, connectionId));
           if (Exit.isSuccess(exit)) {
             if (!exit.value.off)
               // Five minutes limits writes, not when a mailbox is considered stopped.
@@ -545,7 +507,7 @@ const runtimeLayer = Layer.effectDiscard(
                   }),
                 ),
               );
-            scan.billWorkDue = true;
+            billWorkDue.add(company);
             due.set(key, {
               at: now + (exit.value.more ? 0 : FEED_EVERY_MS),
               failures: 0,
@@ -606,28 +568,18 @@ const runtimeLayer = Layer.effectDiscard(
           }
           for (const [orgId, connections] of stopped) {
             if (connections.length > 0) yield* mailboxStopped({ orgId, connections });
-            else if (companies.get(orgId) !== null) yield* mailboxesRead({ orgId });
+            else yield* mailboxesRead({ orgId });
           }
         }
         for (const key of due.keys()) if (!active.has(key)) due.delete(key);
-        const moneyOff = new Set<AvalonOrgId>();
-        for (const [company, scan] of companies) {
-          if (scan === null) {
-            if (moneyWasOff.has(company)) moneyOff.add(company);
-            continue;
-          }
-          const { moneyOn, billWorkDue } = scan;
-          if (!moneyOn) moneyOff.add(company);
-          if (!billWorkDue) continue;
+        for (const company of billWorkDue)
           yield* Effect.gen(function* () {
-            yield* offer(company, now, moneyOn).pipe(
+            yield* offer(company, now).pipe(
               Effect.provideService(AvalonChatService, chat),
               Effect.catch(() => Effect.logWarning("Avalon couldn't offer billing sender cards")),
             );
-            yield* drain(company, now, moneyOn);
+            yield* drain(company, now);
           }).pipe(Effect.catchCause(() => Effect.logWarning("Avalon couldn't drain bill mail")));
-        }
-        moneyWasOff = moneyOff;
         // Last, so the digest has this tick's mail and its reads never delay a bill or a rule.
         yield* digestHeldMail(digest, now).pipe(
           Effect.provideService(AvalonEventQueue, queue),

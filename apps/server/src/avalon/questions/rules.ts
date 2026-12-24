@@ -6,6 +6,7 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { DAY_MS, HOUR_MS } from "../durations.ts";
+import { isSpaceRecordId } from "../spaceEngine/service/chatRefs.ts";
 import { hoursEndAfter, hoursStartAfter } from "../triggers/quietHours.ts";
 
 /**
@@ -127,8 +128,8 @@ export const pullRequestAbout = (repo: string, number: number) =>
 const PULL_URL = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d{0,8})\/?$/i;
 
 /**
- * What a question is about: records by their keys (INV-8, C-2) and pull requests by their URL;
- * anything else is dropped.
+ * What a question is about: records by their ids (tasks:4) or keys (INV-8) and pull requests by
+ * their URL; anything else is dropped.
  */
 export const normaliseAbout = (about: ReadonlyArray<string> | undefined) =>
   [
@@ -136,6 +137,7 @@ export const normaliseAbout = (about: ReadonlyArray<string> | undefined) =>
       (about ?? []).flatMap((said) => {
         const pull = PULL_URL.exec(said.trim());
         if (pull !== null) return [pullRequestAbout(pull[1]!, Number(pull[2]))];
+        if (isSpaceRecordId(said)) return [said.trim()];
         const key = said.trim().toUpperCase();
         return /^[A-Z]{1,6}-\d{1,6}$/.test(key) ? [key] : [];
       }),

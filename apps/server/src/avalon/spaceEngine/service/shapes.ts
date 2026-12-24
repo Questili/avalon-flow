@@ -1,0 +1,959 @@
+import {
+  AVALON_NO_CURRENCY,
+  avalonDayName,
+  type AvalonEngineCell,
+  type AvalonEngineColumn,
+  type AvalonEngineDoable,
+  type AvalonEngineFacts,
+  type AvalonEngineFile,
+  type AvalonEngineFormField,
+  type AvalonEngineValueType,
+} from "@t3tools/contracts";
+
+import { allReads, cx, empty, run, type Rec } from "../engine.ts";
+import {
+  ANY,
+  walk,
+  type C,
+  type CKind,
+  type CList,
+  type Late,
+  type Def,
+  type Node,
+  type T,
+  takenBy,
+} from "../lang.ts";
+import type { Raw, RawRow } from "../types.ts";
+import { restsOn } from "../world.ts";
+import type { Rights } from "./rights.ts";
+import type { CompanyDetailName } from "../companyDetails.ts";
+import { kindWords, labelOf, optionLabel, partLabel } from "./words.ts";
+
+/** Names for the ids in a page: records this person can open, and people. */
+export type Lookup = {
+  readonly titles: ReadonlyMap<string, string>;
+  readonly people: ReadonlyMap<string, string>;
+  readonly files: ReadonlyMap<string, AvalonEngineFile>;
+  /** The currency the company keeps its books in. */
+  readonly home: string;
+  /** How the company writes a day (`localeOf` its country); day before month when left out. */
+  readonly locale?: string | undefined;
+};
+/** What stands in for a linked record this person can't open. */
+export const PRIVATE = "Private";
+/** What a file is called when Files has nothing by its id. */
+export const UNNAMED_FILE = "File";
+
+/** Long text belongs on a record, not in a row. */
+export const isLong = (kind: CKind, name: string) =>
+  (kind.d.fields[name] as { long?: boolean } | undefined)?.long === true;
+
+export const typeIn = (kind: CKind, name: string): T | undefined =>
+  name === "stage" && kind.stages.length > 0
+    ? { t: "choice", of: kind.stages }
+    : (kind.values[name]?.node.ty ?? kind.fields[name]?.ty ?? kind.facts[name]?.ty);
+
+const stageWords = (kind: CKind, stage: string) =>
+  kind.d.stages?.[stage] as { words?: unknown } | undefined;
+/** Its steps by name; given the company, also which of them finish a record. */
+export const stageLabels = (kind: CKind, c?: C) =>
+  kind.stages.map((id) => ({
+    id,
+    label: labelOf(id, stageWords(kind, id)),
+    ...(c && finishes(c, kind, id) ? { done: true } : {}),
+  }));
+
+/** The field a value only repeats, such as a client's phone on their order: it is still a phone. */
+const repeated = (
+  c: C,
+  kind: CKind,
+  name: string,
+): Def["kinds"][string]["fields"][string] | undefined => {
+  let node = kind.values[name]?.node;
+  while (node?.op === "via" || node?.op === "this" || node?.op === "value")
+    node = node.op === "value" ? c.kinds[node.kind]?.values[node.name]?.node : node.x;
+  return node?.op === "field" ? c.kinds[node.kind]?.d.fields[node.name] : undefined;
+};
+
+export const valueType = (type: T, kind?: CKind, name?: string, c?: C): AvalonEngineValueType => {
+  const field =
+    name === undefined || !kind
+      ? undefined
+      : (kind.d.fields[name] ?? (c && repeated(c, kind, name)));
+  const more = field as { long?: boolean; as?: never } | undefined;
+  switch (type.t) {
+    case "num":
+      return {
+        _tag: "number",
+        ...(type.unit === undefined ? {} : { unit: type.unit }),
+        ...(type.places === undefined ? {} : { places: type.places }),
+      };
+    case "money":
+      return { _tag: "money", ...(type.cur === "each" ? { mixed: true } : {}) };
+    case "date":
+      return { _tag: "date", time: type.time };
+    case "choice":
+      return {
+        _tag: "choice",
+        of:
+          name === "stage" && kind
+            ? stageLabels(kind, c)
+            : type.of
+                .filter((id) => id !== "")
+                .map((id) => ({ id, label: optionLabel(id, field as never) })),
+      };
+    case "person":
+      return { _tag: "person", many: false };
+    case "people":
+      return { _tag: "person", many: true };
+    case "link":
+      return { _tag: "link", kind: type.to === ANY ? "any" : type.to, many: false };
+    case "links":
+      return { _tag: "link", kind: type.to, many: true };
+    case "file":
+      return { _tag: "file", many: false };
+    case "files":
+      return { _tag: "file", many: true };
+    case "bool":
+      return { _tag: "yesno" };
+    default:
+      return {
+        _tag: "text",
+        ...(more?.long ? { long: true } : {}),
+        ...(more?.as ? { as: more.as } : {}),
+        ...(type.t === "texts" ? { many: true } : {}),
+      };
+  }
+};
+
+const idsIn = (value: Raw): ReadonlyArray<string> =>
+  Array.isArray(value) ? value : typeof value === "string" ? [value] : [];
+
+/** The record, person and file ids these rows mention, so names are read once for the whole page. */
+export const mentioned = (c: C, rows: ReadonlyArray<RawRow>) => {
+  const records = new Set<string>();
+  const people = new Set<string>();
+  const files = new Set<string>();
+  for (const row of rows)
+    for (const [name, value] of Object.entries(row.cells)) {
+      const type = typeIn(c.kinds[row.kind]!, name);
+      const into =
+        type?.t === "link" || type?.t === "links"
+          ? records
+          : type?.t === "person" || type?.t === "people"
+            ? people
+            : type?.t === "file" || type?.t === "files"
+              ? files
+              : null;
+      if (into) for (const id of idsIn(value)) into.add(id);
+    }
+  return { records, people, files };
+};
+
+export const cellOf = (
+  type: T,
+  value: Raw | undefined,
+  currency: string | null,
+  lookup: Lookup,
+): AvalonEngineCell => {
+  if (value === null || value === undefined) return null;
+  switch (type.t) {
+    case "money": {
+      const amounts =
+        typeof value === "number"
+          ? [
+              {
+                minor: value,
+                currency: type.cur === "home" ? lookup.home : (currency ?? lookup.home),
+              },
+            ]
+          : Object.entries(value as Readonly<Record<string, number>>)
+              .filter(([, minor]) => minor !== 0)
+              .map(([held, minor]) => ({ minor, currency: held }));
+      return { _tag: "money", amounts };
+    }
+    case "link":
+    case "links":
+      return {
+        _tag: "links",
+        to: idsIn(value).map((id) => {
+          const title = lookup.titles.get(id);
+          return title === undefined ? { id: null, title: PRIVATE } : { id, title };
+        }),
+      };
+    case "person":
+    case "people":
+      return {
+        _tag: "people",
+        who: idsIn(value).map((id) => ({ id, name: lookup.people.get(id) ?? "Someone" })),
+      };
+    case "file":
+    case "files":
+      return {
+        _tag: "files",
+        files: idsIn(value).map((id) => lookup.files.get(id) ?? { id, name: UNNAMED_FILE }),
+      };
+    case "texts":
+      return { _tag: "texts", texts: idsIn(value) };
+    default:
+      return typeof value === "object" ? null : (value as string | number | boolean);
+  }
+};
+
+/** A title of two, or the one of them there is. */
+const joined = (parts: ReadonlyArray<string>) => parts.join(" · ");
+/** What it is called as far as its own words go: a link, a person or a file is named elsewhere. */
+export const ownTitle = (kind: CKind, cells: Readonly<Record<string, unknown>>): string =>
+  joined(
+    kind.title.flatMap((name) => {
+      const value = cells[name];
+      const said = typeof value === "string" || typeof value === "number" ? String(value) : "";
+      return said.trim() === "" || ["link", "person", "file"].includes(typeIn(kind, name)?.t ?? "")
+        ? []
+        : [said.trim()];
+    }),
+  );
+/**
+ * What a record goes by before it has its number, as a draft that gets one when it is issued: the
+ * first link and the first words among what its form asks, who it is for and what it is about.
+ */
+const standInOf = (kind: CKind): ReadonlyArray<string> => {
+  if (kind.title.length !== 1 || kind.fields[kind.title[0]!]?.d.type !== "serial") return [];
+  const first = (type: string) =>
+    (kind.d.asks ?? []).find((name) => kind.fields[name]?.ty.t === type);
+  const about = first("text");
+  return about === undefined ? [] : [first("link"), about].filter((name) => name !== undefined);
+};
+/** The cells a record's title is made from. */
+export const titleFields = (kind: CKind) => [...kind.title, ...standInOf(kind)];
+/** What a reader is told a record is called. A part they aren't shown, or can't open, is left out. */
+export const titleOf = (c: C, row: RawRow, lookup: Lookup) => {
+  const kind = c.kinds[row.kind]!;
+  const plain = kindWords(kind.name, kind.d as never).one;
+  const isUnnumbered = kind.title.every((name) => (row.cells[name] ?? null) === null);
+  const said = (isUnnumbered ? standInOf(kind) : kind.title).flatMap((name) => {
+    const value = row.cells[name];
+    const type = typeIn(kind, name);
+    if (type === undefined || value === null || value === undefined) return [];
+    if (type.t === "date" && typeof value === "string")
+      return [{ day: true, words: avalonDayName(value, lookup.locale) }];
+    if (type.t === "choice")
+      return [{ words: optionLabel(String(value), kind.d.fields[name] as never) }];
+    const cell = cellOf(type, value, row.currency, lookup);
+    if (typeof cell === "string" || typeof cell === "number") return [{ words: String(cell) }];
+    if (cell === null || typeof cell !== "object") return [];
+    const words =
+      cell._tag === "links"
+        ? cell.to[0]?.title
+        : cell._tag === "people"
+          ? cell.who.map((one) => one.name).join(", ")
+          : cell._tag === "files"
+            ? cell.files.map((one) => one.name).join(", ")
+            : undefined;
+    return words ? [{ words, shut: cell._tag === "links" && cell.to[0]?.id === null }] : [];
+  });
+  const open = said.filter((one) => !("shut" in one && one.shut));
+  const parts = open.length > 0 ? open : said;
+  if (parts.length === 1 && "day" in parts[0]!) return `${plain}, ${parts[0].words}`;
+  return joined(parts.map((one) => one.words)) || plain;
+};
+
+const changeable = (kind: CKind, name: string) => {
+  const field = kind.fields[name];
+  return field !== undefined && !kind.d.posted && field.d.type !== "serial" && !field.d.part;
+};
+/** The day that ends what starts on this one, when its reader may know it. */
+export const untilOf = (kind: CKind, rights: Rights, kindName: string, name: string) => {
+  const until = kind.fields[name]?.until;
+  return until !== undefined && rights.reads(kindName, until) ? until : undefined;
+};
+/** When a field goes with only some choices of others this person can read too. */
+const appliesOf = (kind: CKind, rights: Rights, kindName: string, name: string) => {
+  const by = kind.fields[name]?.applies?.filter((one) => rights.reads(kindName, one.field));
+  return by?.length ? { applies: by } : {};
+};
+export const columnOf = (
+  c: C,
+  rights: Rights,
+  kindName: string,
+  name: string,
+): AvalonEngineColumn => {
+  const kind = c.kinds[kindName]!;
+  return {
+    name,
+    label: partLabel(kind, name),
+    type: valueType(typeIn(kind, name)!, kind, name, c),
+    worked: kind.values[name] !== undefined,
+    editable:
+      changeable(kind, name) &&
+      rights.fills(kindName, "edit", name) &&
+      answerable(rights, kind.fields[name]!),
+    ...(kind.values[name]?.late === undefined ? {} : { late: kind.values[name].late }),
+    ...(untilOf(kind, rights, kindName, name) === undefined
+      ? {}
+      : { until: untilOf(kind, rights, kindName, name) }),
+    ...appliesOf(kind, rights, kindName, name),
+  };
+};
+/** Whether an answer marked late says so now. */
+export const saysLate = (late: Late | undefined, value: Raw): boolean => {
+  if (late === undefined || value === null) return false;
+  if (late !== true) return late.includes(String(value));
+  if (typeof value === "object") return Object.values(value).some((amount) => Number(amount) > 0);
+  return value === true || value === "yes" || (typeof value === "number" && value > 0);
+};
+
+const startsWith = (node: Node | undefined, { me, today, now, company }: Asking): Raw => {
+  switch (node?.op) {
+    case "lit":
+      return node.v;
+    case "me":
+      return me;
+    case "today":
+      return today;
+    case "now":
+      return now ?? null;
+    case "company":
+      return company?.(node.name) ?? null;
+    default:
+      return null;
+  }
+};
+
+const begin = (field: CKind["fields"][string] | undefined) => field?.start ?? field?.suggest;
+/** The link, and what its record says, that a field starts as: an item and its price. */
+export const toldBy = (field: CKind["fields"][string] | undefined) => {
+  const node = begin(field);
+  return node?.op === "via" && (node.x.op === "field" || node.x.op === "value")
+    ? { link: node.link, name: node.x.name }
+    : undefined;
+};
+
+/** What a form offers beside the company's own. All of them in every form would double a page. */
+const OFFERED =
+  "USD EUR GBP AED SGD AUD CAD JPY BHD BRL CHF CNY DKK HKD INR KWD MXN NOK NZD OMR PLN QAR SAR SEK ZAR".split(
+    " ",
+  );
+
+type Asking = {
+  readonly c: C;
+  readonly rights: Rights;
+  readonly me: string;
+  readonly today: string;
+  /** The minute it is, when whoever asks knows it. */
+  readonly now?: string | undefined;
+  readonly company?: (name: CompanyDetailName) => Raw;
+  readonly lookup: Lookup;
+};
+const formField = (
+  { c, lookup, rights }: Asking,
+  kindName: string,
+  name: string,
+  need: boolean,
+  start: Raw | undefined,
+  currency: string | null,
+): AvalonEngineFormField => {
+  const kind = c.kinds[kindName]!;
+  const field = kind.fields[name]!;
+  const cell = cellOf(field.ty, start, currency, lookup);
+  return {
+    name,
+    label: partLabel(kind, name),
+    type: valueType(field.ty, kind, name),
+    need,
+    ...(cell === null ? {} : { start: cell }),
+    ...(field.d.signed ? { signed: true } : {}),
+    ...appliesOf(kind, rights, kindName, name),
+  };
+};
+/** A link to records this person can't open would name them and offer nothing to pick. */
+const answerable = (rights: Rights, field: CKind["fields"][string]) =>
+  (field.ty.t !== "link" && field.ty.t !== "links") ||
+  field.ty.to === ANY ||
+  rights.opens(field.ty.to);
+
+/** What an add form asks, in its order: what the kind says to ask first, then what it needs. */
+const askedFirst = (kind: CKind) => {
+  const asks = kind.d.asks ?? [];
+  const start = kind.stages[0] ?? "";
+  const place = (field: CKind["fields"][string]) => {
+    const at = asks.indexOf(field.name);
+    if (at >= 0) return at;
+    // What it belongs to says most of the rest, and other Spaces add theirs at the end.
+    return asks.length + (field.d.need ? 0 : field.ty.t === "link" ? 1 : 2);
+  };
+  return {
+    /** The move out of the first stage asks for it then, so an add form doesn't. */
+    later: (field: CKind["fields"][string]) =>
+      asks.length > 0 &&
+      !asks.includes(field.name) &&
+      !field.d.need &&
+      Object.values(kind.d.moves ?? {}).some(
+        (move) =>
+          move.from.includes(start) &&
+          move.to !== start &&
+          move.asks?.includes(field.name) === true,
+      ),
+    byPlace: (a: CKind["fields"][string], b: CKind["fields"][string]) => place(a) - place(b),
+    waits: (field: CKind["fields"][string]) =>
+      asks.length > 0 && !asks.includes(field.name) && !(field.d.need && !field.start),
+  };
+};
+
+/**
+ * What the rows a record is made up of need to be there first, or undefined when it says all it has
+ * to by itself. A row counts when it can't do without another record or an amount: an order's
+ * items, not a task's steps.
+ */
+const heldBy = ({ c, rights }: Asking, kindName: string): ReadonlyArray<string> | undefined => {
+  const rows = Object.values(c.kinds)
+    .filter((kind) => kind.part?.to === kindName && rights.may(kind.name, "add"))
+    .map((kind) =>
+      Object.values(kind.fields).filter(
+        (field) =>
+          field.d.need === true &&
+          field.name !== kind.part?.field &&
+          ["link", "links", "money", "num"].includes(field.ty.t),
+      ),
+    )
+    .filter((needs) => needs.length > 0);
+  if (rows.length === 0) return undefined;
+  return [
+    ...new Set(
+      rows
+        .flat()
+        .flatMap(({ ty }) =>
+          (ty.t === "link" || ty.t === "links") && ty.to !== ANY && ty.to !== kindName
+            ? [ty.to]
+            : [],
+        ),
+    ),
+  ];
+};
+
+export const addDoable = (
+  asking: Asking,
+  kindName: string,
+  about?: Pick<RawRow, "id" | "kind"> &
+    Partial<Pick<RawRow, "cells" | "currency" | "stage" | "closed">>,
+): AvalonEngineDoable | undefined => {
+  const { c, rights } = asking;
+  const kind = c.kinds[kindName];
+  if (kind === undefined || !rights.may(kindName, "add")) return;
+  // Nothing can be added to a record that is closed, or whose step locks its parts.
+  if (
+    about?.kind === kind.part?.to &&
+    (about?.closed || c.kinds[about?.kind ?? ""]?.d.stages?.[about?.stage ?? ""]?.locks)
+  )
+    return;
+  const first = askedFirst(kind);
+  // What a later step needs is asked by the move that gets there.
+  const fields = Object.values(kind.fields)
+    .filter(
+      (field) =>
+        field.d.type !== "serial" &&
+        !first.later(field) &&
+        answerable(rights, field) &&
+        (!field.d.need_at || field.d.need_at.includes(kind.stages[0] ?? "")) &&
+        rights.fills(kindName, "add", field.name),
+    )
+    .toSorted(first.byPlace);
+  // Someone who can't fill what it needs can't add one, so the button isn't offered.
+  const needed = Object.values(kind.fields).filter((field) => field.d.need && !field.start);
+  if (needed.some((field) => !fields.includes(field))) return;
+  const link = fields.find(
+    ({ ty }) => (ty.t === "link" || ty.t === "links") && ty.to === about?.kind,
+  );
+  /** What the record it is added to already says, such as the amount still owed. */
+  const told = (node: Node | undefined): Raw => {
+    if (node?.op !== "via" || node.link !== link?.name) return null;
+    const { x } = node;
+    const value = x.op === "field" || x.op === "value" ? about?.cells?.[x.name] : undefined;
+    return value === undefined || (node.ty.t === "money" && !(Number(value) > 0)) ? null : value;
+  };
+  const asks = fields.map((field) => {
+    const here = field === link;
+    const via = toldBy(field)?.link;
+    const from = fields.find((one) => one.name === via && one.ty.t === "link")?.name;
+    const begins = here
+      ? field.ty.t === "links"
+        ? [about!.id]
+        : about!.id
+      : (startsWith(begin(field), asking) ?? told(begin(field)));
+    const asked = {
+      ...formField(
+        asking,
+        kindName,
+        field.name,
+        // Left blank, it starts as the Space says once it is saved.
+        field.d.need === true && (field.start === undefined || begins !== null),
+        begins,
+        about?.currency ?? null,
+      ),
+      ...(from === undefined ? {} : { from }),
+    };
+    // An amount in the company's own currency says the same again unless the record is in another.
+    const isTwice =
+      field.ty.t === "money" &&
+      field.ty.cur === "home" &&
+      kind.cur !== "home" &&
+      field.d.need !== true &&
+      about?.currency === asking.lookup.home;
+    return !here && (isTwice || first.waits(field)) ? { ...asked, more: true } : asked;
+  });
+  if (kind.cur === "@" && asks.some((field) => field.type._tag === "money")) {
+    // A company whose country isn't chosen has none to start from, so it is asked up front.
+    const { home } = asking.lookup;
+    const known = home === AVALON_NO_CURRENCY ? [] : [home];
+    asks.push({
+      name: "currency",
+      label: "Currency",
+      type: {
+        _tag: "choice",
+        of: [...new Set([...known, ...OFFERED])].map((id) => ({ id, label: id })),
+      },
+      need: true,
+      ...(known.length === 0 ? {} : { start: home, more: true }),
+    });
+  }
+  const label = kindWords(kindName, kind.d as never).add;
+  const holds = heldBy(asking, kindName);
+  return {
+    id: "add",
+    kind: kindName,
+    label,
+    asks,
+    confirm: false,
+    ...(holds === undefined ? {} : { holds }),
+  };
+};
+
+/** Shortest sequence of one-tap moves this person may run from `start` back to each stage in `targets`. */
+const backPaths = (
+  asking: Asking,
+  kind: CKind,
+  start: string,
+  targets: ReadonlyArray<string>,
+): Readonly<Record<string, ReadonlyArray<string>>> => {
+  const wanted = new Set(targets.filter((stage) => stage !== start));
+  if (wanted.size === 0) return {};
+  const allowed = Object.entries(kind.d.moves ?? {}).filter(
+    ([id, one]) =>
+      asking.rights.may(kind.name, id) &&
+      one.tap !== true &&
+      one.makes === undefined &&
+      (one.asks ?? []).length === 0 &&
+      one.to !== start,
+  );
+  const found: Record<string, ReadonlyArray<string>> = {};
+  const seen = new Set<string>([start]);
+  // Right after a move, `previous` is the stage it came from, whichever that was.
+  const previous = allowed.find(([, one]) => one.to === "previous" && one.from.includes(start));
+  if (previous)
+    for (const stage of wanted) {
+      found[stage] = [previous[0]];
+      seen.add(stage);
+    }
+  const queue: Array<{ readonly at: string; readonly path: ReadonlyArray<string> }> = [
+    { at: start, path: [] },
+  ];
+  for (const current of queue) {
+    if (current.path.length >= 4) continue;
+    for (const [id, one] of allowed) {
+      if (one.to === "previous" || !one.from.includes(current.at) || seen.has(one.to)) continue;
+      // Never route an undo path through a finished stage such as void or dropped.
+      if (!wanted.has(one.to) && finishes(asking.c, kind, one.to)) continue;
+      const path = [...current.path, id];
+      seen.add(one.to);
+      if (wanted.has(one.to)) found[one.to] = path;
+      queue.push({ at: one.to, path });
+    }
+  }
+  return found;
+};
+
+const moveDoable = (asking: Asking, kind: CKind, id: string): AvalonEngineDoable | undefined => {
+  const move = kind.d.moves?.[id];
+  if (move === undefined || !asking.rights.may(kind.name, id)) return;
+  const adds = move.makes?.kind;
+  // It would always be refused: what it adds isn't this person's to add.
+  if (adds !== undefined && !asking.rights.may(adds, "add")) return;
+  const each = kind.makes[id]?.each !== undefined;
+  const removes = adds !== undefined && asking.rights.may(adds, "reverse");
+  const stays = move.from.every((stage) => stage === move.to);
+  const backs = Object.entries(kind.d.moves ?? {}).filter(
+    ([other, one]) =>
+      (move.to === "previous" || one.from.includes(move.to)) &&
+      (one.to === "previous" ? other !== id : move.from.includes(one.to)) &&
+      asking.rights.may(kind.name, other),
+  );
+  const paths =
+    (adds === undefined ? move.tap === true : !removes) || move.to === "previous"
+      ? {}
+      : backPaths(asking, kind, move.to, move.from);
+  const direct = Object.entries(paths).flatMap(([stage, path]) =>
+    path.length === 1 && path[0] !== undefined ? ([[stage, path[0]]] as const) : [],
+  );
+  const multi = Object.entries(paths).filter(([, path]) => path.length > 1);
+  // What it added can be removed, and the step itself be taken back or taken again. The host takes
+  // one for each of many back itself, by a single move.
+  const final =
+    adds === undefined
+      ? backs.length === 0 && multi.length === 0
+      : !removes ||
+        (!stays &&
+          (each
+            ? !move.from.every(
+                (stage) =>
+                  stage === move.to ||
+                  paths[stage]?.length === 1 ||
+                  backs.some(([, one]) => one.to === stage),
+              )
+            : backs.length === 0 && multi.length === 0));
+  return {
+    id,
+    kind: kind.name,
+    label: labelOf(id, move as { words?: unknown }),
+    asks: takenBy(kind, id).map((name) => {
+      const field = kind.fields[name];
+      const isNeeded = move.asks?.includes(name) === true;
+      return formField(asking, kind.name, name, isNeeded, startsWith(begin(field), asking), null);
+    }),
+    confirm: final || (move.tap === true && (adds === undefined || each)),
+    ...(final ? { final } : {}),
+    ...(move.to === "previous" ? {} : { to: move.to }),
+    ...(adds === undefined || each || !asking.rights.opens(adds) ? {} : { makes: adds }),
+    ...(adds === undefined || !each
+      ? {}
+      : { adds: { what: kindWords(adds, asking.c.kinds[adds]!.d as never).many.toLowerCase() } }),
+    ...(direct.length === 0 ? {} : { back: Object.fromEntries(direct) }),
+    ...(multi.length === 0 ? {} : { backSteps: Object.fromEntries(multi) }),
+  };
+};
+
+/** Everything but adding: the moves in the order given, then steps forward, then steps back. */
+export const recordDoables = (
+  asking: Asking,
+  kindName: string,
+  options: {
+    readonly first?: ReadonlyArray<string>;
+    readonly edits: ReadonlyArray<string>;
+    readonly row?: RawRow;
+    /** For the record's own page: removing one is offered there, and in a list only for an entry in a ledger. */
+    readonly own?: boolean;
+  },
+): ReadonlyArray<AvalonEngineDoable> => {
+  const { c, rights } = asking;
+  const kind = c.kinds[kindName]!;
+  const one = kindWords(kindName, kind.d as never).one.toLowerCase();
+  const stages = Object.keys(kind.d.stages ?? {});
+  const at = stages.indexOf(options.row?.stage ?? "");
+  const goesBack = (move: string) =>
+    kind.d.moves![move]!.to === "previous" || stages.indexOf(kind.d.moves![move]!.to) < at;
+  const written = Object.keys(kind.d.moves ?? {});
+  const moves = [
+    ...new Set([
+      ...(options.first ?? []),
+      ...written.filter((move) => !goesBack(move)),
+      ...written.filter(goesBack),
+    ]),
+  ];
+  const can = moves.flatMap((move) => moveDoable(asking, kind, move) ?? []);
+  const { waits } = askedFirst(kind);
+  const edits = options.edits.filter(
+    (name) =>
+      changeable(kind, name) &&
+      rights.fills(kindName, "edit", name) &&
+      answerable(rights, kind.fields[name]!),
+  );
+  if (edits.length > 0)
+    can.push({
+      id: "edit",
+      kind: kindName,
+      label: `Edit ${one}`,
+      asks: edits.map((name) => {
+        const field = kind.fields[name]!;
+        const asked = formField(
+          asking,
+          kindName,
+          name,
+          field.d.need ?? false,
+          options.row?.cells[name],
+          options.row?.currency ?? null,
+        );
+        return waits(field) ? { ...asked, more: true } : asked;
+      }),
+      confirm: false,
+    });
+  if ((kind.d.posted || options.own) && rights.may(kindName, "reverse"))
+    can.push({
+      id: "reverse",
+      kind: kindName,
+      label: `Remove ${one}`,
+      asks: [],
+      confirm: true,
+      final: true,
+    });
+  return can;
+};
+
+/** Which of these fit this record now, for this person. */
+export const fitting = (
+  c: C,
+  rights: Rights,
+  row: RawRow,
+  can: ReadonlyArray<AvalonEngineDoable>,
+  asker: { readonly me: string; readonly now: string },
+  locked = false,
+): ReadonlyArray<string> => {
+  const kind = c.kinds[row.kind]!;
+  return can.flatMap(({ id, kind: of }) => {
+    if (of !== row.kind || id === "add" || !rights.mayWith(row, id)) return [];
+    if (row.closed?.some((at) => !kind.closings[at]?.still.has(id))) return [];
+    if (id === "reverse" && kind.d.posted) return [id];
+    if (id === "edit" || (id === "reverse" && !kind.d.posted))
+      return locked || (row.stage !== null && kind.d.stages?.[row.stage]?.locks) ? [] : [id];
+    // A role that isn't shown the stage may still take the step: the act itself answers.
+    return (row.stage === null || kind.d.moves?.[id]?.from.includes(row.stage)) &&
+      !refusedNow(c, kind, id, row, asker)
+      ? [id]
+      : [];
+  });
+};
+/** Whether a move's own `only_if` or the kind's rules already say no, from visible fields alone. */
+const refusedNow = (
+  c: C,
+  kind: CKind,
+  move: string,
+  row: RawRow,
+  { me, now }: { readonly me: string; readonly now: string },
+): boolean => {
+  const { to, asks = [], clears = [] } = kind.d.moves![move]!;
+  const sets = new Set((kind.sets[move] ?? []).map((one) => one.name));
+  const told = (name: string, after: boolean) =>
+    name === "today" ||
+    (name === "stage"
+      ? to !== "previous"
+      : name in row.cells &&
+        name in kind.fields &&
+        !asks.includes(name) &&
+        (!after || !(sets.has(name) || clears.includes(name))));
+  const rec = {
+    ...plainRecord(row.id, kind.name, to),
+    cur: row.currency ?? "",
+    f: amountsIn(kind, row.cells),
+  };
+  const at = cx(c, { ...empty(c, now.slice(0, 10)), now }, me);
+  const blocked = (node: Node, after: boolean) => {
+    const reads = allReads(c, node, kind.name);
+    if (after && !reads.some((read) => read.name === "stage" && !read.steps.length)) return false;
+    return (
+      reads.every((read) => !read.steps.length && told(read.name, after)) &&
+      !asksCompany(node) &&
+      run(at, node, rec) === false
+    );
+  };
+  return (
+    (kind.only[move] ?? []).some(({ node }) => blocked(node, false)) ||
+    kind.rules.some(({ node }) => blocked(node, true))
+  );
+};
+
+const readsCompany = (one: Node) => one.op === "company" || restsOn(one);
+/** The books' own currency and the company's details aren't on a row, so nothing is guessed from them. */
+const asksCompany = (node: Node) => {
+  let found = false;
+  walk(node, (one) => {
+    found ||= readsCompany(one) || (one.op === "currency" && one.cur !== "@");
+  });
+  return found;
+};
+/** Cells as formulas read them: an amount kept beside its one currency is a number again. */
+const amountsIn = (kind: CKind, cells: RawRow["cells"]): Record<string, Raw> =>
+  Object.fromEntries(
+    Object.entries(cells).map(([name, value]) => {
+      const ty = typeIn(kind, name);
+      const beside = typeof value === "object" && value !== null && !Array.isArray(value);
+      return ty?.t === "money" && ty.cur !== "each" && beside
+        ? [name, Object.values(value)[0] ?? 0]
+        : [name, value];
+    }),
+  );
+const plainRecord = (id: string, kind: string, stage: string): Rec => ({
+  id,
+  kind,
+  stage,
+  rev: 1,
+  cur: "",
+  f: {},
+  by: "",
+  at: "2000-01-01T00:00",
+  changed: "2000-01-01T00:00",
+  since: "2000-01-01T00:00",
+});
+const stageOnly = (c: C, kind: CKind, node: Node) =>
+  allReads(c, node, kind.name).every((read) => read.name === "stage" && read.steps.length === 0);
+const atStage = (c: C, kind: CKind, node: Node, stage: string) => {
+  return run(cx(c, empty(c, "2000-01-01")), node, plainRecord(`${kind.name}:0`, kind.name, stage));
+};
+const finishes = (c: C, kind: CKind, stage: string) =>
+  kind.done !== undefined &&
+  stageOnly(c, kind, kind.done) &&
+  atStage(c, kind, kind.done, stage) === true;
+
+/** True when every stage this list can hold is a finished one, so it is history. */
+export const isPast = (c: C, list: CList) => {
+  const kind = c.kinds[list.kind]!;
+  if (list.where === undefined || kind.stages.length === 0) return false;
+  const held = kind.stages.filter((stage) => atStage(c, kind, list.where!, stage) !== false);
+  return held.length > 0 && held.every((stage) => finishes(c, kind, stage));
+};
+export const mentionsMe = (node: Node | undefined) => {
+  let found = false;
+  if (node) walk(node, (one) => (found ||= one.op === "me"));
+  return found;
+};
+
+/** The field or value a formula simply names, when that is all it is. */
+export const nameOf = (node: Node | undefined) =>
+  node?.op === "field" || node?.op === "value" ? node.name : undefined;
+
+/** Reads other records, so it moves as they are added: a discount off a price never does. */
+const countsOthers = (c: C, kind: CKind, node: Node) =>
+  allReads(c, node, kind.name).some((read) => read.steps.some((step) => "down" in step));
+
+const levelOf = (c: C, kind: CKind) => {
+  for (const value of Object.values(kind.values)) {
+    const node = value.node;
+    if (node.op !== "bin" || node.o !== "-" || node.a.op !== "field") continue;
+    if (node.ty.t !== "num" && node.ty.t !== "money") continue;
+    if (!countsOthers(c, kind, node.b)) continue;
+    const of = node.a.name;
+    const part = "name" in node.b ? node.b.name : undefined;
+    const bounded = kind.rules.some((rule) => {
+      const names = new Set<string>();
+      walk(rule.node, (one) => {
+        if (one.op === "field" || one.op === "value") names.add(one.name);
+      });
+      return names.has(value.name) || (names.has(of) && part !== undefined && names.has(part));
+    });
+    if (bounded) return { left: value.name, of };
+  }
+  return undefined;
+};
+
+/** The day that makes something late, where what is marked late turns on one day of its own. */
+const lateBy = (kind: CKind, { late, node }: CKind["values"][string]): string | undefined => {
+  if (late === undefined) return undefined;
+  const days = new Set<string>();
+  walk(node, (one) => {
+    if (one.op === "field" && kind.fields[one.name]?.ty.t === "date") days.add(one.name);
+  });
+  return days.size === 1 ? [...days][0] : undefined;
+};
+
+/**
+ * What decides how a kind is drawn. A fact resting on something this person can't see is left out.
+ * With one record's `answer`, its days are those of what it waits for now.
+ */
+export const factsOf = (
+  c: C,
+  rights: Rights,
+  kindName: string,
+  answer?: (node: Node) => Raw | undefined,
+): AvalonEngineFacts => {
+  const kind = c.kinds[kindName]!;
+  const reads = (name: string) => rights.reads(kindName, name);
+  const { tick } = kind.d;
+  const isMove = tick !== undefined && kind.d.moves?.[tick] !== undefined;
+  const level = levelOf(c, kind);
+  const due = [
+    ...kind.waits.map((wait) =>
+      wait.while !== undefined && answer?.(wait.while) === false ? undefined : nameOf(wait.until),
+    ),
+    ...Object.values(kind.values).map((value) => lateBy(kind, value)),
+  ].find((name) => name !== undefined && reads(name));
+  return {
+    ...(kind.d.posted ? { posted: true } : {}),
+    ...(tick !== undefined && isMove && reads("stage") ? { tick } : {}),
+    ...(tick !== undefined && !isMove && reads(tick) ? { check: tick } : {}),
+    ...(level && reads(level.left) && reads(level.of) ? { level } : {}),
+    ...(due === undefined ? {} : { due }),
+  };
+};
+export const factCells = (facts: AvalonEngineFacts) => [
+  ...(facts.level ? [facts.level.left, facts.level.of] : []),
+  ...(facts.due === undefined ? [] : [facts.due]),
+];
+
+/**
+ * Whether this can be worked out from the cells this person was given. A value that isn't among
+ * them is followed down to the fields it reads, so nothing hidden is ever answered from.
+ */
+const knownFrom = (c: C, row: RawRow, node: Node): boolean => {
+  let known = true;
+  walk(node, (one) => {
+    if (one.op === "agg" || one.op === "via" || readsCompany(one)) known = false;
+    if (one.op === "currency" && one.cur !== "@") known = false;
+    if (one.op === "stage" && row.stage === null) known = false;
+    if ((one.op === "field" || one.op === "fact") && row.cells[one.name] === undefined)
+      known = false;
+    if (one.op === "value" && row.cells[one.name] === undefined)
+      known &&= knownFrom(c, row, c.kinds[one.kind]!.values[one.name]!.node);
+  });
+  return known;
+};
+/** Works formulas out over only the cells this person was given; undefined when those aren't enough. */
+export const answering = (c: C, row: RawRow, me: string, now: string) => {
+  const cells = amountsIn(c.kinds[row.kind]!, row.cells);
+  const record: Rec = {
+    ...plainRecord(row.id, row.kind, row.stage ?? ""),
+    cur: row.currency ?? "",
+    f: cells,
+    by: String(cells.added_by ?? ""),
+    at: String(cells.added_at ?? ""),
+    changed: String(cells.changed_at ?? ""),
+    since: String(cells.stage_since ?? ""),
+  };
+  const at = cx(c, { ...empty(c, now.slice(0, 10)), now }, me);
+  const worked: Array<Raw> = [];
+  for (const value of Object.values(c.kinds[row.kind]!.values)) {
+    const cell = cells[value.name];
+    if (cell !== undefined) worked[value.i] = cell;
+  }
+  at.memo.set(record, worked);
+  return (node: Node) => (knownFrom(c, row, node) ? run(at, node, record) : undefined);
+};
+export const standing = (
+  c: C,
+  row: RawRow,
+  me: string,
+  now: string,
+): { readonly done?: boolean; readonly late?: boolean } => {
+  const kind = c.kinds[row.kind]!;
+  if (kind.done === undefined) return {};
+  const answer = answering(c, row, me, now);
+  const finished = answer(kind.done);
+  if (finished === undefined) return {};
+  const done = finished === true;
+  const marks = Object.values(kind.values).filter(
+    (value) => value.late !== undefined && row.cells[value.name] !== undefined,
+  );
+  // A definition that says when it is late counts by that, so a passed day can't say otherwise.
+  const timed = marks.some(({ node }) =>
+    allReads(c, node, kind.name).some(
+      (read) => read.steps.length === 0 && typeIn(kind, read.name)?.t === "date",
+    ),
+  );
+  const late =
+    !done &&
+    (marks.some((value) => saysLate(value.late, row.cells[value.name]!)) ||
+      (!timed &&
+        kind.waits.some((wait) => {
+          if (wait.until === undefined) return false;
+          if (wait.while !== undefined && answer(wait.while) !== true) return false;
+          const due = answer(wait.until);
+          return typeof due === "string" && due < now.slice(0, due.length);
+        })));
+  return { done, ...(late ? { late } : {}) };
+};

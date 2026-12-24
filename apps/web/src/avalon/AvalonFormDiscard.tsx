@@ -12,7 +12,6 @@ import {
 } from "../components/ui/alert-dialog";
 import { Button } from "../components/ui/button";
 import { useAvalonModalCloseGuard } from "./AvalonRouteModalGuard";
-import { avalonSettingsOnlyMove } from "./avalonSettingsAddress";
 
 /**
  * Closing a form that holds unsaved typing asks "Discard what you typed?" first; an untouched
@@ -56,34 +55,18 @@ export function useAvalonFormDiscard(typed: boolean, onClose: () => void) {
  * any way out: another route or Settings page, browser Back, reload or tab close, and closing the
  * modal it sits in (Esc, the close button, a backdrop press). Render `ask` in the page.
  */
-export function useAvalonLeaveGuard(typed: boolean) {
-  const guard = useGuardedLeave(typed);
+export function useAvalonLeaveGuard(typed: boolean, onDiscard?: () => void) {
+  const guard = useGuardedLeave(typed, onDiscard);
   useAvalonModalCloseGuard(typed ? guard.askBeforeClose : null);
   return guard.ask;
 }
 
-/**
- * A routed form can close itself or be taken off screen by Back. Both use the same question.
- * Settings opens over the form and closes back to it, so neither asks.
- */
-export function useAvalonRoutedFormDiscard(typed: boolean, onClose: () => void) {
-  const { ask, askBeforeClose, release } = useGuardedLeave(typed, avalonSettingsOnlyMove);
-  const close = () => {
-    if (!typed) return onClose();
-    void askBeforeClose().then((leave) => {
-      if (leave) onClose();
-    });
-  };
-  return { ask, close, release };
-}
-
-function useGuardedLeave(typed: boolean, stays?: typeof avalonSettingsOnlyMove) {
+function useGuardedLeave(typed: boolean, onDiscard: (() => void) | undefined) {
   // Set once the person chose Discard, so the route's blocker lets the same leave through.
   const released = useRef(false);
   const [closing, setClosing] = useState<((leave: boolean) => void) | null>(null);
   const blocker = useBlocker({
-    shouldBlockFn: ({ current, next }) =>
-      typed && !released.current && stays?.(current, next) !== true,
+    shouldBlockFn: () => typed && !released.current,
     enableBeforeUnload: () => typed && !released.current,
     withResolver: true,
   });
@@ -94,7 +77,10 @@ function useGuardedLeave(typed: boolean, stays?: typeof avalonSettingsOnlyMove) 
     released.current = true;
   };
   const answer = (leave: boolean) => {
-    if (leave) release();
+    if (leave) {
+      release();
+      onDiscard?.();
+    }
     closing?.(leave);
     setClosing(null);
     if (leave) blocker.proceed?.();
@@ -122,5 +108,5 @@ function useGuardedLeave(typed: boolean, stays?: typeof avalonSettingsOnlyMove) 
       </AlertDialogPopup>
     </AlertDialog>
   );
-  return { ask, askBeforeClose, release };
+  return { ask, askBeforeClose };
 }

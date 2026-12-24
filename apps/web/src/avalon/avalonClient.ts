@@ -25,5 +25,5 @@ export const refreshAvalonCacheDays = avalon.refreshAvalonCacheDays;
 export const retryAvalonAccess = avalon.retryAccess;
 export const refreshAvalonAccessMe = avalon.refreshAccessMe;
 export const markAvalonHostKnown = avalon.markAvalonHostKnown;
-/** Which atom each data hook reads, and what a change reads again. */
-export const avalonReads = makeAvalonScreenReads(avalonClient, appAtomRegistry);
+/** Which atom each data hook reads. */
+export const avalonReads = makeAvalonScreenReads(avalonClient);

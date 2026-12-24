@@ -11,6 +11,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Scopes from "./AvalonScopes.ts";
+import { addRecord, openStudio } from "./studio.testkit.ts";
 
 export const scopesLayer = Scopes.layer.pipe(
   Layer.provideMerge(AvalonPersistence.layer),
@@ -27,7 +28,13 @@ export const scopesNamed = Effect.fn("AvalonScopes.testNamed")(function* (orgId:
   const scopes = Scopes.scopesOver(yield* SqlClient.SqlClient);
   yield* scopes.syncMemberships(orgId);
   yield* scopes.backfillEntityScopes(orgId);
-  yield* scopes.followListFacts(orgId);
+  const sql = yield* SqlClient.SqlClient;
+  const docs = yield* sql<{ id: string }>`SELECT record_id AS id FROM avalon_docs
+    WHERE org_id = ${orgId} ORDER BY record_id`;
+  yield* scopes.followDocFacts(
+    orgId,
+    docs.map((doc) => doc.id),
+  );
 });
 
 const AT = 1_800_000_000_000;
@@ -42,22 +49,10 @@ export interface PersonSeed {
   readonly docs?: boolean;
 }
 
-/** Built-in lists, a money list labelled by default, and the bank. */
-const REGISTERS = [
-  ["work", 1, "{}", 0],
-  ["docs", 1, "{}", 0],
-  ["projects", 1, "{}", 0],
-  ["clients", 1, "{}", 0],
-  ["deals", 1, "{}", 0],
-  ["invoices", 0, JSON.stringify({ sensitive: true }), 0],
-  ["goals", 1, "{}", 0],
-  ["bank_transactions", 1, "{}", 1],
-] as const;
-
-export interface RecordSeed {
+export interface DocSeed {
   readonly id: string;
-  readonly list: (typeof REGISTERS)[number][0];
   readonly owner?: string;
+  /** The home a doc is filed under, by the name `addHome` gave it; any other is one that is gone. */
   readonly project?: string;
   readonly client?: string;
   readonly sensitive?: boolean;
@@ -79,7 +74,9 @@ export const seedCompany = (tag: string, people: ReadonlyArray<PersonSeed>) =>
     const sql = yield* SqlClient.SqlClient;
     const orgId = AvalonOrgId.make(`org-${tag}`);
     const person = (id: string) => AvalonPersonId.make(`${tag}-${id}`);
-    const record = (id: string) => AvalonRecordId.make(`${tag}-${id}`);
+    const homes = new Map<string, string>();
+    /** A doc's id, or that of the Space record `addHome` made by this name. */
+    const record = (id: string) => AvalonRecordId.make(homes.get(id) ?? `${tag}-${id}`);
     yield* sql`INSERT INTO avalon_orgs (org_id, name, created_at)
       VALUES (${orgId}, 'Larkspur Studio', ${CREATED})`;
     for (const one of people)
@@ -88,18 +85,28 @@ export const seedCompany = (tag: string, people: ReadonlyArray<PersonSeed>) =>
         VALUES (${person(one.id)}, ${orgId}, ${one.id}, ${one.id}, ${CREATED}, ${one.access},
           ${one.removed === true ? AT : null}, ${one.money === true ? 1 : 0},
           ${one.clients === true ? 1 : 0}, ${one.docs === true ? 1 : 0})`;
-    for (const [id, builtIn, definition, bank] of REGISTERS)
-      yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in,
-          definition_json, created_at, bank_register)
-        VALUES (${orgId}, ${id}, ${id}, ${id.slice(0, 3).toUpperCase()}, ${builtIn}, ${definition},
-          ${AT}, ${bank})`;
+    yield* openStudio(orgId, "crew");
+    /** A client, project or task in the company's Space, which docs, folders and chats go under. */
+    const addHome = (
+      name: string,
+      kind: "clients" | "projects" | "tasks",
+      fields: Readonly<Record<string, unknown>> = {},
+    ) =>
+      Effect.tap(
+        addRecord(orgId, kind, { [kind === "tasks" ? "title" : "name"]: name, ...fields }),
+        (id) => Effect.sync(() => homes.set(name, id)),
+      );
+
+    /** Someone leaves. A record can't name them after this, so name them first. */
+    const leave = (id: string) =>
+      sql`UPDATE avalon_people SET removed_at = ${AT} WHERE person_id = ${person(id)}`;
 
     let serial = 0;
-    const addRecord = (seed: RecordSeed) =>
-      sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
+    const addDoc = (seed: DocSeed) =>
+      sql`INSERT INTO avalon_docs (org_id, record_id, key, title, owner_kind,
           owner_id, party_id, project_id, sensitive, marked_by_person_id, team_shared, category,
           fields_json, created_by_kind, created_by_id, origin_key, created_at, updated_at, scope_id)
-        VALUES (${orgId}, ${record(seed.id)}, ${seed.list}, ${`${tag}-${seed.id}`}, ${seed.id},
+        VALUES (${orgId}, ${record(seed.id)}, ${`${tag}-${seed.id}`}, ${seed.id},
           'person', ${person(seed.owner ?? people[0]!.id)},
           ${seed.client === undefined ? null : record(seed.client)},
           ${seed.project === undefined ? null : record(seed.project)},
@@ -195,9 +202,10 @@ export const seedCompany = (tag: string, people: ReadonlyArray<PersonSeed>) =>
           table === "avalon_chats" ? "chat_id" : table === "avalon_files" ? "file_id" : "record_id",
         )} = ${id}`.pipe(Effect.map((rows) => rows[0]?.scopeId ?? null));
 
-    /** The entries these people all read by scope: the one rule, over `avalon_records`. */
+    /** The docs these people all read by scope. */
     const readBy = (ids: ReadonlyArray<string>) =>
-      sql<{ id: string }>`SELECT r.record_id AS id FROM avalon_records r
+      sql<{ id: string }>`SELECT r.record_id AS id
+        FROM avalon_docs r
         WHERE r.org_id = ${orgId}
           AND ${Scopes.inViewerScopesSql(sql, orgId, ids.map(person), sql`r.scope_id`)}
         ORDER BY r.record_id`.pipe(
@@ -215,7 +223,9 @@ export const seedCompany = (tag: string, people: ReadonlyArray<PersonSeed>) =>
       orgId,
       person,
       record,
-      addRecord,
+      leave,
+      addHome,
+      addDoc,
       addMailVersion,
       addOwnerOnlyVersion,
       addVersion,

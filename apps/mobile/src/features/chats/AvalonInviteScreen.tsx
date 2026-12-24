@@ -21,7 +21,6 @@ import { useState, useRef, type ComponentRef } from "react";
 import { TextInput, View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
-import { AVALON_ONLY } from "../../lib/avalonOnly";
 import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -33,7 +32,6 @@ import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonInviteLink } from "./components/AvalonInviteLink";
 import { avalonClient } from "./state/avalonClient";
 import { useAvalonTeam, type AvalonTeamTarget } from "./state/useAvalonTeam";
-import { useAvalonSectionNamed } from "./state/useAvalonShell";
 import {
   AvalonFoldSection,
   AvalonGateView,
@@ -79,7 +77,6 @@ function AvalonInviteForm(target: AvalonTeamTarget) {
   const nameField = useRef<ComponentRef<typeof TextInput>>(null);
   const navigation = useNavigation();
   const { allowed, gate, actions, list, edits, workspaceName, inviterName } = useAvalonTeam(target);
-  const named = useAvalonSectionNamed(target.environmentId);
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -118,11 +115,16 @@ function AvalonInviteForm(target: AvalonTeamTarget) {
     const removed = result.bringBack === true ? avalonRemovedNamesake(list, checked.name) : null;
     // The host's offer to bring back a removed person by this name, instead of a second one.
     if (removed === null) return setProblem(result.problem);
-    Dialog.alert(AVALON_TEAM_ADD_COPY.title, result.problem, [
-      { text: "Cancel", style: "cancel" },
-      { text: AVALON_TEAM_ADD_COPY.someoneElse, onPress: () => void save(null, true) },
-      { text: `Bring back ${removed.displayName}`, onPress: () => void save(removed) },
-    ]);
+    Dialog.alert(
+      AVALON_TEAM_ADD_COPY.title,
+      result.problem,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: AVALON_TEAM_ADD_COPY.someoneElse, onPress: () => void save(null, true) },
+        { text: `Bring back ${removed.displayName}`, onPress: () => void save(removed) },
+      ],
+      { cancelable: true },
+    );
   };
 
   return (
@@ -169,7 +171,7 @@ function AvalonInviteForm(target: AvalonTeamTarget) {
           ) : (
             <>
               {problem === null ? null : <ErrorBanner message={problem} />}
-              <ListSection footer={AVALON_TEAM_ADD_COPY.nameHint}>
+              <ListSection footer={AVALON_TEAM_ADD_COPY.detail}>
                 <AvalonWorkFieldBox label={AVALON_TEAM_ADD_COPY.nameLabel} input={nameField}>
                   <TextInput
                     ref={nameField}
@@ -193,7 +195,7 @@ function AvalonInviteForm(target: AvalonTeamTarget) {
               {mayChooseSees ? (
                 <AvalonFoldSection
                   title={AVALON_TEAM_COPY.canSee}
-                  summary={named(GROUPS.seesDefault(sees))}
+                  summary={GROUPS.seesDefault(sees)}
                 >
                   {AVALON_PLACE_SWITCHES.map((entry, index) => (
                     <View
@@ -201,8 +203,8 @@ function AvalonInviteForm(target: AvalonTeamTarget) {
                       className={index === 0 ? undefined : "border-t border-border-subtle"}
                     >
                       <AvalonWorkToggleRow
-                        label={named(entry.label)}
-                        description={named(entry.detail)}
+                        label={entry.label}
+                        description={entry.detail}
                         value={sees[entry.place]}
                         disabled={saving}
                         onValueChange={(on) => setSees((held) => ({ ...held, [entry.place]: on }))}
@@ -214,9 +216,6 @@ function AvalonInviteForm(target: AvalonTeamTarget) {
                   </Text>
                 </AvalonFoldSection>
               ) : null}
-              <Text textRole="footnote" className="px-4 text-foreground-muted">
-                {AVALON_TEAM_ADD_COPY.detail(AVALON_ONLY)}
-              </Text>
             </>
           )}
         </AvalonScrollView>

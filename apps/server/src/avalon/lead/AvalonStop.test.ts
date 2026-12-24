@@ -21,6 +21,13 @@ import {
   ThreadId,
   STORED_ID,
 } from "@t3tools/contracts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import {
+  addClients,
+  addTask,
+  publishStarters,
+  worksInTasks,
+} from "../spaceEngine/tasks.testkit.ts";
 import { scopesNamed } from "../access/AvalonScopes.testkit.ts";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
@@ -808,8 +815,7 @@ describe("AvalonStop", () => {
           const createdAt = DateTime.formatIso(DateTime.makeUnsafe(startedAt));
 
           yield* stop.attach(yield* AvalonStop.makeFanOut(Option.none()));
-          // The product still admits one wake-up. Seed two on different threads and direct chats.
-          yield* sql`DROP INDEX idx_avalon_wakeups_running_lead`;
+          // Two turns on different threads and direct chats.
           const [first, second] = yield* Effect.forEach(["one", "two"], (key) =>
             Effect.gen(function* () {
               const threadId = ThreadId.make(`private-${key}`);
@@ -2459,7 +2465,6 @@ describe("AvalonStop", () => {
 
           yield* stop.attach(yield* AvalonStop.makeFanOut(Option.none()));
           // Allow concurrent wake-ups across chats (same agent in two chats + two agents in one chat).
-          yield* sql`DROP INDEX idx_avalon_wakeups_running_lead`;
 
           const secondAgent = AvalonAgentId.make("lead-two");
           yield* sql`INSERT INTO avalon_agents (agent_id, org_id, owner_person_id, role, display_name, created_at)
@@ -2714,7 +2719,7 @@ describe("AvalonStop", () => {
   );
 
   it.effect(
-    "active membership row alone never grants Stop when the person cannot read the chat (removed from company, hidden task, removed place, archived chat)",
+    "active membership row alone never grants Stop when the person cannot read the chat (removed from company, a private task, taken out of its Space, archived chat)",
     () =>
       Effect.gen(function* () {
         yield* seed;
@@ -2762,20 +2767,18 @@ describe("AvalonStop", () => {
           VALUES (${orgId}, ${agentId}, 'e-gr', 'chat.message', 'P2',
             json_object('chatId', ${groupChat}, 'messageId', 'm-gr-1'), 'done', ${wGroup}, 0, 0)`;
 
-        // 3) Task chat that stopped being team-visible (marked sensitive) while member still has active row.
-        yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at, definition_json)
-          VALUES (${orgId}, 'tasks', 'Tasks', 'TSK', 1, 0, '{}'),
-            (${orgId}, 'clients', 'Clients', 'CLI', 1, 0, '{}')`;
-        yield* scopesNamed(orgId);
-        yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state,
-          owner_kind, owner_id, fields_json, sensitive, created_by_kind, origin_key, created_at, updated_at, rev)
-          VALUES (${orgId}, 'rec-task-1', 'tasks', 'TSK-1', 'Private task', 'open', 'person', 'owner', '{}', 1, 'person', 'orig-1', 0, 0, 1),
-            (${orgId}, 'rec-client-1', 'clients', 'CLI-1', 'Client Co', 'open', 'person', 'owner', '{}', 0, 'person', 'orig-2', 0, 0, 1)`;
-        yield* scopesNamed(orgId);
+        const by = AvalonPersonId.make("owner");
+        yield* publishStarters(orgId, by);
+        yield* worksInTasks(orgId, member, by);
+        // 3) A private task's chat, while the member still has an active row.
+        const privateTask = yield* addTask(orgId, by, {
+          title: "Private task",
+          also: { private: "yes" },
+        });
         const taskChat = AvalonChatId.make("task-hidden-chat");
         const wTask = AvalonWakeupId.make("w-task-hidden");
         yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, title, task_record_id, last_seq, created_at)
-          VALUES (${taskChat}, ${orgId}, 'team_group', 'TSK-1', 'rec-task-1', 0, ${at})`;
+          VALUES (${taskChat}, ${orgId}, 'team_group', 'Private task', ${privateTask}, 0, ${at})`;
         yield* sql`INSERT INTO avalon_chat_members
           (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at, left_at)
           VALUES ('m-tsk-mem', ${orgId}, ${taskChat}, 'person', ${member}, 'member', ${at}, NULL)`;
@@ -2786,11 +2789,12 @@ describe("AvalonStop", () => {
           VALUES (${orgId}, ${agentId}, 'e-tsk', 'chat.message', 'P2',
             json_object('chatId', ${taskChat}, 'messageId', 'm-tsk-1'), 'done', ${wTask}, 0, 0)`;
 
-        // 4) Record chat in a place (`sees_clients`) that was turned off for `member` while active row remains.
+        // 4) A record's chat in a Space `member` was taken out of while the active row remains.
+        const [client] = yield* addClients(orgId, by, ["Client Co"], [member]);
         const placeChat = AvalonChatId.make("place-removed-chat");
         const wPlace = AvalonWakeupId.make("w-place-removed");
         yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, title, task_record_id, last_seq, created_at)
-          VALUES (${placeChat}, ${orgId}, 'team_group', 'CLI-1', 'rec-client-1', 0, ${at})`;
+          VALUES (${placeChat}, ${orgId}, 'team_group', 'Client Co', ${client}, 0, ${at})`;
         yield* sql`INSERT INTO avalon_chat_members
           (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at, left_at)
           VALUES ('m-plc-mem', ${orgId}, ${placeChat}, 'person', ${member}, 'member', ${at}, NULL)`;
@@ -2800,15 +2804,16 @@ describe("AvalonStop", () => {
           wakeup_id, received_at, queued_at)
           VALUES (${orgId}, ${agentId}, 'e-plc', 'chat.message', 'P2',
             json_object('chatId', ${placeChat}, 'messageId', 'm-plc-1'), 'done', ${wPlace}, 0, 0)`;
-        // With Clients place on, member can read and stop; turning sees_clients off hides it.
-        yield* sql`UPDATE avalon_people SET sees_clients = 1 WHERE org_id = ${orgId} AND person_id = ${member}`;
-        yield* scopesNamed(orgId);
         assert.strictEqual(
           yield* avalonStopRule({ orgId, personId: member, target: { chatId: placeChat } }),
           "allowed",
         );
-        yield* sql`UPDATE avalon_people SET sees_clients = 0 WHERE org_id = ${orgId} AND person_id = ${member}`;
-        yield* scopesNamed(orgId);
+        yield* (yield* spaceStore()).setRoles(orgId, {
+          space: "clients",
+          person: member,
+          roles: [],
+          by,
+        });
 
         // 5) Archived chat with a lingering active membership row.
         const archivedChat = AvalonChatId.make("archived-chat-1");
@@ -2835,8 +2840,8 @@ describe("AvalonStop", () => {
         // Every unreadable case returns "hidden" and matches missing-run / missing-chat identically.
         for (const [label, who, chatId, wakeupId] of [
           ["removed from company", removed, groupChat, wGroup],
-          ["sensitive task chat", member, taskChat, wTask],
-          ["removed Clients place", member, placeChat, wPlace],
+          ["private task chat", member, taskChat, wTask],
+          ["taken out of the Space", member, placeChat, wPlace],
           ["archived chat", member, archivedChat, wArchived],
         ] as const) {
           assert.strictEqual(

@@ -1,5 +1,10 @@
 import { assert, describe, expect, it } from "@effect/vitest";
-import { AvalonAgentId, AvalonOrgId, type MemoryItemHead } from "@t3tools/contracts";
+import {
+  AvalonAgentId,
+  AvalonOrgId,
+  AvalonPersonId,
+  type MemoryItemHead,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -8,6 +13,7 @@ import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.t
 import { fixtureItem } from "../memory/__fixtures__/items.ts";
 import { parseFrontMatter } from "../memory/frontMatter.ts";
 import * as Persistence from "../persistence/AvalonPersistence.ts";
+import { addTask } from "../spaceEngine/tasks.testkit.ts";
 import { buildSeat, positionsLine } from "./seat.ts";
 
 const position = (recorded_at: string) =>
@@ -98,15 +104,12 @@ describe("buildSeat", () => {
       yield* sql`INSERT INTO avalon_session_bindings (session_id, org_id, person_id, bound_at)
         VALUES ('session-rhea', ${orgId}, 'person-rhea', ${at}),
           ('session-arjun', ${orgId}, 'person-arjun', ${at})`;
-      yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-        VALUES (${orgId}, 'work', 'Work', 'W', 1, 0), (${orgId}, 'projects', 'Projects', 'P', 1, 0)`;
-      yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state, owner_kind,
-          owner_id, sensitive, due_at, created_by_kind, created_by_id, origin_key, created_at, updated_at)
-        VALUES (${orgId}, 'rec-arjun-manifest', 'work', 'W-7', 'Audit the Tidewater Freight port manifest',
-          'doing', 'person', 'person-arjun', 0, ${Date.parse(at) - 1}, 'person', 'person-rhea',
-          'owner:manifest', 0, 0),
-          (${orgId}, 'rec-port-sync', 'projects', 'P-1', 'Tidewater Freight port sync', 'open', 'person',
-            'person-arjun', 0, NULL, 'person', 'person-rhea', 'owner:port-sync', 0, 0)`;
+      const rhea = AvalonPersonId.make("person-rhea");
+      yield* addTask(orgId, rhea, {
+        title: "Audit the Tidewater Freight port manifest",
+        ownerId: "person-arjun",
+        dueAt: Date.parse("2026-11-26T00:00:00.000Z"),
+      });
       const seat = (now: number) =>
         buildSeat({
           orgId,
@@ -118,29 +121,21 @@ describe("buildSeat", () => {
       const first = yield* seat(Date.parse(at));
       const arjun = first.team.find((line) => line.startsWith('- "Arjun Rao":'));
       expect(arjun).toBe(
-        '- "Arjun Rao": member, engineering, leads Tidewater Freight port sync; ' +
-          'Mon–Fri 09:00–18:00 Asia/Kolkata, working now; 1 open, 1 late; on "Audit the Tidewater Freight port manifest"',
+        '- "Arjun Rao": member, engineering; Mon–Fri 09:00–18:00 Asia/Kolkata, working now; 1 open, 1 late',
       );
       expect(first.keys.team).toContain(
         '- "Arjun Rao": member, engineering; Mon–Fri 09:00–18:00 Asia/Kolkata',
       );
-      expect(first.now).toContain(
-        '- "Arjun Rao": leads Tidewater Freight port sync; working now; 1 open, 1 late; on "Audit the Tidewater Freight port manifest"',
-      );
+      expect(first.now).toContain('- "Arjun Rao": working now; 1 open, 1 late');
       expect(first.seat[0]).toBe("- You hold 0 open.");
       expect(first.keys.seat).not.toContain(first.seat[0]);
       expect(first.now[0]).toBe("- You: 0 open");
 
-      yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state, owner_kind,
-          owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at)
-        VALUES (${orgId}, 'rec-arjun-dispatch', 'work', 'W-8', 'Check the dispatch book', 'open',
-          'person', 'person-arjun', 'person', 'person-rhea', 'owner:dispatch', 0, 0)`;
+      yield* addTask(orgId, rhea, { title: "Check the dispatch book", ownerId: "person-arjun" });
       const later = yield* seat(Date.parse("2026-11-27T14:00:00.000Z"));
       expect(later.keys).toEqual(first.keys);
       expect(later.team).not.toEqual(first.team);
-      expect(later.now).toContain(
-        '- "Arjun Rao": leads Tidewater Freight port sync; off now; 2 open, 1 late; on "Audit the Tidewater Freight port manifest"',
-      );
+      expect(later.now).toContain('- "Arjun Rao": off now; 2 open, 1 late');
     }).pipe(Effect.provide(Persistence.layer.pipe(Layer.provideMerge(makeMigratedSqliteLayer())))),
   );
 

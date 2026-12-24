@@ -1,20 +1,13 @@
 import {
-  AVALON_WORK_RPC_SCOPES,
   avalonOwnerLevel,
-  sessionGrantsScope,
   sessionIsChatOnly,
-  type AuthEnvironmentScope,
   type EnvironmentId,
   type AvalonPersonAccess,
   type AvalonShell,
   type SessionGrantInput,
 } from "@t3tools/contracts";
-import {
-  avalonDestinations,
-  type AvalonDestination,
-  type AvalonPlacesRefused,
-} from "./avalonNavigation.ts";
-import { avalonSectionOn, type AvalonListSectionId } from "./avalonShell.ts";
+import { type AvalonPlacesRefused } from "./avalonNavigation.ts";
+import { avalonSectionOn } from "./avalonShell.ts";
 import { msg } from "gt-i18n";
 import type { ConnectionAttemptError } from "../connection/model.ts";
 import {
@@ -48,12 +41,15 @@ export interface AvalonJoinSavedEnvironment {
   readonly httpBaseUrls: ReadonlyArray<string>;
   readonly chatOnly: boolean;
   readonly connected: boolean;
+  /** `avalonSignInRefused`: what is saved opens nothing any more. */
+  readonly refused: boolean;
 }
 
 /**
  * Where this device already stands with the Avalon a link points at, asked before the single-use
  * link is spent. `member` is a signed-in teammate; one whose access ended is `new`, so the link
- * signs them back in. `fullAccess` must never be swapped for a teammate's chat-only session.
+ * signs them back in. `fullAccess` must never be swapped for a teammate's chat-only session, even
+ * while its host can't be reached; one the host itself refused is no access at all.
  */
 export type AvalonJoinStanding =
   | { readonly _tag: "new" }
@@ -67,8 +63,9 @@ export function avalonJoinStanding(
   saved: ReadonlyArray<AvalonJoinSavedEnvironment>,
 ): AvalonJoinStanding {
   const origin = originOf(target.link);
-  const match = saved.find((environment) =>
-    environment.httpBaseUrls.some((url) => originOf(url) === origin),
+  const match = saved.find(
+    (environment) =>
+      !environment.refused && environment.httpBaseUrls.some((url) => originOf(url) === origin),
   );
   if (match === undefined) return { _tag: "new" };
   if (!match.chatOnly) return { _tag: "fullAccess", environmentId: match.environmentId };
@@ -206,7 +203,6 @@ export const AVALON_JOIN_SETUP = {
   addPhoto: msg("Add photo"),
   changePhoto: msg("Change photo"),
   continue: msg("Continue"),
-  skip: msg("Skip"),
 } as const;
 export const AVALON_JOIN_FAILED =
   "Couldn't join. Try again, or ask your team for a new link if it keeps happening.";
@@ -254,13 +250,20 @@ export function avalonAppShell(input: {
   return input.saved > 0 && input.chatOnly === input.saved ? "chatOnly" : "coding";
 }
 
+interface AvalonConnectionOutcome {
+  readonly phase: string;
+  readonly lastFailure: ConnectionAttemptError | null;
+}
+
+/** Whether the host answered and turned the saved sign-in down: ended, or a company set up anew. */
+export const avalonSignInRefused = (connection: AvalonConnectionOutcome | null): boolean =>
+  avalonAccessEnded(connection) ||
+  (connection?.phase === "blocked" &&
+    connection.lastFailure?._tag === "ConnectionBlockedError" &&
+    connection.lastFailure.environmentReplaced === true);
+
 /** Only a host rejection of the session itself ends access, not a proof or device failure. */
-export function avalonAccessEnded(
-  connection: {
-    readonly phase: string;
-    readonly lastFailure: ConnectionAttemptError | null;
-  } | null,
-): boolean {
+export function avalonAccessEnded(connection: AvalonConnectionOutcome | null): boolean {
   return (
     connection !== null &&
     connection.phase === "blocked" &&
@@ -269,31 +272,8 @@ export function avalonAccessEnded(
   );
 }
 
-const grants = (session: SessionGrantInput | null) => (scope: AuthEnvironmentScope) =>
-  session !== null && sessionGrantsScope(session, scope);
-
-export type AvalonHomeTab = "chats" | "work" | "team" | "memory" | "settings";
-
-/** A tab of the phone's dock, distinct even when a space and a list share an id. */
-export type AvalonDockTab = AvalonDestination | "deals" | AvalonListSectionId | `space:${string}`;
-
 /** Places the host has answered it won't show this viewer, which a grant can't tell apart. */
 export type AvalonDockRefused = AvalonPlacesRefused;
-
-/** The dock for a session: `avalonDestinations`, with Work read from the session's grant. */
-export function avalonDockTabs(
-  session: SessionGrantInput | null,
-  ownerLevel: boolean,
-  refused: AvalonDockRefused,
-  reaches: AvalonPlaceReach | null = null,
-): ReadonlyArray<AvalonDockTab> {
-  return avalonDestinations({
-    work: grants(session)(AVALON_WORK_RPC_SCOPES["avalon.work.list"]),
-    ownerLevel,
-    refused,
-    reaches,
-  });
-}
 
 /**
  * Which places someone besides the owner reaches: switched on for them, while the company has that
@@ -337,21 +317,4 @@ export function avalonViewerOwnerLevel(
 ): boolean {
   if (access !== null) return avalonOwnerLevel(access);
   return session !== null && session.authenticated && !sessionIsChatOnly(session);
-}
-
-/**
- * The tabs of an Avalon-only home, in order: a tab whose page the host would refuse is never offered.
- * A member gets chats, work and settings; the owner and a co-owner also team and memory.
- */
-export function avalonHomeTabs(
-  session: SessionGrantInput | null,
-  ownerLevel: boolean,
-): ReadonlyArray<AvalonHomeTab> {
-  const allowed = grants(session);
-  return [
-    "chats",
-    ...(allowed(AVALON_WORK_RPC_SCOPES["avalon.work.list"]) ? (["work"] as const) : []),
-    ...(ownerLevel ? (["team", "memory"] as const) : []),
-    "settings",
-  ];
 }

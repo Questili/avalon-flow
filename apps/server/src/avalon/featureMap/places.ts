@@ -5,7 +5,7 @@ export const AVALON_PLACES = [
     "id": "chat-list",
     "name": "Chats with agents and people, a few on top and the rest under Settled; pin one to keep it up",
     "web": [
-      "home"
+      "chats"
     ],
     "phone": [
       "AvalonChats"
@@ -23,7 +23,7 @@ export const AVALON_PLACES = [
     "id": "chat-desktop-notifications",
     "name": "Desktop notices for messages and cards while Avalon Flow is not in front",
     "web": [
-      "home"
+      "chats"
     ],
     "phone": [],
     "roles": {
@@ -53,28 +53,6 @@ export const AVALON_PLACES = [
       "member": "both"
     },
     "note": "",
-    "form": false
-  },
-  {
-    "id": "money-in-check",
-    "name": "Ask Finance whether incoming money matches the bank",
-    "web": [
-      "home",
-      "chat",
-      "card:Money in against the bank"
-    ],
-    "phone": [
-      "tab:chats",
-      "AvalonChat",
-      "card:Money in against the bank"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "Uses stored bank evidence, says what it covers, and changes no money.",
     "form": false
   },
   {
@@ -227,16 +205,22 @@ export const AVALON_PLACES = [
     "form": false
   },
   {
-    "id": "waiting-on-you",
-    "name": "Waiting on you",
+    "id": "home",
+    "name": "Home, what needs you first and what is new under it",
+    "synonyms": [
+      "Home",
+      "Waiting on you",
+      "Needs you",
+      "Updates",
+      "Notifications",
+      "Reminders",
+      "Alerts",
+      "What is due or late"
+    ],
     "web": [
-      "index",
-      "waiting",
-      "section:Waiting on you",
-      "chat"
+      "home"
     ],
     "phone": [
-      "tab:chats",
       "AvalonWaiting"
     ],
     "roles": {
@@ -245,7 +229,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Counts everything that waits on the viewer: questions, mails ready to send, drafts sent up and approvals. A co-owner also sees, folded and read-only, what waits on the owner (\"Waiting for <name>\"); every answer to those stays the owner's, refused for her at the host.",
+    "note": "First everything that waits on the viewer: questions, mails ready to send, drafts sent up, approvals and records in Spaces. A co-owner also sees, folded and read-only, what waits on the owner (\"Waiting for <name>\"); every answer to those stays the owner's, refused for her at the host. Then what the app told them: given, due or late records, automations, follow-ups, devices and access. A line leaves when its record is done or no longer theirs to see.",
     "form": false
   },
   {
@@ -275,13 +259,9 @@ export const AVALON_PLACES = [
     "name": "An agent's question on a card, with its day and its end",
     "web": [
       "home",
-      "section:Waiting on you",
-      "section:Needs attention",
-      "chat",
       "card:Choice"
     ],
     "phone": [
-      "tab:chats",
       "AvalonWaiting",
       "card:Choice"
     ],
@@ -291,7 +271,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "avalon_ask puts one person's question on a card in their chat with the agent (a member's work approval in a group posts there, only they can tap): choices, fields to fill, or their own words. There is no default answer: an ask that names one is refused and waits for nobody. A new ask about the same record replaces the agent's open one. At its day the asker is woken once, told it is unanswered, and the card stays open; it ends unanswered a week after. An answer wakes the asker where the card lives; other chats hear only that it ended. The asker closes its own with avalon_ask close, with their words as the answer when they replied in words. On the web, Needs attention's \"Dismiss all questions\" dismisses what waits on the person (avalon.asks.dismissAll); the phone has no such action yet.",
+    "note": "avalon_ask puts one person's question on a card in their chat with the agent (a member's work approval in a group posts there, only they can tap): choices, fields to fill, or their own words. There is no default answer: an ask that names one is refused and waits for nobody. A new ask about the same record replaces the agent's open one. At its day the asker is woken once, told it is unanswered, and the card stays open; it ends unanswered a week after. An answer wakes the asker where the card lives; other chats hear only that it ended. The asker closes its own with avalon_ask close, with their words as the answer when they replied in words. On the web, \"Dismiss all\" on Home dismisses what waits on the person (avalon.asks.dismissAll); the phone has no such action yet.",
     "form": false
   },
   {
@@ -369,7 +349,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Through the agent, which reads repos, PRs and runs with gh and posts as Avalon Flow's GitHub App where it is installed, else as the owner's login (Settings, Connections). Teammates can request reviews of watched repos in direct and group chats when everyone there can see the repo; the review posts on the asked PR and its receipt goes to the asker's direct chat. Teammates can also link watched PRs to visible Work tasks. Listing repos and changing watch settings stay owner-level.",
+    "note": "Through the agent, which reads repos, PRs and runs with gh and posts as Avalon Flow's GitHub App where it is installed, else as the owner's login (Settings, Connections). Teammates can request reviews of watched repos in direct and group chats when everyone there can see the repo; the review posts on the asked PR and its receipt goes to the asker's direct chat. Teammates can also link watched PRs to tasks they can open. Listing repos and changing watch settings stay owner-level.",
     "form": false
   },
   {
@@ -410,27 +390,6 @@ export const AVALON_PLACES = [
       "member": "none"
     },
     "note": "Only the owner or a co-owner confirms; one Confirm sends once.",
-    "form": false
-  },
-  {
-    "id": "statements",
-    "name": "Read a bank statement and match its rows",
-    "web": [
-      "chat",
-      "card:Statement"
-    ],
-    "phone": [
-      "tab:chats",
-      "AvalonChat",
-      "card:Statement"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
     "form": false
   },
   {
@@ -497,7 +456,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "People, then every agent the viewer may message (not retired, not restricted), each with what teammates see about it. A chat between two people: only those two read it, not the owner or a co-owner, and the chat says so at its top. A chat with an agent is the viewer's own, which the workspace's owner can see. Starting either again opens the same chat. A person's chat is also opened from their profile.",
+    "note": "People, then every agent the viewer may message (not retired, not restricted), each with what teammates see about it. A chat between two people: only those two read it, not the owner or a co-owner, and the chat says so at its top. A chat with an agent is the viewer's own: nobody else can open it, an owner included; whoever runs Avalon Flow's computer holds its data. Starting either again opens the same chat. A person's chat is also opened from their profile.",
     "form": false
   },
   {
@@ -546,9 +505,13 @@ export const AVALON_PLACES = [
     "id": "agent-manage",
     "name": "Pause, resume, retire or restore one agent",
     "synonyms": [
-      "Pause one agent",
+      "Pause an agent",
       "Turn one agent off",
-      "Retire an agent"
+      "Retire an agent",
+      "Remove an agent",
+      "Delete an agent",
+      "Archive an agent",
+      "Get rid of an agent"
     ],
     "web": [
       "chat",
@@ -618,7 +581,7 @@ export const AVALON_PLACES = [
       "section:Memory"
     ],
     "phone": [
-      "tab:chats",
+      "SettingsAvalon",
       "AvalonMemory"
     ],
     "roles": {
@@ -627,7 +590,7 @@ export const AVALON_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "On the phone it opens from More on Tasks and from a link in a chat; Settings says memory is set up on the computer.",
+    "note": "On the phone it opens from Settings and from a link in a chat.",
     "form": false
   },
   {
@@ -643,7 +606,7 @@ export const AVALON_PLACES = [
       "button:Pause"
     ],
     "phone": [
-      "tab:tasks",
+      "SettingsAvalon",
       "AvalonScheduled",
       "AvalonScheduledItem"
     ],
@@ -653,7 +616,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "The sidebar's Scheduled lists Mine, and Everyone's for the owner and co-owners, with today's agent runs used of the cap. An item opens in a sheet with its words and last five runs; its actions are the host's `can`. Items are still made by asking an agent in chat. On the phone it opens from More on Tasks, with Pause, Resume and Delete.",
+    "note": "The sidebar's Scheduled lists Mine, and Everyone's for the owner and co-owners, with today's agent runs used of the cap. An item opens in a sheet with its words and last five runs; its actions are the host's `can`. Items are still made by asking an agent in chat. On the phone it opens from Settings, with Pause, Resume and Delete.",
     "form": false
   },
   {
@@ -680,33 +643,13 @@ export const AVALON_PLACES = [
     "form": false
   },
   {
-    "id": "tasks",
-    "name": "Tasks, with what needs you first",
-    "web": [
-      "tasks"
-    ],
-    "phone": [
-      "tab:tasks"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "A member sees what they hold, made, gave or kept to themselves, their projects' tasks and what is shared with the whole team. Mine | Team sits at the top: Mine reads Waiting on you (due within the week, late, or asking them), No date, Waiting on others and Coming up; Team is everyone's they see, by person or another grouping. One Filter holds Open or Done, Only show, whose tasks, client and project, with \"Showing N of M\" and Reset, and the applied filter reads as one chip such as \"Late · 3 of 12\"; a row leads with who has it, agents by name, except on the reader's own Tasks for their own, and leaves out what its heading or every row already says. On the web the open task's row leaves its question to the task beside it.",
-    "form": false
-  },
-  {
     "id": "pulse",
     "name": "Needs attention (the pulse)",
     "web": [
-      "tasks",
-      "section:Needs attention"
+      "home"
     ],
     "phone": [
-      "tab:tasks",
-      "section:Needs attention"
+      "AvalonWaiting"
     ],
     "roles": {
       "owner": "both",
@@ -714,400 +657,28 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Money facts reach only the owner level. Tasks shows the block only to the owner level, never empty and never with a task On me holds; a lead or member gets their own late, due-today and stuck tasks marked at the top of On me, which the Tasks badge counts.",
+    "note": "What needs someone, from every Space they can open, on Home and in the check-ins. A figure from a Space someone can't open never reaches them.",
     "form": false
-  },
-  {
-    "id": "task-new",
-    "name": "New task",
-    "web": [
-      "tasks",
-      "?open",
-      "dialog:New task"
-    ],
-    "phone": [
-      "tab:tasks",
-      "AvalonWorkNew"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "It asks what, who (supporting multiple assignees directly) and when; repeats, client, project and notes wait under More. Give it to lets you pick one or more people right at the top on both web and phone. The web Due is a date button with a calendar. Teammates can add a task in any project they are on.",
-    "form": true
-  },
-  {
-    "id": "task",
-    "name": "A task, its status, due date and notes",
-    "web": [
-      "tasks",
-      "?task"
-    ],
-    "phone": [
-      "tab:tasks",
-      "AvalonWorkItem"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "It opens short: who has it and the due date sit on the card, one tap each, and the status chip at the top is the one status control. Urgent, repeats, who can see it, who asked and the rest wait behind one More row. Give, hand back, take back and drop are in the page's menu (web) and ••• (phone). Each shows only where the host takes it from that person. Steps (checklist lines, never tasks) show open ones first, then Show N more and one \"N done\" row that opens in place; all steps ticked leaves it open. There are no task codes.",
-    "form": true
-  },
-  {
-    "id": "task-assign",
-    "name": "Give a task to someone, or take it back",
-    "web": [
-      "tasks",
-      "?task",
-      "menu:Give it to"
-    ],
-    "phone": [
-      "tab:tasks",
-      "AvalonWorkItem",
-      "AvalonWorkAssign"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "",
-    "form": true
-  },
-  {
-    "id": "task-hand-back",
-    "name": "Hand a task back",
-    "web": [
-      "tasks",
-      "?task",
-      "button:Hand back"
-    ],
-    "phone": [
-      "tab:tasks",
-      "AvalonWorkItem",
-      "AvalonWorkHandBack"
-    ],
-    "roles": {
-      "owner": "none",
-      "co_owner": "none",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "It goes back to whoever gave it: the person who asked the agent for it, or the agent when it gave it on its own.",
-    "form": true
-  },
-  {
-    "id": "task-comment",
-    "name": "Discuss a task, with files",
-    "web": [
-      "tasks",
-      "?task",
-      "section:Discuss"
-    ],
-    "phone": [
-      "tab:tasks",
-      "AvalonWorkItem",
-      "section:Discuss"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "Discuss opens a direct chat for two, a task discussion for a group. Existing groups keep their history. Picking someone never grants task access.",
-    "form": false
-  },
-  {
-    "id": "task-private",
-    "name": "Private, a task kept to its people",
-    "web": [
-      "tasks",
-      "?task",
-      "menu:Who can see this"
-    ],
-    "phone": [
-      "tab:tasks",
-      "AvalonWorkItem",
-      "menu:Who can see this"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "Anyone on a task's project, its lead or not, may mark it Private and undo their own mark; one line under it says who still sees it. Sharing with the team is owner-level.",
-    "form": true
-  },
-  {
-    "id": "work-links",
-    "name": "Tasks, Money, Clients or Files opened from the coding app",
-    "web": [
-      "work"
-    ],
-    "phone": [
-      "tab:chats",
-      "AvalonWork"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "Web `work` is the old link, redirected to its place; phone pushes a place outside the dock.",
-    "form": false
-  },
-  {
-    "id": "money",
-    "name": "Money, owed, overdue, cash and outlook",
-    "web": [
-      "money"
-    ],
-    "phone": [
-      "tab:money"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "A member, a project's lead too, reaches it read-only once the owner turns on Can see Money on their teammate sheet, and then sees only what is shared with the team and the quotes and invoices of projects they are on; without it, no amount. Leading a project opens no Money.",
-    "form": false
-  },
-  {
-    "id": "money-pages",
-    "name": "Money's pages behind its home, the bank, this month, the outlook, set-up and a figure's entries",
-    "web": [
-      "money",
-      "?money"
-    ],
-    "phone": [
-      "tab:money",
-      "AvalonMoneyPage"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "The phone and the web open each as its own page from a row on Money's home. Who sees which figure follows Money: the entries behind the bank and partner figures reach the owner and a co-owner only.",
-    "form": false
-  },
-  {
-    "id": "list-entries",
-    "name": "A list's entries, invoices, expenses, quotes and custom lists",
-    "web": [
-      "money",
-      "?list"
-    ],
-    "phone": [
-      "tab:money",
-      "AvalonList"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
-    "form": false
-  },
-  {
-    "id": "shared-list-entry",
-    "name": "Add an entry in a team list",
-    "web": [
-      "lists",
-      "?list",
-      "dialog:Add entry"
-    ],
-    "phone": [
-      "tab:tasks",
-      "AvalonLists",
-      "AvalonList",
-      "AvalonListEntryNew"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "Only for custom lists shared with the team. The host decides which entries, fields and status changes the viewer can see and edit.",
-    "form": true
-  },
-  {
-    "id": "shared-list-edit",
-    "name": "Change an entry in a team list",
-    "web": [
-      "lists",
-      "?list",
-      "?task"
-    ],
-    "phone": [
-      "tab:tasks",
-      "AvalonLists",
-      "AvalonList",
-      "AvalonWorkItem",
-      "AvalonEntryEdit"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "",
-    "form": true
-  },
-  {
-    "id": "entry-edit",
-    "name": "Change a list entry",
-    "web": [
-      "money",
-      "?list",
-      "?task"
-    ],
-    "phone": [
-      "tab:money",
-      "AvalonList",
-      "AvalonWorkItem",
-      "AvalonEntryEdit"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
-    "form": true
-  },
-  {
-    "id": "payment",
-    "name": "Record a payment",
-    "web": [
-      "money",
-      "?list",
-      "?task",
-      "section:Record payment"
-    ],
-    "phone": [
-      "tab:money",
-      "AvalonList",
-      "AvalonWorkItem",
-      "AvalonPayment"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "Record payment is an invoice's one main button and the only way to mark it paid; it starts at what is still owed. A draft invoice takes no payment until it is issued, and says what Issue does.",
-    "form": true
   },
   {
     "id": "make-document",
-    "name": "Make an invoice, quote or receipt PDF",
+    "name": "Make a PDF from a record",
     "web": [
-      "money",
-      "?list",
-      "?task",
-      "menu:More",
-      "button:Make its PDF"
+      "home",
+      "section:Spaces"
     ],
     "phone": [
-      "tab:money",
-      "AvalonList",
-      "AvalonWorkItem",
-      "menu:More",
-      "button:Make its PDF"
+      "AvalonEngine",
+      "AvalonEngineRecord"
     ],
     "roles": {
       "owner": "both",
       "co_owner": "both",
-      "lead": "none",
-      "member": "none"
+      "lead": "both",
+      "member": "both"
     },
-    "note": "",
-    "form": true
-  },
-  {
-    "id": "receipt",
-    "name": "An advance receipt",
-    "web": [
-      "money",
-      "menu:Add",
-      "dialog:New receipt"
-    ],
-    "phone": [
-      "tab:money",
-      "menu:Add",
-      "AvalonReceiptNew"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
-    "form": true
-  },
-  {
-    "id": "invoice-by-hand",
-    "name": "An invoice typed by hand",
-    "web": [
-      "money",
-      "menu:Add",
-      "dialog:New invoice"
-    ],
-    "phone": [
-      "tab:money",
-      "menu:Add",
-      "AvalonInvoiceNew"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "Also from the Invoices list and a client's More menu. Saved as a Draft, made with its lines, and opened on its page, where Issue numbers it.",
-    "form": true
-  },
-  {
-    "id": "expense-by-hand",
-    "name": "An expense typed by hand",
-    "web": [
-      "money",
-      "menu:Add",
-      "dialog:New expense"
-    ],
-    "phone": [
-      "tab:money",
-      "menu:Add",
-      "AvalonExpenseNew"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "Also from the Expenses list. The first one makes the Expenses list.",
-    "form": true
+    "note": "A Space that prints its records has the button on the record, for whoever may open it.",
+    "form": false
   },
   {
     "id": "bills-add",
@@ -1117,14 +688,13 @@ export const AVALON_PLACES = [
       "Scan bills"
     ],
     "web": [
-      "money",
-      "menu:Add",
-      "button:Scan bills"
+      "chat",
+      "button:Attach files"
     ],
     "phone": [
-      "tab:money",
-      "menu:Add",
-      "AvalonChat"
+      "tab:chats",
+      "AvalonChat",
+      "button:Attach"
     ],
     "roles": {
       "owner": "both",
@@ -1132,7 +702,7 @@ export const AVALON_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Add › Scan bills (and Scan bills on an empty Scanned bills page) opens the chat with the agent that reads bills (Finance, else the Chief of staff) with \"Bills to add\" in its box; the phone opens its photo picker, and the web says to attach the bills with the paperclip; nothing goes until the person sends it. A photo or PDF shared into Avalon Flow from another app lands in the same box. Photos that together pass a message's image cap are re-encoded before they upload. Each bill Avalon Flow reads becomes a suggested expense with its file, and the batch's card keeps every bill that read cleanly in one tap.",
+    "note": "Attach them in the chat with the agent that reads bills (Finance, else the Chief of staff) and ask to add them. A photo or PDF shared into the phone app offers Bills too.",
     "form": false
   },
   {
@@ -1144,12 +714,11 @@ export const AVALON_PLACES = [
       "Scanned bills"
     ],
     "web": [
-      "money",
-      "?bills"
+      "bills"
     ],
     "phone": [
-      "tab:money",
-      "AvalonList",
+      "tab:chats",
+      "AvalonChat",
       "AvalonBills"
     ],
     "roles": {
@@ -1158,20 +727,19 @@ export const AVALON_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Reached from Expenses' Scanned bills row and the batch's card in chat. Enter by hand opens New expense with the bill's file and everything read. Read the unread again asks for every bill reading again can change. A bill that came by mail says from which address and the day it arrived.",
+    "note": "Reached from the batch's card in chat. A kept bill is a record in the Space that takes bills. Read the unread again asks for every bill reading again can change. A bill that came by mail says from whom and when, never its subject or body.",
     "form": false
   },
   {
     "id": "bills-fix",
     "name": "Fix and keep a bill Avalon Flow couldn't read cleanly",
     "web": [
-      "money",
-      "?bills",
+      "bills",
       "dialog:Fix and keep"
     ],
     "phone": [
-      "tab:money",
-      "AvalonList",
+      "tab:chats",
+      "AvalonChat",
       "AvalonBills",
       "AvalonBillFix"
     ],
@@ -1181,145 +749,19 @@ export const AVALON_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Opens with every figure that was read, marks the missing ones as needed, and keeps the bill as an expense with the person's own figures. If the figures match an expense, the bill is shown as a duplicate instead. Add anyway remains a separate choice.",
+    "note": "Opens with every figure that was read, marks the missing ones as needed, and keeps the bill with the person's own figures. If they match one already kept, the bill is shown as a duplicate instead. Add anyway remains a separate choice.",
     "form": true
-  },
-  {
-    "id": "receipt-apply",
-    "name": "Set a receipt against an invoice",
-    "web": [
-      "money",
-      "section:Receipts",
-      "dialog:Set against invoice"
-    ],
-    "phone": [
-      "tab:money",
-      "section:Receipts",
-      "AvalonReceiptApply"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
-    "form": true
-  },
-  {
-    "id": "budget",
-    "name": "A spending budget",
-    "web": [
-      "money",
-      "menu:Add",
-      "dialog:Set a budget"
-    ],
-    "phone": [
-      "tab:money",
-      "menu:Add",
-      "AvalonBudget"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
-    "form": true
-  },
-  {
-    "id": "goal",
-    "name": "A goal",
-    "web": [
-      "money",
-      "menu:Add",
-      "sheet:Goal"
-    ],
-    "phone": [
-      "tab:money",
-      "menu:Add",
-      "AvalonGoalForm"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
-    "form": true
-  },
-  {
-    "id": "subscriptions",
-    "name": "Subscriptions",
-    "web": [
-      "money",
-      "?subscriptions"
-    ],
-    "phone": [
-      "tab:money",
-      "AvalonSubscriptions"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
-    "form": false
-  },
-  {
-    "id": "rates",
-    "name": "Exchange rates",
-    "web": [
-      "money",
-      "dialog:Exchange rates"
-    ],
-    "phone": [
-      "tab:money",
-      "section:Rates",
-      "AvalonRates"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
-    "form": true
-  },
-  {
-    "id": "dates",
-    "name": "All dates, renewals and dues",
-    "web": [
-      "money",
-      "?dates"
-    ],
-    "phone": [
-      "tab:money",
-      "AvalonDates"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
-    "form": false
   },
   {
     "id": "search",
     "name": "Search everything",
     "web": [
-      "money",
-      "?open"
+      "home",
+      "button:Search"
     ],
     "phone": [
-      "tab:money",
+      "tab:chats",
+      "button:Search everywhere",
       "AvalonSearch"
     ],
     "roles": {
@@ -1328,462 +770,8 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "The web has Search on every place's header. On the phone, Money has it; Tasks, Clients and Files search from their own bar, and the Tasks bar also finds clients, projects and docs, which is how a member searches everything there.",
+    "note": "Finds records in every Space the person can open, docs and chats. On the phone, type in the search on Chats, then tap Search everywhere under what it found.",
     "form": false
-  },
-  {
-    "id": "clients",
-    "name": "Clients and their projects",
-    "web": [
-      "clients"
-    ],
-    "phone": [
-      "tab:clients"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "A member reaches Clients only with the Clients place on. On the phone a Mine / Everyone switch sits on the tab with each side's count, opening on Mine when it holds something. Each row leads with one fact: overdue money in red, a month without contact in amber, a late next step in red. The search box says how many clients it covers.",
-    "form": false
-  },
-  {
-    "id": "space-prospects",
-    "name": "Prospects, a space each person arranges for themselves, by a tap or through their agent",
-    "web": [
-      "home",
-      "button:Prospects"
-    ],
-    "phone": [
-      "tab:clients",
-      "button:Prospects",
-      "AvalonSpace"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "Opens from the dock at /space/prospects. Each person has their own layout, starting from the starter one; the screen switches a part's view, undoes, or goes back to the starter. What it shows is only what that person's Clients and Deals already let them read. It stays out of the dock until they can see a prospect or a deal, or their agent brings it in. The starter adds a deal with Deals' own form and opens a deal's whole page, Won and Lost included. On the phone Clients opens the space even when unpinned; Clients keeps Deals available for the first deal and older hosts.",
-    "form": false
-  },
-  {
-    "id": "client",
-    "name": "A client",
-    "web": [
-      "clients",
-      "?client"
-    ],
-    "phone": [
-      "tab:clients",
-      "AvalonClient"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "Amounts, contacts and history are owner-level. Someone who can't open it is told so. It opens short: who to call with Call and Email, what they owe to whoever sees Money, one Next list of both sides (five, then All N open tasks), a few projects (five on the web, three on the phone), then one counted row each for Contacts, Deals, Invoices and quotes, Files and Last contact. On the phone adding sits under the bar's Add and Edit under More.",
-    "form": false
-  },
-  {
-    "id": "client-form",
-    "name": "Add or change a client",
-    "web": [
-      "clients",
-      "menu:Add",
-      "dialog:Add client"
-    ],
-    "phone": [
-      "tab:clients",
-      "AvalonClientForm"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "A new client asks for its name, type and main contact; came from, tags, terms, address, tax and who sees it wait behind More details. Who sees it is the \"Visible to the team\" switch, off for a private client.",
-    "form": true
-  },
-  {
-    "id": "contact",
-    "name": "A client's contacts",
-    "web": [
-      "clients",
-      "?client",
-      "sheet:Contacts",
-      "dialog:Add contact"
-    ],
-    "phone": [
-      "tab:clients",
-      "AvalonClient",
-      "menu:Add",
-      "AvalonContactForm"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
-    "form": true
-  },
-  {
-    "id": "log-contact",
-    "name": "Log a call or meeting with a client",
-    "web": [
-      "clients",
-      "?client",
-      "dialog:Log contact"
-    ],
-    "phone": [
-      "tab:clients",
-      "AvalonClient",
-      "menu:Add",
-      "AvalonTouchForm"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "A teammate's turn logs contact only with a client they all see; a private one answers as none.",
-    "form": true
-  },
-  {
-    "id": "project",
-    "name": "A project, its tasks, milestones and lead",
-    "web": [
-      "clients",
-      "?project"
-    ],
-    "phone": [
-      "tab:clients",
-      "AvalonProject"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "Its people list its tasks as they see them; a task marked Private stays out. Anyone on it, its lead or not, can edit its details and pin a note; its notes, price and terms need Can see Money. The lead is a label for who is asked first. Money and access controls stay with the owner level.",
-    "form": false
-  },
-  {
-    "id": "deals",
-    "name": "Deals, by the company's stages",
-    "web": [
-      "clients",
-      "button:Deals"
-    ],
-    "phone": [
-      "tab:clients",
-      "button:Deals"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "A member reaches Deals only with the Clients place on, and sees every deal but those marked private and those under a private client. The web shows a board with Won and Lost at its end; at phone width and on the phone, a list by stage. Totals stay per currency. The phone's Mine / Everyone switch is on the tab, as on Clients.",
-    "form": false
-  },
-  {
-    "id": "deal-concerns",
-    "name": "What we hear, the concerns raised on deals",
-    "web": [
-      "clients",
-      "button:Deals",
-      "section:What we hear"
-    ],
-    "phone": [
-      "tab:clients",
-      "button:Deals",
-      "section:What we hear"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "Agents put each worry a prospect raised on its deal as a short label with the words heard; the deal shows them under Concerns raised. What we hear counts, on the server, how many deals raised each and how many of those are open, won and lost, over the deals the reader sees.",
-    "form": false
-  },
-  {
-    "id": "deal-concern-deals",
-    "name": "The deals a concern was raised on",
-    "web": [
-      "clients",
-      "button:Deals",
-      "section:What we hear"
-    ],
-    "phone": [
-      "tab:clients",
-      "button:Deals",
-      "AvalonDealsConcern"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "A row of What we hear opens the deals that raised it, each with its client and its stage or Won or Lost, under the same who-sees-what and whose filter as the count; one opens its page.",
-    "form": false
-  },
-  {
-    "id": "deal",
-    "name": "A deal",
-    "web": [
-      "clients",
-      "button:Deals",
-      "?task"
-    ],
-    "phone": [
-      "tab:clients",
-      "AvalonDeal"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "Moves through the stages, wins (a prospect becomes a client) or loses with a reason, and reopens. Whoever looks after it moves it and hands it from Looked after by to someone who still sees it; a quote of its client is linked from a picker. Only the owner level marks it private.",
-    "form": false
-  },
-  {
-    "id": "deal-form",
-    "name": "Add a deal",
-    "web": [
-      "clients",
-      "button:Deals",
-      "dialog:New deal"
-    ],
-    "phone": [
-      "tab:clients",
-      "AvalonDealNew"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "A new deal names its first next step, or says there is none yet.",
-    "form": true
-  },
-  {
-    "id": "import-file",
-    "name": "Bring clients, contacts and deals in from a file",
-    "web": [
-      "clients",
-      "menu:Add",
-      "?open"
-    ],
-    "phone": [
-      "tab:clients",
-      "button:Import a file",
-      "AvalonImport"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "A CSV from a spreadsheet or another CRM: Avalon Flow proposes where each column goes, matches clients by contact email, web domain, then name, and asks about close names and unknown stages before anything is written. Earlier imports are listed with Undo. Also in the command palette, and on the host as `avalon import`.",
-    "form": false
-  },
-  {
-    "id": "deal-edit",
-    "name": "Edit a deal",
-    "web": [
-      "clients",
-      "button:Deals",
-      "?task",
-      "dialog:Edit"
-    ],
-    "phone": [
-      "tab:clients",
-      "AvalonDeal",
-      "AvalonDealEdit"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "Title, value, expected day, came from and the quote, from a picker of its client's quotes; the client stays. Web and phone send the same change.",
-    "form": true
-  },
-  {
-    "id": "deal-stages",
-    "name": "The company's deal stages",
-    "web": [
-      "settings",
-      "section:Prospects"
-    ],
-    "phone": [
-      "AvalonDealStages"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "Owners and Prospects editors can add, rename and reorder pipeline stages under Settings › Spaces › Prospects. On a phone, editors also open Prospects, Team layout, then Stages. Only owners remove stages, reassign open deals or set reminder timing.",
-    "form": false
-  },
-  {
-    "id": "deals-switch",
-    "name": "Prospects switch, the switch that hides Prospects and deals everywhere",
-    "web": [
-      "settings",
-      "section:Spaces"
-    ],
-    "phone": [
-      "SettingsAvalon",
-      "AvalonSections"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "Off hides Prospects, the sales pipeline, deal stages on client and project pages, New deal, deal search hits, nudges, the Monday pipeline and deal tools for everyone; nothing is deleted, and on restores it. A deal still opens by its link, saying Prospects is turned off. The server also honours Clients (including Projects), Money, and Invoices and quotes. Clients can have a company name; Invoices and quotes requires Clients and behaves as off with Money off. Bank-alert intake keeps running with Money off, without telling anyone.",
-    "form": false
-  },
-  {
-    "id": "sections-settings",
-    "name": "Switch off or remove sections such as Clients, Prospects, Money, and Invoices and quotes; rename Clients",
-    "synonyms": [
-      "Remove a section",
-      "Remove the Sales section",
-      "Remove the Archive section",
-      "Rename a section",
-      "Turn off a section",
-      "Turn off the Money section"
-    ],
-    "web": [
-      "settings",
-      "section:Sections"
-    ],
-    "phone": [
-      "SettingsAvalon",
-      "AvalonSections"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "One row per section with its switch; a section another holds off says why and cannot be switched there. Clients takes the company's own name and singular, and Use Avalon Flow's name puts it back. Every place, picker, fold, search box and palette row follows the same shell for everyone; a record of an off section still opens, with one line. On the phone, Bottom bar in Settings controls the tab order without changing who can open a section.",
-    "form": false
-  },
-  {
-    "id": "project-people",
-    "name": "Who is on a project",
-    "web": [
-      "clients",
-      "?project",
-      "sheet:Add people"
-    ],
-    "phone": [
-      "tab:clients",
-      "AvalonProject",
-      "AvalonProjectPeople"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "The owner, a co-owner or anyone on it puts people and agents on it and takes them off; also from a teammate's sheet and when making a project. The person is told once, with a link; taken off, its tasks leave their list at once.",
-    "form": true
-  },
-  {
-    "id": "project-form",
-    "name": "Add or change a project",
-    "web": [
-      "clients",
-      "menu:Add",
-      "dialog:Add project"
-    ],
-    "phone": [
-      "tab:clients",
-      "AvalonProjectForm"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
-    "form": true
-  },
-  {
-    "id": "milestone",
-    "name": "Add a milestone",
-    "web": [
-      "clients",
-      "?project",
-      "section:More",
-      "dialog:Add milestone"
-    ],
-    "phone": [
-      "tab:clients",
-      "AvalonProject",
-      "section:More",
-      "AvalonMilestoneForm"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "Members see the milestones; only those who can add one are told to.",
-    "form": true
-  },
-  {
-    "id": "project-lead",
-    "name": "Change a project's lead",
-    "web": [
-      "clients",
-      "?project",
-      "sheet:Project lead"
-    ],
-    "phone": [
-      "tab:clients",
-      "AvalonProject",
-      "AvalonProjectLead"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
-    "form": true
   },
   {
     "id": "docs",
@@ -1800,7 +788,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Everyone who reads Work has Files; each sees the docs and folders they may open (Money only with Money, From mail only for the owners). A doc or file opens in place; Back returns to the folder.",
+    "note": "Everyone has Files; each sees the docs and folders they may open (Money only for the owners and whoever can see money papers, From mail only for the owners). A doc or file opens in place; Back returns to the folder.",
     "form": false
   },
   {
@@ -1823,25 +811,6 @@ export const AVALON_PLACES = [
       "member": "both"
     },
     "note": "An upload or an agent's file opens in place with Download (Share or save on the phone) and Versions. Bring this back undoes the latest save for 30 days. A doc keeps History instead.",
-    "form": false
-  },
-  {
-    "id": "lists",
-    "name": "Lists, everything the agents keep track of",
-    "web": [
-      "lists"
-    ],
-    "phone": [
-      "tab:tasks",
-      "AvalonLists"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "On the web Lists is in the sidebar; on the phone under More on Tasks. Without Money a person sees only the lists the company shares with the team.",
     "form": false
   },
   {
@@ -1882,7 +851,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "The owner level, and anyone on a project for that project's docs, change a section by hand (avalon.docs.editSection); history keeps both versions. Anyone else's Suggest a change opens their chat with the team agent, the doc attached. A teammate writing a doc chooses who reads it (avalon.docs.readers) and owners may widen it.",
+    "note": "The owner level, anyone on a project for that project's docs, and the person an unfiled doc was written for change a section by hand (avalon.docs.editSection); history keeps both versions. Anyone else's Suggest a change opens their chat with the team agent, the doc attached. A teammate writing a doc chooses who reads it (avalon.docs.readers) and owners may widen it.",
     "form": false
   },
   {
@@ -1971,7 +940,7 @@ export const AVALON_PLACES = [
   },
   {
     "id": "file-share-in",
-    "name": "A file shared into Avalon Flow from another app goes to Files, a chat, Bills or client import",
+    "name": "A file shared into Avalon Flow from another app goes to Files, a chat or Bills",
     "web": [],
     "phone": [
       "AvalonSharedFile",
@@ -1983,27 +952,7 @@ export const AVALON_PLACES = [
       "lead": "phone",
       "member": "phone"
     },
-    "note": "Any file can be saved to a folder the person may change (Unfiled first) or sent to a chat they can post in, where it waits in the message box. Bills is offered for photos and PDFs, client import for spreadsheets.",
-    "form": true
-  },
-  {
-    "id": "list-new",
-    "name": "Make a new list without asking an agent",
-    "web": [
-      "lists",
-      "dialog:New list"
-    ],
-    "phone": [
-      "AvalonLists",
-      "AvalonListNew"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "Lists' New list names the list and picks its fields (avalon.work.defineList) the way an agent's list_define does. Anyone can start or edit a team list; money columns, private lists, sharing toggles and archiving a list with entries stay owner-level. The tap is the agreement, so no proposal card is posted; the host's refusals (a taken name or key prefix, Avalon Flow's own lists, a section turned off) show as it says them.",
+    "note": "Any file can be saved to a folder the person may change (Unfiled first) or sent to a chat they can post in, where it waits in the message box. Bills is offered for photos and PDFs.",
     "form": true
   },
   {
@@ -2026,32 +975,6 @@ export const AVALON_PLACES = [
     },
     "note": "A draft an agent files is its own doc, under its client or project, and its own card with Copy text. In a teammate's own chat the card's Send to (avalon.docs.sendUp) raises the owner's Approve / Changes first card once; a post says when no account there is connected.",
     "form": false
-  },
-  {
-    "id": "list-settings",
-    "name": "List settings, set who can see a list",
-    "synonyms": [
-      "Change who can see a list"
-    ],
-    "web": [
-      "lists",
-      "?list",
-      "dialog:List settings",
-      "button:The team works on this list"
-    ],
-    "phone": [
-      "AvalonLists",
-      "AvalonList",
-      "AvalonListSettings"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "Avalon Flow's own money lists (invoices, expenses, receipts, quotes) are set up on the web only.",
-    "form": true
   },
   {
     "id": "avalon-settings",
@@ -2088,7 +1011,8 @@ export const AVALON_PLACES = [
     ],
     "phone": [
       "SettingsAvalon",
-      "AvalonCompany"
+      "AvalonCompany",
+      "AvalonCompanyForm"
     ],
     "roles": {
       "owner": "both",
@@ -2096,8 +1020,35 @@ export const AVALON_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "The phone reads one screen (legal name and address, tax, bank, time zone, Stop all agents) and takes the phone's country in one tap while a new company has none; editing, brand, templates and the data export are on the computer.",
+    "note": "The phone shows and edits the details (legal name and address, tax, bank, country) and takes its own country in one tap while a new company has none; brand and templates are on the computer.",
     "form": true
+  },
+  {
+    "id": "working-days",
+    "name": "The days and hours the company works, and its holidays",
+    "synonyms": [
+      "Working days",
+      "Working hours",
+      "Holidays",
+      "Add a holiday"
+    ],
+    "web": [
+      "settings",
+      "section:Company details"
+    ],
+    "phone": [
+      "SettingsAvalon",
+      "AvalonCompany",
+      "AvalonWorkdaysForm"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "Dates counted in working days skip the days off and the holidays.",
+    "form": false
   },
   {
     "id": "company-export",
@@ -2150,29 +1101,6 @@ export const AVALON_PLACES = [
     "form": false
   },
   {
-    "id": "bank-alert-addresses",
-    "name": "Bank alert addresses",
-    "web": [
-      "settings",
-      "section:Connections",
-      "section:What agents do with company mail",
-      "dialog:Add bank alert address"
-    ],
-    "phone": [
-      "SettingsAvalon",
-      "AvalonCompany",
-      "AvalonBankSenderAdd"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "Lists, with the count in the heading, every bank alert address Avalon Flow counts, is waiting on the owner for in chat, or declined, with its bank, approved account endings, recorded and held counts, and who decided and when. The owner or a co-owner can add an address by hand or remove a counted one, and Approve or Decline a waiting one here as on the owner's card in chat; Approve counts the account endings its alerts named. Teammates do not see the section.",
-    "form": true
-  },
-  {
     "id": "billing-senders",
     "name": "Billing senders",
     "web": [
@@ -2196,24 +1124,6 @@ export const AVALON_PLACES = [
     "form": true
   },
   {
-    "id": "statement-passwords",
-    "name": "Saved statement passwords, and forgetting one",
-    "web": [
-      "settings",
-      "section:Connections",
-      "button:Statement passwords"
-    ],
-    "phone": [],
-    "roles": {
-      "owner": "web",
-      "co_owner": "web",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "Lists each bank account whose statement password Avalon Flow keeps, with when it was saved and never the password, each with Forget; the confirmation says the password is asked for again with the next statement. Only the owner or a co-owner sees the row; the phone has no screen for it yet.",
-    "form": false
-  },
-  {
     "id": "kins-computer",
     "name": "Avalon Flow's computer, its space and backups, what stops agents now, and the fixes",
     "web": [
@@ -2234,12 +1144,36 @@ export const AVALON_PLACES = [
     "form": false
   },
   {
-    "id": "daily-limit",
-    "name": "Time zone and the daily spending limit",
+    "id": "company-time-zone",
+    "name": "The company's time zone",
     "synonyms": [
-      "Set the daily limit",
       "Company time zone",
       "Change the company time zone"
+    ],
+    "web": [
+      "settings",
+      "section:Company details",
+      "section:Time zone"
+    ],
+    "phone": [
+      "SettingsAvalon",
+      "AvalonCompany",
+      "section:Time zone"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "A new company takes it from its owner's first device. After that only a person changes it, here or by asking an agent; opening the app somewhere else never does.",
+    "form": false
+  },
+  {
+    "id": "daily-limit",
+    "name": "The daily spending limit",
+    "synonyms": [
+      "Set the daily limit"
     ],
     "web": [
       "settings",
@@ -2289,12 +1223,11 @@ export const AVALON_PLACES = [
       "Change a check-in's time"
     ],
     "web": [
-      "settings",
-      "section:Check-ins",
+      "scheduled",
       "sheet:Add check-in"
     ],
     "phone": [
-      "tab:tasks",
+      "SettingsAvalon",
       "AvalonScheduled",
       "AvalonScheduledItem",
       "AvalonCheckInForm"
@@ -2305,7 +1238,7 @@ export const AVALON_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Settings is a modal, so on web the form opens as a dialog over it; on the phone, a sheet. On the web a row's ⋯ menu (or a right-click) holds Run now, Edit… and Remove…, so Run now always runs the saved check-in. On the phone open Scheduled from More in Tasks (or Settings without Tasks), then a check-in for Run now, Change time and Pause or Resume. A separate personal morning page stays in Settings. Adding one, its words and Remove are on the computer. This includes the afternoon check-in. A check-in tells only what the owner hasn't been told; on the weekly brief's day the morning check-in is the brief; one in quiet hours someone set waits for their end.",
+    "note": "On the web Scheduled has Add check-in, and an open check-in has Pause or Resume, Run now and Edit, which also removes it. On the phone open Scheduled from Settings, then a check-in for Run now, Change time and Pause or Resume. A separate personal morning page stays in Settings. Adding one, its words and Remove are on the computer. This includes the afternoon check-in. A check-in tells only what the owner hasn't been told; on the weekly brief's day the morning check-in is the brief; one in quiet hours someone set waits for their end.",
     "form": true
   },
   {
@@ -2321,7 +1254,7 @@ export const AVALON_PLACES = [
       "dialog:Morning check-in"
     ],
     "phone": [
-      "tab:tasks",
+      "SettingsAvalon",
       "AvalonScheduled",
       "AvalonScheduledItem",
       "AvalonBriefForm"
@@ -2332,7 +1265,7 @@ export const AVALON_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Under You, for the person the briefs are sent to (today the owner): the morning brief's days and time, and the afternoon check-in's and evening summary's time and on or off. These are the seeded check-ins, the same rows the chat moves and web's Check-ins lists. The morning brief comes on a quiet day too, always as a page; the evening summary only on a day with something to sum up. On Monday one page carries Avalon Flow's own figures, the first of the morning and weekly briefs.",
+    "note": "Under You, for the person the briefs are sent to (today the owner): the morning brief's days and time, and the afternoon check-in's and evening summary's time and on or off. These are the seeded check-ins, the same rows the chat moves and Scheduled lists. The morning brief comes on a quiet day too, always as a page; the evening summary only on a day with something to sum up. On Monday one page carries Avalon Flow's own figures, the first of the morning and weekly briefs.",
     "form": true
   },
   {
@@ -2635,7 +1568,7 @@ export const AVALON_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "It asks the name; what the new person will see (Money, Clients) starts at the usual and sits behind More, whose line says it. The owner or a co-owner can change it there; it is kept with the invite and given when they join. A name that matches someone already on the team or an open invite is a warning, never a block.",
+    "note": "It asks the name; whether the new person can see money papers starts at the usual and sits behind More, whose line says it. Each Space's roles are given in that Space. The owner or a co-owner can change it there; it is kept with the invite and given when they join. A name that matches someone already on the team or an open invite is a warning, never a block.",
     "form": true
   },
   {
@@ -2689,7 +1622,7 @@ export const AVALON_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Owners hold every one. On a teammate's page each is a switch beside Money and Clients; a shared mailbox is given in chat and shows there once held. Asked in chat, the agent posts one card, to the asker if an owner, else to the owners; the tap applies it once.",
+    "note": "Owners hold every one. On a teammate's page each is a switch below money papers; a shared mailbox is given in chat and shows there once held. Asked in chat, the agent posts one card, to the asker if an owner, else to the owners; the tap applies it once.",
     "form": false
   },
   {
@@ -2844,8 +1777,9 @@ export const AVALON_PLACES = [
   },
   {
     "id": "bottom-bar",
-    "name": "Choose and reorder the tabs between Chats and Files",
+    "name": "Choose which Spaces sit between Chats and Files",
     "synonyms": [
+      "Hide a Space",
       "Pin",
       "Pin Space",
       "Unpin",
@@ -2861,8 +1795,7 @@ export const AVALON_PLACES = [
     ],
     "phone": [
       "SettingsAvalon",
-      "AvalonBarPlaces",
-      "AvalonBar"
+      "AvalonAllSpaces"
     ],
     "roles": {
       "owner": "both",
@@ -2870,7 +1803,177 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Each person can follow the team default or save their own order. Owners and co-owners can change the team default.",
+    "note": "On the web each person orders and hides Spaces in their own sidebar. On the phone each person pins up to three.",
+    "form": false
+  },
+  {
+    "id": "space-open",
+    "name": "Open a Space, its lists and records, and add or change a record",
+    "synonyms": [
+      "Open a Space",
+      "Open a record",
+      "Add a record",
+      "Change a record",
+      "Tasks",
+      "New task",
+      "Projects",
+      "Clients",
+      "Add a client",
+      "Deals",
+      "Money",
+      "Invoices",
+      "New invoice",
+      "Expenses",
+      "Quotes",
+      "Record a payment",
+      "Lists"
+    ],
+    "web": [
+      "home",
+      "section:Spaces"
+    ],
+    "phone": [
+      "AvalonEngine",
+      "AvalonEngineRecord",
+      "AvalonEngineColumn",
+      "AvalonEngineForm"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
+    },
+    "note": "A Space shows each person the records their role in it opens, and offers only what that role may do.",
+    "form": false
+  },
+  {
+    "id": "space-fill-column",
+    "name": "Fill in one field down a list, a record at a time, and save it all at once",
+    "synonyms": [
+      "Fill in a column",
+      "Type down a list"
+    ],
+    "web": [
+      "home",
+      "section:Spaces"
+    ],
+    "phone": [
+      "AvalonEngine",
+      "AvalonEngineColumn"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
+    },
+    "note": "Offers only the fields and records the person's role may change. Nothing is saved until Save.",
+    "form": false
+  },
+  {
+    "id": "space-new",
+    "name": "Start a new Space by describing it to an agent, or from a ready-made one",
+    "synonyms": [
+      "New Space",
+      "Ready-made Space",
+      "Start a Space"
+    ],
+    "web": [
+      "home",
+      "section:Spaces",
+      "dialog:New Space"
+    ],
+    "phone": [
+      "AvalonWaiting",
+      "AvalonAllSpaces",
+      "AvalonEngineNew",
+      "AvalonEngineStarter"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "",
+    "form": false
+  },
+  {
+    "id": "space-draft",
+    "name": "Look over a new or changed Space before it goes live",
+    "synonyms": [
+      "Space draft",
+      "Publish a Space",
+      "Build a Space",
+      "Discard a draft"
+    ],
+    "web": [
+      "home",
+      "section:Spaces"
+    ],
+    "phone": [
+      "tab:chats",
+      "AvalonEngineDraft"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "An agent drafts it from what they ask for; it goes live only when an owner or co-owner approves it. Until then they, or their agent, can discard it for good.",
+    "form": false
+  },
+  {
+    "id": "space-manage",
+    "name": "Choose who uses a Space and in which role, go back to an earlier version, and turn its automations on or off",
+    "synonyms": [
+      "Space people",
+      "Space roles",
+      "Space automations",
+      "Space versions"
+    ],
+    "web": [
+      "home",
+      "section:Spaces"
+    ],
+    "phone": [
+      "AvalonEngine",
+      "AvalonEngineManage"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "",
+    "form": false
+  },
+  {
+    "id": "space-history",
+    "name": "What happened in a Space or on a record",
+    "synonyms": [
+      "Space history",
+      "Record history"
+    ],
+    "web": [
+      "home",
+      "section:Spaces"
+    ],
+    "phone": [
+      "AvalonEngine",
+      "AvalonEngineRecord",
+      "AvalonEngineHistory"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
+    },
+    "note": "Shows each person only what they may see on the record.",
     "form": false
   },
   {
@@ -2884,7 +1987,7 @@ export const AVALON_PLACES = [
       "section:Spaces"
     ],
     "phone": [
-      "tab:chats",
+      "AvalonWaiting",
       "AvalonAllSpaces"
     ],
     "roles": {
@@ -2893,21 +1996,27 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Tasks, Projects, Clients, Money and Prospects are Spaces. Owners can start another team Space. Owners and editors change shared fields, steps and layouts; personal views stay separate. A layout never grants access or changes notification or delegation rules.",
+    "note": "Everything the company tracks is a Space, made by asking an agent. The list has the ones the person has a role in, and for owners the drafts and the archived ones.",
     "form": false
   },
   {
-    "id": "space-record-actions",
-    "name": "Review and run a register action",
+    "id": "space-import",
+    "name": "Bring records into a Space from a file",
+    "synonyms": [
+      "Import a file",
+      "Import a CSV",
+      "Import a spreadsheet",
+      "Export a list"
+    ],
     "web": [
       "home",
       "section:Spaces",
-      "dialog:Review changes"
+      "button:Import"
     ],
     "phone": [
-      "SettingsAvalon",
-      "AvalonBarPlaces",
-      "AvalonSpace"
+      "AvalonEngine",
+      "AvalonEngineImport",
+      "AvalonEngineImportTo"
     ],
     "roles": {
       "owner": "both",
@@ -2915,34 +2024,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Only actions offered on the open record are available. Held changes require the same person's confirmation.",
-    "form": false
-  },
-  {
-    "id": "space-record-children",
-    "name": "Add, change or remove a record's child rows",
-    "synonyms": [
-      "Line items",
-      "Child table",
-      "Related rows",
-      "Load more rows"
-    ],
-    "web": [
-      "home",
-      "section:Spaces"
-    ],
-    "phone": [
-      "SettingsAvalon",
-      "AvalonBarPlaces",
-      "AvalonSpace"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "A child table pages past its first rows. Add, edit and remove appear only where the host allows them for this reader, and a row changed meanwhile is reloaded before trying again.",
+    "note": "In a Space's menu, for whoever its rules let import. Avalon Flow proposes where each column goes and says what it will add before anything is written. Export is beside it. An agent sent the file does the same and posts one card.",
     "form": false
   },
   {
@@ -2961,16 +2043,16 @@ export const AVALON_PLACES = [
     ],
     "phone": [
       "SettingsAvalon",
-      "AvalonBarPlaces",
-      "AvalonSpace"
+      "AvalonAllSpaces",
+      "AvalonEngineManage"
     ],
     "roles": {
       "owner": "both",
       "co_owner": "both",
-      "lead": "both",
-      "member": "both"
+      "lead": "none",
+      "member": "none"
     },
-    "note": "For restore, start in Archived. Owners and co-owners manage team Spaces in Team layout.",
+    "note": "Its records, versions and roles are kept, and an owner or co-owner can bring it back.",
     "form": false
   },
   {
@@ -3056,7 +2138,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Only the person sets how they like to be spoken to, their quiet hours, and whether Avalon Flow holds non-urgent messages outside their working hours; others see these read-only. Their own away date they also set by saying so in their own chat with an agent.",
+    "note": "Only the person sets how they like to be spoken to, their quiet hours, and whether Avalon Flow holds non-urgent messages outside their working hours; others see these read-only. The first and last day they are away, now or ahead, they also set by saying so in their own chat with an agent.",
     "form": false
   },
   {
@@ -3126,7 +2208,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "A person makes a key for their own coding agent (Claude Code, Codex, Cursor), which acts as them through `/avalon/you/mcp`: it reads what their own screens show them and does what those screens let them do, through the same service methods, and every write is marked as from their coding agent. It can tick and hand back tasks, nudge holders, hand over open tasks, add entry links, pin a project note, restore document versions, undo a shareable memory change, read budgets and save goals using the app's permissions. It can read chats and posted replies to agent requests, read the full cards waiting on the person, send a marked message in an existing teammate or group chat, and search what the person can see in the app. Its messages never count as the person's own words or answer a card. Task tools follow the person's Work permissions, including for private tasks. A task row names its project by key even if the person can't open the project. The older client, project, doc and money tools still leave out private entries and entries under a private client or project. A tool whose section is off or whose switch the person lacks is not listed. When making an Everything key on the web, its person can opt in to card answers. Only then can it confirm, choose or dismiss a card they can answer now, including a payment confirmation. Secret cards, signed approvals, people, access, handovers and keys stay in the app. No direct tool sends money or mail, changes money apart from invoice drafts, manages connections or the host, or deletes or archives. The key shows once; the address and the setup lines, with the key left to fill, stay on their own section. Settings → Profile on the web and phone shows the same section.",
+    "note": "A person makes a key for their own coding agent (Claude Code, Codex, Cursor), which acts as them through `/avalon/you/mcp`: it reads what their own screens show them and does what those screens let them do, through the same service methods, and every write is marked as from their coding agent. It finds, adds, changes and moves records in the Spaces the person can open, by their roles there; for owners it also writes and checks a Space draft, which only an owner's tap in the app publishes. It can read chats and posted replies to agent requests, read the full cards waiting on the person, ask an agent and send a marked message in an existing teammate or group chat. Its messages never count as the person's own words or answer a card. When making an Everything key on the web, its person can opt in to card answers. Only then can it confirm, choose or dismiss a card they can answer now, including a payment confirmation. Secret cards, signed approvals, people, access, handovers and keys stay in the app, and so does what waits for a person's tap, posted money included. No direct tool sends money or mail, or manages connections or the host. The key shows once; the address and the setup lines, with the key left to fill, stay on their own section. Settings → Profile on the web and phone shows the same section.",
     "form": false
   },
   {
@@ -3175,20 +2257,6 @@ export const AVALON_PLACES = [
       "member": "both"
     },
     "note": "On the phone a used or expired link says so and offers \"I have a new link\", back to the paste field. Chats then opens with one banner, \"Joined as {name}\", with Change name.",
-    "form": false
-  },
-  {
-    "id": "watched-numbers",
-    "name": "Read and record watched numbers with an agent",
-    "web": [],
-    "phone": [],
-    "roles": {
-      "owner": "none",
-      "co_owner": "none",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "No screen on web or phone: a number's keeper tells its person in chat when it goes outside a limit, and Needs you never lists it. Old Numbers addresses open Avalon Flow's home on web and Chats on the phone.",
     "form": false
   }
 ] as const;

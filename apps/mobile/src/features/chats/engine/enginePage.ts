@@ -1,0 +1,421 @@
+import { avalonRowCurrency } from "@t3tools/client-runtime/avalon/engine/forms";
+import { avalonBoardDrop } from "@t3tools/client-runtime/avalon/engine/lists";
+import type {
+  AvalonActionsLook,
+  AvalonListLook,
+  AvalonPageLook,
+  AvalonRowLook,
+  AvalonTabsLook,
+} from "@t3tools/client-runtime/avalon/engine/lookTypes";
+import { avalonPageTabs } from "@t3tools/client-runtime/avalon/engine/spaceLook";
+import {
+  isAvalonCurrency,
+  type AvalonChartSpec,
+  type AvalonEngineBlockView,
+  type AvalonEngineColumn,
+  type AvalonEngineCommand,
+  type AvalonEngineDoable,
+  type AvalonEngineFormField,
+  type AvalonEngineRow,
+} from "@t3tools/contracts";
+
+/**
+ * A page as one flat list, so a list of thousands scrolls as smoothly as a list of ten: every
+ * record is its own item and only the ones on screen are mounted.
+ */
+export type EngineItem =
+  | { readonly kind: "headline"; readonly id: string }
+  | { readonly kind: "block"; readonly id: string; readonly at: number }
+  | {
+      readonly kind: "head";
+      readonly id: string;
+      readonly list: AvalonListLook;
+      /** The lists it shares its place with, itself among them. */
+      readonly tabs: AvalonTabsLook | null;
+    }
+  | {
+      readonly kind: "group";
+      readonly id: string;
+      readonly list: AvalonListLook;
+      readonly label: string;
+      readonly detail: string;
+    }
+  | {
+      readonly kind: "row";
+      readonly id: string;
+      readonly list: AvalonListLook;
+      readonly row: AvalonRowLook;
+      readonly first: boolean;
+      readonly last: boolean;
+    }
+  | { readonly kind: "now"; readonly id: string }
+  | { readonly kind: "free"; readonly id: string; readonly until: string }
+  | { readonly kind: "board"; readonly id: string; readonly list: AvalonListLook }
+  | {
+      readonly kind: "empty";
+      readonly id: string;
+      readonly list: AvalonListLook;
+      /** The page is about nothing else, so it says so in the middle; otherwise it is one quiet row. */
+      readonly alone: boolean;
+      readonly add: AvalonEngineDoable | null;
+    }
+  /** Ends the list above it, or starts the ones nothing is in yet. */
+  | {
+      readonly kind: "add";
+      readonly id: string;
+      readonly doable: AvalonEngineDoable;
+      readonly first: boolean;
+      readonly last: boolean;
+    }
+  | { readonly kind: "foot"; readonly id: string; readonly list: AvalonListLook };
+
+const DAY = 10;
+/** A gap shorter than this between two entries isn't worth offering. */
+const FREE_MINUTES = 15;
+
+const minutesOf = (at: string) => {
+  const clock = /T(\d\d):(\d\d)/.exec(at);
+  return clock === null ? null : Number(clock[1]) * 60 + Number(clock[2]);
+};
+const cellText = (row: AvalonEngineRow, name: string | undefined) => {
+  const cell = name === undefined ? null : row.cells[name];
+  return typeof cell === "string" ? cell : null;
+};
+const cellNumber = (row: AvalonEngineRow, name: string | undefined) => {
+  const cell = name === undefined ? null : row.cells[name];
+  return typeof cell === "number" ? cell : null;
+};
+
+function rowItems(
+  list: AvalonListLook,
+  rows: ReadonlyArray<AvalonRowLook>,
+  group: string,
+): EngineItem[] {
+  return rows.map((row, index) => ({
+    kind: "row",
+    id: `${list.id}/${group}/${row.id}`,
+    list,
+    row,
+    first: index === 0,
+    last: index === rows.length - 1,
+  }));
+}
+
+/** Records by day and then by time, with the line for now and the stretches nobody is booked in. */
+function agendaItems(list: AvalonListLook, words: EngineWords, now: string): EngineItem[] {
+  const { on, lasts } = list.block;
+  const at = (row: AvalonRowLook) => cellText(row.row, on);
+  const dated = list.rows
+    .filter((row) => at(row) !== null)
+    .sort((a, b) => at(a)!.localeCompare(at(b)!));
+  const undated = list.rows.filter((row) => at(row) === null);
+  const today = now.slice(0, DAY);
+  const nowMinute = minutesOf(now) ?? 0;
+  const items: EngineItem[] = [];
+  for (const day of new Set(dated.map((row) => at(row)!.slice(0, DAY)))) {
+    const rows = dated.filter((row) => at(row)!.startsWith(day));
+    items.push({
+      kind: "group",
+      id: `${list.id}/${day}`,
+      list,
+      label: words.day(day),
+      detail: String(rows.length),
+    });
+    const marks = new Map<number, EngineItem>();
+    let ends: number | null = null;
+    let nowPlaced = day !== today;
+    rows.forEach((row, index) => {
+      const starts = minutesOf(at(row)!);
+      if (starts === null) return;
+      if (!nowPlaced && starts > nowMinute) {
+        nowPlaced = true;
+        marks.set(index, { kind: "now", id: `${list.id}/${day}/now` });
+      }
+      if (ends !== null && starts - ends >= FREE_MINUTES && !marks.has(index))
+        marks.set(index, {
+          kind: "free",
+          id: `${list.id}/${day}/free/${index}`,
+          until: at(row)!,
+        });
+      const minutes = cellNumber(row.row, lasts);
+      ends = minutes === null ? null : Math.max(ends ?? 0, starts + minutes);
+    });
+    rows.forEach((row, index) => {
+      const mark = marks.get(index);
+      if (mark !== undefined) items.push(mark);
+      items.push({
+        kind: "row",
+        id: `${list.id}/${day}/${row.id}`,
+        list,
+        row,
+        first: index === 0 || mark !== undefined,
+        last: index === rows.length - 1 || marks.has(index + 1),
+      });
+    });
+  }
+  if (undated.length > 0) {
+    items.push({
+      kind: "group",
+      id: `${list.id}/undated`,
+      list,
+      label: words.undated,
+      detail: String(undated.length),
+    });
+    items.push(...rowItems(list, undated, "undated"));
+  }
+  return items;
+}
+
+export interface EngineWords {
+  readonly day: (day: string) => string;
+  readonly undated: string;
+}
+
+const sameAct = (a: AvalonEngineDoable, b: AvalonEngineDoable) =>
+  a.id === b.id && a.kind === b.kind;
+
+export function enginePageItems(
+  look: AvalonPageLook,
+  words: EngineWords,
+  now: string,
+  reader: {
+    /** The tab picked in each place that several lists share. */
+    readonly picked?: Readonly<Record<string, string>>;
+    /** Lists with no match step aside, and one line says so when none has any. */
+    readonly searching?: boolean;
+    /** Whether filters are on in this list, by its id. */
+    readonly narrowed?: (list: string) => boolean;
+  } = {},
+): ReadonlyArray<EngineItem> {
+  const { picked = {}, searching = false } = reader;
+  const places = avalonPageTabs(look);
+  const record = look.blocks.some((block) => block._tag === "record");
+  const alone =
+    !record && places.filter((one) => one._tag === "list" || one._tag === "tabs").length === 1;
+  const head: ReadonlyArray<EngineItem> =
+    record || look.head !== null ? [{ kind: "headline", id: "headline" }] : [];
+  const isEmpty = (list: AvalonListLook) =>
+    list.count === 0 && !searching && reader.narrowed?.(list.id) !== true;
+  const holds = look.blocks.some((one) => one._tag === "list" && one.count > 0);
+  const begins: AvalonEngineDoable[] = [];
+  const blocks = places.flatMap((place): ReadonlyArray<EngineItem> => {
+    const tabs = place._tag === "tabs" ? place : null;
+    const block =
+      place._tag === "tabs"
+        ? (place.lists.find((one) => one.id === picked[place.id]) ??
+          place.lists.find((one) => one.id === place.open) ??
+          place.lists[0]!)
+        : place;
+    if (block._tag !== "list")
+      return [{ kind: "block", id: block.id, at: look.blocks.indexOf(block) }];
+    if (searching && (tabs?.lists ?? [block]).every((one) => one.count === 0)) return [];
+    // The page's own buttons already hold most adds; one only this list offers sits under it.
+    const add =
+      block.add === null || engineActs(look.can).some((one) => sameAct(one, block.add!))
+        ? null
+        : block.add;
+    // Nothing in it: it steps aside while another list has something.
+    if (!record && !alone && holds && (tabs?.lists ?? [block]).every(isEmpty)) return [];
+    // On a record's page an empty list is only its button, among the others nothing is in yet.
+    if (record && tabs === null && isEmpty(block)) {
+      if (block.add !== null && (look.can.main === null || !sameAct(block.add, look.can.main)))
+        begins.push(block.add);
+      return [];
+    }
+    const items: EngineItem[] = [
+      { kind: "head", id: `${tabs?.id ?? block.id}/head`, list: block, tabs },
+    ];
+    if (block.rows.length === 0)
+      items.push({ kind: "empty", id: `${block.id}/empty`, list: block, alone, add });
+    else if (block.view === "board" && block.lanes.length > 0)
+      items.push({ kind: "board", id: `${block.id}/board`, list: block });
+    else if (block.view === "calendar") items.push(...agendaItems(block, words, now));
+    else if (block.lanes.length > 0)
+      for (const lane of block.lanes) {
+        if (lane.rows.length === 0) continue;
+        const key = lane.value ?? "";
+        items.push({
+          kind: "group",
+          id: `${block.id}/group/${key}`,
+          list: block,
+          label: lane.label,
+          detail: lane.total === null ? String(lane.count) : `${lane.count} · ${lane.total}`,
+        });
+        items.push(...rowItems(block, lane.rows, key));
+      }
+    else items.push(...rowItems(block, block.rows, ""));
+    if (block.next !== null) items.push({ kind: "foot", id: `${block.id}/foot`, list: block });
+    const end = items.at(-1);
+    if (add !== null && block.rows.length > 0) {
+      const joins = end?.kind === "row";
+      if (joins) items[items.length - 1] = { ...end, last: false };
+      items.push({ kind: "add", id: `${block.id}/add`, doable: add, first: !joins, last: true });
+    }
+    return items;
+  });
+  const [list] = look.blocks.filter((block) => block._tag === "list");
+  const none: ReadonlyArray<EngineItem> =
+    searching && list !== undefined && !blocks.some((item) => item.kind === "head")
+      ? [{ kind: "empty", id: "no-match", list, alone: true, add: null }]
+      : [];
+  const starts = begins.map((doable, at): EngineItem => ({
+    kind: "add",
+    id: `begin/${doable.kind}/${doable.id}`,
+    doable,
+    first: at === 0,
+    last: at === begins.length - 1,
+  }));
+  // Its own fields stand under everything that belongs to it; what could still be added comes last.
+  const fields = blocks.findIndex(
+    (item) => item.kind === "block" && look.blocks[item.at]?._tag === "record",
+  );
+  const before = fields === -1 ? blocks.length : fields + 1;
+  return [...head, ...blocks.slice(0, before), ...starts, ...blocks.slice(before), ...none];
+}
+
+/** The app writes its English days one way; another language keeps its own. */
+export const engineLocale = (locale: string) => (/^en\b/.test(locale) ? undefined : locale);
+
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** The app's own chart for a figure split into parts, one per currency because they can't share a scale. */
+export function engineCharts(
+  block: Extract<AvalonEngineBlockView, { readonly _tag: "bars" }>,
+  labelOf: (key: string) => string,
+): ReadonlyArray<AvalonChartSpec> {
+  return block.series.flatMap((figure): ReadonlyArray<AvalonChartSpec> => {
+    const parts = figure.parts ?? [];
+    if (parts.length === 0) return [];
+    const months = parts.every((part) => MONTH.test(part.key));
+    const shared = {
+      chart: "bar" as const,
+      caption: figure.period ?? null,
+      labelType: months ? ("month" as const) : ("category" as const),
+      labels: parts.map((part) => (months ? part.key : labelOf(part.key))),
+      comparison: null,
+      valueLabels: true,
+    };
+    const currencies = new Set(
+      parts.flatMap(({ value }) =>
+        typeof value === "object" && value?._tag === "money"
+          ? value.amounts.map((amount) => amount.currency)
+          : [],
+      ),
+    );
+    const name =
+      figure.from === undefined || figure.from === figure.label
+        ? figure.label
+        : `${figure.from}: ${figure.label}`;
+    if (currencies.size === 0)
+      return [
+        {
+          ...shared,
+          title: name,
+          unit: { kind: "count" },
+          series: [
+            {
+              name,
+              values: parts.map(({ value }) => (typeof value === "number" ? value : null)),
+            },
+          ],
+        },
+      ];
+    return [...currencies].filter(isAvalonCurrency).map((currency) => ({
+      ...shared,
+      title: currencies.size > 1 ? `${name} · ${currency}` : name,
+      unit: { kind: "money", currency },
+      series: [
+        {
+          name,
+          values: parts.map(({ value }) =>
+            typeof value === "object" && value?._tag === "money"
+              ? (value.amounts.find((amount) => amount.currency === currency)?.minor ?? 0)
+              : null,
+          ),
+        },
+      ],
+    }));
+  });
+}
+
+/** Every act on offer, the main one first. */
+export const engineActs = (can: AvalonActionsLook): ReadonlyArray<AvalonEngineDoable> =>
+  can.main === null ? can.more : [can.main, ...can.more];
+
+export interface EngineMove {
+  readonly id: string;
+  readonly label: string;
+  readonly doable: AvalonEngineDoable | null;
+  readonly command: AvalonEngineCommand | null;
+}
+
+/** What a held row offers: its moves, then each lane a drag could have put it in. */
+export function engineRowMoves(
+  list: AvalonListLook,
+  row: AvalonRowLook,
+  moveTo: (label: string) => string,
+): ReadonlyArray<EngineMove> {
+  const moves: EngineMove[] = row.can.map((doable) => ({
+    id: `do:${doable.id}`,
+    label: doable.label,
+    doable,
+    command: null,
+  }));
+  if (list.view !== "board") return moves;
+  for (const lane of list.lanes) {
+    if (lane.value === null) continue;
+    const drop = avalonBoardDrop(list.block, list.block.by, row, lane.value);
+    // A lane that one of the moves above already leads to isn't said twice.
+    if (drop._tag === "send" && drop.command.do === "edit")
+      moves.push({
+        id: `lane:${lane.value}`,
+        label: moveTo(lane.label),
+        doable: null,
+        command: drop.command,
+      });
+  }
+  return moves;
+}
+
+/**
+ * The currency a form's amounts are typed in: the one being picked on the form, else the one the
+ * record keeps. Undefined when neither says.
+ */
+export function engineCurrencyOf(
+  doable: AvalonEngineDoable,
+  row: AvalonEngineRow | undefined,
+  picked?: unknown,
+): string | undefined {
+  const asked = doable.asks.some((one) => one.name === "currency" && one.type._tag === "choice");
+  if (asked && typeof picked === "string" && picked !== "") return picked;
+  for (const { start } of doable.asks)
+    if (typeof start === "object" && start?._tag === "money" && start.amounts[0] !== undefined)
+      return start.amounts[0].currency;
+  return avalonRowCurrency(row);
+}
+
+/** A change asks for the fields this person may set, each holding what is there now. */
+export const engineAsksOf = (
+  columns: ReadonlyArray<AvalonEngineColumn>,
+  row: Pick<AvalonEngineRow, "cells">,
+): ReadonlyArray<AvalonEngineFormField> =>
+  columns
+    .filter((column) => column.editable && !column.worked)
+    .map((column) => ({
+      name: column.name,
+      label: column.label,
+      type: column.type,
+      need: false,
+      start: row.cells[column.name] ?? null,
+    }));
+
+/** With this many or fewer to change, the blank ones show too. */
+const ALL_AT_ONCE = 8;
+
+/** A long change keeps what is blank under More: the host says that only of a new record's form. */
+export const engineFolded = (
+  asks: ReadonlyArray<AvalonEngineFormField>,
+): ReadonlyArray<AvalonEngineFormField> =>
+  asks.length <= ALL_AT_ONCE || asks.some((field) => field.more === true)
+    ? asks
+    : asks.map((field) => (field.need ? field : { ...field, more: true }));

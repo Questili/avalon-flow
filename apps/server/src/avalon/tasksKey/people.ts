@@ -1,4 +1,3 @@
-import { capText } from "../text.ts";
 import { AvalonChatError, type AvalonWorkPrincipal } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -6,52 +5,47 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { messageable } from "../lead/messageable.ts";
 import { accessSql } from "../people/AvalonAccess.ts";
 import { personNamed } from "../people/personNamed.ts";
-import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
-import { connectionOf } from "../work/codingAgent.ts";
-import { connectionViewer } from "../work/ownerWork.ts";
+import { capText } from "../text.ts";
 import { workFailure } from "../work/recordRows.ts";
 import { shownName } from "../work/toolNames.ts";
+import { keyed, personOf } from "./keyed.ts";
 import type { LiveTasksKey, TasksKeyHolder } from "./TasksKeys.ts";
 
-/** `list_people`, `create_task` and the like name people and agents by the names this gives. */
+/** `list_people` and record/chat tools name people and agents by the names this gives. */
 const YOU = /^(me|myself|you|you \(the user\))$/i;
-
-const personOf = (holder: TasksKeyHolder): PersonIdentity => ({
-  _tag: "person",
-  orgId: holder.orgId,
-  personId: holder.personId,
-});
 
 /**
  * Everyone in the company and the agents the person may message, as their own screens name them:
- * teammates can identify owners, as in Team. A tasks-only key lists people only.
+ * teammates can identify owners, as in Team. A spaces-only key lists people only.
  */
 export const listPeople = Effect.fn("AvalonTasksKey.people")(function* (holder: LiveTasksKey) {
   const sql = yield* SqlClient.SqlClient;
-  return yield* Effect.gen(function* () {
-    const viewer = yield* connectionViewer([personOf(holder)], connectionOf(holder), holder.orgId);
-    const rows = yield* sql<{ id: string; name: string; access: string }>`SELECT
-        p.person_id AS id, p.display_name AS name, ${sql.literal(accessSql("p"))} AS access
-      FROM avalon_people p WHERE p.org_id = ${holder.orgId} AND p.removed_at IS NULL
-      ORDER BY p.display_name, p.person_id`;
-    const agents = holder.reach === "tasks" ? [] : yield* messageable(viewer.person);
-    const role = (row: (typeof rows)[number]) =>
-      row.id === holder.personId
-        ? "you"
-        : row.access === "owner" || row.access === "co_owner"
-          ? "owner"
-          : "teammate";
-    return {
-      people: [
-        ...rows.map((row) => ({ name: row.name, kind: "person" as const, role: role(row) })),
-        ...agents.map((agent) => ({
-          name: agent.name,
-          kind: "agent" as const,
-          role: agent.intro.trim() === "" ? "agent" : agent.intro.trim(),
-        })),
-      ],
-    };
-  }).pipe(sql.withTransaction, workFailure);
+  return yield* keyed(holder, (people, live) =>
+    Effect.gen(function* () {
+      const [me] = people;
+      const rows = yield* sql<{ id: string; name: string; access: string }>`SELECT
+          p.person_id AS id, p.display_name AS name, ${sql.literal(accessSql("p"))} AS access
+        FROM avalon_people p WHERE p.org_id = ${live.orgId} AND p.removed_at IS NULL
+        ORDER BY p.display_name, p.person_id`;
+      const agents = live.reach === "spaces" || me === undefined ? [] : yield* messageable(me);
+      const role = (row: (typeof rows)[number]) =>
+        row.id === live.personId
+          ? "you"
+          : row.access === "owner" || row.access === "co_owner"
+            ? "owner"
+            : "teammate";
+      return {
+        people: [
+          ...rows.map((row) => ({ name: row.name, kind: "person" as const, role: role(row) })),
+          ...agents.map((agent) => ({
+            name: agent.name,
+            kind: "agent" as const,
+            role: agent.intro.trim() === "" ? "agent" : agent.intro.trim(),
+          })),
+        ],
+      };
+    }),
+  );
 });
 
 /**

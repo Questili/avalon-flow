@@ -3,7 +3,7 @@ import { AvalonScheduled } from "../scheduled/AvalonScheduled.ts";
 import { registerLeadToolkit } from "../mcp/registerToolkit.ts";
 import * as HelpersMcp from "./helpersMcp.ts";
 import * as HelperBatch from "./helperBatch.ts";
-import * as SalesMcp from "../sales/mcp.ts";
+import * as WebPageTool from "./mcp/webPageTool.ts";
 import * as ConnectionsMcp from "../connections/mcp.ts";
 import * as Scheduler from "../../scheduling/Scheduler.ts";
 import * as Routines from "../triggers/routines.ts";
@@ -55,26 +55,20 @@ import * as LeadMemory from "./LeadMemory.ts";
 import * as Cache from "../memory/MemoryCache.ts";
 import { AvalonLeadToolkit } from "./mcp/tools.ts";
 import { handlers } from "./mcp/handlers.ts";
-import { AvalonWorkToolkit } from "../work/mcp/tools.ts";
+import { handlers as companyHandlers, AvalonCompanyToolkit } from "./mcp/companyTools.ts";
 import { handlers as placeHandlers, AvalonPlaceToolkit } from "../featureMap/placeTool.ts";
-import { handlers as workHandlers } from "../work/mcp/handlers.ts";
-import { AvalonDocsToolkit } from "../work/mcp/docTools.ts";
+import { AvalonDocsToolkit } from "../docs/mcp/docTools.ts";
 import { handlers as documentHandlers, AvalonDocumentToolkit } from "../gendocs/mcp.ts";
 import * as Render from "../gendocs/render.ts";
 import * as Workspace from "../gendocs/workspace.ts";
-import { handlers as docHandlers } from "../work/mcp/docHandlers.ts";
-import { handlers as statementHandlers } from "../work/mcp/statementHandlers.ts";
-import * as Bills from "../work/bills.ts";
+import { handlers as docHandlers } from "../docs/mcp/docHandlers.ts";
+import * as Bills from "../bills/bills.ts";
 import * as AvalonAttachmentStore from "../chat/AvalonAttachmentStore.ts";
-import { handlers as billHandlers } from "../work/mcp/billHandlers.ts";
-import { AvalonBillToolkit } from "../work/mcp/billTools.ts";
-import { AvalonStatementToolkit } from "../work/mcp/statementTools.ts";
+import { handlers as billHandlers } from "../bills/mcp/billHandlers.ts";
+import { AvalonBillToolkit } from "../bills/mcp/billTools.ts";
 import * as ArrivalFeed from "../arrivals/ArrivalFeed.ts";
 import * as AvalonPulse from "../pulse/AvalonPulse.ts";
 import { handlers as pulseHandlers, AvalonPulseToolkit } from "../pulse/mcp.ts";
-import { importWork } from "../work/importWork.ts";
-import { fillDraftAmounts, reportIssuedWithoutAmount } from "../gendocs/amounts.ts";
-import { countedEntry } from "../work/recordRows.ts";
 import * as AvalonLeadRegistry from "./AvalonLeadRegistry.ts";
 import { AvalonLeadPrompt } from "./LeadPrompt.ts";
 import { AvalonTurnContent } from "./turn/content.ts";
@@ -339,12 +333,11 @@ const withServices = <A, E, R>(entry: Layer.Layer<A, E, R>) =>
 
 const registration = Layer.mergeAll(
   HelpersMcp.registration,
-  SalesMcp.registration,
+  WebPageTool.registration,
   registerLeadToolkit(AvalonLeadToolkit, handlers),
-  registerLeadToolkit(AvalonWorkToolkit, workHandlers),
+  registerLeadToolkit(AvalonCompanyToolkit, companyHandlers),
   registerLeadToolkit(AvalonPlaceToolkit, placeHandlers),
   registerLeadToolkit(AvalonDocsToolkit, docHandlers),
-  registerLeadToolkit(AvalonStatementToolkit, statementHandlers),
   registerLeadToolkit(AvalonBillToolkit, billHandlers).pipe(
     Layer.provide(AvalonAttachmentStore.layer),
   ),
@@ -395,95 +388,6 @@ export const layer = withServices(
 ).pipe(Layer.provide(memoryLayer), Layer.provide(GithubReaders.layer));
 // Documents render on this server; agents' own files and recipe drafts come through it too.
 const documents = Render.layer.pipe(Layer.provideMerge(Workspace.layer));
-// Once per item, at every start: what leads tracked before Work existed becomes entries.
-const workImport = Layer.effectDiscard(
-  Effect.gen(function* () {
-    const memory = yield* Memory.Memory;
-    const { repositories } = yield* MemoryConfig.MemoryConfig;
-    yield* Effect.forEach(
-      repositories,
-      ({ orgId }) =>
-        Effect.gen(function* () {
-          const items = yield* memory.items(orgId, "triggers");
-          const imported = yield* importWork(
-            orgId,
-            items.map((item) => item.head),
-          );
-          if (imported.memory > 0)
-            yield* Effect.logInfo("Avalon brought earlier tracking into Work", {
-              orgId,
-              ...imported,
-            });
-        }).pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Avalon Work import failed; the next start tries again", {
-              orgId,
-              cause: Cause.pretty(cause),
-            }),
-          ),
-        ),
-      { discard: true },
-    ).pipe(forkParked);
-  }),
-);
-// At every start: each issued invoice left with no amount is named to the owner once; no amount is
-// written (`gendocs/amounts.ts`).
-const issuedAmounts = Layer.effectDiscard(
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    // A startup scan across orgs: only those holding such an invoice not yet named.
-    const orgs = yield* sql<{ orgId: AvalonOrgId }>`SELECT DISTINCT n.org_id AS "orgId"
-      FROM avalon_issued_numbers n
-      JOIN avalon_records r ON r.org_id = n.org_id AND r.record_id = n.record_id
-      WHERE n.register_id = 'invoices' AND r.amount_minor IS NULL AND ${countedEntry(sql)}
-        AND NOT EXISTS (SELECT 1 FROM avalon_amount_notices a
-          WHERE a.org_id = n.org_id AND a.record_id = n.record_id)
-      ORDER BY n.org_id`;
-    yield* Effect.forEach(
-      orgs,
-      ({ orgId }) =>
-        reportIssuedWithoutAmount(orgId).pipe(
-          Effect.tap((done) =>
-            Effect.logInfo("Avalon named issued invoices with no amount to the owner", {
-              orgId,
-              reported: done.reported.length,
-              kept: done.kept.length,
-            }),
-          ),
-        ),
-      { discard: true },
-    );
-  }).pipe(
-    Effect.catchCause((cause) =>
-      Effect.logWarning(
-        "Avalon couldn't name issued invoices with no amount; the next start tries again",
-        {
-          cause: Cause.pretty(cause),
-        },
-      ),
-    ),
-    forkParked,
-  ),
-);
-// At every start: a draft with a document and no amount takes its document's (`gendocs/amounts.ts`).
-const draftAmounts = Layer.effectDiscard(
-  fillDraftAmounts().pipe(
-    Effect.tap((filled) =>
-      filled === 0
-        ? Effect.void
-        : Effect.logInfo("Avalon gave drafts their documents' amounts", { filled }),
-    ),
-    Effect.catchCause((cause) =>
-      Effect.logWarning(
-        "Avalon couldn't give drafts their documents' amounts; the next start tries again",
-        {
-          cause: Cause.pretty(cause),
-        },
-      ),
-    ),
-    forkParked,
-  ),
-);
 // Once per project, at every start: Avalon's projects from before it archived them at creation.
 const earlierProjects = Layer.effectDiscard(
   archiveEarlierAvalonProjects().pipe(
@@ -506,9 +410,6 @@ const production = withServices(
     TaskWake.layer,
     HelperBatch.sweepLayer,
     DelegatedTasks.layer,
-    workImport,
-    issuedAmounts,
-    draftAmounts,
     earlierProjects,
   ).pipe(
     Layer.provide(ReplyBridge.layer),

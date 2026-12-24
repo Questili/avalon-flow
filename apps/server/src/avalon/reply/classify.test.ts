@@ -25,11 +25,10 @@ import { AvalonConnectionsToolkit } from "../connections/mcp.ts";
 import { AvalonDocumentToolkit } from "../gendocs/mcp.ts";
 import { AvalonLeadToolkit } from "../lead/mcp/tools.ts";
 import { AvalonPulseToolkit } from "../pulse/mcp.ts";
-import { AvalonSalesToolkit } from "../sales/mcp.ts";
-import { AvalonBillToolkit } from "../work/mcp/billTools.ts";
-import { AvalonDocsToolkit } from "../work/mcp/docTools.ts";
-import { AvalonStatementToolkit } from "../work/mcp/statementTools.ts";
-import { AvalonWorkToolkit } from "../work/mcp/tools.ts";
+import { AvalonWebPageToolkit } from "../lead/mcp/webPageTool.ts";
+import { AvalonBillToolkit } from "../bills/mcp/billTools.ts";
+import { AvalonDocsToolkit } from "../docs/mcp/docTools.ts";
+import { AvalonCompanyToolkit } from "../lead/mcp/companyTools.ts";
 import {
   classifySegment,
   PHASE_LABELS,
@@ -56,12 +55,11 @@ it("gives every lead tool a status a person would say, never Avalon's own vocabu
   // A tool the table forgot reads as the generic line: add its own words instead.
   expect(labels.filter(([, label]) => label === PHASE_LABELS.tool)).toEqual([]);
   const work = [
-    AvalonWorkToolkit,
+    AvalonCompanyToolkit,
     AvalonDocsToolkit,
     AvalonBillToolkit,
-    AvalonStatementToolkit,
     AvalonDocumentToolkit,
-    AvalonSalesToolkit,
+    AvalonWebPageToolkit,
     AvalonConnectionsToolkit,
     AvalonPulseToolkit,
   ].flatMap((toolkit) => Object.keys(toolkit.tools).map((name) => [name, call(name)] as const));

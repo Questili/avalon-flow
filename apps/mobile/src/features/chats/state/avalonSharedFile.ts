@@ -10,7 +10,6 @@ export const AVALON_SHARED_FILE = {
   save: msg("Save to Files"),
   saveTo: (folder: string) => msg`Save to ${{ folder }}`,
   scanBills: msg("Scan bills"),
-  importClients: msg("Import clients"),
 };
 
 /** A file another app handed to Avalon: the system's copy on iOS, a content URI on Android. */
@@ -21,10 +20,10 @@ export type AvalonSharedFile = {
 };
 
 /**
- * Where a shared file can go, offered on its landing: Files and a chat take any file; the import
- * screen that reads its type, with the file already picked there, is offered beside them.
+ * Where a shared file can go, offered on its landing: Files and a chat take any file, and the
+ * bills screen, with the file already picked there, the ones it can read.
  */
-export type AvalonSharedFileOffer = "files" | "chat" | "AvalonBillsAdd" | "AvalonImport";
+export type AvalonSharedFileOffer = "files" | "chat" | "AvalonBillsAdd";
 
 export type AvalonSharedFileLanding = {
   readonly offers: ReadonlyArray<AvalonSharedFileOffer>;
@@ -67,14 +66,6 @@ const TYPE_OF_EXTENSION: Readonly<Record<string, string>> = {
   xlsx: SPREADSHEET,
 };
 
-// Mirrored in plugins/withAvalonOpensFiles.cjs, with PDFs and images, as the types the app opens.
-const IMPORT_TYPES = new Set([
-  "text/csv",
-  "text/comma-separated-values",
-  "application/csv",
-  SPREADSHEET,
-]);
-
 const lastSegment = (uri: string) => {
   const segment = uri.split(/[?#]/, 1)[0]?.split("/").pop() ?? "";
   try {
@@ -85,8 +76,8 @@ const lastSegment = (uri: string) => {
 };
 
 /**
- * What a file shared into Avalon is offered: Save to Files and Send to a chat for any file, client
- * imports for spreadsheets, Bills for photos and PDFs. Null for a link that isn't a file, which
+ * What a file shared into Avalon is offered: Save to Files and Send to a chat for any file,
+ * and Bills for photos and PDFs. Null for a link that isn't a file, which
  * the app's own linking handles.
  */
 export function avalonSharedFileLanding(shared: {
@@ -103,11 +94,7 @@ export function avalonSharedFileLanding(shared: {
       ? given
       : (TYPE_OF_EXTENSION[extension] ?? "application/octet-stream");
   const file = { uri: shared.uri, name, mimeType };
-  const reads = IMPORT_TYPES.has(mimeType)
-    ? "AvalonImport"
-    : avalonBillFileRefusal(file) === null
-      ? "AvalonBillsAdd"
-      : null;
+  const reads = avalonBillFileRefusal(file) === null ? "AvalonBillsAdd" : null;
   return { offers: reads === null ? ["files", "chat"] : ["files", "chat", reads], file };
 }
 

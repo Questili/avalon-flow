@@ -8,6 +8,7 @@ import {
   avalonScheduledAllowance,
   avalonScheduledEmpty,
   avalonScheduledLine,
+  avalonScheduledName,
   avalonScheduledListZone,
   avalonScheduledOffersEveryone,
   avalonScheduledPauseNoteShown,
@@ -302,7 +303,7 @@ function AvalonScheduledRowView(props: {
   ) : undefined;
   return (
     <ListRow
-      label={row.title}
+      label={avalonScheduledName(row)}
       description={avalonScheduledLine(row, props.withOwner)}
       detail={paused ? status.text : when.text}
       meta={meta}
@@ -491,7 +492,7 @@ function AvalonScheduledItem(props: AvalonWorkTarget & { readonly id: AvalonSche
                       environmentId,
                       orgId,
                       kind: brief.kind,
-                      scheduledTitle: detail.item.title,
+                      scheduledTitle: avalonScheduledName(detail.item),
                     }),
                   )
               : checkIn && canEdit && (!seeded || briefs !== null)
@@ -579,7 +580,7 @@ function AvalonScheduledItem(props: AvalonWorkTarget & { readonly id: AvalonSche
 
   return (
     <AvalonScheduledFrame
-      title={detail?.item.title ?? m(AVALON_SCHEDULED.title)}
+      title={detail === null ? m(AVALON_SCHEDULED.title) : avalonScheduledName(detail.item)}
       onBack={() => navigation.goBack()}
       onRefresh={refresh}
       refreshing={result.waiting && detail !== null}

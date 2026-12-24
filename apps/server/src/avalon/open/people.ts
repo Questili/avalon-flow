@@ -23,15 +23,19 @@ import { coalesced, hashedLive, viewHash } from "../hashedLive.ts";
 import * as AvalonPulse from "../pulse/AvalonPulse.ts";
 import { viewerIn } from "../pulse/people.ts";
 import type { SensedFact } from "../pulse/senses/shared.ts";
-import { basisKeyOf, getSharedPulseBasis, type SharedPulseBasis } from "../pulse/sharedBasis.ts";
+import {
+  basisKeyOf,
+  getSharedPulseBasis,
+  spaceMoves,
+  type SharedPulseBasis,
+} from "../pulse/sharedBasis.ts";
 import { accessSql } from "../people/AvalonAccess.ts";
-import { AvalonRecords } from "../work/AvalonRecords.ts";
+import { dayTurns, ownerZone } from "../work/recordRows.ts";
 import * as AvalonOpen from "./AvalonOpen.ts";
-import { HOUR_MS } from "../durations.ts";
 
 /** The open list on people's screens: `AvalonOpen.compute` as the session's person, each time. */
 
-/** Coalescing window for Work bursts on `avalon.open.subscribe`, matching Money and Work streams. */
+/** How long a burst of Space changes on `avalon.open.subscribe` gathers into one read. */
 export const AVALON_OPEN_SETTLE = Duration.millis(50);
 
 /** Chat events that can move what waits on someone; their data is never forwarded. */
@@ -57,7 +61,6 @@ export const read = Effect.fn("AvalonOpenPeople.read")(function* (
   rowCap?: number,
   basis?: SharedPulseBasis,
   reusedTick?: { readonly at: number; readonly facts: ReadonlyArray<SensedFact> },
-  teamSeq?: number,
 ) {
   const { person, viewer } = yield* viewerIn(people, input.orgId);
   const ownerLevel = viewer._tag === "owner";
@@ -71,12 +74,10 @@ export const read = Effect.fn("AvalonOpenPeople.read")(function* (
     // Only owner level reuses a tick's facts; a teammate's are sensed afresh, as before.
     sensed: ownerLevel ? sensed : undefined,
     basis,
-    teamSeq,
     reusedTick: ownerReusedTick,
   }).pipe(
     Effect.catchTags({
       SqlError: unavailable,
-      SchemaError: unavailable,
       PersistenceSqlError: unavailable,
       PersistenceDecodeError: unavailable,
     }),
@@ -123,7 +124,7 @@ const openHash = (read: AvalonOpenRead) => viewHash(JSON.stringify([read.counts,
 
 /**
  * `avalon.open.subscribe`: the list `read` gives this person, then what moved in it, built by that
- * same read each time a source may have moved: the pulse, Work, their waiting cards, the turn of
+ * same read each time a source may have moved: the pulse, Spaces, scanned bills, their waiting cards, the turn of
  * their day, and the moment an approval waiting on them lapses. Chat events only wake a build;
  * nothing of theirs is sent. Unchanged, nothing is.
  */
@@ -133,7 +134,8 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: AvalonOp
       const { person, viewer } = yield* viewerIn(people, input.orgId);
       const { held, ...readInput } = input;
       let topics: AvalonRefreshes | null = null;
-      const pulse = (yield* AvalonRefreshHub).changes(input.orgId).pipe(
+      const hub = yield* AvalonRefreshHub;
+      const pulse = hub.changes(input.orgId).pipe(
         Stream.tap((now) =>
           Effect.sync(() => {
             topics = now;
@@ -142,49 +144,29 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: AvalonOp
         Stream.map((now) => now.pulse ?? 0),
         Stream.changes,
       );
-      let member = viewer._tag !== "owner";
-      let workSeq = 0;
-      let workTickId = 0;
-      let teamSeq = 0;
-      const WORK_MOVED = -1;
+      const member = viewer._tag !== "owner";
       const WAITING_MOVED = -2;
       const DAY_TURNED = -3;
       const LAPSED = -4;
       const PEOPLE_MOVED = -5;
-      const work = (yield* AvalonRecords).changes(input.orgId).pipe(
-        Stream.tap((tick) =>
-          Effect.sync(() => {
-            workSeq = Math.max(workSeq, tick.seq);
-            const mine = tick.team?.get(person.personId);
-            if (mine !== undefined) teamSeq = Math.max(teamSeq, mine);
-          }),
-        ),
-        // The first is where Work stands, not a change.
+      const SPACE_MOVED = -6;
+      const BILLS_MOVED = -7;
+      const access = hub.changes(input.orgId).pipe(
+        Stream.map((now) => now.people ?? 0),
+        Stream.changes,
+        // The first is where they stand, not a change.
         Stream.drop(1),
-        Stream.tap((tick) =>
-          Effect.sync(() => {
-            if (tick.id !== undefined) workTickId = tick.id;
-          }),
-        ),
-        Stream.mapEffect((tick) => {
-          if (tick.people?.includes(person.personId) === true)
-            return viewerIn(people, input.orgId).pipe(
-              Effect.map((now) => {
-                member = now.viewer._tag !== "owner";
-                return PEOPLE_MOVED;
-              }),
-              // Gone from the org: the read says so and ends the stream.
-              Effect.orElseSucceed(() => PEOPLE_MOVED),
-            );
-          // Their own tasks are Work too: owner level hears every change, a member theirs.
-          return Effect.succeed(
-            !member || tick.key === undefined || tick.team?.has(person.personId) === true
-              ? WORK_MOVED
-              : null,
-          );
-        }),
-        Stream.filter((moved) => moved !== null),
+        Stream.map(() => PEOPLE_MOVED),
       );
+      // Scanned bills share this topic; a teammate's list never holds them.
+      const bills = member
+        ? Stream.empty
+        : hub.changes(input.orgId).pipe(
+            Stream.map((now) => now.moneyStatements ?? 0),
+            Stream.changes,
+            Stream.drop(1),
+            Stream.map(() => BILLS_MOVED),
+          );
       const chats = yield* AvalonChatHub;
       const sql = yield* SqlClient.SqlClient;
       // Behind or failed, it builds once and listens again: the build reads what it missed.
@@ -211,16 +193,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: AvalonOp
           Stream.make(WAITING_MOVED).pipe(Stream.concat(Stream.suspend(() => owners))),
         ),
       );
-      const dayTurns = Stream.fromEffectRepeat(
-        Effect.gen(function* () {
-          const now = yield* Clock.currentTimeMillis;
-          const end = yield* AvalonOpen.dayEndFor(input.orgId, person.personId, now).pipe(
-            Effect.orElseSucceed(() => now + HOUR_MS),
-          );
-          yield* Effect.sleep(Duration.millis(Math.max(1, end - now)));
-          return DAY_TURNED;
-        }),
-      );
+      const turns = dayTurns(ownerZone(input.orgId)).pipe(Stream.map(() => DAY_TURNED));
       // Each build sets the next lapse; a newer one replaces the timer waiting before it.
       const lapses = yield* Queue.sliding<number | undefined>(1);
       const lapsed = Stream.fromQueue(lapses).pipe(
@@ -236,6 +209,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: AvalonOp
               ),
         ),
       );
+      const spaces = (yield* spaceMoves(input.orgId)).pipe(Stream.map(() => SPACE_MOVED));
       const live = hashedLive({
         held,
         hash: openHash,
@@ -244,22 +218,27 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: AvalonOp
         apply: avalonOpenApply,
       });
       // Owner level, it shows what the last tick sensed if no older than what it shows;
-      // Work changes share one org-wide sensed basis across every subscriber waking on that tick.
+      // Space changes share one org-wide sensed basis across every subscriber they wake.
       let started = false;
       let shownAt: number | undefined;
       return coalesced(
-        Stream.mergeAll([pulse, work, waiting, owners, dayTurns, lapsed], { concurrency: 6 }),
+        Stream.mergeAll([pulse, access, waiting, owners, turns, lapsed, spaces, bills], {
+          concurrency: 8,
+        }),
         (asked) =>
           Effect.gen(function* () {
             if (started) yield* AvalonPulse.yieldToLoop;
             const at = yield* Clock.currentTimeMillis;
             const tick = AvalonPulse.lastTick(input.orgId);
             const personalWake =
-              asked.includes(WAITING_MOVED) || asked.includes(DAY_TURNED) || asked.includes(LAPSED);
+              asked.includes(WAITING_MOVED) ||
+              asked.includes(DAY_TURNED) ||
+              asked.includes(LAPSED) ||
+              asked.includes(BILLS_MOVED);
             const reuse =
               !member &&
-              !asked.includes(WORK_MOVED) &&
               !asked.includes(PEOPLE_MOVED) &&
+              !asked.includes(SPACE_MOVED) &&
               !personalWake &&
               shownAt !== undefined &&
               tick !== undefined &&
@@ -268,7 +247,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: AvalonOp
               ? undefined
               : yield* getSharedPulseBasis({
                   orgId: input.orgId,
-                  key: basisKeyOf(workSeq, topics, workTickId),
+                  key: basisKeyOf(topics),
                   at,
                 }).pipe(Effect.catch(unavailable));
             const reusedTick = reuse ? tick : undefined;
@@ -280,7 +259,6 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: AvalonOp
               undefined,
               basis,
               reusedTick,
-              teamSeq,
             );
             started = true;
             shownAt = effectiveAt;
@@ -293,7 +271,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: AvalonOp
             return live.next(list);
           }),
         (asked) =>
-          started && asked.every((one) => one === WORK_MOVED) ? AVALON_OPEN_SETTLE : undefined,
+          started && asked.every((one) => one === SPACE_MOVED) ? AVALON_OPEN_SETTLE : undefined,
       );
     }),
   );

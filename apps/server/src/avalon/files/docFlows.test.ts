@@ -6,11 +6,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import { keepRecord } from "../access/studio.testkit.ts";
 import { scopesNamed } from "../access/AvalonScopes.testkit.ts";
 import { servedWsRpcGroup } from "../rpcHandlers.ts";
-import * as Docs from "../work/docs.ts";
-import * as OwnerDocs from "../work/ownerDocs.ts";
-import { teamGuard, viewerOfPeople } from "../work/teamView.ts";
+import * as Docs from "../docs/docs.ts";
+import * as OwnerDocs from "../docs/ownerDocs.ts";
+import { viewerOfPeople } from "../work/teamView.ts";
 import { people } from "./docSeed.testkit.ts";
 import { agentOn, flowTest, seedFlow } from "./docFlows.testkit.ts";
 import * as DocItems from "./docItems.ts";
@@ -34,7 +35,7 @@ const itemOf = Effect.fn("test.itemOf")(function* (docKey: string) {
     trashedBy: string | null;
   }>`SELECT f.file_id AS "fileId", f.name, f.doc_version AS "docVersion",
       f.trashed_at AS "trashedAt", f.audience, f.trashed_by_id AS "trashedBy"
-    FROM avalon_files f JOIN avalon_records r ON r.org_id = f.org_id AND r.record_id = f.record_id
+    FROM avalon_files f JOIN avalon_docs r ON r.org_id = f.org_id AND r.record_id = f.record_id
     WHERE f.org_id = ${orgId} AND r.key = ${docKey}`;
   return row!;
 });
@@ -60,8 +61,7 @@ const counts = Effect.gen(function* () {
 /** Every Docs row and version, as one string: the move must leave them byte for byte. */
 const docsStore = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const records =
-    yield* sql`SELECT * FROM avalon_records WHERE register_id = 'docs' ORDER BY record_id`;
+  const records = yield* sql`SELECT * FROM avalon_docs ORDER BY record_id`;
   const versions = yield* sql`SELECT * FROM avalon_doc_versions ORDER BY record_id, version`;
   return JSON.stringify([records, versions]);
 });
@@ -76,8 +76,8 @@ describe("The one-time move", () => {
           r.key, COUNT(f.file_id) AS n, MAX(f.doc_version) AS held,
           (SELECT MAX(v.version) FROM avalon_doc_versions v WHERE v.org_id = r.org_id
             AND v.record_id = r.record_id) AS latest
-        FROM avalon_records r LEFT JOIN avalon_files f ON f.org_id = r.org_id AND f.record_id = r.record_id
-        WHERE r.org_id = ${orgId} AND r.register_id = 'docs' GROUP BY r.key ORDER BY r.key`;
+        FROM avalon_docs r LEFT JOIN avalon_files f ON f.org_id = r.org_id AND f.record_id = r.record_id
+        WHERE r.org_id = ${orgId} GROUP BY r.key ORDER BY r.key`;
       for (const doc of perDoc)
         if (doc.key === "D-12") assert.strictEqual(doc.n, 0, "an agent's character stays out");
         else {
@@ -110,7 +110,7 @@ describe("The one-time move", () => {
         yield* files.syncDocs(orgId);
         const sql = yield* SqlClient.SqlClient;
         // Refiled the way a host with Files off left it: the doc moved, its file never told.
-        yield* sql`UPDATE avalon_records SET project_id = 'p1', party_id = 'c1'
+        yield* sql`UPDATE avalon_docs SET project_id = 'projects:1', party_id = 'clients:1'
         WHERE org_id = ${orgId} AND key = 'D-14'`;
         assert.strictEqual(yield* folderOf("D-14"), "Clients › Quay lights");
         // Both projects open to the same people, so it goes to its new home.
@@ -161,9 +161,8 @@ describe("A doc's write files it before it returns", () => {
         assert.strictEqual((yield* OwnerDocs.get(nora, { orgId, key: key("D-1") })).key, "D-1");
         yield* files.get(orgId, agentOn("memberNoClients"), { id: handbook });
         // To a client labelled the owners': her doc page, her Files and her turns lose it at once.
-        yield* sql`UPDATE avalon_records SET sensitive = 1, marked_by_person_id = ${rhea}
-        WHERE org_id = ${orgId} AND record_id = 'c1'`;
-        yield* Docs.move(orgId, writer, { key: "D-1" }, { partyId: "c1" });
+        yield* keepRecord(orgId, "clients:1");
+        yield* Docs.move(orgId, writer, { key: "D-1" }, { partyId: "clients:1" });
         assert.strictEqual(yield* folderOf("D-1"), "Clients › Harbourline");
         assert.strictEqual(
           (yield* failure(OwnerDocs.get(nora, { orgId, key: key("D-1") }))).reason,
@@ -199,7 +198,7 @@ describe("A doc's write files it before it returns", () => {
           "not_found",
         );
         const [behind] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM avalon_files f
-        JOIN avalon_records r ON r.org_id = f.org_id AND r.record_id = f.record_id
+        JOIN avalon_docs r ON r.org_id = f.org_id AND r.record_id = f.record_id
         WHERE f.org_id = ${orgId} AND (f.trashed_at IS NOT NULL) <> (r.state = 'dropped')`;
         assert.strictEqual(behind!.n, 0);
         assert.strictEqual(yield* files.syncDocs(orgId), 0);
@@ -256,8 +255,8 @@ describe("A doc's write files it before it returns", () => {
           sql<{ actorKind: string; actorId: string | null; batchId: string }>`SELECT
             actor_kind AS "actorKind", actor_id AS "actorId", batch_id AS "batchId"
           FROM avalon_file_changes WHERE org_id = ${orgId} AND seq > ${mark}
-            AND (batch_id = ${batchId} OR source_key IN ('doc:' || (SELECT record_id FROM avalon_records
-              WHERE org_id = ${orgId} AND key = 'D-1'), 'doc:' || (SELECT record_id FROM avalon_records
+            AND (batch_id = ${batchId} OR source_key IN ('doc:' || (SELECT record_id FROM avalon_docs
+              WHERE org_id = ${orgId} AND key = 'D-1'), 'doc:' || (SELECT record_id FROM avalon_docs
               WHERE org_id = ${orgId} AND key = 'D-4')))
             AND undone_in IS NULL`;
         const theirs = Effect.fn("test.theirs")(function* (personId: string, batchId: string) {
@@ -384,7 +383,7 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
       const sql = yield* SqlClient.SqlClient;
       const titleOf = Effect.fn("test.title")(function* (k: string) {
         const [row] = yield* sql<{ title: string; state: string; partyId: string | null }>`SELECT
-            title, state, party_id AS "partyId" FROM avalon_records WHERE org_id = ${orgId} AND key = ${k}`;
+            title, state, party_id AS "partyId" FROM avalon_docs WHERE org_id = ${orgId} AND key = ${k}`;
         return row!;
       });
 
@@ -409,10 +408,10 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
       assert.strictEqual((yield* titleOf("D-4")).state, "open");
       assert.isNull((yield* itemOf("D-4")).trashedAt);
       // A quote filed there is the owner level's, even to someone on the project who sees Money.
-      const [kind] = yield* sql<{ category: string | null }>`SELECT category FROM avalon_records
+      const [kind] = yield* sql<{ category: string | null }>`SELECT category FROM avalon_docs
         WHERE org_id = ${orgId} AND key = 'D-4'`;
       const quote = (category: string | null, money: number) =>
-        sql`UPDATE avalon_records SET category = ${category} WHERE org_id = ${orgId} AND key = 'D-4'`.pipe(
+        sql`UPDATE avalon_docs SET category = ${category} WHERE org_id = ${orgId} AND key = 'D-4'`.pipe(
           Effect.andThen(
             sql`UPDATE avalon_people SET sees_money = ${money} WHERE person_id = ${people.member}`,
           ),
@@ -443,14 +442,14 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
       assert.strictEqual(yield* folderOf("D-4"), "Clients › Harbourline › Harbour refit");
 
       const [harbourline] = yield* sql<{ id: string }>`SELECT file_id AS id FROM avalon_files
-        WHERE org_id = ${orgId} AND role = 'client:c1'`;
+        WHERE org_id = ${orgId} AND role = 'client:clients:1'`;
       const moved = yield* DocItems.move(
         orgId,
         owner,
         [(yield* itemOf("D-2")).fileId],
         harbourline!.id,
       );
-      assert.strictEqual((yield* titleOf("D-2")).partyId, "c1");
+      assert.strictEqual((yield* titleOf("D-2")).partyId, "clients:1");
       assert.strictEqual(yield* folderOf("D-2"), "Clients › Harbourline");
       if (moved._tag !== "changed") return assert.fail("moved");
       // Back to Unfiled lets in more people than the client's folder did: asked first, then done.
@@ -458,7 +457,7 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
       if (asked._tag !== "wider") return assert.fail("asked");
       assert.strictEqual(
         (yield* titleOf("D-2")).partyId,
-        "c1",
+        "clients:1",
         "nothing changes before the answer",
       );
       yield* DocItems.undo(orgId, owner, moved.batchId, asked.planId);
@@ -524,7 +523,6 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
       Effect.gen(function* () {
         const { files } = yield* seedFlow;
         yield* files.syncDocs(orgId);
-        const sql = yield* SqlClient.SqlClient;
 
         // Item 1: teammate on Company/Unfiled docs gets can={rename:false,move:false,trash:false};
         // project lead on their own project doc has all three allowed (can omitted).
@@ -580,8 +578,7 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
         );
 
         // A doc under a sensitive client still stays sensitiveInherited (not undoable from the doc).
-        yield* sql`UPDATE avalon_records SET sensitive = 1, marked_by_person_id = ${rhea}
-          WHERE org_id = ${orgId} AND record_id = 'c1'`;
+        yield* keepRecord(orgId, "clients:1");
         const inheritedDoc = yield* OwnerDocs.get(asPerson(rhea), { orgId, key: key("D-3") });
         assert.isTrue(inheritedDoc.sensitiveInherited);
       }),
@@ -614,29 +611,6 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
           )).reason,
           "not_allowed",
         );
-        // F3: a task held by the teammate that the owner marked "Only me" — plain teammate cannot unmark it.
-        yield* sql`INSERT OR IGNORE INTO avalon_session_bindings (session_id, org_id, person_id, bound_at)
-          VALUES ('sess:meera', ${orgId}, ${people.member}, 1)`;
-        yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state,
-            owner_kind, owner_id, created_by_kind, created_by_id, fields_json,
-            sensitive, marked_by_person_id, origin_key, created_at, updated_at)
-          VALUES (${orgId}, 't-f3', 'work', 'T-99', 'Review lease', 'open',
-            'person', ${people.member}, 'person', ${rhea}, '{}', 1, ${rhea}, 'seed:t-f3', 1, 1),
-            (${orgId}, 't-f3-hidden', 'work', 'T-100', 'Board note', 'open',
-            'person', ${rhea}, 'person', ${rhea}, '{}', 1, ${rhea}, 'seed:t-f3-hidden', 1, 1)`;
-        const f3Row = { recordId: "t-f3", key: "T-99" };
-        const hiddenTask = { recordId: "t-f3-hidden", key: "T-100" };
-        assert.strictEqual(
-          (yield* failure(
-            teamGuard(orgId, people.member, {
-              row: f3Row,
-              changes: true,
-              input: { sensitive: false },
-            }),
-          )).reason,
-          "not_allowed",
-        );
-
         // Give the teammate the Files handover.
         yield* sql`INSERT INTO avalon_handovers (org_id, person_id, thing, given_by, given_at)
           VALUES (${orgId}, ${people.member}, 'files', ${rhea}, 0)`;
@@ -686,23 +660,6 @@ describe("A doc renamed, moved, deleted and brought back in Files", () => {
         assert.strictEqual(
           (yield* failure(
             OwnerDocs.label(asPerson(people.member), { orgId, key: key("D-13"), sensitive: false }),
-          )).reason,
-          "not_found",
-        );
-
-        // F3: Files holder can lower someone else's "Only me" label on a visible task, never on an unseen one.
-        yield* teamGuard(orgId, people.member, {
-          row: f3Row,
-          changes: true,
-          input: { sensitive: false },
-        });
-        assert.strictEqual(
-          (yield* failure(
-            teamGuard(orgId, people.member, {
-              row: hiddenTask,
-              changes: true,
-              input: { sensitive: false },
-            }),
           )).reason,
           "not_found",
         );

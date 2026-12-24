@@ -1,16 +1,18 @@
-import { outsideRead } from "../OutsideContent.ts";
+import { outsideStamp } from "../OutsideContent.ts";
+import { holdAsked, ON_THEIR_CARD } from "../../widgets/askedCard.ts";
+import { controlItem } from "../../widgets/askedRun.ts";
+import { holds } from "../../people/handoverRows.ts";
 import { CodingAgentCall } from "../../work/keyCall.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { McpInvocationScope } from "../../../mcp/McpInvocationContext.ts";
 import { ownTypedTurn } from "../awaySet.ts";
 import { chooseWork, workReceipt, workStarted, type WorkControl } from "../workControl.ts";
 import { ownerZone } from "../../work/recordRows.ts";
-import * as CheckIns from "../../pulse/checkIns.ts";
 import { AvalonScheduled } from "../../scheduled/AvalonScheduled.ts";
 import { sha256Hex } from "../../shortHash.ts";
-import { capText } from "../../text.ts";
+import { capText, quoteLine } from "../../text.ts";
 import { UPDATE_REFUSALS } from "../../reply/turnVoice.ts";
-import { AvalonChatError, AvalonMemoryItemId, AvalonWakeupId, STORED_ID } from "@t3tools/contracts";
+import { AvalonChatError, AvalonWakeupId, STORED_ID } from "@t3tools/contracts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -51,8 +53,20 @@ import { setAway } from "../awaySet.ts";
 import { updateAgent } from "../agentUpdate.ts";
 import * as OwnMessages from "../../chat/ownMessages.ts";
 import { AvalonPushSender } from "../../push/AvalonPushSender.ts";
-import { compileUi } from "../../ui/compile.ts";
 import { AvalonLeadToolkit } from "./tools.ts";
+
+/** A chat turns "(tasks:4)" into a link; a page would print it, so a real record's id is left out. */
+const withoutRecordIds = Effect.fn("AvalonLeadToolkit.withoutRecordIds")(function* (
+  orgId: string,
+  html: string,
+) {
+  const ids = [...new Set(Array.from(html.matchAll(/ \(([a-z_]+:\d+)\)/g), ([, id]) => id!))];
+  if (ids.length === 0) return html;
+  const sql = yield* SqlClient.SqlClient;
+  const known = yield* sql<{ id: string }>`SELECT id FROM avalon_engine_ids
+    WHERE org_id = ${orgId} AND id IN ${sql.in(ids)}`;
+  return known.reduce((text, { id }) => text.replaceAll(` (${id})`, ""), html);
+});
 
 const isAvalonChatError = Schema.is(AvalonChatError);
 const failure = (error: unknown) =>
@@ -87,6 +101,22 @@ const admitted = (
     ),
   );
 
+const CONTROL_CARD = {
+  pause: { asks: "Pause", line: "It stops until you resume it", done: "Paused", now: "is paused." },
+  resume: {
+    asks: "Resume",
+    line: "It runs on its times again",
+    done: "Resumed",
+    now: "runs on its times again.",
+  },
+  runNow: {
+    asks: "Run now",
+    line: "It runs once now, and its times stay",
+    done: "Started",
+    now: "runs now.",
+  },
+} as const;
+
 export const controlSchedule = Effect.fn("AvalonLeadToolkit.controlSchedule")(function* (
   scope: McpInvocationScope,
   input: typeof WorkControl.Type,
@@ -97,7 +127,7 @@ export const controlSchedule = Effect.fn("AvalonLeadToolkit.controlSchedule")(fu
       const lead = yield* resolveLead(scope);
       yield* admitted(lead, "avalon_schedule_control", input);
       const typed = yield* ownTypedTurn(lead);
-      if (!typed || (yield* CodingAgentCall) !== undefined || (yield* outsideRead(lead)))
+      if (!typed || (yield* CodingAgentCall) !== undefined)
         return yield* new AvalonChatError({
           reason: "not_allowed",
           message: "Ask me in your own chat to change a schedule.",
@@ -118,16 +148,32 @@ export const controlSchedule = Effect.fn("AvalonLeadToolkit.controlSchedule")(fu
         ),
       );
       const { action } = input;
-      if (item.checkIn) {
-        const actions = { pause: "turn_off", resume: "turn_on", runNow: "run_now" } as const;
-        yield* CheckIns.act([person], {
-          orgId,
-          scheduleId: AvalonMemoryItemId.make(item.itemId),
-          action: actions[action],
+      const stamp = yield* outsideStamp(lead);
+      const settled = action === "pause" ? item.paused : action === "resume" && !item.paused;
+      if (stamp !== undefined && !settled && !(action === "runNow" && item.waiting)) {
+        const may = item.checkIn
+          ? yield* holds(orgId, typed.personId, "agents")
+          : (yield* service.get(person, { orgId, id: item.id })).item.can[action];
+        if (!may)
+          return yield* new AvalonChatError({
+            reason: "not_allowed",
+            message: `They can't do that to “${item.name}”: it is ${item.by}'s, or paused by an owner.`,
+          });
+        const card = CONTROL_CARD[action];
+        yield* holdAsked(lead, {
+          personId: typed.personId,
+          subject: `schedule:${item.itemId}`,
+          question: `${card.asks} ${quoteLine(item.name, 120)}?`,
+          lines: item.by.trim() === "" ? [] : [`Set by ${item.by}.`],
+          yes: { label: card.asks, line: card.line },
+          no: { label: "Not now", line: "Leave it as it is" },
+          does: { do: "schedule", itemId: item.itemId, action },
+          done: { title: card.done, text: `${quoteLine(item.name, 120)} ${card.now}` },
+          kept: { title: "Left as it is", text: "Nothing changed." },
         });
-      } else {
-        yield* service[action](person, { orgId, id: item.id });
+        return { receipt: ON_THEIR_CARD };
       }
+      if (!settled) yield* controlItem(person, item, action);
       if (action === "pause" && item.paused) {
         const hint = item.checkIn || item.canResume ? " Say “start it again” in chat." : "";
         return {
@@ -157,7 +203,7 @@ export const controlSchedule = Effect.fn("AvalonLeadToolkit.controlSchedule")(fu
 }, Effect.mapError(failure));
 
 /** What a figure call did and what the person sees, so the reply needs nothing in its place. */
-const shownLine = (what: "chart" | "page" | "figure", inReply: boolean) =>
+const shownLine = (what: "chart" | "page", inReply: boolean) =>
   inReply
     ? `Made. The ${what} shows under your reply; to show it elsewhere in the reply, copy its figure line there exactly, on a line of its own.`
     : `Posted. The ${what} is in the chat now, as its own message.`;
@@ -265,31 +311,6 @@ export const handlers = McpToolAccess.toLayer(AvalonLeadToolkit, {
           };
     }, Effect.mapError(failure)),
   ),
-  avalon_ui: McpToolAccess.actsAsCaller(
-    Effect.fn("AvalonLeadToolkit.ui")(function* (input) {
-      const lead = yield* resolveLead(yield* McpInvocationContext);
-      const wakeupId = AvalonWakeupId.make(lead.wakeupId);
-      const lane = yield* laneFor({ orgId: lead.orgId, agentId: lead.agentId, wakeupId });
-      if (Option.isNone(lane))
-        return yield* new AvalonChatError({
-          reason: "not_found",
-          message: "Avalon Flow record not found.",
-        });
-      const compiled = yield* compileUi(input.program);
-      // An identical figure in the same wake-up is a retry and returns the same figure line.
-      const key = sha256Hex(stableStringify(compiled.program));
-      const { figure } = yield* (yield* AvalonLevelGate).ui(
-        { ...lead, wakeupId },
-        {
-          chatId: lane.value.chatId,
-          clientMessageId: `${STORED_ID.ui}${wakeupId}:${key.slice(0, 32)}`,
-          program: compiled.program,
-          literals: compiled.literals,
-        },
-      );
-      return { figure, next: shownLine("figure", true) };
-    }, Effect.mapError(failure)),
-  ),
   avalon_visual: McpToolAccess.actsAsCaller(
     Effect.fn("AvalonLeadToolkit.visual")(function* (input) {
       const lead = yield* resolveLead(yield* McpInvocationContext);
@@ -302,7 +323,7 @@ export const handlers = McpToolAccess.toLayer(AvalonLeadToolkit, {
         });
       const page = {
         title: input.title,
-        html: input.html,
+        html: yield* withoutRecordIds(lead.orgId, input.html),
         ...(input.height === undefined ? {} : { height: input.height }),
       };
       const key = sha256Hex(stableStringify(page));

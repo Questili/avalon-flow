@@ -1,5 +1,4 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { makeAvalonLimitsOffHooks } from "@t3tools/client-runtime/avalon/react/avalonLimitsOffHooks";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import {
@@ -77,8 +76,6 @@ import {
   AvalonSettingsShowAll,
   AvalonSettingsStatus,
 } from "./AvalonSettingsLayout";
-
-const { useAvalonLimitsOffLines } = makeAvalonLimitsOffHooks(avalonHookApp);
 
 type Target = { readonly environmentId: EnvironmentId; readonly orgId: AvalonOrgId };
 
@@ -676,7 +673,6 @@ export function AvalonMailRulePage(
   );
   const [limitProblem, setLimitProblem] = useState<string | null>(null);
   const limitFieldId = useId();
-  const offLines = useAvalonLimitsOffLines(environmentId, useMessages());
   const refocusChange = useRef(false);
   const online = () => avalonHostConnected(environmentId);
 
@@ -718,7 +714,7 @@ export function AvalonMailRulePage(
     leads,
     mailbox: props.mailbox ?? rule.mailboxLabel ?? COPY.goneMailbox,
     now,
-    limitsOff: limitsOn ? undefined : offLines,
+    limitsOn,
     resolve: m,
   });
   const closeLimit = () => {

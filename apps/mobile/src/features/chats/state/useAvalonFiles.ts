@@ -39,6 +39,7 @@ import { avalonFilesDownload } from "./avalonFilesLocal";
 import { avalonHookApp } from "./avalonHookApp";
 import { avalonDeviceAttachmentSteps } from "./avalonDeviceAttachmentSteps";
 import { avalonLocalAttachment } from "./avalonLocalAttachment";
+import { avalonSendPicked } from "./avalonSendPicked";
 
 export { avalonFilesPick } from "./avalonFilesLocal";
 
@@ -64,7 +65,6 @@ export const avalonFiles = makeAvalonFilesClient(connectionAtomRuntime);
 export const {
   useAvalonFilesChanges,
   useAvalonFilesSearch,
-  useAvalonFilesUnder,
   useAvalonFileItem,
   useAvalonFileLines,
   useAvalonFilesDisplay,
@@ -121,16 +121,18 @@ export async function avalonFilesUploadDrafts(
   // One at a time, so on a failure every earlier upload has settled and can be let go.
   const held: Array<string> = [];
   const prepared = await settlePromise(() =>
-    Effect.runPromise(
-      prepareTurnAttachments({
-        environmentId,
-        attachments: drafts,
-        supportsImageUploads: true,
-        uploadAttachment: (attachment) =>
-          uploadComposerAttachmentShared(environmentId, attachment).pipe(
-            Effect.tap((id) => Effect.sync(() => held.push(id))),
-          ),
-      }),
+    avalonSendPicked(environmentId, drafts, () =>
+      Effect.runPromise(
+        prepareTurnAttachments({
+          environmentId,
+          attachments: drafts,
+          supportsImageUploads: true,
+          uploadAttachment: (attachment) =>
+            uploadComposerAttachmentShared(environmentId, attachment).pipe(
+              Effect.tap((id) => Effect.sync(() => held.push(id))),
+            ),
+        }),
+      ),
     ),
   );
   await Promise.all(

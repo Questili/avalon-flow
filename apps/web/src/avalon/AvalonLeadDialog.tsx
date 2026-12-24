@@ -20,7 +20,6 @@ import {
   AVALON_AGENTS_COPY,
 } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
 import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import { AVALON_SET_UP } from "@t3tools/client-runtime/avalon/avalonSetUp";
 import {
   AuthProvidersManageScope,
   type ModelSelection,
@@ -54,7 +53,8 @@ import { useEnvironmentScope } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
 import { avalonClient, refreshAvalonAgents } from "./avalonClient";
 import { useAvalonFormDiscard } from "./AvalonFormDiscard";
-import { AvalonAgentModelPicker, useAvalonAgentModels } from "./AvalonAgentModelPicker";
+import { AvalonAgentModelPicker } from "./AvalonAgentModelPicker";
+import { useAvalonAgentModels } from "./useAvalonAgentModels";
 import { prefillAvalonDraft } from "./avalonDraft";
 import { avalonLeadFormAtom, type AvalonLeadFormTarget } from "./avalonLeadForm";
 
@@ -71,24 +71,20 @@ export function AvalonLeadDialogHost() {
 const CLAUDE_INSTANCE = ProviderInstanceId.make("claudeAgent");
 
 function AvalonLeadDialog(props: { readonly target: AvalonLeadFormTarget }) {
-  const { environmentId, orgId, lead, suggested, draft } = props.target;
+  const { environmentId, orgId, lead, draft } = props.target;
   const m = useMessages();
   const navigate = useNavigate();
   const create = useAtomCommand(avalonClient.leadCreate, { reportFailure: false });
   const update = useAtomCommand(avalonClient.leadUpdate, { reportFailure: false });
   const [initial] = useState(() =>
-    lead === null
-      ? (suggested ?? { name: "", area: "", charter: "", intro: "" })
-      : avalonLeadDraftOf(lead),
+    lead === null ? { name: "", area: "", charter: "", intro: "" } : avalonLeadDraftOf(lead),
   );
   // The org's first agent picks the model; the host gives every later one the same.
   const leads = useAtomValue(avalonClient.leads({ environmentId, input: { orgId } }));
-  const [noModels, setNoModels] = useState(false);
   const firstAgent =
     lead === null &&
-    (noModels ||
-      (AsyncResult.isSuccess(leads) &&
-        leads.value.leads.every((held) => held.retired !== undefined)));
+    AsyncResult.isSuccess(leads) &&
+    leads.value.leads.every((held) => held.retired !== undefined);
   const loadingLeads = lead === null && AsyncResult.isInitial(leads);
   const { offered, withMediumEffort, checking } = useAvalonAgentModels(environmentId);
   const companyDefault = Option.getOrNull(
@@ -102,9 +98,6 @@ function AvalonLeadDialog(props: { readonly target: AvalonLeadFormTarget }) {
   const waiting = loadingLeads || (lead === null && model === null && checking);
   const noModel = avalonLeadNoModel(useEnvironmentScope(environmentId, AuthProvidersManageScope));
   const [character, setCharacter] = useState(draft?.character ?? "");
-  // A new company's first agent asks what it sells; the answer opens What we sell.
-  const [sells, setSells] = useState(draft?.sells ?? "");
-  const startWhatWeSell = useAtomCommand(avalonClient.docStartWhatWeSell, { reportFailure: false });
   const [writeForMe, setWriteForMe] = useState(draft?.writeForMe ?? false);
   const setCharacterBody = useAtomCommand(avalonClient.characterSet, { reportFailure: false });
   const [name, setName] = useState(draft?.name ?? initial.name);
@@ -118,13 +111,11 @@ function AvalonLeadDialog(props: { readonly target: AvalonLeadFormTarget }) {
   const charterId = useId();
   const introId = useId();
   const characterId = useId();
-  const sellsId = useId();
 
   const checked = avalonLeadDraftCheck({ name, area, charter, intro });
   const discard = useAvalonFormDiscard(
     avalonFormTyped(initial, { name, area, charter, intro }) ||
       character.trim() !== "" ||
-      sells.trim() !== "" ||
       writeForMe ||
       pickedModel !== null,
     closeLeadForm,
@@ -160,12 +151,6 @@ function AvalonLeadDialog(props: { readonly target: AvalonLeadFormTarget }) {
             },
           }).then(async (result) => {
             if (result._tag !== "Success") return { cause: squashAtomCommandFailure(result) };
-            // Unsaved, the agent asks it itself in the first chat; the agent is made either way.
-            if (firstAgent && sells.trim() !== "")
-              await startWhatWeSell({
-                environmentId,
-                input: { orgId, sells: sells.trim().slice(0, AVALON_SET_UP.max) },
-              });
             // The host gives every new agent a starter character; the owner's own replaces it.
             if (character.trim() !== "")
               await setCharacterBody({
@@ -197,10 +182,6 @@ function AvalonLeadDialog(props: { readonly target: AvalonLeadFormTarget }) {
     setBusy(false);
     if ("cause" in saved) {
       const { cause } = saved;
-      // Another device retired the last agent meanwhile: the model is this form's to choose.
-      if (typeof cause === "object" && cause !== null && "reason" in cause) {
-        if (cause.reason === "no_models") setNoModels(true);
-      }
       setError(avalonLeadSaveProblem(cause, lead === null));
       return;
     }
@@ -253,7 +234,7 @@ function AvalonLeadDialog(props: { readonly target: AvalonLeadFormTarget }) {
                         onClick={() => {
                           appAtomRegistry.set(avalonLeadFormAtom, {
                             ...props.target,
-                            draft: { name, area, charter, intro, sells, character, writeForMe },
+                            draft: { name, area, charter, intro, character, writeForMe },
                           });
                           void navigate({
                             to: "/settings/providers",
@@ -266,19 +247,6 @@ function AvalonLeadDialog(props: { readonly target: AvalonLeadFormTarget }) {
                     )}
                   </AlertDescription>
                 </Alert>
-              ) : null}
-              {firstAgent ? (
-                <div className="flex flex-col gap-1">
-                  <Label htmlFor={sellsId}>{AVALON_SET_UP.question}</Label>
-                  <Textarea
-                    id={sellsId}
-                    rows={2}
-                    value={sells}
-                    maxLength={AVALON_SET_UP.max}
-                    placeholder={AVALON_SET_UP.example}
-                    onChange={(event) => setSells(event.target.value)}
-                  />
-                </div>
               ) : null}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="flex flex-col gap-1">

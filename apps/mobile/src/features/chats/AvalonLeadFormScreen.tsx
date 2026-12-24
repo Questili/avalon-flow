@@ -15,7 +15,6 @@ import {
   avalonAgentReadyCharacterLine,
 } from "@t3tools/client-runtime/avalon/avalonAgentPage";
 import {
-  AVALON_CHIEF_OF_STAFF,
   AVALON_LEAD_CHARTER_MAX,
   AVALON_LEAD_MODELS,
   AVALON_LEAD_NAME_MAX,
@@ -30,7 +29,6 @@ import {
   type AvalonLeadDraft,
   AVALON_AGENTS_COPY,
 } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
-import { AVALON_SET_UP } from "@t3tools/client-runtime/avalon/avalonSetUp";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -66,8 +64,6 @@ export type AvalonLeadFormParams = {
   readonly orgId: string;
   /** The lead to edit; unset makes a new one. */
   readonly agentId?: string;
-  /** `chief`: a new one starts filled in as the Chief of staff, the company's front door. */
-  readonly suggest?: string;
 };
 
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
@@ -109,12 +105,7 @@ export function AvalonLeadFormScreen({ route }: StaticScreenProps<AvalonLeadForm
     );
   }
   return agentId === null ? (
-    <LeadForm
-      environmentId={environmentId}
-      orgId={orgId}
-      lead={null}
-      suggested={route.params.suggest === "chief" ? AVALON_CHIEF_OF_STAFF : NEW_LEAD}
-    />
+    <LeadForm environmentId={environmentId} orgId={orgId} lead={null} />
   ) : (
     <EditLead environmentId={environmentId} orgId={orgId} agentId={agentId} />
   );
@@ -181,19 +172,15 @@ function LeadForm(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: AvalonOrgId;
   readonly lead: AvalonLeadProfile | null;
-  readonly suggested?: AvalonLeadDraft;
 }) {
   const navigation = useNavigation();
   const m = useMessages();
   const { environmentId, orgId, lead } = props;
   const creating = lead === null;
   const [initial] = useState<AvalonLeadDraft>(() =>
-    lead === null ? (props.suggested ?? NEW_LEAD) : avalonLeadDraftOf(lead),
+    lead === null ? NEW_LEAD : avalonLeadDraftOf(lead),
   );
   const [draft, setDraft] = useState(initial);
-  // A new company's first agent asks what it sells; the answer opens What we sell.
-  const [sells, setSells] = useState("");
-  const startWhatWeSell = useAtomCommand(avalonClient.docStartWhatWeSell, { reportFailure: false });
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<{
     readonly field: keyof AvalonLeadDraft | null;
@@ -208,12 +195,10 @@ function LeadForm(props: {
   );
   // The org's first agent picks the model; the host gives every later one the same.
   const leads = useAtomValue(avalonClient.leads({ environmentId, input: { orgId } }));
-  const [noModels, setNoModels] = useState(false);
   const firstAgent =
     creating &&
-    (noModels ||
-      (AsyncResult.isSuccess(leads) &&
-        leads.value.leads.every((held) => held.retired !== undefined)));
+    AsyncResult.isSuccess(leads) &&
+    leads.value.leads.every((held) => held.retired !== undefined);
   const { modelOptions, checking } = useAvalonAgentModelOptions(environmentId);
   const defaults = Option.getOrNull(
     AsyncResult.value(
@@ -241,8 +226,7 @@ function LeadForm(props: {
     draft.name !== initial.name ||
     draft.area !== initial.area ||
     draft.charter !== initial.charter ||
-    draft.intro !== initial.intro ||
-    sells.trim() !== "";
+    draft.intro !== initial.intro;
 
   useAvalonPreventRemove(dirty || saving, ({ data }) => {
     if (saved.current) {
@@ -261,6 +245,7 @@ function LeadForm(props: {
           onPress: () => navigation.dispatch(data.action),
         },
       ],
+      { cancelable: true },
     );
   });
 
@@ -323,19 +308,9 @@ function LeadForm(props: {
     setSaving(false);
     if (!AsyncResult.isSuccess(result)) {
       const cause = AsyncResult.isFailure(result) ? squashAtomCommandFailure(result) : null;
-      // Another device retired the last agent meanwhile: the model is this form's to choose.
-      if (typeof cause === "object" && cause !== null && "reason" in cause) {
-        if (cause.reason === "no_models") setNoModels(true);
-      }
       setProblem({ field: null, text: avalonLeadSaveProblem(cause, true) });
       return;
     }
-    // Unsaved, the agent asks it itself in the first chat; the agent is made either way.
-    if (firstAgent && sells.trim() !== "")
-      await startWhatWeSell({
-        environmentId,
-        input: { orgId, sells: sells.trim().slice(0, AVALON_SET_UP.max) },
-      });
     saved.current = true;
     refreshLeads();
     navigation.goBack();
@@ -363,30 +338,11 @@ function LeadForm(props: {
       }}
     >
       {problem?.field === null ? <ErrorBanner message={problem.text} /> : null}
-      {firstAgent ? (
-        <View className="gap-1">
-          <ListSection title={AVALON_SET_UP.question}>
-            <TextInput
-              multiline
-              accessibilityLabel={AVALON_SET_UP.question}
-              value={sells}
-              editable={allowed && !saving}
-              maxLength={AVALON_SET_UP.max}
-              onChangeText={setSells}
-              placeholder={AVALON_SET_UP.example}
-              placeholderTextColorClassName="accent-placeholder"
-              textAlignVertical="top"
-              className="min-h-14 px-4 py-2.5 font-sans text-base leading-normal text-foreground"
-            />
-          </ListSection>
-          <Note problem={null} hint={AVALON_SET_UP.hint} />
-        </View>
-      ) : null}
       {allowed ? null : (
         <Text textRole="footnote" className="px-2 text-foreground-muted">
           {creating
-            ? "This phone isn't allowed to add agents on this server."
-            : "This phone isn't allowed to change agents on this server."}
+            ? "This phone isn't allowed to add agents."
+            : "This phone isn't allowed to change agents."}
         </Text>
       )}
       <View className="gap-1">
@@ -397,7 +353,7 @@ function LeadForm(props: {
             placeholder={m(AVALON_AGENTS_COPY.required)}
             maxLength={AVALON_LEAD_NAME_MAX}
             editable={allowed && !saving}
-            autoFocus={creating && initial.name === ""}
+            autoFocus={creating}
             autoCapitalize="words"
             onChange={(name) => set({ name })}
           />

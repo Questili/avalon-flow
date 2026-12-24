@@ -40,21 +40,18 @@ import { AvalonLeadToolkit } from "../lead/mcp/tools.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import { handlers as pulseHandlers, AvalonPulseToolkit } from "../pulse/mcp.ts";
-import * as SalesMcp from "../sales/mcp.ts";
-import { AvalonRecords } from "../work/AvalonRecords.ts";
-import * as Docs from "../work/docs.ts";
-import { defineList, PRESETS, presetDefinition } from "../work/registers.ts";
-import { ensureBankList } from "../work/statements/bankList.ts";
-import { handlers as docHandlers } from "../work/mcp/docHandlers.ts";
-import { AvalonDocsToolkit } from "../work/mcp/docTools.ts";
-import { handlers as workHandlers } from "../work/mcp/handlers.ts";
-import { AvalonWorkToolkit } from "../work/mcp/tools.ts";
+import * as SalesMcp from "../lead/mcp/webPageTool.ts";
+import * as Docs from "../docs/docs.ts";
+import { systemWho } from "../spaceEngine/service/chatRefs.ts";
+import { SpaceRecords } from "../spaceEngine/service/SpaceRecords.ts";
+import { handlers as docHandlers } from "../docs/mcp/docHandlers.ts";
+import { AvalonDocsToolkit } from "../docs/mcp/docTools.ts";
+import { handlers as companyHandlers, AvalonCompanyToolkit } from "../lead/mcp/companyTools.ts";
 import { sensitiveShown, turnSensitive } from "../work/sensitiveReads.ts";
 import { markOutside, outsideStamp, stampKey } from "../lead/OutsideContent.ts";
 import { labelledReadByAgent, markLabelledRead } from "../lead/outsideLabels.ts";
 import * as AvalonToolGate from "./AvalonToolGate.ts";
 import * as AvalonBlocks from "../blocks/AvalonBlocks.ts";
-import { setProfile } from "../work/companyProfile.ts";
 import { registerLeadToolkit } from "./registerToolkit.ts";
 import { AVALON_READ_TOOLS, onToolReader } from "./readTools.ts";
 import { WHY_READ_MEMBER } from "../agentReasons/agentRead.ts";
@@ -102,7 +99,7 @@ const avalonServices = Layer.unwrap(
 const layer = Layer.mergeAll(
   McpHttpServer.toolkitRegistration(AvalonLeadToolkit, leadHandlers, { avalon: true }),
   McpHttpServer.toolkitRegistration(AvalonPulseToolkit, pulseHandlers, { avalon: true }),
-  registerLeadToolkit(AvalonWorkToolkit, workHandlers),
+  registerLeadToolkit(AvalonCompanyToolkit, companyHandlers),
   McpHttpServer.toolkitRegistration(AvalonDocsToolkit, docHandlers, { avalon: true }),
   SalesMcp.registration,
   AvalonToolGate.layer,
@@ -138,6 +135,21 @@ const connectionOf = (span: Tracer.AnySpan): unknown => {
 };
 
 const SENSITIVE_MARK = "INSERT INTO avalon_wakeup_sensitive_reads";
+
+const VENUES = `
+space: venues
+name: Venues
+kinds:
+  venues:
+    title: name
+    words: {one: Venue, many: Venues}
+    fields:
+      name: {type: text, need: true}
+      private: {type: choice, of: ["yes", "no"], start: "'no'"}
+roles:
+  team:
+    venues: {see: "private = 'no'", show: all, do: [add]}
+`;
 
 /** A tool call as the lead's provider sends it: its answer, and each statement not on a reader. */
 const call = Effect.fn("test.call")(function* (name: string, args: Record<string, unknown>) {
@@ -205,18 +217,22 @@ it.effect("runs every listed agent read tool on a reader, and still marks what i
     const { orgId, owner, chats, wake } = yield* startOwner();
     const sql = yield* SqlClient.SqlClient;
     yield* wake("Track the Grove work.");
-    const created = yield* call("record_create", {
-      records: [
-        { list: "clients", title: "Invented Grove", sensitive: true },
-        {
-          title: "Invented: send Grove the floor plan",
-          client: "Invented Grove",
-          due: "2026-11-10",
-        },
-      ],
+    const store = Context.get(
+      Option.getOrThrow((yield* Avalon.AvalonServer).services),
+      SpaceRecords,
+    );
+    yield* store.publish(orgId, {
+      sources: [{ space: "venues", version: 1, body: VENUES }],
+      over: (yield* store.company(orgId)).definition,
+      checkId: "venues",
+      by: owner.personId,
     });
-    assert.isTrue(created.ok, created.text);
-    const [grove, task] = (JSON.parse(created.text) as { records: Array<{ key: string }> }).records;
+    const added = yield* store.act(orgId, systemWho(owner.personId), {
+      requestId: "grove",
+      via: "app",
+      commands: [{ do: "add", kind: "venues", with: { name: "Invented Grove", private: "yes" } }],
+    });
+    assert.isTrue("ok" in added, JSON.stringify(added));
     const doc = yield* call("doc_create", {
       title: "Invented: Grove launch plan",
       body: "## Steps\nBook the venue.",
@@ -235,15 +251,10 @@ it.effect("runs every listed agent read tool on a reader, and still marks what i
       VALUES ('sign-in', ${orgId}, 'finance', 'Finance')`;
 
     const reads: Record<string, Record<string, unknown>> = {
-      records_query: {},
-      record_get: { key: task!.key },
-      client_read: { key: grove!.key },
-      money_summary: {},
-      money_query: { view: "outlook" },
-      dates_query: { from: "2026-11-01", to: "2026-11-30" },
-      deal_stages: {},
+      space_map: {},
+      space_guide: {},
+      space_find: { kind: "venues" },
       pulse_read: {},
-      pipeline_read: { view: "totals" },
       people_read: {},
       avalon_computer: {},
       avalon_why_read: {},
@@ -339,98 +350,6 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-const bankRecords = Effect.fn("test.bankRecords")(function* () {
-  const turn = yield* startOwner();
-  const { orgId, owner } = turn;
-  const services = Option.getOrThrow((yield* Avalon.AvalonServer).services);
-  const records = Context.get(services, AvalonRecords);
-  const list = yield* ensureBankList(orgId, Date.parse(at));
-  const details = { list: list.id, owner, amount: { minor: 1000, currency: "USD" } };
-  const manual = yield* records.create(
-    orgId,
-    { actor: owner, via: "owner" },
-    {
-      ...details,
-      originKey: "manual:tidewater",
-      title: "Entered by Rhea",
-    },
-  );
-  const imported = yield* records.create(
-    orgId,
-    { actor: owner, via: "owner" },
-    {
-      ...details,
-      originKey: "bank:tidewater",
-      title: "Tidewater Freight",
-      fields: { reference: "Tidewater transfer" },
-    },
-  );
-  const alert = yield* records.create(
-    orgId,
-    { actor: { _tag: "system" }, via: "import" },
-    {
-      ...details,
-      originKey: "alert:harbor:4821:credit:4931891",
-      title: "Harbor Bank deposit",
-      fields: { reference: "4931891" },
-    },
-  );
-  return { ...turn, list: list.id, manual: manual.row, imported: imported.row, alert: alert.row };
-});
-
-it.effect("record_get on a bank transaction marks the turn outside-read", () =>
-  Effect.gen(function* () {
-    const { orgId, manual, imported, wake } = yield* bankRecords();
-    const wakeupId = yield* wake("Read the transactions.");
-    const typed = yield* call("record_get", { key: manual.key });
-    assert.isTrue(typed.ok, typed.text);
-    assert.include(typed.text, manual.title);
-    assert.isUndefined(yield* outsideStamp({ orgId, wakeupId }));
-
-    const result = yield* call("record_get", { key: imported.key });
-    assert.isTrue(result.ok, result.text);
-    assert.include(result.text, imported.title);
-    assert.strictEqual(
-      stampKey((yield* outsideStamp({ orgId, wakeupId })) ?? ""),
-      "bank-transaction",
-    );
-
-    const blockedWake = yield* wake("Read the Tidewater transfer again.");
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`CREATE TRIGGER refuse_outside_mark BEFORE INSERT ON avalon_wakeup_outside_reads
-      BEGIN SELECT RAISE(ABORT, 'Outside mark unavailable'); END`;
-    const blocked = yield* Effect.exit(call("record_get", { key: imported.key }));
-    if (Exit.isSuccess(blocked)) {
-      assert.isFalse(blocked.value.ok);
-      assert.notInclude(blocked.value.text, imported.title);
-    }
-    assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: blockedWake }));
-  }).pipe(Effect.scoped, Effect.provide(layer)),
-);
-
-it.effect("records_query marks the turn outside-read only when it shows a bank transaction", () =>
-  Effect.gen(function* () {
-    const { orgId, list, manual, alert, wake } = yield* bankRecords();
-    const wakeupId = yield* wake("Find the transactions.");
-    const summary = yield* call("records_query", { list, keys: [alert.key], summary: true });
-    assert.isTrue(summary.ok, summary.text);
-    assert.include(summary.text, alert.key);
-    assert.notInclude(summary.text, alert.title);
-    const typed = yield* call("records_query", { list, keys: [manual.key] });
-    assert.isTrue(typed.ok, typed.text);
-    assert.include(typed.text, manual.title);
-    assert.isUndefined(yield* outsideStamp({ orgId, wakeupId }));
-
-    const result = yield* call("records_query", { list, keys: [manual.key, alert.key] });
-    assert.isTrue(result.ok, result.text);
-    assert.include(result.text, alert.title);
-    assert.strictEqual(
-      stampKey((yield* outsideStamp({ orgId, wakeupId })) ?? ""),
-      "bank-transaction",
-    );
-  }).pipe(Effect.scoped, Effect.provide(layer)),
-);
-
 it.effect("docs_search showing a mailed file marks the turn outside-read", () =>
   Effect.gen(function* () {
     const { orgId, owner, wake } = yield* startOwner();
@@ -487,109 +406,6 @@ it.effect("docs_search showing a mailed file marks the turn outside-read", () =>
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-it.effect("dates_query showing a bank transaction marks the turn outside-read", () =>
-  Effect.gen(function* () {
-    const { orgId, owner, list, wake } = yield* bankRecords();
-    const records = Context.get(
-      Option.getOrThrow((yield* Avalon.AvalonServer).services),
-      AvalonRecords,
-    );
-    const dated = (originKey: string, title: string, dateAt: string) =>
-      records.create(
-        orgId,
-        { actor: owner, via: "owner" },
-        {
-          list,
-          owner,
-          originKey,
-          title,
-          amount: { minor: 1000, currency: "USD" },
-          dateAt: Date.parse(dateAt),
-          dateAllDay: true,
-        },
-      );
-    yield* dated("manual:harbor", "Entered by Meera", "2026-10-05T12:00:00.000Z");
-    yield* dated("bank:arjun", "Arjun Tidewater refund", "2026-10-20T12:00:00.000Z");
-    const wakeupId = yield* wake("What is dated this month?");
-    const typed = yield* call("dates_query", { from: "2026-10-01", to: "2026-10-10" });
-    assert.isTrue(typed.ok, typed.text);
-    assert.include(typed.text, "Entered by Meera");
-    assert.isUndefined(yield* outsideStamp({ orgId, wakeupId }));
-
-    const result = yield* call("dates_query", { from: "2026-10-01", to: "2026-10-31" });
-    assert.isTrue(result.ok, result.text);
-    assert.include(result.text, "Arjun Tidewater refund");
-    assert.strictEqual(
-      stampKey((yield* outsideStamp({ orgId, wakeupId })) ?? ""),
-      "bank-transaction",
-    );
-  }).pipe(Effect.scoped, Effect.provide(layer)),
-);
-
-it.effect("an expense a statement's Confirm made marks the turn outside-read where it shows", () =>
-  Effect.gen(function* () {
-    const { orgId, owner, wake } = yield* startOwner();
-    const records = Context.get(
-      Option.getOrThrow((yield* Avalon.AvalonServer).services),
-      AvalonRecords,
-    );
-    yield* defineList(
-      orgId,
-      {
-        _tag: "new",
-        id: "expenses",
-        ...PRESETS.expenses,
-        definition: presetDefinition("expenses", "USD"),
-      },
-      Date.parse(at),
-    );
-    const expense = (originKey: string, title: string, notes: string) =>
-      records.create(
-        orgId,
-        { actor: owner, via: "owner" },
-        {
-          list: "expenses",
-          owner,
-          originKey,
-          title,
-          notes,
-          state: "done",
-          amount: { minor: 1000, currency: "USD" },
-          dateAt: Date.parse("2026-10-05T12:00:00.000Z"),
-          dateAllDay: true,
-        },
-      );
-    const typed = (yield* expense("manual:stationery", "Harbor stationery", "Typed by Rhea")).row;
-    const confirmed = (yield* expense(
-      "statement:harbor-oct:g0:3:expense",
-      "Tidewater Freight haulage",
-      "From Harbor Bank 4821: Tidewater Freight haulage",
-    )).row;
-    const checks = [
-      ["record_get", { key: confirmed.key }],
-      ["records_query", { list: "expenses", keys: [confirmed.key] }],
-      ["dates_query", { from: "2026-10-01", to: "2026-10-31", open: false }],
-      ["docs_search", { text: "Tidewater haulage", kinds: ["expenses"], closed: true }],
-    ] as const;
-    for (const [tool, args] of checks) {
-      const wakeupId = yield* wake(`Read the expenses with ${tool}.`);
-      const own = yield* call("record_get", {
-        key: typed.key,
-      });
-      assert.isTrue(own.ok, own.text);
-      assert.isUndefined(yield* outsideStamp({ orgId, wakeupId }), tool);
-      const result = yield* call(tool, args);
-      assert.isTrue(result.ok, result.text);
-      assert.include(result.text, "Tidewater Freight haulage", tool);
-      assert.strictEqual(
-        stampKey((yield* outsideStamp({ orgId, wakeupId })) ?? ""),
-        "bank-transaction",
-        tool,
-      );
-    }
-  }).pipe(Effect.scoped, Effect.provide(layer)),
-);
-
 it.effect("counts a refused read tool, though the refusal ran on a reader", () =>
   Effect.gen(function* () {
     yield* startOwner();
@@ -632,31 +448,22 @@ it.effect("flushes a held refusal after a required read mark dies", () =>
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-it.effect("reads entries and docs an outside-read turn wrote, and records the labelled read", () =>
+it.effect("reads docs an outside-read turn wrote, and records the labelled read", () =>
   Effect.gen(function* () {
     const { orgId, wake } = yield* startOwner();
     const sql = yield* SqlClient.SqlClient;
     const writingWake = yield* wake("Note what the Tidewater page says.");
     yield* markOutside({ orgId, wakeupId: writingWake }, "web:tidewater.example");
-    const created = yield* call("record_create", {
-      records: [{ title: "Invented: Tidewater rate card" }],
-    });
-    assert.isTrue(created.ok, created.text);
-    const record = (JSON.parse(created.text) as { records: Array<{ key: string }> }).records[0]!;
     const doc = yield* call("doc_create", {
       title: "Invented: Tidewater rate notes",
       body: "## Rates\nHaulage by the pallet.",
     });
     assert.isTrue(doc.ok, doc.text);
     const docKey = (JSON.parse(doc.text) as { key: string }).key;
-    const [recordRow] = yield* sql<{ id: string }>`SELECT record_id AS id FROM avalon_records
-      WHERE org_id = ${orgId} AND key = ${record.key}`;
-    const [docRow] = yield* sql<{ id: string }>`SELECT record_id AS id FROM avalon_records
+    const [docRow] = yield* sql<{ id: string }>`SELECT record_id AS id FROM avalon_docs
       WHERE org_id = ${orgId} AND key = ${docKey}`;
 
     const checks = [
-      ["records_query", { keys: [record.key] }, "record", recordRow!.id],
-      ["record_get", { key: record.key }, "record", recordRow!.id],
       ["docs_search", { text: "Tidewater rate notes" }, "doc", docRow!.id],
       ["doc_read", { key: docKey }, "doc", docRow!.id],
     ] as const;
@@ -705,70 +512,5 @@ it.effect(
       FROM avalon_gate_hits WHERE org_id = ${orgId} ORDER BY rowid`,
         [{ rule: "tool.shared", attempted: "unknown_tool", wakeupId }],
       );
-    }).pipe(Effect.scoped, Effect.provide(layer)),
-);
-
-it.effect(
-  "money_summary encodes cleanly over MCP when multi-currency about leaves sibling buckets undefined",
-  () =>
-    Effect.gen(function* () {
-      const { orgId, owner, wake } = yield* startOwner();
-      const records = Context.get(
-        Option.getOrThrow((yield* Avalon.AvalonServer).services),
-        AvalonRecords,
-      );
-      yield* setProfile(
-        orgId,
-        { _tag: "person", personId: owner.personId },
-        {
-          homeCurrency: "CAD",
-          rates: [{ currency: "AUD", rate: "0.9", asOf: "2026-11-01" }],
-        },
-        undefined,
-      );
-      yield* defineList(
-        orgId,
-        {
-          _tag: "new",
-          id: "invoices",
-          ...PRESETS.invoices,
-          definition: presetDefinition("invoices", "CAD"),
-        },
-        Date.parse(at),
-      );
-      yield* records.create(
-        orgId,
-        { actor: owner, via: "owner" },
-        {
-          list: "invoices",
-          owner,
-          originKey: "manual:harbour-survey-cad",
-          title: "Invented: harbour survey home",
-          state: "waiting",
-          amount: { minor: 200_00, currency: "CAD" },
-        },
-      );
-      yield* records.create(
-        orgId,
-        { actor: owner, via: "owner" },
-        {
-          list: "invoices",
-          owner,
-          originKey: "manual:harbour-survey",
-          title: "Invented: harbour survey",
-          state: "waiting",
-          amount: { minor: 100_00, currency: "AUD" },
-        },
-      );
-      yield* wake("How is money looking?");
-      const result = yield* call("money_summary", {});
-      assert.isTrue(result.ok, result.text);
-      const body = JSON.parse(result.text) as {
-        summary?: { about?: Record<string, unknown> };
-      };
-      assert.isDefined(body.summary?.about?.owedToUs, result.text);
-      assert.isFalse(Object.hasOwn(body.summary?.about ?? {}, "overdue"));
-      assert.isFalse(Object.hasOwn(body.summary?.about ?? {}, "received"));
-      assert.isFalse(Object.hasOwn(body.summary?.about ?? {}, "spent"));
     }).pipe(Effect.scoped, Effect.provide(layer)),
 );

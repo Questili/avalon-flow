@@ -438,6 +438,7 @@ export const makeAvalonChatHandlers = Effect.fn("makeAvalonChatHandlers")(functi
     "avalon.chat.pins": (input) => pins((service, people) => service.list(people, input)),
     "avalon.chat.pin": (input) => pins((service, people) => service.pin(people, input)),
     "avalon.chat.unpin": (input) => pins((service, people) => service.unpin(people, input)),
+    "avalon.chat.pinnedIn": (input) => pins((service, people) => service.pinnedIn(people, input)),
     "avalon.chat.members": (input) => group((groups, people) => groups.members(people, input)),
     "avalon.chat.working": (input) => group((groups, people) => groups.working(people, input)),
     "avalon.chat.stopAll": (input) =>
@@ -742,7 +743,6 @@ export const makeAvalonChatHandlers = Effect.fn("makeAvalonChatHandlers")(functi
         Effect.catchDefect(defect),
       ),
     "avalon.lead.instructions.set": saveInstructions,
-    "avalon.lead.instructions.appendLine": saveInstructions,
     "avalon.lead.pause": (input) => setLeadPaused(input, true),
     "avalon.lead.resume": (input) => setLeadPaused(input, false),
     "avalon.agents.defaults": (input) =>
@@ -773,57 +773,6 @@ export const makeAvalonChatHandlers = Effect.fn("makeAvalonChatHandlers")(functi
               input.orgId,
               input.model,
             ).pipe(withHostModels, Effect.provideContext(avalon.value.services.value));
-          }),
-        ),
-        Effect.mapError(toLeadError),
-        Effect.tapError(logInfra),
-        Effect.mapError(mapError),
-        Effect.catchDefect(defect),
-      ),
-    "avalon.lead.access.list": (input) =>
-      services.pipe(
-        Effect.flatMap(() =>
-          Effect.gen(function* () {
-            if (Option.isNone(avalon) || Option.isNone(avalon.value.services))
-              return yield* unavailable;
-            return yield* LeadProvision.access({
-              ...input,
-              editor: { _tag: "session", session },
-            }).pipe(Effect.provideContext(avalon.value.services.value));
-          }),
-        ),
-        Effect.mapError(toLeadError),
-        Effect.tapError(logInfra),
-        Effect.mapError(mapError),
-        Effect.catchDefect(defect),
-      ),
-    "avalon.lead.access.grant": (input) =>
-      services.pipe(
-        Effect.flatMap(() =>
-          Effect.gen(function* () {
-            if (Option.isNone(avalon) || Option.isNone(avalon.value.services))
-              return yield* unavailable;
-            return yield* LeadProvision.allow({
-              ...input,
-              editor: { _tag: "session", session },
-            }).pipe(Effect.provideContext(avalon.value.services.value));
-          }),
-        ),
-        Effect.mapError(toLeadError),
-        Effect.tapError(logInfra),
-        Effect.mapError(mapError),
-        Effect.catchDefect(defect),
-      ),
-    "avalon.lead.access.revoke": (input) =>
-      services.pipe(
-        Effect.flatMap(() =>
-          Effect.gen(function* () {
-            if (Option.isNone(avalon) || Option.isNone(avalon.value.services))
-              return yield* unavailable;
-            return yield* LeadProvision.disallow({
-              ...input,
-              editor: { _tag: "session", session },
-            }).pipe(Effect.provideContext(avalon.value.services.value));
           }),
         ),
         Effect.mapError(toLeadError),

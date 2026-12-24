@@ -60,18 +60,11 @@ export const typedBy = (
   sql`(${sql.literal(typedSql(m))}
     AND ${sql.literal(`${m}.author_person_id`)} = ${person} AND ${sql.literal(`${m}.chat_id`)} = ${chat})`;
 
-/**
- * SQL over a trusted alias, for `sql.literal`: wake event `e` carries what a key did, its message
- * or a task change or comment written through it (`coding_agent_key`).
- */
+/** SQL over a trusted alias, for `sql.literal`: wake event `e` carries a message a key sent. */
 export const keyEventSql = (e: string) =>
-  `(EXISTS (SELECT 1 FROM avalon_messages km WHERE km.org_id = ${e}.org_id
-      AND km.message_id = json_extract(${e}.json, '$.messageId')
-      AND ${keySentSql("km.client_message_id")})
-    OR (${e}.tag = 'record.changed'
-      AND EXISTS (SELECT 1 FROM avalon_record_changes kc WHERE kc.org_id = ${e}.org_id
-        AND kc.record_id = json_extract(${e}.json, '$.recordId')
-        AND kc.seq = json_extract(${e}.json, '$.seq') AND kc.coding_agent_key IS NOT NULL)))`;
+  `EXISTS (SELECT 1 FROM avalon_messages km WHERE km.org_id = ${e}.org_id
+    AND km.message_id = json_extract(${e}.json, '$.messageId')
+    AND ${keySentSql("km.client_message_id")})`;
 
 export const KEY_MESSAGE_SOURCE_PREFIX = "key-message:";
 export const keyMessageSourceKey = (messageId: AvalonMessageId) =>

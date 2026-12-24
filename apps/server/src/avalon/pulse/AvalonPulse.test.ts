@@ -1,88 +1,38 @@
-import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  AvalonAgentId,
-  AvalonConnectionId,
-  AvalonEvent,
-  AvalonEventId,
-  AvalonOrgId,
-  AvalonPersonId,
-  AvalonRecordId,
-  AvalonWakeupId,
-  type AvalonPulseFact,
-  STORED_ID,
-} from "@t3tools/contracts";
-import { scopesNamed } from "../access/AvalonScopes.testkit.ts";
-import * as Clock from "effect/Clock";
+import { AvalonAgentId, AvalonOrgId, AvalonPersonId, AvalonWakeupId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
-import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ArrivalStore from "../arrivals/ArrivalStore.ts";
-import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
-import { AvalonChatService } from "../chat/AvalonChatService.ts";
-import * as Chat from "../chat/layer.ts";
-import { AvalonDeferralGithubReader } from "../triggers/deferralGithub.ts";
-import { deliverHeld } from "../triggers/heldDelivery.ts";
-import { reholdAfter } from "../triggers/quietHold.ts";
-import { holderBody } from "./holderNotice.ts";
-import { goalsNow } from "../work/goals.ts";
-import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
+import * as Chat from "../chat/layer.ts";
+import { withFixtureClock } from "../fixtureClock.testkit.ts";
+import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
+import { addJob, editJob, finishJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
 import { wordOf } from "./holds.ts";
-import * as AvalonShell from "../shell/AvalonShell.ts";
-import * as Reach from "../lead/Reach.ts";
-import * as AvalonOpen from "../open/AvalonOpen.ts";
-import * as AvalonRecords from "../work/AvalonRecords.ts";
 import * as AvalonPulse from "./AvalonPulse.ts";
 import { senseAfresh } from "./lastTick.ts";
-import { headStarts } from "./headStart.ts";
-import {
-  DRAFT_CALL_NOTES,
-  DRAFT_CHASE,
-  DRAFT_DEAL,
-  DRAFT_DOCUMENT,
-  DRAFT_MEETING_OUTCOME,
-  DRAFT_MEETING_PREP,
-  docHeadStart,
-  draftWakeGone,
-  DRAFT_FROM_MAILBOX,
-  draftWakeText,
-  PROPOSE_PLAN,
-  PROPOSE_STEP,
-} from "./draftWake.ts";
 import { RoutineHasNowState } from "./nowState.ts";
-import { buildPulseSection } from "./prompt.ts";
 import { screenFacts } from "./people.ts";
-import { factSig, markTold, untold } from "./told.ts";
-import { offTurnTexts } from "./senses/numbers.ts";
-import { wakeHeldUntil } from "./prepareWake.ts";
-import { morningMoneyLines } from "./morningMoney.ts";
-import { AVALON_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
-import { repaidShortLine } from "./senses/bank.ts";
-import { projectLastMoved } from "./senses/projects.ts";
-import { buildWeeklySection, wantsWeekly, WEEK_FIGURES_TITLE, weeklyFigures } from "./weekly.ts";
-import { ensureBankList } from "../work/statements/bankList.ts";
-import { UNREAD_ALERT_MARKER } from "../work/statements/bankAlerts.ts";
-import { formatMoneyPlain } from "../work/money.ts";
-import { presetDefinition } from "../work/registers.ts";
-import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
-import { withFixtureClock } from "../fixtureClock.testkit.ts";
+import { buildPulseSection } from "./prompt.ts";
+import { markTold, untold } from "./told.ts";
 
-// Invented org, people, entries and money only; nothing here reads a real database.
+// Invented org, people and jobs only; nothing here reads a real database.
 const orgId = AvalonOrgId.make("org");
 const owner = AvalonPersonId.make("owner");
 const mate = AvalonPersonId.make("mate");
+const other = AvalonPersonId.make("other");
 const chief = AvalonAgentId.make("cos");
 const finance = AvalonAgentId.make("fin");
+/** Sunday 1 November 2026, 00:00 UTC. */
 const B = Date.UTC(2026, 10, 1);
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -90,71 +40,12 @@ const DAY = 24 * HOUR;
 const stamp = "2026-10-01T00:00:00.000Z";
 
 const sqlite = makeMigratedSqliteLayer();
-const layer = AvalonShell.layer.pipe(
-  Layer.provideMerge(AvalonEventQueue.layer),
+const layer = AvalonEventQueue.layer.pipe(
   Layer.provideMerge(AvalonPersistence.layer),
   Layer.provideMerge(sqlite),
 );
-
-interface Entry {
-  readonly id: string;
-  readonly list?: string;
-  readonly state?: string;
-  readonly side?: string;
-  readonly category?: string;
-  readonly ownerKind?: string;
-  readonly ownerId?: string;
-  readonly dueAt?: number;
-  readonly dateAt?: number;
-  readonly amount?: number;
-  readonly repeat?: string;
-  readonly confirmed?: number;
-  readonly teamShared?: number;
-  readonly createdAt?: number;
-  readonly partyId?: string;
-  readonly title?: string;
-  readonly fields?: string;
-  readonly closedAt?: number;
-  readonly projectId?: string;
-}
-
-const PREFIX: Record<string, string> = {
-  work: "W",
-  docs: "D",
-  clients: "C",
-  invoices: "INV",
-  quotes: "QT",
-  dates: "DT",
-  expenses: "EXP",
-  goals: "G",
-  projects: "P",
-  milestones: "M",
-};
-
-const insert = Effect.fn("test.insert")(function* (entry: Entry) {
-  const sql = yield* SqlClient.SqlClient;
-  const created = entry.createdAt ?? B - 30 * DAY;
-  yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state, owner_kind,
-      owner_id, side, category, party_id, due_at, date_at, amount_minor, currency, repeat_json, confirmed,
-      team_shared, created_by_kind, created_by_id, origin_key, created_at, updated_at, fields_json,
-      closed_at, project_id)
-    VALUES (${orgId}, ${`r-${entry.id}`}, ${entry.list ?? "work"}, ${entry.id},
-      ${entry.title ?? `Invented ${entry.id}`}, ${entry.state ?? "open"}, ${entry.ownerKind ?? "agent"},
-      ${entry.ownerId ?? chief}, ${entry.side ?? "ours"}, ${entry.category ?? null}, ${entry.partyId ?? null},
-      ${entry.dueAt ?? null}, ${entry.dateAt ?? null}, ${entry.amount ?? null},
-      ${entry.amount === undefined ? null : "INR"}, ${entry.repeat ?? null},
-      ${entry.confirmed ?? 1}, ${entry.teamShared ?? 0}, 'person', ${owner}, ${`origin-${entry.id}`},
-      ${created}, ${created}, ${entry.fields ?? "{}"}, ${entry.closedAt ?? null},
-      ${entry.projectId === undefined ? null : `r-${entry.projectId}`})`;
-  yield* scopesNamed(orgId);
-});
-
-const change = Effect.fn("test.change")(function* (id: string, at: number, fields = "[]") {
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`INSERT INTO avalon_record_changes (org_id, record_id, rev, at, actor_kind, actor_id, via,
-      kind, fields_json)
-    VALUES (${orgId}, ${`r-${id}`}, 1, ${at}, 'person', ${owner}, 'owner', 'updated', ${fields})`;
-});
+/** Chat services too, for the pages and notices Avalon Flow posts itself. */
+const chatLayer = Chat.layer.pipe(Layer.provideMerge(sqlite), withFixtureClock(B));
 
 const seed = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -163,9 +54,10 @@ const seed = Effect.gen(function* () {
   yield* sql`INSERT INTO avalon_trigger_settings (org_id, time_zone, morning_brief, evening_summary,
       dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
     VALUES (${orgId}, 'UTC', '08:30', '18:00', '02:00', 0, 1, '09:00', '{}')`;
-  yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
-    VALUES (${owner}, ${orgId}, 'owner', 'Arjun', ${stamp}), (${mate}, ${orgId}, 'mate', 'Meera', ${stamp})`;
-  yield* scopesNamed(orgId);
+  yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, access, created_at)
+    VALUES (${owner}, ${orgId}, 'owner', 'Arjun', 'owner', ${stamp}),
+      (${mate}, ${orgId}, 'mate', 'Meera', 'member', ${stamp}),
+      (${other}, ${orgId}, 'other', 'Other', 'member', ${stamp})`;
   for (const [agent, domain] of [
     [chief, "chief-of-staff"],
     [finance, "finance"],
@@ -178,297 +70,55 @@ const seed = Effect.gen(function* () {
         worker_projects_json, owner_chat_id, domain)
       VALUES (${agent}, ${orgId}, ${agent}, 0, '{}', '[]', ${`chat-${agent}`}, ${domain})`;
   }
-  for (const [id, prefix] of Object.entries(PREFIX))
-    yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-      VALUES (${orgId}, ${id}, ${id}, ${prefix}, 1, 0)`;
-  yield* scopesNamed(orgId);
+  yield* publishJobs(orgId, owner, { [mate]: "hand", [other]: "crew" });
+});
 
-  yield* insert({ id: "W-1", dueAt: B + 10 * DAY });
-  yield* insert({ id: "W-2", dueAt: B + 20 * DAY });
-  yield* insert({ id: "W-3", state: "doing" });
-  yield* change("W-3", B);
-  yield* insert({ id: "W-4", state: "waiting" });
-  yield* change("W-4", B, '[{"field":"state","from":"open","to":"waiting"}]');
-  yield* insert({ id: "W-5", side: "theirs", dueAt: B + 3 * DAY });
-  yield* insert({ id: "W-6", confirmed: 0, createdAt: B });
-  yield* insert({ id: "W-7", state: "doing" });
-  yield* change("W-7", B + 30 * DAY);
-  yield* insert({ id: "W-8", dueAt: B + 2 * DAY, ownerKind: "person", ownerId: mate });
-  yield* insert({ id: "W-9", dueAt: B + 2 * DAY, teamShared: 1 });
+const job = (what: string, holder: AvalonPersonId, due?: string) =>
+  addJob(orgId, owner, { what, holder, ...(due === undefined ? {} : { due }) });
 
-  yield* insert({
-    id: "INV-1",
-    list: "invoices",
-    state: "waiting",
-    amount: 177_000_00,
-    dueAt: B + 2 * DAY,
-  });
-  yield* insert({
-    id: "INV-2",
-    list: "invoices",
-    state: "dropped",
-    amount: 50_000_00,
-    dueAt: B + 2 * DAY,
-  });
-  yield* insert({
-    id: "INV-3",
-    list: "invoices",
-    amount: 40_000_00,
-    repeat: '{"every":"month"}',
-    dateAt: B + 15 * DAY,
-  });
-  yield* insert({ id: "QT-1", list: "quotes", state: "waiting", amount: 600_000_00, createdAt: B });
-  yield* insert({ id: "C-1", list: "clients", title: "Lumen" });
-  yield* insert({ id: "D-1", list: "docs", category: "playbook", partyId: "r-C-1" });
-  yield* sql`INSERT INTO avalon_doc_versions (org_id, record_id, version, body, title, kind, summary,
-      operations_json, actor_kind, actor_id, via, origin_key, created_at)
-    VALUES (${orgId}, 'r-D-1', 1, ${"# Chasing Lumen\n\n```avalon\nchase_invoice_after_days: 7\n```\n"},
-      'Chasing Lumen', 'created', 'Seeded', '[]', 'person', ${owner}, 'owner', 'seed-D-1', 0)`;
-  yield* insert({
-    id: "INV-5",
-    list: "invoices",
-    state: "waiting",
-    amount: 20_000_00,
-    dueAt: B + 2 * DAY,
-    partyId: "r-C-1",
-  });
-  yield* insert({ id: "W-10", dueAt: B + 5 * DAY, partyId: "r-C-1", category: "obligation" });
-  // An agent's suggestions nobody confirmed: no chase, no contact, no goal, no brief figure,
-  // even with a payment an older build let it take.
-  yield* insert({
-    id: "INV-7",
-    list: "invoices",
-    state: "waiting",
-    amount: 177_000_00,
-    dueAt: B + 2 * DAY,
-    dateAt: B - 5 * DAY,
-    partyId: "r-C-1",
-    confirmed: 0,
-    createdAt: B - 5 * DAY,
-  });
-  yield* insert({
-    id: "QT-2",
-    list: "quotes",
-    state: "waiting",
-    amount: 300_000_00,
-    confirmed: 0,
-    createdAt: B,
-  });
-  yield* insert({ id: "DT-1", list: "dates", category: "renewal", dueAt: B + 40 * DAY });
-  yield* insert({
-    id: "EXP-1",
-    list: "expenses",
-    state: "done",
-    category: "software",
-    amount: 850_00,
-    dateAt: B + DAY,
-  });
-  yield* insert({
-    id: "EXP-2",
-    list: "expenses",
-    state: "done",
-    category: "travel",
-    amount: 600_00,
-    dateAt: B + DAY,
-  });
-  yield* sql`INSERT INTO avalon_money_budgets (org_id, budget_id, category, currency, limit_minor,
-      set_by_kind, set_by_id, set_at)
-    VALUES (${orgId}, 'b-software', 'software', 'INR', 1000_00, 'person', ${owner}, 0),
-      (${orgId}, 'b-travel', 'travel', 'INR', 500_00, 'person', ${owner}, 0)`;
-
-  // Goals for November: money in counts only payments not taken back.
-  yield* insert({ id: "INV-6", list: "invoices", state: "done", amount: 1_00_000_00 });
-  yield* sql`INSERT INTO avalon_record_payments (org_id, payment_id, record_id, amount_minor, currency,
-      paid_on, origin_key, created_at, created_by_kind, voided_at)
-    VALUES (${orgId}, 'pay-1', 'r-INV-6', 1_00_000_00, 'INR', '2026-11-02', 'pay-1', 0, 'person', NULL),
-      (${orgId}, 'pay-2', 'r-INV-6', 50_000_00, 'INR', '2026-11-02', 'pay-2', 0, 'person', 1),
-      (${orgId}, 'pay-3', 'r-INV-7', 10_000_00, 'INR', '2026-11-02', 'pay-3', 0, 'person', NULL)`;
-  const goal = (id: string, fields: object) =>
-    insert({
-      id,
-      list: "goals",
-      ownerKind: "person",
-      ownerId: owner,
-      dueAt: B + 30 * DAY - 1,
-      fields: JSON.stringify({ startsOn: "2026-11-01", ...fields }),
-    });
-  yield* goal("G-1", {
-    measure: "revenue_received",
-    target: { minor: 10_00_000_00, currency: "INR" },
-  });
-  yield* goal("G-2", { measure: "clients_won", target: "4" });
-  yield* goal("G-3", { measure: "tasks_done", target: "20" });
-  yield* goal("G-4", { measure: "manual", target: "10", current: "3", unit: "hires" });
-  yield* insert({ id: "C-2", list: "clients", createdAt: B + DAY });
-
-  // The project spine: a retainer renewing on 20 Dec, a project with no plan, a milestone whose
-  // task lands after it, a task whose spec section is gone, and a meeting with Meera.
-  yield* insert({
-    id: "P-1",
-    list: "projects",
-    fields: JSON.stringify({
-      billing: "retainer",
-      renewsOn: "2026-12-20",
-      value: { minor: 40_000_00, currency: "INR" },
-    }),
-  });
-  yield* insert({ id: "P-2", list: "projects", fields: '{"billing":"fixed"}' });
-  yield* insert({
-    id: "P-4",
-    list: "projects",
-    state: "done",
-    partyId: "r-C-2",
-    closedAt: B + 10 * DAY,
-  });
-  yield* insert({ id: "P-3", list: "projects", createdAt: B });
-  yield* insert({ id: "M-1", list: "milestones", projectId: "P-3", dueAt: B + 10 * DAY });
-  yield* insert({
-    id: "W-12",
-    projectId: "P-3",
-    dueAt: B + 12 * DAY,
-    fields: '{"milestone":"M-1"}',
-  });
-  yield* change("W-12", B);
-  yield* insert({ id: "D-2", list: "docs", category: "spec", createdAt: B + 2 * DAY });
-  yield* sql`INSERT INTO avalon_doc_versions (org_id, record_id, version, body, title, kind, summary,
-      operations_json, actor_kind, actor_id, via, origin_key, created_at)
-    VALUES (${orgId}, 'r-D-2', 1, ${"# Spec\n\n## Login\nPhone and OTP.\n"}, 'Spec', 'created',
-      'Seeded', '[]', 'person', ${owner}, 'owner', 'seed-D-2', 0)`;
-  yield* insert({
-    id: "W-13",
-    createdAt: B + 2 * DAY,
-    fields: '{"fromDoc":"D-2","fromSection":"payments","fromHash":"old"}',
-  });
-  yield* insert({
-    id: "W-14",
-    category: "meeting",
-    ownerKind: "person",
-    ownerId: mate,
-    dateAt: B + 5 * DAY,
-    fields: JSON.stringify({ attendees: [`person:${mate}`] }),
-  });
-  yield* insert({ id: "W-11", state: "done", closedAt: B + 2 * DAY });
-
-  yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at,
-      status, event_ids)
+/** A task Finance gave a coding agent, waiting on a decision: what wakes an agent at once. */
+const stuckTask = Effect.fn("test.stuckTask")(function* (id: string) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT OR IGNORE INTO avalon_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
+      started_at, status, event_ids)
     VALUES ('w-old', ${orgId}, ${finance}, 'thread-fin', 'test', 0, 'completed', '[]')`;
-  // A task Finance delegated waits on a decision from B + 1 day; a closed one says nothing.
-  const task = (id: string, status: string, closed: string | null) =>
-    sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind, author_agent_id,
-        author_owner_person_id, author_thread_id, author_member_id, author_role, kind, body,
-        mentions_json, status, created_at)
-      VALUES (${`m-${id}`}, ${orgId}, ${`chat-${finance}`}, ${id === "task-1" ? 1 : 2}, 'agent',
-        ${finance}, ${owner}, 'thread-fin', 'member-fin', 'member', 'text', '', '[]', 'posted',
-        ${stamp})`.pipe(
-      Effect.andThen(
-        sql`INSERT INTO avalon_widgets (widget_id, org_id, chat_id, message_id, widget_class, type,
-            revision, state_json, awaiting_json, closed_at, updated_at)
-          VALUES (${id}, ${orgId}, ${`chat-${finance}`}, ${`m-${id}`}, 'native', 'task', 1,
-            ${JSON.stringify({ threadId: `thread-${id}`, title: "Invented export", status })},
-            '[]', ${closed}, ${DateTime.formatIso(DateTime.makeUnsafe(B + DAY))})`,
-      ),
-    );
-  // The cards alone: their chat member and thread rows add nothing here.
+  // The card alone: its chat member and thread rows add nothing here.
   yield* sql`PRAGMA foreign_keys = OFF`;
-  yield* task("task-1", "needs_decision", null);
-  yield* task("task-2", "blocked", DateTime.formatIso(DateTime.makeUnsafe(B + DAY)));
+  yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind, author_agent_id,
+      author_owner_person_id, author_thread_id, author_member_id, author_role, kind, body,
+      mentions_json, status, created_at)
+    VALUES (${`m-${id}`}, ${orgId}, ${`chat-${finance}`},
+      (SELECT COUNT(*) + 1 FROM avalon_messages WHERE chat_id = ${`chat-${finance}`}), 'agent',
+      ${finance}, ${owner}, 'thread-fin', 'member-fin', 'member', 'text', '', '[]', 'posted',
+      ${stamp})`;
+  yield* sql`INSERT INTO avalon_widgets (widget_id, org_id, chat_id, message_id, widget_class, type,
+      revision, state_json, awaiting_json, closed_at, updated_at)
+    VALUES (${id}, ${orgId}, ${`chat-${finance}`}, ${`m-${id}`}, 'native', 'task', 1,
+      ${JSON.stringify({ threadId: `thread-${id}`, title: "Invented export", status: "needs_decision" })},
+      '[]', NULL, ${DateTime.formatIso(DateTime.makeUnsafe(B))})`;
   yield* sql`PRAGMA foreign_keys = ON`;
 });
+const closeTask = (id: string, closed: boolean) =>
+  SqlClient.SqlClient.pipe(
+    Effect.flatMap(
+      (sql) =>
+        sql`UPDATE avalon_widgets SET closed_at = ${closed ? stamp : null} WHERE widget_id = ${id}`,
+    ),
+  );
 
 const read = (at: number, viewer: AvalonPulse.Viewer = { _tag: "owner" }) =>
   AvalonPulse.read({ orgId, at, viewer, includeHandled: true, limit: 200 });
-
-const keyed = (facts: ReadonlyArray<AvalonPulseFact>, sense: string, subject: string) =>
-  facts.filter((fact) => fact.sense === sense && fact.subject.key === subject);
-
-// One row per sense: the subject it is about and the instant it becomes true.
-const SENSES: ReadonlyArray<readonly [string, string, number, string?, string?]> = [
-  ["task_late", "W-1", B + 10 * DAY],
-  ["task_due_soon", "W-2", B + 20 * DAY - 24 * HOUR],
-  ["task_stalled", "W-3", B + 3 * DAY],
-  ["waiting_long", "W-4", B + 5 * DAY],
-  ["theirs_late", "W-5", B + 3 * DAY],
-  ["to_confirm", "W-6", B + DAY],
-  ["invoice_overdue", "INV-1", B + 12 * DAY],
-  ["quote_unanswered", "QT-1", B + 5 * DAY],
-  ["retainer_due", "INV-3", B + 10 * DAY],
-  ["renewal_due", "DT-1", B + 26 * DAY],
-  // Lumen's own playbook chases at 7 days, not the company's 10.
-  ["invoice_overdue", "INV-5", B + 9 * DAY],
-  // Budgets read this month's spending, so they turn on when the month does.
-  ["budget_near", "b-software", B],
-  ["budget_over", "b-travel", B],
-  ["task_stuck", "thread-task-1", B + DAY],
-  // Lumen was added 30 days ago. Its invoices do not count as personal contact.
-  ["client_cold", "C-1", B],
-  ["client_waiting_on_us", "C-1", B + 5 * DAY + 24 * HOUR],
-  // ₹1L of ₹10L: behind once a straight line would be past ₹1.25L (20 % under it).
-  ["goal_behind", "G-1", B + 3.75 * DAY],
-  // A retainer's renews-on day, 14 days ahead by default (end of 20 Dec).
-  ["renewal_due", "P-1", B + 36 * DAY - 1],
-  ["project_no_plan", "P-2", B - 29 * DAY],
-  // Its task is due after it: at risk 3 days out, late once its day has passed.
-  ["milestone_at_risk", "M-1", B + 7 * DAY],
-  ["milestone_late", "M-1", B + 10 * DAY + 1],
-  ["project_quiet", "P-3", B + 7 * DAY],
-  ["spec_changed", "W-13", B + 2 * DAY],
-  ["meeting_soon", "W-14", B + 4 * DAY],
-  ["meeting_passed", "W-14", B + 5 * DAY + 2 * HOUR],
-  // C-2's finished project does not reset the clock.
-  ["client_cold", "C-2", B + 31 * DAY],
-  [
-    "bill_due",
-    "EXP-90",
-    B + 26 * DAY,
-    "bill_due:EXP-90:soon=2026-11-30",
-    "₹450 to Acme Hosting, due today. It isn't marked paid yet; an owner-level tap on its page in Money marks it paid.",
-  ],
-  ["bill_due", "EXP-90", B + 30 * DAY, "bill_due:EXP-90:due=2026-11-30"],
-  ["bill_paid_seen", "BNK-90", B + 26 * DAY],
-];
-
-const decodeEvent = Schema.decodeUnknownSync(AvalonEvent);
-
-/** Chat services too, for the notices Avalon posts itself. */
-const chatLayer = Chat.layer.pipe(Layer.provideMerge(sqlite), withFixtureClock(B));
-
-/** Meera may message the Chief of staff. */
-const letMate = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`INSERT INTO avalon_lead_access (org_id, agent_id, person_id, granted_by, granted_at)
-    VALUES (${orgId}, ${chief}, ${mate}, ${owner}, 0)`;
+const only = (...people: ReadonlyArray<AvalonPersonId>): AvalonPulse.Viewer => ({
+  _tag: "people",
+  people,
 });
-
-/** Meera reads Docs, so a doc made for her task is one she can open. */
-const matesDocs = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`UPDATE avalon_people SET sees_docs = 1 WHERE person_id = ${mate}`;
-  yield* scopesNamed(orgId);
-});
-
-/** What Avalon posted in someone's direct chat with the Chief of staff, oldest first. */
-const noticesTo = Effect.fn("test.noticesTo")(function* (personId: AvalonPersonId) {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ body: string }>`SELECT m.body FROM avalon_messages m
-    JOIN avalon_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
-    WHERE m.org_id = ${orgId} AND c.direct_key = ${`${personId}:${chief}`}
-      AND m.author_kind = 'system' AND m.status = 'posted'
-    ORDER BY m.seq`;
-  return rows.map((row) => row.body);
-});
-const mateNotices = noticesTo(mate);
-
-/** The wakes holders got, in order, with the facts each carried. */
-const holderWakes = Effect.fn("test.holderWakes")(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ agent: string; json: string }>`SELECT agent_id AS agent, json
-    FROM avalon_events WHERE org_id = ${orgId} AND dedupe_key LIKE 'holders:%'
-    ORDER BY received_at, event_id`;
-  return rows.map((row) => {
-    const event = decodeEvent(JSON.parse(row.json));
-    return { agent: row.agent, keys: event._tag === "pulse" ? event.factKeys : [] };
-  });
-});
+/** The records a viewer still has something to do about. */
+const open = (at: number, viewer: AvalonPulse.Viewer = { _tag: "owner" }) =>
+  AvalonPulse.read({ orgId, at, viewer }).pipe(
+    Effect.map(({ facts }) => facts.map((fact) => fact.subject.key).toSorted()),
+  );
+const factOn = (id: string, at: number, viewer?: AvalonPulse.Viewer) =>
+  read(at, viewer).pipe(Effect.map(({ facts }) => facts.find((fact) => fact.subject.key === id)!));
 
 describe("AvalonPulse", () => {
   it.effect("tells a recent mailbox gap once, only to readers who can see the mailbox", () =>
@@ -536,7 +186,7 @@ describe("AvalonPulse", () => {
         wokeFor: [],
         checkIn: new Set([company.key]),
       });
-      assert.strictEqual(checkIn?.byProject[0]?.facts[0]?.consequence, line);
+      assert.strictEqual(checkIn?.facts[0]?.consequence, line);
       const told = { orgId, personId: owner, at, zone, facts: [company], anyState: true };
       assert.lengthOf(yield* untold(told), 1);
       yield* markTold({ ...told, eventId: "mail-gap-checkin" });
@@ -565,242 +215,34 @@ describe("AvalonPulse", () => {
     Effect.gen(function* () {
       yield* seed;
       const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE avalon_people SET access = 'owner' WHERE org_id = ${orgId} AND person_id = ${owner}`;
-      yield* scopesNamed(orgId);
       const input = { orgId, agentId: chief, now: Date.parse("2026-11-09T15:00:00Z"), wokeFor: [] };
       assert.isUndefined(yield* buildPulseSection({ ...input, checkIn: new Set() }));
       yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, kind, url_host,
           auth, reach, state, account_label, created_at, updated_at, person_id)
         VALUES (${orgId}, 'accounts', 'google', 'Accounts', 'builtin', 'gmail.googleapis.com',
           'oauth', 'closed', 'active', 'accounts@tidewater.example', 0, 0, NULL)`;
-      yield* sql`UPDATE avalon_people SET access = 'member' WHERE org_id = ${orgId} AND person_id = ${owner}`;
-      yield* scopesNamed(orgId);
-      assert.isUndefined(yield* buildPulseSection({ ...input, checkIn: new Set() }));
-      yield* sql`UPDATE avalon_people SET access = 'owner' WHERE org_id = ${orgId} AND person_id = ${owner}`;
-      yield* scopesNamed(orgId);
-      const quiet = yield* buildPulseSection({ ...input, checkIn: new Set() });
-      assert.deepStrictEqual(quiet?.now, {
+      const now = {
         at: "Mon 9 Nov, 15:00",
         lines: ["Accounts (accounts@tidewater.example): signed in"],
-      });
+      };
+      const quiet = yield* buildPulseSection({ ...input, checkIn: new Set() });
+      assert.deepStrictEqual(quiet?.now, now);
+      // The company's connections are the owner's to see.
+      yield* sql`UPDATE avalon_people SET access = 'member' WHERE org_id = ${orgId} AND person_id = ${owner}`;
+      assert.isUndefined(yield* buildPulseSection({ ...input, checkIn: new Set() }));
+      yield* sql`UPDATE avalon_people SET access = 'owner' WHERE org_id = ${orgId} AND person_id = ${owner}`;
 
-      yield* sql`INSERT INTO avalon_record_links (org_id, record_id, kind, target, relation, created_at)
-        VALUES (${orgId}, 'r-W-5', 'pull_request', 'https://github.com/tidewater/app/pull/41', 'relates', 0),
-               (${orgId}, 'r-W-8', 'pull_request', 'https://github.com/tidewater/app/pull/45', 'relates', 0)`;
-      const [shown] = keyed((yield* read(input.now)).facts, "theirs_late", "W-5");
-      assert.isDefined(shown);
+      const shown = yield* factOn(yield* job("Send the deck", mate, "2026-11-08"), input.now);
       const section = buildPulseSection({ ...input, checkIn: new Set([shown.key]) });
-      const afternoon = yield* section.pipe(
-        Effect.provideService(AvalonDeferralGithubReader, {
-          readRepo: (_org, _repo, numbers) =>
-            Effect.sync(() => {
-              assert.deepStrictEqual(numbers, [41]);
-              return new Map([
-                [41, { state: "merged", author: "zoya-dev", assignees: [], linkedPrs: [] }],
-              ]);
-            }),
-        }),
-      );
-      assert.deepStrictEqual(afternoon?.now?.lines, [
-        "Accounts (accounts@tidewater.example): signed in",
-        "tidewater/app#41 by zoya-dev: merged",
-      ]);
-      const morningPulse = yield* section.pipe(Effect.provideService(RoutineHasNowState, true));
-      assert.deepStrictEqual(morningPulse?.byProject, afternoon?.byProject);
-      assert.notProperty(morningPulse, "now");
+      const afternoon = yield* section;
+      assert.deepStrictEqual(afternoon?.now, now);
+      const morning = yield* section.pipe(Effect.provideService(RoutineHasNowState, true));
+      assert.deepStrictEqual(morning?.facts, afternoon?.facts);
+      assert.notProperty(morning, "now");
       const ordinary = yield* buildPulseSection({ ...input, wokeFor: [shown.key] });
       assert.isDefined(ordinary);
       assert.notProperty(ordinary, "now");
     }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("each sense is absent a minute before its line and present at it", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      yield* ensureBankList(orgId, B);
-      yield* insert({
-        id: "EXP-90",
-        list: "expenses",
-        dueAt: B + 30 * DAY - 1,
-        amount: 450_00,
-        fields: '{"vendor":"Acme Hosting"}',
-      });
-      yield* insert({
-        id: "BNK-90",
-        list: "bank_transactions",
-        title: "Acme Hosting",
-        dateAt: B + 26 * DAY,
-        amount: 450_00,
-        fields: '{"direction":"debit"}',
-      });
-      for (const [sense, subject, at, key, onDueDay] of SENSES) {
-        const matching = (facts: ReadonlyArray<AvalonPulseFact>) =>
-          keyed(facts, sense, subject).filter((fact) => key === undefined || key === fact.key);
-        assert.lengthOf(matching((yield* read(at - MINUTE)).facts), 0, `${sense} early`);
-        assert.lengthOf(matching((yield* read(at)).facts), 1, `${sense} at its line`);
-        if (onDueDay !== undefined)
-          assert.strictEqual(matching((yield* read(at + 3 * DAY)).facts)[0]?.consequence, onDueDay);
-      }
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json,
-          received_at, queued_at, budget_deferred)
-        VALUES ('held', ${orgId}, ${chief}, 'github', 'P2', '{}', 0, 0, 1)`;
-      assert.lengthOf(keyed((yield* read(B)).facts, "work_held", chief), 1);
-
-      // A suggested one on the same day is still a day to know, with no fee of its own, and
-      // stands for no renewal that was kept.
-      yield* insert({
-        id: "DT-3",
-        list: "dates",
-        category: "renewal",
-        projectId: "P-1",
-        amount: 9_999_00,
-        confirmed: 0,
-        dueAt: Date.UTC(2026, 11, 20, 23, 59, 59, 999),
-      });
-      const guessed = (yield* read(B + 40 * DAY)).facts.filter(
-        (fact) => fact.sense === "renewal_due" && fact.scope.projectKey === "P-1",
-      );
-      assert.deepStrictEqual(guessed.map((fact) => fact.subject.key).toSorted(), ["DT-3", "P-1"]);
-      assert.notInclude(guessed.find((fact) => fact.subject.key === "DT-3")!.consequence, "9,999");
-      // The same renewal kept in Dates for the project too is one fact, not two.
-      yield* insert({
-        id: "DT-2",
-        list: "dates",
-        category: "renewal",
-        projectId: "P-1",
-        dueAt: Date.UTC(2026, 11, 20, 23, 59, 59, 999),
-      });
-      const renewals = (yield* read(B + 40 * DAY)).facts.filter(
-        (fact) => fact.sense === "renewal_due" && fact.scope.projectKey === "P-1",
-      );
-      assert.deepStrictEqual(renewals.map((fact) => fact.subject.key).toSorted(), ["DT-2", "DT-3"]);
-      // A suggested repeating invoice's next draft names no amount and is not yet kept.
-      yield* insert({
-        id: "INV-17",
-        list: "invoices",
-        amount: 12_345_00,
-        confirmed: 0,
-        repeat: '{"every":"month"}',
-        dateAt: B + 15 * DAY,
-      });
-      const [retainer] = keyed((yield* read(B + 10 * DAY)).facts, "retainer_due", "INV-17");
-      assert.match(retainer!.consequence, /; it is still a draft, suggested and not yet kept\.$/);
-      assert.notInclude(retainer!.consequence, "12,345");
-
-      // V27: our own task under a client is a late task, not something we owe the client.
-      yield* insert({ id: "W-15", dueAt: B, partyId: "r-C-2", category: "task" });
-      assert.lengthOf(keyed((yield* read(B + 60 * DAY)).facts, "client_waiting_on_us", "C-2"), 0);
-      assert.lengthOf(keyed((yield* read(B + 60 * DAY)).facts, "task_late", "W-15"), 1);
-      // A late obligation is, in days rather than hours; contact names what it counts.
-      const [owed] = keyed((yield* read(B + 12 * DAY)).facts, "client_waiting_on_us", "C-1");
-      assert.strictEqual(owed!.consequence, "Something we owe them has been past due for 7 days.");
-      const [cold] = keyed((yield* read(B)).facts, "client_cold", "C-1");
-      assert.strictEqual(cold!.consequence, "No personal contact logged. No open projects.");
-
-      // A void invoice never counts, nor a suggestion; a moved due date is a new episode, so a new key.
-      const later = (yield* read(B + 60 * DAY)).facts;
-      assert.lengthOf(keyed(later, "invoice_overdue", "INV-2"), 0);
-      assert.lengthOf(keyed(later, "invoice_overdue", "INV-7"), 0);
-      assert.lengthOf(keyed(later, "quote_unanswered", "QT-2"), 0);
-      const [before] = keyed((yield* read(B + 11 * DAY)).facts, "task_late", "W-1");
-      yield* sql`UPDATE avalon_records SET due_at = ${B + 10 * DAY + HOUR} WHERE record_id = 'r-W-1'`;
-      const [after] = keyed((yield* read(B + 11 * DAY)).facts, "task_late", "W-1");
-      assert.notStrictEqual(before!.key, after!.key);
-      // Calendar days where the owner is: due late on the 11th, read early on the 12th.
-      assert.strictEqual(before!.consequence, "Was due 2026-11-11, yesterday.");
-      assert.strictEqual(after!.consequence, "Was due 2026-11-11, yesterday.");
-
-      yield* sql`UPDATE avalon_records SET fields_json = '{"number":"AM/26-27/001"}'
-        WHERE record_id = 'r-INV-1'`;
-      yield* scopesNamed(orgId);
-      const overdue = keyed((yield* read(B + 12 * DAY)).facts, "invoice_overdue", "INV-1")[0]!;
-      assert.strictEqual(overdue.consequence, "₹1,77,000 owed, 10 days past due (2026-11-03).");
-      assert.strictEqual(overdue.subject.number, "AM/26-27/001");
-      assert.deepStrictEqual(overdue.actor, { _tag: "agent", agentId: finance });
-      assert.deepStrictEqual(overdue.measure?.from, { _tag: "default" });
-      const lumen = keyed((yield* read(B + 9 * DAY)).facts, "invoice_overdue", "INV-5")[0]!;
-      assert.notProperty(lumen.subject, "number");
-      assert.deepStrictEqual(lumen.measure?.from, {
-        _tag: "playbook",
-        key: "D-1",
-        title: "Invented D-1",
-      });
-      yield* insert({
-        id: "W-16",
-        category: "meeting",
-        partyId: "r-C-1",
-        dateAt: B - 31 * DAY,
-      });
-      yield* sql`UPDATE avalon_records SET party_id = 'r-C-1'
-        WHERE org_id = ${orgId} AND record_id IN ('r-QT-1', 'r-INV-6')`;
-      yield* scopesNamed(orgId);
-      yield* sql`UPDATE avalon_records SET date_at = ${B + 2 * DAY}
-        WHERE org_id = ${orgId} AND record_id = 'r-QT-1'`;
-      const shell = yield* AvalonShell.AvalonShell;
-      let rev = (yield* shell.get(orgId)).rev;
-      for (const sections of [
-        [],
-        [{ id: "invoices", on: false }],
-        [{ id: "money", on: false }],
-      ] as const) {
-        rev = (yield* shell.set(orgId, owner, rev, sections)).rev;
-        const [fact] = keyed((yield* read(B + 60 * DAY)).facts, "client_cold", "C-1");
-        assert.include(fact?.consequence, "Last contact: 2026-10-01, 91 days ago (meeting).");
-      }
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect(
-    "a renewal is mentioned from its heads-up and handed over to draft from its draft day",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        const sql = yield* SqlClient.SqlClient;
-        const stageOf = (subject: string, at: number) =>
-          read(at).pipe(Effect.map((result) => keyed(result.facts, "renewal_due", subject)[0]));
-        // DT-1 is due on the 41st day: mentioned from 14 days before, drafted from 7.
-        assert.isUndefined(yield* stageOf("DT-1", B + 26 * DAY - MINUTE));
-        const ahead = (yield* stageOf("DT-1", B + 33 * DAY - MINUTE))!;
-        assert.strictEqual(ahead.stage, "heads_up");
-        assert.include(ahead.consequence, "drafting starts 2026-12-04, not before");
-        assert.isFalse((yield* headStarts(orgId, [ahead])).byFact.has(ahead.key));
-        const drafting = (yield* stageOf("DT-1", B + 33 * DAY))!;
-        assert.strictEqual(drafting.stage, "draft");
-        assert.notInclude(drafting.consequence, "drafting starts");
-        assert.isTrue((yield* headStarts(orgId, [drafting])).byFact.has(drafting.key));
-        // Nobody is told to act on a heads-up; from the draft day, Finance acts.
-        const told = (fact: AvalonPulseFact, now: number) =>
-          buildPulseSection({
-            orgId,
-            agentId: chief,
-            now,
-            wokeFor: [],
-            checkIn: new Set([fact.key]),
-          }).pipe(Effect.map((section) => section?.byProject.flatMap((group) => group.facts)[0]));
-        assert.notProperty(yield* told(ahead, B + 33 * DAY - MINUTE), "acts");
-        assert.include(yield* told(drafting, B + 33 * DAY), { acts: "fin (fin)" });
-        // Lumen's own playbook drafts 3 days ahead; the company's, 10.
-        yield* insert({
-          id: "DT-3",
-          list: "dates",
-          category: "renewal",
-          dueAt: B + 40 * DAY,
-          partyId: "r-C-1",
-        });
-        yield* sql`UPDATE avalon_doc_versions SET body = ${"# Chasing Lumen\n\n```avalon\nchase_invoice_after_days: 7\nrenewal_draft_days: 3\n```\n"}
-        WHERE record_id = 'r-D-1'`;
-        assert.strictEqual((yield* stageOf("DT-3", B + 37 * DAY - MINUTE))?.stage, "heads_up");
-        assert.strictEqual((yield* stageOf("DT-3", B + 37 * DAY))?.stage, "draft");
-        yield* insert({ id: "D-4", list: "docs", category: "playbook" });
-        yield* sql`INSERT INTO avalon_doc_versions (org_id, record_id, version, body, title, kind, summary,
-          operations_json, actor_kind, actor_id, via, origin_key, created_at)
-        VALUES (${orgId}, 'r-D-4', 1, ${"# Renewals\n\n```avalon\nrenewal_draft_days: 10\n```\n"},
-          'Renewals', 'created', 'Seeded', '[]', 'person', ${owner}, 'owner', 'seed-D-4', 0)`;
-        assert.strictEqual((yield* stageOf("DT-1", B + 30 * DAY - MINUTE))?.stage, "heads_up");
-        assert.strictEqual((yield* stageOf("DT-1", B + 30 * DAY))?.stage, "draft");
-        assert.strictEqual((yield* stageOf("DT-3", B + 37 * DAY - MINUTE))?.stage, "heads_up");
-      }).pipe(Effect.provide(layer)),
   );
 
   it.effect("ticking twice wakes each agent once, and one agent's facts claim as one batch", () =>
@@ -809,20 +251,20 @@ describe("AvalonPulse", () => {
       const sql = yield* SqlClient.SqlClient;
       const queue = yield* AvalonEventQueue.AvalonEventQueue;
       const at = B + DAY + 12 * HOUR;
-      // Due at the same tick: the invoice and the task are both the Finance agent's.
-      yield* sql`UPDATE avalon_records SET due_at = ${at - 10 * DAY} WHERE record_id = 'r-INV-1'`;
+      yield* stuckTask("task-1");
+      yield* stuckTask("task-2");
+      // What waits on a person is told to them. It wakes no agent.
+      yield* job("Send the deck", mate, "2026-11-01");
       const first = yield* AvalonPulse.tick(orgId, at);
-      const second = yield* AvalonPulse.tick(orgId, at + MINUTE);
-      assert.lengthOf(second.woken, 0);
-      assert.includeMembers(
-        first.woken.map((key) => key.split(":")[0]),
-        ["invoice_overdue", "task_stuck", "budget_over"],
+      assert.lengthOf(first.woken, 2);
+      assert.isTrue(first.woken.every((key) => key.startsWith("task_stuck:")));
+      assert.lengthOf((yield* AvalonPulse.tick(orgId, at + MINUTE)).woken, 0);
+      const wakes = sql<{ agent: string }>`SELECT agent_id AS agent FROM avalon_events
+        WHERE org_id = ${orgId} AND tag = 'pulse' ORDER BY event_id`;
+      assert.deepStrictEqual(
+        (yield* wakes).map((event) => event.agent),
+        [finance, finance],
       );
-      const events = yield* sql<{ agent: string; tag: string }>`SELECT agent_id AS agent, tag
-        FROM avalon_events WHERE org_id = ${orgId} AND tag = 'pulse'
-          AND dedupe_key NOT LIKE 'holders:%' ORDER BY event_id`;
-      assert.lengthOf(events, first.woken.length);
-      assert.isTrue(events.every((event) => event.agent === finance));
       const claim = yield* Effect.scoped(
         queue.claim({
           orgId,
@@ -832,2035 +274,33 @@ describe("AvalonPulse", () => {
         }),
       ).pipe(Effect.forkChild);
       yield* TestClock.adjust("30 seconds");
-      assert.lengthOf(yield* Fiber.join(claim), first.woken.length);
+      assert.lengthOf(yield* Fiber.join(claim), 2);
 
-      // A fact that stops being true is cleared.
-      yield* sql`UPDATE avalon_records SET state = 'done' WHERE record_id = 'r-INV-1'`;
-      const later = yield* AvalonPulse.tick(orgId, at + 2 * MINUTE);
-      assert.isAtLeast(later.cleared, 1);
-      // Back under the same key: a new wake, once.
-      yield* sql`UPDATE avalon_records SET state = 'waiting' WHERE record_id = 'r-INV-1'`;
-      const back = yield* AvalonPulse.tick(orgId, at + 3 * MINUTE);
-      const overdue = first.woken.filter((key) => key.startsWith("invoice_overdue:"));
-      assert.deepStrictEqual(back.woken, overdue);
+      // A fact that stops being true is cleared. Back under the same key: a new wake, once.
+      yield* closeTask("task-1", true);
+      assert.strictEqual((yield* AvalonPulse.tick(orgId, at + 2 * MINUTE)).cleared, 1);
+      yield* closeTask("task-1", false);
+      const back = (yield* AvalonPulse.tick(orgId, at + 3 * MINUTE)).woken;
+      assert.lengthOf(back, 1);
       assert.lengthOf((yield* AvalonPulse.tick(orgId, at + 4 * MINUTE)).woken, 0);
-      const wakes = yield* sql`SELECT 1 FROM avalon_events WHERE org_id = ${orgId} AND tag = 'pulse'
-          AND dedupe_key NOT LIKE 'holders:%'`;
-      assert.lengthOf(wakes, first.woken.length + overdue.length);
+      assert.lengthOf(yield* wakes, 3);
+      // A wake that failed is tried again, three times in all.
       for (const [minute, retries] of [
         [3, 1],
         [5, 1],
         [7, 0],
       ] as const) {
         yield* sql`UPDATE avalon_events SET state = 'failed' WHERE org_id = ${orgId}
-          AND dedupe_key = ${`${overdue[0]}:${at + minute * MINUTE}`}`;
-        const result = yield* AvalonPulse.tick(orgId, at + (minute + 2) * MINUTE);
-        assert.lengthOf(
-          result.woken.filter((key) => key === overdue[0]),
-          retries,
-        );
+          AND dedupe_key = ${`${back[0]}:${at + minute * MINUTE}`}`;
+        const again = yield* AvalonPulse.tick(orgId, at + (minute + 2) * MINUTE);
+        assert.lengthOf(again.woken, retries);
       }
     }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect(
-    "an unanswered quote, a renewal from its draft day and a client waiting on us wake once",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        const sql = yield* SqlClient.SqlClient;
-        const PREPARED = ["quote_unanswered", "renewal_due", "client_waiting_on_us"];
-        const wakes = Effect.map(
-          sql<{ agent: string; key: string; at: number | null }>`SELECT agent_id AS agent,
-              json_extract(json, '$.factKeys[0]') AS key, not_before AS at
-            FROM avalon_events WHERE org_id = ${orgId} AND tag = 'pulse'
-              AND dedupe_key NOT LIKE 'holders:%' ORDER BY key`,
-          (rows) => rows.filter((row) => PREPARED.includes(row.key.split(":")[0]!)),
-        );
-        // Quiet hours mute alerts only; both quote and client-waiting wakes queue immediately.
-        yield* sql`UPDATE avalon_people SET quiet_hours_json = '{"from":"22:00","to":"07:00"}'
-          WHERE person_id = ${owner}`;
-        const night = B + 6 * DAY + MINUTE;
-        yield* AvalonPulse.tick(orgId, night);
-        const quote = `quote_unanswered:QT-1:last=${B}`;
-        const [waiting] = (yield* wakes).filter((wake) => wake.key !== quote);
-        assert.deepStrictEqual(yield* wakes, [
-          { agent: chief, key: waiting!.key, at: null },
-          { agent: finance, key: quote, at: null },
-        ]);
-        assert.match(waiting!.key, /^client_waiting_on_us:/);
-        // Once per fact: later passes add nothing, even when it clears and comes back while
-        // its wake still waits for the morning.
-        yield* sql`UPDATE avalon_records SET state = 'done' WHERE record_id = 'r-QT-1'`;
-        yield* AvalonPulse.tick(orgId, night + MINUTE);
-        yield* sql`UPDATE avalon_records SET state = 'waiting' WHERE record_id = 'r-QT-1'`;
-        yield* AvalonPulse.tick(orgId, night + 2 * MINUTE);
-        assert.lengthOf(yield* wakes, 2);
-        yield* AvalonPulse.tick(orgId, night + HOUR);
-        yield* AvalonPulse.tick(orgId, B + 7 * DAY);
-        assert.lengthOf(yield* wakes, 2);
-        // A renewal is only mentioned at its heads-up, and wakes its agent from its draft day
-        // (midnight: after the owner's quiet hours).
-        yield* AvalonPulse.tick(orgId, B + 33 * DAY - MINUTE);
-        assert.lengthOf(yield* wakes, 2);
-        yield* AvalonPulse.tick(orgId, B + 33 * DAY);
-        assert.deepInclude(yield* wakes, {
-          agent: finance,
-          key: `renewal_due:DT-1:due=${B + 40 * DAY}`,
-          at: null,
-        });
-        // As its turn starts it senses again: answered since the last tick, the quote has nothing.
-        const live = (at: number) =>
-          Effect.map(AvalonPulse.standingNow(orgId, [quote, quote], at), (facts) =>
-            facts.map((fact) => fact.key),
-          );
-        assert.deepStrictEqual(yield* live(B + 33 * DAY), [quote]);
-        yield* sql`UPDATE avalon_records SET state = 'done' WHERE record_id = 'r-QT-1'`;
-        assert.deepStrictEqual(yield* live(B + 33 * DAY + MINUTE), []);
-        // A renewal before its draft day is only mentioned: no head start stands for it.
-        const renewal = `renewal_due:DT-1:due=${B + 40 * DAY}`;
-        assert.deepStrictEqual(
-          yield* Effect.map(AvalonPulse.standingNow(orgId, [renewal], B + 33 * DAY - MINUTE), (f) =>
-            f.map((fact) => fact.key),
-          ),
-          [],
-        );
-      }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect.each([true, false])("daily head-start cap enabled = %s", (limited) =>
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      for (let n = 0; n < 25; n++)
-        yield* insert({
-          id: `QT-${100 + n}`,
-          list: "quotes",
-          state: "waiting",
-          amount: 1_000_00,
-          createdAt: B + (n + 1) * MINUTE,
-        });
-      const headStarts = Effect.map(
-        sql<{ key: string }>`SELECT json_extract(json, '$.factKeys[0]') AS key FROM avalon_events
-          WHERE org_id = ${orgId} AND tag = 'pulse' AND agent_id = ${finance}
-            AND json_extract(json, '$.factKeys[0]') LIKE 'quote_unanswered:%'
-          ORDER BY key`,
-        (rows) => rows.map((row) => row.key.split(":")[1]!),
-      );
-      const day = B + 20 * DAY + 9 * HOUR;
-      yield* AvalonPulse.tick(orgId, day);
-      const first = yield* headStarts;
-      // With the seed's QT-1, 26 stand: the 20 oldest start today; the six quoted last wait,
-      // unwoken, through the rest of the day.
-      assert.lengthOf(first, limited ? 20 : 26);
-      assert.include(first, "QT-1");
-      assert.strictEqual(first.includes("QT-119"), !limited);
-      yield* AvalonPulse.tick(orgId, day + HOUR);
-      assert.deepStrictEqual(yield* headStarts, first);
-      const unwoken = yield* sql`SELECT fact_key FROM avalon_pulse_facts WHERE org_id = ${orgId}
-        AND sense = 'quote_unanswered' AND woke_at IS NULL`;
-      assert.lengthOf(unwoken, limited ? 6 : 0);
-      yield* AvalonPulse.tick(orgId, day + DAY);
-      assert.lengthOf(yield* headStarts, 26);
-    }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
-  );
-
-  it.effect(
-    "a late task wakes its agent once per age band and again when the due day changes",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        const sql = yield* SqlClient.SqlClient;
-        const at = B + 11 * DAY;
-        const lateW1 = (keys: ReadonlyArray<string>) =>
-          keys.filter((key) => key.startsWith("task_late:W-1:"));
-        const first = yield* AvalonPulse.tick(orgId, at);
-        assert.deepStrictEqual(lateW1((yield* holderWakes()).flatMap((wake) => wake.keys)), [
-          `task_late:W-1:due=${B + 10 * DAY}`,
-        ]);
-        assert.isTrue(first.told.some((one) => one.to === `agent:${chief}`));
-        yield* sql`UPDATE avalon_events SET state = 'done' WHERE org_id = ${orgId}
-          AND dedupe_key = ${`holders:${chief}:${at}`}`;
-        for (const [offset, count] of [
-          [HOUR, 0],
-          [DAY, 0],
-          [2 * DAY, 1],
-          [3 * DAY, 0],
-          [6 * DAY, 1],
-        ] as const) {
-          assert.lengthOf(
-            lateW1((yield* AvalonPulse.tick(orgId, at + offset)).told.map((one) => one.key)),
-            count,
-          );
-        }
-        const [thirdDay] = yield* sql<{ eventId: string }>`SELECT event_id AS "eventId"
-          FROM avalon_events WHERE org_id = ${orgId} AND dedupe_key = ${`holders:${chief}:${at + 2 * DAY}`}
-          ORDER BY event_id`;
-        const section = yield* buildPulseSection({
-          orgId,
-          agentId: chief,
-          now: at + 2 * DAY,
-          wokeFor: [`task_late:W-1:due=${B + 10 * DAY}`],
-          pulseEvents: [thirdDay!.eventId],
-        });
-        assert.match(
-          section!.byProject
-            .flatMap((group) => group.facts)
-            .find((row) => row.key.startsWith("task_late:W-1:"))!.consequence,
-          / Still open since 2026-11-11\.$/,
-        );
-        // Its due day moves: told again, once.
-        yield* sql`UPDATE avalon_records SET due_at = ${B + 11 * DAY} WHERE record_id = 'r-W-1'`;
-        const moved = yield* AvalonPulse.tick(orgId, at + 7 * DAY);
-        assert.deepStrictEqual(lateW1(moved.told.map((one) => one.key)), [
-          `task_late:W-1:due=${B + 11 * DAY}`,
-        ]);
-        assert.lengthOf(
-          lateW1((yield* AvalonPulse.tick(orgId, at + 8 * DAY)).told.map((one) => one.key)),
-          0,
-        );
-        // Closed, then open again: told again.
-        yield* sql`UPDATE avalon_records SET state = 'done' WHERE record_id = 'r-W-1'`;
-        yield* AvalonPulse.tick(orgId, at + 8 * DAY + HOUR);
-        yield* sql`UPDATE avalon_records SET state = 'open' WHERE record_id = 'r-W-1'`;
-        const reopened = yield* AvalonPulse.tick(orgId, at + 8 * DAY + 2 * HOUR);
-        assert.lengthOf(lateW1(reopened.told.map((one) => one.key)), 1);
-      }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("two late tasks for one agent make one wake", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const at = B + 11 * DAY;
-      yield* AvalonPulse.tick(orgId, at);
-      const wakes = yield* holderWakes();
-      assert.deepStrictEqual(
-        wakes.map((wake) => wake.agent),
-        [chief],
-      );
-      assert.includeMembers(
-        [...wakes[0]!.keys],
-        [
-          `task_late:W-1:due=${B + 10 * DAY}`,
-          `task_late:W-9:due=${B + 2 * DAY}`,
-          `theirs_late:W-5:due=${B + 3 * DAY}`,
-        ],
-      );
-      // The next pass tells only what became due since (W-12, due today now), never those again.
-      const next = yield* AvalonPulse.tick(orgId, at + 15 * MINUTE);
-      assert.deepStrictEqual(
-        next.told.map((one) => one.key),
-        [`task_due_soon:W-12:due=${B + 12 * DAY}`],
-      );
-      assert.lengthOf(yield* holderWakes(), 2);
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect(
-    "a late task held by a teammate is Avalon's one notice in their chat, and no wake",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        yield* letMate;
-        yield* matesDocs;
-        const sql = yield* SqlClient.SqlClient;
-        const hub = yield* AvalonChatHub;
-        const posted = yield* hub.subscribeAll;
-        const at = B + 3 * DAY + 12 * HOUR;
-        yield* TestClock.setTime(at);
-        const key = `task_late:W-8:due=${B + 2 * DAY}`;
-        // The owner's own late task still goes to the Chief of staff, not to a notice.
-        yield* insert({ id: "W-20", dueAt: B + 2 * DAY, ownerKind: "person", ownerId: owner });
-        const first = yield* AvalonPulse.tick(orgId, at);
-        assert.deepStrictEqual(
-          first.told.filter((one) => one.key === key),
-          [{ agentId: chief, to: mate, key }],
-        );
-        const wakes = (yield* holderWakes()).flatMap((wake) => wake.keys);
-        assert.notInclude(wakes, key);
-        assert.include(wakes, `task_late:W-20:due=${B + 2 * DAY}`);
-        assert.deepStrictEqual(yield* mateNotices, ["W-8 Invented W-8 was due yesterday."]);
-        // Posted to the hub, which is what pushes it.
-        const [event] = yield* Stream.runCollect(
-          posted.pipe(
-            Stream.filter((one) => one.type === "message.posted"),
-            Stream.take(1),
-          ),
-        );
-        assert.strictEqual(
-          event?.type === "message.posted" ? event.message.body : "",
-          "W-8 Invented W-8 was due yesterday.",
-        );
-        assert.deepStrictEqual(yield* noticesTo(owner), []);
-        // Told of it, she also gets its head start: a wake to make its first piece, once that day.
-        assert.deepInclude(first.drafted, { personId: mate, key });
-        // Later passes, in the same minute or the next day, add nothing.
-        for (const later of [at + 1, at + MINUTE, at + DAY]) {
-          yield* TestClock.setTime(later);
-          const again = yield* AvalonPulse.tick(orgId, later);
-          assert.lengthOf(
-            again.told.filter((one) => one.key === key),
-            0,
-          );
-          // Once a day: the next day may bring its next head start.
-          if (later < at + DAY) assert.notDeepInclude(again.drafted, { personId: mate, key });
-        }
-        assert.lengthOf(yield* mateNotices, 1);
-        const told = yield* sql<{
-          person: string;
-        }>`SELECT person_id AS person FROM avalon_pulse_told
-        WHERE org_id = ${orgId} AND fact_key = ${key} ORDER BY told_at`;
-        assert.deepStrictEqual(
-          told.map((row) => row.person),
-          [mate],
-        );
-        // Done, cleared, then reopened with the same due date: still late, so told again, once.
-        yield* sql`UPDATE avalon_records SET state = 'done' WHERE record_id = 'r-W-8'`;
-        yield* AvalonPulse.tick(orgId, at + 2 * DAY);
-        yield* sql`UPDATE avalon_records SET state = 'open' WHERE record_id = 'r-W-8'`;
-        for (const later of [at + 2 * DAY + HOUR, at + 2 * DAY + HOUR, at + 2 * DAY + 2 * HOUR]) {
-          yield* TestClock.setTime(later);
-          yield* AvalonPulse.tick(orgId, later);
-        }
-        assert.deepStrictEqual(yield* mateNotices, [
-          "W-8 Invented W-8 was due yesterday.",
-          "W-8 Invented W-8 was due 3 days ago.",
-        ]);
-      }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect("a teammate's late promise reaches the person it was promised to, at its bands", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      yield* letMate;
-      const sql = yield* SqlClient.SqlClient;
-      const zoya = AvalonPersonId.make("zoya");
-      const dev = AvalonPersonId.make("dev");
-      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, access, created_at)
-        VALUES (${zoya}, ${orgId}, 'zoya', 'Zoya', 'member', ${stamp}),
-          (${dev}, ${orgId}, 'dev', 'Dev', 'member', ${stamp})`;
-      yield* scopesNamed(orgId);
-      yield* sql`INSERT INTO avalon_lead_access (org_id, agent_id, person_id, granted_by, granted_at)
-        VALUES (${orgId}, ${chief}, ${zoya}, ${owner}, 0), (${orgId}, ${chief}, ${dev}, ${owner}, 0)`;
-      yield* sql`UPDATE avalon_records SET state = 'done' WHERE record_id = 'r-W-8'`;
-      const promised = (id: string, to: AvalonPersonId, title = `Invented ${id}`) =>
-        insert({
-          id,
-          title,
-          dueAt: B + 2 * DAY,
-          ownerKind: "person",
-          ownerId: zoya,
-          // Recorded in the team room, so the team sees it.
-          teamShared: 1,
-          fields: JSON.stringify({ promisedTo: `person:${to}` }),
-        });
-      yield* promised("W-42", mate, "Homepage mockups");
-      // Kept Only me by Zoya: Meera may not see it, so she hears nothing of it.
-      yield* promised("W-50", mate);
-      yield* sql`UPDATE avalon_records SET sensitive = 1, marked_by_person_id = ${zoya}
-        WHERE record_id = 'r-W-50'`;
-      yield* scopesNamed(orgId);
-      // The owner hears a teammate's late work in his check-in; Dev has left.
-      yield* promised("W-51", owner);
-      yield* promised("W-52", dev);
-      yield* sql`UPDATE avalon_people SET removed_at = 0 WHERE person_id = ${dev}`;
-      yield* scopesNamed(orgId);
-      const line =
-        "W-42 Homepage mockups, which Zoya promised you by Tue 3 Nov, is late. Avalon Flow has told Zoya.";
-      const late = (days: number) => B + (2 + days) * DAY + 12 * HOUR;
-      for (const at of [late(1), late(2), late(3), late(6), late(7)]) {
-        yield* TestClock.setTime(at);
-        yield* AvalonPulse.tick(orgId, at);
-      }
-      assert.deepStrictEqual(yield* mateNotices, [line, line, line]);
-      assert.deepStrictEqual(yield* noticesTo(owner), []);
-      assert.deepStrictEqual(yield* noticesTo(dev), []);
-      const told = yield* sql<{ key: string; at: number }>`SELECT fact_key AS key, told_at AS at
-        FROM avalon_pulse_told WHERE org_id = ${orgId} AND person_id = ${mate} ORDER BY told_at`;
-      assert.deepStrictEqual(
-        told.map((row) => [row.key, row.at]),
-        [late(1), late(3), late(7)].map((at) => [`task_late:W-42:due=${B + 2 * DAY}`, at]),
-      );
-      // Zoya's own notices are as they were: she alone holds it.
-      assert.include((yield* noticesTo(zoya))[0], "• W-42 Homepage mockups, was due yesterday");
-    }).pipe(Effect.provide(chatLayer)),
-  );
-
-  // The sales seat, Meera with Clients on in Los Angeles and allowed to message it, and her
-  // late follow-up W-30 to Lumen: 4 Nov 20:00 UTC is noon on 4 Nov in Los Angeles.
-  const salesDay = Effect.gen(function* () {
-    yield* seed;
-    yield* letMate;
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id,
-        created_at)
-      VALUES (${growth}, ${orgId}, 'Growth', 'lead', ${owner}, ${stamp})`;
-    yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, last_seq, created_at)
-      VALUES ('chat-growth', ${orgId}, 'team_group', 0, ${stamp})`;
-    yield* sql`INSERT INTO avalon_leads (agent_id, org_id, name, level_since, models_json,
-        worker_projects_json, owner_chat_id, domain)
-      VALUES (${growth}, ${orgId}, 'Growth', 0, '{}', '[]', 'chat-growth', 'growth')`;
-    yield* sql`INSERT INTO avalon_lead_access (org_id, agent_id, person_id, granted_by, granted_at)
-      VALUES (${orgId}, ${growth}, ${mate}, ${owner}, 0)`;
-    yield* sql`UPDATE avalon_people SET sees_clients = 1, time_zone = 'America/Los_Angeles'
-      WHERE person_id = ${mate}`;
-    yield* scopesNamed(orgId);
-    // Her other late task is done: the follow-up is all she has open.
-    yield* sql`UPDATE avalon_records SET state = 'done' WHERE record_id = 'r-W-8'`;
-    // The seed's unplanned P-2 would draft the owner a plan: no part of her day.
-    yield* sql`UPDATE avalon_records SET state = 'done' WHERE record_id = 'r-P-2'`;
-    yield* insert({
-      id: "W-30",
-      dueAt: B + 2 * DAY,
-      ownerKind: "person",
-      ownerId: mate,
-      partyId: "r-C-1",
-    });
-    yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-      VALUES (${orgId}, 'contacts', 'contacts', 'CT', 1, 0)`;
-    yield* scopesNamed(orgId);
-    yield* insert({
-      id: "CT-1",
-      list: "contacts",
-      title: "Ravi Menon",
-      partyId: "r-C-1",
-      fields: '{"email":"ravi@lumen.example"}',
-    });
-  });
-  const growth = AvalonAgentId.make("growth");
-  const NOON_LA = B + 3 * DAY + 20 * HOUR;
-  const draftEvents = Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    const rows = yield* sql<{ json: string }>`SELECT json FROM avalon_events
-      WHERE org_id = ${orgId} AND dedupe_key LIKE 'draft:%' ORDER BY received_at, event_id`;
-    return rows.flatMap((row) => {
-      const event = decodeEvent(JSON.parse(row.json));
-      return event._tag === "pulse" ? [event] : [];
-    });
-  });
-  const slots = Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    return yield* sql<{ person: string; key: string; day: string }>`SELECT person_id AS person,
-        fact_key AS key, sig AS day FROM avalon_pulse_told
-      WHERE person_id LIKE 'draft:%' ORDER BY told_at, fact_key`;
-  });
-
-  it.effect.each([false, true])("daily follow-up draft limit enabled = %s", (limited) =>
-    Effect.gen(function* () {
-      yield* salesDay;
-      yield* TestClock.setTime(NOON_LA);
-      const sql = yield* SqlClient.SqlClient;
-      const fill = () => sql`WITH RECURSIVE count(i) AS (
-        SELECT 1 UNION ALL SELECT i + 1 FROM count WHERE i < 20
-      ) INSERT OR IGNORE INTO avalon_pulse_told (org_id, person_id, fact_key, event_id, sig, told_at)
-        SELECT ${orgId}, ${`draft:${mate}`}, 'task:past-' || i, 'past-' || i, '2026-11-04', ${NOON_LA}
-        FROM count`;
-      yield* fill();
-      const capped = yield* AvalonPulse.tick(orgId, NOON_LA);
-      assert.lengthOf(capped.drafted, limited ? 0 : 1);
-      if (limited) {
-        yield* sql`DELETE FROM avalon_pulse_told WHERE person_id = ${`draft:${mate}`}`;
-        assert.lengthOf((yield* AvalonPulse.tick(orgId, NOON_LA)).drafted, 1);
-        yield* sql`DELETE FROM avalon_pulse_told WHERE person_id = ${`draft:${mate}`}`;
-        yield* fill();
-      }
-      const [draft] = yield* draftEvents;
-      const prepared = yield* draftWakeText(orgId, draft!);
-      assert.strictEqual(prepared !== undefined, !limited);
-      if (!limited) {
-        assert.lengthOf(yield* slots, 21);
-        assert.isUndefined(
-          yield* draftWakeText(orgId, { ...draft!, eventId: AvalonEventId.make("second-draft") }),
-        );
-      }
-    }).pipe(withWorkLimitsForTest(limited), Effect.provide(chatLayer)),
-  );
-
-  it.effect(
-    "a teammate's follow-up wakes the sales agent in her chat, once per task and day in her zone",
-    () =>
-      Effect.gen(function* () {
-        yield* salesDay;
-        const sql = yield* SqlClient.SqlClient;
-        // No chat with the sales agent yet: the usual path opens one.
-        yield* TestClock.setTime(NOON_LA);
-        const first = yield* AvalonPulse.tick(orgId, NOON_LA);
-        assert.deepStrictEqual(first.drafted, [
-          { personId: mate, key: `task_late:W-30:due=${B + 2 * DAY}` },
-        ]);
-        const [chat] = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId" FROM avalon_chats
-          WHERE direct_key = ${`${mate}:${growth}`}`;
-        const [made] = yield* draftEvents;
-        assert.deepStrictEqual(
-          [made?.chatId, made?.origin],
-          [chat?.chatId, { agentId: growth, chatId: chat?.chatId, personId: mate }],
-        );
-        // Later passes that day wake nothing more.
-        yield* TestClock.setTime(NOON_LA + HOUR);
-        assert.lengthOf((yield* AvalonPulse.tick(orgId, NOON_LA + HOUR)).drafted, 0);
-        // The wake's turn takes the task's slot for her day; another wake that day does nothing.
-        const read = yield* draftWakeText(orgId, made!);
-        assert.strictEqual(read?.text, DRAFT_CALL_NOTES("Meera", false));
-        assert.deepStrictEqual(read?.data, {
-          task: "W-30",
-          title: "Invented W-30",
-          late: true,
-          client: "Lumen",
-          writeTo: { name: "Ravi Menon", email: "ravi@lumen.example" },
-          mailbox: "none connected",
-        });
-        assert.deepStrictEqual(yield* slots, [
-          { person: `draft:${mate}`, key: "task:r-W-30", day: "2026-11-04" },
-        ]);
-        const again = { ...made!, eventId: AvalonEventId.make("pulse-again") };
-        assert.isUndefined(yield* draftWakeText(orgId, again));
-        // With her own mailbox and a contact she may see: a draft from it.
-        yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, kind,
-            url_host, auth, reach, state, account_label, created_at, updated_at, person_id)
-          VALUES (${orgId}, 'conn-mate', 'google', 'meera@invented.example', 'builtin',
-            'gmail.googleapis.com', 'oauth', 'closed', 'active', 'meera@invented.example', 0, 0,
-            ${mate})`;
-        assert.strictEqual(
-          (yield* draftWakeText(orgId, made!))?.text,
-          DRAFT_FROM_MAILBOX("Meera", ["meera@invented.example"]),
-        );
-        // With two that can send, it names both and how to pick: not whichever is oldest.
-        yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, kind,
-            url_host, auth, reach, state, account_label, created_at, updated_at, person_id)
-          VALUES (${orgId}, 'conn-mate-2', 'google', 'meera.home@invented.example', 'builtin',
-            'gmail.googleapis.com', 'oauth', 'closed', 'active', 'meera.home@invented.example',
-            1, 1, ${mate})`;
-        const both = yield* draftWakeText(orgId, made!);
-        assert.strictEqual(
-          both?.text,
-          DRAFT_FROM_MAILBOX("Meera", ["meera@invented.example", "meera.home@invented.example"]),
-        );
-        assert.include(both?.text, "the one earlier mail with this contact went through");
-        assert.deepStrictEqual(both !== undefined && "from" in both.data ? both.data.from : null, [
-          "meera@invented.example",
-          "meera.home@invented.example",
-        ]);
-        yield* sql`DELETE FROM avalon_connections WHERE connection_id = 'conn-mate-2'`;
-        // Her next day in Los Angeles: one more.
-        yield* TestClock.setTime(NOON_LA + DAY);
-        assert.lengthOf((yield* AvalonPulse.tick(orgId, NOON_LA + DAY)).drafted, 1);
-      }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect(
-    "a client's late promise to a teammate gets its chase drafted on the days she is told, never within 3 days of a sent mail",
-    () =>
-      Effect.gen(function* () {
-        yield* salesDay;
-        const sql = yield* SqlClient.SqlClient;
-        // Lumen owes Meera W-30; W-32 is owed to her by nobody named.
-        yield* sql`UPDATE avalon_records SET side = 'theirs', title = 'Signed SOW'
-          WHERE record_id = 'r-W-30'`;
-        yield* insert({
-          id: "W-32",
-          side: "theirs",
-          dueAt: B + 2 * DAY,
-          ownerKind: "person",
-          ownerId: mate,
-        });
-        yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, kind,
-            url_host, auth, reach, state, account_label, created_at, updated_at, person_id)
-          VALUES (${orgId}, 'conn-mate', 'google', 'meera@invented.example', 'builtin',
-            'gmail.googleapis.com', 'oauth', 'closed', 'active', 'meera@invented.example', 0, 0,
-            ${mate})`;
-        const key = `theirs_late:W-30:due=${B + 2 * DAY}`;
-        const drafted = Effect.fn("test.drafted")(function* (at: number) {
-          yield* TestClock.setTime(at);
-          return (yield* AvalonPulse.tick(orgId, at)).drafted.map((one) => one.key);
-        });
-        // A day late: told, and the chase drafted from her own mailbox.
-        assert.deepStrictEqual(yield* drafted(NOON_LA), [key]);
-        const [made] = yield* draftEvents;
-        const read = yield* draftWakeText(orgId, made!);
-        assert.strictEqual(read?.text, DRAFT_CHASE("Meera", ["meera@invented.example"]));
-        assert.deepStrictEqual(read?.data, {
-          task: "W-30",
-          title: "Signed SOW",
-          owedBy: "Lumen",
-          wasDue: "2026-11-02",
-          writeTo: { name: "Ravi Menon", email: "ravi@lumen.example" },
-          from: "meera@invented.example",
-        });
-        // Two days late: not told again, so no chase. Three: both.
-        assert.deepStrictEqual(yield* drafted(NOON_LA + DAY), []);
-        assert.deepStrictEqual(yield* drafted(NOON_LA + 2 * DAY), [key]);
-        // A chase sent through her mailbox: none again until 3 days after it, in the same band.
-        yield* sql`INSERT INTO avalon_connection_asks (org_id, ask_id, connection_id, tool_name,
-            pin_digest, payload_json, agent_id, wakeup_id, chat_id, entry_record_id, proposed_at,
-            state, done_at)
-          VALUES (${orgId}, 'ask-sent', 'conn-mate', 'mail_send', 'p', '{}', ${growth}, 'w', 'c',
-            'r-W-30', 0, 'sent', ${NOON_LA + 3 * DAY})`;
-        yield* sql`DELETE FROM avalon_pulse_told WHERE person_id = ${`draft:${mate}`}`;
-        assert.deepStrictEqual(yield* drafted(NOON_LA + 4 * DAY), []);
-        assert.deepStrictEqual(yield* drafted(NOON_LA + 5 * DAY), []);
-        assert.deepStrictEqual(yield* drafted(NOON_LA + 6 * DAY), [key]);
-      }).pipe(Effect.provide(chatLayer)),
-  );
-
-  // E2: a company mailbox's Confirm card is an ask to the owners; the ask ends (expired, moot,
-  // replaced) while its avalon_connection_asks row stays 'open', so a reader reads the ask's state.
-  it.effect("a company mail card whose ask expired no longer stands for the late task", () =>
-    Effect.gen(function* () {
-      yield* salesDay;
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, kind,
-            url_host, auth, reach, state, account_label, created_at, updated_at, person_id)
-          VALUES (${orgId}, 'conn-mate', 'google', 'meera@invented.example', 'builtin',
-            'gmail.googleapis.com', 'oauth', 'closed', 'active', 'meera@invented.example', 0, 0,
-            ${mate})`;
-      yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, kind,
-            url_host, auth, reach, state, account_label, created_at, updated_at)
-          VALUES (${orgId}, 'conn-co', 'google', 'hello@invented.example', 'builtin',
-            'gmail.googleapis.com', 'oauth', 'closed', 'active', 'hello@invented.example', 0, 0)`;
-      const key = `task_late:W-30:due=${B + 2 * DAY}`;
-      const drafted = Effect.fn("test.drafted")(function* (at: number) {
-        yield* TestClock.setTime(at);
-        return (yield* AvalonPulse.tick(orgId, at)).drafted.map((one) => one.key);
-      });
-      // A company mail for W-30 waits on its Confirm card, an ask to the owners: it stands.
-      yield* sql`INSERT INTO avalon_connection_asks (org_id, ask_id, connection_id, tool_name,
-            pin_digest, payload_json, agent_id, wakeup_id, chat_id, entry_record_id, proposed_at,
-            widget_id)
-          VALUES (${orgId}, 'ask-co', 'conn-co', 'mail_send', 'p', '{}', ${growth}, 'w', 'c',
-            'r-W-30', 0, 'card-co')`;
-      yield* sql`INSERT INTO avalon_asks (org_id, ask_id, serial, agent_id, asker_chat_id,
-            person_id, recipient, chat_id, widget_id, request_key, about_json, question, due_at,
-            expires_at, asked_at, agent_name, person_name, chat_name, buttons_json, protected)
-          VALUES (${orgId}, 'ASK-PRB2', 902, ${growth}, 'c', ${owner}, 'owner_level', 'c-owner',
-            'card-co', '["host","card-co"]', '[]', 'Send this mail?', ${NOON_LA + DAY},
-            ${NOON_LA + 8 * DAY}, ${NOON_LA - DAY}, 'Growth', 'the owners', 'Growth',
-            '["Confirm","Cancel"]', 1)`;
-      assert.deepStrictEqual(yield* drafted(NOON_LA), []);
-      // Its ask expired with nothing sent (the row stays 'open', as E2 leaves it): no card is
-      // open on W-30 any more, so the chase is drafted.
-      yield* sql`UPDATE avalon_asks SET ending = 'expired', ended_at = ${NOON_LA}
-          WHERE widget_id = 'card-co'`;
-      yield* sql`DELETE FROM avalon_pulse_told WHERE person_id = ${`draft:${mate}`}`;
-      assert.deepStrictEqual(yield* drafted(NOON_LA + HOUR), [key]);
-    }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect("with the dead card's row gone, the same tick drafts the chase", () =>
-    Effect.gen(function* () {
-      yield* salesDay;
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, kind,
-            url_host, auth, reach, state, account_label, created_at, updated_at, person_id)
-          VALUES (${orgId}, 'conn-mate', 'google', 'meera@invented.example', 'builtin',
-            'gmail.googleapis.com', 'oauth', 'closed', 'active', 'meera@invented.example', 0, 0,
-            ${mate})`;
-      yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, kind,
-            url_host, auth, reach, state, account_label, created_at, updated_at)
-          VALUES (${orgId}, 'conn-co', 'google', 'hello@invented.example', 'builtin',
-            'gmail.googleapis.com', 'oauth', 'closed', 'active', 'hello@invented.example', 0, 0)`;
-      const key = `task_late:W-30:due=${B + 2 * DAY}`;
-      const drafted = Effect.fn("test.drafted")(function* (at: number) {
-        yield* TestClock.setTime(at);
-        return (yield* AvalonPulse.tick(orgId, at)).drafted.map((one) => one.key);
-      });
-      // A company mail for W-30 waits on its Confirm card, an ask to the owners: it stands.
-      yield* sql`INSERT INTO avalon_connection_asks (org_id, ask_id, connection_id, tool_name,
-            pin_digest, payload_json, agent_id, wakeup_id, chat_id, entry_record_id, proposed_at,
-            widget_id)
-          VALUES (${orgId}, 'ask-co', 'conn-co', 'mail_send', 'p', '{}', ${growth}, 'w', 'c',
-            'r-W-30', 0, 'card-co')`;
-      yield* sql`INSERT INTO avalon_asks (org_id, ask_id, serial, agent_id, asker_chat_id,
-            person_id, recipient, chat_id, widget_id, request_key, about_json, question, due_at,
-            expires_at, asked_at, agent_name, person_name, chat_name, buttons_json, protected)
-          VALUES (${orgId}, 'ASK-PRB2', 902, ${growth}, 'c', ${owner}, 'owner_level', 'c-owner',
-            'card-co', '["host","card-co"]', '[]', 'Send this mail?', ${NOON_LA + DAY},
-            ${NOON_LA + 8 * DAY}, ${NOON_LA - DAY}, 'Growth', 'the owners', 'Growth',
-            '["Confirm","Cancel"]', 1)`;
-      assert.deepStrictEqual(yield* drafted(NOON_LA), []);
-      // Its ask expired with nothing sent (the row stays 'open', as E2 leaves it): no card is
-      // open on W-30 any more, so the chase is drafted.
-      yield* sql`UPDATE avalon_asks SET ending = 'expired', ended_at = ${NOON_LA}
-          WHERE widget_id = 'card-co'`;
-      yield* sql`DELETE FROM avalon_connection_asks WHERE ask_id = 'ask-co'`;
-      yield* sql`DELETE FROM avalon_pulse_told WHERE person_id = ${`draft:${mate}`}`;
-      assert.deepStrictEqual(yield* drafted(NOON_LA + HOUR), [key]);
-    }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect("our own late follow-up is not drafted again within 3 days of its mail going", () =>
-    Effect.gen(function* () {
-      yield* salesDay;
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, kind,
-          url_host, auth, reach, state, account_label, created_at, updated_at, person_id)
-        VALUES (${orgId}, 'conn-mate', 'google', 'meera@invented.example', 'builtin',
-          'gmail.googleapis.com', 'oauth', 'closed', 'active', 'meera@invented.example', 0, 0,
-          ${mate})`;
-      const key = `task_late:W-30:due=${B + 2 * DAY}`;
-      const drafted = Effect.fn("test.drafted")(function* (at: number) {
-        yield* TestClock.setTime(at);
-        return (yield* AvalonPulse.tick(orgId, at)).drafted.map((one) => one.key);
-      });
-      assert.deepStrictEqual(yield* drafted(NOON_LA), [key]);
-      // She confirmed its mail an hour later: the card is gone, the mail went.
-      yield* sql`INSERT INTO avalon_connection_asks (org_id, ask_id, connection_id, tool_name,
-          pin_digest, payload_json, agent_id, wakeup_id, chat_id, entry_record_id, proposed_at,
-          state, done_at)
-        VALUES (${orgId}, 'ask-sent', 'conn-mate', 'mail_send', 'p', '{}', ${growth}, 'w', 'c',
-          'r-W-30', 0, 'sent', ${NOON_LA + HOUR})`;
-      assert.deepStrictEqual(yield* drafted(NOON_LA + DAY), []);
-      assert.deepStrictEqual(yield* drafted(NOON_LA + 2 * DAY), []);
-      assert.deepStrictEqual(yield* drafted(NOON_LA + 3 * DAY + HOUR), [key]);
-    }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect(
-    "a deal gone quiet gets a drafted follow-up for whoever looks after it, once a quiet stretch",
-    () =>
-      Effect.gen(function* () {
-        yield* salesDay;
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE avalon_records SET state = 'done' WHERE record_id = 'r-W-30'`;
-        yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-          VALUES (${orgId}, 'deals', 'deals', 'DL', 1, 0)`;
-        yield* scopesNamed(orgId);
-        yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, kind,
-            url_host, auth, reach, state, account_label, created_at, updated_at, person_id)
-          VALUES (${orgId}, 'conn-mate', 'google', 'meera@invented.example', 'builtin',
-            'gmail.googleapis.com', 'oauth', 'closed', 'active', 'meera@invented.example', 0, 0,
-            ${mate})`;
-        // Hers; an agent's on her client; an agent's on a client nobody looks after (the owner's).
-        yield* sql`UPDATE avalon_records SET owner_kind = 'person', owner_id = ${mate}
-          WHERE record_id = 'r-C-1'`;
-        yield* scopesNamed(orgId);
-        // C-2 is in the seed, held by the Chief of staff.
-        yield* insert({
-          id: "DL-1",
-          list: "deals",
-          title: "Lumen pilot",
-          ownerKind: "person",
-          ownerId: mate,
-          partyId: "r-C-1",
-        });
-        yield* insert({ id: "DL-2", list: "deals", title: "Lumen refit", partyId: "r-C-1" });
-        yield* insert({ id: "DL-3", list: "deals", title: "Harbor fitout", partyId: "r-C-2" });
-        const comment = (id: string, seq: number, body: string, at: number) =>
-          sql`INSERT INTO avalon_record_comments (org_id, comment_id, record_id, seq, body,
-              author_kind, author_id, request_hash, created_at)
-            VALUES (${orgId}, ${id}, 'r-DL-1', ${seq}, ${body}, 'person', ${mate}, ${id}, ${at})`;
-        yield* comment("cm-1", 1, "Ravi wanted the pilot scoped to two sites.", B - 20 * DAY);
-        const quietKey = (deal: string, last: number) => `deal_quiet:${deal}:${last}`;
-        const drafted = Effect.fn("test.drafted")(function* (at: number) {
-          yield* TestClock.setTime(at);
-          return (yield* AvalonPulse.tick(orgId, at)).drafted.map((one) => one.key).toSorted();
-        });
-        assert.deepStrictEqual(yield* drafted(NOON_LA), [
-          quietKey("DL-1", B - 20 * DAY),
-          quietKey("DL-2", B - 30 * DAY),
-        ]);
-        const made = (yield* draftEvents).find((one) => one.factKeys[0]!.includes("DL-1"))!;
-        const read = yield* draftWakeText(orgId, made);
-        assert.strictEqual(
-          read?.text,
-          DRAFT_DEAL(
-            "Meera",
-            ["meera@invented.example"],
-            "has had no contact, note or move for 23 days",
-          ),
-        );
-        assert.deepStrictEqual(read?.data, {
-          deal: "DL-1",
-          title: "Lumen pilot",
-          quietDays: 23,
-          client: "Lumen",
-          lastComment: "Ravi wanted the pilot scoped to two sites.",
-          writeTo: { name: "Ravi Menon", email: "ravi@lumen.example" },
-          from: "meera@invented.example",
-        });
-        // A card its wake drew stands for it as the turn starts.
-        yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
-            started_at, status, event_ids)
-          VALUES ('w-deal', ${orgId}, ${growth}, 't-deal', 'test', 0, 'running', '[]')`;
-        yield* sql`UPDATE avalon_events SET wakeup_id = 'w-deal' WHERE event_id = ${made.eventId}`;
-        yield* sql`INSERT INTO avalon_connection_asks (org_id, ask_id, connection_id, tool_name,
-            pin_digest, payload_json, agent_id, wakeup_id, chat_id, proposed_at)
-          VALUES (${orgId}, 'ask-deal', 'conn-mate', 'mail_send', 'p', '{}', ${growth}, 'w-deal',
-            'c', 0)`;
-        assert.isUndefined(yield* draftWakeText(orgId, made));
-        yield* sql`DELETE FROM avalon_connection_asks`;
-        // The same quiet stretch the next days: nothing more.
-        assert.deepStrictEqual(yield* drafted(NOON_LA + DAY), []);
-        assert.deepStrictEqual(yield* drafted(NOON_LA + 2 * DAY), []);
-        // A note on it ends the stretch; once it is quiet again, one more.
-        yield* comment("cm-2", 2, "Ravi is away until the 20th.", NOON_LA + 2 * DAY);
-        assert.deepStrictEqual(yield* drafted(NOON_LA + 3 * DAY), []);
-        assert.deepStrictEqual(yield* drafted(NOON_LA + 30 * DAY), [
-          quietKey("DL-1", NOON_LA + 2 * DAY),
-        ]);
-        // Deals off for the company: no follow-up for a deal.
-        yield* sql`INSERT INTO avalon_company_shell VALUES (${orgId}, '[{"id":"deals","on":false}]',
-            1, ${owner}, 0)`;
-        yield* scopesNamed(orgId);
-        yield* comment("cm-3", 3, "Still away.", NOON_LA + 31 * DAY);
-        assert.deepStrictEqual(yield* drafted(NOON_LA + 60 * DAY), []);
-      }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect("a deal past its expected day gets a follow-up drafted, and again a week on", () =>
-    Effect.gen(function* () {
-      yield* salesDay;
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE avalon_records SET state = 'done' WHERE record_id = 'r-W-30'`;
-      yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-        VALUES (${orgId}, 'deals', 'deals', 'DL', 1, 0)`;
-      yield* scopesNamed(orgId);
-      yield* insert({
-        id: "DL-1",
-        list: "deals",
-        title: "Lumen pilot",
-        ownerKind: "person",
-        ownerId: mate,
-        partyId: "r-C-1",
-        dueAt: B + 2 * DAY,
-        createdAt: B + 2 * DAY,
-      });
-      const key = `deal_date_passed:DL-1:due=${B + 2 * DAY}`;
-      const drafted = Effect.fn("test.drafted")(function* (at: number) {
-        yield* TestClock.setTime(at);
-        return (yield* AvalonPulse.tick(orgId, at)).drafted.map((one) => one.key);
-      });
-      assert.deepStrictEqual(yield* drafted(NOON_LA), [key]);
-      const [made] = yield* draftEvents;
-      const read = yield* draftWakeText(orgId, made!);
-      // No mailbox of hers: call notes, with the day it was expected by.
-      assert.strictEqual(read?.text, DRAFT_CALL_NOTES("Meera", false));
-      assert.deepStrictEqual(read?.data, {
-        deal: "DL-1",
-        title: "Lumen pilot",
-        expectedBy: "2026-11-02",
-        client: "Lumen",
-        writeTo: { name: "Ravi Menon", email: "ravi@lumen.example" },
-        mailbox: "none connected",
-      });
-      for (const day of [1, 2, 6]) assert.deepStrictEqual(yield* drafted(NOON_LA + day * DAY), []);
-      assert.deepStrictEqual(yield* drafted(NOON_LA + 7 * DAY), [key]);
-    }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect(
-    "a deal or prospect with no next step gets one suggested to whoever looks after it, and none for 14 days after Not this",
-    () =>
-      Effect.gen(function* () {
-        yield* salesDay;
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE avalon_records SET state = 'done' WHERE record_id = 'r-W-30'`;
-        yield* sql`UPDATE avalon_people SET access = 'owner' WHERE person_id = ${owner}`;
-        yield* scopesNamed(orgId);
-        yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-          VALUES (${orgId}, 'deals', 'deals', 'DL', 1, 0)`;
-        yield* scopesNamed(orgId);
-        yield* sql`UPDATE avalon_records SET owner_kind = 'person', owner_id = ${mate}
-          WHERE record_id = 'r-C-1'`;
-        yield* scopesNamed(orgId);
-        const fresh = NOON_LA - 2 * DAY;
-        // Hers, moved two days ago; the Chief of staff's on her client, quiet for a month; the Chief
-        // of staff's on a client nobody looks after (the owner's); and her prospect.
-        yield* insert({
-          id: "DL-1",
-          list: "deals",
-          title: "Lumen pilot",
-          ownerKind: "person",
-          ownerId: mate,
-          partyId: "r-C-1",
-          createdAt: fresh,
-          fields: '{"stage":"proposal"}',
-        });
-        yield* insert({ id: "DL-2", list: "deals", title: "Lumen refit", partyId: "r-C-1" });
-        yield* insert({ id: "DL-3", list: "deals", partyId: "r-C-2", createdAt: fresh });
-        yield* insert({
-          id: "C-5",
-          list: "clients",
-          category: "prospect",
-          title: "Tidewater Freight",
-          ownerKind: "person",
-          ownerId: mate,
-          createdAt: fresh,
-        });
-        yield* sql`INSERT INTO avalon_record_comments (org_id, comment_id, record_id, seq, body,
-            author_kind, author_id, request_hash, created_at)
-          VALUES (${orgId}, 'cm-1', 'r-DL-1', 1, 'Demo done; Ravi asked for the pilot proposal.',
-            'person', ${mate}, 'cm-1', ${fresh})`;
-        const step = (key: string, since: number) => `deal_no_next_step:${key}:${since}`;
-        const drafted = Effect.fn("test.drafted")(function* (at: number) {
-          yield* TestClock.setTime(at);
-          return (yield* AvalonPulse.tick(orgId, at)).drafted
-            .filter((one) => one.key.startsWith("deal_"))
-            .toSorted((a, b) => (a.key < b.key ? -1 : 1));
-        });
-        // A quiet deal keeps its drafted mail, which suggests a step itself.
-        assert.deepStrictEqual(yield* drafted(NOON_LA), [
-          { personId: mate, key: step("C-5", fresh) },
-          { personId: mate, key: step("DL-1", fresh) },
-          { personId: owner, key: step("DL-3", fresh) },
-          { personId: mate, key: `deal_quiet:DL-2:${B - 30 * DAY}` },
-        ]);
-        const events = yield* draftEvents;
-        const wakeOf = (key: string) => events.find((one) => one.factKeys[0] === key)!;
-        assert.strictEqual(wakeOf(step("DL-1", fresh)).agentId, growth);
-        const read = yield* draftWakeText(orgId, wakeOf(step("DL-1", fresh)));
-        assert.strictEqual(read?.text, PROPOSE_STEP("Meera", true));
-        assert.deepStrictEqual(read?.data, {
-          deal: "DL-1",
-          title: "Lumen pilot",
-          client: "Lumen",
-          stage: "Proposal",
-          lastContacts: [],
-          lastComment: "Demo done; Ravi asked for the pilot proposal.",
-        });
-        const prospect = yield* draftWakeText(orgId, wakeOf(step("C-5", fresh)));
-        assert.strictEqual(prospect?.text, PROPOSE_STEP("Meera", false));
-        assert.deepStrictEqual(prospect?.data, {
-          prospect: "C-5",
-          title: "Tidewater Freight",
-          lastContacts: [],
-        });
-        // Once a stretch with no step: the next passes and days add nothing.
-        assert.deepStrictEqual(yield* drafted(NOON_LA + HOUR), []);
-        assert.deepStrictEqual(yield* drafted(NOON_LA + DAY), []);
-        // The agent's step is a step; dropping it starts a new stretch at once.
-        yield* insert({
-          id: "W-50",
-          ownerKind: "person",
-          ownerId: mate,
-          partyId: "r-C-1",
-          createdAt: NOON_LA + DAY,
-        });
-        yield* sql`UPDATE avalon_records SET created_by_kind = 'agent' WHERE record_id = 'r-W-50'`;
-        yield* scopesNamed(orgId);
-        yield* sql`INSERT INTO avalon_record_links (org_id, record_id, kind, target, relation,
-            created_at)
-          VALUES (${orgId}, 'r-W-50', 'record', 'r-DL-1', 'relates', ${NOON_LA + DAY})`;
-        yield* drafted(NOON_LA + DAY + HOUR);
-        const standing = sql<{ key: string }>`SELECT fact_key AS key FROM avalon_pulse_facts
-          WHERE org_id = ${orgId} AND sense = 'deal_no_next_step'
-            AND subject_record_id = 'r-DL-1' AND cleared_at IS NULL ORDER BY fact_key`;
-        assert.deepStrictEqual(yield* standing, []);
-        const dropped = NOON_LA + 2 * DAY;
-        yield* sql`UPDATE avalon_records SET state = 'dropped', closed_at = ${dropped},
-            updated_at = ${dropped}
-          WHERE record_id = 'r-W-50'`;
-        assert.deepStrictEqual(yield* drafted(dropped + MINUTE), []);
-        assert.deepStrictEqual(yield* standing, [{ key: step("DL-1", dropped) }]);
-        // Fourteen days it is left alone (a note keeps it from going quiet meanwhile).
-        yield* sql`INSERT INTO avalon_record_comments (org_id, comment_id, record_id, seq, body,
-            author_kind, author_id, request_hash, created_at)
-          VALUES (${orgId}, 'cm-2', 'r-DL-1', 2, 'Ravi is back next week.', 'person', ${mate},
-            'cm-2', ${dropped + 10 * DAY})`;
-        assert.deepStrictEqual(yield* drafted(dropped + 13 * DAY), []);
-        assert.deepStrictEqual(yield* drafted(dropped + 14 * DAY + HOUR), [
-          { personId: mate, key: step("DL-1", dropped) },
-        ]);
-        // The step that wake made, done by her: not made again for a day; then, still with no
-        // next step, it is suggested again.
-        const [wake] = yield* sql<{
-          eventId: string;
-          agentId: string;
-        }>`SELECT event_id AS "eventId",
-            agent_id AS "agentId" FROM avalon_events WHERE org_id = ${orgId} AND tag = 'pulse'
-            AND dedupe_key LIKE 'draft:%' AND json LIKE '%deal_no_next_step:DL-1:%'
-          ORDER BY received_at DESC, event_id DESC LIMIT 1`;
-        const done = dropped + 15 * DAY;
-        const linked = Effect.fn("test.linked")(function* (
-          id: string,
-          origin: string,
-          made: number,
-          closed: number,
-        ) {
-          yield* insert({
-            id,
-            title: "Send Ravi the pilot proposal",
-            ownerKind: "person",
-            ownerId: mate,
-            partyId: "r-C-1",
-            createdAt: made,
-          });
-          yield* sql`UPDATE avalon_records SET created_by_kind = 'agent', origin_key = ${origin}
-            WHERE record_id = ${`r-${id}`}`;
-          yield* scopesNamed(orgId);
-          yield* sql`INSERT INTO avalon_record_links (org_id, record_id, kind, target, relation,
-              created_at)
-            VALUES (${orgId}, ${`r-${id}`}, 'record', 'r-DL-1', 'relates', ${made})`;
-          yield* drafted(made + HOUR);
-          yield* sql`UPDATE avalon_records SET state = 'done', closed_at = ${closed},
-              updated_at = ${closed} WHERE record_id = ${`r-${id}`}`;
-        });
-        yield* linked(
-          "W-51",
-          `lead:${wake!.agentId}:${wake!.eventId}:send-ravi`,
-          dropped + 14 * DAY + 2 * HOUR,
-          done,
-        );
-        assert.deepStrictEqual(yield* drafted(done + MINUTE), []);
-        assert.deepStrictEqual(yield* drafted(done + 12 * HOUR), []);
-        assert.deepStrictEqual(yield* drafted(done + DAY + HOUR), [
-          { personId: mate, key: step("DL-1", done) },
-        ]);
-        // A step no wake made, done, silences nothing: the next step is asked for at once.
-        const other = done + 2 * DAY;
-        yield* linked("W-52", "lead:someone:asked-in-chat:x", done + DAY + 2 * HOUR, other);
-        assert.deepStrictEqual(yield* drafted(other + MINUTE), [
-          { personId: mate, key: step("DL-1", other) },
-        ]);
-        // Deals off for the company: no step for a deal or a prospect.
-        yield* insert({
-          id: "DL-4",
-          list: "deals",
-          ownerKind: "person",
-          ownerId: mate,
-          partyId: "r-C-1",
-          createdAt: dropped + 20 * DAY,
-        });
-        yield* sql`INSERT INTO avalon_company_shell VALUES (${orgId}, '[{"id":"deals","on":false}]',
-            1, ${owner}, 0)`;
-        yield* scopesNamed(orgId);
-        assert.deepStrictEqual(yield* drafted(dropped + 22 * DAY), []);
-      }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect(
-    "a project with no plan gets its owner a suggested breakdown once, and none for 14 days after one is dropped",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE avalon_people SET access = 'owner' WHERE person_id = ${owner}`;
-        yield* scopesNamed(orgId);
-        // P-2 is Finance's, with notes and a linked doc; P-1 is a retainer.
-        yield* sql`UPDATE avalon_records SET owner_id = ${finance},
-            notes = 'Dashboard for the depots: login, live map, weekly export.',
-            fields_json = ${JSON.stringify({ billing: "fixed", members: [`person:${mate}`] })}
-          WHERE record_id = 'r-P-2'`;
-        yield* scopesNamed(orgId);
-        yield* insert({ id: "D-9", list: "docs", title: "Dashboard brief" });
-        yield* sql`INSERT INTO avalon_record_links (org_id, record_id, kind, target, relation,
-            created_at)
-          VALUES (${orgId}, 'r-D-9', 'record', 'r-P-2', 'relates', 0)`;
-        const key = "project_no_plan:P-2";
-        const at = B + 3 * DAY + 12 * HOUR;
-        const drafted = Effect.fn("test.drafted")(function* (when: number) {
-          yield* TestClock.setTime(when);
-          return (yield* AvalonPulse.tick(orgId, when)).drafted.filter((one) =>
-            one.key.startsWith("project_no_plan:"),
-          );
-        });
-        assert.deepStrictEqual(yield* drafted(at), [{ personId: owner, key }]);
-        const [made] = (yield* draftEvents).filter((one) => one.factKeys[0] === key);
-        assert.strictEqual(made?.agentId, finance);
-        const read = yield* draftWakeText(orgId, made!);
-        assert.strictEqual(read?.text, PROPOSE_PLAN("Arjun"));
-        assert.deepStrictEqual(read?.data, {
-          project: "P-2",
-          title: "Invented P-2",
-          notes: "Dashboard for the depots: login, live map, weekly export.",
-          docs: [{ key: "D-9", title: "Dashboard brief" }],
-          members: ["fin", "Meera"],
-        });
-        // Its turn files no doc: it makes tasks.
-        yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
-            started_at, status, event_ids)
-          VALUES ('w-plan', ${orgId}, ${finance}, 't-plan', 'test', 0, 'running', '[]')`;
-        yield* sql`UPDATE avalon_events SET wakeup_id = 'w-plan' WHERE event_id = ${made!.eventId}`;
-        assert.isUndefined(yield* docHeadStart(orgId, finance, "w-plan"));
-        assert.deepStrictEqual(yield* drafted(at + DAY), []);
-        // The agent's tasks are a plan; dropping the last brings the fact back, and 14 days
-        // pass before another breakdown.
-        yield* insert({ id: "W-60", projectId: "P-2", createdAt: at + DAY });
-        yield* sql`UPDATE avalon_records SET created_by_kind = 'agent' WHERE record_id = 'r-W-60'`;
-        yield* scopesNamed(orgId);
-        yield* drafted(at + DAY + HOUR);
-        const dropped = at + 2 * DAY;
-        yield* sql`UPDATE avalon_records SET state = 'dropped', closed_at = ${dropped}
-          WHERE record_id = 'r-W-60'`;
-        assert.deepStrictEqual(yield* drafted(dropped + MINUTE), []);
-        assert.deepStrictEqual(yield* drafted(dropped + 13 * DAY), []);
-        // The agent task's rest expires first; only the legacy decline can extend it.
-        const declined = dropped + DAY;
-        yield* insert({
-          id: "W-61",
-          projectId: "P-2",
-          state: "dropped",
-          confirmed: 0,
-          createdAt: at,
-          closedAt: declined,
-        });
-        assert.deepStrictEqual(yield* drafted(dropped + 14 * DAY + HOUR), []);
-        assert.deepStrictEqual(yield* drafted(declined + 14 * DAY + HOUR), [
-          { personId: owner, key },
-        ]);
-      }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect.each(["member", "co_owner"])(
-    "an owner whose access was never stored gets the project plan and the unlooked-after deal, never a %s",
-    (mateAccess) =>
-      Effect.gen(function* () {
-        yield* seed;
-        const sql = yield* SqlClient.SqlClient;
-        // The owner's row has no stored kind: owning the leads is what makes it the owner's.
-        yield* sql`UPDATE avalon_people SET access = ${mateAccess} WHERE person_id = ${mate}`;
-        yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in,
-              created_at)
-            VALUES (${orgId}, 'deals', 'deals', 'DL', 1, 0)`;
-        yield* scopesNamed(orgId);
-        const fresh = NOON_LA - 2 * DAY;
-        yield* insert({ id: "DL-3", list: "deals", partyId: "r-C-2", createdAt: fresh });
-        // His own late task for a client: a mail wake.
-        yield* insert({
-          id: "W-70",
-          dueAt: B + 2 * DAY,
-          ownerKind: "person",
-          ownerId: owner,
-          partyId: "r-C-1",
-        });
-        yield* TestClock.setTime(NOON_LA);
-        const drafted = (yield* AvalonPulse.tick(orgId, NOON_LA)).drafted
-          .filter(
-            (one) =>
-              one.key.startsWith("deal_no_next_step:") || one.key.startsWith("project_no_plan:"),
-          )
-          .toSorted((a, b) => (a.key < b.key ? -1 : 1));
-        assert.deepStrictEqual(drafted, [
-          { personId: owner, key: `deal_no_next_step:DL-3:${fresh}` },
-          { personId: owner, key: "project_no_plan:P-2" },
-        ]);
-        // A section that can't be read fails the follow-up's start, never reads as off.
-        const made = (yield* draftEvents).find((one) => one.factKeys[0]?.startsWith("deal_"))!;
-        yield* sql`INSERT INTO avalon_company_shell VALUES (${orgId}, 'not json', 1, ${owner}, 0)`;
-        yield* AvalonShell.invalidate(orgId);
-        const read = yield* Effect.exit(draftWakeText(orgId, made));
-        assert.isTrue(read._tag === "Failure");
-        // A doc head start never asks a section: a doc made in a mail wake still files.
-        const mailWakes = (yield* draftEvents).filter((one) =>
-          /^(deal_no_next_step:|task_late:W-70:)/.test(one.factKeys[0] ?? ""),
-        );
-        assert.lengthOf(mailWakes, 2);
-        for (const wake of mailWakes) {
-          const wakeupId = `w-${wake.eventId}`;
-          yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
-              started_at, status, event_ids)
-            VALUES (${wakeupId}, ${orgId}, ${wake.agentId}, ${`t-${wakeupId}`}, 'test', 0,
-              'completed', '[]')`;
-          yield* sql`UPDATE avalon_events SET wakeup_id = ${wakeupId} WHERE event_id = ${wake.eventId}`;
-          assert.isUndefined(yield* docHeadStart(orgId, wake.agentId, wakeupId));
-        }
-      }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect(
-    "a client meeting that passed asks its holder once how it went, while no question or card stands for it",
-    () =>
-      Effect.gen(function* () {
-        yield* salesDay;
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE avalon_records SET state = 'done' WHERE record_id = 'r-W-30'`;
-        yield* sql`UPDATE avalon_people SET access = 'owner' WHERE person_id = ${owner}`;
-        yield* scopesNamed(orgId);
-        const held = NOON_LA - 20 * HOUR;
-        const meeting = (id: string, kind: string, by: string, partyId?: string) =>
-          insert({
-            id,
-            title: "Pilot review with Lumen",
-            category: "meeting",
-            ownerKind: kind,
-            ownerId: by,
-            dateAt: held,
-            ...(partyId === undefined ? {} : { partyId }),
-            fields: JSON.stringify({ attendees: [`person:${mate}`, `person:${owner}`] }),
-          });
-        // Hers with Lumen; his, which she was in; hers with no client; the Chief of staff's.
-        yield* meeting("W-40", "person", mate, "r-C-1");
-        yield* meeting("W-41", "person", owner, "r-C-1");
-        yield* meeting("W-42", "person", mate);
-        yield* meeting("W-43", "agent", chief, "r-C-1");
-        const passed = (id: string) => `meeting_passed:${id}:at=${held}`;
-        const drafted = Effect.fn("test.drafted")(function* (at: number) {
-          yield* TestClock.setTime(at);
-          return (yield* AvalonPulse.tick(orgId, at)).drafted.filter((one) =>
-            one.key.startsWith("meeting_passed:"),
-          );
-        });
-        // Each holder alone, whoever else was in it.
-        assert.sameDeepMembers(yield* drafted(NOON_LA), [
-          { personId: mate, key: passed("W-40") },
-          { personId: owner, key: passed("W-41") },
-        ]);
-        const made = (yield* draftEvents).find((one) => one.factKeys[0] === passed("W-40"))!;
-        assert.strictEqual(made.agentId, growth);
-        const read = yield* draftWakeText(orgId, made);
-        // No mailbox of hers: call notes for the follow-up.
-        assert.strictEqual(
-          read?.text,
-          DRAFT_MEETING_OUTCOME(
-            "Meera",
-            { key: "W-40", title: "Pilot review with Lumen" },
-            undefined,
-          ),
-        );
-        assert.deepStrictEqual(read?.data, {
-          meeting: "W-40",
-          title: "Pilot review with Lumen",
-          at: "Tue 3 Nov, 16:00",
-          attendees: ["Meera", "Arjun"],
-          client: "Lumen",
-          writeTo: { name: "Ravi Menon", email: "ravi@lumen.example" },
-          mailbox: "none connected",
-        });
-        yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, kind,
-            url_host, auth, reach, state, account_label, created_at, updated_at, person_id)
-          VALUES (${orgId}, 'conn-mate', 'google', 'meera@invented.example', 'builtin',
-            'gmail.googleapis.com', 'oauth', 'closed', 'active', 'meera@invented.example', 0, 0,
-            ${mate})`;
-        assert.strictEqual(
-          (yield* draftWakeText(orgId, made))?.text,
-          DRAFT_MEETING_OUTCOME(
-            "Meera",
-            { key: "W-40", title: "Pilot review with Lumen" },
-            { to: "Ravi Menon", from: ["meera@invented.example"] },
-          ),
-        );
-        // An open question about it, or a mail card on it, stands for it as the turn starts.
-        yield* sql`INSERT INTO avalon_questions (question_id, org_id, agent_id, person_id, chat_id,
-            kind, question, safe, about, asked_at, due_at, act_at, state)
-          VALUES ('q-1', ${orgId}, ${growth}, ${mate}, 'c', 'choice', 'How did it go?', 0, 'W-40',
-            0, 0, 0, 'open')`;
-        assert.isUndefined(yield* draftWakeText(orgId, made));
-        yield* sql`UPDATE avalon_questions SET state = 'answered'`;
-        yield* sql`INSERT INTO avalon_connection_asks (org_id, ask_id, connection_id, tool_name,
-            pin_digest, payload_json, agent_id, wakeup_id, chat_id, entry_record_id, proposed_at)
-          VALUES (${orgId}, 'ask-1', 'conn-mate', 'mail_send', 'p', '{}', ${growth}, 'w', 'c',
-            'r-W-40', 0)`;
-        assert.isUndefined(yield* draftWakeText(orgId, made));
-        yield* sql`DELETE FROM avalon_connection_asks`;
-        assert.isDefined(yield* draftWakeText(orgId, made));
-        // Asked once: later passes and days add nothing, nor does its wake a day late.
-        assert.deepStrictEqual(yield* drafted(NOON_LA + HOUR), []);
-        assert.deepStrictEqual(yield* drafted(NOON_LA + DAY), []);
-        assert.isUndefined(yield* draftWakeText(orgId, made));
-        // Its outcome noted: nothing more.
-        yield* sql`UPDATE avalon_records SET state = 'done' WHERE record_id = 'r-W-40'`;
-        assert.deepStrictEqual(yield* drafted(NOON_LA + DAY + HOUR), []);
-      }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect("a wake checks again as it starts: holder, quiet hours, cards, a private client", () =>
-    Effect.gen(function* () {
-      yield* salesDay;
-      const sql = yield* SqlClient.SqlClient;
-      yield* TestClock.setTime(NOON_LA);
-      yield* AvalonPulse.tick(orgId, NOON_LA);
-      const [made] = yield* draftEvents;
-      // Quiet hours mute alerts only; wakeHeldUntil never delays a wake.
-      yield* sql`UPDATE avalon_people SET quiet_hours_json = '{"from":"11:00","to":"13:00"}'
-        WHERE person_id = ${mate}`;
-      assert.isUndefined(yield* wakeHeldUntil(orgId, made!.agentId, [made!], NOON_LA));
-      assert.deepStrictEqual(
-        (yield* slots).map((slot) => slot.key),
-        ["task:r-W-30"],
-      );
-      yield* sql`UPDATE avalon_people SET quiet_hours_json = NULL WHERE person_id = ${mate}`;
-      // Given to someone else meanwhile: nothing for her.
-      // Given to someone else meanwhile, though the team still sees it: nothing for her.
-      yield* sql`UPDATE avalon_records SET owner_id = ${owner}, team_shared = 1
-        WHERE record_id = 'r-W-30'`;
-      yield* scopesNamed(orgId);
-      assert.isUndefined(yield* draftWakeText(orgId, made!));
-      yield* sql`UPDATE avalon_records SET owner_id = ${mate} WHERE record_id = 'r-W-30'`;
-      yield* scopesNamed(orgId);
-      // A card from her own mailbox stands; a former holder's doesn't.
-      yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, kind,
-          url_host, auth, reach, state, created_at, updated_at, person_id)
-        VALUES (${orgId}, 'conn-mate', 'google', 'm', 'builtin', 'g', 'oauth', 'closed', 'active',
-            0, 0, ${mate}),
-          (${orgId}, 'conn-before', 'google', 'b', 'builtin', 'g', 'oauth', 'closed', 'active',
-            0, 0, ${owner})`;
-      const card = (connection: string) =>
-        sql`INSERT INTO avalon_connection_asks (org_id, ask_id, connection_id, tool_name,
-            pin_digest, payload_json, agent_id, wakeup_id, chat_id, entry_record_id, proposed_at)
-          VALUES (${orgId}, ${`ask-${connection}`}, ${connection}, 'mail_send', 'p', '{}',
-            ${growth}, 'w', 'c', 'r-W-30', 0)`;
-      yield* card("conn-before");
-      assert.isDefined(yield* draftWakeText(orgId, made!));
-      yield* sql`DELETE FROM avalon_pulse_told`;
-      yield* card("conn-mate");
-      assert.isUndefined(yield* draftWakeText(orgId, made!));
-      yield* sql`DELETE FROM avalon_connection_asks`;
-      // Lumen marked private: her wake names neither the client nor its contact: call notes.
-      yield* sql`UPDATE avalon_records SET sensitive = 1 WHERE record_id IN ('r-C-1', 'r-CT-1')`;
-      yield* scopesNamed(orgId);
-      const read = yield* draftWakeText(orgId, made!);
-      assert.strictEqual(read?.text, DRAFT_CALL_NOTES("Meera", true));
-      assert.notProperty(read?.data ?? {}, "client");
-      assert.notProperty(read?.data ?? {}, "writeTo");
-    }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect("the company's switches and the sales agent's owner: who a follow-up wakes for", () =>
-    Effect.gen(function* () {
-      yield* salesDay;
-      const sql = yield* SqlClient.SqlClient;
-      // A step of a deal while Deals is off: no wake.
-      yield* sql`INSERT INTO avalon_company_shell VALUES (${orgId}, '[{"id":"deals","on":false}]', 1,
-          ${owner}, 0)`;
-      yield* scopesNamed(orgId);
-      yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-        VALUES (${orgId}, 'deals', 'deals', 'DL', 1, 0)`;
-      yield* scopesNamed(orgId);
-      yield* insert({ id: "DL-1", list: "deals", partyId: "r-C-1" });
-      yield* sql`INSERT INTO avalon_record_links (org_id, record_id, kind, target, relation,
-          created_at)
-        VALUES (${orgId}, 'r-W-30', 'record', 'r-DL-1', 'relates', 0)`;
-      // The owner's own follow-up wakes it too, in his chat with it.
-      yield* sql`UPDATE avalon_people SET access = 'owner' WHERE person_id = ${owner}`;
-      yield* scopesNamed(orgId);
-      yield* insert({
-        id: "W-31",
-        dueAt: B + 2 * DAY,
-        ownerKind: "person",
-        ownerId: owner,
-        partyId: "r-C-1",
-      });
-      yield* TestClock.setTime(NOON_LA);
-      const ticked = yield* AvalonPulse.tick(orgId, NOON_LA);
-      // Only tasks: a deal or project of his could draft him a proposal too.
-      assert.deepStrictEqual(
-        ticked.drafted.filter((one) => one.key.startsWith("task_")).map((one) => one.personId),
-        [owner],
-      );
-    }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect(
-    "who drafts a follow-up: its project's agent lead, else the seat that sells, else the company's",
-    () =>
-      Effect.gen(function* () {
-        yield* salesDay;
-        yield* matesDocs;
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`INSERT INTO avalon_lead_access (org_id, agent_id, person_id, granted_by, granted_at)
-          VALUES (${orgId}, ${finance}, ${mate}, ${owner}, 0)`;
-        // W-32 is in a project Finance leads; W-33 has no client at all.
-        yield* insert({ id: "P-6", list: "projects", ownerKind: "agent", ownerId: finance });
-        yield* insert({
-          id: "W-32",
-          dueAt: B + 2 * DAY,
-          ownerKind: "person",
-          ownerId: mate,
-          partyId: "r-C-1",
-          projectId: "P-6",
-        });
-        yield* insert({ id: "W-33", dueAt: B + 2 * DAY, ownerKind: "person", ownerId: mate });
-        const drafters = Effect.map(draftEvents, (events) =>
-          events.map((event) => [event.factKeys[0]!.split(":")[1], event.agentId]),
-        );
-        yield* TestClock.setTime(NOON_LA);
-        yield* AvalonPulse.tick(orgId, NOON_LA);
-        assert.sameDeepMembers(yield* drafters, [
-          ["W-30", growth],
-          ["W-32", finance],
-          ["W-33", chief],
-        ]);
-        // A company with no seat that sells: its own lead drafts the follow-up to a client.
-        yield* sql`UPDATE avalon_agents SET retired_at = 1 WHERE agent_id = ${growth}`;
-        yield* TestClock.setTime(NOON_LA + DAY);
-        yield* AvalonPulse.tick(orgId, NOON_LA + DAY);
-        assert.deepInclude((yield* drafters).slice(3), ["W-30", chief]);
-      }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect(
-    "a follow-up's drafter is one she may message now and that runs; unreachable work takes no room",
-    () =>
-      Effect.gen(function* () {
-        yield* salesDay;
-        yield* matesDocs;
-        const sql = yield* SqlClient.SqlClient;
-        const lateOf = (id: string) => `task_late:${id}:due=${B + 2 * DAY}`;
-        const agentFor = (id: string) =>
-          Effect.map(draftEvents, (events) =>
-            events.filter((event) => event.factKeys[0] === lateOf(id)).map((e) => e.agentId),
-          );
-        // She has used her chat with Growth, then was restricted from it: Growth gets no wake.
-        yield* TestClock.setTime(NOON_LA);
-        yield* AvalonPulse.tick(orgId, NOON_LA);
-        assert.deepStrictEqual(yield* agentFor("W-30"), [growth]);
-        const [first] = yield* draftEvents;
-        const restricted = yield* Reach.setLimit({
-          orgId,
-          by: owner,
-          a: Reach.person(mate),
-          b: Reach.agent(growth),
-          restricted: true,
-        });
-        assert.strictEqual(restricted._tag, "changed");
-        // Its queued wake brings none of her task's words to Growth.
-        assert.isUndefined(yield* draftWakeText(orgId, first!));
-        yield* TestClock.setTime(NOON_LA + DAY);
-        yield* AvalonPulse.tick(orgId, NOON_LA + DAY);
-        assert.deepStrictEqual(yield* agentFor("W-30"), [growth, chief]);
-        // A paused lead runs nothing: its project's task goes to the company's lead.
-        yield* insert({ id: "P-6", list: "projects", ownerKind: "agent", ownerId: finance });
-        yield* insert({
-          id: "W-33",
-          dueAt: B + 2 * DAY,
-          ownerKind: "person",
-          ownerId: mate,
-          projectId: "P-6",
-        });
-        yield* sql`INSERT INTO avalon_lead_access (org_id, agent_id, person_id, granted_by, granted_at)
-          VALUES (${orgId}, ${finance}, ${mate}, ${owner}, 0)`;
-        yield* sql`UPDATE avalon_agents SET paused_at = 1 WHERE agent_id = ${finance}`;
-        yield* TestClock.setTime(NOON_LA + 2 * DAY);
-        yield* AvalonPulse.tick(orgId, NOON_LA + 2 * DAY);
-        assert.deepStrictEqual(yield* agentFor("W-33"), [chief]);
-        // Twenty tasks nobody she may message can draft leave room for the one Finance can.
-        yield* sql`UPDATE avalon_agents SET paused_at = NULL WHERE agent_id = ${finance}`;
-        yield* sql`UPDATE avalon_records SET state = 'done' WHERE record_id IN ('r-W-30', 'r-W-33')`;
-        yield* insert({ id: "P-7", list: "projects", ownerKind: "agent", ownerId: growth });
-        for (let n = 50; n < 70; n++)
-          yield* insert({
-            id: `W-${n}`,
-            dueAt: B + 2 * DAY,
-            ownerKind: "person",
-            ownerId: mate,
-            projectId: "P-7",
-          });
-        yield* Reach.setLimit({
-          orgId,
-          by: owner,
-          a: Reach.person(mate),
-          b: Reach.agent(chief),
-          restricted: true,
-        });
-        yield* insert({
-          id: "W-70",
-          dueAt: B + 2 * DAY,
-          ownerKind: "person",
-          ownerId: mate,
-          projectId: "P-6",
-        });
-        yield* TestClock.setTime(NOON_LA + 3 * DAY);
-        const later = yield* AvalonPulse.tick(orgId, NOON_LA + 3 * DAY);
-        assert.deepStrictEqual(later.drafted, [{ personId: mate, key: lateOf("W-70") }]);
-        assert.deepStrictEqual(yield* agentFor("W-70"), [finance]);
-      }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect("a follow-up to a client needs her Clients place on, whatever her access reads", () =>
-    Effect.gen(function* () {
-      yield* salesDay;
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE avalon_people SET sees_clients = 0, access = NULL WHERE person_id = ${mate}`;
-      yield* scopesNamed(orgId);
-      yield* TestClock.setTime(NOON_LA);
-      assert.lengthOf((yield* AvalonPulse.tick(orgId, NOON_LA)).drafted, 0);
-    }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect("a route that changes while its wake is held loses no tick and drafts once", () =>
-    Effect.gen(function* () {
-      yield* salesDay;
-      const sql = yield* SqlClient.SqlClient;
-      // W-32's project is Finance's, and Meera is asleep: its wake waits for her morning.
-      yield* insert({ id: "P-6", list: "projects", ownerKind: "agent", ownerId: finance });
-      yield* insert({
-        id: "W-32",
-        dueAt: B + 2 * DAY,
-        ownerKind: "person",
-        ownerId: mate,
-        partyId: "r-C-1",
-        projectId: "P-6",
-      });
-      yield* sql`UPDATE avalon_records SET state = 'done' WHERE record_id = 'r-W-30'`;
-      yield* sql`UPDATE avalon_people SET quiet_hours_json = '{"from":"11:00","to":"13:00"}'
-        WHERE person_id = ${mate}`;
-      const w32 = Effect.map(draftEvents, (events) =>
-        events.filter((event) => event.factKeys[0]!.startsWith("task_late:W-32:")),
-      );
-      yield* TestClock.setTime(NOON_LA);
-      yield* AvalonPulse.tick(orgId, NOON_LA);
-      const [held] = yield* w32;
-      assert.strictEqual(held?.agentId, finance);
-      // The project goes to the Chief of staff before it runs; an unrelated task falls late.
-      yield* sql`UPDATE avalon_records SET owner_id = ${chief} WHERE record_id = 'r-P-6'`;
-      yield* scopesNamed(orgId);
-      yield* insert({ id: "W-41", dueAt: B + 2 * DAY });
-      yield* TestClock.setTime(NOON_LA + MINUTE);
-      yield* AvalonPulse.tick(orgId, NOON_LA + MINUTE);
-      const stored = yield* sql`SELECT 1 FROM avalon_pulse_facts
-        WHERE org_id = ${orgId} AND fact_key LIKE 'task_late:W-41:%'`;
-      assert.lengthOf(stored, 1);
-      assert.lengthOf(yield* w32, 1);
-      // Claimed after her quiet hours, Finance may no longer draft it: dropped, its slot freed.
-      yield* sql`UPDATE avalon_people SET quiet_hours_json = NULL WHERE person_id = ${mate}`;
-      assert.isTrue(yield* draftWakeGone(orgId, held!));
-      yield* TestClock.setTime(NOON_LA + 2 * MINUTE);
-      yield* AvalonPulse.tick(orgId, NOON_LA + 2 * MINUTE);
-      yield* TestClock.setTime(NOON_LA + 3 * MINUTE);
-      yield* AvalonPulse.tick(orgId, NOON_LA + 3 * MINUTE);
-      assert.deepStrictEqual(
-        (yield* w32).map((event) => event.agentId),
-        [finance, chief],
-      );
-      const [rerouted] = (yield* w32).slice(1);
-      assert.isFalse(yield* draftWakeGone(orgId, rerouted!));
-    }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect("document and next-step wakes wait ten minutes from creation or the last edit", () =>
-    Effect.gen(function* () {
-      yield* salesDay;
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-        VALUES (${orgId}, 'deals', 'deals', 'DL', 1, 0)`;
-      yield* sql`UPDATE avalon_people SET sees_money = 0 WHERE person_id = ${mate}`;
-      yield* sql`UPDATE avalon_records SET owner_kind = 'person', owner_id = ${mate}
-        WHERE record_id = 'r-C-1'`;
-      const held = { ownerKind: "person", ownerId: mate } as const;
-      const dueAt = NOON_LA + HOUR;
-      for (const n of [41, 42, 43]) {
-        const createdAt = n === 41 ? NOON_LA : NOON_LA - DAY;
-        yield* insert({ id: `W-${n}`, ...held, dueAt, createdAt, amount: 649300 });
-        yield* insert({
-          id: `DL-${n}`,
-          list: "deals",
-          ...held,
-          partyId: "r-C-1",
-          createdAt,
-          fields: '{"stage":"new","value":{"minor":649300,"currency":"EUR"}}',
-        });
-      }
-      yield* sql`UPDATE avalon_records SET updated_at = ${NOON_LA} WHERE key IN ('W-42','DL-42')`;
-      const drafted = Effect.fn("test.drafted")(function* (minutes: number) {
-        const at = NOON_LA + minutes * MINUTE;
-        yield* TestClock.setTime(at);
-        return (yield* AvalonPulse.tick(orgId, at)).drafted
-          .map(({ key }) => key.split(":")[1]!)
-          .filter((key) => /^(?:DL|W)-4[1-3]$/.test(key))
-          .toSorted();
-      });
-      assert.deepStrictEqual(yield* drafted(0), ["DL-43", "W-43"]);
-      const step = (yield* draftEvents).find((event) => event.factKeys[0]?.includes(":DL-43:"));
-      const note = yield* draftWakeText(orgId, step!);
-      assert.include(note!.text, "Leave out fields they cannot see");
-      assert.notMatch(JSON.stringify(note), /price|amount|649300/i);
-      yield* sql`UPDATE avalon_records SET state = 'done' WHERE key = 'DL-42'`;
-      assert.deepStrictEqual(yield* drafted(9), []);
-      assert.deepStrictEqual(yield* drafted(10), ["DL-41", "W-41", "W-42"]);
-      assert.deepStrictEqual(yield* drafted(11), []);
-    }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect("a due task with no client gets a document head start, and none once one exists", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      yield* letMate;
-      const sql = yield* SqlClient.SqlClient;
-      const at = B + 3 * DAY + 12 * HOUR;
-      yield* TestClock.setTime(at);
-      yield* sql`UPDATE avalon_records SET amount_minor = 649300, currency = 'EUR' WHERE key = 'W-8'`;
-      yield* sql`UPDATE avalon_people SET sees_money = 0 WHERE person_id = ${mate}`;
-      const late = `task_late:W-8:due=${B + 2 * DAY}`;
-      // Files is everyone's: a doc is started for her, whatever her switches.
-      assert.deepInclude((yield* AvalonPulse.tick(orgId, at)).drafted, {
-        personId: mate,
-        key: late,
-      });
-      const [made] = (yield* draftEvents).filter((event) => event.factKeys[0] === late);
-      assert.strictEqual(made?.agentId, chief);
-      const read = yield* draftWakeText(orgId, made!);
-      assert.strictEqual(read?.text, DRAFT_DOCUMENT("Meera"));
-      assert.include(read!.text, "Leave out fields they cannot see");
-      assert.notMatch(JSON.stringify(read), /price|amount|649300|gap they must fill/i);
-      assert.deepStrictEqual(read?.data, { task: "W-8", title: "Invented W-8", late: true });
-      // A doc linked to it that she can't open (labelled) is no first piece of hers: the next day
-      // still wakes.
-      yield* insert({ id: "D-9", list: "docs", createdAt: at });
-      yield* sql`UPDATE avalon_records SET sensitive = 1 WHERE record_id = 'r-D-9'`;
-      yield* scopesNamed(orgId);
-      yield* sql`INSERT INTO avalon_record_links (org_id, record_id, kind, target, relation,
-          created_at)
-        VALUES (${orgId}, 'r-D-9', 'record', 'r-W-8', 'relates', ${at + HOUR})`;
-      yield* TestClock.setTime(at + DAY);
-      assert.deepInclude((yield* AvalonPulse.tick(orgId, at + DAY)).drafted, {
-        personId: mate,
-        key: late,
-      });
-      // Its label lifted, she opens it: it is the first piece, and the next day adds nothing.
-      yield* sql`UPDATE avalon_records SET sensitive = 0 WHERE record_id = 'r-D-9'`;
-      yield* scopesNamed(orgId);
-      yield* TestClock.setTime(at + 2 * DAY);
-      assert.notDeepInclude((yield* AvalonPulse.tick(orgId, at + 2 * DAY)).drafted, {
-        personId: mate,
-        key: late,
-      });
-      assert.isUndefined(
-        yield* draftWakeText(orgId, { ...made!, eventId: AvalonEventId.make("d2") }),
-      );
-      // A doc linked before it fell due is no head start: the next day it is made.
-      yield* sql`UPDATE avalon_record_links SET created_at = ${B} WHERE record_id = 'r-D-9'`;
-      yield* TestClock.setTime(at + 3 * DAY);
-      assert.deepInclude((yield* AvalonPulse.tick(orgId, at + 3 * DAY)).drafted, {
-        personId: mate,
-        key: late,
-      });
-    }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect("a client meeting coming up gets its holder a prep note, from what she sees", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      yield* letMate;
-      yield* matesDocs;
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE avalon_people SET access = 'owner' WHERE person_id = ${owner}`;
-      yield* scopesNamed(orgId);
-      yield* sql`UPDATE avalon_people SET sees_clients = 1 WHERE person_id = ${mate}`;
-      yield* scopesNamed(orgId);
-      const at = B + 4 * DAY + 6 * HOUR;
-      const meeting = (id: string, ownerId: string, dateAt: number, partyId?: string) =>
-        insert({
-          id,
-          title: `Pilot review ${id}`,
-          category: "meeting",
-          ownerKind: "person",
-          ownerId,
-          dateAt,
-          ...(partyId === undefined ? {} : { partyId }),
-          fields: JSON.stringify({ attendees: [`person:${ownerId}`] }),
-        });
-      // Hers with Lumen tomorrow; W-14 (seeded) has no client; W-46 is in an hour; W-44 is his.
-      yield* meeting("W-40", mate, B + 5 * DAY + 3 * HOUR, "r-C-1");
-      yield* meeting("W-46", mate, at + HOUR, "r-C-2");
-      yield* meeting("W-44", owner, B + 5 * DAY + 5 * HOUR, "r-C-1");
-      yield* insert({
-        id: "W-41",
-        title: "Revised quote",
-        ownerKind: "person",
-        ownerId: owner,
-        partyId: "r-C-1",
-        dueAt: B + 6 * DAY,
-        teamShared: 1,
-      });
-      yield* insert({
-        id: "W-42",
-        title: "Signed SOW",
-        side: "theirs",
-        ownerKind: "person",
-        ownerId: mate,
-        partyId: "r-C-1",
-        dueAt: B + 2 * DAY,
-      });
-      yield* insert({
-        id: "W-43",
-        title: "Margin review",
-        ownerKind: "person",
-        ownerId: owner,
-        partyId: "r-C-1",
-        dueAt: B + 6 * DAY,
-      });
-      yield* insert({
-        id: "INV-9",
-        list: "invoices",
-        state: "waiting",
-        amount: 1_200_00,
-        dueAt: B + DAY,
-        partyId: "r-C-1",
-      });
-      yield* TestClock.setTime(at);
-      const preps = (yield* AvalonPulse.tick(orgId, at)).drafted.filter((one) =>
-        one.key.startsWith("meeting_soon:"),
-      );
-      assert.sameDeepMembers(preps, [
-        { personId: owner, key: `meeting_soon:W-44:at=${B + 5 * DAY + 5 * HOUR}` },
-        { personId: mate, key: `meeting_soon:W-40:at=${B + 5 * DAY + 3 * HOUR}` },
-      ]);
-      const events = yield* draftEvents;
-      const hers = events.find((one) => one.factKeys[0]!.startsWith("meeting_soon:W-40"))!;
-      const read = yield* draftWakeText(orgId, hers);
-      assert.strictEqual(read?.text, DRAFT_MEETING_PREP("Meera"));
-      // Only what she sees, and no money.
-      assert.deepStrictEqual(read?.data, {
-        meeting: "W-40",
-        title: "Pilot review W-40",
-        at: "Fri 6 Nov, 03:00",
-        attendees: ["Meera"],
-        client: "Lumen",
-        open: [
-          { key: "W-42", title: "Signed SOW", holder: "Meera", due: "2026-11-03", side: "theirs" },
-          { key: "W-41", title: "Revised quote", holder: "Arjun", due: "2026-11-07", side: "ours" },
-        ],
-        lastContacts: [],
-      });
-      // His, at owner level: the client's overdue invoices as a count and a total.
-      const his = events.find((one) => one.factKeys[0]!.startsWith("meeting_soon:W-44"))!;
-      yield* sql`INSERT INTO avalon_company_shell VALUES (${orgId}, 'not json', 1, ${owner}, 0)`;
-      yield* AvalonShell.invalidate(orgId);
-      assert.strictEqual((yield* Effect.result(draftWakeText(orgId, his)))._tag, "Failure");
-      yield* sql`UPDATE avalon_company_shell SET shell_json = '[{"id":"invoices","on":false}]'
-        WHERE org_id = ${orgId}`;
-      yield* AvalonShell.invalidate(orgId);
-      const off = yield* draftWakeText(orgId, his);
-      assert.isDefined(off);
-      assert.notProperty(off!.data, "overdueInvoices");
-      yield* sql`DELETE FROM avalon_company_shell WHERE org_id = ${orgId}`;
-      yield* AvalonShell.invalidate(orgId);
-      const owners = yield* draftWakeText(orgId, his);
-      assert.deepInclude(owners?.data, {
-        // The seed's own overdue Lumen invoice and this one.
-        overdueInvoices: {
-          count: 2,
-          total: formatMoneyPlain({ minor: 21_200_00, currency: "INR" }),
-        },
-      });
-      const ownersOpen =
-        owners === undefined ? [] : (owners.data as { open: ReadonlyArray<{ key: string }> }).open;
-      assert.includeMembers(
-        ownersOpen.map((one) => one.key),
-        ["W-42", "W-41", "W-43"],
-      );
-      // A past meeting with Lumen is its logged contact: hers with Clients, none without it.
-      yield* meeting("W-47", mate, B - 31 * DAY, "r-C-1");
-      const contacts = draftWakeText(orgId, hers).pipe(
-        Effect.map(
-          (one) =>
-            (one?.data as { lastContacts?: ReadonlyArray<unknown> } | undefined)?.lastContacts
-              ?.length,
-        ),
-      );
-      assert.strictEqual(yield* contacts, 1);
-      // Leading a Lumen project with Clients off, she gets no note: it would name the client.
-      yield* insert({
-        id: "P-9",
-        list: "projects",
-        ownerKind: "person",
-        ownerId: mate,
-        partyId: "r-C-1",
-      });
-      yield* sql`UPDATE avalon_people SET sees_clients = 0 WHERE person_id = ${mate}`;
-      yield* scopesNamed(orgId);
-      assert.strictEqual(yield* draftWakeText(orgId, hers), undefined);
-      yield* sql`UPDATE avalon_people SET sees_clients = 1 WHERE person_id = ${mate}`;
-      yield* scopesNamed(orgId);
-      // Its turn's one doc is filed for her and linked to the meeting.
-      yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, thread_id, model,
-          started_at, status, event_ids)
-        VALUES ('w-prep', ${orgId}, ${hers.agentId}, 't-prep', 'test', 0, 'running', '[]')`;
-      yield* sql`UPDATE avalon_events SET wakeup_id = 'w-prep' WHERE event_id = ${hers.eventId}`;
-      assert.deepStrictEqual(yield* docHeadStart(orgId, hers.agentId, "w-prep"), {
-        personId: mate,
-        recordId: "r-W-40",
-        key: "W-40",
-      });
-      // A doc she opens, linked to it since: the note is made, and the wake writes nothing more.
-      yield* insert({ id: "D-9", list: "docs", createdAt: at, teamShared: 1 });
-      yield* sql`INSERT INTO avalon_record_links (org_id, record_id, kind, target, relation,
-          created_at)
-        VALUES (${orgId}, 'r-D-9', 'record', 'r-W-40', 'relates', ${at + MINUTE})`;
-      assert.isUndefined(yield* draftWakeText(orgId, hers));
-    }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect.each([true, false])("doc head-start retry cap enabled = %s", (limited) =>
-    Effect.gen(function* () {
-      yield* seed;
-      yield* letMate;
-      yield* matesDocs;
-      const sql = yield* SqlClient.SqlClient;
-      const at = B + 3 * DAY + 12 * HOUR;
-      const late = { personId: mate, key: `task_late:W-8:due=${B + 2 * DAY}` };
-      const day = (n: number) =>
-        Effect.gen(function* () {
-          yield* TestClock.setTime(at + n * DAY);
-          return (yield* AvalonPulse.tick(orgId, at + n * DAY)).drafted;
-        });
-      for (const n of [0, 1, 2]) assert.deepInclude(yield* day(n), late);
-      for (const n of [3, 4]) {
-        const drafted = yield* day(n);
-        if (limited) assert.notDeepInclude(drafted, late);
-        else assert.deepInclude(drafted, late);
-      }
-      // Its notes change: it is worth trying again.
-      yield* sql`INSERT INTO avalon_record_changes (org_id, record_id, rev, at, actor_kind, actor_id,
-          via, kind, fields_json)
-        VALUES (${orgId}, 'r-W-8', 2, ${at + 4 * DAY + HOUR}, 'person', ${mate}, 'owner', 'updated',
-          '[{"field":"notes","from":"","to":"Zoya and Arjun start Monday"}]')`;
-      assert.deepInclude(yield* day(5), late);
-    }).pipe(withWorkLimitsForTest(limited), Effect.provide(chatLayer)),
-  );
-
-  it.effect("with Clients off for the company, no follow-up wakes anyone", () =>
-    Effect.gen(function* () {
-      yield* salesDay;
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO avalon_company_shell VALUES (${orgId}, '[{"id":"clients","on":false}]',
-          1, ${owner}, 0)`;
-      yield* scopesNamed(orgId);
-      yield* TestClock.setTime(NOON_LA);
-      assert.lengthOf((yield* AvalonPulse.tick(orgId, NOON_LA)).drafted, 0);
-    }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect("a teammate's facts are one notice of at most five lines", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      yield* letMate;
-      const at = B + 3 * DAY + 12 * HOUR;
-      yield* TestClock.setTime(at);
-      yield* insert({ id: "W-21", dueAt: B, ownerKind: "person", ownerId: mate });
-      yield* insert({ id: "W-22", dueAt: at + 6 * HOUR, ownerKind: "person", ownerId: mate });
-      yield* AvalonPulse.tick(orgId, at);
-      assert.deepStrictEqual(yield* mateNotices, [
-        [
-          "3 of your tasks need you:",
-          "• W-21 Invented W-21, was due 3 days ago",
-          "• W-8 Invented W-8, was due yesterday",
-          "• W-22 Invented W-22, due today",
-        ].join("\n"),
-      ]);
-      const line = (n: number) => ({ key: `W-${n}`, title: "Invented", state: "due today" });
-      assert.strictEqual(
-        holderBody([1, 2, 3, 4, 5, 6, 7].map(line)),
-        [
-          "7 of your tasks need you:",
-          ...[1, 2, 3, 4, 5].map((n) => `• W-${n} Invented, due today`),
-          "and 2 more",
-        ].join("\n"),
-      );
-    }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect(
-    "what a notice only counts is named the next day, oldest first, unless it is done",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        yield* letMate;
-        const sql = yield* SqlClient.SqlClient;
-        const at = B + 3 * DAY + 12 * HOUR;
-        yield* TestClock.setTime(at);
-        // W-8 (due B + 2 days) and ten more, each an hour later: eleven late tasks.
-        for (let n = 30; n < 40; n++)
-          yield* insert({
-            id: `W-${n}`,
-            dueAt: B + 2 * DAY + (n - 29) * HOUR,
-            ownerKind: "person",
-            ownerId: mate,
-          });
-        const named = (body: string | undefined) =>
-          [...(body ?? "").matchAll(/• (W-\d+)/g)].map((m) => m[1]);
-        const told = sql<{ key: string }>`SELECT fact_key AS key FROM avalon_pulse_told
-        WHERE org_id = ${orgId} AND person_id = ${mate} AND sig NOT GLOB 'counted:*'
-        ORDER BY fact_key`.pipe(Effect.map((rows) => rows.map((row) => row.key.split(":")[1])));
-
-        yield* AvalonPulse.tick(orgId, at);
-        const [first] = yield* mateNotices;
-        assert.include(first, "11 of your tasks need you:");
-        assert.include(first, "and 6 more");
-        assert.deepStrictEqual(named(first), ["W-8", "W-30", "W-31", "W-32", "W-33"]);
-        assert.deepStrictEqual(yield* told, ["W-30", "W-31", "W-32", "W-33", "W-8"]);
-        // The same day says nothing more.
-        yield* AvalonPulse.tick(orgId, at + HOUR);
-        assert.lengthOf(yield* mateNotices, 1);
-
-        // Overnight one counted task is done and a new one falls late.
-        yield* sql`UPDATE avalon_records SET state = 'done' WHERE record_id = 'r-W-36'`;
-        yield* insert({ id: "W-50", dueAt: at + 20 * HOUR, ownerKind: "person", ownerId: mate });
-        yield* TestClock.setTime(at + DAY);
-        yield* AvalonPulse.tick(orgId, at + DAY);
-        const notices = yield* mateNotices;
-        assert.lengthOf(notices, 2);
-        assert.include(notices[1], "6 of your tasks need you:");
-        assert.include(notices[1], "and 1 more");
-        assert.notInclude(notices[1], "Still open since");
-        assert.deepStrictEqual(named(notices[1]), ["W-34", "W-35", "W-37", "W-38", "W-39"]);
-      }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect("an ordinary notice reads its holder's told rows once", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      yield* letMate;
-      const at = B + 3 * DAY + 12 * HOUR;
-      yield* TestClock.setTime(at);
-      let reads = 0;
-      yield* AvalonPulse.tick(orgId, at).pipe(
-        Effect.provideService(Statement.CurrentTransformer, (statement) => {
-          const [query, params] = statement.compile();
-          if (query.includes("AS failures") && params.includes(mate)) reads += 1;
-          return Effect.succeed(statement);
-        }),
-      );
-      assert.deepStrictEqual(yield* mateNotices, ["W-8 Invented W-8 was due yesterday."]);
-      assert.strictEqual(reads, 1);
-    }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect("a private task is counted in its holder's notice, never named", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      yield* letMate;
-      const sql = yield* SqlClient.SqlClient;
-      const at = B + 3 * DAY + 12 * HOUR;
-      yield* TestClock.setTime(at);
-      const zoya = AvalonPersonId.make("zoya");
-      const dev = AvalonPersonId.make("dev");
-      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, access, created_at)
-        VALUES (${zoya}, ${orgId}, 'zoya', 'Zoya', 'co_owner', ${stamp}),
-          (${dev}, ${orgId}, 'dev', 'Dev', 'member', ${stamp})`;
-      yield* scopesNamed(orgId);
-      yield* sql`INSERT INTO avalon_lead_access (org_id, agent_id, person_id, granted_by, granted_at)
-        VALUES (${orgId}, ${chief}, ${dev}, ${owner}, 0)`;
-      // "Only me": each marked their own due-today task private. Meera's late one is W-8.
-      const onlyMe = (id: string, holder: AvalonPersonId) =>
-        insert({ id, dueAt: at + 6 * HOUR, ownerKind: "person", ownerId: holder }).pipe(
-          Effect.andThen(
-            sql`UPDATE avalon_records SET sensitive = 1, marked_by_person_id = ${holder}
-              WHERE record_id = ${`r-${id}`}`,
-          ),
-        );
-      yield* onlyMe("W-40", mate);
-      yield* onlyMe("W-41", zoya);
-      yield* onlyMe("W-42", dev);
-      yield* insert({ id: "W-43", dueAt: B + 2 * DAY, ownerKind: "person", ownerId: zoya });
-      yield* AvalonPulse.tick(orgId, at);
-      const count = "1 private task of yours is due today. Open Tasks to see it.";
-      assert.deepStrictEqual(yield* mateNotices, [`W-8 Invented W-8 was due yesterday.\n${count}`]);
-      assert.deepStrictEqual(yield* noticesTo(zoya), [
-        `W-43 Invented W-43 was due yesterday.\n${count}`,
-      ]);
-      assert.deepStrictEqual(yield* noticesTo(dev), [count]);
-      // Counted is told: the next pass says nothing more.
-      yield* AvalonPulse.tick(orgId, at + HOUR);
-      for (const person of [mate, zoya, dev]) assert.lengthOf(yield* noticesTo(person), 1);
-      assert.strictEqual(
-        holderBody(
-          [],
-          [{ sense: "task_late" }, { sense: "task_late" }, { sense: "task_due_soon" }],
-        ),
-        "2 private tasks of yours are late and 1 is due today. Open Tasks to see them.",
-      );
-    }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect(
-    "an away teammate is told when back, and again in a new band; a removed one never",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        yield* letMate;
-        const sql = yield* SqlClient.SqlClient;
-        const at = B + 3 * DAY + 12 * HOUR;
-        yield* TestClock.setTime(at);
-        yield* sql`UPDATE avalon_people SET away_until = '2026-11-06' WHERE person_id = ${mate}`;
-        yield* AvalonPulse.tick(orgId, at);
-        // Away does not withhold notices; the late-task notice posts immediately, and again in a new band.
-        assert.deepStrictEqual(yield* mateNotices, ["W-8 Invented W-8 was due yesterday."]);
-        const back = B + 5 * DAY + 12 * HOUR;
-        yield* TestClock.setTime(back);
-        yield* AvalonPulse.tick(orgId, back);
-        assert.deepStrictEqual(yield* mateNotices, [
-          "W-8 Invented W-8 was due yesterday.",
-          "W-8 Invented W-8 was due 3 days ago. Still open since 2026-11-03.",
-        ]);
-
-        // Removed: a new late task of theirs reaches no one, by notice or by wake.
-        yield* sql`UPDATE avalon_people SET removed_at = ${back} WHERE person_id = ${mate}`;
-        yield* scopesNamed(orgId);
-        yield* insert({ id: "W-23", dueAt: B + 4 * DAY, ownerKind: "person", ownerId: mate });
-        const removed = yield* AvalonPulse.tick(orgId, back + HOUR);
-        assert.isFalse(removed.told.some((one) => one.key.startsWith("task_late:W-23:")));
-        assert.lengthOf(yield* mateNotices, 2);
-      }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect("a held notice whose facts all settled overnight is never posted", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      yield* letMate;
-      const sql = yield* SqlClient.SqlClient;
-      const chats = yield* AvalonChatService;
-      const at = B + 3 * DAY + 12 * HOUR;
-      yield* TestClock.setTime(at);
-      // Seed a legacy held notice whose fact settled before delivery.
-      const mateChat = yield* chats.createDirect(
-        { _tag: "person", orgId, personId: mate },
-        { orgId, agentId: chief },
-      );
-      const back = B + 5 * DAY + 12 * HOUR;
-      yield* sql`INSERT INTO avalon_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
-          audience, held_at, deliver_at)
-        VALUES ('legacy-fact-hold', ${orgId}, ${mateChat.chatId}, ${mate}, ${`${STORED_ID.holderDash}W-8`},
-          'W-8 Invented W-8 was due yesterday.', 'chat', ${at}, ${back})`;
-      yield* sql`INSERT INTO avalon_push_about (org_id, ref, key, at)
-        VALUES (${orgId}, ${`${STORED_ID.holderDash}W-8`}, ${`fact:task_late:W-8:due=${B + 2 * DAY}`}, ${at})`;
-      // W-8 is done before delivery: its fact clears, and the legacy held notice is cancelled.
-      yield* sql`UPDATE avalon_records SET state = 'done' WHERE record_id = 'r-W-8'`;
-      yield* AvalonPulse.tick(orgId, at + HOUR);
-      yield* TestClock.setTime(back);
-      yield* deliverHeld(orgId, chats);
-      assert.deepStrictEqual(yield* mateNotices, []);
-      assert.lengthOf(
-        yield* sql`SELECT 1 FROM avalon_held_posts WHERE org_id = ${orgId} AND person_id = ${mate}`,
-        0,
-      );
-    }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect("the owner's away holds only his own wake, and his coming back lets it go", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      const at = B + 3 * DAY + 12 * HOUR;
-      yield* TestClock.setTime(at);
-      const zoya = AvalonPersonId.make("zoya");
-      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, access, created_at)
-        VALUES (${zoya}, ${orgId}, 'zoya', 'Zoya', 'co_owner', ${stamp})`;
-      yield* scopesNamed(orgId);
-      // Away through the 5th: back on the 6th, after his quiet hours.
-      const ownerAway = (day: string | null) =>
-        reholdAfter(
-          orgId,
-          owner,
-          sql`UPDATE avalon_people SET away_until = ${day} WHERE person_id = ${owner}`,
-        );
-      yield* ownerAway("2026-11-06");
-      yield* insert({ id: "W-20", dueAt: B + 2 * DAY, ownerKind: "person", ownerId: owner });
-      yield* insert({ id: "W-30", dueAt: at + 6 * HOUR, ownerKind: "person", ownerId: zoya });
-      yield* AvalonPulse.tick(orgId, at);
-      // The co-owner's work due today reaches her now, in her own chat, and wakes no one.
-      assert.deepStrictEqual(yield* noticesTo(zoya), ["W-30 Invented W-30 due today."]);
-      const wakes = sql<{ keys: string; at: number | null }>`SELECT
-          json_extract(json, '$.factKeys') AS keys, not_before AS at
-        FROM avalon_events WHERE org_id = ${orgId} AND dedupe_key LIKE 'holders:%'
-        ORDER BY event_id`;
-      const [held] = yield* wakes;
-      assert.include(held!.keys, "task_late:W-20:");
-      assert.notInclude(held!.keys, "W-30");
-      // Away no longer holds wakes.
-      assert.isNull(held!.at);
-      yield* TestClock.setTime(at + HOUR);
-      yield* ownerAway(null);
-      assert.deepStrictEqual(
-        (yield* wakes).map((wake) => wake.at),
-        [null],
-      );
-    }).pipe(Effect.provide(chatLayer)),
   );
 
   it.effect("a tick moves screens' pulse for a fact whose words changed, and not for nothing", () =>
     Effect.gen(function* () {
       yield* seed;
-      const sql = yield* SqlClient.SqlClient;
       const touched: Array<string> = [];
       const observed = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
         effect.pipe(
@@ -2868,27 +308,23 @@ describe("AvalonPulse", () => {
             touch: (_org, topic) => Effect.sync(() => void touched.push(topic)),
           }),
         );
-      const at = B + 17 * DAY + 7 * MINUTE;
+      const at = B + 5 * DAY + 7 * MINUTE;
+      const id = yield* job("Send the deck", mate, "2026-11-02");
       yield* observed(AvalonPulse.tick(orgId, at));
       touched.length = 0;
       yield* observed(AvalonPulse.tick(orgId, at));
       assert.deepStrictEqual(touched, []);
-      // The same facts, one of them now worded with the invoice's new title.
-      yield* sql`UPDATE avalon_records SET title = 'Invented renamed invoice' WHERE record_id = 'r-INV-1'`;
+      yield* editJob(orgId, owner, id, { what: "Send the new deck" });
       const renamed = yield* observed(AvalonPulse.tick(orgId, at));
       assert.strictEqual(renamed.cleared, 0);
       assert.deepStrictEqual(touched, ["pulse"]);
-      // A handling running out moves it too: the invoice counts again on screens. Budgets and a
-      // goals' pace are sensed as of now, so they would move every tick.
-      yield* sql`DELETE FROM avalon_money_budgets WHERE org_id = ${orgId}`;
-      yield* sql`UPDATE avalon_records SET state = 'done' WHERE org_id = ${orgId} AND key LIKE 'G-%'`;
-      const fact = keyed((yield* read(at)).facts, "invoice_overdue", "INV-1")[0]!;
+      // A handling running out moves it too: it counts again on screens.
       yield* AvalonPulse.handle({
         orgId,
         at,
         viewer: { _tag: "owner" },
         by: { _tag: "agent", agentId: finance },
-        factKey: fact.key,
+        factKey: (yield* factOn(id, at)).key,
         action: "got_it",
         until: at + 2 * MINUTE,
       });
@@ -2902,20 +338,16 @@ describe("AvalonPulse", () => {
   it.effect("a handled fact hides until its date, or for three days, and undo brings it back", () =>
     Effect.gen(function* () {
       yield* seed;
-      const at = B + 12 * DAY;
-      const fact = keyed((yield* read(at)).facts, "invoice_overdue", "INV-1")[0]!;
-      const by = { _tag: "agent" as const, agentId: finance };
-      const open = (when: number) =>
-        AvalonPulse.read({ orgId, at: when, viewer: { _tag: "owner" } }).pipe(
-          Effect.map((result) => keyed(result.facts, "invoice_overdue", "INV-1").length),
-        );
-      const handle = (action: "got_it" | "not_a_problem" | "undo", until?: number) =>
+      const at = B + 5 * DAY;
+      const id = yield* job("Send the deck", mate, "2026-11-02");
+      const { key } = yield* factOn(id, at);
+      const handle = (action: "got_it" | "undo", until?: number) =>
         AvalonPulse.handle({
           orgId,
           at,
           viewer: { _tag: "owner" },
-          by,
-          factKey: fact.key,
+          by: { _tag: "agent", agentId: finance },
+          factKey: key,
           action,
           until,
         });
@@ -2924,204 +356,105 @@ describe("AvalonPulse", () => {
       // No turn is given a fact in hand, a check-in's included.
       const shown = (when: number, checkIn: ReadonlySet<string> | undefined) =>
         buildPulseSection({ orgId, agentId: chief, now: when, wokeFor: [], checkIn }).pipe(
-          Effect.map((section) =>
-            section?.byProject.flatMap((group) => group.facts).find((one) => one.key === fact.key),
-          ),
+          Effect.map((section) => section?.facts.find((one) => one.key === key)),
         );
       assert.isUndefined(yield* shown(at, undefined));
-      assert.isUndefined(yield* shown(at, new Set([fact.key])));
-      assert.include(yield* shown(at + DAY, new Set([fact.key])), {
-        sentIn: "no mail with it on record",
-      });
-      assert.strictEqual(yield* open(at + DAY - MINUTE), 0);
-      assert.strictEqual(yield* open(at + DAY), 1);
+      assert.isUndefined(yield* shown(at, new Set([key])));
+      assert.isDefined(yield* shown(at + DAY, new Set([key])));
+      assert.deepStrictEqual(yield* open(at + DAY - MINUTE), []);
+      assert.deepStrictEqual(yield* open(at + DAY), [id]);
       yield* handle("got_it");
-      assert.strictEqual(yield* open(at + AvalonPulse.GOT_IT_MS - MINUTE), 0);
-      assert.strictEqual(yield* open(at + AvalonPulse.GOT_IT_MS), 1);
-      // Still owed, it is not a problem only until the next chase is due, then counts again.
-      const chase = fact.measure!.threshold * DAY;
-      yield* handle("not_a_problem");
-      assert.strictEqual(yield* open(at + chase - MINUTE), 0);
-      assert.strictEqual(yield* open(at + chase), 1);
+      assert.deepStrictEqual(yield* open(at + AvalonPulse.GOT_IT_MS - MINUTE), []);
+      assert.deepStrictEqual(yield* open(at + AvalonPulse.GOT_IT_MS), [id]);
       yield* handle("undo");
-      assert.strictEqual(yield* open(at), 1);
+      assert.deepStrictEqual(yield* open(at), [id]);
     }).pipe(Effect.provide(layer)),
   );
 
-  // Run of two weeks: 8 of 9 unprompted messages only reminded, as the turn didn't say who to
-  // write to, from which account, or which file to attach.
-  it.effect(
-    "a client set aside holds its invoice across a new key and its tasks; an invoice, only itself",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        const sql = yield* SqlClient.SqlClient;
-        const at = B + 12 * DAY;
-        const open = (when = at) =>
-          AvalonPulse.read({ orgId, at: when, viewer: { _tag: "owner" } }).pipe(
-            Effect.map((result) => result.facts.map((fact) => fact.subject.key)),
-          );
-        assert.includeMembers(yield* open(), ["INV-5", "W-10", "INV-1"]);
-        const company = { _tag: "may" as const, forPersonId: null, onWordOf: owner };
-        const aside = (recordKey: string, action: "set" | "lift", until: number | null = null) =>
-          AvalonPulse.aside({
-            orgId,
-            at,
-            viewer: { _tag: "owner" },
-            by: { _tag: "agent", agentId: finance },
-            recordKey,
-            action,
-            until,
-            note: action === "set" ? "Invented: paying in two weeks" : null,
-            holding: company,
-          });
-        const held = yield* aside("C-1", "set", B + 40 * DAY);
-        assert.include(held, { covers: "all", mine: false, liftable: true, onWordOf: owner });
-        const shown = yield* open();
-        assert.notIncludeMembers(shown, ["INV-5", "W-10", "C-1"]);
-        assert.include(shown, "INV-1");
-        // Asked about, the held fact says so, and the read lists the hold once.
-        const all = yield* read(at);
-        assert.strictEqual(
-          keyed(all.facts, "invoice_overdue", "INV-5")[0]?.aside?.record.key,
-          "C-1",
-        );
-        assert.deepStrictEqual(
-          all.setAside?.map((one) => one.record.key),
-          ["C-1"],
-        );
-        // A new due date is a new fact key, and still held.
-        yield* sql`UPDATE avalon_records SET due_at = ${B + 3 * DAY} WHERE record_id = 'r-INV-5'`;
-        assert.notInclude(yield* open(), "INV-5");
-        // Nothing held wakes anyone.
-        yield* AvalonPulse.tick(orgId, at);
-        const woke = yield* sql<{ json: string }>`SELECT json FROM avalon_events WHERE tag = 'pulse'
-          ORDER BY event_id`;
-        assert.isFalse(woke.some((event) => event.json.includes("INV-5")));
-        assert.isTrue(woke.some((event) => event.json.includes("INV-1")));
-        // Lifted, and only the invoice set aside: its client's task is back, the invoice not.
-        assert.isNull(yield* aside("C-1", "lift"));
-        // Told first since the hold ended: the reading agent's own owner is "the owner".
-        const task = (yield* read(at)).facts.find((fact) => fact.subject.key === "W-10")!;
-        const ended = () =>
-          buildPulseSection({
-            orgId,
-            agentId: chief,
-            now: at,
-            wokeFor: [],
-            checkIn: new Set([task.key]),
-            checkInEvents: [],
-          }).pipe(
-            Effect.map(
-              (section) => section?.byProject.flatMap((group) => group.facts)[0]?.setAsideEnded,
-            ),
-          );
-        assert.match(
-          (yield* ended()) ?? "",
-          /^set aside by fin \(fin\) on the owner's word on \S+ until \S+; lifted by fin \(fin\) on \S+$/,
-        );
-        yield* sql`UPDATE avalon_holds SET on_word_of = ${mate}, lifted_by_kind = 'person',
-          lifted_by_id = ${owner} WHERE org_id = ${orgId}`;
-        assert.match(
-          (yield* ended()) ?? "",
-          /^set aside by fin \(fin\) on Meera's word on \S+ until \S+; lifted by the owner on \S+$/,
-        );
-        yield* aside("INV-5", "set");
-        const after = yield* open();
-        assert.include(after, "W-10");
-        assert.notInclude(after, "INV-5");
-        assert.include(keyed((yield* read(at)).facts, "invoice_overdue", "INV-5")[0]?.aside ?? {}, {
-          covers: "only",
-          until: null,
-        });
-      }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("a record with no fact yet can be set aside; a teammate's hold is theirs alone", () =>
+  it.effect("the company sets a record aside for everyone; a teammate, only for themselves", () =>
     Effect.gen(function* () {
       yield* seed;
-      const at = B + 12 * DAY;
-      // INV-1 is not overdue yet on the 1st: set aside then, its fact is born held.
-      yield* AvalonPulse.aside({
-        orgId,
-        at: B,
-        viewer: { _tag: "owner" },
-        by: { _tag: "person", personId: owner },
-        recordKey: "INV-1",
-        action: "set",
-        until: B + 20 * DAY,
-        note: null,
-        holding: { _tag: "may", forPersonId: null, onWordOf: null },
-      });
-      const keys = (when: number, viewer: AvalonPulse.Viewer = { _tag: "owner" }) =>
-        AvalonPulse.read({ orgId, at: when, viewer }).pipe(
-          Effect.map((result) => result.facts.map((fact) => fact.subject.key)),
-        );
-      assert.notInclude(yield* keys(at), "INV-1");
-      assert.include(yield* keys(B + 20 * DAY), "INV-1");
-      // Meera sets her own late task aside: hidden for her, not for the owner.
-      const meera = { _tag: "people" as const, people: [mate] };
-      const hers = yield* AvalonPulse.aside({
-        orgId,
-        at,
-        viewer: meera,
-        by: { _tag: "person", personId: mate },
-        recordKey: "W-8",
-        action: "set",
-        until: null,
-        note: null,
-        holding: { _tag: "may", forPersonId: mate, onWordOf: null },
-      });
-      assert.include(hers, { mine: true, liftable: true });
-      assert.notInclude(yield* keys(at, meera), "W-8");
-      assert.include(yield* keys(at), "W-8");
-      assert.deepStrictEqual(
-        (yield* read(at)).setAside?.map((one) => one.record.key),
-        ["INV-1"],
-      );
-      // The company's hold on W-9 hides it from her too, and she can't lift it.
-      yield* AvalonPulse.aside({
-        orgId,
-        at,
-        viewer: { _tag: "owner" },
-        by: { _tag: "person", personId: owner },
-        recordKey: "W-9",
-        action: "set",
-        until: null,
-        note: null,
-        holding: { _tag: "may", forPersonId: null, onWordOf: null },
-      });
-      assert.notInclude(yield* keys(at, meera), "W-9");
-      const w9 = keyed((yield* read(at, meera)).facts, "task_late", "W-9")[0]!;
-      assert.include(w9.aside ?? {}, { mine: false, liftable: false });
-      const undone = yield* Effect.flip(
-        AvalonPulse.handle({
-          orgId,
-          at,
-          viewer: meera,
-          by: { _tag: "person", personId: mate },
-          factKey: w9.key,
-          action: "undo",
-          holding: { _tag: "may", forPersonId: mate, onWordOf: null },
-        }),
-      );
-      assert.include(undone, { reason: "not_allowed" });
-      // An agent with no person's word in its turn changes nothing.
-      const refused = yield* Effect.flip(
+      const sql = yield* SqlClient.SqlClient;
+      const at = B + 5 * DAY;
+      const ours = yield* job("Send the deck", mate, "2026-11-05");
+      const hers = yield* job("Call the tile shop", mate, "2026-11-02");
+      const aside = (
+        recordKey: string,
+        by: AvalonPersonId,
+        action: "set" | "lift",
+        until: number | null = null,
+        when = at,
+      ) =>
         AvalonPulse.aside({
           orgId,
-          at,
-          viewer: { _tag: "owner" },
-          by: { _tag: "agent", agentId: chief },
-          recordKey: "W-9",
-          action: "lift",
-          until: null,
+          at: when,
+          viewer: by === owner ? { _tag: "owner" } : only(by),
+          by: { _tag: "person", personId: by },
+          recordKey,
+          action,
+          until,
           note: null,
-          holding: { _tag: "refused", message: "Only a person can." },
-        }),
+          holding: { _tag: "may", forPersonId: by === owner ? null : by, onWordOf: null },
+        });
+      // Set aside before there is anything to say about it: what comes later is born held.
+      yield* aside(ours, owner, "set", at + 8 * DAY, B);
+      assert.deepStrictEqual(yield* open(at), [hers]);
+      assert.deepStrictEqual(yield* open(at + 8 * DAY), [ours, hers].toSorted());
+      // A new date is a new fact, and still held.
+      yield* editJob(orgId, owner, ours, { due: "2026-11-03" });
+      assert.deepStrictEqual(yield* open(at), [hers]);
+      // Hers hides it from her alone.
+      assert.include(yield* aside(hers, mate, "set"), { mine: true, liftable: true });
+      assert.deepStrictEqual(yield* open(at, only(mate)), []);
+      assert.deepStrictEqual(yield* open(at), [hers]);
+      assert.deepStrictEqual(
+        (yield* read(at)).setAside?.map((one) => one.record.key),
+        [ours],
       );
+      // The company's hides it from her too, and she can't lift it.
+      const held = yield* factOn(ours, at, only(mate));
+      assert.include(held.aside ?? {}, { mine: false, liftable: false });
+      const undone = yield* AvalonPulse.handle({
+        orgId,
+        at,
+        viewer: only(mate),
+        by: { _tag: "person", personId: mate },
+        factKey: held.key,
+        action: "undo",
+        holding: { _tag: "may", forPersonId: mate, onWordOf: null },
+      }).pipe(Effect.flip);
+      assert.include(undone, { reason: "not_allowed" });
+      // An agent with no person's word in its turn changes nothing.
+      const refused = yield* AvalonPulse.aside({
+        orgId,
+        at,
+        viewer: { _tag: "owner" },
+        by: { _tag: "agent", agentId: chief },
+        recordKey: ours,
+        action: "lift",
+        until: null,
+        note: null,
+        holding: { _tag: "refused", message: "Only a person can." },
+      }).pipe(Effect.flip);
       assert.strictEqual(refused.message, "Only a person can.");
-      assert.notInclude(yield* keys(at), "W-9");
+      assert.deepStrictEqual(yield* open(at), [hers]);
+      // Lifted, it is back, and the next check-in is told whose word that was.
+      yield* aside(ours, owner, "lift");
+      assert.deepStrictEqual(yield* open(at), [ours, hers].toSorted());
+      yield* sql`UPDATE avalon_holds SET on_word_of = ${mate}, set_by_kind = 'agent', set_by_id = ${finance}
+        WHERE org_id = ${orgId} AND for_person_id IS NULL`;
+      const ended = yield* buildPulseSection({
+        orgId,
+        agentId: chief,
+        now: at,
+        wokeFor: [],
+        checkIn: new Set([held.key]),
+        checkInEvents: [],
+      });
+      assert.match(
+        ended?.facts[0]?.setAsideEnded ?? "",
+        /^set aside by fin \(fin\) on Meera's word on \S+ until \S+; lifted by the owner on \S+$/,
+      );
     }).pipe(Effect.provide(layer)),
   );
 
@@ -3237,2070 +570,89 @@ describe("AvalonPulse", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("a fact carries its head start: the contact, the mail account and the made file", () =>
+  it.effect("people see only what every one of them may open, and only their own handling", () =>
     Effect.gen(function* () {
       yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      const at = B + 12 * DAY;
-      const other = AvalonOrgId.make("other-org");
-      yield* sql`INSERT INTO avalon_orgs VALUES (${other}, 'Invented Other', ${stamp})`;
-      for (const [org, list, prefix] of [
-        [orgId, "contacts", "K"],
-        [other, "contacts", "K"],
-        [other, "docs", "D"],
-      ] as const)
-        yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-          VALUES (${org}, ${list}, ${list}, ${prefix}, 1, 0)`;
-      yield* scopesNamed(orgId);
-      const contact = (org: AvalonOrgId, id: string, title: string, email: string | null) =>
-        sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state, owner_kind,
-            owner_id, party_id, created_by_kind, created_by_id, origin_key, created_at, updated_at,
-            fields_json)
-          VALUES (${org}, ${`r-${id}`}, 'contacts', ${id}, ${title}, 'open', 'person', ${owner},
-            'r-C-1', 'person', ${owner}, ${`origin-${id}`}, 0, 0,
-            ${JSON.stringify(email === null ? {} : { email })})`;
-      // Aaron sorts first but has no address; another org's contact on the same ids never shows.
-      yield* contact(orgId, "K-1", "Aaron", null);
-      yield* contact(orgId, "K-2", "Anita", "anita@lumen.example");
-      yield* contact(other, "K-9", "Abel", "leak@other.example");
-      const made = (
-        org: AvalonOrgId,
-        worker: string,
-        file: string,
-        draft: boolean,
-        createdAt: number,
-      ) =>
-        Effect.gen(function* () {
-          yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state,
-              owner_kind, owner_id, created_by_kind, created_by_id, origin_key, created_at,
-              updated_at)
-            VALUES (${org}, ${`r-${worker}`}, 'docs', ${`D-${worker}`}, ${file}, 'open', 'agent',
-              ${finance}, 'agent', ${finance}, ${`origin-${worker}`}, 0, 0)`;
-          yield* scopesNamed(orgId);
-          yield* sql`INSERT INTO avalon_doc_jobs (org_id, worker_id, agent_id, wakeup_id, mode,
-              recipe_commit, entry_record_id, inputs_sha256, sensitive, doc_origin, worktree_path,
-              branch, audience, created_at)
-            VALUES (${org}, ${worker}, ${finance}, 'w', 'recipe', 'c', 'r-INV-5', 'h', 1, 'o', '/w',
-              'b', 'owner_only', ${createdAt})`;
-          yield* sql`INSERT INTO avalon_doc_versions (org_id, record_id, version, body, title, kind,
-              summary, operations_json, actor_kind, actor_id, via, origin_key, created_at,
-              worker_id, file_json)
-            VALUES (${org}, ${`r-${worker}`}, 1, '', ${file}, 'created', 'Made', '[]', 'agent',
-              ${finance}, 'lead', ${`v-${worker}`}, ${createdAt}, ${worker},
-              ${JSON.stringify({ name: file, draft })})`;
-        });
-      yield* made(orgId, "wk-5", "INV-5.pdf", true, B);
-      yield* made(other, "wk-9", "LEAK.pdf", false, B + DAY);
-      yield* sql`INSERT INTO avalon_record_comments (org_id, comment_id, record_id, seq, author_kind,
-          author_id, body, request_hash, created_at)
-        VALUES (${orgId}, 'cm-1', 'r-W-1', 1, 'person', ${mate}, 'Half done; waiting on copy.',
-          'h1', ${B + 9 * DAY}),
-          (${other}, 'cm-9', 'r-W-1', 1, 'person', ${mate}, 'leak comment', 'h9', ${B + 11 * DAY})`;
-      const connection = (org: AvalonOrgId, id: string, account: string, paused: number | null) =>
-        sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, kind, url_host, auth,
-            reach, state, account_label, created_at, updated_at, paused_at)
-          VALUES (${org}, ${id}, 'google', 'Google', 'builtin', 'google.example', 'oauth', 'closed',
-            'active', ${account}, 1, 1, ${paused})`;
-      yield* connection(orgId, "g-1", "accounts@studio.example", null);
-      yield* connection(orgId, "g-2", "paused@studio.example", 1);
-      yield* connection(other, "g-9", "leak@other.example", null);
-
-      const facts = (yield* read(at)).facts;
-      const pick = (sense: string, subject: string) => keyed(facts, sense, subject)[0]!.key;
-      const keys = [
-        pick("invoice_overdue", "INV-5"),
-        pick("invoice_overdue", "INV-1"),
-        pick("task_late", "W-1"),
-      ];
-      const section = (
-        ownAccounts: ReadonlyArray<{ readonly connection: string; readonly account: string }> = [],
-      ) =>
-        buildPulseSection({
-          orgId,
-          agentId: finance,
-          now: at,
-          wokeFor: [],
-          checkIn: new Set(keys),
-          ownAccounts,
-        });
-      const rows = (shown: Effect.Success<ReturnType<typeof section>>) =>
-        new Map(
-          (shown?.byProject ?? []).flatMap((group) => group.facts).map((one) => [one.key, one]),
-        );
-      yield* sql`UPDATE avalon_records SET fields_json = json_set(fields_json, '$.number', 'AM/26-27/001')
-        WHERE org_id = ${orgId} AND record_id = 'r-INV-1'`;
-      yield* scopesNamed(orgId);
-      const unnamed = yield* section();
-      assert.strictEqual(
-        rows(unnamed).get(keys[1]!)?.writeTo,
-        "no client on it, so nobody to write to",
-      );
-      yield* sql`UPDATE avalon_records SET fields_json = '{}' WHERE org_id = ${orgId} AND record_id = 'r-K-2'`;
-      yield* scopesNamed(orgId);
-      const nobody = yield* section();
-      assert.notProperty(nobody, "mailFrom");
-      yield* sql`UPDATE avalon_records SET fields_json = '{"email":"anita@lumen.example"}'
-        WHERE org_id = ${orgId} AND record_id = 'r-K-2'`;
-      yield* scopesNamed(orgId);
-      yield* sql`UPDATE avalon_records SET fields_json = json_set(fields_json,
-        '$.billToName', 'Asha Rao', '$.billToEmail', 'asha@example.com')
-        WHERE org_id = ${orgId} AND record_id = 'r-INV-1'`;
-      yield* scopesNamed(orgId);
-      const first = yield* section();
-      const byKey = rows(first);
-      // Named as the owner's screen names it, with the key its tools take; a draft by its key.
-      assert.match(byKey.get(keys[1]!)!.about, /^AM\/26-27\/001 \(INV-1\) /);
-      assert.match(byKey.get(keys[0]!)!.about, /^INV-5 /);
-      assert.deepInclude(byKey.get(keys[0]!), {
-        writeTo: { name: "Anita", email: "anita@lumen.example" },
-        document: { key: "D-wk-5", file: "INV-5.pdf", draft: true },
+      const at = B + 5 * DAY;
+      const hers = yield* job("Send the deck", mate, "2026-11-02");
+      const theirs = yield* job("Call the tile shop", other, "2026-11-02");
+      const hidden = yield* addJob(orgId, owner, {
+        what: "Quiet talk",
+        holder: mate,
+        due: "2026-11-02",
+        hidden: "yes",
       });
-      assert.deepInclude(byKey.get(keys[1]!), {
-        writeTo: { name: "Asha Rao", email: "asha@example.com" },
-        document: "no document made for it yet",
-      });
-      assert.deepInclude(byKey.get(keys[2]!), {
-        lastSaid: { on: "2026-11-10", by: "Meera", text: "Half done; waiting on copy." },
-      });
-      assert.notProperty(byKey.get(keys[2]!), "writeTo");
-      assert.deepStrictEqual(first?.mailFrom, [
-        { connection: AvalonConnectionId.make("g-1"), account: "accounts@studio.example" },
-      ]);
-      assert.notInclude(JSON.stringify(first), "leak");
-      yield* insert({ id: "P-81", list: "projects", partyId: "r-C-1" });
-      yield* sql`UPDATE avalon_records SET project_id = 'r-P-81' WHERE org_id = ${orgId} AND record_id = 'r-INV-1'`;
-      yield* scopesNamed(orgId);
-      const afterProject = yield* section();
-      assert.deepStrictEqual(
-        rows(afterProject).get(keys[1]!)?.writeTo,
-        rows(first).get(keys[1]!)?.writeTo,
-      );
-      assert.strictEqual(rows(afterProject).get(keys[1]!)?.rule, rows(first).get(keys[1]!)?.rule);
-      yield* AvalonShell.set(orgId, owner, 0, [{ id: "clients", on: false }]);
-      const off = yield* section();
-      assert.deepStrictEqual(rows(off).get(keys[0]!)?.writeTo, {
-        name: "Anita",
-        email: "anita@lumen.example",
-      });
-      const offFacts = (yield* read(at)).facts;
-      const oldClient = keyed(offFacts, "invoice_overdue", "INV-5")[0]!;
-      assert.strictEqual(oldClient.scope.clientTitle, "Lumen");
-      assert.notProperty(oldClient.scope, "clientKey");
-
-      // Money owed goes to the client's billing contact ahead of the first by name.
-      yield* contact(orgId, "K-3", "Zara", "zara@lumen.example");
-      yield* sql`UPDATE avalon_records SET fields_json = json_set(fields_json, '$.billing', 'true')
-        WHERE org_id = ${orgId} AND record_id = 'r-K-3'`;
-      yield* scopesNamed(orgId);
-      assert.deepInclude(rows(yield* section()).get(keys[0]!), {
-        writeTo: { name: "Zara", email: "zara@lumen.example", billing: true },
-      });
-      // Marked with no email: the draft names her and goes to nobody else, as mail_send does.
-      yield* sql`UPDATE avalon_records SET fields_json = '{"billing":"true"}'
-        WHERE org_id = ${orgId} AND record_id = 'r-K-3'`;
-      yield* scopesNamed(orgId);
-      assert.deepInclude(rows(yield* section()).get(keys[0]!), {
-        writeTo: "Zara is Lumen's billing contact and has no email",
-      });
-      yield* sql`DELETE FROM avalon_records WHERE org_id = ${orgId} AND record_id = 'r-K-3'`;
-
-      // No address on file and no mail connected: each fact says so, once, in plain words.
-      yield* sql`UPDATE avalon_records SET fields_json = '{}' WHERE org_id = ${orgId} AND record_id = 'r-K-2'`;
-      yield* scopesNamed(orgId);
-      yield* sql`UPDATE avalon_connections SET removed_at = 1 WHERE org_id = ${orgId}`;
-      const bare = yield* section();
-      assert.strictEqual(rows(bare).get(keys[0]!)?.writeTo, "Lumen has no contact with an email");
-      assert.strictEqual(bare?.mailFrom, "no mail account is connected");
-      yield* sql`UPDATE avalon_records SET fields_json = '{"email":"anita@lumen.example"}'
-        WHERE org_id = ${orgId} AND record_id = 'r-K-2'`;
-      yield* scopesNamed(orgId);
-      assert.strictEqual((yield* section())?.mailFrom, "no mail account is connected");
-      // In a turn that may use the owner's own mailboxes, those are where a draft can go from.
-      const own = { connection: "conn-own", account: "rhea.home@ambermill.example" };
-      assert.deepStrictEqual((yield* section([own]))?.mailFrom, [{ ...own, own: true }]);
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("people see only facts on tasks all of them may see, and only their own holds", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      const at = B + 12 * DAY;
-      // G02: with Clients on, a client's facts are still owner-level.
-      yield* sql`UPDATE avalon_people SET sees_clients = 1 WHERE person_id = ${mate}`;
-      // Someone else on the team: a person Avalon doesn't know reads nothing by any scope.
-      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
-        VALUES ('other', ${orgId}, 'other', 'Other', '2026-01-01T00:00:00.000Z', 'member')`;
-      yield* scopesNamed(orgId);
-      assert.isNotEmpty(keyed((yield* read(at)).facts, "client_waiting_on_us", "C-1"));
-      const shown = (yield* read(at, { _tag: "people", people: [mate] })).facts;
-      // W-14 is Meera's own meeting: its follow-up is hers to see.
-      assert.sameMembers(
-        [...new Set(shown.map((fact) => fact.subject.key))],
-        ["W-8", "W-9", "W-14"],
-      );
-      assert.isTrue(shown.every((fact) => fact.family === "work" && !fact.sensitive));
-      const both = (yield* read(at, {
-        _tag: "people",
-        people: [mate, AvalonPersonId.make("other")],
-      })).facts;
-      assert.deepStrictEqual([...new Set(both.map((fact) => fact.subject.key))], ["W-9"]);
-      // H14: a meeting everyone sees asks only those who were in it how it went, in their words.
-      const hers = keyed(shown, "meeting_passed", "W-14")[0]!.consequence;
-      assert.include(hers, "no outcome is noted. How did it go?");
-      // J09: Meera reads her own meeting as hers; the owner reads it by her name.
-      assert.match(hers, /^Your meeting (with .+ )?was /);
-      assert.match(
-        keyed((yield* read(at)).facts, "meeting_passed", "W-14")[0]!.consequence,
-        /^Meeting with Meera was .+ Ask how it went, then add the outcome/,
-      );
-      yield* sql`UPDATE avalon_records SET team_shared = 1 WHERE record_id = 'r-W-14'`;
-      yield* scopesNamed(orgId);
-      const outside = (yield* read(at, { _tag: "people", people: [AvalonPersonId.make("other")] }))
-        .facts;
-      assert.notInclude(
-        outside.map((fact) => fact.subject.key),
-        "W-14",
-      );
-      // G10: the check-in snoozing Meera's late task hides it from the owner's view, not hers.
-      const late = keyed(shown, "task_late", "W-8")[0]!;
-      yield* AvalonPulse.handle({
-        orgId,
-        at,
-        viewer: { _tag: "owner" },
-        by: { _tag: "agent", agentId: chief },
-        factKey: late.key,
-        action: "got_it",
-      });
-      const handledFor = (viewer: AvalonPulse.Viewer) =>
-        read(at, viewer).pipe(
-          Effect.map((result) => keyed(result.facts, "task_late", "W-8")[0]?.handled ?? null),
-        );
-      assert.isNotNull(yield* handledFor({ _tag: "owner" }));
-      assert.isNull(yield* handledFor({ _tag: "people", people: [mate] }));
-      // Her own "I've got it" is hers alone.
-      yield* AvalonPulse.handle({
-        orgId,
-        at,
-        viewer: { _tag: "people", people: [mate] },
-        by: { _tag: "person", personId: mate },
-        factKey: late.key,
-        action: "got_it",
-      });
-      assert.isNotNull(yield* handledFor({ _tag: "people", people: [mate] }));
-      assert.isNull(yield* handledFor({ _tag: "owner" }));
-      // Her access removed, her open tasks stay hers and are the owner's to settle; no agent's.
-      yield* sql`UPDATE avalon_people SET removed_at = ${at} WHERE person_id = ${mate}`;
-      yield* scopesNamed(orgId);
-      const removed = keyed((yield* read(at)).facts, "holder_removed", "W-8")[0];
-      assert.deepStrictEqual(removed?.actor, { _tag: "owner" });
-      assert.match(
-        removed?.consequence ?? "",
-        /^Held by (.+), whose access was removed\. Give it to someone else, or give \1 access again in Settings → Team\.$/,
-      );
-      assert.notInclude(
-        (yield* read(at, { _tag: "people", people: [mate] })).facts.map((fact) => fact.sense),
-        "holder_removed",
-      );
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("a task with linked output is not chased as late or stalled", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      yield* insert({
-        id: "W-80",
-        list: "work",
-        title: "Research supplier terms",
-        ownerKind: "person",
-        ownerId: mate,
-        state: "doing",
-        dueAt: B + DAY,
-      });
-      const at = B + 10 * DAY;
-      // Before output is linked, it is reported both late and stalled.
-      const before = (yield* read(at)).facts;
-      assert.lengthOf(keyed(before, "task_late", "W-80"), 1);
-      assert.lengthOf(keyed(before, "task_stalled", "W-80"), 1);
-
-      // A web link as evidence is not saved output: the task is still late.
-      yield* sql`INSERT INTO avalon_record_links (org_id, record_id, kind, target, relation, label, created_at)
-        VALUES (${orgId}, 'r-W-80', 'url', 'https://example.invalid/draft', 'evidence', 'Draft', ${B + 2 * DAY})`;
-      const linkOnly = (yield* read(at)).facts;
-      assert.lengthOf(keyed(linkOnly, "task_late", "W-80"), 1);
-      assert.lengthOf(keyed(linkOnly, "task_stalled", "W-80"), 1);
-
-      // Linking saved output on the task clears both late and stalled checks.
-      yield* sql`INSERT INTO avalon_files (file_id, org_id, serial, kind, parent_id, name, name_key, disk_name, disk_key,
-          owners_only, untrusted, created_at, changed_at, changed_by_kind, changed_by_id) VALUES
-        ('f-root', ${orgId}, 1, 'folder', NULL, '', '', '', '', 0, 0, ${B}, ${B}, 'system', NULL),
-        ('f-out-1', ${orgId}, 2, 'file', 'f-root', 'Research.md', 'research.md', 'Research.md', 'research.md',
-          0, 0, ${B + 2 * DAY}, ${B + 2 * DAY}, 'agent', ${chief})`;
-      yield* sql`INSERT INTO avalon_record_links (org_id, record_id, kind, target, relation, label, created_at)
-        VALUES (${orgId}, 'r-W-80', 'url', ${`${STORED_ID.fileLink}f-out-1`}, 'evidence', 'Research.md', ${B + 2 * DAY})`;
-      const withOutput = (yield* read(at)).facts;
-      assert.lengthOf(keyed(withOutput, "task_late", "W-80"), 0);
-      assert.lengthOf(keyed(withOutput, "task_stalled", "W-80"), 0);
-
-      // If that output file is trashed, the task is checked again.
-      yield* sql`UPDATE avalon_files SET trashed_at = ${B + 3 * DAY} WHERE org_id = ${orgId} AND file_id = 'f-out-1'`;
-      const trashed = (yield* read(at)).facts;
-      assert.lengthOf(keyed(trashed, "task_late", "W-80"), 1);
-      assert.lengthOf(keyed(trashed, "task_stalled", "W-80"), 1);
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("a missing month's statement is one line for the owner, its count Avalon's own", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      const statement = (id: string, from: string, to: string, applied: boolean) =>
-        sql`INSERT INTO avalon_bank_statements (org_id, statement_id, attachment_id, file_name,
-            chat_id, agent_id, wakeup_id, status, review_json, created_at, read_at, applied_at)
-          VALUES (${orgId}, ${id}, ${`att-${id}`}, 'invented.csv', ${`chat-${finance}`},
-            ${finance}, 'w-old', 'read', ${JSON.stringify({
-              statement: {
-                kind: "account",
-                bank: "Invented Bank",
-                account: "1234",
-                currency: "INR",
-                from,
-                to,
-                rows: [],
-              },
-            })}, 0, 0, ${applied ? 1 : null})`;
-      const missing = (at: number, viewer?: AvalonPulse.Viewer) =>
-        read(at, viewer).pipe(
-          Effect.map((pulse) => pulse.facts.filter((fact) => fact.sense === "statement_missing")),
-        );
-      // A company that never confirmed a statement has no month to wait on.
-      assert.lengthOf(yield* missing(B + 20 * DAY), 0);
-      yield* statement("st-sep", "2026-09-01", "2026-09-30", true);
-      yield* insert({
-        id: "INV-71",
-        list: "invoices",
-        state: "waiting",
-        amount: 9_000_00,
-        dueAt: B - 5 * DAY,
-      });
-      // October ended on the 31st; five days on by default, it is a line on the 6th.
-      assert.lengthOf(yield* missing(B + 5 * DAY - MINUTE), 0);
-      const [october] = yield* missing(B + 5 * DAY);
-      assert.deepInclude(october!, {
-        key: "statement_missing:2026-10",
-        consequence: "October's statement isn't in yet: 1 invoice can't be confirmed until it is.",
-        family: "money",
-        sensitive: true,
-        wake: "brief",
-        actor: { _tag: "agent", agentId: finance },
-      });
-      // Another unpaid invoice changes its words, never its key or what it is told on: once.
-      yield* insert({
-        id: "INV-72",
-        list: "invoices",
-        state: "waiting",
-        amount: 1_000_00,
-        dueAt: B - 2 * DAY,
-      });
-      const [later] = yield* missing(B + 9 * DAY);
-      assert.strictEqual(
-        later!.consequence,
-        "October's statement isn't in yet: 2 invoices can't be confirmed until it is.",
-      );
-      assert.strictEqual(later!.key, october!.key);
-      assert.strictEqual(
-        factSig(later!, B + 9 * DAY, "UTC"),
-        factSig(october!, B + 5 * DAY, "UTC"),
-      );
-      // A screen of a build that can't read the sense never gets it.
-      assert.lengthOf(screenFacts([october!], undefined), 0);
-      assert.lengthOf(screenFacts([october!], ["statement_missing"]), 1);
-      // A teammate never reads it.
-      assert.lengthOf(yield* missing(B + 9 * DAY, { _tag: "people", people: [mate] }), 0);
-      // Read but not confirmed, October is still missing; confirmed, the line is gone.
-      yield* statement("st-oct", "2026-10-01", "2026-10-31", false);
-      assert.lengthOf(yield* missing(B + 9 * DAY), 1);
-      yield* sql`UPDATE avalon_bank_statements SET applied_at = 1 WHERE statement_id = 'st-oct'`;
-      assert.lengthOf(yield* missing(B + 9 * DAY), 0);
-      // The company's playbook sets the days: November's line waits ten after the 30th.
-      yield* insert({ id: "D-3", list: "docs", category: "playbook" });
-      yield* sql`INSERT INTO avalon_doc_versions (org_id, record_id, version, body, title, kind, summary,
-          operations_json, actor_kind, actor_id, via, origin_key, created_at)
-        VALUES (${orgId}, 'r-D-3', 1, ${"# Money\n\n```avalon\nstatement_due_days: 10\n```\n"},
-          'Money', 'created', 'Seeded', '[]', 'person', ${owner}, 'owner', 'seed-D-3', 0)`;
-      assert.lengthOf(yield* missing(B + 40 * DAY - MINUTE), 0);
-      const [november] = yield* missing(B + 40 * DAY);
-      assert.strictEqual(november!.key, "statement_missing:2026-11");
-      assert.match(november!.consequence, /^November's statement isn't in yet/);
-      // A second account that is further on: the line names the account still waited on.
-      yield* sql`INSERT INTO avalon_bank_statements (org_id, statement_id, attachment_id, file_name,
-          chat_id, agent_id, wakeup_id, status, review_json, created_at, read_at, applied_at)
-        VALUES (${orgId}, 'st-other', 'att-st-other', 'invented.csv', ${`chat-${finance}`},
-          ${finance}, 'w-old', 'read', ${JSON.stringify({
-            statement: {
-              kind: "account",
-              bank: "Invented Bank",
-              account: "5678",
-              currency: "INR",
-              from: "2026-10-01",
-              to: "2026-11-30",
-              rows: [],
-            },
-          })}, 0, 0, 1)`;
-      const [named] = yield* missing(B + 40 * DAY);
-      assert.strictEqual(named!.key, "statement_missing:2026-11");
-      assert.match(
-        named!.consequence,
-        /^November's statement for Invented Bank Account ••1234 isn't in yet/,
-      );
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("unreadable bank alerts are one changing Money fact until recorded or too old", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const at = B + 20 * DAY;
-      const zone = "America/Los_Angeles";
-      yield* TestClock.setTime(at);
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE avalon_trigger_settings SET time_zone = ${zone} WHERE org_id = ${orgId}`;
-      const insertAlert = (id: string, sentAt: number) =>
-        sql`INSERT INTO avalon_bank_alerts (org_id, alert_id, connection_id, thread_id, sent_at, seen_at, outcome)
-          VALUES (${orgId}, ${id}, 'invented-connection', ${id}, ${sentAt}, ${at}, 'unparsed')`;
-      const facts = (viewer?: AvalonPulse.Viewer) =>
-        Clock.currentTimeMillis.pipe(
-          Effect.flatMap((now) => read(now, viewer)),
-          Effect.map((pulse) =>
-            pulse.facts.filter((fact) => fact.sense === "bank_alerts_unreadable"),
-          ),
-        );
-      const advice =
-        "Money may have moved that is not in Bank transactions. Open the mail to see the amount; it can be recorded by hand.";
-      assert.isEmpty(yield* facts());
-      yield* insertAlert("old", at - 15 * DAY);
-      yield* insertAlert("future", at + DAY);
-      assert.isEmpty(yield* facts());
-      yield* insertAlert("first", at - 3 * DAY);
-      const [one, ...others] = yield* facts();
-      assert.isEmpty(others);
-      assert.equal(one?.subject.title, "1 bank alert could not be read");
-      assert.deepInclude(one!, {
-        consequence: `Sent Tue 17 Nov. ${advice}`,
-        family: "money",
-        scope: {},
-        sensitive: true,
-        wake: "brief",
-        actor: { _tag: "agent", agentId: finance },
-      });
-      assert.isEmpty(yield* facts({ _tag: "people", people: [mate] }));
-      assert.isEmpty(screenFacts([one!], undefined));
-
-      yield* insertAlert("second", at - DAY);
-      const [two, ...more] = yield* facts();
-      assert.isEmpty(more);
-      assert.equal(two?.key, one!.key);
-      assert.equal(two?.subject.title, "2 bank alerts could not be read");
-      assert.equal(two?.consequence, `Sent between Tue 17 Nov and Thu 19 Nov. ${advice}`);
-      assert.notEqual(factSig(one!, at, zone), factSig(two!, at, zone));
-      yield* sql`UPDATE avalon_bank_alerts SET reference = ${UNREAD_ALERT_MARKER}
-        WHERE org_id = ${orgId} AND alert_id = 'second'`;
-      assert.equal(
-        (yield* facts())[0]?.consequence,
-        `Sent between Tue 17 Nov and Thu 19 Nov. No model was available to read 1 of them. ${advice}`,
-      );
-      yield* sql`UPDATE avalon_bank_alerts SET reference = ${UNREAD_ALERT_MARKER}
-        WHERE org_id = ${orgId} AND alert_id = 'first'`;
-      assert.equal(
-        (yield* facts())[0]?.consequence,
-        `Sent between Tue 17 Nov and Thu 19 Nov. No model was available to read them. ${advice}`,
-      );
-      yield* sql`UPDATE avalon_bank_alerts SET reference = NULL WHERE org_id = ${orgId}`;
-      // One the receiving server didn't vouch for is set aside too, and the fact says so.
-      yield* sql`UPDATE avalon_bank_alerts SET outcome = 'unverified'
-        WHERE org_id = ${orgId} AND alert_id = 'second'`;
-      const setAside = (yield* facts())[0];
-      assert.equal(setAside?.subject.title, "2 bank alerts could not be counted");
-      assert.equal(
-        setAside?.consequence,
-        `Sent between Tue 17 Nov and Thu 19 Nov. The receiving mail server couldn't confirm 1 of them came from the bank. ${advice}`,
-      );
-      yield* sql`UPDATE avalon_bank_alerts SET outcome = 'unparsed'
-        WHERE org_id = ${orgId} AND alert_id = 'second'`;
-
-      const told = { orgId, personId: owner, at, zone };
-      yield* markTold({ ...told, eventId: "first-checkin", facts: [one!] });
-      yield* markTold({ ...told, at: at + 1, eventId: "next-checkin", facts: [two!] });
-      assert.isEmpty(yield* untold({ ...told, anyState: true, facts: [two!] }));
-      yield* sql`UPDATE avalon_bank_alerts SET outcome = 'recorded'
-        WHERE org_id = ${orgId} AND alert_id = 'second'`;
-      assert.deepEqual(yield* untold({ ...told, anyState: true, facts: yield* facts() }), [one]);
-      yield* sql`UPDATE avalon_bank_alerts SET outcome = 'recorded'
-        WHERE org_id = ${orgId} AND alert_id IN ('first', 'future')`;
-      assert.isEmpty(yield* facts());
-      yield* insertAlert("ages-out", at - 14 * DAY);
-      assert.lengthOf(yield* facts(), 1);
-      yield* TestClock.adjust(1);
-      assert.isEmpty(yield* facts());
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect(
-    "a bank credit that looks like an invoice's payment wakes Finance once, until settled",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        const sql = yield* SqlClient.SqlClient;
-        const at = B + 10 * DAY;
-        yield* ensureBankList(orgId, B);
-        yield* insert({ id: "C-9", list: "clients", title: "Harbourline Logistics" });
-        const invoice = (id: string, rupees: number, issued: number, number: string) =>
-          insert({
-            id,
-            list: "invoices",
-            state: "waiting",
-            title: "Invented retainer",
-            amount: rupees * 100,
-            dateAt: issued,
-            dueAt: issued + 30 * DAY,
-            partyId: "r-C-9",
-            fields: JSON.stringify({ number }),
-          });
-        const credit = (id: string, rupees: number, day: number, title: string) =>
-          insert({
-            id,
-            list: "bank_transactions",
-            title,
-            amount: rupees * 100,
-            dateAt: B + day * DAY,
-            ownerKind: "person",
-            ownerId: owner,
-            fields: '{"direction":"credit"}',
-          });
-        const seen = (viewer?: AvalonPulse.Viewer, when = at) =>
-          read(when, viewer).pipe(
-            Effect.map((pulse) => pulse.facts.filter((fact) => fact.sense === "payment_seen")),
-          );
-        const factOf = (bank: string, when = at) =>
-          seen(undefined, when).pipe(
-            Effect.map((facts) => facts.find((fact) => fact.key === `payment_seen:${bank}`)),
-          );
-        const wakes = sql<{ agent: string; json: string }>`SELECT agent_id AS agent, json
-          FROM avalon_events WHERE org_id = ${orgId} AND tag = 'pulse'
-            AND dedupe_key LIKE 'payment_seen:%' ORDER BY event_id`;
-        // Both credits came in before the invoice was issued, so nothing is told of them yet.
-        yield* credit("BNK-1", 95_000, 0, "NEFT CR-HARBOURLINE LOGISTICS-INV/26-27/020");
-        yield* credit("BNK-2", 95_000, 8, "NEFT CR-HARBOURLINE LOGISTICS-INV/26-27/020");
-        assert.isEmpty(yield* seen());
-        // Issued later and dated the 2nd: the credit after that day is told; the one before the
-        // invoice's own day is never its payment.
-        yield* invoice("INV-20", 95_000, B + DAY, "INV/26-27/020");
-        const [fact, ...others] = yield* seen();
-        assert.isEmpty(others);
-        assert.deepInclude(fact!, {
-          key: "payment_seen:BNK-2",
-          family: "money",
-          subject: {
-            kind: "record",
-            key: "INV-20",
-            title: "Invented retainer",
-            recordId: AvalonRecordId.make("r-INV-20"),
-            number: "INV/26-27/020",
-          },
-          scope: { clientKey: "C-9", clientTitle: "Harbourline Logistics" },
-          consequence:
-            "BNK-2, ₹95,000 received 9 Nov, looks like this invoice's payment: cites INV/26-27/020. It isn't recorded as paid until the owner confirms.",
-          actor: { _tag: "agent", agentId: finance },
-          sensitive: true,
-          wake: "now",
-          handled: null,
-        });
-        // Only owner-level people hear of it, and only a build that knows the sense shows it.
-        assert.isEmpty(yield* seen({ _tag: "people", people: [mate] }));
-        assert.isEmpty(screenFacts([fact!], undefined));
-        assert.lengthOf(screenFacts([fact!], ["payment_seen"]), 1);
-
-        // Finance wakes once for it, on the pass that finds it; a later pass leaves it be.
-        const first = yield* AvalonPulse.tick(orgId, at);
-        assert.include(first.woken, fact!.key);
-        const [woke] = yield* wakes;
-        assert.strictEqual(woke!.agent, finance);
-        assert.deepInclude(JSON.parse(woke!.json), { factKeys: [fact!.key] });
-        assert.notInclude((yield* AvalonPulse.tick(orgId, at + MINUTE)).woken, fact!.key);
-
-        // A second invoice it fits as closely: both are named, about the credit itself with no
-        // client, so a client set aside hides neither; and it is the same credit, so no new wake.
-        yield* invoice("INV-21", 95_000, B + DAY, "INV/26-27/021");
-        yield* sql`UPDATE avalon_records SET title = 'NEFT CR-HARBOURLINE LOGISTICS'
-          WHERE record_id = 'r-BNK-2'`;
-        const both = yield* factOf("BNK-2");
-        assert.deepInclude(both!, {
-          subject: {
-            kind: "record",
-            key: "BNK-2",
-            title: "Bank credit",
-            recordId: AvalonRecordId.make("r-BNK-2"),
-          },
-          scope: {},
-          consequence:
-            "BNK-2, ₹95,000 received 9 Nov, fits 2 open invoices equally, and Avalon Flow can't tell which: INV/26-27/020 (INV-20): same amount from Harbourline Logistics; INV/26-27/021 (INV-21): same amount from Harbourline Logistics. Nothing is recorded until one is chosen on a card.",
-        });
-        assert.notInclude((yield* AvalonPulse.tick(orgId, at + 2 * MINUTE)).woken, both!.key);
-        assert.lengthOf(yield* wakes, 1);
-        const asideClient = (action: "set" | "lift") =>
-          AvalonPulse.aside({
-            orgId,
-            at,
-            viewer: { _tag: "owner" },
-            by: { _tag: "person", personId: owner },
-            recordKey: "C-9",
-            action,
-            until: null,
-            note: null,
-            holding: { _tag: "may", forPersonId: null, onWordOf: null },
-          });
-        yield* asideClient("set");
-        assert.isUndefined((yield* factOf("BNK-2"))!.aside);
-        yield* asideClient("lift");
-
-        // Two credits that fit one invoice: one fact each, each naming the other.
-        yield* sql`UPDATE avalon_records SET state = 'dropped' WHERE record_id = 'r-INV-21'`;
-        yield* credit("BNK-3", 95_000, 9, "NEFT CR-HARBOURLINE LOGISTICS-INV/26-27/020");
-        assert.strictEqual(
-          (yield* factOf("BNK-2"))!.consequence,
-          "BNK-2, ₹95,000 received 9 Nov, looks like this invoice's payment: same amount from Harbourline Logistics. BNK-3 (₹95,000, 10 Nov) could also be this invoice's payment. It isn't recorded as paid until the owner confirms.",
-        );
-        const third = yield* factOf("BNK-3");
-        assert.strictEqual(
-          third!.consequence,
-          "BNK-3, ₹95,000 received 10 Nov, looks like this invoice's payment: cites INV/26-27/020. BNK-2 (₹95,000, 9 Nov) could also be this invoice's payment. It isn't recorded as paid until the owner confirms.",
-        );
-
-        // The owner says it isn't: told no more, and no wake, whatever invoices come later.
-        yield* AvalonPulse.handle({
+      // Meera opens only her own, Other opens everyone's, and neither the hidden one.
+      assert.deepStrictEqual(yield* open(at), [hers, theirs, hidden].toSorted());
+      assert.deepStrictEqual(yield* open(at, only(mate)), [hers]);
+      assert.deepStrictEqual(yield* open(at, only(other)), [hers, theirs].toSorted());
+      assert.deepStrictEqual(yield* open(at, only(mate, other)), [hers]);
+      const { key } = yield* factOn(hers, at, only(mate));
+      const gotIt = (viewer: AvalonPulse.Viewer) =>
+        AvalonPulse.handle({
           orgId,
           at,
-          viewer: { _tag: "owner" },
-          by: { _tag: "person", personId: owner },
-          factKey: third!.key,
-          action: "not_a_problem",
-        });
-        assert.notInclude((yield* AvalonPulse.tick(orgId, at + 3 * MINUTE)).woken, third!.key);
-        yield* invoice("INV-22", 95_000, B + 2 * DAY, "INV/26-27/022");
-        assert.isNotNull((yield* factOf("BNK-3", at + 30 * DAY))!.handled);
-        assert.notInclude((yield* AvalonPulse.tick(orgId, at + 4 * MINUTE)).woken, third!.key);
-        yield* sql`UPDATE avalon_records SET state = 'dropped' WHERE record_id = 'r-INV-22'`;
-
-        // Explained, voided or paid, it is no longer told.
-        yield* sql`UPDATE avalon_records SET state = 'done' WHERE record_id IN ('r-BNK-2', 'r-BNK-3')`;
-        assert.isEmpty(yield* seen());
-        yield* sql`UPDATE avalon_records SET state = 'open' WHERE record_id IN ('r-BNK-2', 'r-BNK-3')`;
-        assert.lengthOf(yield* seen(), 2);
-        yield* sql`UPDATE avalon_records SET state = 'dropped' WHERE record_id = 'r-INV-20'`;
-        assert.isEmpty(yield* seen());
-        yield* sql`UPDATE avalon_records SET state = 'waiting' WHERE record_id = 'r-INV-20'`;
-        yield* sql`INSERT INTO avalon_record_payments (org_id, payment_id, record_id, amount_minor,
-            currency, paid_on, origin_key, created_at, created_by_kind)
-          VALUES (${orgId}, 'pay-20', 'r-INV-20', 95_000_00, 'INR', '2026-11-09', 'pay-20', 0,
-            'person')`;
-        assert.isEmpty(yield* seen());
-
-        // Two ₹50,000 invoices, one credit: once one of them is marked paid by hand, the credit
-        // may be that money, so it is not called the other's payment.
-        yield* invoice("INV-30", 50_000, B + DAY, "INV/26-27/030");
-        yield* invoice("INV-31", 50_000, B + DAY, "INV/26-27/031");
-        yield* credit("BNK-9", 50_000, 9, "NEFT CR-HARBOURLINE LOGISTICS");
-        assert.match((yield* factOf("BNK-9"))!.consequence, /fits 2 open invoices equally/);
-        yield* sql`INSERT INTO avalon_record_payments (org_id, payment_id, record_id, amount_minor,
-            currency, paid_on, origin_key, created_at, created_by_kind)
-          VALUES (${orgId}, 'pay-30', 'r-INV-30', 50_000_00, 'INR', '2026-11-10', 'pay-30', 0,
-            'person')`;
-        assert.isUndefined(yield* factOf("BNK-9"));
-      }).pipe(Effect.provide(layer)),
-  );
-
-  it("a short repayment's line names what is still owed, four keys at most", () => {
-    const line = (keys: ReadonlyArray<string>) =>
-      repaidShortLine({
-        key: "BNK-14",
-        amountMinor: 4_000_00,
-        currency: "INR",
-        date: "2026-11-20",
-        partner: "Meera Rao",
-        owedMinor: 23_500_00,
-        owedKeys: keys,
-      });
-    assert.strictEqual(
-      line(["EXP-31"]),
-      "BNK-14, ₹4,000 paid 20 Nov, names Meera Rao and may not match what is still owed to Meera Rao: EXP-31 (₹23,500 over 1 expense). Not checked, so Avalon Flow marks nothing; the owner or a co-owner marks what it repaid on that expense in Money.",
-    );
-    assert.include(
-      line(["EXP-1", "EXP-2", "EXP-3", "EXP-4", "EXP-5", "EXP-6"]),
-      ": EXP-1, EXP-2, EXP-3, EXP-4 and 2 more (₹23,500 over 6 expenses).",
-    );
-  });
-
-  it.effect(
-    "a debit that pays a partner back exactly wakes Finance once; a short one is a line",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE avalon_registers SET built_in = 0,
-          definition_json = ${JSON.stringify(presetDefinition("expenses", "INR"))}
-          WHERE org_id = ${orgId} AND register_id = 'expenses'`;
-        const at = B + 25 * DAY;
-        yield* ensureBankList(orgId, B);
-        // Meera paid three bills from her own card; the company owes her for them.
-        const owedTo = JSON.stringify({ fundedBy: `person:${mate}`, reimbursement: "owed" });
-        for (const [id, rupees, day] of [
-          ["EXP-4", 5_000, 1],
-          ["EXP-7", 4_200, 8],
-          ["EXP-9", 3_200, 15],
-        ] as const)
-          yield* insert({
-            id,
-            list: "expenses",
-            state: "done",
-            amount: rupees * 100,
-            dateAt: B + day * DAY,
-            fields: owedTo,
-          });
-        const debit = (id: string, rupees: number, day: number) =>
-          insert({
-            id,
-            list: "bank_transactions",
-            title: "UPI/Meera/reimb",
-            amount: rupees * 100,
-            dateAt: B + day * DAY,
-            ownerKind: "person",
-            ownerId: owner,
-            fields: '{"direction":"debit"}',
-          });
-        const seen = (viewer?: AvalonPulse.Viewer) =>
-          read(at, viewer).pipe(
-            Effect.map((pulse) => pulse.facts.filter((fact) => fact.sense === "repaid_seen")),
-          );
-        yield* debit("BNK-9", 12_400, 23);
-        yield* debit("BNK-11", 9_000, 24);
-        const facts = yield* seen();
-        const exact = facts.find((fact) => fact.key === "repaid_seen:BNK-9");
-        assert.deepInclude(exact!, {
-          family: "money",
-          subject: {
-            kind: "record",
-            key: "BNK-9",
-            title: "Bank debit",
-            recordId: AvalonRecordId.make("r-BNK-9"),
-          },
-          scope: {},
-          consequence:
-            "BNK-9, ₹12,400 paid 24 Nov, names Meera and adds up exactly to their 3 oldest owed expenses: EXP-4, EXP-7 and EXP-9. They aren't marked repaid until it is confirmed on a card.",
-          actor: { _tag: "agent", agentId: finance },
-          sensitive: true,
-          wake: "now",
-          handled: null,
-        });
-        // One that doesn't add up is told once, as a line: Avalon marks nothing and offers no card.
-        const short = facts.find((fact) => fact.key === "repaid_seen:BNK-11:short")!;
-        // Avalon hasn't looked at what it repaid, so the line says so instead of reading as a finding.
-        assert.include(short.consequence, "Not checked");
-        assert.notInclude(short.consequence, "doesn't add up");
-        assert.deepInclude(short, {
-          consequence:
-            "BNK-11, ₹9,000 paid 25 Nov, names Meera and may not match what is still owed to Meera: EXP-4, EXP-7 and EXP-9 (₹12,400 over 3 expenses). Not checked, so Avalon Flow marks nothing; the owner or a co-owner marks what it repaid on those expenses in Money.",
-          actor: { _tag: "agent", agentId: finance },
-          wake: "brief",
-        });
-        assert.lengthOf(facts, 2);
-        // Only owner-level people hear of it, and only a build that knows the sense shows it.
-        assert.isEmpty(yield* seen({ _tag: "people", people: [mate] }));
-        assert.isEmpty(screenFacts([exact!], undefined));
-        assert.lengthOf(screenFacts([exact!], ["repaid_seen"]), 1);
-
-        // Finance wakes once for the exact one, and never for the short one.
-        const first = yield* AvalonPulse.tick(orgId, at);
-        assert.include(first.woken, exact!.key);
-        assert.notInclude(first.woken, "repaid_seen:BNK-11:short");
-        const [woke, ...more] = yield* sql<{ agent: string; json: string }>`SELECT
-          agent_id AS agent, json FROM avalon_events WHERE org_id = ${orgId} AND tag = 'pulse'
-          AND dedupe_key LIKE 'repaid_seen:%' ORDER BY event_id`;
-        assert.isEmpty(more);
-        assert.strictEqual(woke!.agent, finance);
-        assert.deepInclude(JSON.parse(woke!.json), { factKeys: [exact!.key] });
-        assert.notInclude((yield* AvalonPulse.tick(orgId, at + MINUTE)).woken, exact!.key);
-
-        // Explained, it is no longer told.
-        yield* sql`UPDATE avalon_records SET state = 'done' WHERE record_id IN ('r-BNK-9', 'r-BNK-11')`;
-        assert.isEmpty(yield* seen());
-      }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("the morning Money section includes an offered unreadable bank alert once", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO avalon_bank_alerts (org_id, alert_id, connection_id, thread_id, sent_at, seen_at, outcome)
-        VALUES (${orgId}, 'invented-alert', 'invented-connection', 'invented-thread', ${B}, ${B}, 'unparsed')`;
-      const title = "1 bank alert could not be read";
-      const expected = `${title}. Sent Sun 1 Nov. Money may have moved that is not in Bank transactions. Open the mail to see the amount; it can be recorded by hand.`;
-      const input = { orgId, now: B, viewer: AVALON_OWNER_LEVEL };
-      const offered = { ...input, offeredFacts: new Set(["bank_alerts_unreadable"]) };
-      assert.isEmpty(yield* morningMoneyLines(input));
-      assert.deepEqual(yield* morningMoneyLines(offered), [expected]);
-      assert.isEmpty(yield* morningMoneyLines({ ...offered, said: title }));
-      assert.isEmpty(yield* morningMoneyLines({ ...offered, viewer: viewerOfPeople([mate]) }));
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("goals count their progress from Avalon's rows, and money goals only for money", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-        VALUES (${orgId}, 'receipts', 'Receipts', 'RCT', 1, 0) ON CONFLICT DO NOTHING`;
-      yield* scopesNamed(orgId);
-      yield* insert({ id: "RCT-1", list: "receipts", state: "done" });
-      yield* sql`INSERT INTO avalon_record_payments (org_id, payment_id, record_id, amount_minor, currency,
-          paid_on, origin_key, created_at, created_by_kind)
-        VALUES (${orgId}, 'pay-eur', 'r-RCT-1', 76_800, 'EUR', '2026-11-12', 'pay-eur', 0, 'person')`;
-      const at = B + 15 * DAY;
-      const { goals } = yield* goalsNow(orgId, at, { money: true });
-      const by = new Map(goals.map((one) => [one.key, one]));
-      assert.strictEqual(by.get("G-1")!.current, 1_00_000_00);
-      assert.isTrue(by.get("G-1")!.behind);
-      assert.strictEqual(by.get("G-2")!.current, 1);
-      assert.strictEqual(by.get("G-3")!.current, 1);
-      assert.deepInclude(by.get("G-4")!, { current: 3, unit: "hires", target: 10 });
-      const shown = (yield* goalsNow(orgId, at, { money: false })).goals;
-      assert.notInclude(
-        shown.map((one) => one.key),
-        "G-1",
-      );
-      const people = (yield* read(at, { _tag: "people", people: [mate] })).facts;
-      assert.isFalse(people.some((fact) => fact.sense === "goal_behind"));
-
-      // Next week's dues: a suggested task is still due, a suggested invoice is owed nowhere.
-      yield* insert({ id: "W-20", dueAt: at + 3 * DAY, confirmed: 0 });
-      yield* insert({
-        id: "INV-8",
-        list: "invoices",
-        state: "waiting",
-        amount: 5_000_00,
-        dueAt: at + 3 * DAY,
-        confirmed: 0,
-      });
-      const nextWeek = (yield* buildWeeklySection({ orgId, now: at })).nextWeek;
-      assert.isTrue(nextWeek.some((line) => line.includes("W-20")));
-      // The weekly brief's figures lead with goals, then overdue money from the same rows.
-      const week = yield* weeklyFigures({ orgId, now: at });
-      assert.match(
-        week,
-        /^Goals:\n- G-1 .*₹1,00,000 of ₹10,00,000.*behind, plus €768\.00 received in other currencies that this goal doesn't count$/m,
-      );
-      assert.match(week, /^- INV-1:.*unpaid, overdue for \d+ days; no mail with it on record$/m);
-      assert.notMatch(week, /INV-7|INV-8/);
-      assert.match(week, /^- Still to come in: ₹1,97,000\.00$/m);
-      // Run 4: the brief called a reminder sent 45 s earlier a draft. Its lines read the record.
-      yield* sql`INSERT INTO avalon_connections (org_id, connection_id, label, kind, url_host, auth,
-          reach, state, created_at, updated_at)
-        VALUES (${orgId}, 'mail', 'Outlook', 'remote', 'graph.example', 'none', 'open', 'active', 1, 1)`;
-      const ask = (id: string, state: string, doneAt: number | null, attachments: unknown[]) =>
-        sql`INSERT INTO avalon_connection_asks (org_id, ask_id, connection_id, tool_name, pin_digest,
-            payload_json, agent_id, wakeup_id, chat_id, state, result_json, proposed_at, done_at)
-          VALUES (${orgId}, ${id}, 'mail', ${attachments.length > 0 ? "mail_send" : "mail_reply"},
-            'pin', ${JSON.stringify({
-              _tag: "email",
-              from: { address: "hello@studio.example", name: null },
-              to: ["accounts@client.example"],
-              cc: [],
-              subject: "Invoice INV-1",
-              body: "Attached.",
-              threadId: attachments.length > 0 ? null : "t-1",
-              inReplyTo: null,
-              references: null,
-              attachments,
-            })}, ${finance}, 'w', 'c', ${state},
-            ${state === "sent" ? JSON.stringify({ threadId: "t-1" }) : null}, 0, ${doneAt})`;
-      yield* ask("invoice", "sent", B, [
-        {
-          key: "D-1",
-          recordId: "r-D-1",
-          version: 1,
-          attachmentId: "a",
-          sha256: "s",
-          name: "INV-1.pdf",
-          mimeType: "application/pdf",
-          bytes: 1,
-          label: null,
-          entryRecordId: "r-INV-1",
-        },
-      ]);
-      const overdueLine = Effect.map(weeklyFigures({ orgId, now: at }), (now) =>
-        now.split("\n").find((line) => line.startsWith("- INV-1:")),
-      );
-      assert.match(
-        String(yield* overdueLine),
-        /overdue for \d+ days; sent \S+ from hello@studio.example, no reminder since$/,
-      );
-      yield* ask("draft", "open", null, []);
-      assert.match(
-        String(yield* overdueLine),
-        /no reminder since, a reply waits on the owner's Confirm$/,
-      );
-      yield* sql`UPDATE avalon_connection_asks SET state = 'sent', done_at = ${at - DAY},
-          result_json = '{"threadId":"t-1"}' WHERE ask_id = 'draft'`;
-      assert.match(String(yield* overdueLine), /, reminder sent \S+$/);
-      // The weekly brief carries the renewal and the open quote it was missing.
-      assert.match(week, /^Renewals this month:\n- .*DT-1/m);
-      assert.include(week, "Open quotes:\n- QT-1: ₹6,00,000.00, sent, no answer yet");
-      // The seeded weekly check-in arrives as a pulse and gets the same section.
-      const checkIn = (scheduleId: string) =>
-        decodeEvent({
-          _tag: "pulse",
-          orgId,
-          eventId: `pulse-${scheduleId}`,
-          agentId: "agent-1",
-          receivedAt: "2026-11-16T03:30:00.000Z",
-          dedupeKey: null,
-          provenance: { _tag: "system" },
-          factKeys: [],
-          checkIn: {
-            scheduleId,
-            title: "Check-in",
-            what: "Look over the week.",
-            slot: "2026-11-16",
-            ...(scheduleId === "checkin-morning-figures" ? { figures: true } : {}),
-          },
-        });
-      assert.isTrue(wantsWeekly([checkIn("checkin-weekly")]));
-      assert.isTrue(wantsWeekly([checkIn("checkin-morning-figures")]));
-      assert.isFalse(wantsWeekly([checkIn("checkin-morning")]));
-
-      // Avalon's own figures for the Monday page: one titled section, each line from these rows. The
-      // agent's prompt has the rest of the week, never a row the figures show.
-      const now = yield* buildWeeklySection({ orgId, now: at });
-      const figures = yield* weeklyFigures({ orgId, now: at });
-      assert.lengthOf(figures.split(`## ${WEEK_FIGURES_TITLE}`), 2);
-      assert.isTrue(figures.startsWith(`## ${WEEK_FIGURES_TITLE}\n\n${now.week}\n\n`));
-      assert.include(figures, `Overdue:\n${String(yield* overdueLine)}`);
-      assert.deepStrictEqual(Object.keys(now), [
-        "week",
-        "projects",
-        "meetingsLastWeek",
-        "people",
-        "nextWeek",
-      ]);
-      assert.notProperty(now.projects, "behind");
-      for (const line of [...now.meetingsLastWeek, ...now.nextWeek])
-        assert.notInclude(figures, line);
-      // Any currency: the same rows kept in euros read in euros, and no rupee is left.
-      yield* sql`UPDATE avalon_records SET currency = 'EUR',
-          fields_json = REPLACE(fields_json, '"INR"', '"EUR"')
-        WHERE org_id = ${orgId}`;
-      yield* sql`UPDATE avalon_record_payments SET currency = 'EUR' WHERE org_id = ${orgId}`;
-      const euros = yield* weeklyFigures({ orgId, now: at });
-      assert.include(euros, "Open quotes:\n- QT-1: €600,000.00, sent, no answer yet");
-      assert.notInclude(euros, "₹");
-      // Once issued, an invoice or quote is named by its number, then the key its tools take.
-      yield* sql`UPDATE avalon_records SET fields_json = json_set(fields_json, '$.number', 'AM/26-27/001')
-        WHERE org_id = ${orgId} AND record_id = 'r-INV-1'`;
-      yield* scopesNamed(orgId);
-      yield* sql`UPDATE avalon_records SET fields_json = json_set(fields_json, '$.number', 'Q 2026 7')
-        WHERE org_id = ${orgId} AND record_id = 'r-QT-1'`;
-      yield* scopesNamed(orgId);
-      yield* insert({
-        id: "INV-9",
-        list: "invoices",
-        state: "waiting",
-        amount: 2_000_00,
-        dueAt: at + 2 * DAY,
-        fields: '{"number":"AM/26-27/002"}',
-      });
-      const named = yield* weeklyFigures({ orgId, now: at });
-      assert.match(named, /^- AM\/26-27\/001 \(INV-1\):.*unpaid, overdue for \d+ days/m);
-      assert.include(named, "Open quotes:\n- Q 2026 7 (QT-1): €600,000.00, sent, no answer yet");
-      assert.include(named, "Invoices not yet due:\n- AM/26-27/002 (INV-9): ₹2,000.00 due");
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("a reply whose Confirm card's ask expired no longer waits on the owner's Confirm", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      const at = B + 15 * DAY;
-      yield* sql`INSERT INTO avalon_connections (org_id, connection_id, label, kind, url_host, auth,
-            reach, state, created_at, updated_at)
-          VALUES (${orgId}, 'mail', 'Outlook', 'remote', 'graph.example', 'none', 'open', 'active', 1, 1)`;
-      const ask = (id: string, state: string, doneAt: number | null, attachments: unknown[]) =>
-        sql`INSERT INTO avalon_connection_asks (org_id, ask_id, connection_id, tool_name, pin_digest,
-              payload_json, agent_id, wakeup_id, chat_id, state, result_json, proposed_at, done_at,
-              widget_id)
-            VALUES (${orgId}, ${id}, 'mail', ${attachments.length > 0 ? "mail_send" : "mail_reply"},
-              'pin', ${JSON.stringify({
-                _tag: "email",
-                from: { address: "hello@studio.example", name: null },
-                to: ["accounts@client.example"],
-                cc: [],
-                subject: "Invoice INV-1",
-                body: "Attached.",
-                threadId: attachments.length > 0 ? null : "t-1",
-                inReplyTo: null,
-                references: null,
-                attachments,
-              })}, ${finance}, 'w', 'c', ${state},
-              ${state === "sent" ? JSON.stringify({ threadId: "t-1" }) : null}, 0, ${doneAt},
-              ${`card-${id}`})`;
-      yield* ask("invoice", "sent", B, [
-        {
-          key: "D-1",
-          recordId: "r-D-1",
-          version: 1,
-          attachmentId: "a",
-          sha256: "s",
-          name: "INV-1.pdf",
-          mimeType: "application/pdf",
-          bytes: 1,
-          label: null,
-          entryRecordId: "r-INV-1",
-        },
-      ]);
-      const overdueLine = Effect.map(weeklyFigures({ orgId, now: at }), (now) =>
-        now.split("\n").find((line) => line.startsWith("- INV-1:")),
-      );
-      yield* ask("draft", "open", null, []);
-      assert.match(String(yield* overdueLine), /a reply waits on the owner's Confirm$/);
-      // Its card is an ask to the owners (E2), and that ask expired with nothing sent.
-      yield* sql`INSERT INTO avalon_asks (org_id, ask_id, serial, agent_id, asker_chat_id, person_id,
-            recipient, chat_id, widget_id, request_key, about_json, question, due_at, expires_at,
-            asked_at, agent_name, person_name, chat_name, buttons_json, protected, ending, ended_at)
-          VALUES (${orgId}, 'ASK-PRB1', 901, ${finance}, 'c', ${owner}, 'owner_level', 'c-owner',
-            'card-draft', '["host","card-draft"]', '[]', 'Send this reply?', ${at - 9 * DAY},
-            ${at - 2 * DAY}, ${at - 10 * DAY}, 'Finance', 'the owners', 'Finance',
-            '["Confirm","Cancel"]', 1, 'expired', ${at - 2 * DAY})`;
-      assert.notMatch(String(yield* overdueLine), /a reply waits on the owner's Confirm/);
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect(
-    "a reply whose card from before asks lapsed after a day no longer waits on the owner's Confirm",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        const sql = yield* SqlClient.SqlClient;
-        const at = B + 15 * DAY;
-        yield* sql`INSERT INTO avalon_connections (org_id, connection_id, label, kind, url_host, auth,
-            reach, state, created_at, updated_at)
-          VALUES (${orgId}, 'mail', 'Outlook', 'remote', 'graph.example', 'none', 'open', 'active', 1, 1)`;
-        const ask = (id: string, state: string, doneAt: number | null, attachments: unknown[]) =>
-          sql`INSERT INTO avalon_connection_asks (org_id, ask_id, connection_id, tool_name, pin_digest,
-              payload_json, agent_id, wakeup_id, chat_id, state, result_json, proposed_at, done_at,
-              widget_id)
-            VALUES (${orgId}, ${id}, 'mail', ${attachments.length > 0 ? "mail_send" : "mail_reply"},
-              'pin', ${JSON.stringify({
-                _tag: "email",
-                from: { address: "hello@studio.example", name: null },
-                to: ["accounts@client.example"],
-                cc: [],
-                subject: "Invoice INV-1",
-                body: "Attached.",
-                threadId: attachments.length > 0 ? null : "t-1",
-                inReplyTo: null,
-                references: null,
-                attachments,
-              })}, ${finance}, 'w', 'c', ${state},
-              ${state === "sent" ? JSON.stringify({ threadId: "t-1" }) : null}, 0, ${doneAt},
-              ${`card-${id}`})`;
-        yield* ask("invoice", "sent", B, [
-          {
-            key: "D-1",
-            recordId: "r-D-1",
-            version: 1,
-            attachmentId: "a",
-            sha256: "s",
-            name: "INV-1.pdf",
-            mimeType: "application/pdf",
-            bytes: 1,
-            label: null,
-            entryRecordId: "r-INV-1",
-          },
-        ]);
-        const overdueLine = Effect.map(weeklyFigures({ orgId, now: at }), (now) =>
-          now.split("\n").find((line) => line.startsWith("- INV-1:")),
-        );
-        yield* ask("draft", "open", null, []);
-        assert.match(String(yield* overdueLine), /a reply waits on the owner's Confirm$/);
-        // Its card is from before asks: unanswered, it took taps for a day after it was posted.
-        yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
-          VALUES ('c', ${orgId}, 'direct', 'lapsed-card', 1, ${stamp})`;
-        yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
-            author_role, kind, body, mentions_json, status, created_at)
-          VALUES ('m-card-draft', ${orgId}, 'c', 1, 'system', 'member', 'text', '', '[]', 'posted',
-            ${stamp})`;
-        yield* sql`INSERT INTO avalon_widgets (widget_id, org_id, chat_id, message_id, widget_class,
-            type, revision, state_json, awaiting_json, updated_at)
-          VALUES ('card-draft', ${orgId}, 'c', 'm-card-draft', 'native', 'choice', 1,
-            '{"question":"Send this reply?","options":[],"answer":null}', '[]',
-            ${DateTime.formatIso(DateTime.makeUnsafe(at - 2 * DAY))})`;
-        assert.notMatch(String(yield* overdueLine), /a reply waits on the owner's Confirm/);
-      }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect(
-    "the week's Behind is a project off track, less what Overdue and Quiet clients say",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        // P-5's task has waited since it was added; P-6's invoice is overdue; P-7's client has had
-        // no contact since they were added a month and a half ago.
-        yield* insert({ id: "P-5", list: "projects", title: "Invented waiting build" });
-        yield* insert({ id: "W-30", state: "waiting", projectId: "P-5" });
-        yield* insert({ id: "P-6", list: "projects", title: "Invented billed build" });
-        yield* insert({
-          id: "INV-9",
-          list: "invoices",
-          state: "waiting",
-          amount: 1_000_00,
-          dueAt: B,
-          projectId: "P-6",
-        });
-        yield* insert({ id: "C-5", list: "clients", title: "Invented Quiet Co" });
-        yield* insert({
-          id: "P-7",
-          list: "projects",
-          title: "Invented quiet build",
-          partyId: "r-C-5",
-        });
-        const figures = yield* weeklyFigures({ orgId, now: B + 15 * DAY });
-        const behind = figures.split("\n\n").find((block) => block.startsWith("Behind:")) ?? "";
-        assert.match(behind, /^- P-5 Invented waiting build, 1 open, 1 waiting over a week$/m);
-        assert.notMatch(behind, /P-6|P-7|overdue|contact/);
-        assert.match(figures, /^Overdue:\n(- .*\n)*- INV-9/m);
-      }).pipe(Effect.provide(layer)),
-  );
-});
-
-describe("project_quiet's last change", () => {
-  // A seeded generator, so a failing company can be built again from its number.
-  const random = (seed: number) => {
-    let state = seed;
-    return (below: number) => {
-      state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
-      return state % below;
-    };
-  };
-
-  it.effect(
-    "is what one query over the project and its entries together says, for any company",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        const sql = yield* SqlClient.SqlClient;
-        for (let company = 0; company < 25; company += 1) {
-          const next = random(company + 1);
-          const projects = Array.from({ length: 1 + next(6) }, (_, n) => `PX${company}-${n}`);
-          for (const id of projects) {
-            yield* insert({ id, list: "projects", state: next(4) === 0 ? "done" : "open" });
-            if (next(3) === 0) yield* change(id, B - next(40) * DAY);
-            for (let task = 0; task < next(5); task += 1) {
-              const taskId = `${id}-W${task}`;
-              yield* insert({ id: taskId, projectId: id, state: next(3) === 0 ? "done" : "open" });
-              for (let moved = 0; moved < next(4); moved += 1)
-                yield* change(taskId, B - next(60) * DAY - next(DAY));
-            }
-          }
-          const ours = yield* sql<{ key: string; lastAt: number }>`SELECT r.key,
-            ${projectLastMoved(sql)} AS "lastAt"
-          FROM avalon_records r WHERE r.org_id = ${orgId} AND r.register_id = 'projects'
-          ORDER BY r.key`;
-          // How project_quiet read it before: right, but a scan of every change per project.
-          const reference = yield* sql<{ key: string; lastAt: number | null }>`SELECT r.key,
-            (SELECT MAX(ch.at) FROM avalon_record_changes ch
-              JOIN avalon_records t ON t.org_id = ch.org_id AND t.record_id = ch.record_id
-              WHERE ch.org_id = r.org_id AND (t.record_id = r.record_id OR t.project_id = r.record_id))
-              AS "lastAt"
-          FROM avalon_records r WHERE r.org_id = ${orgId} AND r.register_id = 'projects'
-          ORDER BY r.key`;
-          assert.deepStrictEqual(
-            ours.map((row) => [row.key, row.lastAt === -1 ? null : row.lastAt]),
-            reference.map((row) => [row.key, row.lastAt]),
-            `company ${company}`,
-          );
-        }
-      }).pipe(Effect.provide(layer)),
-  );
-});
-
-describe("watched numbers", () => {
-  const SOURCE = "Invented analytics";
-  const watchedNumber = (id: string, fields: object) =>
-    insert({
-      id,
-      list: "goals",
-      ownerId: finance,
-      title: id === "G-11" ? "Daily users" : `Invented ${id}`,
-      fields: JSON.stringify({ measure: "manual", ...fields }),
-    });
-  const recordValue = (id: string, day: string, value: string, seq = 1) =>
-    Effect.flatMap(
-      SqlClient.SqlClient,
-      (sql) => sql`INSERT INTO avalon_number_values (org_id, record_id, as_of, seq, value, agent_id,
-          recorder_name, source, created_at)
-        VALUES (${orgId}, ${`r-${id}`}, ${day}, ${seq}, ${value}, ${finance}, 'Finance', ${SOURCE}, 0)`,
-    );
-  const factsOf = (sense: string) =>
-    Effect.flatMap(
-      SqlClient.SqlClient,
-      (sql) => sql<{ key: string; cleared: number; woke: number }>`SELECT fact_key AS key,
-          cleared_at IS NOT NULL AS cleared, woke_at IS NOT NULL AS woke
-        FROM avalon_pulse_facts WHERE org_id = ${orgId} AND sense = ${sense} ORDER BY first_seen_at`,
-    );
-  const offWakes = Effect.flatMap(
-    SqlClient.SqlClient,
-    (sql) => sql<{ agent: string; json: string }>`SELECT agent_id AS agent, json FROM avalon_events
-      WHERE org_id = ${orgId} AND tag = 'pulse'
-        AND json LIKE '%"number_off:%'
-      ORDER BY received_at, event_id`,
-  );
-  const noon = (day: number) => Date.UTC(2026, 9, day, 12);
-
-  it.effect(
-    "a number outside its limit wakes its keeper once a time, told what to do in the owner's chat",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        yield* watchedNumber("G-11", {
-          unit: "users",
-          below: "1000",
-          every: "day",
-          source: SOURCE,
-        });
-        // Three days under the limit: one fact, one wake.
-        for (const [day, value] of [
-          [29, "950"],
-          [30, "930"],
-          [31, "920"],
-        ] as const) {
-          yield* recordValue("G-11", `2026-10-${day}`, value);
-          yield* AvalonPulse.tick(orgId, noon(day + 1));
-        }
-        const first = "number_off:G-11:below=1000:since=2026-10-29#1";
-        assert.deepStrictEqual(yield* factsOf("number_off"), [{ key: first, cleared: 0, woke: 1 }]);
-        // Back inside clears it; under again is a new time, and a new wake.
-        yield* recordValue("G-11", "2026-11-01", "1100");
-        yield* AvalonPulse.tick(orgId, noon(33));
-        yield* recordValue("G-11", "2026-11-02", "980");
-        const again = yield* AvalonPulse.tick(orgId, noon(34));
-        const second = "number_off:G-11:below=1000:since=2026-11-02#1";
-        assert.includeMembers(again.woken, [second]);
-        assert.deepStrictEqual(yield* factsOf("number_off"), [
-          { key: first, cleared: 1, woke: 1 },
-          { key: second, cleared: 0, woke: 1 },
-        ]);
-        // Each wake is the keeper's, from Avalon with no person's chat: its reply is in its own
-        // direct chat with the owner.
-        const wakes = yield* offWakes;
-        assert.deepStrictEqual(
-          wakes.map(({ agent, json }) => {
-            const event = JSON.parse(json) as { factKeys: Array<string>; origin?: unknown };
-            return { agent, factKeys: event.factKeys, origin: event.origin };
-          }),
-          [first, second].map((key) => ({ agent: finance, factKeys: [key], origin: undefined })),
-        );
-        assert.deepStrictEqual(yield* offTurnTexts(orgId, [second], noon(34)), [
-          '"Daily users" (G-11) is 980 "users" as of 2026-11-02, below its limit of 1,000 "users". Look at what moved (numbers_read gives the days before), then do the first useful thing yourself: a task, a mail drafted on a Confirm card, or a list entry. Post one line to the owner saying what moved and what you drafted. Don\'t ask a question and don\'t assign anyone.',
-        ]);
-        // Numbers have no screen: agents read the fact, and no person's Needs you shows it.
-        const owners = yield* AvalonPulse.read({ orgId, at: noon(34), viewer: { _tag: "owner" } });
-        const off = owners.facts.filter((fact) => fact.sense === "number_off");
-        assert.lengthOf(off, 1);
-        assert.isEmpty(screenFacts(off, ["number_off", "number_stale"]));
-      }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("a second crossing on the same day, after the first was handled, wakes again", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      yield* watchedNumber("G-11", { below: "1000" });
-      yield* recordValue("G-11", "2026-10-30", "900", 1);
-      yield* AvalonPulse.tick(orgId, noon(30));
-      // The owner says it is not a problem.
-      yield* sql`UPDATE avalon_pulse_facts SET handled_by_kind = 'person', handled_by_id = ${owner},
-          handled_at = ${noon(30)} WHERE org_id = ${orgId} AND sense = 'number_off'`;
-      yield* recordValue("G-11", "2026-10-30", "1100", 2);
-      yield* AvalonPulse.tick(orgId, noon(30) + HOUR);
-      yield* recordValue("G-11", "2026-10-30", "800", 3);
-      const again = yield* AvalonPulse.tick(orgId, noon(30) + 2 * HOUR);
-      assert.lengthOf(yield* factsOf("number_off"), 2);
-      assert.isTrue(again.woken.some((key) => key.startsWith("number_off:G-11:")));
-      assert.lengthOf(yield* offWakes, 2);
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("a queued wake says nothing once its section is off or its episode is over", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      yield* watchedNumber("G-14", { spec: '{"count":"deals","states":["open"]}', below: "5" });
-      const queued = (yield* AvalonPulse.tick(orgId, noon(30))).woken.filter((key) =>
-        key.startsWith("number_off:"),
-      );
-      assert.lengthOf(queued, 1);
-      assert.lengthOf(yield* offTurnTexts(orgId, queued, noon(30)), 1);
-      // Deals switched off before the turn starts: the wake carries no instruction.
-      yield* AvalonShell.set(orgId, owner, 0, [{ id: "deals", on: false }]);
-      assert.deepStrictEqual(yield* offTurnTexts(orgId, queued, noon(30)), []);
-      // On again, but the episode was handled meanwhile: still nothing.
-      yield* AvalonShell.set(orgId, owner, 1, [{ id: "deals", on: true }]);
-      assert.lengthOf(yield* offTurnTexts(orgId, queued, noon(30)), 1);
-      yield* sql`UPDATE avalon_pulse_facts SET handled_by_kind = 'person', handled_by_id = ${owner},
-          handled_at = ${noon(30)} WHERE org_id = ${orgId} AND fact_key = ${queued[0]!}`;
-      assert.deepStrictEqual(yield* offTurnTexts(orgId, queued, noon(30)), []);
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("a number counted from any list follows that list's section switch", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      yield* watchedNumber("G-15", { spec: '{"count":"clients","states":["open"]}', below: "50" });
-      yield* sql`INSERT INTO avalon_company_shell VALUES (${orgId}, '[{"id":"clients","on":false}]',
-          1, ${owner}, 0)`;
-      yield* scopesNamed(orgId);
-      const off = yield* AvalonPulse.tick(orgId, noon(30));
-      assert.isFalse(off.woken.some((key) => key.startsWith("number_off:")));
-      assert.lengthOf(yield* offWakes, 0);
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("a feed two periods behind tells the owner once, only while it is meant to run", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      yield* watchedNumber("G-12", { every: "day", source: SOURCE });
-      yield* watchedNumber("G-13", {});
-      yield* recordValue("G-12", "2026-10-28", "12");
-      yield* recordValue("G-13", "2026-10-01", "3");
-      yield* AvalonPulse.tick(orgId, noon(30));
-      assert.deepStrictEqual(yield* factsOf("number_stale"), [], "one period missed is not stale");
-      // Two periods behind with no feed running for its source: nobody is meant to fetch it.
-      yield* AvalonPulse.tick(orgId, noon(31));
-      assert.deepStrictEqual(yield* factsOf("number_stale"), []);
-      yield* sql`INSERT INTO avalon_profile_changes (org_id, change_id, agent_id, wakeup_id,
-          patch_json, base_rev, widget_id, proposed_at, applied_at)
-        VALUES (${orgId}, 'nw_feed', ${finance}, 'earlier', ${JSON.stringify({
-          numbers: [],
-          feed: { source: SOURCE, every: "day", at: "08:00" },
-          base: "invented",
-        })}, 0, NULL, 0, 0)`;
-      yield* sql`INSERT INTO scheduled_tasks (task_id, title, prompt, enabled, schedule_json,
-          project_id, workspace_strategy_json, model_selection_json, runtime_mode,
-          interaction_mode, created_by, creation_source, created_at, updated_at, last_run_status,
-          run_count)
-        VALUES ('task-feed', 'Invented feed', ${SOURCE}, 1,
-          '{"type":"fixed_time","timeOfDay":"08:00"}', 'project', '{}', '{}', 'approval-required',
-          'plan', 'system', 'server', ${stamp}, ${stamp}, 'never', 0)`;
-      yield* sql`INSERT INTO avalon_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
-          source_event, said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at)
-        VALUES ('task-feed', ${orgId}, 'feed-invented', ${finance}, ${`chat-${finance}`},
-          ${`${STORED_ID.numbers}nw_feed`}, ${owner}, 'owner_only', 'hash', 'inbox', 0, 0)`;
-      yield* AvalonPulse.tick(orgId, noon(31) + HOUR);
-      yield* AvalonPulse.tick(orgId, noon(31) + 2 * HOUR);
-      assert.deepStrictEqual(yield* factsOf("number_stale"), [
-        { key: "number_stale:G-12:asOf=2026-10-28", cleared: 0, woke: 0 },
-      ]);
-      const [fact] = (yield* AvalonPulse.read({
-        orgId,
-        at: noon(31) + 2 * HOUR,
-        viewer: { _tag: "owner" },
-      })).facts.filter((one) => one.sense === "number_stale");
-      assert.deepInclude(fact, {
-        consequence: `No new value since 2026-10-28; it comes from ${SOURCE}.`,
-        actor: { _tag: "owner" },
-        wake: "sweep",
-      });
-      // A person paused the feed: no notice.
-      yield* sql`UPDATE avalon_schedules SET pending_enabled = 0 WHERE task_id = 'task-feed'`;
-      yield* AvalonPulse.tick(orgId, noon(31) + 3 * HOUR);
-      assert.deepStrictEqual(
-        (yield* factsOf("number_stale")).map((row) => row.cleared),
-        [1],
-      );
-      // Running again, then a newer value clears it.
-      yield* sql`UPDATE avalon_schedules SET pending_enabled = NULL WHERE task_id = 'task-feed'`;
-      yield* AvalonPulse.tick(orgId, noon(31) + 4 * HOUR);
-      assert.deepStrictEqual(
-        (yield* factsOf("number_stale")).map((row) => row.cleared),
-        [0],
-      );
-      yield* recordValue("G-12", "2026-10-30", "14");
-      yield* AvalonPulse.tick(orgId, noon(31) + 5 * HOUR);
-      assert.deepStrictEqual(yield* factsOf("number_stale"), [
-        { key: "number_stale:G-12:asOf=2026-10-28", cleared: 1, woke: 0 },
-      ]);
-    }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("a number counted from Deals says nothing while Deals is off, nor once it is on", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      yield* watchedNumber("G-14", { spec: '{"count":"deals","states":["open"]}', below: "5" });
-      yield* sql`INSERT INTO avalon_company_shell VALUES (${orgId}, '[{"id":"deals","on":false}]',
-          1, ${owner}, 0)`;
-      yield* scopesNamed(orgId);
-      const off = yield* AvalonPulse.tick(orgId, noon(30));
-      assert.isFalse(off.woken.some((key) => key.startsWith("number_off:")));
-      yield* sql`UPDATE avalon_company_shell SET shell_json = '[{"id":"deals","on":true}]', rev = 2`;
-      yield* scopesNamed(orgId);
-      const on = yield* AvalonPulse.tick(orgId, noon(30) + HOUR);
-      assert.isFalse(on.woken.some((key) => key.startsWith("number_off:")));
-      assert.lengthOf(yield* offWakes, 0);
-      // It was sensed all along, and marked told while Deals was off.
-      assert.deepStrictEqual(yield* factsOf("number_off"), [
-        { key: "number_off:G-14:below=5:since=2026-10-30#g0", cleared: 0, woke: 1 },
-      ]);
-    }).pipe(Effect.provide(layer)),
-  );
-});
-
-describe("list sections", () => {
-  /** A company's own list, as `list_define` stores it. */
-  const defineList = (id: string, prefix: string, more: object) =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const definition = {
-        noun: id,
-        states: ["open", "doing", "done", "dropped"],
-        stateLabels: {},
-        defaultState: "open",
-        categories: [],
-        sensitive: false,
-        amount: false,
-        currency: "INR",
-        ...more,
-      };
-      yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in,
-          created_at, definition_json)
-        VALUES (${orgId}, ${id}, ${id}, ${prefix}, 0, 0, ${JSON.stringify(definition)})`;
-      yield* scopesNamed(orgId);
-    });
-  const showLists = (rev: number, sections: ReadonlyArray<{ id: string; on: boolean }>) =>
-    AvalonShell.set(orgId, owner, rev - 1, sections);
-  const entryFacts = (at: number, viewer?: AvalonPulse.Viewer) =>
-    read(at, viewer).pipe(
-      Effect.map(({ facts }) =>
-        facts
-          .filter((fact) => fact.sense.startsWith("entry_"))
-          .map((fact) => ({ key: fact.key, actor: fact.actor, consequence: fact.consequence })),
-      ),
-    );
-
-  it.effect("an entry kept from its holder never brings back what a notice only counted", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      yield* letMate;
-      yield* defineList("bookings", "BK", {
-        fields: [{ key: "bookedFor", label: "Booked for", type: "date", sensitive: false }],
-        remindOn: "bookedFor",
-      });
-      yield* showLists(1, [{ id: "list:bookings", on: true }]);
-      // Hers, late, but a list she can't see without Money: never named, never counted.
-      yield* insert({
-        id: "BK-9",
-        list: "bookings",
-        fields: JSON.stringify({ bookedFor: "2026-11-02" }),
-        ownerKind: "person",
-        ownerId: mate,
-        teamShared: 1,
-      });
-      const at = B + 3 * DAY + 12 * HOUR;
-      yield* TestClock.setTime(at);
-      // With W-8, eleven late tasks she sees: five named, six counted for today.
-      for (let n = 30; n < 40; n++)
-        yield* insert({
-          id: `W-${n}`,
-          dueAt: B + 2 * DAY + (n - 29) * HOUR,
-          ownerKind: "person",
-          ownerId: mate,
-        });
-      yield* AvalonPulse.tick(orgId, at);
-      const [first] = yield* mateNotices;
-      assert.include(first, "and 6 more");
-      assert.notInclude(first, "BK-9");
-      // Every 15 minutes for an hour, nothing she can see is new: no notice.
-      for (const minutes of [15, 30, 45, 60]) yield* AvalonPulse.tick(orgId, at + minutes * 60_000);
-      assert.lengthOf(yield* mateNotices, 1);
-    }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect(
-    "a section's late and due entries reach their holder once; off, or no section, nothing",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        yield* letMate;
-        yield* defineList("bookings", "BK", {
-          fields: [{ key: "bookedFor", label: "Booked for", type: "date", sensitive: false }],
-          remindOn: "bookedFor",
-        });
-        yield* defineList("visits", "VIS", { fields: [] });
-        // Meera sees the list's shared entries with Money on, as Lists shows them to her.
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE avalon_people SET sees_money = 1 WHERE person_id = ${mate}`;
-        yield* scopesNamed(orgId);
-        const booking = (id: string, day: string, more: Partial<Entry> = {}) =>
-          insert({ id, list: "bookings", fields: JSON.stringify({ bookedFor: day }), ...more });
-        yield* booking("BK-1", "2026-11-02", { ownerKind: "person", ownerId: mate, teamShared: 1 });
-        yield* booking("BK-2", "2026-11-04");
-        yield* booking("BK-3", "2026-11-01", { state: "done" });
-        // Its own due day counts only where the list names no date to remind on.
-        yield* booking("BK-4", "2026-12-30", { dueAt: B });
-        yield* insert({ id: "VIS-1", list: "visits", dueAt: B + DAY });
-        const at = B + 3 * DAY + 12 * HOUR;
-        yield* TestClock.setTime(at);
-        assert.deepStrictEqual(yield* entryFacts(at), []);
-        yield* showLists(1, [
-          { id: "list:bookings", on: true },
-          { id: "list:visits", on: false },
-        ]);
-        const late = `entry_late:BK-1:due=${B + 2 * DAY - 1}`;
-        const soon = `entry_late:BK-2:soon=${B + 4 * DAY - 1}`;
-        assert.deepStrictEqual(yield* entryFacts(at), [
-          {
-            key: late,
-            actor: { _tag: "person", personId: mate },
-            consequence: "Booked for: 2026-11-02, passed 2 days ago.",
-          },
-          {
-            key: soon,
-            actor: { _tag: "agent", agentId: chief },
-            consequence: "Booked for: 2026-11-04, in 11 hours.",
-          },
-        ]);
-        // The holder sees it on their own screen too.
-        assert.deepStrictEqual(
-          (yield* entryFacts(at, { _tag: "people", people: [mate] })).map((fact) => fact.key),
-          [late],
-        );
-        const first = yield* AvalonPulse.tick(orgId, at);
-        assert.deepStrictEqual(
-          first.told.filter((one) => one.key.startsWith("entry_")),
-          [
-            { agentId: chief, to: mate, key: late },
-            { agentId: chief, to: `agent:${chief}`, key: soon },
-          ],
-        );
-        // In one notice with her late task, by the entry's name and its list's date.
-        assert.deepStrictEqual(yield* mateNotices, [
-          [
-            "2 things need you:",
-            "• BK-1 Invented BK-1, booked for: 2026-11-02, passed 2 days ago",
-            "• W-8 Invented W-8, was due yesterday",
-          ].join("\n"),
-        ]);
-        const again = yield* AvalonPulse.tick(orgId, at + HOUR);
-        assert.lengthOf(
-          again.told.filter((one) => one.key.startsWith("entry_")),
-          0,
-        );
-        // Off: nothing is said, and on again nothing old is said either.
-        yield* showLists(2, [{ id: "list:bookings", on: false }]);
-        yield* booking("BK-5", "2026-11-03", { ownerKind: "person", ownerId: mate, teamShared: 1 });
-        assert.deepStrictEqual(yield* entryFacts(at + 2 * HOUR), []);
-        const off = yield* AvalonPulse.tick(orgId, at + 2 * HOUR);
-        assert.lengthOf(
-          off.told.filter((one) => one.key.startsWith("entry_")),
-          0,
-        );
-        yield* showLists(3, [{ id: "list:bookings", on: true }]);
-        const on = yield* AvalonPulse.tick(orgId, at + 3 * HOUR);
-        assert.lengthOf(
-          on.told.filter((one) => one.key.startsWith("entry_")),
-          0,
-        );
-        assert.lengthOf(yield* mateNotices, 1);
-        assert.include(
-          (yield* entryFacts(at + 3 * HOUR)).map((fact) => fact.key),
-          `entry_late:BK-5:due=${B + 3 * DAY - 1}`,
-        );
-        // Still open three days late, it comes back to her as a late task does.
-        const aged = yield* AvalonPulse.tick(orgId, at + 2 * DAY);
-        assert.deepInclude(aged.told, { agentId: chief, to: mate, key: late });
-        assert.strictEqual(
-          (yield* mateNotices).at(-1),
-          [
-            "2 things need you:",
-            "• BK-1 Invented BK-1, booked for: 2026-11-02, passed 4 days ago. Still open since 2026-11-02.",
-            "• W-8 Invented W-8, was due 3 days ago. Still open since 2026-11-03.",
-          ].join("\n"),
-        );
-      }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect(
-    "each entry off its list's check is one fact; a fifth that drops later is a fifth",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        yield* letMate;
-        yield* defineList("stock", "STK", {
-          fields: [
-            { key: "onHand", label: "On hand", type: "number", sensitive: false },
-            { key: "reorderPoint", label: "Reorder point", type: "number", sensitive: false },
-          ],
-          check: { field: "onHand", below: "reorderPoint" },
-        });
-        yield* showLists(1, [{ id: "list:stock", on: true }]);
-        const item = (id: string, onHand: string, more: Partial<Entry> = {}) =>
-          insert({
-            id,
-            list: "stock",
-            fields: JSON.stringify({ onHand, reorderPoint: "10" }),
-            ...more,
-          });
-        for (const [id, onHand] of [
-          ["STK-1", "3"],
-          ["STK-2", "0"],
-          ["STK-3", "9.5"],
-          ["STK-4", "-1"],
-          ["STK-6", "10"],
-          ["STK-7", "40"],
-        ] as const)
-          yield* item(id, onHand);
-        // Held by Meera, who can't see Stock: she is never told of it.
-        yield* item("STK-5", "20", { ownerKind: "person", ownerId: mate, teamShared: 1 });
-        const at = B + 3 * DAY;
-        const checked = (when: number) =>
-          entryFacts(when).pipe(Effect.map((facts) => facts.map((fact) => fact.key)));
-        const keyOf = (id: string) => `entry_check:${id}:onHand:below=reorderPoint`;
-        assert.deepStrictEqual(yield* checked(at), ["STK-1", "STK-2", "STK-3", "STK-4"].map(keyOf));
-        assert.strictEqual(
-          (yield* entryFacts(at))[0]!.consequence,
-          "On hand is 3, below Reorder point (10).",
-        );
-        const first = yield* AvalonPulse.tick(orgId, at);
-        assert.deepStrictEqual(
-          (yield* holderWakes())
-            .flatMap((wake) => wake.keys)
-            .filter((key) => key.startsWith("entry_")),
-          ["STK-1", "STK-2", "STK-3", "STK-4"].map(keyOf),
-        );
-        assert.deepStrictEqual(
-          first.told.filter((one) => one.key.startsWith("entry_")).map((one) => one.to),
-          ["STK-1", "STK-2", "STK-3", "STK-4"].map(() => `agent:${chief}`),
-        );
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE avalon_records SET fields_json = json_set(fields_json, '$.onHand', '2')
-        WHERE record_id = 'r-STK-5'`;
-        yield* scopesNamed(orgId);
-        assert.deepStrictEqual(
-          yield* checked(at + HOUR),
-          ["STK-1", "STK-2", "STK-3", "STK-4", "STK-5"].map(keyOf),
-        );
-        const fifth = yield* AvalonPulse.tick(orgId, at + HOUR);
-        assert.deepStrictEqual(
-          fifth.told.filter((one) => one.key.startsWith("entry_")),
-          [],
-        );
-        assert.isFalse((yield* mateNotices).some((notice) => notice.includes("STK-5")));
-        // Back inside: it clears; off again later, it is a new episode, told again.
-        yield* sql`UPDATE avalon_records SET fields_json = json_set(fields_json, '$.onHand', '50')
-        WHERE record_id = 'r-STK-1'`;
-        yield* scopesNamed(orgId);
-        const cleared = yield* AvalonPulse.tick(orgId, at + 2 * HOUR);
-        assert.strictEqual(cleared.cleared, 1);
-        yield* sql`UPDATE avalon_records SET fields_json = json_set(fields_json, '$.onHand', '1')
-        WHERE record_id = 'r-STK-1'`;
-        yield* scopesNamed(orgId);
-        const back = yield* AvalonPulse.tick(orgId, at + 3 * HOUR);
-        assert.deepStrictEqual(
-          back.told.filter((one) => one.key.startsWith("entry_")),
-          [{ agentId: chief, to: `agent:${chief}`, key: keyOf("STK-1") }],
-        );
-      }).pipe(Effect.provide(chatLayer)),
-  );
-
-  it.effect(
-    "hides team-list entry facts carrying a sensitive field value from members, Home and notices while keeping plain dates visible",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        yield* letMate;
-        const sql = yield* SqlClient.SqlClient;
-        const coOwner = AvalonPersonId.make("zoya-co");
-        const moneyMate = AvalonPersonId.make("dev-money");
-        yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, access, sees_money, created_at)
-          VALUES
-            (${coOwner}, ${orgId}, 'zoya', 'Zoya Co-owner', 'co_owner', 0, ${stamp}),
-            (${moneyMate}, ${orgId}, 'dev', 'Dev Money', 'member', 1, ${stamp})`;
-        yield* defineList("margins", "MRG", {
-          team: true,
-          teamSince: 0,
-          amount: true,
-          fields: [{ key: "margin", label: "Margin", type: "number", sensitive: true }],
-          check: { field: "margin", below: 20 },
-        });
-        yield* defineList("floors", "FLR", {
-          team: true,
-          teamSince: 0,
-          fields: [
-            { key: "onHand", label: "On hand", type: "number", sensitive: false },
-            { key: "secretFloor", label: "Secret floor", type: "number", sensitive: true },
-          ],
-          check: { field: "onHand", below: "secretFloor" },
-        });
-        yield* defineList("reviews", "REV", {
-          team: true,
-          teamSince: 0,
-          fields: [{ key: "secretDate", label: "Secret review", type: "date", sensitive: true }],
-          remindOn: "secretDate",
-        });
-        yield* defineList("bookings", "BK", {
-          team: true,
-          teamSince: 0,
-          fields: [{ key: "bookedFor", label: "Booked for", type: "date", sensitive: false }],
-          remindOn: "bookedFor",
-        });
-        yield* defineList("policies", "POL", {
-          team: true,
-          teamSince: 0,
-          fields: [
-            { key: "renewOn", label: "Renew on", type: "date", sensitive: false },
-            { key: "number", label: "Policy number", type: "text", sensitive: true },
-          ],
-          remindOn: "renewOn",
-        });
-        yield* showLists(1, [
-          { id: "list:margins", on: true },
-          { id: "list:floors", on: true },
-          { id: "list:reviews", on: true },
-          { id: "list:bookings", on: true },
-          { id: "list:policies", on: true },
-        ]);
-        yield* insert({
-          id: "MRG-1",
-          list: "margins",
-          ownerKind: "person",
-          ownerId: mate,
-          fields: JSON.stringify({ margin: "12" }),
-        });
-        yield* insert({
-          id: "FLR-1",
-          list: "floors",
-          ownerKind: "person",
-          ownerId: mate,
-          fields: JSON.stringify({ onHand: "4", secretFloor: "10" }),
-        });
-        yield* insert({
-          id: "REV-1",
-          list: "reviews",
-          ownerKind: "person",
-          ownerId: mate,
-          fields: JSON.stringify({ secretDate: "2026-11-02" }),
-        });
-        yield* insert({
-          id: "BK-1",
-          list: "bookings",
-          ownerKind: "person",
-          ownerId: mate,
-          fields: JSON.stringify({ bookedFor: "2026-11-02" }),
-        });
-        yield* insert({
-          id: "POL-1",
-          list: "policies",
-          ownerKind: "person",
-          ownerId: mate,
-          fields: JSON.stringify({ renewOn: "2026-11-02", number: "POL-SECRET-99" }),
-        });
-        const at = B + 3 * DAY + 12 * HOUR;
-        yield* TestClock.setTime(at);
-        const marginKey = "entry_check:MRG-1:margin:below=20";
-        const floorKey = "entry_check:FLR-1:onHand:below=secretFloor";
-        const reviewKey = `entry_late:REV-1:due=${B + 2 * DAY - 1}`;
-        const bookingKey = `entry_late:BK-1:due=${B + 2 * DAY - 1}`;
-        const policyKey = `entry_late:POL-1:due=${B + 2 * DAY - 1}`;
-
-        // Owner and co-owner see every fact, with hidden-field facts marked sensitive.
-        const ownerRead = (yield* read(at, { _tag: "owner" })).facts.filter((fact) =>
-          fact.sense.startsWith("entry_"),
-        );
-        assert.sameDeepMembers(
-          ownerRead.map((fact) => [fact.key, fact.sensitive]),
-          [
-            [bookingKey, false],
-            [policyKey, false],
-            [reviewKey, true],
-            [floorKey, true],
-            [marginKey, true],
-          ],
-        );
-        assert.strictEqual(
-          ownerRead.find((fact) => fact.key === policyKey)?.subject.number,
-          "POL-SECRET-99",
-        );
-        const openEntryFacts = (personId: AvalonPersonId, ownerLevel: boolean) =>
-          AvalonOpen.compute({
-            orgId,
-            viewer: { personId, ownerLevel },
-            at,
-            acceptSenses: ["entry_late", "entry_check"],
-          }).pipe(
-            Effect.map((page) =>
-              page.rows.flatMap((row) =>
-                row.item._tag === "fact" && row.item.fact.sense.startsWith("entry_")
-                  ? [row.item.fact]
-                  : [],
-              ),
-            ),
-          );
-        for (const ownerPerson of [owner, coOwner]) {
-          assert.sameMembers(
-            (yield* openEntryFacts(ownerPerson, true)).map((fact) => fact.key),
-            [bookingKey, policyKey, reviewKey, floorKey, marginKey],
-          );
-        }
-
-        // Plain member and Money teammate see the plain-date booking and POL-1 (without its hidden number), never hidden-field facts.
-        for (const nonOwner of [mate, moneyMate]) {
-          const memberPulse = (yield* read(at, {
-            _tag: "people",
-            people: [nonOwner],
-          })).facts.filter((fact) => fact.sense.startsWith("entry_"));
-          assert.sameMembers(
-            memberPulse.map((fact) => fact.key),
-            [bookingKey, policyKey],
-          );
-          assert.isUndefined(memberPulse.find((fact) => fact.key === policyKey)?.subject.number);
-          const memberHome = yield* openEntryFacts(nonOwner, false);
-          assert.sameMembers(
-            memberHome.map((fact) => fact.key),
-            [bookingKey, policyKey],
-          );
-          assert.isUndefined(memberHome.find((fact) => fact.key === policyKey)?.subject.number);
-        }
-
-        // Holder notices / pushes tell the member BK-1 and POL-1 without its hidden number, never hidden values or "private task".
-        const ticked = yield* AvalonPulse.tick(orgId, at);
-        assert.sameDeepMembers(
-          ticked.told.filter((one) => one.to === mate && one.key.startsWith("entry_")),
-          [
-            { agentId: chief, to: mate, key: bookingKey },
-            { agentId: chief, to: mate, key: policyKey },
-          ],
-        );
-        const notices = (yield* mateNotices).join("\n");
-        assert.include(notices, "BK-1");
-        assert.include(notices, "POL-1");
-        for (const secret of [
-          "MRG-1",
-          "FLR-1",
-          "REV-1",
-          "POL-SECRET-99",
-          "Margin",
-          "Secret",
-          "12",
-          "10",
-          "private task",
-        ])
-          assert.notInclude(notices, secret);
-      }).pipe(Effect.provide(AvalonRecords.layer.pipe(Layer.provideMerge(chatLayer)))),
-  );
-
-  it.effect(
-    "a second tick over unchanged facts writes zero rows to avalon_pulse_facts, while a changed fact still updates and handling is never resurrected",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        const sql = yield* SqlClient.SqlClient;
-        const at = B + DAY + 12 * HOUR;
-        yield* insert({
-          id: "W-101",
-          title: "Unchanged overdue task",
-          ownerKind: "person",
-          ownerId: owner,
-          dueAt: at - 2 * DAY,
-        });
-        yield* insert({
-          id: "W-102",
-          title: "Closing soon task",
-          ownerKind: "person",
-          ownerId: owner,
-          dueAt: at - 2 * DAY,
-        });
-
-        const first = yield* AvalonPulse.tick(orgId, at);
-        assert.isAbove(first.facts, 0);
-
-        // Second tick at a later timestamp over identical facts writes zero rows to avalon_pulse_facts.
-        const writes: Array<string> = [];
-        const transformer: Statement.Transformer = (statement) =>
-          Effect.sync(() => {
-            const text = statement.compile()[0].replace(/\s+/g, " ");
-            if (/\b(?:INSERT|UPDATE|DELETE)\b/i.test(text) && /\bavalon_pulse_facts\b/i.test(text))
-              writes.push(text);
-            return statement;
-          });
-        const second = yield* AvalonPulse.tick(orgId, at + 5_000).pipe(
-          Effect.provideService(Statement.CurrentTransformer, transformer),
-        );
-        assert.strictEqual(second.facts, first.facts);
-        assert.strictEqual(second.cleared, 0);
-        assert.deepStrictEqual(writes, []);
-
-        // Handle W-101 and close W-102; tick 3 clears W-102, inserts W-103, and preserves W-101's handling.
-        const key101 = (yield* sql<{ key: string }>`SELECT fact_key AS key FROM avalon_pulse_facts
-          WHERE org_id = ${orgId} AND subject_record_id = 'r-W-101' AND cleared_at IS NULL`)[0]!
-          .key;
-        const key102 = (yield* sql<{ key: string }>`SELECT fact_key AS key FROM avalon_pulse_facts
-          WHERE org_id = ${orgId} AND subject_record_id = 'r-W-102' AND cleared_at IS NULL`)[0]!
-          .key;
-        yield* AvalonPulse.handle({
-          orgId,
-          factKey: key101,
+          viewer,
+          by:
+            viewer._tag === "owner"
+              ? { _tag: "agent", agentId: chief }
+              : { _tag: "person", personId: mate },
+          factKey: key,
           action: "got_it",
-          by: { _tag: "person", personId: owner },
-          viewer: { _tag: "owner" },
-          at: at + 6_000,
         });
-        yield* sql`UPDATE avalon_records SET state = 'done', closed_at = ${at + 6_000}
-          WHERE org_id = ${orgId} AND record_id = 'r-W-102'`;
-        yield* insert({
-          id: "W-103",
-          title: "Newly overdue task",
-          ownerKind: "person",
-          ownerId: owner,
-          dueAt: at - DAY,
-        });
-
-        const third = yield* AvalonPulse.tick(orgId, at + 10_000);
-        assert.isAtLeast(third.cleared, 1);
-        const rows = yield* sql<{
-          recordId: string | null;
-          clearedAt: number | null;
-          handledAt: number | null;
-        }>`SELECT subject_record_id AS "recordId", cleared_at AS "clearedAt", handled_at AS "handledAt"
-          FROM avalon_pulse_facts
-          WHERE org_id = ${orgId} AND subject_record_id IN ('r-W-101', 'r-W-102', 'r-W-103')
-          ORDER BY subject_record_id`;
-        assert.deepStrictEqual(rows, [
-          { recordId: "r-W-101", clearedAt: null, handledAt: at + 6_000 },
-          { recordId: "r-W-102", clearedAt: at + 10_000, handledAt: null },
-          { recordId: "r-W-103", clearedAt: null, handledAt: null },
-        ]);
-        assert.isTrue(key102.length > 0);
-      }).pipe(Effect.provide(layer)),
+      // The owner's check-in taking it in hand leaves it with her, and hers is hers alone.
+      yield* gotIt({ _tag: "owner" });
+      assert.notInclude(yield* open(at), hers);
+      assert.deepStrictEqual(yield* open(at, only(mate)), [hers]);
+      yield* gotIt(only(mate));
+      assert.deepStrictEqual(yield* open(at, only(mate)), []);
+      assert.isNull((yield* factOn(hers, at)).handled);
+    }).pipe(Effect.provide(layer)),
   );
 
-  it.effect(
-    "a handle committed between the tick's pre-read and write transaction prevents wake and tell and stays handled",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        const sql = yield* SqlClient.SqlClient;
-        const at = B + DAY + 12 * HOUR;
-        // Overdue invoice wakes finance (`wake: "now"`); agent-owned late task tells chief.
-        yield* sql`UPDATE avalon_records SET due_at = ${at - 10 * DAY} WHERE record_id = 'r-INV-1'`;
-        yield* insert({
-          id: "W-201",
-          title: "Race-checked late task",
-          ownerKind: "agent",
-          ownerId: chief,
-          dueAt: at - 2 * DAY,
-        });
-        const sensed = yield* AvalonPulse.sense(orgId, at);
-        const invoiceKey = sensed.find((fact) =>
-          fact.key.startsWith("invoice_overdue:INV-1:"),
-        )!.key;
-        const lateKey = sensed.find((fact) => fact.key.startsWith("task_late:W-201:"))!.key;
-
-        // First tick sees both rows while temporarily handled until `at + MINUTE`, so neither
-        // wakes nor tells yet, leaving both open in `avalon_pulse_facts` with `woke_at IS NULL`.
-        for (const factKey of [invoiceKey, lateKey]) {
-          yield* AvalonPulse.handle({
-            orgId,
-            factKey,
-            action: "got_it",
-            until: at + MINUTE,
-            by: { _tag: "person", personId: owner },
-            viewer: { _tag: "owner" },
-            at,
-          });
-        }
-        const first = yield* AvalonPulse.tick(orgId, at);
-        assert.notInclude(first.woken, invoiceKey);
-        assert.isFalse(first.told.some((one) => one.key === lateKey));
-
-        // After `handled_until` expires, pre-read sees both unhandled; commit `got_it` for both
-        // right before the write transaction starts.
-        const t2 = at + 2 * MINUTE;
-        const ctx = yield* Effect.context<SqlClient.SqlClient>();
-        const raceWrite = Effect.forEach([invoiceKey, lateKey], (factKey) =>
-          AvalonPulse.handle({
-            orgId,
-            factKey,
-            action: "got_it",
-            by: { _tag: "person", personId: owner },
-            viewer: { _tag: "owner" },
-            at: t2,
-          }),
-        ).pipe(Effect.asVoid, Effect.provideContext(ctx), Effect.orDie);
-
-        const second = yield* AvalonPulse.tick(orgId, t2, raceWrite);
-        assert.notInclude(second.woken, invoiceKey);
-        assert.isFalse(second.told.some((one) => one.key === lateKey));
-
-        const stored = yield* sql<{
-          factKey: string;
-          handledAt: number | null;
-          handledUntil: number | null;
-          wokeAt: number | null;
-        }>`SELECT fact_key AS "factKey", handled_at AS "handledAt",
-            handled_until AS "handledUntil", woke_at AS "wokeAt"
-          FROM avalon_pulse_facts
-          WHERE org_id = ${orgId} AND fact_key IN (${invoiceKey}, ${lateKey})
-          ORDER BY fact_key`;
-        assert.deepStrictEqual(
-          stored.map((row) => ({
-            factKey: row.factKey,
-            handledAt: row.handledAt,
-            handledStillLive: row.handledUntil !== null && row.handledUntil > t2,
-            wokeAt: row.wokeAt,
-          })),
-          [
-            { factKey: invoiceKey, handledAt: t2, handledStillLive: true, wokeAt: null },
-            { factKey: lateKey, handledAt: t2, handledStillLive: true, wokeAt: null },
-          ],
-        );
-      }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect("saving Sections after an unreadable shell heals the next pulse tick", () =>
+  it.effect("a second tick over the same facts writes none, and a changed one keeps the rest", () =>
     Effect.gen(function* () {
       yield* seed;
       const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE avalon_people SET access = 'owner' WHERE org_id = ${orgId} AND person_id = ${owner}`;
-      yield* sql`INSERT INTO avalon_company_shell (org_id, shell_json, rev, set_by, set_at)
-          VALUES (${orgId}, 'broken', 3, ${owner}, 0)`;
+      const at = B + 5 * DAY;
+      const kept = yield* job("Send the deck", mate, "2026-11-02");
+      const finished = yield* job("Call the tile shop", mate, "2026-11-02");
+      const first = yield* AvalonPulse.tick(orgId, at);
+      assert.strictEqual(first.facts, 2);
+      const writes: Array<string> = [];
+      const transformer: Statement.Transformer = (statement) =>
+        Effect.sync(() => {
+          const text = statement.compile()[0].replace(/\s+/g, " ");
+          if (/\b(?:INSERT|UPDATE|DELETE)\b/i.test(text) && /\bavalon_pulse_facts\b/i.test(text))
+            writes.push(text);
+          return statement;
+        });
+      const second = yield* AvalonPulse.tick(orgId, at + 5_000).pipe(
+        Effect.provideService(Statement.CurrentTransformer, transformer),
+      );
+      assert.include(second, { facts: 2, cleared: 0 });
+      assert.deepStrictEqual(writes, []);
 
-      const t1 = B + DAY + 12 * HOUR;
-      const t2 = t1 + MINUTE;
-      const t3 = t2 + MINUTE;
-      yield* TestClock.setTime(t1);
-      assert.strictEqual((yield* Effect.result(AvalonPulse.tick(orgId, t1)))._tag, "Failure");
-      yield* TestClock.setTime(t2);
-      assert.strictEqual((yield* Effect.result(AvalonPulse.tick(orgId, t2)))._tag, "Failure");
-
-      // Display read carries rev 3; saving Sections overwrites the corrupt row at rev 4.
-      const shown = yield* AvalonShell.getForDisplay(orgId);
-      assert.deepStrictEqual(shown, { ...AvalonShell.defaultShell(), rev: 3 });
-      const saved = yield* AvalonShell.set(orgId, owner, shown.rev, [{ id: "deals", on: false }]);
-      assert.strictEqual(saved.rev, 4);
-
-      yield* TestClock.setTime(t3);
-      const recovered = yield* AvalonPulse.tick(orgId, t3);
-      assert.isAbove(recovered.facts, 0);
+      yield* AvalonPulse.handle({
+        orgId,
+        factKey: (yield* factOn(kept, at)).key,
+        action: "got_it",
+        by: { _tag: "person", personId: owner },
+        viewer: { _tag: "owner" },
+        at: at + 6_000,
+      });
+      yield* finishJob(orgId, owner, finished);
+      const fresh = yield* job("Book the room", mate, "2026-11-04");
+      assert.strictEqual((yield* AvalonPulse.tick(orgId, at + 10_000)).cleared, 1);
+      assert.deepStrictEqual(
+        yield* sql`SELECT subject_record_id AS id, cleared_at AS cleared, handled_at AS handled
+          FROM avalon_pulse_facts WHERE org_id = ${orgId} ORDER BY subject_record_id`,
+        [
+          { id: kept, cleared: null, handled: at + 6_000 },
+          { id: finished, cleared: at + 10_000, handled: null },
+          { id: fresh, cleared: null, handled: null },
+        ],
+      );
     }).pipe(Effect.provide(layer)),
   );
 
@@ -5384,7 +736,6 @@ describe("list sections", () => {
     () =>
       Effect.gen(function* () {
         yield* seed;
-        yield* letMate;
         const sql = yield* SqlClient.SqlClient;
         const t1 = B + DAY + 12 * HOUR;
         yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, account_label, kind, url_host, auth,
@@ -5421,137 +772,67 @@ describe("list sections", () => {
 });
 
 describe("scheduler pass retries", () => {
-  it.effect(
-    "a failed pass retries on the next pass, tells each fact once after rollback, and returns to the 15-minute schedule",
-    () =>
-      Effect.gen(function* () {
-        yield* seed;
-        yield* senseAfresh(orgId);
-        yield* letMate;
-        const sql = yield* SqlClient.SqlClient;
-        const at = B + DAY + 12 * HOUR;
-        // Overdue invoice wakes finance; agent-owned late task wakes chief; teammate-owned late task posts a holder notice.
-        yield* sql`UPDATE avalon_records SET due_at = ${at - 10 * DAY} WHERE record_id = 'r-INV-1'`;
-        yield* insert({
-          id: "W-301",
-          title: "Retry-checked agent task",
-          ownerKind: "agent",
-          ownerId: chief,
-          dueAt: at - 2 * DAY,
+  it.effect("a failed pass undoes what it told, retries, then tells each thing once", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* senseAfresh(orgId);
+      const sql = yield* SqlClient.SqlClient;
+      // Monday 08:00: a stuck task wakes Finance and Meera's page goes, in one pass.
+      const at = B + DAY + 8 * HOUR;
+      yield* stuckTask("task-1");
+      yield* job("Send the deck", mate, "2026-11-01");
+
+      const last: AvalonPulse.Passes = new Map();
+      let sawTold = false;
+      let failedOnce = false;
+      const failAfterTell: Statement.Transformer = (statement) =>
+        Effect.sync(() => {
+          const text = statement.compile()[0];
+          if (sawTold && !failedOnce) {
+            failedOnce = true;
+            return sql.unsafe("SELECT * FROM missing_pulse_retry_fixture");
+          }
+          if (/INSERT INTO avalon_pulse_told\b/i.test(text)) sawTold = true;
+          return statement;
         });
-        yield* insert({
-          id: "W-302",
-          title: "Retry-checked teammate task",
-          ownerKind: "person",
-          ownerId: mate,
-          dueAt: at - 2 * DAY,
-        });
-        yield* sql`DELETE FROM avalon_record_changes WHERE org_id = ${orgId}`;
+      const said = Effect.gen(function* () {
+        const [row] = yield* sql<{
+          facts: number;
+          wakes: number;
+          told: number;
+          pages: number;
+        }>`SELECT
+          (SELECT COUNT(*) FROM avalon_pulse_facts) AS facts,
+          (SELECT COUNT(*) FROM avalon_events WHERE tag = 'pulse') AS wakes,
+          (SELECT COUNT(*) FROM avalon_pulse_told) AS told,
+          (SELECT COUNT(*) FROM avalon_messages WHERE form = 'brief') AS pages`;
+        return row!;
+      });
+      yield* TestClock.setTime(at);
+      yield* AvalonPulse.pass(last).pipe(
+        Effect.provideService(Statement.CurrentTransformer, failAfterTell),
+      );
+      assert.isTrue(failedOnce);
+      assert.isUndefined(AvalonPulse.lastTick(orgId));
+      assert.deepStrictEqual(yield* said, { facts: 0, wakes: 0, told: 0, pages: 0 });
 
-        const last: AvalonPulse.Passes = new Map();
-        let sawTold = false;
-        let failedOnce = false;
-        const failAfterTell: Statement.Transformer = (statement) =>
-          Effect.sync(() => {
-            const text = statement.compile()[0];
-            if (sawTold && !failedOnce) {
-              failedOnce = true;
-              return sql.unsafe("SELECT * FROM missing_pulse_retry_fixture");
-            }
-            if (/INSERT INTO avalon_pulse_told\b/i.test(text)) sawTold = true;
-            return statement;
-          });
-
-        // First pass fails mid-transaction after telling has started; the write transaction rolls back.
-        yield* TestClock.setTime(at);
-        yield* AvalonPulse.pass(last).pipe(
-          Effect.provideService(Statement.CurrentTransformer, failAfterTell),
-        );
-        assert.isTrue(failedOnce);
-        assert.isUndefined(AvalonPulse.lastTick(orgId));
-        assert.strictEqual(
-          (yield* sql<{
-            n: number;
-          }>`SELECT COUNT(*) AS n FROM avalon_pulse_facts WHERE org_id = ${orgId}`)[0]!.n,
-          0,
-        );
-        assert.strictEqual(
-          (yield* sql<{
-            n: number;
-          }>`SELECT COUNT(*) AS n FROM avalon_events WHERE org_id = ${orgId} AND tag = 'pulse'`)[0]!
-            .n,
-          0,
-        );
-        assert.strictEqual(
-          (yield* sql<{
-            n: number;
-          }>`SELECT COUNT(*) AS n FROM avalon_pulse_told WHERE org_id = ${orgId}`)[0]!.n,
-          0,
-        );
-
-        // Next pass 5 seconds later retries immediately without waiting 15 minutes or a record change.
-        const retryAt = at + 5_000;
-        yield* TestClock.setTime(retryAt);
+      // Five seconds later it tries again, without waiting for the next quarter hour.
+      const retryAt = at + 5_000;
+      yield* TestClock.setTime(retryAt);
+      yield* AvalonPulse.pass(last);
+      assert.strictEqual(AvalonPulse.lastTick(orgId)?.at, retryAt);
+      const once = yield* said;
+      assert.include(once, { facts: 2, wakes: 1, pages: 1 });
+      for (const delta of [5_000, MINUTE, 14 * MINUTE]) {
+        yield* TestClock.setTime(retryAt + delta);
         yield* AvalonPulse.pass(last);
         assert.strictEqual(AvalonPulse.lastTick(orgId)?.at, retryAt);
-
-        // Each wake and holder notice is recorded once.
-        const wakes = yield* sql<{ agentId: string; factKeys: string }>`SELECT
-            agent_id AS "agentId", json_extract(json, '$.factKeys') AS "factKeys"
-          FROM avalon_events WHERE org_id = ${orgId} AND tag = 'pulse' ORDER BY agent_id, event_id`;
-        assert.lengthOf(
-          wakes.filter(
-            (row) => row.agentId === finance && row.factKeys.includes("invoice_overdue:INV-1:"),
-          ),
-          1,
-        );
-        assert.lengthOf(
-          wakes.filter((row) => row.agentId === chief && row.factKeys.includes("task_late:W-301:")),
-          1,
-        );
-        const mateNotices = yield* sql<{ body: string }>`SELECT m.body FROM avalon_messages m
-          JOIN avalon_chats c ON c.chat_id = m.chat_id
-          WHERE m.org_id = ${orgId} AND c.kind = 'direct'
-            AND EXISTS (SELECT 1 FROM avalon_chat_members cm WHERE cm.chat_id = c.chat_id AND cm.person_id = ${mate})
-            AND m.body LIKE '%W-302%'`;
-        assert.lengthOf(mateNotices, 1);
-        const toldCounts = yield* sql<{ factKey: string; personId: string; n: number }>`SELECT
-            fact_key AS "factKey", person_id AS "personId", COUNT(*) AS n
-          FROM avalon_pulse_told WHERE org_id = ${orgId}
-          GROUP BY fact_key, person_id HAVING COUNT(*) > 1`;
-        assert.deepStrictEqual(toldCounts, []);
-
-        // After recovery, the company returns to the normal 15-minute schedule and does not tell twice.
-        for (const delta of [5_000, MINUTE, 14 * MINUTE]) {
-          yield* TestClock.setTime(retryAt + delta);
-          yield* AvalonPulse.pass(last);
-          assert.strictEqual(AvalonPulse.lastTick(orgId)?.at, retryAt);
-        }
-        yield* TestClock.setTime(retryAt + 15 * MINUTE);
-        yield* AvalonPulse.pass(last);
-        assert.strictEqual(AvalonPulse.lastTick(orgId)?.at, retryAt + 15 * MINUTE);
-        const wakesAfter = yield* sql<{ agentId: string; factKeys: string }>`SELECT
-            agent_id AS "agentId", json_extract(json, '$.factKeys') AS "factKeys"
-          FROM avalon_events WHERE org_id = ${orgId} AND tag = 'pulse' ORDER BY agent_id, event_id`;
-        assert.lengthOf(
-          wakesAfter.filter(
-            (row) => row.agentId === finance && row.factKeys.includes("invoice_overdue:INV-1:"),
-          ),
-          1,
-        );
-        assert.lengthOf(
-          wakesAfter.filter(
-            (row) => row.agentId === chief && row.factKeys.includes("task_late:W-301:"),
-          ),
-          1,
-        );
-        const mateNoticesAfter = yield* sql<{ body: string }>`SELECT m.body FROM avalon_messages m
-          JOIN avalon_chats c ON c.chat_id = m.chat_id
-          WHERE m.org_id = ${orgId} AND c.kind = 'direct'
-            AND EXISTS (SELECT 1 FROM avalon_chat_members cm WHERE cm.chat_id = c.chat_id AND cm.person_id = ${mate})
-            AND m.body LIKE '%W-302%'`;
-        assert.lengthOf(mateNoticesAfter, 1);
-      }).pipe(Effect.provide(chatLayer)),
+      }
+      yield* TestClock.setTime(retryAt + 15 * MINUTE);
+      yield* AvalonPulse.pass(last);
+      assert.strictEqual(AvalonPulse.lastTick(orgId)?.at, retryAt + 15 * MINUTE);
+      assert.deepStrictEqual(yield* said, once);
+    }).pipe(Effect.provide(chatLayer)),
   );
 
   it.effect(
@@ -5601,20 +882,20 @@ describe("scheduler pass retries", () => {
         yield* sql`INSERT INTO avalon_trigger_settings (org_id, time_zone, morning_brief, evening_summary,
             dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
           VALUES (${otherOrg}, 'UTC', '08:30', '18:00', '02:00', 0, 1, '09:00', '{}')`;
-        // Corrupt orgId's stored shell so every tick fails with SqlError while otherOrg stays healthy.
-        yield* sql`INSERT INTO avalon_company_shell (org_id, shell_json, rev, set_by, set_at)
-          VALUES (${orgId}, 'broken', 1, ${owner}, 0)`;
-        yield* sql`DELETE FROM avalon_record_changes WHERE org_id IN (${orgId}, ${otherOrg})`;
+        // While broken, every tick of orgId fails with SqlError and otherOrg stays healthy.
+        let broken = true;
 
         const attempts: Array<number> = [];
         const observeTickStart: Statement.Transformer = (statement) =>
           Effect.sync(() => {
             const [text, params] = statement.compile();
             if (
-              /SELECT l\.agent_id AS "agentId",\s*l\.domain FROM avalon_leads l/i.test(text) &&
+              /SELECT l\.agent_id AS "agentId" FROM avalon_leads l/i.test(text) &&
               params.includes(orgId)
-            )
+            ) {
               attempts.push(currentAt);
+              if (broken) return sql.unsafe("SELECT * FROM missing_pulse_retry_fixture");
+            }
             return statement;
           });
 
@@ -5663,8 +944,8 @@ describe("scheduler pass retries", () => {
           ],
         );
 
-        // Repair the shell: next scheduled retry at 255s succeeds and restores the 15-minute schedule.
-        yield* sql`DELETE FROM avalon_company_shell WHERE org_id = ${orgId}`;
+        // Repaired: the next scheduled retry at 255s succeeds and restores the 15-minute schedule.
+        broken = false;
         yield* runPassAt(t0 + 255_000);
         assert.strictEqual(AvalonPulse.lastTick(orgId)?.at, t0 + 255_000);
         yield* runPassAt(t0 + 260_000);
@@ -5672,9 +953,7 @@ describe("scheduler pass retries", () => {
         assert.strictEqual(AvalonPulse.lastTick(orgId)?.at, t0 + 255_000);
 
         // Failure count and warning budget reset after recovery.
-        yield* sql`INSERT INTO avalon_company_shell (org_id, shell_json, rev, set_by, set_at)
-          VALUES (${orgId}, 'broken', 2, ${owner}, 0)`;
-        yield* AvalonShell.invalidate(orgId);
+        broken = true;
         const nextDue = t0 + 255_000 + 15 * MINUTE;
         yield* runPassAt(nextDue);
         assert.deepStrictEqual(warnings.at(-1), {

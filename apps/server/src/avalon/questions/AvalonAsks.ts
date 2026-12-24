@@ -15,6 +15,7 @@ import {
   AvalonMessageId,
   AvalonPersonId,
   type AvalonAgentId,
+  type AvalonAttachment,
   type AvalonAskSubmit,
   type AvalonChoiceOutcome,
   type AvalonOrgId,
@@ -36,16 +37,19 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Pure content fingerprint.
 import * as NodeCrypto from "node:crypto";
 
+import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
+import { AvalonAttachmentStore } from "../chat/AvalonAttachmentStore.ts";
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import { actorCanSeeChat } from "../chat/memberAccess.ts";
 import {
   canChatAudienceReadWidget,
   canPersonReadCard,
   canPersonReadChoiceWidget,
-  ownExpenseWidget,
+  hiddenSpaceCards,
   sendAskLine,
 } from "../chat/privateCards.ts";
 import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
@@ -67,7 +71,9 @@ import {
 import { hashedEventId } from "../lead/eventIds.ts";
 import { mayReadChat } from "../lead/Audience.ts";
 import { OUTSIDE_ASK, outsideStamp, stampEvent, storedStamp } from "../lead/OutsideContent.ts";
-import { retell } from "../pulse/retell.ts";
+import { outsideBar } from "../lead/ownFiles.ts";
+import { RELAY_CARD } from "../lead/relayCard.ts";
+import { HANDOVER_CARD } from "../people/handoverCard.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { answerFromWords } from "./answerFromWords.ts";
 import { isOwnerLevelSql, ownerLevel, ownsAgent } from "../people/AvalonAccess.ts";
@@ -78,21 +84,18 @@ import {
   ASK_ACTIONS,
   cardHandover,
   plansOf,
-  isCompanyAskPlan,
-  isFactCard,
   isMailAskPlan,
   isMailPlan,
   isMoneyAskPlan,
   isStalePlan,
-  ownExpenseCard,
-  staleRetell,
   planFor,
   sealPlans,
   CardPlan,
 } from "../widgets/cardPlans.ts";
 import { choiceCardState, type AskInput } from "../widgets/choiceCard.ts";
-import { unreadableBy, viewVisible } from "../work/teamView.ts";
+import { unreadableBy } from "../work/teamView.ts";
 import { turnThreadFor } from "../lead/turnThread.ts";
+import { currentRecordId } from "../spaceEngine/service/chatRefs.ts";
 import { personClock, personOfChat } from "./openQuestions.ts";
 
 export type Recipient =
@@ -120,6 +123,8 @@ type CardContent = Pick<AskInput, "question" | "detail" | "options"> & {
 type AgentSource = {
   readonly source: "agent";
   readonly wakeupId: AvalonWakeupId;
+  /** Shown above the card, as copies of its own: a stored file belongs to one message. */
+  readonly files?: ReadonlyArray<AvalonAttachment>;
   readonly toolInput?: unknown;
 };
 type Open = {
@@ -151,6 +156,11 @@ type Open = {
        * endings wake carries it, so its continuation runs as confined as that turn was.
        */
       readonly outside?: string;
+      /**
+       * A send card for the exact call a person in the asking chat asked for: after outside text it
+       * still goes up to whoever confirms it, who sees what was read and that nothing ran.
+       */
+      readonly askedFor?: true;
       /** When it stops taking answers, if not due + 7 days. */
       readonly expiresAt?: number;
       /**
@@ -199,6 +209,8 @@ export type MootInput = {
         readonly key: string;
         readonly state: string;
         readonly text?: string;
+        /** Only what was asked by then. */
+        readonly before?: number;
       }
     | { readonly kind: "person_removed"; readonly personId: AvalonPersonId }
     | { readonly kind: "agent_retired"; readonly agentId: AvalonAgentId }
@@ -208,6 +220,7 @@ type AskRow = {
   orgId: AvalonOrgId;
   /** Who made it: an agent's tool, the host for an agent, or Avalon for itself (`avalon`). */
   source: "agent" | "host" | typeof STORED_ID.self | typeof STORED_ID.toldSource;
+  clientId: string;
   askId: AvalonAskId;
   agentId: AvalonAgentId;
   askerChatId: AvalonChatId;
@@ -230,7 +243,8 @@ type AskRow = {
   answer: string | null;
   clientActionId: string | null;
 };
-const columns = `org_id AS "orgId", json_extract(request_key, '$[0]') AS source, ask_id AS "askId", agent_id AS "agentId",
+const columns = `org_id AS "orgId", json_extract(request_key, '$[0]') AS source,
+  json_extract(request_key, '$[2]') AS "clientId", ask_id AS "askId", agent_id AS "agentId",
   asker_chat_id AS "askerChatId", person_id AS "personId", recipient, json_extract(request_key, '$[4]') AS handover, chat_id AS "chatId",
   widget_id AS "widgetId", about_json AS "aboutJson", question, due_at AS "dueAt", expires_at AS "expiresAt",
   asked_at AS "askedAt", agent_name AS "agentName", person_name AS "personName",
@@ -245,6 +259,10 @@ const invalid = (message: string) => new AvalonChatError({ reason: "invalid_stat
 const notAllowed = new AvalonChatError({
   reason: "not_allowed",
   message: "This ask is not for you.",
+});
+const notSaid = new AvalonChatError({
+  reason: "not_allowed",
+  message: "They haven't answered this in words here. Leave its card for their tap.",
 });
 const unreadableAsk = new AvalonChatError({
   reason: "not_allowed",
@@ -367,6 +385,9 @@ const plainOutcomeWord = (button: string) => {
 /** The action catalogue imports much of Avalon, so it is read at the call: at load it is a cycle. */
 const catalogue = Effect.promise(() => import("../widgets/actionCatalogue.ts"));
 type EntryFor = Effect.Success<typeof catalogue>["entryFor"];
+/** What an ask says it is about, as stored: a record's id, or any other key in capitals. */
+const aboutName = (orgId: AvalonOrgId, said: string) =>
+  Effect.map(currentRecordId(orgId, said), (id) => id ?? said.trim().toUpperCase());
 const askStampKey = (askId: AvalonAskId) => `ask-source:${askId}`;
 type Request = Pick<Open, "orgId" | "agentId" | "to" | "clientId"> & {
   readonly askerChatId: AvalonChatId;
@@ -386,8 +407,18 @@ const makerOf = (input: Open | ToolRequest) =>
 const agentsOwn = `json_extract(request_key, '$[0]') IN ('agent', 'host')`;
 /** Asks whose answer an agent may be woken with: its own, the host's for it, and Avalon's that tell it. */
 const tellsAgent = `json_extract(request_key, '$[0]') <> '${STORED_ID.self}'`;
-/** Asks an agent's tools may close or answer: only those its own tool made. */
-const madeByAgent = `json_extract(request_key, '$[0]') = 'agent'`;
+/** A service call waiting for Confirm: its card is often in another chat than the one that asked. */
+const heldCall = `json_extract(request_key, '$[2]') GLOB '${STORED_ID.connectionAsk}*'`;
+/** An access card an agent's turn put up: Avalon's own to answer, the agent's to take back. */
+const accessCard = `json_extract(request_key, '$[2]') GLOB '${HANDOVER_CARD}*'`;
+/** The chat an access card was asked from: the owners' card is not in it when a teammate asked. */
+const accessAskedFrom = ({ clientId }: AskRow) => {
+  const from = clientId.startsWith(HANDOVER_CARD) ? clientId.split(":")[1] : undefined;
+  return from === undefined || from === "" ? undefined : AvalonChatId.make(from);
+};
+/** Asks an agent may take back: its tool's, its words waiting to go, its held calls, its access cards. */
+const madeByAgent = `(json_extract(request_key, '$[0]') = 'agent'
+  OR json_extract(request_key, '$[2]') GLOB '${RELAY_CARD}*' OR ${heldCall} OR ${accessCard})`;
 
 const personName = Effect.fn("AvalonAsks.personName")(function* (
   orgId: AvalonOrgId,
@@ -415,8 +446,6 @@ const mayAnswerRole = Effect.fn("AvalonAsks.mayAnswerRole")(function* (
     );
   }
   if (ask.recipient !== "person") return false;
-  // Below the owner level, a card for a cost its own person paid (`owedExpense.ts`).
-  if (yield* ownExpenseWidget(ask.orgId, personId, ask.widgetId)) return true;
   const thing = cardHandover([...(yield* plansOf(ask.orgId, ask.widgetId)).values()]);
   return thing !== undefined && (yield* holds(ask.orgId, personId, thing));
 });
@@ -462,6 +491,8 @@ const make = Effect.gen(function* () {
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.provideService(Clock.Clock, clock),
     );
+  // As the chat service takes it: absent where no attachments directory exists.
+  const store = yield* Effect.serviceOption(AvalonAttachmentStore);
   const transaction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     context(sql.withTransaction(effect));
   const required = <A>(value: Option.Option<A>) =>
@@ -534,8 +565,9 @@ const make = Effect.gen(function* () {
         AND status = 'running'`;
     if (running.length === 0) return yield* notAllowed;
     const outside = yield* outsideStamp({ orgId, wakeupId });
+    const barred = yield* outsideBar({ orgId, agentId, wakeupId });
     const privatePerson = yield* privateTo({ orgId, wakeupId });
-    if (outside !== undefined || privatePerson !== null) {
+    if (barred !== undefined || privatePerson !== null) {
       const direct = yield* personOfChat(orgId, askerChatId);
       const asker = yield* confinedAsker({ orgId, agentId, wakeupId }, direct);
       // After outside text alone: the asker, or with no asker the books holders (owners for an
@@ -548,14 +580,16 @@ const make = Effect.gen(function* () {
             ("holders" in input.to ? input.to.holders === "books" : input.to.level === "owner"));
       if (
         !outsideOnly &&
+        // A check-in has no asker: whose chat it runs in reads its reply anyway, unless it read
+        // somebody's own mailbox.
         (typeof input.to !== "string" ||
-          asker !== input.to ||
-          (privatePerson !== null && privatePerson !== asker) ||
-          direct !== asker)
+          direct !== input.to ||
+          (asker ?? (privatePerson === null ? direct : undefined)) !== direct ||
+          (privatePerson !== null && privatePerson !== direct))
       )
         return yield* invalid(OUTSIDE_ASK);
     }
-    return { outside, privatePerson };
+    return { outside, barred, privatePerson };
   });
 
   const retry = Effect.fn("AvalonAsks.retry")(function* (input: ToolRequest) {
@@ -620,6 +654,19 @@ const make = Effect.gen(function* () {
       yield* hub.publish({ type: "chat.created", orgId, chat: direct });
     }
     return direct.chatId;
+  });
+
+  /** Whether the confirmed call's result will wake this chat, so the tap itself needn't. */
+  const resultComesTo = Effect.fn("AvalonAsks.resultComesTo")(function* (
+    row: AskRow,
+    chatId: AvalonChatId,
+  ) {
+    const [running] = yield* sql<{ confirmer: string }>`SELECT decided_by AS confirmer
+      FROM avalon_connection_asks WHERE org_id = ${row.orgId} AND widget_id = ${row.widgetId}
+        AND state = 'sending' AND shared_held = 1 AND decided_by IS NOT NULL`;
+    if (running === undefined) return false;
+    const lane = yield* confirmerLane(row.orgId, row.agentId, running.confirmer);
+    return lane._tag === "delivered" && lane.chatId === chatId;
   });
 
   const outbox = Effect.fn("AvalonAsks.outbox")(function* (
@@ -696,7 +743,8 @@ const make = Effect.gen(function* () {
             : [];
         fullChatId = lead?.chatId ?? (yield* ownChat(row.orgId, row.agentId, row.personId, now));
       }
-      yield* publish(fullChatId, false, mode === "passive");
+      if (mode !== "normal" || !(yield* resultComesTo(row, fullChatId)))
+        yield* publish(fullChatId, false, mode === "passive");
       if (fullChatId !== row.askerChatId && mode !== "settled-send") {
         let wakeGroup = false;
         // A teammate's held call is told by its own outcome below, never by the answer.
@@ -970,7 +1018,7 @@ const make = Effect.gen(function* () {
             ? { does: { action: action[0] } }
             : {}),
           label: sealed.label,
-          line: capText(sealed.line, 200),
+          ...(sealed.line === "" ? {} : { line: capText(sealed.line, 200) }),
           ...(where.protectedAsk && !namedHolder ? { protected: true } : {}),
         };
       }),
@@ -1032,6 +1080,9 @@ const make = Effect.gen(function* () {
   const isMailAsk = (card: CardContent) =>
     card.extras?.send !== undefined ||
     (card.plans ?? []).some((one) => one !== undefined && isMailAskPlan(one.plan));
+  /** Its yes is an owner's own ask, which only their own chat with the agent holds (`tappedBuilds`). */
+  const isBuildAsk = (card: CardContent) =>
+    (card.plans ?? []).some((one) => one?.plan.kind === "space_build");
   const isPrivateOnlyAsk = (card: CardContent) => isMoneyAsk(card) || isMailAsk(card);
 
   /** A protected ask can only be answered by a person's tap, never by the agent's words. */
@@ -1043,11 +1094,7 @@ const make = Effect.gen(function* () {
     (card.plans ?? []).some((one) => {
       if (one === undefined) return false;
       const entry = entryFor(one.plan);
-      return (
-        isCompanyAskPlan(one.plan) ||
-        entry?.protected === true ||
-        (entry !== undefined && entry.tapper !== "turn_people")
-      );
+      return entry?.protected === true || (entry !== undefined && entry.tapper !== "turn_people");
     });
   /** A connection's Confirm card: only its host-sealed send plan carries what it sends. */
   const sendsMail = (card: CardContent) =>
@@ -1067,17 +1114,14 @@ const make = Effect.gen(function* () {
         one !== undefined &&
         (i >= card.options.length ||
           (by === "agent"
-            ? !(
-                isCompanyAskPlan(one.plan) ||
-                Object.values(ASK_ACTIONS).some((kind) => kind === one.plan.kind)
-              ) ||
+            ? !Object.values(ASK_ACTIONS).some((kind) => kind === one.plan.kind) ||
               !("draw" in one.plan) ||
               one.plan.draw.agentId !== agentId
             : entryFor(one.plan) === undefined ||
               ("draw" in one.plan && one.plan.draw.agentId !== agentId))),
     );
 
-  const open = Effect.fn("AvalonAsks.open")(function* (input: Open) {
+  const openWith = Effect.fn("AvalonAsks.open")(function* (input: Open, copied: Array<string>) {
     const chat = yield* AvalonChatService;
     const { orgId, agentId } = input;
     const avalon = avalonOwn(input);
@@ -1089,14 +1133,19 @@ const make = Effect.gen(function* () {
       return yield* invalid(
         "Only the agent whose chat holds Avalon Flow's own card is told its answer.",
       );
-    const { outside, privatePerson } =
+    const { outside, barred, privatePerson } =
       input.source === "agent"
         ? yield* agentSource(input)
-        : { outside: input.outside, privatePerson: null };
+        : { outside: input.outside, barred: input.outside, privatePerson: null };
     const card = input.source === "agent" ? input : input.render();
-    const keys = (list: ReadonlyArray<string>) =>
-      list.map((key) => key.trim().toUpperCase()).filter(Boolean);
-    const about = [...new Set([...keys(input.about), ...keys(input.taskKeys ?? [])])];
+    const about = [
+      ...new Set(
+        yield* Effect.forEach(
+          [...input.about, ...(input.taskKeys ?? [])].filter((one) => one.trim() !== ""),
+          (one) => aboutName(orgId, one),
+        ),
+      ),
+    ];
     const plans = card.plans ?? [];
     const { key: requestKey, row: previous } = yield* findRequest(input, card, about);
     if (previous !== undefined) return { ...(yield* opened(previous)), retry: true as const };
@@ -1134,14 +1183,8 @@ const make = Effect.gen(function* () {
     const protectedAsk = protects(card, owner, entryFor);
     if (
       !plansFit(card, agentId, input.source, entryFor) ||
-      // Only the host asks the owners without a company plan (a draft review, Avalon's own card).
-      (owner &&
-        input.source === "agent" &&
-        handover === undefined &&
-        !plans.some(
-          (one) =>
-            one !== undefined && (isCompanyAskPlan(one.plan) || one.plan.kind === "issue_invoice"),
-        )) ||
+      // Only the host asks the owners as a whole (a draft review, Avalon's own card).
+      (owner && input.source === "agent" && handover === undefined) ||
       (card.extras?.send !== undefined && !(input.source === "host" && sendsMail(card)))
     )
       return yield* invalid("This action can't run from an ask.");
@@ -1149,13 +1192,6 @@ const make = Effect.gen(function* () {
     if (
       protectedAsk &&
       !isOwner &&
-      !(
-        !owner &&
-        ownExpenseCard(
-          plans.map((one) => one?.plan),
-          personId,
-        )
-      ) &&
       (thing === undefined || !(yield* holds(orgId, personId, thing)))
     )
       return yield* notAllowed;
@@ -1185,7 +1221,7 @@ const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     // A confined turn learns nothing of asks in chats it can't read: it sees its own chat's, and
     // what confined turns sent elsewhere from it, so a repeat revises its routed card.
-    const confined = outside !== undefined || privatePerson !== null;
+    const confined = barred !== undefined || privatePerson !== null;
     const seen = confined
       ? sql`AND (chat_id = ${asked} OR (asker_chat_id = ${asked} AND EXISTS (SELECT 1
           FROM avalon_event_outside o WHERE o.org_id = avalon_asks.org_id
@@ -1253,7 +1289,8 @@ const make = Effect.gen(function* () {
       askerChat !== undefined &&
       askerChat.kind !== "direct" &&
       !isPrivateOnlyAsk(card) &&
-      outside === undefined &&
+      !isBuildAsk(card) &&
+      barred === undefined &&
       privatePerson === null;
     let groupWaitingPerson: PersonIdentity | undefined;
     if (groupEligible) {
@@ -1295,7 +1332,7 @@ const make = Effect.gen(function* () {
         // After outside text only a money card leaves the asking chat (`agentSource`).
         if (
           home.chatId !== askerChatId &&
-          (privatePerson !== null || (outside !== undefined && !isMoneyAsk(card)))
+          (privatePerson !== null || (barred !== undefined && !isMoneyAsk(card)))
         )
           return yield* notAllowed;
       } else if (
@@ -1303,6 +1340,7 @@ const make = Effect.gen(function* () {
         // Avalon's own card comes from no turn: a stamp on one has no chat it came from.
         (asked === undefined ||
           (home.chatId !== askerChatId &&
+            !(input.askedFor === true && card.extras?.send !== undefined) &&
             (owner ||
               Option.isNone(
                 yield* repo.activeMember({ orgId, chatId: askerChatId, principal: person }),
@@ -1311,10 +1349,10 @@ const make = Effect.gen(function* () {
         // Text read outside reaches no one new: only someone already in the chat it came from.
         return yield* invalid(
           asked === undefined
-            ? "No question was sent. This request has no originating chat, so it can't make a card from outside text. Don't retry it."
+            ? "No question was sent: no chat asked for this, so there is nobody to ask back. Don't retry it."
             : owner
-              ? "No question was sent. An owner decision has to start in the owner's own chat, even if the owner is here. Don't retry from this chat or pass on the outside text."
-              : "No question was sent. This person isn't in the chat where the request started. Leave this question unsent and don't pass on the outside text.",
+              ? "No question was sent. Send the owner what is asked with avalon_relay instead: it goes on the tap of whoever asked you."
+              : "No question was sent: they aren't in this chat. Send them what is asked with avalon_relay instead: it goes on the tap of whoever asked you.",
         );
     }
     // The asking turn's own thread, or the turn answering the card's chat: never another's.
@@ -1336,7 +1374,7 @@ const make = Effect.gen(function* () {
     const dueAt =
       input.dueAt ??
       hoursStartAfter(
-        { start: "09:00", end: "17:00", days: work?.days ?? [1, 2, 3, 4, 5] },
+        { start: "09:00", end: "17:00", days: work.days },
         zone,
         DateTime.toEpochMillis(today),
       );
@@ -1362,9 +1400,26 @@ const make = Effect.gen(function* () {
       protectedAsk,
     });
 
+    const given = input.source === "agent" ? (input.files ?? []) : [];
+    if (given.length > 0 && Option.isNone(store)) return yield* unavailable;
+    const files = Option.isSome(store) ? yield* store.value.copy(given) : [];
+    copied.push(...files.map((file) => file.id));
+
     // In the asking turn's own chat the card is that turn's, so it draws below the turn's words.
-    const turn =
-      input.source === "agent" && targetChatId === askerChatId ? { wakeupId: input.wakeupId } : {};
+    // So is one Avalon writes in its tool call, such as words to pass on that wait for a tap.
+    const caller = Option.getOrUndefined(yield* Effect.serviceOption(McpInvocationContext))?.thread;
+    const raisedIn =
+      targetChatId !== askerChatId
+        ? undefined
+        : input.source === "agent"
+          ? input.wakeupId
+          : caller === undefined || caller.subagent === true
+            ? undefined
+            : (yield* sql<{ wakeupId: AvalonWakeupId }>`SELECT wakeup_id AS "wakeupId"
+                FROM avalon_wakeups WHERE org_id = ${orgId} AND agent_id = ${agentId}
+                  AND thread_id = ${caller.threadId} AND status = 'running'
+                ORDER BY started_at DESC, wakeup_id LIMIT 1`)[0]?.wakeupId;
+    const turn = raisedIn === undefined ? {} : { wakeupId: raisedIn };
     const widget = yield* chat.postAsk(
       {
         ...agent,
@@ -1385,6 +1440,7 @@ const make = Effect.gen(function* () {
           addressedTo: owner ? { kind: "owner_level" } : { kind: "person", personId },
         },
         clientMessageId: `${STORED_ID.ask}${askId}`,
+        ...(files.length > 0 ? { files } : {}),
         // Written for whoever reads the chat it lands in: a group, or the asked person's own
         // chat, though an owner's turn asks. It holds only what the agent wrote to ask.
         ...(inGroup || !owner ? { forChat: true as const } : {}),
@@ -1460,6 +1516,13 @@ const make = Effect.gen(function* () {
     }
     return { ...(yield* opened(row!)), retry: false as const };
   }, transaction);
+  const open = (input: Open) =>
+    Effect.suspend(() => {
+      const copied: Array<string> = [];
+      return openWith(input, copied).pipe(
+        Effect.onError(() => (Option.isSome(store) ? store.value.remove(copied) : Effect.void)),
+      );
+    });
 
   /**
    * The host's new version of its own open card, in place: the same person and chat, what it shows
@@ -1732,14 +1795,8 @@ const make = Effect.gen(function* () {
           : ((index < 0 ? undefined : card.options[index]) ??
             card.options.find((candidate) => candidate.optionId === input.button));
     if (option === undefined) return yield* invalid("Unknown option.");
-    // Dismissing the whole bank card settles the alert just like its Dismiss button.
-    const dismissOption =
-      dismissed && row.handover === "books"
-        ? [...(yield* plansOf(row.orgId, row.widgetId))].find(
-            ([, plan]) => plan.kind === "bank_alert_dismiss",
-          )?.[0]
-        : undefined;
-    const sealed = yield* planFor({ ...row, optionId: dismissOption ?? option.optionId });
+    const sealed = yield* planFor({ ...row, optionId: option.optionId });
+    let typed = input.words;
     if (input.via === "words") {
       if (
         row.protected === 1 ||
@@ -1756,8 +1813,10 @@ const make = Effect.gen(function* () {
         chatId: row.chatId,
         personId: input.personId,
         since: { messageId: widget.messageId, seq: card.seq },
+        said: input.words,
       });
-      if (theirs?.body !== input.words.trim()) return yield* notAllowed;
+      if (theirs === undefined) return yield* notSaid;
+      typed = theirs.body;
     } else if (
       Object.keys(input.values ?? {}).some(
         (key) => !blocks.ask.some((one) => one.type === "value" && "id" in one && one.id === key),
@@ -1801,25 +1860,9 @@ const make = Effect.gen(function* () {
         values = Object.fromEntries(fields.map(({ id, value }) => [id, value!]));
       }
     }
-    // Hide this ask from a plan's own record-close moot hook. Roll back that reservation if stale,
-    // keeping only the fact the card came from to tell again with the moot close.
+    // Hide this ask from a plan's own record-close moot hook. Roll back that reservation if stale.
     const plan = sealed?.plan;
     if (!readable) {
-      if (
-        input.via === "tap" &&
-        row.source === STORED_ID.self &&
-        plan !== undefined &&
-        isFactCard(plan) &&
-        plan.kind !== "invoice_choice" &&
-        input.personId === plan.personId &&
-        !(yield* viewVisible(row.orgId, [input.personId], plan.recordId))
-      ) {
-        const text =
-          "This changed since the card was made: you can no longer see that item, so nothing was done.";
-        const error = new AvalonChatError({ reason: "widget_changed", message: text });
-        yield* end(row, "stale", now, { title: "Nothing was done", text, refused: true });
-        return error;
-      }
       return yield* notAllowed;
     }
     const ran =
@@ -1834,33 +1877,28 @@ const make = Effect.gen(function* () {
                     0,
                     600,
                   );
-                  const fact = staleRetell(outcome);
-                  return yield* Effect.fail({ _tag: "StaleAskAction" as const, text, fact });
+                  return yield* Effect.fail({ _tag: "StaleAskAction" as const, text });
                 }
                 return outcome;
               }),
             )
             .pipe(
               Effect.catchTags({
-                StaleAskAction: ({ text, fact }) =>
+                StaleAskAction: ({ text }) =>
                   Effect.succeed({
                     _tag: "Stale" as const,
                     error: new AvalonChatError({ reason: "widget_changed", message: text }),
-                    fact,
                   }),
               }),
             )
         : undefined;
     if (ran !== undefined && "_tag" in ran) {
-      if (ran.fact !== undefined) yield* retell(row.orgId, ran.fact);
       // Distinct from a moot: the card was asked, and its tap found its record changed.
-      yield* end(
-        row,
-        "stale",
-        now,
-        { title: "Nothing was done", text: ran.error.message, refused: true },
-        ran.fact === undefined ? undefined : { passive: true },
-      );
+      yield* end(row, "stale", now, {
+        title: "Nothing was done",
+        text: ran.error.message,
+        refused: true,
+      });
       return ran.error;
     }
     if (ran === undefined) yield* beginEnding(row, "answered");
@@ -1870,7 +1908,7 @@ const make = Effect.gen(function* () {
       ...(yield* tapper(name)),
       button: option.label,
       ...(dismissed ? { dismissed: true as const } : {}),
-      ...(input.words === undefined ? {} : { words: input.words }),
+      ...(typed === undefined ? {} : { words: typed }),
       ...(values === undefined ? {} : { values }),
       ...(input.attachmentId === undefined ? {} : { attachmentId: input.attachmentId }),
       ...(ran === undefined ? {} : { outcome: ran.text }),
@@ -1905,9 +1943,9 @@ const make = Effect.gen(function* () {
     }
     // The tap's own line in the chat, which its row and previews show: as the settled card says it.
     const said =
-      answerTyped({ words: input.words, values }) === ""
+      answerTyped({ words: typed, values }) === ""
         ? option.label
-        : answerLine({ words: input.words, values, button: option.label }, blocks);
+        : answerLine({ words: typed, values, button: option.label }, blocks);
     return {
       replayed: false as const,
       ...(said === "" ? {} : { said }),
@@ -1920,26 +1958,27 @@ const make = Effect.gen(function* () {
     readonly wakeupId: AvalonWakeupId;
     readonly by: "id" | "about" | "text";
     readonly value: string;
-    /** A confined turn's: only asks whose card is in this chat exist for it. */
+    /** A confined turn's: only asks whose card is in this chat, and calls asked for from it, exist for it. */
     readonly inChat?: AvalonChatId | undefined;
   }) {
     const selector =
       input.by === "id"
         ? sql`ask_id = ${input.value.toUpperCase()}`
         : input.by === "about"
-          ? sql`EXISTS (SELECT 1 FROM json_each(about_json) WHERE value = ${input.value.toUpperCase()})`
+          ? sql`EXISTS (SELECT 1 FROM json_each(about_json) WHERE value = ${yield* aboutName(input.orgId, input.value)})`
           : sql`question = ${input.value}`;
     const rows = yield* sql<AskRow>`SELECT ${sql.literal(columns)} FROM avalon_asks
       WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} AND ${sql.literal(madeByAgent)}
         AND ${input.by === "id" ? sql`1 = 1` : sql`ending IS NULL`} AND ${selector}
-        ${input.inChat === undefined ? sql`` : sql`AND chat_id = ${input.inChat}`} ORDER BY serial`;
-    return yield* Effect.filter(rows, (row) =>
-      input.by === "text"
+        ${input.inChat === undefined ? sql`` : sql`AND (chat_id = ${input.inChat} OR (asker_chat_id = ${input.inChat} AND ${sql.literal(heldCall)}))`} ORDER BY serial`;
+    return yield* Effect.filter(rows, (row) => {
+      const from = accessAskedFrom(row);
+      return input.by === "text" && from === undefined
         ? mayReadChat(input, row.chatId)
-        : Effect.flatMap(mayReadChat(input, row.askerChatId), (ok) =>
+        : Effect.flatMap(mayReadChat(input, from ?? row.askerChatId), (ok) =>
             ok ? Effect.succeed(true) : mayReadChat(input, row.chatId),
-          ),
-    );
+          );
+    });
   }, context);
 
   const withdraw = Effect.fn("AvalonAsks.withdraw")(function* (
@@ -1951,17 +1990,37 @@ const make = Effect.gen(function* () {
     const selector =
       "askId" in input
         ? sql`ask_id = ${input.askId}`
-        : sql`EXISTS (SELECT 1 FROM json_each(about_json) WHERE value = ${input.about.trim().toUpperCase()})`;
+        : sql`EXISTS (SELECT 1 FROM json_each(about_json) WHERE value = ${yield* aboutName(input.orgId, input.about)})`;
     const rows = yield* sql<AskRow>`SELECT ${sql.literal(columns)} FROM avalon_asks
       WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} AND ${sql.literal(madeByAgent)}
         AND ending IS NULL AND ${selector} ORDER BY serial`;
     const now = yield* Clock.currentTimeMillis;
-    for (const row of rows)
-      yield* end(row, "withdrawn", now, {
-        title: "Withdrawn",
-        text: `Withdrawn by ${row.agentName}.`,
-      });
-    return rows.length;
+    let ended = 0;
+    for (const row of rows) {
+      const text = `Withdrawn by ${row.agentName}.`;
+      const [call] = yield* sql`SELECT 1 FROM avalon_connection_asks
+        WHERE org_id = ${row.orgId} AND widget_id = ${row.widgetId}`;
+      if (call !== undefined) {
+        const calls = yield* sql<{ id: string }>`UPDATE avalon_connection_asks SET state = 'stale',
+          reason = ${text}, decided_at = ${now}
+          WHERE org_id = ${row.orgId} AND widget_id = ${row.widgetId} AND state = 'open'
+          RETURNING ask_id AS id`;
+        // Tapped a moment ago: the call is on its way, and its own result closes the card.
+        if (calls.length === 0) continue;
+        const ids = calls.map((one) => one.id);
+        yield* Operations.syncAskOperations(sql, row.orgId, ids, "refused", text, now);
+      }
+      // The agent that took its call back needn't be woken to hear of it.
+      yield* end(
+        row,
+        "withdrawn",
+        now,
+        { title: "Withdrawn", text },
+        call === undefined ? undefined : { retiring: true },
+      );
+      ended += 1;
+    }
+    return ended;
   }, transaction);
 
   const due = Effect.fn("AvalonAsks.due")(function* (orgId: AvalonOrgId, now: number) {
@@ -1991,7 +2050,9 @@ const make = Effect.gen(function* () {
     const reason = input.reason;
     const match =
       reason.kind === "record"
-        ? sql`EXISTS (SELECT 1 FROM json_each(about_json) WHERE value = ${reason.key.toUpperCase()})`
+        ? sql`EXISTS (SELECT 1 FROM json_each(about_json)
+            WHERE value = ${yield* aboutName(input.orgId, reason.key)})
+            ${reason.before === undefined ? sql`` : sql`AND asked_at <= ${reason.before}`}`
         : reason.kind === "person_removed"
           ? sql`recipient = 'person' AND person_id = ${reason.personId}`
           : reason.kind === "agent_retired"
@@ -2077,9 +2138,11 @@ export const openAskLines = Effect.fn("AvalonAsks.openLines")(function* (input: 
 }) {
   const sql = yield* SqlClient.SqlClient;
   const target = yield* personOfChat(input.orgId, input.chatId);
+  const waits = `(${agentsOwn} OR ${accessCard})`;
   const rows = yield* sql<AskRow>`SELECT ${sql.literal(columns)} FROM avalon_asks
-    WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} AND ${sql.literal(agentsOwn)}
-      AND ending IS NULL AND (asker_chat_id = ${input.chatId} OR chat_id = ${input.chatId})
+    WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} AND ${sql.literal(waits)}
+      AND ending IS NULL AND (asker_chat_id = ${input.chatId} OR chat_id = ${input.chatId}
+        OR json_extract(request_key, '$[2]') GLOB ${`${HANDOVER_CARD}${input.chatId}:*`})
     ORDER BY asked_at DESC, serial DESC LIMIT 8`;
   const lines = yield* Effect.forEach(rows, (row) =>
     Effect.gen(function* () {
@@ -2101,7 +2164,7 @@ export const openAskLines = Effect.fn("AvalonAsks.openLines")(function* (input: 
   if (target === undefined || !(yield* ownerLevel(input.orgId, target))) return lines;
   const owners = yield* sql<AskRow>`SELECT ${sql.literal(columns)} FROM avalon_asks
     WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} AND ending IS NULL
-      AND ${sql.literal(agentsOwn)}
+      AND ${sql.literal(waits)}
       AND recipient = 'owner_level' AND asker_chat_id <> ${input.chatId}
       AND chat_id <> ${input.chatId}
     ORDER BY asked_at DESC, serial DESC LIMIT 8`;
@@ -2184,7 +2247,8 @@ export const askTurn = Effect.fn("AvalonAsks.turn")(function* (input: {
     targetPerson !== undefined &&
     (row.recipient === "owner_level"
       ? yield* ownerLevel(row.orgId, targetPerson)
-      : targetPerson === row.personId);
+      : targetPerson === row.personId &&
+        (yield* hiddenSpaceCards(row.orgId, row.personId, [row.widgetId])).size === 0);
   const fullAllowed =
     (row.chatId === input.chatId &&
       (directPerson === undefined || directPerson === row.personId) &&
@@ -2252,6 +2316,11 @@ export const askTurn = Effect.fn("AvalonAsks.turn")(function* (input: {
         .filter(Boolean)
         .join("\n"),
     };
+  const builds = [...(yield* plansOf(row.orgId, row.widgetId))].flatMap(([, plan]) =>
+    plan.kind === "space_build" && answer.outcome !== undefined && answer.button === plan.button
+      ? plan.places.map((place) => `${plan.space}: ${place}`)
+      : [],
+  );
   const mail = yield* mailOutcome(row.orgId, row.widgetId);
   const settled = mail === undefined || mail.state === "sending" ? undefined : mail;
   return {
@@ -2278,6 +2347,9 @@ export const askTurn = Effect.fn("AvalonAsks.turn")(function* (input: {
           : settled.state === "failed"
             ? (settled.reason ?? undefined)
             : undefined,
+      builds.length === 0
+        ? undefined
+        : `Their yes is their ask for this alone: ${builds.join(", ")}. Now, here: space_draft it, space_check, then space_publish_ask.`,
     ]
       .filter(Boolean)
       .join("\n"),

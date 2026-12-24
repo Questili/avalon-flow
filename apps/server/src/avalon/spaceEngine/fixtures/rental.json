@@ -1,0 +1,1503 @@
+{
+  "space": "rental",
+  "name": "Hire yard",
+  "kinds": {
+    "machines": {
+      "title": "name",
+      "fields": {
+        "name": {
+          "type": "text",
+          "need": true
+        },
+        "tag": {
+          "type": "text",
+          "need": true
+        },
+        "day_rate": {
+          "type": "money",
+          "need": true
+        }
+      },
+      "unique": ["tag"],
+      "values": {
+        "out_now": "count(hires where stage = 'out')"
+      }
+    },
+    "customers": {
+      "title": "name",
+      "fields": {
+        "name": {
+          "type": "text",
+          "need": true
+        },
+        "phone": {
+          "type": "text",
+          "need": true
+        }
+      }
+    },
+    "hires": {
+      "title": "machine",
+      "fields": {
+        "machine": {
+          "type": "link",
+          "to": "machines",
+          "need": true
+        },
+        "customer": {
+          "type": "link",
+          "to": "customers",
+          "need": true
+        },
+        "clerk": {
+          "type": "person",
+          "need": true,
+          "start": "me"
+        },
+        "from": {
+          "type": "date",
+          "need": true,
+          "start": "today",
+          "lasts": "days"
+        },
+        "days": {
+          "type": "number",
+          "unit": "days",
+          "need": true,
+          "start": "1"
+        },
+        "rate": {
+          "type": "money",
+          "need": true,
+          "start": "machine.day_rate"
+        },
+        "back_on": {
+          "type": "date"
+        }
+      },
+      "stages": {
+        "reserved": {},
+        "out": {},
+        "returned": {
+          "locks": true
+        },
+        "cancelled": {
+          "locks": true
+        }
+      },
+      "moves": {
+        "hand_over": {
+          "from": ["reserved"],
+          "to": "out"
+        },
+        "take_in": {
+          "from": ["out"],
+          "to": "returned",
+          "asks": ["back_on"]
+        },
+        "cancel": {
+          "from": ["reserved"],
+          "to": "cancelled",
+          "tap": true
+        }
+      },
+      "unique": {
+        "fields": ["machine", "from"],
+        "where": "stage in ('reserved', 'out')",
+        "say": "That machine is already hired then."
+      },
+      "values": {
+        "late_days": "count(money where how = 'late day')",
+        "price": "round(days * rate) + round(late_days * rate)",
+        "rent_paid": "sum(money.amount where how in ('rent', 'late day')) - sum(money.amount where how = 'refund')",
+        "held": "sum(money.amount where how = 'deposit') - sum(money.amount where how = 'deposit back')",
+        "owed": "if(stage = 'cancelled', 0 - rent_paid, price - rent_paid)"
+      },
+      "rules": {
+        "some_days": {
+          "say": "A hire lasts at least a day.",
+          "is": "days >= 1"
+        },
+        "deposit_first": {
+          "say": "Take a deposit before it leaves the yard.",
+          "is": "stage != 'out' or held > 0"
+        },
+        "deposit_fits": {
+          "say": "You can't give back more deposit than you hold.",
+          "is": "held >= 0"
+        },
+        "not_overpaid": {
+          "say": "That is more than the hire costs.",
+          "is": "stage = 'cancelled' or rent_paid <= price"
+        }
+      },
+      "done": "stage in ('returned', 'cancelled') and owed = 0 and held = 0",
+      "waits": {
+        "on": "clerk",
+        "by": "from"
+      }
+    },
+    "money": {
+      "posted": true,
+      "title": "day",
+      "fields": {
+        "hire": {
+          "type": "link",
+          "to": "hires",
+          "need": true
+        },
+        "how": {
+          "type": "choice",
+          "of": ["rent", "late day", "deposit", "deposit back", "refund"],
+          "need": true
+        },
+        "amount": {
+          "type": "money",
+          "need": true
+        },
+        "day": {
+          "type": "date",
+          "need": true,
+          "start": "today"
+        }
+      },
+      "same": ["hire", "how", "amount", "day"],
+      "rules": {
+        "something": {
+          "say": "Say how much.",
+          "is": "amount > 0"
+        }
+      }
+    }
+  },
+  "figures": {
+    "earned": "sum(money.amount on day where how in ('rent', 'late day')) - sum(money.amount on day where how = 'refund')",
+    "deposits_held": "sum(money.amount on day where how = 'deposit') - sum(money.amount on day where how = 'deposit back')",
+    "out_now": "count(hires where stage = 'out')",
+    "owed": "sum(hires.owed)"
+  },
+  "roles": {
+    "desk": {
+      "machines": {
+        "see": "all"
+      },
+      "customers": {
+        "see": "all",
+        "do": ["add", "edit"]
+      },
+      "hires": {
+        "see": "all",
+        "do": ["add", "edit", "hand_over", "take_in"]
+      },
+      "money": {
+        "see": "all",
+        "do": ["add"]
+      }
+    },
+    "yard": {
+      "machines": {
+        "see": "all",
+        "show": ["name", "tag"]
+      },
+      "hires": {
+        "see": "stage in ('reserved', 'out')",
+        "show": ["machine", "from", "days", "stage"],
+        "do": ["take_in"]
+      }
+    }
+  },
+  "screens": {
+    "home": {
+      "now": {
+        "figures": ["out_now", "earned in this_month", "deposits_held"]
+      },
+      "open": {
+        "list": "hires",
+        "where": "stage in ('reserved', 'out')",
+        "show": ["machine", "customer", "from", "days", "owed"],
+        "sort": "from",
+        "total": "owed"
+      }
+    }
+  },
+  "examples": [
+    {
+      "say": "A digger goes out for three days with a deposit, comes back, and everything is settled.",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "machines",
+          "as": "dig",
+          "with": {
+            "name": "Digger",
+            "tag": "D1",
+            "day_rate": 4000
+          }
+        },
+        {
+          "add": "customers",
+          "as": "ravi",
+          "with": {
+            "name": "Ravi",
+            "phone": "555"
+          }
+        },
+        {
+          "add": "hires",
+          "as": "h1",
+          "with": {
+            "machine": "dig",
+            "customer": "ravi",
+            "from": "2026-12-22",
+            "days": 3
+          }
+        },
+        {
+          "refuse": {
+            "add": "hires",
+            "with": {
+              "machine": "dig",
+              "customer": "ravi",
+              "from": "2026-12-24",
+              "days": 1
+            }
+          },
+          "because": "apart"
+        },
+        {
+          "add": "hires",
+          "as": "h2",
+          "with": {
+            "machine": "dig",
+            "customer": "ravi",
+            "from": "2026-12-25",
+            "days": 1
+          }
+        },
+        {
+          "refuse": {
+            "move": "h1",
+            "by": "hand_over"
+          },
+          "because": "deposit_first"
+        },
+        {
+          "add": "money",
+          "with": {
+            "hire": "h1",
+            "how": "deposit",
+            "amount": 5000
+          }
+        },
+        {
+          "move": "h1",
+          "by": "hand_over"
+        },
+        {
+          "add": "money",
+          "with": {
+            "hire": "h1",
+            "how": "rent",
+            "amount": 12000
+          }
+        },
+        {
+          "expect": {
+            "h1.owed": 0,
+            "h1.held": 5000,
+            "earned": 12000,
+            "deposits_held": 5000,
+            "out_now": 1
+          }
+        },
+        {
+          "move": "h1",
+          "by": "take_in",
+          "with": {
+            "back_on": "2026-12-25"
+          }
+        },
+        {
+          "expect": {
+            "h1.done": false
+          }
+        },
+        {
+          "add": "money",
+          "with": {
+            "hire": "h1",
+            "how": "deposit back",
+            "amount": 5000
+          }
+        },
+        {
+          "expect": {
+            "h1.done": true,
+            "deposits_held": 0,
+            "earned": 12000
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.deposits_held",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "machines",
+          "as": "machines_1",
+          "with": {
+            "name": "machines name 1",
+            "tag": "machines tag 1",
+            "day_rate": 100
+          }
+        },
+        {
+          "add": "customers",
+          "as": "customers_1",
+          "with": {
+            "name": "customers name 1",
+            "phone": "customers phone 1"
+          }
+        },
+        {
+          "add": "hires",
+          "as": "hires_1",
+          "with": {
+            "machine": "machines_1",
+            "customer": "customers_1",
+            "clerk": "ana"
+          }
+        },
+        {
+          "add": "money",
+          "as": "money_1",
+          "with": {
+            "hire": "hires_1",
+            "how": "late day",
+            "amount": 100
+          }
+        },
+        {
+          "expect": {
+            "deposits_held": 0,
+            "earned": 100,
+            "owed": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.deposits_held",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "machines",
+          "as": "machines_1",
+          "with": {
+            "name": "machines name 1",
+            "tag": "machines tag 1",
+            "day_rate": 100
+          }
+        },
+        {
+          "add": "customers",
+          "as": "customers_1",
+          "with": {
+            "name": "customers name 1",
+            "phone": "customers phone 1"
+          }
+        },
+        {
+          "add": "hires",
+          "as": "hires_1",
+          "with": {
+            "machine": "machines_1",
+            "customer": "customers_1",
+            "clerk": "ana"
+          }
+        },
+        {
+          "add": "money",
+          "as": "money_1",
+          "with": {
+            "hire": "hires_1",
+            "how": "refund",
+            "amount": 100
+          }
+        },
+        {
+          "expect": {
+            "deposits_held": 0,
+            "earned": -100,
+            "owed": 200
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.out_now",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "machines",
+          "as": "machines_1",
+          "with": {
+            "name": "machines name 1",
+            "tag": "machines tag 1",
+            "day_rate": 100
+          }
+        },
+        {
+          "add": "customers",
+          "as": "customers_1",
+          "with": {
+            "name": "customers name 1",
+            "phone": "customers phone 1"
+          }
+        },
+        {
+          "add": "hires",
+          "as": "hires_1",
+          "with": {
+            "machine": "machines_1",
+            "customer": "customers_1",
+            "clerk": "ana"
+          }
+        },
+        {
+          "add": "money",
+          "as": "money_1",
+          "with": {
+            "hire": "hires_1",
+            "how": "deposit",
+            "amount": 100
+          }
+        },
+        {
+          "move": "hires_1",
+          "by": "hand_over",
+          "with": {}
+        },
+        {
+          "move": "hires_1",
+          "by": "take_in",
+          "with": {
+            "back_on": "2026-12-22"
+          }
+        },
+        {
+          "expect": {
+            "out_now": 0,
+            "deposits_held": 100,
+            "owed": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.out_now",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "machines",
+          "as": "machines_1",
+          "with": {
+            "name": "machines name 1",
+            "tag": "machines tag 1",
+            "day_rate": 100
+          }
+        },
+        {
+          "add": "customers",
+          "as": "customers_1",
+          "with": {
+            "name": "customers name 1",
+            "phone": "customers phone 1"
+          }
+        },
+        {
+          "add": "hires",
+          "as": "hires_1",
+          "with": {
+            "machine": "machines_1",
+            "customer": "customers_1",
+            "clerk": "ana"
+          }
+        },
+        {
+          "move": "hires_1",
+          "by": "cancel",
+          "with": {}
+        },
+        {
+          "expect": {
+            "out_now": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.machines.values.out_now",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "machines",
+          "as": "machines_1",
+          "with": {
+            "name": "machines name 1",
+            "tag": "machines tag 1",
+            "day_rate": 100
+          }
+        },
+        {
+          "add": "customers",
+          "as": "customers_1",
+          "with": {
+            "name": "customers name 1",
+            "phone": "customers phone 1"
+          }
+        },
+        {
+          "add": "hires",
+          "as": "hires_1",
+          "with": {
+            "machine": "machines_1",
+            "customer": "customers_1",
+            "clerk": "ana"
+          }
+        },
+        {
+          "expect": {
+            "machines_1.out_now": 0,
+            "machines_1.done": true,
+            "owed": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.machines.values.out_now",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "machines",
+          "as": "machines_1",
+          "with": {
+            "name": "machines name 1",
+            "tag": "machines tag 1",
+            "day_rate": 100
+          }
+        },
+        {
+          "add": "customers",
+          "as": "customers_1",
+          "with": {
+            "name": "customers name 1",
+            "phone": "customers phone 1"
+          }
+        },
+        {
+          "add": "hires",
+          "as": "hires_1",
+          "with": {
+            "machine": "machines_1",
+            "customer": "customers_1",
+            "clerk": "ana"
+          }
+        },
+        {
+          "add": "money",
+          "as": "money_1",
+          "with": {
+            "hire": "hires_1",
+            "how": "deposit",
+            "amount": 100
+          }
+        },
+        {
+          "move": "hires_1",
+          "by": "hand_over",
+          "with": {}
+        },
+        {
+          "expect": {
+            "machines_1.out_now": 1,
+            "machines_1.done": true,
+            "deposits_held": 100,
+            "out_now": 1,
+            "owed": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.machines.values.out_now",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "machines",
+          "as": "machines_1",
+          "with": {
+            "name": "machines name 1",
+            "tag": "machines tag 1",
+            "day_rate": 100
+          }
+        },
+        {
+          "add": "customers",
+          "as": "customers_1",
+          "with": {
+            "name": "customers name 1",
+            "phone": "customers phone 1"
+          }
+        },
+        {
+          "add": "hires",
+          "as": "hires_1",
+          "with": {
+            "machine": "machines_1",
+            "customer": "customers_1",
+            "clerk": "ana"
+          }
+        },
+        {
+          "add": "money",
+          "as": "money_1",
+          "with": {
+            "hire": "hires_1",
+            "how": "deposit",
+            "amount": 100
+          }
+        },
+        {
+          "move": "hires_1",
+          "by": "hand_over",
+          "with": {}
+        },
+        {
+          "move": "hires_1",
+          "by": "take_in",
+          "with": {
+            "back_on": "2026-12-22"
+          }
+        },
+        {
+          "expect": {
+            "machines_1.out_now": 0,
+            "machines_1.done": true,
+            "deposits_held": 100,
+            "owed": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.machines.values.out_now",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "machines",
+          "as": "machines_1",
+          "with": {
+            "name": "machines name 1",
+            "tag": "machines tag 1",
+            "day_rate": 100
+          }
+        },
+        {
+          "add": "customers",
+          "as": "customers_1",
+          "with": {
+            "name": "customers name 1",
+            "phone": "customers phone 1"
+          }
+        },
+        {
+          "add": "hires",
+          "as": "hires_1",
+          "with": {
+            "machine": "machines_1",
+            "customer": "customers_1",
+            "clerk": "ana"
+          }
+        },
+        {
+          "move": "hires_1",
+          "by": "cancel",
+          "with": {}
+        },
+        {
+          "expect": {
+            "machines_1.out_now": 0,
+            "machines_1.done": true
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.hires.values.held",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "machines",
+          "as": "machines_1",
+          "with": {
+            "name": "machines name 1",
+            "tag": "machines tag 1",
+            "day_rate": 100
+          }
+        },
+        {
+          "add": "customers",
+          "as": "customers_1",
+          "with": {
+            "name": "customers name 1",
+            "phone": "customers phone 1"
+          }
+        },
+        {
+          "add": "hires",
+          "as": "hires_1",
+          "with": {
+            "machine": "machines_1",
+            "customer": "customers_1",
+            "clerk": "ana"
+          }
+        },
+        {
+          "add": "money",
+          "as": "money_1",
+          "with": {
+            "hire": "hires_1",
+            "how": "late day",
+            "amount": 100
+          }
+        },
+        {
+          "expect": {
+            "hires_1.held": 0,
+            "hires_1.done": false,
+            "hires_1.late_days": 1,
+            "hires_1.price": 200,
+            "hires_1.rent_paid": 100,
+            "hires_1.owed": 100,
+            "earned": 100,
+            "owed": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.hires.values.held",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "machines",
+          "as": "machines_1",
+          "with": {
+            "name": "machines name 1",
+            "tag": "machines tag 1",
+            "day_rate": 100
+          }
+        },
+        {
+          "add": "customers",
+          "as": "customers_1",
+          "with": {
+            "name": "customers name 1",
+            "phone": "customers phone 1"
+          }
+        },
+        {
+          "add": "hires",
+          "as": "hires_1",
+          "with": {
+            "machine": "machines_1",
+            "customer": "customers_1",
+            "clerk": "ana"
+          }
+        },
+        {
+          "add": "money",
+          "as": "money_1",
+          "with": {
+            "hire": "hires_1",
+            "how": "refund",
+            "amount": 100
+          }
+        },
+        {
+          "expect": {
+            "hires_1.held": 0,
+            "hires_1.done": false,
+            "hires_1.late_days": 0,
+            "hires_1.price": 100,
+            "hires_1.rent_paid": -100,
+            "hires_1.owed": 200,
+            "earned": -100,
+            "owed": 200
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.hires.values.owed",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "machines",
+          "as": "machines_1",
+          "with": {
+            "name": "machines name 1",
+            "tag": "machines tag 1",
+            "day_rate": 100
+          }
+        },
+        {
+          "add": "customers",
+          "as": "customers_1",
+          "with": {
+            "name": "customers name 1",
+            "phone": "customers phone 1"
+          }
+        },
+        {
+          "add": "hires",
+          "as": "hires_1",
+          "with": {
+            "machine": "machines_1",
+            "customer": "customers_1",
+            "clerk": "ana"
+          }
+        },
+        {
+          "move": "hires_1",
+          "by": "cancel",
+          "with": {}
+        },
+        {
+          "expect": {
+            "hires_1.owed": 0,
+            "hires_1.done": true,
+            "hires_1.late_days": 0,
+            "hires_1.price": 100,
+            "hires_1.rent_paid": 0,
+            "hires_1.held": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.hires.values.owed",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "machines",
+          "as": "machines_1",
+          "with": {
+            "name": "machines name 1",
+            "tag": "machines tag 1",
+            "day_rate": 100
+          }
+        },
+        {
+          "add": "customers",
+          "as": "customers_1",
+          "with": {
+            "name": "customers name 1",
+            "phone": "customers phone 1"
+          }
+        },
+        {
+          "add": "hires",
+          "as": "hires_1",
+          "with": {
+            "machine": "machines_1",
+            "customer": "customers_1",
+            "clerk": "ana"
+          }
+        },
+        {
+          "move": "hires_1",
+          "by": "cancel",
+          "with": {}
+        },
+        {
+          "add": "money",
+          "as": "money_1",
+          "with": {
+            "hire": "hires_1",
+            "how": "rent",
+            "amount": 100
+          }
+        },
+        {
+          "expect": {
+            "hires_1.owed": -100,
+            "hires_1.done": false,
+            "hires_1.late_days": 0,
+            "hires_1.price": 100,
+            "hires_1.rent_paid": 100,
+            "hires_1.held": 0,
+            "earned": 100,
+            "owed": -100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.hires.rules.some_days",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "machines",
+          "as": "machines_1",
+          "with": {
+            "name": "machines name 1",
+            "tag": "machines tag 1",
+            "day_rate": 100
+          }
+        },
+        {
+          "add": "customers",
+          "as": "customers_1",
+          "with": {
+            "name": "customers name 1",
+            "phone": "customers phone 1"
+          }
+        },
+        {
+          "refuse": {
+            "add": "hires",
+            "with": {
+              "machine": "machines_1",
+              "customer": "customers_1",
+              "clerk": "ana",
+              "days": 0
+            }
+          },
+          "because": "some_days"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.hires.rules.deposit_fits",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "machines",
+          "as": "machines_1",
+          "with": {
+            "name": "machines name 1",
+            "tag": "machines tag 1",
+            "day_rate": 100
+          }
+        },
+        {
+          "add": "customers",
+          "as": "customers_1",
+          "with": {
+            "name": "customers name 1",
+            "phone": "customers phone 1"
+          }
+        },
+        {
+          "add": "hires",
+          "as": "hires_1",
+          "with": {
+            "machine": "machines_1",
+            "customer": "customers_1",
+            "clerk": "ana"
+          }
+        },
+        {
+          "refuse": {
+            "add": "money",
+            "with": {
+              "hire": "hires_1",
+              "how": "deposit back",
+              "amount": 100
+            }
+          },
+          "because": "deposit_fits"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.hires.rules.not_overpaid",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "machines",
+          "as": "machines_1",
+          "with": {
+            "name": "machines name 1",
+            "tag": "machines tag 1",
+            "day_rate": 100
+          }
+        },
+        {
+          "add": "customers",
+          "as": "customers_1",
+          "with": {
+            "name": "customers name 1",
+            "phone": "customers phone 1"
+          }
+        },
+        {
+          "add": "hires",
+          "as": "hires_1",
+          "with": {
+            "machine": "machines_1",
+            "customer": "customers_1",
+            "clerk": "ana"
+          }
+        },
+        {
+          "refuse": {
+            "add": "money",
+            "with": {
+              "hire": "hires_1",
+              "how": "rent",
+              "amount": 100.01
+            }
+          },
+          "because": "not_overpaid"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.hires.rules.not_overpaid",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "machines",
+          "as": "machines_1",
+          "with": {
+            "name": "machines name 1",
+            "tag": "machines tag 1",
+            "day_rate": 100
+          }
+        },
+        {
+          "add": "customers",
+          "as": "customers_1",
+          "with": {
+            "name": "customers name 1",
+            "phone": "customers phone 1"
+          }
+        },
+        {
+          "add": "hires",
+          "as": "hires_1",
+          "with": {
+            "machine": "machines_1",
+            "customer": "customers_1",
+            "clerk": "ana"
+          }
+        },
+        {
+          "move": "hires_1",
+          "by": "cancel",
+          "with": {}
+        },
+        {
+          "add": "money",
+          "as": "money_1",
+          "with": {
+            "hire": "hires_1",
+            "how": "rent",
+            "amount": 100.01
+          }
+        },
+        {
+          "expect": {
+            "earned": 100.01,
+            "owed": -100.01
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.hires.rules.not_overpaid",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "machines",
+          "as": "machines_1",
+          "with": {
+            "name": "machines name 1",
+            "tag": "machines tag 1",
+            "day_rate": 100
+          }
+        },
+        {
+          "add": "customers",
+          "as": "customers_1",
+          "with": {
+            "name": "customers name 1",
+            "phone": "customers phone 1"
+          }
+        },
+        {
+          "add": "hires",
+          "as": "hires_1",
+          "with": {
+            "machine": "machines_1",
+            "customer": "customers_1",
+            "clerk": "ana"
+          }
+        },
+        {
+          "add": "money",
+          "as": "money_1",
+          "with": {
+            "hire": "hires_1",
+            "how": "deposit",
+            "amount": 100
+          }
+        },
+        {
+          "move": "hires_1",
+          "by": "hand_over",
+          "with": {}
+        },
+        {
+          "move": "hires_1",
+          "by": "take_in",
+          "with": {
+            "back_on": "2026-12-22"
+          }
+        },
+        {
+          "reverse": "money_1"
+        },
+        {
+          "refuse": {
+            "add": "money",
+            "with": {
+              "hire": "hires_1",
+              "how": "rent",
+              "amount": 100.01
+            }
+          },
+          "because": "not_overpaid"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.hires.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "machines",
+          "as": "machines_1",
+          "with": {
+            "name": "machines name 1",
+            "tag": "machines tag 1",
+            "day_rate": 100
+          }
+        },
+        {
+          "add": "customers",
+          "as": "customers_1",
+          "with": {
+            "name": "customers name 1",
+            "phone": "customers phone 1"
+          }
+        },
+        {
+          "add": "hires",
+          "as": "hires_1",
+          "with": {
+            "machine": "machines_1",
+            "customer": "customers_1",
+            "clerk": "ana",
+            "rate": 0
+          }
+        },
+        {
+          "expect": {
+            "hires_1.done": false,
+            "hires_1.late_days": 0,
+            "hires_1.price": 0,
+            "hires_1.rent_paid": 0,
+            "hires_1.held": 0,
+            "hires_1.owed": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.hires.apart",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "machines",
+          "as": "machines_1",
+          "with": {
+            "name": "machines name 1",
+            "tag": "machines tag 1",
+            "day_rate": 100
+          }
+        },
+        {
+          "add": "customers",
+          "as": "customers_1",
+          "with": {
+            "name": "customers name 1",
+            "phone": "customers phone 1"
+          }
+        },
+        {
+          "add": "hires",
+          "as": "hires_1",
+          "with": {
+            "machine": "machines_1",
+            "customer": "customers_1",
+            "clerk": "ana"
+          }
+        },
+        {
+          "add": "money",
+          "as": "money_1",
+          "with": {
+            "hire": "hires_1",
+            "how": "deposit",
+            "amount": 100
+          }
+        },
+        {
+          "move": "hires_1",
+          "by": "hand_over",
+          "with": {}
+        },
+        {
+          "refuse": {
+            "add": "hires",
+            "with": {
+              "machine": "machines_1",
+              "customer": "customers_1",
+              "clerk": "ana"
+            }
+          },
+          "because": "apart"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.hires.apart",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "machines",
+          "as": "machines_1",
+          "with": {
+            "name": "machines name 1",
+            "tag": "machines tag 1",
+            "day_rate": 100
+          }
+        },
+        {
+          "add": "customers",
+          "as": "customers_1",
+          "with": {
+            "name": "customers name 1",
+            "phone": "customers phone 1"
+          }
+        },
+        {
+          "add": "hires",
+          "as": "hires_1",
+          "with": {
+            "machine": "machines_1",
+            "customer": "customers_1",
+            "clerk": "ana"
+          }
+        },
+        {
+          "add": "money",
+          "as": "money_1",
+          "with": {
+            "hire": "hires_1",
+            "how": "deposit",
+            "amount": 100
+          }
+        },
+        {
+          "move": "hires_1",
+          "by": "hand_over",
+          "with": {}
+        },
+        {
+          "move": "hires_1",
+          "by": "take_in",
+          "with": {
+            "back_on": "2026-12-22"
+          }
+        },
+        {
+          "add": "hires",
+          "as": "hires_2",
+          "with": {
+            "machine": "machines_1",
+            "customer": "customers_1",
+            "clerk": "ana"
+          }
+        },
+        {
+          "expect": {
+            "deposits_held": 100,
+            "owed": 200
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.hires.apart",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "machines",
+          "as": "machines_1",
+          "with": {
+            "name": "machines name 1",
+            "tag": "machines tag 1",
+            "day_rate": 100
+          }
+        },
+        {
+          "add": "customers",
+          "as": "customers_1",
+          "with": {
+            "name": "customers name 1",
+            "phone": "customers phone 1"
+          }
+        },
+        {
+          "add": "hires",
+          "as": "hires_1",
+          "with": {
+            "machine": "machines_1",
+            "customer": "customers_1",
+            "clerk": "ana"
+          }
+        },
+        {
+          "move": "hires_1",
+          "by": "cancel",
+          "with": {}
+        },
+        {
+          "add": "hires",
+          "as": "hires_2",
+          "with": {
+            "machine": "machines_1",
+            "customer": "customers_1",
+            "clerk": "ana"
+          }
+        },
+        {
+          "expect": {
+            "owed": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.money.rules.something",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "machines",
+          "as": "machines_1",
+          "with": {
+            "name": "machines name 1",
+            "tag": "machines tag 1",
+            "day_rate": 100
+          }
+        },
+        {
+          "add": "customers",
+          "as": "customers_1",
+          "with": {
+            "name": "customers name 1",
+            "phone": "customers phone 1"
+          }
+        },
+        {
+          "add": "hires",
+          "as": "hires_1",
+          "with": {
+            "machine": "machines_1",
+            "customer": "customers_1",
+            "clerk": "ana"
+          }
+        },
+        {
+          "refuse": {
+            "add": "money",
+            "with": {
+              "hire": "hires_1",
+              "how": "rent",
+              "amount": 0
+            }
+          },
+          "because": "something"
+        }
+      ]
+    },
+    {
+      "say": "One of the hires at \"out\"",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "machines",
+          "as": "machines_1",
+          "with": {
+            "name": "machines name 1",
+            "tag": "machines tag 1",
+            "day_rate": 100
+          }
+        },
+        {
+          "add": "customers",
+          "as": "customers_1",
+          "with": {
+            "name": "customers name 1",
+            "phone": "customers phone 1"
+          }
+        },
+        {
+          "add": "hires",
+          "as": "hires_1",
+          "with": {
+            "machine": "machines_1",
+            "customer": "customers_1",
+            "clerk": "ana"
+          }
+        },
+        {
+          "add": "money",
+          "as": "money_1",
+          "with": {
+            "hire": "hires_1",
+            "how": "deposit",
+            "amount": 100
+          }
+        },
+        {
+          "move": "hires_1",
+          "by": "hand_over",
+          "with": {}
+        },
+        {
+          "expect": {
+            "hires_1.done": false
+          }
+        }
+      ]
+    }
+  ]
+}

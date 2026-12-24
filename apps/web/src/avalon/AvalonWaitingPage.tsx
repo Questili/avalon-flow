@@ -4,18 +4,17 @@ import {
   AVALON_READ_COPY,
   AVALON_RETRY,
 } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import {
   AVALON_THREAD_GROUP_COPY,
   AVALON_WAITS_FOR_STALLED_MS,
-  AVALON_WAITING_TITLE,
   selectAvalonInboxView,
   type AvalonWaitsForGroup,
 } from "@t3tools/client-runtime/avalon/avalonInboxModel";
 import {
   avalonDirectory,
   avalonMeIn,
-  avalonWaitingBannerView,
   avalonWaitingRowView,
 } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import {
@@ -23,12 +22,13 @@ import {
   avalonDismissAllDone,
   avalonDismissAllProblem,
 } from "@t3tools/client-runtime/avalon/avalonWorkHome";
+import { useAvalonHome } from "@t3tools/client-runtime/avalon/react/useAvalonBell";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { AvalonWaitingItem } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { msg, useGT, useMessages } from "gt-react";
 import { ChevronRightIcon, CircleCheckIcon, EllipsisIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
@@ -53,11 +53,14 @@ import {
 } from "../components/ui/empty";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
 import { Spinner } from "../components/ui/spinner";
+import { getDocumentActivity, subscribeDocumentActivity } from "../lib/documentActivity";
 import { cn } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
+import { avalonBell } from "./avalonBellState";
 import { avalonClient } from "./avalonClient";
 import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
+import { AvalonHomeNews } from "./AvalonHomeNews";
 import { avalonLazy, AvalonLazy } from "./AvalonLazy";
 import { AvalonLoadingLine } from "./AvalonPageLine";
 import { useAvalonSignedOutHost } from "./avalonSignedOutHostState";
@@ -74,9 +77,15 @@ import {
   SpaceRowSkeletons,
 } from "./space/surfaces";
 import { useNowMinuteMs } from "./useAvalonClock";
-import { useAvalonHostAt, useAvalonInbox } from "./useAvalonHost";
-import { useAvalonInboxShown } from "./useAvalonSidebarAttention";
+import {
+  avalonHostKeptTarget,
+  useAvalonHost,
+  useAvalonHostAt,
+  useAvalonInbox,
+} from "./useAvalonHost";
+import { useAvalonInboxShown, useAvalonOpenSpaceWaits } from "./useAvalonSidebarAttention";
 import type { AvalonWorkTarget } from "./useAvalonWork";
+import { EngineWaitsSection } from "./engine/EngineWaitsSection";
 
 const OFFLINE_COPY = {
   title: AVALON_HOST_OFFLINE,
@@ -99,16 +108,29 @@ const AvalonWaitingAsk = avalonLazy(() =>
   }),
 );
 
+const readLooking = () => {
+  const { visible, focused } = getDocumentActivity();
+  return visible && focused;
+};
+
 function useAvalonWaitingView(
   props: AvalonWorkTarget,
   doneRef: React.RefObject<HTMLParagraphElement | null>,
   sectionRef: React.RefObject<HTMLDivElement | null>,
 ) {
-  const { orgId } = props;
+  const { environmentId, orgId } = props;
   const held = useAvalonInbox();
-  const { host, retry, reread } = held;
+  const { host, reread } = held;
   const state = useAvalonInboxShown(held.state, props);
-  const signedOut = useAvalonSignedOutHost(host);
+  const spaceWaits = useAvalonOpenSpaceWaits(props);
+  const mayRead = useAtomValue(avalonBell.listRead.permissionAtom(environmentId));
+  const readNews = useAtomCommand(avalonBell.read, { reportFailure: false });
+  const home = useAvalonHome(avalonBell, mayRead ? props : null, {
+    waits: spaceWaits,
+    // A window left open on Home reads nothing: what is read rings no phone.
+    looking: useSyncExternalStore(subscribeDocumentActivity, readLooking),
+    read: (upTo) => void readNews({ environmentId, input: { orgId, upTo } }),
+  });
   const nowMs = useNowMinuteMs();
   const [inPlace, setInPlace] = useState<AvalonWaitingItem | null>(null);
   const dismissAll = useAvalonWaitingDismissAll(props, doneRef, sectionRef);
@@ -124,13 +146,12 @@ function useAvalonWaitingView(
     return items.length === 0 ? [] : [{ ...group, items }];
   });
   const chats = inbox?.chats ?? [];
-  const banner = view === null ? null : avalonWaitingBannerView(waiting, waitsFor, chats);
   const questions = waiting.filter(
     (item) => item.reason === "question" && item.personId === viewerPersonId,
   ).length;
-  const offerDismiss = dismissAll.allowed && questions > 0;
-  const heading =
-    waiting.length > 0 ? `${AVALON_WAITING_TITLE} · ${waiting.length}` : AVALON_WAITING_TITLE;
+  // One question has its own Dismiss on its card; two or more can go at once.
+  const offerDismiss = dismissAll.allowed && questions >= 2;
+  const waitingTotal = waiting.length + spaceWaits.total;
 
   const isGroupStalled = (group: AvalonWaitsForGroup) =>
     group.items.some((item) => {
@@ -145,9 +166,8 @@ function useAvalonWaitingView(
 
   return {
     state,
-    retry,
     reread,
-    signedOut,
+    home,
     nowMs,
     inPlace,
     setInPlace,
@@ -155,12 +175,12 @@ function useAvalonWaitingView(
     directory,
     viewerPersonId,
     waiting,
+    spaceWaits,
+    waitingTotal,
     orderedWaitsFor,
     chats,
-    banner,
     questions,
     offerDismiss,
-    heading,
     anyStalled,
     totalWaitsFor,
   };
@@ -172,9 +192,7 @@ function AvalonWaitingDismissMenu(props: {
   const gt = useGT();
   return (
     <Menu>
-      <MenuTrigger
-        render={<Button size="icon-sm" variant="ghost" aria-label={gt`Waiting actions`} />}
-      >
+      <MenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label={gt`Home actions`} />}>
         <EllipsisIcon />
       </MenuTrigger>
       <MenuPopup align="end">
@@ -184,39 +202,12 @@ function AvalonWaitingDismissMenu(props: {
   );
 }
 
-function AvalonWaitingContent(props: {
-  readonly environmentId: AvalonWorkTarget["environmentId"];
-  readonly view: ReturnType<typeof useAvalonWaitingView>;
-  readonly doneRef: React.RefObject<HTMLParagraphElement | null>;
-  readonly showHeading?: boolean;
-  readonly emptyDescription: string;
-  readonly below?: React.ReactNode;
-  readonly hasBelowItems?: boolean;
-}) {
-  const { environmentId, view, doneRef } = props;
+/** Home once there is a company to read; until then, why there isn't. */
+function AvalonHomeOnceRead(props: { readonly children?: React.ReactNode }) {
   const gt = useGT();
   const m = useMessages();
-  const {
-    state,
-    retry,
-    reread,
-    signedOut,
-    nowMs,
-    setInPlace,
-    dismissAll,
-    directory,
-    viewerPersonId,
-    waiting,
-    orderedWaitsFor,
-    chats,
-    banner,
-    offerDismiss,
-    anyStalled,
-    totalWaitsFor,
-  } = view;
-  const hasBelow = props.hasBelowItems === true;
-  const empty = waiting.length === 0 && orderedWaitsFor.length === 0;
-
+  const { host, state, retry } = useAvalonInbox();
+  const signedOut = useAvalonSignedOutHost(host);
   if (signedOut !== null) {
     return (
       <AvalonLazy fallback={<AvalonLoadingLine />}>
@@ -226,27 +217,21 @@ function AvalonWaitingContent(props: {
   }
   if (state._tag === "loading") {
     return (
-      <>
-        <div role="status" aria-label={gt`Loading waiting items`}>
-          <SpaceRowSkeletons rows={3} />
-        </div>
-        {hasBelow ? props.below : null}
-      </>
+      <div role="status" aria-label={gt`Loading`}>
+        <SpaceRowSkeletons rows={3} />
+      </div>
     );
   }
   if (state._tag === "error") {
     return (
-      <>
-        <div className="flex flex-col items-start gap-3">
-          <Alert variant="error">
-            <AlertDescription>{state.message}</AlertDescription>
-          </Alert>
-          <Button size="sm" variant="outline" onClick={retry}>
-            {m(AVALON_RETRY)}
-          </Button>
-        </div>
-        {hasBelow ? props.below : null}
-      </>
+      <div className="flex flex-col items-start gap-3">
+        <Alert variant="error">
+          <AlertDescription>{state.message}</AlertDescription>
+        </Alert>
+        <Button size="sm" variant="outline" onClick={retry}>
+          {m(AVALON_RETRY)}
+        </Button>
+      </div>
     );
   }
   if (state._tag === "noHost") {
@@ -256,23 +241,50 @@ function AvalonWaitingContent(props: {
       </AvalonLazy>
     );
   }
-  if (state._tag !== "ready") {
-    const copy =
-      state._tag === "offline"
-        ? { title: m(OFFLINE_COPY.title), detail: m(OFFLINE_COPY.detail) }
-        : avalonDeadEndCopy(state._tag, m);
-    return (
-      <>
-        <Empty size="compact">
-          <EmptyHeader>
-            <EmptyTitle>{copy.title}</EmptyTitle>
-            <EmptyDescription>{copy.detail}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-        {hasBelow ? props.below : null}
-      </>
-    );
-  }
+  if (state._tag === "ready") return props.children;
+  const copy =
+    state._tag === "offline"
+      ? { title: m(OFFLINE_COPY.title), detail: m(OFFLINE_COPY.detail) }
+      : avalonDeadEndCopy(state._tag, m);
+  return (
+    <Empty size="compact">
+      <EmptyHeader>
+        <EmptyTitle>{copy.title}</EmptyTitle>
+        <EmptyDescription>{copy.detail}</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  );
+}
+
+function AvalonWaitingContent(props: {
+  readonly environmentId: AvalonWorkTarget["environmentId"];
+  readonly orgId: AvalonWorkTarget["orgId"];
+  readonly view: ReturnType<typeof useAvalonWaitingView>;
+  readonly doneRef: React.RefObject<HTMLParagraphElement | null>;
+}) {
+  const { environmentId, view, doneRef } = props;
+  const gt = useGT();
+  const m = useMessages();
+  const {
+    state,
+    reread,
+    home,
+    nowMs,
+    setInPlace,
+    dismissAll,
+    directory,
+    viewerPersonId,
+    waiting,
+    spaceWaits,
+    waitingTotal,
+    orderedWaitsFor,
+    chats,
+    anyStalled,
+    totalWaitsFor,
+  } = view;
+  if (state._tag !== "ready") return null;
+  const hasNews = home.news.length > 0 || home.end !== "all";
+  const empty = waitingTotal === 0 && orderedWaitsFor.length === 0 && !hasNews;
 
   return (
     <>
@@ -291,110 +303,113 @@ function AvalonWaitingContent(props: {
       >
         {dismissAll.done}
       </p>
-      {empty && !hasBelow ? (
-        <Empty size="compact">
+      {empty ? (
+        <Empty size="compact" data-avalon-caught-up="">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <CircleCheckIcon />
             </EmptyMedia>
-            <EmptyTitle>{gt`All caught up`}</EmptyTitle>
-            <EmptyDescription>{props.emptyDescription}</EmptyDescription>
+            <EmptyTitle>{m(AVALON_HOME.empty)}</EmptyTitle>
           </EmptyHeader>
         </Empty>
       ) : (
         <>
-          {!empty && props.showHeading === true && waiting.length > 0 ? (
-            <SpaceHeading
-              className="px-1"
-              title={AVALON_WAITING_TITLE}
-              count={waiting.length}
-              aside={offerDismiss ? <AvalonWaitingDismissMenu onAsk={dismissAll.ask} /> : undefined}
-            />
-          ) : null}
-          {banner !== null && banner.summary !== "" ? (
-            <p className="text-sm text-muted-foreground">{banner.summary}</p>
-          ) : null}
-          {waiting.length > 0 ? (
-            <ul className="flex flex-col gap-3">
-              {waiting.map((item) => {
-                const row = avalonWaitingRowView(item, chats, directory.agentNames);
-                const hasWaitingAsk =
-                  row.asking === null && item.ask !== undefined && item.widgetId !== null;
-                const body = (
-                  <div className="flex min-w-0 flex-1 flex-col gap-1">
-                    <span className="line-clamp-3 text-sm font-medium text-foreground">
-                      {row.title}
-                    </span>
-                    <span className="text-xs text-muted-foreground">{row.about}</span>
-                    {row.excerpt === null ? null : (
-                      <span className="line-clamp-4 whitespace-pre-line text-sm text-foreground">
-                        {row.excerpt}
-                      </span>
-                    )}
-                    {row.asking === null ? null : (
-                      <span className="text-xs text-muted-foreground">{row.asking}</span>
-                    )}
-                  </div>
-                );
-                return (
-                  <li
-                    key={item.waitingId}
-                    className={cn("overflow-hidden rounded-xl", SPACE_RAISED)}
-                  >
-                    {row.opensChat ? (
-                      <Link
-                        to="/avalon/$environmentId/$orgId/$chatId"
-                        params={{
-                          environmentId,
-                          orgId: item.orgId,
-                          chatId: item.chatId,
-                        }}
-                        search={item.messageId === null ? {} : { message: item.messageId }}
-                        className={cn("flex items-start gap-3 px-4 py-3.5", SPACE_ROW_STATES)}
-                      >
-                        {body}
-                        <ChevronRightIcon
-                          aria-hidden
-                          className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                        />
-                      </Link>
-                    ) : item.askId === undefined ? (
-                      <div className="flex items-start gap-3 px-4 py-3.5">{body}</div>
-                    ) : (
-                      <button
-                        type="button"
-                        aria-haspopup="dialog"
-                        onClick={() => setInPlace(item)}
-                        className={cn(
-                          "flex w-full items-start gap-3 px-4 py-3.5 text-start",
-                          SPACE_ROW_STATES,
+          {waitingTotal > 0 ? (
+            <section aria-label={m(AVALON_HOME.needsYou)} className="flex flex-col gap-2">
+              {hasNews || orderedWaitsFor.length > 0 ? (
+                <SpaceHeading className="px-1" title={m(AVALON_HOME.needsYou)} />
+              ) : null}
+              {waiting.length > 0 ? (
+                <ul className="flex flex-col gap-2">
+                  {waiting.map((item) => {
+                    const row = avalonWaitingRowView(item, chats, directory.agentNames);
+                    const hasWaitingAsk =
+                      row.asking === null && item.ask !== undefined && item.widgetId !== null;
+                    const body = (
+                      <div className="flex min-w-0 flex-1 flex-col gap-1">
+                        <span className="line-clamp-3 text-sm font-medium text-foreground">
+                          {row.title}
+                        </span>
+                        <span className="text-xs text-muted-foreground">{row.about}</span>
+                        {row.excerpt === null ? null : (
+                          <span className="line-clamp-4 whitespace-pre-line text-sm text-foreground">
+                            {row.excerpt}
+                          </span>
                         )}
-                      >
-                        {body}
-                        <ChevronRightIcon
-                          aria-hidden
-                          className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                        />
-                      </button>
-                    )}
-                    {hasWaitingAsk ? (
-                      <div className={cn("border-t px-2 pt-2.5", SPACE_HAIRLINE)}>
-                        <AvalonLazy fallback={<AvalonLoadingLine />}>
-                          <AvalonWaitingAsk
-                            nowMs={nowMs}
-                            item={item}
-                            viewerPersonId={viewerPersonId}
-                            environmentId={environmentId}
-                            chats={chats}
-                            onReread={reread}
-                          />
-                        </AvalonLazy>
+                        {row.asking === null ? null : (
+                          <span className="text-xs text-muted-foreground">{row.asking}</span>
+                        )}
                       </div>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
+                    );
+                    return (
+                      <li
+                        key={item.waitingId}
+                        className={cn("overflow-hidden rounded-xl", SPACE_RAISED)}
+                      >
+                        {row.opensChat ? (
+                          <Link
+                            to="/avalon/$environmentId/$orgId/$chatId"
+                            params={{
+                              environmentId,
+                              orgId: item.orgId,
+                              chatId: item.chatId,
+                            }}
+                            search={item.messageId === null ? {} : { message: item.messageId }}
+                            className={cn("flex items-start gap-3 px-4 py-3.5", SPACE_ROW_STATES)}
+                          >
+                            {body}
+                            <ChevronRightIcon
+                              aria-hidden
+                              className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                            />
+                          </Link>
+                        ) : item.askId === undefined ? (
+                          <div className="flex items-start gap-3 px-4 py-3.5">{body}</div>
+                        ) : (
+                          <button
+                            type="button"
+                            aria-haspopup="dialog"
+                            onClick={() => setInPlace(item)}
+                            className={cn(
+                              "flex w-full items-start gap-3 px-4 py-3.5 text-start",
+                              SPACE_ROW_STATES,
+                            )}
+                          >
+                            {body}
+                            <ChevronRightIcon
+                              aria-hidden
+                              className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                            />
+                          </button>
+                        )}
+                        {hasWaitingAsk ? (
+                          <div className={cn("border-t px-2 pt-2.5 empty:hidden", SPACE_HAIRLINE)}>
+                            <AvalonLazy fallback={<AvalonLoadingLine />}>
+                              <AvalonWaitingAsk
+                                nowMs={nowMs}
+                                item={item}
+                                viewerPersonId={viewerPersonId}
+                                environmentId={environmentId}
+                                chats={chats}
+                                onReread={reread}
+                              />
+                            </AvalonLazy>
+                          </div>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : null}
+              <EngineWaitsSection
+                environmentId={environmentId}
+                orgId={props.orgId}
+                rows={home.waits}
+                batches={spaceWaits.batches}
+                nowMs={nowMs}
+                onUnfold={home.unfold}
+              />
+            </section>
           ) : null}
           {orderedWaitsFor.length > 0 ? (
             <section className="flex flex-col gap-2">
@@ -420,7 +435,13 @@ function AvalonWaitingContent(props: {
               </div>
             </section>
           ) : null}
-          {hasBelow ? props.below : null}
+          {hasNews ? (
+            <AvalonHomeNews
+              target={{ environmentId, orgId: props.orgId }}
+              home={home}
+              titled={waitingTotal > 0 || orderedWaitsFor.length > 0}
+            />
+          ) : null}
         </>
       )}
     </>
@@ -458,89 +479,25 @@ function AvalonWaitingDialogs(props: {
   );
 }
 
-/**
- * Reusable Waiting on you inbox content for embedding directly inside `/avalon` without a separate
- * page header. Shows pending items first, any Today items below, or a centered caught-up state.
- */
-export function AvalonWaitingBody(
-  props: AvalonWorkTarget & {
-    readonly showHeading?: boolean;
-    readonly hideEmptyOnNarrow?: boolean;
-    readonly emptyDescription?: string;
-    readonly above?: React.ReactNode;
-    readonly below?: React.ReactNode;
-    readonly hasBelowItems?: boolean;
-  },
-) {
-  const gt = useGT();
-  const doneRef = useRef<HTMLParagraphElement>(null);
-  const sectionRef = useRef<HTMLDivElement>(null);
-  const view = useAvalonWaitingView(props, doneRef, sectionRef);
-  const caughtUp =
-    view.signedOut === null &&
-    view.state._tag === "ready" &&
-    view.waiting.length === 0 &&
-    view.orderedWaitsFor.length === 0 &&
-    props.hasBelowItems !== true;
-  // Narrow, the chat list follows, so a caught-up page takes only the room `above` needs.
-  const wideOnly = caughtUp && props.hideEmptyOnNarrow === true;
-  return (
-    <>
-      <div
-        className={cn(
-          "flex w-full flex-col md:min-h-full",
-          caughtUp && (wideOnly ? "md:flex-1" : "flex-1"),
-          SPACE_CANVAS,
-        )}
-        style={SPACE_VARS}
-      >
-        <div
-          ref={sectionRef}
-          tabIndex={-1}
-          className={cn(
-            "mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-5 outline-none sm:px-6",
-            caughtUp && "flex-1",
-            wideOnly && "max-md:py-0",
-          )}
-        >
-          <div className={cn("empty:hidden", wideOnly && "max-md:py-4")}>{props.above}</div>
-          <div className={cn("contents", wideOnly && "max-md:hidden")}>
-            <AvalonWaitingContent
-              environmentId={props.environmentId}
-              view={view}
-              doneRef={doneRef}
-              {...(props.showHeading === undefined ? {} : { showHeading: props.showHeading })}
-              emptyDescription={props.emptyDescription ?? gt`Nothing is waiting on you right now.`}
-              below={props.below}
-              {...(props.hasBelowItems === undefined ? {} : { hasBelowItems: props.hasBelowItems })}
-            />
-          </div>
-        </div>
-      </div>
-      <AvalonWaitingDialogs environmentId={props.environmentId} view={view} />
-    </>
-  );
-}
-
-/** Dedicated full-page Waiting on you view: every item awaiting the viewer, plus Waiting on others. */
-export function AvalonWaitingPage(props: AvalonWorkTarget) {
-  const gt = useGT();
-  const doneRef = useRef<HTMLParagraphElement>(null);
-  const sectionRef = useRef<HTMLDivElement>(null);
-  const view = useAvalonWaitingView(props, doneRef, sectionRef);
+function AvalonHomeFrame({
+  actions,
+  sectionRef,
+  children,
+}: {
+  readonly actions?: React.ReactNode;
+  readonly sectionRef?: React.RefObject<HTMLDivElement | null>;
+  readonly children: React.ReactNode;
+}) {
+  const m = useMessages();
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col", SPACE_CANVAS)} style={SPACE_VARS}>
       <WorkspacePageHeader electron={hasDesktopWindowChrome} className="border-b border-border/70">
-        <WorkspaceBreadcrumb ariaLabel={AVALON_WAITING_TITLE}>
+        <WorkspaceBreadcrumb ariaLabel={m(AVALON_HOME.title)}>
           <WorkspaceBreadcrumbItem current>
-            <h1 className="truncate">{view.heading}</h1>
+            <h1 className="truncate">{m(AVALON_HOME.title)}</h1>
           </WorkspaceBreadcrumbItem>
         </WorkspaceBreadcrumb>
-        {view.offerDismiss ? (
-          <div className="ms-auto flex shrink-0 items-center gap-1">
-            <AvalonWaitingDismissMenu onAsk={view.dismissAll.ask} />
-          </div>
-        ) : null}
+        <div className="ms-auto flex shrink-0 items-center gap-1">{actions}</div>
       </WorkspacePageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-gutter-both">
         <div
@@ -548,16 +505,58 @@ export function AvalonWaitingPage(props: AvalonWorkTarget) {
           tabIndex={-1}
           className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-5 px-4 py-5 outline-none sm:px-6"
         >
-          <AvalonWaitingContent
-            environmentId={props.environmentId}
-            view={view}
-            doneRef={doneRef}
-            emptyDescription={gt`Nothing is waiting on you right now.`}
-          />
+          {children}
         </div>
       </div>
-      <AvalonWaitingDialogs environmentId={props.environmentId} view={view} />
     </div>
+  );
+}
+
+interface AvalonHomeProps {
+  /** Drawn over what needs the person, such as a new company's first steps. */
+  readonly above?: React.ReactNode;
+  readonly actions?: React.ReactNode;
+}
+
+/** Home: what needs this person, with its answers in place, then what is new. */
+export function AvalonHomePage(props: AvalonHomeProps) {
+  const target = avalonHostKeptTarget(useAvalonHost());
+  return target === null ? (
+    <AvalonHomeFrame actions={props.actions}>
+      <AvalonHomeOnceRead />
+    </AvalonHomeFrame>
+  ) : (
+    <AvalonCompanyHome key={`${target.environmentId}:${target.orgId}`} {...target} {...props} />
+  );
+}
+
+function AvalonCompanyHome(props: AvalonWorkTarget & AvalonHomeProps) {
+  const doneRef = useRef<HTMLParagraphElement>(null);
+  const sectionRef = useRef<HTMLDivElement>(null);
+  const view = useAvalonWaitingView(props, doneRef, sectionRef);
+  return (
+    <>
+      <AvalonHomeFrame
+        sectionRef={sectionRef}
+        actions={
+          <>
+            {view.offerDismiss ? <AvalonWaitingDismissMenu onAsk={view.dismissAll.ask} /> : null}
+            {props.actions}
+          </>
+        }
+      >
+        {props.above}
+        <AvalonHomeOnceRead>
+          <AvalonWaitingContent
+            environmentId={props.environmentId}
+            orgId={props.orgId}
+            view={view}
+            doneRef={doneRef}
+          />
+        </AvalonHomeOnceRead>
+      </AvalonHomeFrame>
+      <AvalonWaitingDialogs environmentId={props.environmentId} view={view} />
+    </>
   );
 }
 
@@ -570,7 +569,7 @@ function useAvalonWaitingDismissAll(
   const dismiss = useAtomCommand(avalonClient.asksDismissAll, { reportFailure: false });
   const permission = avalonClient.asksDismissAll.permissionAtom(target.environmentId);
   const allowed = useAtomValue(permission);
-  const offline = avalonHostLink(useAvalonHostAt(target.environmentId)) === "offline";
+  const link = avalonHostLink(useAvalonHostAt(target.environmentId));
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ text: string; retry: boolean } | null>(null);
@@ -580,7 +579,7 @@ function useAvalonWaitingDismissAll(
   return {
     m,
     allowed,
-    offline,
+    link,
     asking,
     busy,
     problem,
@@ -621,13 +620,13 @@ function useAvalonWaitingDismissAll(
 function AvalonWaitingDismissAllDialog(
   props: Pick<
     ReturnType<typeof useAvalonWaitingDismissAll>,
-    "m" | "allowed" | "asking" | "busy" | "offline" | "problem" | "finalFocus" | "close" | "confirm"
+    "m" | "allowed" | "asking" | "busy" | "link" | "problem" | "finalFocus" | "close" | "confirm"
   > & { readonly questions: number },
 ) {
   const { m } = props;
   const why = !props.allowed
     ? { text: m(AVALON_DISMISS_ALL.refused), retry: false }
-    : props.offline
+    : props.link === "offline"
       ? { text: m(AVALON_DISMISS_ALL.offline), retry: true }
       : props.problem;
   const canPress = props.allowed && (props.problem === null || props.problem.retry);
@@ -660,7 +659,7 @@ function AvalonWaitingDismissAllDialog(
           {canPress ? (
             <Button
               variant="destructive"
-              disabled={props.busy || props.offline}
+              disabled={props.busy || props.link !== "connected"}
               aria-busy={props.busy}
               onClick={() => void props.confirm()}
             >

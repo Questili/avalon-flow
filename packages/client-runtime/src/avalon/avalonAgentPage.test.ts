@@ -202,7 +202,7 @@ describe("avalonAgentChangeLine and avalonAgentChangeOffer", () => {
       "an add Avalon never takes back",
       { kind: "created", fields: [] },
       "Added Invented chase notes",
-      { kind: "manual", text: C.manualAddDetail },
+      { kind: "none" },
     ],
     [
       "a field put back",
@@ -228,7 +228,7 @@ describe("avalonAgentChangeLine and avalonAgentChangeOffer", () => {
         undo: false,
       },
       "Invented chase notes: project Invented portal → Invented rebrand",
-      { kind: "manual", text: C.manualDetail },
+      { kind: "none" },
     ],
     [
       "a move to a client, the one the viewer can't see by its key alone",
@@ -238,13 +238,13 @@ describe("avalonAgentChangeLine and avalonAgentChangeOffer", () => {
         named: [{ key: AvalonRecordKey.make("C-2"), title: "Invented Harbour Co" }],
       },
       "Invented chase notes: client C-1 → Invented Harbour Co",
-      { kind: "manual", text: C.manualDetail },
+      { kind: "none" },
     ],
     [
       "an amount Avalon can't put back",
       { kind: "updated", fields: [{ field: "amount", from: "10", to: "12" }] },
       "Invented chase notes: amount 10 → 12",
-      { kind: "manual", text: C.manualDetail },
+      { kind: "none" },
     ],
   ] as const)("%s", (_case, over, line, offer) => {
     const one = change(over as Partial<AvalonAgentChange>);

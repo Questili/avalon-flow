@@ -1,4 +1,4 @@
-import { type AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -7,7 +7,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { WEEK_MS } from "../durations.ts";
 import { escapeMarkdown } from "../lead/routines.ts";
-import { AvalonRecords, type Writer } from "../work/AvalonRecords.ts";
 import { FAILED, AvalonGitHubApi } from "./GitHubWatch.ts";
 
 const decodeRuns = Schema.decodeUnknownOption(
@@ -143,99 +142,50 @@ export const checkAuthorLinked = Effect.fn("AvalonGitHubChecks.authorLinked")(
 export const CHECKS_OFFER =
   "This repository has no checks set up, so no tests ran. I can open a pull request that adds them so they run on GitHub; say if you want it.";
 
-const seenKey = (repo: string) => `checks-seen:${repo.toLowerCase()}`;
-const writer: Writer = { actor: { _tag: "system" }, via: "github" };
+const checksOff = (repo: string) =>
+  `Checks aren't running on ${repo}, so no tests ran. You can turn them on in [its Actions settings](https://github.com/${repo}/settings/actions).`;
 
-/** Returns whether the observation supports an offer in chat, before claiming it there. */
+const seenKey = (repo: string) => `checks-seen:${repo.toLowerCase()}`;
+const offKey = (repo: string) => `checks-off:${repo.toLowerCase()}`;
+
+/** Notes what a reviewed change's checks say of its repository; whether `claimChecksWords` may have words for it. */
 export const checksFollowUp = Effect.fn("AvalonGitHubChecks.followUp")(
   function* (input: {
     readonly orgId: AvalonOrgId;
-    readonly agentId: string;
     readonly repo: string;
-    readonly headSha: string;
     readonly checks: HeadChecks;
   }) {
-    const { orgId, repo, checks, headSha } = input;
+    const { orgId, repo, checks } = input;
     const sql = yield* SqlClient.SqlClient;
-    const records = yield* Effect.serviceOption(AvalonRecords);
+    const now = yield* Clock.currentTimeMillis;
     const key = seenKey(repo);
     const slug = repo.toLowerCase();
-    const origin = `checks-off:${slug}`;
-    const seen = checks._tag === "done" || checks._tag === "running";
-    const disabled = seen
-      ? false
-      : yield* Effect.gen(function* () {
-          const api = yield* AvalonGitHubApi;
-          const answer = yield* api.call({ path: `repos/${repo}/actions/permissions` });
-          if (answer.status !== 200 || answer.truncated) return false;
-          return Option.exists(decodeActions(answer.body), (permissions) => !permissions.enabled);
-        }).pipe(Effect.catchDefect(() => Effect.succeed(false)));
-
-    return yield* sql.withTransaction(
-      Effect.gen(function* () {
-        const now = yield* Clock.currentTimeMillis;
-        if (seen) {
-          yield* sql`INSERT INTO avalon_github_handled (org_id, trigger_key, repo, number, outcome, at)
-          VALUES (${orgId}, ${key}, ${slug}, 0, 'checks-seen', ${now})
-          ON CONFLICT (org_id, trigger_key) DO UPDATE SET at = MAX(at, excluded.at)`;
-          if (Option.isSome(records)) {
-            const [task] = yield* sql<{
-              key: string;
-              notes: string;
-            }>`SELECT key, notes FROM avalon_records
-            WHERE org_id = ${orgId} AND register_id = 'work' AND origin_key = ${origin}
-              AND state NOT IN ('done', 'dropped')`;
-            if (task !== undefined) {
-              const note = `Checks ran again on ${headSha.slice(0, 7)}.`;
-              yield* records.value.update(orgId, writer, task.key, {
-                state: "done",
-                notes: task.notes === "" ? note : `${task.notes}\n\n${note}`,
-              });
-            }
-          }
-          return false;
-        }
-
-        const [last] = yield* sql<{ at: number }>`SELECT at FROM avalon_github_handled
-        WHERE org_id = ${orgId} AND trigger_key = ${key}`;
-        const wentQuiet = checks._tag === "none" && last !== undefined && last.at < now - WEEK_MS;
-        if (!disabled && !wentQuiet) return checks._tag === "none" && last === undefined;
-        if (Option.isNone(records)) return false;
-        const [existing] = yield* sql<{ key: string; state: string; recordId: string }>`
-          SELECT key, state, record_id AS "recordId" FROM avalon_records
-          WHERE org_id = ${orgId} AND register_id = 'work' AND origin_key = ${origin}`;
-        if (existing !== undefined) {
-          if (existing.state === "done") {
-            const [closed] = yield* sql<{ ours: number }>`
-              SELECT (c.actor_kind = 'system' AND c.via = 'github') AS ours
-              FROM avalon_record_changes c, json_each(c.fields_json) f
-              WHERE c.org_id = ${orgId} AND c.record_id = ${existing.recordId}
-                AND json_extract(f.value, '$.field') = 'state'
-              ORDER BY c.seq DESC LIMIT 1`;
-            if (closed?.ours === 1)
-              yield* records.value.update(orgId, writer, existing.key, { state: "open" });
-          }
-          return false;
-        }
-        const [owner] = yield* sql<{ personId: string }>`SELECT owner_person_id AS "personId"
-        FROM avalon_agents WHERE org_id = ${orgId} AND agent_id = ${input.agentId}`;
-        if (owner === undefined) return false;
-        yield* records.value.create(orgId, writer, {
-          list: "work",
-          originKey: origin,
-          title: `Checks are off on ${repo}: tests aren't running on changes`,
-          owner: { _tag: "person", personId: AvalonPersonId.make(owner.personId) },
-          links: [
-            {
-              kind: "url",
-              relation: "source",
-              target: `https://github.com/${repo}/settings/actions`,
-            },
-          ],
-        });
-        return false;
-      }),
+    if (checks._tag === "done" || checks._tag === "running") {
+      yield* sql`INSERT INTO avalon_github_handled (org_id, trigger_key, repo, number, outcome, at)
+        VALUES (${orgId}, ${key}, ${slug}, 0, 'checks-seen', ${now})
+        ON CONFLICT (org_id, trigger_key) DO UPDATE SET at = MAX(at, excluded.at)`;
+      yield* sql`DELETE FROM avalon_github_handled
+        WHERE org_id = ${orgId} AND trigger_key = ${offKey(repo)}`;
+      return false;
+    }
+    const api = yield* AvalonGitHubApi;
+    const disabled = yield* api.call({ path: `repos/${repo}/actions/permissions` }).pipe(
+      Effect.map(
+        (answer) =>
+          answer.status === 200 &&
+          !answer.truncated &&
+          Option.exists(decodeActions(answer.body), (permissions) => !permissions.enabled),
+      ),
+      Effect.catchDefect(() => Effect.succeed(false)),
     );
+    const [last] = yield* sql<{ at: number }>`SELECT at FROM avalon_github_handled
+      WHERE org_id = ${orgId} AND trigger_key = ${key}`;
+    const wentQuiet = checks._tag === "none" && last !== undefined && last.at < now - WEEK_MS;
+    if (!disabled && !wentQuiet) return checks._tag === "none" && last === undefined;
+    yield* sql`INSERT INTO avalon_github_handled (org_id, trigger_key, repo, number, outcome, at)
+      VALUES (${orgId}, ${offKey(repo)}, ${slug}, 0, 'checks-off', ${now})
+      ON CONFLICT (org_id, trigger_key) DO NOTHING`;
+    return true;
   },
   Effect.catch((error) =>
     Effect.logWarning("Avalon couldn't update the checks follow-up", { error: error._tag }).pipe(
@@ -244,19 +194,28 @@ export const checksFollowUp = Effect.fn("AvalonGitHubChecks.followUp")(
   ),
 );
 
-export const claimChecksOffer = Effect.fn("AvalonGitHubChecks.claimOffer")(function* (
+/**
+ * What a chat says of a repository whose checks didn't run, once: that they went off, until they
+ * run again, or for one that never had any, the offer to add them.
+ */
+export const claimChecksWords = Effect.fn("AvalonGitHubChecks.claimWords")(function* (
   orgId: AvalonOrgId,
   repo: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const slug = repo.toLowerCase();
   const now = yield* Clock.currentTimeMillis;
-  const rows =
+  const off = yield* sql`UPDATE avalon_github_handled SET outcome = 'checks-off-told'
+    WHERE org_id = ${orgId} AND trigger_key = ${offKey(repo)} AND outcome = 'checks-off'
+    RETURNING trigger_key`;
+  if (off.length > 0) return checksOff(repo);
+  const offered =
     yield* sql`INSERT INTO avalon_github_handled (org_id, trigger_key, repo, number, outcome, at)
     SELECT ${orgId}, ${`checks-offered:${slug}`}, ${slug}, 0, 'checks-offered', ${now}
     WHERE NOT EXISTS (
-      SELECT 1 FROM avalon_github_handled WHERE org_id = ${orgId} AND trigger_key = ${seenKey(repo)}
+      SELECT 1 FROM avalon_github_handled WHERE org_id = ${orgId}
+        AND trigger_key IN (${seenKey(repo)}, ${offKey(repo)})
     )
     ON CONFLICT (org_id, trigger_key) DO NOTHING RETURNING trigger_key`;
-  return rows.length > 0;
+  return offered.length > 0 ? CHECKS_OFFER : undefined;
 });

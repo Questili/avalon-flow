@@ -1,6 +1,29 @@
-import type { AvalonConnectionBrand } from "@t3tools/client-runtime/avalon/avalonConnectionBrand";
+import {
+  avalonConnectionBrandKind,
+  type AvalonConnectionBrand,
+} from "@t3tools/client-runtime/avalon/avalonConnectionBrand";
+import { LinkIcon } from "lucide-react";
 
 import { GitHubIcon, GoogleIcon } from "../components/Icons";
+
+/** A service in a list: its own mark where we have one, else its first letter on a quiet tile. */
+export function AvalonServiceMark(props: { readonly service: string; readonly label: string }) {
+  const brand = avalonConnectionBrandKind(props.service);
+  return (
+    <span
+      aria-hidden="true"
+      className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-xs font-medium text-muted-foreground"
+    >
+      {brand !== null ? (
+        <AvalonConnectionIcon service={brand} />
+      ) : props.service === "custom" ? (
+        <LinkIcon />
+      ) : (
+        props.label.slice(0, 1).toUpperCase()
+      )}
+    </span>
+  );
+}
 
 /** Crisp brand SVGs for third-party connection rows and menus on web. */
 export function AvalonConnectionIcon(props: {

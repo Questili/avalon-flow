@@ -1,4 +1,3 @@
-import * as AvalonBlocks from "../blocks/AvalonBlocks.ts";
 import { manualScheduledFire } from "../scheduled/runs.ts";
 import { scheduledId } from "../scheduled/rows.ts";
 import {
@@ -70,23 +69,16 @@ import * as Memory from "../memory/Memory.ts";
 import * as Routines from "../triggers/routines.ts";
 import * as OwnerCheck from "../triggers/ownerCheck.ts";
 import * as AvalonSchedules from "../triggers/avalonSchedules.ts";
-import { feedTurn } from "../numbers/feeds.ts";
 import { ghApiLayer, AvalonGitHubApi } from "../github/GitHubWatch.ts";
 import { askedReviewMayStart } from "../github/reviewAsk.ts";
-import { offTurnTexts } from "../pulse/senses/numbers.ts";
-import { isPrepareWake, prepareWakeText, wakeHeldUntil } from "../pulse/prepareWake.ts";
 import { reportRuleWordingChanged } from "../arrivals/ruleWake.ts";
 import { dropRuleWake, holdRuleWake } from "../arrivals/ruleRunStore.ts";
-import { draftWakeGone, isDraftWake } from "../pulse/draftWake.ts";
-import { feedOf } from "../numbers/numberRows.ts";
 import { askTurnText } from "../questions/AvalonAsks.ts";
-import { dueTurnText } from "../questions/openQuestions.ts";
 import { chatShared } from "../chat/sharing.ts";
 import { privateDirectChat } from "../scheduled/personal.ts";
 import { askerOf, directChatWith } from "../triggers/deferralOrigin.ts";
-import { writeQueuedApproval } from "../questions/sentUpDraft.ts";
-import * as Bills from "../work/bills.ts";
-import { AvalonRecords } from "../work/AvalonRecords.ts";
+import { isTriggerWake, wakeNow } from "../spaceEngine/triggers/wakeNow.ts";
+import * as Bills from "../bills/bills.ts";
 import * as AvalonEventQueue from "./AvalonEventQueue.ts";
 import * as AvalonBudget from "./AvalonBudget.ts";
 import * as AvalonLeadRegistry from "./AvalonLeadRegistry.ts";
@@ -118,7 +110,6 @@ import {
   summaryNote,
   SESSION_CONTEXT_CHARS,
   STEER_CLOSING,
-  stillJoined,
   withSessionChanges,
   type AvalonLeadPromptInput,
 } from "./LeadPrompt.ts";
@@ -241,10 +232,18 @@ const isSteerRun = (wakeupId: AvalonWakeupId, run: { readonly userMessageId: str
   AvalonIdentity.isSteerMessage(wakeupId, run.userMessageId);
 /** The wake-up a run Avalon's server queued belongs to: its own, a steer, a rescue or a nudge. */
 const AVALON_RUN_MESSAGE = /^kin-(?:wakeup|steer|rescue|nudge)-msg:([^:]+)/;
-type ActiveWakeups = Map<AvalonWakeupId, AvalonAgentId>;
+type ActiveWakeups = Map<
+  AvalonWakeupId,
+  { readonly agentId: AvalonAgentId; readonly claimed: boolean }
+>;
 
-const belowWakeupLimit = (active: ActiveWakeups, agentId: AvalonAgentId, maxActive: number) =>
-  [...active.values()].filter((agent) => agent === agentId).length < maxActive;
+/** One fiber at a time waits to claim for an agent; the claim decides whether its turn may start. */
+const belowWakeupLimit = (active: ActiveWakeups, agentId: AvalonAgentId, maxActive: number) => {
+  const own = [...active.values()].filter((wakeup) => wakeup.agentId === agentId);
+  return maxActive <= 1
+    ? own.length === 0
+    : own.length <= maxActive && own.every((wakeup) => wakeup.claimed);
+};
 
 /** A busy lead never shortens the org loop's wait; a wake-up finish wakes the loop instead. */
 const orgLoopWaitMs = (
@@ -575,10 +574,9 @@ const make = Effect.gen(function* () {
   const writer = yield* Effect.serviceOption(Writer.MemoryWriter);
   const hooks = yield* Effect.serviceOption(AvalonWakeupHooks);
   const chat = yield* Effect.serviceOption(AvalonChatService);
-  const records = yield* Effect.serviceOption(AvalonRecords);
   const chatRepository = yield* Effect.serviceOption(Repository.AvalonChatRepository);
   const chatHub = yield* Effect.serviceOption(AvalonChatHub);
-  /** A batch's card redrawn (`work/bills.ts`); a card that can't be is no reason to stop a turn. */
+  /** A batch's card redrawn (`bills/bills.ts`); a card that can't be is no reason to stop a turn. */
   const onCards = <E>(
     effect: Effect.Effect<
       void,
@@ -923,28 +921,11 @@ const make = Effect.gen(function* () {
    */
   const goneBeforeTurn = Effect.fn("WakeupRunner.goneBeforeTurn")(
     function* (orgId: AvalonOrgId, wakeupId: AvalonWakeupId, event: AvalonEvent) {
-      if (event._tag === "record.changed" && event.reason === "joined")
-        return !(yield* stillJoined(orgId, event.agentId, event.recordId));
-      // A number's crossing whose episode ended, was handled or went quiet since it was queued.
-      if (
-        event._tag === "pulse" &&
-        event.factKeys.length > 0 &&
-        event.factKeys.every((key) => key.startsWith("number_off:"))
-      )
-        return (
-          (yield* offTurnTexts(orgId, event.factKeys, yield* Clock.currentTimeMillis)).length === 0
-        );
-      // A person's own task: no longer theirs and due, or this agent may no longer draft it.
-      if (event._tag === "pulse" && isDraftWake(event)) return yield* draftWakeGone(orgId, event);
+      // Queued before the company's tasks moved to Spaces: nothing sends or answers these now.
+      if (event._tag === "record.changed") return true;
       // Bills someone added, every one answered or taken back since they were queued.
       if (event._tag === "bills.read")
         return !(yield* Bills.stillToRead(orgId, event.bills).pipe(provideSql));
-      // A head start Avalon woke it for, on a fact handled or no longer true since it was queued.
-      if (isPrepareWake(event))
-        return (
-          (yield* prepareWakeText(orgId, event.factKeys, yield* Clock.currentTimeMillis)) ===
-          undefined
-        );
       if (event._tag !== "deferral.due") return false;
       const subject = event.subject;
       if (subject.type === "ask")
@@ -974,28 +955,13 @@ const make = Effect.gen(function* () {
           const task = yield* AvalonSchedules.readNativeTask(sql, schedule.taskId);
           if (task === undefined || !(yield* AvalonSchedules.runnable(sql, schedule, task)))
             return true;
-          // A feed with every number already recorded for the period has nothing to fetch.
-          return (
-            (yield* feedOf(orgId, schedule.scheduleId)) !== undefined &&
-            (yield* feedTurn(orgId, schedule.scheduleId, yield* Clock.currentTimeMillis)) ===
-              undefined
-          );
+          // Feeds filled the numbers list that Spaces replaced, and nothing records there any more.
+          return schedule.sourceEvent.startsWith(STORED_ID.numbers);
         }
         return yield* memory
           .readItemQuietly(orgId, subject.itemId, "triggers")
           .pipe(Effect.as(false), Effect.catchTags({ MemoryNotFound: () => Effect.succeed(true) }));
       }
-      // A proposal or client terms approved before Avalon wrote them itself: written now, no turn.
-      if (
-        subject.type === "question" &&
-        subject.approved === true &&
-        Option.isSome(records) &&
-        Option.isSome(chat)
-      )
-        return yield* writeQueuedApproval(
-          { orgId, agentId: event.agentId, wakeupId },
-          chat.value,
-        ).pipe(Effect.provideService(AvalonRecords, records.value));
       if (
         subject.type !== "question" ||
         subject.undone === true ||
@@ -1003,10 +969,7 @@ const make = Effect.gen(function* () {
         subject.lapsed === true
       )
         return false;
-      return yield* dueTurnText(orgId, subject.questionId, yield* Clock.currentTimeMillis).pipe(
-        Effect.map((due) => due === undefined),
-        Effect.catchTags({ SqlError: () => Effect.succeed("retry_read" as const) }),
-      );
+      return true;
     },
     (effect) =>
       effect.pipe(
@@ -1014,6 +977,18 @@ const make = Effect.gen(function* () {
         Effect.orElseSucceed(() => false),
       ),
   );
+  /** A Space's wake in the words its chat may read now. One that can't be read starts no turn. */
+  const spaceWake = <E extends Parameters<typeof wakeNow>[0]>(event: E) =>
+    wakeNow(event).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.catch((error) =>
+        Effect.logWarning("Space wake could not be read", {
+          orgId: event.orgId,
+          eventId: event.eventId,
+          error: String(error),
+        }).pipe(Effect.as(undefined)),
+      ),
+    );
   const settings = yield* ServerSettingsService;
   const providerRegistry = yield* Effect.serviceOption(ProviderRegistry);
   const paused = (orgId: AvalonOrgId) =>
@@ -1756,7 +1731,19 @@ const make = Effect.gen(function* () {
               ),
             ),
           );
-          if (!progressed) yield* Effect.raceFirst(changed, turnChanged);
+          if (progressed) continue;
+          const gaveWay = yield* AvalonEventQueue.giveWay({ orgId, wakeupId }).pipe(
+            provideSql,
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Avalon background turn couldn't step aside", {
+                orgId,
+                wakeupId,
+                cause,
+              }).pipe(Effect.as(false)),
+            ),
+          );
+          if (gaveWay) yield* abort(orgId, wakeupId);
+          yield* Effect.raceFirst(changed, turnChanged);
         }
       });
       const startSteeringTurn = Effect.fn("WakeupRunner.startSteeringTurn")(function* () {
@@ -1978,7 +1965,15 @@ const make = Effect.gen(function* () {
       yield* capture(row, status === "completed" && !abandoned, snapshot).pipe(
         Effect.ensuring(endDisposable(row)),
       );
-      if (stopped)
+      const cutOff =
+        recoveringInterruptedRun &&
+        (result.run?.status === "interrupted" || result.run?.status === "cancelled") &&
+        !(yield* wasStopped(row));
+      // Cut off before it could answer, a turn goes back to wait: not one that already acted.
+      const acted =
+        (stopped || abandoned || cutOff) &&
+        (yield* AvalonEventQueue.actedAlready(row).pipe(provideSql));
+      if (stopped && !acted)
         yield* queue.release({
           orgId: row.orgId,
           wakeupId: row.wakeupId,
@@ -1987,15 +1982,7 @@ const make = Effect.gen(function* () {
           notBefore: (yield* Clock.currentTimeMillis) + PAUSE_POLL_INTERVAL_MS,
         });
       else {
-        yield* finishWakeup(
-          row,
-          status,
-          setup,
-          failure,
-          recoveringInterruptedRun &&
-            (result.run?.status === "interrupted" || result.run?.status === "cancelled") &&
-            !(yield* wasStopped(row)),
-        );
+        yield* finishWakeup(row, acted ? "failed" : status, setup, failure, cutOff && !acted);
         // Not only when stopped above: Stop can land during the bridge's follow-up run.
         yield* stop.settleStopped(row.orgId, row.wakeupId);
       }
@@ -2109,7 +2096,10 @@ const make = Effect.gen(function* () {
       if (row.threadId?.startsWith(OWNER_FORK_THREAD_PREFIX) !== true)
         yield* clearMissingThread(row).pipe(Effect.ignore);
       yield* capture(row, false, snapshot).pipe(Effect.ensuring(endDisposable(row)), Effect.ignore);
-      if (interrupted === "retry") {
+      const acted =
+        interrupted !== false && (yield* AvalonEventQueue.actedAlready(row).pipe(provideSql));
+      if (acted) yield* finishWakeup(row, "failed", null, failure);
+      else if (interrupted === "retry") {
         const lane = Option.isSome(bridge) ? yield* bridge.value.lane(row) : Option.none();
         const released = yield* queue.release({
           orgId: row.orgId,
@@ -2228,7 +2218,6 @@ const make = Effect.gen(function* () {
     facts: Effect.Success<ReturnType<typeof carryFacts>>,
     cursor: Cursor,
     chatId: string,
-    workChanges?: ReadonlyMap<string, ReadonlySet<number>>,
     definitions?: {
       readonly before: SessionDefinitions;
       readonly after: SessionDefinitions;
@@ -2265,7 +2254,6 @@ const make = Effect.gen(function* () {
       to: cursor,
       now: cursor.at,
       zone,
-      ...(workChanges === undefined ? {} : { workChanges }),
       ...(definitions === undefined
         ? {}
         : { definitions: { ...definitions, standingCount: standing.count } }),
@@ -2352,14 +2340,20 @@ const make = Effect.gen(function* () {
       yield* Effect.scoped(
         Effect.gen(function* () {
           let events = yield* Effect.acquireRelease(
-            queue.claim({ orgId, agentId, wakeupId, model: record.model.model }, beside).pipe(
-              // Storage full before a turn could start: nothing was claimed; clean, once.
-              Effect.tapCause((cause) =>
-                Option.isSome(care) && troubleCause(cause) === "space"
-                  ? care.value.storageFailed(orgId)
-                  : Effect.void,
+            queue
+              .claim(
+                { orgId, agentId, wakeupId, model: record.model.model },
+                beside,
+                Option.isSome(bridge) ? bridge.value.waiting(orgId, agentId) : Effect.void,
+              )
+              .pipe(
+                // Storage full before a turn could start: nothing was claimed; clean, once.
+                Effect.tapCause((cause) =>
+                  Option.isSome(care) && troubleCause(cause) === "space"
+                    ? care.value.storageFailed(orgId)
+                    : Effect.void,
+                ),
               ),
-            ),
             (_, exit) =>
               cleanup(
                 row,
@@ -2377,6 +2371,9 @@ const make = Effect.gen(function* () {
               ),
           );
           row = { ...row, startedAt: yield* Clock.currentTimeMillis };
+          activeOf(orgId).set(wakeupId, { agentId, claimed: true });
+          // The next chat waiting on this agent may start now.
+          if (maxActive > 1) yield* queue.nudge(orgId);
           if (Option.isSome(care)) yield* care.value.devFullDisk;
           yield* Effect.gen(function* () {
             if (yield* paused(orgId)) {
@@ -2481,35 +2478,6 @@ const make = Effect.gen(function* () {
                 level: current.level,
               });
             }
-            // Avalon's own wake claimed inside the quiet hours it waits out goes back until they end.
-            const heldUntil = yield* wakeHeldUntil(
-              orgId,
-              agentId,
-              events,
-              yield* Clock.currentTimeMillis,
-            ).pipe(
-              provideSql,
-              Effect.orElseSucceed(() => undefined),
-            );
-            if (heldUntil !== undefined) {
-              yield* queue.release({
-                orgId,
-                wakeupId,
-                countAttempt: false,
-                notBefore: heldUntil,
-              });
-              yield* AvalonBlocks.record({
-                orgId,
-                agentId,
-                wakeupId,
-                personId: AvalonBlocks.onlyAsker(events.map(AvalonBlocks.eventAsker)),
-                rule: "hold.turn_hours",
-                releaseAt: heldUntil,
-                attempted: "turn",
-                place: "chat",
-              }).pipe(provideSql);
-              return;
-            }
             const admitted = yield* admitEvents(orgId, agentId, events);
             const atLimit = admitted.atLimit;
             for (const group of admitted.held) {
@@ -2579,19 +2547,15 @@ const make = Effect.gen(function* () {
                     provideSql,
                     Effect.provideService(AvalonGitHubApi, github),
                   );
-                const gone = yield* goneBeforeTurn(orgId, wakeupId, event);
-                if (gone !== "retry_read") return !gone;
-                yield* queue.release({
-                  orgId,
-                  wakeupId,
-                  eventIds: [event.eventId],
-                  countAttempt: true,
-                  attemptLimit: "read",
-                  notBefore: (yield* Clock.currentTimeMillis) + AvalonEventQueue.FIRST_RETRY_MS,
-                });
-                return false;
+                return !(yield* goneBeforeTurn(orgId, wakeupId, event));
               }),
             );
+            const awake: Array<(typeof events)[number]> = [];
+            for (const event of events) {
+              const now = isTriggerWake(event) ? yield* spaceWake(event) : event;
+              if (now !== undefined) awake.push(now);
+            }
+            events = awake;
             if (
               Option.isSome(billFiles) &&
               Option.isSome(chatRepository) &&
@@ -2628,8 +2592,15 @@ const make = Effect.gen(function* () {
                 startedAt: row.startedAt,
               });
             const bills = yield* billsOnly(row).pipe(provideSql);
-            // A shared or bills-only turn has no file tools, so only another turn's refresh is for it.
-            const fileTools = (yield* turnAudience(row).pipe(provideSql)) !== "shared" && !bills;
+            // The agent's own folder is emptied for each turn with file tools in it. Only a turn in
+            // its owner's chat works there, and a chat has one turn, so none empties another's.
+            const [answers] = yield* sql<{ chatId: string | null; ownerChat: number }>`
+              SELECT w.reply_chat_id AS "chatId", w.reply_chat_id IS l.owner_chat_id AS "ownerChat"
+              FROM avalon_wakeups w JOIN avalon_leads l ON l.org_id = w.org_id AND l.agent_id = w.agent_id
+              WHERE w.org_id = ${orgId} AND w.wakeup_id = ${wakeupId}`;
+            const inOwnerChat = answers?.ownerChat === 1;
+            const fileTools =
+              inOwnerChat && (yield* turnAudience(row).pipe(provideSql)) !== "shared" && !bills;
             const pinned = yield* memory
               .prepareWakeup(
                 orgId,
@@ -2914,20 +2885,11 @@ const make = Effect.gen(function* () {
                     if (
                       (rendered.reason === "wording_changed" ||
                         rendered.reason === "condition_retired") &&
-                      event?._tag === "pulse" &&
-                      Option.isSome(chatRepository) &&
-                      Option.isSome(chatHub)
+                      event?._tag === "pulse"
                     )
                       yield* sql
-                        .withTransaction(
-                          reportRuleWordingChanged(event, yield* Clock.currentTimeMillis),
-                        )
+                        .withTransaction(reportRuleWordingChanged(event))
                         .pipe(
-                          Effect.provideService(
-                            Repository.AvalonChatRepository,
-                            chatRepository.value,
-                          ),
-                          Effect.provideService(AvalonChatHub, chatHub.value),
                           Effect.catchCause((cause) =>
                             Effect.logWarning("Avalon couldn't post a mail rule notice", { cause }),
                           ),
@@ -2980,12 +2942,8 @@ const make = Effect.gen(function* () {
             const chatId = turnChatId;
             // The lead's checkout holds the owner's memory, so a shared turn, and a bills turn
             // reading outside text, works in its chat's own folder, which holds none.
-            const ownFolder = shared || bills;
-            const [reply] = ownFolder
-              ? yield* sql<{ chatId: string | null }>`SELECT reply_chat_id AS "chatId"
-                  FROM avalon_wakeups WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`
-              : [];
-            const folderChat = reply?.chatId ?? "";
+            const ownFolder = shared || bills || !inOwnerChat;
+            const folderChat = answers?.chatId ?? "";
             // A stranger's pull request is reviewed, and bills are read, on a thread that lists
             // only that turn's tools.
             const outside = shared ? yield* outsideReview(row).pipe(provideSql) : undefined;
@@ -2996,7 +2954,7 @@ const make = Effect.gen(function* () {
             // stays in the key: a turn still runs at their sight, narrower than without them.
             const outsideContent = bills || outside !== undefined || triage !== undefined;
             const behind =
-              ownFolder && !outsideContent && folderChat !== ""
+              shared && !outsideContent && folderChat !== ""
                 ? yield* peopleBehind({ orgId, agentId, wakeupId }).pipe(provideSql)
                 : undefined;
             const behindIds = behind === undefined ? [] : [...behind.readers, ...behind.askers];
@@ -3411,7 +3369,6 @@ const make = Effect.gen(function* () {
                     facts,
                     cursor,
                     cursorChat,
-                    decision.refill ? built.fullWorkChanges : built.workChanges,
                     {
                       before: previous.seen,
                       after: seen,
@@ -3759,7 +3716,7 @@ const make = Effect.gen(function* () {
     const wakeupId = AvalonWakeupId.make(yield* ulid);
     const active = activeOf(orgId);
     return yield* Effect.acquireUseRelease(
-      Effect.sync(() => active.set(wakeupId, agentId)),
+      Effect.sync(() => active.set(wakeupId, { agentId, claimed: false })),
       () => runWakeup(orgId, agentId, wakeupId),
       () =>
         Effect.sync(() => {
@@ -3909,7 +3866,9 @@ const make = Effect.gen(function* () {
                 );
               }
               if (projection === undefined) yield* clearMissingThread(row);
-              yield* queue.requeueUnfinished(row.orgId, row.wakeupId);
+              if (yield* AvalonEventQueue.actedAlready(row).pipe(provideSql))
+                yield* finishWakeup(row, "failed");
+              else yield* queue.requeueUnfinished(row.orgId, row.wakeupId);
               return;
             }
             row = { ...row, runId: run.id };
@@ -3959,7 +3918,10 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const pending = rows.filter((row) => !active.has(AvalonWakeupId.make(row.wakeupId)));
           for (const raw of pending)
-            active.set(AvalonWakeupId.make(raw.wakeupId), AvalonAgentId.make(raw.agentId));
+            active.set(AvalonWakeupId.make(raw.wakeupId), {
+              agentId: AvalonAgentId.make(raw.agentId),
+              claimed: true,
+            });
           const drive = (raw: (typeof pending)[number]) =>
             restore(recoverRow(raw)).pipe(
               Effect.ensuring(
@@ -4074,7 +4036,7 @@ const make = Effect.gen(function* () {
             if (candidate.readyAt > now || !belowWakeupLimit(active, candidate.agentId, maxActive))
               continue;
             const wakeupId = AvalonWakeupId.make(yield* ulid);
-            active.set(wakeupId, candidate.agentId);
+            active.set(wakeupId, { agentId: candidate.agentId, claimed: false });
             yield* runWakeup(orgId, candidate.agentId, wakeupId).pipe(
               Effect.catchCause((cause) =>
                 Effect.logError("Avalon runner iteration failed", {

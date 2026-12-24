@@ -16,9 +16,8 @@ import {
   AvalonEvent,
   avalonAsPage,
   avalonIsPage,
-  AVALON_MONEY_SECTION,
+  AVALON_SPACES_SECTION,
   avalonPageWithLines,
-  avalonPageSections,
   avalonPageShape,
   avalonReplyBubbles,
   AVALON_FIGURE_SCHEME,
@@ -154,9 +153,9 @@ import { AvalonHostCare } from "../host/AvalonHostCare.ts";
 import { AvalonPresence, syncQueued } from "./AvalonPresence.ts";
 import { personReads } from "../chat/sharing.ts";
 import { missingCard, NUDGE_PREFIX, relayPrefix, type RelayAttempt } from "./promises.ts";
-import { morningMoneyFor } from "../pulse/morningMoney.ts";
+import { briefLinesForChat } from "../spaceEngine/brief/index.ts";
 import * as AvalonPulse from "../pulse/AvalonPulse.ts";
-import { reservedByFailures, settleCheckInTold, toldBy } from "../pulse/told.ts";
+import { reservedByFailures, settleCheckInTold } from "../pulse/told.ts";
 import { weeklyFigures } from "../pulse/weekly.ts";
 import { textLocale } from "../work/companyProfile.ts";
 import { dayIn } from "../work/money.ts";
@@ -578,6 +577,8 @@ export class AvalonReplyBridge extends Context.Service<
       readonly agentId: AvalonAgentId;
       readonly wakeupId: AvalonWakeupId;
     }) => Effect.Effect<Option.Option<Lane>>;
+    /** Relabels what waits on the agent, as when the budget holds a turn back. */
+    readonly waiting: (orgId: AvalonOrgId, agentId: AvalonAgentId) => Effect.Effect<void>;
     /** A wake-up claimed its events and is preparing: its lane reads "Catching up". */
     readonly preparing: (input: {
       readonly orgId: AvalonOrgId;
@@ -955,7 +956,7 @@ const make = Effect.gen(function* () {
     slot: Slot,
     input: {
       readonly body: string;
-      readonly money?: ReadonlyArray<string>;
+      readonly lines?: ReadonlyArray<string>;
     },
     ordinal: number,
   ) {
@@ -1153,7 +1154,7 @@ const make = Effect.gen(function* () {
       }
       const brief = yield* briefIn(wake, ["checkin-morning", "checkin-weekly"]);
       if (brief === undefined) return;
-      // Avalon's page carries the company's money: only for a turn only the owner level reads.
+      // Avalon's page carries what the company's Spaces say: only for a turn only the owner level reads.
       if (
         (yield* effectiveAudience(wake).pipe(Effect.provideService(SqlClient.SqlClient, sql))) !==
         "owner_only"
@@ -1174,32 +1175,26 @@ const make = Effect.gen(function* () {
         wake.answered = true;
         wake.replied = true;
       }
-      // Each morning but the figures' day, which lists them, Avalon's own Money lines go on the page.
+      // Each morning but the figures' day, which lists them, Avalon Flow's Space brief lines go on the page.
       if (brief.figures !== 1) {
-        const money = yield* morningMoneyFor({
+        const lines = yield* briefLinesForChat({
           orgId: wake.orgId,
           chatId: wake.lane.chatId,
           now: yield* Clock.currentTimeMillis,
-          offeredFacts: yield* toldBy(wake.orgId, [brief.eventId]).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-          ),
-          said: avalonPageSections(slot.body)
-            .filter(({ title }) => title !== null && AVALON_MONEY_SECTION.match.test(title.trim()))
-            .map(({ markdown }) => markdown)
-            .join("\n"),
+          said: slot.body,
         }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-        if (money.length === 0) return;
-        const page = avalonPageWithLines(slot.body, AVALON_MONEY_SECTION, money);
+        if (lines.length === 0) return;
+        const page = avalonPageWithLines(slot.body, AVALON_SPACES_SECTION, lines);
         if (page.length <= REPLY_PART_CHARS) {
-          const result = yield* store(wake, slot, { body: page, money }, -1);
+          const result = yield* store(wake, slot, { body: page, lines }, -1);
           if (result._tag === "posted") return;
           if (result.reason !== "not_found") {
             wake.withheld = { ...result, auxiliary: true };
             return;
           }
         }
-        const section = avalonPageWithLines("", AVALON_MONEY_SECTION, money);
-        const result = yield* deliver(wake, `${STORED_ID.money}${wake.wakeupId}`, [section], -1);
+        const section = avalonPageWithLines("", AVALON_SPACES_SECTION, lines);
+        const result = yield* deliver(wake, `avalon-spaces:${wake.wakeupId}`, [section], -1);
         if (result._tag === "withheld") wake.withheld = { ...result, auxiliary: true };
         return;
       }
@@ -1211,6 +1206,7 @@ const make = Effect.gen(function* () {
             chatId: wake.lane.chatId,
             now: yield* Clock.currentTimeMillis,
           }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+          if (figures === "") return;
           if (slot.body.length + 2 + figures.length <= REPLY_PART_CHARS - MORNING_HEADROOM) {
             const result = yield* appendTo(wake, slot, figures, -1);
             if (result._tag === "posted") return;
@@ -2394,8 +2390,8 @@ const make = Effect.gen(function* () {
     };
   });
 
-  // A passed hand-off already answered its message. A new reaction or hand-back can also
-  // close quietly, but only when the agent chose to skip.
+  // A passed hand-off already answered its message. A new reaction or hand-back, and what people
+  // say to each other in a group, can also close quietly, but only when the agent chose to skip.
   const quietAllowed = Effect.fn("AvalonReplyBridge.quietAllowed")(function* (
     wake: Wake,
     allowAcknowledgements: boolean,
@@ -2405,6 +2401,14 @@ const make = Effect.gen(function* () {
           (e.tag = 'chat.reaction' AND json_extract(e.json, '$.changedFrom') IS NULL
             AND COALESCE(json_extract(e.json, '$.withdrawn'), 0) <> 1)
           OR (e.tag = 'chat.message' AND e.event_id GLOB 'handoff-back-*')
+          OR (e.tag = 'chat.message' AND EXISTS (SELECT 1 FROM avalon_messages m
+            JOIN avalon_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id AND c.kind <> 'direct'
+            WHERE m.org_id = e.org_id AND m.message_id = json_extract(e.json, '$.messageId')
+              AND NOT EXISTS (SELECT 1 FROM json_each(m.mentions_json) named
+                JOIN avalon_chat_members me ON me.org_id = m.org_id AND me.member_id = named.value
+                WHERE me.agent_id = ${wake.agentId})
+              AND NOT EXISTS (SELECT 1 FROM avalon_messages mine WHERE mine.org_id = m.org_id
+                AND mine.message_id = m.reply_to AND mine.author_agent_id = ${wake.agentId})))
         ))
         OR (e.tag = 'chat.message' AND EXISTS (SELECT 1 FROM avalon_handoffs h
           WHERE h.org_id = e.org_id AND h.message_id = json_extract(e.json, '$.messageId')
@@ -3596,6 +3600,9 @@ const make = Effect.gen(function* () {
   return AvalonReplyBridge.of({
     lane,
     preparing,
+    waiting: Effect.fn("AvalonReplyBridge.waiting")((orgId, agentId) =>
+      syncQueued(presence, orgId, agentId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+    ),
     begin,
     complete,
     recordRelayAttempt,

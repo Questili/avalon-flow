@@ -173,7 +173,9 @@ publish() { (public_main h01.example.org --staging --email ops@example.org); ech
 `;
 
 describe("a host set up under the name Kin", () => {
-  it("adopt-kin-host.sh moves its files once and keeps the running build", () => {
+  // It needs the host's own GNU mv and sed.
+  const onLinux = it.skipIf(HostProcess.Platform.defaultValue() !== "linux");
+  onLinux("adopt-kin-host.sh moves its files once and keeps the running build", () => {
     const { out, said } = onFakeHost(String.raw`
 source "$(dirname "$SCRIPT")/adopt-kin-host.sh"
 unset -f git mv
@@ -182,7 +184,8 @@ export GIT_COMMITTER_NAME=Rhea GIT_COMMITTER_EMAIL=rhea@ambermill.test
 rm -rf "$HOME/avalon-builds" "$HOME/avalon-current"
 git init -q -b main "$HOME/origin" && git -C "$HOME/origin" commit -q --allow-empty -m old
 git clone -q "$HOME/origin" "$HOME/t3code" && git -C "$HOME/t3code" branch -m kin
-git -C "$HOME/origin" commit -q --allow-empty -m renamed
+mkdir -p "$HOME/origin/ops/avalon/host" && cp "$SCRIPT" "$HOME/origin/ops/avalon/host/"
+git -C "$HOME/origin" add . && git -C "$HOME/origin" commit -q -m renamed
 release="$(git -C "$HOME/origin" rev-parse HEAD)"
 cd "$HOME"
 mkdir -p .config/kin .config/systemd/user .local/bin .t3/kin-tools/bin .t3/userdata/kin/blobs kin-builds/old kin-update-backups
@@ -193,8 +196,18 @@ printf 'KIN_PUBLIC_URL=https://h01.example.org\nKIN_SET=old\nAVALON_SET=new\nOTH
 echo '{}' >.t3/userdata/kin-backup-status.json
 touch .config/systemd/user/kin-server.service .config/systemd/user/kin-backup.timer .local/bin/kin
 systemctl() { case "$*" in *"show -P MainPID"*) echo 0 ;; *) echo "$*" >>"$HOME/calls" ;; esac; }
-(set -euo pipefail; adopt_home "$release") || echo "failed"
-(set -euo pipefail; adopt_home "$release") || echo "failed again"
+adopt_home() { stop_home; rename_home; }
+(set -euo pipefail; adopt_clone "$release"; check_home "$release" 0a1b2c3d) || echo "not rehearsed"
+mkdir .config/avalon && touch .config/avalon/avalon-server.env avalon-update-backups
+mkdir -p "avalon-builds/$release/apps/server/dist" && touch "avalon-builds/$release/apps/server/dist/.built"
+echo 0a1b2c3d >"avalon-builds/$release/.rehearsed"
+(set -euo pipefail; check_home "$release" 0a1b2c3d) || echo "two of the same"
+rm -r .config/avalon avalon-update-backups avalon-builds
+touch calls; grep -c ' stop ' calls || true
+(set -euo pipefail; old_again_home) && echo "runs as before"
+(set -euo pipefail; adopt_home) || echo "failed"
+(set -euo pipefail; adopt_clone "$release"; adopt_home) || echo "failed again"
+(set -euo pipefail; old_again_home) || echo "no way to the old names any more"
 echo "$(git -C t3code branch --show-current) $([ "$(git -C t3code rev-parse HEAD)" = "$release" ] && echo at the release)"
 echo "current $(basename "$(readlink avalon-current)"), tools $(readlink .t3/kin-tools)"
 ls -d avalon-update-backups .t3/avalon-tools/bin .t3/userdata/avalon-backup-status.json .t3/userdata/kin/blobs
@@ -202,15 +215,20 @@ ls -A .config/avalon .local/bin .config/systemd/user | tr '\n' ' '; echo
 tr '\n' ' ' <.config/avalon/avalon-server.env | sed "s#$HOME#~#"; echo
 tr '\n' ' ' <.config/avalon/backup.env | sed "s#$HOME#~#g"; echo; ls drive
 tr '\n' ' ' <.t3/service.env; echo
-grep -c '^Environment=KIN_' .config/systemd/user/avalon-server.service.d/kin.conf
-grep -c 'disable --now kin-server.service' calls
-(set -euo pipefail; finish_home) || echo "not updated yet"
+grep -c '^Environment=.*KIN_' .config/systemd/user/avalon-server.service.d/kin.conf
+grep -c 'disable kin-server.service' calls
+(set -euo pipefail; new_runs_home) || echo "not updated yet"
 mkdir -p "avalon-builds/$release" && ln -sfn "$HOME/avalon-builds/$release" avalon-current
 (set -euo pipefail; finish_home) || echo "failed to finish"
 tr '\n' ' ' <.t3/service.env; tr '\n' ' ' <.config/avalon/backup.env | sed "s#$HOME#~#g"; echo
 ls -d kin-builds .t3/kin-tools .config/systemd/user/avalon-server.service.d/kin.conf 2>/dev/null || echo "old build gone"
 tail -n1 calls`);
     expect(out, said).toEqual([
+      "not rehearsed",
+      "two of the same",
+      "0",
+      "runs as before",
+      "no way to the old names any more",
       "main at the release",
       "current old, tools avalon-tools",
       ".t3/avalon-tools/bin",
@@ -227,83 +245,169 @@ tail -n1 calls`);
       "not updated yet",
       'AVALON_SET=new OTHER=1 AVALON_PUBLIC_URL=https://h01.example.org AVALON_BACKUP_DEST="~/drive" ',
       "old build gone",
-      "--user restart avalon-server",
+      "--user daemon-reload",
     ]);
   });
 
-  it("adopt-kin-host.sh leaves the server on while a backup runs", () => {
-    const { out, said } = onFakeHost(String.raw`
+  // The whole script, with stand-ins for root's own steps and for what update.sh does in them.
+  const ROAD = String.raw`
 source "$(dirname "$SCRIPT")/adopt-kin-host.sh"; set +e
-unset -f git mv
+unset -f git mv sleep
 export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=Rhea GIT_AUTHOR_EMAIL=rhea@ambermill.test
 export GIT_COMMITTER_NAME=Rhea GIT_COMMITTER_EMAIL=rhea@ambermill.test
-git init -q -b main "$HOME/origin" && git -C "$HOME/origin" commit -q --allow-empty -m old
-git clone -q "$HOME/origin" "$HOME/t3code"
-cd "$HOME" && mkdir -p .config/kin
-systemctl() { case "$*" in *"show -P MainPID kin-backup") echo 7 ;; *"show -P MainPID"*) echo 0 ;; *) echo "$*" >>"$HOME/calls" ;; esac; }
-(set -euo pipefail; adopt_home "$(git -C origin rev-parse HEAD)") 2>&1; echo "status $?"
-grep -E 'able --now' calls; ls -A .config`);
-    expect(out, said).toEqual([
-      "adopt-kin-host.sh: kin-backup is still running. No file moved, and what this stopped is on again.",
-      "status 1",
-      "--user disable --now kin-backup.timer",
-      "--user enable --now kin-backup.timer",
-      "kin",
-    ]);
-  });
-
-  it("adopt-kin-host.sh copies what sandboxed agents wrote before it deletes their old folder", () => {
-    const { out, said } = onFakeHost(String.raw`
-source "$(dirname "$SCRIPT")/adopt-kin-host.sh"; set +e
-unset -f mv sleep
-OLD_AGENT="$HOME/kin-agent" NEW_AGENT="$HOME/avalon-agent" ACCOUNT=kin SCRIPT_DIR="$HOME/ops"
-OLD="$OLD_AGENT/work" NEW="$NEW_AGENT/work"
-mkdir -p "$OLD/quiet" "$OLD/busy" "$OLD/both" "$NEW" "$SCRIPT_DIR" "$HOME/kin-builds/old" "$HOME/avalon-builds/new"
-mkdir -p "$HOME/.config/avalon" "$HOME/.config/systemd/user/avalon-server.service.d"
-touch "$HOME/.config/avalon/avalon-server.env"
-ln -sfn "$HOME/kin-builds/old" "$HOME/avalon-current"
-for name in quiet busy both; do echo 1 >"$OLD/$name/plan.md"; done
+export HOST="$HOME/a host" && mkdir "$HOST" && cd "$HOST"
+OLD_AGENT="$HOST/kin-agent" NEW_AGENT="$HOST/avalon-agent" LOCK="$HOST/lock" LOG="$HOST/log" SCRIPT_DIR="$HOST/ops"
+OLD="$OLD_AGENT/work" NEW="$NEW_AGENT/work" ACCOUNT=kin SPACE_HEADROOM=0
+mkdir -p home/kin-builds/old home/.config/{kin,systemd/user} home/.t3 "$OLD" "$NEW" ops home/avalon-builds
+git init -q ops && printf '#!/bin/sh\nexit 0\n' >ops/setup.sh && chmod +x ops/setup.sh
+git -C ops add . && git -C ops commit -qm release && RELEASE="$(git -C ops rev-parse HEAD)"
+ln -s "$HOST/home/kin-builds/old" home/kin-current; touch home/.config/kin/kin-server.env home/.t3/.kin-state.lock
+touch home/.config/systemd/user/{kin-server.service,kin-backup.timer,avalon-server.service}
+echo server >on; echo kin-backup.timer >>on; : >calls
 id() { case "$*" in -u) echo 0 ;; "-u kin") echo 1000 ;; *) return 1 ;; esac; }
-in_home() { shift; (set -euo pipefail; "$@"); }
-adopt_home() { :; }
-getent() { echo "kin:x:1000:1000::$HOME:/bin/bash"; }
+getent() { echo "kin:x:1000:1000::$HOST/home:/bin/bash"; }
+in_home() { shift; (export HOME="$HOST/home"; set -euo pipefail; "$@"); }
 runuser() { shift 3; "$@"; }
-# Nothing outside this throwaway home.
-rm() { local a mine=(); for a; do case "$a" in "$HOME"/* | [!/]*) mine+=("$a") ;; esac; done; command rm "${"$"}{mine[@]}"; }
-setup() { printf '#!/bin/sh
-exit %s
-' "$1" >"$SCRIPT_DIR/setup.sh"; chmod +x "$SCRIPT_DIR/setup.sh"; }
-run() { (set -euo pipefail; main "$@") >"$HOME/said" 2>&1; echo "$* status $?, $(grep -c 'now update' "$HOME/said") now update"; }
-plans() { (cd "$1" && grep -r . . | sort | tr '
-' ' '); echo; }
-setup 1; run; plans "$NEW"
-setup 0; run; plans "$NEW"
-# Until update.sh ends, agents still write in the old sandbox; after it, in the new one.
-echo 2 >"$OLD/busy/plan.md"; echo 2 >"$OLD/both/plan.md"; mkdir "$OLD/late"; echo 1 >"$OLD/late/plan.md"
-ln -sfn "$HOME/avalon-builds/new" "$HOME/avalon-current"
-echo 3 >"$NEW/both/plan.md"; echo 2 >"$NEW/quiet/plan.md"
-run; plans "$NEW"
-echo 3 >"$OLD/late/plan.md"; echo 4 >"$OLD/both/plan.md"
-mv "$NEW" "$NEW.away"; run --finish; ls "$OLD" | tr '
-' ' '; echo; mv "$NEW.away" "$NEW"
-run --finish; plans "$NEW"; [ -e "$OLD" ] || echo "old sandbox gone"`);
-    const copied = "./both/plan.md:1 ./busy/plan.md:1 ./quiet/plan.md:1 ";
-    const after = (late: number, both: number) =>
-      `./both/from-before-the-update/plan.md:${both} ./both/plan.md:3 ./busy/plan.md:2 ./late/plan.md:${late} ./quiet/plan.md:2 `;
-    expect(out, said).toEqual([
-      "status 1, 0 now update",
-      "",
-      " status 0, 1 now update",
-      copied,
-      " status 0, 0 now update",
-      after(1, 2),
-      "--finish status 1, 0 now update",
-      "both busy late quiet ",
-      "--finish status 0, 0 now update",
-      after(3, 4),
-      "old sandbox gone",
-    ]);
-  });
+rm() { local a mine=(); for a; do case "$a" in "$HOST"/* | [!/]*) mine+=("$a"); [ ! -d "$a" ] || chmod -R u+w "$a" ;; esac; done; command rm "${"$"}{mine[@]}"; }
+systemctl() {
+  local unit="${"$"}{*: -1}"; unit="${"$"}{unit%.service}"; unit="${"$"}{unit/#*-server/server}"
+  case "$*" in
+    *"show -P MainPID"*) if grep -qx "$unit" "$HOST/on"; then echo 7; else echo 0; fi ;;
+    *is-active*) grep -qx "$unit" "$HOST/on" ;;
+    *is-enabled*) [[ "$unit" = server || "$unit" = kin-backup.timer ]] ;;
+    *" cat "*) [ -e "$HOME/.config/systemd/user/${"$"}{*: -1}" ] ;;
+    *" start "* | *" stop "*)
+      echo "${"$"}{*: -2}" >>"$HOST/calls"
+      { grep -vx "$unit" "$HOST/on" || true; } >"$HOST/on.new"; case "$*" in *" start "*) echo "$unit" >>"$HOST/on.new" ;; esac
+      command mv "$HOST/on.new" "$HOST/on" ;;
+  esac
+}
+adopt_clone() { git init -q "$HOME/t3code"; mkdir -p "$HOME/t3code/ops/avalon/host" && cp "$SCRIPT" "$HOME/t3code/ops/avalon/host/"; }
+CODE=0a1b2c3d
+run_update() {
+  local build="$HOME/avalon-builds/$RELEASE"
+  find "$HOME" -maxdepth 0 >/dev/null || return 1
+  case "${"$"}{2:-}" in
+    --rehearse) mkdir -p "$build/apps/server/dist"; touch "$build/apps/server/dist/.built"; echo "$CODE" >"$build/.rehearsed"; echo "the list, $CODE" ;;
+    --agreed) [ ! -e "$HOST/broken" ] || return 1; ln -sfn "$build" "$HOME/avalon-current"; systemctl --user start avalon-server ;;
+  esac
+}
+# From a folder the account can't enter, like root's own. GNU find fails there.
+run() { mkdir shut; (cd shut; chmod 0 .; set -euo pipefail; main "$@") >said 2>&1; echo "$* status $?"; rmdir shut; cat said >&2; }
+undo() { ln -sfn "$HOST/home/kin-builds/old" home/avalon-current; }
+wrote() { mkdir -p "$1/$2"; echo "$3" >"$1/$2/plan.md"; }
+plans() { (cd "$NEW" && find . -type f -printf '%P\n' | LC_ALL=C sort | while read -r f; do printf '%s:' "$f"; cat "$f"; done | tr '\n' ' '); echo; }
+`;
+
+  onLinux(
+    "adopt-kin-host.sh stops nothing until all is ready, and switches on what it stopped",
+    () => {
+      const { out, said } = onFakeHost(`${ROAD}
+state() { echo "$(LC_ALL=C sort on | tr '\\n' ' ')old names $([ -L home/kin-current ] && echo yes || echo no)"; }
+run; run --agreed; run --agreed "$CODE"
+run --rehearse
+(exec 9>"$LOCK"; flock 9; run --rehearse)
+CODE=ffffffff; run --agreed 0a1b2c3d; tail -n2 said | head -n1; grep -c stop calls; CODE=0a1b2c3d; run --rehearse
+echo kin-backup >>on; run --agreed "$CODE"; state; tail -n1 said
+sed -i /^kin-backup$/d on
+wrote "$OLD" agent 1
+(SPACE_HEADROOM=$((1 << 60)); run --agreed "$CODE"); state
+# The first copy is there; what is written after it no longer fits.
+systemctl_real="$(declare -f systemctl)"; eval "systemctl_was\${systemctl_real#systemctl}"
+systemctl() { systemctl_was "$@" || return; case "$*" in *"stop kin-server"*) wrote "$OLD" agent 2; touch "$HOST/full" ;; esac; }
+df() { command df "$@" | if [ -e "$HOST/full" ]; then awk '{ print $1, $2, $3, 0 }'; else cat; fi; }
+run --agreed "$CODE"; state; tail -n1 said
+command rm "$HOST/full"; unset -f df
+touch broken; run --agreed "$CODE"; state; tail -n1 said
+command rm broken; run --agreed "$CODE"; state; plans; run --agreed "$CODE"`);
+      expect(out, said).toEqual([
+        "status 1",
+        "--agreed status 1",
+        "--agreed 0a1b2c3d status 1",
+        "--rehearse status 0",
+        "--rehearse status 1",
+        "--agreed 0a1b2c3d status 1",
+        "the list, ffffffff",
+        "0",
+        "--rehearse status 0",
+        "--agreed 0a1b2c3d status 1",
+        "kin-backup kin-backup.timer server old names yes",
+        "adopt-kin-host.sh: the move didn't start. No file moved, and what this stopped is on again. Put right what is said above, then run the same command again.",
+        "--agreed 0a1b2c3d status 1",
+        "kin-backup.timer server old names yes",
+        "--agreed 0a1b2c3d status 1",
+        "kin-backup.timer server old names yes",
+        "adopt-kin-host.sh: the agents' files couldn't all be copied. No file moved, and what this stopped is on again. Put right what is said above, then run the same command again.",
+        "--agreed 0a1b2c3d status 1",
+        "server old names no",
+        "adopt-kin-host.sh: the update didn't finish. The server runs again. Put right what is said above, then run the same command again.",
+        "--agreed 0a1b2c3d status 0",
+        "server old names no",
+        "agent/plan.md:2 ",
+        "--agreed 0a1b2c3d status 0",
+      ]);
+      expect(said).toContain("this script is running already");
+      expect(said).toContain("not enough disk space for the agents' files");
+    },
+  );
+
+  onLinux(
+    "adopt-kin-host.sh keeps every file sandboxed agents wrote, there, back and there again",
+    () => {
+      const { out, said } = onFakeHost(`${ROAD}
+for name in quiet busy both; do wrote "$OLD" "$name" 1; done
+mkdir -p "$OLD/both/cache" && touch "$OLD/both/cache/x" && chmod 555 "$OLD/both/cache"
+mkdir "$HOST/secret" && echo secret >"$HOST/secret/key" && ln -s "$HOST/secret" "$OLD/link" && ln -s "$HOST/secret" "$OLD/both/link"
+run --rehearse; run --agreed "$CODE"; plans
+[ -L "$NEW/both/link" ] && [ ! -e "$NEW/link" ] && echo "links stay links"
+# Each side goes on after the move is undone. A folder only the new agents wrote in stays as it is.
+wrote "$NEW" both 2new; wrote "$NEW" quiet 2new; wrote "$NEW" fresh 1new; undo
+wrote "$OLD" both 2old; wrote "$OLD" busy 2old; wrote "$OLD" late 1old
+# A link where a folder belongs is never written through.
+ln -s "$HOST/secret" "$NEW/late"; ln -s "$HOST/secret" "$NEW/.old-busy"; ln -s "$HOST/secret" "$NEW/.ready-both"
+run --agreed "$CODE"; plans; ls "$HOST/secret"; command rm "$NEW"/not-a-folder-*
+undo; wrote "$OLD" both 3old; run --agreed "$CODE"; plans
+undo; wrote "$NEW" both 4new; wrote "$OLD" both 4old
+# Cut off with the folder away and its copy not in place yet.
+eval "put_whole$(declare -f put_work | sed 1s/put_work//)"; put_work() { exit 1; }
+run --agreed "$CODE"; ls "$NEW" | tr '\\n' ' '; echo; put_work() { put_whole "$@"; }
+run --agreed "$CODE"; plans
+# Nothing should write here now. If something did, it is kept, and the new agents' files stay on top.
+wrote "$OLD" busy 5old; wrote "$OLD" later 1old
+command mv "$NEW" "$NEW.away"; run --finish; ls "$OLD" | wc -l; ls home/kin-builds; command mv "$NEW.away" "$NEW"
+run --finish; plans; ls -d "$OLD_AGENT"* home/kin-builds 2>/dev/null || echo "old sandbox and builds gone"
+run --finish
+chmod -R u+w "$HOST"`);
+      // An empty file has nothing after its colon.
+      const both = (at: string, plan: string) => `both/${at}cache/x:both/${at}plan.md:${plan}`;
+      const undone = "from-the-undone-move/";
+      expect(
+        out.map((line) => line.trim()),
+        said,
+      ).toEqual([
+        "--rehearse status 0",
+        "--agreed 0a1b2c3d status 0",
+        `${both("", "1")} busy/plan.md:1 quiet/plan.md:1`,
+        "links stay links",
+        "--agreed 0a1b2c3d status 0",
+        `both/cache/x:${both(undone, "2new")} both/plan.md:2old busy/plan.md:2old fresh/plan.md:1new late/plan.md:1old quiet/plan.md:2new`,
+        "key",
+        "--agreed 0a1b2c3d status 0",
+        `both/cache/x:${both(undone, "2new")} both/plan.md:3old busy/plan.md:2old fresh/plan.md:1new late/plan.md:1old quiet/plan.md:2new`,
+        "--agreed 0a1b2c3d status 1",
+        "busy fresh late quiet",
+        "--agreed 0a1b2c3d status 0",
+        `both/cache/x:both/${undone}cache/x:${both(undone + undone, "2new")} both/${undone}plan.md:4new both/plan.md:4old busy/plan.md:2old fresh/plan.md:1new late/plan.md:1old quiet/plan.md:2new`,
+        "--finish status 1",
+        "6",
+        "old",
+        "--finish status 0",
+        `both/cache/x:both/${undone}cache/x:${both(undone + undone, "2new")} both/${undone}plan.md:4new both/plan.md:4old busy/from-before-the-move/plan.md:5old busy/plan.md:2old fresh/plan.md:1new late/plan.md:1old later/plan.md:1old quiet/plan.md:2new`,
+        "old sandbox and builds gone",
+        "--finish status 0",
+      ]);
+    },
+  );
 
   it("update-kin-host.sh deploys a fix from its branch, and never a renamed build", () => {
     const { out, said } = onFakeHost(String.raw`
@@ -321,12 +425,21 @@ COPY=old
 OLD
 git -C origin add -A && git -C origin commit -qm last-kin
 git clone -q origin t3code && ln -s builds/old kin-current
-git -C origin checkout -qb fix && sed -i s/=old/=fixed/ origin/ops/kin/host/update.sh && git -C origin commit -qam fix
+git -C origin checkout -qb fix && echo COPY=fixed >>origin/ops/kin/host/update.sh && git -C origin commit -qam fix
 git -C origin checkout -q main && git -C origin mv ops/kin ops/avalon && git -C origin commit -qm renamed
 run() { bash "$(dirname "$SCRIPT")/update-kin-host.sh" "$@" 2>&1 | grep -E 'copy deploys|Nothing changed' | sed -E "s/[0-9a-f]{40}/<sha>/"; git -C t3code log -1 --format=%s; }
 run main "$(at main)"
 run fix "$(at main)"
 run fix "$(at fix)"
+# A rehearsal of the move brought the clone to the release; then another fix is needed.
+git -C origin checkout -q fix && git -C origin commit -q --allow-empty -m fix-2 && git -C origin checkout -q main
+git -C t3code fetch -q && git -C t3code reset -q --hard origin/main
+run fix "$(at fix)"
+# And the move leaves that fix's branch again, but not for commits that are only here.
+source "$(dirname "$SCRIPT")/adopt-kin-host.sh"; set +e
+adopt() { (set -euo pipefail; adopt_clone "$(at main)") 2>&1 | sed -E "s/[0-9a-f]{12}/<sha>/g"; git -C t3code log -1 --format=%s; }
+adopt
+git -C t3code reset -q --hard origin/fix && git -C t3code commit -q --allow-empty -m mine; adopt | tail -n2
 rm kin-current; run fix "$(at fix)"`);
     expect(out, said).toEqual([
       "update-kin-host.sh: <sha> is a build from after the rename. Move the host first (adopt-kin-host.sh). Nothing changed.",
@@ -335,8 +448,14 @@ rm kin-current; run fix "$(at fix)"`);
       "last-kin",
       "fixed copy deploys fix from refs/remotes/origin/fix",
       "fix",
+      "fixed copy deploys fix-2 from refs/remotes/origin/fix",
+      "fix-2",
+      "adopt-kin-host.sh: this host runs an urgent fix (<sha>) from its own branch. Check that <sha> has that fix too.",
+      "renamed",
+      expect.stringContaining("has commits that aren't on origin. Nothing changed."),
+      "mine",
       "update-kin-host.sh: This host has moved, or isn't one from before the rename; use ~/t3code/ops/avalon/host/update.sh. Nothing changed.",
-      "fix",
+      "mine",
     ]);
   });
 
@@ -835,6 +954,259 @@ grep -E "^sleep|^systemctl --user stop" "$HOME/calls" | grep -n "systemctl --use
     },
   );
 
+  describe("the update that moves the lists into Spaces", () => {
+    // The new build's `avalon movein`, as the host meets it: a report, a code, and a copy it takes itself.
+    const LISTS = String.raw`
+sqlite3 "$DB" "CREATE TABLE avalon_records (title TEXT); INSERT INTO avalon_records VALUES ('Old task');"
+echo before >"$HOME/.t3/userdata/settings.json"
+NEW="$(build new 149)"
+SHA="$(printf 'c%.0s' {1..40})"
+command mv "$NEW" "$BUILDS/$SHA" && NEW="$BUILDS/$SHA" && touch "$NEW/apps/server/dist/.built"
+mkdir -p "$NEW/apps/server/src/avalon/spaceEngine/movein" && touch "$NEW/apps/server/src/avalon/spaceEngine/movein/command.ts"
+echo '{ "engines": { "node": "24.13.1" } }' | tee "$NEW/package.json" >"$OLD/package.json"
+SERVER_MIGRATES=0
+MOVES=1
+mise() {
+  echo "movein server=$(systemctl --user show -P ActiveState avalon-server) $*" | sed "s|$HOME|~|g" >>"$HOME/calls"
+  case "$*" in
+    *" --apply "*)
+      if [ "$MOVES" = 0 ]; then echo "The list isn't the one somebody said yes to." >&2; return 1; fi
+      cp "$DB" "\${!#}"
+      sqlite3 "$DB" "CREATE TABLE avalon_engine_movein (org_id TEXT); INSERT INTO avalon_engine_movein VALUES ('o');
+        INSERT INTO avalon_sql_migrations VALUES (149, 'New'); INSERT INTO notes VALUES ('moved');"
+      printf '%s\n' "The company is in Spaces now." "By hand:" "  To go back to it: 1. Stop." ;;
+    *) printf '%s\n' "Nothing is lost." "By hand:" "  Stop Avalon Flow, then run this again with --apply --agreed 0a1b2c3d." "  The server is away for about 6 minutes." ;;
+  esac
+}
+export AVALON_UPDATE_HANDED_OVER=1
+mkdir -p "$REPO" && touch "$REPO/.env" "$HOME/calls"
+id() { if [ "$1" = -un ]; then echo avalon; else command id "$@"; fi; }
+git() { case "$*" in *"branch --show-current"*) echo main ;; *absolute-git-dir*) echo "$HOME" ;; *rev-parse*) echo "$SHA" ;; esac; }
+space_short() { :; }
+# The script as somebody types it: nothing is set but what it sets itself.
+run() { (unset REPO; main "$@"); echo "status $?"; }
+at() { echo "$1: $(basename "$(readlink "$CURRENT")" | cut -c1-3), $(heads), $(sqlite3 "$DB" "SELECT group_concat(body) FROM notes;"), $(cat "$HOME/.t3/userdata/settings.json")"; }
+use() { sqlite3 "$DB" "INSERT INTO notes VALUES ('$1');"; echo "$1" >"$HOME/.t3/userdata/settings.json"; }
+`.replaceAll("\\${", "${");
+
+    it("moves them in one stop, and one command goes back without writing over what was kept", () => {
+      const { out, said } = onFakeHost(`${LISTS}
+mkdir -p "$BACKUP_DIR/.settings" && echo "last year" >"$BACKUP_DIR/.settings/settings.json"
+touch "$BACKUP_DIR/before-spaces-20260101T000000Z-cutoff.sqlite.partial"
+run "$SHA" --agreed 0a1b2c3d
+at moved
+ls "$BACKUP_DIR" | wc -l | tr -d ' '
+grep -E "^movein|(stop|restart) avalon-server$" "$HOME/calls" | sed 's/spaces-[0-9TZ]*/spaces-NOW/'
+use "a day in Spaces"
+run --undo-move
+at back
+grep -E "AVALON_NODE_VERSION|AVALON_BUILD_COMMIT" "$ENV_FILE"
+use "a day back"
+run --undo-move
+at "asked twice"
+run "$SHA" --agreed 0a1b2c3d >/dev/null
+use "another day in Spaces"
+run --undo-move
+at "back again"
+for kept in "$DB".after-move-*; do echo "$(basename "$kept" | sed 's/c\\{12\\}/NEW/'): $(sqlite3 "$kept" "SELECT group_concat(body) FROM notes;")"; done
+echo "server $(systemctl --user show -P ActiveState avalon-server)"`);
+      expect(out, said).toEqual([
+        "The company is in Spaces now.",
+        "status 0",
+        "moved: ccc, 149, before the update,moved, before",
+        "2",
+        "systemctl --user stop avalon-server",
+        "movein server=inactive exec node@24.13.1 -- node ~/avalon-builds/cccccccccccccccccccccccccccccccccccccccc/apps/server/dist/bin.mjs avalon movein --apply --agreed 0a1b2c3d --backup ~/avalon-update-backups/before-spaces-NOW-cccccccccccc.sqlite",
+        "systemctl --user restart avalon-server",
+        "status 0",
+        "back: old, 148, before the update, before",
+        "AVALON_NODE_VERSION=24.13.1",
+        "AVALON_BUILD_COMMIT=old",
+        "status 0",
+        "asked twice: old, 148, before the update,a day back, a day back",
+        "status 0",
+        "back again: old, 148, before the update,a day back, a day back",
+        "statev2.sqlite.after-move-NEW: before the update,moved,a day in Spaces",
+        "statev2.sqlite.after-move-NEW-2: before the update,a day back,moved,another day in Spaces",
+        "server active",
+      ]);
+      expect(said).toContain("update.sh --undo-move");
+      expect(
+        said.match(/you are back on the version from before the move.*running and healthy/g),
+      ).toHaveLength(3);
+    });
+
+    it("goes on where a run was cut off, on the way there and on the way back", () => {
+      const { out, said } = onFakeHost(`${LISTS}
+# Cut off once the lists had moved, before the new build was chosen.
+(switch_to() { kill -9 "$BASHPID"; }; eval 'BASHPID=$(exec sh -c "echo \\$PPID")'; run "$SHA" --agreed 0a1b2c3d) >/dev/null 2>&1
+at "cut off"
+echo 0a1b2c3d >"$NEW/.rehearsed"
+run "$SHA" --rehearse
+run "$SHA" --agreed 0a1b2c3d
+at moved
+SERVER_STOPPED=1
+run "$SHA" --agreed 0a1b2c3d
+grep -c "start avalon-server" "$HOME/calls"
+# The way back: the lists are there, and it couldn't write the old build's settings for the unit.
+use "a day in Spaces"
+(write_env_file() { return 1; }; run --undo-move)
+use "kept"
+run --undo-move
+at back
+ls "$DB".after-move-* | wc -l | tr -d ' '`);
+      expect(out, said).toEqual([
+        "cut off: old, 149, before the update,moved, before",
+        "status 1",
+        "status 0",
+        "moved: ccc, 149, before the update,moved, before",
+        "status 0",
+        expect.any(String),
+        "status 1",
+        "status 0",
+        "back: old, 148, before the update,kept, before",
+        "1",
+      ]);
+      expect(said).toContain("the lists had moved already, in a run that was cut off");
+      expect(said).toContain(`Finish it with: ${SCRIPT} ${"c".repeat(40)} --agreed 0a1b2c3d`);
+      expect(said).toContain("is chosen but wasn't running; starting it");
+      expect(said).toContain("couldn't be started. avalon-server is stopped. Run this again");
+      expect(said).toContain("the lists from before the move are back already");
+    });
+
+    it("runs the previous build on the old lists and settings again when anything fails", () => {
+      for (const [fails, says] of [
+        ["MOVES=0", "nothing changed; the server runs"],
+        ["SERVER_ANSWERS=0", "rolled back to"],
+        ["write_env_file() { return 1; }", "couldn't switch to"],
+      ] as const) {
+        const { out, said } = onFakeHost(`${LISTS}
+mkdir -p "$BACKUP_DIR/.settings" && echo "last year" >"$BACKUP_DIR/.settings/settings.json"
+${fails}
+run "$SHA" --agreed 0a1b2c3d
+at now
+echo "server $(systemctl --user show -P ActiveState avalon-server)"`);
+        expect(out.slice(-3), said).toEqual([
+          "status 1",
+          "now: old, 148, before the update, before",
+          "server active",
+        ]);
+        expect(said).toContain(says);
+      }
+    });
+
+    it("rehearses beside the running server, and won't update without the move", () => {
+      for (const kin of ["", `sqlite3 "$DB" "ALTER TABLE avalon_records RENAME TO kin_records;"`]) {
+        const { out, said } = onFakeHost(`${LISTS}
+${kin}
+run "$SHA"
+run "$SHA" --agreed
+run "$SHA" --rehearse --person dev
+run "$SHA" --agreed 99999999
+at now
+grep -c "stop avalon-server" "$HOME/calls"
+grep movein "$HOME/calls"`);
+        expect(out, said).toEqual([
+          "status 1",
+          "status 1",
+          "Nothing is lost.",
+          "status 0",
+          "status 1",
+          "now: old, 148, before the update, before",
+          "0",
+          expect.stringMatching(/^movein server=active .* avalon movein --person dev$/),
+        ]);
+        expect(said).toContain("they haven't moved yet");
+        expect(said).toContain("The server is away for about 6 minutes while it runs");
+        expect(said).toContain(`update.sh ${"c".repeat(40)} --agreed 0a1b2c3d --person dev`);
+        expect(said).toContain(
+          "99999999 isn't the code the last rehearsal printed. Nothing changed.",
+        );
+      }
+    });
+
+    it("on a host with its old names only rehearses, and says what to run as root", () => {
+      const { out, said } = onFakeHost(`${LISTS}
+mkdir -p "$HOME/.config/kin" && echo "KIN_REPO=$REPO" >"$HOME/.config/kin/kin-server.env"
+command mv "$CURRENT" "$HOME/kin-current"
+run "$SHA"
+run "$SHA" --agreed 0a1b2c3d
+run "$SHA" --rehearse
+grep -c "stop avalon-server" "$HOME/calls"
+# The same once it has today's names and its old build: after going back, or a move that failed.
+mkdir -p "$HOME/kin-builds" && command mv "$OLD" "$HOME/kin-builds/old" && command rm "$HOME/kin-current"
+ln -s "$HOME/kin-builds/old" "$CURRENT"
+run "$SHA" --agreed 0a1b2c3d
+AVALON_ADOPTING=1 run "$SHA" --agreed 0a1b2c3d | tail -n1
+run --undo-move
+echo "current $(basename "$(readlink "$CURRENT")")"`);
+      expect(out, said).toEqual([
+        "status 1",
+        "status 1",
+        "Nothing is lost.",
+        "status 0",
+        "0",
+        "status 1",
+        "status 0",
+        "status 0",
+        "current old",
+      ]);
+      expect(said.match(/adopt-kin-host\.sh --rehearse/g)).toHaveLength(3);
+      expect(said).toContain(
+        "sudo /root/avalon-ops/ops/avalon/host/adopt-kin-host.sh --agreed 0a1b2c3d",
+      );
+    });
+
+    it("refuses an sqlite3 that can't read the moved database, before anything stops", () => {
+      const { out, said } = onFakeHost(`${LISTS}
+sqlite3() { if [ "$1" = --version ]; then echo "$HAVE 2022-12-28"; else command sqlite3 "$@"; fi; }
+for HAVE in 3.40.1 3.44.0; do run "$SHA" --rehearse; done
+grep -c "stop avalon-server" "$HOME/calls"`);
+      expect(out, said).toEqual(["status 1", "Nothing is lost.", "status 0", "0"]);
+      expect(said).toContain("this host's sqlite3 is 3.40.1, and this version needs 3.44 or newer");
+    });
+  });
+
+  it("doesn't wait for turns that a stopped server left as running", () => {
+    const { said } = onFakeHost(String.raw`
+sqlite3 "$DB" "CREATE TABLE avalon_wakeups (status TEXT); INSERT INTO avalon_wakeups VALUES ('running'); CREATE TABLE avalon_dream_runs (status TEXT);"
+TURN_WAIT=0
+wait_for_turns
+echo "stopped:" >&2
+systemctl() { return 3; }
+wait_for_turns`);
+    expect(said).toMatch(/stopping the server anyway[^]*stopped:\n$/);
+  });
+
+  it("finishes its own half-done update of the clone, and leaves anybody else's changes alone", () => {
+    const { out, said } = onFakeHost(String.raw`
+unset -f git
+export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=Rhea GIT_AUTHOR_EMAIL=rhea@ambermill.test
+export GIT_COMMITTER_NAME=Rhea GIT_COMMITTER_EMAIL=rhea@ambermill.test
+git init -q -b main "$HOME/origin" && cd "$HOME/origin"
+echo one >a && echo one >b && git add . && git commit -qm one && git clone -q . "$REPO"
+echo two >a && echo two >b && git commit -qam two && two="$(git rev-parse HEAD)" && git -C "$REPO" fetch -q
+now() { echo "$1: $(cat "$REPO/a" "$REPO/b" | tr '\n' ' ')$(git -C "$REPO" status --porcelain | wc -l | tr -d ' ') changed"; }
+(set -e; fast_forward "$two" >/dev/null
+ git -C "$REPO" reset -q --hard HEAD~1)
+# The disk filled halfway: one file is new, git's own record isn't, and its lock is left.
+echo two >"$REPO/a"; touch "$REPO/.git/index.lock" "$REPO/.git/avalon-update-merging"
+(set -e; fast_forward "$two"); echo "status $?"
+now finished
+git -C "$REPO" reset -q --hard HEAD~1 && echo mine >"$REPO/a"
+(set -e; fast_forward "$two"); echo "status $?"
+now "left alone"`);
+    expect(out, said).toEqual([
+      "status 0",
+      "finished: two two 0 changed",
+      "status 1",
+      "left alone: mine one 1 changed",
+    ]);
+    expect(said).toMatch(
+      /has changes that aren't from a release.*git -C .* stash\. Then run this again/,
+    );
+  });
+
   it("goes back to the previous build when the new one's migrations don't run", () => {
     const { out, said } = onFakeHost(`
 NEW="$(build new 149)"
@@ -962,10 +1334,10 @@ space_short $((1024 * 1024))`);
         "current old",
         "stops 0",
         "room once the headroom fits",
-        "/home has 100 free, and the update needs 1.1M there (the database backup, room to migrate and roll back the database, the new build, and 0 to spare)",
+        "/home has 100 free, and the update needs 1.1M there (the database backup, room to migrate and roll back the database, the new build, the scripts, and 0 to spare)",
       ]);
       expect(said).toMatch(
-        /^update\.sh: not enough disk space: \/home has 5\.0G free, and the update needs 5\.1G there \(the database backup, room to migrate and roll back the database, and 5\.0G to spare\)\. Nothing changed; the server still runs \S+\/old\.$/m,
+        /^update\.sh: not enough disk space: \/home has 5\.0G free, and the update needs 5\.1G there \(the database backup, room to migrate and roll back the database, the scripts, and 5\.0G to spare\)\. Nothing changed; the server still runs \S+\/old\.$/m,
       );
     },
   );
@@ -1015,6 +1387,7 @@ git() {
     *"merge-base --is-ancestor $SHA refs/remotes/origin/main"*) return 0 ;;
     *"merge-base --is-ancestor"*) return 1 ;;
     *"rev-parse --verify --quiet $SHA^{commit}"*) echo "$SHA" ;;
+    *absolute-git-dir*) echo "$HOME" ;;
     *rev-parse*) echo "$TIP" ;;
     *"worktree add"*)
       build "$SHA" 149 >/dev/null && rm "$NEW/apps/server/dist/bin.mjs" && touch "$NEW/.env.example"
@@ -1211,7 +1584,7 @@ git() {
     *"branch --show-current"*) echo main ;;
     *"merge-base --is-ancestor"*) return 0 ;;
     *"rev-parse --verify --quiet $SHA^{commit}"*) echo "$SHA" ;;
-    *rev-parse*) echo "$SHA" ;;
+    *absolute-git-dir*) echo "$HOME" ;; *rev-parse*) echo "$SHA" ;;
     *"worktree add"*)
       build "$SHA" 149 >/dev/null && rm "$NEW/apps/server/dist/bin.mjs" && touch "$NEW/.env.example"
       echo '{ "engines": { "node": "24.13.1" } }' >"$NEW/package.json"

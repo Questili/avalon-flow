@@ -48,7 +48,6 @@ export function AvalonAgentsPage(props: AvalonSettingsTarget) {
   const agents = all === null ? null : avalonAgentGroups(all).active;
   return (
     <AvalonSettingsPage
-      purpose={AVALON_AGENTS_PAGE.purpose}
       action={
         canAdd ? (
           <Button

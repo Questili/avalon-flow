@@ -48,7 +48,7 @@ expect_row "$(op ledger_share held)" "the access change isn't waiting on a card"
 kv as owner web open chat:chief >/dev/null
 kv as owner web wait "ledger_share" >/dev/null || fail "Rhea has no card for the access change"
 # The clean turn's note answered first, so the card says what it read: Ledgerline's own answer.
-kv as owner web click --name Confirm --within "Do this in $LABEL? Drafted after reading text from $LABEL" >/dev/null
+kv as owner web click --name Confirm --within "Do this in $LABEL? Drafted after reading text in $LABEL" >/dev/null
 for _ in $(seq 1 20); do contains "$(calls)" "\"amount\":$((N + 0))" && break; sleep 0.5; done
 expect_in "$(calls)" "\"amount\":$((N + 0))" "Rhea's Confirm didn't run the access change"
 

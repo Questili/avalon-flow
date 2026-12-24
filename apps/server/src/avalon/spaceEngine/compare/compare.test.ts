@@ -1,0 +1,639 @@
+// Loaded first: the chat and trigger modules import each other.
+import "../../chat/AvalonChatService.ts";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, describe, it } from "@effect/vitest";
+import {
+  AvalonOrgId,
+  AvalonPersonId,
+  type AvalonWorkPrincipal,
+  STORED_ID,
+} from "@t3tools/contracts";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
+
+import { ServerConfig } from "../../../config.ts";
+import * as AvalonChatRepository from "../../chat/AvalonChatRepository.ts";
+import { AvalonIdentity, AvalonIdentityConfig } from "../../chat/AvalonIdentity.ts";
+import { oldScopesNamed } from "../movein/old/oldScopes.testkit.ts";
+import { receiptsList, setAgainst } from "../movein/old/receipts.testkit.ts";
+import { withFixtureClock } from "../../fixtureClock.testkit.ts";
+import * as AvalonEventQueue from "../../lead/AvalonEventQueue.ts";
+import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
+import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
+import * as AvalonShell from "../movein/old/AvalonShell.ts";
+import { readProfile } from "../../work/companyProfile.ts";
+import * as Crm from "../movein/old/crm.ts";
+import * as AvalonImport from "../movein/old/AvalonImport.testkit.ts";
+import * as AvalonRecords from "../movein/old/AvalonRecords.ts";
+import { AVALON_OWNER_LEVEL } from "../movein/old/teamView.ts";
+import { logTouch } from "../movein/old/touches.ts";
+import { compileSources } from "../company.ts";
+import { bringOver } from "./bringOver.ts";
+import { compareCompany, type Difference } from "./compare.ts";
+import { membersOf, openedBy, rolesFor } from "./members.ts";
+
+// Invented company (Ambermill), people, clients and amounts only.
+const orgId = AvalonOrgId.make(STORED_ID.defaultOrg);
+const ownerId = AvalonPersonId.make(STORED_ID.defaultOwner);
+const at = "2026-04-01T00:00:00.000Z";
+const NOW = Date.parse("2026-12-22T06:00:00.000Z");
+const person = (id: string): AvalonWorkPrincipal => ({
+  _tag: "person",
+  personId: AvalonPersonId.make(id),
+});
+
+const layer = AvalonImport.layer.pipe(
+  Layer.provideMerge(Layer.mergeAll(AvalonRecords.layer, AvalonShell.layer)),
+  // The host's own identity makes the company and its owner, under fixed ids.
+  Layer.provideMerge(
+    AvalonIdentity.layer.pipe(
+      Layer.provide(
+        Layer.succeed(AvalonIdentityConfig, {
+          orgName: "Ambermill",
+          ownerHandle: "rhea",
+          ownerDisplayName: "Rhea",
+        }),
+      ),
+      Layer.provideMerge(AvalonChatRepository.layer),
+    ),
+  ),
+  Layer.provideMerge(AvalonEventQueue.layer),
+  Layer.provideMerge(AvalonPersistence.layer),
+  Layer.provideMerge(makeMigratedSqliteLayer()),
+  Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ AVALON_ENABLED: true }))),
+  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-space-compare-" })),
+  Layer.provideMerge(NodeServices.layer),
+  withFixtureClock(NOW),
+);
+
+const header = {
+  format: "avalon-import",
+  version: 1,
+  batch: "ambermill",
+  lists: [
+    { list: "invoices", template: "invoices" },
+    { list: "expenses", template: "expenses" },
+    {
+      list: "quotes",
+      name: "Quotes",
+      noun: "Quote",
+      amount: true,
+      sensitive: true,
+      states: ["open", "waiting", "done", "dropped"],
+    },
+    {
+      list: "credit_notes",
+      name: "Credit notes",
+      noun: "Credit note",
+      amount: true,
+      sensitive: true,
+      states: ["open", "waiting", "dropped"],
+    },
+    {
+      list: "subscriptions",
+      name: "Subscriptions",
+      noun: "Subscription",
+      amount: true,
+      sensitive: true,
+      states: ["open", "done", "dropped"],
+      fields: [
+        { label: "Billing cycle", type: "text" },
+        { label: "Vendor", type: "text" },
+      ],
+    },
+    { list: "vehicles", name: "Vehicles", noun: "Vehicle" },
+  ],
+};
+const entry = (list: string, source: string, title: string, rest: object) => ({
+  entry: { source, list, title, createdAt: "2026-11-02", ...rest },
+});
+const rows = [
+  {
+    client: {
+      source: "kaveri",
+      name: "Kaveri Foods",
+      terms: "Net 15",
+      gstin: "29ABCDE1234F1Z5",
+      tags: ["food"],
+      address: "4 Mill Road, Pune",
+      placeOfSupply: "Maharashtra",
+      accountsForTax: true,
+      notes: "Pays late in December",
+      cameFrom: "Referral",
+      nickname: "Kaveri",
+      createdAt: "2026-04-02",
+    },
+  },
+  { client: { source: "orbit", name: "Orbit Dental", createdAt: "2026-04-03" } },
+  { client: { source: "tide", name: "Tidewell", kind: "prospect", createdAt: "2026-10-03" } },
+  { client: { source: "croma", name: "Croma Stores", kind: "vendor", createdAt: "2026-04-03" } },
+  { client: { source: "quiet", name: "Quiet Harbour", sensitive: true, createdAt: "2026-04-05" } },
+  { client: { source: "gone", name: "Old Mill", state: "dropped", createdAt: "2026-04-05" } },
+  {
+    contact: {
+      source: "k1",
+      client: "kaveri",
+      name: "Asha Rao",
+      role: "Accounts",
+      emails: ["asha@kaveri.example", "bills@kaveri.example"],
+      phones: ["+91 98000 00000"],
+    },
+  },
+  { contact: { source: "q1", client: "quiet", name: "Noor Ali", emails: ["noor@quiet.example"] } },
+  {
+    project: {
+      source: "site",
+      name: "Kaveri website",
+      client: "kaveri",
+      target: "2027-02-01",
+      createdAt: "2026-05-01",
+    },
+  },
+  {
+    project: {
+      source: "care",
+      name: "Orbit care plan",
+      client: "orbit",
+      target: "2026-12-10",
+      createdAt: "2026-05-01",
+    },
+  },
+  { project: { source: "hush", name: "Quiet rebrand", client: "quiet", createdAt: "2026-05-02" } },
+  { project: { source: "app", name: "Orbit app", client: "orbit", createdAt: "2026-05-02" } },
+  { project: { source: "calm", name: "Office move", createdAt: "2026-05-02" } },
+  { client: { source: "dove", name: "Dove Books", createdAt: "2026-05-05" } },
+  { project: { source: "dove1", name: "Dove shop", client: "dove", createdAt: "2026-05-05" } },
+  { project: { source: "slow", name: "Hiring page", createdAt: "2026-05-06" } },
+  {
+    project: {
+      source: "past",
+      name: "Kaveri menu",
+      client: "kaveri",
+      state: "done",
+      createdAt: "2026-05-02",
+      closedAt: "2026-08-02",
+    },
+  },
+  entry("work", "w1", "Design the menu page", {
+    project: "site",
+    due: "2026-12-20",
+    urgent: true,
+    notes: "Two pages, one PDF",
+    steps: [
+      { title: "Sketch", done: true },
+      { title: "Review", done: false },
+    ],
+  }),
+  entry("work", "w2", "Set up hosting", { project: "site", due: "2027-01-05" }),
+  entry("work", "w3", "Call the clinic", { client: "orbit", due: "2026-12-22T04:00:00Z" }),
+  entry("work", "w4", "Write the plan", { project: "care", state: "done", closedAt: "2026-12-01" }),
+  entry("work", "w5", "Name ideas", { project: "hush", due: "2026-12-12" }),
+  entry("work", "w6", "Office plants", { state: "dropped", closedAt: "2026-12-02" }),
+  entry("work", "w7", "Hear from the printer", { project: "slow" }),
+  entry("work", "w8", "Pay the rent", { due: "2027-01-01" }),
+  entry("work", "w9", "Team lunch", {}),
+  entry("work", "w10", "Maybe call Asha", { client: "kaveri", confirmed: false }),
+  entry("work", "w11", "Send us the logo", { client: "kaveri", due: "2026-12-18" }),
+  entry("vehicles", "v1", "Delivery van", {}),
+  entry("credit_notes", "cn1", "Fewer pages", {
+    state: "waiting",
+    client: "kaveri",
+    date: "2026-12-10",
+    amount: "5000",
+    fields: { invoice: "i9" },
+  }),
+  entry("credit_notes", "cn2", "Not sent yet", {
+    state: "open",
+    client: "kaveri",
+    amount: "700",
+    fields: { invoice: "i9" },
+  }),
+  entry("credit_notes", "cn3", "Taken back", {
+    state: "dropped",
+    client: "kaveri",
+    date: "2026-12-11",
+    amount: "900",
+    fields: { invoice: "i9" },
+  }),
+  entry("invoices", "i9", "Print run", {
+    state: "waiting",
+    client: "kaveri",
+    project: "site",
+    date: "2026-12-03",
+    due: "2027-01-03",
+    amount: "30000",
+    number: "INV/26-27/008",
+    payments: [{ source: "p9", amount: "5000", paidOn: "2026-12-10", creditNote: "cn1" }],
+  }),
+  entry("invoices", "i10", "Signs", {
+    state: "waiting",
+    client: "kaveri",
+    date: "2026-12-04",
+    due: "2027-01-04",
+    amount: "15000",
+    number: "INV/26-27/009",
+  }),
+  entry("invoices", "i11", "Marked paid by hand", {
+    state: "waiting",
+    client: "orbit",
+    date: "2026-11-04",
+    due: "2026-11-20",
+    amount: "7000",
+    number: "INV/26-27/010",
+  }),
+  entry("receipts", "r1", "Advance for signs", {
+    state: "waiting",
+    client: "kaveri",
+    date: "2026-12-02",
+    amount: "15000",
+    payments: [{ source: "p10", amount: "15000", paidOn: "2026-12-02" }],
+  }),
+  entry("receipts", "r2", "Advance, not used yet", {
+    state: "waiting",
+    client: "orbit",
+    date: "2026-11-25",
+    amount: "9000",
+    payments: [{ source: "p11", amount: "9000", paidOn: "2026-11-25" }],
+  }),
+  entry("subscriptions", "s1", "Design tool", {
+    due: "2027-01-05",
+    amount: "4500",
+    fields: { billingCycle: "monthly", vendor: "Figma" },
+  }),
+  entry("expenses", "e8", "Bought twice", {
+    state: "dropped",
+    date: "2026-12-04",
+    amount: "300",
+    category: "office",
+  }),
+  entry("invoices", "i1", "Packaging design", {
+    state: "waiting",
+    client: "kaveri",
+    project: "site",
+    date: "2026-12-01",
+    due: "2026-12-16",
+    amount: "118000",
+    number: "INV/26-27/001",
+    payments: [
+      { source: "p1", amount: "40000", paidOn: "2026-12-08" },
+      { source: "p2", amount: "10000", paidOn: "2026-12-08", withheld: true },
+    ],
+  }),
+  entry("invoices", "i2", "Care plan", {
+    state: "waiting",
+    client: "orbit",
+    project: "care",
+    date: "2026-11-10",
+    amount: "50000",
+    number: "INV/26-27/002",
+    payments: [{ source: "p3", amount: "50000", paidOn: "2026-11-20" }],
+  }),
+  entry("invoices", "i3", "Clinic app", {
+    state: "waiting",
+    client: "orbit",
+    date: "2026-12-15",
+    due: "2027-01-14",
+    amount: "2000",
+    currency: "USD",
+    number: "INV/26-27/003",
+    payments: [
+      {
+        source: "p4",
+        amount: "500",
+        currency: "USD",
+        paidOn: "2026-12-18",
+        received: { amount: "41500", currency: "INR" },
+        rate: "83",
+      },
+    ],
+  }),
+  entry("invoices", "i4", "Next phase", { state: "open", client: "kaveri", amount: "75000" }),
+  entry("invoices", "i5", "Rebrand", {
+    state: "waiting",
+    client: "quiet",
+    project: "hush",
+    date: "2026-12-05",
+    due: "2026-12-12",
+    amount: "90000",
+    number: "INV/26-27/004",
+  }),
+  entry("invoices", "i6", "Cancelled work", {
+    state: "dropped",
+    client: "kaveri",
+    date: "2026-10-05",
+    amount: "8000",
+    number: "INV/26-27/005",
+  }),
+  entry("invoices", "i7", "No due day", {
+    state: "waiting",
+    client: "kaveri",
+    date: "2026-12-02",
+    amount: "6000",
+    number: "INV/26-27/006",
+  }),
+  entry("invoices", "i8", "App, first part", {
+    state: "waiting",
+    client: "orbit",
+    project: "app",
+    date: "2026-12-01",
+    due: "2026-12-10",
+    amount: "20000",
+    number: "INV/26-27/007",
+  }),
+  entry("quotes", "q1", "Kaveri site, fixed price", {
+    state: "done",
+    client: "kaveri",
+    project: "site",
+    date: "2026-10-01",
+    amount: "118000",
+  }),
+  entry("quotes", "q2", "Orbit dashboard", {
+    state: "waiting",
+    client: "orbit",
+    date: "2026-12-10",
+    due: "2027-01-09",
+    amount: "354000",
+  }),
+  entry("quotes", "q3", "Old idea", {
+    state: "dropped",
+    client: "orbit",
+    date: "2026-11-10",
+    amount: "1000",
+  }),
+  entry("expenses", "e1", "Design tool", {
+    state: "done",
+    date: "2026-12-04",
+    amount: "4500",
+    category: "software",
+    fields: {
+      vendor: "Figma",
+      paidWith: "upi",
+      paidBy: "owner",
+      tax: { amount: "686", currency: "INR" },
+    },
+  }),
+  entry("expenses", "e2", "Laptop", {
+    state: "open",
+    client: "croma",
+    due: "2026-12-26",
+    amount: "94000",
+    category: "hardware",
+  }),
+  entry("expenses", "e3", "Printer paper", {
+    state: "open",
+    due: "2026-12-19",
+    amount: "2350",
+    category: "office",
+  }),
+  entry("expenses", "e4", "Unused seat", {
+    state: "done",
+    date: "2026-12-06",
+    amount: "-900",
+    category: "software",
+  }),
+  entry("expenses", "e5", "Hosting", {
+    state: "done",
+    project: "site",
+    date: "2026-11-06",
+    amount: "30",
+    currency: "USD",
+    category: "software",
+  }),
+  entry("expenses", "e6", "Flight to Pune", {
+    state: "done",
+    date: "2026-12-09",
+    amount: "8200",
+    category: "travel",
+  }),
+  entry("expenses", "e7", "Rent, a guess", {
+    state: "open",
+    amount: "65000",
+    category: "rent",
+    suggested: true,
+  }),
+  {
+    deal: {
+      source: "d1",
+      client: "tide",
+      title: "Tidewell site",
+      stage: "proposal",
+      value: { amount: "450000", currency: "INR" },
+      expected: "2027-01-15",
+      cameFrom: "Referral",
+    },
+  },
+  { deal: { source: "d2", client: "kaveri", title: "Kaveri app", stage: "new" } },
+  {
+    deal: {
+      source: "d3",
+      client: "quiet",
+      title: "Quiet launch",
+      stage: "in-talks",
+      value: { amount: "90000", currency: "INR" },
+    },
+  },
+  {
+    deal: {
+      source: "d5",
+      client: "kaveri",
+      title: "Kaveri menu cards",
+      stage: "new",
+      value: { amount: "12000", currency: "INR" },
+    },
+  },
+  {
+    deal: {
+      source: "d4",
+      client: "orbit",
+      title: "Orbit refresh",
+      stage: "deciding",
+      value: { amount: "3000", currency: "USD" },
+    },
+  },
+];
+
+/** Rhea owns it; Zoya sells; Dev leads the site and sees money; Arjun keeps the books; Tara only works. */
+const seed = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO avalon_trigger_settings (org_id, time_zone, morning_brief, evening_summary,
+      dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
+    VALUES (${orgId}, 'Asia/Kolkata', '08:00', '18:00', '02:00', 0, 1, '09:00', '[]')`;
+  yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+    VALUES ('zoya', ${orgId}, 'zoya', 'Zoya', ${at}, 'member'),
+      ('dev', ${orgId}, 'dev', 'Dev', ${at}, 'member'),
+      ('arjun', ${orgId}, 'arjun', 'Arjun', ${at}, 'member'),
+      ('tara', ${orgId}, 'tara', 'Tara', ${at}, 'member')`;
+  yield* oldScopesNamed(orgId);
+  yield* sql`UPDATE avalon_people SET sees_clients = (person_id = 'zoya'),
+      sees_money = (person_id IN ('dev', 'arjun')) WHERE access = 'member'`;
+  yield* sql`INSERT INTO avalon_handovers (org_id, person_id, thing, scope, given_by, given_at)
+    VALUES (${orgId}, 'arjun', 'books', '', ${ownerId}, ${NOW})`;
+  const { rev: _rev, updatedAt: _at, ...profile } = yield* readProfile(orgId);
+  yield* sql`INSERT INTO avalon_company_profile (org_id, profile_json, rev, updated_at,
+      updated_by_kind, updated_by_id)
+    VALUES (${orgId}, ${JSON.stringify({ ...profile, country: "IN", homeCurrency: "INR", financialYearStartMonth: 4 })},
+      1, ${NOW}, 'person', ${ownerId})`;
+  yield* receiptsList(orgId);
+  const applied = yield* (yield* AvalonImport.AvalonImport).apply(
+    orgId,
+    ownerId,
+    Stream.fromIterable([header, ...rows].map((one) => JSON.stringify(one))),
+  );
+  assert.deepStrictEqual(applied.problems, []);
+  const records = yield* AvalonRecords.AvalonRecords;
+  const writer = { actor: { _tag: "person", personId: ownerId }, via: "owner" } as const;
+  const keyOf = Effect.fn(function* (title: string) {
+    const [row] = yield* sql<{ key: string }>`SELECT key FROM avalon_records
+      WHERE org_id = ${orgId} AND title = ${title}`;
+    if (row === undefined) throw new Error(`Not seeded: ${title}. ${JSON.stringify(applied)}`);
+    return row.key;
+  });
+  const change = (title: string, patch: AvalonRecords.Patch, deal?: true) =>
+    Effect.flatMap(keyOf(title), (key) =>
+      records.update(orgId, deal === true ? { ...writer, deal } : writer, key, patch),
+    );
+  yield* change("Kaveri website", {
+    owner: person("dev"),
+    notes: "Ship before the fair",
+    fields: {
+      members: ["person:zoya"],
+      repos: ["ambermill/kaveri"],
+      billing: "hourly",
+      billableHours: "12.5",
+      hourlyRate: { minor: 250_000, currency: "INR" },
+      hourlyCap: { minor: 4_000_000, currency: "INR" },
+      startsOn: "2026-05-01",
+      renewsOn: "2027-05-01",
+      noticeDays: "30",
+    },
+  });
+  yield* change("Asha Rao", { fields: { billing: "true" } });
+  yield* change("Design the menu page", { owner: person("tara") });
+  yield* change("Set up hosting", { owner: person("dev"), fields: { alsoOn: ["person:arjun"] } });
+  yield* change("Call the clinic", { owner: person("zoya") });
+  yield* change("Name ideas", { owner: person("dev") });
+  yield* change("Office plants", { state: "open" });
+  yield* change("Office plants", { sensitive: true });
+  yield* change("Flight to Pune", { fields: { fundedBy: "person:tara", reimbursement: "owed" } });
+  yield* change("Hear from the printer", { state: "waiting", waitingOn: person("dev") });
+  yield* sql`UPDATE avalon_record_changes SET at = ${NOW - 9 * 86_400_000}
+    WHERE org_id = ${orgId} AND record_id = (SELECT record_id FROM avalon_records
+      WHERE org_id = ${orgId} AND title = 'Hear from the printer')`;
+  yield* change("Pay the rent", { repeat: { every: "month" } });
+  yield* change("Team lunch", { team: true });
+  yield* change("Send us the logo", { side: "theirs" });
+  yield* change("Marked paid by hand", { state: "done" });
+  const signs = yield* keyOf("Signs");
+  const slip = yield* records.pay(orgId, writer, signs, {
+    amount: { minor: 20_000, currency: "INR" },
+    paidOn: "2026-12-11",
+    originKey: "seed:slip",
+  });
+  yield* records.voidPayment(orgId, writer, signs, slip.paymentId);
+  yield* setAgainst(orgId, writer, yield* keyOf("Advance for signs"), signs, false);
+  yield* logTouch(orgId, {
+    partyId: (yield* sql<{ id: string }>`SELECT record_id AS id FROM avalon_records
+      WHERE org_id = ${orgId} AND title = 'Dove Books'`)[0]!.id,
+    kind: "call",
+    at: NOW - 20 * 86_400_000,
+    note: "Said they are busy",
+    personId: null,
+    by: { kind: "person", id: "zoya" },
+    originKey: "seed:touch",
+    now: NOW,
+  });
+  yield* change("Kaveri app", { owner: person("zoya") }, true);
+  yield* change(
+    "Kaveri menu cards",
+    { state: "dropped", fields: { lostReason: "Too dear" } },
+    true,
+  );
+  yield* change("Orbit refresh", { state: "done" }, true);
+  yield* records.create(orgId, writer, {
+    list: "milestones",
+    originKey: "seed:milestone",
+    title: "Menu live",
+    owner: person("dev"),
+    projectId: (yield* sql<{ id: string }>`SELECT record_id AS id FROM avalon_records
+      WHERE org_id = ${orgId} AND title = 'Kaveri website'`)[0]!.id,
+    dueAt: Date.parse("2026-12-24T18:29:59.999Z"),
+    dueAllDay: true,
+  });
+  yield* change("Design the menu page", { fields: { milestone: yield* keyOf("Menu live") } });
+  yield* oldScopesNamed(orgId);
+});
+
+const lineOf = (one: Difference) =>
+  `${one.reader} | ${one.check} | ${one.of} | ${one.what} | today ${one.today} | engine ${one.engine}`;
+
+describe("Space comparison", () => {
+  it.effect("reads one company from both sides and catches a wrong amount and a wrong sight", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const projects = yield* Crm.projects(orgId, NOW, {}, AVALON_OWNER_LEVEL);
+      assert.deepStrictEqual(
+        Object.fromEntries(projects.rows.map((one) => [one.name, one.health])),
+        {
+          "Kaveri website": "at_risk",
+          "Orbit care plan": "late",
+          "Quiet rebrand": "at_risk",
+          "Orbit app": "at_risk",
+          "Dove shop": "at_risk",
+          "Hiring page": "at_risk",
+          "Office move": "on_track",
+        },
+      );
+      const members = yield* membersOf(orgId);
+      const opened = yield* openedBy(orgId, members);
+      const brought = yield* bringOver(orgId, opened);
+      const { c, problems } = compileSources(brought.sources);
+      assert.deepStrictEqual(problems, []);
+      const key = (title: string) => {
+        const one = brought.records.find(({ cells }) => (cells.what ?? cells.name) === title);
+        if (one?.from.key == null) throw new Error(`Not brought over: ${title}`);
+        return one.from.key;
+      };
+      const { leftOut } = brought;
+      const roles = members.flatMap((one) => rolesFor(c, one));
+      const asked = { orgId, now: NOW, c, leftOut, roles, opened };
+      const honest = yield* compareCompany({ ...asked, brought });
+      assert.deepStrictEqual(honest.differences.map(lineOf), []);
+      assert.deepStrictEqual(honest.lines.length, 60);
+      assert.deepStrictEqual(brought.leftOut.map((one) => `${one.count} ${one.what}`).toSorted(), [
+        "1 Draft invoices with no due day, for a client with terms",
+        "1 Invoices marked paid without all their payments",
+        "1 Suggestions nobody has kept or dropped",
+        "51 Things that said which chat they came from",
+      ]);
+
+      // One amount is off by a rupee. One hidden client opens as another closes: the count agrees.
+      const planted = yield* compareCompany({
+        ...asked,
+        brought: {
+          ...brought,
+          records: brought.records.map((one) => {
+            const cells =
+              one.cells.what === "Packaging design"
+                ? { typed_total: 11_800_100 }
+                : one.cells.name === "Quiet Harbour"
+                  ? { private: "no" }
+                  : one.cells.name === "Croma Stores"
+                    ? { private: "yes" }
+                    : {};
+            return { ...one, cells: { ...one.cells, ...cells } };
+          }),
+        },
+      });
+      const caught = planted.differences.map(lineOf);
+      for (const line of [
+        `${ownerId} (owner) | invoices: what each one says | ${key("Packaging design")} | amount | today INR 11800000 | engine INR 11800100`,
+        `zoya | clients: who can open them | ${key("Quiet Harbour")} | can open (clients) | today no | engine yes`,
+        `zoya | clients: who can open them | ${key("Croma Stores")} | can open (clients) | today yes | engine no`,
+      ])
+        assert.include(caught, line);
+    }).pipe(Effect.provide(layer)),
+  );
+});

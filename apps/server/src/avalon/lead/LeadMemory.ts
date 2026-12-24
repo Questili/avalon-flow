@@ -1,5 +1,5 @@
 import * as AvalonBlocks from "../blocks/AvalonBlocks.ts";
-import { capText, cutText } from "../text.ts";
+import { capText, cutText, quoteLine } from "../text.ts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import type { AvalonOrgId, AvalonAgentId, MemoryTrust } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -11,15 +11,17 @@ import {
   AvalonChatId,
   AvalonEvent,
   AvalonEventId,
+  formatAvalonWhen,
   AvalonMemoryItemId,
-  AvalonMessageId,
   AvalonPersonId,
+  AvalonTimeZone,
   MemoryItemEvery,
   MemoryItemFrontMatter,
   MemoryItemHead,
   TrimmedNonEmptyString,
   STORED_ID,
 } from "@t3tools/contracts";
+import { textLocale } from "../work/companyProfile.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -29,11 +31,10 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
+import { tell } from "../bell/bell.ts";
 import { stringify } from "yaml";
 import { isSqlError } from "effect/sql/SqlError";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
-import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
-import * as AvalonChatRepository from "../chat/AvalonChatRepository.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
@@ -88,8 +89,7 @@ import { cancelDeferralRun } from "../triggers/AvalonTriggerService.ts";
 import { withRuns } from "../triggers/deferralRuns.ts";
 import { scheduledTaskTriggerId } from "../widgets/scheduledTaskCard.ts";
 import * as AvalonSchedules from "../triggers/avalonSchedules.ts";
-import { feedOf, isFeedSchedule } from "../numbers/numberRows.ts";
-import { slug } from "../work/docBody.ts";
+import { slug } from "../docs/docBody.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import { TurnEvent } from "./eventIds.ts";
 import {
@@ -100,9 +100,11 @@ import {
   markLabelledRead,
   markOutside,
   outsideStamp,
+  plainWords,
   outsideToolAllowed,
   recordSetup,
   renderLabelledForAgent,
+  saysOnly,
   replacementStamp,
   setUpHere,
   snapshotSource,
@@ -112,13 +114,15 @@ import {
 } from "./OutsideContent.ts";
 import { memoryPrivateTo, privateTo } from "../connections/privateTurn.ts";
 import { validZone } from "../triggers/quietHold.ts";
-import { stillAway } from "../triggers/quietHours.ts";
+import { awayAt } from "../triggers/quietHours.ts";
 import { onHostClock } from "../pulse/checkInSeeds.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { pauseTriggers } from "../triggers/AvalonTriggerStore.ts";
 import { keySentSql, typedSql } from "../chat/keySent.ts";
 import { ownTypedSql, ownTypedTurn } from "./awaySet.ts";
-import { holdUntilResumed } from "../scheduled/controls.ts";
+import { closeWaiting, holdAsked, ON_THEIR_CARD, waitingSchedule } from "../widgets/askedCard.ts";
+import { everyText } from "../dayText.ts";
+import { holdUntilResumed, startHeld } from "../scheduled/controls.ts";
 import { dropPersonalReminderSetup, recordPersonalSetup } from "../scheduled/personal.ts";
 import { PRIVATE_SCHEDULE_TITLE, personAccess } from "../scheduled/rows.ts";
 import { knownArguments } from "../mcp/knownArguments.ts";
@@ -150,9 +154,7 @@ export const personTrust = (
       : ("member" as const);
 
 export const SearchInput = Schema.Struct({
-  text: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))).annotate({
-    description: "Words to find in an item's title or body, any case.",
-  }),
+  text: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
   kind: Schema.optional(MemoryItemFrontMatter.fields.kind),
   status: Schema.optional(MemoryItemFrontMatter.fields.status),
   dueBefore: Schema.optional(date),
@@ -189,7 +191,7 @@ const WriteItem = Schema.Struct({
   links: Schema.optional(writableFields.links),
   sender_mail_voice: writableFields.sender_mail_voice.annotate({
     description:
-      "true only when the person telling you describes their own mail style (greeting, sign-off, tone); drafts in their name follow it. Not for anyone else's, such as a client's.",
+      "true only when they describe their own mail style (greeting, sign-off, tone); drafts in their name follow it.",
   }),
   id: Schema.optional(itemId),
   chat: Schema.optional(AvalonChatId),
@@ -217,19 +219,17 @@ export const WriteInput = Schema.Struct({
   quote: Schema.optional(text),
   supersedes: Schema.optional(AvalonMemoryItemId),
 });
-const ALONE =
-  'In a chat with other people it fires there; true sends it to the asker\'s own chat with you ("remind me").';
+const ALONE = '"remind me" in a shared chat: true, for them alone. Not "remind us".';
 export const DeferInput = Schema.Struct({
   itemId: Schema.optional(itemId),
   what: TrimmedNonEmptyString.check(Schema.isMaxLength(8000)),
   due: deferDue,
   onDue: Schema.Literals(["remind", "start", "ask", "chase"]).annotate({
     description:
-      "What happens when it comes due. remind: posts a person's reminder without an agent run. start: Avalon Flow asks on a card whether to start it, move it or cancel it; nothing starts on its own. Work meant to begin then is start, never remind.",
+      "remind: posts a person's reminder without an agent run. start: asks on a card whether to start it, move it or cancel it; nothing starts on its own. Work meant to begin then is start, never remind.",
   }),
   ask: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))).annotate({
-    description:
-      "With onDue ask or chase: the person you will ask or chase when it comes due, by name; omit it when that is whoever asked you.",
+    description: "With ask or chase: who, by name; omit for whoever asked you.",
   }),
   chatId: AvalonChatId,
   alone: Schema.optional(Schema.Boolean).annotate({ description: ALONE }),
@@ -242,17 +242,17 @@ export const ScheduleInput = Schema.Struct({
   title: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(120))),
   at: MemoryItemEvery.fields.at,
   days: MemoryItemEvery.fields.days,
+  zone: Schema.optional(AvalonTimeZone),
   chatId: AvalonChatId,
   alone: Schema.optional(Schema.Boolean).annotate({ description: ALONE }),
   sourceEventId: TurnEvent,
   replaces: Schema.optional(AvalonMemoryItemId),
   around: Schema.optional(Schema.Boolean).annotate({
-    description:
-      'Loose: fires once somewhere from 5 minutes before to 20 after at, a different minute each day. For "around", "-ish" or a check-in; a plain time stays exact. A replacement keeps what it replaces unless set.',
+    description: 'For "around", "-ish" or a check-in: fires 5 minutes before to 20 after at.',
   }),
   checkIn: Schema.optional(Schema.Boolean).annotate({
     description:
-      "A check-in: each run wakes you with what needs attention and what is new on connected sources, and is skipped when nothing is. A replacement keeps what it replaces unless set.",
+      "Each run wakes you with what needs attention and is new, and is skipped when nothing is.",
   }),
 });
 export const CancelInput = Schema.Struct({
@@ -273,9 +273,8 @@ export const ItemResult = Schema.Struct({
   itemId: AvalonMemoryItemId,
   note: Schema.optional(Schema.String),
 });
-/** What `avalon_schedule` adds when its idea came from outside text: paused until its person's Resume. */
-const SCHEDULE_WAITS =
-  "Saved paused: its wording came from outside text, not the person's own words, so it starts only when the person it is for taps Resume on its card. Say it waits for their tap, not that it is set.";
+/** A schedule's card holds its whole instruction, so one too long to read there isn't put up. */
+const SCHEDULE_WORDS_MAX = 4000;
 /** Told to the agent when a note it offered as a person's words was kept as its own. */
 export const SAVED_AS_OWN =
   "Saved as your own note, not as their words: the quote isn't word for word in their message. A standing permission or their mail voice counts only in their exact words. To save it as theirs, save it again as a new item with their exact words as the quote; otherwise say it is your note.";
@@ -603,9 +602,7 @@ const make = Effect.gen(function* () {
   const writerAuthority = yield* Writer.MemoryWriterAuthority;
   const sql = yield* SqlClient.SqlClient;
   const schedules = yield* AvalonSchedules.AvalonSchedules;
-  const chats = yield* AvalonChatRepository.AvalonChatRepository;
-  const hub = yield* Effect.serviceOption(AvalonChatHub);
-  // A lead runs one wake-up at a time, so the lock that orders its receipts is per lead:
+  // The lock that orders receipts is per lead, so its turns in several chats take it in turn:
   // keyed per wake-up, these maps would grow with every wake-up ever run.
   const locks = new Map<string, Semaphore.Semaphore>();
   const locked = Effect.fn("LeadMemory.locked")(function* <A, E, R>(
@@ -831,6 +828,27 @@ const make = Effect.gen(function* () {
     "Teammates can only set schedules and reminders for themselves, from their own message in their direct chat with this agent.";
   const ownerOnly =
     "Only the owner's own message can set up a scheduled task. Ask the owner to say what to run and when.";
+  const typedWords = Effect.fn("LeadMemory.typedWords")(function* (
+    ctx: Effect.Success<ReturnType<typeof resolve>>,
+    eventId: string,
+  ) {
+    const [said] = yield* sql<{ body: string }>`SELECT m.body FROM avalon_events e
+      JOIN avalon_messages m ON m.org_id = e.org_id
+        AND m.message_id = json_extract(e.json, '$.messageId')
+        AND m.chat_id = json_extract(e.json, '$.chatId')
+      WHERE e.org_id = ${ctx.orgId} AND e.wakeup_id = ${ctx.wakeupId} AND e.event_id = ${eventId}
+        AND ${sql.literal(typedSql("m"))}`;
+    return said === undefined ? undefined : splitTypedText(said.body).typedText;
+  });
+  /** A follow-up for someone they named, in their own words: outside text read since didn't ask it. */
+  const typedReminder = Effect.fn("LeadMemory.typedReminder")(function* (
+    ctx: Effect.Success<ReturnType<typeof resolve>>,
+    input: typeof DeferInput.Type,
+  ) {
+    const typed = yield* typedWords(ctx, input.sourceEventId);
+    const [first = ""] = (input.ask ?? "").split(/\s+/);
+    return typed !== undefined && saysOnly(typed, `${first} ${input.what}`);
+  });
   const scheduledSetup = Effect.fn("LeadMemory.scheduledSetup")(function* (
     scope: McpInvocationScope,
     input: typeof ScheduleInput.Type | typeof DeferInput.Type,
@@ -852,10 +870,13 @@ const make = Effect.gen(function* () {
       )
     )
       return yield* invalid(SHARED_REFUSAL);
+    // A follow-up to ask someone else waits on its card (`defer`); a chase would reach them untapped.
     if (
-      !(yield* outsideToolAllowed(ctx, schedule ? "avalon_schedule" : "avalon_defer", input).pipe(
-        provideSql,
-      ))
+      !schedule &&
+      input.ask !== undefined &&
+      input.onDue !== "ask" &&
+      (yield* outsideStamp(ctx).pipe(provideSql)) !== undefined &&
+      !(yield* typedReminder(ctx, input))
     )
       return yield* invalid(OUTSIDE_REFUSAL);
     yield* checkSource(ctx, input.sourceEventId);
@@ -970,43 +991,25 @@ const make = Effect.gen(function* () {
       : done.outcome === "not_armed"
         ? "Cancelled: nothing had been armed yet."
         : `Not stopped: its due run already handed off ${HANDED_OFF[done.handedOff ?? "start"]}.`;
-  /** Once, in the reminder's own chat: which lead cancelled or replaced it, and on whose word. */
-  const tellMaker = Effect.fn("LeadMemory.tellMaker")(function* (
+  /** Once: which lead cancelled or replaced their reminder, on their own word. */
+  const tellMaker = (
     ctx: Effect.Success<ReturnType<typeof resolve>>,
-    other: { readonly chatId: AvalonChatId; readonly by: string; readonly asker: string },
+    other: { readonly personId: string; readonly by: string },
     head: MemoryItemHead,
     replacing: boolean,
-  ) {
-    const now = yield* Clock.currentTimeMillis;
-    const messageId = AvalonMessageId.make(`${STORED_ID.reminderChanged}${head.id}`);
-    const [told] = yield* sql`SELECT 1 FROM avalon_messages WHERE org_id = ${ctx.orgId}
-      AND message_id = ${messageId}`;
-    if (told !== undefined) return;
-    const message = yield* chats.insertMessage({
+  ) =>
+    tell({
       orgId: ctx.orgId,
-      chatId: other.chatId,
-      audience: "owner",
-      messageId,
-      author: { _tag: "system" },
-      kind: "text",
-      body: `${other.by} ${replacing ? "replaced" : "cancelled"} the reminder "${clipTitle(head.title)}" on ${other.asker}'s word.`,
-      intent: null,
-      mentions: [],
-      replyTo: null,
-      widgetId: null,
-      floorRunId: null,
-      status: "posted",
-      sentBy: null,
-      clientMessageId: null,
-      createdAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
-      editedAt: null,
-      silent: true,
-    });
-    if (Option.isSome(hub))
-      yield* sql.afterCommit(
-        hub.value.publish({ type: "message.posted", orgId: ctx.orgId, message }),
-      );
-  });
+      personId: other.personId,
+      news: [
+        {
+          id: `${STORED_ID.reminderChanged}${head.id}`,
+          title: clipTitle(head.title),
+          line: `${other.by} ${replacing ? "replaced" : "cancelled"} this reminder`,
+          loud: "silent",
+        },
+      ],
+    }).pipe(provideSql);
   /**
    * Another lead's one-time reminder, set in an owner-level person's direct chat with it by them or
    * no one, changed on their own typed word in their direct chat with this lead, no outside read.
@@ -1056,7 +1059,7 @@ const make = Effect.gen(function* () {
       return undefined;
     const setter = yield* askerOf(sql, ctx.orgId, head.said_by);
     if (setter !== undefined && setter.personId !== asker.person) return undefined;
-    return { chatId: AvalonChatId.make(head.chat), by: maker.by, asker: asker.name };
+    return { personId: asker.person, by: maker.by };
   });
   /** The stamp a schedule or deferral was made under, with the instruction text it holds now. */
   const markedItem = Effect.fn("LeadMemory.markedItem")(function* (
@@ -1108,16 +1111,12 @@ const make = Effect.gen(function* () {
       prior,
     ).pipe(provideSql);
   });
-  /** After outside or private reads, wording that is new and not the person's own waits for a tap. */
+  /** After outside text, wording that is new and not the person's own waits for a tap. */
   const scheduleNeedsTap = Effect.fn("LeadMemory.scheduleNeedsTap")(function* (
     ctx: Effect.Success<ReturnType<typeof resolve>>,
     input: typeof ScheduleInput.Type,
   ) {
-    if (
-      (yield* outsideStamp(ctx).pipe(provideSql)) === undefined &&
-      (yield* privateTo(ctx).pipe(provideSql)) === null
-    )
-      return false;
+    if ((yield* outsideStamp(ctx).pipe(provideSql)) === undefined) return false;
     const replaced =
       input.replaces === undefined
         ? undefined
@@ -1131,13 +1130,8 @@ const make = Effect.gen(function* () {
       (text) => text !== "" && !kept.includes(text),
     );
     if (fresh.length === 0) return false;
-    const [said] = yield* sql<{ body: string }>`SELECT m.body FROM avalon_events e
-      JOIN avalon_messages m ON m.org_id = e.org_id
-        AND m.message_id = json_extract(e.json, '$.messageId')
-        AND m.chat_id = json_extract(e.json, '$.chatId')
-      WHERE e.org_id = ${ctx.orgId} AND e.wakeup_id = ${ctx.wakeupId}
-        AND e.event_id = ${input.sourceEventId}`;
-    return said === undefined || !askedInOwnWords(splitTypedText(said.body).typedText, fresh);
+    const typed = yield* typedWords(ctx, input.sourceEventId);
+    return typed === undefined || !askedInOwnWords(typed, fresh, 2 / 3);
   });
   const checkCancel = Effect.fn("LeadMemory.checkCancel")(function* (
     ctx: Effect.Success<ReturnType<typeof resolve>>,
@@ -2004,8 +1998,11 @@ const make = Effect.gen(function* () {
         }),
       );
     }, Effect.mapError(failure)),
-    defer: Effect.fn("LeadMemory.defer")(function* (scope, input) {
+    defer: Effect.fn("LeadMemory.defer")(function* (scope, wanted) {
       const { ctx } = yield* turn(scope);
+      // What its card shows is all of what it asks them.
+      const stamped = (yield* outsideStamp(ctx).pipe(provideSql)) !== undefined;
+      const input = stamped ? { ...wanted, what: plainWords(wanted.what) } : wanted;
       return yield* lockedSetup(
         ctx.orgId,
         ctx.agentId,
@@ -2016,6 +2013,26 @@ const make = Effect.gen(function* () {
             yield* sql`SELECT 1 FROM avalon_chats WHERE org_id = ${ctx.orgId} AND chat_id = ${chatId}`;
           if (!chat) return yield* missing();
           const asked = input.ask === undefined ? undefined : yield* askedHandle(ctx, input);
+          // Theirs alone, so the run at its time asks the person they named, with no card first.
+          const typed = stamped && asked !== undefined && (yield* typedReminder(ctx, input));
+          const onCard =
+            stamped &&
+            input.onDue === "ask" &&
+            asked !== undefined &&
+            asked !== source.saidBy &&
+            (input.replaces !== undefined || !typed);
+          const asker = yield* turnAsker(ctx).pipe(provideSql);
+          // A card needs someone to tap it, and its tap stops a reminder, not something that repeats.
+          if (
+            onCard &&
+            (asker === null ||
+              (input.replaces !== undefined &&
+                (yield* AvalonSchedules.readSchedule(sql, ctx.orgId, input.replaces)) !==
+                  undefined))
+          )
+            return yield* invalid(OUTSIDE_REFUSAL);
+          // On a card, the one it replaces stands until the tap.
+          const replaces = onCard ? undefined : input.replaces;
           const id =
             input.itemId ??
             AvalonMemoryItemId.make(
@@ -2024,31 +2041,24 @@ const make = Effect.gen(function* () {
           if (input.replaces === id) return yield* invalid("`replaces` names this same item.");
           // A retry of a replacement already made has nothing left to replace.
           const retried =
-            input.replaces !== undefined &&
+            replaces !== undefined &&
             (yield* receipted(ctx, `item:${id}`, { ...input, itemId: id }));
-          if (input.replaces !== undefined && !retried) yield* checkCancel(ctx, input.replaces);
+          if (replaces !== undefined && !retried) yield* checkCancel(ctx, replaces);
           const replacedPrior =
-            input.replaces === undefined || retried
-              ? undefined
-              : yield* markedItem(ctx, input.replaces);
+            replaces === undefined || retried ? undefined : yield* markedItem(ctx, replaces);
           const replaced =
-            input.replaces === undefined || retried
+            replaces === undefined || retried
               ? undefined
-              : yield* AvalonSchedules.readSchedule(sql, ctx.orgId, input.replaces);
+              : yield* AvalonSchedules.readSchedule(sql, ctx.orgId, replaces);
           const oldReminder =
-            input.replaces !== undefined && !retried && member !== undefined
-              ? input.replaces
-              : undefined;
+            replaces !== undefined && !retried && member !== undefined ? replaces : undefined;
           if (oldReminder !== undefined) {
             if (replaced !== undefined) return yield* invalid(SHARED_REFUSAL);
             yield* cancelOwn(ctx, oldReminder, input.sourceEventId, true, true);
           }
           const cut =
-            member === undefined &&
-            replaced === undefined &&
-            input.replaces !== undefined &&
-            !retried
-              ? yield* cancelOwn(ctx, input.replaces, input.sourceEventId, true)
+            member === undefined && replaced === undefined && replaces !== undefined && !retried
+              ? yield* cancelOwn(ctx, replaces, input.sourceEventId, true)
               : undefined;
           if (replaced !== undefined && replaced.deletedAt === null)
             yield* ownSchedule(ctx, replaced, input.sourceEventId);
@@ -2076,11 +2086,14 @@ const make = Effect.gen(function* () {
             // Out of the team's memory, whoever set it.
             sensitive: true,
           };
-          const deferOutside = yield* scheduledStamp(
-            ctx,
-            { sourceEventId: input.sourceEventId, what: input.what },
-            replacedPrior,
-          );
+          const deferOutside =
+            typed && !onCard && replacedPrior === undefined
+              ? undefined
+              : yield* scheduledStamp(
+                  ctx,
+                  { sourceEventId: input.sourceEventId, what: input.what },
+                  replacedPrior,
+                );
           const stage = writer.stage(ctx.orgId, ctx.wakeupId, {
             path: `deferrals/${id}.md`,
             createOnly: true,
@@ -2142,8 +2155,14 @@ const make = Effect.gen(function* () {
           const [person] =
             target === undefined
               ? []
-              : yield* sql<{ name: string; zone: string | null; back: string | null }>`
-                  SELECT display_name AS name, time_zone AS zone, away_until AS back FROM avalon_people
+              : yield* sql<{
+                  name: string;
+                  zone: string | null;
+                  away: string | null;
+                  awayFrom: string | null;
+                }>`
+                  SELECT display_name AS name, time_zone AS zone, away_until AS away,
+                    away_from AS "awayFrom" FROM avalon_people
                   WHERE org_id = ${ctx.orgId} AND handle = ${target} AND removed_at IS NULL
                   ORDER BY person_id LIMIT 1`;
           const zone =
@@ -2153,12 +2172,40 @@ const make = Effect.gen(function* () {
           const back =
             person !== undefined &&
             zone !== undefined &&
-            person.back !== null &&
-            stillAway(person.back, zone, Date.parse(input.due))
-              ? person.back
+            person.away !== null &&
+            awayAt(person, zone, Date.parse(input.due))
+              ? person.away
               : undefined;
           const to = person === undefined ? "" : ` ${person.name}`;
           const selfWake = member !== undefined && input.onDue !== "remind";
+          if (onCard && person !== undefined && asker !== null) {
+            const clock = {
+              zone: yield* ownerZone(ctx.orgId).pipe(provideSql),
+              locale: yield* textLocale(ctx.orgId).pipe(provideSql),
+            };
+            const when = formatAvalonWhen(Date.parse(input.due), "dayTime", clock);
+            yield* holdAsked(ctx, {
+              personId: asker,
+              subject: `reminder:${id}`,
+              question: `Message ${person.name} on ${when}?`,
+              lines: [
+                input.what,
+                ...(input.replaces === undefined
+                  ? []
+                  : ["It takes the place of the one you have now."]),
+              ],
+              yes: { label: "Set it", line: when },
+              no: { label: "Not now", line: "It isn't set" },
+              does: {
+                do: "remind",
+                itemId: id,
+                ...(input.replaces === undefined ? {} : { replaces: input.replaces }),
+              },
+              done: { title: "Set", text: `It reaches ${person.name} on ${when}.` },
+              kept: { title: "Not set", text: "Nothing goes out." },
+            }).pipe(provideSql);
+            return { itemId: id, scheduled, note: ON_THEIR_CARD };
+          }
           const set = selfWake
             ? "a check-back in this chat"
             : {
@@ -2172,7 +2219,7 @@ const make = Effect.gen(function* () {
           return {
             itemId: id,
             scheduled,
-            note: `No question was posted. Planned for its due time: ${set}; Avalon Flow checks then who and what still stand.${
+            note: `It is set, and lists show it once this turn ends. No question was posted. Planned for its due time: ${set}; Avalon Flow checks then who and what still stand.${
               !selfWake && (scheduled === "start" || scheduled === "due_card")
                 ? " Nothing starts on its own then, so confirm that they will be asked, not that it will start."
                 : ""
@@ -2184,32 +2231,25 @@ const make = Effect.gen(function* () {
         }),
       );
     }, Effect.mapError(failure)),
-    schedule: Effect.fn("LeadMemory.schedule")(function* (scope, input) {
+    schedule: Effect.fn("LeadMemory.schedule")(function* (scope, asked) {
       const { ctx } = yield* turn(scope);
       return yield* lockedSetup(
         ctx.orgId,
         ctx.agentId,
         Effect.gen(function* () {
           // Again under the lock: a join may have aborted the turn since.
-          const { ctx, chatId, forChat, setter, member } = yield* scheduledSetup(scope, input);
+          const { ctx, chatId, forChat, setter, member } = yield* scheduledSetup(scope, asked);
+          const stamp = yield* outsideStamp(ctx).pipe(provideSql);
+          // What its card shows is all of what it runs.
+          const input =
+            stamp === undefined
+              ? asked
+              : {
+                  ...asked,
+                  what: plainWords(asked.what),
+                  ...(asked.title === undefined ? {} : { title: plainWords(asked.title) }),
+                };
           if (setter === undefined) return yield* invalid(ownerOnly);
-          const waits = yield* scheduleNeedsTap(ctx, input);
-          const told = (itemId: AvalonMemoryItemId) =>
-            waits ? { itemId, note: SCHEDULE_WAITS } : { itemId };
-          // A feed of watched numbers is the numbers card's to change, and its ids are its own.
-          if (
-            input.replaces !== undefined &&
-            (yield* feedOf(ctx.orgId, input.replaces).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-            )) !== undefined
-          )
-            return yield* invalid(
-              "That schedule fetches watched numbers. Change it with numbers_watch, or archive the number to stop it.",
-            );
-          if (input.itemId !== undefined && isFeedSchedule(input.itemId))
-            return yield* invalid(
-              "That id is a feed's. Leave itemId out and Avalon Flow picks one.",
-            );
           // The company's check-ins keep their own ids (`pulse/checkInSeeds.ts`).
           if (input.itemId !== undefined && input.itemId.startsWith("checkin-"))
             return yield* invalid(
@@ -2227,7 +2267,7 @@ const make = Effect.gen(function* () {
           // The native task is the record; its prompt is the instruction, its row the authority.
           // Said in its person's time: a teammate's own, else the agent owner's. The native task
           // runs on the host's (`followOwnerZone`).
-          const zone = yield* AvalonSchedules.anchorZone(ctx.orgId, {
+          const anchor = yield* AvalonSchedules.anchorZone(ctx.orgId, {
             agentId: ctx.agentId,
             personId: member,
           }).pipe(provideSql);
@@ -2238,8 +2278,11 @@ const make = Effect.gen(function* () {
             scheduleId: AvalonMemoryItemId,
             existing: boolean,
             kept?: AvalonSchedules.AvalonSchedule,
-          ) =>
-            Clock.currentTimeMillis.pipe(
+            waits = false,
+          ) => {
+            const named = input.zone ?? AvalonSchedules.namedZone(kept?.ownerTime ?? null);
+            const zone = named ?? anchor;
+            return Clock.currentTimeMillis.pipe(
               Effect.tap((now) =>
                 waits ? holdUntilResumed(sql, ctx.orgId, scheduleId, now) : Effect.void,
               ),
@@ -2256,7 +2299,12 @@ const make = Effect.gen(function* () {
                   title: input.title ?? capText(input.what, 120),
                   prompt: input.what,
                   every: onHostClock(input.at, days, zone, AvalonSchedules.hostTimeZone(), now),
-                  ownerTime: { at: input.at, days, zone },
+                  ownerTime: {
+                    at: input.at,
+                    days,
+                    zone,
+                    ...(named === undefined ? {} : { named: true }),
+                  },
                   around: input.around ?? (kept !== undefined && kept.looseAt !== null),
                   checkIn: input.checkIn ?? kept?.checkIn === 1,
                   ...(secret === null ? {} : { privateTo: secret }),
@@ -2264,8 +2312,10 @@ const make = Effect.gen(function* () {
                 }),
               ),
             );
+          };
           const saveNew = Effect.fn("LeadMemory.saveNewSchedule")(function* (
             kept?: AvalonSchedules.AvalonSchedule,
+            waits = false,
           ) {
             if (
               (yield* AvalonSchedules.readSchedule(sql, ctx.orgId, id)) !== undefined &&
@@ -2274,7 +2324,7 @@ const make = Effect.gen(function* () {
               return yield* new Writer.MemoryConflict({ existingId: id });
             if (member !== undefined)
               yield* recordPersonalSetup(sql, ctx, id, "schedule", input.sourceEventId, member);
-            yield* save(id, false, kept);
+            yield* save(id, false, kept, waits);
             yield* recordSetup(ctx, id, "schedule").pipe(provideSql);
           });
           const replacedPrior =
@@ -2284,6 +2334,71 @@ const make = Effect.gen(function* () {
               ? undefined
               : yield* AvalonSchedules.readSchedule(sql, ctx.orgId, input.replaces);
           const scheduleOutside = yield* scheduledStamp(ctx, input, replacedPrior);
+          // One still waiting for its card's tap starts by itself only on its person's own words.
+          const draft =
+            replaced === undefined || replaced.deletedAt !== null
+              ? undefined
+              : yield* waitingSchedule(ctx.orgId, replaced.scheduleId).pipe(provideSql);
+          // What a waiting one would have replaced, its successor replaces.
+          const replaces = draft === undefined ? input.replaces : draft.replaces;
+          const endDraft = Effect.fnUntraced(function* (ended: string | undefined) {
+            yield* closeWaiting(ctx.orgId, draft).pipe(provideSql);
+            if (ended !== undefined) yield* schedules.cancel(ctx.orgId, ended);
+          });
+          if (
+            (yield* scheduleNeedsTap(ctx, input)) ||
+            (draft !== undefined && scheduleOutside !== undefined)
+          ) {
+            if (input.what.length > SCHEDULE_WORDS_MAX)
+              return yield* invalid(
+                `Its instruction must fit on a card, in ${SCHEDULE_WORDS_MAX} characters. Shorten it and set it again.`,
+              );
+            // Nothing they have changes before the tap: the one it replaces runs on until then.
+            if (replaced !== undefined) yield* ownSchedule(ctx, replaced, input.sourceEventId);
+            else if (input.replaces !== undefined)
+              yield* cancelOwn(ctx, input.replaces, input.sourceEventId, true, true);
+            yield* receipt(
+              ctx,
+              `schedule:${id}`,
+              { ...input, itemId: id },
+              saveNew(replaced, true),
+            );
+            yield* snapshotSource(ctx, id, false, scheduleOutside ?? "").pipe(provideSql);
+            const [place] = yield* sql<{ title: string | null; direct: number }>`SELECT title,
+                kind = 'direct' AS direct FROM avalon_chats
+              WHERE org_id = ${ctx.orgId} AND chat_id = ${chatId}`;
+            const title = quoteLine(input.title ?? input.what, 120);
+            const loose = input.around ?? (replaced !== undefined && replaced.looseAt !== null);
+            const pulse = input.checkIn ?? replaced?.checkIn === 1;
+            const every = everyText(days, `${loose ? "about " : ""}${input.at}`);
+            const zone =
+              input.zone ?? AvalonSchedules.namedZone(replaced?.ownerTime ?? null) ?? anchor;
+            const where =
+              place?.direct === 1
+                ? "in your chat with me"
+                : `in ${quoteLine(place?.title ?? "that chat")}, where others read it`;
+            yield* holdAsked(ctx, {
+              personId: setter,
+              subject: `schedule:${id}`,
+              question: `Start ${title}?`,
+              lines: [
+                `${every} (${zone}), ${where}${pulse ? ", when something needs you" : ""}.`,
+                `Each time: ${input.what}`,
+                ...(replaces === undefined ? [] : ["It takes the place of the one you have now."]),
+              ],
+              yes: { label: "Start", line: every },
+              no: { label: "Not now", line: "It isn't scheduled" },
+              does: {
+                do: "start",
+                itemId: id,
+                ...(replaces === undefined ? {} : { replaces }),
+              },
+              done: { title: "Started", text: `${title} runs ${every.toLowerCase()}.` },
+              kept: { title: "Not started", text: `${title} isn't scheduled.` },
+            }).pipe(provideSql);
+            if (draft !== undefined) yield* endDraft(draft.itemId);
+            return { itemId: id, note: ON_THEIR_CARD };
+          }
           // Another place to report is another routine: the old one ends, its card closing there.
           if (
             replaced !== undefined &&
@@ -2299,7 +2414,8 @@ const make = Effect.gen(function* () {
               ),
             );
             yield* snapshotSource(ctx, id, false, scheduleOutside ?? "").pipe(provideSql);
-            return told(id);
+            if (draft !== undefined) yield* endDraft(replaces);
+            return { itemId: id };
           }
           if (replaced !== undefined) {
             // Changed in place, so the Scheduled tasks screen and the card keep one row.
@@ -2323,7 +2439,17 @@ const make = Effect.gen(function* () {
             yield* snapshotSource(ctx, replaced.scheduleId, true, scheduleOutside ?? "").pipe(
               provideSql,
             );
-            return told(replaced.scheduleId);
+            if (draft !== undefined) {
+              yield* startHeld(
+                sql,
+                ctx.orgId,
+                replaced.scheduleId,
+                setter,
+                yield* Clock.currentTimeMillis,
+              );
+              yield* endDraft(replaces);
+            }
+            return { itemId: replaced.scheduleId };
           }
           const cut =
             input.replaces === undefined
@@ -2332,7 +2458,7 @@ const make = Effect.gen(function* () {
           yield* receipt(ctx, `schedule:${id}`, { ...input, itemId: id }, saveNew());
           if (cut !== undefined) yield* cut.told;
           yield* snapshotSource(ctx, id, false, scheduleOutside ?? "").pipe(provideSql);
-          return told(id);
+          return { itemId: id };
         }),
       );
     }, Effect.mapError(failure)),

@@ -61,8 +61,15 @@ const isPlainLine = Schema.makeFilter((value: string) => !/\p{Cc}/u.test(value),
 /** A name or label shown to clients and in agents' prompts: one line, no control characters. */
 export const AvalonLabelText = AvalonTrimmedText.check(isPlainLine);
 
-/** The sheet an entry opens in. */
-const AvalonRecordLinkKind = Schema.Literals(["task", "client", "project", "doc", "entry"]);
+/** What opens it: `record` in its Space, a doc in Files; the others were kept before Spaces. */
+const AvalonRecordLinkKind = Schema.Literals([
+  "record",
+  "doc",
+  "task",
+  "client",
+  "project",
+  "entry",
+]);
 /** A doc section's id: its heading as a slug, unique in the doc; `top` is the text before any. */
 export const AvalonDocSectionId = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,63}$/),
@@ -70,7 +77,9 @@ export const AvalonDocSectionId = Schema.String.check(
 export type AvalonDocSectionId = typeof AvalonDocSectionId.Type;
 // Docs' and records' keys, such as `D-12` or `INV-16`; `AvalonRecordKey` lives in avalonWork, which imports this file.
 const AvalonRefKey = Schema.String.check(Schema.isPattern(/^[A-Z][A-Z0-9]{0,7}-[1-9]\d{0,8}$/));
-const AvalonSpaceRefId = TrimmedNonEmptyString.check(Schema.isMaxLength(80));
+export const AvalonSpaceRefId = TrimmedNonEmptyString.check(Schema.isMaxLength(80));
+/** A doc's key, or the id of a record in a Space, such as `task:12`. */
+export const AvalonRecordName = TrimmedNonEmptyString.check(Schema.isMaxLength(120));
 /** What a person points at from the composer: a doc section, a record, or a Space. */
 export const AvalonDocMessageRefInput = Schema.TaggedStruct("doc", {
   key: AvalonRefKey,
@@ -78,7 +87,7 @@ export const AvalonDocMessageRefInput = Schema.TaggedStruct("doc", {
   section: Schema.NullOr(AvalonDocSectionId),
 });
 export const AvalonRecordMessageRefInput = Schema.TaggedStruct("record", {
-  key: AvalonRefKey,
+  key: AvalonRecordName,
 });
 export const AvalonSpaceMessageRefInput = Schema.TaggedStruct("space", {
   space: AvalonSpaceRefId,
@@ -97,9 +106,11 @@ export const AvalonDocMessageRef = Schema.TaggedStruct("doc", {
   sectionTitle: Schema.NullOr(AvalonText),
 });
 export const AvalonRecordMessageRef = Schema.TaggedStruct("record", {
-  key: AvalonRefKey,
+  key: AvalonRecordName,
   title: AvalonTrimmedText,
   kind: AvalonRecordLinkKind,
+  /** The Space it opens in, for a `record`. */
+  space: Schema.optional(AvalonSpaceRefId),
   number: Schema.optional(TrimmedNonEmptyString),
 });
 export const AvalonSpaceMessageRef = Schema.TaggedStruct("space", {
@@ -146,13 +157,15 @@ export const AvalonMessageFileChip = Schema.Union([
 ]);
 export type AvalonMessageFileChip = typeof AvalonMessageFileChip.Type;
 
-/** Where a name in a message goes: a chat, a teammate's profile, an entry by its key, or Settings. */
+/** Where a name in a message goes: a chat, a teammate's profile, a record, or Settings. */
 export const AvalonMessageLinkTarget = Schema.Union([
   Schema.TaggedStruct("chat", { chatId: TrimmedNonEmptyString }),
   Schema.TaggedStruct("person", { personId: TrimmedNonEmptyString }),
   Schema.TaggedStruct("record", {
-    key: AvalonRefKey,
+    key: AvalonRecordName,
     kind: AvalonRecordLinkKind,
+    /** The Space it opens in, for a `record`. */
+    space: Schema.optional(AvalonSpaceRefId),
   }),
   Schema.TaggedStruct("settings", {}),
 ]);
@@ -165,7 +178,7 @@ export const AvalonMessageLink = Schema.Struct({
   text: AvalonTrimmedText,
   to: AvalonMessageLinkTarget,
   note: Schema.NullOr(AvalonText),
-  /** Where `text` is an entry's key: what this reader calls it (its number, else its title). */
+  /** Where `text` is a record's id or key: what this reader calls it (its number, else its title). */
   name: Schema.optional(AvalonTrimmedText),
 });
 export type AvalonMessageLink = typeof AvalonMessageLink.Type;
@@ -195,11 +208,14 @@ export const AvalonPrincipal = Schema.Union([
 ]);
 export type AvalonPrincipal = typeof AvalonPrincipal.Type;
 
-/** Live reference to the task a task-discussion chat belongs to, for pinning on top and settling. */
+/** Live reference to the record a chat is about, for pinning on top and settling. */
 export const AvalonChatTaskRef = Schema.Struct({
-  key: AvalonRefKey,
+  key: AvalonRecordName,
+  space: AvalonSpaceRefId,
   title: Schema.String,
   state: AvalonChatTaskState,
+  /** What its Space calls the step it is on; null where it has none. Absent from older hosts. */
+  stage: Schema.optionalKey(Schema.NullOr(Schema.String)),
   dueAt: Schema.NullOr(IsoDateTime),
   dueAllDay: Schema.Boolean,
   late: Schema.Boolean,
@@ -215,8 +231,8 @@ export const AvalonChatTaskRef = Schema.Struct({
 export type AvalonChatTaskRef = typeof AvalonChatTaskRef.Type;
 
 export const AvalonChatRecordRef = Schema.Struct({
-  registerId: AvalonTrimmedText,
-  key: AvalonRefKey,
+  key: AvalonRecordName,
+  space: AvalonSpaceRefId,
   title: Schema.String,
 });
 export type AvalonChatRecordRef = typeof AvalonChatRecordRef.Type;
@@ -403,11 +419,10 @@ export const AVALON_TURN_CHANGES_SHOWN = 5;
  * phrase ("given to Finance"); `change` is what `avalon.lead.undoChange` takes with the org.
  */
 export const AvalonTurnChange = Schema.Struct({
-  key: AvalonRefKey,
-  // Absent from an older host.
-  kind: Schema.optional(AvalonRecordLinkKind),
-  /** A contact's client, whose page lists it, when this reader sees it; absent from an older host. */
-  party: Schema.optional(AvalonRefKey),
+  key: AvalonRecordName,
+  kind: AvalonRecordLinkKind,
+  /** The Space it opens in, for a `record`. */
+  space: Schema.optional(AvalonSpaceRefId),
   title: Schema.String,
   what: Schema.String,
   change: Schema.Struct({ agentId: AvalonAgentId, seq: PositiveInt }),
@@ -450,28 +465,6 @@ export const AvalonAskRefAsked = Schema.Struct({
   what: Schema.Literals(["payment", "email", "calendar", "delete", "access", "action"]),
 });
 export type AvalonAskRefAsked = typeof AvalonAskRefAsked.Type;
-/**
- * The owner's notice that a tool choice was set back, said in the reader's language: which
- * settings went back (`mode` to Ask me first or Waits for your tap, by `mail`; `ownerOnly` to
- * Owner level only) and why. Absent from older hosts, which say it in `body` only.
- */
-export const AvalonToolLapsed = Schema.Struct({
-  tool: AvalonTrimmedText.check(Schema.isMaxLength(400)),
-  connection: AvalonTrimmedText.check(Schema.isMaxLength(200)),
-  mail: Schema.Boolean,
-  mode: Schema.Boolean,
-  ownerOnly: Schema.Boolean,
-  why: Schema.Literals([
-    "replaced",
-    "sendsMoney",
-    "sendsMail",
-    "irreversibleDelete",
-    "changesAccess",
-    "sendsOut",
-    "riskier",
-  ]),
-});
-export type AvalonToolLapsed = typeof AvalonToolLapsed.Type;
 
 export const AvalonMessage = Schema.Struct({
   orgId: AvalonOrgId,
@@ -553,7 +546,6 @@ export const AvalonMessage = Schema.Struct({
   lapsedQuestion: Schema.optional(Schema.Struct({ question: Schema.String, at: IsoDateTime })),
   /** Avalon's line that this person now manages the group, said in the reader's language from it. Absent from older hosts. */
   groupManager: Schema.optional(Schema.Struct({ name: Schema.String })),
-  toolLapsed: Schema.optional(AvalonToolLapsed),
   /**
    * Sent through a person's coding agent key (`tasksKey/chat.ts`): the key's label, drawn as
    * `<label> via <personName>`. Absent on messages typed directly by a person or from older hosts.
@@ -824,6 +816,8 @@ export const AvalonChoiceCardState = Schema.Struct({
   draftDoc: Schema.optionalKey(
     Schema.Struct({ recordId: AvalonTrimmedText, key: AvalonRefKey, version: PositiveInt }),
   ),
+  /** On a card that asks to publish a Space: its draft, which opens to be looked round first. */
+  spaceDraft: Schema.optionalKey(AvalonTrimmedText.check(Schema.isMaxLength(200))),
   // As many options as the asker gives: an agent's avalon_ask or one of Avalon's own cards, such as a statement's currency.
   /** For one-button asks, include that button plus the ask's other option or "Reply in words". */
   options: Schema.Array(AvalonChoiceOption).check(Schema.isMinLength(2)),
@@ -895,6 +889,14 @@ export const AvalonChoiceCardState = Schema.Struct({
           /** Money's Subscriptions, which shows this list. */
           subscriptions: Schema.optionalKey(Schema.Literal(true)),
         }),
+      ),
+      /** The Space the tap put live, for the card to open. */
+      space: Schema.optionalKey(AvalonTrimmedText.check(Schema.isMaxLength(200))),
+      /** Spaces the tap put live with nobody but owners in them: whoever tapped is asked who gets them. */
+      unheld: Schema.optionalKey(
+        Schema.Array(AvalonTrimmedText.check(Schema.isMaxLength(200))).check(
+          Schema.isMaxLength(50),
+        ),
       ),
       /** The tap was refused and did nothing, as the text says: nobody chose anything. */
       refused: Schema.optionalKey(Schema.Literal(true)),
@@ -1025,7 +1027,7 @@ export const AVALON_TASK_PROGRESS_MAX = 200;
 export const AVALON_TASK_STEER_MAX = 2000;
 
 export const AvalonTaskCardState = Schema.Struct({
-  workKey: Schema.optional(AvalonRefKey),
+  workKey: Schema.optional(AvalonRecordName),
   workRecordId: Schema.optional(TrimmedNonEmptyString),
   progress: Schema.optional(AvalonTrimmedText.check(Schema.isMaxLength(AVALON_TASK_PROGRESS_MAX))),
   taskId: NodeId,
@@ -1731,45 +1733,22 @@ export class AvalonChatError extends Schema.TaggedError<AvalonChatError>()("Aval
 export const AvalonChatPinId = avalonEntityId("AvalonChatPinId");
 export type AvalonChatPinId = typeof AvalonChatPinId.Type;
 
-const AvalonChatPinState = AvalonChatTaskState;
 const AvalonChatPinMeta = {
   pinId: AvalonChatPinId,
   pinnedAt: IsoDateTime,
   pinnedBy: Schema.String,
 };
 export const AvalonChatPin = Schema.Union([
-  Schema.TaggedStruct("task", {
+  Schema.TaggedStruct("record", {
     ...AvalonChatPinMeta,
-    key: AvalonRefKey,
+    key: AvalonRecordName,
+    space: AvalonSpaceRefId,
     title: Schema.String,
-    state: AvalonChatPinState,
+    state: AvalonChatTaskState,
+    stage: Schema.optionalKey(Schema.NullOr(Schema.String)),
     dueAt: Schema.NullOr(IsoDateTime),
     dueAllDay: Schema.Boolean,
-    steps: Schema.optionalKey(Schema.Struct({ done: NonNegativeInt, total: PositiveInt })),
     late: Schema.Boolean,
-  }),
-  Schema.TaggedStruct("project", {
-    ...AvalonChatPinMeta,
-    key: AvalonRefKey,
-    name: Schema.String,
-    state: AvalonChatPinState,
-    targetAt: Schema.NullOr(IsoDateTime),
-    targetAllDay: Schema.Boolean,
-    done: NonNegativeInt,
-    total: NonNegativeInt,
-    late: NonNegativeInt,
-  }),
-  Schema.TaggedStruct("goal", {
-    ...AvalonChatPinMeta,
-    key: AvalonRefKey,
-    title: Schema.String,
-    state: Schema.Literals(["open", "done", "dropped"]),
-    measure: Schema.Literals(["clients_won", "tasks_done", "manual"]),
-    unit: Schema.optionalKey(Schema.String),
-    current: Schema.Finite,
-    target: Schema.Finite,
-    dueOn: Schema.NullOr(Schema.String.check(Schema.isPattern(/^[1-9]\d{3}-\d{2}-\d{2}$/))),
-    behind: Schema.Boolean,
   }),
   Schema.TaggedStruct("gone", {
     pinId: AvalonChatPinId,
@@ -1784,7 +1763,7 @@ export const AvalonChatPinsInput = Schema.Struct({ orgId: AvalonOrgId, chatId: A
 export type AvalonChatPinsInput = typeof AvalonChatPinsInput.Type;
 export const AvalonChatPinInput = Schema.Struct({
   ...AvalonChatPinsInput.fields,
-  key: AvalonRefKey,
+  key: AvalonRecordName,
 });
 export type AvalonChatPinInput = typeof AvalonChatPinInput.Type;
 export const AvalonChatUnpinInput = Schema.Struct({
@@ -1796,6 +1775,13 @@ export const AvalonChatPinsResult = Schema.Struct({
   pins: Schema.Array(AvalonChatPin),
 });
 export type AvalonChatPinsResult = typeof AvalonChatPinsResult.Type;
+export const AvalonChatPinnedInInput = Schema.Struct({ orgId: AvalonOrgId, key: AvalonRecordName });
+export type AvalonChatPinnedInInput = typeof AvalonChatPinnedInInput.Type;
+/** The asker's own chats this record is pinned in. */
+export const AvalonChatPinnedInResult = Schema.Struct({
+  pins: Schema.Array(Schema.Struct({ chatId: AvalonChatId, pinId: AvalonChatPinId })),
+});
+export type AvalonChatPinnedInResult = typeof AvalonChatPinnedInResult.Type;
 
 export const AVALON_CHAT_WS_METHODS = {
   orgsList: "avalon.orgs.list",
@@ -1815,6 +1801,7 @@ export const AVALON_CHAT_WS_METHODS = {
   chatPins: "avalon.chat.pins",
   chatPin: "avalon.chat.pin",
   chatUnpin: "avalon.chat.unpin",
+  chatPinnedIn: "avalon.chat.pinnedIn",
   messagesSend: "avalon.messages.send",
   messagesRetry: "avalon.messages.retry",
   messagesMarkRead: "avalon.messages.markRead",
@@ -1920,6 +1907,11 @@ export const AvalonChatRpcs = [
     success: AvalonChatPinsResult,
     error: Schema.Union([AvalonChatError, EnvironmentAuthorizationError]),
   }),
+  Rpc.make(AVALON_CHAT_WS_METHODS.chatPinnedIn, {
+    payload: AvalonChatPinnedInInput,
+    success: AvalonChatPinnedInResult,
+    error: Schema.Union([AvalonChatError, EnvironmentAuthorizationError]),
+  }),
   Rpc.make(AVALON_CHAT_WS_METHODS.messagesSend, {
     payload: AvalonMessagesSendInput,
     success: AvalonMessage,
@@ -1986,6 +1978,7 @@ export const AVALON_CHAT_RPC_SCOPES = {
   [AVALON_CHAT_WS_METHODS.chatPins]: AuthAvalonChatScope,
   [AVALON_CHAT_WS_METHODS.chatPin]: AuthAvalonChatScope,
   [AVALON_CHAT_WS_METHODS.chatUnpin]: AuthAvalonChatScope,
+  [AVALON_CHAT_WS_METHODS.chatPinnedIn]: AuthAvalonChatScope,
   [AVALON_CHAT_WS_METHODS.messagesSend]: AuthAvalonChatScope,
   [AVALON_CHAT_WS_METHODS.messagesRetry]: AuthAvalonChatScope,
   [AVALON_CHAT_WS_METHODS.messagesMarkRead]: AuthAvalonChatScope,

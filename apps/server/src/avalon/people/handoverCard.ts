@@ -3,16 +3,20 @@ import {
   AvalonPersonId,
   type AvalonHandoverThing,
   type AvalonOrgId,
+  STORED_ID,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { Operations, resolve as resolveOperations } from "../operations/Operations.ts";
-import type { HandoverPlan } from "../widgets/cardPlans.ts";
+import type { HandoverPlan, ServiceReachPlan } from "../widgets/cardPlans.ts";
 import * as Handovers from "./AvalonHandovers.ts";
 import { isOwnerLevelSql } from "./AvalonAccess.ts";
 
 // What Avalon's handover card says, and its tap: the owner level gives or takes back, once.
+
+/** What an access card an agent's turn put up is asked under, and the chat it was asked from. */
+export const HANDOVER_CARD = STORED_ID.handover;
 
 /** Each handover as a sentence names it, and what holding it lets someone do. */
 export const HANDOVER_WORDS: Record<AvalonHandoverThing, { name: string; lets: string }> = {
@@ -85,6 +89,28 @@ export const runHandover = Effect.fn("AvalonHandovers.runCard")(function* (
         text: `${plan.personName} holds ${plan.thingName} until an owner takes it back.`,
       }
     : { title: "Taken back", text: `${plan.personName} no longer holds ${plan.thingName}.` };
+});
+
+export const serviceReachShown = (plan: ServiceReachPlan) =>
+  plan.open
+    ? { button: "Let them", line: `Lets every teammate use ${plan.service}` }
+    : { button: "Owners only", line: `Keeps ${plan.service} to the owners` };
+
+/** Why the card no longer stands: the service went, or is that way already. */
+export const serviceReachGone = Effect.fn("AvalonHandovers.serviceGone")(function* (
+  orgId: AvalonOrgId,
+  plan: ServiceReachPlan,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [found] = yield* sql<{ reach: string }>`SELECT reach FROM avalon_connections
+    WHERE org_id = ${orgId} AND connection_id = ${plan.connectionId} AND kind = 'remote'
+      AND person_id IS NULL AND removed_at IS NULL`;
+  if (found === undefined) return `${plan.service} was disconnected`;
+  if (found.reach === (plan.open ? "open" : "closed"))
+    return plan.open
+      ? `Teammates can use ${plan.service} already`
+      : `${plan.service} is only the owners' already`;
+  return undefined;
 });
 
 export const HANDOVER_OWNERS_ONLY = new AvalonChatError({

@@ -47,6 +47,8 @@ export const runCapped = Effect.fn("Avalon.runCapped")(function* (input: {
   readonly maxStdout: number;
   readonly maxStderr?: number;
   readonly maxResidentKib?: number;
+  /** Sees each piece as it arrives, for a child that reports progress. */
+  readonly onStdout?: (chunk: Uint8Array) => void;
   readonly stdin?:
     | string
     | Uint8Array
@@ -124,7 +126,10 @@ export const runCapped = Effect.fn("Avalon.runCapped")(function* (input: {
       if (stopped !== undefined) return;
       size += chunk.length;
       if (size > input.maxStdout) stop({ _tag: "tooLarge", resource: "stdout" });
-      else chunks.push(chunk);
+      else {
+        chunks.push(chunk);
+        input.onStdout?.(chunk);
+      }
     });
     child.stderr?.on("data", (chunk: Buffer) => {
       if (stderr.length < maxStderr) stderr += chunk.toString("utf8");

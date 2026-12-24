@@ -73,6 +73,19 @@ describe("OAuthVault", () => {
     }).pipe(Effect.provide(vaultLayer)),
   );
 
+  it.effect("statement passwords an earlier version kept are deleted, and nothing else is", () =>
+    Effect.gen(function* () {
+      const store = yield* ServerSecretStore.ServerSecretStore;
+      const kept = ["kin-bank-account-key", "kin-connection-conn_0123456789abcdef01234567"];
+      const passwords = ["a", "b"].map((one) => `kin-statement-${one.repeat(24)}`);
+      for (const name of [...kept, ...passwords])
+        yield* store.set(name, new TextEncoder().encode("invented"));
+      yield* (yield* ConnectionSecrets.AvalonConnectionSecrets).removeStatementPasswords();
+      for (const name of kept) assert.isTrue(Option.isSome(yield* store.get(name)));
+      for (const name of passwords) assert.isTrue(Option.isNone(yield* store.get(name)));
+    }).pipe(Effect.provide(vaultLayer)),
+  );
+
   it.effect("revoking bumps the generation, so a check bound to the old one fails", () =>
     Effect.gen(function* () {
       yield* seedConnection(orgId, "conn_mail");

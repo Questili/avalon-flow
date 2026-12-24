@@ -1,7 +1,7 @@
 import {
   avalonAddressSentencePieces,
-  type avalonBankSenderAddressSegments,
-} from "@t3tools/client-runtime/avalon/avalonBankSenders";
+  type avalonSenderAddressSegments,
+} from "@t3tools/client-runtime/avalon/avalonSenderAddress";
 import { View } from "react-native";
 
 import { AppText as Text, type AppTextProps } from "../../../components/ui/AppText";
@@ -9,7 +9,7 @@ import { AppText as Text, type AppTextProps } from "../../../components/ui/AppTe
 /** A sender's address whole, its domain stronger, read out as one address. */
 export function AvalonSenderAddress(props: {
   readonly address: string;
-  readonly segments: ReturnType<typeof avalonBankSenderAddressSegments>;
+  readonly segments: ReturnType<typeof avalonSenderAddressSegments>;
 }) {
   return (
     // One text per piece in a wrapping row: the line breaks only after an @ or a dot, where a

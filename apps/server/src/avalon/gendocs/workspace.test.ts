@@ -49,7 +49,7 @@ it.layer(layer)("AvalonWorkspace", (it) => {
         (file) => /^recipes\/([^/]+)\/RECIPE\.md$/.exec(file)?.[1] ?? [],
       );
       assert.deepStrictEqual(recipes.map((recipe) => recipe.name).sort(), starters.sort());
-      assert.include(starters, "credit-note");
+      assert.include(starters, "report");
       assert.deepStrictEqual(recipes[0]!.changed, { _tag: "starter" });
     }),
   );
@@ -83,7 +83,7 @@ it.layer(layer)("AvalonWorkspace", (it) => {
       yield* fs.writeFileString(`${job.worktree}/recipes/quote/RECIPE.md`, md);
       yield* fs.writeFileString(`${job.worktree}/recipes/quote/build.mjs`, "export {};\n");
       // Planted beside it: another recipe changed, and a project script Avalon would run.
-      yield* fs.writeFileString(`${job.worktree}/recipes/invoice/build.mjs`, "process.exit(0);\n");
+      yield* fs.writeFileString(`${job.worktree}/recipes/report/build.mjs`, "process.exit(0);\n");
       yield* fs.writeFileString(`${job.worktree}/t3.json`, '{"scripts":[]}');
       const change = yield* workspace.applyRecipeChange(orgId, {
         workerId,
@@ -93,14 +93,14 @@ it.layer(layer)("AvalonWorkspace", (it) => {
       });
       assert.strictEqual(change._tag === "refused" ? change.reason : change._tag, "committed");
       assert.deepStrictEqual(change._tag === "committed" ? [...change.left].sort() : [], [
-        "recipes/invoice/build.mjs",
+        "recipes/report/build.mjs",
         "t3.json",
       ]);
       const recipes = yield* workspace.recipes(orgId);
       const quote = recipes.find((recipe) => recipe.name === "quote");
       assert.deepStrictEqual(quote?.changed, { _tag: "agent", agentId, workerId });
-      const invoice = recipes.find((recipe) => recipe.name === "invoice");
-      assert.deepStrictEqual(invoice?.changed, { _tag: "starter" });
+      const report = recipes.find((recipe) => recipe.name === "report");
+      assert.deepStrictEqual(report?.changed, { _tag: "starter" });
       yield* workspace.discard(orgId, workerId);
     }),
   );
@@ -197,12 +197,20 @@ it.layer(layer)("AvalonWorkspace", (it) => {
       const fs = yield* FileSystem.FileSystem;
       const workspace = yield* Workspace.AvalonWorkspace;
       const personId = AvalonPersonId.make("owner-1");
+      const changing = AvalonOrgId.make("org-changing");
+      const starter = yield* workspace.undoRecipe(
+        changing,
+        "report",
+        { _tag: "owner", personId },
+        () => Effect.undefined,
+      );
+      assert.match(starter._tag === "refused" ? starter.reason : starter._tag, /nothing to undo/);
       const samples: Array<string | undefined> = [];
       const change = (n: number, rendered: string | undefined) =>
         Effect.gen(function* () {
           const workerId = AvalonWorkerId.make(`wk-gate-${n}`);
-          const job = yield* workspace.prepare(orgId, workerId, {});
-          const md = `${job.worktree}/recipes/invoice/RECIPE.md`;
+          const job = yield* workspace.prepare(changing, workerId, {});
+          const md = `${job.worktree}/recipes/report/RECIPE.md`;
           yield* fs.writeFileString(
             md,
             (yield* fs.readFileString(md)).replace(
@@ -210,64 +218,79 @@ it.layer(layer)("AvalonWorkspace", (it) => {
               `description: Change ${n}.`,
             ),
           );
-          const result = yield* workspace.applyRecipeChange(orgId, {
+          const result = yield* workspace.applyRecipeChange(changing, {
             workerId,
-            recipe: "invoice",
+            recipe: "report",
             agentId,
             verify: ({ sample }) =>
               Effect.sync(() => samples.push(sample)).pipe(Effect.as(rendered)),
           });
-          yield* workspace.discard(orgId, workerId);
+          yield* workspace.discard(changing, workerId);
           return result;
         });
       const described = (name: string) =>
-        Effect.map(workspace.recipes(orgId), (all) => all.find((one) => one.name === name));
-      const original = (yield* described("invoice"))!.description;
-      const refused = yield* change(1, "invoice.pdf: template.typ:4:1: error: unknown variable");
+        Effect.map(workspace.recipes(changing), (all) => all.find((one) => one.name === name));
+      const original = (yield* described("report"))!.description;
+      const refused = yield* change(1, "report.pdf: template.typ:4:1: error: unknown variable");
       assert.match(
         refused._tag === "refused" ? refused.reason : refused._tag,
-        /^invoice\.pdf: template\.typ:4:1: error: unknown variable/,
+        /^report\.pdf: template\.typ:4:1: error: unknown variable/,
       );
-      assert.strictEqual(samples[0], STARTER_FILES["recipes/invoice/sample.json"]);
-      assert.strictEqual((yield* described("invoice"))!.description, original);
+      assert.strictEqual(samples[0], STARTER_FILES["recipes/report/sample.json"]);
+      assert.strictEqual((yield* described("report"))!.description, original);
       assert.strictEqual((yield* change(2, undefined))._tag, "committed");
-      assert.strictEqual((yield* described("invoice"))!.description, "Change 2.");
+      assert.strictEqual((yield* described("report"))!.description, "Change 2.");
       // An undo is checked as a change is: what it would bring back must render from its sample.
       const unrendered = yield* workspace.undoRecipe(
-        orgId,
-        "invoice",
+        changing,
+        "report",
         { _tag: "owner", personId },
         ({ sample }) =>
-          Effect.sync(() => samples.push(sample)).pipe(Effect.as("invoice.pdf: an invented error")),
+          Effect.sync(() => samples.push(sample)).pipe(Effect.as("report.pdf: an invented error")),
       );
       assert.match(
         unrendered._tag === "refused" ? unrendered.reason : unrendered._tag,
-        /can't be kept, so Avalon Flow left the recipe as it is: invoice\.pdf: an invented error/,
+        /can't be kept, so Avalon Flow left the recipe as it is: report\.pdf: an invented error/,
       );
-      assert.strictEqual(samples.at(-1), STARTER_FILES["recipes/invoice/sample.json"]);
-      assert.strictEqual((yield* described("invoice"))!.description, "Change 2.");
+      assert.strictEqual(samples.at(-1), STARTER_FILES["recipes/report/sample.json"]);
+      assert.strictEqual((yield* described("report"))!.description, "Change 2.");
       // Undo puts it back as a new change by whoever undid it; undoing that redoes it.
       const undone = yield* workspace.undoRecipe(
-        orgId,
-        "invoice",
+        changing,
+        "report",
         { _tag: "owner", personId },
         () => Effect.undefined,
       );
       assert.deepStrictEqual(undone._tag === "undone" ? undone.removed : undone, false);
       assert.deepStrictEqual(
-        [(yield* described("invoice"))!.description, (yield* described("invoice"))!.changed],
+        [(yield* described("report"))!.description, (yield* described("report"))!.changed],
         [original, { _tag: "owner", personId }],
       );
       yield* workspace.undoRecipe(
-        orgId,
-        "invoice",
+        changing,
+        "report",
         { _tag: "agent", agentId },
         () => Effect.undefined,
       );
-      assert.strictEqual((yield* described("invoice"))!.description, "Change 2.");
+      assert.strictEqual((yield* described("report"))!.description, "Change 2.");
+      const making = AvalonWorkerId.make("wk-making");
+      const job = yield* workspace.prepare(changing, making, {});
+      yield* fs.copy(`${job.worktree}/recipes/report`, `${job.worktree}/recipes/quote`);
+      yield* fs.writeFileString(
+        `${job.worktree}/recipes/quote/RECIPE.md`,
+        STARTER_FILES["recipes/report/RECIPE.md"]!.replace("name: report", "name: quote"),
+      );
+      const made = yield* workspace.applyRecipeChange(changing, {
+        workerId: making,
+        recipe: "quote",
+        agentId,
+        verify: () => Effect.undefined,
+      });
+      assert.strictEqual(made._tag, "committed");
+      yield* workspace.discard(changing, making);
       // Undoing the change that made a recipe removes it, and undoing that brings it back.
       const removed = yield* workspace.undoRecipe(
-        orgId,
+        changing,
         "quote",
         { _tag: "owner", personId },
         () => Effect.undefined,
@@ -275,19 +298,12 @@ it.layer(layer)("AvalonWorkspace", (it) => {
       assert.deepStrictEqual(removed._tag === "undone" ? removed.removed : removed, true);
       assert.isUndefined(yield* described("quote"));
       yield* workspace.undoRecipe(
-        orgId,
+        changing,
         "quote",
         { _tag: "owner", personId },
         () => Effect.undefined,
       );
       assert.isDefined(yield* described("quote"));
-      const starter = yield* workspace.undoRecipe(
-        orgId,
-        "accountant-pack",
-        { _tag: "owner", personId },
-        () => Effect.undefined,
-      );
-      assert.match(starter._tag === "refused" ? starter.reason : starter._tag, /nothing to undo/);
     }),
   );
 
@@ -359,9 +375,7 @@ it.layer(layer)("AvalonWorkspace", (it) => {
         "---\nname: report\ntitle: Report\ndescription: Old.\noutputs: [report.pdf]\n---\nOld.\n",
       );
       yield* fs.writeFileString(`${root}/recipes/report/build.mjs`, "export {};\n");
-      // And a starter that came later: this company's history has never had it.
       yield* git(root, "checkout", "-q", "--orphan", "older");
-      yield* git(root, "rm", "-rqf", "--ignore-unmatch", "recipes/credit-note");
       yield* git(root, "add", "--all");
       yield* git(root, "commit", "-qm", "Avalon's starter recipes");
       yield* git(root, "branch", "-M", "main");
@@ -371,68 +385,51 @@ it.layer(layer)("AvalonWorkspace", (it) => {
       }).pipe(Effect.provide(Layer.fresh(Workspace.layer)));
       const upgraded = listed.find((one) => one.name === "report");
       assert.deepStrictEqual(
-        [
-          upgraded?.description,
-          yield* fs.exists(`${root}/recipes/report/build.mjs`),
-          listed.some((one) => one.name === "credit-note"),
-        ],
-        [/^description: (.*)$/m.exec(STARTER_FILES["recipes/report/RECIPE.md"]!)![1], false, true],
+        [upgraded?.description, yield* fs.exists(`${root}/recipes/report/build.mjs`)],
+        [/^description: (.*)$/m.exec(STARTER_FILES["recipes/report/RECIPE.md"]!)![1], false],
       );
     }),
   );
 
-  it.effect(
-    "replaces a starter recipe whose template alone is older, or that an undo put back, never an edited one",
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const older = AvalonOrgId.make("org-older-template");
-        const personId = AvalonPersonId.make("owner-1");
-        const root = yield* (yield* Workspace.AvalonWorkspace).root(older);
-        const template = (name: string) => `${root}/recipes/${name}/template.typ`;
-        // An earlier Avalon's starter: the same RECIPE.md, an older template.
-        for (const name of ["invoice", "quotation", "receipt"])
-          yield* fs.writeFileString(template(name), "// An older starter.\n");
-        yield* git(root, "add", "--all");
-        yield* git(root, "commit", "-qm", "Avalon's starter recipes, rendered by Avalon");
-        // The owner edits the quotation; the receipt is edited and then undone back to the starter.
-        const edit = (name: string) =>
-          Effect.gen(function* () {
-            yield* fs.writeFileString(template(name), "// The owner's own.\n");
-            yield* git(root, "commit", "-qam", `Edit ${name}`, "-m", `Avalon-Person: ${personId}`);
-          });
-        yield* edit("quotation");
-        yield* edit("receipt");
-        const restart = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-          effect.pipe(Effect.provide(Layer.fresh(Workspace.layer)));
-        yield* restart(
-          Effect.gen(function* () {
-            const workspace = yield* Workspace.AvalonWorkspace;
-            yield* workspace.root(older);
-            const undone = yield* workspace.undoRecipe(
-              older,
-              "receipt",
-              { _tag: "owner", personId },
-              () => Effect.undefined,
-            );
-            assert.strictEqual(undone._tag, "undone");
-          }),
+  it.effect.each([
+    { was: "older", edited: false, undone: false },
+    { was: "the owner's own", edited: true, undone: false },
+    { was: "edited, then undone", edited: true, undone: true },
+  ])("replaces an older starter's template unless it is an owner's own: $was", (given) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const older = AvalonOrgId.make(`org-template-${given.edited}-${given.undone}`);
+      const personId = AvalonPersonId.make("owner-1");
+      const root = yield* (yield* Workspace.AvalonWorkspace).root(older);
+      const template = `${root}/recipes/report/template.typ`;
+      yield* fs.writeFileString(template, "// An older starter.\n");
+      yield* git(root, "commit", "-qam", "Avalon's starter recipes, rendered by Avalon");
+      if (given.edited) {
+        yield* fs.writeFileString(template, "// The owner's own.\n");
+        yield* git(root, "commit", "-qam", "Edit report", "-m", `Avalon-Person: ${personId}`);
+      }
+      const restarted = Effect.gen(function* () {
+        const workspace = yield* Workspace.AvalonWorkspace;
+        yield* workspace.root(older);
+        if (!given.undone) return;
+        const undone = yield* workspace.undoRecipe(
+          older,
+          "report",
+          { _tag: "owner", personId },
+          () => Effect.undefined,
         );
-        yield* restart(
-          Effect.flatMap(Workspace.AvalonWorkspace, (workspace) => workspace.root(older)),
-        );
-        assert.deepStrictEqual(
-          [
-            yield* fs.readFileString(template("invoice")),
-            yield* fs.readFileString(template("quotation")),
-            yield* fs.readFileString(template("receipt")),
-          ],
-          [
-            STARTER_FILES["recipes/invoice/template.typ"],
-            "// The owner's own.\n",
-            STARTER_FILES["recipes/receipt/template.typ"],
-          ],
-        );
-      }),
+        assert.strictEqual(undone._tag, "undone");
+      }).pipe(Effect.provide(Layer.fresh(Workspace.layer)));
+      yield* restarted;
+      yield* Effect.flatMap(Workspace.AvalonWorkspace, (workspace) => workspace.root(older)).pipe(
+        Effect.provide(Layer.fresh(Workspace.layer)),
+      );
+      assert.strictEqual(
+        yield* fs.readFileString(template),
+        given.edited && !given.undone
+          ? "// The owner's own.\n"
+          : STARTER_FILES["recipes/report/template.typ"],
+      );
+    }),
   );
 });

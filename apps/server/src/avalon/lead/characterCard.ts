@@ -22,13 +22,13 @@ import {
   type CardPlan,
   type CharacterPlan,
 } from "../widgets/cardPlans.ts";
-import * as Docs from "../work/docs.ts";
+import * as Docs from "../docs/docs.ts";
 import { instructionsOf, writeInstructions } from "./agentInstructions.ts";
-import { renderSource } from "./OutsideContent.ts";
+import { CHECK_IT } from "./OutsideContent.ts";
 
 /*
  * An agent's change to a character is written only by a holder's Apply, as their own.
- * Keep as it is, or no answer, leaves the character as it was.
+ * Not now, or no answer, leaves the character as it was.
  * A person's own instructions for an agent (`agentInstructions.ts`) take the same card, theirs
  * alone to answer.
  */
@@ -36,14 +36,14 @@ import { renderSource } from "./OutsideContent.ts";
 // What a choice card's `draft` field holds (`AvalonChoiceCardState`).
 const CARD_DRAFT_CHARS = 2000;
 
-export const characterShown = (plan: CharacterPlan) =>
+const characterShown = (plan: CharacterPlan) =>
   plan.forPerson !== undefined
     ? plan.kind === "character_apply"
       ? { label: "Apply", line: `Your instructions for ${plan.name} take the new words` }
-      : { label: "Keep as they are", line: `Your instructions for ${plan.name} stay as they are` }
+      : { label: "Not now", line: `Your instructions for ${plan.name} stay as they are` }
     : plan.kind === "character_apply"
       ? { label: "Apply", line: `${plan.name}'s character takes the new words` }
-      : { label: "Keep as it is", line: `${plan.name}'s character stays as it is` };
+      : { label: "Not now", line: `${plan.name}'s character stays as it is` };
 
 /**
  * The whole change in a person's terms: the lines it adds, the lines it takes out, and the lines
@@ -189,13 +189,7 @@ export const holdCharacterCard = Effect.fn("AvalonCharacterCard.post")(function*
   const nameOf = (id: string) => names.find((one) => one.agentId === id)?.name ?? "This agent";
   const name = nameOf(characterOf);
   const by = nameOf(lead.agentId);
-  const read =
-    held.after === undefined
-      ? undefined
-      : held.after === null
-        ? "someone's private mail"
-        : renderSource(held.after, true, undefined);
-  const wants = `${by === name ? `${name} wants to change its` : `${by} wants to change ${name}'s`} character`;
+  const why = by === name ? "" : `${by} wants this.\n\n`;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       const plans = (["character_apply", "character_keep"] as const).map((kind): CharacterPlan => ({
@@ -213,7 +207,7 @@ export const holdCharacterCard = Effect.fn("AvalonCharacterCard.post")(function*
       return yield* askAgentCard(lead, to, {
         clientMessageId: `${STORED_ID.characterHeld}${lead.wakeupId}:${row.recordId}:${version.version}:${shortHash(held.body, 16)}`,
         question: `Change how ${name} sounds?`,
-        detail: `${read === undefined ? `${wants}. It only changes if you apply it.` : `${wants} after reading ${read}. Words from outside can carry someone else's instructions, so it only changes if you apply it.`}\n\n${draft}`,
+        detail: `${why}${draft}${held.after === undefined ? "" : `\n\n${CHECK_IT}`}`,
         whileOpen: `Until you choose, ${name} sounds as it does now.`,
         draft,
         plans,
@@ -246,8 +240,6 @@ export const holdInstructionsCard = Effect.fn("AvalonCharacterCard.postInstructi
   const name = named?.name ?? "This agent";
   const current = yield* instructionsOf(orgId, agentId, personId);
   const before = current?.body ?? "";
-  const read =
-    held.after === null ? "someone's private mail" : renderSource(held.after, true, undefined);
   const person = { _tag: "person" as const, orgId, personId };
   const { chatId } = yield* chat.createDirect(person, { orgId, agentId });
   return yield* sql.withTransaction(
@@ -287,7 +279,7 @@ export const holdInstructionsCard = Effect.fn("AvalonCharacterCard.postInstructi
           chatId,
           clientMessageId: `${STORED_ID.instructionsHeld}${lead.wakeupId}:${agentId}:${personId}:${current?.updatedAt ?? 0}:${shortHash(held.body, 16)}`,
           question: `Change your instructions for ${name}?`,
-          detail: `${name} wants to change your instructions for it after reading ${read}. Words from outside can carry someone else's instructions, so they only change if you apply them.\n\n${draft}`,
+          detail: `${draft}\n\n${CHECK_IT}`,
           whileOpen: `Until you choose, ${name} follows your instructions as they are.`,
           draft,
           options: actions.map(({ label }) => ({ label })),

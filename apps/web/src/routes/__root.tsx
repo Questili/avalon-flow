@@ -55,6 +55,7 @@ import {
   routeAvalonSession,
 } from "../avalon/AvalonChatOnlyRoot";
 import { AvalonCodingHosts } from "../avalon/AvalonCodingHosts";
+import { AvalonHomeGate } from "../avalon/AvalonHomeGate";
 import { avalonRootLanding } from "../avalon/avalonRootLanding";
 import { hasHostedPairingRequest, isHostedStaticApp } from "../hostedPairing";
 import { useHostedPromptLinkLanding } from "../components/promptLinks/HostedPromptLinkLanding";
@@ -245,16 +246,18 @@ function RootRouteBranch() {
           {appShell}
         </>
       ) : (
-        <FirstRunGate
-          enabled={primaryEnvironmentAuthenticated}
-          hostedStatic={authGateState.status === "hosted-static"}
-        >
-          {appHosts}
-          {primaryEnvironmentAuthenticated ? (
-            <EventRouter skipInitialBootstrapNavigation={returningFromWelcome} />
-          ) : null}
-          {appShell}
-        </FirstRunGate>
+        <AvalonHomeGate>
+          <FirstRunGate
+            enabled={primaryEnvironmentAuthenticated}
+            hostedStatic={authGateState.status === "hosted-static"}
+          >
+            {appHosts}
+            {primaryEnvironmentAuthenticated ? (
+              <EventRouter skipInitialBootstrapNavigation={returningFromWelcome} />
+            ) : null}
+            {appShell}
+          </FirstRunGate>
+        </AvalonHomeGate>
       )}
       {/* Above both shells and the router, so drafts survive navigation, including to /welcome. */}
       <ThemeEditorHost />

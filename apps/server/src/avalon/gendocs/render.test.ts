@@ -29,7 +29,7 @@ const toolchain = Layer.succeed(AvalonToolchain, {
       ? Effect.fail(new AvalonChatError({ reason: "unavailable", message: "no Typst here" }))
       : Effect.succeed(typst),
   present: () => Effect.succeed(typst),
-  fonts: () => Effect.undefined,
+  fonts: () => Effect.succeed([]),
 });
 const layerOf = (limits = Render.RENDER_LIMITS) =>
   Render.makeLayer(limits).pipe(
@@ -164,20 +164,35 @@ it.layer(layerOf())("AvalonDocRenderer", (it) => {
 
   it.effect("writes a table recipe's files itself, with no Typst", () =>
     Effect.gen(function* () {
-      const { recipe, inputs } = yield* starter("accountant-pack");
-      const rendered = yield* render(recipe, inputs);
+      const recipe = yield* commitRecipe("stock", {
+        "RECIPE.md": `---
+name: stock
+title: Stock
+description: What is on the shelf.
+kind: table
+outputs: ["stock-{month}.xlsx", "shelf-{month}.csv"]
+inputs:
+  month: { type: month }
+  shelf: { type: table, columns: { what: text, left: integer } }
+workbook: "stock-{month}.xlsx"
+sheets:
+  - name: Shelf
+    input: shelf
+    file: "shelf-{month}.csv"
+    columns:
+      - { header: What, field: what }
+      - { header: Left, field: left }
+---
+What is left.
+`,
+      });
+      const rendered = yield* render(recipe, {
+        month: "2026-10",
+        shelf: [{ what: "Lamps", left: 4 }],
+      });
       assert.deepStrictEqual(
         rendered._tag === "made" ? rendered.files.map((file) => file.name) : reason(rendered),
-        [
-          "accounts-2026-10.xlsx",
-          "sales-register-2026-10.csv",
-          "receipts-2026-10.csv",
-          "tax-withheld-2026-10.csv",
-          "expenses-2026-10.csv",
-          "unpaid-expenses-2026-10.csv",
-          "owed-to-partners-2026-10.csv",
-          "bank-2026-10.csv",
-        ],
+        ["stock-2026-10.xlsx", "shelf-2026-10.csv"],
       );
     }),
   );
@@ -227,14 +242,14 @@ it.layer(layerOf())("AvalonDocRenderer", (it) => {
     "renders the same bytes from the same inputs, recipe commit and day",
     () =>
       Effect.gen(function* () {
-        const { recipe, inputs } = yield* starter("invoice");
+        const { recipe, inputs } = yield* starter("report");
         const first = yield* render(recipe, inputs);
         const second = yield* render(recipe, inputs);
         assert.deepStrictEqual(
           first._tag === "made" && second._tag === "made"
-            ? [first.files[0]!.sha256 === second.files[0]!.sha256, first.files[0]!.pages]
-            : [reason(first)],
-          [true, 1],
+            ? first.files[0]!.sha256 === second.files[0]!.sha256
+            : reason(first),
+          true,
         );
       }),
   );

@@ -9,7 +9,7 @@ import type {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { avalonWorkTrail, avalonWorkTrailElapsed } from "./useAvalonChatWorkTrail.ts";
+import { avalonWorkTrail } from "./useAvalonChatWorkTrail.ts";
 
 const START = Date.parse("2026-11-26T09:00:00.000Z");
 const iso = (ms: number) => new Date(START + ms).toISOString();
@@ -65,10 +65,7 @@ describe("avalonWorkTrail", () => {
       ["Finance", "Working…", "Reconcile the November invoices", null],
     ]);
     // The queued hand-off isn't moving yet, so the running one's start sets the timer.
-    expect([trail.startedAt, avalonWorkTrailElapsed(trail.elapsedMs!)]).toEqual([
-      iso(-30_000),
-      "2:35",
-    ]);
+    expect([trail.startedAt, trail.elapsedMs]).toEqual([iso(-30_000), 155_000]);
     expect(trail.stoppable).toEqual({
       targets: [{ agentId: ada, wakeupId: "w1" }],
       stopping: false,
@@ -76,22 +73,22 @@ describe("avalonWorkTrail", () => {
     });
   });
 
-  it("lets the turn's own progress update speak over its tool label", () => {
+  it("stays hidden while one agent works, whose own words and line the chat already shows", () => {
     const update = {
       messageId: "m1",
       progress: true,
       sourceWakeupId: "w1",
-      status: "posted",
-      body: "Read 12 of 40 bills so far.",
+      body: "Read 12 of 40.",
     } as AvalonMessage;
     const trail = avalonWorkTrail({ ...base, presence: [presence()], messages: [update] });
-    expect(trail.steps[0]?.text).toBe("Read 12 of 40 bills so far.");
+    expect([trail.saysMore, trail.steps[0]?.text]).toEqual([false, "Checking email…"]);
   });
 
   it("offers no Stop to someone who may not stop the run, and is empty when nothing works", () => {
     const trail = avalonWorkTrail({ ...base, presence: [presence()], mayStop: () => false });
     expect([trail.steps[0]?.stop, trail.stoppable]).toEqual([null, null]);
     expect(avalonWorkTrail({ ...base, presence: [] })).toEqual({
+      saysMore: false,
       steps: [],
       startedAt: null,
       elapsedMs: null,

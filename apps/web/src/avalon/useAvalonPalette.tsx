@@ -11,7 +11,7 @@ import {
   AVALON_SETTINGS_PAGE_TITLES,
   avalonSettingsGroups,
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
-import { avalonSeesClients } from "@t3tools/client-runtime/avalon/avalonWorkClients";
+import { AvalonDocSectionId, AvalonRecordKey } from "@t3tools/contracts";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import {
@@ -19,7 +19,6 @@ import {
   BotIcon,
   BrainIcon,
   FileTextIcon,
-  ListChecksIcon,
   MessageSquareIcon,
   MessagesSquareIcon,
   ScrollTextIcon,
@@ -33,18 +32,19 @@ import {
   type CommandPaletteSubmenuItem,
   ITEM_ICON_CLASS,
 } from "../components/CommandPalette.logic";
-import { useOpenAvalonAgentPage, useAvalonPaletteAgents } from "./avalonAgentPageLink";
+import { useAvalonEnginePalette } from "./engine/useEnginePalette";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { useAvalonPaletteAgents, useOpenAvalonAgentPage } from "./avalonAgentPageLink";
 import { avalonClient } from "./avalonClient";
 import { isInAvalonDesktopWindow } from "./avalonDesktopWindow";
 import { avalonListShownAt, avalonReturnHref } from "./avalonListSwitch";
-import { avalonSearchHitPlace } from "./avalonPlaces";
 import {
   avalonNewLeadTarget,
   noAvalonLeadPermissionAtom,
   openAvalonLeadForm,
 } from "./AvalonNewLeadButton";
 import { useAvalonChatRows, useAvalonCreateRows, useAvalonPlaceRows } from "./avalonPaletteRows";
+import { AVALON_FILES_PATH } from "./avalonPlaceSearch";
 import { avalonOwnerLevelHereAtom } from "./avalonPlacesAtom";
 import { openAvalonSettings } from "./avalonSettingsAddress";
 import { avalonSettingFound } from "./avalonSettingsSearch";
@@ -52,8 +52,6 @@ import { avalonTeamAddRequestAtom } from "./avalonTeamForm";
 import { useAvalonPaletteHits } from "./useAvalonDocs";
 import { useAvalonHost } from "./useAvalonHost";
 import { useAvalonListSwitch } from "./useAvalonListSwitch";
-import { useAvalonAccessMeAt } from "./useAvalonOwnerLevel";
-import { useAvalonSectionOn, useAvalonShell } from "./useAvalonShell";
 
 type PaletteItem = CommandPaletteActionItem | CommandPaletteSubmenuItem;
 // The palette's own commands Avalon keeps; not its theme editor.
@@ -70,9 +68,8 @@ const avalonPaletteQuery = (query: string) => {
 };
 
 /**
- * Avalon's part of the command palette: its commands and search hits, and over Avalon's own pages
- * the palette narrowed to them, since Avalon doesn't offer T3's coding threads, projects or app
- * settings.
+ * Avalon Flow's part of the command palette: built-in places, live Spaces, chats, agents, files
+ * and messages, and over Avalon Flow's own pages the palette narrowed to them.
  */
 export function useAvalonPalette(input: {
   readonly pathname: string;
@@ -104,11 +101,6 @@ export function useAvalonPalette(input: {
       ? noAvalonLeadPermissionAtom
       : avalonClient.memorySaveRules.permissionAtom(avalonNewLead.environmentId),
   );
-  const canOpenAvalonWork = useAtomValue(
-    avalonNewLead === null
-      ? noAvalonLeadPermissionAtom
-      : avalonClient.workRead.permissionAtom(avalonNewLead.environmentId),
-  );
   const canManageAvalonTeam = useAtomValue(
     avalonNewLead === null
       ? noAvalonLeadPermissionAtom
@@ -122,38 +114,38 @@ export function useAvalonPalette(input: {
   const company = useAtomValue(
     avalonClient.companyRead.permissionAtom(avalonNewLead?.environmentId ?? null),
   );
-  // A teammate's Deals page goes with Clients, as Settings lists it (`useAvalonSettingsGroups`).
-  const seesAvalonClients =
-    avalonSeesClients(useAvalonAccessMeAt(avalonNewLead?.environmentId ?? null)) || ownerLevel;
-  const avalonDealsOn = useAvalonSectionOn(avalonNewLead?.environmentId ?? null, "deals");
-  // The pages Avalon's Settings lists for this person; a found setting on any other isn't offered.
+  // The pages Settings lists for this person; a found setting on any other isn't offered.
   const settingsPages = new Set(
     avalonSettingsGroups({
       ownerLevel,
       company,
       computer: false,
       notifications: true,
-      deals: seesAvalonClients && avalonDealsOn,
       agents: canCreateAvalonLead,
       rules: canEditAvalonRules,
       team: canManageAvalonTeam,
     }).flatMap((group) => group.pages),
   );
   const avalonAgents = useAvalonPaletteAgents(avalonNewLead, canCreateAvalonLead);
-  const avalonShell = useAvalonShell(avalonNewLead?.environmentId ?? null);
   const avalonChatRows = useAvalonChatRows(
     avalonNewLead?.environmentId ?? null,
     !input.isActionsOnly && input.query.trim() !== "",
   );
   const openAvalonAgentPage = useOpenAvalonAgentPage();
   const { hits: avalonHits, messages: avalonMessages } = useAvalonPaletteHits(
-    canOpenAvalonWork ? avalonNewLead : null,
+    avalonNewLead,
     avalonPaletteQuery(input.query),
   );
+  const avalonEnginePalette = useAvalonEnginePalette({
+    target: avalonNewLead,
+    pathname: input.pathname,
+    query: avalonPaletteQuery(input.query),
+    enabled: avalonNewLead !== null,
+  });
 
   const actionItems: PaletteItem[] = [...avalonPlaceRows];
 
-  // Only the way back into Avalon: Avalon itself doesn't offer the coding threads.
+  // Only the way back into Avalon Flow: it doesn't offer the coding threads.
   if (avalonListSwitch !== null && avalonListSwitch.current === "threads") {
     actionItems.push({
       kind: "action",
@@ -176,14 +168,13 @@ export function useAvalonPalette(input: {
       title: "New agent",
       icon: <UserRoundPlusIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
-        // The form lives on Avalon's page, so it opens there.
         await navigate({ href: avalonReturnHref() });
         openAvalonLeadForm(avalonNewLead);
       },
     });
   }
 
-  actionItems.push(...avalonCreateRows, ...avalonChatRows);
+  actionItems.push(...avalonCreateRows, ...avalonEnginePalette.addItems, ...avalonChatRows);
   if (avalonNewLead !== null) {
     for (const agent of avalonAgents) {
       actionItems.push({
@@ -247,7 +238,6 @@ export function useAvalonPalette(input: {
       title: "Team: add or invite a teammate",
       icon: <UsersIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
-        // As the list's Add teammate: the Team page opens with its form up.
         appAtomRegistry.set(avalonTeamAddRequestAtom, true);
         openAvalonSettings(router.history, "team");
       },
@@ -278,41 +268,49 @@ export function useAvalonPalette(input: {
 
   const avalonNarrow =
     avalonHits.length >= AVALON_SEARCH_LIMIT ? AVALON_SEARCH.narrow(AVALON_SEARCH_LIMIT) : null;
+  // Records come from their Spaces, in `avalonEnginePalette`.
   const avalonItems = (inView: boolean): CommandPaletteActionItem[] =>
     avalonNewLead === null || inView
       ? []
-      : avalonHits.map((raw) => {
-          const hit = avalonSearchHit(raw, avalonShell);
-          const Icon = hit.kind === "docs" ? FileTextIcon : ListChecksIcon;
-          return {
-            kind: "action" as const,
-            value: `avalon-hit:${hit.id}`,
-            searchTerms: [hit.title],
-            title: hit.title,
-            description: [
-              hit.kindLabel,
-              hit.identifier,
-              hit.section?.title,
-              hit.snippet,
-              hit.closed,
-            ]
-              .filter((part) => part !== null && part !== undefined)
-              .join(" · "),
-            icon: <Icon className={ITEM_ICON_CLASS} />,
-            run: async () => {
-              const place = avalonSearchHitPlace(hit);
-              if (place === null) openAvalonSettings(router.history, "memory", hit.title);
-              else
-                await navigate({
-                  to: place.to,
-                  params: {
-                    environmentId: avalonNewLead.environmentId,
-                    orgId: avalonNewLead.orgId,
-                  },
-                  search: place.search,
-                });
+      : avalonHits.flatMap((raw) => {
+          const hit = avalonSearchHit(raw, null);
+          if (hit.kind !== "docs" && hit.kind !== "memory") return [];
+          const Icon = hit.kind === "docs" ? FileTextIcon : BrainIcon;
+          return [
+            {
+              kind: "action" as const,
+              value: `avalon-hit:${hit.id}`,
+              searchTerms: [hit.title],
+              title: hit.title,
+              description: [
+                hit.kindLabel,
+                hit.identifier,
+                hit.section?.title,
+                hit.snippet,
+                hit.closed,
+              ]
+                .filter((part) => part !== null && part !== undefined)
+                .join(" · "),
+              icon: <Icon className={ITEM_ICON_CLASS} />,
+              run: async () => {
+                if (hit.kind === "memory") openAvalonSettings(router.history, "memory", hit.title);
+                else
+                  await navigate({
+                    to: AVALON_FILES_PATH,
+                    params: {
+                      environmentId: avalonNewLead.environmentId,
+                      orgId: avalonNewLead.orgId,
+                    },
+                    search: {
+                      doc: AvalonRecordKey.make(hit.key),
+                      ...(hit.section === null
+                        ? {}
+                        : { section: AvalonDocSectionId.make(hit.section.id) }),
+                    },
+                  });
+              },
             },
-          };
+          ];
         });
 
   const avalonMessageItems = (inView: boolean): CommandPaletteActionItem[] =>
@@ -342,12 +340,14 @@ export function useAvalonPalette(input: {
           };
         });
 
-  // Avalon's hits come ranked by the server, so they sit in their own groups after the palette's.
   const avalonGroups = (inView: boolean): CommandPaletteGroup[] =>
     [
+      ...(inView || avalonEnginePalette.searchGroup === null
+        ? []
+        : [avalonEnginePalette.searchGroup]),
       {
         value: "avalon-search",
-        label: avalonNarrow ? gt`Work and docs · ${{ avalonNarrow }}` : gt`Work and docs`,
+        label: avalonNarrow ? gt`Files and memory · ${{ avalonNarrow }}` : gt`Files and memory`,
         items: avalonItems(inView),
       },
       {
@@ -358,7 +358,6 @@ export function useAvalonPalette(input: {
     ].filter((group) => group.items.length > 0);
 
   return {
-    /** Adds Avalon's commands before workspace focus; over Avalon, narrows both lists in place. */
     addTo: (items: PaletteItem[], recentThreads: unknown[]) => {
       const focus = items.findIndex((item) => item.value.startsWith("action:workspace-focus:"));
       items.splice(focus === -1 ? items.length : focus, 0, ...actionItems);
@@ -376,15 +375,10 @@ export function useAvalonPalette(input: {
             ? { ...item, run: async () => openAvalonSettings(router.history) }
             : item,
         )
-        // How the app looks comes after everything there is to go to or start.
         .toSorted((left, right) => Number(LOOKS.has(left.value)) - Number(LOOKS.has(right.value)));
       items.splice(0, items.length, ...kept);
       recentThreads.length = 0;
     },
-    /**
-     * Avalon's search hits; over Avalon no coding threads, projects or app settings in search, and
-     * Avalon's own settings open in Avalon's Settings, on the page that holds them and at their row.
-     */
     searchInput: (inView: boolean, settingsItems: ReadonlyArray<CommandPaletteActionItem>) =>
       inAvalon
         ? {

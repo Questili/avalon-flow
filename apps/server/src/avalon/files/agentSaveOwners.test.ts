@@ -57,7 +57,7 @@ const sensitiveTurn = Effect.gen(function* () {
 flowTest("a turn that read nothing private saves a file the project's people reach", () =>
   Effect.gen(function* () {
     const { files } = yield* seedFlow;
-    const folder = yield* files.folderFor(orgId, "project:p1");
+    const folder = yield* files.folderFor(orgId, "project:projects:1");
     const saved = yield* files.saveForAgent(
       orgId,
       Effect.succeed(chief),
@@ -87,7 +87,7 @@ flowTest(
   () =>
     Effect.gen(function* () {
       const { files } = yield* seedFlow;
-      const folder = yield* files.folderFor(orgId, "project:p1");
+      const folder = yield* files.folderFor(orgId, "project:projects:1");
       yield* sensitiveTurn;
       const saved = yield* files.saveForAgent(
         orgId,
@@ -135,7 +135,7 @@ flowTest(
 flowTest("a place already the owners' takes a private turn's file as it always did", () =>
   Effect.gen(function* () {
     const { files } = yield* seedFlow;
-    const project = yield* files.folderFor(orgId, "project:p1");
+    const project = yield* files.folderFor(orgId, "project:projects:1");
     const folder = itemOf(yield* files.makeFolder(orgId, tap(people.owner), project, "Owners")).id;
     itemOf(yield* files.setAudience(orgId, tap(people.owner), folder, "owners"));
     yield* sensitiveTurn;
@@ -159,7 +159,7 @@ flowTest("a place already the owners' takes a private turn's file as it always d
 flowTest("a turn a teammate is behind that read something private is refused, as before", () =>
   Effect.gen(function* () {
     const { files } = yield* seedFlow;
-    const folder = yield* files.folderFor(orgId, "project:p1");
+    const folder = yield* files.folderFor(orgId, "project:projects:1");
     const sql = yield* SqlClient.SqlClient;
     const memberTurn = { ...agentOn("member"), forPerson: people.member };
     yield* sql`INSERT INTO avalon_wakeup_sensitive_reads (org_id, wakeup_id, read_at)

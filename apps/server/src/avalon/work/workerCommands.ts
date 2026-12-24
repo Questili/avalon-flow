@@ -6,10 +6,10 @@ export const avalonWorkerCommands: ReadonlyMap<string, RunWorker> = new Map<stri
   ],
   [
     "__avalon-bill-cutter",
-    (input) => import("./billCutterWorker.ts").then((m) => m.runBillCutterWorker(input)),
+    (input) => import("../bills/billCutterWorker.ts").then((m) => m.runBillCutterWorker(input)),
   ],
   [
-    "__avalon-statement-check",
-    (input) => import("./statements/statementCheck.ts").then((m) => m.runStatementCheck(input)),
+    "__avalon-space-check",
+    () => import("../spaceEngine/checker/worker.ts").then((m) => m.runCheckWorker()),
   ],
 ]);

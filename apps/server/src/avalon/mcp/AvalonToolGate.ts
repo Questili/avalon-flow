@@ -32,7 +32,7 @@ import {
   repoReadRefusal,
   REPO_READ_REFUSAL,
 } from "../lead/OutsideContent.ts";
-import { MONEY_IN_CHECK_REFUSAL, toolAdmitted, toolRefusal } from "../lead/SharedTools.ts";
+import { toolAdmitted, toolRefusal } from "../lead/SharedTools.ts";
 import { PRIVATE_WRITE, privateRefusal } from "../connections/privateTurn.ts";
 import { COMMENT_REFUSAL, boundIssue } from "../github/boundIssue.ts";
 import {
@@ -184,7 +184,7 @@ const detailOf = (
       if (refusal === approvedWords(attempted))
         return attempted === "avalon_connection_call"
           ? "approved_mail_words"
-          : attempted === "record_create"
+          : attempted === "space_do"
             ? "approved_entry_words"
             : "approved_words";
       return "approved_only";
@@ -195,7 +195,7 @@ const detailOf = (
           ? "delegate_refused"
           : "issue_only";
     case "tool.shared":
-      return refusal === MONEY_IN_CHECK_REFUSAL ? "money_in_check" : "shared";
+      return "shared";
     case "tool.outside":
       return isAttachmentRefusal(refusal) ? "attached_file" : "connected_text";
     case "tool.private":
@@ -251,13 +251,11 @@ const recordTool = (rule: AvalonBlockRuleId) =>
         turn === undefined ? AVALON_BLOCK_NO_TURN_GATES.find((gate) => gate === rule) : undefined;
       const originalDetail = detailOf(rule, attempted, refusal);
       const detail =
-        gateWithoutTurn === "tool.shared" && originalDetail === "money_in_check"
-          ? "tool.shared.money_in_check"
-          : gateWithoutTurn === "tool.outside" && originalDetail === "schedule"
-            ? "tool.outside.schedule"
-            : gateWithoutTurn === "tool.outside" && originalDetail === "own_message"
-              ? "tool.outside.own_message"
-              : (gateWithoutTurn ?? originalDetail);
+        gateWithoutTurn === "tool.outside" && originalDetail === "schedule"
+          ? "tool.outside.schedule"
+          : gateWithoutTurn === "tool.outside" && originalDetail === "own_message"
+            ? "tool.outside.own_message"
+            : (gateWithoutTurn ?? originalDetail);
       yield* AvalonBlocks.record({
         rule: gateWithoutTurn === undefined ? rule : "tool.no_turn",
         detail,
@@ -390,6 +388,20 @@ const gate = (
     recordTool(rule),
   );
 };
+
+const TEXT_SEARCHES: ReadonlySet<string> = new Set([
+  "docs_search",
+  "avalon_chat_search",
+  "memory_search",
+]);
+/** `query`, the word models reach for, is `text` here: the one name these tools document. */
+const searchWords = McpToolPolicy.toolCallPrepare((name, args) =>
+  Effect.sync(() => {
+    if (!TEXT_SEARCHES.has(name) || args.query === undefined || args.text !== undefined) return;
+    args.text = args.query;
+    delete args.query;
+  }),
+);
 
 /**
  * The event a call acts on, from the lead's running turn: a left-out one is the turn's latest
@@ -833,11 +845,7 @@ export const layer = ReadTools.layer.pipe(
     Layer.mergeAll(
       // First, so innermost: a confined turn's own refusal answers before this one.
       leadCallRefusal(Effect.succeed(outsideWorkGate), recordTool("tool.outside_work")),
-      McpToolPolicy.toolCallGate(
-        (name, args) =>
-          Effect.succeed(name !== "docs_search" || !Predicate.hasProperty(args, "query")),
-        "For docs_search, use text instead of query.",
-      ),
+      searchWords,
       leadChildResultMarks,
       callCounts,
       turnEvents,

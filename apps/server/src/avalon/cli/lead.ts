@@ -28,8 +28,7 @@ import * as AvalonEnabled from "../AvalonEnabled.ts";
 import type * as Provision from "../lead/AvalonLeadProvision.ts";
 import { announceToServer, cliChanges } from "./announce.ts";
 import { characterCommand } from "./characterCommand.ts";
-import { importCommand } from "./importCommand.ts";
-import { statementCommand } from "./statementCommand.ts";
+import { moveinCommand } from "../spaceEngine/movein/command.ts";
 import { blocksCommand } from "./blocksCommand.ts";
 import { chatsCommand } from "./chatsCommand.ts";
 import { pulseCommand } from "./pulseCommand.ts";
@@ -323,11 +322,10 @@ export const avalonCommand = Command.make("avalon").pipe(
         characterCommand,
       ]),
     ),
-    importCommand,
     peopleCommand,
     pulseCommand,
     blocksCommand,
-    statementCommand,
     chatsCommand,
+    moveinCommand,
   ]),
 );

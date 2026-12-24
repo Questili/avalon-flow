@@ -8,18 +8,13 @@ import { isSqlError } from "effect/sql/SqlError";
 
 import { AvalonConnections, type BillSearchMessage } from "../connections/ConnectionsService.ts";
 import { receivedAfter } from "../connections/MailProvider.ts";
-import { normalizeAddress } from "../connections/MailSignals.ts";
 import { cappedBackoffMs, DAY_MS, MINUTE_MS } from "../durations.ts";
 import { senseAfresh } from "../pulse/lastTick.ts";
-import { sectionOnFor } from "../shell/AvalonShell.ts";
 import {
   CATCH_UP_MAIL_LIMIT,
   listCatchUpPage,
   queueCatchUpBills,
-} from "../work/billMail/billCatchUp.ts";
-import { alertMessage } from "../work/statements/alertMail.ts";
-import { ALERT_RETRY_WINDOW, takeAlerts } from "../work/statements/bankAlerts.ts";
-import { sendersOf } from "../work/statements/bankSenderRows.ts";
+} from "../bills/billMail/billCatchUp.ts";
 
 const Progress = Schema.fromJsonString(
   Schema.Struct({
@@ -31,9 +26,7 @@ const Progress = Schema.fromJsonString(
       Schema.Array(Schema.Struct({ sender: Schema.String, errorKind: Schema.String })),
     ),
     billsFrom: Schema.optional(Schema.Number),
-    bankAlertsFrom: Schema.optional(Schema.Number),
     bills: Schema.optional(Schema.Number),
-    bankAlerts: Schema.optional(Schema.Number),
     finishedAt: Schema.optional(Schema.Number),
     gaveUpAt: Schema.optional(Schema.Number),
     since: Schema.optional(Schema.Number),
@@ -47,6 +40,8 @@ const readProgress = Schema.decodeUnknownOption(Progress);
 const encodeProgress = Schema.encodeEffect(Progress);
 
 const BILL_GAP_WINDOW = 90 * DAY_MS;
+/** How long a gap keeps trying before it is given up. */
+const RETRY_WINDOW = 14 * DAY_MS;
 const SENDER_FAILURE_LIMIT = 5;
 const byPageOrder = (
   a: Pick<BillSearchMessage, "receivedAt" | "messageId">,
@@ -63,10 +58,7 @@ export const mailGapCatchUpOf = (row: {
   const progress = row.refsJson === null ? {} : Option.getOrUndefined(readProgress(row.refsJson));
   if (progress === undefined) return undefined;
   // A catch-up from before counts were kept has a window but no count: null, not zero.
-  const found = {
-    ...(progress.billsFrom === undefined ? {} : { bills: progress.bills ?? null }),
-    ...(progress.bankAlertsFrom === undefined ? {} : { bankAlerts: progress.bankAlerts ?? null }),
-  };
+  const found = progress.billsFrom === undefined ? {} : { bills: progress.bills ?? null };
   if (progress.gaveUpAt !== undefined || (progress.finishedAt !== undefined && progress.skipped))
     return { state: "stopped", ...found };
   if (progress.finishedAt !== undefined) return { state: "done", ...found };
@@ -97,7 +89,7 @@ export const finishExpiredMailGaps = Effect.fn("AvalonArrivalFeed.finishExpiredM
     const ended = yield* sql<{ orgId: AvalonOrgId }>`UPDATE avalon_arrivals SET retry_at = NULL,
       refs_json = json_set(${refs}, '$.gaveUpAt', ${now},
         '$.errorKind', COALESCE(json_extract(${refs}, '$.errorKind'), 'deadline'))
-    WHERE class = 'gap' AND retry_at IS NOT NULL AND noticed_at < ${now - ALERT_RETRY_WINDOW}
+    WHERE class = 'gap' AND retry_at IS NOT NULL AND noticed_at < ${now - RETRY_WINDOW}
     RETURNING org_id AS "orgId"`;
     for (const orgId of new Set(ended.map((row) => row.orgId))) yield* senseAfresh(orgId);
   },
@@ -117,7 +109,7 @@ export const catchUpMailGap = Effect.fn("AvalonArrivalFeed.catchUpGap")(function
       AND class = 'gap' AND state = 'settled' AND retry_at <= ${now}
     ORDER BY noticed_at, arrival_id LIMIT 1`;
   if (gap === undefined) return;
-  if (now - gap.to > ALERT_RETRY_WINDOW) {
+  if (now - gap.to > RETRY_WINDOW) {
     yield* finishExpiredMailGaps(now);
     return;
   }
@@ -129,7 +121,7 @@ export const catchUpMailGap = Effect.fn("AvalonArrivalFeed.catchUpGap")(function
         WHERE org_id = ${orgId} AND arrival_id = ${gap.id}
           AND retry_at IS NOT NULL AND refs_json IS ${gap.progress}`.pipe(Effect.ignore),
     ),
-    Effect.timeoutOption(gap.to + ALERT_RETRY_WINDOW - now + 1),
+    Effect.timeoutOption(gap.to + RETRY_WINDOW - now + 1),
   );
   if (Option.isNone(completed)) yield* finishExpiredMailGaps(yield* Clock.currentTimeMillis);
 });
@@ -155,22 +147,16 @@ const runPage = Effect.fn("AvalonArrivalFeed.readGapPage")(function* (
 
   const progress = gap.progress === null ? {} : yield* decodeProgress(gap.progress);
   const lastSender = progress.sender ?? "";
-  const moneyOn = yield* sectionOnFor(orgId, "money");
-  const [sender, moreSenders] = yield* sql<{ address: string; bill: number; bank: number }>`
-    SELECT address, MAX(bill) AS bill, MAX(bank) AS bank FROM (
-      SELECT address, 1 AS bill, 0 AS bank FROM avalon_bill_senders
-        WHERE org_id = ${orgId} AND state = 'approved' AND ${moneyOn ? 1 : 0} = 1
-      UNION ALL
-      SELECT address, 0, 1 FROM avalon_bank_senders WHERE org_id = ${orgId} AND state = 'approved'
-    )
-    WHERE address > ${lastSender}
-      OR (${progress.pageToken !== undefined || progress.pageAfter !== undefined || progress.failures !== undefined ? 1 : 0} = 1 AND address = ${lastSender})
-    GROUP BY address ORDER BY address LIMIT 2`;
+  const [sender, moreSenders] = yield* sql<{ address: string }>`
+    SELECT address FROM avalon_bill_senders
+    WHERE org_id = ${orgId} AND state = 'approved'
+      AND (address > ${lastSender}
+        OR (${progress.pageToken !== undefined || progress.pageAfter !== undefined || progress.failures !== undefined ? 1 : 0} = 1 AND address = ${lastSender}))
+    ORDER BY address LIMIT 2`;
 
   const earliest = Math.max(gap.from, mailbox.ownUntil === null ? -Infinity : mailbox.ownUntil + 1);
   const billsFrom = Math.max(earliest, gap.to - BILL_GAP_WINDOW);
-  const bankFrom = Math.max(earliest, gap.to - ALERT_RETRY_WINDOW);
-  const from = sender?.bill === 1 ? billsFrom : bankFrom;
+  const from = billsFrom;
   const sameListing = sender?.address === progress.sender && from === progress.since;
   const pageToken = sameListing ? progress.pageToken : undefined;
   const pageAfter = sameListing ? progress.pageAfter : undefined;
@@ -181,17 +167,11 @@ const runPage = Effect.fn("AvalonArrivalFeed.readGapPage")(function* (
   const failures = sender?.address === progress.sender ? (progress.failures ?? 0) : 0;
   const coverage = {
     ...(progress.billsFrom === undefined ? {} : { billsFrom: progress.billsFrom }),
-    ...(progress.bankAlertsFrom === undefined ? {} : { bankAlertsFrom: progress.bankAlertsFrom }),
     ...(progress.skipped === undefined ? {} : { skipped: progress.skipped }),
     ...(progress.billsFrom !== undefined && progress.bills === undefined
       ? {}
       : { bills: progress.bills ?? 0 }),
   };
-  let alertsTaken = 0;
-  const alertsFound = () =>
-    progress.bankAlertsFrom !== undefined && progress.bankAlerts === undefined
-      ? {}
-      : { bankAlerts: (progress.bankAlerts ?? 0) + alertsTaken };
   const backOff = Effect.fn("AvalonArrivalFeed.backOffMailGap")(function* (
     address: string,
     errorKind: string,
@@ -202,7 +182,6 @@ const runPage = Effect.fn("AvalonArrivalFeed.readGapPage")(function* (
     const at = yield* Clock.currentTimeMillis;
     const next = yield* encodeProgress({
       ...coverage,
-      ...alertsFound(),
       sender: address,
       ...(skipped
         ? { skipped: [...(progress.skipped ?? []), { sender: address, errorKind }] }
@@ -243,35 +222,6 @@ const runPage = Effect.fn("AvalonArrivalFeed.readGapPage")(function* (
     .sort(byPageOrder);
   const messages = candidates.slice(0, CATCH_UP_MAIL_LIMIT);
   const pageContinues = candidates.length > messages.length;
-  if (sender?.bank === 1) {
-    // The alert ledger makes reprocessing an unfinished page safe even after a process exit.
-    for (const { messageId, receivedAt } of messages) {
-      if (receivedAt < bankFrom) continue;
-      if (!(yield* sendersOf(orgId, sender.address)).has(sender.address)) break;
-      const fetched = yield* Effect.result(connections.billMessage(orgId, connectionId, messageId));
-      if (fetched._tag === "Failure") {
-        yield* backOff(sender.address, gapErrorKind(fetched.failure));
-        return;
-      }
-      const message = fetched.success;
-      if (
-        message?.receivedAt == null ||
-        message.receivedAt < bankFrom ||
-        message.receivedAt > gap.to ||
-        normalizeAddress(message.fromAddress) !== sender.address
-      )
-        continue;
-      const taken = yield* takeAlerts(orgId, {
-        connectionId,
-        threadId: message.threadId,
-        messages: alertMessage(message),
-        now,
-        gapTo: gap.to,
-      });
-      alertsTaken += taken.recorded;
-    }
-  }
-
   const nextPage = pageContinues ? pageToken : (found?.nextPage ?? undefined);
   const last = pageContinues ? messages.at(-1) : undefined;
   const more = nextPage !== undefined || last !== undefined;
@@ -281,20 +231,13 @@ const runPage = Effect.fn("AvalonArrivalFeed.readGapPage")(function* (
       const [current] = yield* mailboxes;
       if (current === undefined) return;
       const billApproved =
-        sender?.bill === 1 &&
-        (yield* sectionOnFor(orgId, "money")) &&
+        sender !== undefined &&
         (yield* sql`SELECT 1 FROM avalon_bill_senders
           WHERE org_id = ${orgId} AND address = ${sender.address} AND state = 'approved'`).length >
           0;
-      const bankApproved =
-        sender?.bank === 1 && (yield* sendersOf(orgId, sender.address)).has(sender.address);
       const windows = {
         ...coverage,
-        ...alertsFound(),
         ...(found !== undefined && billApproved ? { billsFrom } : {}),
-        ...(found !== undefined && bankApproved && bankFrom <= gap.to
-          ? { bankAlertsFrom: bankFrom }
-          : {}),
       };
       const next = yield* encodeProgress(
         pending

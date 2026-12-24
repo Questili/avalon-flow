@@ -1,5 +1,5 @@
-import { TrimmedNonEmptyString } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+import { TrimmedNonEmptyString } from "@t3tools/contracts";
 
 /**
  * Trimmed, non-empty text a lead tool takes. Its bound and description sit on the encoded side,

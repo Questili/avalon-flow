@@ -1,111 +1,123 @@
-import type { AvalonSpaceBlock, AvalonTriggerSchedule } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
+
 import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
-import { AvalonScheduled } from "../scheduled/AvalonScheduled.ts";
-import * as Spaces from "../spaces/AvalonSpaces.ts";
-import { AVALON_OWNER_LEVEL } from "./teamView.ts";
+import { decodeStoredFiles, ensureNotesSchema } from "../spaceEngine/notes/store.ts";
+import { outlineOf, outlinesFor } from "../spaceEngine/service/compose.ts";
+import { rightsOf } from "../spaceEngine/service/rights.ts";
+import { cellOf, columnOf, typeIn } from "../spaceEngine/service/shapes.ts";
+import { SpaceEngine } from "../spaceEngine/service/SpaceEngine.ts";
+import { formatCellForCsv } from "../spaceEngine/transfer/csv.ts";
+import { kindCsv, labelOfKind, lookupFor, recordPages } from "../spaceEngine/transfer/exportCsv.ts";
+import type { Change, Raw, RawRow } from "../spaceEngine/types.ts";
+import { iso } from "./recordRows.ts";
 
-const blockLines = (blocks: ReadonlyArray<AvalonSpaceBlock>, pad = "  "): string[] =>
-  blocks.flatMap((block) => [
-    pad +
-      (block.title ?? block.id) +
-      " · " +
-      (block.type === "list" ? block.layout : block.type === "slot" ? block.slot : block.type),
-    ...(block.type === "container" ? blockLines(block.blocks, pad + "  ") : []),
-  ]);
+const PAGE = 200;
 
-export const spacesFor = (viewer: PersonIdentity) =>
+/** The company's Spaces as this person opens them, read once for one download. */
+export const spacesOf = Effect.fn("AvalonExport.spaces")(function* (viewer: PersonIdentity) {
+  const asker = yield* (yield* SpaceEngine).asker([viewer], viewer.orgId);
+  const company = yield* asker.store.company(asker.org);
+  const rights = rightsOf(company.c, asker.who);
+  const open = outlinesFor(company).flatMap((space) => {
+    const kinds = space.kinds.filter((kind) => rights.opens(kind));
+    return kinds.length === 0 ? [] : [{ space, kinds }];
+  });
+  return { asker, company, rights, open };
+});
+type Spaces = Effect.Success<ReturnType<typeof spacesOf>>;
+
+/** Each list of each Space as a CSV of its own, every record's id first. */
+export const recordFiles = (
+  { asker, company, rights, open }: Spaces,
+  nameOf: (words: string) => string,
+) => {
+  const used = new Set<string>();
+  return Stream.fromIterable(
+    open.flatMap(({ space, kinds }) =>
+      kinds.map((kind) => {
+        const path = `Spaces/${nameOf(space.name)}/${nameOf(labelOfKind(company.c, kind))}`;
+        // Two Spaces, or two lists in one, may go by the same name.
+        const name = used.has(path.toLowerCase()) ? `${path} (${nameOf(kind)})` : path;
+        used.add(name.toLowerCase());
+        return {
+          name: `${name}.csv`,
+          data: kindCsv(asker, company.c, rights, kind, true).pipe(
+            Stream.map(({ csv }) => `${csv}\r\n`),
+          ),
+        };
+      }),
+    ),
+  );
+};
+
+/** Every Space ever published: how it is set up, who holds which role and what was done to it. */
+export const spacesFor = ({ asker, company }: Spaces) =>
   Stream.unwrap(
     Effect.gen(function* () {
-      const { spaces } = yield* Spaces.listForExport([viewer], viewer.orgId);
-      const sql = yield* SqlClient.SqlClient;
-      return Stream.fromIterable(spaces).pipe(
-        Stream.mapEffect(({ id, archived }) =>
+      // One nobody has met is left out, as everywhere else. One an owner put away is archived.
+      const kept = yield* Effect.filter(yield* asker.store.kept(asker.org), (one) =>
+        one.asleep
+          ? Effect.map(
+              asker.store.notes(asker.org, one.space),
+              (notes) =>
+                notes.map((one) => one.note).find((note) => note.did === "asleep")?.put === true,
+            )
+          : Effect.succeed(true),
+      );
+      const held = yield* asker.store.held(asker.org);
+      return Stream.fromIterable(kept).pipe(
+        Stream.mapEffect((source) =>
           Effect.gen(function* () {
-            const {
-              body,
-              rev,
-              from,
-              team,
-              history: firstHistory,
-              historyBefore,
-              people,
-            } = yield* Spaces.view([viewer], { orgId: viewer.orgId, space: id, homeOnly: true });
-            const history = [...firstHistory];
-            let cursor = historyBefore;
-            for (let page = 0; page < 1000 && cursor !== undefined; page += 1) {
-              const next = yield* Spaces.history([viewer], {
-                orgId: viewer.orgId,
-                space: id,
-                before: cursor,
-              });
-              history.push(...next.notes);
-              cursor = next.next;
-            }
-            const names = new Map(people.map((p) => [p.id, p.name] as const));
-            const teamHistory: typeof history = [];
-            if (team !== undefined && team.rev > 0) {
-              let before: number | undefined;
-              for (let step = 0; step < 1000 && (step === 0 || before !== undefined); step += 1) {
-                const page = yield* Spaces.viewWithMeta(
-                  [viewer],
-                  { orgId: viewer.orgId, space: id, homeOnly: true },
-                  AVALON_OWNER_LEVEL,
-                  false,
-                  { team: true, ...(before === undefined ? {} : { before }) },
-                ).pipe(Effect.option);
-                if (Option.isNone(page)) break;
-                teamHistory.push(...page.value.view.history);
-                before = page.value.view.historyBefore;
-              }
-            }
-            // historyOf labels every human edit "you"; resolve team layout authors to their real names.
-            let namedTeamHistory = teamHistory;
-            if (teamHistory.length > 0) {
-              const revs = teamHistory.map((note) => note.rev);
-              const authors = new Map(
-                (yield* sql<{ rev: number; setBy: string }>`SELECT rev, set_by AS "setBy"
-                  FROM avalon_space_shapes
-                  WHERE org_id = ${viewer.orgId} AND space_id = ${id} AND person_id = ''
-                    AND rev IN ${sql.in(revs)}`).map((row) => [row.rev, row.setBy] as const),
-              );
-              namedTeamHistory = teamHistory.map((note) => {
-                const setBy = authors.get(note.rev);
-                if (setBy === undefined) return note;
-                const by = names.get(setBy) ?? (setBy.startsWith("agent:") ? note.by : "teammate");
-                return { ...note, by };
-              });
-            }
-            const editors = (team?.editors ?? []).map((pid) => names.get(`person:${pid}`) ?? pid);
+            const { space, version, body } = source;
+            const name = outlineOf([source])[0]!.name;
+            const state =
+              !source.live || source.asleep
+                ? "archived"
+                : company.paused.has(space)
+                  ? "paused"
+                  : "live";
+            const roles = held.filter((one) => one.space === space);
+            const versions = yield* asker.store.versions(asker.org, space);
+            const names = yield* asker.people([
+              ...new Set([
+                ...roles.flatMap((one) => one.person ?? []),
+                ...versions.map((one) => one.by),
+              ]),
+            ]);
+            const row = {
+              space,
+              name,
+              state,
+              version,
+              roles: roles.map((one) => ({
+                person: one.person === null ? "Everyone" : (names.get(one.person) ?? one.person),
+                role: one.role,
+                since: iso(one.at),
+              })),
+              versions: versions.map((one) => ({
+                version: one.version,
+                at: iso(one.at),
+                by: names.get(one.by) ?? one.by,
+                ...(one.why === null ? {} : { why: one.why }),
+                said: one.said,
+              })),
+              definition: body,
+            };
             return {
-              row: {
-                id,
-                rev,
-                from,
-                ...(archived ? { archived: true } : {}),
-                body,
-                fields: team?.fields,
-                ...(editors.length > 0 ? { editors } : {}),
-                ...(history.length > 0 ? { history } : {}),
-                ...(namedTeamHistory.length > 0 ? { teamHistory: namedTeamHistory } : {}),
-              },
+              row,
               text: [
-                `# ${body.name} (${id})${archived ? " [archived]" : ""}`,
-                ...(editors.length > 0 ? [`Editors: ${editors.join(", ")}`] : []),
-                ...body.pages.flatMap((page) => [
-                  page.title ?? page.id,
-                  ...blockLines(page.blocks),
-                ]),
-                ...history.map(
-                  (note) =>
-                    `Layout rev ${note.rev} (${note.at}) by ${note.by} (${note.via})${note.why ? `: ${note.why}` : ""}`,
+                `# ${name} (${state}, version ${version})`,
+                ...row.roles.map((one) => `${one.person}: ${one.role}`),
+                ...row.versions.map((one) =>
+                  [`Version ${one.version}, ${one.at}, ${one.by}`, one.why, ...one.said]
+                    .filter(Boolean)
+                    .join(" · "),
                 ),
-                ...namedTeamHistory.map(
-                  (note) => `Team layout rev ${note.rev} (${note.at}) by ${note.by} (${note.via})`,
-                ),
+                "",
+                body,
               ].join("\n"),
             };
           }),
@@ -114,56 +126,117 @@ export const spacesFor = (viewer: PersonIdentity) =>
     }),
   );
 
-const timing = (schedule: AvalonTriggerSchedule) => {
-  if (schedule.type === "once") return schedule.runAt;
-  if (schedule.type === "interval") return `Every ${schedule.everyMs / 60000} minutes`;
-  const days = schedule.weekdays
-    ?.map((i) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][i])
-    .join(", ");
-  return `${days || "Daily"} at ${schedule.timeOfDay}`;
+/** Every change to every record, oldest first on each: who, when and each field before and after. */
+export const changesFor = ({ asker, company, rights, open }: Spaces) => {
+  const { c } = company;
+  const said = Effect.fnUntraced(function* (row: RawRow, changes: ReadonlyArray<Change>) {
+    const kind = c.kinds[row.kind]!;
+    const sides = changes.flatMap(({ was, became }) => [
+      { ...row, cells: was },
+      { ...row, cells: became },
+    ]);
+    const lookup = yield* lookupFor(asker, c, sides);
+    const names = yield* asker.people([...new Set(changes.map((one) => one.by))]);
+    const text = (cells: Readonly<Record<string, Raw>>) =>
+      Object.fromEntries(
+        Object.entries(cells).map(([name, value]) => {
+          const type = typeIn(kind, name);
+          // A field the Space has since dropped has no words left to read it by.
+          return type === undefined
+            ? [name, value]
+            : [
+                name,
+                formatCellForCsv(
+                  cellOf(type, value, row.currency, lookup),
+                  columnOf(c, rights, row.kind, name).type,
+                ).text,
+              ];
+        }),
+      );
+    return changes.map((one) => ({
+      row: {
+        record: row.id,
+        at: iso(one.at),
+        by: names.get(one.by) ?? one.by,
+        did: one.op,
+        was: text(one.was),
+        became: text(one.became),
+      },
+      text: "",
+    }));
+  });
+  return Stream.fromIterable(open.flatMap(({ kinds }) => kinds)).pipe(
+    Stream.flatMap((kind) => recordPages(asker, kind)),
+    Stream.flatMap((rows) => Stream.fromIterable(rows)),
+    Stream.mapEffect((row) =>
+      Effect.flatMap(asker.store.history(asker.org, asker.who, row.id), (changes) =>
+        said(row, changes ?? []),
+      ),
+    ),
+    Stream.flatMap((lines) => Stream.fromIterable(lines)),
+  );
 };
 
-export const schedulesFor = (viewer: PersonIdentity) =>
+/** What people and agents wrote under each record, oldest first, and the files they put there. */
+export const notesFor = (
+  { asker }: Spaces,
+  keep: (record: string, file: { readonly id: string; readonly name: string }) => string,
+) =>
   Stream.unwrap(
-    Effect.gen(function* () {
-      const scheduled = yield* AvalonScheduled;
-      const { orgId } = viewer;
-      const { items } = yield* scheduled.list(viewer, { orgId, scope: "everyone" });
-      return Stream.fromIterable(items).pipe(
-        Stream.mapEffect(({ id }) =>
-          Effect.gen(function* () {
-            const { item, words } = yield* scheduled.get(viewer, { orgId, id });
-            const {
-              title,
-              owner,
-              agent,
-              schedule,
-              timeZone,
-              around,
-              nextAt,
-              completed,
-              pause,
-              createdAt,
-            } = item;
-            const status = completed ? "Finished" : pause ? "Paused" : "Active";
-            return {
-              row: {
-                id,
-                title,
-                owner,
-                agent,
-                schedule,
-                timeZone,
-                around,
-                nextAt,
-                status,
-                createdAt,
-                words,
+    Effect.as(
+      ensureNotesSchema(),
+      Stream.paginate({ record: "", seq: 0 }, (after) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{
+            record: string;
+            seq: number;
+            at: number;
+            by: string;
+            body: string;
+            filesJson: string;
+          }>`SELECT record_id AS record, seq, created_at AS at, author_id AS by, body,
+              files_json AS "filesJson"
+            FROM avalon_engine_record_notes
+            WHERE org_id = ${asker.org} AND removed_at IS NULL
+              AND (record_id, seq) > (${after.record}, ${after.seq})
+            ORDER BY record_id, seq LIMIT ${PAGE}`;
+          const titles = yield* asker.store.titles(asker.org, asker.who, [
+            ...new Set(rows.map((row) => row.record)),
+          ]);
+          const names = yield* asker.people([...new Set(rows.map((row) => row.by))]);
+          const last = rows.at(-1);
+          const lines = rows.flatMap((row) => {
+            const title = titles.get(row.record);
+            if (title === undefined) return [];
+            const files = decodeStoredFiles(row.filesJson).map((file) => keep(row.record, file));
+            const by = names.get(row.by) ?? row.by;
+            return [
+              {
+                row: {
+                  record: row.record,
+                  title,
+                  at: iso(row.at),
+                  by,
+                  text: row.body,
+                  ...(files.length === 0 ? {} : { files }),
+                },
+                text: [
+                  `# ${title} (${row.record})`,
+                  `${iso(row.at)} ${by}`,
+                  row.body,
+                  ...files,
+                ].join("\n"),
               },
-              text: `# ${title} (${status})\n${owner.name} · ${timing(schedule)} · ${timeZone}\n${words}`,
-            };
-          }),
-        ),
-      );
-    }),
+            ];
+          });
+          return [
+            lines,
+            rows.length < PAGE || last === undefined
+              ? Option.none()
+              : Option.some({ record: last.record, seq: last.seq }),
+          ] as const;
+        }),
+      ),
+    ),
   );

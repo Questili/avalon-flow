@@ -39,8 +39,9 @@ import { AvalonEventQueue } from "../../lead/AvalonEventQueue.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
 import * as Memory from "../../memory/Memory.ts";
 import * as MemoryCache from "../../memory/MemoryCache.ts";
-import { holdCoversRecord, liveHolds, recordHoldScopes } from "../../pulse/holds.ts";
+import { liveHolds } from "../../pulse/holds.ts";
 import { personHandledRecords } from "../../pulse/factState.ts";
+import { resolveRecordRef } from "../../spaceEngine/service/chatRefs.ts";
 import { pauseTriggers } from "../../triggers/AvalonTriggerStore.ts";
 import {
   askerOf,
@@ -78,7 +79,6 @@ interface Run {
 }
 
 const decodeCard = Schema.decodeUnknownEffect(AvalonDeferralCard);
-const encodeReferences = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodeEvent = Schema.decodeUnknownEffect(AvalonEvent);
 const decodeSnapshot = Schema.decodeUnknownEffect(Schema.fromJsonString(DeferralSnapshot));
 const encodeSnapshot = Schema.encodeEffect(Schema.fromJsonString(DeferralSnapshot));
@@ -125,34 +125,19 @@ export const makeDeferralReads = Effect.gen(function* () {
     if (item === undefined || item.trust === "owner" || item.trust === "member") return undefined;
     const references = deferralRecordReferences(item.title, item.links);
     if (references.size === 0) return undefined;
-    const rows = yield* sql<{ recordId: string; key: string; number: string | null }>`
-      WITH wanted AS (SELECT value FROM json_each(${yield* encodeReferences([...references])}))
-      SELECT record_id AS "recordId", key, json_extract(fields_json, '$.number') AS number
-      FROM avalon_records WHERE org_id = ${orgId}
-        AND (key IN (SELECT upper(value) FROM wanted)
-          OR json_extract(fields_json, '$.number') IN (SELECT value FROM wanted))
-      ORDER BY key`;
-    const keys = new Map(rows.map((row) => [row.key, row]));
-    const numbers = new Map<string, (typeof rows)[number] | null>();
-    for (const row of rows)
-      if (row.number !== null) numbers.set(row.number, numbers.has(row.number) ? null : row);
-    const records = new Map<string, string>();
+    const records = new Set<string>();
     for (const reference of references) {
-      const record = keys.get(reference.toUpperCase()) ?? numbers.get(reference);
-      if (record != null) records.set(record.recordId, record.key);
+      const record = yield* resolveRecordRef(orgId, reference);
+      if (record !== undefined) records.add(record.id);
     }
-    const firstKey = [...records.values()].sort()[0];
+    const firstKey = [...records].sort()[0];
     if (firstKey === undefined) return undefined;
-    const pending = new Set(records.keys());
+    const pending = new Set(records);
     const holds = (yield* liveHolds(orgId, now)).filter(
       (hold) => hold.forPersonId === null && (hold.byKind === "person" || hold.onWordOf !== null),
     );
-    if (holds.length > 0) {
-      const scopes = yield* recordHoldScopes(orgId, [...records.values()]);
-      for (const row of scopes)
-        if (holds.some((hold) => holdCoversRecord(hold, row))) pending.delete(row.recordId);
-      if (pending.size === 0) return firstKey;
-    }
+    for (const hold of holds) pending.delete(hold.recordId);
+    if (pending.size === 0) return firstKey;
 
     const handled = yield* personHandledRecords(orgId, pending, now);
     return handled.size === pending.size ? firstKey : undefined;

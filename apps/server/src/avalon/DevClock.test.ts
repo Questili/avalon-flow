@@ -86,8 +86,16 @@ describe("Avalon's dev clock", () => {
     Effect.gen(function* () {
       yield* TestClock.setTime(EVENING);
       yield* writeOffset(HOUR);
+      const outside = yield* Clock.Clock;
       yield* Effect.gen(function* () {
         assert.strictEqual(yield* Clock.currentTimeMillis, EVENING + HOUR);
+        const called = (yield* DevClock.AvalonDevClock).onAvalonClock({
+          now: Clock.currentTimeMillis,
+        });
+        assert.strictEqual(
+          yield* called.now.pipe(Effect.provideService(Clock.Clock, outside)),
+          EVENING + HOUR,
+        );
         const sleeper = yield* Effect.sleep("2 hours").pipe(
           Effect.forkChild({ startImmediately: true }),
         );

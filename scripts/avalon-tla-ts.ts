@@ -5,7 +5,7 @@
 //   node scripts/avalon-tla-ts.ts <name> [<name>...]     run specific models by name
 //   node scripts/avalon-tla-ts.ts --list                 list discovered models without running
 //   node scripts/avalon-tla-ts.ts --legacy               also include surviving verification/avalon/*/*.tla specs
-//   node scripts/avalon-tla-ts.ts --legacy <name>        run a legacy spec (e.g. people, money, send)
+//   node scripts/avalon-tla-ts.ts --legacy <name>        run a legacy spec (e.g. people, send)
 //   node scripts/avalon-tla-ts.ts --jobs 4               check up to 4 models at once (CI)
 
 import * as NodeChildProcess from "node:child_process";

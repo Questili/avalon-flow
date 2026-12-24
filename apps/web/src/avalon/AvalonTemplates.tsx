@@ -7,7 +7,7 @@ import {
   avalonTemplateGroups,
   type AvalonTemplateView,
 } from "@t3tools/client-runtime/avalon/avalonTemplates";
-import { AsyncResult } from "effect/reactivity";
+import { avalonBase64Bytes } from "@t3tools/client-runtime/avalon/avalonInvoices";
 import { EyeIcon, MessageSquareIcon, RotateCcwIcon } from "lucide-react";
 import { useId, useState } from "react";
 
@@ -23,12 +23,10 @@ import {
 import { Label } from "../components/ui/label";
 import { Spinner } from "../components/ui/spinner";
 import { Switch } from "../components/ui/switch";
-import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { toastManager } from "../components/ui/toast";
 import { AvalonConfirm } from "./AvalonConfirm";
 import { AvalonSettingsDialog } from "./settings/AvalonSettingsControls";
-import { avalonPreviewUrl } from "./AvalonInvoice";
 import { avalonClient } from "./avalonClient";
 import {
   AvalonSettingsEmpty,
@@ -40,16 +38,18 @@ import {
 } from "./settings/AvalonSettingsLayout";
 import { avalonHostConnected } from "./useAvalonHost";
 import {
-  avalonListsOf,
   useAvalonAskAgent,
-  useAvalonLists,
-  useAvalonMoneyActions,
   useAvalonRecipes,
+  useAvalonTemplatePreview,
   type AvalonPreviewFile,
-} from "./useAvalonMoney";
+} from "./useAvalonCompany";
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 import { useAvalonWorkDirectory, type AvalonWorkTarget } from "./useAvalonWork";
-import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
+
+const previewUrl = (file: AvalonPreviewFile) =>
+  URL.createObjectURL(
+    new Blob([avalonBase64Bytes(file.base64).buffer as ArrayBuffer], { type: file.mimeType }),
+  );
 
 type Ask = { readonly kind: "undo" | "clear" | "set"; readonly template: AvalonTemplateView };
 
@@ -60,16 +60,13 @@ export function AvalonTemplatesSection(props: AvalonWorkTarget) {
   const allowed = useAvalonOwnerLevel(environmentId);
   const canUndo = useAtomValue(avalonClient.undoRecipe.permissionAtom(environmentId));
   const canLabel = useAtomValue(avalonClient.labelRecipe.permissionAtom(environmentId));
-  const canDefault = useAtomValue(avalonClient.setDefaultRecipe.permissionAtom(environmentId));
   const canPreview = useAtomValue(avalonClient.docRender.permissionAtom(environmentId));
   const recipes = useAvalonRecipes(props, allowed);
-  const lists = avalonListsOf(useAvalonLists(props, { enabled: allowed }));
   const { names } = useAvalonWorkDirectory(props, allowed);
   const asker = useAvalonAskAgent(props);
-  const actions = useAvalonMoneyActions(props);
+  const previews = useAvalonTemplatePreview(props);
   const undo = useAtomCommand(avalonClient.undoRecipe, { reportFailure: false });
   const label = useAtomCommand(avalonClient.labelRecipe, { reportFailure: false });
-  const setDefault = useAtomCommand(avalonClient.setDefaultRecipe, { reportFailure: false });
   const [opened, setOpened] = useState<string | null>(null);
   const [askingClear, setAskingClear] = useState<AvalonTemplateView | null>(null);
   const [busy, setBusy] = useState(false);
@@ -85,24 +82,15 @@ export function AvalonTemplatesSection(props: AvalonWorkTarget) {
     if (shown !== null) URL.revokeObjectURL(shown.url);
     setShown(null);
   };
-  const preview = async (template: AvalonTemplateView, list: string | null) => {
+  const preview = async (template: AvalonTemplateView) => {
     setProblem(null);
-    let entry;
-    if (list !== null) {
-      const latest = await runAvalonCommand(appAtomRegistry, avalonClient.workList, {
-        environmentId,
-        input: { orgId, list, limit: 1 },
-      });
-      entry = AsyncResult.isSuccess(latest) ? latest.value.records[0]?.key : undefined;
-      if (entry === undefined) return setProblem(AVALON_TEMPLATES.noPreviewEntry);
-    }
-    const files = await actions.preview(template.name, entry);
+    const files = await previews.preview(template.name);
     const file = files?.[0];
     if (file === undefined) {
       if (files !== null) setProblem(AVALON_TEMPLATES.previewFailed);
       return;
     }
-    setShown({ title: template.title, url: avalonPreviewUrl(file), file });
+    setShown({ title: template.title, url: previewUrl(file), file });
   };
   const confirm = async (ask: Ask) => {
     setBusy(true);
@@ -131,29 +119,17 @@ export function AvalonTemplatesSection(props: AvalonWorkTarget) {
             : AVALON_TEMPLATES.clearPrivate,
     });
   };
-  const makeDefault = async (template: AvalonTemplateView) => {
-    setBusy(true);
-    setProblem(null);
-    const outcome = await avalonListSend({
-      online: () => avalonHostConnected(environmentId),
-      send: () => setDefault({ environmentId, input: { orgId, recipe: template.name } }),
-    });
-    setBusy(false);
-    recipes.refresh();
-    if (!outcome.ok) setProblem(outcome.problem);
-  };
   if (!allowed) return null;
   const { state } = recipes;
   const groups =
-    state._tag === "ready" ? avalonTemplateGroups(state.value.recipes, names, now, lists) : [];
+    state._tag === "ready" ? avalonTemplateGroups(state.value.recipes, names, now) : [];
   const open = groups
-    .flatMap((group) => group.templates.map((template) => ({ group, template })))
-    .find(({ template }) => template.name === opened);
-  const failed = actions.problem ?? problem;
+    .flatMap((group) => group.templates)
+    .find((template) => template.name === opened);
+  const failed = previews.problem ?? problem;
   return (
     <AvalonSettingsSection
       title={AVALON_TEMPLATES.title}
-      description={AVALON_TEMPLATES_SETTINGS.detail}
       problem={open === undefined ? failed : null}
       action={
         asker === null ? undefined : (
@@ -183,14 +159,7 @@ export function AvalonTemplatesSection(props: AvalonWorkTarget) {
               key={template.name}
               title={template.title}
               // Avalon's own starter needs no "changed by" on every row; a real change does.
-              detail={[
-                template.isDefault && group.list !== null
-                  ? AVALON_TEMPLATES_SETTINGS.usedFor(group.title)
-                  : group.title,
-                template.canUndo ? template.changed : null,
-              ]
-                .filter((part) => part !== null)
-                .join(" · ")}
+              detail={template.canUndo ? `${group.title} · ${template.changed}` : group.title}
               status={
                 template.labelled || template.alwaysPrivate ? (
                   <AvalonSettingsStatus tone="quiet">
@@ -209,16 +178,16 @@ export function AvalonTemplatesSection(props: AvalonWorkTarget) {
       )}
       {open === undefined ? null : (
         <AvalonSettingsDialog
-          title={open.template.title}
-          description={open.template.description ?? open.template.changed}
+          title={open.title}
+          description={open.description ?? open.changed}
           busy={busy}
           problem={failed}
           start={
-            canUndo && open.template.canUndo ? (
+            canUndo && open.canUndo ? (
               <Button
                 variant="ghost"
                 disabled={busy}
-                onClick={() => void confirm({ kind: "undo", template: open.template })}
+                onClick={() => void confirm({ kind: "undo", template: open })}
               >
                 <RotateCcwIcon />
                 {AVALON_TEMPLATES.undo}
@@ -226,60 +195,41 @@ export function AvalonTemplatesSection(props: AvalonWorkTarget) {
             ) : undefined
           }
           secondary={
-            canPreview ? (
+            canPreview && !open.forEntry ? (
               <Button
                 variant="outline"
-                disabled={actions.busy || busy}
-                aria-busy={actions.busy}
-                onClick={() => void preview(open.template, open.group.list)}
+                disabled={previews.busy || busy}
+                aria-busy={previews.busy}
+                onClick={() => void preview(open)}
               >
-                {actions.busy ? <Spinner /> : <EyeIcon />}
-                {actions.busy ? AVALON_TEMPLATES.previewing : AVALON_TEMPLATES.preview}
+                {previews.busy ? <Spinner /> : <EyeIcon />}
+                {previews.busy ? AVALON_TEMPLATES.previewing : AVALON_TEMPLATES.preview}
               </Button>
             ) : undefined
           }
           onClose={() => setOpened(null)}
         >
-          {open.template.description === null ? null : (
-            <p className="text-xs text-muted-foreground">{open.template.changed}</p>
-          )}
-          {open.group.list === null ? null : (
-            <div className="flex items-center justify-between gap-4">
-              <p className="text-sm text-foreground">
-                {open.template.isDefault
-                  ? AVALON_TEMPLATES_SETTINGS.usedFor(open.group.title)
-                  : open.group.title}
-              </p>
-              {canDefault && !open.template.isDefault ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => void makeDefault(open.template)}
-                >
-                  {AVALON_TEMPLATES.pickFor(open.group.title)}
-                </Button>
-              ) : null}
-            </div>
+          {open.description === null ? null : (
+            <p className="text-xs text-muted-foreground">{open.changed}</p>
           )}
           <div className="flex items-start justify-between gap-4">
             <div className="flex flex-col gap-0.5">
               <Label htmlFor={privateId}>{AVALON_TEMPLATES_SETTINGS.privateLabel}</Label>
               <p className="text-xs text-muted-foreground">
-                {open.template.alwaysPrivate
+                {open.alwaysPrivate
                   ? AVALON_TEMPLATES.alwaysPrivateDetail
-                  : open.template.labelled
+                  : open.labelled
                     ? AVALON_TEMPLATES.privateDetail
                     : AVALON_TEMPLATES.setDetail}
               </p>
             </div>
             <Switch
               id={privateId}
-              checked={open.template.alwaysPrivate || open.template.labelled}
-              disabled={busy || !canLabel || open.template.alwaysPrivate}
+              checked={open.alwaysPrivate || open.labelled}
+              disabled={busy || !canLabel || open.alwaysPrivate}
               onCheckedChange={() => {
-                if (open.template.labelled) setAskingClear(open.template);
-                else void confirm({ kind: "set", template: open.template });
+                if (open.labelled) setAskingClear(open);
+                else void confirm({ kind: "set", template: open });
               }}
             />
           </div>

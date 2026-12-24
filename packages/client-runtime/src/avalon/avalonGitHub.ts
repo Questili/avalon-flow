@@ -38,7 +38,6 @@ export const AVALON_GITHUB_COPY = {
   title: "GitHub",
   intro:
     "Your own GitHub login. Avalon Flow watches your repositories with it, and agents can clone, push and open pull requests wherever your account can.",
-  purpose: "Your GitHub login, and who agents work as there.",
   open: "Open",
   accountTitle: "Your account",
   disconnectRow: "Disconnect GitHub",
@@ -730,12 +729,12 @@ export function avalonGitHubInstantRow(
           tone: "muted",
           label: "Every minute",
           detail:
-            "Avalon Flow didn't make this GitHub App, so it hasn't touched the App's webhook. Avalon Flow can set the webhook so GitHub tells it the moment something happens. If the App already sends its events somewhere else, Avalon Flow leaves it as it is.",
+            "GitHub can tell Avalon Flow the moment something happens. An App that already sends its events elsewhere is left as it is.",
           action: null,
           offer: true,
         }
       : null;
-  const everyMinute = "Until then Avalon Flow checks GitHub every minute, so nothing is missed.";
+  const everyMinute = "Until then Avalon Flow checks every minute.";
   switch (instant.state) {
     case "on": {
       const last = instant.last;
@@ -762,7 +761,7 @@ export function avalonGitHubInstantRow(
           instant.missing.length === 0
             ? "On GitHub, tick the events Avalon Flow needs on the App's Permissions & events page."
             : `On GitHub, tick ${quotedList(instant.missing)} under Subscribe to events on the App's Permissions & events page.`,
-          "Also make sure Active is ticked under Webhook on the App's General page: GitHub doesn't let Avalon Flow check that.",
+          "Also make sure Active is ticked under Webhook on the App's General page.",
           everyMinute,
         ].join(" "),
         action:
@@ -775,8 +774,7 @@ export function avalonGitHubInstantRow(
         title,
         tone: "muted",
         label: "Every minute",
-        detail:
-          "This Avalon Flow has no public address, so GitHub can't reach it. Avalon Flow checks GitHub every minute instead.",
+        detail: "GitHub can't reach this Avalon Flow: it has no public address.",
         action: null,
       };
     case "error":
@@ -786,8 +784,8 @@ export function avalonGitHubInstantRow(
         label: "Every minute",
         detail:
           instant.elsewhere === true
-            ? "This App already sends its events to another address, so Avalon Flow left it as it is. Avalon Flow keeps checking GitHub every minute."
-            : "Avalon Flow couldn't set up GitHub to tell it at once. Avalon Flow keeps checking GitHub every minute instead.",
+            ? "This App already sends its events to another address, so Avalon Flow left it as it is."
+            : "Avalon Flow couldn't set up GitHub to tell it at once.",
         action: null,
       };
   }
@@ -868,7 +866,7 @@ export function avalonGitHubAgentsView(
           : `Agents work on GitHub as ${you}.`,
       detail:
         agents.problem ??
-        "Avalon Flow has no GitHub App yet, so their commits, pull requests and reviews carry your name, with the agent's name added.",
+        "Their commits, pull requests and reviews carry your name, with the agent's name added.",
       installUrl: null,
       ...extras,
       uses,
@@ -886,10 +884,10 @@ export function avalonGitHubAgentsView(
           : `Agents work on GitHub as ${app} on ${agents.installed} of ${agents.watched} watched repos.`;
   const detail =
     agents.watched > 0 && agents.installed === 0
-      ? `Their commits, pull requests and reviews there carry your name, with the agent's name added. Once ${app} is on a repo, its work there shows the App as the author.`
+      ? `Their commits, pull requests and reviews there carry your name, with the agent's name added.`
       : missing > 0
         ? `On ${repoList(agents.without, missing)}, their work goes out as ${you}. An agent also works as you, one command at a time, when the App can't do something or you ask it to.`
-        : "Their commits, pull requests and reviews show the App as the author. An agent works as you, one command at a time, only when the App can't do something or you ask it to.";
+        : "An agent works as you, one command at a time, only when the App can't do something or you ask it to.";
   return {
     headline,
     detail,

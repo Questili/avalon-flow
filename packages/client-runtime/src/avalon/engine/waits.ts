@@ -1,0 +1,159 @@
+import {
+  formatAvalonWhen,
+  avalonTimeName,
+  type AvalonEngineWaitItem,
+  type AvalonOpenItem,
+  type AvalonOpenRead,
+} from "@t3tools/contracts";
+
+const EMPTY_ITEMS: ReadonlyArray<AvalonEngineWaitItem> = [];
+const EMPTY_BATCHES: ReadonlyArray<AvalonOpenBillBatch> = [];
+const EMPTY_BY_SPACE: Readonly<Record<string, number>> = {};
+
+export type AvalonOpenBillBatch = Extract<AvalonOpenItem, { readonly _tag: "billBatch" }>;
+
+export interface AvalonOpenSpaceWaitsSummary {
+  readonly items: ReadonlyArray<AvalonEngineWaitItem>;
+  readonly total: number;
+  readonly bySpace: Readonly<Record<string, number>>;
+  /** Batches of scanned bills still to be decided on; in `total` too. */
+  readonly batches: ReadonlyArray<AvalonOpenBillBatch>;
+}
+
+const EMPTY_SPACE_WAITS: AvalonOpenSpaceWaitsSummary = {
+  items: EMPTY_ITEMS,
+  total: 0,
+  bySpace: EMPTY_BY_SPACE,
+  batches: EMPTY_BATCHES,
+};
+
+/** All waiting records from live Spaces in the open list, in server priority order. */
+export function avalonOpenSpaceWaits(
+  read: AvalonOpenRead | null | undefined,
+): ReadonlyArray<AvalonEngineWaitItem> {
+  if (read == null) return EMPTY_ITEMS;
+  const items = read.rows.flatMap((row) => (row.item._tag === "spaceWait" ? [row.item.wait] : []));
+  return items.length === 0 ? EMPTY_ITEMS : items;
+}
+
+const avalonOpenBillBatches = (read: AvalonOpenRead): ReadonlyArray<AvalonOpenBillBatch> => {
+  const batches = read.rows.flatMap((row) => (row.item._tag === "billBatch" ? [row.item] : []));
+  return batches.length === 0 ? EMPTY_BATCHES : batches;
+};
+
+/** Records across live Spaces and batches of scanned bills waiting on the viewer (uncapped). */
+export function avalonOpenSpaceWaitCount(read: AvalonOpenRead | null | undefined): number {
+  if (read == null) return 0;
+  return (
+    (read.counts.spaceWaits ?? avalonOpenSpaceWaits(read).length) + (read.counts.billBatches ?? 0)
+  );
+}
+
+/** Per-Space count of records waiting on the viewer, for sidebar and dock badges. */
+export function avalonOpenSpaceCounts(
+  read: AvalonOpenRead | null | undefined,
+): Readonly<Record<string, number>> {
+  if (read == null) return EMPTY_BY_SPACE;
+  if (read.counts.spaces !== undefined) return read.counts.spaces;
+  const items = avalonOpenSpaceWaits(read);
+  if (items.length === 0) return EMPTY_BY_SPACE;
+  const counts: Record<string, number> = {};
+  for (const item of items) counts[item.space] = (counts[item.space] ?? 0) + 1;
+  return counts;
+}
+
+export function avalonOpenSpaceWaitsSummary(
+  read: AvalonOpenRead | null | undefined,
+): AvalonOpenSpaceWaitsSummary {
+  if (read == null) return EMPTY_SPACE_WAITS;
+  const items = avalonOpenSpaceWaits(read);
+  const total = avalonOpenSpaceWaitCount(read);
+  const batches = avalonOpenBillBatches(read);
+  const bySpace = avalonOpenSpaceCounts(read);
+  if (items.length === 0 && total === 0) return EMPTY_SPACE_WAITS;
+  return { items, total, bySpace, batches };
+}
+
+const formatDay = (by: string, now: Date) => {
+  const day = by.slice(0, 10);
+  const parsed = Date.parse(`${day}T12:00:00Z`);
+  if (Number.isNaN(parsed)) return by;
+  const style = Number(day.slice(0, 4)) === now.getFullYear() ? "date" : "dateYear";
+  const text = formatAvalonWhen(parsed, style, { zone: "UTC" });
+  return by.length > 10 ? `${text} at ${avalonTimeName(by)}` : text;
+};
+
+/** One waiting record's line: when it was due, then where it is and why it waits. Late is said by the day. */
+export function avalonSpaceWaitParts(
+  item: AvalonEngineWaitItem,
+  now: Date,
+): { readonly due: string | null; readonly rest: string } {
+  const at = item.by !== undefined && item.by.length > 10 ? avalonTimeName(item.by) : null;
+  const due =
+    item.by === undefined
+      ? null
+      : item.dueToday
+        ? at === null
+          ? "Due today"
+          : `Due today at ${at}`
+        : item.late
+          ? `Was due ${formatDay(item.by, now)}`
+          : `Due ${formatDay(item.by, now)}`;
+  return {
+    due,
+    rest: [item.of ?? "", item.spaceName, item.say ?? ""].filter((part) => part !== "").join(" · "),
+  };
+}
+
+export function avalonSpaceWaitDetail(item: AvalonEngineWaitItem, now: Date): string {
+  const { due, rest } = avalonSpaceWaitParts(item, now);
+  return [due ?? "", rest].filter((part) => part !== "").join(" · ");
+}
+
+/** This many alike are all shown; of more, only the first few until the reader asks for the rest. */
+const ALIKE_SHOWN = 5;
+const ALIKE_FIRST = 3;
+export type AvalonSpaceWaitRow =
+  | { readonly _tag: "wait"; readonly key: string; readonly item: AvalonEngineWaitItem }
+  | {
+      readonly _tag: "rest";
+      readonly key: string;
+      /** Null when the host sent only some of what waits in the Space, so how many isn't known. */
+      readonly count: number | null;
+      readonly spaceName: string;
+    };
+/**
+ * What waits, in the order it came, with a long run asking the same thing folded after its first
+ * few: ninety fees to collect must not hide the one customer who is waiting for an answer.
+ */
+export function avalonSpaceWaitRows(
+  items: ReadonlyArray<AvalonEngineWaitItem>,
+  open: ReadonlySet<string>,
+  bySpace: Readonly<Record<string, number>>,
+): ReadonlyArray<AvalonSpaceWaitRow> {
+  const sent = new Map<string, number>();
+  for (const { space } of items) sent.set(space, (sent.get(space) ?? 0) + 1);
+  const isWhole = (space: string) => (bySpace[space] ?? 0) <= sent.get(space)!;
+  const alike = (item: AvalonEngineWaitItem) => `${item.space}:${item.kind}:${item.wait}`;
+  const counts = new Map<string, number>();
+  for (const item of items) counts.set(alike(item), (counts.get(alike(item)) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return items.flatMap((item): ReadonlyArray<AvalonSpaceWaitRow> => {
+    const key = alike(item);
+    const total = counts.get(key)!;
+    const at = (seen.get(key) ?? 0) + 1;
+    seen.set(key, at);
+    const row = { _tag: "wait" as const, key: `${item.recordId}:${item.wait}`, item };
+    if (total <= ALIKE_SHOWN || open.has(key) || at <= ALIKE_FIRST) return [row];
+    return at === ALIKE_FIRST + 1
+      ? [
+          {
+            _tag: "rest",
+            key,
+            count: isWhole(item.space) ? total - ALIKE_FIRST : null,
+            spaceName: item.spaceName,
+          },
+        ]
+      : [];
+  });
+}

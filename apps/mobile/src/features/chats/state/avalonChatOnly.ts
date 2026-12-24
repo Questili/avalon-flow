@@ -1,21 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  avalonAccessAtom,
-  avalonAccessMeAtom,
-  avalonTeamAccessAtom,
-} from "@t3tools/client-runtime/avalon/avalonAccess";
-import {
-  avalonClientsStartFilter,
-  avalonSeesClients,
-  type AvalonClientsFilter,
-} from "@t3tools/client-runtime/avalon/avalonWorkClients";
+import { avalonAccessAtom, avalonAccessMeAtom } from "@t3tools/client-runtime/avalon/avalonAccess";
 import { avalonOwnerMayLink } from "@t3tools/client-runtime/avalon/avalonDevices";
-import { avalonPlaceReach, type AvalonPlaceReach } from "@t3tools/client-runtime/avalon/avalonJoin";
-import { makeAvalonPlaces } from "@t3tools/client-runtime/avalon/avalonPlaces";
-import {
-  avalonViewerScope,
-  type AvalonViewerScope,
-} from "@t3tools/client-runtime/avalon/avalonViewerScope";
 import {
   avalonAccessEnded,
   avalonAppShell,
@@ -25,7 +10,6 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonJoin";
 import {
   EnvironmentId,
-  type AvalonOrgId,
   avalonOwnerLevel,
   type AvalonPersonAccess,
   type SessionGrantInput,
@@ -43,7 +27,7 @@ import { appAtomRegistry } from "../../../state/atom-registry";
 import { serverEnvironment } from "../../../state/server";
 import { environmentSession } from "../../../state/session";
 import { avalonNewlyEnded } from "../avalonHomeTabs";
-import { avalonClient, refreshAvalonAccessMe } from "./avalonClient";
+import { refreshAvalonAccessMe } from "./avalonClient";
 
 const AVALON_CHAT_ONLY_STORAGE_KEY = "kin.chatOnlyEnvironmentIds";
 const RememberedIds = Schema.fromJsonString(Schema.Array(EnvironmentId));
@@ -230,7 +214,6 @@ export function installAvalonChatOnlyMemory(): () => void {
 }
 
 const noAccessAtom = Atom.make<AvalonPersonAccess | null>(null);
-const noMeAtom = Atom.make(null);
 
 /** Whether the viewer is the owner or a co-owner on this host: their own kind, from the host. */
 export function useAvalonOwnerLevel(
@@ -253,51 +236,10 @@ export const avalonOwnerLevelAtom = Atom.family((environmentId: EnvironmentId) =
   ),
 );
 
-/** The destinations this session has here: the dock's, with the owner level as `useAvalonOwnerLevel`. */
-export const avalonPlacesAtom = makeAvalonPlaces({
-  avalonClient,
-  runtime: connectionAtomRuntime,
-  ownerLevel: avalonOwnerLevelAtom,
-});
-
-/** The places a member reaches (switched on, or a project they lead); null until the host says. */
-export function useAvalonPlaceReach(environmentId: EnvironmentId): AvalonPlaceReach | null {
-  return avalonPlaceReach(useAtomValue(avalonAccessMeAtom(connectionAtomRuntime, environmentId)));
-}
-
-/** What part of the company the viewer sees, for words that must not overclaim. */
-export function useAvalonViewerScope(environmentId: EnvironmentId): AvalonViewerScope {
-  return avalonViewerScope(useAtomValue(avalonAccessMeAtom(connectionAtomRuntime, environmentId)));
-}
-
-/** Whether a client's name opens its page for this viewer: owner level, Clients on, or a lead. */
-export function useAvalonOpensClients(environmentId: EnvironmentId): boolean {
-  const me = useAtomValue(avalonAccessMeAtom(connectionAtomRuntime, environmentId));
-  return avalonOwnerLevel(me?.access) || avalonPlaceReach(me)?.clients === true;
-}
-
 /** Whether the host says the viewer is the owner or a co-owner here; false until it has. */
 export function useAvalonIsOwnerLevel(environmentId: EnvironmentId): boolean {
   return avalonOwnerLevel(
     useAtomValue(avalonAccessMeAtom(connectionAtomRuntime, environmentId))?.access,
-  );
-}
-
-/**
- * Whether the viewer sees every client and may add a prospect: owner level, or Clients on. Null
- * until the host says who they are.
- */
-export function useAvalonSeesClients(environmentId: EnvironmentId | null): boolean | null {
-  const me = useAtomValue(
-    environmentId === null ? noMeAtom : avalonAccessMeAtom(connectionAtomRuntime, environmentId),
-  );
-  return me == null ? null : avalonSeesClients(me);
-}
-
-/** Where the clients list starts: a teammate with Clients on, on their own. */
-export function useAvalonClientsStart(environmentId: EnvironmentId): AvalonClientsFilter {
-  return avalonClientsStartFilter(
-    useAtomValue(avalonAccessMeAtom(connectionAtomRuntime, environmentId)),
   );
 }
 
@@ -312,12 +254,6 @@ export function useAvalonPublicUrl(environmentId: EnvironmentId): string | undef
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- nothing announces a tunnel coming up or going down, so a shown link reads the host again.
   useEffect(() => refreshAvalonAccessMe(environmentId), [environmentId]);
   return publicUrl;
-}
-
-/** A pushed record can belong to a different team than the host's first one. */
-export function useAvalonListViewer(environmentId: EnvironmentId, orgId: AvalonOrgId) {
-  const result = useAtomValue(avalonTeamAccessAtom(connectionAtomRuntime, environmentId, orgId));
-  return result._tag === "Success" ? result.value : null;
 }
 
 const noOwnerLinkAtom = Atom.make(null);

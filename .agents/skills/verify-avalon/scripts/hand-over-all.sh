@@ -1,66 +1,62 @@
 #!/usr/bin/env bash
-# Give all open tasks to… The owner opens Zoya's page in Settings → Team and finds the offer with
-# her count; over RPC Arjun can't give Zoya's tasks away. The owner gives everything she holds to
-# Arjun: each task moves as one change, Arjun's phone gets one banner for all of them and no chat
-# line, and Undo hands them back. Zoya then gives her own open tasks to Dev and back again.
+# The owner opens Zoya's page in Settings, sees how much she still looks after and hands all of it to
+# Arjun in one step: each task becomes his, Undo gives them back, and given for good his phone hears of it
+# once. One of hers is private: Arjun's own count leaves it out, and what he hands over
+# doesn't touch it.
 source "$(dirname "$0")/lib.sh"
-q() { kv db "$1" | tail -n +2 | tail -1; }
-ZOYA="$(q "select person_id from avalon_people where display_name = 'Zoya Sheikh'")"
-ARJUN="$(q "select person_id from avalon_people where display_name = 'Arjun Rao'")"
-DEV="$(q "select person_id from avalon_people where display_name = 'Dev Malhotra'")"
-CAPTURE="$ROOT/.t3/avalon-verify/${AVALON_VERIFY_INSTANCE:-default}/userdata/avalon-push-capture.jsonl"
-TOKEN="$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update("arjun-hand-"+process.argv[1]).digest("hex"))' "$RUN")"
+ZOYA="$(id_of zoya)"
+ARJUN="$(id_of arjun)"
+held_by() { kv as "$1" rpc avalon.engine.many.held "{\"person\":\"$2\"}" | jq -er .count; }
+arjun_sees="$(held_by arjun "$ZOYA")"
+secret="$(added owner tasks "{\"what\":\"Proof $RUN: a private one\",\"owner\":\"$ZOYA\",\"private\":\"yes\"}")"
+hers="$(held_by owner "$ZOYA")"
+[[ "$arjun_sees" -ge 1 && "$hers" -gt "$arjun_sees" ]] || fail "Zoya looks after $hers records and Arjun sees $arjun_sees, which proves nothing"
+his="$(held_by owner "$ARJUN")"
+TOKEN="$(printf '%s' "arjun-hand-$RUN" | shasum -a 256 | cut -c1-64)"
 kv as arjun rpc avalon.push.registerDevice "{\"token\":\"$TOKEN\",\"platform\":\"ios\",\"apsEnvironment\":\"development\"}" >/dev/null
-# The task-move banners on his new phone, one body a line. Avalon's own notice of late or due-today
-# work he now holds ("<agent> · Your tasks") is apart from the move: earlier scripts leave some.
-moves() { [[ -f "$CAPTURE" ]] && node -e 'const [f,t]=process.argv.slice(1);for(const p of require("node:fs").readFileSync(f,"utf8").split("\n").filter(Boolean).map(JSON.parse))if(p.token===t&&p.payload?.aps?.alert?.title==="Tasks")console.log(p.payload.aps.alert.body)' "$CAPTURE" "$TOKEN" || true; }
-banners() { moves | grep -c . || true; }
-held() { q "select count(*) from avalon_records where register_id = 'work' and owner_kind = 'person' and owner_id = '$1' and state in ('open','doing','waiting')"; }
-keys_of() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.stringify(JSON.parse(s).keys)))'; }
-from() { printf '{"_tag":"person","personId":"%s"}' "$1"; }
-open_count="$(held "$ZOYA")"
-[[ "$open_count" -ge 1 ]] || fail "Zoya holds no open tasks to give"
+
+# What Arjun may see of hers, and may hand over, leaves the private one out.
+[[ "$(held_by arjun "$ZOYA")" == "$arjun_sees" ]] || fail "Arjun's count of Zoya's work gives the private task away"
+check="$(kv as arjun rpc avalon.engine.many.check "{\"pick\":{\"_tag\":\"person\",\"person\":\"$ZOYA\"},\"change\":{\"_tag\":\"give\",\"to\":\"$ARJUN\"}}")"
+[[ "$(jq -r .count <<<"$check")" == "$arjun_sees" ]] || fail "Arjun's hand-over would touch the private task: $check"
+by_id() { kv as arjun rpc avalon.engine.many.check "{\"pick\":{\"_tag\":\"some\",\"ids\":[\"$1\"]},\"change\":{\"_tag\":\"set\",\"with\":{\"owner\":\"$ARJUN\"}}}" 2>&1 || true; }
+taken="$(by_id "$secret")"
+expect_in "$taken" '"changes":0' "Arjun could take the private task by its id"
+[[ "${taken//$secret/}" == "$(by_id tasks:99999 | sed 's/tasks:99999//')" ]] || fail "asked by id, the private task answers unlike one that isn't there: $taken"
 
 kv as owner web open "/avalon?settings=team" >/dev/null
-kv as owner web click --name "Zoya Sheikh" >/dev/null || fail "Settings → Team has no Zoya Sheikh to open"
-kv as owner web click --name "Give all open tasks to…" >/dev/null ||
-  fail "Zoya's page has no Give all open tasks to…"
-kv as owner web wait "$open_count open task" >/dev/null || fail "the dialog didn't count her $open_count open tasks"
+kv as owner web click --name "Zoya Sheikh" >/dev/null || fail "Settings has no Zoya Sheikh to open"
+kv as owner web wait "still looks after $hers records" >/dev/null || fail "Zoya's page doesn't say she looks after $hers records"
+kv as owner web click --name "Hand over" >/dev/null || fail "Zoya's page offers no Hand over"
+kv as owner web type --name "Who takes them?" "Arjun" >/dev/null
+kv as owner web click --name "Arjun Rao" --role option >/dev/null || fail "the dialog doesn't offer Arjun"
+kv as owner web wait "$hers tasks will go to Arjun Rao." >/dev/null || fail "the dialog doesn't say what will go to him"
+kv as owner web click --name "Hand over $hers" >/dev/null
+moved() { [[ "$(held_by owner "$ZOYA")" == 0 && "$(held_by owner "$ARJUN")" == "$((his + hers))" ]]; }
+eventually moved || fail "after it Zoya still looks after $(held_by owner "$ZOYA") and Arjun $(held_by owner "$ARJUN")"
+kv as owner web click --name "Undo" >/dev/null || fail "nothing offers to undo it"
+back() { [[ "$(held_by owner "$ZOYA")" == "$hers" && "$(held_by owner "$ARJUN")" == "$his" ]]; }
+eventually back || fail "undone, Zoya looks after $(held_by owner "$ZOYA"), not $hers"
+cant_open arjun tasks "$secret"
 
-refused="$(kv as arjun rpc avalon.work.handOver "{\"from\":$(from "$ZOYA"),\"to\":$(from "$ARJUN")}" 2>&1 || true)"
-[[ "$(held "$ZOYA")" == "$open_count" ]] || fail "Arjun gave Zoya's tasks away: $refused"
-
-titles="$(q "select group_concat(title, char(31)) from avalon_records where register_id = 'work' and owner_kind = 'person' and owner_id = '$ZOYA' and state in ('open','doing','waiting')")"
-# Message seq counts within a chat, so count what reached Arjun's own chats instead: any line naming
-# one of her tasks, but Avalon's holder notice (kin-holder-…), which is about lateness, not the move.
-named="$(node -e 'const q=String.fromCharCode(39);process.stdout.write(process.argv[1].split("\x1f").map((t)=>`instr(m.body, ${q}${t.replaceAll(q,q+q)}${q}) > 0`).join(" or "))' "$titles")"
-in_chats() { q "select count(*) from avalon_messages m join avalon_chats c on c.chat_id = m.chat_id where c.kind = 'direct' and c.direct_key like '$ARJUN:%' and m.message_id not like 'kin-holder-%' and ($named)"; }
-chats0="$(in_chats)"
-banners0="$(banners)"
-cseq0="$(q "select coalesce(max(seq), 0) from avalon_record_changes")"
-keys="$(kv as owner rpc avalon.work.handOver "{\"from\":$(from "$ZOYA"),\"to\":$(from "$ARJUN")}" | keys_of)"
-[[ "$(held "$ZOYA")" == 0 && "$(held "$ARJUN")" -ge "$open_count" ]] ||
-  fail "after the hand-over Zoya still holds $(held "$ZOYA")"
-changes="$(q "select count(*) from avalon_record_changes c join avalon_records r on r.record_id = c.record_id where c.seq > $cseq0 and r.owner_id = '$ARJUN' and c.fields_json like '%owner%' and c.actor_kind = 'person'")"
-[[ "$changes" -ge "$open_count" ]] || fail "the moves weren't each recorded as a change ($changes)"
-# A person's moves are told in one banner a minute after the last tap, never in a chat.
+# Given again, they are back with him, and his phone hears of all of them at once: a tap opens what is new on his Home.
+# A few are named one by one ("4 notifications"), more are one line ("gave you 6 tasks").
 flush_news
-for _ in $(seq 1 30); do
-  (($(banners) > banners0)) && break
-  sleep 1
-done
-told=$(($(banners) - banners0))
-[[ "$told" == 1 ]] || fail "Arjun's phone got $told banners for the hand-over, not one: $(moves | tr '\n' ';')"
-gave="Rhea Kapoor gave you $open_count tasks"
-[[ "$open_count" == 1 ]] && gave="Rhea Kapoor gave you"
-expect_in "$(moves | tail -1)" "$gave" "the hand-over's banner doesn't say what she gave him"
-[[ "$(in_chats)" == "$chats0" ]] || fail "the hand-over posted a line in Arjun's chats"
-
-kv as owner rpc avalon.work.handOver "{\"from\":$(from "$ARJUN"),\"to\":$(from "$ZOYA"),\"keys\":$keys}" >/dev/null
-[[ "$(held "$ZOYA")" == "$open_count" ]] || fail "Undo didn't hand Zoya her tasks back"
-
-mine="$(kv as zoya rpc avalon.work.handOver "{\"from\":$(from "$ZOYA"),\"to\":$(from "$DEV")}" | keys_of)"
-[[ "$(held "$ZOYA")" == 0 ]] || fail "Zoya couldn't give her own tasks to Dev"
-kv as owner rpc avalon.work.handOver "{\"from\":$(from "$DEV"),\"to\":$(from "$ZOYA"),\"keys\":$mine}" >/dev/null
-[[ "$(held "$ZOYA")" == "$open_count" ]] || fail "her tasks didn't come back from Dev"
-pass "the owner gave Zoya's $open_count open tasks to Arjun from her page, Arjun got one banner and no chat line, Undo put them back; Arjun couldn't; Zoya gave hers to Dev"
+told() { kv push sent --json | jq -c --arg t "$TOKEN" '[.[] | select(.device as $d | $t | startswith($d)) | select((.title // "") + (.body // "") | contains("Rhea Kapoor gave"))]'; }
+before="$(told | jq length)"
+give="{\"pick\":{\"_tag\":\"person\",\"person\":\"$ZOYA\"},\"change\":{\"_tag\":\"give\",\"to\":\"$ARJUN\"}}"
+mark="$(kv as owner rpc avalon.engine.many.check "$give" | jq -er .fingerprint)"
+give="$(jq -c --arg id "$SCRIPT-$RUN" --arg mark "$mark" '. + {requestId:$id,fingerprint:$mark}' <<<"$give")"
+batch="$(kv as owner rpc avalon.engine.many.apply "$give" | jq -er .batch)" || fail "the owner couldn't hand it over again"
+record arjun tasks "$secret" >/dev/null || fail "now his, Arjun can't open the private task"
+flush_news
+heard() { [[ "$(told | jq length)" -gt "$before" ]]; }
+eventually heard || fail "Arjun's phone never heard he was given $hers tasks"
+sleep 3
+[[ "$(told | jq length)" == "$((before + 1))" ]] || fail "Arjun's phone heard of it more than once: $(told)"
+expect_in "$(told | jq -r '.[-1].title')" "$hers " "the notice doesn't say how many"
+lands="$(keep push-tap.json kv push tap last --to arjun | jq -r '.opens[0]')"
+[[ "$lands" == */bell ]] || fail "a tap on it opens $lands, not what is new on his Home"
+kv as owner rpc avalon.engine.many.undo "{\"batch\":\"$batch\"}" >/dev/null
+eventually back || fail "Zoya didn't get her work back"
+pass "the owner gave Arjun all $hers of Zoya's records from her page and undid it; given again, his phone heard once and a tap opens his Home; Arjun's count and hand-over leave her private task out"

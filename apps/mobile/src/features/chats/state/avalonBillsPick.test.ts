@@ -5,46 +5,9 @@ import {
   avalonBillFixParamsOf,
   avalonBillFixPictureOf,
   avalonBillFixStartOf,
-  avalonExpenseParamsOfBill,
-  avalonExpenseStartOf,
 } from "./avalonBillsPick";
 
 const target = { environmentId: "env-1", orgId: "ambermill" };
-
-describe("a bill typed by hand on the phone", () => {
-  it("reads back from the form's address what the bill started it with", () => {
-    const params = avalonExpenseParamsOfBill(
-      target,
-      {
-        receipt: `${STORED_ID.attachmentDash}7`,
-        title: "Sample Cloud",
-        vendor: "Sample Cloud",
-        paidOn: "2026-11-02",
-        amount: "49",
-        currency: "USD",
-        category: "software",
-      },
-      "sample-cloud.jpg",
-    );
-    expect(avalonExpenseStartOf(params)).toEqual({
-      draft: {
-        receipt: `${STORED_ID.attachmentDash}7`,
-        title: "Sample Cloud",
-        vendor: "Sample Cloud",
-        paidOn: "2026-11-02",
-        amount: "49",
-        currency: "USD",
-        category: "software",
-      },
-      receipt: { attachmentId: `${STORED_ID.attachmentDash}7`, name: "sample-cloud.jpg" },
-    });
-  });
-
-  it("starts empty from a plain address, and drops a day it can't read", () => {
-    expect(avalonExpenseStartOf(target)).toEqual({ draft: {}, receipt: null });
-    expect(avalonExpenseStartOf({ ...target, paidOn: "2 Nov", vendor: "  " }).draft).toEqual({});
-  });
-});
 
 describe("a bill fixed and kept on the phone", () => {
   it("reads back every figure the bill was read with, and the company's currency when none was", () => {

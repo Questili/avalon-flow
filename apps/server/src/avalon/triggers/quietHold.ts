@@ -22,7 +22,7 @@ import type { WriteAudience } from "../chat/AvalonChatRepository.ts";
 import { turnChat } from "../lead/Audience.ts";
 import { isInQuietHours, validZone } from "../runtime/NotificationPolicy.ts";
 import { ownerZone } from "../work/recordRows.ts";
-import { stillAway, storedWorkHours, workingAt } from "./quietHours.ts";
+import { awayAt, storedWorkHours, workingAt } from "./quietHours.ts";
 import { MINUTE_MS } from "../durations.ts";
 
 export { validZone };
@@ -47,9 +47,10 @@ const personQuietSettings = Effect.fn("AvalonQuiet.config")(function* (
     quiet: string | null;
     workHours: string | null;
     away: string | null;
+    awayFrom: string | null;
   }>`
     SELECT time_zone AS zone, quiet_hours_json AS quiet, work_hours_json AS "workHours",
-      away_until AS away, EXISTS (SELECT 1 FROM avalon_agents a
+      away_until AS away, away_from AS "awayFrom", EXISTS (SELECT 1 FROM avalon_agents a
         WHERE a.org_id = p.org_id AND a.owner_person_id = p.person_id) AS owner
     FROM avalon_people p WHERE org_id = ${orgId} AND person_id = ${personId} ORDER BY person_id`;
   const [settings] = yield* sql<{ hours: string }>`SELECT quiet_hours_json AS hours
@@ -69,7 +70,7 @@ const personQuietSettings = Effect.fn("AvalonQuiet.config")(function* (
     own,
     quiet,
     workHours: storedWorkHours(person?.workHours ?? null),
-    away: person?.away ?? null,
+    leave: { away: person?.away ?? null, awayFrom: person?.awayFrom ?? null },
   };
 });
 
@@ -104,12 +105,8 @@ export const awayBackOn = Effect.fn("AvalonQuiet.awayBackOn")(function* (
   orgId: AvalonOrgId,
   personId: AvalonPersonId,
 ) {
-  const sql = yield* SqlClient.SqlClient;
-  const [person] = yield* sql<{ away: string | null }>`SELECT away_until AS away FROM avalon_people
-    WHERE org_id = ${orgId} AND person_id = ${personId}`;
-  if (person?.away == null) return undefined;
-  const { own } = yield* personQuietSettings(orgId, personId);
-  return stillAway(person.away, own, yield* Clock.currentTimeMillis) ? person.away : undefined;
+  const { own, leave } = yield* personQuietSettings(orgId, personId);
+  return awayAt(leave, own, yield* Clock.currentTimeMillis) ? (leave.away ?? undefined) : undefined;
 });
 
 /**
@@ -121,27 +118,14 @@ export const personHoldNow = Effect.fn("AvalonQuiet.holdNow")(function* (
   personId: AvalonPersonId,
   at?: number,
 ) {
-  const { zone, own, quiet, workHours, away } = yield* personQuietSettings(orgId, personId);
+  const { zone, own, quiet, workHours, leave } = yield* personQuietSettings(orgId, personId);
   const now = at ?? (yield* Clock.currentTimeMillis);
   // Away and off hours still let people and requested replies ring; quiet hours do not.
   if (quiet !== undefined && isInQuietHours(now, zone, quiet)) return "quiet" as const;
-  if (away !== null && stillAway(away, own, now)) return "away" as const;
+  if (awayAt(leave, own, now)) return "away" as const;
   if (workHours !== undefined && !workingAt(workHours, own, now)) return "off" as const;
   return undefined;
 });
-
-/** Messages post immediately during quiet hours; never withholds. */
-export const holdIfQuiet = Effect.fn("AvalonQuiet.hold")(
-  (_input: {
-    readonly orgId: AvalonOrgId;
-    readonly chatId: AvalonChatId;
-    readonly personId: AvalonPersonId;
-    readonly kind: string;
-    readonly body: string;
-    readonly audience: WriteAudience;
-    readonly wakeupId?: string | undefined;
-  }) => Effect.succeed(false),
-);
 
 /**
  * When a held line reaches them, in their own zone: "07:00 their time (Tue 17 Nov)", in `locale`

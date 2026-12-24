@@ -1,0 +1,2 @@
+# The root ignores every build/; this one is source.
+!build/

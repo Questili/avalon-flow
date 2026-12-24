@@ -20,7 +20,7 @@ import {
 import { formatModelSlugName } from "@t3tools/shared/model";
 
 import { formatAvalonDeferralTime } from "./avalonDeferralPresentation.ts";
-import { type AvalonWorkNames, avalonWorkDueText, avalonWorkStatusText } from "./avalonWork.ts";
+import { type AvalonWorkNames, avalonWorkDueText } from "./avalonWork.ts";
 import { avalonFailureText } from "./avalonAnswers.ts";
 
 export const AVALON_LEAD_NAME_MAX = 80;
@@ -146,19 +146,16 @@ const TRACKING_KINDS: Record<AvalonLeadTracking["kind"], string | null> = {
 };
 
 /**
- * The second line under something a lead has in hand: "Reminder, Fri 13 Nov, 9:00". A waiting task
- * says so as the Tasks list does ("Waiting on you, due tomorrow"). Null when there is nothing to say.
+ * The second line under something a lead has in hand: "Reminder, Fri 13 Nov, 9:00". Null when
+ * there is nothing to say.
  */
 export function avalonLeadTrackingDetail(
-  item: Pick<AvalonLeadTracking, "kind" | "dueAt" | "dueAllDay" | "state" | "waitingOn">,
+  item: Pick<AvalonLeadTracking, "kind" | "dueAt" | "dueAllDay">,
   timeZone?: string,
   now: Date = avalonNow(),
   names: AvalonWorkNames | null = null,
 ): string | null {
-  const kind =
-    item.kind === "work" && item.state === "waiting"
-      ? avalonWorkStatusText({ state: item.state, waitingOn: item.waitingOn ?? null }, names)
-      : TRACKING_KINDS[item.kind];
+  const kind = TRACKING_KINDS[item.kind];
   const due = item.dueAt === undefined ? Number.NaN : Date.parse(item.dueAt);
   if (Number.isNaN(due)) return kind;
   // A due day has no time: the day where the owner is, as Tasks says it.
@@ -304,7 +301,8 @@ export function avalonLeadAccounts(
       continue;
     // The initial probe reports not installed and warning until the first check finishes.
     if (!provider.installed && provider.status === "error") continue;
-    if (provider.auth.status === "unknown") checking = true;
+    // A check that ended in an error has its answer; only another one can change it.
+    if (provider.auth.status === "unknown" && provider.status !== "error") checking = true;
     if (provider.installed && provider.auth.status === "authenticated")
       signedIn.add(provider.instanceId);
   }
@@ -361,19 +359,6 @@ export function avalonLeadStartingModel(
   return named("opus", "sonnet") ?? first;
 }
 
-const INTRO_MAX = 320;
-
-/** The empty chat's text: what the owner made this lead for, else what any lead does. */
-export function avalonLeadIntroDetail(charter: string | null): string {
-  const own = charter?.trim() ?? "";
-  if (own === "") {
-    return "Tell it what you need in plain words. It answers, remembers what you ask it to and sets reminders. When it needs a decision from you, it asks here.";
-  }
-  if (own.length <= INTRO_MAX) return own;
-  const cut = own.slice(0, INTRO_MAX);
-  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), INTRO_MAX - 40)).trimEnd()}…`;
-}
-
 /** Why a save was refused, in the owner's terms. The host's own message never reaches the screen. */
 export function avalonLeadSaveProblem(error: unknown, creating: boolean): string {
   const reason =
@@ -381,16 +366,14 @@ export function avalonLeadSaveProblem(error: unknown, creating: boolean): string
   switch (reason) {
     case "not_allowed":
       return creating
-        ? "This device isn't allowed to add agents on this server."
+        ? "This device isn't allowed to add agents."
         : "Only the person who set up this agent can change it.";
     case "conflict":
       return "Another agent already has this name.";
     case "limit":
-      return "This server has as many agents as it allows.";
+      return "Avalon Flow has as many agents as it allows.";
     case "not_found":
       return "This agent is no longer here.";
-    case "no_models":
-      return "Choose the model your agents think with, then create it again.";
     default:
       return avalonFailureText(
         error,
@@ -482,7 +465,6 @@ export const avalonAgentInHand = <T extends Pick<AvalonLeadTracking, "kind">>(
 
 /** Settings → Agents. */
 export const AVALON_AGENTS_PAGE = {
-  purpose: "The agents that look after parts of your company.",
   add: "New agent",
   open: (name: string) => `Open ${name}`,
   working: "Working",

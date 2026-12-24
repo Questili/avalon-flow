@@ -1,14 +1,16 @@
-import { AvalonChatError, AvalonFileId, AvalonFileName, STORED_ID } from "@t3tools/contracts";
+import { AvalonChatError, AvalonFileId, AvalonFileName } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
 
 import { AvalonDocRenderer } from "../gendocs/render.ts";
+import { attachMade } from "../spaceEngine/build/attachMade.ts";
 import { leadTool } from "../work/leadWork.ts";
 import { iso } from "../work/recordRows.ts";
-import { seenBy, viewerOfPeople, type AvalonViewer } from "../work/teamView.ts";
+import { recordNamed } from "../docs/homes.ts";
+import { AVALON_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
 import { writeActor } from "./agentActor.ts";
+import { saveMimeType } from "./saveTarget.ts";
 import { filesForTurn } from "./turnFiles.ts";
 import { viewerOf } from "./visibility.ts";
 
@@ -17,6 +19,11 @@ export const SaveInput = Schema.Struct({
     Schema.Struct({ parentId: AvalonFileId, name: AvalonFileName }),
     Schema.Struct({
       task: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
+      name: AvalonFileName,
+    }),
+    Schema.Struct({
+      record: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+      field: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
       name: AvalonFileName,
     }),
     Schema.Struct({
@@ -58,10 +65,22 @@ export const save = leadTool(
   "AvalonFiles.agentSave",
   Effect.fnUntraced(function* (lead, input: typeof SaveInput.Type) {
     const authorize = () => writeActor(lead, "files_save", input);
+    const bytesAs = (mime: NonNullable<ReturnType<typeof saveMimeType>>) =>
+      mime === "application/pdf"
+        ? makePdf(input.text)
+        : Effect.sync(() => new TextEncoder().encode(input.text));
+    if ("record" in input.target) {
+      const mimeType = saveMimeType(input.target.name);
+      if (mimeType === undefined)
+        return yield* new AvalonChatError({
+          reason: "invalid_state",
+          message: "Choose a .txt, .md or .pdf file.",
+        });
+      return yield* attachMade(lead, input.target, { mimeType, bytes: bytesAs(mimeType) });
+    }
     const { files } = yield* filesForTurn(lead);
     if ("task" in input.target) {
       const actor = yield* authorize();
-      const sql = yield* SqlClient.SqlClient;
       const wanted = input.target.task.trim();
       const viewer = yield* viewerOf(lead.orgId, actor);
       if (!viewer.all && viewer.people.length === 0)
@@ -69,53 +88,29 @@ export const save = leadTool(
           reason: "not_found",
           message: `No task ${wanted.slice(0, 40)} here.`,
         });
-      const avalonViewer: AvalonViewer = viewer.all
-        ? { _tag: "ownerLevel" }
-        : viewerOfPeople(viewer.people.map((person) => person.personId));
-      const [task] = yield* sql<{
-        recordId: string;
-        key: string;
-      }>`SELECT r.record_id AS "recordId", r.key
-        FROM avalon_records r
-        WHERE r.org_id = ${lead.orgId} AND r.register_id = 'work'
-          AND (upper(r.key) = upper(${wanted}) OR r.record_id = ${wanted})
-          AND ${seenBy(sql, avalonViewer)}
-        LIMIT 1`;
-      if (task === undefined)
-        return yield* new AvalonChatError({
-          reason: "not_found",
-          message: `No task ${wanted.slice(0, 40)} here.`,
-        });
+      const task = yield* recordNamed(
+        lead.orgId,
+        viewer.all
+          ? AVALON_OWNER_LEVEL
+          : viewerOfPeople(viewer.people.map((person) => person.personId)),
+        wanted,
+      );
       const parentId = yield* files.folderFor(lead.orgId, `task:${task.recordId}`);
       const saved = yield* files.saveForAgent(
         lead.orgId,
         authorize(),
         { parentId, name: input.target.name },
         input.text,
-        (mime) =>
-          mime === "application/pdf"
-            ? makePdf(input.text)
-            : Effect.sync(() => new TextEncoder().encode(input.text)),
+        bytesAs,
       );
-      const { keptToOwners: _, ownersReach, ...result } = saved;
-      // The task's links show their label to everyone who sees the task: a file kept from any
-      // of them stays out of them, found in the task's folder instead.
-      if (ownersReach === true) return { ...result, task: task.key };
-      const now = yield* Clock.currentTimeMillis;
-      yield* sql`INSERT INTO avalon_record_links (org_id, record_id, kind, target, relation, chat_id, label, created_at)
-        VALUES (${lead.orgId}, ${task.recordId}, 'url', ${`${STORED_ID.fileLink}${saved.id}`}, 'evidence', NULL, ${saved.name}, ${now})
-        ON CONFLICT (org_id, record_id, kind, target) DO UPDATE SET label = excluded.label`;
-      return { ...result, task: task.key };
+      const { keptToOwners: _, ownersReach: __, ...result } = saved;
+      return { ...result, task: task.recordId };
     }
     const {
       keptToOwners: _,
       ownersReach: __,
       ...result
-    } = yield* files.saveForAgent(lead.orgId, authorize(), input.target, input.text, (mime) =>
-      mime === "application/pdf"
-        ? makePdf(input.text)
-        : Effect.sync(() => new TextEncoder().encode(input.text)),
-    );
+    } = yield* files.saveForAgent(lead.orgId, authorize(), input.target, input.text, bytesAs);
     return result;
   }),
 );

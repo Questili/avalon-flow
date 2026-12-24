@@ -58,22 +58,6 @@ function withSection(href: string, section: string | null, find?: string, target
   return `${url.pathname}${search === "" ? "" : `?${search}`}${url.hash}`;
 }
 
-interface Place {
-  readonly pathname: string;
-  readonly search: object;
-}
-
-/** Settings opened, moved or closed over a page that stays where it is. */
-export function avalonSettingsOnlyMove(from: Place, to: Place): boolean {
-  const page = ({ search }: Place) =>
-    JSON.stringify(
-      Object.entries(search)
-        .filter(([key]) => key !== SETTINGS_PARAM && key !== FIND_PARAM && key !== AT_PARAM)
-        .toSorted(([a], [b]) => a.localeCompare(b)),
-    );
-  return from.pathname === to.pathname && page(from) === page(to);
-}
-
 /** Settings on `section` over the Avalon page last open: for an address outside Avalon's pages. */
 function avalonSettingsHref(section: string, find?: string, target?: string): string {
   return withSection(avalonReturnHref(), section, find, target);
@@ -102,18 +86,6 @@ export function openAvalonSettings(
   // From one section to another keeps the one step back to the page underneath.
   if (avalonSettingsSectionIn(search) !== null) history.replace(href, state);
   else history.push(href, { ...state, avalonSettingsPushed: true });
-}
-
-/** Memory filtered to `find`, in place of the dialog `dialogParam` names, as a search hit opens. */
-export function openAvalonMemoryInstead(history: RouterHistory, find: string, dialogParam: string) {
-  const { pathname, search, hash, state } = history.location;
-  const params = new URLSearchParams(search);
-  params.delete(dialogParam);
-  const rest = params.toString();
-  history.replace(
-    withSection(`${pathname}${rest === "" ? "" : `?${rest}`}${hash}`, "memory", find),
-    state,
-  );
 }
 
 /**

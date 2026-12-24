@@ -5,7 +5,6 @@ import type {
   AvalonEvent,
   AvalonMessage,
   AvalonOrgId,
-  AvalonWakeupId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -17,7 +16,6 @@ import type { personConnections } from "../../connections/ConnectionRows.ts";
 import type * as Memory from "../../memory/Memory.ts";
 import type * as MemoryCache from "../../memory/MemoryCache.ts";
 import type { ContextEntry, ContextProvider } from "../../runtime/ContextRegistry.ts";
-import type { buildWorkSection } from "../../work/workPrompt.ts";
 import type { TurnAudience } from "../Audience.ts";
 import { encoded, quoteLines } from "../quote.ts";
 import type { buildSeat } from "../seat.ts";
@@ -66,11 +64,7 @@ export type PromptPart =
   | { readonly place: "legacyHeader"; readonly shared: true; readonly lines: ReadonlyArray<Part> };
 
 export type LeadPartMeta =
-  | {
-      readonly kind: "part";
-      readonly part: Part;
-      readonly workChanges?: ReadonlyMap<string, ReadonlySet<number>> | undefined;
-    }
+  | { readonly kind: "part"; readonly part: Part }
   | { readonly kind: "divider" }
   | { readonly kind: "legacyHeader"; readonly lines: ReadonlyArray<Part> };
 
@@ -110,15 +104,10 @@ export const visible = <T extends PromptPart>(parts: ReadonlyArray<T>, ownerOnly
 export const partEntry = (
   entry: Part,
   bucket: "static" | "dynamic" = entry.place === "standing" ? "static" : "dynamic",
-  workChanges?: ReadonlyMap<string, ReadonlySet<number>>,
 ): LeadContextEntry => ({
   text: entry.text,
   bucket,
-  meta: {
-    kind: "part",
-    part: entry,
-    ...(workChanges === undefined ? {} : { workChanges }),
-  },
+  meta: { kind: "part", part: entry },
 });
 
 export const dividerEntry = (): LeadContextEntry => ({
@@ -145,7 +134,6 @@ export type LeadPromptSnapshot = Effect.Success<
   ReturnType<Memory.Memory["Service"]["readPromptSnapshot"]>
 >;
 export type LeadSeat = Effect.Success<ReturnType<typeof buildSeat>>;
-export type LeadWorkSection = Effect.Success<ReturnType<typeof buildWorkSection>>;
 export type LeadConnectionRow = Effect.Success<ReturnType<typeof personConnections>>[number];
 export type LeadSetInChatItem = Effect.Success<ReturnType<typeof setInChat>>[number];
 export type LeadOwnerTimeZone = Effect.Success<
@@ -212,7 +200,6 @@ export interface LeadContext {
   readonly cache: MemoryCache.MemoryCache["Service"];
   readonly getSnapshot: () => Effect.Effect<LeadPromptSnapshot | undefined, AvalonLeadPromptError>;
   readonly getSeat: () => Effect.Effect<LeadSeat | undefined>;
-  readonly getMoneyOn: () => Effect.Effect<boolean | null>;
   readonly outsideMemoryStamps: () => Effect.Effect<ReadonlyMap<string, string>, SqlError.SqlError>;
   readonly renderMemoryMark: (stamp: string, detailed: boolean) => string;
   readonly speakers: (
@@ -221,19 +208,6 @@ export interface LeadContext {
   ) => Effect.Effect<string | undefined>;
   readonly recent: ReadonlyArray<LeadRecentMessage> | null;
   readonly reactionFeedback: (chatId: AvalonChatId) => Effect.Effect<ReadonlyArray<string>>;
-  readonly readWorkContext: (
-    input: {
-      readonly orgId: AvalonOrgId;
-      readonly agentId: AvalonAgentId;
-      readonly chatId: AvalonChatId;
-      readonly now: number;
-      readonly wakeupId: AvalonWakeupId;
-    },
-    continued: boolean,
-  ) => Effect.Effect<{
-    readonly work: LeadWorkSection;
-    readonly rendered: ReadonlyMap<string, ReadonlySet<number>> | undefined;
-  } | null>;
   readonly boundedEvents: (events: ReadonlyArray<string>) => string;
   readonly boundedRecent: (
     messages: ReadonlyArray<LeadRecentMessage>,
@@ -254,6 +228,7 @@ export interface LeadContext {
     room: ReadonlyArray<LeadRoomMember>,
     self: AvalonAgentId,
     leadAgentId: AvalonAgentId | null,
+    asked: boolean,
   ) => string;
   readonly ownerClock: (at: number, timeZone: string | undefined) => string;
   readonly chatClock: (at: number, now: number, zone: string | undefined) => string;

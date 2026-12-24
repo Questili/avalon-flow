@@ -8,18 +8,15 @@ import { AvalonConnectionsToolkit } from "../connections/mcp.ts";
 import { AvalonDocumentToolkit } from "../gendocs/mcp.ts";
 import { AvalonChatToolkit } from "../mcp/AvalonChatToolkit.ts";
 import { AvalonPulseToolkit } from "../pulse/mcp.ts";
-import { AvalonSalesToolkit } from "../sales/mcp.ts";
-import { AvalonBillToolkit } from "../work/mcp/billTools.ts";
-import { AvalonDocsToolkit } from "../work/mcp/docTools.ts";
+import { AvalonWebPageToolkit } from "./mcp/webPageTool.ts";
+import { AvalonBillToolkit } from "../bills/mcp/billTools.ts";
+import { AvalonDocsToolkit } from "../docs/mcp/docTools.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
-import { AvalonStatementToolkit } from "../work/mcp/statementTools.ts";
-import { AvalonWorkToolkit } from "../work/mcp/tools.ts";
+import { AvalonCompanyToolkit } from "./mcp/companyTools.ts";
 import { AvalonLeadToolkit } from "./mcp/tools.ts";
 import { Memory } from "../memory/Memory.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import { decodeHead, memory } from "./LeadPrompt.testkit.ts";
-import { sha256Hex } from "../shortHash.ts";
-import { renderSessionChanges } from "./LeadPrompt.ts";
 import { readCursor, sessionChanges } from "./sessionChanges.ts";
 
 const orgId = AvalonOrgId.make("tidewater");
@@ -33,6 +30,7 @@ const layer = AvalonPersistence.layer.pipe(
 );
 const from = {
   changeSeq: 0,
+  spaceSeq: 0,
   at: now - 3_600_000,
   memoryHead: null,
   chatSeq: 0,
@@ -57,50 +55,26 @@ const setup = Effect.gen(function* () {
   yield* sql`INSERT INTO avalon_leads
     (org_id, agent_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
     VALUES (${orgId}, ${agentId}, 'Finance', ${now}, '{}', '[]', ${chatId})`;
-  yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, created_at)
-    VALUES (${orgId}, 'invoices', 'Invoices', 'INV', ${now}),
-      (${orgId}, 'clients', 'Clients', 'CL', ${now}),
-      (${orgId}, 'docs', 'Docs', 'DOC', ${now}),
-      (${orgId}, 'work', 'Work', 'W', ${now}),
-      (${orgId}, 'numbers', 'Numbers', 'NUM', ${now}),
-      (${orgId}, 'expenses', 'Expenses', 'EXP', ${now})`;
   return sql;
 });
-const record = Effect.fn("Test.record")(function* (
-  key: string,
-  list: string,
-  title: string,
-  sensitive = false,
-) {
+const doc = Effect.fn("Test.doc")(function* (key: string, title: string, sensitive = false) {
   const sql = yield* SqlClient.SqlClient;
-  yield* sql`INSERT INTO avalon_records (org_id, record_id, key, register_id, title, owner_kind,
-      owner_id, created_by_kind, origin_key, sensitive, created_at, updated_at)
-    VALUES (${orgId}, ${key}, ${key}, ${list}, ${title}, 'person', 'rhea', 'person',
-      ${key}, ${Number(sensitive)}, ${from.at}, ${now})`;
+  yield* sql`INSERT INTO avalon_docs (org_id, record_id, key, title, owner_kind, owner_id,
+      created_by_kind, origin_key, sensitive, created_at, updated_at)
+    VALUES (${orgId}, ${key}, ${key}, ${title}, 'person', 'rhea', 'person', ${key},
+      ${Number(sensitive)}, ${from.at}, ${now})`;
 });
-
 const change = Effect.fn("Test.change")(function* (
   key: string,
-  fields: ReadonlyArray<{ field: string; from?: string; to: string }>,
-  options: {
-    actorId?: string;
-    actorKind?: string;
-    via?: string;
-    wake?: string;
-    chat?: string;
-    codingKey?: string;
-    at?: number;
-  } = {},
+  options: { agent?: boolean; wake?: string; codingKey?: string } = {},
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ seq: number }>`INSERT INTO avalon_record_changes (org_id, record_id,
-      rev, at, actor_kind, actor_id, via, kind, fields_json, wakeup_id, chat_id, coding_agent_key)
-    VALUES (${orgId}, ${key}, 2, ${options.at ?? now}, ${options.actorKind ?? "person"},
-      ${options.actorId ?? "meera"}, ${options.via ?? "owner"}, 'updated',
-      ${JSON.stringify(fields)}, ${options.wake ?? null}, ${options.chat ?? null},
-      ${options.codingKey ?? null})
-    RETURNING seq`;
-  return row!.seq;
+  yield* sql`INSERT INTO avalon_doc_changes (org_id, record_id, rev, at, actor_kind, actor_id, via,
+      kind, fields_json, wakeup_id, coding_agent_key)
+    VALUES (${orgId}, ${key}, 2, ${now}, ${options.agent ? "agent" : "person"},
+      ${options.agent ? agentId : "meera"}, 'owner', 'updated',
+      '[{"field":"version","from":"3","to":"4"}]', ${options.wake ?? null},
+      ${options.codingKey ?? null})`;
 });
 const input = {
   orgId,
@@ -117,206 +91,28 @@ const changes = Effect.fn("Test.changes")(function* () {
   return yield* sessionChanges({ ...input, to }).pipe(Effect.provide(unchangedMemory));
 });
 
-it.effect("lists a co-owner's payment on an invoice", () =>
-  Effect.gen(function* () {
-    yield* setup;
-    yield* record("INV-12", "invoices", "October warehouse transfers");
-    const seq = yield* change("INV-12", [{ field: "payment", to: "$1,000.00 on 2026-11-26" }]);
-    const to = yield* readCursor(orgId, chatId, null, agentId);
-    expect(to).toMatchObject({ changeSeq: seq, at: now, memoryHead: null, chatSeq: 9 });
-    expect((yield* changes()).lines).toEqual([
-      'INV-12 "October warehouse transfers" (Invoices): payment $1,000.00 on 2026-11-26 by Meera (co-owner), 14:05',
-    ]);
-  }).pipe(Effect.provide(layer)),
-);
-
-it.effect("lists a client edit, a doc version and a comment without their text", () =>
-  Effect.gen(function* () {
-    const sql = yield* setup;
-    yield* record("CL-7", "clients", "Harborview Cold Storage");
-    yield* record("DOC-5", "docs", "Pier 4 handling notes");
-    yield* record("NUM-3", "numbers", "Trucks out");
-    yield* change("CL-7", [
-      { field: "terms", to: "Net 15" },
-      { field: "billing email", to: "ap@harborview.example" },
-    ]);
-    yield* change(
-      "DOC-5",
-      [
-        { field: "version", from: "3", to: "4" },
-        { field: "body", to: "body-secret" },
-      ],
-      { actorId: "zoya" },
-    );
-    yield* sql`INSERT INTO avalon_record_comments (org_id, comment_id, record_id, seq, author_kind,
-        author_id, body, request_hash, created_at, removed_at, removed_by_kind, removed_by_id)
-      VALUES (${orgId}, 'comment', 'DOC-5', 1, 'agent', ${agentId}, 'comment-secret',
-        'fake', ${now - 1}, ${now}, 'person', 'zoya'),
-        (${orgId}, 'added', 'DOC-5', 2, 'person', 'arjun', 'comment-secret',
-        'other', ${now}, NULL, NULL, NULL)`;
-    yield* sql`INSERT INTO avalon_number_values (org_id, record_id, as_of, seq, value, person_id, recorder_name, created_at)
-      VALUES (${orgId}, 'NUM-3', '2026-11-26', 1, '14', 'zoya', 'Zoya', ${now})`;
-    yield* sql`INSERT INTO avalon_chat_members (org_id, chat_id, member_id, principal_kind, agent_id, role, joined_at)
-      VALUES (${orgId}, 'team', 'finance-team', 'agent', ${agentId}, 'member', '2026-11-26')`;
-    yield* sql`INSERT INTO avalon_messages (org_id, chat_id, message_id, seq, author_kind, author_role,
-        kind, body, mentions_json, status, created_at)
-      VALUES (${orgId}, 'team', 'signal', 1, 'system', 'member', 'text', 'chat-secret',
-        '[]', 'posted', '2026-11-26T14:05:00.000Z')`;
-    yield* sql`INSERT INTO avalon_pulse_facts (org_id, fact_key, sense, first_seen_at, last_seen_at,
-        handled_at, handled_by_kind, handled_by_id, handled_note)
-      VALUES (${orgId}, 'fact', 'invented', ${now}, ${now}, ${now}, 'person', 'meera', 'pulse-secret')`;
-    const { lines } = yield* changes();
-    expect(lines).toEqual(
-      expect.arrayContaining([
-        'CL-7 "Harborview Cold Storage" (Clients): terms → "Net 15", billing email → "ap@harborview.example" by Meera (co-owner), 14:05',
-        'DOC-5 "Pier 4 handling notes" (Docs): edited, version 3 → 4, body edited by Zoya, 14:05',
-        'DOC-5 "Pier 4 handling notes" (Docs): comment removed by Zoya, 14:05',
-        'DOC-5 "Pier 4 handling notes" (Docs): comment added by Arjun, 14:05',
-        'NUM-3 "Trucks out" (Numbers): 14 recorded by Zoya, 14:05',
-        "Team room: 1 new message from Avalon Flow",
-        "Pulse: 1 new signal, 1 handled by Meera (co-owner)",
-      ]),
-    );
-    expect(lines.join("\n")).not.toContain("-secret");
-  }).pipe(Effect.provide(layer)),
-);
-
 it.effect(
-  "leaves out the session's own writes and keeps the same agent's from another session",
+  "lists doc edits and notes, keeps back private and outside words, and skips its own",
   () =>
     Effect.gen(function* () {
-      yield* setup;
-      yield* record("W-1", "work", "Check loading bay");
-      yield* record("W-2", "work", "Check cold storage");
-      for (const [wake, chat, value] of [
-        [wakeupId, chatId, "own-value"],
-        ["other-turn", "team", "other-value"],
-        [null, "team", "worker-value"],
-      ] as const) {
-        yield* change("W-1", [{ field: "state", to: value }], {
-          actorKind: "agent",
-          actorId: agentId,
-          via: wake === null ? "worker" : "lead",
-          ...(wake === null ? {} : { wake }),
-          chat,
-        });
-      }
-      const shown = yield* change("W-2", [{ field: "state", to: "work-already-shown" }]);
-      const to = yield* readCursor(orgId, chatId, null, agentId);
-      yield* change("W-1", [{ field: "state", to: "after-cursor" }]);
-      const { lines } = yield* sessionChanges({
-        ...input,
-        to,
-        workChanges: new Map([["W-2", new Set([shown])]]),
-      }).pipe(Effect.provide(unchangedMemory));
-      expect(lines).toEqual([
-        'W-1 "Check loading bay" (Work): state → "other-value" by you, in Team room, 14:05',
-        'W-1 "Check loading bay" (Work): state → "worker-value" by your task, 14:05',
+      const sql = yield* setup;
+      yield* doc("DOC-1", "Harborview terms");
+      yield* doc("DOC-2", "secret-title", true);
+      yield* doc("DOC-3", "outside-title");
+      yield* change("DOC-1");
+      yield* change("DOC-2");
+      yield* change("DOC-3", { codingKey: "key" });
+      yield* change("DOC-1", { agent: true, wake: wakeupId });
+      yield* sql`INSERT INTO avalon_doc_comments (org_id, comment_id, record_id, seq, author_kind,
+        author_id, body, request_hash, created_at)
+      VALUES (${orgId}, 'c1', 'DOC-1', 1, 'person', 'zoya', 'comment-secret', 'h', ${now})`;
+      expect((yield* changes()).lines).toEqual([
+        'DOC-1 "Harborview terms" (Docs): edited, version 3 → 4 by Meera (co-owner), 14:05',
+        "DOC-2 (Docs): changed by Meera (co-owner), 14:05; a sensitive entry, not shown here",
+        "DOC-3 (Docs): changed from outside content (a coding agent), 14:05; its words aren't shown here",
+        "DOC-1: note added by Zoya, 14:05",
       ]);
     }).pipe(Effect.provide(layer)),
-);
-
-it.effect("shows a sensitive entry and an outside change by key and list only", () =>
-  Effect.gen(function* () {
-    const sql = yield* setup;
-    yield* record("INV-9", "invoices", "sensitive-title", true);
-    yield* record("W-22", "work", "external-title");
-    for (const [key, options, secret] of [
-      ["INV-9", {}, "sensitive"],
-      ["W-22", { codingKey: "invented-key" }, "external"],
-      ["W-22", { via: "github" }, "github"],
-      ["W-22", {}, "stamped"],
-    ] as const) {
-      const seq = yield* change(
-        key,
-        [
-          { field: "amount", to: `${secret}-value` },
-          { field: "notes", to: `${secret}-note` },
-        ],
-        options,
-      );
-      if (secret === "stamped")
-        yield* sql`INSERT INTO avalon_event_outside (org_id, event_id, outside_from)
-          VALUES (${orgId}, ${`record-change:${key}:${seq}`}, 'web:example.invalid')`;
-    }
-    const { lines } = yield* changes();
-    expect(lines).toEqual([
-      "INV-9 (Invoices): changed by Meera (co-owner), 14:05; a sensitive entry, not shown here",
-      "W-22 (Work): changed from outside content (a coding agent), 14:05; its words aren't shown here",
-      "W-22 (Work): changed from outside content, 14:05; its words aren't shown here",
-      "W-22 (Work): changed from outside content, 14:05; its words aren't shown here",
-    ]);
-    for (const secret of [
-      "sensitive-title",
-      "sensitive-value",
-      "sensitive-note",
-      "external-title",
-      "external-value",
-      "external-note",
-      "github-value",
-      "github-note",
-      "stamped-value",
-      "stamped-note",
-    ])
-      expect(lines.join("\n")).not.toContain(secret);
-    expect(yield* sql`SELECT 1 FROM avalon_wakeup_sensitive_reads WHERE org_id = ${orgId}`).toEqual(
-      [],
-    );
-    expect(yield* sql`SELECT 1 FROM avalon_wakeup_outside_reads WHERE org_id = ${orgId}`).toEqual(
-      [],
-    );
-  }).pipe(Effect.provide(layer)),
-);
-
-it.effect("past 30 things, groups the rest by list and who", () =>
-  Effect.gen(function* () {
-    yield* setup;
-    yield* record("EXP-1", "expenses", "Fuel");
-    yield* record("INV-12", "invoices", "Transfers");
-    yield* change("EXP-1", [{ field: "amount", to: "$20" }], {
-      actorId: "arjun",
-      via: "import",
-      at: now - 3 * 60_000,
-    });
-    yield* change("INV-12", [{ field: "state", to: "open" }]);
-    for (let i = 1; i <= 30; i++) {
-      const key = `W-${i}`;
-      yield* record(key, "work", `Item ${i}`);
-      yield* change(key, [{ field: "state", to: "done" }]);
-    }
-    const result = yield* changes();
-    expect(result).toMatchObject({ shown: 30, total: 32 });
-    expect(result.lines.map((line) => line.split(" ", 1)[0])).toEqual(
-      Array.from({ length: 30 }, (_, i) => `W-${i + 1}`),
-    );
-    expect(renderSessionChanges(result.lines, result.overflow.slice(0, 1))).toContain(
-      "Not listed here: 1 more change since your previous turn:",
-    );
-    expect(renderSessionChanges(result.lines, result.overflow)).toContain(
-      "Not listed here: 2 more changes since your previous turn: 1 in Expenses by Arjun (import, 14:02), 1 in Invoices by Meera (co-owner). Read again what you need from those lists before you rely on it.",
-    );
-  }).pipe(Effect.provide(layer)),
-);
-
-it.effect("counts changes past the SQL limit and the four per-entry lines", () =>
-  Effect.gen(function* () {
-    const sql = yield* setup;
-    yield* record("W-14", "work", "Check loading bay");
-    yield* sql`WITH RECURSIVE edits(rev) AS (
-        VALUES (2) UNION ALL SELECT rev + 1 FROM edits WHERE rev < 201
-      )
-      INSERT INTO avalon_record_changes (org_id, record_id, rev, at, actor_kind,
-        actor_id, via, kind, fields_json)
-      SELECT ${orgId}, 'W-14', rev, ${now}, 'person', 'arjun', 'owner', 'updated',
-        json_array(json_object('field', 'due', 'to', '2026-11-30'))
-      FROM edits`;
-    const result = yield* changes();
-    expect(result).toMatchObject({
-      shown: 4,
-      total: 200,
-      overflow: [{ list: "Work", who: "Arjun", count: 196 }],
-    });
-  }).pipe(Effect.provide(layer)),
 );
 
 it.effect("lists a memory item another commit edited and skips the session's own", () =>
@@ -396,75 +192,16 @@ it.effect("lists a memory item another commit edited and skips the session's own
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("lists Zoya's comment stamped just before the cursor and committed after it", () =>
-  Effect.gen(function* () {
-    const sql = yield* setup;
-    yield* record("DOC-5", "docs", "Pier 4 handling notes");
-    const cursor = yield* readCursor(orgId, chatId, null, agentId);
-    yield* sql`INSERT INTO avalon_record_comments (org_id, comment_id, record_id, seq, author_kind,
-        author_id, body, request_hash, created_at)
-      VALUES (${orgId}, 'late', 'DOC-5', 1, 'person', 'zoya', 'comment-secret', 'late', ${now - 100})`;
-    const { lines } = yield* sessionChanges({ ...input, from: cursor, to: cursor }).pipe(
-      Effect.provide(unchangedMemory),
-    );
-    expect(lines).toEqual(['DOC-5 "Pier 4 handling notes" (Docs): comment added by Zoya, 14:04']);
-  }).pipe(Effect.provide(layer)),
-);
-
-it.effect("lists Rhea undoing an import after its expenses and change log disappeared", () =>
-  Effect.gen(function* () {
-    const sql = yield* setup;
-    yield* sql`INSERT INTO avalon_import_runs (org_id, batch, action, person_id, started_at,
-        finished_at, lists_json, summary_json)
-      VALUES (${orgId}, 'expenses-200', 'apply', 'rhea', ${from.at}, ${from.at}, '["expenses"]', '{}'),
-        (${orgId}, 'expenses-200', 'undo', 'rhea', ${now - 180000}, ${now - 180000}, '[]',
-          '{"expenses":200,"note":"import-secret"}')`;
-    expect((yield* changes()).lines).toEqual(["Expenses: import undone by Rhea (owner), 14:02"]);
-  }).pipe(Effect.provide(layer)),
-);
-
 it.effect("refuses the Team room before reading any change source", () =>
   Effect.gen(function* () {
     const sql = yield* setup;
     const to = yield* readCursor(orgId, chatId, null, agentId);
-    yield* sql`DROP TABLE avalon_record_changes`;
+    yield* sql`DROP TABLE avalon_doc_changes`;
     const error = yield* sessionChanges({ ...input, chatId: "team", to }).pipe(
       Effect.provide(unchangedMemory),
       Effect.flip,
     );
     expect(error).toMatchObject({ _tag: "SessionChangesNotOwnerChat" });
-  }).pipe(Effect.provide(layer)),
-);
-
-it.effect("reports which source failed when the comments table is missing", () =>
-  Effect.gen(function* () {
-    const sql = yield* setup;
-    const to = yield* readCursor(orgId, chatId, null, agentId);
-    yield* sql`DROP TABLE avalon_record_comments`;
-    const error = yield* sessionChanges({ ...input, to }).pipe(
-      Effect.provide(unchangedMemory),
-      Effect.flip,
-    );
-    expect(error).toMatchObject({ _tag: "SessionChangesSourceFailed", source: "comments" });
-  }).pipe(Effect.provide(layer)),
-);
-
-it.effect("keeps Arjun's new due date when Work renders only an older change to W-14", () =>
-  Effect.gen(function* () {
-    yield* setup;
-    yield* record("W-14", "work", "Check loading bay");
-    const shown = yield* change("W-14", [{ field: "state", to: "doing" }]);
-    yield* change("W-14", [{ field: "due", to: "2026-11-30" }], { actorId: "arjun" });
-    const to = yield* readCursor(orgId, chatId, null, agentId);
-    const options = {
-      ...input,
-      to,
-      workChanges: new Map([["W-14", new Set([shown])]]),
-    };
-    expect((yield* sessionChanges(options).pipe(Effect.provide(unchangedMemory))).lines).toEqual([
-      'W-14 "Check loading bay" (Work): due → "2026-11-30" by Arjun, 14:05',
-    ]);
-    expect((yield* changes()).lines).toHaveLength(2);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -491,71 +228,12 @@ it.effect("counts edits and withdrawals by chat without selecting any message te
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("lists Harborview contact activity and withholds sensitive and outside titles", () =>
-  Effect.gen(function* () {
-    const sql = yield* setup;
-    yield* record("CL-7", "clients", "Harborview Cold Storage");
-    yield* record("CL-8", "clients", "sensitive-client-secret", true);
-    yield* record("CL-9", "clients", "outside-client-secret");
-    yield* change("CL-9", [{ field: "title", to: "outside-client-secret" }], { via: "github" });
-    yield* sql`INSERT INTO avalon_client_touches (org_id, touch_id, party_id, at, kind, note,
-        logged_by_kind, logged_by_id, origin_key, created_at, removed_at)
-      VALUES (${orgId}, 'harborview', 'CL-7', ${now - 200}, 'call', 'touch-secret',
-          'person', 'zoya', 'harborview', ${now - 100}, ${now}),
-        (${orgId}, 'sensitive', 'CL-8', ${now}, 'call', 'touch-secret',
-          'person', 'zoya', 'sensitive', ${now}, NULL),
-        (${orgId}, 'outside', 'CL-9', ${now}, 'call', 'touch-secret',
-          'person', 'zoya', 'outside', ${now}, NULL)`;
-    const { lines } = yield* changes();
-    expect(lines).toEqual(
-      expect.arrayContaining([
-        'CL-7 "Harborview Cold Storage" (Clients): contact logged by Zoya, 14:04',
-        'CL-7 "Harborview Cold Storage" (Clients): contact removed by Avalon Flow, 14:05',
-        "CL-8 (Clients): changed by Zoya, 14:05; a sensitive entry, not shown here",
-        "CL-9 (Clients): changed from outside content, 14:05; its words aren't shown here",
-      ]),
-    );
-    expect(lines.join("\n")).not.toContain("-secret");
-  }).pipe(Effect.provide(layer)),
-);
-
-it.effect("lists the Finance agent's own comment from the Team room", () =>
-  Effect.gen(function* () {
-    const sql = yield* setup;
-    yield* record("DOC-5", "docs", "Pier 4 handling notes");
-    yield* sql`INSERT INTO avalon_wakeups (org_id, agent_id, wakeup_id, model, started_at, ended_at, status, event_ids)
-      VALUES (${orgId}, ${agentId}, 'team-turn', 'test', ${now - 1}, ${now}, 'completed', '["team-ask"]')`;
-    yield* sql`INSERT INTO avalon_events (org_id, agent_id, event_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
-      VALUES (${orgId}, ${agentId}, 'team-ask', 'chat.message', 'P0',
-        '{"chatId":"team"}', ${now - 1}, ${now - 1}, 'done', 'team-turn')`;
-    const id = `cmt_${sha256Hex([orgId, "DOC-5", "agent", agentId, "team-turn:note"].join("\n")).slice(0, 24)}`;
-    yield* sql`INSERT INTO avalon_record_comments (org_id, comment_id, record_id, seq, author_kind,
-        author_id, body, request_hash, created_at)
-      VALUES (${orgId}, ${id}, 'DOC-5', 1, 'agent', ${agentId}, 'comment-secret', 'note', ${now})`;
-    expect((yield* changes()).lines).toEqual([
-      'DOC-5 "Pier 4 handling notes" (Docs): comment added by you, in Team room, 14:05',
-    ]);
-  }).pipe(Effect.provide(layer)),
-);
-
 it.effect(
   "every tool registered for the owner seat has a change source or an explicit exception",
   () =>
     Effect.sync(() => {
       const coverage: Readonly<Record<string, string | { readonly uncovered: string }>> = {
-        records_query: "record changes",
-        record_get: "record changes and comments",
-        client_read: "record changes and contacts",
-        money_summary: "record changes (including payments)",
-        money_query: "record changes (including payments)",
-        money_in_check: {
-          uncovered:
-            "alert coverage can change without a record change; each check reads a fresh snapshot and posts a new historical card",
-        },
-        dates_query: "record changes; ends carry: zone",
-        deal_stages: "ends carry: lists",
         pulse_read: "pulse facts",
-        pipeline_read: "record changes",
         people_read: "ends carry: standing",
         avalon_leads: "ends carry: standing/lead",
         avalon_computer: {
@@ -564,17 +242,13 @@ it.effect(
         avalon_why_read: {
           uncovered: "reasons recorded at the time, read fresh each call",
         },
-        docs_search: "record changes",
-        doc_read: "record changes",
-        doc_history: "record changes",
+        docs_search: "doc changes",
+        doc_read: "doc changes",
+        doc_history: "doc changes",
         memory_read: "memory commit history and index",
         memory_search: "memory commit history and index",
         avalon_chat_read: "chat message change sequences",
         avalon_chat_search: "ends carry: chat search",
-        read_numbers: "number values and record changes",
-        numbers_read: "number values and record changes",
-        list_define: "ends carry: lists",
-        budgets: "ends carry: budgets; expenses in record changes",
         avalon_recipes: "ends carry: recipes",
         avalon_connection_tools: {
           uncovered: "live state, excepted in the note's words (step 3)",
@@ -585,8 +259,6 @@ it.effect(
         bill_cut: "confined bills turn, never the owner carry seat",
         bill_read: "confined bills turn, never the owner carry seat",
         bills_list: "outside read",
-        statement_read: "ends carry: sensitive read",
-        statement_rows: "ends carry: sensitive read",
         people_update: "write-only",
         away_set: "write-only",
         agent_update: "write-only",
@@ -597,10 +269,8 @@ it.effect(
           uncovered: "who holds what is read fresh on each call; giving or taking back is a card",
         },
         avalon_ask: "write-only",
-        money_propose: "ends carry: sensitive read",
         avalon_chart: "write-only",
         avalon_visual: "write-only",
-        avalon_ui: "write-only",
         avalon_send: "write-only",
         avalon_skip: "write-only",
         avalon_react: "write-only",
@@ -620,18 +290,6 @@ it.effect(
         avalon_github_watch: "write-only",
         avalon_github_link: "write-only",
         avalon_github_comment: "write-only",
-        number_record: "write-only",
-        touch_log: "write-only",
-        record_create: "write-only",
-        record_update: "write-only",
-        record_assign: "write-only",
-        record_hand_back: "write-only",
-        record_comment: "write-only",
-        record_link: "write-only",
-        project_note: "write-only",
-        payment_record: "write-only",
-        budget_set: "write-only",
-        numbers_watch: "write-only",
         doc_create: "write-only",
         doc_edit: "write-only",
         doc_rewrite: "write-only",
@@ -642,8 +300,6 @@ it.effect(
         bill_set: "write-only",
         bill_recut: "write-only",
         avalon_document: "write-only",
-        avalon_issue: "write-only",
-        avalon_receipt: "write-only",
         avalon_recipe_undo: "write-only",
         pulse_handle: "write-only",
         pulse_nudge: "write-only",
@@ -655,25 +311,25 @@ it.effect(
         avalon_github_review: "outside read",
         avalon_github_diff: "outside read",
         company_profile: "ends carry: standing",
-        company_sections: "ends carry: standing",
-        space_read: {
-          uncovered:
-            "a layout can change on its person's screen with no record change; each read returns its rev and latest changes",
-        },
-        space_catalogue: {
-          uncovered: "the lists it offers follow the person's places, read fresh each call",
-        },
-        space_shape: "write-only",
+        space_map: { uncovered: "the map is read fresh each call" },
+        space_find: "Space changes and notes",
+        space_guide: { uncovered: "the page never changes within a session" },
+        space_draft: "write-only",
+        space_check: "write-only",
+        space_publish_ask: "write-only",
+        space_manage_ask: "write-only",
+        space_do: "write-only",
+        space_import: "write-only",
+        space_trigger: "write-only",
       };
       const registered = [
         AvalonLeadToolkit,
-        AvalonWorkToolkit,
+        AvalonCompanyToolkit,
         AvalonDocsToolkit,
-        AvalonStatementToolkit,
         AvalonBillToolkit,
         AvalonDocumentToolkit,
         AvalonPulseToolkit,
-        AvalonSalesToolkit,
+        AvalonWebPageToolkit,
         AvalonChatToolkit,
         AvalonConnectionsToolkit,
       ].flatMap((toolkit) => Object.keys(toolkit.tools));

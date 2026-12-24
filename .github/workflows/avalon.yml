@@ -429,11 +429,10 @@ jobs:
             exit 1
           fi
 
-  wire-scaled:
-    name: Avalon wire and 25-person scale budgets
+  company-scale:
+    name: Avalon 25-person scale budget
     if: github.event_name == 'schedule'
     runs-on: ubuntu-24.04
-    # About two minutes on a developer machine, most of it the 20,000-entry seed.
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -445,11 +444,6 @@ jobs:
         uses: ./.github/actions/setup-ci-deps
         with:
           install-args: --filter=t3...
-
-      - name: Wire budget at scale
-        env:
-          AVALON_WIRE_ENTRIES: "20000"
-        run: node apps/server/scripts/avalon-wire-scaled.ts
 
       - name: 25-person company load and wire budget
         run: node apps/server/scripts/avalon-company-scale.ts

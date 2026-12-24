@@ -37,7 +37,7 @@ export interface AvalonNotificationRoute {
   /** One per delivery and button, so the live listener and the cold-start read act once. */
   readonly responseKey: string;
   readonly environmentId: EnvironmentId;
-  /** Opened in order: the chat, then what the push is about over it, so Back lands in the chat. */
+  /** Opened in order: the chat or bell, then what the push is about over it, so Back lands there. */
   readonly paths: ReadonlyArray<string>;
   readonly act: AvalonWidgetsActInput | null;
   /** The chat `act` answers in; null without one. */
@@ -83,49 +83,92 @@ const decodeSegment = (segment: string): string | null => {
 
 const avalonPath = (environmentId: string, orgId: string, ...rest: ReadonlyArray<string>) =>
   `/kin/${[environmentId, orgId, ...rest].map(encodeURIComponent).join("/")}`;
-type RecordKind = Extract<AvalonPushLanding, { readonly _tag: "record" }>["recordKind"];
-/** A doc opens its page; any other record its own screen, with its Space under it when it has one. */
-const recordPath = (environmentId: string, orgId: string, kind: RecordKind, key: string) =>
-  kind === "doc"
-    ? avalonPath(environmentId, orgId, "docs", key)
-    : avalonPath(environmentId, orgId, "records", kind, key);
 
 type LinkTarget = {
   readonly environmentId: string;
   readonly path: string;
 } & (
   | { readonly kind: "chat"; readonly chatId: string }
-  | { readonly kind: "work" | "project" | "devices" | "retired" }
+  | { readonly kind: "engine"; readonly space: string }
+  | { readonly kind: "engineRecord"; readonly space: string; readonly record: string }
+  | { readonly kind: "engineDraft"; readonly draft: string }
+  | { readonly kind: "bell" | "waiting" | "spaces" }
 );
+
+/** The host an Avalon link names, whatever page it is for; null when it isn't this push's company. */
+function linkHost(data: AvalonPushData): string | null {
+  const [root, app, environmentId, orgId, kind] = data.deepLink.split("/");
+  if (root !== "" || app !== "kin" || !kind) return null;
+  if (decodeSegment(orgId ?? "") !== data.orgId) return null;
+  return decodeSegment(environmentId ?? "");
+}
 
 /** The host and company always come from a checked, supported deep link. */
 function linkTarget(data: AvalonPushData): LinkTarget | null {
+  const environmentId = linkHost(data);
+  if (environmentId === null) return null;
+  const { orgId } = data;
   const parts = data.deepLink.split("/");
-  if (parts[0] !== "" || parts[1] !== "kin") return null;
-  const [environmentId, orgId, kind, id] = parts.slice(2).map(decodeSegment);
-  if (!environmentId || orgId !== data.orgId) return null;
+  const [kind, id] = parts.slice(4).map(decodeSegment);
   const path = (...rest: string[]) => avalonPath(environmentId, orgId, ...rest);
-  if (parts.length === 5 && kind === "work")
-    return { environmentId, path: path("work"), kind: "work" };
-  if (parts.length === 5 && kind === "approvals")
-    return { environmentId, path: path("chats"), kind: "retired" };
+  if (parts.length === 5 && (kind === "waiting" || kind === "bell"))
+    return { environmentId, path: path(kind), kind };
+  // A push shown before its page moved to Spaces.
+  if (kind === "work" || kind === "projects") {
+    if (parts.length === 5) return { environmentId, path: path("spaces"), kind: "spaces" };
+    return parts.length === 6 && id
+      ? { environmentId, path: path("records", id), kind: "spaces" }
+      : null;
+  }
   if (!id) return null;
-  if (parts.length === 7 && kind === "people" && parts[6] === "devices")
-    return { environmentId, path: path("people", id, "devices"), kind: "devices" };
+  if (kind === "engine" || kind === "app") {
+    if (parts.length === 6)
+      return { environmentId, path: path("engine", id), kind: "engine", space: id };
+    if (parts.length === 7 && parts[6] === "draft")
+      return { environmentId, path: path("engine", id, "draft"), kind: "engineDraft", draft: id };
+    if (parts.length === 8 && parts[6] === "records") {
+      const record = decodeSegment(parts[7] ?? "");
+      if (!record) return null;
+      return {
+        environmentId,
+        path: path("engine", id, "records", record),
+        kind: "engineRecord",
+        space: id,
+        record,
+      };
+    }
+    return null;
+  }
   if (parts.length !== 6) return null;
   if (kind === "chats") {
     if (data.chatId !== undefined && data.chatId !== id) return null;
     return { environmentId, path: path(kind, id), kind: "chat", chatId: id };
   }
-  if (kind === "work" || kind === "projects")
-    return kind === "work"
-      ? { environmentId, path: recordPath(environmentId, orgId, "task", id), kind: "work" }
-      : { environmentId, path: recordPath(environmentId, orgId, "project", id), kind: "project" };
-  if (kind === "actions") {
-    if (data.pendingActionId !== undefined && data.pendingActionId !== id) return null;
-    return { environmentId, path: path("chats"), kind: "retired" };
-  }
   return null;
+}
+
+/** Where what the bell told of is opened. App settings aren't a company's page, so the bell stays. */
+function bellPage(
+  root: (...rest: string[]) => string,
+  to: NonNullable<Extract<AvalonPushLanding, { readonly _tag: "bell" }>["to"]>,
+): string | null {
+  const page = (...rest: string[]) => (rest.every(validSegment) ? root(...rest) : null);
+  switch (to._tag) {
+    case "chat":
+      return page("chats", to.chatId);
+    case "person":
+      return page("people", to.personId);
+    case "device":
+      return page("people", to.personId, "devices");
+    case "space":
+      return page("engine", to.space);
+    case "record":
+      return to.space !== undefined
+        ? page("engine", to.space, "records", to.key)
+        : page(to.kind === "doc" ? "docs" : "records", to.key);
+    case "settings":
+      return null;
+  }
 }
 
 /** A recap can retain its newest subject even though it opens at the first unread message. */
@@ -133,20 +176,24 @@ function landing(read: NonNullable<ReturnType<typeof pushData>>, target: LinkTar
   const { data, subject } = read;
   const { environmentId, path } = target;
   const route = (paths: string[], canAct = false) => ({ paths, canAct });
-  // A direct device link already fixes the person. Never redirect it or a retired approval.
-  if (target.kind === "devices" || target.kind === "retired") return route([path]);
-
   const root = (...rest: string[]) => avalonPath(environmentId, data.orgId, ...rest);
-  const work = root("work");
-  const fallback = target.kind === "work" && path !== work ? [work, path] : [path];
+  const fallback =
+    target.kind === "engineRecord"
+      ? data.chatId !== undefined && validSegment(data.chatId)
+        ? [root("chats", data.chatId), path]
+        : [root("engine", target.space), path]
+      : [path];
   const chatId = target.kind === "chat" ? target.chatId : data.chatId;
-  const overChat = (page: string) => route(target.kind === "chat" ? [path, page] : [page]);
   const anchor = (chat: string, message?: string | null) => {
     if ((chatId !== undefined && chatId !== chat) || !validSegment(chat)) return null;
     if (message != null && !validSegment(message)) return null;
     return root("chats", chat) + (message ? `?message=${encodeURIComponent(message)}` : "");
   };
   const to = read.landing === undefined ? null : Option.getOrNull(decodeLanding(read.landing));
+  if (target.kind === "bell") {
+    const page = to?._tag === "bell" && to.to !== undefined ? bellPage(root, to.to) : null;
+    return route(page === null ? [path] : [path, page]);
+  }
   const legacy =
     target.kind === "chat" && data.chatId !== undefined
       ? avalonNotificationDestination({ chatId: data.chatId, subject })
@@ -156,36 +203,12 @@ function landing(read: NonNullable<ReturnType<typeof pushData>>, target: LinkTar
     legacy?._tag === "chat" &&
     (subject === undefined ||
       (legacy.messageId !== null && (to?._tag !== "chat" || to.messageId === legacy.messageId)));
-  switch (to?._tag) {
-    case "notice":
-    case "chat": {
-      const source = anchor(to.chatId, to.messageId);
-      if (source === null) return route(fallback);
-      return route([source], to._tag === "chat" && card);
-    }
-    case "device":
-      return target.kind === "chat" && validSegment(to.personId)
-        ? overChat(root("people", to.personId, "devices"))
-        : route(fallback);
-    case "set":
-      // The phone has no set screen. Never pick one member from the older subject.
-      return overChat(work);
-    case "record": {
-      const page = recordPath(environmentId, data.orgId, to.recordKind, to.key);
-      if (to.fallback !== undefined) {
-        const source = anchor(to.fallback.chatId, to.fallback.messageId);
-        return route(source === null ? fallback : [source, page]);
-      }
-      if (target.kind === "work" && (to.recordKind === "task" || to.recordKind === "entry"))
-        return route([work, page]);
-      return overChat(page);
-    }
+  if (to?._tag === "chat") {
+    const source = anchor(to.chatId, to.messageId);
+    return source === null ? route(fallback) : route([source], card);
   }
 
-  if (legacy === null) return route(fallback);
-  if (legacy._tag === "record")
-    return overChat(recordPath(environmentId, data.orgId, legacy.kind, legacy.key));
-  if (legacy._tag === "tasks") return overChat(work);
+  if (legacy?._tag !== "chat") return route(fallback);
   const source = anchor(legacy.chatId, legacy.messageId);
   return route([source ?? path], source !== null && read.landing === undefined && card);
 }
@@ -194,7 +217,7 @@ function landing(read: NonNullable<ReturnType<typeof pushData>>, target: LinkTar
 export function avalonNotificationEnvironmentId(notification: unknown): string | undefined {
   const content = field(field(notification, "request"), "content");
   const data = pushData(field(content, "data"))?.data;
-  return data === undefined ? undefined : linkTarget(data)?.environmentId;
+  return data === undefined ? undefined : (linkHost(data) ?? undefined);
 }
 
 /** A button's widget action: a question's answer exactly as a tap on its card posts it. */
@@ -433,11 +456,11 @@ export function avalonWithdrawal(payload: unknown): {
   if (data === undefined) return null;
   const withdraw = data.withdraw ?? [];
   if (withdraw.length === 0 && data.badge === undefined) return null;
-  const target = linkTarget(data);
-  return target === null
+  const environmentId = linkHost(data);
+  return environmentId === null
     ? null
     : {
-        environmentId: EnvironmentId.make(target.environmentId),
+        environmentId: EnvironmentId.make(environmentId),
         orgId: data.orgId,
         withdraw,
         badge: data.badge,

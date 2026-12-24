@@ -1,13 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-const loads = vi.hoisted(() => ({ task: 0 }));
-vi.mock(import("./AvalonWorkItemSheet"), () => {
-  loads.task += 1;
-  return {} as never;
-});
-
 import { fakeTimers, render, stubGlobal } from "../../test/render";
-import { useAvalonLoadAhead, useAvalonNextTaskCode } from "./avalonNextCode";
+import { useAvalonLoadAhead } from "./avalonNextCode";
 
 // It loads ahead once per page for each load, so every case below brings its own.
 function counted() {
@@ -66,16 +60,7 @@ function savingData() {
   return { [Symbol.dispose]: () => vi.unstubAllGlobals() };
 }
 
-describe("loading the task's code ahead", () => {
-  it("loads only the task's code once the screen with task rows is idle", async () => {
-    function TaskRows() {
-      useAvalonNextTaskCode(true);
-      return <p>Invented task rows</p>;
-    }
-    await using _screen = await render(<TaskRows />);
-    await expect.poll(() => loads.task, { timeout: 5_000 }).toBe(1);
-  });
-
+describe("loading a screen's next code ahead", () => {
   it("loads once the page is idle", async () => {
     const { seen, load } = counted();
     // The first render asks for idle time; the test moves the clock on by hand.

@@ -110,11 +110,11 @@ function AvalonRecoveryCodeSection(props: Target) {
         )
       : null;
   return (
-    <AvalonSettingsSection title={m(AVALON_RECOVERY_COPY.title)} problem={problem ?? loadProblem}>
+    <AvalonSettingsSection problem={problem ?? loadProblem}>
       {held === null ? null : (
         <AvalonSettingsRow
           wrap
-          title={m(AVALON_RECOVERY_COPY.shownTitle)}
+          title={m(AVALON_RECOVERY_COPY.title)}
           detail={
             code === null ? m(AVALON_RECOVERY_COPY.none) : avalonRecoveryCodeLine(code, now, m)
           }

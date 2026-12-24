@@ -1,8 +1,8 @@
+import { AvalonBackToChat } from "./AvalonBackToChat";
 import { useGT, useMessages } from "gt-react";
 import {
   AVALON_BILLS,
   avalonBillBatchSentence,
-  avalonBillExpenseStart,
   avalonBillFixStart,
   avalonBillName,
   avalonBillReviewCounts,
@@ -14,19 +14,14 @@ import {
   type AvalonBillTone,
 } from "@t3tools/client-runtime/avalon/avalonBills";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import { avalonCategoryLabel } from "@t3tools/client-runtime/avalon/avalonLists";
-import { avalonExpenseChoices } from "@t3tools/client-runtime/avalon/avalonMoneyForms";
 import { avalonWorkRefused } from "@t3tools/client-runtime/avalon/avalonWork";
-import {
-  AVALON_DEFAULT_HOME_CURRENCY,
-  type AvalonBillRow,
-  type AvalonFileRef,
-  type AvalonRecordKey,
-} from "@t3tools/contracts";
-import { ChevronRightIcon, FileIcon } from "lucide-react";
+import { AVALON_NO_CURRENCY, type AvalonFileRef } from "@t3tools/contracts";
+import { ArrowLeftIcon, ChevronRightIcon, FileIcon } from "lucide-react";
 import { memo, useState } from "react";
 
 import { useAssetUrls } from "../assets/assetUrls";
+import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/WorkspaceBreadcrumb";
+import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import {
   ExpandedImageDialogHost,
   openExpandedImagePreview,
@@ -35,8 +30,8 @@ import { AttachmentImage } from "../components/media/AttachmentImage";
 import { Button } from "../components/ui/button";
 import { toastManager } from "../components/ui/toast";
 import { cn } from "../lib/utils";
-import { OPENS } from "./AvalonBillsLink";
-import { AvalonBillFixDialog, AvalonNewExpenseDialog } from "./AvalonMoneyForms";
+import { AvalonBillFixDialog } from "./AvalonBillFix";
+import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
 import { AvalonLoadFailed, AvalonWorkNotice, AvalonWorkRowSkeletons } from "./AvalonWorkParts";
 import {
   useAvalonBillActions,
@@ -47,27 +42,52 @@ import {
 } from "./useAvalonBills";
 import { useAvalonOpenBillsChat } from "./useAvalonOpenBillsChat";
 import { useNowMinuteMs } from "./useAvalonClock";
-import { avalonListsOf, useAvalonHomeCurrency, useAvalonLists } from "./useAvalonMoney";
+import { useAvalonHomeCurrency } from "./useAvalonCompany";
 import type { AvalonWorkTarget } from "./useAvalonWork";
 
-/** Under Money: every batch, newest first, or one batch's bills to review. */
+const OPENS =
+  "rounded-md outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset";
+
+/** Every batch of scanned bills, newest first, or one batch's bills to review. */
 export function AvalonBillsPage(
   props: AvalonWorkTarget & {
     readonly batchId: string | null;
-    readonly onOpenKey: (key: AvalonRecordKey) => void;
-    readonly onOpenBatch: (batchId: string) => void;
+    readonly onOpenRecord: (record: string) => void;
+    readonly onOpenBatch: (batchId: string | null) => void;
   },
 ) {
+  const gt = useGT();
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8 scrollbar-gutter-both">
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 pt-4">
-        {props.batchId === null ? (
-          <AvalonBillBatches {...props} />
-        ) : (
-          <AvalonBillBatchReview key={props.batchId} {...props} batchId={props.batchId} />
-        )}
+    <>
+      <WorkspacePageHeader electron={hasDesktopWindowChrome}>
+        <AvalonBackToChat>
+          {props.batchId === null ? null : (
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={gt`Back to ${{ place: AVALON_BILLS.scanned }}`}
+              onClick={() => props.onOpenBatch(null)}
+            >
+              <ArrowLeftIcon />
+            </Button>
+          )}
+        </AvalonBackToChat>
+        <WorkspaceBreadcrumb ariaLabel={AVALON_BILLS.scanned}>
+          <WorkspaceBreadcrumbItem current>
+            <h1 className="truncate">{AVALON_BILLS.scanned}</h1>
+          </WorkspaceBreadcrumbItem>
+        </WorkspaceBreadcrumb>
+      </WorkspacePageHeader>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8 scrollbar-gutter-both">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 pt-4">
+          {props.batchId === null ? (
+            <AvalonBillBatches {...props} />
+          ) : (
+            <AvalonBillBatchReview key={props.batchId} {...props} batchId={props.batchId} />
+          )}
+        </div>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -159,22 +179,19 @@ function ScanBills(props: AvalonWorkTarget) {
 function AvalonBillBatchReview(
   props: AvalonWorkTarget & {
     readonly batchId: string;
-    readonly onOpenKey: (key: AvalonRecordKey) => void;
+    readonly onOpenRecord: (record: string) => void;
     readonly onOpenBatch: (batchId: string) => void;
   },
 ) {
   const { environmentId } = props;
   const { state, rows, batch, refresh } = useAvalonBillBatch(props, props.batchId);
   const actions = useAvalonBillActions(props, props.batchId, refresh);
-  const lists = useAvalonLists(props, { enabled: true });
-  const expenses = avalonListsOf(lists).find((one) => one.list === "expenses") ?? null;
-  const home = useAvalonHomeCurrency(props) ?? AVALON_DEFAULT_HOME_CURRENCY;
+  const home = useAvalonHomeCurrency(props) ?? AVALON_NO_CURRENCY;
   const now = new Date(useNowMinuteMs());
-  const [byHand, setByHand] = useState<AvalonBillRow | null>(null);
   const [fixing, setFixing] = useState<string | null>(null);
   const skipped = actions.kept?.skipped;
   const views = avalonBillRowViews(rows, {
-    categoryLabel: (category) => avalonCategoryLabel(category, expenses),
+    categoryLabel: (category) => category,
     ...(skipped === undefined ? {} : { skipped }),
   });
   const resource = (file: AvalonFileRef) => ({
@@ -212,19 +229,14 @@ function AvalonBillBatchReview(
   const unread = avalonBillsUnreadAgain(views);
   const run = (view: AvalonBillRowView, action: AvalonBillAction) => {
     switch (action) {
-      case "keep":
-      case "drop":
       case "addAnyway":
       case "dismiss":
       case "readAgain":
         return void actions.act(view, action);
-      case "edit":
       case "openExpense":
-        return view.expense === null ? undefined : props.onOpenKey(view.expense.key);
+        return view.expense === null ? undefined : props.onOpenRecord(view.expense.key);
       case "openDuplicate":
-        return view.duplicateOf === null ? undefined : props.onOpenKey(view.duplicateOf);
-      case "byHand":
-        return setByHand(view.row);
+        return view.duplicateOf === null ? undefined : props.onOpenRecord(view.duplicateOf);
       case "fix":
         return setFixing(view.key);
     }
@@ -292,24 +304,17 @@ function AvalonBillBatchReview(
         ))}
       </ul>
       <ExpandedImageDialogHost threadKey={previewKey} />
-      {byHand === null ? null : (
-        <AvalonNewExpenseDialog
-          {...props}
-          start={{
-            draft: avalonBillExpenseStart(byHand, home, expenses?.categories ?? []),
-            receipt: { ...byHand.file, name: avalonBillName(byHand) },
-          }}
-          onClose={() => setByHand(null)}
-        />
-      )}
       {fixView === undefined ? null : (
         <AvalonBillFixDialog
           {...props}
           view={fixView}
           src={pictures[fixAt] ?? null}
           original={originals[fixAt] ?? null}
-          start={avalonBillFixStart(fixView.row, home, expenses?.categories ?? [])}
-          categories={avalonExpenseChoices(expenses).categories}
+          start={avalonBillFixStart(
+            fixView.row,
+            home,
+            fixView.row.read.category === undefined ? [] : [fixView.row.read.category.trim()],
+          )}
           home={home}
           onClose={() => {
             setFixing(null);
@@ -329,13 +334,9 @@ const TONE: Record<AvalonBillTone, string> = {
 };
 
 const CHANGES: ReadonlySet<AvalonBillAction> = new Set([
-  "keep",
-  "drop",
   "addAnyway",
   "dismiss",
-  "byHand",
   "readAgain",
-  "edit",
   "fix",
 ]);
 
@@ -439,11 +440,7 @@ const BillRow = memo(function BillRow(props: {
               <Button
                 key={action}
                 size="xs"
-                variant={
-                  action === "keep" || action === "addAnyway" || action === "fix"
-                    ? "outline"
-                    : "ghost"
-                }
+                variant={action === "addAnyway" || action === "fix" ? "outline" : "ghost"}
                 disabled={props.busy && CHANGES.has(action)}
                 aria-label={`${label}: ${view.name}`}
                 onClick={() => props.onAction(view, action)}

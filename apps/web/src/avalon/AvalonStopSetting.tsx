@@ -50,12 +50,12 @@ function StopSection(props: AvalonWorkTarget) {
   if (!canAct) return null;
   const ready = row._tag === "running" || row._tag === "stopped" ? row : null;
   const action = ready?.action ?? null;
+  const lines = ready?.lines.slice(ready._tag === "running" ? 0 : 1) ?? [];
   // A pause that left work running must not read as all stopped.
   const left = row._tag === "stopped" ? row.stillRunning : null;
   const again = row._tag === "stopped" ? row.retry : null;
   return (
     <AvalonSettingsSection
-      title={AVALON_STOP.title}
       searchId={searchableSetting("avalon-stop").id}
       problem={ready?.problem ?? null}
     >
@@ -71,7 +71,11 @@ function StopSection(props: AvalonWorkTarget) {
         <AvalonSettingsRow
           title={
             left === null ? (
-              row.lines[0]
+              row._tag === "running" ? (
+                AVALON_STOP.title
+              ) : (
+                row.lines[0]
+              )
             ) : (
               <span role="status">{avalonStillRunningLine(left, locale, messages)}</span>
             )
@@ -86,9 +90,9 @@ function StopSection(props: AvalonWorkTarget) {
           wrap
           {...(again === null ? {} : { stack: "wide" as const })}
           detail={
-            row.lines.length < 2 && row.reason === null ? undefined : (
+            lines.length === 0 && row.reason === null ? undefined : (
               <>
-                {row.lines.slice(1).map((line) => (
+                {lines.map((line) => (
                   <span key={line}>{line} </span>
                 ))}
                 {row.reason === null ? null : <span>{row.reason}</span>}

@@ -17,13 +17,13 @@ import type {
 import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { EllipsisIcon, PinIcon } from "lucide-react";
+import { useMessages } from "gt-react";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "../components/ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../components/ui/popover";
 import { cn } from "../lib/utils";
-import { AVALON_PLACE_PATH, avalonRecordPlace } from "./avalonPlaces";
-import { useAvalonDestinations } from "./useAvalonPlaces";
+import { AVALON_ENGINE_PATH } from "./avalonPlaceSearch";
 import {
   subscribeAvalonPinsForeground,
   useAvalonPinActions,
@@ -101,6 +101,7 @@ export function AvalonChatPinsStrip(props: {
   readonly personId: string | null;
   readonly members: ReadonlyArray<AvalonChatMember>;
 }) {
+  const m = useMessages();
   const { environmentId, orgId, chatId, personId, members } = props;
   const navigate = useNavigate();
   const zones = useAvalonPinZones({ environmentId, orgId }, personId);
@@ -108,7 +109,6 @@ export function AvalonChatPinsStrip(props: {
     subscribeForeground: subscribeAvalonPinsForeground,
   });
   const actions = useAvalonPinActions({ environmentId, orgId });
-  const { destinations } = useAvalonDestinations({ environmentId, orgId });
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [unpinning, setUnpinning] = useState<AvalonChatPinId | null>(null);
   const [problem, setProblem] = useState<{
@@ -142,19 +142,15 @@ export function AvalonChatPinsStrip(props: {
   const strip = avalonPinStrip(pins, views, {
     canUnpin: actions.canUnpin,
     writable,
-    hasMoney: destinations.includes("money"),
   });
   if (!supported || strip.count === 0 || strip.first === null) return null;
 
   const openSource = (opens: NonNullable<AvalonPinView["opens"]>) => {
     setPopoverOpen(false);
-    if (opens.kind === "goal") {
-      void navigate({ to: AVALON_PLACE_PATH.money, params: { environmentId, orgId } });
-      return;
-    }
     void navigate({
-      ...avalonRecordPlace({ kind: opens.kind, key: opens.key }),
-      params: { environmentId, orgId },
+      to: AVALON_ENGINE_PATH,
+      params: { environmentId, orgId, space: opens.space },
+      search: { record: opens.key },
     });
   };
 
@@ -320,7 +316,7 @@ export function AvalonChatPinsStrip(props: {
                               aria-label={AVALON_PINS_COPY.unpinLabel(item.view.title)}
                               onClick={(event) => void unpin(item.pin.pinId, event.detail === 0)}
                             >
-                              {AVALON_PINS_COPY.unpinFromChat}
+                              {m(AVALON_PINS_COPY.unpin)}
                             </Button>
                           </div>
                         ) : null}

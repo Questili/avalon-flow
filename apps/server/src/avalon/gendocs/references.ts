@@ -7,8 +7,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
 
+import { namesSomeoneReal } from "../docs/homes.ts";
 import { readProfile } from "../work/companyProfile.ts";
 import { chatFiles, fileNamed, readStoredFile, sniffImage } from "./brand.ts";
 import { hasPdfSignature } from "./fileSignatures.ts";
@@ -176,8 +176,8 @@ const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unkno
 const folded = (text: string) => text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 
 /**
- * The company's or a client's real details in a sample, which must be invented: its tax ids, bank
- * details, names and clients' names and tax ids as Avalon stores them. `undefined` when none is there.
+ * The company's or a client's real details in a sample, which must be invented: its names, tax ids
+ * and bank details, and the names of those it deals with. `undefined` when none is there.
  */
 export const sampleLeak = Effect.fn("AvalonDocReferences.sampleLeak")(function* (
   orgId: AvalonOrgId,
@@ -187,26 +187,21 @@ export const sampleLeak = Effect.fn("AvalonDocReferences.sampleLeak")(function* 
   if (parsed === undefined || parsed._tag === "None") return undefined;
   const texts = textsOf(parsed.value).map(folded).join("\n");
   if (texts === "") return undefined;
-  const sql = yield* SqlClient.SqlClient;
   const profile = yield* readProfile(orgId);
-  const clients = yield* sql<{ title: string; gstin: string | null }>`SELECT title,
-      json_extract(fields_json, '$.gstin') AS gstin
-    FROM avalon_records WHERE org_id = ${orgId} AND register_id = 'clients'
-    ORDER BY record_id LIMIT 5000`;
   const real = [
     profile.legalName,
     profile.tradeName,
     profile.gstin,
+    profile.taxNumber,
+    profile.secondTax?.number,
     profile.pan,
     profile.bank.accountNumber,
     profile.bank.upi,
-    ...clients.flatMap((client) => [client.title, client.gstin]),
   ]
     .filter((one): one is string => typeof one === "string")
     .map(folded)
     .filter((one) => one.length >= 5);
-  const found = real.find((one) => texts.includes(one));
-  return found === undefined
-    ? undefined
-    : "its sample.json holds the company's or a client's real details; a sample is invented: use made-up names, numbers and amounts";
+  if (!real.some((one) => texts.includes(one)) && !(yield* namesSomeoneReal(orgId, texts)))
+    return undefined;
+  return "its sample.json holds the company's or a client's real details; a sample is invented: use made-up names, numbers and amounts";
 });

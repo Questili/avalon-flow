@@ -658,8 +658,6 @@ export type AvalonMemoryActions = ReturnType<typeof createAvalonMemoryActions>;
 
 /** Settings → Memory on the web: one row per memory, each opening on its own. */
 export const AVALON_MEMORY_SETTINGS = {
-  purpose:
-    "What your agents remember from working with you, and whether your teammates' chats use it.",
   teamRow: AVALON_MEMORY_TEAM_SWITCH.label,
   remembered: "Remembered",
   empty: "What your agents learn while working with you shows up here.",

@@ -16,7 +16,6 @@ import * as ProofKeySessions from "./auth/ProofKeySessions.ts";
 import * as Avalon from "./layer.ts";
 import * as ToolBlockStarts from "./reply/ToolBlockStarts.ts";
 import * as ReferenceRates from "./work/referenceRates.ts";
-import * as BankAlertReader from "./work/statements/BankAlertReader.ts";
 import { AvalonConnections } from "./connections/ConnectionsService.ts";
 import * as DevFakes from "./connections/DevFakes.ts";
 import * as Marking from "./connections/marking.ts";
@@ -28,7 +27,8 @@ export { recordRoutes } from "./http/routeTable.ts";
 export { layerRoutes } from "./layer.ts";
 
 export const proofKeySessions = ProofKeySessions.layer;
-export const bankAlertReader = Layer.merge(BankAlertReader.layer, DevFakes.decisionModel);
+// Named by the server's own entry, which this fork leaves alone.
+export const bankAlertReader = DevFakes.decisionModel;
 const attachDecisionModel = Layer.effectDiscard(
   Effect.gen(function* () {
     const avalon = yield* Avalon.AvalonServer;

@@ -2,8 +2,10 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
 import { AuthAvalonChatScope, EnvironmentAuthorizationError } from "./auth.ts";
-import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { IsoDateTime, NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { AvalonBillBatchId } from "./avalonBills.ts";
 import { AvalonChatError, AvalonOrgId, AvalonWaitingItem } from "./avalonChat.ts";
+import { AvalonEngineWaitItem } from "./avalonEngineWaits.ts";
 import { CanonicalUtcTimestamp } from "./avalonLead.ts";
 import { AvalonPulseFact, AvalonPulseListInput } from "./avalonPulse.ts";
 import { AvalonRecordKey } from "./avalonWork.ts";
@@ -28,11 +30,18 @@ export const AvalonOpenItem = Schema.Union([
     clientTitle: Schema.optional(Schema.String),
   }),
   Schema.TaggedStruct("money", { invoices: PositiveInt }),
+  Schema.TaggedStruct("spaceWait", { wait: AvalonEngineWaitItem }),
+  /** Scanned bills nobody has decided on yet, one row a batch. */
+  Schema.TaggedStruct("billBatch", {
+    batchId: AvalonBillBatchId,
+    addedAt: IsoDateTime,
+    bills: PositiveInt,
+  }),
 ]);
 export type AvalonOpenItem = typeof AvalonOpenItem.Type;
 
 export const AvalonOpenRow = Schema.Struct({
-  /** "fact:<factKey>" | "waiting:<waitingId>" | "task:<recordKey>" | "money:overdue" */
+  /** "fact:<factKey>" | "waiting:<waitingId>" | "task:<recordKey>" | "money:overdue" | "bills:<batchId>" */
   id: TrimmedNonEmptyString.check(Schema.isMaxLength(340)),
   late: Schema.Boolean,
   item: AvalonOpenItem,
@@ -49,6 +58,12 @@ export const AvalonOpenCounts = Schema.Struct({
    * the Tasks badge with the list's deal facts. Absent from older hosts.
    */
   tasks: Schema.optional(NonNegativeInt),
+  /** Waiting records on this viewer across every live Space, uncapped. */
+  spaceWaits: Schema.optional(NonNegativeInt),
+  /** Waiting records on this viewer per live Space id, for badges. */
+  spaces: Schema.optional(Schema.Record(Schema.String, NonNegativeInt)),
+  /** Batches of scanned bills still open for this viewer, uncapped. */
+  billBatches: Schema.optional(NonNegativeInt),
 });
 export type AvalonOpenCounts = typeof AvalonOpenCounts.Type;
 
@@ -126,7 +141,10 @@ export function avalonOpenDiff(
   const countsMoved =
     held.counts.needsYou !== next.counts.needsYou ||
     held.counts.waiting !== next.counts.waiting ||
-    held.counts.tasks !== next.counts.tasks;
+    held.counts.tasks !== next.counts.tasks ||
+    held.counts.spaceWaits !== next.counts.spaceWaits ||
+    held.counts.billBatches !== next.counts.billBatches ||
+    JSON.stringify(held.counts.spaces ?? null) !== JSON.stringify(next.counts.spaces ?? null);
   if (removed.length === 0 && updated.length === 0 && !orderMoved && !countsMoved) return null;
   return {
     asOf: next.asOf,

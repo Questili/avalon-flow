@@ -258,7 +258,7 @@ function avalonIsBreakoutChat(row: AvalonChatListRow): boolean {
 
 /**
  * The few chats on top and the rest settled. A chat stays up while unread, waiting, working,
- * younger than `settleAfterHours`, or in `keptUp` (so nothing moves under a finger); an open
+ * younger than `settleAfterHours` (a new one too), or in `keptUp` (so nothing moves under a finger); an open
  * task's chat too, so one just written in doesn't vanish, while a done task's settles at once. The main
  * agent is the host's `teamAgentId`, never matched by name.
  */
@@ -287,8 +287,9 @@ export function avalonChatListFold(
     .sort((a, b) => a.at.localeCompare(b.at))
     .map(({ row }) => row);
   const recent = (row: AvalonChatListRow) => {
-    if (settleWindowMs <= 0 || row.view.sentAt === null) return false;
-    const sentMs = Date.parse(row.view.sentAt);
+    if (settleWindowMs <= 0) return false;
+    // A chat nobody has written in counts from its making, so a new agent can be found.
+    const sentMs = Date.parse(row.view.sentAt ?? row.chat.createdAt);
     return !Number.isNaN(sentMs) && now - sentMs < settleWindowMs;
   };
   const taskSettled = (row: AvalonChatListRow) => {
@@ -356,13 +357,11 @@ export function avalonChatListSections(
   return { mainDesk, activeBreakouts, teamChats, settled };
 }
 
-/** Subtle section headers and Quick drop shortcut copy shared by web and phone chat lists. */
+/** The chat list's sections, named for screen readers only. */
 export const AVALON_CHATS_SECTIONS = {
   mainDesk: msg("Main desk"),
   activeBreakouts: msg("Active breakouts"),
   teamChats: msg("Team & chats"),
-  quickDrop: msg("Quick drop"),
-  quickDropLabel: msg("Open Chief of staff to drop a note or file"),
 } as const;
 
 const rowActivityAt = (row: AvalonChatListRow) => row.chat.lastMessageAt ?? row.chat.createdAt;
@@ -563,15 +562,9 @@ export function avalonChatListAgents(
 /** Above the agents not yet talked to: each row opens a chat with that agent. */
 export const AVALON_CHATS_AGENTS_TITLE = "Agents you can message";
 
-/** One line on the first Chats screen until the person dismisses it on this phone. */
-export const AVALON_CHATS_INTRO = {
-  line: "Avalon Flow is your company's assistant: tell one of its agents what you need, and it gets started.",
-  dismiss: "Dismiss",
-} as const;
-
 /** A teammate's first look, before anyone has started a chat with them. */
 export const AVALON_TEAMMATE_WELCOME = {
-  title: "Welcome to the team",
+  title: "No chats yet",
   detail: "When someone on your team starts a chat with you, it shows up here.",
 };
 
@@ -601,7 +594,4 @@ export function avalonRoomLine(
 export const AVALON_CHATS_EMPTY = {
   title: "No chats yet",
   none: "Chats with your agents show up here.",
-  chiefPitch:
-    "Start with a Chief of staff: your front door for everything. You chat with it like a colleague, and it passes work to the agents you add later.",
-  firstAgent: "Create your first agent",
 } as const;

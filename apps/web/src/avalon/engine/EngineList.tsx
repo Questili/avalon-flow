@@ -1,0 +1,581 @@
+import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
+import { AVALON_ENGINE_SEARCH_MAX } from "@t3tools/client-runtime/avalon/engine/search";
+import type {
+  AvalonLookContext,
+  AvalonRowLook,
+} from "@t3tools/client-runtime/avalon/engine/spaceLook";
+import { avalonExportList } from "@t3tools/client-runtime/avalon/engine/transfer";
+import {
+  avalonColumnFields,
+  avalonColumnForget,
+  avalonColumnKey,
+  avalonColumnLeft,
+} from "@t3tools/client-runtime/avalon/engine/column";
+import {
+  AVALON_MANY_COPY,
+  AVALON_MANY_NONE,
+  avalonManyHas,
+  avalonManyHeld,
+  avalonManyHold,
+  avalonManyPick,
+  avalonManyToggle,
+  type AvalonManyChosen,
+  type AvalonManyHeld,
+} from "@t3tools/client-runtime/avalon/engine/many";
+import { avalonViewLook } from "@t3tools/client-runtime/avalon/engine/viewLook";
+import { avalonBoardDrop, type AvalonListQuery } from "@t3tools/client-runtime/avalon/engine/lists";
+import type { AvalonEngineCard, AvalonEngineRow, AvalonEngineViewMode } from "@t3tools/contracts";
+import { useGT, useMessages } from "gt-react";
+import { PlusIcon, SearchIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+
+import { Alert, AlertDescription } from "../../components/ui/alert";
+import { Button } from "../../components/ui/button";
+import { Checkbox } from "../../components/ui/checkbox";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../../components/ui/input-group";
+import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
+import { AvalonTaskTick } from "../AvalonTaskRowParts";
+import { BlockHeader } from "../space/BlockHeader";
+import { ListBoard } from "../space/ListBoard";
+import { ListCalendar } from "../space/ListCalendar";
+import { ListRows } from "../space/ListRows";
+import { ListTable } from "../space/ListTable";
+import { ViewSwitch } from "../space/ViewSwitch";
+import { Amount } from "../space/values";
+import { EngineMore } from "./EngineBlocks";
+import { EngineColumn } from "./EngineColumn";
+import { EngineFilterChips, EngineListFilter } from "./EngineListFilter";
+import { SpaceRowSkeletons } from "../space/surfaces";
+import { EngineViewsMenu } from "./EngineViewsBar";
+import { engineDrawn, type EngineShape, type useEngineKit } from "./engineDrawn";
+import type { EngineHost, EngineListRead } from "./engineHost";
+import { useAvalonEngineViews } from "./avalonEngineViewsHooks";
+import { EngineManyBar, EngineManyDialog } from "./EngineMany";
+import { EngineListMenu } from "./EngineTransferMenu";
+import type { EngineActs } from "./useEngineActs";
+
+/** This many rows are read at a glance, on a page and on a record's page. */
+const GLANCE = { page: 5, record: 8 };
+
+/** The lists this one shares its place with. */
+export interface EngineTabs {
+  readonly lists: ReadonlyArray<{
+    readonly id: string;
+    readonly label: string;
+    readonly count: number;
+  }>;
+  readonly current: string;
+  readonly pick: (id: string, ask: AvalonListQuery) => void;
+}
+
+/** Records of one kind, as rows, a table, a board or a calendar, under the app's own list header. */
+export function EngineList(props: {
+  readonly state: EngineListRead;
+  readonly host: EngineHost;
+  readonly space: AvalonEngineCard;
+  readonly context: AvalonLookContext;
+  readonly kit: ReturnType<typeof useEngineKit>;
+  readonly acts: EngineActs;
+  readonly about: AvalonEngineRow | undefined;
+  /** A pane or a record: a list with many columns keeps to rows there. */
+  readonly narrow: boolean;
+  /** The page's own button already adds one of these. */
+  readonly addShown: boolean;
+  /** What the page's own figures already say, so a list's total doesn't say it again. */
+  readonly said: ReadonlySet<string>;
+  readonly tabs?: EngineTabs | undefined;
+  /** The record just added here, which is brought into sight. */
+  readonly landed?: string | undefined;
+}) {
+  const { state, host, acts, tabs } = props;
+  const gt = useGT();
+  const m = useMessages();
+  const [unfolded, setUnfolded] = useState(false);
+  const [searching, setSearching] = useState(props.state.query.search !== undefined);
+  const [linkLabels, setLinkLabels] = useState<Readonly<Record<string, string>>>({});
+
+  const [chosen, setChosen] = useState<AvalonManyHeld>();
+  const [changing, setChanging] = useState(false);
+
+  const livePlace = state.still === true ? undefined : state.place;
+  const columnKey =
+    livePlace === undefined ? "" : avalonColumnKey(host.target, livePlace, state.block.id);
+  const [filling, setFilling] = useState(() => avalonColumnLeft(columnKey));
+  const views = useAvalonEngineViews({
+    target: host.target,
+    viewer: host.me,
+    place: livePlace,
+    base: state.block,
+    seq: state.seq ?? 0,
+    start: state.query,
+    saves: host.saves,
+  });
+
+  const block = views.live ? views.block : state.block;
+  const ask = views.query;
+  const narrowed = views.live ? views.narrowed : state.narrowed;
+  const loading = views.live ? views.loading : state.loading;
+  const failed = views.live ? views.failed : state.failed;
+  const more = views.live ? views.more : state.more;
+  const fresh = views.live ? views.fresh : state.fresh;
+  const moved = views.live ? views.moved : state.moved;
+  const showNew = views.live ? views.showNew : state.showNew;
+  const retry = views.live ? views.retry : state.retry;
+  const hold = views.live ? views.hold : state.hold;
+
+  const picking = chosen !== undefined && livePlace !== undefined;
+  const picked = avalonManyHeld(ask, chosen);
+  const choose = (what: AvalonManyChosen) => setChosen(avalonManyHold(ask, what));
+
+  // Records are chosen from rows: a board's cards move and a calendar's days repeat them.
+  const shape: EngineShape = picking && views.view !== "table" ? "rows" : views.view;
+  const {
+    block: effectiveBlock,
+    boardBy,
+    group,
+    look,
+  } = avalonViewLook({ ...views, block }, props.context, {
+    about: props.about,
+    undated: gt`No date`,
+  });
+
+  const landed = look.rows.find((row) => row.id === props.landed)?.id;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the page to a record just added, once its row is drawn
+  useEffect(() => {
+    if (landed !== undefined)
+      document
+        .querySelector(`[data-avalon-row="${CSS.escape(landed)}"]`)
+        ?.scrollIntoView({ block: "nearest" });
+  }, [landed]);
+
+  const folded = look.lanes.filter((lane) => lane.folded && lane.count > 0);
+  const lastOpen = look.lanes.findLast((lane) => !lane.folded);
+  const blocked = !host.online || !host.may || acts.busy !== null;
+
+  const tickOf = (row: AvalonRowLook) => {
+    const { lead } = row;
+    if (lead._tag !== "tick") return null;
+    return (
+      <span className="[&>*]:mt-0 [&>*]:pt-0">
+        <AvalonTaskTick
+          state={lead.on ? "done" : "open"}
+          tick={lead.run === null || !host.online || !host.may ? null : lead.on ? "reopen" : "done"}
+          title={row.title || row.row.title}
+          label={lead.run?.label}
+          saving={acts.busy === row.id}
+          onTick={() => lead.run !== null && void acts.run(lead.run, row.row)}
+        />
+      </span>
+    );
+  };
+  const boxOf = (row: AvalonRowLook) => (
+    <Checkbox
+      checked={avalonManyHas(picked, row.id)}
+      aria-label={m(AVALON_MANY_COPY.select(row.title || row.row.title))}
+      onCheckedChange={() => choose(avalonManyToggle(picked, row.id))}
+      onClick={(event) => event.stopPropagation()}
+    />
+  );
+  const steps = block.columns.find((one) => one.name === "stage")?.type;
+  const lastStage = steps?._tag === "choice" ? steps.of.at(-1)?.id : undefined;
+  const menuOf = (row: AvalonRowLook) => {
+    const tick = row.lead._tag === "tick" ? row.lead.run : null;
+    // A row carries only the fields its list shows, so changing one is done on its own page.
+    const can = row.can.filter((one) => one !== tick && one.id !== "edit");
+    return can.length === 0 || host.made === true ? null : (
+      <EngineMore
+        title={row.title || row.row.title}
+        can={can}
+        row={row.row}
+        lastStage={lastStage}
+        disabled={blocked}
+        onRun={(one) => void acts.run(one, row.row)}
+      />
+    );
+  };
+  const foldedAfter = (value: string | null) =>
+    value !== lastOpen?.value || folded.length === 0 || unfolded ? null : (
+      <Button size="xs" variant="ghost-muted" onClick={() => setUnfolded(true)}>
+        {folded.map((lane) => `${lane.count} ${lane.label}`).join(", ")}
+      </Button>
+    );
+
+  const baseDrawn = engineDrawn({
+    look,
+    shape,
+    kit: props.kit,
+    group,
+    unfolded,
+    opener: (row) => () =>
+      picking ? choose(avalonManyToggle(picked, row.id)) : host.open(row.row),
+    move: async (row, to) => {
+      const drop = avalonBoardDrop(effectiveBlock, boardBy, row, to === "" ? null : to);
+      if (drop._tag === "ask") {
+        await acts.run(drop.doable, row.row);
+        return true;
+      }
+      return drop._tag === "send" && acts.send([drop.command], row.row);
+    },
+    slots: {
+      control: picking ? boxOf : tickOf,
+      end: picking ? () => null : menuOf,
+      lane: foldedAfter,
+      choosing: picking,
+    },
+  });
+
+  // Refine board lane values (including links) and droppable states via avalonBoardDrop.
+  const byId = new Map(look.rows.map((row) => [row.id, row] as const));
+  const drawn =
+    shape === "board" && boardBy !== undefined
+      ? {
+          ...baseDrawn,
+          groups: baseDrawn.groups.map((grp) => ({
+            ...grp,
+            rows: grp.rows.map((row) => {
+              const rowLook = byId.get(row.key);
+              if (rowLook === undefined) return row;
+              const laneVal = boardLaneValue(rowLook, boardBy);
+              return {
+                ...row,
+                values: { ...row.values, state: laneVal },
+                can: {
+                  ...row.can,
+                  states: look.lanes.flatMap((lane) =>
+                    lane.value !== null &&
+                    avalonBoardDrop(effectiveBlock, boardBy, rowLook, lane.value)._tag !== "no"
+                      ? [lane.value]
+                      : [],
+                  ),
+                },
+              };
+            }),
+          })),
+        }
+      : baseDrawn;
+
+  const count = block.count;
+  // Narrowing a few rows is only noise unless active.
+  const narrows =
+    state.still !== true &&
+    (searching ||
+      narrowed ||
+      views.saved.length > 0 ||
+      ask.sort !== undefined ||
+      ask.group !== undefined ||
+      block.count > (props.about === undefined ? GLANCE.page : GLANCE.record));
+  const total =
+    shape === "table" || look.total === null || props.said.has(look.total) ? null : look.total;
+  const coming = block.later === true && failed === null;
+  const empty = look.rows.length === 0 && !narrowed && !coming && failed === null;
+  // On a record's page an empty list is one line, so the record's own fields stay in sight.
+  const quiet = empty && props.about !== undefined && tabs === undefined;
+  // With nothing in it and its one way in already on the page, it has nothing to say there.
+  const spare = quiet && (look.add === null || props.addShown);
+
+  const search = (
+    <InputGroup>
+      <InputGroupAddon>
+        <SearchIcon aria-hidden />
+      </InputGroupAddon>
+      <InputGroupInput
+        size="sm"
+        autoFocus={ask.search === undefined}
+        type="search"
+        maxLength={AVALON_ENGINE_SEARCH_MAX}
+        aria-label={gt`Search ${look.label}`}
+        placeholder={gt`Search`}
+        value={ask.search ?? ""}
+        onChange={(event) => views.setQuery({ ...ask, search: event.currentTarget.value })}
+      />
+    </InputGroup>
+  );
+
+  const list = livePlace === undefined ? undefined : avalonExportList(livePlace, block, ask);
+  const tools = picking ? (
+    <EngineManyBar
+      chosen={picked}
+      total={count}
+      disabled={blocked}
+      onChoose={choose}
+      onChange={() => setChanging(true)}
+      onClose={() => setChosen(undefined)}
+    />
+  ) : (
+    <>
+      {!narrows ? null : (
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={gt`Search ${look.label}`}
+          title={gt`Search`}
+          aria-pressed={searching}
+          onClick={() => {
+            const { search: _search, ...rest } = ask;
+            if (searching) views.setQuery(rest);
+            setSearching(!searching);
+          }}
+        >
+          <SearchIcon />
+        </Button>
+      )}
+      {narrows ? (
+        <EngineListFilter
+          block={effectiveBlock}
+          space={livePlace?.space}
+          query={ask}
+          onChange={views.setQuery}
+          onLinkLabel={(id, title) =>
+            setLinkLabels((prev) => (prev[id] === title ? prev : { ...prev, [id]: title }))
+          }
+          host={host}
+          showControls={state.still !== true}
+        />
+      ) : null}
+      {views.live && host.made !== true && narrows ? (
+        <EngineViewsMenu
+          label={look.label}
+          saved={views.saved}
+          active={views.activeView}
+          dirty={views.dirty}
+          canShare={views.canShare}
+          disabled={!host.online || !host.may}
+          saving={views.saving}
+          problem={views.saveProblem}
+          onClearProblem={views.clearSaveProblem}
+          onPick={views.applyView}
+          onSave={views.saveView}
+          onDelete={views.deleteView}
+        />
+      ) : null}
+      {empty ? null : (
+        <ViewSwitch
+          block={drawn.block}
+          kit={{ m }}
+          quiet={props.about !== undefined && !narrows}
+          view={{
+            views: views.views as ReadonlyArray<AvalonEngineViewMode>,
+            shown: shape,
+            pick: (next) => views.setView(next),
+          }}
+        />
+      )}
+      {look.add === null || props.addShown || (empty && !quiet) || host.made === true ? null : (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={blocked}
+          onClick={() => look.add !== null && void acts.run(look.add, undefined)}
+        >
+          <PlusIcon />
+          {look.add.label}
+        </Button>
+      )}
+      {list === undefined || host.made === true || quiet ? null : (
+        <EngineListMenu
+          target={host.target}
+          space={props.space}
+          zone={host.zone}
+          online={host.online}
+          may={host.may}
+          kind={block.kind}
+          list={list}
+          exportOnly={props.about !== undefined}
+          onSelect={host.saved === undefined || empty ? undefined : () => choose(AVALON_MANY_NONE)}
+          fields={
+            host.saved === undefined || empty ? [] : avalonColumnFields(block, look.titleColumn)
+          }
+          onFill={setFilling}
+        />
+      )}
+    </>
+  );
+
+  const column = block.columns.find((one) => one.name === filling);
+  if (column !== undefined && livePlace !== undefined)
+    return (
+      <EngineColumn
+        key={column.name}
+        host={host}
+        place={livePlace}
+        block={block}
+        column={column}
+        query={ask}
+        seq={state.seq ?? 0}
+        context={props.context}
+        onClose={() => {
+          avalonColumnForget(columnKey);
+          setFilling(undefined);
+        }}
+      />
+    );
+  if (spare) return null;
+  return (
+    <section
+      className="group/block @container/block flex min-w-0 flex-col gap-3"
+      data-avalon-block={look.id}
+      data-avalon-layout={shape}
+      aria-busy={loading || undefined}
+      onPointerDown={hold}
+    >
+      {tabs === undefined ? (
+        <BlockHeader
+          block={drawn.block}
+          {...(count === 0 ? {} : { count })}
+          total={total}
+          tools={<div className="flex min-w-0 flex-wrap items-center gap-1.5">{tools}</div>}
+        />
+      ) : (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+          <div className="max-w-full min-w-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
+            <ToggleGroup
+              aria-label={gt`Lists`}
+              value={[tabs.current]}
+              onValueChange={(value) => {
+                const [next] = value;
+                if (next !== undefined)
+                  tabs.pick(next, ask.search === undefined ? {} : { search: ask.search });
+              }}
+            >
+              {tabs.lists.map((one) => {
+                const held = one.id === tabs.current ? count : one.count;
+                return (
+                  <Toggle key={one.id} value={one.id} aria-label={`${one.label}, ${held}`}>
+                    {one.label}
+                    {held === 0 ? null : (
+                      <span className="text-muted-foreground tabular-nums">{held}</span>
+                    )}
+                  </Toggle>
+                );
+              })}
+            </ToggleGroup>
+          </div>
+          {/* They go to the next line together, or not at all. */}
+          <div className="ms-auto flex min-w-0 flex-wrap items-center gap-1.5">
+            {total === null ? null : (
+              <Amount text={total} className="text-sm font-semibold text-foreground" />
+            )}
+            {tools}
+          </div>
+        </div>
+      )}
+      {searching || ask.search !== undefined ? search : null}
+      <EngineFilterChips
+        block={effectiveBlock}
+        query={ask}
+        host={host}
+        linkLabels={linkLabels}
+        onChange={views.setQuery}
+      />
+      {look.same.length === 0 ? null : (
+        <p className="flex min-w-0 flex-wrap gap-x-4 text-xs text-muted-foreground">
+          {look.same.map((cell) => (
+            <span key={cell.name}>
+              {cell.label}: <Amount quiet text={cell.text ?? ""} />
+            </span>
+          ))}
+        </p>
+      )}
+      {fresh === 0 && !moved ? null : (
+        <div className="flex justify-center">
+          <Button size="xs" variant="outline" onClick={showNew}>
+            {fresh === 0 ? gt`Show the latest` : gt`${fresh} new`}
+          </Button>
+        </div>
+      )}
+      {failed !== null ? (
+        <div className="flex flex-col items-start gap-3">
+          <Alert variant="error">
+            <AlertDescription>{failed.problem}</AlertDescription>
+          </Alert>
+          {failed.retry ? (
+            <Button size="sm" variant="outline" onClick={retry}>
+              {m(AVALON_RETRY)}
+            </Button>
+          ) : null}
+        </div>
+      ) : coming ? (
+        <SpaceRowSkeletons rows={Math.min(count, 5)} />
+      ) : quiet ? null : look.rows.length === 0 ? (
+        <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
+          <p>{narrowed ? gt`No ${views.many} match.` : look.empty}</p>
+          {narrowed ? (
+            <Button size="sm" variant="outline" onClick={views.clearNarrowing}>
+              {gt`Clear`}
+            </Button>
+          ) : look.add !== null && host.made !== true ? (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={blocked}
+              onClick={() => look.add !== null && void acts.run(look.add, undefined)}
+            >
+              <PlusIcon />
+              {look.add.label}
+            </Button>
+          ) : null}
+        </div>
+      ) : shape === "board" ? (
+        <ListBoard {...drawn} />
+      ) : shape === "calendar" ? (
+        <ListCalendar {...drawn} />
+      ) : shape === "table" ? (
+        <ListTable
+          {...drawn}
+          rowStart={
+            picking
+              ? (row) => {
+                  const chosenRow = byId.get(row.key);
+                  return chosenRow === undefined ? null : boxOf(chosenRow);
+                }
+              : undefined
+          }
+          rowEnd={
+            !picking && look.rows.some((row) => row.can.length > 0)
+              ? (row) => drawn.slots?.end?.(row)
+              : undefined
+          }
+        />
+      ) : (
+        <ListRows {...drawn} />
+      )}
+      {!changing || livePlace === undefined || list === undefined ? null : (
+        <EngineManyDialog
+          host={host}
+          space={livePlace.space}
+          pick={avalonManyPick(livePlace.space, list, picked)}
+          onSaved={() => {
+            setChanging(false);
+            setChosen(undefined);
+          }}
+          onClose={() => setChanging(false)}
+        />
+      )}
+      {more === null ? null : (
+        <div className="flex items-center justify-center pt-1">
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={loading || !host.online}
+            aria-busy={loading}
+            onClick={more}
+          >
+            {m(AVALON_SPACE_COPY.showMore)}
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function boardLaneValue(row: AvalonRowLook, by: string): string | null {
+  const raw = row.row.cells[by];
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === "string") return raw;
+  if (typeof raw === "object") {
+    if (raw._tag === "people") return raw.who[0]?.id ?? null;
+    if (raw._tag === "links") return raw.to[0]?.id ?? null;
+  }
+  return null;
+}

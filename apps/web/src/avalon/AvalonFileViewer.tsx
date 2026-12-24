@@ -1,3 +1,4 @@
+import { AVALON_IMPORT_FILE } from "@t3tools/client-runtime/avalon/engine/importFile";
 import { AVALON_OFFLINE_PAGE, avalonFailure } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import {
   AVALON_FILE_SEND,
@@ -9,7 +10,14 @@ import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useMessages } from "gt-react";
-import { ArrowLeftIcon, DownloadIcon, HistoryIcon, SendIcon, XIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  DownloadIcon,
+  HistoryIcon,
+  SendIcon,
+  UploadIcon,
+  XIcon,
+} from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
@@ -17,6 +25,7 @@ import { Button } from "../components/ui/button";
 import { Spinner } from "../components/ui/spinner";
 import { toastManager } from "../components/ui/toast";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { avalonImportFromFiles } from "./engine/importFile";
 import { avalonClient } from "./avalonClient";
 import { avalonFileDownloadUrl } from "./avalonFileDownload";
 import { AvalonFileSendDialog } from "./AvalonFileSendDialog";
@@ -174,6 +183,7 @@ export function AvalonFileViewer(
   }
 
   const { item } = held;
+  const importRows = avalonImportFromFiles(props, item);
   let shown: ReactNode;
   if (open === null) {
     shown = (
@@ -265,6 +275,17 @@ export function AvalonFileViewer(
             <span className="hidden sm:inline">{m(AVALON_FILE_SEND.action)}</span>
           </Button>
         )}
+        {open === null || importRows === undefined ? null : (
+          <Button
+            size="sm"
+            variant="outline"
+            aria-label={m(AVALON_IMPORT_FILE.action)}
+            onClick={importRows}
+          >
+            <UploadIcon />
+            <span className="hidden sm:inline">{m(AVALON_IMPORT_FILE.action)}</span>
+          </Button>
+        )}
         {/* One Download: the middle one for a file this page can't show, else this one. */}
         {open === null ||
         (!versions && (bytes._tag === "large" || bytes._tag === "unshown")) ? null : (
@@ -299,7 +320,11 @@ export function AvalonFileViewer(
         </p>
       ) : null}
       {versions ? (
-        <AvalonFileVersionsPanel {...props} onClose={() => setVersions(false)} />
+        <AvalonFileVersionsPanel
+          {...props}
+          fixed={item.bySpace === true}
+          onClose={() => setVersions(false)}
+        />
       ) : (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{shown}</div>
       )}
@@ -312,6 +337,8 @@ export function AvalonFileVersionsPanel(
   props: AvalonWorkTarget & {
     readonly fileId: AvalonFileId;
     readonly directory: AvalonWorkDirectory;
+    /** Changed where a Space's record holds it, not here. */
+    readonly fixed?: boolean;
     readonly onClose: () => void;
   },
 ) {
@@ -362,7 +389,7 @@ export function AvalonFileVersionsPanel(
                 <span className="shrink-0 text-xs text-muted-foreground">
                   {m(AVALON_FILES.versionGone)}
                 </span>
-              ) : one.bringBack === null || !changes.canChange ? null : (
+              ) : one.bringBack === null || !changes.canChange || props.fixed ? null : (
                 <Button
                   size="xs"
                   variant="outline"

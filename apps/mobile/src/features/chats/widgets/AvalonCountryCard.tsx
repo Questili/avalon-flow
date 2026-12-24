@@ -70,6 +70,10 @@ export const AvalonCountryCard = memo(function AvalonCountryCard(props: {
       );
   };
 
+  const save = (chosen: string | null) => {
+    if (chosen !== null) void send({ _tag: "country", country: chosen });
+  };
+
   const receipt = avalonCountryReceipt(country, m);
   if (receipt !== null)
     return <AvalonReceiptLine {...receipt} accessibilityLabel={country.accessibilityLabel} />;
@@ -107,7 +111,7 @@ export const AvalonCountryCard = memo(function AvalonCountryCard(props: {
                 tone="outline"
                 size="compact"
                 disabled={pending !== null}
-                onPress={() => setCode(avalonCountryCodeOf(offer.country))}
+                onPress={() => save(avalonCountryCodeOf(offer.country))}
               />
             </View>
           )}
@@ -127,7 +131,7 @@ export const AvalonCountryCard = memo(function AvalonCountryCard(props: {
               size="compact"
               loading={pending === "country"}
               disabled={code === null || pending === "not_now"}
-              onPress={() => code !== null && void send({ _tag: "country", country: code })}
+              onPress={() => save(code)}
             />
             <Button
               label={AVALON_COUNTRY_ASK.notNow}

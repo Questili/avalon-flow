@@ -1,14 +1,13 @@
 import {
   isCalendarDay,
   avalonSpaceValueKey,
+  formatAvalonMoney,
   parseAvalonMoney,
   type AvalonSpaceField,
   type AvalonSpaceList,
-  type AvalonSpaceRow,
   type AvalonSpaceValue,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import { avalonMoneyDraft } from "./avalonLists.ts";
 import { avalonLocalDay } from "./avalonWorkClients.ts";
 
 export const avalonSpaceClearable = (list: AvalonSpaceList, name: string) =>
@@ -20,7 +19,8 @@ export function avalonSpaceDraft(
   value: AvalonSpaceValue | undefined,
   zone?: string,
 ) {
-  if (value && typeof value === "object" && "minor" in value) return avalonMoneyDraft(value, "");
+  if (value && typeof value === "object" && "minor" in value)
+    return formatAvalonMoney(value.minor, value.currency);
   if (
     field.kind === "date" &&
     typeof value === "string" &&
@@ -31,9 +31,15 @@ export function avalonSpaceDraft(
   return avalonSpaceValueKey(value) ?? "";
 }
 
-export function avalonSpaceMoney(text: string, currency?: string) {
+function avalonSpaceMoney(text: string, currency?: string) {
   const result = parseAvalonMoney(text, currency ?? "");
   return "money" in result && result.money.minor >= 0 ? result.money : null;
+}
+
+/** A long amount as it will be read, "₹25,00,000" for "2500000", so a zero too many is seen before it is saved. */
+export function avalonAmountTyped(text: string, currency: string | undefined) {
+  const money = /\d{5}/.test(text) ? avalonSpaceMoney(text.trim(), currency) : null;
+  return money && formatAvalonMoney(money.minor, money.currency, { cents: "some" });
 }
 
 export function avalonSpaceEdit(field: AvalonSpaceField, raw: string, currency?: string) {
@@ -47,40 +53,5 @@ export function avalonSpaceEdit(field: AvalonSpaceField, raw: string, currency?:
   return { [field.name]: text };
 }
 
-export const avalonSpaceRollups = (
-  row: AvalonSpaceRow,
-  amount: (minor: number, currency: string | null) => string,
-) =>
-  Object.entries(row.rollups ?? {}).map(([key, { count, totals, value }]) => ({
-    key,
-    label: key
-      .replace(/_/g, " ")
-      .replace(/([a-z])([A-Z])/g, "$1 $2")
-      .replace(/^./, (letter) => letter.toUpperCase()),
-    count,
-    totals:
-      value == null
-        ? totals.map((one) => {
-            const formatted = amount(one.minor, one.currency);
-            return totals.length > 1 && !formatted.includes(one.currency)
-              ? one.currency + " " + formatted
-              : formatted;
-          })
-        : [amount(value, null)],
-  }));
-
 export type SpaceOption = { readonly id: string; readonly name: string };
 export type SpaceFiles = Readonly<Record<string, readonly SpaceOption[]>>;
-
-export function spaceFileChanges(files: SpaceFiles) {
-  const entries = Object.entries(files).filter(([, held]) => held.length > 0);
-  return entries.length
-    ? {
-        files: Object.fromEntries(entries.map(([name, held]) => [name, held.map((one) => one.id)])),
-      }
-    : {};
-}
-
-export function spaceFileEdit(name: string, ids: readonly string[]) {
-  return { values: {}, files: { [name]: ids.length ? ids : null } };
-}

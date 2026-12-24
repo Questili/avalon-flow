@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 import { makeDocumentReader, readByteCap } from "../files/readContents.ts";
 import { PDF_PAGE_IMAGES, type PageBudget, renderPdfPages } from "../lead/turn/pdfPageImages.ts";
 import { cutText } from "../text.ts";
-import { cutBillPage } from "../work/billCutter.ts";
+import { cutBillPage } from "../bills/billCutter.ts";
 import { readPdfPages } from "../work/statements/statementFiles.ts";
 import type { MailAttachment, MailFile } from "./MailProvider.ts";
 import { guardMailText, looksLikeSignInMail, WITHHELD } from "./mailSecretGuard.ts";

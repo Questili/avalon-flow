@@ -28,8 +28,6 @@ vi.mock("../../../components/ui/useBarInset", () => ({
 import { AvalonScrollView } from "./AvalonScrollView";
 import { AvalonTabContext } from "./AvalonTab";
 
-const settings = { accessibilityLabel: "Settings", icon: "gearshape", onPress: () => {} } as const;
-
 function paddingBottom(node: ReactNode) {
   drawn.length = 0;
   renderToStaticMarkup(node);
@@ -51,7 +49,7 @@ describe("AvalonScrollView", () => {
     platform.OS = "android";
     expect(
       paddingBottom(
-        <AvalonTabContext value={{ bottomClearance: 0, settings }}>
+        <AvalonTabContext value={{ bottomClearance: 0 }}>
           <AvalonScrollView contentContainerStyle={{ paddingBottom: 32 }} />
         </AvalonTabContext>,
       ),

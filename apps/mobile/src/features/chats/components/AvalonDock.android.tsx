@@ -8,6 +8,7 @@ import { androidTabBarSizing } from "../../../lib/androidControlSizing";
 import { themeColorWithAlpha } from "../../../lib/mobileTheme";
 import { androidWorkspaceNavigationColors } from "../../layout/workspace/android-workspace-navigation-colors";
 import { useAppearancePreferences } from "../../settings/appearance/AppearancePreferencesProvider";
+import type { AvalonPhoneDockTab } from "../avalonPhoneDock";
 import type { AvalonDockProps } from "./AvalonDock";
 import { AvalonDockBar } from "./AvalonDockBar";
 import { avalonDockNativeTitles } from "./avalonDockTitles";
@@ -16,7 +17,7 @@ import { avalonDockNativeTitles } from "./avalonDockTitles";
  * The workspace's bottom navigation bar, under the tab rather than over it. T3's native bar draws
  * neither badges nor a Space's icon, so Avalon draws the same bar with its colours and sizes.
  */
-export function AvalonDock(props: AvalonDockProps) {
+export function AvalonDock<Tab extends string = AvalonPhoneDockTab>(props: AvalonDockProps<Tab>) {
   const m = useMessages();
   const insets = useSafeAreaInsets();
   // Android can restore the IME inset after a pushed form with only keyboardDidHide.

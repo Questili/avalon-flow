@@ -1,0 +1,62 @@
+import IconArrowsSort from "@tabler/icons-react-native/IconArrowsSort";
+import IconBarbell from "@tabler/icons-react-native/IconBarbell";
+import IconBed from "@tabler/icons-react-native/IconBed";
+import IconBook from "@tabler/icons-react-native/IconBook";
+import IconBriefcase from "@tabler/icons-react-native/IconBriefcase";
+import IconBuilding from "@tabler/icons-react-native/IconBuilding";
+import IconBuildingBank from "@tabler/icons-react-native/IconBuildingBank";
+import IconBuildingStore from "@tabler/icons-react-native/IconBuildingStore";
+import IconBulb from "@tabler/icons-react-native/IconBulb";
+import IconCalendar from "@tabler/icons-react-native/IconCalendar";
+import IconChartBar from "@tabler/icons-react-native/IconChartBar";
+import IconCut from "@tabler/icons-react-native/IconCut";
+import IconGift from "@tabler/icons-react-native/IconGift";
+import IconHeart from "@tabler/icons-react-native/IconHeart";
+import IconKey from "@tabler/icons-react-native/IconKey";
+import IconLayoutKanban from "@tabler/icons-react-native/IconLayoutKanban";
+import IconLeaf from "@tabler/icons-react-native/IconLeaf";
+import IconListCheck from "@tabler/icons-react-native/IconListCheck";
+import IconMap from "@tabler/icons-react-native/IconMap";
+import IconMusic from "@tabler/icons-react-native/IconMusic";
+import IconPackage from "@tabler/icons-react-native/IconPackage";
+import IconPaw from "@tabler/icons-react-native/IconPaw";
+import IconPlane from "@tabler/icons-react-native/IconPlane";
+import IconPlayerPlay from "@tabler/icons-react-native/IconPlayerPlay";
+import IconPlusMinus from "@tabler/icons-react-native/IconPlusMinus";
+import IconSchool from "@tabler/icons-react-native/IconSchool";
+import IconShoppingCart from "@tabler/icons-react-native/IconShoppingCart";
+import IconToolsKitchen2 from "@tabler/icons-react-native/IconToolsKitchen2";
+import IconTruck from "@tabler/icons-react-native/IconTruck";
+
+/** Android's drawings for the Space and menu icons T3's own table has none for, by SF Symbol. */
+export const ENGINE_ANDROID_ICONS = {
+  briefcase: IconBriefcase,
+  "building.2": IconBuilding,
+  storefront: IconBuildingStore,
+  "building.columns": IconBuildingBank,
+  cart: IconShoppingCart,
+  "chart.bar": IconChartBar,
+  checklist: IconListCheck,
+  "rectangle.split.3x1": IconLayoutKanban,
+  calendar: IconCalendar,
+  book: IconBook,
+  shippingbox: IconPackage,
+  "truck.box": IconTruck,
+  airplane: IconPlane,
+  map: IconMap,
+  leaf: IconLeaf,
+  "fork.knife": IconToolsKitchen2,
+  heart: IconHeart,
+  graduationcap: IconSchool,
+  "music.note": IconMusic,
+  scissors: IconCut,
+  key: IconKey,
+  gift: IconGift,
+  pawprint: IconPaw,
+  "bed.double": IconBed,
+  dumbbell: IconBarbell,
+  lightbulb: IconBulb,
+  "arrow.up.arrow.down": IconArrowsSort,
+  "play.circle": IconPlayerPlay,
+  "plus.forwardslash.minus": IconPlusMinus,
+};

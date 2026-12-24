@@ -30,12 +30,6 @@ vi.mock(import("./useAvalonOwnerLevel"), async (importOriginal) => ({
   ...(await importOriginal()),
   useAvalonOwnerLevel: () => true,
   useAvalonPlaceReach: () => null,
-  useAvalonSeesClients: () => true,
-}));
-
-vi.mock(import("./useAvalonShell"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  useAvalonSectionOn: () => true,
 }));
 
 vi.mock(import("./avalonClient"), async (importOriginal) => {

@@ -23,8 +23,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { turnAsker } from "../lead/Audience.ts";
-import { renderSource } from "../lead/OutsideContent.ts";
-import { ownerLevel } from "../people/AvalonAccess.ts";
+import { CHECK_IT } from "../lead/OutsideContent.ts";
 import { holders, holds } from "../people/handoverRows.ts";
 import { shortHash } from "../shortHash.ts";
 import { cutText } from "../text.ts";
@@ -38,6 +37,7 @@ import {
   toolMarksView,
 } from "./marking.ts";
 import * as Operations from "../operations/Operations.ts";
+import { serviceIdOf } from "./readyServices.ts";
 
 export type ConnectionRow = {
   readonly connectionId: AvalonConnectionId;
@@ -248,7 +248,7 @@ export const resolveAmong = (live: ReadonlyArray<ConnectionRow>, name: string) =
     (row) =>
       row.label.toLowerCase() === wanted ||
       row.accountLabel?.toLowerCase() === wanted ||
-      row.preset === wanted,
+      serviceIdOf(row) === wanted,
   );
   if (matches.length === 1) return { _tag: "found" as const, row: matches[0]! };
   return { _tag: matches.length === 0 ? ("missing" as const) : ("ambiguous" as const), live };
@@ -451,7 +451,7 @@ export const proposalWaits = (sql: SqlClient.SqlClient, ask: string, now: number
       AND pa.widget_id = ${sql(ask)}.widget_id
       AND (pa.ending IS NOT NULL OR pa.expires_at <= ${now})))`;
 
-export const carriesEntry = (sql: SqlClient.SqlClient, ask: string) =>
+const carriesEntry = (sql: SqlClient.SqlClient, ask: string) =>
   sql`EXISTS (SELECT 1 FROM json_each(${sql(ask)}.payload_json, '$.attachments') f
     WHERE json_extract(f.value, '$.entryRecordId') = ${sql(ask)}.entry_record_id)`;
 
@@ -554,7 +554,7 @@ export const ownUntil = Effect.fn("AvalonConnectionRows.ownUntil")(function* (
 /** A mail address as Avalon keys it: one live connection per address in a company. */
 export const canonicalAddress = (address: string) => address.trim().toLowerCase();
 
-export const connectionNoteShown = (plan: ConnectionNotePlan) =>
+const connectionNoteShown = (plan: ConnectionNotePlan) =>
   plan.kind === "connection_note_apply"
     ? {
         label: "Apply",
@@ -563,7 +563,7 @@ export const connectionNoteShown = (plan: ConnectionNotePlan) =>
             ? `Clear the note on ${plan.label}`
             : `Save this note on ${plan.label}`,
       }
-    : { label: "Keep as it is", line: `${plan.label}'s note stays as it is` };
+    : { label: "Not now", line: `${plan.label}'s note stays as it is` };
 
 /** Posts one Apply card for a connection note change after outside text to an owner or Connections holder. */
 export const holdConnectionNoteCard = Effect.fn("AvalonConnectionRows.holdNoteCard")(function* (
@@ -582,7 +582,7 @@ export const holdConnectionNoteCard = Effect.fn("AvalonConnectionRows.holdNoteCa
   const asker = yield* turnAsker(lead);
   const allowed = yield* holders(orgId, "connections");
   const recipients = asker !== null && allowed.has(asker) ? [asker] : [...allowed];
-  const { after, ...base } = input;
+  const { after: _after, ...base } = input;
   const plans = (["connection_note_apply", "connection_note_keep"] as const).map(
     (kind): ConnectionNotePlan => ({ kind, ...base }),
   );
@@ -608,12 +608,8 @@ export const holdConnectionNoteCard = Effect.fn("AvalonConnectionRows.holdNoteCa
           },
         });
       }
-      for (const { personId, chatId } of chats) {
+      for (const { chatId } of chats) {
         if (open.some((one) => one.same && one.chatId === chatId)) continue;
-        const read =
-          after === null
-            ? "someone's private mail"
-            : renderSource(after, yield* ownerLevel(orgId, personId), personId);
         const card = yield* chat.ask(
           {
             _tag: "agent",
@@ -630,7 +626,7 @@ export const holdConnectionNoteCard = Effect.fn("AvalonConnectionRows.holdNoteCa
               input.note === null
                 ? `Clear the note on ${input.label}?`
                 : `Save this note on ${input.label}?`,
-            detail: `Requested after reading ${read}. Check the exact note before applying.\n\n${lines}`,
+            detail: `${lines}\n\n${CHECK_IT}`,
             whileOpen: `Until you choose, ${input.label}'s note stays as it is.`,
             draft,
             options: actions.map(({ label }) => ({ label })),

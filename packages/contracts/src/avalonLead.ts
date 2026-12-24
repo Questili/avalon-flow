@@ -27,6 +27,7 @@ import {
   AvalonOrgId,
   AvalonPersonId,
   AvalonReactionEmoji,
+  AvalonRecordName,
   AvalonRoleTags,
   AvalonStillRunning,
   AvalonWakeupId,
@@ -35,12 +36,7 @@ import {
 import { AvalonCountryCode } from "./avalonFinance.ts";
 import { AvalonCurrency, AvalonDayShape, AvalonFourDigitDay } from "./avalonMoney.ts";
 import { TimeOfDay, TimeZone } from "./avalonTime.ts";
-import {
-  AvalonRecordId,
-  AvalonRecordKey,
-  AvalonRecordState,
-  AvalonWorkPrincipal,
-} from "./avalonWork.ts";
+import { AvalonRecordId, AvalonRecordKey } from "./avalonWork.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ScheduledTaskWebhookDeliveryId } from "./scheduledTask.ts";
 
@@ -171,7 +167,7 @@ export type AvalonLeadCreated = typeof AvalonLeadCreated.Type;
 
 /** Something a lead has in hand, in the owner's terms. Titles are text to show, never markup. */
 export const AvalonLeadTracking = Schema.Struct({
-  // work: an open Work entry the lead owns (key and state set), or a coding task running now. reminder: it will remind. follow_up: it will start, ask or
+  // work: a Space record waiting on it (record set), or a coding task running now. reminder: it will remind. follow_up: it will start, ask or
   // chase when due. scheduled: a recurring task.
   kind: Schema.Literals(["work", "reminder", "follow_up", "scheduled"]),
   title: Schema.String.check(Schema.isMaxLength(280)),
@@ -180,11 +176,8 @@ export const AvalonLeadTracking = Schema.Struct({
   // A due day with no time: `dueAt` is that day's end where the owner is. Absent from older hosts.
   dueAllDay: Schema.optional(Schema.Boolean),
   chatId: Schema.NullOr(AvalonChatId),
-  // Work entries only: the entry's key and state, so a row opens its entry.
-  key: Schema.optional(AvalonRecordKey),
-  state: Schema.optional(AvalonRecordState),
-  // A waiting Work entry: who it waits on. Absent from older hosts.
-  waitingOn: Schema.optional(AvalonWorkPrincipal),
+  // The Space record it is, so a row opens it.
+  record: Schema.optional(Schema.Struct({ space: Schema.String, id: Schema.String })),
 });
 export type AvalonLeadTracking = typeof AvalonLeadTracking.Type;
 export const AVALON_LEAD_TRACKING_CAP = 20;
@@ -287,7 +280,7 @@ export type AvalonLeadUpdateInput = typeof AvalonLeadUpdateInput.Type;
 export const AvalonAgentChange = Schema.Struct({
   seq: PositiveInt,
   at: IsoDateTime,
-  key: AvalonRecordKey,
+  key: AvalonRecordName,
   title: Schema.String,
   registerId: Schema.String,
   kind: Schema.Literals(["created", "updated", "linked"]),
@@ -308,7 +301,7 @@ export const AvalonAgentChange = Schema.Struct({
   undone: Schema.optional(Schema.Boolean),
   /** An entry linked to another: that other end, or null when this viewer can't see it. */
   linkedTo: Schema.optional(
-    Schema.NullOr(Schema.Struct({ key: AvalonRecordKey, title: Schema.String })),
+    Schema.NullOr(Schema.Struct({ key: AvalonRecordName, title: Schema.String })),
   ),
   /** An add whose only later changes are links. */
   linkedSince: Schema.optional(Schema.Boolean),
@@ -394,17 +387,6 @@ export const AvalonAgentInstructionsSetInput = Schema.Struct({
   body: TrimmedString.check(Schema.isMaxLength(20_000)),
 });
 export type AvalonAgentInstructionsSetInput = typeof AvalonAgentInstructionsSetInput.Type;
-export const AvalonAgentInstructionsAppendLineInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  agentId: AvalonAgentId,
-  line: TrimmedString.check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(AVALON_AGENT_INSTRUCTIONS_MAX),
-    Schema.isPattern(/^[^\r\n]+$/),
-  ),
-});
-export type AvalonAgentInstructionsAppendLineInput =
-  typeof AvalonAgentInstructionsAppendLineInput.Type;
 export const AvalonAgentDefaultsInput = Schema.Struct({ orgId: AvalonOrgId });
 export type AvalonAgentDefaultsInput = typeof AvalonAgentDefaultsInput.Type;
 /**
@@ -430,30 +412,6 @@ export const AvalonLeadRetireInput = Schema.Struct({
   nextTeamAgentId: Schema.optional(AvalonAgentId),
 });
 export type AvalonLeadRetireInput = typeof AvalonLeadRetireInput.Type;
-
-/** Who besides its owner may message a lead. Only the lead's owner reads or changes it. */
-export const AvalonLeadAccessInput = Schema.Struct({ orgId: AvalonOrgId, agentId: AvalonAgentId });
-export type AvalonLeadAccessInput = typeof AvalonLeadAccessInput.Type;
-export const AvalonLeadAccessChangeInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  agentId: AvalonAgentId,
-  personId: AvalonPersonId,
-});
-export type AvalonLeadAccessChangeInput = typeof AvalonLeadAccessChangeInput.Type;
-export const AvalonLeadAccessResult = Schema.Struct({
-  /** The team agent: everyone in the company may message it, whoever `people` names. */
-  everyone: Schema.optional(Schema.Boolean),
-  people: Schema.Array(
-    Schema.Struct({
-      personId: AvalonPersonId,
-      displayName: TrimmedNonEmptyString,
-      since: Schema.toEncoded(CanonicalUtcTimestamp),
-      /** Owners: they message every agent, row or not. An older server leaves it out. */
-      ownerLevel: Schema.optional(Schema.Boolean),
-    }),
-  ),
-});
-export type AvalonLeadAccessResult = typeof AvalonLeadAccessResult.Type;
 
 /** Either side of a pair the owner may restrict: a person, or an agent paired with a person. */
 export const AvalonReachParty = Schema.Union([
@@ -817,7 +775,7 @@ export const AvalonPulseOutsideLine = Schema.Struct({
   subject: OutsideText(300),
   /** A repo, or a calendar event's start. */
   where: OutsideText(200),
-  /** What it matched that Avalon knows, such as "contact CT-2 of client C-1 Lumen". */
+  /** What it matched that Avalon knows, such as "tasks:4 Site visit". */
   matched: Schema.optional(Schema.String.check(Schema.isMaxLength(300))),
   /** Set when the mail server did not confirm the sender: "failed" or "not checked (<why>)". */
   senderCheck: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),

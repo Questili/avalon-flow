@@ -1,22 +1,27 @@
 import { useAvalonComputerAttention } from "@t3tools/client-runtime/avalon/react/useAvalonComputerAttention";
 import { AVALON_GUIDE_COPY } from "@t3tools/client-runtime/avalon/avalonGuides";
-import { useGT, useMessages } from "gt-react";
-import { avalonClient } from "./avalonClient";
-import { avalonHostTarget, useAvalonHost } from "./useAvalonHost";
-import { AvalonComputerAttention } from "./AvalonSettingsIcon";
-import { SidebarChromeFooter, SidebarChromeHeader } from "../components/sidebar/SidebarChrome";
-import { SidebarContent, SidebarGroup } from "../components/ui/sidebar";
 import { useRouter } from "@tanstack/react-router";
+import { useGT, useMessages } from "gt-react";
+
+import { SidebarChromeFooter, SidebarChromeHeader } from "../components/sidebar/SidebarChrome";
+import { Separator } from "../components/ui/separator";
+import { SidebarContent, SidebarGroup } from "../components/ui/sidebar";
 import { isChatOnlySession } from "./avalonChatOnlySession";
-import { openAvalonSettings } from "./avalonSettingsAddress";
-import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
 import { AvalonChatList } from "./AvalonChatList";
+import { avalonClient } from "./avalonClient";
+import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
 import { AvalonNav } from "./AvalonNav";
 import { AvalonNewLeadButton } from "./AvalonNewLeadButton";
+import { openAvalonSettings } from "./avalonSettingsAddress";
+import { AvalonComputerAttention } from "./AvalonSettingsIcon";
+import { avalonHostTarget, useAvalonHost } from "./useAvalonHost";
 
 export const AVALON_MAIN_ID = "avalon-main";
 
-/** The app sidebar while Avalon is the open list: the same chrome as threads, over Avalon's chats. */
+/**
+ * The app sidebar while Avalon Flow is open: top built-in links, the company's Spaces, and Chats
+ * in one unified scroll area so a long list of Spaces never traps scrolling or hides Chats.
+ */
 export function AvalonSidebar() {
   const router = useRouter();
   const m = useMessages();
@@ -26,7 +31,7 @@ export function AvalonSidebar() {
     <>
       <a
         href={`#${AVALON_MAIN_ID}`}
-        className="sr-only z-50 rounded-md bg-background text-sm font-medium text-foreground outline-none ring-2 ring-ring focus:not-sr-only focus:absolute focus:start-2 focus:top-2 focus:px-3 focus:py-2"
+        className="sr-only z-50 rounded-md bg-background text-sm font-medium text-foreground outline-none ring-2 ring-ring focus-visible:not-sr-only focus-visible:absolute focus-visible:start-2 focus-visible:top-2 focus-visible:px-3 focus-visible:py-2"
         onClick={(event) => {
           // The address stays the page's own: a hash would be one more step for Back.
           event.preventDefault();
@@ -36,21 +41,16 @@ export function AvalonSidebar() {
         {gt`Skip to main content`}
       </a>
       <SidebarChromeHeader isElectron={hasDesktopWindowChrome} />
-      <AvalonNav />
-      <SidebarContent
-        className="min-h-full"
-        fixedHeader={
-          <SidebarGroup className="z-[1]">
-            <div className="flex h-8 items-center gap-1 ps-2">
-              <h2 className="min-w-0 flex-1 text-sm font-medium text-sidebar-muted-foreground">
-                Chats
-              </h2>
-              <AvalonNewLeadButton />
-            </div>
-          </SidebarGroup>
-        }
-      >
+      <SidebarContent className="min-h-full">
+        <AvalonNav />
+        <Separator className="mx-3 w-auto!" />
         <SidebarGroup>
+          <div className="flex h-8 items-center gap-1 ps-2">
+            <h2 className="min-w-0 flex-1 text-xs font-medium text-sidebar-muted-foreground">
+              Chats
+            </h2>
+            <AvalonNewLeadButton />
+          </div>
           <AvalonChatList />
         </SidebarGroup>
       </SidebarContent>

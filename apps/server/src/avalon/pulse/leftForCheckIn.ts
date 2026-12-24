@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { relayPrefix } from "../reply/promises.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { validZone } from "../runtime/NotificationPolicy.ts";
-import { DAY_MS } from "./thresholds.ts";
+import { DAY_MS } from "../durations.ts";
 import { scheduleState } from "../triggers/scheduleLive.ts";
 import { teammateScheduleSql } from "../scheduled/personal.ts";
 

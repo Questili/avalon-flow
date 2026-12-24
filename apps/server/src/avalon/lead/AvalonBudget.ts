@@ -1,3 +1,4 @@
+import { textLocale } from "../work/companyProfile.ts";
 import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { plural } from "../text.ts";
 import {
@@ -17,7 +18,6 @@ import {
   type TurnTokenUsage,
   type OrchestrationV2ProviderTurnTokenUsage,
   formatAvalonWhen,
-  AVALON_TEXT_LOCALE,
   AVALON_COMPANY_SETTINGS,
   AVALON_COMPANY_SETTINGS_DEFAULTS,
   canonicalTimeZone,
@@ -109,6 +109,8 @@ type RunningUsage = (input: {
 }) => Effect.Effect<ReadonlyArray<Usage>, never, SqlClient.SqlClient>;
 
 const OVERLAP_HEADROOM = 0.2;
+/** What a running turn counts for at least, so a burst of claims doesn't each see the same room. */
+const TURN_SHARE = 0.05;
 type Admission = {
   readonly allowed: boolean;
   readonly atLimit: boolean;
@@ -450,7 +452,10 @@ const make = Effect.gen(function* () {
             FROM avalon_people p WHERE org_id = ${orgId} AND person_id = ${reader}`;
     const own = person === undefined || person.owner === 1 ? null : validZone(person.zone);
     const timeZone = own ?? (yield* cache.ownerTimeZone(orgId));
-    const text = formatAvalonWhen(at, "time", { zone: timeZone, locale: AVALON_TEXT_LOCALE });
+    const text = formatAvalonWhen(at, "time", {
+      zone: timeZone,
+      locale: yield* textLocale(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+    });
     // Each reader's client says it on their own clock; the body keeps this one for older ones.
     return {
       text,
@@ -601,7 +606,10 @@ const make = Effect.gen(function* () {
         const exhausted = usedPercent >= 100;
         const nearLimit = planWarnAtPercent !== "off" && usedPercent >= planWarnAtPercent;
         const period = kind === "weekly" ? "week" : "month";
-        const text = formatAvalonWhen(resetsAt, "dayTime", { zone, locale: AVALON_TEXT_LOCALE });
+        const text = formatAvalonWhen(resetsAt, "dayTime", {
+          zone,
+          locale: yield* textLocale(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+        });
         yield* Status.record(
           orgId,
           "provider_plan",
@@ -646,7 +654,9 @@ const make = Effect.gen(function* () {
             const period = kind === "weekly" ? "week" : "month";
             const text = formatAvalonWhen(resetsAt, "dayTime", {
               zone,
-              locale: AVALON_TEXT_LOCALE,
+              locale: yield* textLocale(orgId).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              ),
             });
             const posted = yield* system({
               orgId,
@@ -844,8 +854,8 @@ const make = Effect.gen(function* () {
                 ? budget.teammates
                 : budget.leadUnits;
           const running = yield* sql<{
-            threadId: ThreadId;
-            rootRunId: RunId;
+            threadId: ThreadId | null;
+            rootRunId: RunId | null;
             charged: number;
             teammate: number;
           }>`SELECT w.thread_id AS "threadId", w.run_id AS "rootRunId",
@@ -853,16 +863,21 @@ const make = Effect.gen(function* () {
             FROM avalon_wakeups w LEFT JOIN avalon_budget_charges c
               ON c.org_id = w.org_id AND c.wakeup_id = w.wakeup_id AND c.day = ${day}
             WHERE w.org_id = ${orgId} AND w.status = 'running'
-              AND w.thread_id IS NOT NULL AND w.run_id IS NOT NULL
             ORDER BY w.started_at, w.wakeup_id`;
           let spent = settled;
           for (const run of running) {
             if (asker === "owner" && run.teammate === 1) continue;
             if (teammateOnly && run.teammate !== 1) continue;
-            const measured = unitsOf(
-              yield* usage(run).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-            );
-            spent += Math.max(0, measured - run.charged);
+            const { threadId, rootRunId } = run;
+            const measured =
+              threadId === null || rootRunId === null
+                ? 0
+                : unitsOf(
+                    yield* usage({ threadId, rootRunId }).pipe(
+                      Effect.provideService(SqlClient.SqlClient, sql),
+                    ),
+                  );
+            spent += Math.max(0, Math.max(measured, leftOf * TURN_SHARE) - run.charged);
           }
           return left(leftOf, spent) >= OVERLAP_HEADROOM;
         }),

@@ -3,7 +3,7 @@ import { AppState } from "react-native";
 
 import { avalonHookApp } from "./avalonHookApp";
 
-export const { useAvalonPinZones, useAvalonPins, useAvalonPinActions } =
+export const { useAvalonPinZones, useAvalonPins, useAvalonPinActions, useAvalonRecordPins } =
   makeAvalonPinsHooks(avalonHookApp);
 
 /** Recomputes day counts when the app returns to the foreground. */

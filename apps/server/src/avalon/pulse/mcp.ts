@@ -1,4 +1,5 @@
 import {
+  formatAvalonWhen,
   AVALON_TEXT_LOCALE,
   AvalonChatError,
   AvalonDay,
@@ -8,7 +9,7 @@ import {
   AvalonPulseHandleAction,
   AvalonPulseRead,
   AvalonPersonId,
-  AvalonRecordKey,
+  AvalonRecordName,
   AvalonWakeupId,
   OrchestratorMcpFailure,
   TrimmedNonEmptyString,
@@ -26,6 +27,7 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
+import { readBell } from "../bell/bell.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { mailboxPerson } from "../connections/turnMailbox.ts";
@@ -44,42 +46,40 @@ import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
 import { accessOf, accessSql, isOwnerLevelSql } from "../people/AvalonAccess.ts";
 import { type Lead, leadTool } from "../work/leadWork.ts";
 import { declineLine, liftDecline, recordDecline } from "./declines.ts";
+import { textLocale } from "../work/companyProfile.ts";
 import { ownerZone, startOfDay } from "../work/recordRows.ts";
 import { dayIn } from "../work/money.ts";
 import { leadNamer } from "../work/toolNames.ts";
-import { asideLine, subjectText, wordOf } from "./holds.ts";
-import { markLabelledRecordsShown } from "../lead/OutsideContent.ts";
+import { markShown } from "../spaceEngine/build/outside.ts";
+import { whoFor } from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import { outsideStamp, plainWords } from "../lead/OutsideContent.ts";
+import { quoteLine } from "../text.ts";
+import { holdAsked, ON_THEIR_CARD } from "../widgets/askedCard.ts";
+import { asideLine, holdRecord, subjectText, titlesFor, wordOf } from "./holds.ts";
 import * as AvalonPulse from "./AvalonPulse.ts";
 import { nudge } from "./nudge.ts";
 
 export const PulseReadInput = Schema.Struct({
-  project: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))).annotate({
-    description: "Only facts on this project: its key (P-2) or exact name.",
-  }),
-  client: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))).annotate({
-    description: "Only facts on this client: its key (C-3) or exact name.",
-  }),
   family: Schema.optional(AvalonPulseFamily).annotate({
-    description:
-      "work (tasks), money (invoices, quotes, renewals, budgets) or system (stuck tasks, held work).",
+    description: "work (what waits on someone) or system (stuck tasks, held work, missed mail).",
   }),
   includeHandled: Schema.optional(Schema.Boolean).annotate({
-    description: "Also show facts someone already has in hand. Default false.",
+    description: "Also facts someone has in hand.",
   }),
 });
 export const PulseHandleInput = Schema.Struct({
   factKey: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(300))).annotate({
-    description: "The fact's key, exactly as pulse_read or the Pulse section gave it.",
+    description: "Exactly as given.",
   }),
-  record: Schema.optional(AvalonRecordKey).annotate({
-    description:
-      "Instead of factKey: a record's key (C-7, P-2, INV-9), also when nothing about it is open yet.",
+  record: Schema.optional(AvalonRecordName).annotate({
+    description: "Instead of factKey: a record's id (tasks:4).",
   }),
   action: Schema.optional(
     Schema.Literals([...AvalonPulseHandleAction.literals, "declined"]),
   ).annotate({
     description:
-      "got_it (default): in hand; back after until, or 3 days. not_a_problem: dropped until it changes (an overdue invoice returns at its next chase). set_aside: a person said to leave it; until the day in until, or until lifted. undo: takes any back. declined: the person this turn answers turned down a nudge about it; no more nudges to them until it changes or they raise it.",
+      "got_it (default): in hand; back after until, or 3 days. not_a_problem: dropped until it changes. set_aside: a person said to leave it. undo: takes any back. declined: they turned down a nudge about it; no more until it changes or they raise it.",
   }),
   until: Schema.optional(
     Schema.Union([
@@ -92,11 +92,9 @@ export const PulseHandleInput = Schema.Struct({
     ]),
   ).annotate({
     description:
-      "got_it: hidden until this day or time. set_aside: the day the person named; leave it out for until they say.",
+      "The day it comes back. set_aside: the day the person named; leave it out for until they say.",
   }),
-  note: Schema.optional(Schema.String.check(Schema.isMaxLength(500))).annotate({
-    description: "One line on what is being done.",
-  }),
+  note: Schema.optional(Schema.String.check(Schema.isMaxLength(500))),
 });
 
 export const PulseReadResult = Schema.Struct({
@@ -108,6 +106,15 @@ export const PulseReadResult = Schema.Struct({
       note: Schema.String,
       items: Schema.Array(Schema.String),
     }),
+  ),
+  bell: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        at: Schema.String,
+        told: Schema.String,
+        record: Schema.optional(Schema.String),
+      }),
+    ),
   ),
 });
 export const PulseAsideResult = Schema.Struct({
@@ -123,7 +130,7 @@ export const PulseNudgeInput = Schema.Struct({
   ),
   factKey: TrimmedNonEmptyString.check(Schema.isMaxLength(300)).pipe(
     Schema.annotateEncoded({
-      description: "The fact it is about, exactly as the Pulse section or pulse_read gave it.",
+      description: "Exactly as given.",
     }),
   ),
   text: TrimmedNonEmptyString.check(
@@ -132,7 +139,7 @@ export const PulseNudgeInput = Schema.Struct({
   ).pipe(
     Schema.annotateEncoded({
       description:
-        'One line, with the concrete consequence: "W-12 was due Friday; the Lumen demo on Tuesday waits on it. Still on for Monday?"',
+        'One line, with the concrete consequence: "The Lumen deck was due Friday; the demo on Tuesday waits on it. Still on for Monday?"',
     }),
   ),
 });
@@ -218,28 +225,49 @@ const waitsForOwner = Effect.fnUntraced(function* (lead: Lead) {
   };
 });
 
+/** How many rows of a bell an agent reads: the newest, which a "done" may answer. */
+const BELL_SHOWN = 10;
+
+/** What the bell last told the one person this turn answers. In a turn others read, nothing. */
+const bellOfAsker = Effect.fnUntraced(function* (lead: Lead, viewer: AvalonPulse.Viewer) {
+  const asker = yield* turnAsker(lead);
+  if (asker === null) return [];
+  if (viewer._tag === "people" && viewer.people.join() !== asker) return [];
+  const { items } = yield* readBell(lead.orgId, AvalonPersonId.make(asker));
+  // A follow-up's words may come from outside; the agent holds what it follows up on itself.
+  const theirs = items.filter((item) => item.to?._tag !== "chat");
+  return theirs.slice(0, BELL_SHOWN).map((item) => ({
+    at: item.at,
+    told: [item.title, item.space, item.line].filter(Boolean).join(" · "),
+    ...(item.to?._tag === "record" ? { record: item.to.key } : {}),
+  }));
+});
+
 const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseReadInput.Type) {
+  const viewed = yield* viewerOf(lead);
   const { setAside, ...read } = yield* AvalonPulse.read({
     orgId: lead.orgId,
     at: yield* Clock.currentTimeMillis,
-    ...(yield* viewerOf(lead)),
-    scope: { project: input.project, client: input.client, family: input.family },
+    ...viewed,
+    scope: { family: input.family },
     includeHandled: input.includeHandled,
     withAside: true,
   });
-  if (read.facts.length > 0) {
-    yield* markLabelledRecordsShown(lead, {
-      recordIds: read.facts.flatMap((fact) =>
-        fact.subject.recordId === undefined ? [] : [fact.subject.recordId],
-      ),
-      keys: read.facts.flatMap((fact) => [
-        ...(fact.scope.projectKey === undefined ? [] : [fact.scope.projectKey]),
-        ...(fact.measure?.from._tag === "playbook" ? [fact.measure.from.key] : []),
-      ]),
-    });
-  }
+  const store = yield* spaceStore();
+  const bell = yield* bellOfAsker(lead, viewed.viewer);
+  const recordIds = [
+    ...read.facts.flatMap((fact) => fact.subject.recordId ?? []),
+    ...bell.flatMap((row) => row.record ?? []),
+  ];
+  const readers = viewed.viewer._tag === "people" ? viewed.viewer.people : [viewed.personId];
+  for (const reader of readers)
+    if (reader != null) yield* markShown(lead, store, yield* whoFor(lead.orgId, reader), recordIds);
   const waits = yield* waitsForOwner(lead);
-  const told = waits === undefined ? read : { ...read, waitsFor: waits };
+  const told = {
+    ...read,
+    ...(bell.length === 0 ? {} : { bell }),
+    ...(waits === undefined ? {} : { waitsFor: waits }),
+  };
   if (setAside === undefined || setAside.length === 0) return told;
   const name = yield* leadNamer(lead.orgId, lead.agentId);
   const zone = yield* ownerZone(lead.orgId);
@@ -275,6 +303,107 @@ const saidOf = (aside: AvalonPulseAside | null, recordKey: string, zone: string)
   const day = aside.until === null ? null : dayIn(DateTime.toEpochMillis(aside.until), zone);
   return `Set aside: ${subjectText(aside)}, ${day === null ? "until someone lifts it" : `until ${day}`}${aside.mine ? ", for that person only" : ""}. Before then Avalon Flow tells nothing about it and no question card can be raised about it; ${day === null ? "once lifted" : `on ${day}`} it comes back once at the check-in.`;
 };
+
+const untilOf = Effect.fnUntraced(function* (orgId: Lead["orgId"], until: string | undefined) {
+  if (until === undefined) return undefined;
+  if (until.length === 10) return startOfDay(until, yield* ownerZone(orgId));
+  return Option.match(DateTime.make(until), {
+    onNone: () => undefined,
+    onSome: DateTime.toEpochMillis,
+  });
+});
+
+/** After outside text, a hold their own message asks for waits on their card; undefined otherwise. */
+export const holdOnCard = Effect.fnUntraced(function* (
+  lead: Lead,
+  input: typeof PulseHandleInput.Type,
+) {
+  const stamp = yield* outsideStamp(lead);
+  if (stamp === undefined || (input.action !== "set_aside" && input.action !== "undo"))
+    return undefined;
+  const word = yield* wordOf(lead, true);
+  if (word === null) return undefined;
+  const at = yield* Clock.currentTimeMillis;
+  const until = yield* untilOf(lead.orgId, input.until);
+  const { facts } =
+    input.factKey === undefined
+      ? { facts: [] }
+      : yield* AvalonPulse.read({
+          orgId: lead.orgId,
+          at,
+          ...(yield* viewerOf(lead)),
+          includeHandled: true,
+          factKeys: new Set([input.factKey]),
+        });
+  const fact = facts[0];
+  // What the agent itself marked as in hand is its own to take back.
+  if (input.action === "undo" && fact !== undefined && fact.aside === undefined) return undefined;
+  const subject =
+    input.factKey === undefined
+      ? input.record === undefined
+        ? undefined
+        : yield* shownRecord(lead.orgId, word, input.record)
+      : fact?.subject.kind === "record"
+        ? { recordKey: fact.subject.key, title: fact.subject.title }
+        : fact === undefined
+          ? undefined
+          : { factKey: fact.key, title: fact.subject.title };
+  if (subject === undefined)
+    return yield* new AvalonChatError({
+      reason: "not_found",
+      message: "Nothing here matches that.",
+    });
+  const { title, ...key } = subject;
+  const set = input.action === "set_aside";
+  if (set && until !== undefined && until <= at)
+    return yield* new AvalonChatError({
+      reason: "invalid_state",
+      message: "until must be in the future.",
+    });
+  if ("factKey" in key && set && until === undefined)
+    return yield* new AvalonChatError({
+      reason: "invalid_state",
+      message: `${title} needs a day: give until, or mark it got_it.`,
+    });
+  const name = quoteLine(title, 120);
+  const day =
+    until === undefined
+      ? "until you lift it"
+      : `until ${formatAvalonWhen(until, "day", { zone: yield* ownerZone(lead.orgId), locale: yield* textLocale(lead.orgId) })}`;
+  const note = input.note === undefined ? null : plainWords(input.note);
+  yield* holdAsked(lead, {
+    personId: word.personId,
+    subject: `hold:${"recordKey" in key ? key.recordKey : key.factKey}`,
+    question: set ? `Leave ${name} ${day}?` : `Bring ${name} back?`,
+    lines: [
+      set ? "You won't be reminded of it before then. Only you." : "You are reminded of it again.",
+      ...(note === null ? [] : [`Note: ${note}`]),
+    ],
+    yes: set
+      ? { label: "Leave it", line: `No reminders ${day}` }
+      : { label: "Bring it back", line: "Reminders start again" },
+    no: { label: "Not now", line: "Leave it as it is" },
+    does: { do: "hold", ...key, set, until: until ?? null, note },
+    done: set
+      ? { title: "Set aside", text: `${name} ${day}.` }
+      : { title: "Back", text: `You are reminded of ${name} again.` },
+    kept: { title: "Left as it is", text: "Nothing changed." },
+  });
+  return { setAside: null, said: ON_THEIR_CARD };
+});
+
+/** A record's name as that person may see it. */
+const shownRecord = Effect.fnUntraced(function* (
+  orgId: Lead["orgId"],
+  word: { readonly personId: AvalonPersonId; readonly ownerLevel: boolean },
+  key: string,
+) {
+  const record = yield* holdRecord(orgId, key);
+  const title = word.ownerLevel
+    ? record.title
+    : (yield* titlesFor(orgId, [word.personId], [record.recordId])).get(record.recordId);
+  return title === undefined ? undefined : { recordKey: record.key, title };
+});
 
 export const runHandle = Effect.fnUntraced(function* (
   lead: Pick<Lead, "orgId" | "agentId" | "wakeupId">,
@@ -324,15 +453,7 @@ export const runHandle = Effect.fnUntraced(function* (
     undoFact = current.find((fact) => fact.key === input.factKey);
   }
   const by = { _tag: "agent" as const, agentId: lead.agentId };
-  const until =
-    input.until === undefined
-      ? undefined
-      : input.until.length === 10
-        ? startOfDay(input.until, yield* ownerZone(lead.orgId))
-        : Option.match(DateTime.make(input.until), {
-            onNone: () => undefined,
-            onSome: DateTime.toEpochMillis,
-          });
+  const until = yield* untilOf(lead.orgId, input.until);
   const holding = yield* holdingOf(lead);
   const zone = yield* ownerZone(lead.orgId);
   if (input.factKey === undefined) {
@@ -463,7 +584,12 @@ const runNudge = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseNud
 
 const read = leadTool("AvalonPulseTools.read", runRead);
 const nudgeTool = leadTool("AvalonPulseTools.nudge", runNudge);
-const handle = leadTool("AvalonPulseTools.handle", runHandle);
+const handle = leadTool(
+  "AvalonPulseTools.handle",
+  Effect.fnUntraced(function* (lead: Lead, input: typeof PulseHandleInput.Type) {
+    return (yield* holdOnCard(lead, input)) ?? (yield* runHandle(lead, input));
+  }),
+);
 
 // tools/list runs this before handler services are provided; the Avalon MCP endpoint provides `AvalonIdentity`.
 const enabled = McpToolAccess.threadBoundGate(() => {
@@ -493,21 +619,21 @@ export const AvalonPulseToolkit = Toolkit.make(
   Tool.make("pulse_read", {
     ...shared,
     description:
-      "What needs attention now, computed from Avalon Flow's records: late or stalled tasks, overdue invoices, unanswered quotes, renewals, budgets, stuck tasks; each fact with a key, its consequence and who should act. Use it, not memory, for what is late, overdue or due today. Read-only.",
+      'What needs attention now: what waits on someone in Spaces and is late, due or open, stuck tasks, held work, missed mail; each fact with a key, its consequence and who should act. Use it, not memory, for anything late or due. bell: what Avalon Flow last told whoever asks; a bare "done" may mean one.',
     parameters: PulseReadInput,
     success: PulseReadResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("pulse_handle", {
     ...shared,
     description:
-      "Once a pulse fact is dealt with, or a person said to leave it: got_it (optionally until a day) or not_a_problem stops it coming back; undo takes either back. When a person's own message or tap this turn says to leave something until a day or until they say (\"leave INV-9 for a month\", \"they'll pay in two weeks, don't remind me\"), set_aside its fact or record, with until for a day and without for until lifted. Do it yourself, in that turn, also for a record another agent looks after: never hand it off, as a hand-off can't carry their word. It covers only that person's reminders, including work under a client or project. Don't duplicate the reminder. Report only the result. If it is refused, tell them plainly it is not set aside and that they can do it from Needs attention. In any other turn it is refused.",
+      "Once a pulse fact is dealt with, or a person said to leave it: got_it (optionally until a day) or not_a_problem stops it coming back; undo takes either back. When a person's own message or tap this turn says to leave something until a day or until they say (\"leave that invoice for a month\", \"they'll pay in two weeks, don't remind me\"), set_aside its fact or record, with until for a day and without for until lifted. Do it yourself, also for a record another agent looks after: a hand-off can't carry their word. It covers only that person's reminders and that record. If it is refused, say plainly it is not set aside and that they can do it from Needs attention.",
     parameters: PulseHandleInput,
     success: Schema.Union([AvalonPulseFact, PulseAsideResult]),
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("pulse_nudge", {
     ...shared,
     description:
-      "Nudge a teammate about one of their open Work facts: Avalon Flow posts your one line in their chat with you. Only with a concrete consequence (a date missed, someone blocked, a client waiting). At most one nudge per person per day; refused if they turned down a nudge about this task.",
+      "Nudge a teammate about something that waits on them: your one line is posted in their chat with you. Only with a concrete consequence (a date missed, someone blocked, a client waiting). At most one nudge per person per day.",
     parameters: PulseNudgeInput,
     success: PulseNudgeResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

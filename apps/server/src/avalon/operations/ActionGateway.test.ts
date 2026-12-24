@@ -385,7 +385,7 @@ describe("ActionGateway", () => {
       for (const ending of endings) {
         const inTransaction = yield* Ref.make<ReadonlyArray<boolean>>([]);
         const update: ActionGateway.GatewayAction<Mail, string, AvalonChatError> = {
-          name: "work.update",
+          name: "mail.cancel",
           forceHold: () => true,
           execute: () =>
             Effect.serviceOption(sql.transactionService).pipe(
@@ -454,7 +454,7 @@ describe("ActionGateway", () => {
         for (const ending of endings) {
           const action: ActionGateway.GatewayAction<Mail, string, AvalonChatError> = {
             ...(transactional
-              ? { name: "work.update" }
+              ? { name: "mail.cancel" }
               : { name: "connection.call", operation: "mcp:conn_mail/archive" }),
             connectionOf: (payload: Mail) => payload.connectionId,
             forceHold: () => true,

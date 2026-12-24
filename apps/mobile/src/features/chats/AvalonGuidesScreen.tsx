@@ -27,15 +27,13 @@ import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentSession } from "../../state/session";
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonGetHelp } from "./AvalonGetHelp";
 import { avalonGuideTeamRoute } from "./avalonGuideRoutes";
 import { AvalonOwnerSetupChecklist } from "./AvalonOnboardingCard";
-import { useAvalonOwnerLevel, useAvalonSeesClients } from "./state/avalonChatOnly";
+import { useAvalonOwnerLevel } from "./state/avalonChatOnly";
 import { avalonClient } from "./state/avalonClient";
-import { avalonHomeTabAtom } from "./state/avalonHomeTab";
 import { useAvalonInbox } from "./state/useAvalonInbox";
 import { useAvalonOpenAgentChat } from "./state/useAvalonOpenChat";
 
@@ -67,7 +65,6 @@ export function AvalonGuidesScreen({ route }: StaticScreenProps<AvalonGuidesPara
       : noSessionAtom,
   );
   const ownerLevel = useAvalonOwnerLevel(environmentId, session);
-  const seesClients = useAvalonSeesClients(environmentId);
   const canManageProviders =
     session !== null && sessionGrantsScope(session, AuthProvidersManageScope);
 
@@ -78,7 +75,6 @@ export function AvalonGuidesScreen({ route }: StaticScreenProps<AvalonGuidesPara
   const topics = avalonGuideTopicsForRole({
     ownerLevel,
     computer: canManageProviders,
-    seesClients: ownerLevel || seesClients === true,
   });
   const topic = topics.find((item) => item.id === selectedId) ?? topics[0]!;
 
@@ -99,18 +95,6 @@ export function AvalonGuidesScreen({ route }: StaticScreenProps<AvalonGuidesPara
         return;
       case "settings:providers":
         navigation.navigate("SettingsProviderAccounts");
-        return;
-      case "place:tasks":
-        appAtomRegistry.set(avalonHomeTabAtom, { tab: "tasks" });
-        navigation.dispatch(CommonActions.navigate({ name: "Home" }));
-        return;
-      case "place:money":
-        appAtomRegistry.set(avalonHomeTabAtom, { tab: "money" });
-        navigation.dispatch(CommonActions.navigate({ name: "Home" }));
-        return;
-      case "place:clients":
-        appAtomRegistry.set(avalonHomeTabAtom, { tab: "clients" });
-        navigation.dispatch(CommonActions.navigate({ name: "Home" }));
         return;
       default: {
         const screen = avalonGuideTeamRoute(actionTarget, ownerLevel);
@@ -177,11 +161,7 @@ export function AvalonGuidesScreen({ route }: StaticScreenProps<AvalonGuidesPara
           </ScrollView>
 
           {topic.id === "getting-started" && ownerLevel && target !== null ? (
-            <AvalonOwnerSetupChecklist
-              environmentId={target.environmentId}
-              orgId={target.orgId}
-              inGuides
-            />
+            <AvalonOwnerSetupChecklist environmentId={target.environmentId} orgId={target.orgId} />
           ) : null}
 
           <View className="gap-3 rounded-2xl border border-border-subtle bg-grouped-card p-4">

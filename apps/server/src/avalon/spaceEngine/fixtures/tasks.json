@@ -1,0 +1,708 @@
+{
+  "space": "tasks",
+  "name": "Tasks",
+  "kinds": {
+    "projects": {
+      "title": "name",
+      "fields": {
+        "name": {
+          "type": "text",
+          "need": true
+        },
+        "lead": {
+          "type": "person",
+          "start": "me"
+        },
+        "people": {
+          "type": "person",
+          "many": true
+        },
+        "ends": {
+          "type": "date"
+        }
+      },
+      "stages": {
+        "active": {},
+        "closed": {}
+      },
+      "moves": {
+        "close": {
+          "from": ["active"],
+          "to": "closed",
+          "tap": true
+        },
+        "reopen": {
+          "from": ["closed"],
+          "to": "active"
+        }
+      },
+      "values": {
+        "open_tasks": "count(tasks where stage not in ('done', 'dropped'))"
+      },
+      "rules": {
+        "nothing_open": {
+          "say": "Finish or drop its open tasks first.",
+          "is": "stage = 'active' or open_tasks = 0"
+        }
+      },
+      "done": "stage = 'closed'"
+    },
+    "tasks": {
+      "title": "what",
+      "fields": {
+        "what": {
+          "type": "text",
+          "need": true
+        },
+        "owner": {
+          "type": "person",
+          "agents": true,
+          "need": true,
+          "start": "me"
+        },
+        "asked_by": {
+          "type": "person",
+          "start": "me"
+        },
+        "due": {
+          "type": "date",
+          "time": true
+        },
+        "urgent": {
+          "type": "choice",
+          "of": ["yes", "no"],
+          "start": "'no'"
+        },
+        "project": {
+          "type": "link",
+          "to": "projects"
+        },
+        "waiting_for": {
+          "type": "text"
+        },
+        "notes": {
+          "type": "text",
+          "long": true
+        }
+      },
+      "stages": {
+        "open": {},
+        "doing": {},
+        "waiting": {},
+        "done": {},
+        "dropped": {}
+      },
+      "moves": {
+        "start": {
+          "from": ["open", "waiting"],
+          "to": "doing"
+        },
+        "wait": {
+          "from": ["open", "doing"],
+          "to": "waiting",
+          "asks": ["waiting_for"]
+        },
+        "finish": {
+          "from": ["open", "doing", "waiting"],
+          "to": "done",
+          "on": "merged"
+        },
+        "drop": {
+          "from": ["open", "doing", "waiting"],
+          "to": "dropped",
+          "tap": true
+        },
+        "reopen": {
+          "from": ["done", "dropped"],
+          "to": "open"
+        }
+      },
+      "values": {
+        "steps_left": "count(steps where ticked = 'no')",
+        "late": "if(stage in ('done', 'dropped'), 'no', if(due < today, 'yes', 'no'))"
+      },
+      "done": "stage in ('done', 'dropped')",
+      "waits": {
+        "on": "owner",
+        "by": "due"
+      },
+      "repeats": "due"
+    },
+    "steps": {
+      "title": "what",
+      "fields": {
+        "task": {
+          "type": "link",
+          "to": "tasks",
+          "need": true,
+          "part": true
+        },
+        "what": {
+          "type": "text",
+          "need": true
+        },
+        "ticked": {
+          "type": "choice",
+          "of": ["yes", "no"],
+          "start": "'no'"
+        }
+      }
+    }
+  },
+  "figures": {
+    "open": "count(tasks where stage not in ('done', 'dropped'))",
+    "late": "count(tasks where late = 'yes')",
+    "finished": "count(tasks where stage = 'done')"
+  },
+  "roles": {
+    "team": {
+      "projects": {
+        "see": "lead = me or people has me",
+        "show": "all"
+      },
+      "tasks": {
+        "see": "owner = me or asked_by = me or project.lead = me or project.people has me",
+        "show": "all",
+        "do": ["add", "edit", "start", "wait", "finish", "reopen"]
+      }
+    }
+  },
+  "screens": {
+    "home": {
+      "now": {
+        "figures": ["late", "open"]
+      },
+      "do": {
+        "buttons": ["add tasks", "add projects"]
+      },
+      "mine": {
+        "list": "tasks",
+        "where": "owner = me and stage not in ('done', 'dropped')",
+        "show": ["what", "due", "project", "steps_left"],
+        "as": ["rows", "board", "calendar"],
+        "by": "stage",
+        "on": "due",
+        "sort": "due"
+      },
+      "all": {
+        "list": "tasks",
+        "show": ["what", "owner", "stage", "due", "project"],
+        "as": ["board", "table"],
+        "by": "stage"
+      }
+    },
+    "project": {
+      "of": "projects",
+      "top": {
+        "record": ["lead", "people", "ends", "open_tasks"]
+      },
+      "tasks": {
+        "list": "tasks",
+        "show": ["what", "owner", "stage", "due"],
+        "as": ["rows", "board"],
+        "by": "stage"
+      }
+    }
+  },
+  "examples": [
+    {
+      "say": "Lena asks Zoya for the banner. The project can't close until it is finished.",
+      "today": "2026-12-22",
+      "me": "lena",
+      "steps": [
+        {
+          "add": "projects",
+          "as": "fair",
+          "with": {
+            "name": "Spring fair",
+            "people": ["zoya"]
+          }
+        },
+        {
+          "add": "tasks",
+          "as": "t1",
+          "with": {
+            "what": "Print the banner",
+            "owner": "zoya",
+            "due": "2026-12-20",
+            "project": "fair"
+          }
+        },
+        {
+          "add": "steps",
+          "as": "st",
+          "with": {
+            "task": "t1",
+            "what": "Get a quote"
+          }
+        },
+        {
+          "expect": {
+            "t1.asked_by": "lena",
+            "t1.late": "yes",
+            "t1.steps_left": 1,
+            "fair.open_tasks": 1,
+            "late": 1
+          }
+        },
+        {
+          "refuse": {
+            "move": "fair",
+            "by": "close"
+          },
+          "because": "nothing_open"
+        },
+        {
+          "edit": "st",
+          "with": {
+            "ticked": "yes"
+          }
+        },
+        {
+          "move": "t1",
+          "by": "finish"
+        },
+        {
+          "expect": {
+            "t1.steps_left": 0,
+            "t1.late": "no",
+            "late": 0,
+            "finished": 1
+          }
+        },
+        {
+          "move": "fair",
+          "by": "close"
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.open",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "tasks",
+          "as": "tasks_1",
+          "with": {
+            "project": null,
+            "what": "tasks what 1",
+            "owner": "ana",
+            "due": "2026-12-22T10:00"
+          }
+        },
+        {
+          "move": "tasks_1",
+          "by": "finish",
+          "with": {}
+        },
+        {
+          "expect": {
+            "open": 0,
+            "finished": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.open",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "tasks",
+          "as": "tasks_1",
+          "with": {
+            "project": null,
+            "what": "tasks what 1",
+            "owner": "ana",
+            "due": "2026-12-22T10:00"
+          }
+        },
+        {
+          "move": "tasks_1",
+          "by": "drop",
+          "with": {}
+        },
+        {
+          "expect": {
+            "open": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.finished",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "tasks",
+          "as": "tasks_1",
+          "with": {
+            "project": null,
+            "what": "tasks what 1",
+            "owner": "ana",
+            "due": "2026-12-22T10:00"
+          }
+        },
+        {
+          "expect": {
+            "finished": 0,
+            "open": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.finished",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "tasks",
+          "as": "tasks_1",
+          "with": {
+            "project": null,
+            "what": "tasks what 1",
+            "owner": "ana",
+            "due": "2026-12-22T10:00"
+          }
+        },
+        {
+          "move": "tasks_1",
+          "by": "start",
+          "with": {}
+        },
+        {
+          "expect": {
+            "finished": 0,
+            "open": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.finished",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "tasks",
+          "as": "tasks_1",
+          "with": {
+            "project": null,
+            "what": "tasks what 1",
+            "owner": "ana",
+            "due": "2026-12-22T10:00"
+          }
+        },
+        {
+          "move": "tasks_1",
+          "by": "wait",
+          "with": {
+            "waiting_for": "tasks waiting_for 2"
+          }
+        },
+        {
+          "expect": {
+            "finished": 0,
+            "open": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.finished",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "tasks",
+          "as": "tasks_1",
+          "with": {
+            "project": null,
+            "what": "tasks what 1",
+            "owner": "ana",
+            "due": "2026-12-22T10:00"
+          }
+        },
+        {
+          "move": "tasks_1",
+          "by": "drop",
+          "with": {}
+        },
+        {
+          "expect": {
+            "finished": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.projects.values.open_tasks",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "projects",
+          "as": "projects_1",
+          "with": {
+            "name": "projects name 1"
+          }
+        },
+        {
+          "add": "tasks",
+          "as": "tasks_1",
+          "with": {
+            "project": "projects_1",
+            "what": "tasks what 1",
+            "owner": "ana",
+            "due": "2026-12-22T10:00"
+          }
+        },
+        {
+          "move": "tasks_1",
+          "by": "start",
+          "with": {}
+        },
+        {
+          "expect": {
+            "projects_1.open_tasks": 1,
+            "projects_1.done": false,
+            "open": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.projects.values.open_tasks",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "projects",
+          "as": "projects_1",
+          "with": {
+            "name": "projects name 1"
+          }
+        },
+        {
+          "add": "tasks",
+          "as": "tasks_1",
+          "with": {
+            "project": "projects_1",
+            "what": "tasks what 1",
+            "owner": "ana",
+            "due": "2026-12-22T10:00"
+          }
+        },
+        {
+          "move": "tasks_1",
+          "by": "wait",
+          "with": {
+            "waiting_for": "tasks waiting_for 2"
+          }
+        },
+        {
+          "expect": {
+            "projects_1.open_tasks": 1,
+            "projects_1.done": false,
+            "open": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.projects.values.open_tasks",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "projects",
+          "as": "projects_1",
+          "with": {
+            "name": "projects name 1"
+          }
+        },
+        {
+          "add": "tasks",
+          "as": "tasks_1",
+          "with": {
+            "project": "projects_1",
+            "what": "tasks what 1",
+            "owner": "ana",
+            "due": "2026-12-22T10:00"
+          }
+        },
+        {
+          "move": "tasks_1",
+          "by": "drop",
+          "with": {}
+        },
+        {
+          "expect": {
+            "projects_1.open_tasks": 0,
+            "projects_1.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.projects.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "projects",
+          "as": "projects_1",
+          "with": {
+            "name": "projects name 1"
+          }
+        },
+        {
+          "move": "projects_1",
+          "by": "close",
+          "with": {}
+        },
+        {
+          "expect": {
+            "projects_1.done": true,
+            "projects_1.open_tasks": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.tasks.values.late",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "tasks",
+          "as": "tasks_1",
+          "with": {
+            "project": null,
+            "what": "tasks what 1",
+            "owner": "ana",
+            "due": "2026-12-22T10:00"
+          }
+        },
+        {
+          "expect": {
+            "tasks_1.late": "no",
+            "tasks_1.done": false,
+            "tasks_1.steps_left": 0,
+            "open": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.tasks.values.late",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "tasks",
+          "as": "tasks_1",
+          "with": {
+            "project": null,
+            "what": "tasks what 1",
+            "owner": "ana",
+            "due": null
+          }
+        },
+        {
+          "move": "tasks_1",
+          "by": "start",
+          "with": {}
+        },
+        {
+          "expect": {
+            "tasks_1.late": null,
+            "tasks_1.done": false,
+            "tasks_1.steps_left": 0,
+            "open": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.tasks.values.late",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "tasks",
+          "as": "tasks_1",
+          "with": {
+            "project": null,
+            "what": "tasks what 1",
+            "owner": "ana",
+            "due": null
+          }
+        },
+        {
+          "move": "tasks_1",
+          "by": "wait",
+          "with": {
+            "waiting_for": "tasks waiting_for 2"
+          }
+        },
+        {
+          "expect": {
+            "tasks_1.late": null,
+            "tasks_1.done": false,
+            "tasks_1.steps_left": 0,
+            "open": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.tasks.values.late",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "tasks",
+          "as": "tasks_1",
+          "with": {
+            "project": null,
+            "what": "tasks what 1",
+            "owner": "ana",
+            "due": null
+          }
+        },
+        {
+          "move": "tasks_1",
+          "by": "drop",
+          "with": {}
+        },
+        {
+          "expect": {
+            "tasks_1.late": "no",
+            "tasks_1.done": true,
+            "tasks_1.steps_left": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.tasks.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "tasks",
+          "as": "tasks_1",
+          "with": {
+            "project": null,
+            "what": "tasks what 1",
+            "owner": "ana",
+            "due": "2026-12-22T10:00"
+          }
+        },
+        {
+          "move": "tasks_1",
+          "by": "finish",
+          "with": {}
+        },
+        {
+          "expect": {
+            "tasks_1.done": true,
+            "tasks_1.steps_left": 0,
+            "tasks_1.late": "no",
+            "finished": 1
+          }
+        }
+      ]
+    }
+  ]
+}

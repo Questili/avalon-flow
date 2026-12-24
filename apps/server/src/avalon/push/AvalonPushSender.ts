@@ -16,24 +16,18 @@ import type {
   AvalonPushToken,
   AvalonPushTopic,
   AvalonPushWithdrawn,
-  AvalonRecordKey,
   AvalonWidgetId,
 } from "@t3tools/contracts";
 import type { AvalonWhyCode, AvalonWhyPushOutcome } from "../agentReasons/schema.ts";
 import {
-  AuthSessionId,
-  AVALON_DEVICE_LINKED_NOTICE,
   AVALON_PUSH_TOPICS_MAX,
   AvalonPushError,
-  AvalonPushLanding as PushLandingSchema,
   AvalonChoiceCardState,
   AvalonMessageId,
   AvalonMessageRelay,
-  avalonDeviceNoticeSession,
   avalonGreeting,
   avalonIsBrief,
   avalonIsPeopleChat,
-  avalonMessageSubject,
   avalonPageGist,
   avalonPageShape,
   avalonNoticeWords,
@@ -45,7 +39,6 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FiberSet from "effect/FiberSet";
@@ -58,17 +51,15 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
-import { personCanReadChat } from "../chat/memberAccess.ts";
-import { withLinks } from "../chat/messageLinks.ts";
+import { chatRecordId, personCanReadChat } from "../chat/memberAccess.ts";
 import { canPersonReadChoiceWidget } from "../chat/privateCards.ts";
+import { chatRefsFor, recordChatName } from "../chat/recordChat.ts";
 import { visibleToPeople } from "../chat/sharing.ts";
 import { MemoryCache } from "../memory/MemoryCache.ts";
-import { isHolderNotice } from "../pulse/holderNotice.ts";
 import { DM_NEWS, HELD_ID } from "../triggers/heldDelivery.ts";
 import { personHoldNow } from "../triggers/quietHold.ts";
 import { canHearRecord } from "../work/recordSight.ts";
-import { aboutOf } from "./pushAbout.ts";
-import { taskMoveNews, taskNewsBanner } from "../work/assignNotices.ts";
+import { unreadBell } from "../bell/bell.ts";
 import { AvalonApnsTransport } from "./Apns.ts";
 import { AvalonFcmTransport } from "./Fcm.ts";
 import {
@@ -79,16 +70,13 @@ import {
 import { AvalonDesktopNotices } from "./AvalonDesktopNotices.ts";
 import { AvalonPushPresence } from "./AvalonPushPresence.ts";
 import {
-  bundleTopic,
+  bellTopic,
   cardTopic,
   chatTopic,
   avalonTopicCollapseId,
   makeAvalonPushTopics,
-  noticeTopic,
   questionTopic,
-  taskTopic,
   troubleTopic,
-  uniqueTopic,
   type AvalonPushSentRow,
   type AvalonPushSettled,
 } from "./AvalonPushTopics.ts";
@@ -109,10 +97,13 @@ export type AvalonPushNotification =
       /** The turn's own messages that posted the card: whoever they rang already heard of it. */
       readonly covered?: ReadonlyArray<AvalonMessageId>;
     }
-  /** A person linked one more device themself: their other phones hear of it, every time. */
-  | { readonly _tag: "device"; readonly orgId: AvalonOrgId; readonly sessionId: string }
-  /** Task news held for one person from one mover (`deliverHeld`): one banner, opening Tasks. */
-  | { readonly _tag: "tasks"; readonly orgId: AvalonOrgId; readonly holdIds: ReadonlyArray<string> }
+  /** What the bell has for one person since it last rang (`bell/AvalonBell.ts`): one banner. */
+  | {
+      readonly _tag: "bell";
+      readonly orgId: AvalonOrgId;
+      readonly personId: AvalonPersonId;
+      readonly ring: number;
+    }
   /** A teammate's messages held from one reader's quiet hours (`deliverHeld`): one banner. */
   | { readonly _tag: "dm"; readonly orgId: AvalonOrgId; readonly holdIds: ReadonlyArray<string> }
   /**
@@ -152,7 +143,7 @@ type Recipient = {
   readonly reason?: AvalonWhyCode | undefined;
   readonly personId: AvalonPersonId;
   readonly delivery: AvalonPushDelivery;
-  /** False when a ring is exempt from quiet hours (urgent, direct owner timed, heads-up, device). */
+  /** False when a ring is exempt from quiet hours (urgent, direct owner timed, heads-up). */
   readonly quietReCheck?: boolean | undefined;
   /** What a tap opens for them, from what they may open. */
   readonly subject?: AvalonPushSubject;
@@ -174,12 +165,14 @@ type Push = {
   readonly topic: AvalonPushTopic;
   /** A chat's name, titled "<name> · 3 new" when the reader has more than one unread there. */
   readonly countTitle?: string;
+  /** The record its chat is about: each reader's titles have that by the name they are shown. */
+  readonly about?: {
+    readonly recordId: string;
+    readonly called: (name: string) => Pick<Push, "title" | "countTitle">;
+  };
   /** A chat's topic: the newest message position the banner covers, which settles it once read. */
   readonly seq?: number;
-  /** What a bundle is about (`task:<record key>`): it stands while any of them does. */
-  readonly about?: ReadonlyArray<string>;
   readonly data: AvalonPushData;
-  readonly setOverflowNotice?: Extract<AvalonPushLanding, { _tag: "notice" }>;
   readonly recipients: ReadonlyArray<Recipient>;
   /** A device the push is about, which needs no word of itself. */
   readonly exceptSession?: string;
@@ -332,16 +325,16 @@ const avalonBriefKind = (checkIn: string | null, greeting: string) =>
   checkIn === "checkin-weekly"
     ? "Weekly brief"
     : checkIn === "checkin-morning"
-      ? "Morning brief"
+      ? "Morning check-in"
       : checkIn === "checkin-evening"
-        ? "Evening summary"
+        ? "Evening check-in"
         : checkIn !== null
           ? "Check-in"
           : greeting === "Good morning"
-            ? "Morning brief"
+            ? "Morning check-in"
             : greeting === "Good afternoon"
               ? "Check-in"
-              : "Evening summary";
+              : "Evening check-in";
 
 /** What a card is called on its banner: what it asks of the reader. */
 const avalonCardKind = (
@@ -402,8 +395,8 @@ const avalonNoticeChoices = (state: unknown, asked: boolean) => {
   return { question: card.question, options: [first, second] as const };
 };
 
-const HOLDER_ID = STORED_ID.holderDash;
-const ASSIGN_ID = STORED_ID.assignDash;
+/** How many of several notifications one banner names. */
+const BELL_LINES = 5;
 const TAKEN_ID = STORED_ID.defaultTaken;
 /** A default-taken note posted as a card (`tellTaken`), as its stored client id reads. */
 const TAKEN_CARD = `send:${TAKEN_ID}`;
@@ -437,23 +430,6 @@ export const avalonPushChatLink = (
   orgId: AvalonOrgId,
   chatId: AvalonChatId,
 ) => `/kin/${segment(environmentId)}/${segment(orgId)}/chats/${segment(chatId)}`;
-/** A notice about the reader's tasks opens the one it names, or their Tasks when it names more. */
-export const avalonTasksSubject = (
-  keys: ReadonlyArray<AvalonRecordKey>,
-): AvalonPushSubject | undefined => {
-  const unique = [...new Set(keys)];
-  if (unique.length === 0) return undefined;
-  return unique.length === 1
-    ? { _tag: "record", key: unique[0]!, kind: "task" }
-    : { _tag: "tasks" };
-};
-type PushSet = Extract<AvalonPushLanding, { _tag: "set" }>;
-const isLanding = Schema.is(PushLandingSchema);
-const setLanding = (records: PushSet["records"], title: string) => {
-  if (records.length < 2) return undefined;
-  const landing = { _tag: "set", records, title } satisfies PushSet;
-  return isLanding(landing) ? landing : undefined;
-};
 // One per message, not per chat: iOS and Android make it the notification's identifier, and a
 // phone acts once per identifier, so a shared id left every later tap from that chat dead.
 /** Fits `apns-collapse-id`'s 64 bytes whatever the ids' length. */
@@ -592,10 +568,46 @@ const make = Effect.gen(function* () {
       people,
       taskChat,
       taskRecordId,
+      recordId: row === undefined ? null : chatRecordId(row.team_id, taskRecordId),
       twoPersonTask,
       name: row?.title ?? (direct ? (row?.agent ?? "Avalon Flow") : "Group"),
     };
   });
+
+  /** A push's titles, for whoever its chat is called this by. */
+  const titled = (
+    chat: Effect.Success<ReturnType<typeof chatName>>,
+    called: (name: string) => Pick<Push, "title" | "countTitle">,
+  ) => ({
+    ...called(chat.name),
+    ...(chat.recordId === null
+      ? {}
+      : {
+          about: {
+            recordId: chat.recordId,
+            called: (name: string) => called(recordChatName(chat.name, { title: name })),
+          },
+        }),
+  });
+  /** The titles this reader is sent, read as it goes out. Unread, it keeps the chat's own name. */
+  const titlesFor = Effect.fn("AvalonPushSender.titlesFor")(
+    function* (orgId: AvalonOrgId, personId: AvalonPersonId, { title, countTitle, about }: Push) {
+      const ref =
+        about === undefined
+          ? undefined
+          : (yield* chatRefsFor(orgId, personId, [about.recordId])).get(about.recordId);
+      return ref === undefined ? { title, countTitle } : about!.called(ref.title);
+    },
+    (effect, _orgId, _personId, { title, countTitle }) =>
+      effect.pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.catch((error) =>
+          Effect.logWarning("Avalon couldn't read what a push's chat is about.", {
+            error: error._tag,
+          }).pipe(Effect.as({ title, countTitle })),
+        ),
+      ),
+  );
 
   /** Whether `personId` is currently in their quiet hours (alerts muted), on their own clock. */
   const holdNow = (orgId: AvalonOrgId, personId: AvalonPersonId) =>
@@ -610,108 +622,17 @@ const make = Effect.gen(function* () {
     return avalonWhenParts(yield* Clock.currentTimeMillis, zone).hour;
   });
 
-  const linkedDevicePerson = Effect.fn("AvalonPushSender.linkedDevicePerson")(function* (
-    orgId: AvalonOrgId,
-    sessionId: string,
-  ) {
-    const now = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
-    const [row] = yield* sql<{ personId: AvalonPersonId }>`SELECT b.person_id AS "personId"
-      FROM avalon_session_bindings b
-      JOIN auth_sessions a ON a.session_id = b.session_id
-      WHERE b.org_id = ${orgId} AND b.session_id = ${sessionId} AND b.revoked_at IS NULL
-        AND a.revoked_at IS NULL AND a.expires_at > ${now}`;
-    return row?.personId;
-  });
-
-  const holderTaskKeys = Effect.fn("AvalonPushSender.holderTaskKeys")(function* (
-    orgId: AvalonOrgId,
-    messageId: AvalonMessageId,
-    personId: AvalonPersonId,
-  ) {
-    const facts = yield* aboutOf(orgId, messageId, "fact:").pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-    );
-    if (facts.length === 0) return [];
-    const rows = yield* sql<{ key: AvalonRecordKey; recordId: string }>`SELECT DISTINCT
-      r.key, r.record_id AS "recordId" FROM avalon_pulse_facts f
-      JOIN avalon_records r ON r.org_id = f.org_id AND r.record_id = f.subject_record_id
-      WHERE f.org_id = ${orgId} AND f.fact_key IN ${sql.in(facts)}
-        AND f.cleared_at IS NULL AND r.register_id = 'work'
-      ORDER BY r.key`;
-    const visible = [];
-    for (const row of rows) {
-      if (
-        yield* canHearRecord(orgId, personId, row.recordId).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-        )
-      )
-        visible.push(row.key);
-    }
-    return visible;
-  });
-
   /**
-   * What Avalon's own notice `messageId` is about for `personId`, from the names in it they may open.
-   * None for anyone else's line, or when it can't be read: the push opens the chat at the message.
+   * What Avalon's own notice `messageId` opens: its card. Any other line opens the chat at itself,
+   * where each record it names is a tap away.
    */
   const subjectFor = Effect.fn("AvalonPushSender.subjectFor")(
-    function* (orgId: AvalonOrgId, messageId: AvalonMessageId, personId: AvalonPersonId) {
+    function* (orgId: AvalonOrgId, messageId: AvalonMessageId) {
       const message = yield* chats.getMessage({ orgId, messageId });
-      if (Option.isNone(message)) return undefined;
-      const reader = { _tag: "person", personId } as const;
-      const fallback = { chatId: message.value.chatId, messageId };
-      const notice = { _tag: "notice", ...fallback } as const;
-      const moves =
-        message.value.author._tag === "system"
-          ? yield* taskMoveNews(orgId, personId, messageId).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-            )
-          : [];
-      const [move] = moves;
-      if (message.value.author._tag === "system") {
-        const deviceId = avalonDeviceNoticeSession(messageId, message.value.chatId);
-        if (deviceId !== undefined && (yield* linkedDevicePerson(orgId, deviceId)) === personId)
-          return { subject: undefined, landing: { _tag: "device", personId, deviceId } as const };
-        if (moves.length === 1 && move?.kind === "taken")
-          return { subject: undefined, landing: notice };
-      }
-      // Avalon's notice of someone's late or due work names only their tasks: it opens them.
-      if (
-        message.value.author._tag === "system" &&
-        (yield* isHolderNotice(orgId, messageId).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-        ))
-      ) {
-        const [listed] = yield* withLinks(orgId, reader, [{ ...message.value, kind: "text" }]).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-        );
-        const listedKeys = (listed?.links ?? []).flatMap(({ to }) =>
-          to._tag === "record" && to.kind === "task" ? [to.key] : [],
-        );
-        const factKeys = yield* holderTaskKeys(orgId, messageId, personId);
-        const keys = [...new Set([...listedKeys, ...factKeys])];
-        return {
-          subject: avalonTasksSubject(listedKeys),
-          landing: setLanding(
-            keys.map((key) => ({ recordKind: "task", key })),
-            "Your tasks",
-          ),
-        };
-      }
-      // A person's or agent's line may want an answer, so it opens at itself, never at a record
-      // it names (an invoice would open Money). Only Avalon's notice of work opens that work.
-      if (message.value.author._tag !== "system") return undefined;
-      const [linked] = yield* withLinks(orgId, reader, [message.value]).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-      );
-      const subject =
-        linked === undefined ? undefined : (avalonMessageSubject(linked) ?? undefined);
-      if (subject?._tag !== "record") return { subject, landing: undefined };
-      if (subject.kind !== "task" && subject.kind !== "project") return undefined;
-      return {
-        subject,
-        landing: { _tag: "record", recordKind: subject.kind, key: subject.key, fallback } as const,
-      };
+      if (Option.isNone(message) || message.value.author._tag !== "system") return undefined;
+      return message.value.widgetId === null
+        ? undefined
+        : { subject: { _tag: "message", messageId } as const };
     },
     Effect.catch((error) =>
       Effect.logWarning("Avalon push couldn't read its subject.", { error: error._tag }).pipe(
@@ -720,11 +641,8 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  /**
-   * Avalon's own notice about the reader's work ("work": given to them, due, late) or a default it
-   * took for them ("decided"), posted now or after a hold (`deliverHeld`); else undefined.
-   */
-  const ownNotice = Effect.fn("AvalonPushSender.ownNotice")(function* (
+  /** Whether `messageId` says what Avalon took as a default for them, posted now or after a hold. */
+  const decidedNotice = Effect.fn("AvalonPushSender.decidedNotice")(function* (
     orgId: AvalonOrgId,
     messageId: AvalonMessageId,
   ) {
@@ -732,14 +650,19 @@ const make = Effect.gen(function* () {
       ? yield* sql<{ kind: string }>`SELECT kind FROM avalon_held_posts
           WHERE org_id = ${orgId} AND hold_id = ${messageId.slice(HELD_ID.length)}`
       : [];
-    const kind = held?.kind ?? messageId;
-    if (kind.startsWith(TAKEN_ID)) return "decided" as const;
-    return kind.startsWith(HOLDER_ID) || kind.startsWith(ASSIGN_ID) ? ("work" as const) : undefined;
+    return (held?.kind ?? messageId).startsWith(TAKEN_ID);
   });
 
-  /** The Chats list's unread total, from the same read, so the icon and the list agree. */
-  const badgeFor = (orgId: AvalonOrgId, personId: AvalonPersonId) =>
-    chats.unreadTotal({ orgId, personId });
+  /** Unread in the Chats list, from the same read, and in the bell above it. */
+  const badgeFor = Effect.fn("AvalonPushSender.badgeFor")(function* (
+    orgId: AvalonOrgId,
+    personId: AvalonPersonId,
+  ) {
+    const bell = yield* unreadBell(orgId, personId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
+    return (yield* chats.unreadTotal({ orgId, personId })) + bell.length;
+  });
 
   // Run the final check inside the permit on every attempt, not during the backoff.
   const guardedSlot = <E>(
@@ -868,10 +791,9 @@ const make = Effect.gen(function* () {
             : avalonPlainBody(avalonNoticeWords(messageId, row.body)),
       { quotedSpans: row.author_kind === "system" },
     );
-    const own =
-      row.client_message_id?.startsWith(TAKEN_CARD) === true
-        ? ("decided" as const)
-        : yield* ownNotice(orgId, messageId);
+    const decided =
+      row.client_message_id?.startsWith(TAKEN_CARD) === true ||
+      (yield* decidedNotice(orgId, messageId));
     const ownerTimed = row.timed !== null;
     const turnCards = yield* decodeTurnCards(row.turn_cards);
     if (row.is_card === 1 && body === "") return undefined;
@@ -925,17 +847,15 @@ const make = Effect.gen(function* () {
         ? undefined
         : greeting !== undefined
           ? avalonBriefKind(row.check_in, greeting)
-          : own === "decided"
+          : decided
             ? "Decided for you"
-            : own === "work"
-              ? "Your tasks"
-              : row.timed === "reminder" || row.card_type === "reminder"
-                ? "Reminder"
-                : row.timed === "scheduled_task" || row.card_type === "scheduled_task"
-                  ? "Scheduled task"
-                  : answers
-                    ? "Reply"
-                    : "Update";
+            : row.timed === "reminder" || row.card_type === "reminder"
+              ? "Reminder"
+              : row.timed === "scheduled_task" || row.card_type === "scheduled_task"
+                ? "Scheduled task"
+                : answers
+                  ? "Reply"
+                  : "Update";
     const [trouble] =
       row.author_kind === "system"
         ? yield* sql<{ cause: string }>`SELECT cause FROM avalon_troubles
@@ -1007,8 +927,8 @@ const make = Effect.gen(function* () {
       const card = turnCards.find((one) => one.awaiting.includes(recipient.personId));
       const target:
         | {
-            readonly subject?: AvalonPushSubject | undefined;
-            readonly landing?: AvalonPushLanding | undefined;
+            readonly subject?: Extract<AvalonPushSubject, { _tag: "message" }>;
+            readonly landing?: AvalonPushLanding;
           }
         | undefined = chat.taskChat
         ? undefined
@@ -1016,19 +936,17 @@ const make = Effect.gen(function* () {
           ? { subject: { _tag: "message", messageId } as const }
           : card !== undefined
             ? { subject: { _tag: "message", messageId: card.messageId } as const }
-            : yield* subjectFor(orgId, messageId, recipient.personId);
+            : yield* subjectFor(orgId, messageId);
       const told = {
         personId: recipient.personId,
         ...(target?.subject === undefined ? {} : { subject: target.subject }),
         landing:
           target?.landing ??
-          (target?.subject?._tag === "record" || target?.subject?._tag === "tasks"
-            ? undefined
-            : {
-                _tag: "chat" as const,
-                chatId: row.chat_id,
-                messageId: target?.subject?.messageId ?? messageId,
-              }),
+          ({
+            _tag: "chat",
+            chatId: row.chat_id,
+            messageId: target?.subject?.messageId ?? messageId,
+          } as const),
       };
       recipients.push(
         recipient.muted
@@ -1044,27 +962,22 @@ const make = Effect.gen(function* () {
                 },
       );
     }
-    const told = recipients.find((recipient) => recipient.subject !== undefined)?.subject;
-    const topic =
-      trouble !== undefined
-        ? troubleTopic(trouble.cause)
-        : own === "work" && told?._tag === "record"
-          ? taskTopic(told.key)
-          : own === "work" && told?._tag === "tasks"
-            ? noticeTopic(messageId)
-            : chatTopic(row.chat_id);
+    const topic = trouble !== undefined ? troubleTopic(trouble.cause) : chatTopic(row.chat_id);
     const push: Push = {
       category: "kin.message",
       channel: brief ? "kin.briefs" : "kin.messages",
-      title: avalonBannerTitle(chat, author, kind(answersAnyone)),
+      ...titled(chat, (name) => ({
+        title: avalonBannerTitle({ ...chat, name }, author, kind(answersAnyone)),
+        ...(topic === chatTopic(row.chat_id)
+          ? { countTitle: chat.direct ? (author ?? name) : name }
+          : {}),
+      })),
       body: avalonBodyAfterKind(chat, body, kind(answersAnyone)) || "New message",
       chatId: row.chat_id,
       source: messageId,
       collapseId: avalonPushCollapseId(orgId, row.chat_id, messageId),
       topic,
-      ...(topic === chatTopic(row.chat_id)
-        ? { countTitle: chat.direct ? (author ?? chat.name) : chat.name, seq: row.seq }
-        : {}),
+      ...(topic === chatTopic(row.chat_id) ? { seq: row.seq } : {}),
       data: {
         kin: 1,
         orgId,
@@ -1250,7 +1163,9 @@ const make = Effect.gen(function* () {
     return {
       ...kind,
       channel: greeting !== undefined ? "kin.briefs" : avalonCardChannel(cardKind),
-      title: avalonBannerTitle(chat, row.author_name, cardKind),
+      ...titled(chat, (name) => ({
+        title: avalonBannerTitle({ ...chat, name }, row.author_name, cardKind),
+      })),
       body: avalonBodyAfterKind(chat, kind.body, cardKind),
       chatId: row.chat_id,
       source: row.message_id,
@@ -1355,6 +1270,8 @@ const make = Effect.gen(function* () {
       readonly delivery: AvalonPushDelivery;
       readonly quietReCheck: boolean | undefined;
       readonly reason: AvalonWhyCode | undefined;
+      readonly title: string;
+      readonly countTitle?: string | undefined;
       readonly badge: number;
       readonly subject: AvalonPushSubject | undefined;
       readonly landing: AvalonPushLanding | undefined;
@@ -1440,13 +1357,10 @@ const make = Effect.gen(function* () {
       topical &&
       recipient.unread > 1 &&
       recipient.firstUnread !== undefined &&
-      push.countTitle !== undefined &&
-      push.chatId !== undefined &&
-      ownLanding?._tag !== "device" &&
-      ownLanding?._tag !== "notice" &&
-      ownLanding?._tag !== "set"
+      recipient.countTitle !== undefined &&
+      push.chatId !== undefined
         ? {
-            title: `${push.countTitle} · ${recipient.unread} new`,
+            title: `${recipient.countTitle} · ${recipient.unread} new`,
             landing: {
               _tag: "chat" as const,
               chatId: push.chatId,
@@ -1461,17 +1375,10 @@ const make = Effect.gen(function* () {
       ...(topical ? { topic: push.topic } : {}),
       ...(version === undefined ? {} : { version }),
     };
-    const overflowNotice =
-      landing?._tag === "set"
-        ? push.setOverflowNotice
-        : landing?._tag === "record" && landing.fallback !== undefined
-          ? { _tag: "notice" as const, ...landing.fallback }
-          : undefined;
-    const overflowData = overflowNotice === undefined ? data : { ...data, landing: overflowNotice };
     const collapseId = topical
       ? avalonTopicCollapseId(environmentId, orgId, push.topic)
       : push.collapseId;
-    const title = recap?.title ?? push.title;
+    const title = recap?.title ?? recipient.title;
     for (let pass = 0; pass < 2; pass += 1) {
       quietNow = false;
       if (device.platform === "android") {
@@ -1502,7 +1409,7 @@ const make = Effect.gen(function* () {
           landing !== undefined &&
           dataBytes(message("")) > AVALON_FCM_DATA_MAX - PUSH_ELLIPSIS_BYTES
         )
-          encoded = yield* encodeJson(overflowData);
+          encoded = yield* encodeJson(data);
         const result = yield* fcm.send(
           {
             token: device.token,
@@ -1546,7 +1453,7 @@ const make = Effect.gen(function* () {
         landing !== undefined &&
         jsonBytes(payload("")) > AVALON_APNS_PAYLOAD_MAX - PUSH_ELLIPSIS_BYTES
       )
-        apnsData = overflowData;
+        apnsData = data;
       const result = yield* apns.send(
         {
           token: device.token,
@@ -1662,6 +1569,8 @@ const make = Effect.gen(function* () {
         delivery: AvalonPushDelivery;
         quietReCheck: boolean | undefined;
         reason: AvalonWhyCode | undefined;
+        title: string;
+        countTitle?: string | undefined;
         badge: number;
         subject: AvalonPushSubject | undefined;
         landing: AvalonPushLanding | undefined;
@@ -1684,6 +1593,7 @@ const make = Effect.gen(function* () {
         delivery: recipient.delivery,
         quietReCheck: recipient.quietReCheck,
         reason: recipient.reason,
+        ...(yield* titlesFor(orgId, recipient.personId, push)),
         badge: yield* badgeFor(orgId, recipient.personId),
         subject: recipient.subject,
         landing: recipient.landing,
@@ -1704,7 +1614,6 @@ const make = Effect.gen(function* () {
                   chatId: push.chatId,
                   messageId: push.source,
                   seq: push.seq,
-                  about: push.about,
                 })
                 .pipe(
                   Effect.tap(() => Effect.sync(() => reserved.add(recipient.personId))),
@@ -1719,11 +1628,11 @@ const make = Effect.gen(function* () {
     }
     if (push.desktop !== false && (yield* desktop.listeningIn(orgId))) {
       const notices = [];
-      for (const [personId, { delivery, subject, landing }] of recipients) {
+      for (const [personId, { delivery, title, subject, landing }] of recipients) {
         if (delivery === "badge" || !(yield* desktop.listening(orgId, personId))) continue;
         // Check the source again before sending, just as sendTo does for phones.
         if (!(yield* sql.withTransaction(sourceCurrent(orgId, personId, push, true)))) continue;
-        notices.push({ personId, delivery, subject, landing });
+        notices.push({ personId, delivery, title, subject, landing });
       }
       yield* desktop.offer(orgId, push, notices);
     }
@@ -1780,7 +1689,7 @@ const make = Effect.gen(function* () {
   ): AvalonPushData => ({
     kin: 1,
     orgId,
-    deepLink: `/kin/${host}/${segment(orgId)}/work`,
+    deepLink: `/kin/${host}/${segment(orgId)}/waiting`,
     ...(withdraw.length === 0 ? {} : { withdraw }),
   });
 
@@ -2067,85 +1976,6 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * What someone did to the recipient's tasks on their own screen, as Avalon's own words: in no chat,
-   * so it leaves the badge as it is. Their mute of the chat it once came in leaves only the badge, and
-   * like any unprompted post it rings once per half hour.
-   */
-  const tasksPush = Effect.fn("AvalonPushSender.tasksPush")(function* (
-    orgId: AvalonOrgId,
-    holdIds: ReadonlyArray<string>,
-  ) {
-    const news = yield* taskNewsBanner(orgId, holdIds).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
-    );
-    if (news === undefined) return undefined;
-    const muted =
-      news.chatId !== undefined &&
-      (yield* chatPeople(orgId, news.chatId)).some(
-        (person) => person.personId === news.personId && person.muted,
-      );
-    const subject: AvalonPushSubject =
-      news.opens === undefined
-        ? { _tag: "tasks" }
-        : { _tag: "record", key: news.opens.key, kind: news.opens.project ? "project" : "task" };
-    const base = `/kin/${host}/${segment(orgId)}`;
-    const fallback =
-      news.notice !== undefined &&
-      (yield* sql.withTransaction(
-        topics.sourceVisible(
-          orgId,
-          news.personId,
-          news.notice.chatId,
-          news.notice.messageId,
-          false,
-        ),
-      ))
-        ? news.notice
-        : undefined;
-    const only = news.count === 1 && !news.taken ? news.records[0] : undefined;
-    const landing: AvalonPushLanding | undefined =
-      only !== undefined
-        ? { _tag: "record", ...only, ...(fallback === undefined ? {} : { fallback }) }
-        : ((news.records.length === news.count ? setLanding(news.records, news.body) : undefined) ??
-          (fallback === undefined ? undefined : { _tag: "notice", ...fallback }));
-    return {
-      category: "kin.message",
-      channel: "kin.messages",
-      title: "Tasks",
-      body: news.body,
-      chatId: undefined,
-      source: undefined,
-      // Several tasks: tracked by which, so it goes once the last no longer stands for them.
-      topic: news.opens === undefined ? bundleTopic(holdIds) : taskTopic(news.opens.key),
-      ...(news.opens === undefined ? { about: news.tasks.map((key) => `task:${key}`) } : {}),
-      ...(landing?._tag === "set" && fallback !== undefined
-        ? { setOverflowNotice: { _tag: "notice", ...fallback } }
-        : {}),
-      data: {
-        kin: 1,
-        orgId,
-        ...(landing === undefined ? {} : { landing }),
-        deepLink:
-          news.opens === undefined
-            ? `${base}/work`
-            : `${base}/${news.opens.project ? "projects" : "work"}/${segment(news.opens.key)}`,
-      },
-      recipients: [
-        {
-          personId: news.personId,
-          // Task news is an agent's unprompted line: quiet in quiet hours, off hours and away.
-          delivery: muted
-            ? "badge"
-            : (yield* holdNow(orgId, news.personId)) !== undefined
-              ? "quiet"
-              : "ring",
-          subject,
-        },
-      ],
-    } satisfies Push;
-  });
-
-  /**
    * A teammate's direct messages that landed in the reader's quiet hours (`later`), as one banner
    * when those end: the one message, or how many, of those still unread.
    */
@@ -2224,20 +2054,12 @@ const make = Effect.gen(function* () {
       FROM avalon_held_posts h
       JOIN avalon_messages m ON m.org_id = h.org_id AND m.chat_id = h.chat_id
         AND m.message_id = CASE WHEN json_valid(h.body)
-          THEN COALESCE(json_extract(h.body, '$.messageId'), json_extract(h.body, '$')) END
+          THEN json_extract(h.body, '$') END
         AND m.status = 'posted'
       JOIN avalon_chat_members member ON member.org_id = m.org_id AND member.chat_id = m.chat_id
         AND member.person_id = h.person_id AND member.left_at IS NULL
       LEFT JOIN avalon_widgets w ON w.org_id = m.org_id AND w.message_id = m.message_id
       WHERE h.org_id = ${orgId} AND h.hold_id IN ${sql.in(holdIds)}
-        AND CASE json_type(CASE WHEN json_valid(h.body) THEN h.body END, '$.assignmentIds')
-          WHEN 'array'
-          THEN EXISTS (
-            SELECT 1 FROM json_each(h.body, '$.assignmentIds') assignment
-            JOIN avalon_records r ON r.org_id = h.org_id AND r.record_id = assignment.value
-            WHERE r.owner_kind = 'person' AND r.owner_id = h.person_id
-              AND r.state NOT IN ('done', 'dropped')
-          ) ELSE 1 END
         AND m.seq > COALESCE((SELECT last_read_seq FROM avalon_read_state
           WHERE org_id = m.org_id AND chat_id = m.chat_id AND member_id = member.member_id), 0)
       ORDER BY h.held_at, h.rowid`;
@@ -2262,30 +2084,40 @@ const make = Effect.gen(function* () {
     return total;
   });
 
-  const devicePush = Effect.fn("AvalonPushSender.devicePush")(function* (
+  const bellPush = Effect.fn("AvalonPushSender.bellPush")(function* (
     orgId: AvalonOrgId,
-    sessionId: string,
+    personId: AvalonPersonId,
+    ring: number,
   ) {
-    // Told only while it is still signed in: a device removed meanwhile has nothing to warn of.
-    const personId = yield* linkedDevicePerson(orgId, sessionId);
-    if (personId === undefined) return undefined;
+    const news = yield* unreadBell(orgId, personId, ring).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
+    const [first] = news;
+    if (first === undefined) return undefined;
+    const one = news.length === 1 ? first : undefined;
+    const more = news.length - BELL_LINES;
+    const device = one?.to?._tag === "device" ? one.to : undefined;
     const push: Push = {
       category: "kin.message",
-      channel: "kin.account",
-      title: "New device linked",
-      body: AVALON_DEVICE_LINKED_NOTICE,
+      channel: device === undefined ? "kin.messages" : "kin.account",
+      title: one === undefined ? `${news.length} notifications` : one.title,
+      body:
+        one?.line ??
+        [
+          ...news.slice(0, BELL_LINES).map(({ title, line }) => `${title} · ${line}`),
+          ...(more > 0 ? [`${more} more`] : []),
+        ].join("\n"),
       chatId: undefined,
       source: undefined,
-      topic: uniqueTopic(`device-${avalonPushDeviceId(sessionId)}`),
+      topic: bellTopic(ring),
       data: {
         kin: 1,
         orgId,
-        landing: { _tag: "device", personId, deviceId: AuthSessionId.make(sessionId) },
-        deepLink: `/kin/${host}/${segment(orgId)}/people/${segment(personId)}/devices`,
+        landing: { _tag: "bell", ...(one?.to === undefined ? {} : { to: one.to }) },
+        deepLink: `/kin/${host}/${segment(orgId)}/bell`,
       },
-      // Someone else signing in as them rings through quiet hours.
-      recipients: [{ personId, delivery: "ring", quietReCheck: false }],
-      exceptSession: sessionId,
+      recipients: [{ personId, delivery: "ring", quietReCheck: !news.some((some) => some.urgent) }],
+      ...(device === undefined ? {} : { exceptSession: device.deviceId }),
     };
     return push;
   });
@@ -2356,17 +2188,15 @@ const make = Effect.gen(function* () {
       if (notification._tag === "dm")
         return yield* releasedPosts(notification.orgId, notification.holdIds);
       const push =
-        notification._tag === "device"
-          ? yield* devicePush(notification.orgId, notification.sessionId)
-          : notification._tag === "tasks"
-            ? yield* tasksPush(notification.orgId, notification.holdIds)
-            : notification._tag === "message"
-              ? yield* messagePush(notification.orgId, notification.messageId)
-              : yield* widgetPush(
-                  notification.orgId,
-                  notification.widgetId,
-                  notification.covered ?? [],
-                );
+        notification._tag === "bell"
+          ? yield* bellPush(notification.orgId, notification.personId, notification.ring)
+          : notification._tag === "message"
+            ? yield* messagePush(notification.orgId, notification.messageId)
+            : yield* widgetPush(
+                notification.orgId,
+                notification.widgetId,
+                notification.covered ?? [],
+              );
       if (push === undefined || push.recipients.length === 0) return nothing;
       const outcome: AvalonPushOutcome = {
         status,

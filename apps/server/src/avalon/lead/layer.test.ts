@@ -26,13 +26,12 @@ import { ProcessRunner } from "../../processRunner.ts";
 import { AvalonAsks } from "../questions/AvalonAsks.ts";
 import { AvalonServer } from "../AvalonServer.ts";
 import * as PreviewBrowser from "../../preview/PreviewBrowser.ts";
-import { AvalonSalesToolkit } from "../sales/mcp.ts";
+import { AvalonWebPageToolkit } from "./mcp/webPageTool.ts";
 import { AvalonPulseToolkit } from "../pulse/mcp.ts";
 import { AvalonDocumentToolkit } from "../gendocs/mcp.ts";
 import { AvalonToolchain } from "../gendocs/toolchain.ts";
-import { AvalonWorkToolkit } from "../work/mcp/tools.ts";
-import { AvalonDocsToolkit } from "../work/mcp/docTools.ts";
-import { AvalonStatementToolkit } from "../work/mcp/statementTools.ts";
+import { AvalonCompanyToolkit } from "../lead/mcp/companyTools.ts";
+import { AvalonDocsToolkit } from "../docs/mcp/docTools.ts";
 import { AvalonLeadToolkit } from "./mcp/tools.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as ServerConfig from "../../config.ts";
@@ -48,7 +47,6 @@ import * as Presence from "../reply/AvalonPresence.ts";
 import * as LevelGate from "./LevelGate.ts";
 import * as AvalonEventQueue from "./AvalonEventQueue.ts";
 import * as Writer from "../memory/MemoryWriter.ts";
-import * as AvalonRecords from "../work/AvalonRecords.ts";
 import * as AvalonLead from "./layer.ts";
 import { avalonInstructions } from "./turn/session.ts";
 import { event, harness, seed, orgId } from "./WakeupRunner.testkit.ts";
@@ -60,7 +58,6 @@ const external = Layer.mergeAll(
   Layer.mock(ChatService.AvalonChatService)({ attachDeferralItems: () => Effect.void }),
   Layer.mock(AvalonAsks)({}),
   Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
-  Layer.mock(AvalonRecords.AvalonRecords)({}),
   Layer.mock(ChatHub.AvalonChatHub)({ subscribeAll: Effect.succeed(Stream.never) }),
   Layer.mock(LevelGate.AvalonLevelGate)({}),
   Layer.mock(Presence.AvalonPresence)({
@@ -190,12 +187,11 @@ it.effect("starts configured Avalon with the real prompt and the runner's pinned
       );
       for (const toolkit of [
         AvalonLeadToolkit,
-        AvalonWorkToolkit,
+        AvalonCompanyToolkit,
         AvalonDocsToolkit,
-        AvalonStatementToolkit,
         AvalonDocumentToolkit,
         AvalonPulseToolkit,
-        AvalonSalesToolkit,
+        AvalonWebPageToolkit,
       ])
         for (const name of Object.keys(toolkit.tools)) assert.isTrue(registered.has(name), name);
       yield* TestClock.adjust("20 seconds");

@@ -14,12 +14,16 @@ import {
 } from "./avalonChat.ts";
 import { AVALON_BILL_SENDER_RPC_SCOPES } from "./avalonBillSenders.ts";
 import { AvalonCurrency, AvalonDay, AvalonFileRef, AvalonSignedMoney } from "./avalonMoney.ts";
-import { AvalonRecordKey, AvalonRecordState } from "./avalonWork.ts";
+import { AvalonRecordState } from "./avalonWork.ts";
+
+/** Any Space record id (e.g. `expenses:1`) or bill ref returned by bill endpoints. */
+export const AvalonBillRecordId = TrimmedNonEmptyString.check(Schema.isMaxLength(120));
+export type AvalonBillRecordId = typeof AvalonBillRecordId.Type;
 
 /**
  * Bills in bulk: an owner-level person's bill photos and PDFs, each read once in a quiet turn and
  * made one suggested expense with its file. Nothing counts in Money until kept; keeping, editing
- * and dropping one is `avalon.work.confirm`, `update` and `decline` on its expense.
+ * and dropping one happen on its record in the Space it is filed in.
  */
 
 export const AVALON_BILL_BATCH_CARD = "bill_batch";
@@ -189,7 +193,7 @@ export const AvalonBillsAddResult = Schema.Struct({
     Schema.Struct({
       name: Label,
       sha256: AvalonBillSha256,
-      expense: Schema.optional(AvalonRecordKey),
+      expense: Schema.optional(AvalonBillRecordId),
       /** That expense was dropped: restoring it brings it back; this file makes no other. */
       dropped: Schema.optional(Schema.Boolean),
       /** The id this add sent the file under, so a client can tell which chosen file it is. */
@@ -276,7 +280,7 @@ export const AvalonBillRow = Schema.Struct({
   /** The suggested expense made for it, as it stands now. */
   expense: Schema.optional(
     Schema.Struct({
-      key: AvalonRecordKey,
+      key: AvalonBillRecordId,
       rev: NonNegativeInt,
       title: Schema.String,
       state: Schema.optional(AvalonRecordState),
@@ -289,7 +293,7 @@ export const AvalonBillRow = Schema.Struct({
     }),
   ),
   /** The expense it looks like, for a duplicate. */
-  duplicateOf: Schema.optional(Schema.Struct({ key: AvalonRecordKey, title: Schema.String })),
+  duplicateOf: Schema.optional(Schema.Struct({ key: AvalonBillRecordId, title: Schema.String })),
   addedAt: IsoDateTime,
 });
 export type AvalonBillRow = typeof AvalonBillRow.Type;
@@ -310,11 +314,11 @@ export const AvalonBillsKeepReadInput = Schema.Struct({
 });
 export type AvalonBillsKeepReadInput = typeof AvalonBillsKeepReadInput.Type;
 export const AvalonBillsKeepReadResult = Schema.Struct({
-  kept: Schema.Array(AvalonRecordKey),
+  kept: Schema.Array(AvalonBillRecordId),
   skipped: Schema.Array(
     Schema.Struct({
       sha256: AvalonBillSha256,
-      key: Schema.optional(AvalonRecordKey),
+      key: Schema.optional(AvalonBillRecordId),
       why: Text,
       /** Read cleanly, left for the owner to check its amount or date. */
       check: Schema.optional(Schema.Boolean),
@@ -333,7 +337,7 @@ export const AvalonBillsAddAnywayInput = Schema.Struct({
   clientRequestId: AvalonRequestId,
 });
 export type AvalonBillsAddAnywayInput = typeof AvalonBillsAddAnywayInput.Type;
-export const AvalonBillsAddAnywayResult = Schema.Struct({ expense: AvalonRecordKey });
+export const AvalonBillsAddAnywayResult = Schema.Struct({ expense: AvalonBillRecordId });
 export type AvalonBillsAddAnywayResult = typeof AvalonBillsAddAnywayResult.Type;
 
 export const AvalonBillsKeepEnteredInput = Schema.Struct({
@@ -343,7 +347,7 @@ export const AvalonBillsKeepEnteredInput = Schema.Struct({
 export type AvalonBillsKeepEnteredInput = typeof AvalonBillsKeepEnteredInput.Type;
 export const AvalonBillsKeepEnteredResult = Schema.Union([
   AvalonBillsAddAnywayResult,
-  Schema.Struct({ duplicateOf: AvalonRecordKey }),
+  Schema.Struct({ duplicateOf: AvalonBillRecordId }),
 ]);
 export type AvalonBillsKeepEnteredResult = typeof AvalonBillsKeepEnteredResult.Type;
 

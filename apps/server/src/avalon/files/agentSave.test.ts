@@ -9,8 +9,9 @@ import * as Ref from "effect/Ref";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { AvalonAttachmentStore } from "../chat/AvalonAttachmentStore.ts";
+import { addRecord, keepRecord, openStudio } from "../access/studio.testkit.ts";
 import {
-  AuthSessionId,
   AVALON_CHOICE_CARD_ACTION,
   AvalonChatError,
   AvalonChatId,
@@ -24,7 +25,6 @@ import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { environment as chatEnvironment } from "../chat/TaskCard.testkit.ts";
 import { AvalonAsks } from "../questions/AvalonAsks.ts";
 import { runFilingChoice } from "../work/cardAnswers.ts";
-import { AvalonAttachmentStore } from "../chat/AvalonAttachmentStore.ts";
 import { chatPeople, refusedOverFiles, sendFiles } from "./chatFiles.ts";
 import { AvalonDocRenderer } from "../gendocs/render.ts";
 import {
@@ -32,21 +32,14 @@ import {
   markOutside,
   outsideToolAllowed,
   webAddressForFetch,
+  outsideStamp,
 } from "../lead/OutsideContent.ts";
 import { AvalonFiles } from "./AvalonFiles.ts";
+import { searchTool } from "../docs/leadDocs.ts";
 import { list, read } from "./agentReads.ts";
 import * as Organise from "./agentOrganise.ts";
 import { AvalonFilesSaveToolkit } from "./mcp/saveTool.ts";
 import { save, SaveInput, SaveResult } from "./agentSave.ts";
-import * as LeadWork from "../work/leadWork.ts";
-import { LISTS } from "../work/lists.ts";
-import { PRESET_IDS } from "../work/registers.ts";
-import { BUILT_IN_LISTS } from "../work/sensitiveReads.ts";
-import * as OwnerWork from "../work/ownerWork.ts";
-import { getMine } from "../tasksKey/tasks.ts";
-import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
-import { AvalonLevelGate } from "../lead/LevelGate.ts";
-import * as AvalonRecords from "../work/AvalonRecords.ts";
 import { seedFilesTurn } from "./agentTurn.testkit.ts";
 
 import {
@@ -74,23 +67,16 @@ const test = filesTest(freshFiles);
 const isAvalonChatError = Schema.is(AvalonChatError);
 const decodeSave = Schema.decodeUnknownSync(SaveResult);
 const encodeItem = Schema.encodeUnknownEffect(AvalonFileItem);
-const clientFolder = Effect.fn("test.clientFolder")(function* (
-  files: AvalonFiles["Service"],
-  sql: SqlClient.SqlClient,
-) {
-  yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, created_at)
-    VALUES (${orgId}, 'clients', 'Clients', 'C', 1)`;
-  yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
-    created_by_kind, origin_key, created_at, updated_at, state)
-    VALUES (${orgId}, 'c1', 'clients', 'C-1', 'Copper', 'person', ${rhea},
-      'person', 'seed:c1', 1, 1, 'open')`;
-  return yield* files.folderFor(orgId, "client:c1");
+const clientFolder = Effect.fn("test.clientFolder")(function* (files: AvalonFiles["Service"]) {
+  yield* openStudio(orgId, "team");
+  yield* addRecord(orgId, "clients", { name: "Copper" });
+  return yield* files.folderFor(orgId, "client:clients:1");
 });
 
 test("an agent files once for its requester and keeps the old copy when it saves a new version", () =>
   Effect.gen(function* () {
     const { files, sql } = yield* setup;
-    const parentId = yield* clientFolder(files, sql);
+    const parentId = yield* clientFolder(files);
     const actor = { ...agent, forPerson: rhea } as Extract<FilesActor, { _tag: "agent" }>;
     const as = Effect.succeed(actor);
     const text = (body: string) => () => Effect.succeed(new TextEncoder().encode(body));
@@ -111,7 +97,7 @@ test("an agent files once for its requester and keeps the old copy when it saves
     assert.deepStrictEqual(replay, created);
     const next = { id: created.id, revision: created.revision };
     // Her client labelled, Meera opens nothing under it: her agent saves nothing there either.
-    yield* sql`UPDATE avalon_records SET sensitive = 1 WHERE org_id = ${orgId} AND record_id = 'c1'`;
+    yield* keepRecord(orgId, "clients:1");
     const unauthorized = yield* Effect.flip(
       files.saveForAgent(
         orgId,
@@ -122,7 +108,7 @@ test("an agent files once for its requester and keeps the old copy when it saves
       ),
     );
     assert.strictEqual(unauthorized.reason, "not_found");
-    yield* sql`UPDATE avalon_records SET sensitive = 0 WHERE org_id = ${orgId} AND record_id = 'c1'`;
+    yield* keepRecord(orgId, "clients:1", false);
     const updated = yield* files.saveForAgent(orgId, as, next, "replace", text("Second"));
     assert.strictEqual(updated.id, created.id);
     assert.notStrictEqual(updated.revision, created.revision);
@@ -131,7 +117,7 @@ test("an agent files once for its requester and keeps the old copy when it saves
     );
     assert.strictEqual(stale.reason, "conflict");
     const checks = yield* Ref.make(0);
-    yield* sql`UPDATE avalon_records SET sensitive = 1 WHERE org_id = ${orgId} AND record_id = 'c1'`;
+    yield* keepRecord(orgId, "clients:1");
     const late = yield* Effect.flip(
       files.saveForAgent(
         orgId,
@@ -144,7 +130,7 @@ test("an agent files once for its requester and keeps the old copy when it saves
       ),
     );
     assert.strictEqual(late.reason, "not_found");
-    yield* sql`UPDATE avalon_records SET sensitive = 0 WHERE org_id = ${orgId} AND record_id = 'c1'`;
+    yield* keepRecord(orgId, "clients:1", false);
     const still = yield* files.get(orgId, owner, { id: updated.id });
     assert.strictEqual(still.item.bytes, new TextEncoder().encode("Second").length);
     const [history, copies] = yield* Effect.all([
@@ -194,7 +180,7 @@ test("saving refuses a wider destination, keeps a sensitive turn's file to the o
       ),
     );
     assert.strictEqual(result.reason, "not_allowed");
-    const parentId = yield* clientFolder(files, sql);
+    const parentId = yield* clientFolder(files);
     yield* sql`INSERT INTO avalon_wakeup_sensitive_reads (org_id, wakeup_id, read_at)
       VALUES (${orgId}, ${actor.wakeupId}, 1)`;
     const save = (render: Effect.Effect<Uint8Array>, key: string) =>
@@ -232,7 +218,7 @@ test("a turn that read anything kept to the owners saves a file kept to the owne
     yield* sql`UPDATE avalon_people SET sees_clients = 1, sees_money = 1
       WHERE org_id = ${orgId} AND person_id = ${meera}`;
     const actor = { ...agent, forPerson: rhea } as Extract<FilesActor, { _tag: "agent" }>;
-    const parentId = yield* clientFolder(files, sql);
+    const parentId = yield* clientFolder(files);
     yield* files.move(orgId, owner, [parentId], yield* roleOf("money"), "keepNarrow");
     // The turn read something kept to the owners that isn't money (a labelled client, say).
     yield* sql`INSERT INTO avalon_wakeup_sensitive_reads (org_id, wakeup_id, read_at)
@@ -269,8 +255,8 @@ test("a turn that read anything kept to the owners saves a file kept to the owne
 
 test("one real lead-tool turn reads and revises its client file, but cannot write team files after reading Money", () =>
   Effect.gen(function* () {
-    const { files, sql, upload, roleOf } = yield* setup;
-    const parentId = yield* clientFolder(files, sql);
+    const { files, upload, roleOf } = yield* setup;
+    const parentId = yield* clientFolder(files);
     const turn = yield* seedFilesTurn(false);
     const layer = Layer.mergeAll(
       turn.identity,
@@ -332,8 +318,8 @@ const words = (body: string) => () => Effect.succeed(new TextEncoder().encode(bo
 
 test("an agent saves over a person's upload as its next version, and the person's version comes back", () =>
   Effect.gen(function* () {
-    const { files, sql, upload } = yield* setup;
-    const parentId = yield* clientFolder(files, sql);
+    const { files, upload } = yield* setup;
+    const parentId = yield* clientFolder(files);
     const original = yield* upload(member, parentId, "Brief.txt", "Original upload");
     const before = yield* files.readForAgent(orgId, meeraAgent, { id: original.id }, 0);
     const byId = yield* files.saveForAgent(
@@ -381,7 +367,7 @@ test("an agent saves over a person's upload as its next version, and the person'
 test("techlead 2: after two agent saves over a person's upload, any earlier version still comes back", () =>
   Effect.gen(function* () {
     const { files, sql, upload } = yield* setup;
-    const parentId = yield* clientFolder(files, sql);
+    const parentId = yield* clientFolder(files);
     const original = yield* upload(member, parentId, "Brief.txt", "Original upload");
     for (const body of ["Agent's first", "Agent's second"]) {
       const now = yield* files.readForAgent(orgId, meeraAgent, { id: original.id }, 0);
@@ -439,7 +425,7 @@ test("techlead 2: after two agent saves over a person's upload, any earlier vers
 /** A client's folder, and what the round four tests read of its files. */
 const roundFour = Effect.fn("test.roundFour")(function* () {
   const { files, sql, upload, stateDir } = yield* setup;
-  const parentId = yield* clientFolder(files, sql);
+  const parentId = yield* clientFolder(files);
   const shaOf = (id: string) =>
     sql<{ sha: string }>`SELECT sha256 AS sha FROM avalon_files WHERE org_id = ${orgId}
       AND file_id = ${id}`.pipe(Effect.map(([row]) => row!.sha));
@@ -574,7 +560,7 @@ test("techlead round four: with a copy kept, an agent's save by name lands on th
 test("a save by id that lands beside a file Files keeps no copy of takes that file's own label, on every reader", () =>
   Effect.gen(function* () {
     const { files, sql, upload } = yield* setup;
-    const parentId = yield* clientFolder(files, sql);
+    const parentId = yield* clientFolder(files);
     // Kept to the owners by its own label, in a client's folder Meera sees; its copy is gone.
     const brief = yield* upload(owner, parentId, "Brief.txt", "The team's brief");
     const terms = yield* upload(owner, parentId, "Terms.txt", "Owner's terms");
@@ -648,8 +634,8 @@ const ownersAgent = { ...agent, forPerson: rhea } as Extract<FilesActor, { _tag:
 test("a save by name that lands beside a labelled file Files keeps no copy of takes its label, on every reader", () =>
   Effect.gen(function* () {
     const t = yield* setup;
-    const { files, sql, upload } = t;
-    const parentId = yield* clientFolder(files, sql);
+    const { files, upload } = t;
+    const parentId = yield* clientFolder(files);
     const brief = yield* upload(owner, parentId, "Brief.txt", "The team's brief");
     const terms = yield* uncopiedOf(t, parentId, "Terms.txt");
     itemOf(yield* files.label(orgId, owner, terms.id, "owners"));
@@ -672,7 +658,7 @@ test("a turn that read the owners' lands beside an untrusted file under Money, F
     // Meera has Clients and Money: she opens a client's folder filed under Money.
     yield* sql`UPDATE avalon_people SET sees_clients = 1, sees_money = 1
       WHERE org_id = ${orgId} AND person_id = ${meera}`;
-    const parentId = yield* clientFolder(files, sql);
+    const parentId = yield* clientFolder(files);
     yield* files.move(orgId, owner, [parentId], yield* roleOf("money"), "keepNarrow");
     const rates = yield* upload(owner, parentId, "Rates.txt", "Our rates");
     // What came from outside is no money's: the owners' alone, under Money too.
@@ -696,7 +682,7 @@ test("a save by name that lands beside a file whose sight changes before it is w
   Effect.gen(function* () {
     const t = yield* setup;
     const { files, sql } = t;
-    const parentId = yield* clientFolder(files, sql);
+    const parentId = yield* clientFolder(files);
     const plan = yield* uncopiedOf(t, parentId, "Plan.txt");
     // The third ask is the check just before the write: the owner labels the file then.
     let asked = 0;
@@ -725,8 +711,8 @@ test("a save by name that lands beside a file whose sight changes before it is w
 
 test("a teammate's agent can't save over a file the teammate can't open", () =>
   Effect.gen(function* () {
-    const { files, sql, upload } = yield* setup;
-    const parentId = yield* clientFolder(files, sql);
+    const { files, upload } = yield* setup;
+    const parentId = yield* clientFolder(files);
     const kept = yield* upload(owner, parentId, "Terms.txt", "Owner's terms");
     yield* files.label(orgId, owner, kept.id, "owners");
     const revision = (yield* files.own.chainOf(orgId, kept.id)).at(-1)!.sha256!;
@@ -755,15 +741,10 @@ test("a teammate's agent can't save over a file the teammate can't open", () =>
 
 test("an agent saves task output directly on the task, linked and visible to everyone who sees the task", () =>
   Effect.gen(function* () {
-    const { files, sql } = yield* setup;
-    yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, created_at)
-      VALUES (${orgId}, 'work', 'Work', 'W', 1)`;
-    yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
-        created_by_kind, origin_key, created_at, updated_at, state, sensitive) VALUES
-      (${orgId}, 'w1', 'work', 'W-1', 'Supplier research', 'person', ${meera},
-        'person', 'seed:w1', 1, 1, 'doing', 0),
-      (${orgId}, 'w2', 'work', 'W-2', 'Private board brief', 'person', ${rhea},
-        'person', 'seed:w2', 1, 1, 'doing', 1)`;
+    const { files } = yield* setup;
+    yield* openStudio(orgId, "team");
+    yield* addRecord(orgId, "tasks", { title: "Supplier research", holder: meera });
+    yield* addRecord(orgId, "tasks", { title: "Private board brief", kept: "yes" });
     const turn = yield* seedFilesTurn(true);
     const layer = Layer.mergeAll(
       turn.identity,
@@ -774,25 +755,13 @@ test("an agent saves task output directly on the task, linked and visible to eve
       save(turn.scope, { target, text }).pipe(Effect.provide(layer));
 
     const saved = yield* saveText(
-      { task: "W-1", name: "Research.md" },
+      { task: "tasks:1", name: "Research.md" },
       "Three suppliers quoted under budget.",
     );
     assert.strictEqual(saved.name, "Research.md");
-    assert.strictEqual(decodeSave(saved).task, "W-1");
+    assert.strictEqual(decodeSave(saved).task, "tasks:1");
 
-    const links = yield* sql<{ kind: string; target: string; relation: string; label: string }>`
-      SELECT kind, target, relation, label FROM avalon_record_links
-      WHERE org_id = ${orgId} AND record_id = 'w1'`;
-    assert.deepStrictEqual(links, [
-      {
-        kind: "url",
-        target: `${STORED_ID.fileLink}${saved.id}`,
-        relation: "evidence",
-        label: "Research.md",
-      },
-    ]);
-
-    // Everyone who can see W-1 (owner and teammate) can open the saved file.
+    // Everyone who can see the task (owner and teammate) can open the saved file.
     assert.strictEqual((yield* files.get(orgId, owner, { id: saved.id })).item.name, "Research.md");
     assert.strictEqual(
       (yield* files.get(orgId, member, { id: saved.id })).item.name,
@@ -801,25 +770,21 @@ test("an agent saves task output directly on the task, linked and visible to eve
 
     // A private task that a teammate in the turn cannot see cannot be targeted.
     const refused = yield* Effect.flip(
-      saveText({ task: "W-2", name: "Secret.md" }, "Private notes"),
+      saveText({ task: "tasks:2", name: "Secret.md" }, "Private notes"),
     );
     assert.strictEqual(isAvalonChatError(refused) && refused.reason, "not_found");
   }));
 
-test("a task's file saved after a private read is kept to the owners and leaves no name on the task", () =>
+test("a task's file saved after a private read is kept to the owners", () =>
   Effect.gen(function* () {
     const { files, sql } = yield* setup;
-    yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, created_at)
-      VALUES (${orgId}, 'work', 'Work', 'W', 1)`;
-    yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
-        created_by_kind, origin_key, created_at, updated_at, state, sensitive) VALUES
-      (${orgId}, 'w1', 'work', 'W-1', 'Supplier research', 'person', ${meera},
-        'person', 'seed:w1', 1, 1, 'doing', 0)`;
+    yield* openStudio(orgId, "team");
+    yield* addRecord(orgId, "tasks", { title: "Supplier research", holder: meera });
     const turn = yield* seedFilesTurn(false);
     yield* sql`INSERT INTO avalon_wakeup_sensitive_reads (org_id, wakeup_id, read_at)
       VALUES (${orgId}, 'files-test-wakeup', 1)`;
     const saved = yield* save(turn.scope, {
-      target: { task: "W-1", name: "Margins.md" },
+      target: { task: "tasks:1", name: "Margins.md" },
       text: "Our margin on each supplier.",
     }).pipe(
       Effect.provide(
@@ -831,12 +796,8 @@ test("a task's file saved after a private read is kept to the owners and leaves 
       ),
     );
     assert.deepStrictEqual(decodeSave(saved), saved);
-    assert.strictEqual(decodeSave(saved).task, "W-1");
+    assert.strictEqual(decodeSave(saved).task, "tasks:1");
     assert.include(saved.message, "kept to the owners");
-    assert.lengthOf(
-      yield* sql`SELECT 1 FROM avalon_record_links WHERE org_id = ${orgId} AND record_id = 'w1'`,
-      0,
-    );
     assert.strictEqual((yield* files.get(orgId, owner, { id: saved.id })).item.audience, "owners");
     assert.strictEqual(
       (yield* failure(files.get(orgId, member, { id: saved.id }))).reason,
@@ -844,17 +805,12 @@ test("a task's file saved after a private read is kept to the owners and leaves 
     );
   }));
 
-test("a task never names a file kept from its teammates: a second save, or a save into an owners-only task folder", () =>
+test("a task's file kept from its teammates stays so: a second save, or a save into an owners-only task folder", () =>
   Effect.gen(function* () {
     const { files, sql } = yield* setup;
-    yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, created_at)
-      VALUES (${orgId}, 'work', 'Work', 'W', 1)`;
-    yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
-        created_by_kind, origin_key, created_at, updated_at, state, sensitive) VALUES
-      (${orgId}, 'w1', 'work', 'W-1', 'Supplier research', 'person', ${meera},
-        'person', 'seed:w1', 1, 1, 'doing', 0),
-      (${orgId}, 'w3', 'work', 'W-3', 'Supplier visits', 'person', ${meera},
-        'person', 'seed:w3', 1, 1, 'doing', 0)`;
+    yield* openStudio(orgId, "team");
+    yield* addRecord(orgId, "tasks", { title: "Supplier research", holder: meera });
+    yield* addRecord(orgId, "tasks", { title: "Supplier visits", holder: meera });
     const turn = yield* seedFilesTurn(false);
     const layer = Layer.mergeAll(
       turn.identity,
@@ -865,59 +821,28 @@ test("a task never names a file kept from its teammates: a second save, or a sav
       save(turn.scope, { target, text }).pipe(Effect.provide(layer));
     yield* sql`INSERT INTO avalon_wakeup_sensitive_reads (org_id, wakeup_id, read_at)
       VALUES (${orgId}, 'files-test-wakeup', 1)`;
-    const first = yield* saveText({ task: "W-1", name: "Margins.md" }, "Our margins.");
-    const second = yield* saveText({ task: "W-1", name: "Margins.md" }, "Our margins, revised.");
+    const first = yield* saveText({ task: "tasks:1", name: "Margins.md" }, "Our margins.");
+    const second = yield* saveText(
+      { task: "tasks:1", name: "Margins.md" },
+      "Our margins, revised.",
+    );
     assert.strictEqual(second.id, first.id);
     assert.notProperty(second, "ownersReach");
     // A task folder the owner keeps to the owners, on a task teammates see; nothing private read.
     yield* sql`DELETE FROM avalon_wakeup_sensitive_reads WHERE org_id = ${orgId}`;
-    const folder = yield* files.folderFor(orgId, "task:w3");
+    const folder = yield* files.folderFor(orgId, "task:tasks:2");
     itemOf(yield* files.setAudience(orgId, owner, folder, "owners"));
-    const inside = yield* saveText({ task: "W-3", name: "Visits.md" }, "Who we visit.");
+    const inside = yield* saveText({ task: "tasks:2", name: "Visits.md" }, "Who we visit.");
 
-    assert.lengthOf(
-      yield* sql`SELECT 1 FROM avalon_record_links WHERE org_id = ${orgId}
-        AND record_id IN ('w1', 'w3')`,
-      0,
-    );
-    const leaks = (shown: unknown) => {
-      const text = JSON.stringify(shown);
-      return ["Margins", "Visits", first.id, inside.id].filter((one) => text.includes(one));
-    };
-    const meeraPeople = [{ _tag: "person" as const, orgId, personId: meera }];
-    const holder = { orgId, personId: meera, sessionId: AuthSessionId.make("meera-key") };
-    // Meera signed in, with a live coding agent key of her own.
-    yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at)
-      VALUES ('meera-app', 'meera', '[]', 'bearer-access-token', '2026-11-01T00:00:00.000Z',
-          '2099-01-01T00:00:00.000Z'),
-        ('meera-key', ${STORED_ID.codingAgent}, '[]', 'bearer-access-token', '2026-11-01T00:00:00.000Z',
-          '2099-01-01T00:00:00.000Z')`;
-    yield* sql`INSERT INTO avalon_session_bindings (session_id, org_id, person_id, bound_at)
-      VALUES ('meera-app', ${orgId}, ${meera}, 0)`;
-    yield* sql`INSERT INTO avalon_tasks_keys (session_id, org_id, person_id, label, created_at,
-        expires_at, made_by_session_id)
-      VALUES ('meera-key', ${orgId}, ${meera}, 'Invented terminal', 0, 4070908800000, 'meera-app')`;
-    const records = Layer.mergeAll(
-      AvalonRecords.layer,
-      Layer.mock(AvalonLevelGate)({}),
-      turn.identity,
-      Layer.succeed(AvalonFiles, files),
-      Layer.mock(AvalonDocRenderer)({}),
-    ).pipe(Layer.provideMerge(AvalonEventQueue.layer));
-    yield* Effect.gen(function* () {
-      for (const key of ["W-1", "W-3"]) {
-        assert.deepStrictEqual(leaks(yield* OwnerWork.get(meeraPeople, { orgId, key })), [], key);
-        assert.deepStrictEqual(leaks(yield* LeadWork.get(turn.scope, { key })), [], key);
-        assert.deepStrictEqual(leaks(yield* getMine(holder, key)), [], key);
-      }
-    }).pipe(Effect.provide(records));
+    for (const id of [first.id, inside.id])
+      assert.strictEqual((yield* failure(files.get(orgId, member, { id }))).reason, "not_found");
   }));
 
 test("saving a file after an outside read succeeds and carries the outside-read mark by reader and via renderLabelledForAgent", () =>
   Effect.gen(function* () {
     const { files, sql } = yield* setup;
     yield* sql`UPDATE avalon_people SET sees_clients = 1 WHERE org_id = ${orgId} AND person_id = ${meera}`;
-    const parentId = yield* clientFolder(files, sql);
+    const parentId = yield* clientFolder(files);
     const turn = yield* seedFilesTurn(false);
     const layer = Layer.mergeAll(
       turn.identity,
@@ -959,12 +884,26 @@ test("saving a file after an outside read succeeds and carries the outside-read 
     assert.isTrue(readBack.untrusted);
     assert.strictEqual(readBack.afterReading, expectedDetail);
     assert.isTrue(yield* labelledReadByAgent({ orgId, agentId: finance }, "file", saved.id));
+
+    // A search by its words says it too, and marks a turn that had read nothing from outside.
+    const found = searchTool(turn.scope, { text: "quoted lead time" }).pipe(Effect.provide(layer));
+    yield* sql`DELETE FROM avalon_wakeup_outside_reads WHERE org_id = ${orgId}`;
+    assert.deepStrictEqual((yield* found).files, [
+      { id: saved.id, name: "Vendor-summary.txt", afterReading: expectedDetail },
+    ]);
+    assert.isDefined(yield* outsideStamp({ orgId, wakeupId }));
+    // Words of a file one of them can't open find nothing.
+    const actor = { ...agent, people: [rhea, meera] } as Extract<FilesActor, { _tag: "agent" }>;
+    const words = ["brightwell", "quoted"];
+    assert.lengthOf(yield* files.searchText(orgId, actor, words, 5), 1);
+    itemOf(yield* files.setAudience(orgId, owner, parentId, "owners"));
+    assert.lengthOf(yield* files.searchText(orgId, actor, words, 5), 0);
   }));
 
 test("techlead round two: bring-back finds a version only by its own file, company, place and readers", () =>
   Effect.gen(function* () {
     const { files, sql, upload } = yield* setup;
-    const parentId = yield* clientFolder(files, sql);
+    const parentId = yield* clientFolder(files);
     const brief = yield* upload(member, parentId, "Brief.txt", "Maya's brief");
     const terms = yield* upload(member, parentId, "Terms.txt", "Maya's terms");
     for (const [id, body] of [
@@ -1026,7 +965,7 @@ test("techlead 2: bytes an outside turn wrote come back with its mark, the perso
   Effect.gen(function* () {
     const { files, sql, upload } = yield* setup;
     yield* sql`UPDATE avalon_people SET sees_clients = 1 WHERE org_id = ${orgId} AND person_id = ${meera}`;
-    const parentId = yield* clientFolder(files, sql);
+    const parentId = yield* clientFolder(files);
     const turn = yield* seedFilesTurn(false);
     const layer = Layer.mergeAll(
       turn.identity,
@@ -1071,7 +1010,7 @@ test("techlead 2: bytes an outside turn wrote come back with its mark, the perso
 test("findWebAddress authorizes only person uploads and clean agent saves, judged by who wrote the bytes (not who renamed them), excluding key/system/outside files", () =>
   Effect.gen(function* () {
     const { files, sql, upload } = yield* setup;
-    const parentId = yield* clientFolder(files, sql);
+    const parentId = yield* clientFolder(files);
     const actor = { ...agent, forPerson: rhea } as Extract<FilesActor, { _tag: "agent" }>;
     const auth = Effect.succeed(actor);
     const bytes = (body: string) => () => Effect.succeed(new TextEncoder().encode(body));
@@ -1200,7 +1139,7 @@ const seedFinanceTurns = Effect.fn("test.seedFinanceTurns")(function* (
 test("C: a marked turn replaces a clean file in place: the earlier version stays and opens again, the new one is marked, and its addresses don't count", () =>
   Effect.gen(function* () {
     const { files, sql } = yield* setup;
-    const parentId = yield* clientFolder(files, sql);
+    const parentId = yield* clientFolder(files);
     yield* seedFinanceTurns(sql, [
       ["clean-turn", "completed"],
       ["marked-turn", "running"],
@@ -1264,8 +1203,8 @@ test("C: a marked turn replaces a clean file in place: the earlier version stays
 
 test("B: a file's outside-read label lists every read whole and still goes over the wire", () =>
   Effect.gen(function* () {
-    const { files, sql } = yield* setup;
-    const parentId = yield* clientFolder(files, sql);
+    const { files } = yield* setup;
+    const parentId = yield* clientFolder(files);
     const actor = { ...agent, forPerson: rhea, wakeupId: "long-label-turn" } as Extract<
       FilesActor,
       { _tag: "agent" }
@@ -1311,7 +1250,7 @@ const text = (body: string) => () => Effect.succeed(new TextEncoder().encode(bod
 test("a marked turn's version brought back by Undo stays from outside, and its addresses stay that turn's", () =>
   Effect.gen(function* () {
     const { files, sql } = yield* setup;
-    const parentId = yield* clientFolder(files, sql);
+    const parentId = yield* clientFolder(files);
     yield* seedFinanceTurns(sql, [
       ["marked-turn", "running"],
       ["clean-turn", "completed"],
@@ -1359,7 +1298,7 @@ test("a marked turn's version brought back by Undo stays from outside, and its a
 test("a clean edit of marked bytes brought back by Undo stays from outside, and its outside address stays closed", () =>
   Effect.gen(function* () {
     const { files, sql } = yield* setup;
-    const parentId = yield* clientFolder(files, sql);
+    const parentId = yield* clientFolder(files);
     yield* seedFinanceTurns(sql, [
       ["marked-turn", "running"],
       ["clean-turn", "completed"],
@@ -1418,7 +1357,7 @@ test("a clean edit of marked bytes brought back by Undo stays from outside, and 
 test("an older version's addresses reach no turn that couldn't open the file when it was written", () =>
   Effect.gen(function* () {
     const { files, sql } = yield* setup;
-    const parentId = yield* clientFolder(files, sql);
+    const parentId = yield* clientFolder(files);
     yield* seedFinanceTurns(sql, [
       ["owner-turn", "completed"],
       ["meera-turn", "completed"],
@@ -1465,7 +1404,7 @@ test("an older version's addresses reach no turn that couldn't open the file whe
 test("P2-1: a person's copy or re-upload of a marked turn's file keeps who wrote the bytes: its addresses don't count and it shows the label", () =>
   Effect.gen(function* () {
     const { files, sql, upload } = yield* setup;
-    const parentId = yield* clientFolder(files, sql);
+    const parentId = yield* clientFolder(files);
     yield* seedFinanceTurns(sql, [["marked-turn", "running"]]);
     const marked = { ...agent, forPerson: rhea, wakeupId: "marked-turn" } as Extract<
       FilesActor,
@@ -1550,9 +1489,9 @@ test("an agent saves beside a file whose restore copy is damaged", () => damaged
 
 test("findWebAddress reads a stored text once for the hosts it names, then skips it for any other host", () =>
   Effect.gen(function* () {
-    const { files, sql, upload } = yield* setup;
+    const { files, upload } = yield* setup;
     const storedPath = storedPathIn(files);
-    const parentId = yield* clientFolder(files, sql);
+    const parentId = yield* clientFolder(files);
     const actor = { ...agent, forPerson: rhea } as Extract<FilesActor, { _tag: "agent" }>;
     const text = "Invented notes: https://aaaa-host.example/x";
     const notes = yield* upload(owner, parentId, "notes.txt", text);
@@ -1568,9 +1507,9 @@ test("findWebAddress reads a stored text once for the hosts it names, then skips
 
 test("findWebAddress never remembers a stored text it failed to read as naming no host", () =>
   Effect.gen(function* () {
-    const { files, sql, upload } = yield* setup;
+    const { files, upload } = yield* setup;
     const storedPath = storedPathIn(files);
-    const parentId = yield* clientFolder(files, sql);
+    const parentId = yield* clientFolder(files);
     const actor = { ...agent, forPerson: rhea } as Extract<FilesActor, { _tag: "agent" }>;
     const text = "Invented notes: https://aaaa-host.example/x";
     const notes = yield* upload(owner, parentId, "notes.txt", text);
@@ -1588,8 +1527,8 @@ test("findWebAddress never remembers a stored text it failed to read as naming n
 
 test("a person's hand edit of a marked file keeps its label while an address from it stays, and a read of it remembers none", () =>
   Effect.gen(function* () {
-    const { files, sql, stateDir } = yield* setup;
-    const parentId = yield* clientFolder(files, sql);
+    const { files, stateDir } = yield* setup;
+    const parentId = yield* clientFolder(files);
     const turn = yield* seedFilesTurn(false);
     const layer = Layer.mergeAll(
       turn.identity,
@@ -1659,7 +1598,7 @@ test("a person's hand edit of a marked file keeps its label while an address fro
 test("a person's Undo of a marked turn's write leaves no label on the bytes it brings back", () =>
   Effect.gen(function* () {
     const { files, sql } = yield* setup;
-    const parentId = yield* clientFolder(files, sql);
+    const parentId = yield* clientFolder(files);
     yield* seedFinanceTurns(sql, [["marked-turn", "running"]]);
     const clean = { ...agent, forPerson: rhea } as Extract<FilesActor, { _tag: "agent" }>;
     const marked = { ...clean, wakeupId: "marked-turn" } as typeof clean;
@@ -1700,7 +1639,7 @@ test("a person's Undo of a marked turn's write leaves no label on the bytes it b
 
 const markedFileHistory = Effect.fn("test.markedFileHistory")(function* () {
   const { files, sql, stateDir } = yield* setup;
-  const parentId = yield* clientFolder(files, sql);
+  const parentId = yield* clientFolder(files);
   yield* seedFinanceTurns(sql, [["marked-turn", "running"]]);
   const clean = { ...agent, forPerson: rhea } as Extract<FilesActor, { _tag: "agent" }>;
   const marked = { ...clean, wakeupId: "marked-turn" } as typeof clean;
@@ -1809,8 +1748,8 @@ test("with two outside writes, only bytes from before the first come back unmark
 
 test("findWebAddress reads a host however it is spelled before skipping a file it has read", () =>
   Effect.gen(function* () {
-    const { files, sql, upload } = yield* setup;
-    const parentId = yield* clientFolder(files, sql);
+    const { files, upload } = yield* setup;
+    const parentId = yield* clientFolder(files);
     const actor = { ...agent, forPerson: rhea } as Extract<FilesActor, { _tag: "agent" }>;
     yield* upload(owner, parentId, "notes.txt", "Invented notes: https://münchen.example/x");
     const find = (host: string) =>
@@ -1822,13 +1761,11 @@ test("findWebAddress reads a host however it is spelled before skipping a file i
     assert.strictEqual(yield* find("münchen.example"), "https://münchen.example/x");
   }));
 
-const recordsForFiles = AvalonRecords.layer.pipe(Layer.provide(AvalonEventQueue.layer));
-
 test("an outside read leaves filing to one owner tap and one undo batch", () =>
   Effect.gen(function* () {
-    const { files, sql, roleOf, upload } = yield* setup;
+    const { files, roleOf, upload } = yield* setup;
     const unfiled = yield* roleOf("unfiled");
-    const client = yield* clientFolder(files, sql);
+    const client = yield* clientFolder(files);
     const { scope, identity } = yield* seedFilesTurn(false);
     const { id } = yield* upload(
       owner,
@@ -1922,7 +1859,7 @@ test("after outside text, files_trash and files_restore join the Files Apply car
       VALUES (${orgId}, ${zoya}, 'files', ${rhea}, 1)`;
     yield* sql`UPDATE avalon_people SET sees_clients = 1
       WHERE org_id = ${orgId} AND person_id IN (${meera}, ${zoya})`;
-    const sharedFolder = yield* clientFolder(files, sql);
+    const sharedFolder = yield* clientFolder(files);
     const { id: trashLater } = yield* upload(owner, sharedFolder, "Archive.txt", "old");
     const { id: restoreLater } = yield* upload(owner, sharedFolder, "Recover.txt", "keep");
     yield* files.trash(orgId, owner, [restoreLater]);
@@ -2032,7 +1969,7 @@ test("an outside read allows a filing card from a tap, never from an automatic w
 test("a shared turn organises a file for its asker and brings it back with both versions", () =>
   Effect.gen(function* () {
     const { files, sql, roleOf, upload, textOf } = yield* setup;
-    const parentId = yield* clientFolder(files, sql);
+    const parentId = yield* clientFolder(files);
     yield* sql`UPDATE avalon_people SET sees_clients = 1 WHERE org_id = ${orgId} AND person_id = ${meera}`;
     const turn = yield* seedFilesTurn(true);
     const { scope } = turn;
@@ -2078,11 +2015,7 @@ test("a shared turn organises a file for its asker and brings it back with both 
       }
       yield* files.bringBack(orgId, member, id, changes.find((change) => change.op === "make")!.id);
       assert.strictEqual(yield* textOf(id), "First");
-    }).pipe(
-      Effect.provide(recordsForFiles),
-      Effect.provideService(AvalonFiles, files),
-      Effect.provide(turn.identity),
-    );
+    }).pipe(Effect.provideService(AvalonFiles, files), Effect.provide(turn.identity));
   }));
 
 test("restore reports the new folder and owners-only audience even when the turn loses access", () =>
@@ -2095,7 +2028,6 @@ test("restore reports the new folder and owners-only audience even when the turn
     yield* files.trash(orgId, owner, [id]);
     yield* files.trash(orgId, owner, [folder.id]);
     const result = yield* Organise.restore(turn.scope, { id }).pipe(
-      Effect.provide(recordsForFiles),
       Effect.provideService(AvalonFiles, files),
       Effect.provide(turn.identity),
     );
@@ -2194,128 +2126,7 @@ test("a shared turn cannot organise a hidden file, its enclosing folder or anoth
       );
       assert.isUndefined((yield* files.get(orgId, owner, { id: hidden.id })).item.trashed);
       assert.isUndefined((yield* files.get(orgId, owner, { id: publicFile.id })).item.trashed);
-    }).pipe(
-      Effect.provide(recordsForFiles),
-      Effect.provideService(AvalonFiles, files),
-      Effect.provide(turn.identity),
-    );
-  }));
-
-test("saving a file after reading a team list entry's amount confines it to owners, while team-visible fields leave it shared", () =>
-  Effect.gen(function* () {
-    const { files, sql } = yield* setup;
-    const parentId = yield* clientFolder(files, sql);
-    const turn = yield* seedFilesTurn(false);
-    const bookingDef = {
-      noun: "booking",
-      states: ["open", "done", "dropped"],
-      stateLabels: {},
-      defaultState: "open",
-      categories: [],
-      fields: [{ key: "note", label: "Note", type: "text", sensitive: false }],
-      sensitive: false,
-      amount: true,
-      currency: "INR",
-      team: true,
-      teamSince: 0,
-    };
-    yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at, definition_json)
-      VALUES
-        (${orgId}, 'work', 'Tasks', 'W', 1, 1, '{}'),
-        (${orgId}, 'contacts', 'Contacts', 'CT', 1, 1, '{}'),
-        (${orgId}, 'bookings', 'Bookings', 'BK', 0, 1, ${JSON.stringify(bookingDef)})`;
-    yield* sql`UPDATE avalon_records SET fields_json = '{"terms":"Net 30"}' WHERE org_id = ${orgId} AND record_id = 'c1'`;
-    yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
-        created_by_kind, origin_key, created_at, updated_at, state, party_id, amount_minor, currency, fields_json)
-      VALUES
-        (${orgId}, 'w-amt', 'work', 'W-1', 'Priced task', 'person', ${rhea}, 'person', 'seed:w1', 1, 1, 'open', NULL, 5000, 'INR', '{}'),
-        (${orgId}, 'ct-email', 'contacts', 'CT-1', 'Arjun Rao', 'person', ${rhea}, 'person', 'seed:ct1', 1, 1, 'open', 'c1', NULL, NULL, '{"email":"arjun@ambermill.example"}'),
-        (${orgId}, 'bk-plain', 'bookings', 'BK-1', 'Plain booking', 'person', ${rhea}, 'person', 'seed:bk1', 1, 1, 'open', NULL, NULL, NULL, '{"note":"Front desk"}'),
-        (${orgId}, 'bk-amount', 'bookings', 'BK-2', 'Priced booking', 'person', ${rhea}, 'person', 'seed:bk2', 1, 1, 'open', NULL, 70000, 'INR', '{"note":"Front desk"}')`;
-
-    const marked = sql`SELECT 1 FROM avalon_wakeup_sensitive_reads
-      WHERE org_id = ${orgId} AND wakeup_id = 'files-test-wakeup'`;
-    yield* Effect.gen(function* () {
-      // Built-in list reads (contact with email, client with terms, task with amount) leave the turn unmarked and saved files shared.
-      for (const read of [
-        LeadWork.get(turn.scope, { key: "CT-1" }),
-        LeadWork.query(turn.scope, { list: "contacts", keys: ["CT-1"] }),
-        LeadWork.get(turn.scope, { key: "C-1" }),
-        LeadWork.query(turn.scope, { list: "clients", keys: ["C-1"] }),
-        LeadWork.get(turn.scope, { key: "W-1" }),
-        LeadWork.query(turn.scope, { keys: ["W-1"] }),
-      ]) {
-        yield* read;
-      }
-      assert.lengthOf(yield* marked, 0);
-      // A new built-in list or template fails here until someone decides whether it marks turns; "dates" is shaped by the company, so it does.
-      assert.deepStrictEqual(
-        [...BUILT_IN_LISTS].sort(),
-        [...Object.keys(LISTS), ...PRESET_IDS.filter((id) => id !== "dates")].sort(),
-      );
-      const notesSaved = yield* save(turn.scope, {
-        target: { parentId, name: "Meeting notes.txt" },
-        text: "Met with Arjun",
-      });
-      assert.strictEqual(
-        (yield* files.get(orgId, owner, { id: notesSaved.id })).item.audience,
-        "team",
-      );
-      assert.strictEqual(
-        (yield* files.get(orgId, member, { id: notesSaved.id })).item.id,
-        notesSaved.id,
-      );
-
-      // Reading only team-visible fields leaves the turn unmarked and the saved file shared.
-      yield* LeadWork.get(turn.scope, { key: "BK-1" });
-      assert.lengthOf(yield* marked, 0);
-      const plainSaved = yield* save(turn.scope, {
-        target: { parentId, name: "Plain summary.txt" },
-        text: "Front desk booking",
-      });
-      assert.strictEqual(
-        (yield* files.get(orgId, owner, { id: plainSaved.id })).item.audience,
-        "team",
-      );
-      assert.strictEqual(
-        (yield* files.get(orgId, member, { id: plainSaved.id })).item.id,
-        plainSaved.id,
-      );
-
-      // Reading the entry with an amount marks the turn sensitive and confines the saved file to owners.
-      yield* LeadWork.get(turn.scope, { key: "BK-2" });
-      assert.lengthOf(yield* marked, 1);
-      const pricedSaved = yield* save(turn.scope, {
-        target: { parentId, name: "Priced summary.txt" },
-        text: "Booking summary",
-      });
-      assert.strictEqual(
-        (yield* files.get(orgId, owner, { id: pricedSaved.id })).item.audience,
-        "owners",
-      );
-      assert.strictEqual(
-        (yield* failure(files.get(orgId, member, { id: pricedSaved.id }))).reason,
-        "not_found",
-      );
-      assert.strictEqual(
-        (yield* files.get(orgId, coOwner, { id: pricedSaved.id })).item.id,
-        pricedSaved.id,
-      );
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          recordsForFiles,
-          Layer.succeed(AvalonDocRenderer, {
-            render: () => Effect.die("unused"),
-            drawable: () => Effect.undefined,
-            store: () => Effect.die("unused"),
-            sheet: () => Effect.die("unused"),
-          }),
-          Layer.succeed(AvalonFiles, files),
-          turn.identity,
-        ),
-      ),
-    );
+    }).pipe(Effect.provideService(AvalonFiles, files), Effect.provide(turn.identity));
   }));
 
 // Files a turn sends with a message (`chatFiles.ts`): a copy goes only to people who can already
@@ -2335,6 +2146,7 @@ const copier = () => {
     storePage: unused,
     storeFile: unused,
     storeImage: unused,
+    copy: unused,
     stored: unused,
     storeUpload: (input) =>
       Effect.sync(() => {
@@ -2377,8 +2189,8 @@ const refusalOf = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 
 test("a turn sends a file to someone who opens it already, never one kept from them", () =>
   Effect.gen(function* () {
-    const { files, sql, upload } = yield* setup;
-    const parentId = yield* clientFolder(files, sql);
+    const { files, upload } = yield* setup;
+    const parentId = yield* clientFolder(files);
     yield* seedFilesTurn(false);
     const brief = yield* upload(owner, parentId, "Brief.txt", "Starts Monday");
     const rates = yield* upload(owner, parentId, "Rates.txt", "Invented day rates");
@@ -2393,7 +2205,7 @@ test("a turn sends a file to someone who opens it already, never one kept from t
     assert.lengthOf(copies.stored, 1, "a refusal copies nothing");
     assert.deepStrictEqual(yield* sendTo(files, copies, [rates.id], [ravi]), ["Rates.txt"]);
     // Copper made private: the refusal names neither the client nor the file.
-    yield* sql`UPDATE avalon_records SET sensitive = 1 WHERE org_id = ${orgId} AND record_id = 'c1'`;
+    yield* keepRecord(orgId, "clients:1");
     const hidden = yield* refusalOf(sendTo(files, copies, [brief.id], [meera]));
     assert.strictEqual(hidden, `1 person can't open ${brief.id}: Meera (member). ${WAY_OUT}`);
     assert.notInclude(hidden, "Copper");
@@ -2402,7 +2214,7 @@ test("a turn sends a file to someone who opens it already, never one kept from t
 test("after reading something private, a turn's note kept to the owners goes to a co-owner only", () =>
   Effect.gen(function* () {
     const { files, sql, upload } = yield* setup;
-    const parentId = yield* clientFolder(files, sql);
+    const parentId = yield* clientFolder(files);
     const turn = yield* seedFilesTurn(false);
     const brief = yield* upload(owner, parentId, "Brief.txt", "Starts Monday");
     yield* sql`INSERT INTO avalon_wakeup_sensitive_reads (org_id, wakeup_id, read_at)
@@ -2442,7 +2254,7 @@ test("after reading something private, a turn's note kept to the owners goes to 
 test("a member's turn can't send what she can't open, nor tell it from an id that isn't there", () =>
   Effect.gen(function* () {
     const { files, sql, upload } = yield* setup;
-    const parentId = yield* clientFolder(files, sql);
+    const parentId = yield* clientFolder(files);
     yield* seedFilesTurn(true);
     yield* sql`UPDATE avalon_messages SET author_person_id = ${meera}, author_member_id = 'member-seat',
         author_role = 'member' WHERE message_id = 'files-ask'`;
@@ -2459,7 +2271,7 @@ test("a member's turn can't send what she can't open, nor tell it from an id tha
       unseen(rates.id),
     );
     assert.strictEqual(yield* refusalOf(sendTo(files, copies, [missing], [rhea])), unseen(missing));
-    yield* sql`UPDATE avalon_records SET sensitive = 1 WHERE org_id = ${orgId} AND record_id = 'c1'`;
+    yield* keepRecord(orgId, "clients:1");
     assert.strictEqual(
       yield* refusalOf(sendTo(files, copies, [brief.id], [rhea])),
       unseen(brief.id),
@@ -2469,8 +2281,8 @@ test("a member's turn can't send what she can't open, nor tell it from an id tha
 
 test("in a group, the owner's turn sends only what everyone there opens, and hides what one can't", () =>
   Effect.gen(function* () {
-    const { files, sql, upload } = yield* setup;
-    const parentId = yield* clientFolder(files, sql);
+    const { files, upload } = yield* setup;
+    const parentId = yield* clientFolder(files);
     yield* seedFilesTurn(true);
     const brief = yield* upload(owner, parentId, "Brief.txt", "Starts Monday");
     const rates = yield* upload(owner, parentId, "Rates.txt", "Invented day rates");
@@ -2493,7 +2305,7 @@ test("in a group, the owner's turn sends only what everyone there opens, and hid
 test("what a turn checked is what it copies: narrowed, replaced or read private before the copy, nothing goes", () =>
   Effect.gen(function* () {
     const { files, sql } = yield* setup;
-    const parentId = yield* clientFolder(files, sql);
+    const parentId = yield* clientFolder(files);
     yield* seedFilesTurn(false);
     const actor = { ...agent, forPerson: rhea } as Extract<FilesActor, { _tag: "agent" }>;
     const text = (body: string) => () => Effect.succeed(new TextEncoder().encode(body));
@@ -2545,8 +2357,8 @@ test("what a turn checked is what it copies: narrowed, replaced or read private 
 
 test("a retried send keeps only the copies it made, never an earlier send's", () =>
   Effect.gen(function* () {
-    const { files, sql, upload } = yield* setup;
-    const parentId = yield* clientFolder(files, sql);
+    const { files, upload } = yield* setup;
+    const parentId = yield* clientFolder(files);
     yield* seedFilesTurn(false);
     const brief = yield* upload(owner, parentId, "Brief.txt", "Starts Monday");
     const copies = copier();
@@ -2565,8 +2377,8 @@ test("a retried send keeps only the copies it made, never an earlier send's", ()
 
 test("an empty file or a picture over a chat's limit is refused before anything is read", () =>
   Effect.gen(function* () {
-    const { files, sql, stateDir } = yield* setup;
-    const parentId = yield* clientFolder(files, sql);
+    const { files, stateDir } = yield* setup;
+    const parentId = yield* clientFolder(files);
     yield* seedFilesTurn(false);
     const put = (id: string, name: string, mimeType: string, bytes: Uint8Array) => {
       NodeFS.writeFileSync(NodePath.join(stateDir, "pending", id), bytes);

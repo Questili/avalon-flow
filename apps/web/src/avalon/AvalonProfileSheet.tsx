@@ -1,5 +1,5 @@
 import { useMessages } from "gt-react";
-import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import { useLocation, useRouter } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AVALON_DAY_LABELS,
@@ -14,7 +14,6 @@ import {
   avalonProfileChanges,
   avalonProfileDraft,
   avalonProfileOffersMessage,
-  avalonProfileShowsTasks,
   avalonQuietLine,
   avalonQuietSource,
   type AvalonProfileDraft,
@@ -31,7 +30,6 @@ import type {
   AvalonPersonProfile,
 } from "@t3tools/contracts";
 import { AVALON_PEOPLE_CHAT } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
-import { AVALON_PERSON_TASKS } from "@t3tools/client-runtime/avalon/avalonTasksList";
 import { MessageSquareIcon } from "lucide-react";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -67,8 +65,6 @@ import { useAvalonOwnerLevelKnown } from "./useAvalonOwnerLevel";
 import { AVALON_DIALOG_PARTS, AVALON_SHEET_PARTS } from "./avalonOverlayParts";
 import { AvalonMyDevices } from "./AvalonDevices";
 import { AvalonRecoveryCode } from "./AvalonRecoveryCode";
-import { AvalonPersonTasks } from "./AvalonPersonTasks";
-import { AVALON_PLACE_PATH } from "./avalonPlaces";
 import { avalonClient } from "./avalonClient";
 import { avalonGroupFormAtom } from "./avalonGroupForm";
 import { avalonLeadFormAtom } from "./avalonLeadForm";
@@ -77,6 +73,7 @@ import { useAvalonHostAt } from "./useAvalonHost";
 import { useAvalonWorkZone } from "./useAvalonWork";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { EngineHeldRow } from "./engine/EngineMany";
 import { AvalonSettingsField, AvalonSettingsFormDialog } from "./settings/AvalonSettingsControls";
 import {
   AvalonSettingsLoadFailed,
@@ -193,9 +190,7 @@ function AvalonProfileSheet(props: {
 }) {
   const { environmentId, orgId, personId } = props.target;
   const profile = useAvalonProfileOf(environmentId, orgId, personId);
-  const navigate = useNavigate();
   const Parts = props.inDialog ? AVALON_DIALOG_PARTS : AVALON_SHEET_PARTS;
-  const params = { environmentId, orgId };
   return (
     <Parts.Root
       open
@@ -219,31 +214,6 @@ function AvalonProfileSheet(props: {
         </Parts.Header>
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-5">
           <AvalonProfileBody {...props.target} />
-          {/* Over Settings, the Team page behind it already lists what they hold. Leaving the
-              sheet's address closes it. */}
-          {profile.profile === null ||
-          !avalonProfileShowsTasks({
-            mine: profile.mine,
-            overTheirTasks: props.inDialog,
-          }) ? null : (
-            <Field label={AVALON_PERSON_TASKS.title}>
-              <AvalonPersonTasks
-                environmentId={environmentId}
-                orgId={orgId}
-                personId={personId}
-                onOpenTask={(task) =>
-                  void navigate({ to: AVALON_PLACE_PATH.tasks, params, search: { task } })
-                }
-                onSeeAll={() =>
-                  void navigate({
-                    to: AVALON_PLACE_PATH.tasks,
-                    params,
-                    search: { person: personId },
-                  })
-                }
-              />
-            </Field>
-          )}
         </div>
       </Parts.Popup>
     </Parts.Root>
@@ -373,6 +343,14 @@ export function AvalonProfileBody(
           onDone={() => setEditing(null)}
         />
       )}
+      {mine || ownerLevel === true ? (
+        <EngineHeldRow
+          alone
+          target={{ environmentId, orgId }}
+          person={personId}
+          name={mine ? null : profile.displayName}
+        />
+      ) : null}
       {props.afterProfile}
       {mine ? (
         <AvalonMyDevices
@@ -436,15 +414,6 @@ function AvalonGithubProfileSection(props: {
   );
 }
 
-function Field(props: { readonly label: string; readonly children: React.ReactNode }) {
-  return (
-    <section className="flex flex-col gap-1">
-      <h3 className="text-xs font-medium text-muted-foreground">{props.label}</h3>
-      {props.children}
-    </section>
-  );
-}
-
 function AvalonProfileRows(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: AvalonOrgId;
@@ -475,16 +444,11 @@ function AvalonProfileRows(props: {
     searchId?: AvalonProfileSearchId,
   ) => {
     const open = opens(focus, title, value);
-    // An empty value this reader can fill says how, so the values that are set stand out.
-    const shown =
-      value === AVALON_PROFILE_COPY.rowEmpty && "onOpen" in open
-        ? AVALON_PROFILE_COPY.addOf(title)
-        : value;
     return (
       <AvalonSettingsRow
         title={title}
         wrap={focus === "quiet"}
-        detail={shown}
+        detail={value}
         {...(searchId === undefined ? {} : found(searchId))}
         {...open}
       />

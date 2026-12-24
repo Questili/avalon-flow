@@ -6,6 +6,7 @@ import type {
   AvalonFileItem,
   AvalonFilePlanId,
   AvalonFileStep,
+  AvalonFilesChanged,
   AvalonFilesChangeResult,
   AvalonFilesWhenWider,
 } from "@t3tools/contracts";
@@ -28,7 +29,7 @@ import {
 import type { AvalonFilesClient } from "../avalonFilesClient.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import type { AvalonHookApp } from "./avalonHookApp.ts";
-import { avalonSchedule } from "./avalonWorkHooks.ts";
+import { avalonSchedule } from "./avalonPeopleHooks.ts";
 
 export interface AvalonFilesHit {
   readonly item: AvalonFileItem;
@@ -173,12 +174,27 @@ export function makeAvalonFilesHooks<R, ER>(
         ),
       rename: async (id: AvalonFileId, name: string) =>
         settle("rename", await run.rename({ environmentId, input: { orgId, id, name } }), null),
-      upload: async (parentId: AvalonFileId, attachments: ReadonlyArray<AvalonAttachment>) =>
-        settle(
+      /** `ask` is what to do with this person's own files of the same names; null keeps nothing. */
+      upload: async (
+        parentId: AvalonFileId,
+        attachments: ReadonlyArray<AvalonAttachment>,
+        ask: (names: ReadonlyArray<string>) => Promise<"version" | "beside" | null>,
+      ): Promise<Exclude<AvalonFilesOutcome, { readonly _tag: "wider" }> | null> => {
+        const send = (same: "ask" | "version" | "beside") =>
+          run.upload({ environmentId, input: { orgId, parentId, attachments, same } });
+        let answer = await send("ask");
+        if (AsyncResult.isSuccess(answer) && answer.value._tag === "again") {
+          const same = await ask(answer.value.names);
+          if (same === null) return null;
+          answer = await send(same);
+        }
+        const outcome = settle(
           "upload",
-          await run.upload({ environmentId, input: { orgId, parentId, attachments } }),
+          AsyncResult.map(answer, (value) => value as AvalonFilesChanged),
           null,
-        ),
+        );
+        return outcome._tag === "wider" ? null : outcome;
+      },
       /** `whenWider` and `plan` answer the question an earlier try asked. */
       moveOrCopy: async (
         kind: "move" | "copy",

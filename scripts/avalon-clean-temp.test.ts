@@ -167,9 +167,9 @@ echo "backups $(ls "$UPDATE_BACKUPS" | tr '\n' ' ')"`);
     const { out, said } = inFixture(`
 percent_left() { echo 50; }
 mkdir "$FIXTURE/state"
-for file in statev2.sqlite statev2.sqlite-wal statev2.sqlite.restoring notes.failed-c; do echo x >"$FIXTURE/state/$file"; done
+for file in statev2.sqlite statev2.sqlite-wal statev2.sqlite.restoring statev2.sqlite.after-move-a notes.failed-c; do echo x >"$FIXTURE/state/$file"; done
 for sha in a a-wal b c; do echo x >"$DB.failed-$sha"; done
-at 202611010000 "$DB.failed-a"; at 202611090000 "$DB.failed-a-wal"; at 202611050000 "$DB.failed-b"; at 202611030000 "$DB.failed-c"
+at 202611010000 "$DB.failed-a"; at 202611010000 "$DB.after-move-a"; at 202611090000 "$DB.failed-a-wal"; at 202611050000 "$DB.failed-b"; at 202611030000 "$DB.failed-c"
 # One a person is looking into stays until they close it.
 held_paths() { echo "$DB.failed-c"; }
 main
@@ -180,16 +180,17 @@ ls "$FIXTURE/state" | grep -c failed-`);
     expect(out[0], said).toMatch(
       / Removed 0 old version\(s\) of Avalon Flow and 1 old backup\(s\)\.$/,
     );
-    expect(out.slice(1, 7)).toEqual([
+    expect(out.slice(1, 8)).toEqual([
       "notes.failed-c",
       "statev2.sqlite",
       "statev2.sqlite-wal",
+      "statev2.sqlite.after-move-a",
       "statev2.sqlite.failed-b",
       "statev2.sqlite.failed-c",
       "statev2.sqlite.restoring",
     ]);
-    expect(out[8]).toMatch(/^avalon-clean .* builds=0 backups=1$/);
-    expect(out[9]).toBe("2");
+    expect(out[9]).toMatch(/^avalon-clean .* builds=0 backups=1$/);
+    expect(out[10]).toBe("2");
   });
 
   it("leaves the system temp folder alone with --tmpdir-only", () => {

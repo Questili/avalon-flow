@@ -1,30 +1,36 @@
 #!/usr/bin/env bash
 # A save of many either all lands or none does: Finance files two invoices, the second refused, and
-# nothing is saved, the error naming that row; Money's owed total doesn't move. Then the Chief of
-# staff drops two tasks with one record_update keys call, and Tasks shows neither.
+# nothing is saved, the answer naming which one; what is owed on Money doesn't move. The same holds
+# when the company's own rule refuses the second. Then one call drops two tasks, and Tasks shows
+# neither.
 source "$(dirname "$0")/lib.sh"
-q() { kv db "$1" | tail -n +2 | tail -1; }
 TITLE="Proof b$RUN"
-kv as owner web open money >/dev/null
-owed_before="$(kv as owner web snapshot | grep -i -m1 "owed" || true)"
-refused="$(kv tool finance record_create "{\"records\":[{\"list\":\"invoices\",\"title\":\"$TITLE first\",\"amount\":\"1200\"},{\"list\":\"invoices\",\"title\":\"$TITLE second\",\"amount\":\"-500\"}]}" --as-turn-of owner --raw || true)"
-expect_in "$refused" "Row 2" "the refused invoice isn't named by its row: $refused"
-expect_in "$refused" "Nothing in this call was saved" "the error doesn't say nothing was saved: $refused"
-[[ "$(q "select count(*) from avalon_records where title like '$TITLE%'")" == "0" ]] ||
-  fail "an invoice from the refused call was saved"
-kv as owner web open money >/dev/null
-[[ "$(kv as owner web snapshot | grep -i -m1 "owed" || true)" == "$owed_before" ]] ||
-  fail "Money's owed total moved after a refused call"
+owed() {
+  kv as owner web open engine/invoices >/dev/null
+  kv as owner web wait "Owed" >/dev/null || fail "Money never loaded"
+  kv as owner web snapshot | grep -A1 'heading "Owed"' | tail -1
+}
+nothing_saved() { [[ "$(found_by owner "$TITLE" | jq '.hits | length')" == 0 ]] || fail "$1 left something saved"; }
+before="$(owed)"
+expect_in "$before" "₹" "Money shows no amount owed to compare with"
+invoice() { echo "{\"do\":\"add\",\"kind\":\"invoices\",\"with\":{\"what\":\"$TITLE $1\",\"client\":\"clients:1\",\"typed_total\":\"$2\"}}"; }
+out="$(agent_does finance "[$(invoice first 1200),$(invoice second -500)]" --as-turn-of owner)"
+expect_in "$out" "Command 2" "the refused invoice isn't named: $out"
+nothing_saved "an amount below zero"
+# An invoice that is fine and money on a draft, which the invoices' own rule refuses.
+draft="$(added owner invoices '{"what":"Draft to pay","client":"clients:1","typed_total":{"minor":100000,"currency":"INR"}}')"
+refused owner "[{\"do\":\"add\",\"kind\":\"invoices\",\"with\":{\"what\":\"$TITLE third\",\"client\":\"clients:1\",\"typed_total\":{\"minor\":100000,\"currency\":\"INR\"}}},{\"do\":\"add\",\"kind\":\"payments\",\"with\":{\"invoice\":\"$draft\",\"how\":\"money received\",\"amount\":{\"minor\":100,\"currency\":\"INR\"},\"paid_on\":\"$(day 0)\"}}]" \
+  '"step":1' "a payment on a draft was taken"
+nothing_saved "a payment on a draft"
+[[ "$(owed)" == "$before" ]] || fail "what is owed moved after refused calls: $before, now $(owed)"
 
-made="$(kv tool chief record_create "{\"records\":[{\"title\":\"$TITLE task one\"},{\"title\":\"$TITLE task two\"}]}" --as-turn-of owner --raw)"
-keys="$(grep -o 'W-[0-9]*' <<<"$made" | head -2 | paste -sd, - | sed 's/\([^,]*\)/"\1"/g')"
-[[ "$keys" == *,* ]] || fail "Chief of staff couldn't make the two tasks: $made"
-dropped="$(kv tool chief record_update "{\"keys\":[$keys],\"state\":\"dropped\"}" --as-turn-of owner --raw)"
-expect_in "$dropped" "entries" "record_update keys didn't answer per entry: $dropped"
-# Nobody holds them, so an open one would be under Team, not Mine; Arjun's W-5 shows it loaded.
-kv as owner web open tasks >/dev/null
-kv as owner web click --name "Team" --within "Whose list" >/dev/null
-kv as owner web wait "SMS reminder integration" >/dev/null || fail "the owner's Team list never loaded"
-expect_not_in "$(kv as owner web snapshot --full)" "$TITLE task" "a dropped task still shows on Tasks"
-
-pass "a refused row saved nothing and was named; one keys call dropped both tasks"
+out="$(agent_does chief "[{\"do\":\"add\",\"kind\":\"tasks\",\"with\":{\"what\":\"$TITLE task one\"}},{\"do\":\"add\",\"kind\":\"tasks\",\"with\":{\"what\":\"$TITLE task two\"}}]" --as-turn-of owner)"
+ids=($(jq -r '.response.result.structuredContent.saved[]?.id' <<<"$out"))
+[[ ${#ids[@]} == 2 ]] || fail "Chief of staff couldn't make the two tasks: $out"
+kv as owner web open engine/tasks >/dev/null
+kv as owner web wait "$TITLE task two" >/dev/null || fail "the owner's Tasks never showed them"
+out="$(agent_does chief "[{\"do\":\"move\",\"id\":\"${ids[0]}\",\"by\":\"drop\"},{\"do\":\"move\",\"id\":\"${ids[1]}\",\"by\":\"drop\"}]" --as-turn-of owner)"
+expect_in "$out" '"ok":true' "one call couldn't drop both: $out"
+eventually off_page owner "Mark done: $TITLE task" || fail "a dropped task still shows on the open Tasks"
+for id in "${ids[@]}"; do [[ "$(record owner tasks "$id" | jq -r .about.row.stage)" == dropped ]] || fail "$id isn't dropped"; done
+pass "a refused command saved nothing and was named, twice; one call dropped both tasks"

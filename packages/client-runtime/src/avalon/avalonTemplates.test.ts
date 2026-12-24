@@ -4,7 +4,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { avalonDocPrivacy } from "./avalonDocs.ts";
 import {
   avalonDocLabelAction,
-  avalonHasNotesHistory,
   avalonNotesVersions,
   avalonTemplateGroups,
 } from "./avalonTemplates.ts";
@@ -111,18 +110,6 @@ describe("avalonNotesVersions", () => {
       ["Second", "Finance"],
       ["First", "You"],
     ]);
-  });
-
-  it("keeps a first version that came before the history, and skips copies of the current", () => {
-    expect(
-      avalonNotesVersions({ notes: "Now", changes: [change(2, "Before", "Now")] }, names, now),
-    ).toEqual([{ key: "first", text: "Before", by: null }]);
-    expect(
-      avalonNotesVersions({ notes: "Same", changes: [change(2, "Same", "Same")] }, names, now),
-    ).toEqual([]);
-    // Cleared notes still have versions to bring back; an entry never noted has none.
-    expect(avalonHasNotesHistory({ changes: [change(2, "Before", "")] })).toBe(true);
-    expect(avalonHasNotesHistory({ changes: [] })).toBe(false);
   });
 });
 

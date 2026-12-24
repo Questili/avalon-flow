@@ -14,13 +14,13 @@ const TS_MODELS_DIR = NodePath.join(ROOT, "verification", "avalon", "ts");
 describe("avalon-tla-ts source citation drift guard", () => {
   it("extracts cited source paths and filenames from comments while ignoring URLs and .tla.ts self-refs", () => {
     const sample = [
-      "// Sources: apps/server/src/avalon/spaces/AvalonSpaces.ts, components/AvalonApprovalDock.tsx, useAvalonChatDocks.ts",
+      "// Sources: apps/server/src/avalon/chat/AvalonGroups.ts, components/AvalonApprovalDock.tsx, useAvalonChatDocks.ts",
       "// Checked with `npx --package tla-ts@0.0.21 tla sample.tla.ts` (see https://example.com/foo.ts).",
       "const ignored = 'NonExistent.ts';",
     ].join("\n");
 
     expect(extractSourceCitations(sample)).toEqual([
-      "apps/server/src/avalon/spaces/AvalonSpaces.ts",
+      "apps/server/src/avalon/chat/AvalonGroups.ts",
       "components/AvalonApprovalDock.tsx",
       "useAvalonChatDocks.ts",
     ]);
@@ -33,7 +33,7 @@ describe("avalon-tla-ts source citation drift guard", () => {
       NodeFS.writeFileSync(
         fakeModel,
         [
-          "// Sources: apps/server/src/avalon/spaces/AvalonSpaces.ts, apps/web/src/avalon/DoesNotExist.tsx",
+          "// Sources: apps/server/src/avalon/chat/AvalonGroups.ts, apps/web/src/avalon/DoesNotExist.tsx",
           "// Also cites components/AvalonApprovalDock.tsx and useAvalonChatDocks.ts",
           "export const Ok = () => true;",
         ].join("\n"),
@@ -59,7 +59,7 @@ describe("avalon-tla-ts source citation drift guard", () => {
         filePath: NodePath.join(TS_MODELS_DIR, name),
       }));
 
-    expect(models.length).toBeGreaterThanOrEqual(28);
+    expect(models.length).toBeGreaterThanOrEqual(25);
     expect(verifySourceCitations(models, ROOT)).toEqual([]);
   });
 });

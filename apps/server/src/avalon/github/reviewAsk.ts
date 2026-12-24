@@ -51,12 +51,11 @@ import {
 import { reviewText } from "./reviewDiff.ts";
 import type { Trigger } from "./githubTriggers.ts";
 import {
-  CHECKS_OFFER,
   checkAuthorLinked,
   checksAt,
   checksFollowUp,
   checksLine,
-  claimChecksOffer,
+  claimChecksWords,
 } from "./headChecks.ts";
 import { companyRepo, isMemoryRepo, repoList } from "./githubWatchStore.ts";
 
@@ -450,8 +449,8 @@ export const askReview = Effect.fn("AvalonGitHubReviewAsk.ask")(function* (
         AND json_extract(json, '$._reviewChecks.line') IS NOT NULL
       ORDER BY queued_at DESC, rowid DESC LIMIT 1`;
     if (event?.checks == null) return undefined;
-    const offer = event.offer === 1 && (yield* claimChecksOffer(orgId, repo));
-    return `${event.checks}${offer ? `\n\n${CHECKS_OFFER}` : ""}`;
+    const words = event.offer === 1 ? yield* claimChecksWords(orgId, repo) : undefined;
+    return `${event.checks}${words === undefined ? "" : `\n\n${words}`}`;
   });
   const pulls: Array<(typeof AskResult.Type)["pulls"][number]> = [];
   let queued = 0;
@@ -787,8 +786,7 @@ export const postReview = Effect.fn("AvalonGitHubReviewAsk.post")(function* (
   const inside = event?.author != null && (yield* checkAuthorLinked(lead.orgId, event.author));
   const line = checks === undefined ? undefined : checksLine(checks, bound.head, inside);
   const offer =
-    checks !== undefined &&
-    (yield* checksFollowUp({ ...lead, repo: ours.repo, headSha: bound.head, checks }));
+    checks !== undefined && (yield* checksFollowUp({ orgId: lead.orgId, repo: ours.repo, checks }));
   const sent = yield* sendReview(
     lead,
     {

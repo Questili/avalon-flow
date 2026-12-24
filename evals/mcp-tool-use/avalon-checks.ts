@@ -3,6 +3,7 @@
  * really give, and that the prompt's headings and quote labels are ones Avalon's prompt can carry.
  * Checks only, so not part of the grader hash.
  */
+import { AvalonPulseSense } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
@@ -11,19 +12,12 @@ import {
   humanMessageLabel,
   PROMPT_HEADINGS,
   QUOTE_LABELS,
-  TEAMMATE_WORDS,
 } from "../../apps/server/src/avalon/lead/LeadPrompt.ts";
 import {
   OPEN_QUESTION_HEADINGS,
   openQuestionsHeading,
 } from "../../apps/server/src/avalon/questions/openQuestions.ts";
-import {
-  fillAvalonMock,
-  isAvalonCase,
-  isAvalonTool,
-  AVALON_KEY_TOOLKIT,
-  AVALON_TOOLKITS,
-} from "./avalon.ts";
+import { fillAvalonMock, isAvalonCase, AVALON_KEY_TOOLKIT, AVALON_TOOLKITS } from "./avalon.ts";
 import type { McpToolUseCase } from "./run.ts";
 
 type AvalonTool = {
@@ -115,15 +109,16 @@ export const avalonMockProblems = (
 ): ReadonlyArray<string> =>
   Object.entries(mocks ?? {}).flatMap(([name, mock]) => {
     const tool = (world?.avalonKey === true ? AVALON_KEY_TOOLS : AVALON_TOOLS).get(name);
-    if (tool === undefined)
-      return known.has(name) ? [] : [`mocks ${name}, which no Avalon Flow toolkit or catalog has`];
+    if (tool === undefined && !known.has(name))
+      return [`mocks ${name}, which no Avalon Flow toolkit or catalog has`];
     return answers(mock, name).flatMap(({ at, answer: raw }) => {
-      if (raw === "default")
+      if (raw === "default" && tool !== undefined)
         return [`${at} is "default", answered {"ok":true}, which ${name} never returns`];
       const answer = filledAvalonMock(raw, world, "arg");
       const unfilled = JSON.stringify(answer ?? null).match(/\{\{[^}]*\}\}/);
       if (unfilled !== null)
         return [`${at} has a placeholder Avalon Flow's code doesn't fill: ${unfilled[0]}`];
+      if (tool === undefined) return [];
       const failed = isRecord(answer) && "$error" in answer;
       const problem = failed
         ? problemWith(tool.failureSchema, answer.$error)
@@ -143,7 +138,7 @@ const HEADINGS: ReadonlySet<string> = new Set([
   ...Object.values(PROMPT_HEADINGS),
   ...Object.values(OPEN_QUESTION_HEADINGS),
 ]);
-const LABELS: ReadonlySet<string> = new Set([...Object.values(QUOTE_LABELS), TEAMMATE_WORDS]);
+const LABELS: ReadonlySet<string> = new Set(Object.values(QUOTE_LABELS));
 const isHeading = (line: string) => HEADINGS.has(line) || fits(line, openQuestionsHeading);
 
 /**
@@ -184,19 +179,38 @@ export const avalonCaseText = (testCase: {
       .map((turn) => turn.text ?? ""),
   ].join("\n\n");
 
-/** What `avalon:dry` refuses in an Avalon case beyond the case schema: its mocks, headings and labels. */
+/** The facts Avalon still makes besides a Space's waits, whose keys start `space_wait:` (`pulse/senses/system.ts`). */
+const MADE_FACTS: ReadonlySet<string> = new Set([
+  "task_stuck",
+  "work_held",
+  "mail_gap",
+  "mail_sender_checks",
+]);
+const GONE_FACT = new RegExp(
+  `\\b(?:${AvalonPulseSense.literals.filter((sense) => !MADE_FACTS.has(sense)).join("|")}):[\\w-]+`,
+  "g",
+);
+/** Pulse facts an Avalon case carries that nothing makes any more, so no agent is ever handed them. */
+export const avalonFactProblems = (testCase: Pick<McpToolUseCase, "prompt" | "setup" | "expect">) =>
+  [
+    ...new Set(
+      JSON.stringify([testCase.prompt, testCase.setup, testCase.expect]).match(GONE_FACT) ?? [],
+    ),
+  ].map((key) => `a fact Avalon Flow no longer makes: ${key}`);
+
+/** What `avalon:dry` refuses in an Avalon case beyond the case schema: its mocks, headings, labels and facts. */
 export const avalonCaseProblems = (testCase: McpToolUseCase, tools: ReadonlySet<string>) =>
   isAvalonCase(testCase)
     ? [
         ...avalonMockProblems(testCase.setup.mocks, tools, testCase.setup.world),
         ...avalonPromptProblems(avalonCaseText(testCase)),
+        ...avalonFactProblems(testCase),
       ]
     : [];
 
-/** Every answer of each Avalon mock a case has, filled in by Avalon's own builders, by tool name. */
+/** Every answer of each mock a Avalon case has, filled in by Avalon's own builders, by tool name. */
 export const filledAvalonMocks = (setup: McpToolUseCase["setup"]) =>
   Object.keys(setup.mocks ?? {})
-    .filter(isAvalonTool)
     .toSorted()
     .map((name) => [
       name,

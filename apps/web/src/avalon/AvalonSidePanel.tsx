@@ -23,8 +23,7 @@ import { AvalonOpenHereProvider, openAvalonDoc, type AvalonPreviewFile } from ".
 import { AvalonChatCovered } from "./avalonChatCovered";
 import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
 import { focusAfterPageLine } from "./AvalonPageLine";
-import { AVALON_PLACE_PATH, avalonRecordPlace } from "./avalonPlaces";
-import { AvalonWorkItemSheet } from "./AvalonWorkItemSheet";
+import { AVALON_FILES_PATH, AVALON_RECORD_PATH } from "./avalonPlaceSearch";
 import {
   avalonSideActive,
   avalonSideClose,
@@ -38,13 +37,7 @@ import {
 import { LazyAttachmentFilePreview } from "./AvalonLazyFilePreview";
 import { avalonSideStore, openAvalonSide } from "./avalonSideStore";
 import { useAvalonChatOpensIn } from "./useAvalonChatOpensIn";
-import {
-  useAvalonWork,
-  useAvalonWorkChanges,
-  useAvalonWorkChoices,
-  useAvalonWorkDirectory,
-  type AvalonWorkTarget,
-} from "./useAvalonWork";
+import { useAvalonWorkDirectory, type AvalonWorkTarget } from "./useAvalonWork";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -103,7 +96,7 @@ function useAvalonSide(here: Here) {
   };
 }
 
-/** Whether a window is wide enough to keep a record beside the chat. */
+/** Whether a window is wide enough to keep a doc beside the chat. */
 const useAvalonSideRoom = () => useMediaQuery("lg");
 
 const useAvalonSideShown = (here: Here) =>
@@ -142,10 +135,10 @@ export function AvalonChatWithPanel(props: Here & { readonly children: ReactNode
 }
 
 /**
- * How a chat opens a record it names from its words: a task, money entry, doc or made file opens
- * in the main view in the chat's place where the person chose that, else beside the chat on a wide
- * window; otherwise a made file opens over the page and the rest go where they live. A modified
- * click keeps the browser's own.
+ * How a chat opens a record it names from its words: a doc or made file opens in the main view in
+ * the chat's place where the person chose that, else beside the chat on a wide window; otherwise a
+ * made file opens over the page and a doc in Files. A record goes to its Space, as its link says.
+ * A modified click keeps the browser's own.
  */
 export function useAvalonChatOpen(here: Here) {
   const wide = useAvalonSideRoom();
@@ -153,28 +146,25 @@ export function useAvalonChatOpen(here: Here) {
   const side = useAvalonSide(here);
   const router = useRouter();
   return (
-    to: Pick<Extract<AvalonMessageLinkTarget, { readonly _tag: "record" }>, "kind" | "key">,
+    to: Omit<Extract<AvalonMessageLinkTarget, { readonly _tag: "record" }>, "_tag">,
     title: string,
     event: MouseEvent,
   ) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-    const key = AvalonRecordKey.make(to.key);
-    const place = avalonRecordPlace({ kind: to.kind, key });
-    const params = { environmentId: here.environmentId, orgId: here.orgId };
-    const beside = place.to === AVALON_PLACE_PATH.tasks || place.to === AVALON_PLACE_PATH.money;
-    if (room && beside) {
-      event.preventDefault();
-      side.open({ kind: "record", key, title });
-      return;
-    }
     if (to.kind !== "doc") return;
+    const key = AvalonRecordKey.make(to.key);
     event.preventDefault();
     void openAvalonDoc(
       here,
       key,
       room
         ? () => side.open({ kind: "doc", key, title, where: { doc: key } })
-        : () => void router.navigate({ to: place.to, params, search: place.search }),
+        : () =>
+            void router.navigate({
+              to: AVALON_FILES_PATH,
+              params: { environmentId: here.environmentId, orgId: here.orgId },
+              search: { doc: key },
+            }),
       room ? (file) => side.open(fileTab(file)) : undefined,
     );
   };
@@ -299,11 +289,11 @@ export function AvalonSidePanel(props: {
   );
 }
 
-/** A tab's body: a made file in T3's previewer, or the panes the Tasks, Money and Files places show. */
+/** A tab's body: a made file in T3's previewer, or a doc as Files shows it. */
 function AvalonSideBody(props: AvalonWorkTarget & { readonly item: AvalonSideItem }) {
   const { item } = props;
   const side = useAvalonSide(props);
-  if (item.kind !== "file") return <AvalonSideWork {...props} item={item} />;
+  if (item.kind !== "file") return <AvalonSideDoc {...props} item={item} />;
   return (
     <LazyAttachmentFilePreview
       name={item.file.name}
@@ -315,19 +305,15 @@ function AvalonSideBody(props: AvalonWorkTarget & { readonly item: AvalonSideIte
   );
 }
 
-function AvalonSideWork(
-  props: AvalonWorkTarget & { readonly item: Exclude<AvalonSideItem, { kind: "file" }> },
+function AvalonSideDoc(
+  props: AvalonWorkTarget & { readonly item: Extract<AvalonSideItem, { kind: "doc" }> },
 ) {
   const { item } = props;
   const target = { environmentId: props.environmentId, orgId: props.orgId };
   const gt = useGT();
   const navigate = useNavigate();
   const router = useRouter();
-  const ready = useAvalonWork(target)._tag === "ready";
-  const directory = useAvalonWorkDirectory(target, ready);
-  const choices = useAvalonWorkChoices(target, ready);
-  const changes = useAvalonWorkChanges(target);
-  const params = { environmentId: props.environmentId, orgId: props.orgId };
+  const directory = useAvalonWorkDirectory(target, true);
   const side = useAvalonSide(target);
   const docTab = (key: AvalonRecordKey) =>
     side.open({ kind: "doc", key, title: key, where: { doc: key } });
@@ -336,33 +322,7 @@ function AvalonSideWork(
     file: (file: AvalonPreviewFile) => side.open(fileTab(file)),
     doc: docTab,
   };
-  const go = {
-    key: (key: AvalonRecordKey) => side.open({ kind: "record", key, title: key }),
-    party: (key: AvalonRecordKey) =>
-      void navigate({ ...avalonRecordPlace({ kind: "client", key }), params }),
-    project: (key: AvalonRecordKey) =>
-      void navigate({ ...avalonRecordPlace({ kind: "project", key }), params }),
-    doc: (key: AvalonRecordKey) => void openAvalonDoc(target, key, () => docTab(key), inPanel.file),
-  };
   const close = () => side.close(new Set([avalonSideItemId(item)]));
-  if (item.kind === "record")
-    return (
-      <AvalonOpenHereProvider value={inPanel}>
-        <AvalonWorkItemSheet
-          {...target}
-          itemKey={AvalonRecordKey.make(item.key)}
-          frame="pane"
-          directory={directory}
-          changes={changes}
-          choices={choices}
-          onOpenKey={go.key}
-          onOpenClient={go.party}
-          onOpenProject={go.project}
-          onOpenDoc={go.doc}
-          onClose={close}
-        />
-      </AvalonOpenHereProvider>
-    );
   return (
     <AvalonOpenHereProvider value={inPanel}>
       <AvalonDocPage
@@ -386,17 +346,17 @@ function AvalonSideWork(
           new URL(
             router.history.createHref(
               router.buildLocation({
-                to: AVALON_PLACE_PATH.files,
-                params,
+                to: AVALON_FILES_PATH,
+                params: target,
                 search: { doc: item.key, ...(section === null ? {} : { section }) },
               }).href,
             ),
             window.location.href,
           ).toString()
         }
-        onOpenKey={go.key}
-        onOpenClient={go.party}
-        onOpenProject={go.project}
+        onOpenRecord={(record) =>
+          void navigate({ to: AVALON_RECORD_PATH, params: { ...target, record } })
+        }
       />
     </AvalonOpenHereProvider>
   );

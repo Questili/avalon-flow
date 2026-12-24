@@ -299,7 +299,7 @@ describe("Scheduled, an item", () => {
       .toBeVisible();
     await expect.element(sheet.getByText(lastRun.reason, { exact: true })).not.toBeInTheDocument();
     await expect.element(sheet.getByRole("button", { name: "Edit" })).not.toBeInTheDocument();
-    await expect.element(sheet.getByRole("button", { name: "Resume" })).not.toBeInTheDocument();
+    await expect.element(sheet.getByRole("button", { name: "Start" })).not.toBeInTheDocument();
 
     const paused = {
       ...item,
@@ -353,7 +353,7 @@ describe("Scheduled, an item", () => {
     await using _screen = await render(scheduledPage({ item: "s-1" }));
     const sheet = page.getByRole("dialog");
     await expect.element(sheet.getByText("Paused after 3 failed runs")).toBeVisible();
-    await expect.element(sheet.getByRole("button", { name: "Resume" })).toBeVisible();
+    await expect.element(sheet.getByRole("button", { name: "Start" })).toBeVisible();
     for (const text of ["Handed to agent", "Nothing new to report"]) {
       await expect.element(sheet.getByText(text)).toBeVisible();
       await expect.element(sheet.getByText(text)).not.toHaveClass(/text-destructive/);
@@ -380,8 +380,8 @@ describe("Scheduled, an item", () => {
     const sheet = page.getByRole("dialog");
     await expect.element(sheet.getByText("Paused by Rhea Kapoor")).toBeVisible();
     await expect.element(sheet.getByRole("button", { name: "Run now" })).not.toBeInTheDocument();
-    await userEvent.click(sheet.getByRole("button", { name: "Resume" }));
-    await expect.element(sheet.getByText("Resumed")).toBeVisible();
+    await userEvent.click(sheet.getByRole("button", { name: "Start" }));
+    await expect.element(sheet.getByText("Started")).toBeVisible();
     expect(state.calls.map(({ name }) => name)).toEqual(["resume"]);
   });
 
@@ -466,7 +466,7 @@ describe("Scheduled, finished", () => {
     await expect.element(sheet.getByText("Call the shop about the order.")).toBeVisible();
     await expect.element(sheet.getByText("Posted")).toBeVisible();
     await expect.element(sheet.getByRole("button", { name: "Delete" })).toBeVisible();
-    for (const name of ["Pause", "Resume", "Run now", "Edit"])
+    for (const name of ["Pause", "Start", "Run now", "Edit"])
       await expect.element(sheet.getByRole("button", { name })).not.toBeInTheDocument();
   });
 });

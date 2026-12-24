@@ -327,7 +327,9 @@ export function AppBar(props: AppBarProps) {
         <Toolbar placement="right">
           {entries.map((entry) => {
             if (entry.kind === "menu") return createNativeHeaderMenu(entry.item);
-            const { loading, ...action } = entry.item;
+            const { loading, drawn, ...action } = entry.item;
+            if (drawn !== undefined)
+              return <Toolbar.Custom key={action.icon.toString()}>{drawn}</Toolbar.Custom>;
             return loading ? (
               <Toolbar.Custom key={action.accessibilityLabel}>
                 <View

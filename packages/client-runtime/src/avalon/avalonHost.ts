@@ -67,8 +67,6 @@ export function classifyAvalonProbe(
 export interface AvalonHostCandidate {
   readonly environmentId: EnvironmentId;
   readonly connected: boolean;
-  /** Its first connection attempt hasn't ended yet, so whether it is reachable isn't known. */
-  readonly connecting?: boolean;
   /** Down for more than a blip: switched off, failing, or unsupported. See `avalonHostCandidate`. */
   readonly down?: boolean;
   /** Switched off on this device by the person, which is not the same as unreachable. */
@@ -87,7 +85,6 @@ export function avalonHostCandidate(
   return {
     environmentId,
     connected: phase === "connected",
-    connecting: phase === "connecting",
     off: phase === "available",
     down:
       phase === "available" ||
@@ -111,7 +108,7 @@ export type AvalonHost =
       readonly environmentId: EnvironmentId;
       /** False for a saved host that is offline: show its cache. */
       readonly connected: boolean;
-      /** Not connected yet because its first attempt is still under way: not known to be offline. */
+      /** Not connected, and no attempt has failed yet: a first try or a blip, not known to be offline. */
       readonly connecting?: true;
       readonly probe: AvalonProbe;
       /**
@@ -264,11 +261,11 @@ export function resolveAvalonHostAt(input: {
 }
 
 const connectingOf = (candidate: AvalonHostCandidate) =>
-  candidate.connecting === true ? { connecting: true as const } : {};
+  candidate.down === true ? {} : { connecting: true as const };
 
 /**
- * What is known about reaching a host: `connecting` until its first attempt ends, so no screen
- * says offline before an attempt has failed or a live connection was lost.
+ * What is known about reaching a host: `connecting` until an attempt fails, so no screen says
+ * offline while a first connection or a lost one's replacement is still under way.
  */
 export type AvalonLink = "connecting" | "connected" | "offline";
 

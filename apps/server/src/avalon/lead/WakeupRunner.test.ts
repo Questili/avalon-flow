@@ -46,6 +46,7 @@ import {
 } from "@t3tools/contracts";
 import { mailRuleContentHash } from "../arrivals/ruleContent.ts";
 import * as OwnerCheck from "../triggers/ownerCheck.ts";
+import { allTold } from "../bell/bell.testkit.ts";
 import * as ChatService from "../chat/AvalonChatService.ts";
 import * as ChatHub from "../chat/AvalonChatHub.ts";
 import * as People from "../people/AvalonPeople.ts";
@@ -74,7 +75,6 @@ import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Statement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -94,7 +94,8 @@ import { AvalonAgentSessions } from "../mcp/AvalonAgentSessions.ts";
 import * as AvalonLead from "./layer.ts";
 import * as AvalonEventQueue from "./AvalonEventQueue.ts";
 import * as AvalonLeadRegistry from "./AvalonLeadRegistry.ts";
-import * as AvalonRecords from "../work/AvalonRecords.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import { ensureTriggerTables } from "../spaceEngine/triggers/schema.ts";
 import * as AvalonStop from "./AvalonStop.ts";
 import { SESSION_REFUSAL, SHARED_THREAD_PREFIX, abortChatTurns } from "./Audience.ts";
 import { fullSessionRefusal } from "./AgentSession.ts";
@@ -126,7 +127,6 @@ import { claude } from "./turn/providers/claude.ts";
 import { AvalonServer, type Services as AvalonServerServices } from "../AvalonServer.ts";
 import { AvalonAgentSessionPolicy, workOfId } from "./sessionPolicy.ts";
 import { AvalonWorkspace, type StoredRecipe } from "../gendocs/workspace.ts";
-import { PRESETS, encodeDefinition } from "../work/registers.ts";
 import { Scheduler } from "../../scheduling/Scheduler.ts";
 import * as RunningSpend from "../host/runningSpend.ts";
 import * as SessionCompaction from "../host/sessionCompaction.ts";
@@ -762,20 +762,14 @@ describe("WakeupRunner", () => {
           [{ fired: 0 }],
         );
         assert.deepStrictEqual(
-          yield* sql`SELECT chat_id, body FROM avalon_messages WHERE author_kind = 'system'`,
+          yield* allTold,
           scenario.changed
             ? [
-                {
-                  chat_id: chatId,
-                  body: "The mail rule on Accounts was changed outside Avalon Flow, so it won't run. Remove it in Settings → Connections, then ask here for it again.",
-                },
+                "meera: Mail rule on Accounts · Was changed outside Avalon Flow, so it won't run. Remove it, then ask for it again.",
               ]
             : extra === "retired"
               ? [
-                  {
-                    chat_id: chatId,
-                    body: "The mail rule on Accounts uses a condition that isn't supported anymore, so it won't run. Edit it in Settings → Connections to choose another filter, or remove it.",
-                  },
+                  "meera: Mail rule on Accounts · Uses a condition that isn't supported anymore, so it won't run. Edit or remove it.",
                 ]
               : [],
         );
@@ -1456,6 +1450,8 @@ describe("WakeupRunner", () => {
     ["a scheduled task whose memory read failed, in a turn", "unread", 1],
     ["a started deferral whose item is gone since its card was drawn", "start-gone", 0],
     ["a started deferral whose item was edited since its card was drawn", "start-edited", 0],
+    ["a Space trigger turned off since it woke the agent", "trigger-off", 0],
+    ["a Space trigger still on, in a turn", "trigger-on", 1],
   ] as const)(
     "answers %s without the model when only avalon_skip could answer it",
     ([, kind, turns]) =>
@@ -1489,6 +1485,43 @@ describe("WakeupRunner", () => {
                 'invented-setter', ${kind === "left" ? "shared" : "owner_only"}, 'sha', 'inbox', 0,
                 0, ${kind === "paused" ? 0 : null})`;
           }
+          const trigger = kind === "trigger-on" || kind === "trigger-off";
+          if (trigger) {
+            yield* ensureTriggerTables();
+            yield* sql`UPDATE avalon_people SET access = 'owner' WHERE person_id = 'owner'`;
+            yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+              VALUES ('owner-member', ${orgId}, 'owner-chat', 'person', 'owner', 'owner', '2026-11-08T00:00:00.000Z')`;
+            yield* sql`INSERT INTO avalon_engine_triggers (org_id, trigger_id, space, name, when_json,
+                action_json, made_by, state, started_at, created_at, updated_at)
+              VALUES (${orgId}, 't1', 'invented', 'Invented', '{}', '{}', 'owner',
+                ${kind === "trigger-on" ? "active" : "paused"}, 0, 0, 0)`;
+            yield* sql`INSERT INTO avalon_engine_trigger_fires (org_id, trigger_id, fire_key, status, summary, event_id, at)
+              VALUES (${orgId}, 't1', 'added:x', 'ran', '', 'due', 0)`;
+            const store = yield* spaceStore();
+            const by = { id: AvalonPersonId.make("owner"), owner: true };
+            yield* store.publish(orgId, {
+              sources: [
+                {
+                  space: "invented",
+                  version: 1,
+                  body: "space: invented\nname: Invented\nkinds:\n  things:\n    title: what\n    fields: { what: { type: text } }\n",
+                },
+              ],
+              over: (yield* store.company(orgId)).definition,
+              checkId: "check",
+              by: by.id,
+            });
+            const wrote = yield* store.act(orgId, yield* store.who(orgId, by), {
+              requestId: "add",
+              via: "rpc",
+              commands: [{ do: "add", kind: "things", with: { what: "Blue ladder" } }],
+            });
+            assert.isTrue("ok" in wrote, JSON.stringify(wrote));
+            const recordId = "ok" in wrote ? wrote.wrote[0]!.id : "";
+            yield* sql`INSERT INTO avalon_engine_trigger_wakes (org_id, event_id, trigger_id, facts_json)
+              VALUES (${orgId}, 'due', 't1',
+                ${JSON.stringify([{ _tag: "record", recordId, when: { _tag: "added", kind: "things" } }])})`;
+          }
           const startKind = kind === "start-gone" || kind === "start-edited";
           if (startKind)
             yield* sql`INSERT INTO avalon_deferral_runs (org_id, item_id, state, due_at, on_due,
@@ -1503,24 +1536,41 @@ describe("WakeupRunner", () => {
                 })}, 0)`;
           yield* queue.enqueue(
             decodeEvent({
-              _tag: "deferral.due",
               orgId,
               agentId,
               eventId: "due",
               receivedAt: "2026-11-08T00:00:00.000Z",
-              dedupeKey: "due",
+              dedupeKey: trigger ? "space_trigger:t1:added:x" : "due",
               provenance: { _tag: "system" },
-              subject:
-                kind === "question"
-                  ? { type: "question", questionId: "question-1" }
-                  : startKind
-                    ? { type: "deferral", itemId: "def-started", phase: "due" }
-                    : { type: "scheduled_task", itemId: "schedule-item", runId: "fire-1" },
-              lateByMs: 0,
+              ...(trigger
+                ? {
+                    _tag: "pulse",
+                    factKeys: ["space_trigger:t1:added:x"],
+                    chatId: "owner-chat",
+                    origin: { agentId, chatId: "owner-chat", personId: "owner" },
+                    checkIn: { scheduleId: "t1", title: "Invented", what: "Look.", slot: "x" },
+                  }
+                : {
+                    _tag: "deferral.due",
+                    subject:
+                      kind === "question"
+                        ? { type: "question", questionId: "question-1" }
+                        : startKind
+                          ? { type: "deferral", itemId: "def-started", phase: "due" }
+                          : { type: "scheduled_task", itemId: "schedule-item", runId: "fire-1" },
+                    lateByMs: 0,
+                  }),
             }),
           );
           yield* Fiber.join(yield* run());
           assert.lengthOf(prompts, turns);
+          if (kind === "trigger-on") {
+            // What it is told is read as the turn starts, not when it was queued.
+            const [event] = prompts[0]!.events;
+            const what = event?._tag === "pulse" ? event.checkIn?.what : undefined;
+            assert.include(what, "Look.");
+            assert.include(what, "Blue ladder");
+          }
           assert.deepEqual(yield* sql`SELECT state FROM avalon_events ORDER BY event_id`, [
             { state: "done" },
           ]);
@@ -1572,16 +1622,13 @@ describe("WakeupRunner", () => {
   it.effect.each([
     ["deleted native task", "native", true],
     ["live native task", "native", false],
-    ["feed with no pending number", "feed", true],
+    ["number feed from before Spaces", "feed", true],
+    ["task only named like a feed", "feed", false],
     ["misdirected routine", "misdirected", true],
     ["native routine withheld in a shared chat", "withheld-native", true],
     ["memory schedule that vanished", "legacy", true],
     ["private memory schedule in a shared chat", "withheld-legacy", true],
     ["private reminder in a shared chat", "withheld-reminder", true],
-    ["answered default", "question", true],
-    ["default still to take", "question", false],
-    ["default whose first read failed", "unreadable", false],
-    ["default whose read keeps failing", "unreadable-twice", true],
     ["unavailable answer batched with work", "mixed", false],
     ["missing approved draft", "approved", true],
     ["missing lapsed question", "lapsed", true],
@@ -1589,8 +1636,6 @@ describe("WakeupRunner", () => {
     ["missing chat answer with an owed reply", "answered", false, "owed"],
     ["missing chat answer in a reply lane", "answered", false, "reply"],
     ["bill already read", "bill", true],
-    ["head start already handled", "prepare", true],
-    ["follow-up no longer due", "draft", true],
   ] as const)("handles %s at the final admission check", ([, kind, silent, guard]) => {
     let change = Effect.void;
     let memoryPresent = kind === "legacy" || kind === "withheld-legacy";
@@ -1619,7 +1664,7 @@ describe("WakeupRunner", () => {
             '2026-11-08T00:00:00.000Z', 'never', 0)`;
         yield* sql`INSERT INTO avalon_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
             source_event, said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at)
-          VALUES ('task', ${orgId}, ${itemId}, ${agentId}, 'owner-chat', ${kind === "feed" ? `${STORED_ID.numbers}nw_feed` : "ask"},
+          VALUES ('task', ${orgId}, ${itemId}, ${agentId}, 'owner-chat', ${kind === "feed" && silent ? `${STORED_ID.numbers}nw_feed` : "ask"},
             'owner', 'owner_only', ${yield* AvalonSchedules.promptSha256("Invented")}, 'inbox', 0, 0)`;
         if (kind === "native" && silent)
           change = sql`DELETE FROM scheduled_tasks WHERE task_id = 'task'`.pipe(
@@ -1631,15 +1676,6 @@ describe("WakeupRunner", () => {
         change = Effect.sync(() => {
           memoryPresent = false;
         });
-      if (kind === "question" || kind === "unreadable" || kind === "unreadable-twice") {
-        yield* sql`INSERT INTO avalon_questions (question_id, org_id, agent_id, person_id, chat_id, kind,
-            question, options_json, default_label, safe, asked_at, due_at, act_at, state, closed_at)
-          VALUES ('question', ${orgId}, ${agentId}, 'owner', 'owner-chat', 'card',
-            'Which draft?', '[]', 'First', 1, 0, 0, 0, 'default_taken', NULL)`;
-        if (kind === "question" && silent)
-          change = sql`UPDATE avalon_questions SET state = 'answered', answer = 'Second'
-          WHERE org_id = ${orgId} AND question_id = 'question'`.pipe(Effect.orDie, Effect.asVoid);
-      }
       if (kind === "bill") {
         yield* sql`INSERT INTO avalon_bill_reads (org_id, sha256, attachment_id, chat_id, message_id,
             name, file_type, mime_type, size_bytes, batch_id, position, agent_id, card_chat_id,
@@ -1653,81 +1689,28 @@ describe("WakeupRunner", () => {
             Effect.asVoid,
           );
       }
-      if (kind === "feed") {
-        yield* sql`INSERT INTO avalon_profile_changes (org_id, change_id, agent_id, wakeup_id, patch_json,
-            base_rev, widget_id, proposed_at, applied_at)
-          VALUES (${orgId}, 'nw_feed', ${agentId}, 'earlier',
-            '{"numbers":[],"feed":{"source":"Invented sheet","every":"day","at":"08:00"},"base":"invented"}',
-            0, NULL, 0, 0)`;
-        yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-          VALUES (${orgId}, 'goals', 'Goals', 'G', 1, 0)`;
-        yield* sql`INSERT INTO avalon_records (org_id, record_id, key, title, register_id, owner_kind,
-            owner_id, created_by_kind, origin_key, fields_json, created_at, updated_at, confirmed)
-          VALUES (${orgId}, 'number', 'G-1', 'Invented number', 'goals', 'agent', ${agentId}, 'system', 'number',
-            '{"measure":"manual","source":"Invented sheet"}', 0, 0, 1)`;
-        change =
-          sql`UPDATE avalon_records SET state = 'dropped' WHERE org_id = ${orgId} AND record_id = 'number'`.pipe(
-            Effect.orDie,
-            Effect.asVoid,
-          );
-      }
-      const factKey = kind === "prepare" ? "quote_unanswered:QT-1:last=0" : "task_late:W-1:due=0";
-      if (kind === "prepare" || kind === "draft") {
-        const list = kind === "prepare" ? "quotes" : "work";
-        yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-          VALUES (${orgId}, ${list}, 'Invented list', ${kind === "prepare" ? "QT" : "W"}, 1, 0)`;
-        yield* sql`INSERT INTO avalon_records (org_id, record_id, key, state, title, register_id, owner_kind,
-            owner_id, created_by_kind, origin_key, fields_json, created_at, updated_at, confirmed, due_at)
-          VALUES (${orgId}, 'source', ${kind === "prepare" ? "QT-1" : "W-1"}, ${kind === "prepare" ? "waiting" : "open"},
-            'Invented work', ${list}, ${kind === "prepare" ? "agent" : "person"},
-            ${kind === "prepare" ? agentId : "owner"}, 'system', 'source', '{}', 0, 0, 1, 0)`;
-        if (kind === "draft")
-          yield* sql`INSERT INTO avalon_pulse_facts (org_id, fact_key, sense, subject_record_id, first_seen_at, last_seen_at)
-            VALUES (${orgId}, ${factKey}, 'task_late', 'source', 0, 0)`;
-        change =
-          sql`UPDATE avalon_records SET state = 'done' WHERE org_id = ${orgId} AND record_id = 'source'`.pipe(
-            Effect.orDie,
-            Effect.asVoid,
-          );
-      }
       const base = { ...event("due"), receivedAt: "2026-11-08T00:00:00.000Z" };
       yield* (yield* AvalonEventQueue.AvalonEventQueue).enqueue(
         decodeEvent(
           kind === "bill"
             ? { ...base, _tag: "bills.read", chatId: "owner-chat", batchId: "batch", bills: [hash] }
-            : kind === "prepare" || kind === "draft"
-              ? {
-                  ...base,
-                  _tag: "pulse",
-                  factKeys: [factKey],
-                  ...(kind === "draft"
-                    ? {
-                        chatId: "owner-chat",
-                        origin: { agentId, chatId: "owner-chat", personId: "owner" },
-                        dedupeKey: "draft:invented",
-                      }
-                    : {}),
-                }
-              : {
-                  ...base,
-                  _tag: "deferral.due",
-                  ...(kind === "misdirected" ? { chatId: "other-direct" } : {}),
-                  subject:
-                    native || kind === "legacy" || kind === "withheld-legacy"
-                      ? { type: "scheduled_task", itemId, runId: "fire" }
-                      : kind === "withheld-reminder"
-                        ? { type: "reminder", itemId: "item" }
-                        : {
-                            type: "question",
-                            questionId: "question",
-                            ...(kind === "question" ||
-                            kind === "unreadable" ||
-                            kind === "unreadable-twice"
-                              ? {}
-                              : { [kind === "mixed" ? "lapsed" : kind]: true }),
-                          },
-                  lateByMs: 0,
-                },
+            : {
+                ...base,
+                _tag: "deferral.due",
+                ...(kind === "misdirected" ? { chatId: "other-direct" } : {}),
+                subject:
+                  native || kind === "legacy" || kind === "withheld-legacy"
+                    ? { type: "scheduled_task", itemId, runId: "fire" }
+                    : kind === "withheld-reminder"
+                      ? { type: "reminder", itemId: "item" }
+                      : {
+                          type: "question",
+                          questionId: "question",
+                          ...(kind === "approved" ? { answered: true } : {}),
+                          [kind === "mixed" ? "lapsed" : kind]: true,
+                        },
+                lateByMs: 0,
+              },
         ),
       );
       if (kind === "mixed")
@@ -1741,43 +1724,13 @@ describe("WakeupRunner", () => {
             lateByMs: 0,
           }),
         );
-      const failQuestion: Statement.Transformer = (statement, sql) =>
-        Effect.succeed(
-          statement.compile()[0].includes("AND q.question_id =")
-            ? sql.unsafe("SELECT * FROM missing_question_read_fixture")
-            : statement,
-        );
-      yield* (
-        kind === "unreadable" || kind === "unreadable-twice"
-          ? run().pipe(Effect.provideService(Statement.CurrentTransformer, failQuestion))
-          : run()
-      ).pipe(Effect.flatMap(Fiber.join));
-      if (kind === "unreadable" || kind === "unreadable-twice") {
-        const now = yield* Clock.currentTimeMillis;
-        assert.deepStrictEqual(
-          yield* sql`SELECT state, attempts, not_before FROM avalon_events WHERE event_id = 'due'`,
-          [{ state: "queued", attempts: 1, not_before: now + AvalonEventQueue.FIRST_RETRY_MS }],
-        );
-        assert.deepStrictEqual(yield* sql`SELECT run_id FROM orchestration_v2_projection_runs`, []);
-        if (kind === "unreadable-twice") {
-          yield* run().pipe(
-            Effect.provideService(Statement.CurrentTransformer, failQuestion),
-            Effect.flatMap(Fiber.join),
-          );
-          assert.deepStrictEqual(
-            yield* sql`SELECT state, attempts FROM avalon_events WHERE event_id = 'due'`,
-            [{ state: "failed", attempts: 2 }],
-          );
-          return;
-        }
-        yield* Fiber.join(yield* run());
-      }
+      yield* Fiber.join(yield* run());
       assert.deepEqual(
         yield* sql`SELECT state, attempts, replied_at FROM avalon_events
         WHERE org_id = ${orgId} ORDER BY event_id`,
         Array.from({ length: kind === "mixed" ? 2 : 1 }, () => ({
           state: "done",
-          attempts: kind === "unreadable" ? 1 : 0,
+          attempts: 0,
           replied_at: null,
         })),
       );
@@ -1792,7 +1745,8 @@ describe("WakeupRunner", () => {
           [
             {
               status: "completed",
-              ending: "skipped",
+              // A feed goes before the check that names an ending.
+              ending: kind === "feed" ? null : "skipped",
               run_id: null,
               thread_id: null,
               carry_json: null,
@@ -1809,15 +1763,6 @@ describe("WakeupRunner", () => {
           yield* sql`SELECT state, read_at, reads FROM avalon_bill_reads
           WHERE org_id = ${orgId} ORDER BY sha256`,
           [{ state: "read", read_at: 1, reads: 1 }],
-        );
-      if (kind === "question")
-        assert.deepEqual(
-          yield* sql`SELECT state, answer FROM avalon_questions WHERE org_id = ${orgId} ORDER BY question_id`,
-          [
-            kind === "question" && silent
-              ? { state: "answered", answer: "Second" }
-              : { state: "default_taken", answer: null },
-          ],
         );
     }).pipe(
       Effect.provide(
@@ -1840,7 +1785,6 @@ describe("WakeupRunner", () => {
           Layer.mergeAll(
             AvalonLeadPrompt.layer,
             Layer.mock(ChatService.AvalonChatService)({}),
-            Layer.mock(AvalonRecords.AvalonRecords)({}),
             guard === "owed" || guard === "reply"
               ? Layer.mock(AvalonReplyBridge)({
                   lane: () =>
@@ -1860,10 +1804,6 @@ describe("WakeupRunner", () => {
           ),
         ),
       ),
-      (effect) =>
-        kind === "prepare" || kind === "draft"
-          ? TestClock.setTime(Date.UTC(2026, 10, 8, 12)).pipe(Effect.andThen(effect))
-          : effect,
       provideDeterministicTestRuntime,
     );
   });
@@ -2863,12 +2803,9 @@ describe("WakeupRunner", () => {
               [selection.model, "completed"],
             ],
           );
-          const notices = yield* sql<{
-            body: string;
-          }>`SELECT body FROM avalon_messages WHERE org_id = ${orgId}
-          AND chat_id = 'owner-chat' AND message_id LIKE ${`${STORED_ID.refusedModel}%`}`;
-          assert.lengthOf(notices, 1);
-          assert.include(notices[0]!.body, removed.model);
+          const told = yield* allTold;
+          assert.lengthOf(told, 1);
+          assert.include(told[0]!, removed.model);
         }).pipe(Effect.provide(harnessWith({}, Layer.mergeAll(registry, refusals))));
       }).pipe(provideDeterministicTestRuntime),
   );
@@ -3048,6 +2985,57 @@ describe("WakeupRunner", () => {
           assert.deepStrictEqual(outcomes, [...said]);
           assert.deepStrictEqual(yield* sql`SELECT state FROM avalon_events`, [{ state }]);
         }).pipe(Effect.provide(harness({ failed: true }).pipe(Layer.provide(bridge))));
+      }).pipe(provideDeterministicTestRuntime),
+  );
+  it.effect.each(["killed", "shut down"] as const)(
+    "a host %s after a turn acted never runs it again, and its chat hears once",
+    (how) =>
+      Effect.gen(function* () {
+        const outcomes: Array<string> = [];
+        const hold = yield* Deferred.make<void>();
+        const bridge = Layer.mock(AvalonReplyBridge)({
+          lane: () =>
+            Effect.succeedSome({
+              chatId: AvalonChatId.make("owner-chat"),
+              mode: "reply" as const,
+              owed: true,
+              voice: "text",
+              leadName: "Lead",
+            }),
+          preparing: () => Effect.void,
+          begin: () => Effect.void,
+          complete: () => Effect.void,
+          end: () => Effect.void,
+          failed: (input) => Effect.sync(() => void outcomes.push(input.outcome)),
+        });
+        yield* Effect.gen(function* () {
+          yield* seed;
+          const sql = yield* SqlClient.SqlClient;
+          const runtime = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+          const runner = yield* WakeupRunner.WakeupRunner;
+          yield* (yield* AvalonEventQueue.AvalonEventQueue).enqueue(laneMessage("asked"));
+          const fiber = yield* run();
+          yield* sql`INSERT INTO avalon_operations (org_id, op_id, at, operation, mark, actor_kind, via, status)
+            SELECT org_id, 'op', 0, 'mcp:c/book', 'change', 'agent', 'turn:' || wakeup_id, 'ok'
+            FROM avalon_wakeups`;
+          yield* runtime.prepareForShutdown;
+          yield* runtime.reconcile("shutdown");
+          yield* Fiber.interrupt(fiber);
+          // A hard kill: nothing of the turn was cleaned up.
+          if (how === "killed") {
+            yield* sql`UPDATE avalon_events SET state = 'claimed',
+              wakeup_id = (SELECT wakeup_id FROM avalon_wakeups)`;
+            yield* sql`UPDATE avalon_wakeups SET status = 'running', ended_at = NULL, why_code = NULL`;
+            outcomes.length = 0;
+          }
+          yield* runtime.reconcile("startup");
+          yield* runner.recover;
+          yield* runner.recover;
+          assert.deepStrictEqual(outcomes, ["partway"]);
+          assert.deepStrictEqual(yield* sql`SELECT state FROM avalon_events`, [
+            { state: "failed" },
+          ]);
+        }).pipe(Effect.provide(harness({ holdRunning: hold }).pipe(Layer.provide(bridge))));
       }).pipe(provideDeterministicTestRuntime),
   );
   it.effect("claims a runnable turn while the low-space cleanup is still running", () =>
@@ -3738,7 +3726,7 @@ describe("WakeupRunner", () => {
     },
   );
 
-  it.effect.each(["list", "budget", "recipe", "zone"] as const)(
+  it.effect.each(["recipe", "zone"] as const)(
     "a %s definition change continues the session with its line",
     (kind) => {
       let recipes: ReadonlyArray<StoredRecipe> = [];
@@ -3749,30 +3737,10 @@ describe("WakeupRunner", () => {
           : Effect.void;
       return Effect.gen(function* () {
         const sql = yield* seedCarry;
-        const list = { ...PRESETS.expenses, currency: "USD" };
-        const field = {
-          key: "costCentre",
-          label: "Cost centre",
-          type: "text",
-          sensitive: false,
-        } as const;
-        const before = yield* encodeDefinition({ ...list, fields: [] });
-        const after = yield* encodeDefinition({ ...list, fields: [field] });
-        if (kind === "list")
-          yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, created_at, definition_json)
-            VALUES (${orgId}, 'expenses', 'Expenses', 'EX', 0, ${before})`;
-        if (kind === "budget")
-          yield* sql`INSERT INTO avalon_money_budgets (org_id, budget_id, category, currency, limit_minor, set_by_kind, set_by_id, set_at)
-            VALUES (${orgId}, 'bg-storage', 'Storage', 'USD', 1000, 'person', 'owner', 0)`;
         if (kind === "zone")
           yield* sql`INSERT INTO avalon_trigger_settings VALUES
             (${orgId}, 'America/Chicago', '08:30', '18:30', '03:00', 0, 1, '09:00', '[]')`;
         yield* wake("tidewater-first");
-        if (kind === "list")
-          yield* sql`UPDATE avalon_registers SET definition_json = ${after}, rev = rev + 1
-            WHERE register_id = 'expenses'`;
-        if (kind === "budget")
-          yield* sql`UPDATE avalon_money_budgets SET limit_minor = 2000, set_at = ${yield* Clock.currentTimeMillis}`;
         if (kind === "zone")
           yield* sql`UPDATE avalon_trigger_settings SET time_zone = 'Asia/Kolkata'`;
         if (kind === "recipe")
@@ -3782,13 +3750,9 @@ describe("WakeupRunner", () => {
               kind: "typst",
               title: "Dispatch",
               description: "",
-              list: null,
-              numbered: false,
               sensitive: false,
-              default: false,
               inputs: [],
               computed: [],
-              amount: null,
               sheets: [],
               workbook: null,
               outputs: [],
@@ -3803,8 +3767,6 @@ describe("WakeupRunner", () => {
         assert.include((yield* carryRows).at(-1), { sent: "carried", reason: null });
         assert.deepStrictEqual(yield* sessions(), [1, 1]);
         const expected = {
-          list: ['list "Expenses": changed', "fields: costCentre (text)", "fields: none"],
-          budget: ['budget "Storage": changed', "$20", "$10"],
           recipe: ['recipe "dispatch": added', "typst", "inputs: none"],
           zone: ["the owner's time zone: changed", "Asia/Kolkata", "America/Chicago"],
         }[kind];
@@ -4226,7 +4188,7 @@ describe("WakeupRunner", () => {
     Effect.gen(function* () {
       yield* seedCarry;
       yield* wake("tidewater-first");
-      yield* harborviewChanged(6);
+      yield* harborviewChanged(40);
       yield* wake("tidewater-second");
       const { run, text } = carriedSend(yield* carryProjection);
       assert.notStrictEqual(run.freshContext, true);
@@ -4272,7 +4234,7 @@ describe("WakeupRunner", () => {
               WHERE org_id = ${orgId}`;
             break;
           case "source failure":
-            yield* sql`DROP TABLE avalon_record_comments`;
+            yield* sql`DROP TABLE avalon_doc_comments`;
             break;
           case "snapshot":
             yield* sql`UPDATE avalon_session_seen SET snapshot_json = json_remove(snapshot_json, '$.seen')`;
@@ -7140,14 +7102,10 @@ describe("WakeupRunner", () => {
       });
       const turn = { orgId, agentId, wakeupId: after.wakeupId };
       assert.isUndefined(yield* outsideStamp(turn));
-      // Changing a schedule, refused after outside text, stays free on the turn that read none.
-      assert.isTrue(yield* outsideToolAllowed(turn, "avalon_schedule_control", {}));
+      // Cloning a repo, refused after outside text, stays free on the turn that read none.
+      assert.isTrue(yield* outsideToolAllowed(turn, "t3_project_clone", {}));
       assert.isFalse(
-        yield* outsideToolAllowed(
-          { ...turn, wakeupId: read!.wakeupId },
-          "avalon_schedule_control",
-          {},
-        ),
+        yield* outsideToolAllowed({ ...turn, wakeupId: read!.wakeupId }, "t3_project_clone", {}),
       );
     }).pipe(
       Effect.provide(
@@ -8168,14 +8126,7 @@ describe("WakeupRunner", () => {
           (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
           VALUES ('other-member', ${orgId}, 'other-direct', 'person', ${person}, 'member', '2026-11-26')`;
         }
-        const privateList = yield* encodeDefinition({
-          ...PRESETS.expenses,
-          currency: "USD",
-          sensitive: true,
-        });
-        yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, created_at, definition_json)
-          VALUES (${orgId}, 'dispatch', 'Private dispatch list', 'DIS', 0, ${privateList})`;
-        yield* sql`DROP TABLE avalon_record_comments`;
+        yield* sql`DROP TABLE avalon_doc_comments`;
         yield* wake("tidewater-second", seat === "codex" ? "direct" : "other-direct");
         const sent = carriedSend(yield* carryProjection);
         const [first, row] = yield* carryRows;
@@ -8186,7 +8137,6 @@ describe("WakeupRunner", () => {
         }
         assert.strictEqual(sent.text, "Wake up");
         assert.notInclude(context.at(-1), "Private dispatch rule");
-        assert.notInclude(context.at(-1), "Private dispatch list");
         assert.isNull(row?.delta);
         assert.strictEqual(row?.sent, "fresh");
         assert.strictEqual(
@@ -8202,12 +8152,12 @@ describe("WakeupRunner", () => {
           seat === "codex" || seat === "owner_first_elsewhere" ? "owner" : seat,
         );
         if (seat === "shared") {
-          yield* sql`UPDATE avalon_registers SET name = 'Changed private dispatch list' WHERE register_id = 'dispatch'`;
+          rules = "Changed private dispatch rule";
           yield* wake("tidewater-third", "other-direct");
           assert.include((yield* carryRows).at(-1), { sent: "carried", delta: null });
           const carried = carriedSend(yield* carryProjection).text;
           assert.notInclude(carried, "Private dispatch rule");
-          assert.notInclude(carried, "Changed private dispatch list");
+          assert.notInclude(carried, "Changed private dispatch rule");
           assert.notInclude(carried, "# Standing rules changed since your previous turn");
         }
       }).pipe(
@@ -8542,7 +8492,7 @@ describe("WakeupRunner", () => {
       yield* seed;
       yield* seedDirectChats;
       const sql = yield* SqlClient.SqlClient;
-      yield* sql`DROP TABLE avalon_record_changes`;
+      yield* sql`DROP TABLE avalon_doc_changes`;
       yield* wake("tidewater-missing-cursor");
       const [stamp] = yield* sql<{
         cursor: string;
@@ -9519,7 +9469,7 @@ describe("WakeupRunner", () => {
         yield* sql`UPDATE avalon_events SET state = 'claimed',
         wakeup_id = (SELECT wakeup_id FROM avalon_wakeups WHERE org_id = ${orgId}),
         replied_at = CASE WHEN event_id = 'answered' THEN 1 ELSE NULL END`;
-        yield* TestClock.adjust("3 days");
+        yield* TestClock.adjust("25 hours");
         const recovery = yield* WakeupRunner.WakeupRunner;
         yield* recovery.recover;
         yield* recovery.recover;
@@ -9888,11 +9838,12 @@ describe("WakeupRunner", () => {
       }).pipe(provideDeterministicTestRuntime),
   );
 
-  it.effect("answers two people in their own direct chats with one agent at the same time", () =>
+  it.effect("answers three people in their own direct chats with one agent at the same time", () =>
     Effect.gen(function* () {
       const holdOwner = yield* Deferred.make<void>();
       const ownerRunning = yield* Deferred.make<void>();
       const teammateRunning = yield* Deferred.make<void>();
+      const coOwnerRunning = yield* Deferred.make<void>();
       const prompts: AvalonLeadPromptInput[] = [];
       const chatOf = new Map<ThreadId, string>();
       // Provider sessions open only in a folder that exists.
@@ -9902,47 +9853,58 @@ describe("WakeupRunner", () => {
       const teammateFolder = `${folders}/memory-read-lead-cteammate`;
       yield* fs.makeDirectory(leadFolder);
       yield* fs.makeDirectory(teammateFolder);
+      const coOwnerFolder = `${folders}/memory-read-lead-ccoowner`;
+      yield* fs.makeDirectory(coOwnerFolder);
+      const emptied: boolean[] = [];
       const cwds = yield* Queue.unbounded<string | null>();
       const folderChats: string[] = [];
       const answer = (chat: string | undefined) =>
         chat === "teammate-direct"
           ? "Invented answer for the teammate."
-          : "Invented answer for the owner.";
+          : chat === "co-owner-direct"
+            ? "Invented answer for the co-owner."
+            : "Invented answer for the owner.";
       yield* Effect.gen(function* () {
         yield* privateRequest("owner-ask");
         const sql = yield* SqlClient.SqlClient;
         const queue = yield* AvalonEventQueue.AvalonEventQueue;
-        // The later release drops the old one-turn-per-agent index (K034).
-        yield* sql`DROP INDEX IF EXISTS idx_avalon_wakeups_running_lead`;
         const at = "2026-11-08T00:00:00.000Z";
         yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
-          VALUES ('teammate', ${orgId}, 'teammate', 'Teammate', ${at}, 'member')`;
+          VALUES ('teammate', ${orgId}, 'teammate', 'Teammate', ${at}, 'member'),
+            ('co-owner', ${orgId}, 'co-owner', 'Co-owner', ${at}, 'co_owner')`;
         yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
-          VALUES ('teammate-direct', ${orgId}, 'direct', 'teammate:lead', 1, ${at})`;
+          VALUES ('teammate-direct', ${orgId}, 'direct', 'teammate:lead', 1, ${at}),
+            ('co-owner-direct', ${orgId}, 'direct', 'co-owner:lead', 1, ${at})`;
         yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
           VALUES ('teammate-in-direct', ${orgId}, 'teammate-direct', 'person', 'teammate', NULL, 'member', ${at}),
-            ('agent-in-teammate-direct', ${orgId}, 'teammate-direct', 'agent', NULL, ${agentId}, 'member', ${at})`;
+            ('agent-in-teammate-direct', ${orgId}, 'teammate-direct', 'agent', NULL, ${agentId}, 'member', ${at}),
+            ('co-owner-in-direct', ${orgId}, 'co-owner-direct', 'person', 'co-owner', NULL, 'member', ${at}),
+            ('agent-in-co-owner-direct', ${orgId}, 'co-owner-direct', 'agent', NULL, ${agentId}, 'member', ${at})`;
         yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
             author_member_id, author_role, kind, body, mentions_json, status, created_at)
           VALUES ('teammate-ask', ${orgId}, 'teammate-direct', 1, 'human', 'teammate', 'teammate-in-direct',
-            'member', 'text', 'Invented teammate question', '[]', 'posted', ${at})`;
+            'member', 'text', 'Invented teammate question', '[]', 'posted', ${at}),
+          ('co-owner-ask', ${orgId}, 'co-owner-direct', 1, 'human', 'co-owner', 'co-owner-in-direct',
+            'member', 'text', 'Invented co-owner question', '[]', 'posted', ${at})`;
         yield* (yield* WakeupRunner.WakeupRunner).start;
         yield* TestClock.adjust("20 seconds");
         yield* Deferred.await(ownerRunning);
-        // The teammate writes while the owner's turn runs.
+        // The teammate and the co-owner write while the owner's turn runs.
         const repo = yield* AvalonChatRepository.AvalonChatRepository;
-        yield* (yield* Floor.AvalonFloor).open(
-          Option.getOrThrow(
-            yield* repo.getMessage({ orgId, messageId: AvalonMessageId.make("teammate-ask") }),
-          ),
-          Option.getOrThrow(
-            yield* repo.getChat({ orgId, chatId: AvalonChatId.make("teammate-direct") }),
-          ),
-        );
-        yield* queue.enqueue({
-          ...laneMessage("teammate-ask", "teammate-direct", "teammate", "teammate-in-direct"),
-          receivedAt: yield* DateTime.now,
-        });
+        for (const who of ["teammate", "co-owner"]) {
+          yield* (yield* Floor.AvalonFloor).open(
+            Option.getOrThrow(
+              yield* repo.getMessage({ orgId, messageId: AvalonMessageId.make(`${who}-ask`) }),
+            ),
+            Option.getOrThrow(
+              yield* repo.getChat({ orgId, chatId: AvalonChatId.make(`${who}-direct`) }),
+            ),
+          );
+          yield* queue.enqueue({
+            ...laneMessage(`${who}-ask`, `${who}-direct`, who, `${who}-in-direct`),
+            receivedAt: yield* DateTime.now,
+          });
+        }
         yield* TestClock.adjust("3 seconds");
         const wakeups = () =>
           sql<{
@@ -9956,8 +9918,12 @@ describe("WakeupRunner", () => {
               w.reply_chat_id AS "chatId", w.audience
             FROM avalon_wakeups w JOIN avalon_events e ON e.why_wakeup_id = w.wakeup_id
             ORDER BY e.event_id`;
-        // Within three seconds the teammate's turn runs beside the owner's, on its own thread,
-        // read only by the teammate (a shared turn has no file tools).
+        // Within three seconds each one's turn runs beside the owner's, on its own thread, the
+        // teammate's read only by them (a shared turn has no file tools).
+        // Their provider starts read their folders from disk (the real project service and
+        // runtime policy), which no clock step waits for: await both turns, then only timers remain.
+        yield* Deferred.await(teammateRunning);
+        yield* Deferred.await(coOwnerRunning);
         const both = yield* wakeups();
         assert.deepStrictEqual(
           both.map(({ eventId, status, chatId, audience }) => ({
@@ -9967,6 +9933,12 @@ describe("WakeupRunner", () => {
             audience,
           })),
           [
+            {
+              eventId: "co-owner-ask",
+              status: "running",
+              chatId: "co-owner-direct",
+              audience: "owner_only",
+            },
             { eventId: "owner-ask", status: "running", chatId: "direct", audience: "owner_only" },
             {
               eventId: "teammate-ask",
@@ -9976,10 +9948,7 @@ describe("WakeupRunner", () => {
             },
           ],
         );
-        assert.notStrictEqual(both[0]!.threadId, both[1]!.threadId);
-        // The teammate's provider start reads its folder from disk (the real project service and
-        // runtime policy), which no clock step waits for: await its turn, then only timers remain.
-        yield* Deferred.await(teammateRunning);
+        assert.strictEqual(new Set(both.map(({ threadId }) => threadId)).size, 3);
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const passUntil = (statuses: ReadonlyArray<string>) =>
           Effect.gen(function* () {
@@ -9994,29 +9963,34 @@ describe("WakeupRunner", () => {
               statuses,
             );
           });
-        yield* passUntil(["running", "completed"]);
+        yield* passUntil(["completed", "running", "completed"]);
         const replies = () =>
           sql<{
             chatId: string;
             body: string;
           }>`SELECT chat_id AS "chatId", body FROM avalon_messages
             WHERE org_id = ${orgId} AND author_kind = 'agent' AND status = 'posted' ORDER BY seq, chat_id`;
-        assert.deepStrictEqual(yield* replies(), [
-          { chatId: "teammate-direct", body: answer("teammate-direct") },
-        ]);
-        yield* Deferred.succeed(holdOwner, undefined);
-        yield* passUntil(["completed", "completed"]);
         assert.sameDeepMembers(
           [...(yield* replies())],
           [
             { chatId: "teammate-direct", body: answer("teammate-direct") },
+            { chatId: "co-owner-direct", body: answer("co-owner-direct") },
+          ],
+        );
+        yield* Deferred.succeed(holdOwner, undefined);
+        yield* passUntil(["completed", "completed", "completed"]);
+        assert.sameDeepMembers(
+          [...(yield* replies())],
+          [
+            { chatId: "teammate-direct", body: answer("teammate-direct") },
+            { chatId: "co-owner-direct", body: answer("co-owner-direct") },
             { chatId: "direct", body: answer("direct") },
           ],
         );
         // Each turn was built from its own person's message only.
         assert.sameDeepMembers(
           prompts.map((prompt) => prompt.events.map((event) => event.eventId)),
-          [["owner-ask"], ["teammate-ask"]],
+          [["owner-ask"], ["teammate-ask"], ["co-owner-ask"]],
         );
         const chat = yield* ChatService.AvalonChatService;
         const teammate = {
@@ -10035,56 +10009,68 @@ describe("WakeupRunner", () => {
         });
         assert.notInclude(JSON.stringify(own), "Invented question");
         assert.notInclude(JSON.stringify(own), answer("direct"));
-        // The owner's turn runs in the lead's own folder; the teammate's in its chat's folder,
-        // which its thread keeps and its provider session opens in.
-        const done = yield* wakeups();
-        const threads = yield* sql<{ threadId: string; folder: string | null }>`
-          SELECT thread_id AS "threadId", json_extract(payload_json, '$.worktreePath') AS "folder"
-          FROM orchestration_v2_projection_threads WHERE thread_id IN (${done[0]!.threadId}, ${done[1]!.threadId})
-          ORDER BY thread_id = ${done[1]!.threadId}`;
+        // The owner's turn runs in the lead's own folder, emptied once, for it; each other turn
+        // in its chat's folder, which its thread keeps and its provider session opens in.
+        const threads = yield* sql<{ chatId: string; folder: string | null }>`
+          SELECT w.reply_chat_id AS "chatId", json_extract(t.payload_json, '$.worktreePath') AS "folder"
+          FROM avalon_wakeups w JOIN orchestration_v2_projection_threads t ON t.thread_id = w.thread_id
+          ORDER BY w.reply_chat_id`;
         assert.deepStrictEqual(threads, [
-          { threadId: done[0]!.threadId, folder: null },
-          { threadId: done[1]!.threadId, folder: teammateFolder },
+          { chatId: "co-owner-direct", folder: coOwnerFolder },
+          { chatId: "direct", folder: null },
+          { chatId: "teammate-direct", folder: teammateFolder },
         ]);
-        assert.sameMembers([...new Set(yield* Queue.clear(cwds))], [leadFolder, teammateFolder]);
-        assert.deepStrictEqual(folderChats, ["teammate-direct"]);
+        assert.deepStrictEqual(emptied, [true, false, false]);
+        assert.sameMembers(
+          [...new Set(yield* Queue.clear(cwds))],
+          [leadFolder, teammateFolder, coOwnerFolder],
+        );
+        assert.sameMembers(folderChats, ["teammate-direct", "co-owner-direct"]);
       }).pipe(
         Effect.provide(
           harnessWith(
             {
               prompts,
               realProjects: cwds,
-              prepare: () =>
-                Effect.succeed({
-                  head: "abc",
-                  indexAsOf: DateTime.makeUnsafe(0),
-                  read: leadFolder,
+              prepare: (_orgId, _wakeupId, _view, turn) =>
+                Effect.sync(() => {
+                  emptied.push(turn?.files === true);
+                  return { head: "abc", indexAsOf: DateTime.makeUnsafe(0), read: leadFolder };
                 }),
               chatCheckout: (_orgId, _lead, chat) =>
                 Effect.sync(() => {
                   folderChats.push(chat);
-                  return teammateFolder;
+                  return chat === "teammate-direct" ? teammateFolder : coOwnerFolder;
                 }),
-              // A teammate's turn is shared and runs on a shared thread; the owner's does not.
+              // A teammate's turn is shared and runs on a shared thread; the owner's started first.
               beforeTurn: (input) =>
                 Effect.sync(() => {
+                  if (chatOf.has(input.threadId)) return;
                   chatOf.set(
                     input.threadId,
-                    input.threadId.startsWith(SHARED_THREAD_PREFIX) ? "teammate-direct" : "direct",
+                    input.threadId.startsWith(SHARED_THREAD_PREFIX)
+                      ? "teammate-direct"
+                      : chatOf.size === 0
+                        ? "direct"
+                        : "co-owner-direct",
                   );
                 }),
               holdRunning: (_ordinal, threadId) =>
                 chatOf.get(threadId) === "direct" ? holdOwner : undefined,
               onTurn: ({ threadId }) =>
-                chatOf.get(threadId) === "direct"
-                  ? Deferred.succeed(ownerRunning, undefined).pipe(Effect.asVoid)
-                  : Deferred.succeed(teammateRunning, undefined).pipe(Effect.asVoid),
+                Deferred.succeed(
+                  chatOf.get(threadId) === "direct"
+                    ? ownerRunning
+                    : chatOf.get(threadId) === "teammate-direct"
+                      ? teammateRunning
+                      : coOwnerRunning,
+                  undefined,
+                ).pipe(Effect.asVoid),
               replyText: (_ordinal, threadId) => answer(chatOf.get(threadId)),
             },
             ReplyBridge.layer.pipe(Layer.provideMerge(chatLayers)),
           ),
         ),
-        Effect.provideService(AvalonEventQueue.AvalonTurnOverlap, 2),
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), provideDeterministicTestRuntime),
   );
@@ -11997,11 +11983,7 @@ describe("WakeupRunner", () => {
         });
         yield* Fiber.join(yield* run());
         assert.lengthOf(yield* sql`SELECT 1 FROM avalon_wakeups`, 2);
-      }).pipe(
-        Effect.provide(harness()),
-        Effect.provideService(AvalonEventQueue.AvalonTurnOverlap, kind === "direct" ? 2 : 1),
-        provideDeterministicTestRuntime,
-      ),
+      }).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
   );
 
   it.effect(
@@ -12450,8 +12432,7 @@ describe("WakeupRunner", () => {
           const sameLead = other === "the same lead";
           const otherOrgId = sameLead ? orgId : "other-org";
           const otherAgentId = sameLead ? agentId : "other-lead";
-          if (sameLead) yield* sql`DROP INDEX idx_avalon_wakeups_running_lead`;
-          else {
+          if (!sameLead) {
             yield* sql`INSERT INTO avalon_orgs VALUES ('other-org', 'Other', '2026-11-08T00:00:00.000Z')`;
             yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
               VALUES ('other-owner', 'other-org', 'owner', 'Owner', '2026-11-08T00:00:00.000Z')`;
@@ -12647,7 +12628,6 @@ describe("WakeupRunner", () => {
         Layer.provide(
           Layer.mergeAll(
             Layer.mock(ChatService.AvalonChatService)({}),
-            Layer.mock(AvalonRecords.AvalonRecords)({}),
             Layer.mock(ChatHub.AvalonChatHub)({}),
             Layer.mock(LevelGate.AvalonLevelGate)({}),
             Layer.mock(Presence.AvalonPresence)({

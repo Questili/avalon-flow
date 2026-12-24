@@ -5,12 +5,17 @@ import * as NodeZlib from "node:zlib";
 import { assert, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 
-import { outlineOf, WHOLE_DOC } from "../../apps/server/src/avalon/work/docBody.ts";
-import { ReadResult } from "../../apps/server/src/avalon/work/leadDocs.ts";
+import { outlineOf, WHOLE_DOC } from "../../apps/server/src/avalon/docs/docBody.ts";
+import { ReadResult } from "../../apps/server/src/avalon/docs/leadDocs.ts";
 
 import { AVALON_KEY_TOOLKIT, AVALON_TOOLKITS } from "./avalon.ts";
 import { AVALON_CASE_SETS } from "./avalon-cases.ts";
-import { avalonCaseText, avalonMockProblems, avalonPromptProblems } from "./avalon-checks.ts";
+import {
+  avalonCaseText,
+  avalonFactProblems,
+  avalonMockProblems,
+  avalonPromptProblems,
+} from "./avalon-checks.ts";
 import { buildBase, McpToolUseCase, nextMock, normalizeToolName } from "./run.ts";
 
 const known = new Set(["delegate_task"]);
@@ -52,13 +57,6 @@ it.each([
     ['avalon_leads.$else is not an answer avalon_leads gives: Expected array at ["leads"]'],
   ],
   ["a field echoed from the call", { memory_write: { itemId: "{{ARG:id}}" } }, []],
-  [
-    "a field echoed from a row of the call",
-    {
-      record_create: { records: [{ key: "W-1", title: "{{ARG:records.0.title}}", created: true }] },
-    },
-    [],
-  ],
   [
     "a placeholder nothing fills",
     { memory_write: { itemId: "{{ITEM_ID}}" } },
@@ -192,6 +190,19 @@ it("finds every Avalon case's headings and quote labels ones Avalon's prompt wri
     avalonPromptProblems(avalonCaseText(testCase)).map((problem) => `${testCase.id}: ${problem}`),
   );
   assert.deepStrictEqual(problems, []);
+});
+
+it("finds no Avalon case handing over a fact nothing makes any more", () => {
+  const gone = { prompt: '"key":"invoice_overdue:INV-4"', setup: {}, expect: {} } as never;
+  assert.deepStrictEqual(avalonFactProblems(gone), [
+    "a fact Avalon Flow no longer makes: invoice_overdue:INV-4",
+  ]);
+  assert.deepStrictEqual(
+    avalonCases.flatMap((testCase) =>
+      avalonFactProblems(testCase as never).map((problem) => `${testCase.id}: ${problem}`),
+    ),
+    [],
+  );
 });
 
 // A missing file fails every `avalon:*` run, and a check on a tool that is gone passes for nothing.

@@ -29,16 +29,6 @@
     "fault": "apps/server/src/avalon/work/statements/bankAlerts.ts:takeAlerts",
     "note": "Verified Gmail bank alert passes DMARC but without a live small model is recorded as unparsed and silently set aside with nobody told."
   },
-  "bank.chat.payment_record_card": {
-    "branch": "fix/avalon-bank-alert-turn-posts-its-card",
-    "fault": "apps/server/src/avalon/lead/OutsideContent.ts:OUTSIDE_TOOLS",
-    "note": "After mail_read_thread on a bank alert, payment_record is refused by OUTSIDE_REFUSAL instead of posting a Confirm card."
-  },
-  "own.charges_owed_back": {
-    "branch": "fix/avalon-own-mailbox-charges-owed-back",
-    "fault": "apps/server/src/avalon/work/leadBills.ts:runAdd, apps/server/src/avalon/connections/privateTurn.ts:privateRefusal",
-    "note": "Reading a personal receipt in an own mailbox has no working path to record an expense owed back (no expenses list in seed, bills_add requires chat upload)."
-  },
   "automation.own.mailbox_rule_and_watch": {
     "branch": "unassigned (own-mailbox automations)",
     "fault": "apps/server/src/avalon/arrivals/ruleAccess.ts:companyRuleMailbox, apps/server/src/avalon/arrivals/ArrivalFeed.ts:watched",
@@ -48,11 +38,6 @@
     "branch": "unassigned (shared-chat refusal guidance)",
     "fault": "apps/server/src/avalon/connections/turnMailbox.ts:closedToTeammates, apps/server/src/avalon/connections/ConnectionsService.ts:call",
     "note": "When an open custom MCP exists, calling company mail or closed services in a shared chat returns bare not_found without telling the person to ask in their own chat."
-  },
-  "schedule.member.personal_connectors": {
-    "branch": "unassigned (personal scheduled runs)",
-    "fault": "apps/server/src/avalon/scheduled/personalTools.ts:PERSONAL_RUN_TOOLS",
-    "note": "Member personal scheduled runs refuse avalon_connection_call even for the member's own connected mailbox."
   },
   "delegated.helper.avalon_connectors": {
     "branch": "unassigned (delegated helper connector access)",

@@ -47,7 +47,6 @@ import * as Memory from "../memory/Memory.ts";
 import { handlers as pulseHandlers, AvalonPulseToolkit } from "../pulse/mcp.ts";
 import { tick } from "../pulse/AvalonPulse.ts";
 import * as Questions from "../questions/openQuestions.ts";
-import { presetDefinition } from "../work/registers.ts";
 import { AvalonChatRepository } from "./AvalonChatRepository.ts";
 import { AvalonChatService } from "./AvalonChatService.ts";
 import { AvalonIdentity } from "./AvalonIdentity.ts";
@@ -200,9 +199,6 @@ const ambermill = Effect.gen(function* () {
       dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
     VALUES (${orgId}, 'Asia/Kolkata', '08:00', '18:00', '02:00', 0, 1, '09:00', '[]')
     ON CONFLICT (org_id) DO UPDATE SET time_zone = 'Asia/Kolkata'`;
-  yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in,
-      created_at, definition_json)
-    VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 0, 0, ${JSON.stringify(presetDefinition("invoices", "INR"))})`;
   const say = Effect.fn("test.say")(function* (
     agent: string,
     id: string,
@@ -280,6 +276,10 @@ it.effect("an agent takes back or puts right only its own message that no one ha
         "Lumen Grove still owes INV-14 (₹85,000), 12 days late.",
       );
       yield* say("finance", "m-gst", "The October GST return is due Thursday 26 Nov.");
+      yield* say("finance", "m-answer", "INV-14 is on a card for your tap.");
+      const answering = yield* wake("finance", asked);
+      yield* sql`UPDATE avalon_messages SET source_wakeup_id = ${answering}
+        WHERE org_id = ${orgId} AND message_id = 'm-answer'`;
       yield* wake("finance");
       const withdraw = (agent: string, messageId: string, why = "Lumen Grove paid") =>
         callAs(agent, "message_withdraw", { messageId, why });
@@ -291,6 +291,8 @@ it.effect("an agent takes back or puts right only its own message that no one ha
       // Nothing there to change: unknown, a person's words, another agent's.
       refused(yield* withdraw("finance", "m-none"), OWN_MESSAGE_REFUSALS.unknown);
       refused(yield* withdraw("finance", asked.messageId), OWN_MESSAGE_REFUSALS.person);
+      // An answer to someone stays, whatever has changed since.
+      refused(yield* withdraw("finance", "m-answer"), OWN_MESSAGE_REFUSALS.answer);
       refused(
         yield* callAs("finance", "message_replace", { messageId: asked.messageId, body: "x" }),
         OWN_MESSAGE_REFUSALS.person,
@@ -520,11 +522,7 @@ it.effect("the pulse tick does not wake a review of unread chat", () =>
   Effect.andThen(
     TestClock.setTime(IST_MON_0930),
     Effect.gen(function* () {
-      const { sql, owner, orgId, say } = yield* ambermill;
-      yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-        owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json)
-        VALUES (${orgId}, 'rec-inv12', 'invoices', 'INV-12', 'Example retainer', 'person',
-          ${owner.personId}, 'person', 'inv12', 0, 0, '{}')`;
+      const { sql, orgId, say } = yield* ambermill;
       yield* say("finance", "reply-first", "Loading slot is 11:00.");
       yield* say("finance", "reply-rest", "INV-12 is still unpaid.");
       yield* sql`UPDATE avalon_messages SET source_wakeup_id = 'unread-turn',
@@ -532,10 +530,6 @@ it.effect("the pulse tick does not wake a review of unread chat", () =>
           ELSE 'send:reply:unread~b2' END,
         silent = CASE message_id WHEN 'reply-first' THEN 0 ELSE 1 END
         WHERE org_id = ${orgId} AND message_id IN ('reply-first', 'reply-rest')`;
-      yield* sql`INSERT INTO avalon_record_changes (org_id, record_id, rev, at, actor_kind,
-        actor_id, via, kind, fields_json)
-        VALUES (${orgId}, 'rec-inv12', 2, ${IST_MON_0930 + HOUR}, 'person',
-          ${owner.personId}, 'owner', 'updated', '[{"field":"state","from":"waiting","to":"done"}]')`;
       const due = IST_MON_0930 + 2 * HOUR;
       yield* TestClock.setTime(due);
       const services = Option.getOrThrow((yield* Avalon.AvalonServer).services);
@@ -735,10 +729,6 @@ it.effect(
         const org = AvalonOrgId.make(orgId);
         yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
         VALUES ('dev', ${orgId}, 'dev', 'Dev Patel', ${at}, 'member')`;
-        yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json)
-        VALUES (${orgId}, 'rec-inv14', 'invoices', 'INV-14', 'Lumen Grove retainer', 'person',
-          ${owner.personId}, 'person', 'inv14', 0, 0, '{"number":"INV/26-27/014"}')`;
         // Written for Rhea alone, before Dev joined.
         yield* say("finance", "m-old", "Rhea, your salary draft is ready.");
         const devMember = AvalonMemberId.make("dev-member");

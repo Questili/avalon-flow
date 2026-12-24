@@ -1,8 +1,16 @@
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import {
+  addClients,
+  addTask,
+  publishStarters,
+  worksInTasks,
+  writeAs,
+} from "../spaceEngine/tasks.testkit.ts";
+import { addJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { avalonSecretsTest } from "./layer.testkit.ts";
 import { assert, it } from "@effect/vitest";
 import {
-  AuthAvalonChatScope,
   AuthSessionId,
   AuthStandardClientScopes,
   EnvironmentId,
@@ -54,8 +62,8 @@ import { MemoryWriter } from "../memory/MemoryWriter.ts";
 import * as ReplyBridge from "../reply/AvalonReplyBridge.ts";
 import { agentServices } from "../mcp/AvalonChatToolkit.ts";
 import { handlers as pulseHandlers, AvalonPulseToolkit } from "../pulse/mcp.ts";
-import { handlers as workHandlers } from "../work/mcp/handlers.ts";
-import { AvalonWorkToolkit } from "../work/mcp/tools.ts";
+import { handlers as companyHandlers } from "../lead/mcp/companyTools.ts";
+import { AvalonCompanyToolkit } from "../lead/mcp/companyTools.ts";
 import * as AvalonToolGate from "../mcp/AvalonToolGate.ts";
 import * as Handoff from "./Handoff.ts";
 import { LeadMemory } from "./LeadMemory.ts";
@@ -63,13 +71,8 @@ import { AvalonLevelGate } from "./LevelGate.ts";
 import { handlers as leadHandlers } from "./mcp/handlers.ts";
 import { AvalonLeadToolkit } from "./mcp/tools.ts";
 import { deliverHeld } from "../triggers/heldDelivery.ts";
-import { movedNotices, tellHolding } from "../work/assignNotices.ts";
-import { AvalonRecords } from "../work/AvalonRecords.ts";
 import { AvalonFiles } from "../files/AvalonFiles.ts";
-import * as OwnerWork from "../work/ownerWork.ts";
 import { reholdAfter } from "../triggers/quietHold.ts";
-import * as People from "../people/AvalonPeople.ts";
-import { SessionStore } from "../../auth/SessionStore.ts";
 import { SHARED_REFUSAL } from "./Audience.ts";
 import { listedOnSharedThread } from "./SharedTools.ts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
@@ -152,7 +155,7 @@ const makeLayer = (journal: string[] = []) =>
   Layer.mergeAll(
     McpHttpServer.toolkitRegistration(AvalonLeadToolkit, leadHandlers),
     McpHttpServer.toolkitRegistration(AvalonPulseToolkit, pulseHandlers),
-    McpHttpServer.toolkitRegistration(AvalonWorkToolkit, workHandlers),
+    McpHttpServer.toolkitRegistration(AvalonCompanyToolkit, companyHandlers),
     AvalonToolGate.layer,
   ).pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
@@ -215,6 +218,29 @@ const call = Effect.fn("test.call")(function* (name: string, args: Record<string
   const text = result.content.find((item) => item.type === "text")?.text ?? "{}";
   return { ok: result.isError !== true, value: JSON.parse(text) as Record<string, unknown> };
 });
+
+/** Zoya's late copy, in a Space: what a check-in or a teammate may nudge her about. */
+const lateCopy = Effect.fn("test.lateCopy")(function* (orgId: AvalonOrgId, by: string) {
+  yield* publishJobs(orgId, by, { zoya: "hand" });
+  return yield* addJob(orgId, by, {
+    what: "Invented late copy",
+    holder: "zoya",
+    due: "2026-11-10",
+  });
+});
+
+/** An invoice with a typed total; without a role in Invoices only an owner reads it. */
+const addInvoice = (orgId: AvalonOrgId, by: AvalonPersonId, what: string, minor: number) =>
+  Effect.gen(function* () {
+    const [client] = yield* addClients(orgId, by, [`${what} client`]);
+    yield* writeAs(orgId, by, [
+      {
+        do: "add",
+        kind: "invoices",
+        with: { what, client: client!, typed_total: { minor, currency: "INR" } },
+      },
+    ]);
+  });
 
 it.effect.each(["avalon_skip", "avalon_send"] as const)(
   "%s validates input and only successful results close the turn",
@@ -596,80 +622,10 @@ const routes = (phase: Phase, checkPush?: PushCase) =>
           return [];
         }
 
-        const runWork = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-          effect.pipe(Effect.provide(Layer.succeedContext(services)));
-        const title = "Check the delivery paperwork";
-        const task = yield* runWork(
-          OwnerWork.create([checkPush === "self-task" ? arjun : owner], {
-            orgId,
-            title,
-            urgent: phase === "urgent",
-            clientRequestId: "delivery-task",
-          }),
-        );
-        if (checkPush === "self-task") {
-          const wakeupId = yield* startAgentWakeup({
-            orgId,
-            agentId: chief,
-            threadId,
-            event: (base) => ({
-              ...base,
-              _tag: "pulse",
-              provenance: { _tag: "system" },
-              factKeys: [],
-              origin: { agentId: chief, chatId: arjunsChat, personId: arjun.personId },
-            }),
-          });
-          const row = yield* Context.get(services, AvalonRecords).get(orgId, task.key);
-          assert.isDefined(row);
-          yield* runWork(
-            tellHolding({ orgId, agentId: chief, wakeupId }, movedNotices(undefined, row!)),
-          );
-          const body = yield* posted(title);
-          if (phase === "night" || phase === "off") expectQuiet([body]);
-          else expectRings([body]);
-        } else if (checkPush === "hand-back" || checkPush === "kept-task") {
-          const sourceEventId = yield* says(owner, ownerChat, "Give Arjun the delivery paperwork.");
-          const given = yield* call("record_assign", {
-            sourceEventId,
-            tasks: [{ key: task.key, to: "Arjun Rao", reason: "He booked the slot" }],
-          });
-          assert.isTrue(given.ok, JSON.stringify(given.value));
-          const body = yield* posted(title);
-          if (checkPush === "hand-back")
-            yield* runWork(OwnerWork.handBack([arjun], { orgId, key: task.key }));
-          if (phase === "night" || phase === "off") expectQuiet([body]);
-          else expectRings([body]);
-        } else {
-          yield* runWork(OwnerWork.assign([owner], { orgId, key: task.key, to: arjun }));
-          const body = yield* posted(title);
-          if (phase === "urgent") {
-            expectRings([body]);
-          } else {
-            // Tasks-screen assignments coalesce for 1 minute before ringing.
-            yield* TestClock.adjust("2 minutes");
-            yield* release;
-            assert.isNotEmpty(pushes);
-          }
-        }
         return [];
       }
 
-      // The owner's setup turn: a project Arjun leads and two late tasks of Zoya's.
-      const setup = yield* says(owner, ownerChat, "Set up the Lumen Grove work.");
-      // Haiku 5.5 evals: 10 writes refused for a message id passed as the event. Avalon fills it in.
-      const created = yield* call("record_create", {
-        records: [
-          { list: "projects", title: "Lumen Grove booking app", owner: "Arjun Rao" },
-          { title: "Booking flow copy", owner: "Zoya Sheikh", due: "2026-11-10" },
-          { title: "Clinic photo shortlist", owner: "Zoya Sheikh", due: "2026-11-12" },
-        ],
-      });
-      assert.isTrue(created.ok, JSON.stringify(created.value));
-      const task = (created.value.records as ReadonlyArray<{ key: string }>)[1]!.key;
-      const [made] = yield* sql<{ origin: string }>`SELECT origin_key AS origin
-        FROM avalon_records WHERE org_id = ${orgId} AND key = ${task}`;
-      assert.include(made?.origin, `:${setup}:`);
+      yield* lateCopy(orgId, owner.personId);
 
       const outcomes: Array<readonly [string, string]> = [];
       const held: Array<{ route: string; chatId: AvalonChatId; author: string; body: string }> = [];
@@ -733,12 +689,6 @@ const routes = (phase: Phase, checkPush?: PushCase) =>
         { author: "agent", body: '"Can the booking flow copy move a week?"' },
       );
       const answer = yield* says(owner, ownerChat, "Yes, move it to 18 December.");
-      yield* arrived(
-        "due date change → holder",
-        yield* call("record_update", { key: task, sourceEventId: answer, due: "2026-12-18" }),
-        zoyasChat,
-        { author: "system", body: `updated ${task} Booking flow copy` },
-      );
       yield* arrived(
         "owner's answer → the teammate who asked, agent spoke last",
         yield* relay({
@@ -827,7 +777,7 @@ const routes = (phase: Phase, checkPush?: PushCase) =>
       const pulse = yield* call("pulse_read", {});
       yield* later;
       const late = (pulse.value.facts as ReadonlyArray<{ key: string }>).find((fact) =>
-        fact.key.startsWith("task_late"),
+        fact.key.startsWith("space_wait"),
       );
       assert.isDefined(late, JSON.stringify(pulse.value));
       yield* arrived(
@@ -849,34 +799,6 @@ const routes = (phase: Phase, checkPush?: PushCase) =>
         }),
         arjunsChat,
         { author: "agent", body: "review is Thursday" },
-      );
-
-      // Assignment and hand-back notices: Avalon's own rows, in the person's chat with the agent.
-      const give = yield* says(owner, ownerChat, "Give the copy task to Arjun.");
-      yield* later;
-      yield* arrived(
-        "assignment notice → new holder",
-        yield* call("record_assign", {
-          sourceEventId: give,
-          tasks: [{ key: task, to: "Arjun Rao", reason: "Zoya is on leave" }],
-        }),
-        arjunsChat,
-        { author: "system", body: `Rhea, via Chief of staff, gave you ${task}` },
-      );
-      // As the owner's own Tasks screen gives it: handed back, it goes to him, not the agent.
-      yield* sql`UPDATE avalon_records SET assigned_by_person_id = ${owner.personId}, assigned_by_agent_id = NULL
-        WHERE org_id = ${orgId} AND key = ${task}`;
-      const handBack = yield* says(person("arjun"), arjunsChat, "I can't take the copy task.");
-      yield* later;
-      yield* arrived(
-        "hand-back notice → who gave it",
-        yield* call("record_hand_back", {
-          key: task,
-          sourceEventId: handBack,
-          note: "No time before the release",
-        }),
-        ownerChat,
-        { author: "system", body: `Arjun Rao handed ${task} Booking flow copy back` },
       );
 
       // A message to a person never takes a chat's floor: the agent answered Zoya twice, once each.
@@ -930,7 +852,6 @@ const routes = (phase: Phase, checkPush?: PushCase) =>
 const ROUTES = [
   "owner's chat → teammate, empty chat",
   "teammate → owner",
-  "due date change → holder",
   "owner's answer → the teammate who asked, agent spoke last",
   "teammate → project lead",
   "owner's chat → teammate, her reply pending",
@@ -938,8 +859,6 @@ const ROUTES = [
   "co-owner's chat → teammate",
   "check-in nudge → teammate",
   "check-in relay → teammate",
-  "assignment notice → new holder",
-  "hand-back notice → who gave it",
   "a relay answering her message from 5 minutes ago",
 ];
 /** Every route, `now` arriving at once and the rest held, then each of those delivered once. */
@@ -1022,22 +941,6 @@ it.effect("an urgent LevelGate question rings during quiet hours", () =>
 it.effect("an ordinary LevelGate question posts now and rings when hours begin", () =>
   routes("off", "question").pipe(Effect.asVoid),
 );
-it.effect("an urgent Tasks-screen assignment rings during quiet hours", () =>
-  routes("urgent", "screen-task").pipe(Effect.asVoid),
-);
-it.effect("an ordinary Tasks-screen assignment posts now and rings when hours begin", () =>
-  routes("off", "screen-task").pipe(Effect.asVoid),
-);
-it.effect("a task notice from one's own turn does not ring at opening", () =>
-  routes("off", "self-task").pipe(Effect.asVoid),
-);
-it.effect("an agent assignment handed back before opening does not ring at opening", () =>
-  routes("off", "hand-back").pipe(Effect.asVoid),
-);
-it.effect("an agent assignment they still hold rings at opening", () =>
-  routes("off", "kept-task").pipe(Effect.asVoid),
-);
-
 it.effect("outside their working hours, every route still posts immediately", () =>
   Effect.map(routes("off"), (outcomes) => assert.deepStrictEqual(outcomes, expected(ROUTES))),
 );
@@ -1087,12 +990,8 @@ it.effect("a visual in a teammate's chat goes only when everyone there may see i
         return `event:${yield* startAgentWakeup({ orgId, agentId: chief, threadId, message })}`;
       });
       // An invoice only the owner sees: its sum is a figure Zoya may not read.
-      const asked = yield* says(owner, ownerChat, "Track invoices");
-      const setup = yield* call("record_create", {
-        sourceEventId: asked,
-        records: [{ list: "invoices", title: "Invented retainer", amount: "47,200" }],
-      });
-      assert.isTrue(setup.ok, JSON.stringify(setup.value));
+      yield* publishStarters(orgId, owner.personId);
+      yield* addInvoice(orgId, owner.personId, "Invented retainer", 4_720_000);
       const visual = (title: string, figure: string) =>
         call("avalon_visual", {
           title,
@@ -1349,29 +1248,31 @@ it.effect(
         const zoya = { _tag: "person" as const, orgId, personId: AvalonPersonId.make("zoya") };
         const devsChat = (yield* chats.createDirect(dev, { orgId, agentId: chief })).chatId;
         const zoyasChat = (yield* chats.createDirect(zoya, { orgId, agentId: chief })).chatId;
-        const setup = yield* says(owner, ownerChat, "Set up the brochure work.");
-        const created = yield* call("record_create", {
-          sourceEventId: setup,
-          records: [{ title: "Invented brochure copy", owner: "Zoya Sheikh", due: "2026-11-10" }],
+        yield* publishStarters(orgId, owner.personId);
+        // Dev opens what is shared, so the late one is a fact both of them see.
+        yield* worksInTasks(orgId, dev.personId, owner.personId);
+        const job = yield* addTask(orgId, owner.personId, {
+          title: "Invented late copy",
+          ownerId: zoya.personId,
+          dueAt: Date.UTC(2026, 10, 10),
+          also: { shared: "yes" },
         });
-        assert.isTrue(created.ok, JSON.stringify(created.value));
-        // Dev is on it too, so the late task is a fact both of them see.
-        yield* sql`UPDATE avalon_records SET fields_json = json_set(fields_json, '$.alsoOn',
-            json('["person:dev"]'))
-          WHERE org_id = ${orgId} AND title = 'Invented brochure copy'`;
-        yield* says(owner, ownerChat, "Don’t remind me about W-1 until Friday.");
+        yield* says(owner, ownerChat, "Don’t remind me about the brochure copy until Friday.");
+        const [open] = (yield* call("pulse_read", {})).value.facts as ReadonlyArray<{
+          key: string;
+        }>;
         const hold = yield* call("pulse_handle", {
-          record: "W-1",
+          factKey: open!.key,
           action: "set_aside",
           until: "2026-11-20",
         });
         assert.isTrue(hold.ok, JSON.stringify(hold.value));
         const mine = yield* call("pulse_read", {});
-        assert.include(JSON.stringify(mine.value.held), "W-1");
-        assert.notInclude(JSON.stringify(mine.value.facts), "Invented brochure copy");
+        assert.include(JSON.stringify(mine.value.held), job);
+        assert.notInclude(JSON.stringify(mine.value.facts), "Invented late copy");
         yield* says(dev, devsChat, "Nudge Zoya about the brochure copy, the printer is waiting.");
         const facts = (yield* call("pulse_read", {})).value.facts as ReadonlyArray<{ key: string }>;
-        const late = facts.find((fact) => fact.key.startsWith("task_late"));
+        const late = facts.find((fact) => fact.key.startsWith("space_wait"));
         assert.isDefined(late, JSON.stringify(facts));
         const nudge = call("pulse_nudge", {
           person: "Zoya Sheikh",
@@ -1415,22 +1316,11 @@ it.effect(
 
         // Owner-only money and entries neither of them may read: a guess at one is answered
         // exactly as a made-up one, so the words learn nothing about what exists.
-        yield* sql`INSERT OR IGNORE INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-          VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 1, 0)`;
-        for (const [id, list, key, title, sensitive, minor] of [
-          ["r-inv-77", "invoices", "INV-77", "Invented harbour invoice", 0, 12_500_000],
-          ["r-w-90", "work", "W-90", "Invented Juniper settlement", 1, null],
-        ] as const)
-          yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state,
-              owner_kind, owner_id, sensitive, marked_by_person_id, amount_minor, currency,
-              fields_json, created_by_kind, created_by_id, origin_key, created_at, updated_at)
-            VALUES (${orgId}, ${id}, ${list}, ${key}, ${title}, 'open', 'person', ${owner.personId},
-              ${sensitive}, ${sensitive === 1 ? owner.personId : null}, ${minor},
-              ${minor === null ? null : "INR"}, '{}', 'person', ${owner.personId}, ${id}, 0, 0)`;
-        yield* sql`INSERT INTO avalon_record_payments (org_id, payment_id, record_id, amount_minor,
-            currency, paid_on, origin_key, created_at, created_by_kind, created_by_id)
-          VALUES (${orgId}, 'pay-1', 'r-inv-77', 4_321_000, 'INR', '2026-11-10', 'pay-1', 0, 'person',
-            ${owner.personId})`;
+        yield* addInvoice(orgId, owner.personId, "Invented harbour invoice", 4_321_000);
+        yield* addTask(orgId, owner.personId, {
+          title: "Invented Juniper settlement",
+          also: { private: "yes" },
+        });
         const answer = (text: string) =>
           Effect.gen(function* () {
             // Each on a day of its own, so the day's one nudge never decides the answer.
@@ -1449,10 +1339,10 @@ it.effect(
         const madeUp = yield* answer("Please look at INV-999 and the Walrus picnic, about 98765.");
         assert.strictEqual(madeUp, "sent");
         for (const guess of [
-          "Please look at INV-77 today.",
+          "Please look at invoices:1 today.",
           "It is about 43210 for the printer.",
           "Is the Invented Juniper settlement blocking it?",
-          "Please look at INV-999 today.",
+          "Please look at invoices:999 today.",
           "It is about 98765 for the printer.",
           "Is the Invented Walrus picnic blocking it?",
         ])
@@ -1462,7 +1352,7 @@ it.effect(
         assert.strictEqual(yield* answer("It is ₹9,87,650 for the printer."), realSum);
         assert.include(realSum, "those words carry something they may not read");
         // What both of them read still goes.
-        assert.strictEqual(yield* answer("The Invented brochure copy is late."), "sent");
+        assert.strictEqual(yield* answer("The Invented late copy is late."), "sent");
         // The refusal is a block on record, as every other one is.
         assert.isAbove(
           (yield* sql`SELECT 1 FROM avalon_gate_hits WHERE org_id = ${orgId} AND rule = 'level.unreadable'`)
@@ -1470,35 +1360,35 @@ it.effect(
           0,
         );
 
-        // Owner-level fields on rows Dev does see, with Clients on and Money off: a client's terms,
-        // tax details and address, and the value of a deal that isn't his. A right guess at any of
-        // them is answered exactly as a wrong one, by a nudge and by a relay alike.
-        yield* sql`UPDATE avalon_people SET sees_clients = 1, sees_money = 0 WHERE person_id = 'dev'`;
-        yield* sql`UPDATE avalon_people SET sees_clients = 0, sees_money = 0 WHERE person_id = 'zoya'`;
-        yield* sql`INSERT OR IGNORE INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-          VALUES (${orgId}, 'clients', 'Clients', 'C', 1, 0), (${orgId}, 'deals', 'Deals', 'DL', 1, 0)`;
-        yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state,
-            owner_kind, owner_id, fields_json, created_by_kind, created_by_id, origin_key,
-            created_at, updated_at)
-          VALUES (${orgId}, 'r-c-80', 'clients', 'C-80', 'Invented Tallmoor Freight', 'open',
-            'person', 'dev', ${JSON.stringify({
-              terms: "Invented retainer 75000 a month",
-              gstin: "27ABCDE1234F1Z5",
-              placeOfSupply: "Invented Province",
-              address: "2 Harbour Road",
-            })}, 'person', ${owner.personId}, 'r-c-80', 0, 0)`;
-        yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state,
-            owner_kind, owner_id, party_id, amount_minor, currency, fields_json, created_by_kind,
-            created_by_id, origin_key, created_at, updated_at)
-          VALUES (${orgId}, 'r-d-80', 'deals', 'D-80', 'Invented Tallmoor renewal', 'open',
-            'person', ${owner.personId}, 'r-c-80', 64_000_000, 'INR', '{}', 'person',
-            ${owner.personId}, 'r-d-80', 0, 0)`;
+        // A client neither of them sees, and a deal of the owner's: a right guess at what is on them
+        // is answered exactly as a wrong one, by a nudge and by a relay alike.
+        yield* writeAs(orgId, owner.personId, [
+          {
+            do: "add",
+            kind: "clients",
+            as: "client",
+            with: {
+              name: "Invented Tallmoor Freight",
+              looks_after: owner.personId,
+              notes: "Invented retainer 75000 a month",
+              private: "yes",
+            },
+          },
+          {
+            do: "add",
+            kind: "deals",
+            with: {
+              name: "Invented Tallmoor renewal",
+              client: "$client",
+              keeper: owner.personId,
+              value: { minor: 64_000_000, currency: "INR" },
+            },
+          },
+        ]);
         const pairs = [
           ["Is it about 75000 now?", "Is it about 98765 now?"],
           ["Invented retainer 75000 a month, right?", "Invented retainer 12345 a week, right?"],
-          ["Their number is 27ABCDE1234F1Z5.", "Their number is 29ZZZZZ9999Z9Z9."],
-          ["It ships to Invented Province.", "It ships to Invented Prairie."],
-          ["It goes to 2 Harbour Road.", "It goes to 9 Pier Lane."],
+          ["It is for Invented Tallmoor Freight.", "It is for Invented Walrus Freight."],
           ["The renewal is about 640000.", "The renewal is about 123456."],
         ] as const;
         for (const [right, wrong] of pairs)
@@ -1524,9 +1414,7 @@ it.effect(
         yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at,
             access, time_zone)
           VALUES ('priya', ${orgId}, 'priya', 'Priya Rao', ${at}, 'member', 'UTC')`;
-        yield* sql`UPDATE avalon_records SET fields_json = json_set(fields_json, '$.alsoOn',
-            json('["person:dev","person:priya"]'))
-          WHERE org_id = ${orgId} AND title = 'Invented brochure copy'`;
+        yield* worksInTasks(orgId, AvalonPersonId.make("priya"), owner.personId);
         yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, title, last_seq, created_at)
           VALUES ('brochure-crew', ${orgId}, 'team_group', 'Brochure crew', 0, ${at})`;
         for (const [member, kind, who] of [
@@ -1572,23 +1460,14 @@ it.effect(
             WHERE org_id = ${orgId} AND chat_id = ${zoyasChat} AND body LIKE '%printer is waiting on it%'`;
         assert.strictEqual(named?.name, "Dev Kulkarni and Priya Rao");
 
-        // Priya, with Money on, asks alone in the crew Dev reads without it: a relay is judged by
-        // what both of them may read, so a refusal never tells Dev a figure is real.
-        yield* sql`UPDATE avalon_people SET sees_money = 1 WHERE person_id = 'priya'`;
-        // An invoice under the project she leads: hers to see with Money on, not Dev's or Zoya's.
-        yield* sql`INSERT OR IGNORE INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-          VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 1, 0), (${orgId}, 'projects', 'Projects', 'P', 1, 0)`;
-        yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state,
-            owner_kind, owner_id, fields_json, created_by_kind, created_by_id, origin_key,
-            created_at, updated_at)
-          VALUES (${orgId}, 'r-p-80', 'projects', 'P-80', 'Invented Tallmoor fit-out', 'open',
-            'person', 'priya', '{}', 'person', ${owner.personId}, 'r-p-80', 0, 0)`;
-        yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state,
-            owner_kind, owner_id, project_id, amount_minor, currency, fields_json, created_by_kind,
-            created_by_id, origin_key, created_at, updated_at)
-          VALUES (${orgId}, 'r-inv-80', 'invoices', 'INV-80', 'Invented Tallmoor freight', 'open',
-            'person', ${owner.personId}, 'r-p-80', 4_321_000, 'INR', '{}', 'person',
-            ${owner.personId}, 'r-inv-80', 0, 0)`;
+        // Priya, who keeps the books, asks alone in the crew Dev reads without them: a relay is judged
+        // by what both of them may read, so a refusal never tells Dev a figure is real.
+        yield* (yield* spaceStore()).setRoles(orgId, {
+          space: "invoices",
+          person: "priya",
+          roles: ["books"],
+          by: owner.personId,
+        });
         const fromCrew = (text: string) =>
           Effect.gen(function* () {
             const asked = yield* says(priya, crew, `Tell Zoya: ${text}`);
@@ -1888,23 +1767,11 @@ it.effect(
           }),
         );
 
-        const setup = yield* says(owner, ownerChat, "Set up the brochure work.");
-        const created = yield* call("record_create", {
-          sourceEventId: setup,
-          records: [
-            { title: "Invented brochure copy", owner: "Zoya Sheikh", due: "2026-11-10" },
-            { title: "Invented brochure proof", owner: "Zoya Sheikh", due: "2026-11-17" },
-            { title: "Invented price sheet", owner: "Rhea Kapoor" },
-            { title: "Invented venue list", owner: "Rhea Kapoor" },
-            { title: "Invented poster", owner: "Rhea Kapoor" },
-            { title: "Invented flyer", owner: "Rhea Kapoor" },
-            { title: "Invented banner", owner: "Rhea Kapoor" },
-          ],
+        yield* addTask(orgId, owner.personId, {
+          title: "Invented brochure proof",
+          ownerId: zoyaId,
+          dueAt: Date.UTC(2026, 10, 17),
         });
-        assert.isTrue(created.ok, JSON.stringify(created.value));
-        const [, proof, prices, venues, poster, flyer, banner] = (
-          created.value.records as ReadonlyArray<{ key: string }>
-        ).map((record) => record.key);
 
         // In her own chat, her own words: her date, on the same field her profile screen sets.
         yield* says(zoya, zoyasChat, "I'm off till Wednesday.");
@@ -1914,7 +1781,7 @@ it.effect(
           person: "Zoya Sheikh",
           until: "2026-11-18",
           dueWhileAway: 1,
-          keys: [proof],
+          keys: ["tasks:1"],
         });
         assert.strictEqual(yield* awayUntil, "2026-11-19");
 
@@ -1960,24 +1827,7 @@ it.effect(
         assert.include(String(forHer.message), 'Unknown argument "person"');
         assert.strictEqual(yield* awayUntil, "2026-11-19");
 
-        // Away status is recorded on the profile without withholding messages or assignments.
-        const give = yield* says(owner, ownerChat, "Give the price sheet to Zoya.");
-        const given = yield* call("record_assign", {
-          sourceEventId: give,
-          tasks: [{ key: prices, to: "Zoya Sheikh", reason: "She knows the client" }],
-        });
-        assert.isTrue(given.ok, JSON.stringify(given.value));
-        assert.deepStrictEqual(given.value, {
-          told: ["Zoya Sheikh"],
-          tasks: [{ key: prices, to: "Zoya Sheikh" }],
-        });
-        const handed = yield* OwnerWork.handOver([owner], {
-          orgId,
-          from: { _tag: "person", personId: owner.personId },
-          to: { _tag: "person", personId: zoyaId },
-          keys: [venues!],
-        }).pipe(Effect.provide(Layer.succeedContext(services)));
-        assert.deepStrictEqual(handed, { keys: [venues], kept: 0 });
+        // Away status is recorded on the profile without withholding messages.
         const signed = yield* says(owner, ownerChat, "Tell Zoya the client signed.");
         const relayed = yield* call("avalon_relay", {
           to: "Zoya",
@@ -1985,6 +1835,7 @@ it.effect(
           sourceEventId: signed,
         });
         assert.isTrue(relayed.ok, JSON.stringify(relayed.value));
+        yield* lateCopy(orgId, owner.personId);
         yield* startAgentWakeup({
           orgId,
           agentId: chief,
@@ -2003,7 +1854,7 @@ it.effect(
           }),
         });
         const facts = (yield* call("pulse_read", {})).value.facts as ReadonlyArray<{ key: string }>;
-        const late = facts.find((fact) => fact.key.startsWith("task_late"));
+        const late = facts.find((fact) => fact.key.startsWith("space_wait"));
         assert.isDefined(late, JSON.stringify(facts));
         const nudged = yield* call("pulse_nudge", {
           person: "Zoya Sheikh",
@@ -2012,204 +1863,18 @@ it.effect(
         });
         assert.isTrue(nudged.ok, JSON.stringify(nudged.value));
 
-        const more = yield* says(owner, ownerChat, "Give Zoya the poster and the flyer.");
-        for (const key of [poster, flyer]) {
-          const one = yield* call("record_assign", {
-            sourceEventId: more,
-            tasks: [{ key, to: "Zoya Sheikh", reason: "She drew the last one" }],
-          });
-          assert.isTrue(one.ok, JSON.stringify(one.value));
-        }
-        const onward = yield* says(owner, ownerChat, "Actually, the flyer is Dev's.");
-        assert.deepInclude(
-          (yield* call("record_assign", {
-            sourceEventId: onward,
-            tasks: [{ key: flyer, to: "Dev Kulkarni", reason: "Zoya is away" }],
-          })).value,
-          { told: ["Dev Kulkarni", "Zoya Sheikh"] },
-        );
-        const quiet = yield* says(owner, ownerChat, "Give Zoya the banner, don't tell her yet.");
-        assert.deepStrictEqual(
-          (yield* call("record_assign", {
-            sourceEventId: quiet,
-            tell: false,
-            tasks: [{ key: banner, to: "Zoya Sheikh", reason: "She has the files" }],
-          })).value,
-          { held: ["Zoya Sheikh"], tasks: [{ key: banner, to: "Zoya Sheikh" }] },
-        );
         const hers = yield* rowsIn(sql, orgId, zoyasChat);
-        for (const said of ["The client signed.", "anything blocking it?", prices!, poster!])
+        for (const said of ["The client signed.", "anything blocking it?"])
           assert.strictEqual(
             hers.filter((row) => row.body.includes(said)).length,
             1,
             `${said}: ${JSON.stringify(hers)}`,
           );
-        assert.isFalse(hers.some((row) => row.body.includes(banner!)));
         const back = Date.UTC(2026, 10, 19, 4, 30);
         yield* TestClock.setTime(back);
         assert.isUndefined(yield* awayUntil);
       }).pipe(Effect.provide(layer)),
     ),
-);
-
-/**
- * Arjun writes in his chat that he is off and sets it on his Profile; minutes later the owner and a
- * co-owner give him tasks on their screens and Chief of staff gives two more. Then he is back: by
- * his date, by "I'm back", or across a restart after the walk's clock tool moved stored times.
- */
-const awayThenBack = (how: "date" | "early" | "restart") =>
-  Effect.andThen(
-    // Thursday 19 Nov, 09:38 in India.
-    TestClock.setTime(Date.UTC(2026, 10, 19, 4, 8)),
-    Effect.gen(function* () {
-      const services = Option.getOrThrow((yield* Avalon.AvalonServer).services);
-      const identity = Context.get(services, AvalonIdentity);
-      const chats = Context.get(services, AvalonChatService);
-      // Profile's own service, as `avalon.people.updateProfile` calls it.
-      const people = yield* People.AvalonPeople.pipe(
-        Effect.provide(
-          People.layer.pipe(
-            Layer.provide(
-              Layer.mock(SessionStore)({ cookieName: "avalon", legacyCookieName: undefined }),
-            ),
-            Layer.provide(Layer.succeedContext(services)),
-          ),
-        ),
-      );
-      const work = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-        effect.pipe(Effect.provide(Layer.succeedContext(services)));
-      const sql = yield* SqlClient.SqlClient;
-      const sessionOf = (id: string) =>
-        ({
-          sessionId: AuthSessionId.make(id),
-          subject: "browser",
-          method: "browser-session-cookie",
-          scopes: id === "owner" ? AuthStandardClientScopes : [AuthAvalonChatScope],
-        }) as const;
-      yield* pairSession(AuthSessionId.make("owner"));
-      const owner = (yield* identity.resolve(sessionOf("owner")))[0]!;
-      const { orgId } = owner;
-      yield* sql`INSERT INTO avalon_trigger_settings VALUES (${orgId}, 'Asia/Kolkata', '08:30',
-          '18:30', '03:00', 0, 1, '09:00', '{"from":"22:00","to":"07:00"}')
-        ON CONFLICT (org_id) DO UPDATE SET time_zone = 'Asia/Kolkata'`;
-      yield* sql`UPDATE avalon_people SET display_name = 'Rhea Kapoor' WHERE person_id = ${owner.personId}`;
-      for (const [id, name, access] of [
-        ["arjun", "Arjun Rao", "member"],
-        ["zoya", "Zoya Sheikh", "member"],
-        ["meera", "Meera Iyer", "co_owner"],
-      ] as const) {
-        yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at,
-            access, time_zone)
-          VALUES (${id}, ${orgId}, ${id}, ${name}, ${at}, ${access}, 'Asia/Kolkata')`;
-        yield* signIn(orgId, id);
-      }
-      const arjunId = AvalonPersonId.make("arjun");
-      const arjun = { _tag: "person" as const, orgId, personId: arjunId };
-      const meera = (yield* identity.resolve(sessionOf("meera-session")))[0]!;
-      yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
-        VALUES (${chief}, ${orgId}, 'Chief of staff', 'lead', ${owner.personId}, ${at})`;
-      yield* identity.registerAgentThread({ orgId, agentId: chief, threadId });
-      const ownerChat = (yield* chats.createDirect(owner, { orgId, agentId: chief })).chatId;
-      yield* sql`INSERT INTO avalon_leads (agent_id, org_id, name, level_since, thread_id, models_json,
-          worker_projects_json, owner_chat_id, domain)
-        VALUES (${chief}, ${orgId}, 'Chief of staff', 0, ${threadId}, '{}', '[]', ${ownerChat},
-          'chief-of-staff')`;
-      yield* sql`INSERT INTO avalon_team_agents (org_id, agent_id, set_by, set_at)
-        VALUES (${orgId}, ${chief}, ${owner.personId}, 0)`;
-      const arjunsChat = (yield* chats.createDirect(arjun, { orgId, agentId: chief })).chatId;
-      const says = Effect.fn("test.says")(function* (body: string) {
-        const message = yield* chats.send(owner, {
-          chatId: ownerChat,
-          body,
-          clientMessageId: body,
-        });
-        return `event:${yield* startAgentWakeup({ orgId, agentId: chief, threadId, message })}`;
-      });
-      const created = yield* call("record_create", {
-        sourceEventId: yield* says("Set up the reminder work."),
-        records: [
-          { title: "Invented reminder wording", owner: "Rhea Kapoor" },
-          { title: "Invented clinic list", owner: "Rhea Kapoor" },
-          { title: "Invented opt-out link", owner: "Rhea Kapoor" },
-          { title: "Invented phone number screen", owner: "Rhea Kapoor" },
-        ],
-      });
-      assert.isTrue(created.ok, JSON.stringify(created.value));
-      const [wording, clinics, optOut, phone] = (
-        created.value.records as ReadonlyArray<{ key: string }>
-      ).map((record) => record.key);
-      const keys = [wording!, clinics!, optOut!, phone!];
-
-      // His own words in his chat, and the date on his Profile, as he sets it there.
-      yield* chats.send(arjun, {
-        chatId: arjunsChat,
-        body: "I'm off till Monday 23 Nov.",
-        clientMessageId: "off",
-      });
-      const set = yield* people.updateProfile(sessionOf("arjun-session"), {
-        orgId,
-        personId: arjunId,
-        awayUntil: "2026-11-23",
-      });
-      assert.propertyVal(set, "awayUntil", "2026-11-23");
-
-      // Minutes later: the owner and a co-owner on the Tasks screen, then Chief of staff.
-      yield* TestClock.adjust("1 minute");
-      const toArjun = { _tag: "person", personId: arjunId } as const;
-      yield* work(OwnerWork.assign([owner], { orgId, key: wording!, to: toArjun }));
-      yield* work(OwnerWork.assign([meera], { orgId, key: clinics!, to: toArjun }));
-      const arjunReads = sql<{ body: string }>`SELECT m.body FROM avalon_messages m
-        JOIN avalon_chat_members c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
-          AND c.principal_kind = 'person' AND c.person_id = ${arjunId}
-        WHERE m.org_id = ${orgId} ORDER BY m.created_at, m.seq`.pipe(
-        Effect.map((rows) => rows.filter((row) => keys.some((key) => row.body.includes(key)))),
-      );
-      const toldOn = (who: typeof owner, key: string) =>
-        work(OwnerWork.get([who], { orgId, key })).pipe(Effect.map((one) => one.toldWhenBack));
-      // Assignments post immediately even while away (no avalon_held_posts withholding).
-      const given = yield* call("record_assign", {
-        sourceEventId: yield* says("Give Arjun the opt-out link and the phone number screen."),
-        tasks: [
-          { key: optOut, to: "Arjun Rao", reason: "He built the reminders" },
-          { key: phone, to: "Arjun Rao", reason: "He built the reminders" },
-        ],
-      });
-      assert.deepStrictEqual(given.value, {
-        told: ["Arjun Rao"],
-        tasks: [
-          { key: optOut, to: "Arjun Rao" },
-          { key: phone, to: "Arjun Rao" },
-        ],
-      });
-      assert.isUndefined(yield* toldOn(owner, phone!));
-      // Tasks-screen assignments coalesce for 1 minute as task news, then deliver immediately.
-      yield* TestClock.adjust("2 minutes");
-      yield* deliverHeld(orgId, chats);
-      assert.isUndefined(yield* toldOn(owner, wording!));
-      assert.isUndefined(yield* toldOn(meera, clinics!));
-      assert.isNotEmpty(yield* arjunReads);
-      assert.isEmpty(
-        yield* sql`SELECT hold_id FROM avalon_held_posts WHERE org_id = ${orgId} AND person_id = ${arjunId}
-          AND delivered_at IS NULL AND substr(kind, 1, 14) != ${STORED_ID.taskNews}`,
-      );
-      if (how === "early") {
-        yield* people.updateProfile(sessionOf("arjun-session"), {
-          orgId,
-          personId: arjunId,
-          awayUntil: null,
-        });
-      }
-    }).pipe(Effect.provide(layer)),
-  );
-
-it.effect("a task given to someone away waits for their date, as one message", () =>
-  awayThenBack("date"),
-);
-it.effect("a task given to someone away reaches them once when they end it early", () =>
-  awayThenBack("early"),
-);
-it.effect("a task given to someone away reaches them once after a restart past their date", () =>
-  awayThenBack("restart"),
 );
 
 it.effect("an agent sends a Files item only to people who can already open it", () =>
@@ -2256,13 +1921,8 @@ it.effect("an agent sends a Files item only to people who can already open it", 
     });
     const wakeupId = yield* startAgentWakeup({ orgId, agentId: chief, threadId, message: asked });
     // Saved by the owner's turn in a client's folder, which the whole team opens.
-    yield* sql`INSERT OR IGNORE INTO avalon_registers (org_id, register_id, name, key_prefix, created_at)
-      VALUES (${orgId}, 'clients', 'Clients', 'C', 1)`;
-    yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-        owner_id, created_by_kind, origin_key, created_at, updated_at, state)
-      VALUES (${orgId}, 'c-lumen', 'clients', 'C-1', 'Lumen Grove Clinics', 'person', ${personId},
-        'person', 'seed:c-lumen', 1, 1, 'open')`;
-    const folder = yield* files.folderFor(orgId, "client:c-lumen");
+    yield* addClients(orgId, personId, ["Lumen Grove Clinics"], ["zoya"]);
+    const folder = yield* files.folderFor(orgId, "client:clients:1");
     const save = (name: string, text: string) =>
       files.saveForAgent(
         orgId,
@@ -2598,13 +2258,8 @@ it.effect.each(["member", "owner"] as const)(
         "Send the call notes to Zoya so she can make the changes.",
         `send-call-notes-${role}`,
       );
-      yield* sql`INSERT OR IGNORE INTO avalon_registers (org_id, register_id, name, key_prefix, created_at)
-          VALUES (${orgId}, 'clients', 'Clients', 'C', 1)`;
-      yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-            owner_id, created_by_kind, origin_key, created_at, updated_at, state)
-          VALUES (${orgId}, 'c-lumen', 'clients', 'C-1', 'Lumen Grove Clinics', 'person', ${personId},
-            'person', 'seed:c-lumen', 1, 1, 'open')`;
-      const folder = yield* files.folderFor(orgId, "client:c-lumen");
+      yield* addClients(orgId, personId, ["Lumen Grove Clinics"], ["zoya", "meera"]);
+      const folder = yield* files.folderFor(orgId, "client:clients:1");
       const save = (name: string, text: string) =>
         files.saveForAgent(
           orgId,

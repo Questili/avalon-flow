@@ -125,6 +125,9 @@ AGENT_IN_DIR="$AGENT_IN_STUB"
 RECEIPT_DIR="$RECEIPT_OUT"
 `;
 
+/** Permission bits don't hold root back, so what a locked file makes the script say is seen only without it. */
+const heldBack = process.getuid?.() !== 0;
+
 function onFakeHost(program: string) {
   const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "avalon-wipe-"));
   try {
@@ -578,7 +581,8 @@ test ! -e "$AVALON_HOME_STUB/avalon-clear-all-backup" && echo "clear-all-wiped"
     expect(ownedTmp.stdout).toContain("owned-tmp-wiped");
     expect(ownedTmp.stdout).toContain("clear-all-wiped");
     expect(ownedTmp.stdout).toContain("AVALON_UPDATE_BACKUPS");
-    expect(ownedTmp.stdout).toContain("check the replica: it holds full database copies");
+    if (heldBack)
+      expect(ownedTmp.stdout).toContain("check the replica: it holds full database copies");
     expect(ownedTmp.stdout.toLowerCase()).toContain("transcript");
     expect(ownedTmp.stdout).toContain("/tmp");
     expect(ownedTmp.stdout.toLowerCase()).toContain("journal");
@@ -675,7 +679,7 @@ chmod 700 "$AGENT_IN_STUB"
 echo "status $status"
 `);
     expect(unwritableAgentIn.stdout, unwritableAgentIn.said).toContain("status 0");
-    expect(unwritableAgentIn.stdout.toLowerCase()).toContain("not writable");
+    if (heldBack) expect(unwritableAgentIn.stdout.toLowerCase()).toContain("not writable");
 
     // 5f: >2 GiB sum prints exact integer (no scientific notation) and works in bash arithmetic.
     const bigSum = onFakeHost(String.raw`

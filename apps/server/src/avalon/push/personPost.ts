@@ -38,17 +38,7 @@ const notificationTimeNoteId = (
   at: number,
 ) =>
   AvalonMessageId.make(notePrefix + shortHash(JSON.stringify([orgId, senderId, personId, at]), 32));
-const encodeReference = Schema.encodeEffect(
-  Schema.fromJsonString(
-    Schema.Union([
-      Schema.String,
-      Schema.Struct({
-        messageId: Schema.String,
-        assignmentIds: Schema.Array(Schema.String),
-      }),
-    ]),
-  ),
-);
+const encodeReference = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
 
 const pushKind = () => `${DM_NEWS}person:`;
 const urgentKind = () => `${pushKind()}urgent`;
@@ -136,7 +126,6 @@ export const queuePersonPush = Effect.fn("AvalonPush.queuePerson")(function* (
     readonly sourceChatId?: AvalonChatId;
     readonly urgent?: boolean;
     readonly groupDirect?: true;
-    readonly assignmentIds?: ReadonlyArray<string>;
   },
   chat?: Pick<AvalonChatService["Service"], "notice" | "createDirect">,
 ) {
@@ -146,11 +135,9 @@ export const queuePersonPush = Effect.fn("AvalonPush.queuePerson")(function* (
   const direct = held !== undefined && input.groupDirect === true;
   const kind =
     held === undefined ? urgentKind() : direct ? `${DM_NEWS}${input.messageId}` : pushKind();
-  const ref =
-    held === undefined || input.assignmentIds === undefined
-      ? input.messageId
-      : { messageId: input.messageId, assignmentIds: input.assignmentIds };
-  const body = direct ? input.messageId : yield* encodeReference(ref).pipe(Effect.orDie);
+  const body = direct
+    ? input.messageId
+    : yield* encodeReference(input.messageId).pipe(Effect.orDie);
   const now = yield* Clock.currentTimeMillis;
   const inserted = yield* sql`INSERT INTO avalon_held_posts (hold_id, org_id, chat_id, person_id,
       kind, body, audience, held_at, deliver_at, delivered_at)

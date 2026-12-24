@@ -1,0 +1,1021 @@
+import {
+  AvalonAgentId,
+  AvalonChatError,
+  type AvalonEngineFeed,
+  type AvalonEngineFeedItem,
+  type AvalonEngineFeedItemInput,
+  type AvalonEngineFeedItemsInput,
+  type AvalonEngineFeedPlan,
+  type AvalonEngineFeedProblem,
+  type AvalonEngineFeedSample,
+  type AvalonEngineFeedSaveInput,
+  type AvalonEngineFeedsInput,
+  type AvalonEngineFeedTry,
+  type AvalonEngineFeedTryInput,
+  type AvalonEngineFeedTurnInput,
+  type AvalonEngineStatementTable,
+  type AvalonEngineStatementTableInput,
+  AvalonOrgId,
+  AvalonPersonId,
+} from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Semaphore from "effect/Semaphore";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import * as Scheduler from "../../../scheduling/Scheduler.ts";
+import { mailKeyOf } from "../../arrivals/ArrivalStore.ts";
+import { tell } from "../../bell/bell.ts";
+import type { PersonIdentity } from "../../chat/AvalonIdentity.ts";
+import { AvalonChatService } from "../../chat/AvalonChatServiceKey.ts";
+import { AvalonConnections } from "../../connections/ConnectionsService.ts";
+import type { MailMessage } from "../../connections/MailProvider.ts";
+import { billingSenderOf, normalizeAddress } from "../../connections/MailSignals.ts";
+import { cappedBackoffMs, HOUR_MS, MINUTE_MS } from "../../durations.ts";
+import { outsideSource } from "../../lead/OutsideContent.ts";
+import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
+import { capText, cutText } from "../../text.ts";
+import { sealWhichAdd, type SpaceWhichPlan } from "../../widgets/cardPlans.ts";
+import { homeCurrency } from "../../work/companyProfile.ts";
+import { fold } from "../../work/nameMatch.ts";
+import { timeIn } from "../../work/money.ts";
+import { ownerZone } from "../../work/recordRows.ts";
+import { outlinesFor } from "../service/compose.ts";
+import { rightsOf } from "../service/rights.ts";
+import { type SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
+import { kindWords } from "../service/words.ts";
+import { transferFields } from "../transfer/columns.ts";
+import { bestTab } from "../transfer/fit.ts";
+import { planImport } from "../transfer/importPlan.ts";
+import type { Cmd, Company } from "../types.ts";
+import { type FeedMail, mailAsTable, readField } from "./readMail.ts";
+import {
+  decodePlan,
+  decodeSame,
+  encodePlan,
+  encodeSame,
+  ensureFeedTables,
+  markOf,
+  type StoredFeed,
+  type StoredItem,
+} from "./schema.ts";
+import { readStatementTable } from "./statementTable.ts";
+import { recordsThatFit, typedFacts } from "./which.ts";
+import { isChatError, settledAs } from "../settled.ts";
+
+type People = ReadonlyArray<PersonIdentity>;
+type Answer<A> = Effect.Effect<A, AvalonChatError>;
+type Feed = Omit<StoredFeed, "planJson"> & {
+  readonly plan: AvalonEngineFeedPlan;
+  readonly mark: string;
+};
+
+const PAGE = 50;
+const SAMPLES = 3;
+/** Mail read in one pass; the rest is taken on the next, seconds later. */
+const PASS = 20;
+
+const ownersOnly = new AvalonChatError({
+  reason: "not_allowed",
+  message: "Only an owner can choose what mail becomes.",
+});
+const notFound = new AvalonChatError({ reason: "not_found", message: "This isn't here any more." });
+const invalid = (message: string) => new AvalonChatError({ reason: "invalid_state", message });
+const unavailable = new AvalonChatError({
+  reason: "unavailable",
+  message: "This didn't finish. Try again.",
+});
+const settled = settledAs("Space feed failed");
+
+export class SpaceFeeds extends Context.Service<
+  SpaceFeeds,
+  {
+    readonly list: (
+      people: People,
+      input: AvalonEngineFeedsInput,
+    ) => Answer<{
+      readonly feeds: ReadonlyArray<AvalonEngineFeed>;
+      readonly senders: ReadonlyArray<string>;
+    }>;
+    /** Reads the sender's newest mail by this plan and says what each would become. Saves nothing. */
+    readonly tryOut: (
+      people: People,
+      input: AvalonEngineFeedTryInput,
+    ) => Answer<AvalonEngineFeedTry>;
+    /** A changed plan waits for an owner to turn it on again; its mail keeps waiting meanwhile. */
+    readonly save: (people: People, input: AvalonEngineFeedSaveInput) => Answer<AvalonEngineFeed>;
+    readonly turn: (people: People, input: AvalonEngineFeedTurnInput) => Answer<AvalonEngineFeed>;
+    readonly items: (
+      people: People,
+      input: AvalonEngineFeedItemsInput,
+    ) => Answer<{ readonly items: ReadonlyArray<AvalonEngineFeedItem>; readonly next?: string }>;
+    readonly item: (
+      people: People,
+      input: AvalonEngineFeedItemInput,
+    ) => Answer<AvalonEngineFeedItem>;
+    readonly statementTable: (
+      people: People,
+      input: AvalonEngineStatementTableInput,
+    ) => Answer<AvalonEngineStatementTable>;
+    readonly tick: () => Effect.Effect<void>;
+  }
+>()("t3/avalon/spaceEngine/feeds/SpaceFeeds") {}
+
+const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const engine = yield* SpaceEngine;
+  const connections = yield* Effect.serviceOption(AvalonConnections);
+  const chat = yield* Effect.serviceOption(AvalonChatService);
+  const scheduler = yield* Effect.serviceOption(Scheduler.Scheduler);
+  const withSql = Effect.provideService(SqlClient.SqlClient, sql);
+  // A pass and a person's own tap never work the same mail at once.
+  const one = yield* Semaphore.make(1);
+  yield* ensureFeedTables();
+
+  const owner = Effect.fn("SpaceFeeds.owner")(function* (people: People, orgId: AvalonOrgId) {
+    const asker = yield* engine.asker(people, orgId);
+    if (!asker.who.owner) return yield* ownersOnly;
+    return asker;
+  });
+
+  const load = Effect.fn("SpaceFeeds.load")(function* (
+    orgId: AvalonOrgId,
+    which: { readonly feedId: string } | { readonly space: string } | "live",
+  ) {
+    const rows = yield* sql<StoredFeed>`SELECT f.feed_id AS "feedId", f.plan_json AS "planJson",
+        f.state, f.why, f.on_by AS "onBy", p.display_name AS "onByName", f.since,
+        f.updated_at AS "updatedAt"
+      FROM avalon_engine_feeds f
+      LEFT JOIN avalon_people p ON p.org_id = f.org_id AND p.person_id = f.on_by
+      WHERE f.org_id = ${orgId} AND ${
+        which === "live"
+          ? sql`f.state = 'on'`
+          : "feedId" in which
+            ? sql`f.feed_id = ${which.feedId}`
+            : sql`f.space = ${which.space} AND f.state <> 'removed'`
+      } ORDER BY f.created_at, f.feed_id`;
+    return yield* Effect.forEach(rows, ({ planJson, ...row }) =>
+      Effect.map(decodePlan(planJson), (plan): Feed => ({ ...row, plan, mark: markOf(planJson) })),
+    );
+  });
+  const loadOne = Effect.fn("SpaceFeeds.loadOne")(function* (orgId: AvalonOrgId, feedId: string) {
+    const [feed] = yield* load(orgId, { feedId });
+    if (feed === undefined || feed.state === "removed") return yield* notFound;
+    return feed;
+  });
+  const wire = Effect.fn("SpaceFeeds.wire")(function* (orgId: AvalonOrgId, feed: Feed) {
+    const counts = new Map(
+      (yield* sql<{ state: string; n: number }>`SELECT state, COUNT(*) AS n
+        FROM avalon_engine_feed_items WHERE org_id = ${orgId} AND feed_id = ${feed.feedId}
+        GROUP BY state`).map((row) => [row.state, row.n]),
+    );
+    return {
+      feedId: feed.feedId,
+      plan: feed.plan,
+      mark: feed.mark,
+      state: feed.state,
+      why: feed.why,
+      onBy:
+        feed.onBy === null
+          ? null
+          : { id: AvalonPersonId.make(feed.onBy), name: feed.onByName ?? "Someone" },
+      waiting: counts.get("waiting") ?? 0,
+      held: counts.get("held") ?? 0,
+      made: counts.get("made") ?? 0,
+      updatedAt: feed.updatedAt,
+    } satisfies AvalonEngineFeed;
+  });
+
+  /** Records already there that these would be the same as, by the Space's own rule. */
+  const alike = Effect.fn("SpaceFeeds.alike")(function* (
+    asker: SpaceAsker,
+    commands: ReadonlyArray<Cmd>,
+  ) {
+    const outcome = yield* asker.store.act(asker.org, asker.who, {
+      requestId: "feed-look",
+      via: "feed-look",
+      commands,
+      dry: true,
+    });
+    return "ask" in outcome ? outcome.ask : [];
+  });
+
+  /** What the plan asks of the Space as it is now, and what no mail could put right. */
+  const planAgainst = (asker: SpaceAsker, company: Company, plan: AvalonEngineFeedPlan) => {
+    const outline = outlinesFor(company).find((space) => space.space === plan.space);
+    if (outline === undefined || !outline.kinds.includes(plan.kind))
+      return {
+        fields: [],
+        problems: [{ say: "This Space no longer has the kind of record this mail becomes." }],
+      };
+    const fields = transferFields(company.c, rightsOf(company.c, asker.who), plan.kind);
+    const known = new Map<string, (typeof fields)[number]>(fields.map((one) => [one.name, one]));
+    const problems: Array<AvalonEngineFeedProblem> = [];
+    const filled = new Set<string>();
+    for (const { field } of plan.fields) {
+      if (!known.has(field))
+        problems.push({ field, say: `This kind of record no longer has “${field}”.` });
+      else if (filled.has(field))
+        problems.push({ field, label: known.get(field)!.label, say: "This is filled twice." });
+      filled.add(field);
+    }
+    for (const field of fields)
+      // Which record it belongs to is asked, mail by mail, when nothing says where to read it.
+      if (field.need && !field.hasStart && !filled.has(field.name) && field.kind !== "link")
+        problems.push({
+          field: field.name,
+          label: field.label,
+          say: `${field.label} has to be filled. Say where it is read from.`,
+        });
+    return { fields, problems };
+  };
+
+  /** What one mail becomes by the plan: the record to add, or everything that stops it. */
+  const weigh = Effect.fn("SpaceFeeds.weigh")(function* (
+    asker: SpaceAsker,
+    plan: AvalonEngineFeedPlan,
+    mail: FeedMail,
+    lenient: boolean,
+    /** A record someone, or the app for them, says it belongs to, whatever the mail reads. */
+    chosen?: { readonly field: string; readonly id: string },
+  ) {
+    const problems: Array<AvalonEngineFeedProblem> = [];
+    const values: Record<string, string> = {};
+    const cells: Array<readonly [string, string]> = [];
+    const missed = new Set<string>();
+    if (chosen !== undefined) cells.push([chosen.field, chosen.id]);
+    for (const { field, read } of plan.fields) {
+      if (field === chosen?.field) continue;
+      const found = readField(mail, read);
+      if ("say" in found) {
+        missed.add(field);
+        if (!lenient) problems.push({ field, say: found.say });
+      }
+      const value = "say" in found ? "" : found.value;
+      values[field] = value;
+      cells.push([field, value]);
+    }
+    const nothing = {
+      values,
+      problems:
+        problems.length > 0
+          ? problems
+          : [{ say: "Nothing in this mail fits a field of the record." }],
+      commands: [] as ReadonlyArray<Cmd>,
+      same: [] as ReadonlyArray<string>,
+    };
+    if (cells.every(([, value]) => value === "")) return nothing;
+    const { check, commands } = yield* planImport(asker, {
+      orgId: asker.orgId,
+      space: plan.space,
+      kind: plan.kind,
+      source: { _tag: "paste", text: mailAsTable(cells) },
+      mapping: {
+        columns: cells.map(([field]) => field),
+        ...(plan.currency === undefined ? {} : { currency: plan.currency }),
+        ...(plan.decimalMark === undefined ? {} : { decimalMark: plan.decimalMark }),
+        ...(plan.dateFormat === undefined ? {} : { dateFormat: plan.dateFormat }),
+      },
+      ...(chosen === undefined ? {} : { links: { "1": { [chosen.field]: chosen.id } } }),
+      // A name read before is no reason to stop: whether two are one is the Space's own rule.
+      keepBoth: [1],
+    });
+    const labels = new Map<string, string>(check.fields.map((one) => [one.name, one.label]));
+    for (const problem of check.problems)
+      if (problem.field === undefined || lenient || !missed.has(problem.field))
+        problems.push({
+          ...(problem.field === undefined ? {} : { field: problem.field }),
+          ...(problem.fieldLabel === undefined ? {} : { label: problem.fieldLabel }),
+          say:
+            problem.value === "" ? problem.say : `“${capText(problem.value, 60)}”: ${problem.say}`,
+        });
+    for (const field of check.asks.fields ?? []) {
+      const label = labels.get(field) ?? field;
+      if (lenient || !missed.has(field))
+        problems.push({ field, label, say: `Fill in ${label.toLowerCase()} first.` });
+    }
+    if (check.asks.dateFormat === true)
+      problems.push({ say: "Say whether dates are written day first or month first." });
+    // The import goes on asking after an answer, so a person can still change it. A plan has answered.
+    if (check.asks.currency === true && plan.currency === undefined)
+      problems.push({ say: "Choose the currency of the amounts." });
+    if (check.asks.decimalMark === true && plan.decimalMark === undefined)
+      problems.push({ say: "Choose the decimal mark of the amounts." });
+    for (const ask of check.asks.links)
+      problems.push({
+        field: ask.field,
+        label: ask.fieldLabel,
+        say: `More than one record is called “${capText(ask.typed, 60)}”.`,
+      });
+    for (const ask of check.asks.lookAlikes)
+      if (ask.uniqueBlock) problems.push({ say: ask.reason });
+
+    const [add] = commands;
+    if (add?.do === "add") {
+      // The import takes a near name because a person looks at each row; here nobody does.
+      for (const field of check.fields) {
+        if (field.name === chosen?.field) continue;
+        const given = add.with[field.name];
+        const ids = [given].flat().filter((id): id is string => typeof id === "string");
+        const isLink = field.kind === "link" || field.kind === "links";
+        if (ids.length === 0 || (!isLink && field.kind !== "person" && field.kind !== "people"))
+          continue;
+        const names = isLink
+          ? yield* asker.store.titles(asker.org, asker.who, ids)
+          : yield* asker.people(ids);
+        const written = values[field.name] ?? "";
+        const said = (
+          field.kind === "links" || field.kind === "people" ? written.split(/[;,]/u) : [written]
+        ).map(fold);
+        const near = ids.find((id, at) => fold(names.get(id) ?? "") !== said[at]);
+        if (near === undefined) values[field.name] = ids.map((id) => names.get(id)!).join(", ");
+        else
+          problems.push({
+            field: field.name,
+            label: field.label,
+            say: `“${capText(written, 60)}” is not exactly the name of a record. The nearest is “${names.get(near) ?? "one you can't open"}”.`,
+          });
+      }
+    }
+    const labelled = problems.map((problem) =>
+      problem.field === undefined || problem.label !== undefined
+        ? problem
+        : { ...problem, label: labels.get(problem.field) ?? problem.field },
+    );
+    if (labelled.length > 0) return { ...nothing, problems: labelled };
+    const same = check.asks.lookAlikes.flatMap((ask) =>
+      ask.existing.map((existing) => existing.id),
+    );
+    if (same.length > 0) return { ...nothing, problems: [], same };
+    if (commands.length === 0) return nothing;
+    return {
+      ...nothing,
+      problems: [],
+      commands: commands.map((command) => {
+        if (command.do !== "add") return command;
+        const { notSameAs: _passed, ...bare } = command;
+        return bare;
+      }),
+    };
+  });
+
+  /** The link that is all this mail leaves open, if it is. */
+  const onlyLink = (
+    asker: SpaceAsker,
+    company: Company,
+    plan: AvalonEngineFeedPlan,
+    problems: ReadonlyArray<AvalonEngineFeedProblem>,
+  ) => {
+    const [open, ...others] = new Set(problems.map((one) => one.field));
+    if (open === undefined || others.length > 0) return undefined;
+    return transferFields(company.c, rightsOf(company.c, asker.who), plan.kind).find(
+      (field) => field.name === open && field.kind === "link" && field.linkKind !== undefined,
+    );
+  };
+
+  /**
+   * Asks the owners which record a mail's new one belongs to, when that is all it leaves open.
+   * True when they were asked: with no record it fits, there is nothing to choose.
+   */
+  const askWhich = Effect.fn("SpaceFeeds.askWhich")(function* (
+    asker: SpaceAsker,
+    feed: Feed,
+    itemId: string,
+    mail: FeedMail,
+    problems: ReadonlyArray<AvalonEngineFeedProblem>,
+    outside: string,
+  ) {
+    const { orgId } = asker;
+    const { plan } = feed;
+    const company = yield* asker.store.company(asker.org);
+    const field = onlyLink(asker, company, plan, problems);
+    if (field?.linkKind === undefined || Option.isNone(chat)) return false;
+    const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
+    if (lead === undefined) return false;
+    const { fits, more } = yield* recordsThatFit({
+      asker,
+      kind: field.linkKind,
+      text: `${mail.subject} ${mail.text}`,
+      linkedTo: Effect.fnUntraced(function* (id) {
+        const read = yield* weigh(asker, plan, mail, false, { field: field.name, id });
+        const add = Option.getOrUndefined(sealWhichAdd(read.commands[0]));
+        if (add === undefined) return undefined;
+        const tried = yield* asker.store.act(asker.org, asker.who, {
+          requestId: "feed-which",
+          via: "feed-which",
+          commands: [add],
+          dry: true,
+        });
+        return "ok" in tried ? add : undefined;
+      }),
+    });
+    const [likeliest] = fits;
+    if (likeliest === undefined) return false;
+    const wordOf = (kind: string) =>
+      kindWords(kind, company.c.kinds[kind]!.d as { words?: unknown }).one.toLowerCase();
+    const word = wordOf(field.linkKind);
+    const spaceName =
+      outlinesFor(company).find((space) => space.space === plan.space)?.name ?? "the Space";
+    // Only what the Space keeps as amounts, days and choices: the mail's own words stay out.
+    const lines = yield* typedFacts(asker, company, likeliest.command, field.name);
+    const plans = [
+      ...fits.map((fit): SpaceWhichPlan => ({
+        kind: "space_which",
+        feedId: feed.feedId,
+        itemId,
+        spaceName,
+        title: cutText(fit.title, 80),
+        line: fit.line || `Adds it to ${fit.title}`,
+        command: fit.command,
+        outside,
+      })),
+      {
+        kind: "space_which" as const,
+        feedId: feed.feedId,
+        itemId,
+        spaceName,
+        title: "None of these",
+        line: "Adds nothing",
+        command: null,
+        outside,
+      },
+    ];
+    const rest = more
+      ? ` Other ${word} records could fit too. For one of those, add it in ${spaceName} yourself.`
+      : "";
+    const detail = `${lines.join("\n")}\nFrom mail sent by ${plan.address}. Nothing is added until you choose.${rest}`;
+    return yield* chat.value
+      .openHostAsk({
+        source: "host",
+        orgId,
+        agentId: AvalonAgentId.make(lead.agentId),
+        to: { level: "owner" },
+        about: [itemId],
+        clientId: `space-which:${feed.feedId}:${itemId}:${yield* Clock.currentTimeMillis}`,
+        render: () => ({
+          question: cutText(`Which ${word} is this ${wordOf(plan.kind)} for?`, 240),
+          detail,
+          options: plans.map(({ title }) => ({ label: title })),
+          plans: plans.map((one) => ({ plan: one, label: one.title, line: one.line })),
+          blocks: {
+            v: 1,
+            show: [{ type: "text", text: detail, fallback: cutText(detail, 600) }],
+            ask: [],
+            buttons: plans.map(({ title, line }, at) => ({
+              id: `option-${at + 1}`,
+              label: title,
+              does: "answer" as const,
+              line,
+            })),
+          },
+        }),
+      })
+      .pipe(
+        Effect.as(true),
+        Effect.catch((error) =>
+          Effect.logWarning("Space feed question failed", { orgId, error: String(error) }).pipe(
+            Effect.as(false),
+          ),
+        ),
+      );
+  });
+
+  /** Why this message can't count as mail from the sender, however it reads. */
+  const doubt = (plan: AvalonEngineFeedPlan, message: MailMessage) => {
+    const sender = billingSenderOf(message);
+    if (sender === undefined)
+      return "It is a reply or a forward, or its sender shows another address.";
+    if (sender.address !== plan.address) return "Its sender is another address.";
+    if (sender.check === "passed") return undefined;
+    return sender.check === "failed"
+      ? "The mail server says it isn't from this sender."
+      : "The mail server couldn't confirm who sent it.";
+  };
+  const misses = (plan: AvalonEngineFeedPlan, message: MailMessage) =>
+    plan.subject !== undefined && !fold(message.subject).includes(fold(plan.subject));
+  const partsOf = (message: MailMessage, receivedAt: number, zone: string): FeedMail => ({
+    subject: message.subject,
+    text: (message.body?.text ?? message.preview).replace(/\r\n?/gu, "\n"),
+    sender:
+      message.from?.split("<", 1)[0]?.trim().replace(/^"|"$/gu, "") || (message.fromAddress ?? ""),
+    address: message.fromAddress ?? "",
+    received: timeIn(receivedAt, zone).slice(0, 16),
+  });
+
+  const list = Effect.fn("SpaceFeeds.list")(
+    function* (people: People, input: AvalonEngineFeedsInput) {
+      yield* owner(people, input.orgId);
+      const feeds = yield* Effect.forEach(
+        yield* load(input.orgId, { space: input.space }),
+        (feed) => wire(input.orgId, feed),
+      );
+      const senders = yield* sql<{ address: string }>`SELECT a.from_address AS address
+        FROM avalon_arrivals a JOIN avalon_connections c
+          ON c.org_id = a.org_id AND c.connection_id = a.connection_id
+        WHERE a.org_id = ${input.orgId} AND a.from_address IS NOT NULL
+          AND c.person_id IS NULL AND c.removed_at IS NULL
+        GROUP BY a.from_address ORDER BY MAX(a.received_at) DESC LIMIT 200`;
+      return { feeds, senders: senders.map((row) => row.address) };
+    },
+    settled,
+    withSql,
+  );
+
+  const checkedPlan = Effect.fn("SpaceFeeds.checkedPlan")(function* (plan: AvalonEngineFeedPlan) {
+    const address = normalizeAddress(plan.address);
+    if (address === undefined) return yield* invalid("Give the sender's full email address.");
+    const clean = { ...plan, address };
+    return { plan: clean, json: yield* encodePlan(clean) };
+  });
+
+  const tryOut = Effect.fn("SpaceFeeds.tryOut")(
+    function* (people: People, input: AvalonEngineFeedTryInput) {
+      const asker = yield* owner(people, input.orgId);
+      const { plan, json } = yield* checkedPlan(input.plan);
+      const company = yield* asker.store.company(asker.org);
+      const { fields, problems } = planAgainst(asker, company, plan);
+      const samples: Array<AvalonEngineFeedSample> = [];
+      if (fields.length > 0) {
+        if (Option.isNone(connections)) return yield* unavailable;
+        const newest = yield* sql<{
+          connectionId: string;
+          messageId: string;
+          receivedAt: number;
+        }>`SELECT a.connection_id AS "connectionId", a.message_id AS "messageId",
+            a.received_at AS "receivedAt"
+          FROM avalon_arrivals a JOIN avalon_connections c
+            ON c.org_id = a.org_id AND c.connection_id = a.connection_id
+          WHERE a.org_id = ${input.orgId} AND a.from_address = ${plan.address}
+            AND a.received_at IS NOT NULL AND a.class IS NOT 'sign_in'
+            AND a.reason IS NOT 'also recorded in another connected mailbox'
+            AND c.person_id IS NULL AND c.removed_at IS NULL
+          ORDER BY a.received_at DESC LIMIT ${SAMPLES}`;
+        const zone = yield* ownerZone(input.orgId);
+        for (const mail of newest) {
+          const message = yield* connections.value.billMessage(
+            input.orgId,
+            mail.connectionId,
+            mail.messageId,
+          );
+          if (message === null) continue;
+          const parts = partsOf(message, mail.receivedAt, zone);
+          const passed = misses(plan, message)
+            ? "Its subject doesn't have these words, so it would be passed over."
+            : doubt(plan, message);
+          // Before anything is mapped there is only the mail to show.
+          const read =
+            plan.fields.length === 0
+              ? { values: {}, problems: [], same: [], commands: [] }
+              : yield* weigh(asker, plan, parts, false);
+          const asked = read.commands.length === 0 ? read.same : yield* alike(asker, read.commands);
+          const titles = yield* asker.store.titles(asker.org, asker.who, asked);
+          samples.push({
+            subject: parts.subject,
+            sender: parts.sender,
+            received: parts.received,
+            text: parts.text,
+            values: read.values,
+            problems: [
+              ...(passed === undefined ? [] : [{ say: passed }]),
+              ...read.problems,
+              ...(onlyLink(asker, company, plan, read.problems) === undefined
+                ? []
+                : [{ say: "Owners are asked which one, if any fits." }]),
+            ],
+            same: asked.map((id) => ({ id, title: titles.get(id) ?? "A record" })),
+          });
+        }
+      }
+      return { fields: [...fields], samples, problems, mark: markOf(json) };
+    },
+    settled,
+    withSql,
+  );
+
+  const save = Effect.fn("SpaceFeeds.save")(
+    function* (people: People, input: AvalonEngineFeedSaveInput) {
+      const asker = yield* owner(people, input.orgId);
+      const { plan, json } = yield* checkedPlan(input.plan);
+      const now = yield* Clock.currentTimeMillis;
+      if (input.feedId === undefined) {
+        const feedId = `feed_${SecureRandom.uuidV4Unsafe().replaceAll("-", "").slice(0, 16)}`;
+        yield* sql`INSERT INTO avalon_engine_feeds (org_id, feed_id, space, address, plan_json, state,
+            created_by, created_at, updated_at)
+          VALUES (${input.orgId}, ${feedId}, ${plan.space}, ${plan.address}, ${json}, 'proposed',
+            ${asker.person.personId}, ${now}, ${now})`;
+        return yield* wire(input.orgId, yield* loadOne(input.orgId, feedId));
+      }
+      const feed = yield* loadOne(input.orgId, input.feedId);
+      if (feed.plan.address !== plan.address || feed.plan.space !== plan.space)
+        return yield* invalid("Another sender takes one of its own. Add it beside this one.");
+      if (feed.mark !== markOf(json))
+        yield* sql`UPDATE avalon_engine_feeds SET plan_json = ${json}, state = 'proposed', why = NULL,
+            updated_at = ${now}
+          WHERE org_id = ${input.orgId} AND feed_id = ${feed.feedId}`;
+      return yield* wire(input.orgId, yield* loadOne(input.orgId, feed.feedId));
+    },
+    settled,
+    withSql,
+  );
+
+  const turn = Effect.fn("SpaceFeeds.turn")(
+    function* (people: People, input: AvalonEngineFeedTurnInput) {
+      const asker = yield* owner(people, input.orgId);
+      const feed = yield* loadOne(input.orgId, input.feedId);
+      if (feed.mark !== input.mark)
+        return yield* invalid("Someone changed this since you looked. Look at it again first.");
+      const now = yield* Clock.currentTimeMillis;
+      const at = sql`org_id = ${input.orgId} AND feed_id = ${feed.feedId}`;
+      if (input.to !== "on") {
+        yield* sql`UPDATE avalon_engine_feeds SET state = ${input.to}, why = NULL, updated_at = ${now}
+          WHERE ${at}`;
+        return { ...(yield* wire(input.orgId, feed)), state: input.to, why: null, updatedAt: now };
+      }
+      const { problems } = planAgainst(asker, yield* asker.store.company(asker.org), feed.plan);
+      if (problems.length > 0) return yield* invalid(problems[0]!.say);
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`UPDATE avalon_engine_feeds SET state = 'on', why = NULL,
+              on_by = ${asker.person.personId}, since = COALESCE(since, ${now}), updated_at = ${now}
+            WHERE ${at}`;
+          // What the last plan couldn't read is read again by this one; look-alikes stay a person's call.
+          yield* sql`UPDATE avalon_engine_feed_items SET state = 'waiting', why = NULL, next_at = ${now}
+            WHERE ${at} AND state = 'held' AND same_json = '[]'`;
+        }),
+      );
+      return yield* wire(input.orgId, yield* loadOne(input.orgId, feed.feedId));
+    },
+    settled,
+    withSql,
+  );
+
+  const itemColumns = sql.literal(`item_id AS "itemId", connection_id AS "connectionId",
+    message_ref AS "messageRef", subject, received_at AS "receivedAt", state, why,
+    record_id AS "recordId", same_json AS "sameJson", tries`);
+  const wireItem = Effect.fn("SpaceFeeds.wireItem")(function* (asker: SpaceAsker, row: StoredItem) {
+    const same = Option.getOrElse(decodeSame(row.sameJson), () => []);
+    const titles = yield* asker.store.titles(asker.org, asker.who, same);
+    return {
+      itemId: row.itemId,
+      subject: row.subject ?? "",
+      receivedAt: row.receivedAt,
+      state: row.state,
+      why: row.why,
+      record: row.recordId,
+      same: same.map((id) => ({ id, title: titles.get(id) ?? "A record" })),
+    } satisfies AvalonEngineFeedItem;
+  });
+  const itemRow = Effect.fn("SpaceFeeds.itemRow")(function* (
+    orgId: AvalonOrgId,
+    feedId: string,
+    itemId: string,
+  ) {
+    const [row] = yield* sql<StoredItem>`SELECT ${itemColumns} FROM avalon_engine_feed_items
+      WHERE org_id = ${orgId} AND feed_id = ${feedId} AND item_id = ${itemId}`;
+    if (row === undefined) return yield* notFound;
+    return row;
+  });
+
+  const items = Effect.fn("SpaceFeeds.items")(
+    function* (people: People, input: AvalonEngineFeedItemsInput) {
+      const asker = yield* owner(people, input.orgId);
+      const feed = yield* loadOne(input.orgId, input.feedId);
+      const from =
+        input.before === undefined
+          ? undefined
+          : yield* itemRow(input.orgId, feed.feedId, input.before);
+      const rows = yield* sql<StoredItem>`SELECT ${itemColumns} FROM avalon_engine_feed_items
+        WHERE org_id = ${input.orgId} AND feed_id = ${feed.feedId}
+          ${from === undefined ? sql`` : sql`AND (received_at, item_id) < (${from.receivedAt}, ${from.itemId})`}
+        ORDER BY received_at DESC, item_id DESC LIMIT ${PAGE + 1}`;
+      const shown = rows.slice(0, PAGE);
+      return {
+        items: yield* Effect.forEach(shown, (row) => wireItem(asker, row)),
+        ...(rows.length > PAGE ? { next: shown.at(-1)!.itemId } : {}),
+      };
+    },
+    settled,
+    withSql,
+  );
+
+  /** In the words of the app only, never the mail's own. */
+  const say = (orgId: AvalonOrgId, feed: Feed, key: string, line: string) =>
+    feed.onBy === null
+      ? Effect.void
+      : tell({
+          orgId,
+          personId: feed.onBy,
+          news: [
+            {
+              id: `space-feed:${feed.feedId}:${key}`,
+              about: `${feed.feedId}:feed`,
+              title: `Mail from ${feed.plan.address}`,
+              line,
+              to: { _tag: "space", space: feed.plan.space },
+            },
+          ],
+        });
+  const stop = Effect.fn("SpaceFeeds.stop")(function* (
+    orgId: AvalonOrgId,
+    feed: Feed,
+    why: string,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    const stopped = yield* sql`UPDATE avalon_engine_feeds SET state = 'paused', why = ${why},
+        updated_at = ${now}
+      WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND state = 'on' RETURNING feed_id`;
+    if (stopped.length > 0)
+      yield* say(orgId, feed, `stop:${now}`, `Stopped becoming records. ${why}`);
+  });
+
+  type End =
+    | { readonly state: "made"; readonly record: string }
+    | { readonly state: "held"; readonly why: string; readonly same?: ReadonlyArray<string> }
+    | { readonly state: "skipped"; readonly why: string };
+  const end = Effect.fn("SpaceFeeds.end")(function* (
+    orgId: AvalonOrgId,
+    feed: Feed,
+    itemId: string,
+    result: End,
+    by: string | null,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    // A question about it is over, however the mail ended.
+    if (Option.isSome(chat))
+      yield* chat.value.mootAsks({
+        orgId,
+        reason: { kind: "record", key: itemId, state: result.state },
+      });
+    yield* sql`UPDATE avalon_engine_feed_items SET state = ${result.state},
+        why = ${"why" in result ? result.why : null},
+        record_id = ${result.state === "made" ? result.record : null},
+        same_json = ${encodeSame(result.state === "held" ? (result.same ?? []) : [])},
+        done_at = ${now}, done_by = ${by}
+      WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND item_id = ${itemId}`;
+  });
+
+  const work = Effect.fn("SpaceFeeds.work")(function* (
+    asker: SpaceAsker,
+    feed: Feed,
+    row: StoredItem,
+    /** Whoever looked at the mail and wants its record all the same. */
+    anyway: string | null,
+  ) {
+    const { orgId } = asker;
+    const { plan } = feed;
+    if (Option.isNone(connections)) return;
+    const now = yield* Clock.currentTimeMillis;
+    const read = yield* Effect.exit(
+      connections.value.billMessage(orgId, row.connectionId, row.messageRef),
+    );
+    if (read._tag === "Failure") {
+      if (Cause.hasInterruptsOnly(read.cause)) return yield* Effect.interrupt;
+      const tries = row.tries + 1;
+      yield* sql`UPDATE avalon_engine_feed_items SET state = 'waiting', tries = ${tries},
+          why = 'The mailbox couldn''t be read. It is tried again on its own.',
+          next_at = ${now + cappedBackoffMs(MINUTE_MS, tries - 1, HOUR_MS)}
+        WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND item_id = ${row.itemId}`;
+      return;
+    }
+    const finish = (result: End) => end(orgId, feed, row.itemId, result, anyway);
+    const message = read.value;
+    if (message === null)
+      return yield* finish({ state: "held", why: "This mail is no longer in the mailbox." });
+    yield* sql`UPDATE avalon_engine_feed_items SET subject = ${capText(message.subject, 300)}
+      WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND item_id = ${row.itemId}`;
+    const unsure = doubt(plan, message);
+    if (anyway === null) {
+      if (misses(plan, message))
+        return yield* finish({
+          state: "skipped",
+          why: `Its subject doesn't have “${plan.subject}”.`,
+        });
+      if (unsure !== undefined) return yield* finish({ state: "held", why: unsure });
+    }
+    // Anyone can write a mail with another's Message-ID, so only one from this sender takes its key.
+    const key = unsure === undefined ? mailKeyOf(orgId, plan.address, message.messageId) : null;
+    if (key !== null) {
+      const [twin] = yield* sql`SELECT 1 FROM avalon_engine_feed_items WHERE org_id = ${orgId}
+        AND feed_id = ${feed.feedId} AND mail_key = ${key} AND item_id <> ${row.itemId}`;
+      if (twin !== undefined)
+        return yield* finish({
+          state: "skipped",
+          why: "The same mail came to another mailbox too.",
+        });
+      yield* sql`UPDATE avalon_engine_feed_items SET mail_key = ${key}
+        WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND item_id = ${row.itemId}`;
+    }
+    const mail = partsOf(message, row.receivedAt, yield* ownerZone(orgId));
+    const outside = outsideSource(row.connectionId, [
+      { k: "mail", id: row.connectionId, from: plan.address, subject: message.subject },
+    ]);
+    const weighed = yield* weigh(asker, plan, mail, anyway !== null).pipe(
+      Effect.catchIf(isChatError, (error) =>
+        Effect.succeed({
+          problems: [{ say: error.message }] as ReadonlyArray<AvalonEngineFeedProblem>,
+          commands: [] as ReadonlyArray<Cmd>,
+          same: [] as ReadonlyArray<string>,
+        }),
+      ),
+    );
+    const sameWhy = "It looks like a record already there.";
+    if (weighed.problems.length > 0) {
+      yield* finish({
+        state: "held",
+        why: weighed.problems
+          .map((one) => (one.label === undefined ? one.say : `${one.label}: ${one.say}`))
+          .join(" "),
+      });
+      return yield* askWhich(asker, feed, row.itemId, mail, weighed.problems, outside);
+    }
+    if (weighed.commands.length === 0)
+      return yield* finish({ state: "held", why: sameWhy, same: weighed.same });
+    // The record and the note that it was made are one: a stop in between makes neither.
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const act = (notSameAs: ReadonlyArray<string>) =>
+          asker.store.act(asker.org, asker.who, {
+            requestId: `feed:${feed.feedId}:${row.itemId}`,
+            via: `feed:${feed.feedId}`,
+            outside,
+            commands: weighed.commands.map((command) =>
+              command.do === "add" && notSameAs.length > 0 ? { ...command, notSameAs } : command,
+            ),
+          });
+        const first = yield* act([]);
+        const outcome = "ask" in first && anyway !== null ? yield* act(first.ask) : first;
+        if ("ask" in outcome)
+          return yield* finish({ state: "held", why: sameWhy, same: outcome.ask });
+        if ("no" in outcome) return yield* finish({ state: "held", why: outcome.no });
+        const made = outcome.wrote.find((written) => written.kind === plan.kind);
+        if (made === undefined) return yield* Effect.die("A feed's record was not written");
+        yield* finish({ state: "made", record: made.id });
+      }),
+    );
+  });
+
+  /** Who the feed acts for and whether it still can; stops it, with the reason, when it can't. */
+  const ready = Effect.fn("SpaceFeeds.ready")(function* (orgId: AvalonOrgId, feed: Feed) {
+    if (feed.onBy === null) return undefined;
+    const person = { _tag: "person" as const, orgId, personId: AvalonPersonId.make(feed.onBy) };
+    const found = yield* Effect.exit(engine.asker([person], orgId));
+    if (found._tag === "Failure") {
+      const refused = Cause.squash(found.cause);
+      if (!isChatError(refused) || refused.reason === "unavailable") return undefined;
+      yield* stop(orgId, feed, "The owner who turned it on is no longer here.");
+      return undefined;
+    }
+    const asker = found.value;
+    if (!asker.who.owner) {
+      yield* stop(orgId, feed, "The person who turned it on is no longer an owner.");
+      return undefined;
+    }
+    const company = yield* asker.store.company(asker.org);
+    const [problem] = planAgainst(asker, company, feed.plan).problems;
+    if (problem !== undefined) {
+      yield* stop(orgId, feed, problem.say);
+      return undefined;
+    }
+    return { asker, company };
+  });
+
+  const item = Effect.fn("SpaceFeeds.item")(
+    function* (people: People, input: AvalonEngineFeedItemInput) {
+      const asker = yield* owner(people, input.orgId);
+      return yield* one.withPermits(1)(
+        Effect.gen(function* () {
+          const feed = yield* loadOne(input.orgId, input.feedId);
+          const row = yield* itemRow(input.orgId, feed.feedId, input.itemId);
+          if (row.state === "made") return yield* invalid("This mail already has its record.");
+          if (input.do === "skip")
+            yield* end(
+              input.orgId,
+              feed,
+              row.itemId,
+              {
+                state: "skipped",
+                why: `${asker.person.personId === feed.onBy ? "The owner" : "An owner"} passed it over.`,
+              },
+              asker.person.personId,
+            );
+          else {
+            if (feed.state !== "on") return yield* invalid("Turn this on first.");
+            const can = yield* ready(input.orgId, feed);
+            if (can === undefined) return yield* invalid("This stopped. Look at why first.");
+            if (can.company.paused.has(feed.plan.space))
+              return yield* invalid("This Space is paused.");
+            yield* work(asker, feed, row, input.do === "add" ? asker.person.personId : null);
+          }
+          return yield* wireItem(asker, yield* itemRow(input.orgId, feed.feedId, row.itemId));
+        }),
+      );
+    },
+    settled,
+    withSql,
+  );
+
+  /** New mail from each feed's sender, taken from what the mailboxes brought, paused or not. */
+  const collect = Effect.fn("SpaceFeeds.collect")(function* (now: number) {
+    yield* sql`INSERT INTO avalon_engine_feed_items (org_id, feed_id, item_id, connection_id,
+        message_ref, received_at, state, why, next_at)
+      SELECT f.org_id, f.feed_id, a.arrival_id, a.connection_id, a.message_id, a.received_at,
+        CASE WHEN a.class = 'sign_in' THEN 'skipped' ELSE 'waiting' END,
+        CASE WHEN a.class = 'sign_in' THEN 'Mail with a sign-in code is never read.' END, ${now}
+      FROM avalon_engine_feeds f
+      JOIN avalon_arrivals a ON a.org_id = f.org_id AND a.from_address = f.address
+      JOIN avalon_connections c ON c.org_id = a.org_id AND c.connection_id = a.connection_id
+      WHERE f.since IS NOT NULL AND f.state <> 'removed' AND a.noticed_at >= f.since
+        AND a.received_at IS NOT NULL AND c.person_id IS NULL
+      ON CONFLICT DO NOTHING`;
+  });
+
+  const pass = Effect.fn("SpaceFeeds.pass")(function* (
+    orgId: AvalonOrgId,
+    feed: Feed,
+    now: number,
+  ) {
+    const due = yield* sql<StoredItem>`SELECT ${itemColumns} FROM avalon_engine_feed_items
+      WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND state = 'waiting' AND next_at <= ${now}
+      ORDER BY received_at, item_id LIMIT ${PASS}`;
+    if (due.length === 0) return;
+    const can = yield* ready(orgId, feed);
+    if (can === undefined || can.company.paused.has(feed.plan.space)) return;
+    const heldNow = sql<{ n: number }>`SELECT COUNT(*) AS n FROM avalon_engine_feed_items
+      WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND state = 'held'`.pipe(
+      Effect.map(([row]) => row?.n ?? 0),
+    );
+    const before = yield* heldNow;
+    let asked = 0;
+    for (const row of due) if ((yield* work(can.asker, feed, row, null)) === true) asked += 1;
+    // Said when there was nothing to look at and now there is, not once a mail, nor beside a question.
+    if (before === 0 && (yield* heldNow) > asked) {
+      const outline = outlinesFor(can.company).find((space) => space.space === feed.plan.space);
+      const def = can.company.c.kinds[feed.plan.kind]!.d as { words?: unknown };
+      yield* say(
+        orgId,
+        feed,
+        `held:${due[0]!.itemId}`,
+        `Couldn't become a ${kindWords(feed.plan.kind, def).one.toLowerCase()} on its own. Look in ${outline?.name ?? "the Space"} under Manage, From mail.`,
+      );
+    }
+  });
+
+  const tick = Effect.fn("SpaceFeeds.tick")(
+    function* () {
+      const orgs = yield* sql<{ orgId: string }>`SELECT DISTINCT org_id AS "orgId"
+        FROM avalon_engine_feeds WHERE since IS NOT NULL AND state <> 'removed' ORDER BY org_id`;
+      if (orgs.length === 0) return;
+      const now = yield* Clock.currentTimeMillis;
+      yield* collect(now);
+      for (const { orgId: id } of orgs) {
+        const orgId = AvalonOrgId.make(id);
+        for (const feed of yield* load(orgId, "live"))
+          yield* one
+            .withPermits(1)(pass(orgId, feed, now))
+            .pipe(
+              Effect.catchCause((cause) =>
+                Cause.hasInterruptsOnly(cause)
+                  ? Effect.interrupt
+                  : Effect.logWarning("A Space feed's pass failed", {
+                      orgId,
+                      feedId: feed.feedId,
+                      cause: Cause.pretty(cause),
+                    }),
+              ),
+            );
+      }
+    },
+    withSql,
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause)
+        ? Effect.interrupt
+        : Effect.logWarning("Space feeds tick failed", { cause: Cause.pretty(cause) }),
+    ),
+  );
+
+  const statementTable = Effect.fn("SpaceFeeds.statement")(
+    function* (people: People, input: AvalonEngineStatementTableInput) {
+      const asker = yield* engine.asker(people, input.orgId);
+      const { into } = input;
+      return yield* readStatementTable(
+        Buffer.from(input.data, "base64"),
+        yield* homeCurrency(input.orgId),
+        input.password,
+        input.sheet,
+        (tabs) => (into === undefined ? Effect.undefined : bestTab(asker, into, tabs)),
+      );
+    },
+    settled,
+    withSql,
+  );
+
+  if (Option.isSome(scheduler)) yield* scheduler.value.register("avalon-engine-feeds", tick());
+  return SpaceFeeds.of({ list, tryOut, save, turn, items, item, statementTable, tick });
+});
+
+export const layer = Layer.effect(SpaceFeeds, make);

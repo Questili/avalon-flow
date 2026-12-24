@@ -10,13 +10,12 @@ import { inputPropertyPaths } from "../mcp/inputPropertyPaths.testHelper.ts";
 import { AvalonChatToolkit } from "../mcp/AvalonChatToolkit.ts";
 import contextBudget from "../mcp/agentContextBudget.json" with { type: "json" };
 import { AvalonPulseToolkit } from "../pulse/mcp.ts";
-import { AvalonSalesToolkit } from "../sales/mcp.ts";
-import { AvalonBillToolkit } from "../work/mcp/billTools.ts";
+import { AvalonWebPageToolkit } from "./mcp/webPageTool.ts";
+import { AvalonBillToolkit } from "../bills/mcp/billTools.ts";
 import { AvalonFilesReadToolkit } from "../files/mcp/readTools.ts";
 import { AvalonFilesSaveToolkit } from "../files/mcp/saveTool.ts";
-import { AvalonDocsToolkit } from "../work/mcp/docTools.ts";
-import { AvalonStatementToolkit } from "../work/mcp/statementTools.ts";
-import { AvalonWorkToolkit } from "../work/mcp/tools.ts";
+import { AvalonDocsToolkit } from "../docs/mcp/docTools.ts";
+import { AvalonCompanyToolkit } from "../lead/mcp/companyTools.ts";
 import { AVALON_CORE, avalonExposure, summarizeToolDescription } from "./toolCatalog.ts";
 import {
   LEAD_SUMMARY_OVERRIDES,
@@ -27,14 +26,12 @@ import {
 import { listedOnSharedThread, SHARED_TOOLS } from "./SharedTools.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
 import { AvalonLeadToolkit } from "./mcp/tools.ts";
-import { renderInstructions } from "./instructions.ts";
 
 const avalonTools = [
   AvalonChatToolkit,
   AvalonLeadToolkit,
-  AvalonWorkToolkit,
+  AvalonCompanyToolkit,
   AvalonPlaceToolkit,
-  AvalonStatementToolkit,
   AvalonBillToolkit,
   AvalonDocsToolkit,
   AvalonFilesReadToolkit,
@@ -42,7 +39,7 @@ const avalonTools = [
   AvalonDocumentToolkit,
   AvalonConnectionsToolkit,
   AvalonPulseToolkit,
-  AvalonSalesToolkit,
+  AvalonWebPageToolkit,
 ].flatMap((toolkit) => Object.values(toolkit.tools) as Array<Tool.Any>);
 
 it("the same core serves a private or shared lead, and everything else derives one line from its description", () => {
@@ -199,10 +196,7 @@ it("offers reversible schedule controls separately from cancellation", () => {
   expect(Object.keys(schema.properties ?? {})).toEqual(["action", "target"]);
 });
 
-it("names a person's own bottom bar in space_shape's index line, and overrides only listed tools", () => {
-  // A model reading only the index must find where "my bottom bar" goes.
-  assert.include(leadToolSummaries.space_shape, "bottom bar");
-  assert.notMatch(leadToolSummaries.company_sections, /bar|dock/iu);
+it("overrides the index line of listed tools only", () => {
   for (const name of Object.keys(LEAD_SUMMARY_OVERRIDES))
     assert.include(leadToolNames, name, `stale index override: ${name}`);
 });
@@ -211,66 +205,4 @@ it("omits the retired known_biller class from the advertised mail_rule schema", 
   const advertised = advertisedJsonSchema(AvalonLeadToolkit.tools.mail_rule, { avalon: true });
   assert.notInclude(JSON.stringify(advertised), "known_biller");
   assert.include(JSON.stringify(advertised), "client");
-});
-
-it("tells leads to post the list_define card for whoever asked and limits records_query side to tasks and promises", () => {
-  const listDefine = Tool.getDescription(AvalonWorkToolkit.tools.list_define) ?? "";
-  assert.include(listDefine, "posts the card in this chat, for whoever asked to tap");
-  assert.notInclude(listDefine, "asking the owner");
-  assert.strictEqual(leadToolSummaries.list_define, "Call as soon as asked to track something new");
-
-  for (const placement of ["system", "leadingBlock"] as const) {
-    const text = renderInstructions(placement);
-    assert.include(text, "call list_define at once; the card is the asking");
-    assert.notInclude(text, "New lists need later consent");
-  }
-
-  const recordsQuery = Tool.getDescription(AvalonWorkToolkit.tools.records_query) ?? "";
-  assert.include(
-    recordsQuery,
-    "side (tasks and promises only; ours: we owe it, theirs: they owe us)",
-  );
-  assert.strictEqual(summarizeToolDescription(recordsQuery), "Find tasks and list rows");
-});
-
-it("describes Space edits, team scope, avalon_place about, and files_save target accurately", () => {
-  const spaceShapeDesc = Tool.getDescription(AvalonWorkToolkit.tools.space_shape) ?? "";
-  assert.include(spaceShapeDesc, "Create, hide or undo in Chief DM only");
-  assert.include(spaceShapeDesc, "archive with space only, never strip parts");
-  assert.include(spaceShapeDesc, "Personal unless team asked");
-  assert.include(spaceShapeDesc, '"source":{"list":"deals","sort":{"field":"due","dir":"asc"}}');
-
-  const pipelineSchema = advertisedJsonSchema(AvalonSalesToolkit.tools.pipeline_read, {
-    avalon: true,
-  });
-  assert.notInclude((pipelineSchema.required as ReadonlyArray<string> | undefined) ?? [], "view");
-
-  for (const name of ["space_read", "space_shape"] as const) {
-    const schema = advertisedJsonSchema(AvalonWorkToolkit.tools[name], { avalon: true });
-    const desc = (schema.properties as Record<string, { description?: string }> | undefined)?.team
-      ?.description;
-    assert.isString(desc, `${name}.team should be described`);
-    assert.include(desc!.toLowerCase(), "everyone");
-  }
-
-  const listDefineSchema = advertisedJsonSchema(AvalonWorkToolkit.tools.list_define, {
-    avalon: true,
-  });
-  const listTeamDesc = (
-    listDefineSchema.properties as Record<string, { description?: string }> | undefined
-  )?.team?.description;
-  assert.isString(listTeamDesc);
-  assert.include(listTeamDesc!.toLowerCase(), "only when asked");
-
-  const placeSchema = advertisedJsonSchema(AvalonPlaceToolkit.tools.avalon_place, { avalon: true });
-  const aboutDesc = (placeSchema.properties as Record<string, { description?: string }> | undefined)
-    ?.about?.description;
-  assert.isString(aboutDesc);
-  assert.notProperty(placeSchema.properties, "query");
-
-  const filesSaveDesc = Tool.getDescription(AvalonFilesSaveToolkit.tools.files_save) ?? "";
-  assert.include(filesSaveDesc, "target {parentId, name}");
-  assert.include(filesSaveDesc, "target {task, name}");
-  assert.include(filesSaveDesc, "target {id, revision}");
-  assert.notInclude(filesSaveDesc, "(parentId and name)");
 });

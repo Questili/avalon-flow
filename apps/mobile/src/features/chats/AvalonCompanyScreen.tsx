@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   AVALON_COMPANY,
+  AVALON_COMPANY_SETTINGS,
   avalonCompanyCountrySuggestion,
   avalonCompanyDraftEdit,
   avalonCompanyDraftOf,
@@ -12,7 +13,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { AVALON_MONEY } from "@t3tools/client-runtime/avalon/avalonMoney";
-import { avalonZoneLabel } from "@t3tools/client-runtime/avalon/avalonTimeZone";
+import { avalonZoneLabel, avalonZoneName } from "@t3tools/client-runtime/avalon/avalonTimeZone";
 import { EnvironmentId, AvalonOrgId, type AvalonCompanyProfile } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
@@ -35,23 +36,21 @@ import {
   AvalonWorkLoading,
   AvalonWorkPrivateMark,
 } from "./components/AvalonWorkPieces";
+import { AvalonTimeZonePicker } from "./components/AvalonTimeZonePicker";
 import { AvalonCountryPicker } from "./components/AvalonCountryPicker";
 import { AvalonLoadFailed, AvalonLoadFailedRow } from "./components/AvalonLoadFailed";
-import { AvalonSetUpRow } from "./components/AvalonSectionSwitch";
-import { AvalonBankSendersSection } from "./AvalonBankSenders";
 import { AvalonBillSendersSection } from "./AvalonBillSenders";
 import { AvalonCompanyExportSection } from "./AvalonCompanyExport";
 import { AvalonRulesSettingsRow } from "./AvalonRulesScreen";
+import { AvalonWorkdaysSection } from "./AvalonWorkdays";
 import { avalonClient } from "./state/avalonClient";
 import { avalonHostConnected, useAvalonGate } from "./state/useAvalonHost";
 import { useAvalonCompanyProfile, useAvalonCountryNeeded } from "./state/useAvalonMoney";
-import { AVALON_WORK_MILESTONE } from "@t3tools/client-runtime/avalon/avalonWork";
-import { useAvalonMilestoneSetting, type AvalonWorkTarget } from "./state/useAvalonWork";
+import { type AvalonWorkTarget } from "./state/useAvalonWork";
 
 export type AvalonCompanyParams = {
   readonly environmentId: string;
   readonly orgId: string;
-  readonly section?: "bankAlerts";
 };
 
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
@@ -69,16 +68,10 @@ export function AvalonCompanyScreen({ route }: StaticScreenProps<AvalonCompanyPa
       </AvalonWorkFrame>
     );
   }
-  return (
-    <Permitted
-      environmentId={environmentId}
-      orgId={orgId}
-      bankFirst={route.params.section === "bankAlerts"}
-    />
-  );
+  return <Permitted environmentId={environmentId} orgId={orgId} />;
 }
 
-function Permitted(props: AvalonWorkTarget & { readonly bankFirst: boolean }) {
+function Permitted(props: AvalonWorkTarget) {
   const navigation = useNavigation();
   const gate = useAvalonGate(
     avalonClient.companyRead.permissionStateAtom(props.environmentId),
@@ -118,7 +111,6 @@ function Permitted(props: AvalonWorkTarget & { readonly bankFirst: boolean }) {
 
 function Profile(
   props: AvalonWorkTarget & {
-    readonly bankFirst: boolean;
     readonly profile: AvalonCompanyProfile;
     readonly onRefresh: () => void;
   },
@@ -128,7 +120,6 @@ function Profile(
   const { environmentId, orgId, profile } = props;
   const canEdit = useAtomValue(avalonClient.companyProfileSet.permissionAtom(environmentId));
   const canSetRules = useAtomValue(avalonClient.memorySaveRules.permissionAtom(environmentId));
-  const canSetShell = useAtomValue(avalonClient.shellSet.permissionAtom(environmentId));
   const m = useMessages();
   const waiting = useAvalonCountryNeeded(props);
   const set = useAtomCommand(avalonClient.companyProfileSet, { reportFailure: false });
@@ -158,7 +149,6 @@ function Profile(
     canEdit && waiting
       ? avalonCompanyCountrySuggestion(avalonCompanyDraftOf(profile, region, true), region, true)
       : null;
-  const senders = <AvalonBankSendersSection environmentId={environmentId} orgId={orgId} />;
   return (
     <AvalonWorkFrame
       title={AVALON_COMPANY.title}
@@ -169,7 +159,6 @@ function Profile(
         onPress: () => {
           props.onRefresh();
           appAtomRegistry.refresh(avalonClient.workZone({ environmentId, input: { orgId } }));
-          appAtomRegistry.refresh(avalonClient.bankSenders({ environmentId, input: { orgId } }));
           appAtomRegistry.refresh(avalonClient.billSenders({ environmentId, input: { orgId } }));
         },
       }}
@@ -182,7 +171,6 @@ function Profile(
           {AVALON_COMPANY.private}
         </Text>
       </View>
-      {props.bankFirst ? senders : null}
       {canEdit ? (
         <ListSection
           {...(waiting ? { title: AVALON_MONEY.countryFirst.title } : {})}
@@ -206,16 +194,16 @@ function Profile(
           {countryProblem === null ? null : <Notice message={countryProblem} tone="danger" />}
         </ListSection>
       ) : null}
-      <Text textRole="footnote" className="px-2 text-foreground-muted">
-        {[
-          waiting ? m(AVALON_COMPANY.countryRequired) : null,
-          profile.legalName === null ? m(AVALON_COMPANY.templateName) : null,
-          m(AVALON_COMPANY.templateOptional),
-          m(AVALON_COMPANY.finishOnComputer),
-        ]
-          .filter(Boolean)
-          .join("\n")}
-      </Text>
+      {waiting || profile.legalName === null ? (
+        <Text textRole="footnote" className="px-2 text-foreground-muted">
+          {[
+            waiting ? m(AVALON_COMPANY.countryRequired) : null,
+            profile.legalName === null ? m(AVALON_COMPANY.templateName) : null,
+          ]
+            .filter(Boolean)
+            .join("\n")}
+        </Text>
+      ) : null}
       {empty ? (
         <EmptyState variant="plain" title={AVALON_COMPANY.title} detail={AVALON_COMPANY.empty} />
       ) : (
@@ -240,24 +228,40 @@ function Profile(
           );
         })
       )}
-      {canSetShell ? <AvalonSetUpRow environmentId={environmentId} orgId={orgId} /> : null}
+      {canEdit ? (
+        <ListSection>
+          <ListActionRow
+            icon="pencil"
+            label={empty ? AVALON_COMPANY_SETTINGS.add : AVALON_COMPANY_SETTINGS.editTitle}
+            onPress={() => navigation.navigate("AvalonCompanyForm", { environmentId, orgId })}
+          />
+        </ListSection>
+      ) : null}
+      <AvalonWorkdaysSection
+        environmentId={environmentId}
+        orgId={orgId}
+        profile={profile}
+        canEdit={canEdit}
+      />
       {canSetRules ? (
         <ListSection>
           <AvalonRulesSettingsRow environmentId={environmentId} orgId={orgId} />
         </ListSection>
       ) : null}
       <CompanyTimeZone environmentId={environmentId} orgId={orgId} />
-      <MilestoneSetting environmentId={environmentId} orgId={orgId} />
-      {props.bankFirst ? null : senders}
       <AvalonBillSendersSection environmentId={environmentId} orgId={orgId} />
       <AvalonCompanyExportSection environmentId={environmentId} orgId={orgId} />
     </AvalonWorkFrame>
   );
 }
 
-/** What check-ins, due days and the agents' times follow; the owner's phone keeps it set. */
+/** What check-ins, due days and the agents' times follow, for the whole company. */
 function CompanyTimeZone(props: AvalonWorkTarget) {
   const gt = useGT();
+  const m = useMessages();
+  const canSet = useAtomValue(avalonClient.timeZoneSet.permissionAtom(props.environmentId));
+  const set = useAtomCommand(avalonClient.timeZoneSet, { reportFailure: false });
+  const [problem, setProblem] = useState<string | null>(null);
   const atom = avalonClient.workZone({
     environmentId: props.environmentId,
     input: { orgId: props.orgId },
@@ -274,54 +278,37 @@ function CompanyTimeZone(props: AvalonWorkTarget) {
         />
       </ListSection>
     ) : null;
+  const about =
+    zone.fromHost === true
+      ? m(AVALON_COMPANY.timeZoneFromHost)
+      : `${AVALON_COMPANY.timeZoneUse} ${m(AVALON_COMPANY.timeZoneStays)}`;
+  if (!canSet)
+    return (
+      <ListSection title={AVALON_COMPANY.timeZone}>
+        <ListRowLayout icon="clock" label={avalonZoneLabel(zone.timeZone)} description={about} />
+      </ListSection>
+    );
+  const choose = async (timeZone: string) => {
+    setProblem(null);
+    const outcome = await avalonListSend({
+      online: () => avalonHostConnected(props.environmentId),
+      send: () =>
+        set({
+          environmentId: props.environmentId,
+          input: { orgId: props.orgId, timeZone, chosen: true },
+        }),
+    });
+    appAtomRegistry.refresh(atom);
+    if (!outcome.ok) setProblem(outcome.problem);
+  };
   return (
-    <ListSection title={AVALON_COMPANY.timeZone}>
-      <ListRowLayout
-        icon="clock"
-        label={avalonZoneLabel(zone.timeZone)}
-        description={
-          zone.fromHost === true
-            ? AVALON_COMPANY.timeZoneFromHost
-            : `${AVALON_COMPANY.timeZoneUse} ${AVALON_COMPANY.timeZoneFollows}`
-        }
+    <>
+      <AvalonTimeZonePicker
+        value={avalonZoneName(zone.timeZone)}
+        footer={about}
+        onChange={(timeZone) => void choose(timeZone)}
       />
-    </ListSection>
-  );
-}
-
-function MilestoneSetting(props: AvalonWorkTarget) {
-  const m = useMessages();
-  const setting = useAvalonMilestoneSetting(props);
-  return (
-    <ListSection title={m(AVALON_WORK_MILESTONE.setting)} footer={m(AVALON_WORK_MILESTONE.hint)}>
-      {setting.failed ? (
-        <AvalonLoadFailedRow
-          title={m(AVALON_WORK_MILESTONE.loadFailed)}
-          cause={null}
-          onRetry={setting.refresh}
-        />
-      ) : (
-        AVALON_WORK_MILESTONE.options.map((option) => (
-          <ListActionRow
-            key={option.value}
-            label={m(option.label)}
-            {...(option.value === setting.value ? { icon: "checkmark" as const } : {})}
-            disabled={setting.disabled}
-            onPress={() => {
-              if (option.value !== setting.value) void setting.change(option.value);
-            }}
-          />
-        ))
-      )}
-      {setting.problem === null ? null : (
-        <Text
-          textRole="footnote"
-          accessibilityLiveRegion="polite"
-          className="px-4 py-2 text-danger-foreground"
-        >
-          {setting.problem}
-        </Text>
-      )}
-    </ListSection>
+      {problem === null ? null : <Notice message={problem} tone="danger" />}
+    </>
   );
 }

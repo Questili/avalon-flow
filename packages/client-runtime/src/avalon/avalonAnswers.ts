@@ -29,14 +29,12 @@ export type AvalonFailure =
 
 /** A Retry button's label. Show it only where `failure.retry` is true. */
 export const AVALON_RETRY = msg("Try again");
-/** A list's next page didn't come. */
-export const AVALON_MORE_FAILED = msg("Couldn't load more.");
 /** The heading while the Avalon host can't be reached. */
 export const AVALON_HOST_OFFLINE = msg("Avalon Flow is offline");
 /** Under a heading that already says what failed, for a request that got no answer. */
 export const AVALON_CHECK_CONNECTION = msg("Check your connection to the server and try again.");
 export const AVALON_BUSY = msg("Avalon Flow isn't answering right now. Try again in a moment.");
-export const AVALON_CHANGED = msg(
+const AVALON_CHANGED = msg(
   "This changed while you were looking at it. Here is the latest, so check it and try again.",
 );
 /** A page with nothing held, once a connection failed or was lost. */
@@ -213,23 +211,8 @@ export type AvalonReadState =
   | { readonly _tag: "offline" }
   | { readonly _tag: "failed"; readonly cause?: unknown };
 
-/**
- * Where a screen built from several reads stands: the first that can't show, the worst first.
- * A refusal or nothing there outranks a failure, which outranks offline, then loading.
- */
-export function avalonReadFirst(states: ReadonlyArray<AvalonReadState>): AvalonReadState {
-  for (const tag of ["refused", "gone", "failed", "offline", "loading"] as const) {
-    const found = states.find((state) => state._tag === tag);
-    if (found !== undefined) return found;
-  }
-  return { _tag: "ready" };
-}
-
 /** How long a read has been loading, as what it says: nothing yet, its words, or slow. */
 export type AvalonReadPhase = "quiet" | "words" | "slow";
-
-export const avalonReadPhase = (elapsedMs: number): AvalonReadPhase =>
-  elapsedMs >= AVALON_READ_SLOW_MS ? "slow" : elapsedMs >= AVALON_READ_WORDS_MS ? "words" : "quiet";
 
 /** What a screen shows in place of what it couldn't read yet; null once it is read. */
 export type AvalonReadView =

@@ -3,6 +3,7 @@ import {
   AvalonPersonQuietHours,
   ModelSelection,
   type AvalonOrgId,
+  type AvalonTriggerSchedule,
 } from "@t3tools/contracts";
 import { avalonVisualHost } from "@t3tools/shared/avalonVisual";
 import * as Effect from "effect/Effect";
@@ -26,14 +27,10 @@ import { AvalonFiles, type FilesActor } from "../files/AvalonFiles.ts";
 import { guardRows, knownRepos, watchRow } from "../github/githubWatchStore.ts";
 import { teamAgent } from "../lead/LeadAccess.ts";
 import { liveLimits } from "../lead/Reach.ts";
-import { shellFor } from "../shell/listSections.ts";
-import * as Spaces from "../spaces/AvalonSpaces.ts";
+import { AvalonScheduled } from "../scheduled/AvalonScheduled.ts";
 import { AVALON_NO_QUIET_HOURS } from "../triggers/quietHours.ts";
-import * as BillSenders from "./billMail/billSenders.ts";
-import * as ChatPromises from "./chatPromises.ts";
+import * as BillSenders from "../bills/billMail/billSenders.ts";
 import { iso, readOwnerZone } from "./recordRows.ts";
-import * as BankSenderRows from "./statements/bankSenderRows.ts";
-import { AVALON_OWNER_LEVEL } from "./teamView.ts";
 
 const PAGE = 200;
 const decodeQuiet = Schema.decodeUnknownOption(Schema.fromJsonString(AvalonPersonQuietHours));
@@ -54,10 +51,9 @@ const nameMaps = Effect.fn("AvalonExport.nameMaps")(function* (orgId: AvalonOrgI
   return { people, agents };
 });
 
-/** Company settings visible to the exporting owner; other people's personal bar pins and agent instructions stay out. */
-export const settingsFor = (viewer: PersonIdentity, missing: Array<string>) => {
-  let reportedBar = false;
-  return Stream.unwrap(
+/** Company settings visible to the exporting owner; other people's own agent instructions stay out. */
+export const settingsFor = (viewer: PersonIdentity) =>
+  Stream.unwrap(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const { orgId } = viewer;
@@ -81,27 +77,6 @@ export const settingsFor = (viewer: PersonIdentity, missing: Array<string>) => {
       out.push({
         row: { kind: "company", values: current.values },
         text: `Company settings: ${companyPairs}`,
-      });
-
-      const shell = yield* shellFor(orgId, AVALON_OWNER_LEVEL);
-      for (const section of shell.sections) {
-        out.push({
-          row: { kind: "section", ...section },
-          text: `Section ${section.id}: ${section.on ? "on" : "off"}${section.name ? ` (${section.name})` : ""}${section.dock === undefined ? "" : section.dock ? " · docked" : " · undocked"}`,
-        });
-      }
-
-      // Spaces.listForExport uses Bar.forViewerExport: team + viewer's own pins, skipping unreadable ones.
-      const { bar, skippedBarPins } = yield* Spaces.listForExport([viewer], orgId);
-      if (skippedBarPins > 0 && !reportedBar) {
-        reportedBar = true;
-        missing.push(
-          `settings/bar  ${skippedBarPins} unreadable bar ${skippedBarPins === 1 ? "pin was" : "pins were"} skipped`,
-        );
-      }
-      out.push({
-        row: { kind: "bar", team: bar.team.tabs, personal: bar.personal.tabs },
-        text: `Bar pins: team=${(bar.team.tabs ?? []).join(", ") || "(default)"}; personal=${(bar.personal.tabs ?? []).join(", ") || "(default)"}`,
       });
 
       const [budget] = yield* sql<{ limits: string }>`SELECT limits_json AS limits
@@ -165,15 +140,6 @@ export const settingsFor = (viewer: PersonIdentity, missing: Array<string>) => {
         });
       }
 
-      const recipeDefaults = yield* sql<{ list: string; recipe: string }>`SELECT list, recipe
-        FROM avalon_recipe_defaults WHERE org_id = ${orgId} ORDER BY list`;
-      for (const one of recipeDefaults) {
-        out.push({
-          row: { kind: "docDefault", list: one.list, recipe: one.recipe },
-          text: `Doc default ${one.list}: ${one.recipe}`,
-        });
-      }
-
       const nameOf = (kind: "agent" | "person", id: string) =>
         kind === "agent" ? (agents.get(id) ?? id) : (people.get(id) ?? id);
       for (const limit of yield* liveLimits(orgId)) {
@@ -193,7 +159,6 @@ export const settingsFor = (viewer: PersonIdentity, missing: Array<string>) => {
       return Stream.fromIterable(out);
     }),
   );
-};
 
 /** Connected services without tokens, keys, auth headers, raw URLs, or service IDs. */
 export const connectionsFor = (viewer: PersonIdentity) =>
@@ -334,7 +299,7 @@ export const connectionsFor = (viewer: PersonIdentity) =>
     }),
   );
 
-/** Non-removed mail rules and trusted billing/bank senders, reusing the owner-level list rules. */
+/** Non-removed mail rules and trusted billing senders, reusing the owner-level list rules. */
 export const mailRulesFor = (viewer: PersonIdentity) =>
   Stream.unwrap(
     Effect.gen(function* () {
@@ -409,53 +374,8 @@ export const mailRulesFor = (viewer: PersonIdentity) =>
         });
       }
 
-      for (const row of yield* BankSenderRows.list(orgId, true)) {
-        const accounts = row.state === "candidate" ? row.seenAccounts : row.accounts;
-        const state = row.state === "candidate" ? "waiting" : row.state;
-        out.push({
-          row: {
-            kind: "bankSender",
-            address: row.address,
-            bankName: row.bankName,
-            accounts,
-            state,
-            decidedBy: row.decidedBy,
-            decidedAt: row.decidedAt === null ? null : iso(row.decidedAt),
-          },
-          text: `Bank sender: ${row.address} (${row.bankName}, endings ${accounts.join(", ")}) · ${state}`,
-        });
-      }
-
       return Stream.fromIterable(out);
     }),
-  );
-
-/** The exporting owner's own chat promises, through ChatPromises.list (never another person's). */
-export const promisesFor = (viewer: PersonIdentity) =>
-  Stream.fromIterable(["open", "both"] as const).pipe(
-    Stream.flatMap((result) =>
-      Stream.paginate(undefined as number | undefined, (before) =>
-        ChatPromises.list([viewer], {
-          orgId: viewer.orgId,
-          result,
-          ...(before === undefined ? {} : { before }),
-        }).pipe(
-          Effect.map(({ promises, next }) => [
-            promises.map((one) => ({
-              row: {
-                chatId: one.chatId,
-                messageId: one.messageId,
-                index: one.index,
-                title: one.title,
-                state: one.state,
-              },
-              text: `[${one.state}] ${one.title}`,
-            })),
-            next === undefined ? Option.none() : Option.some(next),
-          ]),
-        ),
-      ),
-    ),
   );
 
 /** Files Activity / Undo history this owner can see, through AvalonFiles.activity. */
@@ -513,6 +433,60 @@ export const fileHistoryFor = (viewer: PersonIdentity, actor: FilesActor) =>
               ] as const;
             }),
           ),
+      );
+    }),
+  );
+
+const timing = (schedule: AvalonTriggerSchedule) => {
+  if (schedule.type === "once") return schedule.runAt;
+  if (schedule.type === "interval") return `Every ${schedule.everyMs / 60000} minutes`;
+  const days = schedule.weekdays
+    ?.map((i) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][i])
+    .join(", ");
+  return `${days || "Daily"} at ${schedule.timeOfDay}`;
+};
+
+export const schedulesFor = (viewer: PersonIdentity) =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const scheduled = yield* AvalonScheduled;
+      const { orgId } = viewer;
+      const { items } = yield* scheduled.list(viewer, { orgId, scope: "everyone" });
+      return Stream.fromIterable(items).pipe(
+        Stream.mapEffect(({ id }) =>
+          Effect.gen(function* () {
+            const { item, words } = yield* scheduled.get(viewer, { orgId, id });
+            const {
+              title,
+              owner,
+              agent,
+              schedule,
+              timeZone,
+              around,
+              nextAt,
+              completed,
+              pause,
+              createdAt,
+            } = item;
+            const status = completed ? "Finished" : pause ? "Paused" : "Active";
+            return {
+              row: {
+                id,
+                title,
+                owner,
+                agent,
+                schedule,
+                timeZone,
+                around,
+                nextAt,
+                status,
+                createdAt,
+                words,
+              },
+              text: `# ${title} (${status})\n${owner.name} · ${timing(schedule)} · ${timeZone}\n${words}`,
+            };
+          }),
+        ),
       );
     }),
   );

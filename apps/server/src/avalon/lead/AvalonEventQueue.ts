@@ -38,7 +38,7 @@ import { chatSharedSql, historyFloor } from "../chat/sharing.ts";
 import { MINUTE_MS } from "../durations.ts";
 import { ownerInChatSql } from "../people/AvalonAccess.ts";
 import { fillAskedChats, settleReviews, settleTriage } from "../github/askedFor.ts";
-import { PREPARE_EVENT_SQL, PREPARES_PER_TURN } from "../pulse/prepareSenses.ts";
+import { sendsElsewhere } from "../github/ghPolicy.ts";
 import * as Reach from "./Reach.ts";
 import { CHAT_ANSWER_TAGS } from "./Audience.ts";
 import { passiveAsk } from "./passiveAsk.ts";
@@ -105,7 +105,7 @@ const SteerInput = Schema.Struct({
 
 /**
  * An event's lane, the chat a wake-up answers (asking chat, else the owner chat). Other chats'
- * deferrals, GitHub triggers, approved drafts, follow-ups, Avalon's head starts and bills get their own lanes:
+ * deferrals, GitHub triggers, approved drafts and bills get their own lanes:
  * nothing else mixes in. A teammate's own check-in takes their chat's lane. Never NULL: an event no
  * branch names is a lane of its own.
  */
@@ -127,8 +127,7 @@ const LANE_OF = `COALESCE(CASE WHEN e.tag = 'bills.read' THEN 'bills:' || e.even
     AND json_extract(e.json, '$.chatId') IS NOT NULL
   THEN json_extract(e.json, '$.chatId')
   WHEN e.tag = 'pulse' AND json_extract(e.json, '$.chatId') IS NOT NULL
-  THEN 'draft:' || json_extract(e.json, '$.chatId') || ':' || COALESCE(json_extract(e.json, '$.factKeys[0]'), '')
-  WHEN ${PREPARE_EVENT_SQL} THEN 'prepare:' || l.owner_chat_id
+  THEN 'told:' || json_extract(e.json, '$.chatId') || ':' || COALESCE(json_extract(e.json, '$.factKeys[0]'), '')
   WHEN e.tag = 'deferral.due' AND json_extract(e.json, '$.origin.chatId') IS NOT NULL
   THEN 'origin:' || json_extract(e.json, '$.origin.agentId') || ':' || json_extract(e.json, '$.origin.chatId')
     || ':' || COALESCE(json_extract(e.json, '$.origin.personId'), '')
@@ -149,48 +148,25 @@ const personAsked = (
   AND json_extract(${alias}.json, '$.origin') IS NULL)`;
 
 type AgentKey = { readonly orgId: AvalonOrgId; readonly agentId: AvalonAgentId };
-const chatReader = (
-  sql: SqlClient.SqlClient,
-  orgId: AvalonOrgId,
-  alias: string,
-  chat: Statement.Fragment,
-) =>
-  sql`${sql.literal(alias)}.org_id = ${orgId} AND ${sql.literal(alias)}.chat_id = ${chat}
-    AND ${sql.literal(alias)}.principal_kind = 'person' AND ${sql.literal(alias)}.left_at IS NULL`;
-const teammateChatSql = (sql: SqlClient.SqlClient, input: AgentKey, chat: Statement.Fragment) =>
-  sql`(EXISTS (SELECT 1 FROM avalon_chat_members m WHERE ${chatReader(sql, input.orgId, "m", chat)})
-    AND NOT EXISTS (SELECT 1 FROM avalon_chat_members m WHERE ${chatReader(sql, input.orgId, "m", chat)}
+const teammateChatSql = (sql: SqlClient.SqlClient, input: AgentKey, chat: Statement.Fragment) => {
+  const reader = sql`m.org_id = ${input.orgId} AND m.chat_id = ${chat}
+    AND m.principal_kind = 'person' AND m.left_at IS NULL`;
+  return sql`(EXISTS (SELECT 1 FROM avalon_chat_members m WHERE ${reader})
+    AND NOT EXISTS (SELECT 1 FROM avalon_chat_members m WHERE ${reader}
       AND ${ownerInChatSql(sql, input.orgId, chat, sql`m.person_id`)}))`;
-/**
- * A running turn of the agent that a turn answering `next.chat` with events `next.events` can't
- * run beside. Two turns overlap only when both are people's own messages in different direct
- * chats, no person reads both, and at most one is the owner's: background work runs alone.
- */
-export const overlapBlockerSql = (
-  sql: SqlClient.SqlClient,
-  input: AgentKey,
-  next: { readonly chat: Statement.Fragment; readonly events: Statement.Fragment },
-) => {
-  const chat = sql`c.chat_id`;
-  const running = sql`w.reply_chat_id`;
-  const direct = (one: Statement.Fragment) => sql`EXISTS (SELECT 1 FROM avalon_chats k
-    WHERE k.org_id = ${input.orgId} AND k.chat_id = ${one} AND k.kind = 'direct')`;
-  return sql<{ blocker: string }>`
-    WITH c AS (SELECT (${next.chat}) AS chat_id)
-    SELECT COALESCE(w.thread_id, w.wakeup_id) AS blocker FROM avalon_wakeups w, c
-    WHERE w.org_id = ${input.orgId} AND w.agent_id = ${input.agentId} AND w.status = 'running'
-      AND NOT (${chat} IS NOT NULL AND ${running} IS NOT NULL AND ${running} <> ${chat}
-        AND ${direct(chat)} AND ${direct(running)}
-        AND NOT EXISTS (SELECT 1 FROM avalon_chat_members a JOIN avalon_chat_members b
-          ON b.person_id = a.person_id
-          WHERE ${chatReader(sql, input.orgId, "a", chat)} AND ${chatReader(sql, input.orgId, "b", running)})
-        AND (${teammateChatSql(sql, input, chat)} OR ${teammateChatSql(sql, input, running)})
-        AND NOT EXISTS (SELECT 1 FROM avalon_events x WHERE x.org_id = ${input.orgId}
-          AND x.event_id IN (${next.events}) AND NOT ${sql.literal(personAsked("x"))})
-        AND NOT EXISTS (SELECT 1 FROM avalon_events y WHERE y.org_id = w.org_id
-          AND y.wakeup_id = w.wakeup_id AND NOT ${sql.literal(personAsked("y"))}))
-    ORDER BY w.started_at, w.wakeup_id LIMIT 1`;
 };
+
+/**
+ * Someone waits on event `alias`: they wrote, tapped or reacted, or it is a task they asked for,
+ * whose run is already going. Anything else is background work.
+ */
+const waitedOn = (alias: string) =>
+  `COALESCE(${personAsked(alias)} OR ${alias}.tag = 'task.finished', 0)`;
+
+/** The chat a turn on event `e` of lead `l` answers in. Built on use: `Audience` imports this file's importers. */
+const answerChatOf =
+  () => `COALESCE(CASE WHEN e.tag IN (${CHAT_ANSWER_TAGS.map((tag) => `'${tag}'`).join(", ")})
+  THEN json_extract(e.json, '$.chatId') END, l.owner_chat_id)`;
 
 /** Who asked by event `e`: its stored message (a tap's own tap row) or the server's reaction. */
 const STORED_AUTHOR = `LEFT JOIN avalon_messages m ON m.org_id = e.org_id
@@ -203,26 +179,59 @@ const AUTHOR_OF = `COALESCE(m.author_person_id,
 /**
  * The row aliased `lead` has a turn going on its thread (a queued or active run, or an
  * unfinished provider turn) that no wake-up may claim into yet: the run T3 started for a finished
- * task is the one exception, and waits for the wake-up that takes it over.
+ * task is the one exception, and waits for the wake-up that takes it over. A provider turn a crash
+ * left unfinished under an ended run is never closed, but its session is: then nothing is going.
  */
 const leadThreadBusy = (sql: SqlClient.SqlClient, lead: string) => {
   const thread = sql.literal(`${lead}.thread_id`);
   return sql`(EXISTS (SELECT 1 FROM orchestration_v2_projection_runs r
         WHERE r.thread_id = ${thread} AND r.status IN ${sql.in(["queued", ...ACTIVE_RUN_STATUSES])})
       OR EXISTS (SELECT 1 FROM orchestration_v2_projection_provider_turns t
-        WHERE t.thread_id = ${thread} AND t.completed_at IS NULL))
+        JOIN orchestration_v2_projection_provider_threads p
+          ON p.provider_thread_id = t.provider_thread_id
+        JOIN orchestration_v2_projection_provider_sessions s
+          ON s.provider_session_id = p.provider_session_id
+        WHERE t.thread_id = ${thread} AND t.completed_at IS NULL
+          AND s.status NOT IN ('stopped', 'error')))
     AND NOT EXISTS (SELECT 1 FROM avalon_events f WHERE f.org_id = ${sql.literal(`${lead}.org_id`)}
       AND f.agent_id = ${sql.literal(`${lead}.agent_id`)} AND f.tag = 'task.finished'
       AND f.state = 'queued' AND json_extract(f.json, '$.threadId') = ${thread})`;
 };
 
 /**
- * How many of one agent's turns may run at once. Above 1, a turn joins running ones only as
- * `overlapBlocker` allows; 1 keeps every agent serial, and is how the overlap is turned off.
+ * How many turns someone waits on one agent may run at once, each in a chat of its own. Above 1,
+ * one background turn may run besides them, so it never takes a person's place. Each turn is a
+ * provider process: see docs/avalon/specs/lead.md for the memory this was sized by.
  */
 export const AvalonTurnOverlap = Context.Reference<number>("avalon/lead/AvalonTurnOverlap", {
-  defaultValue: () => 1,
+  defaultValue: () => 4,
 });
+
+/**
+ * Whether one more turn of the agent may start: `person` for one somebody waits on, `background`
+ * for the rest, and the chats where none may, since a turn or its leftover run still goes there.
+ * Turns share no words across chats: events, thread, folder and audience are each turn's own.
+ */
+export const turnRoomSql = (
+  sql: SqlClient.SqlClient,
+  { orgId, agentId }: AgentKey,
+  maxActive: number,
+) => {
+  const running = sql`FROM avalon_wakeups w WHERE w.org_id = ${orgId} AND w.agent_id = ${agentId}
+    AND w.status = 'running'`;
+  const waited = sql`EXISTS (SELECT 1 FROM avalon_events y WHERE y.org_id = w.org_id
+    AND y.wakeup_id = w.wakeup_id AND ${sql.literal(waitedOn("y"))})`;
+  const alone = sql`NOT EXISTS (SELECT 1 ${running})`;
+  return {
+    person: maxActive <= 1 ? alone : sql`(SELECT COUNT(*) ${running} AND ${waited}) < ${maxActive}`,
+    background: maxActive <= 1 ? alone : sql`NOT EXISTS (SELECT 1 ${running} AND NOT ${waited})`,
+    busyChats: sql`SELECT COALESCE(w.reply_chat_id, '') ${running}
+      UNION SELECT COALESCE(x.chat_id, l.owner_chat_id) FROM avalon_agent_threads x
+      JOIN avalon_leads l ON l.org_id = x.org_id AND l.agent_id = x.agent_id
+      WHERE x.org_id = ${orgId} AND x.agent_id = ${agentId} AND x.ended_at IS NULL
+        AND ${leadThreadBusy(sql, "x")}`,
+  };
+};
 const OWNER_BURST_MS = 300;
 const CONVERSATION_QUIET_MS = 10 * MINUTE_MS;
 const OWNER_WINDOW_MS = 2_000;
@@ -343,6 +352,8 @@ export class AvalonEventQueue extends Context.Service<
     readonly claim: (
       input: ClaimInput,
       beside?: (asker: "owner" | "teammate") => Effect.Effect<boolean>,
+      /** Run once work is first found to wait for the budget's say, so its line can tell. */
+      heldBack?: Effect.Effect<void>,
     ) => Effect.Effect<
       ReadonlyArray<AvalonEvent & { readonly priority: "P0" | "P1" | "P2" | "P3" }>,
       | PersistenceSqlError
@@ -423,46 +434,110 @@ const DID_VISIBLE_WORK = `(
     AND p.requested_by_agent_id = w.agent_id AND p.requested_by_thread_id = w.thread_id
     AND p.created_at >= w.started_at))`;
 
-export const didVisibleWork = Effect.fn("AvalonEventQueue.didVisibleWork")(function* (wake: {
-  readonly orgId: AvalonOrgId;
-  readonly wakeupId: AvalonWakeupId;
-}) {
+// What `alias` (a run's task or item) belongs to turn `w`: its own run, or one it adopted since.
+const ofTurn = (alias: string, startedAt: string) => `(${alias}.run_id = w.run_id
+  OR ${startedAt} >= strftime('%Y-%m-%dT%H:%M:%fZ', w.started_at / 1000.0, 'unixepoch'))`;
+// Whether turn `w` changed something on a connected service (or may have: no clear answer came),
+// saved a record, or started a worker. A research helper only reads.
+const ACTED = `(
+  EXISTS (SELECT 1 FROM avalon_operations o WHERE o.org_id = w.org_id
+    AND o.via = 'turn:' || w.wakeup_id AND o.mark != 'read' AND o.status IN ('ok', 'error'))
+  OR EXISTS (SELECT 1 FROM avalon_engine_changes c WHERE c.org_id = w.org_id
+    AND c.via = 'turn:' || w.wakeup_id)
+  OR EXISTS (SELECT 1 FROM orchestration_v2_projection_subagents s WHERE s.thread_id = w.thread_id
+    AND s.origin = 'app_owned' AND ${ofTurn("s", "s.started_at")}
+    AND NOT EXISTS (SELECT 1 FROM avalon_helpers h WHERE h.child_thread_id = s.child_thread_id)))`;
+
+type Wake = { readonly orgId: AvalonOrgId; readonly wakeupId: AvalonWakeupId };
+/**
+ * Whether a turn did something running it again would do twice. What it held is then never put back
+ * to run by itself, whatever cut it off: it ends, and the chat hears it stopped partway.
+ */
+export const actedAlready = Effect.fn("AvalonEventQueue.actedAlready")(function* (wake: Wake) {
+  const sql = yield* SqlClient.SqlClient;
+  const [turn] = yield* sql<{ acted: number }>`SELECT ${sql.literal(ACTED)} AS acted
+    FROM avalon_wakeups w WHERE w.org_id = ${wake.orgId} AND w.wakeup_id = ${wake.wakeupId}`;
+  if (turn === undefined || turn.acted === 1) return turn !== undefined;
+  const commands = yield* sql<{ command: string | null }>`SELECT
+      json_extract(i.payload_json, '$.input') AS command
+    FROM avalon_wakeups w JOIN orchestration_v2_projection_turn_items i ON i.thread_id = w.thread_id
+    WHERE w.org_id = ${wake.orgId} AND w.wakeup_id = ${wake.wakeupId}
+      AND i.type = 'command_execution' AND ${sql.literal(
+        ofTurn("i", "COALESCE(json_extract(i.payload_json, '$.startedAt'), i.updated_at)"),
+      )}`;
+  return commands.some(({ command }) => command !== null && sendsElsewhere(command));
+});
+
+export const didVisibleWork = Effect.fn("AvalonEventQueue.didVisibleWork")(function* (wake: Wake) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql`SELECT 1 FROM avalon_wakeups w
     WHERE w.org_id = ${wake.orgId} AND w.wakeup_id = ${wake.wakeupId}
       AND ${sql.literal(DID_VISIBLE_WORK)}
     ORDER BY w.wakeup_id LIMIT 1`;
-  return rows.length > 0;
+  return rows.length > 0 || (yield* actedAlready(wake));
 });
 
 /**
- * A reply refused because someone joined (`AUDIENCE_MOVED`): when the wake-up did nothing visible
- * and its events were not moved this way before, marks it aborted, so `finish` hands them to a
- * fresh wake-up for the chat as it now stands. False when the caller must tell the chat instead.
+ * Marks a running wake-up that did nothing visible aborted, so `finish` hands its events to a fresh
+ * one: once per event and `mark`, and only `when`. False when it stays as it is.
  */
-export const requeueForAudience = Effect.fn("AvalonEventQueue.requeueForAudience")(
-  function* (wake: { readonly orgId: AvalonOrgId; readonly wakeupId: AvalonWakeupId }) {
-    const sql = yield* SqlClient.SqlClient;
-    return yield* sql.withTransaction(
-      Effect.gen(function* () {
-        const now = yield* Clock.currentTimeMillis;
-        const marked = yield* sql`UPDATE avalon_wakeups AS w SET aborted_at = ${now}
+const requeueOnce = Effect.fn("AvalonEventQueue.requeueOnce")(function* (
+  wake: Wake,
+  mark: "_audienceMoved" | "_gaveWay",
+  when: Statement.Fragment,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const path = `$.${mark}`;
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const fits = yield* sql`SELECT 1 FROM avalon_wakeups w WHERE w.org_id = ${wake.orgId}
+        AND w.wakeup_id = ${wake.wakeupId} AND ${when}`;
+      if (fits.length === 0 || (yield* didVisibleWork(wake))) return false;
+      const now = yield* Clock.currentTimeMillis;
+      const marked = yield* sql`UPDATE avalon_wakeups AS w SET aborted_at = ${now}
         WHERE w.org_id = ${wake.orgId} AND w.wakeup_id = ${wake.wakeupId} AND w.status = 'running'
-          AND w.aborted_at IS NULL AND NOT ${sql.literal(DID_VISIBLE_WORK)}
+          AND w.aborted_at IS NULL
           AND EXISTS (SELECT 1 FROM avalon_events e WHERE e.org_id = w.org_id
             AND e.wakeup_id = w.wakeup_id AND e.state = 'claimed')
           AND NOT EXISTS (SELECT 1 FROM avalon_events e WHERE e.org_id = w.org_id
             AND e.wakeup_id = w.wakeup_id AND e.state = 'claimed'
-            AND json_extract(e.json, '$._audienceMoved') IS 1)
+            AND json_extract(e.json, ${path}) IS 1)
         RETURNING wakeup_id`;
-        if (marked.length === 0) return false;
-        yield* sql`UPDATE avalon_events SET json = json_set(json, '$._audienceMoved', 1)
+      if (marked.length === 0) return false;
+      yield* sql`UPDATE avalon_events SET json = json_set(json, ${path}, 1)
         WHERE org_id = ${wake.orgId} AND wakeup_id = ${wake.wakeupId} AND state = 'claimed'`;
-        return true;
-      }),
-    );
-  },
-);
+      return true;
+    }),
+  );
+});
+
+/**
+ * A reply refused because someone joined (`AUDIENCE_MOVED`) goes to a fresh wake-up for the chat as
+ * it now stands. False when the caller must tell the chat instead.
+ */
+export const requeueForAudience = Effect.fn("AvalonEventQueue.requeueForAudience")(function* (
+  wake: Wake,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* requeueOnce(wake, "_audienceMoved", sql`TRUE`);
+});
+
+/** Background work steps aside for someone who wrote in its chat and can't be steered into it. */
+export const giveWay = Effect.fn("AvalonEventQueue.giveWay")(function* (wake: Wake) {
+  const sql = yield* SqlClient.SqlClient;
+  const now = yield* Clock.currentTimeMillis;
+  return yield* requeueOnce(
+    wake,
+    "_gaveWay",
+    sql`w.settled_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM avalon_events y WHERE y.org_id = w.org_id
+        AND y.wakeup_id = w.wakeup_id AND ${sql.literal(waitedOn("y"))})
+      AND EXISTS (SELECT 1 FROM avalon_events q WHERE q.org_id = w.org_id AND q.agent_id = w.agent_id
+        AND q.state = 'queued' AND ${sql.literal(personAsked("q"))}
+        AND (q.not_before IS NULL OR q.not_before <= ${now})
+        AND json_extract(q.json, '$.chatId') = w.reply_chat_id)`,
+  );
+});
 
 const personStopExists = (
   sql: SqlClient.SqlClient,
@@ -598,6 +673,7 @@ const make = Effect.gen(function* () {
       Effect.provideService(AvalonRefreshObserver, refresh),
     );
   const laneOf = sql.literal(LANE_OF);
+  const answerChat = sql.literal(answerChatOf());
   const retryAlone = sql.literal("json_extract(e.json, '$._retryAlone') IS 1");
   const storedAuthor = sql.literal(STORED_AUTHOR);
   const authorOf = sql.literal(AUTHOR_OF);
@@ -939,7 +1015,7 @@ const make = Effect.gen(function* () {
                 ELSE ${original} END AS released_at,`
             : sql``
         }
-        ${laneOf} AS lane
+        ${laneOf} AS lane, ${answerChat} AS chat
       FROM avalon_events e
       JOIN avalon_leads l ON l.org_id = e.org_id AND l.agent_id = e.agent_id
       JOIN avalon_agents a ON a.org_id = e.org_id AND a.agent_id = e.agent_id
@@ -947,9 +1023,39 @@ const make = Effect.gen(function* () {
       WHERE e.org_id = ${input.orgId} AND e.agent_id = ${input.agentId} AND e.state = 'queued'`;
   };
 
+  /**
+   * The queued events, each with whether a turn on it may start now (`open`). Background work in a
+   * chat where someone waits goes with their message or after it, never ahead of it.
+   */
+  const openEvents = (
+    input: Pick<ClaimInput, "orgId" | "agentId">,
+    now: number,
+    {
+      passed,
+      ...due
+    }: {
+      readonly limited: boolean;
+      readonly includeRelease: boolean;
+      readonly passed: ReadonlyArray<string>;
+    },
+  ) => {
+    const room = turnRoomSql(sql, input, maxActive);
+    return sql`SELECT s.*, s.chat NOT IN (${room.busyChats})
+        AND CASE WHEN s.waited OR s.with_person THEN ${room.person}
+          ELSE NOT s.person_here AND ${room.background} END AS open
+      FROM (
+        SELECT e.*, ${sql.literal(waitedOn("e"))} AS waited,
+          MAX(${sql.literal(waitedOn("e"))} AND e.due_at <= ${now}) OVER (PARTITION BY e.lane) AS with_person,
+          MAX(${sql.literal(waitedOn("e"))} AND e.due_at <= ${now}) OVER (PARTITION BY e.chat) AS person_here
+        FROM (${dueEvents(input, now, due)}) e
+        ${passed.length === 0 ? sql`` : sql`WHERE e.event_id NOT IN ${sql.in(passed)}`}
+      ) s`;
+  };
+
   const readiness = Effect.fn("AvalonEventQueue.readiness")(function* (
     input: Pick<ClaimInput, "orgId" | "agentId">,
     now: number,
+    passed: ReadonlyArray<string> = [],
   ) {
     const limited = yield* agentWorkLimits;
     const [window] = yield* sql<{
@@ -957,18 +1063,20 @@ const make = Effect.gen(function* () {
       last_at: number | null;
       urgent_at: number | null;
       deferred_at: number | null;
+      waits: number | null;
     }>`
       SELECT
-        MIN(CASE WHEN due_at <= ${now} THEN queued_at END) AS first_at,
-        MAX(CASE WHEN due_at <= ${now} THEN queued_at END) AS last_at,
+        MAX(due_at <= ${now} AND NOT open) AS waits,
+        MIN(CASE WHEN open AND due_at <= ${now} THEN queued_at END) AS first_at,
+        MAX(CASE WHEN open AND due_at <= ${now} THEN queued_at END) AS last_at,
         -- A finished task's run is already going, and a person is waiting on what they wrote:
         -- neither waits out the batch window. A person's place in the budget stays their priority.
         MIN(CASE WHEN (priority = 'P0' OR tag = 'task.finished'
             OR (tag IN ('chat.message', 'widget.action')
               AND json_extract(json, '$.provenance._tag') = 'human'))
-          AND due_at <= ${now} THEN queued_at END) AS urgent_at,
+          AND open AND due_at <= ${now} THEN queued_at END) AS urgent_at,
         MIN(CASE WHEN due_at > ${now} THEN due_at END) AS deferred_at
-      FROM (${dueEvents(input, now, { limited, includeRelease: false })}) e WHERE NOT ${sql.literal(passiveAsk("e"))}
+      FROM (${openEvents(input, now, { limited, includeRelease: false, passed })}) e WHERE NOT ${sql.literal(passiveAsk("e"))}
     `;
     const readyAt =
       window?.first_at != null && window.last_at !== null
@@ -980,7 +1088,12 @@ const make = Effect.gen(function* () {
               : Math.min(window.urgent_at + OWNER_WINDOW_MS, window.last_at + OWNER_BURST_MS),
           )
         : Infinity;
-    return { readyAt, next: Math.min(readyAt, window?.deferred_at ?? Infinity) };
+    return {
+      readyAt,
+      next: Math.min(readyAt, window?.deferred_at ?? Infinity),
+      /** Due work another of the agent's turns, or a run left on its thread, holds back. */
+      waits: window?.waits === 1,
+    };
   });
 
   /**
@@ -1031,22 +1144,24 @@ const make = Effect.gen(function* () {
           ${sql.literal(passiveAsk("e"))} AS passive,
           ${retryAlone} AS solo, ${sql.literal(CHECK_IN_PAGE)} AS page,
           e.tag IN ('chat.message', 'widget.action', 'chat.reaction') AS asked,
+          -- What someone asked to be done now. Beside a check-in or a mail digest it would read
+          -- outside text first, and then wait for a tap instead of reaching the person it is for.
+          (e.tag = 'deferral.due' AND json_extract(e.json, '$.subject.type') IS 'deferral') AS timed,
           ${sql.literal(personAsked("e"))} AS person_asked,
-          MAX(e.queued_at, e.released_at) AS due
-        FROM (${dueEvents(input, now, { limited, includeRelease: true })}) e
-        WHERE e.due_at <= ${now}
-          ${passed.length === 0 ? sql`` : sql`AND e.event_id NOT IN ${sql.in(passed)}`}
+          e.waited, MAX(e.queued_at, e.released_at) AS due
+        FROM (${openEvents(input, now, { limited, includeRelease: true, passed })}) e
+        WHERE e.due_at <= ${now} AND e.open
       ), ranked AS (
         -- A person's priority applies against background work and to budget admission.
         -- Among people it breaks ties at the same arrival time.
         SELECT *, CASE WHEN person_asked THEN MIN(priority) FILTER (WHERE person_asked) OVER ()
           ELSE priority END AS turn_priority FROM eligible
       ), first AS (
-        SELECT event_id, lane, solo FROM ranked WHERE NOT passive
-        ORDER BY turn_priority, received_at, priority, event_id LIMIT 1
+        SELECT event_id, lane, solo, timed FROM ranked WHERE NOT passive
+        ORDER BY waited DESC, turn_priority, received_at, priority, event_id LIMIT 1
       ), selected AS (
         SELECT e.* FROM ranked e JOIN first f
-          ON CASE WHEN f.solo THEN e.event_id = f.event_id ELSE e.lane IS f.lane AND NOT e.solo END
+          ON CASE WHEN f.solo THEN e.event_id = f.event_id ELSE e.lane IS f.lane AND NOT e.solo AND e.timed = f.timed END
       ), brief AS (
         -- The check-in page is a turn of its own. It waits for one turn on the messages
         -- waiting as it came due or its hold released; then it runs, and later ones wait.
@@ -1060,8 +1175,7 @@ const make = Effect.gen(function* () {
             : sql`SELECT event_id FROM selected o
         WHERE CASE WHEN (SELECT alone FROM brief) THEN o.asked = 0 ELSE o.page IS NOT 1 END
         ORDER BY passive, turn_priority, received_at, priority, event_id
-        LIMIT COALESCE((SELECT CASE WHEN ${limited} AND lane LIKE 'prepare:%' THEN ${PREPARES_PER_TURN} ELSE 50 END
-          FROM first), 0)`
+        LIMIT 50`
         }
   `;
 
@@ -1081,64 +1195,15 @@ const make = Effect.gen(function* () {
     WHERE l.org_id = ${input.orgId} AND l.agent_id = ${input.agentId}
   `;
 
-  const overlapBlocker = (input: AgentKey, now: number, limited: boolean) =>
-    overlapBlockerSql(sql, input, {
-      chat: replyChat(input, now, limited),
-      events: claimableEvents(input, now, limited),
-    });
-  /** The provider thread a turn answering `chatId` would take is still busy. */
-  const threadBusy = Effect.fn("AvalonEventQueue.threadBusy")(function* (
-    { orgId, agentId }: AgentKey,
-    chatId: string | null,
-  ) {
-    // One turn at a time: main's rule, the agent's last thread.
-    if (maxActive <= 1) {
-      const [busy] = yield* sql<{ threadId: string }>`SELECT l.thread_id AS "threadId"
-        FROM avalon_leads l WHERE l.org_id = ${orgId} AND l.agent_id = ${agentId}
-          AND l.thread_id IS NOT NULL AND ${leadThreadBusy(sql, "l")}`;
-      return busy?.threadId;
-    }
-    const [busy] = yield* sql<{ threadId: string }>`
-      WITH candidate AS (
-        SELECT c.chat_id FROM avalon_chats c WHERE c.org_id = ${orgId} AND c.kind = 'direct'
-          AND c.chat_id = ${chatId}
-      ), active_threads AS (
-        SELECT t.org_id, t.agent_id, t.thread_id, t.started_at
-        FROM avalon_agent_threads t
-        JOIN avalon_leads l ON l.org_id = t.org_id AND l.agent_id = t.agent_id
-        JOIN candidate c ON c.chat_id = COALESCE(t.chat_id, l.owner_chat_id)
-        WHERE t.org_id = ${orgId} AND t.agent_id = ${agentId} AND t.ended_at IS NULL
-        UNION ALL
-        SELECT l.org_id, l.agent_id, l.thread_id, 0
-        FROM avalon_leads l
-        WHERE l.org_id = ${orgId} AND l.agent_id = ${agentId} AND l.thread_id IS NOT NULL
-          AND NOT EXISTS (SELECT 1 FROM candidate)
-      )
-      SELECT x.thread_id AS "threadId" FROM active_threads x
-      WHERE ${leadThreadBusy(sql, "x")}
-      ORDER BY x.started_at DESC, x.thread_id LIMIT 1
-    `;
-    return busy?.threadId;
-  });
-  const busyThread = Effect.fn("AvalonEventQueue.busyThread")(
-    function* (orgId: AvalonOrgId, agentId: AvalonAgentId) {
-      const input = { orgId, agentId };
-      if (maxActive <= 1) return yield* threadBusy(input, null);
-      const now = yield* Clock.currentTimeMillis;
-      const limited = yield* agentWorkLimits;
-      const [blocked] = yield* overlapBlocker(input, now, limited);
-      if (blocked !== undefined) return blocked.blocker;
-      const [chat] = yield* sql<{ chatId: string | null }>`
-        SELECT (${replyChat(input, now, limited)}) AS "chatId"`;
-      return yield* threadBusy(input, chat?.chatId ?? null);
-    },
-    Effect.mapError(toPersistenceSqlError("AvalonEventQueue.busyThread")),
-  );
+  const anyRunning = ({ orgId, agentId }: AgentKey) =>
+    sql`SELECT 1 FROM avalon_wakeups WHERE org_id = ${orgId} AND agent_id = ${agentId}
+      AND status = 'running' LIMIT 1`.pipe(Effect.map((rows) => rows.length > 0));
 
   const claim = Effect.fn("AvalonEventQueue.claim")(
     function* (
       input: ClaimInput,
       beside?: (asker: "owner" | "teammate") => Effect.Effect<boolean>,
+      heldBack: Effect.Effect<void> = Effect.void,
     ) {
       yield* decodeClaimInput(input);
       const entry = organization(input.orgId);
@@ -1160,17 +1225,35 @@ const make = Effect.gen(function* () {
                 ),
               );
               const now = yield* Clock.currentTimeMillis;
-              const { readyAt, next } = yield* readiness(input, now);
+              const { readyAt, next, waits } = yield* readiness(input, now);
               if (readyAt > now) {
+                // Only a run left going on a thread holds it: the runner waits for that thread.
+                if (waits && !Number.isFinite(next) && !(yield* anyRunning(input)))
+                  return yield* new AvalonEventQueueBusy({
+                    orgId: input.orgId,
+                    agentId: input.agentId,
+                  });
+                const until = waits ? Math.min(next, now + 5_000) : next;
                 yield* restore(
-                  Number.isFinite(next)
+                  Number.isFinite(until)
                     ? Deferred.await(changed).pipe(
-                        Effect.timeoutOrElse({ duration: next - now, orElse: () => Effect.void }),
+                        Effect.timeoutOrElse({ duration: until - now, orElse: () => Effect.void }),
                       )
                     : Deferred.await(changed),
                 );
                 continue;
               }
+              let refused: ReadonlyArray<string> = [];
+              const tellHeldBack = Effect.suspend(() =>
+                refused.length === 0
+                  ? Effect.void
+                  : sql`UPDATE avalon_events SET json = json_set(json, '$._noRoom', 1)
+                      WHERE org_id = ${input.orgId} AND state = 'queued'
+                        AND event_id IN ${sql.in(refused)} AND json_extract(json, '$._noRoom') IS NOT 1
+                      RETURNING event_id`.pipe(
+                      Effect.flatMap((marked) => (marked.length > 0 ? heldBack : Effect.void)),
+                    ),
+              );
               const events = yield* sql
                 .withTransaction(
                   Effect.gen(function* () {
@@ -1187,34 +1270,51 @@ const make = Effect.gen(function* () {
                         orgId: input.orgId,
                         wakeupId: input.wakeupId,
                       });
-                    const [scope] = yield* sql<{ chatId: string | null; active: number }>`
-                        SELECT (${replyChat(input, now, limited, passed)}) AS "chatId", (
-                          SELECT COUNT(*) FROM avalon_wakeups w WHERE w.org_id = ${input.orgId}
-                            AND w.agent_id = ${input.agentId} AND w.status = 'running'
-                        ) AS active`;
-                    if (scope === undefined || scope.active >= maxActive)
-                      return yield* new TurnWaits({});
-                    if (scope.active > 0) {
-                      const chat = sql`${scope.chatId}`;
-                      const events = claimableEvents(input, now, limited, passed);
-                      if ((yield* overlapBlockerSql(sql, input, { chat, events })).length > 0)
+                    const skipped = [...passed];
+                    const says = new Map<"owner" | "teammate", boolean>();
+                    const nextChat = Effect.suspend(
+                      () => sql<{ chatId: string | null }>`
+                        SELECT (${replyChat(input, now, limited, skipped)}) AS "chatId"`,
+                    ).pipe(Effect.map(([scope]) => scope?.chatId ?? null));
+                    let chatId = yield* nextChat;
+                    let mayStart = beside === undefined || !(yield* anyRunning(input));
+                    while (beside !== undefined && !mayStart) {
+                      // Only teammates read the chat, so its turn is shared.
+                      const [shared] = yield* sql<{ teammate: number }>`
+                        SELECT ${teammateChatSql(sql, input, sql`${chatId}`)} AS teammate`;
+                      const asker = shared?.teammate === 1 ? "teammate" : "owner";
+                      mayStart = says.get(asker) ?? (yield* beside(asker));
+                      says.set(asker, mayStart);
+                      if (mayStart) break;
+                      // One limit reached holds only the work it pays for; the rest may start.
+                      const held = yield* sql<{ event_id: string }>`${claimableEvents(
+                        input,
+                        now,
+                        limited,
+                        skipped,
+                      )}`;
+                      if (held.length === 0) break;
+                      skipped.push(...held.map((row) => row.event_id));
+                      refused = skipped.slice(passed.length);
+                      if ((yield* readiness(input, now, skipped)).readyAt > now)
                         return yield* new TurnWaits({});
-                      if (beside !== undefined) {
-                        // Only teammates read the chat, so its turn is shared.
-                        const [shared] = yield* sql<{ teammate: number }>`
-                          SELECT ${teammateChatSql(sql, input, chat)} AS teammate`;
-                        if (!(yield* beside(shared?.teammate === 1 ? "teammate" : "owner")))
-                          return yield* new TurnWaits({});
-                      }
+                      chatId = yield* nextChat;
                     }
-                    if ((yield* threadBusy(input, scope.chatId)) !== undefined)
-                      return yield* new AvalonEventQueueBusy({
-                        orgId: input.orgId,
-                        agentId: input.agentId,
-                      });
+                    // Chosen before this turn's own row, which would count as one already running.
+                    const chosen = yield* sql<{ event_id: string }>`${claimableEvents(
+                      input,
+                      now,
+                      limited,
+                      skipped,
+                    )}`;
+                    if (chosen.length === 0) {
+                      const [head] = yield* sql<{ eventId: string }>`SELECT event_id AS "eventId"
+                        FROM (${claimableEvents(input, now, limited, skipped, "head")})`;
+                      return yield* new HeadUnclaimable({ eventId: head?.eventId ?? null });
+                    }
                     const started = yield* sql`
                 INSERT INTO avalon_wakeups (org_id, wakeup_id, agent_id, reply_chat_id, model, started_at, status, event_ids)
-                VALUES (${input.orgId}, ${input.wakeupId}, ${input.agentId}, ${scope.chatId}, ${input.model}, ${now}, 'running', '[]')
+                VALUES (${input.orgId}, ${input.wakeupId}, ${input.agentId}, ${chatId}, ${input.model}, ${now}, 'running', '[]')
                 ON CONFLICT DO NOTHING RETURNING wakeup_id`;
                     // Another process started a turn between the count and here.
                     if (started.length === 0) return yield* new TurnWaits({});
@@ -1225,14 +1325,13 @@ const make = Effect.gen(function* () {
                       queued_at: number;
                       event_id: string;
                     }>`
-                UPDATE avalon_events SET state = 'claimed', why_wakeup_id = ${input.wakeupId}, wakeup_id = ${input.wakeupId}, budget_deferred = 0
-                WHERE org_id = ${input.orgId} AND event_id IN (${claimableEvents(input, now, limited, passed)}
-                ) RETURNING json, priority, received_at, queued_at, event_id`;
-                    if (rows.length === 0) {
-                      const [head] = yield* sql<{ eventId: string }>`SELECT event_id AS "eventId"
-                        FROM (${claimableEvents(input, now, limited, passed, "head")})`;
-                      return yield* new HeadUnclaimable({ eventId: head?.eventId ?? null });
-                    }
+                UPDATE avalon_events SET state = 'claimed', why_wakeup_id = ${input.wakeupId}, wakeup_id = ${input.wakeupId}, budget_deferred = 0,
+                  json = json_remove(json, '$._noRoom')
+                WHERE org_id = ${input.orgId} AND state = 'queued'
+                  AND event_id IN ${sql.in(chosen.map((row) => row.event_id))}
+                RETURNING json, priority, received_at, queued_at, event_id`;
+                    if (rows.length === 0)
+                      return yield* new HeadUnclaimable({ eventId: chosen[0]?.event_id ?? null });
                     const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
                     const ordered = rows.toSorted(
                       (a, b) =>
@@ -1287,14 +1386,22 @@ const make = Effect.gen(function* () {
                           ).pipe(Effect.as(undefined)),
                     // A finish here ends the wait; another process's, the next look.
                     TurnWaits: () =>
-                      restore(
-                        Deferred.await(changed).pipe(
-                          Effect.timeoutOrElse({ duration: 5_000, orElse: () => Effect.void }),
+                      tellHeldBack.pipe(
+                        Effect.andThen(
+                          restore(
+                            Deferred.await(changed).pipe(
+                              Effect.timeoutOrElse({ duration: 5_000, orElse: () => Effect.void }),
+                            ),
+                          ),
                         ),
+                        Effect.as(undefined),
                       ),
                   }),
                 );
-              if (events !== undefined) return events;
+              if (events !== undefined) {
+                yield* tellHeldBack;
+                return events;
+              }
             }
           }),
         ),
@@ -1454,8 +1561,15 @@ const make = Effect.gen(function* () {
           const none = { failedEventIds: [], stranded: 0, replied: 0, retried: 0, retryInMs: 0 };
           // Aborted for its audience (`abortChatTurns`): a replied message is done.
           // A fresh wake-up answers the rest without spending an attempt or telling anyone.
-          const requeued =
-            yield* sql`UPDATE avalon_wakeups SET status = 'released', ended_at = ${now}, why_code = 'aborted'
+          const acted = yield* actedAlready(input).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          );
+          const requeued = acted
+            ? []
+            : yield* sql`UPDATE avalon_wakeups SET status = 'released', ended_at = ${now},
+              why_code = CASE WHEN EXISTS (SELECT 1 FROM avalon_events e WHERE e.org_id = avalon_wakeups.org_id
+                AND e.wakeup_id = avalon_wakeups.wakeup_id AND json_extract(e.json, '$._gaveWay') IS 1)
+                AND shared_since IS NULL THEN 'waiting' ELSE 'aborted' END
             WHERE org_id = ${input.orgId} AND wakeup_id = ${input.wakeupId} AND status = 'running'
               AND aborted_at IS NOT NULL
             RETURNING wakeup_id`;
@@ -1471,13 +1585,11 @@ const make = Effect.gen(function* () {
             return none;
           }
           // Read before the row closes; every subquery stays inside this wake-up's org.
-          const [visible] =
-            input.status === "completed" || input.status === "interrupted"
-              ? [undefined]
-              : yield* sql`SELECT 1 FROM avalon_wakeups w
-            WHERE w.org_id = ${input.orgId} AND w.wakeup_id = ${input.wakeupId} AND w.status = 'running'
-              AND ${sql.literal(DID_VISIBLE_WORK)}
-            ORDER BY w.wakeup_id LIMIT 1`;
+          const visible =
+            input.status !== "completed" &&
+            input.status !== "interrupted" &&
+            (acted ||
+              (yield* didVisibleWork(input).pipe(Effect.provideService(SqlClient.SqlClient, sql))));
           const skipped = input.status === "completed" && input.ending === "skipped";
           const [closed] = yield* sql<{
             ending: string | null;
@@ -1518,7 +1630,7 @@ const make = Effect.gen(function* () {
             yield* settle(ended.filter((row) => row.state === "done"));
             return none;
           }
-          if (visible !== undefined) {
+          if (visible) {
             // A message whose reply posted is answered, whatever failed after.
             const rows = yield* sql<{
               event_id: string;
@@ -1677,12 +1789,9 @@ const make = Effect.gen(function* () {
             orgId,
             agentId: AvalonAgentId.make(row.agent_id),
           };
-          if ((yield* busyThread(orgId, input.agentId)) !== undefined) return undefined;
           const window = yield* readiness(input, now);
-          return {
-            agentId: input.agentId,
-            readyAt: Math.min(window.readyAt, window.next > now ? window.next : Infinity),
-          };
+          const readyAt = Math.min(window.readyAt, window.next > now ? window.next : Infinity);
+          return Number.isFinite(readyAt) ? { agentId: input.agentId, readyAt } : undefined;
         }),
       );
       return candidates

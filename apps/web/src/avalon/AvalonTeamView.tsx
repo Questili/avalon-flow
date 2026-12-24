@@ -3,11 +3,6 @@ import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers"
 import { useAtomValue } from "@effect/atom-react";
 import { avalonFeedViewer } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import {
-  AVALON_PROJECT_PEOPLE,
-  AVALON_TEAMMATE_PROJECTS,
-  avalonTeammateProjects,
-} from "@t3tools/client-runtime/avalon/avalonWorkClients";
-import {
   AVALON_TEAM_LIST,
   AVALON_TEAM_SEARCH_FROM,
   avalonTeamSearch,
@@ -21,6 +16,7 @@ import {
   avalonRemoveAccessCopy,
   avalonTeamShareContext,
   avalonTeamView,
+  avalonTeammateAt,
   AVALON_ACCESS_CHOICES,
   AVALON_HANDOVER_COPY,
   AVALON_HANDOVER_SWITCHES,
@@ -52,17 +48,14 @@ import type {
   AvalonPersonId,
   AvalonPersonPlaceSwitches,
   AvalonPersonPlaces,
-  AvalonRecordKey,
 } from "@t3tools/contracts";
-import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { PlusIcon, XIcon } from "lucide-react";
+import { PlusIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
 import { Switch } from "../components/ui/switch";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -71,28 +64,22 @@ import { AvalonAvatar } from "./AvalonAvatar";
 import { AvalonTeammateDevices } from "./AvalonDevices";
 import { AvalonGithubLoginRow, AvalonTeammateStatus } from "./AvalonGithubLogin";
 import { AvalonInviteDialog, type AvalonInviteDialogState } from "./AvalonInviteDialog";
-import { AvalonAwayRow, AvalonHandOverButton } from "./AvalonAway";
+import { AvalonAwayRow } from "./AvalonAway";
 import { AvalonConfirm } from "./AvalonConfirm";
-import { useNowMinuteMs } from "./useAvalonClock";
-import { AVALON_PLACE_PATH } from "./avalonPlaces";
 import { useAvalonProfiles } from "./avalonPictures";
 import { AVALON_BRIEFS } from "@t3tools/client-runtime/avalon/avalonCheckIns";
-import { AVALON_HAND_OVER } from "@t3tools/client-runtime/avalon/avalonHandOver";
-import {
-  AVALON_PERSON_TASKS,
-  avalonTaskLine,
-} from "@t3tools/client-runtime/avalon/avalonTasksList";
 import { avalonClient } from "./avalonClient";
 import { avalonTeamAddRequestAtom } from "./avalonTeamForm";
 import { openAvalonProfile } from "./avalonProfileState";
 import { AvalonPersonReach, AvalonReachList } from "./AvalonReach";
 import { AVALON_REACH_COPY } from "@t3tools/client-runtime/avalon/avalonReach";
+import { EngineHeldRow } from "./engine/EngineMany";
+import { EnginePersonSpaces } from "./engine/EnginePersonSpaces";
 import { useAvalonHostAt } from "./useAvalonHost";
-import { useAvalonSectionNamed, useAvalonShell } from "./useAvalonShell";
-import { useAvalonOpenCounts, useAvalonWorkDirectory } from "./useAvalonWork";
+import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 import { useAvalonGate } from "./useAvalonHost";
 import { AvalonGateView } from "./AvalonWorkParts";
-import { AvalonSettingsChoice, useAvalonSettingsSave } from "./settings/AvalonSettingsControls";
+import { AvalonSettingsChoice } from "./settings/AvalonSettingsControls";
 import { AvalonSettingsSubpage } from "./settings/AvalonSettingsSubpage";
 import {
   AvalonSettingsEmpty,
@@ -128,7 +115,6 @@ async function refreshAvalonTeam(target: AvalonTeamTarget) {
 /** The people and unopened links, once both have been read; what was last read stays up. */
 function useAvalonTeam(target: AvalonTeamTarget) {
   const { environmentId, orgId } = target;
-  useAvalonOpenCounts(target);
   const { peopleAtom, invitesAtom } = teamAtoms(target);
   const people = useAtomValue(peopleAtom);
   const invites = useAtomValue(invitesAtom);
@@ -177,7 +163,7 @@ export function AvalonTeamView(props: AvalonTeamTarget) {
       <AvalonGateView gate={gate} refused={AVALON_TEAM_ONLY_OWNER} label={AVALON_TEAM_TITLE} />
     );
   return (
-    <AvalonSettingsPage purpose={AVALON_TEAM_PAGE.purpose}>
+    <AvalonSettingsPage>
       <AvalonSettingsSection title={AVALON_TEAM_PAGE.people}>
         <AvalonSettingsLoading rows={5} />
       </AvalonSettingsSection>
@@ -232,7 +218,7 @@ function AvalonTeamBody(props: AvalonTeamTarget) {
   const gt = useGT();
   const m = useMessages();
   const rows = list === null ? null : avalonTeamView(list, edits, team.ownerPersonId, m);
-  const open = rows?.find((row) => row.key === openKey) ?? null;
+  const open = avalonTeammateAt(rows ?? [], openKey);
   const alone = rows !== null && rows.every((row) => row.state === "you");
   const grouped = avalonTeamGroups(rows ?? []);
   const githubToConfirm = (personId: AvalonPersonId | null) =>
@@ -263,6 +249,8 @@ function AvalonTeamBody(props: AvalonTeamTarget) {
           if (row.state === "you" && row.personId !== null)
             openAvalonProfile({ environmentId, orgId, personId: row.personId });
           else setOpenKey(row.key);
+          // They may have joined since this was read; their page then opens as their own.
+          if (row.personId === null) team.refresh();
         }}
       />
     );
@@ -311,7 +299,7 @@ function AvalonTeamBody(props: AvalonTeamTarget) {
       </AvalonSettingsSubpage>
     );
   return (
-    <AvalonSettingsPage purpose={AVALON_TEAM_PAGE.purpose}>
+    <AvalonSettingsPage>
       <AvalonSettingsSection
         title={
           rows === null ? AVALON_TEAM_PAGE.people : AVALON_TEAM_LIST.heading(grouped.people.length)
@@ -413,7 +401,7 @@ function AvalonTeamBody(props: AvalonTeamTarget) {
 
 /**
  * One teammate's own page inside Team: their profile and away, what they can do and see, their
- * projects, who they can message, their link and devices, and Remove access last.
+ * Spaces, who they can message, their link and devices, and Remove access last.
  */
 function AvalonTeammatePage(props: {
   readonly teammate: AvalonTeammate;
@@ -434,20 +422,19 @@ function AvalonTeammatePage(props: {
   const offered = avalonTeammateActions(teammate, props.viewer, mayManagePeople);
   const [kindAsked, setKindAsked] = useState<AvalonPeopleSetAccessInput["access"] | null>(null);
   const kind = avalonTeammateKind(teammate);
-  const shell = useAvalonShell(props.environmentId);
-  const named = useAvalonSectionNamed(props.environmentId);
   const m = useMessages();
   const kindDetail = AVALON_ACCESS_CHOICES.find((choice) => choice.access === kind)?.detail;
   const kindCopy =
     kindAsked === null
       ? null
-      : avalonAccessChangeCopy(teammate.name, kindAsked, teammate.backAs !== null, shell);
+      : avalonAccessChangeCopy(teammate.name, kindAsked, teammate.backAs !== null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const removal = avalonRemoveAccessCopy(teammate.name);
   const personId = teammate.personId;
+  const ownerLevel = useAvalonOwnerLevel(props.environmentId);
   const agentsLine = avalonTeammateAgentsLine(teammate);
   const removable = offered.remove && personId !== null;
 
@@ -486,11 +473,10 @@ function AvalonTeammatePage(props: {
           ) : null}
         </AvalonSettingsSection>
       )}
-      {personId === null ? null : <AvalonTeammateTasks {...target} personId={personId} />}
       {avalonTeammateKindEditable(teammate, props.viewer) ? (
         <AvalonSettingsSection
           title={teammate.backAs === null ? AVALON_TEAM_COPY.canDo : AVALON_TEAM_COPY.canDoBack}
-          description={kindDetail === undefined ? undefined : named(m(kindDetail))}
+          description={kindDetail === undefined ? undefined : m(kindDetail)}
           problem={props.problem}
         >
           <AvalonSettingsRow
@@ -513,8 +499,8 @@ function AvalonTeammatePage(props: {
       {teammate.places === null || personId === null ? null : (
         <AvalonTeammatePlaces {...target} places={teammate.places} personId={personId} />
       )}
-      {personId === null ? null : (
-        <AvalonTeammateProjects {...target} personId={personId} onOpen={props.onClose} />
+      {teammate.places === null || personId === null || !ownerLevel ? null : (
+        <EnginePersonSpaces target={target} person={personId} name={teammate.name} />
       )}
       {personId === null ? (
         <AvalonSettingsSection title={AVALON_REACH_COPY.agentsTitle}>
@@ -561,6 +547,9 @@ function AvalonTeammatePage(props: {
       ) : null}
       {offered.cancel === null && !removable ? null : (
         <AvalonSettingsSection>
+          {!removable || !ownerLevel ? null : (
+            <EngineHeldRow target={target} person={personId} name={teammate.name} />
+          )}
           {offered.cancel === null ? null : (
             <AvalonSettingsRow
               title={AVALON_TEAMMATE_PAGE.unopened}
@@ -626,11 +615,7 @@ function AvalonTeammatePage(props: {
           if (teammate.personId !== null) void actions.removeAccess(teammate.personId);
         }}
         onClose={() => setConfirming(false)}
-      >
-        {personId === null ? null : (
-          <AvalonRemoveHandOver {...target} personId={personId} name={teammate.name} />
-        )}
-      </AvalonConfirm>
+      />
       {offered.cancel === null ? null : (
         <AvalonConfirm
           ask={
@@ -657,107 +642,11 @@ function AvalonTeammatePage(props: {
   );
 }
 
-/**
- * The projects a teammate is on or leads, each a way to its page; the owner puts them on one or
- * takes them off here as on the project's own page (`avalon.work.projectPeople`).
- */
-function AvalonTeammateProjects(props: {
-  readonly personId: AvalonPersonId;
-  readonly environmentId: EnvironmentId;
-  readonly orgId: AvalonOrgId;
-  readonly onOpen: () => void;
-}) {
-  const { personId, environmentId, orgId } = props;
-  const navigate = useNavigate();
-  const result = useAtomValue(
-    avalonClient.teammateProjects({ environmentId, input: { orgId, person: personId } }),
-  );
-  const people = useAtomCommand(avalonClient.workProjectPeople, { reportFailure: false });
-  const save = useAvalonSettingsSave();
-  const read = Option.getOrNull(AsyncResult.value(result));
-  const view = read === null ? null : avalonTeammateProjects(personId, read.theirs, read.open);
-  const change = async (key: AvalonRecordKey, on: boolean) => {
-    const who = { _tag: "person" as const, personId };
-    await save.run(key, AVALON_PROJECT_PEOPLE.failed, () =>
-      people({
-        environmentId,
-        input: { orgId, key, ...(on ? { add: [who] } : { remove: [who] }) },
-      }),
-    );
-    appAtomRegistry.refresh(
-      avalonClient.teammateProjects({ environmentId, input: { orgId, person: personId } }),
-    );
-  };
-  return (
-    <AvalonSettingsSection
-      title={AVALON_TEAMMATE_PROJECTS.title}
-      description={AVALON_TEAMMATE_PROJECTS.leadHint}
-      problem={save.problem}
-      action={
-        view === null || view.addable.length === 0 ? undefined : (
-          // Picking whom or what to add from a menu on the title line, as "Restrict messaging with…".
-          <Menu>
-            <MenuTrigger
-              render={<Button size="xs" variant="outline" disabled={save.busy !== null} />}
-            >
-              <PlusIcon />
-              {AVALON_TEAMMATE_PROJECTS.add}
-            </MenuTrigger>
-            <MenuPopup align="end">
-              {view.addable.map((row) => (
-                <MenuItem key={row.key} onClick={() => void change(row.key, true)}>
-                  {row.title}
-                </MenuItem>
-              ))}
-            </MenuPopup>
-          </Menu>
-        )
-      }
-    >
-      {view === null ? (
-        <AvalonSettingsLoading rows={1} />
-      ) : view.rows.length === 0 ? (
-        <AvalonSettingsEmpty>{AVALON_TEAMMATE_PROJECTS.none}</AvalonSettingsEmpty>
-      ) : (
-        view.rows.map((row) => (
-          <AvalonSettingsRow
-            key={row.key}
-            title={row.title}
-            detail={row.line}
-            onOpen={() => {
-              props.onOpen();
-              void navigate({
-                to: "/avalon/$environmentId/$orgId/tasks",
-                params: { environmentId, orgId },
-                search: { project: row.key },
-              });
-            }}
-            control={
-              row.removable ? (
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  disabled={save.busy !== null}
-                  aria-label={AVALON_TEAMMATE_PROJECTS.remove(row.title)}
-                  title={AVALON_TEAMMATE_PROJECTS.remove(row.title)}
-                  onClick={() => void change(row.key, false)}
-                >
-                  <XIcon />
-                </Button>
-              ) : undefined
-            }
-          />
-        ))
-      )}
-    </AvalonSettingsSection>
-  );
-}
-
 type AvalonHandoverSwitch = (typeof AVALON_HANDOVER_SWITCHES)[number]["thing"];
 
 /**
- * What a teammate can see and do beyond Tasks: Money and Clients (`avalon.people.setPlaces`), then each
- * other owner's thing handed to them (`avalon.handovers.*`). A shared mailbox shows only once given.
+ * What a teammate can see and do beside their Spaces: money docs and files
+ * (`avalon.people.setPlaces`), then each other owner's thing handed to them (`avalon.handovers.*`). A shared mailbox shows only once given.
  */
 function AvalonTeammatePlaces(props: {
   readonly places: AvalonPersonPlaces;
@@ -767,7 +656,6 @@ function AvalonTeammatePlaces(props: {
 }) {
   const m = useMessages();
   const { places, personId, environmentId, orgId } = props;
-  const named = useAvalonSectionNamed(environmentId);
   const maySetPlaces = useAtomValue(avalonClient.personSetPlaces.permissionAtom(environmentId));
   const setPlaces = useAtomCommand(avalonClient.personSetPlaces, { reportFailure: false });
   const give = useAtomCommand(avalonClient.handoverGive, { reportFailure: false });
@@ -847,8 +735,8 @@ function AvalonTeammatePlaces(props: {
           {AVALON_PLACE_SWITCHES.map((entry) =>
             row(
               entry.place,
-              named(entry.label),
-              named(entry.detail),
+              m(entry.label),
+              m(entry.detail),
               places[entry.place],
               (on) => void place(entry.place, on),
             ),
@@ -876,9 +764,9 @@ function AvalonTeammatePlaces(props: {
         AVALON_PLACE_SWITCHES.map((entry) => (
           <AvalonSettingsRow
             key={entry.place}
-            title={named(entry.label)}
+            title={m(entry.label)}
             wrap
-            detail={named(entry.detail)}
+            detail={m(entry.detail)}
             status={
               <AvalonSettingsStatus tone="quiet">
                 {places[entry.place] ? AVALON_BRIEFS.on : AVALON_BRIEFS.off}
@@ -940,123 +828,5 @@ function AvalonTeammateAway(props: {
       mine={false}
       mayEdit={profile.canEdit === true}
     />
-  );
-}
-
-/**
- * Their open tasks, the most urgent first, each opening in Tasks; an overflow row opens the rest,
- * and "Give all open tasks to…" sits on the title line.
- */
-function AvalonTeammateTasks(props: {
-  readonly environmentId: EnvironmentId;
-  readonly orgId: AvalonOrgId;
-  readonly personId: AvalonPersonId;
-}) {
-  const { environmentId, orgId, personId } = props;
-  const navigate = useNavigate();
-  const profile = useAvalonProfile(environmentId, orgId, personId);
-  const tasksAtom = avalonClient.personTasks({ environmentId, input: { orgId, person: personId } });
-  const result = useAtomValue(tasksAtom);
-  const { names } = useAvalonWorkDirectory(props, true);
-  const now = new Date(useNowMinuteMs());
-  const params = { environmentId, orgId };
-  const held = Option.getOrNull(AsyncResult.value(result));
-  return (
-    <AvalonSettingsSection
-      title={AVALON_PERSON_TASKS.title}
-      description={held === null || held.total === 0 ? undefined : held.count}
-      action={
-        // Offered once their list has loaded, so the count it gives away is the one shown.
-        held === null ||
-        held.total === 0 ||
-        profile === null ||
-        (profile.load?.open ?? 0) === 0 ? undefined : (
-          <AvalonHandOverButton
-            environmentId={environmentId}
-            orgId={orgId}
-            from={{ _tag: "person", personId }}
-            fromName={profile.displayName}
-            size="xs"
-          />
-        )
-      }
-    >
-      {held === null ? (
-        AsyncResult.isFailure(result) ? (
-          <AvalonSettingsLoadFailed onRetry={() => appAtomRegistry.refresh(tasksAtom)}>
-            {AVALON_PERSON_TASKS.failed}
-          </AvalonSettingsLoadFailed>
-        ) : (
-          <AvalonSettingsLoading rows={3} />
-        )
-      ) : held.total === 0 ? (
-        <AvalonSettingsEmpty>{AVALON_PERSON_TASKS.none}</AvalonSettingsEmpty>
-      ) : (
-        <>
-          {held.records.map((record) => {
-            const line = avalonTaskLine(record, names, now);
-            // Late is the one thing not fine, so it is the badge; the rest is the line.
-            const late = line.lead?.tone === "late" ? line.lead.text : null;
-            const lead = late === null ? (line.lead?.text ?? "") : "";
-            return (
-              <AvalonSettingsRow
-                key={record.key}
-                title={record.title}
-                detail={[lead, line.rest].filter((part) => part !== "").join(" · ")}
-                status={
-                  late === null ? null : (
-                    <AvalonSettingsStatus tone="attention">{late}</AvalonSettingsStatus>
-                  )
-                }
-                onOpen={() => {
-                  void navigate({
-                    to: AVALON_PLACE_PATH.tasks,
-                    params,
-                    search: { task: record.key },
-                  });
-                }}
-              />
-            );
-          })}
-          {held.total > held.records.length ? (
-            <AvalonSettingsRow
-              title={AVALON_PERSON_TASKS.seeAll}
-              onOpen={() => {
-                void navigate({
-                  to: AVALON_PLACE_PATH.tasks,
-                  params,
-                  search: { person: personId },
-                });
-              }}
-            />
-          ) : null}
-        </>
-      )}
-    </AvalonSettingsSection>
-  );
-}
-
-/** Before removing someone who still holds open tasks: give them to someone first. */
-function AvalonRemoveHandOver(props: {
-  readonly environmentId: EnvironmentId;
-  readonly orgId: AvalonOrgId;
-  readonly personId: AvalonPersonId;
-  readonly name: string;
-}) {
-  const profile = useAvalonProfile(props.environmentId, props.orgId, props.personId);
-  const open = profile?.load?.open ?? 0;
-  if (open === 0) return null;
-  return (
-    <div className="flex flex-col gap-2">
-      <p className="text-sm text-muted-foreground">
-        {AVALON_HAND_OVER.removeOffer(open, props.name)}
-      </p>
-      <AvalonHandOverButton
-        environmentId={props.environmentId}
-        orgId={props.orgId}
-        from={{ _tag: "person", personId: props.personId }}
-        fromName={props.name}
-      />
-    </div>
   );
 }

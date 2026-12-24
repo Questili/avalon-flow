@@ -7,6 +7,7 @@ import { assert, describe } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 
+import { addRecord, openStudio } from "../access/studio.testkit.ts";
 import { ASK_OWNER, OWNERS_ALWAYS } from "./AvalonFiles.ts";
 import {
   agent,
@@ -30,14 +31,10 @@ const test = filesTest();
 /** A client the teammate can't see, with its folder under Clients and a file in it. */
 const hiddenClient = Effect.gen(function* () {
   const context = yield* setup;
-  const { sql, files } = context;
-  yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, created_at)
-    VALUES (${orgId}, 'clients', 'Clients', 'C', 1)`;
-  yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-      owner_id, created_by_kind, origin_key, created_at, updated_at, sensitive)
-    VALUES (${orgId}, 'c1', 'clients', 'C-1', 'Harbourline', 'person', ${rhea}, 'person', 'seed:c1',
-      1, 1, 1)`;
-  const folder = yield* files.folderFor(orgId, "client:c1");
+  const { files } = context;
+  yield* openStudio(orgId, "team");
+  yield* addRecord(orgId, "clients", { name: "Harbourline", kept: "yes" });
+  const folder = yield* files.folderFor(orgId, "client:clients:1");
   const brief = yield* context.upload(owner, folder, "Brief.txt", "brief");
   return { ...context, folder, brief };
 });
@@ -48,11 +45,9 @@ const seedDoc = Effect.fn("fixes.seedDoc")(function* (
   id: string,
   extra: { readonly shared?: number; readonly home?: string } = {},
 ) {
-  yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, created_at)
-    VALUES (${orgId}, 'docs', 'Docs', 'D', 1) ON CONFLICT DO NOTHING`;
-  yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
+  yield* sql`INSERT INTO avalon_docs (org_id, record_id, key, title, owner_kind,
       owner_id, created_by_kind, origin_key, created_at, updated_at, state, team_shared, fields_json)
-    VALUES (${orgId}, ${id}, 'docs', ${`D-${id.slice(1)}`}, ${`Doc ${id}`}, 'person', ${rhea},
+    VALUES (${orgId}, ${id}, ${`D-${id.slice(1)}`}, ${`Doc ${id}`}, 'person', ${rhea},
       'person', ${`seed:${id}`}, 1, 1, 'open', ${extra.shared ?? 0},
       ${JSON.stringify({ home: extra.home ?? "company" })})`;
   yield* sql`INSERT INTO avalon_doc_versions (org_id, record_id, version, body_kind, body, title, kind,
@@ -62,6 +57,32 @@ const seedDoc = Effect.fn("fixes.seedDoc")(function* (
 });
 
 describe("Files, the first review's fix round", () => {
+  test("an upload over their own file asks, and never saves over someone else's", () =>
+    Effect.gen(function* () {
+      const { files, pending, textOf, upload, roleOf } = yield* setup;
+      yield* openStudio(orgId, "team");
+      const folder = yield* roleOf("company");
+      const names = Effect.map(files.list(orgId, owner, { folderId: folder }), (one) =>
+        one.items.map((item) => item.name).filter((name) => name.startsWith("Plan")),
+      );
+      const again = (actor: typeof owner, text: string, same: "ask" | "version" | "beside") =>
+        files.upload(orgId, actor, folder, [pending("Plan.txt", text)], "session:test", same);
+      const plan = yield* upload(owner, folder, "Plan.txt", "first");
+      assert.deepStrictEqual(yield* again(owner, "second", "ask"), {
+        _tag: "again",
+        names: ["Plan.txt"],
+      });
+      assert.deepStrictEqual(yield* names, ["Plan.txt"]);
+      const next = itemOf(yield* again(owner, "second", "version"));
+      assert.strictEqual(next.id, plan.id);
+      assert.strictEqual(yield* textOf(plan.id), "second");
+      assert.deepStrictEqual(yield* names, ["Plan.txt"]);
+      // To anyone else it isn't theirs to replace, whatever they ask for.
+      for (const same of ["ask", "version"] as const) yield* again(member, "other", same);
+      assert.strictEqual(yield* textOf(plan.id), "second");
+      assert.deepStrictEqual(yield* names, ["Plan (2).txt", "Plan (3).txt", "Plan.txt"]);
+    }));
+
   test("only an owner gets Trash on a filing folder or a folder containing it", () =>
     Effect.gen(function* () {
       const { files, roleOf } = yield* setup;
@@ -150,7 +171,7 @@ describe("Files, the first review's fix round", () => {
       yield* files.syncDocs(orgId);
       const doc = yield* files.get(orgId, member, { path: "Company/Doc d1.md" });
       // Docs makes it private: no sync has run, and Files already keeps it from her.
-      yield* sql`UPDATE avalon_records SET sensitive = 1 WHERE record_id = 'd1'`;
+      yield* sql`UPDATE avalon_docs SET sensitive = 1 WHERE record_id = 'd1'`;
       assert.strictEqual(
         (yield* failure(files.get(orgId, member, { id: doc.item.id }))).reason,
         "not_found",
@@ -159,7 +180,7 @@ describe("Files, the first review's fix round", () => {
         { _tag: "locked", id: doc.item.id },
       ]);
       // An owner keeps it to the owners in Files; Docs sharing it again doesn't undo that.
-      yield* sql`UPDATE avalon_records SET sensitive = 0 WHERE record_id = 'd1'`;
+      yield* sql`UPDATE avalon_docs SET sensitive = 0 WHERE record_id = 'd1'`;
       itemOf(yield* files.label(orgId, owner, doc.item.id, "owners"));
       yield* files.syncDoc(orgId, "d1");
       yield* files.syncDocs(orgId);

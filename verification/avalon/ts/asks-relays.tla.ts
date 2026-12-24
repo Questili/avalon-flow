@@ -75,7 +75,6 @@ export function followUpRelayAuthorizedAfterAskWake() {
 
 // One additional owner action in a live, reachable direct chat.
 // questions/openQuestions.ts:518-527,687-743,927-930: written or queued, once.
-// work/AvalonRecords.ts:1560-1578,3984-4001: withdraw, including co-owner origin.
 let ownerAction = "none";
 let approver = "none";
 let approval = "open";

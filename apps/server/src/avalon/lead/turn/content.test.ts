@@ -6,7 +6,12 @@ import { providerMessageTextWithAttachmentPaths } from "@t3tools/provider-core/s
 import { encodeSpeechWav } from "@t3tools/shared/speech";
 import { SpeechBusyError } from "../../../speech/SpeechService.ts";
 import { readImageDimensions } from "@t3tools/shared/imageDimensions";
-import { type ChatAttachment, AvalonEvent, STORED_ID } from "@t3tools/contracts";
+import {
+  type ChatAttachment,
+  AvalonEvent,
+  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+  STORED_ID,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -307,9 +312,10 @@ it.effect(
         [notes, "n".repeat(TURN_TEXT_CHARS)],
       ]);
       const { text, attachments } = yield* (yield* AvalonTurnContent).prepare({
-        text: "Count these",
+        text: "Count these. ".padEnd(60_000, "."),
         attachments: [shelves, notes],
       });
+      assert.isAtMost(text.length, PROVIDER_SEND_TURN_MAX_INPUT_CHARS);
       assert.lengthOf(attachments, PDF_PAGE_IMAGES.pagesPerTurn);
       assert.include(
         text,

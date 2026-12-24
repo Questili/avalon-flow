@@ -29,7 +29,6 @@ import {
   AVALON_SLOW_LOAD_MS,
   avalonTableWiderThan,
   avalonReconnectStep,
-  avalonWaitingBannerView,
   avalonWaitingRowView,
   avalonWaitsForDetail,
 } from "./avalonScreenState.ts";
@@ -213,7 +212,7 @@ describe("avalonInboxNotice", () => {
   it.each([
     ["live and connected", true, true, savedAt, "idle", null],
     ["live with nothing saved", false, false, null, "idle", null],
-    ["cached while connecting", true, false, savedAt, "idle", "Updating. Last updated 9:41."],
+    ["slow to refresh", true, false, savedAt, "idle", "Updating. Last updated 9:41."],
     ["cached and offline", false, false, savedAt, "idle", "Offline. Last updated 9:41."],
     ["disconnected mid-session", false, true, savedAt, "idle", "Offline. Last updated 9:41."],
     ["reconnecting", false, false, savedAt, "pending", "Reconnecting… Last updated 9:41."],
@@ -229,19 +228,18 @@ describe("avalonInboxNotice", () => {
     ["cached while the first attempt is under way", null, false, savedAt, "idle", null],
   ] as const)("when %s", (_name, link, live, saved, reconnect, message) => {
     const connected = link === true;
-    const notice = avalonInboxNotice(
-      {
-        _tag: "ready",
-        environmentId,
-        connected,
-        offline: link === false,
-        inbox: { ...synced, live, savedAt: saved },
-      },
-      reconnect,
-      format,
-    );
+    const state = {
+      _tag: "ready",
+      environmentId,
+      connected,
+      offline: link === false,
+      inbox: { ...synced, live, savedAt: saved },
+    } as const;
+    const notice = avalonInboxNotice(state, true, reconnect, format);
     expect(notice?.message ?? null).toBe(message);
     if (notice !== null) expect(notice.offline).toBe(!connected);
+    // A refresh is said only once it is slow.
+    if (connected) expect(avalonInboxNotice(state, false, reconnect, format)).toBeNull();
   });
 });
 
@@ -510,54 +508,6 @@ describe("chat list rows", () => {
       "| a | b | c | d | e | f |\n|---|---|---|---|---|---|\n| 1 | 2 | 3 | 4 | 5 | 6 |";
     expect(avalonTableWiderThan(narrow, { width: 358, fontSize: 17 })).toBe(true);
     expect(avalonTableWiderThan(narrow, { width: 380, fontSize: 17 })).toBe(false);
-  });
-});
-
-describe("avalonWaitingBannerView", () => {
-  const item = (reason: string) => ({ reason }) as never;
-
-  it("is absent when nothing waits", () => {
-    expect(avalonWaitingBannerView([])).toBeNull();
-  });
-
-  it("names up to two kinds, oldest first, and counts the rest", () => {
-    expect(
-      avalonWaitingBannerView([
-        item("approval"),
-        item("question"),
-        item("question"),
-        item("mention"),
-      ]),
-    ).toEqual({
-      count: 4,
-      summary: "1 approval · 2 questions · 1 more",
-      accessibilityLabel: "Waiting on you, 4 items: 1 approval, 2 questions, and 1 more",
-    });
-    expect(avalonWaitingBannerView([item("decision")])?.accessibilityLabel).toBe(
-      "Waiting on you, 1 item: 1 decision",
-    );
-  });
-
-  it("names a mail ready to send and a draft sent up for what they are", () => {
-    const card = (kind: string) => ({ reason: "question", card: kind }) as never;
-    expect(avalonWaitingBannerView([card("mail"), item("question"), card("draft")])).toEqual({
-      count: 3,
-      summary: "1 mail to send · 1 question · 1 more",
-      accessibilityLabel: "Waiting on you, 3 items: 1 mail to send, 1 question, and 1 more",
-    });
-  });
-
-  it("shows for a co-owner when only the owner's things wait, counting none as hers", () => {
-    const rhea = { name: "Rhea Rao", items: [item("question"), item("approval")] };
-    expect(avalonWaitingBannerView([], [rhea])).toEqual({
-      count: 0,
-      summary: "2 waiting for Rhea Rao",
-      accessibilityLabel: "Waiting on you, nothing on you. 2 waiting for Rhea Rao",
-    });
-    expect(avalonWaitingBannerView([item("question")], [rhea])?.summary).toBe(
-      "1 question · 2 waiting for Rhea Rao",
-    );
-    expect(avalonWaitingBannerView([], [{ name: "Rhea Rao", items: [] }])).toBeNull();
   });
 });
 

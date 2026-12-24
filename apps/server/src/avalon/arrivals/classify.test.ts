@@ -8,28 +8,21 @@ const rows: ArrivalRows = {
   contacts: new Map([
     [
       "ana@lumen.example",
-      {
-        key: "CT-1",
-        title: "Ana Okafor",
-        clientId: "rec_lumen",
-        clientKey: "C-1",
-        clientTitle: "Lumen Studio",
-      },
+      { said: "contact contacts:1 Ana Okafor", of: "client clients:1 Lumen Studio" },
     ],
     [
       "billing@lumen.example",
-      {
-        key: "CT-2",
-        title: "Lumen Billing",
-        clientId: "rec_lumen",
-        clientKey: "C-1",
-        clientTitle: "Lumen Studio",
-      },
+      { said: "contact contacts:2 Lumen Billing", of: "client clients:1 Lumen Studio" },
     ],
   ]),
   money: [
-    { key: "INV-4", list: "invoices", number: "INV/26-27/004", unique: true },
-    { key: "QUO-12", list: "quotes", number: "2026-17", unique: false },
+    {
+      names: ["invoices:4", "INV-4"],
+      number: "INV/26-27/004",
+      unique: true,
+      said: "invoice INV/26-27/004 (invoices:4)",
+    },
+    { names: ["quotes:12"], number: "2026-17", unique: false, said: "quote 2026-17 (quotes:12)" },
   ],
 };
 
@@ -293,8 +286,6 @@ describe("classify", () => {
       }
     }
     // The client's mail is contact with that client; a forged one is not.
-    assert.strictEqual(classify(cases[7]![1], rows).look?.clientId, "rec_lumen");
-    assert.isUndefined(classify(cases[3]![1], rows).look?.clientId);
     assert.strictEqual(
       classify(cases[3]![1], rows).reason,
       "This mail failed the sender checks for ana@lumen.example.",
@@ -342,7 +333,6 @@ describe("classify", () => {
   ])("classifies a known contact as failed checks when %s", (_name, authResults) => {
     const found = classify(mail("ana@lumen.example", { authResults }), rows);
     assert.strictEqual(found.class, "failed_checks");
-    assert.isUndefined(found.look?.clientId);
   });
 
   const noticeCases: ReadonlyArray<

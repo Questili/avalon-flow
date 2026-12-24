@@ -50,7 +50,7 @@ import { directChatWith, theirDirectChat } from "../triggers/deferralOrigin.ts";
 import { iso } from "../dayText.ts";
 
 export type DeliveryKind = "reminder" | "routine" | "scheduled_task" | "card_tap";
-export const CARD_TAP_DEADLINE_MS = 60 * 60_000;
+const CARD_TAP_DEADLINE_MS = 60 * 60_000;
 
 /**
  * What the server does once the lead's wake-up for `eventId` ends. `reminder` and `routine`
@@ -330,9 +330,9 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * A scheduled run or card tap past its time: tells the person it is running late and leaves
-   * the event queued, so the agent still does it and says it is late. False when it can't land
-   * anyway, so the caller gives it up as before. Idempotent on `lateNoticeId`.
+   * A scheduled run or card tap past its time: tells the person what holds it up, if anything, and
+   * leaves the event queued, so the agent still does it. False when it can't land anyway, so the
+   * caller gives it up as before. Idempotent on `lateNoticeId`.
    */
   const lateIn = Effect.fn("AvalonLeadDelivery.lateIn")(function* (
     delivery: Delivery,
@@ -379,6 +379,7 @@ const make = Effect.gen(function* () {
       );
       if (card === undefined || (yield* unreachedSchedule(delivery, card)) !== undefined)
         return false;
+      if (because === "") return true;
       const [agent] = yield* sql<{ name: string }>`SELECT display_name AS name FROM avalon_agents
         WHERE org_id = ${orgId} AND agent_id = ${delivery.agentId}`;
       const name = agent?.name ?? "The agent";

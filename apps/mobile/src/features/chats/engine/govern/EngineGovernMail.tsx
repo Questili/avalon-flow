@@ -1,0 +1,303 @@
+import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
+import {
+  useAvalonFeedMail,
+  type AvalonMailActs,
+} from "@t3tools/client-runtime/avalon/engine/mailPlan";
+import {
+  formatAvalonWhen,
+  type AvalonEngineCard,
+  type AvalonEngineFeed,
+  type AvalonEngineFeedItem,
+} from "@t3tools/contracts";
+import { part, plural, useGT, useLocale, useMessages } from "gt-react-native";
+import { View } from "react-native";
+
+import { AppText as Text } from "../../../../components/ui/AppText";
+import { Button } from "../../../../components/ui/Button";
+import * as Dialog from "../../../../components/ui/Dialog";
+import { EmptyState } from "../../../../components/ui/EmptyState";
+import { ListActionRow } from "../../../../components/ui/ListActionRow";
+import { ListRowLayout } from "../../../../components/ui/ListRowLayout";
+import { ListSection } from "../../../../components/ui/ListSection";
+import { avalonHaptics } from "../../avalonHaptics";
+import type { AvalonWorkTarget } from "../../state/useAvalonWork";
+import { engineLocale } from "../enginePage";
+import { GovernGap, GovernNotice, GovernPage } from "./EngineGovernParts";
+import { governBlocked } from "./governState";
+import { useAvalonEngineFeeds } from "./useAvalonEngineGovern";
+
+/** Mail that becomes records of this Space: whose, how it is read, and what waits for a look. */
+export function EngineGovernMail(props: {
+  readonly target: AvalonWorkTarget;
+  readonly space: string;
+  readonly spaceName: string;
+  readonly kinds: AvalonEngineCard["kinds"];
+  readonly zone: string | null;
+  readonly online: boolean;
+  /** Opens how one sender's mail is read, or a new sender. */
+  readonly onEdit: (feed: string) => void;
+}) {
+  const { target, kinds, online } = props;
+  const gt = useGT();
+  const m = useMessages();
+  const { feeds, refresh, ...acts } = useAvalonEngineFeeds(target, props.space);
+  return (
+    <GovernPage
+      title={gt({ context: "tab, mail that becomes records of a Space" })`From mail`}
+      spaceName={props.spaceName}
+      refresh={refresh}
+    >
+      {(onProblem) =>
+        feeds._tag !== "ready" ? (
+          <GovernGap target={target} state={feeds} online={online} onRetry={refresh} />
+        ) : (
+          <>
+            <GovernNotice
+              online={online}
+              may={acts.may}
+              problem={acts.problem}
+              onDismiss={acts.clear}
+            />
+            <Text textRole="footnote" className="px-2 text-foreground-muted">
+              {m(AVALON_ENGINE_MAIL_COPY.intro)}
+            </Text>
+            {feeds.value.feeds.map((feed) => (
+              <Sender
+                key={feed.feedId}
+                feed={feed}
+                kind={kinds.find((one) => one.kind === feed.plan.kind)?.one ?? feed.plan.kind}
+                acts={acts}
+                blocked={governBlocked({ ...acts, online })}
+                zone={props.zone}
+                onEdit={() => {
+                  acts.clear();
+                  props.onEdit(feed.feedId);
+                }}
+                onProblem={onProblem}
+              />
+            ))}
+            {kinds.length === 0 ? (
+              <EmptyState
+                variant="plain"
+                title={gt`No records of its own`}
+                detail={gt`Set this up in a Space that keeps records.`}
+              />
+            ) : (
+              <ListSection>
+                {feeds.value.feeds.length > 0 ? null : (
+                  <ListRowLayout label={m(AVALON_ENGINE_MAIL_COPY.noSenderYet)} disabled />
+                )}
+                <ListActionRow
+                  icon="plus"
+                  tone="accent"
+                  label={m(AVALON_ENGINE_MAIL_COPY.addASender)}
+                  disabled={governBlocked({ ...acts, online })}
+                  onPress={() => {
+                    acts.clear();
+                    props.onEdit("new");
+                  }}
+                />
+              </ListSection>
+            )}
+          </>
+        )
+      }
+    </GovernPage>
+  );
+}
+
+function Sender(props: {
+  readonly feed: AvalonEngineFeed;
+  readonly kind: string;
+  readonly acts: AvalonMailActs;
+  readonly blocked: boolean;
+  readonly zone: string | null;
+  readonly onEdit: () => void;
+  readonly onProblem: () => void;
+}) {
+  const { feed, kind, acts, blocked } = props;
+  const gt = useGT();
+  const m = useMessages();
+  const mail = useAvalonFeedMail(feed, acts);
+  const { address, subject } = feed.plan;
+  const states = {
+    on: gt({ context: "state, mail from this sender becomes records" })`On`,
+    paused: gt({ context: "state, mail from this sender waits" })`Paused`,
+    proposed: m(AVALON_ENGINE_MAIL_COPY.notOnYet),
+    removed: gt({ context: "state, taken away" })`Removed`,
+  };
+  const counts = [
+    gt`${{ made: feed.made }} added`,
+    ...(feed.waiting === 0 ? [] : [gt`${{ waiting: feed.waiting }} waiting`]),
+    ...(feed.held === 0
+      ? []
+      : [
+          gt`${plural(
+            { held: feed.held },
+            {
+              one: part`${{ held: feed.held }} needs a look`,
+              other: part`${{ held: feed.held }} need a look`,
+            },
+          )}`,
+        ]),
+  ];
+  const said = <A,>(done: A | null | false) => {
+    if (done === null || done === false) {
+      avalonHaptics.error();
+      props.onProblem();
+    } else avalonHaptics.success();
+  };
+  const turn = (to: "on" | "paused" | "removed") =>
+    void acts.turn({ feedId: feed.feedId, to, mark: feed.mark }).then(said);
+  const askOn = () =>
+    void Dialog.confirm({
+      title: m(AVALON_ENGINE_MAIL_COPY.turnOnMailFrom(address)),
+      message: m(AVALON_ENGINE_MAIL_COPY.turnBackOn),
+      confirmText: gt({ context: "button, starts making records from mail" })`Turn on`,
+      onConfirm: () => turn("on"),
+    });
+  const askRemove = () =>
+    void Dialog.confirm({
+      title: gt`Remove ${{ address }}?`,
+      message: gt`Its mail stops becoming records, and what still waits is let go. Records already made stay.`,
+      confirmText: gt({ context: "button, takes a sender away" })`Remove`,
+      destructive: true,
+      onConfirm: () => turn("removed"),
+    });
+  return (
+    <ListSection title={address}>
+      <ListRowLayout
+        label={
+          subject === undefined
+            ? gt`Each mail becomes: ${{ kind }}`
+            : gt`Each mail with “${{ subject }}” in its subject becomes: ${{ kind }}`
+        }
+        description={[
+          `${states[feed.state]}. ${counts.join(", ")}.`,
+          ...(feed.onBy === null || feed.state !== "on"
+            ? []
+            : [gt`Made with the rights of ${{ name: feed.onBy.name }}.`]),
+          ...(feed.why === null ? [] : [feed.why]),
+        ].join("\n")}
+      />
+      {feed.state === "on" ? (
+        <ListActionRow
+          icon="pause"
+          tone="accent"
+          label={gt({ context: "button, stops making records from mail for now" })`Pause`}
+          disabled={blocked}
+          onPress={() => turn("paused")}
+        />
+      ) : feed.state === "paused" ? (
+        <ListActionRow
+          icon="play"
+          tone="accent"
+          label={gt({ context: "button, starts making records from mail" })`Turn on`}
+          disabled={blocked}
+          onPress={askOn}
+        />
+      ) : null}
+      <ListActionRow
+        icon="slider.horizontal.3"
+        tone="accent"
+        label={feed.state === "proposed" ? gt`Try and turn on` : gt`Change`}
+        disabled={blocked}
+        onPress={props.onEdit}
+      />
+      {feed.made + feed.waiting + feed.held === 0 ? null : (
+        <ListActionRow
+          icon="envelope"
+          tone="accent"
+          label={mail.items === null ? m(AVALON_ENGINE_MAIL_COPY.showItsMail) : gt`Hide its mail`}
+          disabled={mail.items === null && blocked}
+          onPress={mail.items === null ? mail.show : mail.hide}
+        />
+      )}
+      {mail.items?.map((item) => (
+        <Mail
+          key={item.itemId}
+          item={item}
+          zone={props.zone}
+          blocked={blocked}
+          onDecide={(what) => void mail.decide(item, what).then(said)}
+        />
+      ))}
+      {mail.older === null ? null : (
+        <ListActionRow
+          tone="accent"
+          label={gt`Show older`}
+          disabled={blocked}
+          onPress={mail.older}
+        />
+      )}
+      <ListActionRow
+        icon="trash"
+        tone="danger"
+        label={gt({ context: "button, takes a sender away" })`Remove`}
+        disabled={blocked}
+        onPress={askRemove}
+      />
+    </ListSection>
+  );
+}
+
+/** What one mail became, and what an owner does with one that waits for them. */
+function Mail(props: {
+  readonly item: AvalonEngineFeedItem;
+  readonly zone: string | null;
+  readonly blocked: boolean;
+  readonly onDecide: (what: "again" | "add" | "skip") => void;
+}) {
+  const { item, blocked, onDecide } = props;
+  const gt = useGT();
+  const locale = engineLocale(useLocale());
+  const states: Record<AvalonEngineFeedItem["state"], string> = {
+    made: gt({ context: "state of a mail, its record was made" })`Added`,
+    waiting: gt({ context: "state of a mail, its turn comes" })`Waiting`,
+    held: gt({ context: "state of a mail, a person has to decide" })`Needs a look`,
+    skipped: gt({ context: "state of a mail, no record is made" })`Passed over`,
+  };
+  const when = formatAvalonWhen(item.receivedAt, "dateTime", {
+    zone: props.zone ?? undefined,
+    locale,
+  });
+  return (
+    <ListRowLayout
+      label={item.subject || (item.state === "waiting" ? gt`Not read yet` : gt`(no subject)`)}
+      description={[
+        `${states[item.state]}, ${when}`,
+        ...(item.why === null ? [] : [item.why]),
+        ...item.same.map((record) => gt`Already there: ${{ title: record.title }}`),
+      ].join("\n")}
+      meta={
+        item.state !== "held" ? undefined : (
+          <View className="flex-row flex-wrap gap-2 pt-2">
+            {item.same.length > 0 ? null : (
+              <Button
+                size="compact"
+                tone="outline"
+                label={gt`Read it again`}
+                disabled={blocked}
+                onPress={() => onDecide("again")}
+              />
+            )}
+            <Button
+              size="compact"
+              tone="outline"
+              label={gt`Add it anyway`}
+              disabled={blocked}
+              onPress={() => onDecide("add")}
+            />
+            <Button
+              size="compact"
+              tone="outline"
+              label={gt`Pass over`}
+              disabled={blocked}
+              onPress={() => onDecide("skip")}
+            />
+          </View>
+        )
+      }
+    />
+  );
+}

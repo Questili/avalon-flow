@@ -36,22 +36,18 @@ it.effect("uses the same visible changes for reserving a reply and reading its l
           'text', 'First part', '[]', 'posted', ${at}, ${wakeupId}, 'send:reply:answer', 0),
         (${orgId}, 'chat', 'last', 2, 'agent', 'member', ${agentId}, 'owner', 'member', 'thread',
           'text', 'Last part', '[]', 'posted', ${at}, ${wakeupId}, 'send:reply:answer~b2', 1)`;
-    yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, created_at)
-      VALUES (${orgId}, 'docs', 'Docs', 'D', 0)`;
-    yield* sql`INSERT INTO avalon_records (org_id, record_id, key, register_id, title, owner_kind,
+    yield* sql`INSERT INTO avalon_docs (org_id, record_id, key, title, owner_kind,
         owner_id, created_by_kind, origin_key, sensitive, created_at, updated_at)
-      VALUES (${orgId}, 'doc', 'D-11', 'docs', 'Launch checklist', 'person', 'owner', 'agent', 'doc', 1, 0, 0)`;
-    yield* sql`INSERT INTO avalon_record_changes (org_id, record_id, rev, at, actor_kind, actor_id,
+      VALUES (${orgId}, 'doc', 'D-11', 'Launch checklist', 'person', 'owner', 'agent', 'doc', 1, 0, 0)`;
+    yield* sql`INSERT INTO avalon_doc_changes (org_id, record_id, rev, at, actor_kind, actor_id,
         via, kind, fields_json, wakeup_id)
       VALUES (${orgId}, 'doc', 1, 0, 'agent', ${agentId}, 'lead', 'created', '[]', ${wakeupId})`;
     for (const [viewer, keys] of [
       [AVALON_OWNER_LEVEL, ["D-11"]],
       [viewerOfPeople([AvalonPersonId.make("mate")]), []],
     ] as const) {
-      assert.strictEqual(yield* hasTurnChanges(viewer, orgId, wakeupId, agentId), keys.length > 0);
-      assert.isFalse(
-        yield* hasTurnChanges(viewer, orgId, AvalonWakeupId.make("question-turn"), agentId),
-      );
+      assert.strictEqual(yield* hasTurnChanges(viewer, orgId, wakeupId), keys.length > 0);
+      assert.isFalse(yield* hasTurnChanges(viewer, orgId, AvalonWakeupId.make("question-turn")));
       assert.strictEqual((yield* turnChanges(viewer, orgId, ["first"])).size, 0);
       const receipts = yield* turnChanges(viewer, orgId, ["last"]);
       assert.deepStrictEqual(
@@ -59,5 +55,27 @@ it.effect("uses the same visible changes for reserving a reply and reading its l
         [...keys],
       );
     }
+    // Its own card about the doc says it already; the same card of another turn is about that one.
+    yield* sql`INSERT INTO avalon_messages (org_id, chat_id, message_id, seq, author_kind, author_role,
+        author_agent_id, author_owner_person_id, author_member_id, author_thread_id,
+        kind, body, mentions_json, status, created_at, source_wakeup_id)
+      VALUES (${orgId}, 'chat', 'card', 3, 'agent', 'member', ${agentId}, 'owner', 'member', 'thread',
+          'text', '', '[]', 'posted', ${at}, 'later-turn')`;
+    yield* sql`INSERT INTO avalon_widgets (widget_id, org_id, chat_id, message_id, widget_class, type,
+        revision, state_json, awaiting_json, updated_at)
+      VALUES ('w', ${orgId}, 'chat', 'card', 'native', 'choice', 1,
+        '{"draftDoc":{"recordId":"doc","key":"D-11","version":1}}', '[]', ${at})`;
+    yield* sql`UPDATE avalon_messages SET widget_id = 'w' WHERE message_id = 'card'`;
+    const count = Effect.map(
+      turnChanges(AVALON_OWNER_LEVEL, orgId, ["last"]),
+      (all) => all.get("last")?.count,
+    );
+    assert.strictEqual(yield* count, 1);
+    yield* sql`UPDATE avalon_messages SET source_wakeup_id = ${wakeupId} WHERE message_id = 'card'`;
+    assert.strictEqual(yield* count, 0);
+    yield* sql`UPDATE avalon_widgets SET state_json = '{"documents":[{"key":"D-11"}]}'`;
+    assert.strictEqual(yield* count, 0);
+    yield* sql`UPDATE avalon_widgets SET state_json = '{"workKey":"D-12"}'`;
+    assert.strictEqual(yield* count, 1);
   }).pipe(Effect.provide(layer)),
 );

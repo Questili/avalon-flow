@@ -28,13 +28,12 @@ import type { AvalonPushDevices } from "./push/AvalonPushDevices.ts";
 import type { AvalonDesktopNotices } from "./push/AvalonDesktopNotices.ts";
 import type { AvalonPushPresence } from "./push/AvalonPushPresence.ts";
 import type { AvalonPushSender } from "./push/AvalonPushSender.ts";
+import type { AvalonBell } from "./bell/AvalonBell.ts";
 import type { AvalonPresence } from "./reply/AvalonPresence.ts";
 import type { AvalonDocRenderer } from "./gendocs/render.ts";
 import type { AvalonToolchain } from "./gendocs/toolchain.ts";
 import type { AvalonWorkspace } from "./gendocs/workspace.ts";
-import type { AvalonImport } from "./work/AvalonImport.ts";
-import type { AvalonBillPreviews } from "./work/bills.ts";
-import type { AvalonRecords } from "./work/AvalonRecords.ts";
+import type { AvalonBillPreviews } from "./bills/bills.ts";
 import type { AvalonConnections } from "./connections/ConnectionsService.ts";
 import type { AvalonGitHubLogin } from "./connections/GitHubLogin.ts";
 import type { AvalonGitHubApp } from "./github/AvalonGitHubApp.ts";
@@ -44,10 +43,21 @@ import type { AvalonDevClock } from "./DevClock.ts";
 import type { AvalonHostCare } from "./host/AvalonHostCare.ts";
 import type { AvalonRefusedModels } from "./lead/refusedModels.ts";
 
-import type { AvalonShell } from "./shell/AvalonShell.ts";
 import type { AvalonFiles } from "./files/AvalonFiles.ts";
 
-import type { AvalonNumbers } from "./numbers/AvalonNumbers.ts";
+import type { SpaceSearch } from "./spaceEngine/search/SpaceSearch.ts";
+import type { SpaceBuilding, SpaceEngine } from "./spaceEngine/service/SpaceEngine.ts";
+import type { SpaceFiles } from "./spaceEngine/files/SpaceFiles.ts";
+import type { SpaceNotes } from "./spaceEngine/notes/SpaceNotes.ts";
+import type { SpaceMany } from "./spaceEngine/many/SpaceMany.ts";
+import type { SpaceTransfer } from "./spaceEngine/transfer/SpaceTransfer.ts";
+import type { SpacePrints } from "./spaceEngine/prints/SpacePrints.ts";
+import type { SpaceLive } from "./spaceEngine/live/SpaceLive.ts";
+import type { SpaceRecords } from "./spaceEngine/service/SpaceRecords.ts";
+import type { SpaceViews } from "./spaceEngine/views/SpaceViews.ts";
+import type { SpaceFeeds } from "./spaceEngine/feeds/SpaceFeeds.ts";
+import type { SpaceTriggers } from "./spaceEngine/triggers/SpaceTriggers.ts";
+import type { SpaceWaits } from "./spaceEngine/waits/service.ts";
 import type { AvalonWhy } from "./agentReasons/AvalonWhy.ts";
 import type { Operations } from "./operations/Operations.ts";
 import type { ActionGateway } from "./operations/ActionGateway.ts";
@@ -63,8 +73,20 @@ export type Services =
   | ActionGateway
   | AvalonWhy
   | AvalonAsks
-  | AvalonNumbers
-  | AvalonShell
+  | SpaceBuilding
+  | SpaceEngine
+  | SpaceSearch
+  | SpaceFiles
+  | SpaceNotes
+  | SpaceTransfer
+  | SpaceMany
+  | SpacePrints
+  | SpaceLive
+  | SpaceRecords
+  | SpaceViews
+  | SpaceTriggers
+  | SpaceFeeds
+  | SpaceWaits
   | AvalonFiles
   | AvalonScheduled
   | AvalonIdentity
@@ -91,9 +113,8 @@ export type Services =
   | AvalonDesktopNotices
   | AvalonPushPresence
   | AvalonPushSender
+  | AvalonBell
   | AvalonPresence
-  | AvalonRecords
-  | AvalonImport
   | AvalonBillPreviews
   | AvalonWorkspace
   | AvalonDocRenderer

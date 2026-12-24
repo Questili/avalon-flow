@@ -6,6 +6,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonFiles";
 import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
+import { AvalonBackToChat } from "./AvalonBackToChat";
 import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -40,9 +41,8 @@ import {
   AVALON_LINKED,
   avalonLinked,
   type AvalonLinkedGroupName,
+  type AvalonLinkedOpen,
 } from "@t3tools/client-runtime/avalon/avalonLinked";
-import type { AvalonNotificationDestination } from "@t3tools/client-runtime/avalon/avalonNotificationDestination";
-import { AVALON_TASK_RECORD } from "@t3tools/client-runtime/avalon/avalonTaskRecord";
 import { AVALON_DOC_CHANGES } from "@t3tools/client-runtime/avalon/avalonDocChanges";
 import {
   avalonDocLookedUpTo,
@@ -101,7 +101,6 @@ import { PREFERRED_HIGHLIGHTER } from "../lib/syntaxHighlighting";
 import { randomUUID } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
-import { AvalonConfirm } from "./AvalonConfirm";
 import { AvalonDocChangesView } from "./AvalonDocChangesView";
 import { AvalonDocReader } from "./AvalonDocReader";
 import { AvalonDocReadersRow } from "./AvalonDocReadersRow";
@@ -147,10 +146,8 @@ export function AvalonDocPage(
     readonly placeTitle: string;
     /** Beside its place's list, under that place's header, rather than the whole page. */
     readonly inPane: boolean;
-    /** A task or money entry linked to the doc, on its panel over the place. */
-    readonly onOpenKey: (key: AvalonRecordKey) => void;
-    readonly onOpenClient: (key: AvalonRecordKey) => void;
-    readonly onOpenProject: (key: AvalonRecordKey) => void;
+    /** A record linked to the doc opens in its Space. */
+    readonly onOpenRecord: (record: string) => void;
   },
 ) {
   const { placeTitle, inPane } = props;
@@ -212,7 +209,6 @@ export function AvalonDocPage(
   const [actions, setActions] = useState<HTMLElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   /** The version that was latest before a restore, which restoring again undoes. */
   const [undo, setUndo] = useState<number | null>(null);
@@ -322,12 +318,10 @@ export function AvalonDocPage(
     onGo(null);
   };
 
-  const openLinked = (to: AvalonNotificationDestination) => {
-    if (to._tag !== "record") return void openDestination(navigate, props, to);
-    if (to.kind === "doc") return onGo({ doc: to.key });
-    if (to.kind === "client") return props.onOpenClient(to.key);
-    if (to.kind === "project") return props.onOpenProject(to.key);
-    props.onOpenKey(to.key);
+  const openLinked = (to: AvalonLinkedOpen) => {
+    if (to._tag === "chat") return void openDestination(navigate, props, to);
+    if (to._tag === "doc") return onGo({ doc: to.key });
+    props.onOpenRecord(to.key);
   };
 
   const copyLink = (section: string | null) => {
@@ -343,20 +337,27 @@ export function AvalonDocPage(
     );
   };
 
+  const ownBack =
+    inPane && comparing === undefined ? null : (
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        ref={inPane ? undefined : avalonTakeLostFocus}
+        aria-label={comparing === undefined ? backToPlace : gt`Back to the doc`}
+        className={inPane ? undefined : "md:hidden"}
+        onClick={() => onGo(comparing === undefined ? null : { doc: key })}
+      >
+        <ArrowLeftIcon />
+      </Button>
+    );
+
   return (
     <>
       <WorkspacePageHeader electron={hasDesktopWindowChrome && !inPane} titlebarInset={!inPane}>
-        {inPane && comparing === undefined ? null : (
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            ref={inPane ? undefined : avalonTakeLostFocus}
-            aria-label={comparing === undefined ? backToPlace : gt`Back to the doc`}
-            className={inPane ? undefined : "md:hidden"}
-            onClick={() => onGo(comparing === undefined ? null : { doc: key })}
-          >
-            <ArrowLeftIcon />
-          </Button>
+        {inPane || comparing !== undefined ? (
+          ownBack
+        ) : (
+          <AvalonBackToChat>{ownBack}</AvalonBackToChat>
         )}
         <WorkspaceBreadcrumb ariaLabel={m(AVALON_DOCS.title)}>
           {comparing === undefined ? (
@@ -563,24 +564,10 @@ export function AvalonDocPage(
               ? (version) => void run({ version, latest: doc.latest.version }, false)
               : null
           }
-          onDelete={canDelete && !deleting ? () => setConfirmDelete(true) : null}
+          onDelete={canDelete && !deleting ? () => void runDelete() : null}
           linked={<AvalonDocLinkedFooter doc={doc} onOpen={openLinked} />}
         />
       )}
-      <AvalonConfirm
-        ask={
-          confirmDelete && doc !== null
-            ? {
-                title: gt`Delete this document?`,
-                detail: gt`${{ title: doc.title }} will move to Trash. You can restore it from Files.`,
-                action: AVALON_DOCS.delete,
-                destructive: true,
-              }
-            : null
-        }
-        onConfirm={() => void runDelete()}
-        onClose={() => setConfirmDelete(false)}
-      />
       {where.history === true && doc !== null ? (
         <AvalonDocHistory
           {...props}
@@ -602,25 +589,19 @@ export function AvalonDocPage(
 }
 
 const ALL_DOC_LINKED_GROUPS: ReadonlySet<AvalonLinkedGroupName> = new Set([
-  "client",
-  "people",
-  "projects",
-  "tasks",
+  "records",
   "docs",
-  "money",
   "chats",
 ]);
 
 /** Quiet, collapsed-by-default disclosure row for links at the bottom of a document. */
 function AvalonDocLinkedFooter(props: {
   readonly doc: AvalonDocDetail;
-  readonly onOpen: (to: AvalonNotificationDestination) => void;
+  readonly onOpen: (to: AvalonLinkedOpen) => void;
 }) {
+  const gt = useGT();
   const [open, setOpen] = useState(false);
-  const linked = avalonLinked(props.doc, undefined, {
-    expanded: ALL_DOC_LINKED_GROUPS,
-    parentsShown: true,
-  });
+  const linked = avalonLinked(props.doc, undefined, ALL_DOC_LINKED_GROUPS);
   const items = linked.groups.flatMap((group) => group.items);
   const total = items.length + linked.unlisted;
   if (total === 0) return null;
@@ -638,7 +619,7 @@ function AvalonDocLinkedFooter(props: {
           <ChevronRightIcon aria-hidden className="size-3.5 shrink-0" />
         )}
         <span>
-          {AVALON_TASK_RECORD.linked} · {total}
+          {gt`Linked`} · {total}
         </span>
       </button>
       {open ? (
@@ -649,9 +630,6 @@ function AvalonDocLinkedFooter(props: {
                 const label = item.title ?? AVALON_LINKED.message;
                 const pill = (
                   <>
-                    {item.number === null ? null : (
-                      <span className="shrink-0 text-muted-foreground">{item.number}</span>
-                    )}
                     <span className="max-w-64 truncate text-foreground">{label}</span>
                     {item.deleted === true ? (
                       <span className="shrink-0 text-muted-foreground">{AVALON_DOCS.archived}</span>

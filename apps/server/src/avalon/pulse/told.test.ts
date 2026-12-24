@@ -6,7 +6,6 @@ import {
   AvalonPersonId,
   AvalonWakeupId,
   type AvalonPulseFact,
-  STORED_ID,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -14,14 +13,13 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { leadWakeup } from "../lead/LeadDelivery.testkit.ts";
+import { addJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
 import { deliverHeld } from "../triggers/heldDelivery.ts";
 import { holdLine } from "../triggers/quietHold.ts";
 import { addLead, fixture, orgId, seed } from "../triggers/routines.testkit.ts";
 import { queueCheckIn } from "./checkIn.ts";
 import { leftGiven, leftKind } from "./leftForCheckIn.ts";
 import * as AvalonPulse from "./AvalonPulse.ts";
-import { morningMoneyLines } from "./morningMoney.ts";
-import { UNREADABLE_BANK_ALERTS_KEY } from "./senses/bank.ts";
 import {
   factSig,
   lateReminders,
@@ -31,8 +29,6 @@ import {
   toldBy,
   untold,
 } from "./told.ts";
-import * as BankSenders from "../work/statements/bankSenders.ts";
-import { AVALON_OWNER_LEVEL } from "../work/teamView.ts";
 
 // Invented facts only.
 const HOUR = 3_600_000;
@@ -55,19 +51,15 @@ const fact = (over: Partial<AvalonPulseFact>): AvalonPulseFact => ({
 });
 
 it.effect.each([
-  { body: "W-62 is waiting.", kept: ["W-62"] },
-  { body: "Please SEND THE ERP FOLLOW-UP. W-620 is separate.", kept: ["W-62"] },
-  { body: "Pay is too short a title, and W-620 is another task.", kept: [] },
-  { body: "One decision is ready.", card: "Can we start W-62?", kept: ["W-62"] },
-  { body: "AMBERMILL STUDIO needs a decision.", client: "Ambermill Studio", kept: ["W-62"] },
-  { body: "One decision is ready.", handle: true, kept: ["W-62"] },
+  { body: "Please SEND THE ERP FOLLOW-UP. jobs:10 is separate.", kept: ["jobs:1"] },
+  { body: "Pay is too short a title, and jobs:10 is another job.", kept: [] },
+  { body: "One decision is ready.", card: "Can we start jobs:1?", kept: ["jobs:1"] },
+  { body: "One decision is ready.", handle: true, kept: ["jobs:1"] },
   { body: undefined, handle: true, kept: [] },
-  { body: undefined, bank: true, kept: [] },
-  { body: undefined, sending: true, kept: [] },
   // A line left with the agent for this check-in is told once it posts, then closed.
-  { body: "W-62 is waiting. Meera moved the kickoff.", left: true, kept: ["W-62"] },
+  { body: "jobs:1 is waiting. Meera moved the kickoff.", left: true, kept: ["jobs:1"] },
   { body: undefined, left: true, kept: [] },
-])("records what a check-in tells or handles ($body, handle $handle, bank $bank)", (row) =>
+])("records what a check-in tells or handles ($body, handle $handle, left $left)", (row) =>
   Effect.gen(function* () {
     yield* seed();
     yield* TestClock.setTime(MONDAY);
@@ -76,49 +68,11 @@ it.effect.each([
     const chatId = AvalonChatId.make("chat-a");
     yield* sql`INSERT INTO avalon_trigger_settings VALUES (${orgId}, 'UTC', '08:30', '18:30',
       '03:00', 0, 1, '09:00', '[]')`;
-    yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-      VALUES (${orgId}, 'work', 'Work', 'W', 1, 0), (${orgId}, 'clients', 'Clients', 'C', 1, 0)`;
-    if (row.client !== undefined)
-      yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state,
-          owner_kind, owner_id, fields_json, created_by_kind, origin_key, created_at, updated_at)
-        VALUES (${orgId}, 'client', 'clients', 'C-1', ${row.client}, 'open', 'agent', ${agentId},
-          '{}', 'person', 'client', ${MONDAY}, ${MONDAY})`;
-    const keys = ["W-62", "W-7"];
-    for (const [index, title] of [" Send the ERP follow-up ", "Pay"].entries()) {
-      const key = keys[index]!;
-      yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state,
-          owner_kind, owner_id, party_id, due_at, fields_json, created_by_kind, origin_key, created_at, updated_at)
-        VALUES (${orgId}, ${key}, 'work', ${key}, ${title}, 'open', 'agent', ${agentId},
-          ${index === 0 && row.client !== undefined ? "client" : null},
-          ${MONDAY - DAY}, '{}', 'person', ${key}, 0, 0)`;
-    }
-    if (row.bank)
-      yield* sql`INSERT INTO avalon_bank_alerts
-        (org_id, alert_id, connection_id, thread_id, sent_at, seen_at, outcome)
-        VALUES (${orgId}, 'invented-alert', 'invented-mail', 'invented-thread',
-          ${MONDAY}, ${MONDAY}, 'unparsed')`;
-    const address = "notices@harborbank.example";
-    const senderFact = `bank_sender_waiting:${address}`;
-    if (row.sending === true) {
-      yield* BankSenders.noteCandidate(orgId, {
-        address,
-        bankName: "Harbor Bank",
-        accounts: ["4821"],
-        seenAt: MONDAY,
-        matchedFrom: "company_details",
-      });
-      yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, kind, url_host,
-        auth, reach, state, account_label, created_at, updated_at)
-        VALUES (${orgId}, 'invented-mail', 'google', 'Accounts', 'builtin', 'invented.example',
-          'oauth', 'closed', 'active', 'ops@tidewater.example', 0, 0)`;
-      yield* sql`INSERT INTO avalon_bank_alerts
-        (org_id, alert_id, connection_id, thread_id, sent_at, seen_at, outcome, sender_address, account)
-        VALUES (${orgId}, 'invented-alert', 'invented-mail', 'invented-thread',
-          ${MONDAY}, ${MONDAY}, 'held', ${address}, '4821')`;
-      yield* sql`INSERT INTO avalon_recommendations (org_id, rec_id, rule, subject, widget_id,
-        change_json, noticed, state, posted_at) VALUES (${orgId}, 'bank-rec', 'bank_sender',
-        ${address}, 'bank-card', '{}', '', 'open', ${MONDAY})`;
-    }
+    const [lead] = yield* sql<{ owner: AvalonPersonId }>`SELECT owner_person_id AS owner
+      FROM avalon_agents WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
+    yield* publishJobs(orgId, lead!.owner);
+    for (const what of ["Send the ERP follow-up", "Pay"])
+      yield* addJob(orgId, lead!.owner, { what, holder: lead!.owner, due: "2026-11-15" });
     const queue = (at: number) =>
       queueCheckIn({
         orgId,
@@ -132,8 +86,6 @@ it.effect.each([
         zone: "UTC",
         outside: { lines: [], seen: [] },
       });
-    const [lead] = yield* sql<{ owner: AvalonPersonId }>`SELECT owner_person_id AS owner
-      FROM avalon_agents WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
     // Meera's word, left with the agent for the owner's check-in; its own fallback time is past.
     if (row.left === true)
       yield* holdLine({
@@ -155,10 +107,7 @@ it.effect.each([
     const [held] = yield* sql<{ holdId: string }>`SELECT hold_id AS "holdId" FROM avalon_held_posts
       WHERE org_id = ${orgId}`;
     const leftKey = `left:${held?.holdId}`;
-    assert.include(yield* queue(MONDAY), {
-      _tag: "queued",
-      facts: row.bank || row.sending === true ? 3 : 2,
-    });
+    assert.include(yield* queue(MONDAY), { _tag: "queued", facts: 2 });
     const [event] = yield* sql<{ eventId: string }>`SELECT event_id AS "eventId" FROM avalon_events
       WHERE org_id = ${orgId} AND tag = 'pulse' ORDER BY queued_at`;
     const eventId = event!.eventId;
@@ -201,29 +150,13 @@ it.effect.each([
     }
     const wakeupId = AvalonWakeupId.make(`wakeup-${eventId}`);
     const factKeys = yield* toldBy(orgId, [eventId]);
-    const body =
-      row.bank || row.sending === true
-        ? (yield* morningMoneyLines({
-            orgId,
-            now: MONDAY,
-            viewer: AVALON_OWNER_LEVEL,
-            offeredFacts: factKeys,
-          }))[0]
-        : row.body;
-    if (row.sending === true)
-      assert.strictEqual(
-        body,
-        `Avalon Flow is holding 1 mail from ${address} until you say whether it is Harbor Bank's alert address.`,
-      );
+    const body = row.body;
     const messageId = yield* leadWakeup({
       orgId,
       eventId,
       chatId,
       ...(body === undefined ? {} : { body }),
     });
-    if (row.bank || row.sending === true)
-      yield* sql`UPDATE avalon_messages SET client_message_id = ${`${STORED_ID.money}${wakeupId}`}
-        WHERE org_id = ${orgId} AND message_id = ${messageId}`;
     yield* sql`UPDATE avalon_wakeups SET thread_id = 'thread-fixture'
       WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`;
     if (row.card !== undefined) {
@@ -232,7 +165,7 @@ it.effect.each([
         VALUES (${orgId}, ${chatId}, 'choice', ${messageId}, 'native', 'choice', 1,
           json_object('question', ${row.card}), '[]', '2026-11-16T09:00:01.000Z')`;
     }
-    const keyOf = (key: string) => [...factKeys].find((factKey) => factKey.split(":")[1] === key)!;
+    const keyOf = (key: string) => [...factKeys].find((factKey) => factKey.includes(`:${key}:`))!;
     if (row.handle === true) {
       yield* sql`UPDATE avalon_wakeups SET status = 'running', ended_at = NULL
         WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`;
@@ -243,7 +176,7 @@ it.effect.each([
         at: MONDAY + 1_000,
         viewer: { _tag: "owner" },
         by: { _tag: "agent", agentId },
-        factKey: keyOf("W-62"),
+        factKey: keyOf("jobs:1"),
         action: "got_it",
         wakeupId,
       });
@@ -265,16 +198,9 @@ it.effect.each([
     yield* sql`UPDATE avalon_events SET state = 'done'
       WHERE org_id = ${orgId} AND event_id = ${eventId}`;
     const kept = new Set(row.kept.map(keyOf));
-    if (row.bank) kept.add(UNREADABLE_BANK_ALERTS_KEY);
-    if (row.sending === true) kept.add(senderFact);
     if (row.left === true && row.body !== undefined) kept.add(leftKey);
     assert.deepStrictEqual(yield* toldBy(orgId, [eventId]), kept);
-    if (row.sending === true)
-      yield* sql`INSERT INTO avalon_bank_alerts
-        (org_id, alert_id, connection_id, thread_id, sent_at, seen_at, outcome, sender_address, account)
-        VALUES (${orgId}, 'second-alert', 'invented-mail', 'second-thread', ${MONDAY + HOUR},
-          ${MONDAY + HOUR}, 'held', ${address}, '4821')`;
-    const tomorrow = MONDAY + DAY - (row.sending === true ? HOUR : 0);
+    const tomorrow = MONDAY + DAY;
     // Until the owner reads the check-in it posted, the next one waits, and what it would tell.
     if (body !== undefined) {
       assert.deepStrictEqual(yield* queue(tomorrow), { _tag: "unread" });
@@ -296,21 +222,7 @@ it.effect.each([
       orgId,
       next.map((one) => one.eventId),
     );
-    assert.isTrue(offered.has(keyOf("W-7")));
-    assert.isFalse(offered.has(UNREADABLE_BANK_ALERTS_KEY));
-    if (row.sending === true) {
-      assert.isFalse(offered.has(senderFact));
-      yield* sql`UPDATE avalon_bank_senders SET state = 'declined' WHERE org_id = ${orgId} AND address = ${address}`;
-      assert.deepStrictEqual(
-        yield* morningMoneyLines({
-          orgId,
-          now: MONDAY,
-          viewer: AVALON_OWNER_LEVEL,
-          offeredFacts: new Set([senderFact]),
-        }),
-        [],
-      );
-    }
+    assert.isTrue(offered.has(keyOf("jobs:2")));
     // Told, it is closed; a check-in that posted nothing leaves it for the next one.
     assert.strictEqual(offered.has(leftKey), row.left === true && row.body === undefined);
     if (row.left === true)
@@ -320,8 +232,8 @@ it.effect.each([
         [{ closed: row.body === undefined ? 0 : 1 }],
       );
     assert.strictEqual(
-      offered.has(keyOf("W-62")),
-      row.handle !== true && !row.kept.some((key) => key === "W-62"),
+      offered.has(keyOf("jobs:1")),
+      row.handle !== true && !row.kept.some((key) => key === "jobs:1"),
     );
   }).pipe(Effect.provide(fixture())),
 );
@@ -451,11 +363,6 @@ const held = (agentId: string) => ({
 
 describe("what a told fact is compared on", () => {
   it.each([
-    { name: "a late task from day one to two", a: lateTask(1), b: lateTask(2), same: true },
-    { name: "a late task reaches day three", a: lateTask(2), b: lateTask(3), same: false },
-    { name: "a late task from day three to six", a: lateTask(3), b: lateTask(6), same: true },
-    { name: "a late task reaches day seven", a: lateTask(6), b: lateTask(7), same: false },
-    { name: "a late task reaches day fourteen", a: lateTask(13), b: lateTask(14), same: false },
     { name: "a late list entry from day one to two", a: lateEntry(1), b: lateEntry(2), same: true },
     { name: "a late list entry reaches day three", a: lateEntry(2), b: lateEntry(3), same: false },
     { name: "a late list entry reaches day seven", a: lateEntry(6), b: lateEntry(7), same: false },

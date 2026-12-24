@@ -47,7 +47,7 @@ const renamedKeybindings = (saved: string) =>
 
 /**
  * Settings and key bindings saved while Avalon was named Kin, renamed before anything reads them. The
- * first start does it; later ones find nothing. A failure stops the start, or the server would run on
+ * first start does it, and the first after going back to before the rename; others find nothing. A failure stops the start, or the server would run on
  * defaults and save them. The database has its own step, `persistence/kinRename.ts`.
  */
 export const renameKinSettings = Layer.effectDiscard(
@@ -70,6 +70,11 @@ export const renameKinSettings = Layer.effectDiscard(
     yield* rename(settingsPath, renamedSettings);
     yield* rename(keybindingsConfigPath, renamedKeybindings);
     const daily = path.join(stateDir, "kin-cache-daily");
-    if (yield* fs.exists(daily)) yield* fs.rename(daily, path.join(stateDir, "avalon-cache-daily"));
+    if (yield* fs.exists(daily)) {
+      const now = path.join(stateDir, "avalon-cache-daily");
+      // Both are there after going back to the version from before the rename: its own is the newer.
+      yield* fs.remove(now, { recursive: true, force: true });
+      yield* fs.rename(daily, now);
+    }
   }).pipe(Effect.orDie),
 );

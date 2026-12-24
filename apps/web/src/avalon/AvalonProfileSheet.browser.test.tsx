@@ -14,6 +14,7 @@ import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { AvalonGroupDialogHost } from "./AvalonGroupDialog";
 import { avalonGroupFormAtom } from "./avalonGroupForm";
 import { openAvalonProfile } from "./AvalonProfileSheet";
+import { AvalonOwnerNameGate } from "./AvalonOwnerNameGate";
 import { AvalonProfileSheetGate } from "./AvalonProfileSheetGate";
 import { AvalonGithubLoginRow, AvalonTeammateStatus } from "./AvalonGithubLogin";
 import { AvalonSettingsRow } from "./settings/AvalonSettingsLayout";
@@ -28,6 +29,8 @@ const state = vi.hoisted(() => ({
   }>,
   /** Each profile save, as sent. */
   updates: [] as Array<Record<string, unknown>>,
+  /** What everyone reads for the owner, Rhea. */
+  ownerName: "Rhea",
   /** Whether Rhea has a picture of her own. */
   pictured: false,
   /** How the next save is answered. */
@@ -55,10 +58,11 @@ const orgId = AvalonOrgId.make("org-1");
 const rhea = AvalonPersonId.make("rhea");
 const zoya = AvalonPersonId.make("zoya");
 
-vi.mock("./useAvalonHost", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./useAvalonHost")>()),
-  useAvalonHostAt: () => ({
+vi.mock("./useAvalonHost", async (importOriginal) => {
+  const host = {
     _tag: "host",
+    environmentId: "env-1",
+    connected: true,
     probe: {
       _tag: "ready",
       orgs: {
@@ -66,8 +70,13 @@ vi.mock("./useAvalonHost", async (importOriginal) => ({
         me: [{ orgId: "org-1", personId: "rhea", displayName: "Rhea" }],
       },
     },
-  }),
-}));
+  };
+  return {
+    ...(await importOriginal<typeof import("./useAvalonHost")>()),
+    useAvalonHost: () => host,
+    useAvalonHostAt: () => host,
+  };
+});
 
 vi.mock("./avalonPictures", async () => {
   const { AsyncResult: R } = await import("effect/reactivity");
@@ -87,17 +96,12 @@ vi.mock("./avalonPictures", async () => {
     };
   };
   const profiles = (): AvalonPeopleProfilesResult => ({
-    profiles: [profile("rhea", "Rhea"), profile("zoya", "Zoya")],
+    profiles: [profile("rhea", state.ownerName), profile("zoya", "Zoya")],
     ownerPersonId: contracts.AvalonPersonId.make("rhea"),
   });
   return { useAvalonProfiles: () => R.success(profiles()) };
 });
 
-vi.mock("./AvalonPersonTasks", () => ({
-  AvalonPersonTasks: (props: { readonly personId: string }) => (
-    <p>{`Tasks ${props.personId} holds`}</p>
-  ),
-}));
 vi.mock("./AvalonAvatar", () => ({ AvalonAvatar: () => null, AvalonInitials: () => null }));
 vi.mock("./AvalonAway", () => ({ AvalonAwayRow: () => null }));
 vi.mock("./AvalonTasksKeys", () => ({ AvalonTasksKeysSection: () => null }));
@@ -190,12 +194,6 @@ const opened = async (path: string, personId: AvalonPersonId) => {
 };
 
 describe("a person's profile over an Avalon page", () => {
-  it("lists what someone else holds, as their Team page does", async () => {
-    await using _screen = await opened("/avalon", zoya);
-    await expect.element(page.getByRole("heading", { name: "Zoya" })).toBeVisible();
-    await expect.element(page.getByText("Tasks zoya holds")).toBeVisible();
-  });
-
   it("opens, closes, and opens again without reloading", async () => {
     await using _screen = await opened("/avalon", zoya);
     await expect.element(page.getByRole("heading", { name: "Zoya" })).toBeVisible();
@@ -213,6 +211,45 @@ const overlaysShown = () =>
     (one) =>
       (one as HTMLElement).offsetParent !== null || getComputedStyle(one).position === "fixed",
   ).length;
+
+describe("an owner nobody has named", () => {
+  const gate = (path = "/avalon") =>
+    render(
+      <AppAtomRegistryProvider>
+        <AvalonOwnerNameGate />
+      </AppAtomRegistryProvider>,
+      { router: path },
+    );
+  const ask = page.getByRole("dialog", { name: "Set up your profile" });
+
+  it("is asked for their name once, and may skip it", async () => {
+    setup({}, "saved");
+    localStorage.clear();
+    state.ownerName = "Owner";
+    await using _named = {
+      [Symbol.asyncDispose]: async () => {
+        state.ownerName = "Rhea";
+        localStorage.clear();
+      },
+    };
+    {
+      await using _first = await gate();
+      await userEvent.fill(ask.getByRole("textbox", { name: "Your name" }), " Rhea ");
+      await ask.getByRole("button", { name: "Continue" }).click();
+      await expect.element(ask).not.toBeInTheDocument();
+      expect(state.updates).toEqual([{ orgId, personId: rhea, displayName: "Rhea" }]);
+    }
+    localStorage.clear();
+    {
+      await using _again = await gate();
+      await ask.getByRole("button", { name: "Close" }).click();
+      await expect.element(ask).not.toBeInTheDocument();
+    }
+    await using _later = await gate();
+    await expect.element(ask).not.toBeInTheDocument();
+    expect(state.updates).toHaveLength(1);
+  });
+});
 
 describe("a profile and New group", () => {
   it("Back to a profile while New group is open keeps one sheet, and the profile comes after", async () => {

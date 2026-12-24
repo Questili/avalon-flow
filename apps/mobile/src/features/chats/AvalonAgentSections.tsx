@@ -160,7 +160,10 @@ function CheckIns(props: {
   const { environmentId, orgId, page } = props;
   const navigation = useNavigation();
   return (
-    <ListSection title={AVALON_AGENT_PAGE.checkIns} footer={avalonAgentQuietLine(page.quietHours)}>
+    <ListSection
+      title={AVALON_AGENT_PAGE.checkIns}
+      footer={avalonAgentQuietLine(page.quietHours) ?? undefined}
+    >
       {props.checkIns.length === 0 ? (
         <Empty text={AVALON_AGENT_PAGE.checkInsNone} />
       ) : (

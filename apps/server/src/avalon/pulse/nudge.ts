@@ -124,7 +124,7 @@ export const nudge = Effect.fn("AvalonPulse.nudge")(function* (input: {
   const personId = AvalonPersonId.make(person.personId);
   const unavailable = () =>
     refuse(
-      `${person.name} can't see that fact, or it no longer needs attention. Nudge only about their own open Work; tell the owner about anything else.`,
+      `${person.name} can't see that fact, or it no longer needs attention. Nudge only about what waits on them; tell the owner about anything else.`,
     );
   // In a turn others read, their own view first, and one answer whichever of them can't see the
   // fact: a refusal never tells them a colleague has one they don't.

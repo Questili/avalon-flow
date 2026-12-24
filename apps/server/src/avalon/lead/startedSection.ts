@@ -6,7 +6,7 @@ import type { Fragment } from "effect/sql/Statement";
 import { typedBy } from "../chat/keySent.ts";
 import { ownerLevelSql } from "../people/AvalonAccess.ts";
 import { heldWork } from "./AvalonBudget.ts";
-import { markLabelledRecordsShown, standingTitle } from "./OutsideContent.ts";
+import { standingTitle } from "./OutsideContent.ts";
 import { DAY_MS } from "../durations.ts";
 import { iso } from "../dayText.ts";
 
@@ -20,7 +20,6 @@ export const STARTED_RULE =
 // Each list shows its newest few; a "more" line counts the rest and says where to read them.
 const TASKS_CAP = 8;
 const HANDOFFS_CAP = 5;
-const ASSIGNED_CAP = 8;
 const RELAYS_SHOWN = 20;
 const SUMMARY_CHARS = 240;
 
@@ -212,36 +211,11 @@ export const buildStartedSection = Effect.fn("AvalonLeadPrompt.started")(functio
             FROM ${handoffRows}
             ORDER BY h.created_at DESC, h.message_id LIMIT -1 OFFSET ${HANDOFFS_CAP})
           GROUP BY "to", state ORDER BY "to", state`;
-  // Entries this lead made for someone else to do; its own are in the Work section.
-  const assignedRows = sql`avalon_records r
-    LEFT JOIN avalon_people p ON r.owner_kind = 'person' AND p.person_id = r.owner_id
-    LEFT JOIN avalon_agents a ON r.owner_kind = 'agent' AND a.org_id = r.org_id
-      AND a.agent_id = r.owner_id
-    WHERE r.org_id = ${orgId} AND r.created_by_kind = 'agent' AND r.created_by_id = ${agentId}
-      AND NOT (r.owner_kind = 'agent' AND r.owner_id = ${agentId})
-      AND r.state NOT IN ('done', 'dropped') AND r.sensitive = 0`;
-  const assigned = yield* sql<{ key: string; title: string; state: string; to: string }>`
-    SELECT r.key, r.title, r.state, COALESCE(p.display_name, a.display_name, r.owner_id) AS "to"
-    FROM ${assignedRows}
-    ORDER BY r.rev DESC, r.record_id LIMIT ${ASSIGNED_CAP}`;
-  const afterOutside = yield* markLabelledRecordsShown(
-    { orgId, agentId },
-    { keys: assigned.map((entry) => entry.key) },
-  );
-  const moreAssigned =
-    assigned.length < ASSIGNED_CAP
-      ? []
-      : yield* sql<{ to: string; n: number }>`SELECT "to", COUNT(*) AS n FROM (
-            SELECT COALESCE(p.display_name, a.display_name, r.owner_id) AS "to"
-            FROM ${assignedRows}
-            ORDER BY r.rev DESC, r.record_id LIMIT -1 OFFSET ${ASSIGNED_CAP})
-          GROUP BY "to" ORDER BY n DESC, "to"`;
   const { relays, more: moreRelays } = yield* relaysFor(input);
   const held = yield* heldWork(orgId);
   if (
     tasks.length === 0 &&
     handoffs.length === 0 &&
-    assigned.length === 0 &&
     relays.length === 0 &&
     held.agents.length === 0
   )
@@ -256,10 +230,6 @@ export const buildStartedSection = Effect.fn("AvalonLeadPrompt.started")(functio
     ...[...handoffMore].map(
       ([to, rows]) =>
         `${rows.reduce((n, row) => n + row.n, 0)} more passed on to ${to} in the last day, not listed: ${rows.map((row) => `${row.n} ${HANDOFF_STATE[row.state ?? ""] ?? "unknown"}`).join(", ")}.`,
-    ),
-    ...moreAssigned.map(
-      (row) =>
-        `${row.n} more open entries you gave ${row.to}, not listed: records_query with owner "${row.to}" and open true lists them.`,
     ),
     ...moreRelays,
   ];
@@ -284,10 +254,6 @@ export const buildStartedSection = Effect.fn("AvalonLeadPrompt.started")(functio
       to: handoff.to,
       at: iso(handoff.at),
       state: HANDOFF_STATE[handoff.state ?? ""] ?? "unknown",
-    })),
-    assignedToOthers: assigned.map((entry) => ({
-      ...entry,
-      title: standingTitle(entry.title, afterOutside.has(entry.key)),
     })),
     ...(relays.length === 0 ? {} : { relays }),
     ...(more.length === 0 ? {} : { more }),

@@ -41,7 +41,7 @@ const noMailbox = new AvalonChatError({
 });
 const noLead = new AvalonChatError({
   reason: "invalid_state",
-  message: "Choose an active lead and your direct chat with that lead.",
+  message: "Choose an active agent and your direct chat with that agent.",
 });
 
 const matchProblem = {

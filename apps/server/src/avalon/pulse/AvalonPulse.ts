@@ -1,4 +1,3 @@
-import { agentWorkLimits } from "../agentWorkLimits.ts";
 import {
   AvalonAgentId,
   AvalonChatError,
@@ -10,7 +9,6 @@ import {
   type AvalonPulseHandleAction,
   AvalonPulseHandled,
   type AvalonPulseScope,
-  type AvalonShell as Shell,
   type AvalonWakeupId,
   type AvalonWorkPrincipal,
 } from "@t3tools/contracts";
@@ -25,7 +23,6 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Scheduler from "../../scheduling/Scheduler.ts";
-import { shortHash } from "../shortHash.ts";
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
@@ -33,52 +30,22 @@ import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { AvalonConnections } from "../connections/ConnectionsService.ts";
 import { MAIL_PRESETS } from "../connections/mailProviders.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
-import { agentQuietUntil } from "../triggers/quietHold.ts";
-import { CHIEF_OF_STAFF_DOMAIN, ENGINEERING_DOMAIN, liveLead } from "../lead/orgLeads.ts";
-import * as AvalonShell from "../shell/AvalonShell.ts";
-import { sectionOfKey, sectionOfSense, type SectionId } from "../shell/sections.ts";
+import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { ownerLevelPeople } from "../people/AvalonAccess.ts";
-import { postCountryAsk } from "../work/countryAsk.ts";
-import { dayIn } from "../work/money.ts";
-import { ownerZone, promiseOnDeal, startOfDay, storedPrincipal } from "../work/recordRows.ts";
-import { matchName } from "../work/nameMatch.ts";
-import { crmVisible, viewSees } from "../work/teamView.ts";
-import { clientSenses } from "./senses/clients.ts";
-import { dealSenses, LOOKED_AFTER_SENSES } from "./senses/deals.ts";
-import { goalSenses } from "./senses/goals.ts";
-import { moneySenses } from "./senses/money.ts";
-import { numberSenses } from "./senses/numbers.ts";
-import { projectSenses } from "./senses/projects.ts";
-import { iso, type SenseContext, type SensedFact } from "./senses/shared.ts";
-import { systemSenses } from "./senses/system.ts";
-import { keepTick, pulseEpoch, senseAfresh } from "./lastTick.ts";
-import { workSenses } from "./senses/work.ts";
-import { fromConnections, noOutside, poll } from "./outside.ts";
-import { alertsOnMail } from "../work/statements/alertMail.ts";
-import { DAY_MS } from "./thresholds.ts";
 import { AvalonPushSender } from "../push/AvalonPushSenderService.ts";
+import { shortHash } from "../shortHash.ts";
+import {
+  latestSpaceChangeSeq,
+  spaceWaitSenses,
+  visibleSpaceWaitFacts,
+  WAITS_OVERFLOW,
+} from "../spaceEngine/brief/index.ts";
+import { PRIVATE } from "../spaceEngine/service/shapes.ts";
+import { isWaitFact, waitOfFact } from "../spaceEngine/waits/facts.ts";
+import { agentQuietUntil } from "../triggers/quietHold.ts";
+import { postCountryAsk } from "../work/countryAsk.ts";
+import { ownerZone } from "../work/recordRows.ts";
 import { handledOf, storedRows, type StoredRow } from "./factState.ts";
-import { tellHolder, tellPromised } from "./holderNotice.ts";
-import { morningPages, pageMinuteSince } from "./personMorning.ts";
-import {
-  agentParty,
-  checkInHandling,
-  entryForHolder,
-  forHolder,
-  markCounted,
-  markTold,
-  SHELL_QUIET_EVENT_PREFIX,
-  untold,
-} from "./told.ts";
-import { visibleOverflow } from "./senses/capped.ts";
-import { draftWakes } from "./draftWake.ts";
-import { factCards } from "./factCards.ts";
-import {
-  HEAD_STARTS_PER_DAY,
-  PREPARE_EVENT_SQL,
-  PREPARE_SENSES,
-  URGENT_SENSES,
-} from "./prepareSenses.ts";
 import {
   asideOf,
   asideView,
@@ -91,9 +58,17 @@ import {
   liveHolds,
   setHold,
   snoozeFact,
+  titlesFor,
 } from "./holds.ts";
+import { keepTick, pulseEpoch, senseAfresh } from "./lastTick.ts";
+import { fromConnections, noOutside, poll } from "./outside.ts";
+import { morningPages, pageMinuteSince } from "./personMorning.ts";
+import { iso, type SenseContext, type SensedFact } from "./senses/shared.ts";
+import { skippedBillSenses } from "./senses/skippedBills.ts";
+import { systemSenses } from "./senses/system.ts";
+import { DAY_MS } from "../durations.ts";
+import { agentParty, checkInHandling, markTold, untold } from "./told.ts";
 
-const FINANCE_DOMAIN = "finance";
 /** How long "I've got it" with no date holds a fact. */
 export const GOT_IT_MS = 3 * DAY_MS;
 const TICK_EVERY_MS = 15 * 60_000;
@@ -124,8 +99,8 @@ const encodeSensed = Schema.encodeEffect(
 );
 
 /**
- * The owner level sees all facts. People see shared work they may read and, when reading alone,
- * the client and personal mailbox facts addressed to them.
+ * The owner level sees all facts. People see Space waits every one of them may open and, when
+ * reading alone, their own personal mailbox system facts.
  */
 export type Viewer =
   | { readonly _tag: "owner" }
@@ -138,20 +113,15 @@ export type Viewer =
 export const context = Effect.fn("AvalonPulse.context")(function* (orgId: AvalonOrgId, at: number) {
   const sql = yield* SqlClient.SqlClient;
   const chief = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
-  const leads = yield* sql<{ agentId: string; domain: string }>`SELECT l.agent_id AS "agentId",
-      l.domain FROM avalon_leads l
+  const leads = yield* sql<{ agentId: string }>`SELECT l.agent_id AS "agentId" FROM avalon_leads l
     JOIN avalon_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
       AND a.role = 'lead' AND a.retired_at IS NULL
     WHERE l.org_id = ${orgId} ORDER BY a.created_at, l.agent_id`;
-  const finance = leads.find((lead) => lead.domain === FINANCE_DOMAIN);
-  const tech = leads.find((lead) => lead.domain === ENGINEERING_DOMAIN);
   return {
     orgId,
     at,
     zone: yield* ownerZone(orgId),
     chief: chief?.agentId,
-    finance: finance === undefined ? chief?.agentId : AvalonAgentId.make(finance.agentId),
-    tech: tech === undefined ? chief?.agentId : AvalonAgentId.make(tech.agentId),
     liveAgents: new Set(leads.map((lead) => lead.agentId)),
   } satisfies SenseContext;
 });
@@ -161,31 +131,15 @@ export const yieldToLoop = Effect.callback<void>((resume) => {
   setImmediate(() => resume(Effect.void));
 });
 
-/** Every sense over the org's rows as of `ctx.at`, before handling and viewers. */
+/** System health plus active waits across all live, non-paused Spaces. */
 const senseIn = Effect.fn("AvalonPulse.sense")(function* (ctx: SenseContext, yieldBetween = false) {
   const pause = yieldBetween ? yieldToLoop : Effect.void;
-  const work = yield* workSenses(ctx);
-  yield* pause;
-  const money = yield* moneySenses(ctx);
-  yield* pause;
   const system = yield* systemSenses(ctx);
-  const clients = yield* clientSenses(ctx);
   yield* pause;
-  const goals = yield* goalSenses(ctx);
-  const numbers = yield* numberSenses(ctx);
-  const projects = yield* projectSenses(ctx);
+  const bills = yield* skippedBillSenses(ctx);
   yield* pause;
-  const deals = yield* dealSenses(ctx);
-  const facts = [
-    ...work,
-    ...money,
-    ...system,
-    ...clients,
-    ...goals,
-    ...numbers,
-    ...projects,
-    ...deals,
-  ];
+  const waits = yield* spaceWaitSenses(ctx);
+  const facts = [...system, ...bills, ...waits];
   return facts.toSorted(
     (a, b) =>
       Number(b.sense === "sense_overflow") - Number(a.sense === "sense_overflow") ||
@@ -193,10 +147,10 @@ const senseIn = Effect.fn("AvalonPulse.sense")(function* (ctx: SenseContext, yie
       (a.key < b.key ? -1 : 1),
   );
 });
+
 export const sense = (orgId: AvalonOrgId, at: number, yieldBetween = false) =>
   context(orgId, at).pipe(Effect.flatMap((ctx) => senseIn(ctx, yieldBetween)));
 
-/** A hold reads as handled for clients that know nothing of holds, with `aside` for those that do. */
 const heldAs = (hold: Hold): AvalonPulseHandled => ({
   by:
     hold.byKind === "agent"
@@ -219,147 +173,38 @@ const withStored = (
   hold?: Hold | undefined,
   snooze?: AvalonPulseHandled | undefined,
 ): AvalonPulseFact => {
-  const {
-    yours,
-    quietForMs: _quietForMs,
-    endsAt: _endsAt,
-    section: _section,
-    hideNumber: _hideNumber,
-    overflow: _overflow,
-    extraSection: _extraSection,
-    paymentChoice: _paymentChoice,
-    ...shared
-  } = fact;
-  // One person reading a fact that names them reads it as theirs; a shared view keeps names.
-  const own =
-    reader.viewer._tag === "people" && reader.viewer.people.length === 1
-      ? yours?.(reader.viewer.people[0]!)
-      : undefined;
+  const { endsAt: _endsAt, ...shared } = fact;
   return {
     ...shared,
-    ...(own === undefined ? {} : { consequence: own }),
     since:
       row !== undefined && row.firstSeenAt < DateTime.toEpochMillis(fact.since)
         ? iso(row.firstSeenAt)
         : fact.since,
-    handled: hold === undefined ? (snooze ?? handledOf(row, at, fact, reader)) : heldAs(hold),
-    ...(hold === undefined ? {} : { aside: asideView(hold, reader.viewer, reader.personId) }),
+    handled: hold === undefined ? (snooze ?? handledOf(row, at, reader)) : heldAs(hold),
+    ...(hold === undefined
+      ? {}
+      : {
+          aside: asideView(
+            // The fact's own title is the one this reader may know.
+            hold.recordId === fact.subject.recordId ? { ...hold, title: fact.subject.title } : hold,
+            reader.viewer,
+            reader.personId,
+          ),
+        }),
   };
 };
 
-/**
- * Of `keys`, the facts that would wake their agent now, sensed afresh rather than read from the
- * last tick: on, due to wake (a renewal at its draft stage), not handled and not set aside.
- */
-export const standingNow = Effect.fn("AvalonPulse.standingNow")(function* (
-  orgId: AvalonOrgId,
-  keys: ReadonlyArray<string>,
-  at: number,
-) {
-  const wanted = new Set(keys);
-  if (wanted.size === 0) return [];
-  const sensed = (yield* sense(orgId, at)).filter(
-    (fact) => wanted.has(fact.key) && fact.wake === "now",
-  );
-  if (sensed.length === 0) return [];
-  const shell = yield* AvalonShell.get(orgId);
-  const onDeals = yield* promisesOnDeals(orgId, shell);
-  const stored = yield* storedRows(
-    orgId,
-    sensed.map((fact) => fact.key),
-  );
-  const holds = yield* liveHolds(orgId, at);
-  return sensed.flatMap((one): Array<AvalonPulseFact> => {
-    if (
-      quiet(one, shell, onDeals) ||
-      handledOf(stored.get(one.key), at, one) !== null ||
-      asideOf(one, holds, { _tag: "owner" }) !== undefined
-    )
-      return [];
-    const {
-      yours: _yours,
-      quietForMs: _quietForMs,
-      section: _section,
-      hideNumber: _hideNumber,
-      overflow: _overflow,
-      extraSection: _extraSection,
-      paymentChoice: _paymentChoice,
-      ...fact
-    } = one;
-    return [{ ...fact, handled: null }];
-  });
-});
-
-const PREPARES: ReadonlySet<string> = new Set(PREPARE_SENSES);
-
-/** By key, or by name as typed: any case, a start of it, or a close spelling. */
-const matches = (text: string | undefined, key: string | undefined, wanted: string) =>
-  key?.toLowerCase() === wanted.toLowerCase() ||
-  (text !== undefined && matchName(wanted, [{ name: text }])._tag === "found");
-
-export const quiet = (
-  fact: {
-    readonly sense: string;
-    readonly subject?: {
-      readonly recordId?: string | undefined;
-      readonly key?: string | undefined;
-    };
-    readonly section?: SensedFact["section"] | undefined;
-    readonly extraSection?: SectionId | undefined;
-  },
-  shell: Shell,
-  onDeals: ReadonlySet<string> = new Set(),
-) => {
-  const list = fact.section === undefined ? undefined : AvalonShell.listOfSection(fact.section);
-  if (list !== undefined && !AvalonShell.listSectionOn(shell, list)) return true;
-  if (
-    fact.section !== undefined &&
-    list === undefined &&
-    !AvalonShell.sectionOn(shell, fact.section as SectionId)
-  )
-    return true;
-  if (fact.extraSection !== undefined && !AvalonShell.sectionOn(shell, fact.extraSection))
-    return true;
-  if (fact.subject?.recordId !== undefined && onDeals.has(fact.subject.recordId)) return true;
-  const section = sectionOfSense(fact.sense);
-  if (section === null) return false;
-  const subject = fact.subject?.key === undefined ? null : sectionOfKey(fact.subject.key);
-  return (
-    !AvalonShell.sectionOn(shell, section) ||
-    (subject !== null && !AvalonShell.sectionOn(shell, subject))
-  );
-};
-
-/** Promises on a deal (`promises.ts`), by record id: quiet with Deals, as the deal's own facts. */
-export const promisesOnDeals = Effect.fn("AvalonPulse.promisesOnDeals")(function* (
-  orgId: AvalonOrgId,
-  shell: Shell,
-) {
-  if (AvalonShell.sectionOn(shell, "deals")) return new Set<string>();
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{
-    recordId: string;
-  }>`SELECT r.record_id AS "recordId" FROM avalon_records r
-    WHERE r.org_id = ${orgId} AND ${promiseOnDeal(sql)} ORDER BY r.record_id`;
-  return new Set(rows.map((row) => row.recordId));
-});
-
-/** Only what this viewer may see; for people, Work facts on tasks every one of them sees. */
+/** Only what this viewer may see: for people, Space waits every one of them may open plus own mail. */
 const visibleTo = Effect.fn("AvalonPulse.visibleTo")(function* (
   orgId: AvalonOrgId,
   viewer: Viewer,
   sensed: ReadonlyArray<SensedFact>,
-  shell?: Shell,
-  includeOverflow = false,
-  preloadedOnDeals?: ReadonlySet<string>,
-  eligibleWorkIds?: ReadonlySet<string>,
+  at: number,
+  zone: string,
   readerPersonId?: string,
 ) {
-  const current = shell ?? (yield* AvalonShell.get(orgId));
-  const onDeals = preloadedOnDeals ?? (yield* promisesOnDeals(orgId, current));
-  const facts = sensed.filter((fact) => !quiet(fact, current, onDeals));
   if (viewer._tag === "owner") {
-    const owned = facts.filter(
+    return sensed.filter(
       (fact) =>
         !(
           fact.sense === "mail_sender_checks" &&
@@ -367,152 +212,32 @@ const visibleTo = Effect.fn("AvalonPulse.visibleTo")(function* (
           fact.actor.personId !== readerPersonId
         ),
     );
-    return AvalonShell.sectionOn(current, "clients")
-      ? owned
-      : owned.map((fact): SensedFact => {
-          if (sectionOfSense(fact.sense) !== "invoices" || fact.scope.clientKey === undefined)
-            return fact;
-          const { clientKey: _clientKey, ...scope } = fact.scope;
-          return { ...fact, scope };
-        });
   }
-  const deals = yield* dealsHeardBy(orgId, viewer, facts);
   const ownMail =
     viewer.excludeOwnMail || viewer.people.length !== 1
       ? []
-      : facts.filter(
+      : sensed.filter(
           (fact) =>
             (fact.sense === "mail_gap" || fact.sense === "mail_sender_checks") &&
             fact.actor._tag === "person" &&
             fact.actor.personId === viewer.people[0],
         );
-  // Who holds a task after their access went is the owner's to settle, not a teammate's.
-  const candidates = facts.filter(
-    (fact) =>
-      fact.family === "work" &&
-      fact.sense !== "holder_removed" &&
-      !LOOKED_AFTER_SENSES.has(fact.sense) &&
-      !fact.sensitive &&
-      fact.subject.recordId !== undefined,
+  if (viewer.people.length === 0) return ownMail;
+  const among = new Set(
+    sensed.filter((fact) => isWaitFact(fact.key)).map((fact) => waitOfFact(fact.key)),
   );
-  const counts = includeOverflow
-    ? (yield* Effect.forEach(
-        facts.filter((fact) => fact.overflow !== undefined),
-        (fact) => visibleOverflow(orgId, viewer.people, fact),
-      )).flat()
-    : [];
-  if (candidates.length === 0 || viewer.people.length === 0)
-    return [...counts, ...deals, ...ownMail];
-  const sql = yield* SqlClient.SqlClient;
-  // A list section's entry facts reach whoever sees the entry; others only on tasks and milestones.
-  const entries = new Set<string>(
-    candidates.filter((fact) => ENTRY_SENSES.has(fact.sense)).map((fact) => fact.subject.recordId!),
-  );
-  const ids = [
-    ...new Set(
-      candidates
-        .map((fact) => fact.subject.recordId!)
-        .filter(
-          (id) => eligibleWorkIds === undefined || eligibleWorkIds.has(id) || entries.has(id),
-        ),
-    ),
-  ];
-  const seen = new Set<string>();
-  const entryList = [...entries];
-  for (let start = 0; start < ids.length; start += 500)
-    for (const row of yield* sql<{ recordId: string; registerId: string }>`SELECT
-        r.record_id AS "recordId", r.register_id AS "registerId"
-      FROM avalon_records r WHERE r.org_id = ${orgId}
-        AND r.record_id IN ${sql.in(ids.slice(start, start + 500))}
-        AND (r.register_id IN ('work', 'milestones')${
-          entryList.length === 0 ? sql`` : sql` OR r.record_id IN ${sql.in(entryList)}`
-        })
-        AND ${viewSees(sql, viewer.people)}
-      ORDER BY r.record_id`)
-      if (entries.has(row.recordId) || row.registerId === "work" || row.registerId === "milestones")
-        seen.add(row.recordId);
-  // A meeting's alert asks how it went: only for the people who were in it.
-  const meetingIds = [
-    ...new Set(
-      candidates
-        .filter((fact) => fact.sense.startsWith("meeting_") && seen.has(fact.subject.recordId!))
-        .map((fact) => fact.subject.recordId!),
-    ),
-  ];
-  const attended = new Set<string>();
-  if (meetingIds.length > 0)
-    for (const row of yield* sql<{ recordId: string }>`SELECT r.record_id AS "recordId"
-      FROM avalon_records r WHERE r.org_id = ${orgId} AND r.record_id IN ${sql.in(meetingIds.slice(0, 500))}
-        AND ${sql.and(
-          viewer.people.map(
-            (person) => sql`EXISTS (SELECT 1 FROM json_each(r.fields_json, '$.attendees') a
-              WHERE a.value = 'person:' || ${person})`,
-          ),
-        )}
-      ORDER BY r.record_id`)
-      attended.add(row.recordId);
-  const shown = candidates.filter(
-    (fact) =>
-      seen.has(fact.subject.recordId!) &&
-      (!fact.sense.startsWith("meeting_") || attended.has(fact.subject.recordId!)),
-  );
-  // A task they see may sit under a project or client they don't: that one goes unnamed.
-  const scopeKeys = [
-    ...new Set(
-      shown.flatMap((fact) =>
-        [fact.scope.projectKey, fact.scope.clientKey].filter((key) => key !== undefined),
-      ),
-    ),
-  ];
-  const named = new Set<string>();
-  for (let start = 0; start < scopeKeys.length; start += 500)
-    for (const row of yield* sql<{ key: string }>`SELECT r.key FROM avalon_records r
-      WHERE r.org_id = ${orgId} AND r.key IN ${sql.in(scopeKeys.slice(start, start + 500))}
-        AND ${viewSees(sql, viewer.people)} ORDER BY r.key`)
-      named.add(row.key);
-  const work = shown.map((fact) => {
-    const { projectKey, projectTitle, clientKey, clientTitle, ...rest } = fact.scope;
-    const { number: _number, ...plainSubject } = fact.subject;
-    return {
-      ...fact,
-      ...(fact.hideNumber ? { subject: plainSubject } : {}),
-      scope: {
-        ...rest,
-        ...(projectKey !== undefined && named.has(projectKey) ? { projectKey, projectTitle } : {}),
-        ...(clientKey !== undefined && named.has(clientKey) ? { clientKey, clientTitle } : {}),
-      },
-    };
-  });
-  return [...counts, ...work, ...deals, ...ownMail];
-});
-
-/**
- * A deal's or prospect's fact reaches one person: the one it is for (`actor`), reading alone,
- * while their Clients switch still shows them the record. Nobody else on the team hears it.
- */
-const dealsHeardBy = Effect.fn("AvalonPulse.dealsHeardBy")(function* (
-  orgId: AvalonOrgId,
-  viewer: Extract<Viewer, { _tag: "people" }>,
-  facts: ReadonlyArray<SensedFact>,
-) {
-  const [person] = viewer.people;
-  if (viewer.people.length !== 1 || person === undefined) return [];
-  const theirs = facts.filter(
-    (fact) =>
-      LOOKED_AFTER_SENSES.has(fact.sense) &&
-      // A private project's notice day stays the owner level's, whoever looks after the client.
-      !(fact.sense === "notice_due" && fact.sensitive) &&
-      fact.actor._tag === "person" &&
-      fact.actor.personId === person &&
-      fact.subject.recordId !== undefined,
-  );
-  if (theirs.length === 0) return [];
-  const seen = yield* crmVisible(
+  const countRest = sensed.some((fact) => fact.key === WAITS_OVERFLOW);
+  if (among.size === 0 && !countRest) return ownMail;
+  // Re-evaluated strictly through every reader's own Space sight so no hidden title or record leaks.
+  const spaceWaits = yield* visibleSpaceWaitFacts({
     orgId,
-    person,
-    theirs.map((fact) => fact.subject.recordId!),
-  );
-  return theirs.filter((fact) => seen.has(fact.subject.recordId!));
+    people: viewer.people,
+    at,
+    zone,
+    among,
+    countRest,
+  });
+  return [...spaceWaits, ...ownMail];
 });
 
 /** The facts that need attention as of `at`, for one viewer, filtered by scope. */
@@ -524,22 +249,16 @@ export const read = Effect.fn("AvalonPulse.read")(function* (input: {
   readonly includeHandled?: boolean | undefined;
   readonly holds?: ReadonlyArray<Hold> | undefined;
   readonly excludeOverflow?: boolean | undefined;
-  /** What is set aside, without the facts it covers: for an agent asked about one. */
   readonly withAside?: boolean | undefined;
-  /** Null for a shared turn: the one non-owner reader need not be its only audience. */
   readonly personId?: string | null | undefined;
-  readonly limit?: number | undefined;
+  readonly limit?: number | "all" | undefined;
   readonly factKeys?: ReadonlySet<string> | undefined;
-  /** What a tick already sensed (`lastTick`), instead of sensing again. */
   readonly sensed?: ReadonlyArray<SensedFact> | undefined;
-  readonly shell?: Shell | undefined;
-  readonly onDeals?: ReadonlySet<string> | undefined;
   readonly ownerLevel?: ReadonlySet<string> | undefined;
   readonly stored?: ReadonlyMap<string, StoredRow> | undefined;
-  readonly eligibleWorkIds?: ReadonlySet<string> | undefined;
 }) {
   const { orgId, at, scope } = input;
-  const shell = input.shell ?? (yield* AvalonShell.getForDisplay(orgId));
+  const zone = yield* ownerZone(orgId);
   const current = input.sensed ?? (yield* sense(orgId, at));
   const sensed = input.excludeOverflow
     ? current.filter((fact) => fact.sense !== "sense_overflow")
@@ -555,42 +274,29 @@ export const read = Effect.fn("AvalonPulse.read")(function* (input: {
   const snoozes = personId === undefined ? undefined : yield* factSnoozes(orgId, personId, at);
   const holdReader = { _tag: "people" as const, people: personId === undefined ? [] : [personId] };
   let holds = holdsFor(input.holds ?? (yield* liveHolds(orgId, at)), holdReader);
-  // A demoted owner must not keep reading a now-private record's title via their old snooze.
-  if (input.viewer._tag === "people" && holds.some((hold) => hold.forPersonId !== null)) {
-    const sql = yield* SqlClient.SqlClient;
-    const ids = holds.map((hold) => hold.recordId);
-    const seen = new Set(
-      (yield* sql<{ id: string }>`SELECT r.record_id AS id FROM avalon_records r
-      WHERE r.org_id = ${orgId} AND r.record_id IN (SELECT value FROM json_each(${encodeKeys(ids)}))
-        AND ${viewSees(sql, input.viewer.people)} ORDER BY r.record_id`).map(({ id }) => id),
+  if (input.viewer._tag === "people" && holds.length > 0) {
+    const seen = yield* titlesFor(
+      orgId,
+      input.viewer.people,
+      holds.map((hold) => hold.recordId),
     );
-    holds = holds.filter((hold) => hold.forPersonId === null || seen.has(hold.recordId));
+    holds = holds.flatMap((hold) => {
+      const title = seen.get(hold.recordId);
+      if (title !== undefined) return [{ ...hold, title }];
+      return hold.forPersonId === null ? [{ ...hold, title: PRIVATE }] : [];
+    });
   }
-  // Before a teammate's view drops the scope it can't name: a hold on that client still counts.
+  const visible = yield* visibleTo(orgId, input.viewer, sensed, at, zone, personId);
   const asides = new Map(
-    sensed.flatMap((fact) => {
+    visible.flatMap((fact) => {
       const hold = asideOf(fact, holds, holdReader);
       return hold === undefined ? [] : [[fact.key, hold] as const];
     }),
   );
-  const visible = yield* visibleTo(
-    orgId,
-    input.viewer,
-    sensed,
-    shell,
-    !input.excludeOverflow,
-    input.onDeals,
-    input.eligibleWorkIds,
-    personId,
-  );
   const scoped = visible.filter(
     (fact) =>
       (input.factKeys === undefined || input.factKeys.has(fact.key)) &&
-      (scope?.family === undefined || fact.family === scope.family) &&
-      (scope?.project === undefined ||
-        matches(fact.scope.projectTitle, fact.scope.projectKey, scope.project)) &&
-      (scope?.client === undefined ||
-        matches(fact.scope.clientTitle, fact.scope.clientKey, scope.client)),
+      (scope?.family === undefined || fact.family === scope.family),
   );
   const stored =
     input.stored ??
@@ -615,28 +321,19 @@ export const read = Effect.fn("AvalonPulse.read")(function* (input: {
       ),
     )
     .filter((fact) => input.includeHandled === true || fact.handled === null);
-  // A teammate sees their own holds, and the company's only where it covers what they see; a
-  // scoped read, those on what it is about or covering a fact in it.
-  const narrowed = scope?.client !== undefined || scope?.project !== undefined;
   const shownHolds = holds.filter(
     (hold) =>
-      (input.withAside !== true ||
-        ((section) => section === null || AvalonShell.sectionOn(shell, section))(
-          sectionOfKey(hold.recordKey),
-        )) &&
-      (input.viewer._tag === "owner" ||
-        hold.forPersonId !== null ||
-        visible.some((fact) => asides.get(fact.key)?.holdId === hold.holdId)) &&
-      (!narrowed ||
-        [scope?.client, scope?.project].some(
-          (name) => name !== undefined && matches(hold.title, hold.recordKey, name),
-        ) ||
-        scoped.some((fact) => asides.get(fact.key)?.holdId === hold.holdId)),
+      input.viewer._tag === "owner" ||
+      hold.forPersonId !== null ||
+      visible.some((fact) => asides.get(fact.key)?.holdId === hold.holdId),
   );
   return {
     asOf: iso(at),
     total: facts.length,
-    facts: facts.slice(0, Math.max(1, Math.min(input.limit ?? READ_CAP, 200))),
+    facts:
+      input.limit === "all"
+        ? facts
+        : facts.slice(0, Math.max(1, Math.min(input.limit ?? READ_CAP, 200))),
     ...((input.includeHandled === true || input.withAside === true) && shownHolds.length > 0
       ? { setAside: shownHolds.map((hold) => asideView(hold, input.viewer, personId)) }
       : {}),
@@ -645,365 +342,7 @@ export const read = Effect.fn("AvalonPulse.read")(function* (input: {
 
 /** What each org's last tick sensed, hashed: the server's own memory, gone on restart. */
 const lastSensed = new Map<AvalonOrgId, string>();
-const ENTRY_SENSES = new Set<string>(["entry_late", "entry_check"]);
 
-/**
- * Late and due-today work reaches whoever holds it, once (`avalon_pulse_told`): an agent holder is
- * woken with it; the Chief of staff's owner hears it through the Chief of staff; anyone else,
- * a co-owner too, reads Avalon's own notice in their chat, held by their own clock. One wake per
- * agent per pass carries all of that agent's untold facts. Returns who was told what.
- */
-const tellHolders = Effect.fn("AvalonPulse.tellHolders")(function* (
-  ctx: SenseContext,
-  facts: ReadonlyArray<SensedFact>,
-  stored: ReadonlyMap<string, StoredRow>,
-  holds: ReadonlyArray<Hold>,
-  shell: Shell,
-  preloadedOnDeals?: ReadonlySet<string>,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const queue = yield* AvalonEventQueue.AvalonEventQueue;
-  const { orgId, at, zone } = ctx;
-  const onDeals = preloadedOnDeals ?? (yield* promisesOnDeals(orgId, shell));
-  const due = facts.flatMap((sensed): Array<AvalonPulseFact> => {
-    if (quiet(sensed, shell, onDeals)) return [];
-    const {
-      yours: _yours,
-      quietForMs: _quietForMs,
-      section: _section,
-      hideNumber: _hideNumber,
-      overflow: _overflow,
-      extraSection: _extraSection,
-      paymentChoice: _paymentChoice,
-      ...fact
-    } = sensed;
-    const open = { ...fact, handled: handledOf(stored.get(fact.key), at, sensed) };
-    return open.handled === null &&
-      (forHolder(open, at, zone) || entryForHolder(open, at, zone)) &&
-      asideOf(fact, holds, { _tag: "owner" }) === undefined
-      ? [open]
-      : [];
-  });
-  const personIds = [
-    ...new Set(due.flatMap((fact) => (fact.actor._tag === "person" ? [fact.actor.personId] : []))),
-  ];
-  const present = new Set<string>();
-  for (let start = 0; start < personIds.length; start += 500)
-    for (const row of yield* sql<{ personId: string }>`SELECT person_id AS "personId"
-      FROM avalon_people WHERE org_id = ${orgId} AND removed_at IS NULL
-        AND person_id IN ${sql.in(personIds.slice(start, start + 500))} ORDER BY person_id`)
-      present.add(row.personId);
-  // Who hears it, and the agent woken to act on it or to tell them.
-  const parties = new Map<string, { agentId: AvalonAgentId; facts: Array<AvalonPulseFact> }>();
-  for (const fact of due) {
-    const party =
-      fact.actor._tag === "agent"
-        ? { to: agentParty(fact.actor.agentId), agentId: fact.actor.agentId }
-        : fact.actor._tag === "person" && present.has(fact.actor.personId) && ctx.chief
-          ? { to: fact.actor.personId, agentId: ctx.chief }
-          : undefined;
-    if (party === undefined) continue;
-    // A teammate's own hold on it, or one on its project or client, keeps it from them.
-    if (
-      fact.actor._tag === "person" &&
-      asideOf(fact, holds, { _tag: "people", people: [fact.actor.personId] }) !== undefined
-    )
-      continue;
-    const entry = parties.get(party.to) ?? { agentId: party.agentId, facts: [] };
-    entry.facts.push(fact);
-    parties.set(party.to, entry);
-  }
-  // A wake waits out its agent owner's clock, so only the owner's own work wakes the agent.
-  const [chiefOwner] =
-    ctx.chief === undefined || personIds.length === 0
-      ? []
-      : yield* sql<{ personId: string }>`SELECT owner_person_id AS "personId" FROM avalon_agents
-          WHERE org_id = ${orgId} AND agent_id = ${ctx.chief} ORDER BY agent_id`;
-  const told: Array<{
-    readonly agentId: AvalonAgentId;
-    readonly to: string;
-    readonly key: string;
-  }> = [];
-  const wakes = new Map<
-    AvalonAgentId,
-    Array<{ to: string; facts: ReadonlyArray<AvalonPulseFact> }>
-  >();
-  for (const [to, entry] of parties) {
-    const tell = yield* untold({
-      orgId,
-      personId: to,
-      facts: entry.facts,
-      at,
-      zone,
-      anyState: true,
-    });
-    if (tell.length === 0) continue;
-    if (to.startsWith("agent:") || to === chiefOwner?.personId) {
-      wakes.set(entry.agentId, [...(wakes.get(entry.agentId) ?? []), { to, facts: tell }]);
-      continue;
-    }
-    // Anyone else's own late work has one right message: Avalon writes it, no agent turn. One going
-    // out carries what an earlier one today only counted, oldest first as facts come.
-    const personId = AvalonPersonId.make(to);
-    // With nothing told or counted before, what it carries is what is new.
-    const carried =
-      tell.length === entry.facts.length
-        ? tell
-        : yield* untold({
-            orgId,
-            personId: to,
-            facts: entry.facts,
-            at,
-            zone,
-            anyState: true,
-            carried: true,
-          });
-    const sees = new Set(
-      (yield* visibleTo(
-        orgId,
-        { _tag: "people", people: [personId] },
-        carried,
-        shell,
-        false,
-        onDeals,
-      )).map((fact) => fact.key),
-    );
-    // Counted unnamed only where their Tasks opens it; one kept from them (a promise on a deal
-    // kept private, or a custom-list fact carrying a hidden field) isn't theirs to hear of at all.
-    const hidden = carried.filter((fact) => !sees.has(fact.key) && !ENTRY_SENSES.has(fact.sense));
-    const opens = new Set(
-      hidden.length === 0
-        ? []
-        : (yield* sql<{ recordId: string }>`SELECT r.record_id AS "recordId" FROM avalon_records r
-            WHERE r.org_id = ${orgId}
-              AND r.record_id IN ${sql.in(hidden.flatMap((fact) => fact.subject.recordId ?? []))}
-              AND ${viewSees(sql, [personId])} ORDER BY r.record_id`).map((row) => row.recordId),
-    );
-    const heard = carried.filter(
-      (fact) =>
-        sees.has(fact.key) ||
-        (!ENTRY_SENSES.has(fact.sense) && opens.has(fact.subject.recordId ?? "")),
-    );
-    // Only something new they can hear sends one; a fact kept from them stays new forever.
-    const fresh = new Set(tell.map((fact) => fact.key));
-    if (!heard.some((fact) => fresh.has(fact.key))) continue;
-    const notice = yield* tellHolder({
-      ctx,
-      personId,
-      agentId: entry.agentId,
-      facts: heard.filter((fact) => sees.has(fact.key)),
-      unnamed: heard.filter((fact) => !sees.has(fact.key)),
-    });
-    if (notice === undefined) continue;
-    const { noticeId, counted } = notice;
-    const only = new Set(counted.map((fact) => fact.key));
-    yield* markTold({
-      orgId,
-      personId: to,
-      eventId: noticeId,
-      facts: heard.filter((fact) => !only.has(fact.key)),
-      at,
-      zone,
-    });
-    yield* markCounted({ orgId, personId: to, eventId: noticeId, facts: counted, at, zone });
-    for (const fact of heard)
-      if (!only.has(fact.key)) told.push({ agentId: entry.agentId, to, key: fact.key });
-  }
-  const { chief } = ctx;
-  if (chief !== undefined)
-    for (const owed of yield* promisedTold(ctx, chief, due, present, holds, shell))
-      told.push({ agentId: chief, to: owed.to, key: owed.key });
-  for (const [agentId, groups] of wakes) {
-    // One event carries at most 50 facts: the rest stay untold for the next pass.
-    let room = 50;
-    const batch = groups.flatMap(({ to, facts: some }) => {
-      const taken = some.slice(0, room);
-      room -= taken.length;
-      return taken.length === 0 ? [] : [{ to, facts: taken }];
-    });
-    const dedupeKey = `holders:${agentId}:${at}`;
-    const eventId = AvalonEventId.make(`pulse-${shortHash(`${orgId}\0${dedupeKey}`, 32)}`);
-    const queued = yield* queue
-      .enqueue(
-        yield* decodeEvent({
-          _tag: "pulse",
-          orgId,
-          eventId,
-          agentId,
-          receivedAt: DateTime.formatIso(iso(at)),
-          dedupeKey,
-          provenance: { _tag: "system" },
-          factKeys: batch.flatMap((group) => group.facts.map((fact) => fact.key)),
-        }),
-        // Nobody asked: it waits out the owner's quiet hours.
-        yield* agentQuietUntil(orgId, agentId, at).pipe(
-          Effect.map((notBefore) => (notBefore === undefined ? undefined : { notBefore })),
-        ),
-      )
-      .pipe(
-        Effect.map((result) => !result.duplicate),
-        Effect.catchTags({
-          AvalonEventQueueUnknownAgent: () => Effect.succeed(false),
-          AvalonEventQueueRetiredAgent: () => Effect.succeed(false),
-        }),
-      );
-    if (!queued) continue;
-    for (const group of batch) {
-      yield* markTold({ orgId, personId: group.to, eventId, facts: group.facts, at, zone });
-      for (const fact of group.facts) told.push({ agentId, to: group.to, key: fact.key });
-      if (!group.to.startsWith("agent:")) continue;
-      // Its owner hears it from this agent, so another agent's check-in doesn't tell it again;
-      // what its turn never names is handed back (`settleCheckInTold`).
-      const [owner] = yield* sql<{ personId: string }>`SELECT owner_person_id AS "personId"
-        FROM avalon_agents WHERE org_id = ${orgId} AND agent_id = ${agentId} ORDER BY agent_id`;
-      if (owner !== undefined)
-        yield* markTold({ orgId, personId: owner.personId, eventId, facts: group.facts, at, zone });
-    }
-  }
-  return told;
-});
-
-/**
- * A late task one teammate promised another (`fields.promisedTo`) reaches that person too, at the
- * holder's bands under their own told rows: never the holder, someone gone, the owner level (their
- * check-in tells it), or anyone who may not see it.
- */
-const promisedTold = Effect.fn("AvalonPulse.promisedTold")(function* (
-  ctx: SenseContext,
-  chief: AvalonAgentId,
-  due: ReadonlyArray<AvalonPulseFact>,
-  present: ReadonlySet<string>,
-  holds: ReadonlyArray<Hold>,
-  shell: Shell,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const { orgId, at, zone } = ctx;
-  const late = due.filter(
-    (fact) =>
-      fact.sense === "task_late" &&
-      fact.actor._tag === "person" &&
-      present.has(fact.actor.personId) &&
-      fact.subject.recordId !== undefined,
-  );
-  if (late.length === 0) return [];
-  const rows = yield* sql<{ recordId: string; promisedTo: string; dueAt: number }>`SELECT
-      r.record_id AS "recordId", json_extract(r.fields_json, '$.promisedTo') AS "promisedTo",
-      r.due_at AS "dueAt"
-    FROM avalon_records r
-    WHERE r.org_id = ${orgId} AND r.register_id = 'work' AND r.due_at IS NOT NULL
-      AND r.record_id IN ${sql.in(late.map((fact) => fact.subject.recordId!))}
-      AND json_type(r.fields_json, '$.promisedTo') = 'text'
-    ORDER BY r.record_id`;
-  if (rows.length === 0) return [];
-  const owedTo = new Map(
-    rows.flatMap((row) => {
-      const who = storedPrincipal(row.promisedTo);
-      return who?._tag === "person" ? [[row.recordId, { personId: who.personId, ...row }]] : [];
-    }),
-  );
-  const people = [...new Set([...owedTo.values()].map((one) => one.personId))];
-  const here = new Set(
-    people.length === 0
-      ? []
-      : (yield* sql<{ personId: string }>`SELECT person_id AS "personId" FROM avalon_people
-          WHERE org_id = ${orgId} AND removed_at IS NULL AND person_id IN ${sql.in(people)}
-          ORDER BY person_id`).map((row) => row.personId),
-  );
-  const level = yield* ownerLevelPeople(orgId);
-  const holders = [
-    ...new Set(late.flatMap((fact) => (fact.actor._tag === "person" ? [fact.actor.personId] : []))),
-  ];
-  const name = new Map(
-    (yield* sql<{ personId: string; name: string }>`SELECT person_id AS "personId",
-        display_name AS name FROM avalon_people
-      WHERE org_id = ${orgId} AND person_id IN ${sql.in(holders)} ORDER BY person_id`).map(
-      (row) => [row.personId, row.name],
-    ),
-  );
-  const told: Array<{ readonly to: string; readonly key: string }> = [];
-  for (const fact of late) {
-    const owed = owedTo.get(fact.subject.recordId!);
-    if (owed === undefined || fact.actor._tag !== "person") continue;
-    const personId = AvalonPersonId.make(owed.personId);
-    const holder = name.get(fact.actor.personId);
-    if (
-      holder === undefined ||
-      personId === fact.actor.personId ||
-      !here.has(personId) ||
-      level.has(personId) ||
-      asideOf(fact, holds, { _tag: "people", people: [personId] }) !== undefined
-    )
-      continue;
-    const [tell] = yield* untold({ orgId, personId, facts: [fact], at, zone, anyState: true });
-    if (tell === undefined) continue;
-    const seen = yield* visibleTo(orgId, { _tag: "people", people: [personId] }, [tell], shell);
-    if (seen.length === 0) continue;
-    const noticeId = yield* tellPromised({
-      ctx,
-      personId,
-      agentId: chief,
-      fact: tell,
-      holder,
-      dueAt: owed.dueAt,
-    });
-    if (noticeId === undefined) continue;
-    yield* markTold({ orgId, personId, eventId: noticeId, facts: [tell], at, zone });
-    told.push({ to: personId, key: fact.key });
-  }
-  return told;
-});
-
-const markQuiet = Effect.fn("AvalonPulse.markQuiet")(function* (
-  ctx: SenseContext,
-  muted: readonly SensedFact[],
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const { orgId, at, zone } = ctx;
-  yield* sql`UPDATE avalon_pulse_facts SET woke_at = ${at} WHERE org_id = ${orgId}
-    AND woke_at IS NULL AND fact_key IN
-      (SELECT value FROM json_each(${encodeKeys(muted.map((fact) => fact.key))}))`;
-  const parties = new Map<string, Array<AvalonPulseFact>>();
-  const owners = yield* ownerLevelPeople(orgId);
-  for (const {
-    yours: _yours,
-    quietForMs: _quietForMs,
-    section: _section,
-    overflow: _overflow,
-    extraSection: _extraSection,
-    paymentChoice: _paymentChoice,
-    ...fact
-  } of muted) {
-    const destinations = new Set(owners);
-    if (fact.actor._tag === "person") destinations.add(fact.actor.personId);
-    if (fact.actor._tag === "agent") destinations.add(agentParty(fact.actor.agentId));
-    for (const to of destinations) {
-      const group = parties.get(to) ?? [];
-      group.push({ ...fact, handled: null });
-      parties.set(to, group);
-    }
-  }
-  for (const [personId, facts] of parties) {
-    const stamp = { orgId, personId, at, zone };
-    const silent = yield* untold({ ...stamp, facts, deliveredOnly: true });
-    yield* markTold({ ...stamp, eventId: `${SHELL_QUIET_EVENT_PREFIX}${at}`, facts: silent });
-  }
-});
-
-/**
- * Stores what is true now, clears what stopped being true, and wakes each fact's agent once for
- * the facts that matter now, and each holder once for its late and due work. No model runs here.
- */
-/** After a commit: Avalon's notices about these facts are withdrawn where nothing of them stands. */
-const settleNotices = Effect.fn("AvalonPulse.settleNotices")(function* (
-  orgId: AvalonOrgId,
-  keys: ReadonlyArray<string>,
-) {
-  const push = yield* Effect.serviceOption(AvalonPushSender);
-  if (keys.length === 0 || Option.isNone(push)) return;
-  yield* push.value.settle(orgId, { keys: keys.map((key) => `fact:${key}`) });
-});
-
-/** Compact snapshot stamp to detect any concurrent pulse/hold/shell write between pre-read and tx. */
 const readTickStamp = Effect.fnUntraced(function* (orgId: AvalonOrgId) {
   const sql = yield* SqlClient.SqlClient;
   const [f] = yield* sql<{ s: string }>`SELECT
@@ -1014,9 +353,7 @@ const readTickStamp = Effect.fnUntraced(function* (orgId: AvalonOrgId) {
   const [h] = yield* sql<{ s: string }>`SELECT
       COUNT(*) || ':' || COALESCE(SUM(set_at), 0) AS s
     FROM avalon_holds WHERE org_id = ${orgId} AND lifted_at IS NULL`;
-  const [sh] = yield* sql<{ rev: number }>`SELECT rev FROM avalon_company_shell
-    WHERE org_id = ${orgId}`;
-  return `${f?.s ?? ""}|${h?.s ?? ""}|${sh?.rev ?? -1}`;
+  return `${f?.s ?? ""}|${h?.s ?? ""}`;
 });
 
 const diffTickFacts = (
@@ -1056,7 +393,6 @@ export const tick = Effect.fn("AvalonPulse.tick")(function* (
   const sql = yield* SqlClient.SqlClient;
   const queue = yield* AvalonEventQueue.AvalonEventQueue;
   const refreshes = yield* AvalonRefreshObserver;
-  // Sensed and pre-read from committed rows on a reader before taking the writer lock.
   const ctx = yield* context(orgId, at).pipe(NodeSqliteClient.readOnly);
   const facts = yield* senseIn(ctx, true).pipe(NodeSqliteClient.readOnly);
   const sensedText = yield* encodeSensed(
@@ -1067,26 +403,21 @@ export const tick = Effect.fn("AvalonPulse.tick")(function* (
   const pre = yield* sql
     .withTransaction(
       Effect.gen(function* () {
-        const shell = yield* AvalonShell.get(orgId);
-        const onDeals = yield* promisesOnDeals(orgId, shell);
         const holds = yield* liveHolds(orgId, at);
         const stored = yield* storedRows(orgId, factKeys);
         const openKeys = (yield* sql<{ key: string }>`SELECT fact_key AS key FROM avalon_pulse_facts
           WHERE org_id = ${orgId} AND cleared_at IS NULL`).map((row) => row.key);
         const stamp = yield* readTickStamp(orgId);
-        return { shell, onDeals, holds, stored, openKeys, stamp };
+        return { holds, stored, openKeys, stamp };
       }),
     )
     .pipe(NodeSqliteClient.readOnly);
   const preDiff = diffTickFacts(facts, pre.stored, pre.openKeys);
   const preInsertRows = yield* encodeInserts(preDiff.toInsert);
   if (beforeWrite !== undefined) yield* beforeWrite;
-  let gone: ReadonlyArray<string> = [];
   const result = yield* sql.withTransaction(
     Effect.gen(function* () {
       const raced = pulseEpoch(orgId) !== preEpoch || (yield* readTickStamp(orgId)) !== pre.stamp;
-      const shell = raced ? yield* AvalonShell.get(orgId) : pre.shell;
-      const onDeals = raced ? yield* promisesOnDeals(orgId, shell) : pre.onDeals;
       const holds = raced ? yield* liveHolds(orgId, at) : pre.holds;
       const stored = new Map<string, StoredRow>(
         raced ? yield* storedRows(orgId, factKeys) : pre.stored,
@@ -1099,7 +430,6 @@ export const tick = Effect.fn("AvalonPulse.tick")(function* (
         ? diffTickFacts(facts, stored, openKeys)
         : preDiff;
       const insertRows = raced ? yield* encodeInserts(toInsert) : preInsertRows;
-      // Set-wise over only changed keys: unchanged open facts are not rewritten.
       const inserted =
         toInsert.length === 0
           ? []
@@ -1119,7 +449,6 @@ export const tick = Effect.fn("AvalonPulse.tick")(function* (
               WHERE org_id = ${orgId} AND cleared_at IS NOT NULL
                 AND fact_key IN (SELECT value FROM json_each(${encodeKeys(toReopen)}))
               RETURNING fact_key AS key`;
-      // Back after it stopped being true: its holder and the check-ins hear of it again.
       if (reopened.length > 0)
         yield* sql`DELETE FROM avalon_pulse_told WHERE org_id = ${orgId}
           AND fact_key IN (SELECT value FROM json_each(${encodeKeys(reopened.map((row) => row.key))}))`;
@@ -1138,11 +467,9 @@ export const tick = Effect.fn("AvalonPulse.tick")(function* (
         ]);
         for (const [key, row] of refreshed) stored.set(key, row);
       }
-      // Owner-level screens read Needs attention again only on this topic, so any change to what
-      // was sensed or is set aside moves it: a fact's words, progress, or a handling running out.
       const handled = facts.filter(
         (fact) =>
-          handledOf(stored.get(fact.key), at, fact) !== null ||
+          handledOf(stored.get(fact.key), at) !== null ||
           asideOf(fact, holds, { _tag: "owner" }) !== undefined,
       );
       const expired = yield* sql`DELETE FROM avalon_pulse_snoozes
@@ -1151,26 +478,10 @@ export const tick = Effect.fn("AvalonPulse.tick")(function* (
         `${sensedText}\0${handled.map((fact) => fact.key).join("\n")}\0${holds.map((hold) => hold.holdId).join("\n")}`,
         32,
       );
-      const muted = facts.filter((fact) => quiet(fact, shell, onDeals));
-      if (muted.length > 0) yield* markQuiet(ctx, muted);
       const woken: Array<string> = [];
       const latestWakeKeys = facts.flatMap((fact) => {
         const wokeAt = stored.get(fact.key)?.wokeAt;
-        return fact.wake === "now" && wokeAt != null && !quiet(fact, shell, onDeals)
-          ? [`${fact.key}:${wokeAt}`]
-          : [];
-      });
-      // Head starts are paced per agent and local day, in the pulse's order (longest standing first).
-      const dayBegan = startOfDay(dayIn(at, ctx.zone), ctx.zone);
-      const startedToday = new Map<string, number>();
-      const headStartsToday = Effect.fnUntraced(function* (agentId: AvalonAgentId) {
-        const known = startedToday.get(agentId);
-        if (known !== undefined) return known;
-        const [row] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM avalon_events e
-          WHERE e.org_id = ${orgId} AND e.agent_id = ${agentId} AND e.tag = 'pulse'
-            AND e.received_at >= ${dayBegan} AND ${sql.unsafe(PREPARE_EVENT_SQL)}`;
-        startedToday.set(agentId, row?.n ?? 0);
-        return row?.n ?? 0;
+        return fact.wake === "now" && wokeAt != null ? [`${fact.key}:${wokeAt}`] : [];
       });
       const failedWakes = new Set<string>();
       for (let start = 0; start < latestWakeKeys.length; start += 500)
@@ -1180,10 +491,9 @@ export const tick = Effect.fn("AvalonPulse.tick")(function* (
           ORDER BY dedupe_key`)
           failedWakes.add(row.key);
       for (const fact of facts) {
-        if (quiet(fact, shell, onDeals)) continue;
         const row = stored.get(fact.key);
         if (fact.wake !== "now" || fact.actor._tag !== "agent") continue;
-        if (row === undefined || handledOf(row, at, fact) !== null) continue;
+        if (row === undefined || handledOf(row, at) !== null) continue;
         const personId = agentParty(fact.actor.agentId);
         const delivery = {
           orgId,
@@ -1198,9 +508,7 @@ export const tick = Effect.fn("AvalonPulse.tick")(function* (
             (yield* untold({ ...delivery, anyState: true })).length === 0)
         )
           continue;
-        // Set aside: it wakes no one; when the hold ends, the check-in tells it once.
         if (asideOf(fact, holds, { _tag: "owner" }) !== undefined) continue;
-        // A wake for it still queued (held for the morning, say) carries it: one turn per fact.
         const [waiting] = yield* sql<{ one: number }>`SELECT 1 AS one FROM avalon_events
           WHERE org_id = ${orgId} AND tag = 'pulse' AND state = 'queued'
             AND dedupe_key >= ${`${fact.key}:`} AND dedupe_key < ${`${fact.key};`} LIMIT 1`;
@@ -1209,13 +517,6 @@ export const tick = Effect.fn("AvalonPulse.tick")(function* (
             WHERE org_id = ${orgId} AND fact_key = ${fact.key}`;
           continue;
         }
-        const headStart = PREPARES.has(fact.sense);
-        if (
-          headStart &&
-          (yield* agentWorkLimits) &&
-          (yield* headStartsToday(fact.actor.agentId)) >= HEAD_STARTS_PER_DAY
-        )
-          continue;
         const eventId = AvalonEventId.make(
           `pulse-${shortHash(`${orgId}\0${fact.key}\0${at}`, 32)}`,
         );
@@ -1224,7 +525,6 @@ export const tick = Effect.fn("AvalonPulse.tick")(function* (
             yield* decodeEvent({
               _tag: "pulse",
               orgId,
-              // A fact that comes back wakes anew: `woke_at` keeps a fact from waking twice.
               eventId,
               agentId: fact.actor.agentId,
               receivedAt: DateTime.formatIso(iso(at)),
@@ -1232,12 +532,9 @@ export const tick = Effect.fn("AvalonPulse.tick")(function* (
               provenance: { _tag: "system" },
               factKeys: [fact.key],
             }),
-            // Nobody asked: it waits out the owner's quiet hours, unless a client is waiting on us.
-            URGENT_SENSES.has(fact.sense)
-              ? undefined
-              : yield* agentQuietUntil(orgId, fact.actor.agentId, at).pipe(
-                  Effect.map((notBefore) => (notBefore === undefined ? undefined : { notBefore })),
-                ),
+            yield* agentQuietUntil(orgId, fact.actor.agentId, at).pipe(
+              Effect.map((notBefore) => (notBefore === undefined ? undefined : { notBefore })),
+            ),
           )
           .pipe(
             Effect.as(true),
@@ -1247,61 +544,15 @@ export const tick = Effect.fn("AvalonPulse.tick")(function* (
             }),
           );
         if (!enqueued) continue;
-        if (headStart)
-          startedToday.set(fact.actor.agentId, (yield* headStartsToday(fact.actor.agentId)) + 1);
         yield* markTold({ ...delivery, eventId });
         yield* sql`UPDATE avalon_pulse_facts SET woke_at = ${at}
           WHERE org_id = ${orgId} AND fact_key = ${fact.key}`;
         woken.push(fact.key);
       }
-      // A teammate's page first: what it tells, the holder notice after it doesn't repeat.
-      const pages = yield* morningPages({
-        ctx,
-        open: facts.filter((fact) => handledOf(stored.get(fact.key), at, fact) === null),
-        holds,
-        sees: (personId) =>
-          visibleTo(orgId, { _tag: "people", people: [personId] }, facts, shell, false, onDeals),
-        shell,
-      });
-      const told = yield* tellHolders(ctx, facts, stored, holds, shell, onDeals);
-      const open = facts.flatMap((sensed): Array<AvalonPulseFact> => {
-        const {
-          yours: _yours,
-          quietForMs: _quietForMs,
-          section: _section,
-          overflow: _overflow,
-          extraSection: _extraSection,
-          paymentChoice: _paymentChoice,
-          ...fact
-        } = sensed;
-        const handled = handledOf(stored.get(fact.key), at, sensed);
-        const aside =
-          asideOf(fact, holds, { _tag: "owner" }) !== undefined ||
-          (fact.actor._tag === "person" &&
-            asideOf(fact, holds, { _tag: "people", people: [fact.actor.personId] }) !== undefined);
-        return handled === null && !aside ? [{ ...fact, handled }] : [];
-      });
-      // What only a person can answer: one tap on Avalon's own card (`factCards.ts`).
-      yield* factCards({
-        ctx,
-        sensed: facts,
-        open: open.filter((fact) => !quiet(fact, shell, onDeals)),
-        sees: (personId, some) =>
-          visibleTo(orgId, { _tag: "people", people: [personId] }, some, shell, false, onDeals),
-      });
+      const pages = yield* morningPages({ ctx, holds });
       yield* postCountryAsk(ctx);
-      // A leaver's card that ran out while they still hold clients comes back to the owners.
-      // Read at the call: `people/leaver.ts` reaches the chat service, which reaches this module.
       const { leaverCardsAgain } = yield* Effect.promise(() => import("../people/leaver.ts"));
       yield* leaverCardsAgain(orgId);
-      // A person's own task, due now: an agent makes its first piece for them (`draftWake.ts`).
-      const drafted = yield* draftWakes({
-        ctx,
-        open,
-        shell,
-        sees: (personId, some) =>
-          visibleTo(orgId, { _tag: "people", people: [personId] }, some, shell, false, onDeals),
-      });
       if (moved > 0 || expired.length > 0 || sensedNow !== lastSensed.get(orgId))
         yield* refreshes.touch(orgId, "pulse");
       yield* sql.afterCommit(
@@ -1310,25 +561,17 @@ export const tick = Effect.fn("AvalonPulse.tick")(function* (
           keepTick(orgId, at, facts);
         }),
       );
-      gone = cleared.map((row) => row.fact_key);
       return {
         facts: facts.length,
         cleared: cleared.length,
         woken,
-        told,
         pages,
-        drafted,
       };
     }),
   );
-  yield* settleNotices(orgId, gone);
   return result;
 });
 
-/**
- * Whose hold a caller may set or lift: the company's (`forPersonId` null) or a teammate's own, on
- * whose word when an agent acts; or refused, with the sentence that says who can.
- */
 export type Holding =
   | {
       readonly _tag: "may";
@@ -1346,7 +589,6 @@ const refusedBy = (holding: Holding) =>
         : "Only an owner can lift what the company set aside.",
   });
 
-/** Sets a record aside, or lifts its hold, for whom `holding` says; the hold as it stands now. */
 const holdOn = Effect.fn("AvalonPulse.holdOn")(function* (input: {
   readonly orgId: AvalonOrgId;
   readonly at: number;
@@ -1394,7 +636,6 @@ const holdingReader = (by: AvalonWorkPrincipal, holding: Holding) =>
       ? (holding.onWordOf ?? undefined)
       : undefined;
 
-/** Someone has a fact in hand, says it is not a problem, or sets its record aside; `undo` takes it back. */
 export const handle = Effect.fn("AvalonPulse.handle")(function* (input: {
   readonly orgId: AvalonOrgId;
   readonly at: number;
@@ -1406,22 +647,19 @@ export const handle = Effect.fn("AvalonPulse.handle")(function* (input: {
   readonly undoHandled?: AvalonPulseHandled | undefined;
   readonly until?: number | undefined;
   readonly note?: string | undefined;
-  /** Who this caller sets or lifts a record's hold for; absent, it may not. */
   readonly holding?: Holding | undefined;
-  /** For `set_aside` on a fact that is not a record: mark it got_it instead of refusing. */
   readonly orPlain?: boolean | undefined;
 }) {
   const sql = yield* SqlClient.SqlClient;
   const { orgId, at } = input;
+  const zone = yield* ownerZone(orgId);
   const sensed = yield* sense(orgId, at);
   const visible = yield* visibleTo(
     orgId,
     input.viewer,
     sensed,
-    undefined,
-    false,
-    undefined,
-    undefined,
+    at,
+    zone,
     input.by._tag === "person" ? input.by.personId : undefined,
   );
   const fact = visible.find((candidate) => candidate.key === input.factKey);
@@ -1439,7 +677,7 @@ export const handle = Effect.fn("AvalonPulse.handle")(function* (input: {
     _tag: "refused",
     message: "Only a person can set this aside or lift it.",
   };
-  const raw = sensed.find((candidate) => candidate.key === fact.key)!;
+  const raw = sensed.find((candidate) => candidate.key === fact.key) ?? fact;
   const level = yield* ownerLevelPeople(orgId);
   const reader = {
     viewer: input.viewer,
@@ -1487,7 +725,6 @@ export const handle = Effect.fn("AvalonPulse.handle")(function* (input: {
   if (input.action === "undo") {
     return yield* sql.withTransaction(
       Effect.gen(function* () {
-        // Compare and clear together. A retry after a snooze must not clear the answer it uncovered.
         const observed = input.undoHandled;
         if (observed !== undefined) {
           const shown = yield* current();
@@ -1518,8 +755,6 @@ export const handle = Effect.fn("AvalonPulse.handle")(function* (input: {
           });
           return yield* current();
         }
-
-        // Older callers can't identify the handling, so they can only undo their own.
         yield* sql`UPDATE avalon_pulse_facts SET handled_by_kind = NULL, handled_by_id = NULL,
             handled_at = NULL, handled_until = NULL, handled_note = NULL
           WHERE org_id = ${orgId} AND fact_key = ${fact.key}
@@ -1554,7 +789,6 @@ export const handle = Effect.fn("AvalonPulse.handle")(function* (input: {
               factKey: fact.key,
             })
           : [];
-      // Told again once when it is back, as after a hold: a teammate's own is theirs alone.
       yield* sql`DELETE FROM avalon_pulse_told WHERE org_id = ${orgId} AND fact_key = ${fact.key}
           ${checks.length === 0 ? sql`` : sql`AND event_id NOT IN ${sql.in(checks.map((row) => row.event_id))}`}
           AND (${input.viewer._tag === "owner" ? 1 : 0} = 1 OR person_id IN ${sql.in(
@@ -1563,14 +797,9 @@ export const handle = Effect.fn("AvalonPulse.handle")(function* (input: {
       yield* senseAfresh(orgId);
     }),
   );
-  yield* settleNotices(orgId, [fact.key]);
   return yield* current();
 });
 
-/**
- * Sets a record aside or lifts its hold, whether or not any fact is about it yet: a later fact
- * about it is born held. A teammate may hold only what they see. Returns the hold, or null.
- */
 export const aside = Effect.fn("AvalonPulse.aside")(function* (input: {
   readonly orgId: AvalonOrgId;
   readonly at: number;
@@ -1582,18 +811,17 @@ export const aside = Effect.fn("AvalonPulse.aside")(function* (input: {
   readonly note: string | null;
   readonly holding: Holding;
 }) {
-  const sql = yield* SqlClient.SqlClient;
   const { orgId } = input;
   const record = yield* holdRecord(orgId, input.recordKey);
-  if (input.viewer._tag === "people") {
-    const seen = yield* sql`SELECT 1 FROM avalon_records r WHERE r.org_id = ${orgId}
-      AND r.record_id = ${record.recordId} AND ${viewSees(sql, input.viewer.people)}`;
-    if (seen.length === 0)
-      return yield* new AvalonChatError({
-        reason: "not_found",
-        message: `No record ${input.recordKey} here.`,
-      });
-  }
+  const title =
+    input.viewer._tag === "owner"
+      ? record.title
+      : (yield* titlesFor(orgId, input.viewer.people, [record.recordId])).get(record.recordId);
+  if (title === undefined)
+    return yield* new AvalonChatError({
+      reason: "not_found",
+      message: `No record ${input.recordKey} here.`,
+    });
   const hold = yield* holdOn({
     ...input,
     recordKey: record.key,
@@ -1601,7 +829,7 @@ export const aside = Effect.fn("AvalonPulse.aside")(function* (input: {
   });
   return hold === null
     ? null
-    : asideView(hold, input.viewer, holdingReader(input.by, input.holding));
+    : asideView({ ...hold, title }, input.viewer, holdingReader(input.by, input.holding));
 });
 
 const retryDelayMs = (failures: number) =>
@@ -1633,26 +861,23 @@ export type Passes = Map<
 >;
 
 /** One scheduler pass: each org whose pulse is due runs it (`last` remembers when). */
-// Untraced: the scheduler runs it every few seconds; each org's `tick` carries its own span.
 export const pass = Effect.fnUntraced(
   function* (last: Passes) {
     const sql = yield* SqlClient.SqlClient;
     const now = yield* Clock.currentTimeMillis;
-    // Scheduler maintenance scans organizations; the pulse below is org-scoped.
-    const orgs = yield* sql<{ orgId: string; seq: number | null }>`SELECT o.org_id AS "orgId",
-        (SELECT MAX(c.seq) FROM avalon_record_changes c WHERE c.org_id = o.org_id) AS seq
-      FROM avalon_orgs o ORDER BY o.org_id`.pipe(NodeSqliteClient.readOnly);
+    const orgs = yield* sql<{ orgId: string }>`SELECT org_id AS "orgId"
+      FROM avalon_orgs ORDER BY org_id`.pipe(NodeSqliteClient.readOnly);
     const minute = Math.floor(now / 60_000);
-    for (const { orgId, seq } of orgs) {
+    for (const { orgId } of orgs) {
+      const seq = yield* latestSpaceChangeSeq(orgId).pipe(NodeSqliteClient.readOnly);
       const seen = last.get(orgId);
       const due =
         seen === undefined
           ? true
           : seen.failure !== undefined
             ? now >= seen.failure.retryAt
-            : seen.seq !== (seq ?? 0) ||
+            : seen.seq !== seq ||
               now - seen.at >= TICK_EVERY_MS ||
-              // A morning page goes at its own minute, not at the pulse's next turn.
               (seen.minute !== minute &&
                 (yield* pageMinuteSince(AvalonOrgId.make(orgId), seen.at, now).pipe(
                   Effect.catch((cause) =>
@@ -1688,15 +913,15 @@ export const pass = Effect.fnUntraced(
           ).pipe(Effect.as(false));
         }),
       );
-      if (ran) last.set(orgId, { at: now, seq: seq ?? 0, minute });
+      if (ran) last.set(orgId, { at: now, seq, minute });
     }
   },
   Effect.catch((cause) => Effect.logWarning("Avalon pulse scan failed", { cause })),
 );
 
 /**
- * Every 15 minutes, within seconds of a change to an org's entries, and at the minute a person's
- * morning page is set for, each org's pulse runs on the shared scheduler beside the watchdogs.
+ * Every 15 minutes, within seconds of a Space change, and at the minute a person's morning brief
+ * is set for, each org's pulse runs on the shared scheduler.
  */
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -1707,20 +932,17 @@ export const layer = Layer.effectDiscard(
     const chats = yield* Effect.serviceOption(AvalonChatService);
     const repo = yield* Effect.serviceOption(AvalonChatRepository);
     const hub = yield* Effect.serviceOption(AvalonChatHub);
-    // Facts that clear withdraw Avalon's notices about them (`settleNotices`).
     const push = yield* Effect.serviceOption(AvalonPushSender);
     const last: Passes = new Map();
     const connections = yield* Effect.serviceOption(AvalonConnections);
     const outside = Option.isNone(connections)
       ? noOutside
-      : fromConnections(connections.value, sql, yield* alertsOnMail(connections.value));
+      : fromConnections(connections.value, sql);
     const polled = new Map<string, number>();
-    // Mail and calendar between check-ins: metadata reads with no model, waking only on a match.
     yield* ticks.register(
       "avalon-pulse-outside",
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
-        // Scheduler maintenance: orgs with a live mail connection; each poll is org-scoped.
         const orgs = yield* sql<{ orgId: string }>`SELECT DISTINCT org_id AS "orgId"
           FROM avalon_connections WHERE preset IN ${sql.in(MAIL_PRESETS)} AND removed_at IS NULL
             AND paused_at IS NULL AND state = 'active' AND person_id IS NULL
@@ -1750,7 +972,4 @@ export const layer = Layer.effectDiscard(
     );
   }),
 );
-
-// Leaf modules, so the Ask handler and the mail gap catch-up reach these without importing the pulse.
-export { retell } from "./retell.ts";
 export { lastTick } from "./lastTick.ts";

@@ -24,10 +24,11 @@ import * as LeadAccess from "./LeadAccess.ts";
 import { turnModel } from "./leadModels.ts";
 import { avalonPartFor, setCharacter, wholeCharacter } from "./characters.ts";
 import { companyMoney } from "../work/companyProfile.ts";
-import { agentChanges, ownerLevelUndoAgentChange } from "./agentChanges.ts";
+import { ownerLevelUndoAgentChange } from "./agentChanges.ts";
+import { agentChanges } from "./changeRows.ts";
 import { AVALON_OWNER_LEVEL } from "../work/teamView.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
-import { agentAfterOutsideSql } from "../work/docs.ts";
+import { agentAfterOutsideSql } from "../docs/docs.ts";
 
 const CHARACTER_ORIGIN = STORED_ID.character;
 const decodeQuiet = Schema.decodeUnknownOption(
@@ -46,8 +47,8 @@ export const agentCharacterFor = Effect.fn("AvalonAgentPage.character")(function
   const { orgId, agentId } = lead;
   const persistence = toPersistenceSqlError("AvalonAgentPage.read");
   const [character] = yield* sql<{ key: string; body: string }>`SELECT r.key, v.body
-    FROM avalon_records r JOIN avalon_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
-    WHERE r.org_id = ${orgId} AND r.register_id = 'docs'
+    FROM avalon_docs r JOIN avalon_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
+    WHERE r.org_id = ${orgId}
       AND r.origin_key = ${`${CHARACTER_ORIGIN}${agentId}`} AND r.state <> 'dropped'
       AND v.version = (SELECT MAX(w.version) FROM avalon_doc_versions w
         WHERE w.org_id = v.org_id AND w.record_id = v.record_id
@@ -99,7 +100,7 @@ export const ownerLevelAgentPage = Effect.fn("AvalonAgentPage.read")(function* (
   );
   const playbooks = yield* sql<{ key: string; title: string; originKey: string | null }>`
     SELECT r.key, r.title, r.origin_key AS "originKey"
-    FROM avalon_records r WHERE r.org_id = ${orgId} AND r.register_id = 'docs'
+    FROM avalon_docs r WHERE r.org_id = ${orgId}
       AND r.category = 'playbook' AND r.state <> 'dropped'
     ORDER BY r.created_at, r.key`.pipe(Effect.mapError(persistence));
   const connections = yield* liveConnections(orgId).pipe(Effect.mapError(persistence));

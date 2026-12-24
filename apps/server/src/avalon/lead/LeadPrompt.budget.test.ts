@@ -6,6 +6,7 @@ import {
   AvalonEvent,
   AvalonWakeupId,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { TestClock } from "effect/testing";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -13,7 +14,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Chat from "../chat/AvalonChatRepository.ts";
 import { directKey } from "./LeadAccess.ts";
 import { setHold } from "../pulse/holds.ts";
-import { encodeDefinition, PRESETS } from "../work/registers.ts";
+import { addJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
+import { addTask } from "../spaceEngine/tasks.testkit.ts";
 import contextBudget from "../mcp/agentContextBudget.json" with { type: "json" };
 import { AvalonLeadPrompt, type AvalonLeadPromptInput } from "./LeadPrompt.ts";
 import { voiceFor } from "../reply/turnVoice.ts";
@@ -194,7 +196,7 @@ it.effect.each(Object.keys(TURN_KINDS) as Array<keyof typeof TURN_KINDS>)(
 );
 
 it.effect(
-  "brings a live invoice hold into a normal private reply, but not after it ends or in a room",
+  "brings what is set aside into a normal private reply, but not after it ends or in a room",
   () =>
     Effect.gen(function* () {
       const event = yield* ownerAsks;
@@ -203,19 +205,11 @@ it.effect(
       const now = Date.parse(timestamp);
       const day = 86_400_000;
       yield* TestClock.setTime(now);
-      yield* sql`INSERT OR IGNORE INTO avalon_registers
-      (org_id, register_id, name, key_prefix, built_in, created_at, definition_json)
-      VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 1, 0, ${yield* encodeDefinition({ ...PRESETS.invoices, currency: "USD" })})`;
-      yield* sql`INSERT INTO avalon_records
-      (org_id, record_id, register_id, key, title, state, owner_kind, owner_id, due_at,
-        amount_minor, currency, fields_json, created_by_kind, origin_key, created_at, updated_at)
-      VALUES (${orgId}, 'parked-invoice', 'invoices', 'INV-44', 'Pump hire', 'waiting',
-        'person', ${personId}, ${now - day}, 1000, 'USD',
-        '{"number":"PUMP-202"}', 'person', 'fixture-invoice', ${now - day}, ${now - day})`;
+      const parked = yield* addTask(orgId, personId, { title: "Pump hire" });
       yield* setHold({
         orgId,
         at: now,
-        recordKey: "INV-44",
+        recordKey: parked,
         forPersonId: null,
         until: now + day,
         by: { _tag: "person", personId },
@@ -231,7 +225,7 @@ it.effect(
       };
       const full = yield* prompt.build(given);
       expect(full).toContain("# Set aside now");
-      expect(full).toContain("PUMP-202");
+      expect(full).toContain("Pump hire");
       expect(full).toContain("2026-11-09");
       expect((yield* prompt.buildSession(given)).full).toBe(full);
       yield* TestClock.adjust("1 day");
@@ -245,7 +239,6 @@ it.effect(
 
 it.effect("gives a brief's page Avalon Flow's own lines before the agent draws it", () =>
   Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
     const now = Date.parse(timestamp);
     const day = 86_400_000;
     yield* TestClock.setTime(now);
@@ -268,19 +261,13 @@ it.effect("gives a brief's page Avalon Flow's own lines before the agent draws i
       });
     });
     yield* leadWithOwner;
-    yield* sql`INSERT OR IGNORE INTO avalon_registers
-      (org_id, register_id, name, key_prefix, built_in, created_at, definition_json)
-      VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 1, 0, ${yield* encodeDefinition({ ...PRESETS.invoices, currency: "USD" })})`;
-    yield* sql`INSERT INTO avalon_records
-      (org_id, record_id, register_id, key, title, state, owner_kind, owner_id, due_at,
-        amount_minor, currency, fields_json, created_by_kind, origin_key, created_at, updated_at)
-      VALUES (${orgId}, 'late-invoice', 'invoices', 'INV-45', 'Pump hire', 'waiting',
-        'person', ${personId}, ${now - 9 * day}, 120000, 'USD',
-        '{"number":"PUMP-203"}', 'person', 'fixture-invoice', ${now - 20 * day}, ${now - 20 * day})`;
+    yield* publishJobs(orgId, personId);
+    const due = DateTime.formatIsoDateUtc(DateTime.makeUnsafe(now - 9 * day));
+    yield* addJob(orgId, personId, { what: "Pump hire", holder: personId, due });
     const lines = "> BEGIN QUOTE: Avalon Flow's lines for the page";
     const morning = yield* build("checkin-morning");
     expect(morning).toContain(lines);
-    expect(morning.slice(morning.indexOf(lines))).toContain("PUMP-203");
+    expect(morning.slice(morning.indexOf(lines))).toContain("Pump hire");
     const weekly = yield* build("checkin-weekly");
     expect(weekly.slice(weekly.indexOf(lines))).toContain(WEEK_FIGURES_TITLE);
     // Any other check-in draws its page from what it was given.

@@ -1,12 +1,10 @@
 import {
   EnvironmentId,
-  AVALON_COMPANY_CHAT_TEAM_ID,
   AvalonChatId,
   AvalonChatPinId,
   AvalonMemberId,
   AvalonOrgId,
   AvalonPersonId,
-  AvalonRecordKey,
   type AvalonChatMember,
   type AvalonChatPin,
   type AvalonChatSummary,
@@ -26,13 +24,7 @@ const host = vi.hoisted(() => ({
     readonly reason: "not_allowed" | "invalid_state";
     readonly message: string;
   } | null,
-  destinations: ["chats", "tasks", "money"] as ReadonlyArray<string>,
   chatPinsAtom: null as unknown,
-}));
-
-vi.mock(import("./useAvalonPlaces"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  useAvalonDestinations: (() => ({ destinations: host.destinations, known: true })) as never,
 }));
 
 vi.mock(import("./useAvalonHost"), async (importOriginal) => ({
@@ -117,7 +109,6 @@ import "~/index.css";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { AvalonChatPinsStrip } from "./AvalonChatPins";
-import { AvalonPinToChatDialog } from "./AvalonPinToChatDialog";
 
 const envId = EnvironmentId.make("env-1");
 const orgId = AvalonOrgId.make("org-1");
@@ -144,7 +135,6 @@ function setup(patch: Partial<typeof host> = {}) {
   host.pinCalls = [];
   host.unpinCalls = [];
   host.pinRefusal = null;
-  host.destinations = ["chats", "tasks", "money"];
   host.chatPinsAtom = null;
   Object.assign(host, patch);
 }
@@ -191,11 +181,12 @@ describe("pinned live cards on web", () => {
   it("shows task, gone and hidden pins, hides unpin on hidden, and unpins gone without confirm", async () => {
     const pins: ReadonlyArray<AvalonChatPin> = [
       {
-        _tag: "task",
+        _tag: "record",
         pinId: AvalonChatPinId.make("pin-task"),
         pinnedAt: "2026-11-26T00:00:00.000Z",
         pinnedBy: "Rhea",
-        key: AvalonRecordKey.make("W-142"),
+        key: "tasks:142",
+        space: "tasks",
         title: "Check the cold room",
         state: "open",
         dueAt: null,
@@ -243,143 +234,5 @@ describe("pinned live cards on web", () => {
     await expect.element(unpinGone).toBeVisible();
     await userEvent.click(unpinGone);
     expect(host.unpinCalls).toEqual([{ chatId: "chat-1", pinId: "pin-gone" }]);
-  });
-
-  it("opens a goal pin only for a reader who has Money, where Goals live", async () => {
-    const goal: AvalonChatPin = {
-      _tag: "goal",
-      pinId: AvalonChatPinId.make("pin-goal"),
-      pinnedAt: "2026-11-26T00:00:00.000Z",
-      pinnedBy: "Rhea",
-      key: AvalonRecordKey.make("G-1"),
-      title: "Sign two new clinics",
-      state: "open",
-      measure: "manual",
-      current: 1,
-      target: 2,
-      dueOn: null,
-      behind: false,
-    };
-    setup({ pins: [goal], destinations: ["chats", "tasks"] });
-    await using teammate = await render(
-      <AppAtomRegistryProvider>
-        <AvalonChatPinsStrip
-          environmentId={envId}
-          orgId={orgId}
-          chatId={chatId}
-          personId={rheaId}
-          members={[member("member")]}
-        />
-      </AppAtomRegistryProvider>,
-    );
-    const region = page.getByRole("region", { name: "Pinned in this chat" });
-    await expect.element(region.getByText("Sign two new clinics").first()).toBeInTheDocument();
-    await expect
-      .element(region.getByRole("button", { name: /Sign two new clinics/ }).first())
-      .not.toBeInTheDocument();
-    await teammate.unmount();
-
-    setup({ pins: [goal] });
-    await using _owner = await render(
-      <AppAtomRegistryProvider>
-        <AvalonChatPinsStrip
-          environmentId={envId}
-          orgId={orgId}
-          chatId={chatId}
-          personId={rheaId}
-          members={[member("owner")]}
-        />
-      </AppAtomRegistryProvider>,
-    );
-    await expect
-      .element(
-        page
-          .getByRole("region", { name: "Pinned in this chat" })
-          .getByRole("button", { name: /Sign two new clinics/ })
-          .first(),
-      )
-      .toBeInTheDocument();
-  });
-
-  it("lists only writable chats in the picker and shows the server refusal verbatim", async () => {
-    const companyChatId = AvalonChatId.make("chat-company");
-    const guestChatId = AvalonChatId.make("chat-guest");
-    setup({
-      chats: [
-        {
-          chatId: guestChatId,
-          orgId,
-          kind: "team_group",
-          title: "Guests only",
-          teamId: null,
-          createdAt: "2026-11-20T00:00:00.000Z",
-          archivedAt: null,
-          members: [member("guest", guestChatId)],
-          lastSeq: 0,
-          lastMessageAt: null,
-          lastMessage: null,
-          unread: 0,
-        },
-        {
-          chatId: companyChatId,
-          orgId,
-          kind: "team_group",
-          title: "Tidewater Freight",
-          teamId: AVALON_COMPANY_CHAT_TEAM_ID,
-          createdAt: "2026-11-20T00:00:00.000Z",
-          archivedAt: null,
-          members: [member("owner", companyChatId)],
-          lastSeq: 0,
-          lastMessageAt: null,
-          lastMessage: null,
-          unread: 0,
-        },
-      ],
-      pinRefusal: {
-        reason: "not_allowed",
-        message: "Not everyone in this chat can see this, so it can't be pinned here.",
-      },
-    });
-    const onOpenChange = vi.fn();
-    await using _screen = await render(
-      <AppAtomRegistryProvider>
-        <AvalonPinToChatDialog
-          open
-          onOpenChange={onOpenChange}
-          environmentId={envId}
-          orgId={orgId}
-          recordKey={AvalonRecordKey.make("W-142")}
-          recordTitle="Check the cold room"
-        />
-      </AppAtomRegistryProvider>,
-    );
-
-    await expect.element(page.getByText("Guests only")).not.toBeInTheDocument();
-    const companyButton = page.getByRole("button", { name: "Tidewater Freight" });
-    await expect.element(companyButton).toBeVisible();
-    await userEvent.click(companyButton);
-
-    await expect
-      .element(
-        page.getByText("Not everyone in this chat can see this, so it can't be pinned here."),
-      )
-      .toBeVisible();
-    expect(host.pinCalls).toEqual([{ chatId: "chat-company", key: "W-142" }]);
-    expect(onOpenChange).not.toHaveBeenCalled();
-
-    host.pinRefusal = {
-      reason: "not_allowed",
-      message: "Not everyone in this chat can see this, so it can't be pinned here.",
-    };
-    await userEvent.click(companyButton);
-    await expect
-      .element(
-        page.getByText("Not everyone in this chat can see this, so it can't be pinned here."),
-      )
-      .toBeVisible();
-
-    host.pinRefusal = null;
-    await userEvent.click(companyButton);
-    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });

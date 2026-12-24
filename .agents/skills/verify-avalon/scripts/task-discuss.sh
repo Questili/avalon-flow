@@ -1,94 +1,53 @@
 #!/usr/bin/env bash
-# Task discussion end-to-end:
-# 1. Two people: direct discussion. Add Meera and the task gets its own group on first use.
-# 2. First opens Discuss and writes; second sees the task in Waiting on you with unread = 1,
-#    reads and replies (unread clears).
-# 3. Coding agent key calls /avalon/you/mcp: comment_on_task is absent, send_message(task + files)
-#    posts an update + file, read_chat(task) returns it.
-# 4. Another person not on the task cannot read the chat; reassigning the task to them lets them
-#    see the earlier messages posted before they joined.
+# A task's talk, end to end:
+# 1. Two people on it share their own chat. With Meera on it too, it gets a chat of its own.
+# 2. The owner writes there; Zoya's list shows it unread, and reading it clears that.
+# 3. A coding agent's key posts words and a file on the task and reads them back.
+# 4. Arjun, not on the task, can't read any of it. Once the task is his and he opens its talk, he
+#    reads it from the start; Zoya, no longer on it, can't.
 source "$(dirname "$0")/lib.sh"
+TITLE="Discuss check $RUN"
+TASK_KEY="$(added owner tasks "{\"what\":\"$TITLE\",\"owner\":\"$(id_of zoya)\"}")"
+talk() { kv as "$1" rpc avalon.work.discuss "{\"key\":\"$TASK_KEY\",\"direct\":{}}" 2>&1; }
+history() { kv as "$1" rpc avalon.chat.history "{\"chatId\":\"$CHAT_ID\",\"beforeSeq\":999999,\"limit\":20}" 2>&1; }
 
-# Resolve seeded person IDs for Zoya and Arjun (not on the task).
-ZOYA_ID="$(kv people | awk -F'\t' '$1=="zoya"{print $3}')"
-ARJUN_ID="$(kv people | awk -F'\t' '$1=="arjun"{print $3}')"
-MEERA_ID="$(kv people | awk -F'\t' '$1=="meera"{print $3}')"
-[[ -n "$ZOYA_ID" && -n "$ARJUN_ID" && -n "$MEERA_ID" ]] || fail "seeded people zoya/arjun/meera not found"
+# 1.
+direct="$(keep direct.json talk owner)"
+pair="$(jq -er --arg task "$TASK_KEY" 'select(._tag == "direct" and .task.key == $task) | .chatId' <<<"$direct")" ||
+  fail "the owner's talk about Zoya's task isn't their own chat: $direct"
+[[ "$(talk zoya | jq -r .chatId)" == "$pair" ]] || fail "Zoya's talk about it is another chat than the owner's"
+acted owner "[{\"do\":\"edit\",\"id\":\"$TASK_KEY\",\"with\":{\"with\":[\"$(id_of meera)\"]}}]" >/dev/null
+discussed="$(keep discuss.json talk owner)"
+CHAT_ID="$(jq -er --arg task "$TASK_KEY" 'select(._tag == "chat" and .created and .chat.kind == "team_group" and .chat.leadAgentId == null and .chat.task.key == $task) | .chat.chatId' <<<"$discussed")" ||
+  fail "with Meera on it the task got no chat of its own: $discussed"
 
-# 1. Owner creates a task held by Zoya; no chat exists yet.
-created="$(kv as owner rpc avalon.work.create "{\"title\":\"Discuss check $RUN\",\"owner\":{\"_tag\":\"person\",\"personId\":\"$ZOYA_ID\"},\"clientRequestId\":\"td-create-$RUN\"}")"
-TASK_KEY="$(node -e 'const d = JSON.parse(process.argv[1]); if (!d.key || d.discussion?.chatId !== null) process.exit(1); console.log(d.key);' "$created")" \
-  || fail "task creation failed or unexpectedly created a chat: $created"
-
-# A pair uses the same direct chat from either side. Inviting Meera to the task is a separate edit.
-direct_input="{\"key\":\"$TASK_KEY\",\"direct\":{}}"
-direct="$(keep direct.json kv as owner rpc avalon.work.discuss "$direct_input")"
-peer="$(kv as zoya rpc avalon.work.discuss "$direct_input")"
-node -e '
-  const [a,b] = process.argv.slice(1,3).map(value => JSON.parse(value));
-  if (a._tag !== "direct" || b._tag !== "direct" || !a.chatId || a.chatId !== b.chatId ||
-    a.task?.key !== process.argv[3] || b.task?.key !== process.argv[3]) process.exit(1);
-' "$direct" "$peer" "$TASK_KEY" || fail "Discuss did not reuse the direct chat for a pair"
-rev="$(node -e 'console.log(JSON.parse(process.argv[1]).rev)' "$created")"
-kv as owner rpc avalon.work.update "{\"key\":\"$TASK_KEY\",\"rev\":$rev,\"alsoOn\":[{\"_tag\":\"person\",\"personId\":\"$MEERA_ID\"}]}" >/dev/null
-# 2. Owner opens Discuss -> lazily creates the task group chat with chat.task and leadAgentId=null.
-discussed="$(keep discuss.json kv as owner rpc avalon.work.discuss "$direct_input")"
-CHAT_ID="$(node -e '
-  const d = JSON.parse(process.argv[1]);
-  if (d._tag !== "chat" || d.created !== true || d.chat?.kind !== "team_group") process.exit(1);
-  if (d.chat?.leadAgentId !== null || d.chat?.task?.key !== process.argv[2]) process.exit(1);
-  console.log(d.chat.chatId);
-' "$discussed" "$TASK_KEY")" || fail "avalon.work.discuss did not create expected task chat: $discussed"
-
-# 3. Owner posts a message in the task chat.
-sent1="$(kv as owner rpc avalon.messages.send "{\"chatId\":\"$CHAT_ID\",\"body\":\"First note $RUN: please confirm the numbers\",\"clientMessageId\":\"td-m1-$RUN\"}")"
-SEQ1="$(node -e 'const d = JSON.parse(process.argv[1]); if (!d.seq) process.exit(1); console.log(d.seq);' "$sent1")" \
-  || fail "owner could not send to task chat: $sent1"
-
-# 4. Zoya sees the task lifted into Waiting on you (needsYou) with unread = 1.
-zoya_moves="$(keep zoya-moves-before.json kv as zoya rpc avalon.work.list '{"byMove":true}')"
-node -e '
-  const data = JSON.parse(process.argv[1]);
-  const key = process.argv[2];
-  const chatId = process.argv[3];
-  const move = (data.moves ?? []).find((m) => m.key === key);
-  const rec = (data.records ?? []).find((r) => r.key === key);
-  if (!move || move.group !== "needsYou" || move.under != null) {
-    console.error("Unexpected move:", move);
-    process.exit(1);
-  }
-  if (!rec || rec.discussion?.chatId !== chatId || rec.discussion?.unread !== 1) {
-    console.error("Unexpected discussion:", rec?.discussion);
-    process.exit(1);
-  }
-' "$zoya_moves" "$TASK_KEY" "$CHAT_ID" || fail "Zoya did not see $TASK_KEY in Waiting on you with unread=1"
-
-# 5. Zoya reads the chat, marks read, and replies; unread clears and task leaves needsYou.
-zoya_hist="$(kv as zoya rpc avalon.chat.history "{\"chatId\":\"$CHAT_ID\",\"beforeSeq\":999999,\"limit\":20}")"
-expect_in "$zoya_hist" "First note $RUN" "Zoya did not read owner's message"
+# 2.
+send() { kv as "$1" rpc avalon.messages.send "{\"chatId\":\"$CHAT_ID\",\"body\":\"$2\",\"clientMessageId\":\"td-$3-$RUN\"}"; }
+SEQ1="$(send owner "First note $RUN: please confirm the numbers" m1 | jq -er .seq)" || fail "the owner couldn't write in the task's chat"
+row() { kv as zoya web snapshot --full | grep "Task: $TITLE, group"; }
+listed() { contains "$(row)" "First note $RUN"; }
+unread() { contains "$(row)" "1 unread"; }
+kv as zoya web open home >/dev/null
+eventually listed || fail "Zoya's chats don't list the task's chat"
+eventually unread || fail "Zoya's list doesn't show the owner's note as unread"
+expect_in "$(history zoya)" "First note $RUN" "Zoya can't read the owner's note"
 kv as zoya rpc avalon.messages.markRead "{\"chatId\":\"$CHAT_ID\",\"seq\":$SEQ1}" >/dev/null
-kv as zoya rpc avalon.messages.send "{\"chatId\":\"$CHAT_ID\",\"body\":\"Second note $RUN: numbers confirmed\",\"clientMessageId\":\"td-m2-$RUN\"}" >/dev/null
-zoya_after="$(kv as zoya rpc avalon.work.get "{\"key\":\"$TASK_KEY\"}")"
-node -e '
-  const d = JSON.parse(process.argv[1]);
-  if (d.discussion?.unread !== 0) {
-    console.error("Expected unread 0 for Zoya after reading, got:", d.discussion);
-    process.exit(1);
-  }
-' "$zoya_after" || fail "Zoya unread did not clear after markRead"
+is_read() { listed && ! unread; }
+eventually is_read || fail "the note stayed unread after Zoya read it"
+send zoya "Second note $RUN: numbers confirmed" m2 >/dev/null
 
-# 6. Coding agent key posts an update with a file via /avalon/you/mcp; comment_on_task is absent.
+# 3.
 doctor="$(kv doctor 2>&1 || true)"
 SERVER_ORIGIN="$(sed -n 's/.*server \(http[^ ]*\).*/\1/p' <<<"$doctor")"
 [[ -n "$SERVER_ORIGIN" ]] || fail "could not determine server origin from kv doctor: $doctor"
-issued="$(kv as owner rpc avalon.tasksKeys.issue '{"reach":"tasks","label":"Verify key"}')"
+issued="$(kv as owner rpc avalon.tasksKeys.issue '{"reach":"everything","label":"Verify key"}')"
 KEY_SECRET="$(node -e 'const d = JSON.parse(process.argv[1]); if (!d.secret) process.exit(1); console.log(d.secret);' "$issued")" \
   || fail "could not issue coding agent key: $issued"
 
 mcp_out="$(keep mcp-send.json node -e '
   const origin = process.argv[1];
   const token = process.argv[2];
-  const taskKey = process.argv[3];
+  const chat = process.argv[3];
   const run = process.argv[4];
   const url = `${origin}/avalon/you/mcp`;
   async function rpc(method, params, sessionId, id) {
@@ -125,35 +84,31 @@ mcp_out="$(keep mcp-send.json node -e '
     const sent = await rpc("tools/call", {
       name: "send_message",
       arguments: {
-        task: taskKey,
+        chat,
         text: `Coding agent update ${run}`,
         files: [{ name: `patch-${run}.txt`, mimeType: "text/plain", dataBase64: payloadB64 }],
         requestId: `mcp-send-${run}`,
       },
     }, init.sessionId, 3);
-    if (sent.json.result?.isError) throw new Error(`send_message failed: ${JSON.stringify(sent.json)}`);
+    if (sent.json.result?.structuredContent === undefined) throw new Error(`send_message failed: ${JSON.stringify(sent.json)}`);
     const read = await rpc("tools/call", {
       name: "read_chat",
-      arguments: { task: taskKey },
+      arguments: { chat },
     }, init.sessionId, 4);
-    if (read.json.result?.isError) throw new Error(`read_chat failed: ${JSON.stringify(read.json)}`);
+    if (read.json.result?.structuredContent === undefined) throw new Error(`read_chat failed: ${JSON.stringify(read.json)}`);
     console.log(JSON.stringify({ sent: sent.json.result.structuredContent, read: read.json.result.structuredContent }));
   })().catch((err) => { console.error(err); process.exit(1); });
-' "$SERVER_ORIGIN" "$KEY_SECRET" "$TASK_KEY" "$RUN")" || fail "coding agent MCP task send/read failed"
+' "$SERVER_ORIGIN" "$KEY_SECRET" "$CHAT_ID" "$RUN")" || fail "coding agent MCP task send/read failed"
 expect_in "$mcp_out" "Coding agent update $RUN" "coding agent update missing from read_chat"
 expect_in "$mcp_out" "patch-$RUN.txt" "coding agent uploaded file missing"
 
-# 7. Another person (Arjun, not on the task) cannot read the task chat.
-if arjun_denied="$(kv as arjun rpc avalon.chat.history "{\"chatId\":\"$CHAT_ID\",\"beforeSeq\":999999,\"limit\":20}" 2>&1)"; then
-  fail "Arjun should not be able to read task chat before joining: $arjun_denied"
-fi
-
-# 8. Owner reassigns the task to Arjun -> Arjun joins automatically and sees earlier messages.
-kv as owner rpc avalon.work.assign "{\"key\":\"$TASK_KEY\",\"to\":{\"_tag\":\"person\",\"personId\":\"$ARJUN_ID\"}}" >/dev/null
-arjun_hist="$(keep arjun-history.json kv as arjun rpc avalon.chat.history "{\"chatId\":\"$CHAT_ID\",\"beforeSeq\":999999,\"limit\":20}")"
-expect_in "$arjun_hist" "First note $RUN" "Arjun cannot see earlier message posted before he joined"
-expect_in "$arjun_hist" "Second note $RUN" "Arjun cannot see Zoya's earlier reply"
-expect_in "$arjun_hist" "Coding agent update $RUN" "Arjun cannot see coding agent's earlier update"
-expect_in "$arjun_hist" "patch-$RUN.txt" "Arjun cannot see coding agent's uploaded file"
-
-pass "$TASK_KEY discuss chat ($CHAT_ID): lazy open, Waiting on you lift/clear, coding agent file post, access block + reassign history all verified"
+# 4.
+expect_in "$(history arjun)" "not_found" "Arjun reads the task's chat before he is on it"
+acted owner "[{\"do\":\"edit\",\"id\":\"$TASK_KEY\",\"with\":{\"owner\":\"$(id_of arjun)\"}}]" >/dev/null
+[[ "$(talk arjun | jq -r '.chat.chatId')" == "$CHAT_ID" ]] || fail "Arjun's talk about his new task is another chat"
+arjun_hist="$(keep arjun-history.json history arjun)"
+for said in "First note $RUN" "Second note $RUN" "Coding agent update $RUN" "patch-$RUN.txt"; do
+  expect_in "$arjun_hist" "$said" "Arjun can't see what was said before the task was his"
+done
+expect_in "$(history zoya)" "not_found" "Zoya still reads the chat of a task that left her"
+pass "$TASK_KEY: a pair's own chat, then its own; unread shown and cleared; a coding agent's words and file; closed to Arjun until it was his, then to Zoya"

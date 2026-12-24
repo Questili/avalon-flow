@@ -2,6 +2,7 @@ import { assert, describe } from "@effect/vitest";
 import { AVALON_CODING_AGENT_UNNAMED } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
+import { addRecord, openStudio } from "../access/studio.testkit.ts";
 import { ASK_OWNER } from "./AvalonFiles.ts";
 import {
   agent,
@@ -94,11 +95,9 @@ describe("Files, the re-check's fix round", () => {
   test("3. a doc's file is read only at the version Files holds, never while its filing is behind", () =>
     Effect.gen(function* () {
       const { files, sql } = yield* setup;
-      yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, created_at)
-        VALUES (${orgId}, 'docs', 'Docs', 'D', 1)`;
-      yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
+      yield* sql`INSERT INTO avalon_docs (org_id, record_id, key, title, owner_kind,
           owner_id, created_by_kind, origin_key, created_at, updated_at, state, team_shared, fields_json)
-        VALUES (${orgId}, 'd1', 'docs', 'D-1', 'Plan', 'person', ${rhea}, 'person', 'seed:d1', 1, 1,
+        VALUES (${orgId}, 'd1', 'D-1', 'Plan', 'person', ${rhea}, 'person', 'seed:d1', 1, 1,
           'open', 1, '{"home":"company"}')`;
       const version = (n: number) =>
         sql`INSERT INTO avalon_doc_versions (org_id, record_id, version, body_kind, body, title, kind,
@@ -193,11 +192,9 @@ const writeDoc = Effect.fn("fixes2.writeDoc")(function* (
   by: { readonly kind: "person" | "agent"; readonly id: string; readonly turn: string | null },
 ) {
   if (version === 1) {
-    yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, created_at)
-      VALUES (${orgId}, 'docs', 'Docs', 'D', 1)`;
-    yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
+    yield* sql`INSERT INTO avalon_docs (org_id, record_id, key, title, owner_kind,
         owner_id, created_by_kind, origin_key, created_at, updated_at, state, team_shared, fields_json)
-      VALUES (${orgId}, 'd1', 'docs', 'D-1', 'Plan', 'person', ${rhea}, 'person', 'seed:d1', 1, 1,
+      VALUES (${orgId}, 'd1', 'D-1', 'Plan', 'person', ${rhea}, 'person', 'seed:d1', 1, 1,
         'open', 1, '{"home":"company"}')`;
   }
   yield* sql`INSERT INTO avalon_doc_versions (org_id, record_id, version, body_kind, body, title, kind,
@@ -309,7 +306,7 @@ describe("Files, the first adversarial pass", () => {
       yield* writeDoc(sql, 2, { kind: "agent", id: "finance", turn: "turn-9" });
       yield* files.syncDocs(orgId);
       assert.strictEqual((yield* files.get(orgId, member, { id: filed.item.id })).item.bytes, 4);
-      yield* sql`UPDATE avalon_records SET sensitive = 1 WHERE record_id = 'd1'`;
+      yield* sql`UPDATE avalon_docs SET sensitive = 1 WHERE record_id = 'd1'`;
       assert.strictEqual(
         (yield* failure(files.get(orgId, member, { id: filed.item.id }))).reason,
         "not_found",
@@ -378,23 +375,17 @@ const both = [
   { personId: kai, name: "Kai" },
   { personId: meera, name: "Meera" },
 ];
-const clientRecord = (sql: Sql, id: string, title: string, sensitive: number) =>
-  Effect.gen(function* () {
-    yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, created_at)
-      VALUES (${orgId}, 'clients', 'Clients', 'C', 1) ON CONFLICT DO NOTHING`;
-    yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-        owner_id, created_by_kind, origin_key, created_at, updated_at, sensitive)
-      VALUES (${orgId}, ${id}, 'clients', ${`C-${id}`}, ${title}, 'person', ${rhea}, 'person',
-        ${`seed:${id}`}, 1, 1, ${sensitive})`;
-  });
+/** The company's one client, `clients:1`. */
+const clientRecord = (name: string, kept: boolean) =>
+  openStudio(orgId, "team").pipe(
+    Effect.andThen(addRecord(orgId, "clients", { name, kept: kept ? "yes" : "no" })),
+  );
 const docFor = (sql: Sql, id: string, title: string, partyId: string | null) =>
   Effect.gen(function* () {
-    yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, created_at)
-      VALUES (${orgId}, 'docs', 'Docs', 'D', 1) ON CONFLICT DO NOTHING`;
-    yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
+    yield* sql`INSERT INTO avalon_docs (org_id, record_id, key, title, owner_kind,
         owner_id, created_by_kind, origin_key, created_at, updated_at, state, team_shared,
         party_id, fields_json)
-      VALUES (${orgId}, ${id}, 'docs', ${`D-${id}`}, ${title}, 'person', ${rhea}, 'person',
+      VALUES (${orgId}, ${id}, ${`D-${id}`}, ${title}, 'person', ${rhea}, 'person',
         ${`seed:${id}`}, 1, 1, 'open', 1, ${partyId}, '{"home":"company"}')`;
     yield* sql`INSERT INTO avalon_doc_versions (org_id, record_id, version, body_kind, body, title,
         kind, summary, operations_json, actor_kind, actor_id, via, origin_key, created_at)
@@ -406,9 +397,9 @@ const docFor = (sql: Sql, id: string, title: string, partyId: string | null) =>
 describe("Files, the second adversarial pass", () => {
   test("B1. Avalon making a client's folder again keeps the old one's gate, in Trash and back from it", () =>
     Effect.gen(function* () {
-      const { files, sql, roleOf, upload } = yield* setup;
-      yield* clientRecord(sql, "c1", "Harbourline", 1);
-      const harbourline = yield* files.folderFor(orgId, "client:c1");
+      const { files, roleOf, upload } = yield* setup;
+      yield* clientRecord("Harbourline", true);
+      const harbourline = yield* files.folderFor(orgId, "client:clients:1");
       const brief = yield* upload(owner, harbourline, "Brief.txt", "brief");
       assert.strictEqual(
         (yield* failure(files.get(orgId, member, { id: brief.id }))).reason,
@@ -416,7 +407,7 @@ describe("Files, the second adversarial pass", () => {
       );
       const clients = yield* roleOf("clients");
       itemOf(yield* files.trash(orgId, owner, [clients]));
-      const again = yield* files.folderFor(orgId, "client:c1");
+      const again = yield* files.folderFor(orgId, "client:clients:1");
       assert.notStrictEqual(again, harbourline);
       yield* files.rename(orgId, owner, yield* roleOf("clients"), "New Clients");
       const inTrash = yield* files.get(orgId, member, { id: brief.id }).pipe(Effect.exit);
@@ -424,16 +415,16 @@ describe("Files, the second adversarial pass", () => {
       const afterRestore = yield* files.get(orgId, member, { id: brief.id }).pipe(Effect.exit);
       assert.deepStrictEqual([inTrash._tag, afterRestore._tag], ["Failure", "Failure"]);
       // Back from Trash, the old folder files nothing: Harbourline's new work goes to the new one.
-      assert.strictEqual(yield* files.folderFor(orgId, "client:c1"), again);
+      assert.strictEqual(yield* files.folderFor(orgId, "client:clients:1"), again);
     }));
 
   test("B2. an agent's Undo of its own Trash of a client folder puts back the doc it moved out", () =>
     Effect.gen(function* () {
       const { files, sql } = yield* setup;
-      yield* clientRecord(sql, "c2", "Pierline", 0);
-      yield* docFor(sql, "d2", "Pierline brief", "c2");
+      yield* clientRecord("Pierline", false);
+      yield* docFor(sql, "d2", "Pierline brief", "clients:1");
       yield* files.syncDocs(orgId);
-      const pierline = yield* files.folderFor(orgId, "client:c2");
+      const pierline = yield* files.folderFor(orgId, "client:clients:1");
       const filed = yield* files.get(orgId, owner, { path: "Clients/Pierline/Pierline brief.md" });
       const trashed = batchOf(yield* files.trash(orgId, agent, [pierline]));
       assert.strictEqual(

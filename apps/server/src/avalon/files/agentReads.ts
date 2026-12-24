@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { privateTo } from "../connections/privateTurn.ts";
-import { effectiveAudience } from "../lead/Audience.ts";
+import { effectiveAudience, turnChat } from "../lead/Audience.ts";
 import {
   fileOutsideStamp,
   fileOutsideStamps,
@@ -73,6 +73,7 @@ export const ReadResult = Schema.Struct({
 });
 
 const LIMIT = 50;
+const isChatError = Schema.is(AvalonChatError);
 
 const labelViewer = Effect.fnUntraced(function* (lead: Parameters<typeof effectiveAudience>[0]) {
   const detailed = (yield* effectiveAudience(lead)) === "owner_only";
@@ -168,7 +169,13 @@ export const read = leadTool(
         message: "Choose a file ID or a path.",
       });
     const ref = id === undefined ? { path: path! } : { id };
-    const result = yield* files.readForAgent(lead.orgId, actor, ref, input.offset ?? 0);
+    const chat = path === undefined || path.includes("/") ? undefined : yield* turnChat(lead);
+    const result = yield* files.readForAgent(lead.orgId, actor, ref, input.offset ?? 0).pipe(
+      Effect.catchIf(
+        (error) => chat !== undefined && isChatError(error) && error.reason === "not_found",
+        () => files.readSent(lead.orgId, chat!.chatId, path!, input.offset ?? 0),
+      ),
+    );
     const stamp = yield* fileOutsideStamp(lead.orgId, result.id);
     if (result.untrusted === true) {
       yield* markOutside(lead, "files-read", [{ k: "service", label: "an outside file" }]);

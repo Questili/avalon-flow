@@ -9,11 +9,11 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { cutLine } from "../text.ts";
-import { characterForTurn, characters, colleagueLine } from "./characters.ts";
+import { characterForTurn, characters, colleagueLine, ownersWords } from "./characters.ts";
 import { instructionsForTurn, instructionsOf } from "./agentInstructions.ts";
-import { mailboxPerson } from "../connections/turnMailbox.ts";
+import { aloneWith } from "../connections/turnMailbox.ts";
 import { validZone } from "../triggers/quietHold.ts";
-import { stillAway, storedWorkHours, workingAt } from "../triggers/quietHours.ts";
+import { awayAt, storedWorkHours, workingAt } from "../triggers/quietHours.ts";
 import { dayIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { describeHours, loads } from "./peopleRead.ts";
@@ -50,6 +50,8 @@ const linked = (
 export type Seat = {
   /** The agent's own character, as this turn may carry it; undefined when it has none. */
   readonly character: string | undefined;
+  /** What the owner, then this turn's one person, told it about how to answer; both are in `character`. */
+  readonly ownWords: ReadonlyArray<string>;
   /** One line per other live agent. */
   readonly colleagues: ReadonlyArray<string>;
   /** The agent's own seat; owner-only turns alone. */
@@ -90,7 +92,7 @@ const renderLine = (fragments: ReadonlyArray<Fragment | undefined>, nowPrefix = 
 
 /**
  * Who this agent is and who it works with, compactly, for every turn. A turn others read gets the
- * character's voice without its examples (they may carry figures), and no loads, focus or seat.
+ * character's voice without its examples (they may carry figures), and no loads or seat.
  */
 /** The day a stamp falls on in the company's zone; a bare day is already one. */
 const companyDay = (stamp: string, zone: string) => {
@@ -120,7 +122,7 @@ export const buildSeat = Effect.fn("AvalonLeadPrompt.seat")(function* (input: {
   const alone =
     input.wakeupId === undefined
       ? null
-      : yield* mailboxPerson({ orgId, agentId, wakeupId: input.wakeupId });
+      : yield* aloneWith({ orgId, agentId, wakeupId: input.wakeupId });
   const mine = alone === null ? undefined : yield* instructionsOf(orgId, agentId, alone);
   const [them] =
     mine === undefined
@@ -134,7 +136,7 @@ export const buildSeat = Effect.fn("AvalonLeadPrompt.seat")(function* (input: {
   const colleagues = all
     .filter((one) => one.agentId !== agentId)
     .map((one) => {
-      const held = load?.("agent", one.agentId);
+      const held = load?.(one.agentId);
       const counts =
         held === undefined
           ? undefined
@@ -154,9 +156,10 @@ export const buildSeat = Effect.fn("AvalonLeadPrompt.seat")(function* (input: {
     workHours: string | null;
     talk: string;
     away: string | null;
+    awayFrom: string | null;
   }>`SELECT person_id AS id, display_name AS name, access, role_tags_json AS "roleTags",
       time_zone AS "timeZone", work_hours_json AS "workHours", talk_style AS talk,
-      away_until AS away
+      away_until AS away, away_from AS "awayFrom"
     FROM avalon_people p WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
       AND EXISTS (SELECT 1 FROM avalon_session_bindings b WHERE b.org_id = p.org_id
         AND b.person_id = p.person_id AND b.revoked_at IS NULL)
@@ -170,31 +173,16 @@ export const buildSeat = Effect.fn("AvalonLeadPrompt.seat")(function* (input: {
               AND b.person_id = p.person_id AND b.revoked_at IS NULL)`)[0]?.n ?? 0) - PEOPLE_CAP
       : 0;
   const people = found.slice(0, PEOPLE_CAP);
-  // What each is on now: their newest task in progress that isn't private. Owner-only turns.
-  const focus = ownerOnly
-    ? new Map(
-        (yield* sql<{ id: string; title: string }>`SELECT r.owner_id AS id, r.title
-          FROM avalon_records r WHERE r.org_id = ${orgId} AND r.register_id = 'work'
-            AND r.owner_kind = 'person' AND r.state = 'doing' AND r.sensitive = 0
-          ORDER BY r.updated_at ASC`).map((row) => [row.id, row.title]),
-      )
-    : new Map<string, string>();
-  const led = ownerOnly
-    ? yield* sql<{ id: string; title: string }>`SELECT owner_id AS id, title FROM avalon_records
-        WHERE org_id = ${orgId} AND register_id = 'projects' AND owner_kind = 'person'
-          AND state NOT IN ('done', 'dropped') ORDER BY lower(title)`
-    : [];
   const company = people.some((person) => person.away !== null) ? yield* ownerZone(orgId) : "UTC";
   const displayNames = people.map((person) => cutLine(person.name, 80));
   const nameTotals = new Map<string, number>();
   for (const label of displayNames) nameTotals.set(label, (nameTotals.get(label) ?? 0) + 1);
   const nameSeen = new Map<string, number>();
   const team = people.map((person, index) => {
-    const away = stillAway(person.away, validZone(person.timeZone) ?? company, now);
+    const away = awayAt(person, validZone(person.timeZone) ?? company, now);
     const tags = decodeTags(person.roleTags);
     const hours = storedWorkHours(person.workHours);
-    const held = load?.("person", person.id);
-    const leads = led.filter((row) => row.id === person.id).map((row) => row.title);
+    const held = load?.(person.id);
     const base = displayNames[index] ?? cutLine(person.name, 80);
     const ordinal = (nameSeen.get(base) ?? 0) + 1;
     nameSeen.set(base, ordinal);
@@ -204,7 +192,6 @@ export const buildSeat = Effect.fn("AvalonLeadPrompt.seat")(function* (input: {
       ACCESS_WORDS[person.access ?? "member"] ?? "member",
       ...(tags._tag === "Some" ? tags.value : []),
     ].join(", ");
-    const leading = leads.length === 0 ? undefined : `leads ${leads.slice(0, 2).join(", ")}`;
     const absence = away ? `away until ${person.away}` : undefined;
     const status =
       hours === undefined || person.timeZone === null || away
@@ -216,13 +203,9 @@ export const buildSeat = Effect.fn("AvalonLeadPrompt.seat")(function* (input: {
       held === undefined
         ? undefined
         : `${held.open} open${held.late > 0 ? `, ${held.late} late` : ""}${held.overloaded ? ", overloaded" : ""}`;
-    const task = focus.has(person.id)
-      ? `on ${JSON.stringify(cutLine(focus.get(person.id) ?? "", 60))}`
-      : undefined;
     return renderLine(
       [
         standing(name + access),
-        leading === undefined ? undefined : live(", ", leading),
         absence === undefined ? undefined : live("; ", absence),
         hours === undefined
           ? undefined
@@ -231,7 +214,6 @@ export const buildSeat = Effect.fn("AvalonLeadPrompt.seat")(function* (input: {
             ),
         status === undefined ? undefined : live(", ", status),
         counts === undefined ? undefined : live("; ", counts),
-        task === undefined ? undefined : live("; ", task),
         person.talk.trim() === ""
           ? undefined
           : standing(`; talk: ${JSON.stringify(cutLine(person.talk, 120))}`),
@@ -245,7 +227,7 @@ export const buildSeat = Effect.fn("AvalonLeadPrompt.seat")(function* (input: {
   const self = all.find((one) => one.agentId === agentId)?.name ?? "";
   const seat: Array<ReturnType<typeof renderLine>> = [];
   if (ownerOnly) {
-    const held = load?.("agent", agentId);
+    const held = load?.(agentId);
     if (held !== undefined) {
       const counts = `${held.open} open${held.late > 0 ? `, ${held.late} late` : ""}${held.dueThisWeek > 0 ? `, ${held.dueThisWeek} due this week` : ""}`;
       seat.push(renderLine([live("- You hold ", counts, ".")], "- You: "));
@@ -266,6 +248,7 @@ export const buildSeat = Effect.fn("AvalonLeadPrompt.seat")(function* (input: {
   }
   return {
     character,
+    ownWords: [own === undefined ? "" : ownersWords(own, ownerOnly), mine?.body ?? ""],
     colleagues: colleagues.map((line) => line.text),
     seat: seat.map((line) => line.text),
     team: team.map((line) => line.text),

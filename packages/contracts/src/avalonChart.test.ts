@@ -2,7 +2,6 @@ import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import { AvalonChartCardState, avalonChartProblem, type AvalonChartSpec } from "./avalonChart.ts";
-import { AvalonMoneyBudgets } from "./avalonMoneyAnswers.ts";
 
 const chart: AvalonChartSpec = {
   chart: "bar",
@@ -14,8 +13,6 @@ const chart: AvalonChartSpec = {
   series: [{ name: "This week", values: [12, null, 0] }],
   comparison: { name: "Last week", values: [9, 14, -2] },
 };
-const decodeBudgets = Schema.decodeUnknownOption(AvalonMoneyBudgets);
-const encodeBudgets = Schema.encodeSync(AvalonMoneyBudgets);
 const decode = Schema.decodeOption(AvalonChartCardState);
 const decodeStored = Schema.decodeUnknownOption(AvalonChartCardState);
 const many = (count: number) => Array.from({ length: count }, (_, index) => `P${index}`);
@@ -210,34 +207,4 @@ describe("avalonChartProblem", () => {
     };
     expect(decodeStored(JSON.parse(JSON.stringify(stored)))._tag).toBe("Some");
   });
-});
-
-it.each([
-  "2026-01",
-  "2026-12",
-  "2026-00",
-  "2026-13",
-  "0999-05",
-  "10000-01",
-  "2026-1",
-  "2026-01-01",
-  "2026-01\n",
-  " 2026-01",
-])("preserves the budget and chart month contracts for %j", (month) => {
-  const original = /^\d{4}-(0[1-9]|1[0-2])$/;
-  const accepted = original.test(month);
-  const input = { month, budgets: [] };
-  const decoded = decodeBudgets(input);
-  expect(decoded._tag === "Some").toBe(accepted);
-  if (decoded._tag === "Some") expect(encodeBudgets(decoded.value)).toEqual(input);
-
-  const chartWithMonth: AvalonChartSpec = {
-    ...chart,
-    labelType: "month",
-    labels: [month],
-    series: [{ name: "Signups", values: [12] }],
-    comparison: null,
-  };
-  expect(avalonChartProblem(chartWithMonth) === null).toBe(accepted);
-  expect(decodeStored(chartWithMonth)._tag === "Some").toBe(accepted);
 });

@@ -4,17 +4,11 @@ import {
   AuthAccessWriteScope,
   AuthAvalonChatScope,
   AuthStandardClientScopes,
-  AVALON_DEVICE_LINKED_NOTICE,
   AVALON_DEVICE_LINK_TTL_MINUTES,
   AVALON_INVITE_DEFAULT_TTL_HOURS,
   AvalonChatError,
-  AvalonChatId,
   AvalonInviteId,
-  AvalonMessageId,
-  AVALON_TEXT_LOCALE,
   formatAvalonWhen,
-  avalonDeviceLinkedOwnerNotice,
-  avalonDeviceRemovedNotice,
   AvalonPerson,
   AvalonPersonId,
   AvalonWakeupId,
@@ -64,6 +58,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
+import { tell, type News } from "../bell/bell.ts";
 import { EnvironmentAuth, type AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { SessionStore } from "../../auth/SessionStore.ts";
 import {
@@ -78,7 +73,6 @@ import {
   AVALON_MEMBER_SUBJECT,
 } from "../auth/sessionHooks.ts";
 import { sessionUploadOwner } from "../../assets/AttachmentUpload.ts";
-import { iso } from "../dayText.ts";
 import { AvalonAttachmentStore } from "../chat/AvalonAttachmentStore.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { AvalonGroups } from "../chat/AvalonGroups.ts";
@@ -105,11 +99,10 @@ import {
 import { advanceSharedFloor, recordJoin } from "../chat/sharing.ts";
 import { AvalonStop } from "../lead/AvalonStop.ts";
 import { AvalonPresence, syncQueued } from "../reply/AvalonPresence.ts";
-import { AvalonPushSender } from "../push/AvalonPushSender.ts";
-import { AvalonRecords, type Writer } from "../work/AvalonRecords.ts";
+import { leaveForOwner } from "../lead/leaveNotice.ts";
+import { loads } from "../lead/peopleRead.ts";
 import { placeRefusals } from "../work/ownerWork.ts";
-import { AVALON_OWNER_LEVEL, ledProjects, placesOf, viewerOfPeople } from "../work/teamView.ts";
-import { shellFor } from "../shell/listSections.ts";
+import { placesOf } from "../work/teamView.ts";
 import {
   accessOf,
   accessSql,
@@ -117,10 +110,15 @@ import {
   isOwnerLevelSql,
   ownerLevel,
 } from "./AvalonAccess.ts";
-import { AVALON_NO_QUIET_HOURS, stillAway, storedWorkHours } from "../triggers/quietHours.ts";
+import {
+  awayAt,
+  AVALON_NO_QUIET_HOURS,
+  leaveAhead,
+  storedWorkHours,
+} from "../triggers/quietHours.ts";
 import { profileSets } from "./profileFields.ts";
 import { reholdAfter, validZone } from "../triggers/quietHold.ts";
-import { companyMoney, companyName, countryNeeded } from "../work/companyProfile.ts";
+import { companyMoney, companyName, countryNeeded, textLocale } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { closeHeldQuestions } from "../questions/openQuestions.ts";
 import { live as liveKey } from "../tasksKey/TasksKeys.ts";
@@ -129,6 +127,7 @@ import { liveScopes } from "../access/liveScopes.ts";
 import { leaverBack, leaverCards, leaverChatOwn } from "./leaver.ts";
 import { pruneTaskChatsForLostAccess } from "../work/taskDiscuss.ts";
 import * as Handovers from "./AvalonHandovers.ts";
+import { giveRolesBack, rolesKept, takeRoles } from "./rolesBack.ts";
 import { personConnections, revokeMailboxes } from "../connections/ConnectionRows.ts";
 import { AvalonConnections, MAILBOX_GONE } from "../connections/ConnectionsService.ts";
 
@@ -204,16 +203,24 @@ const decodeProfile = (
     readonly talkStyle: string;
     readonly quietHours: string | null;
     readonly away: string | null;
+    readonly awayFrom: string | null;
     readonly removed: number;
   },
-  awayNow: (day: string, timeZone: string | null) => boolean,
+  company: string,
+  now: number,
 ) => {
   // An unset field stays off the wire, so the Team list's answer doesn't grow for nothing.
-  const { talkStyle, quietHours, away, removed, ...rest } = row;
+  const { talkStyle, quietHours, away, awayFrom, removed, ...rest } = row;
+  const zone = validZone(row.timeZone) ?? company;
   return decodeProfileRow({
     ...rest,
     ...(removed === 1 ? { removed: true } : {}),
-    ...(away !== null && awayNow(away, row.timeZone) ? { awayUntil: away } : {}),
+    // A leave ends on its day, on their own clock: the profile stops saying it then.
+    ...(leaveAhead(row, zone, now)
+      ? { awayFrom, awayUntil: away }
+      : awayAt(row, zone, now)
+        ? { awayUntil: away }
+        : {}),
     ...(talkStyle === "" ? {} : { talkStyle }),
     // A stored value that won't read is no value: the company's hours apply, as they do when held.
     ...Option.match(decodeQuiet(quietHours), {
@@ -338,8 +345,6 @@ export const make = Effect.gen(function* () {
   const store = yield* Effect.serviceOption(AvalonAttachmentStore);
   const chats = yield* Effect.serviceOption(AvalonChatService);
   const groups = yield* Effect.serviceOption(AvalonGroups);
-  const records = yield* Effect.serviceOption(AvalonRecords);
-  const push = yield* Effect.serviceOption(AvalonPushSender);
   // Avalon's clock, as chat writes use it: when they leave sits on the same clock as what was said.
   const instanceClock = yield* Clock.Clock;
   const connections = yield* Effect.serviceOption(AvalonConnections);
@@ -350,9 +355,6 @@ export const make = Effect.gen(function* () {
    */
   const scopesMoved = (orgId: AvalonOrgId, operation: string) =>
     scopes.syncMemberships(orgId).pipe(Effect.mapError(toPersistenceSqlError(operation)));
-  /** Work's live streams re-read what this person may see once the change commits. */
-  const viewMoved = (orgId: AvalonOrgId, personId: AvalonPersonId) =>
-    Option.isSome(records) ? records.value.peopleMoved(orgId, [personId]) : Effect.void;
   const level = (orgId: AvalonOrgId, personId: AvalonPersonId) =>
     ownerLevel(orgId, personId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
   const holdsPeople = (orgId: AvalonOrgId, personId: AvalonPersonId) =>
@@ -511,10 +513,11 @@ export const make = Effect.gen(function* () {
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.mapError(toPersistenceSqlError("AvalonPeople.notRemoved")),
     );
-    const day = formatAvalonWhen(match.removedAt, "date", { zone, locale: AVALON_TEXT_LOCALE });
+    const locale = yield* textLocale(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+    const day = formatAvalonWhen(match.removedAt, "date", { zone, locale });
     return yield* new AvalonChatError({
       reason: "conflict",
-      message: `Bring back ${match.displayName} (removed ${day})? They were on the team before: make a new link for them from their row in Team, and they get back what they had.`,
+      message: `Bring back ${match.displayName} (removed ${day})? They were on the team before: make a new link for them from their row in Team, and they get back their chats and what they looked after. Then give them their Spaces again.`,
     });
   });
   const createInvite = Effect.fn("AvalonPeople.createInvite")(function* (
@@ -597,7 +600,7 @@ export const make = Effect.gen(function* () {
           }
           yield* sql`INSERT INTO avalon_people_invites (invite_id, org_id, person_id, display_name, handle, secret_hash, created_at, expires_at, sees_json, sees_by_person_id, made_by_session_id)
         VALUES (${inviteId}, ${input.orgId}, ${input.personId ?? null}, ${input.displayName}, ${handle},
-          ${hash(secret).toString("hex")}, ${now}, ${expiresAt}, ${sees}, ${sees === null ? null : caller.personId}, ${madeBy})`.pipe(
+          ${hash(secret).toString("hex")}, ${now}, ${expiresAt}, ${sees}, ${callerOwner && (sees !== null || input.personId !== undefined) ? caller.personId : null}, ${madeBy})`.pipe(
             Effect.mapError(toPersistenceSqlError("AvalonPeople.createInvite")),
           );
           yield* refresh.touch(input.orgId, "people");
@@ -670,16 +673,21 @@ export const make = Effect.gen(function* () {
   /**
    * The same person let back in: the level, places, leads and chats their access was removed
    * from come back as they were, history included, and their tasks note who let them back.
+   * What they could do in Spaces comes back only on the word of `ownerBack`, an owner when they
+   * made the link and still one now, and only as `giveRolesBack` says.
    */
   const bringBack = Effect.fn("AvalonPeople.bringBack")(function* (
     orgId: AvalonOrgId,
     personId: AvalonPersonId,
+    ownerBack: string | null,
   ) {
     const [gone] = yield* sql<{
       removedAt: number | null;
       was: string | null;
       kept: string | null;
+      roles: string | null;
     }>`SELECT removed_at AS "removedAt",
+        json_extract(removed_access_json, '$.roles') AS roles,
         COALESCE(json_extract(removed_access_json, '$.from'),
           json_extract(removed_access_json, '$.access')) AS was,
         json_extract(removed_access_json, '$.access') AS kept
@@ -697,6 +705,14 @@ export const make = Effect.gen(function* () {
     yield* scopesMoved(orgId, "AvalonPeople.backScopes");
     const removedAt = gone?.removedAt ?? null;
     if (removedAt === null) return;
+    const by =
+      ownerBack !== null && (yield* level(orgId, AvalonPersonId.make(ownerBack)))
+        ? ownerBack
+        : null;
+    yield* giveRolesBack({ orgId, personId, by, kept: gone?.roles ?? null, removedAt }).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(sqlError("AvalonPeople.backRoles")),
+    );
     // Removal stamps each with the same instant, so this undoes that removal and nothing older.
     const restored = yield* sql<{ chatId: string; memberId: string }>`
       UPDATE avalon_chat_members SET left_at = NULL
@@ -712,7 +728,6 @@ export const make = Effect.gen(function* () {
       yield* closeUngranted({ repo, hub, presence }, orgId, personId).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       );
-    yield* viewMoved(orgId, personId);
     yield* refresh.touch(orgId, "leads");
     // A co-owner talks to every agent in their own chat with it, as `setAccess` opens them.
     if (Option.isSome(chats) && (yield* level(orgId, personId))) {
@@ -728,8 +743,6 @@ export const make = Effect.gen(function* () {
           { orgId, agentId: lead.agentId },
         );
     }
-    if (Option.isSome(records))
-      yield* noteTasks(records.value, personId, { orgId, personId }, "accessBack");
     if (Option.isSome(chats))
       yield* leaverBack(orgId, yield* person(orgId, personId), chats.value).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
@@ -820,7 +833,8 @@ export const make = Effect.gen(function* () {
           );
           if (!consumed.length) return yield* missing;
           const personId = AvalonPersonId.make(row.person_id ?? NodeCrypto.randomUUID());
-          if (row.person_id) yield* bringBack(identity.owner.orgId, personId);
+          if (row.person_id)
+            yield* bringBack(identity.owner.orgId, personId, row.sees_by_person_id);
           if (!row.person_id) {
             const handle = yield* uniqueHandle(identity.owner.orgId, row.handle, now);
             // A new teammate starts with client names and shared docs, money off, unless the
@@ -862,17 +876,12 @@ export const make = Effect.gen(function* () {
             Effect.mapError(toPersistenceSqlError("AvalonPeople.pair")),
           );
           yield* refresh.touch(identity.owner.orgId, "people");
-          // Said inside Avalon too, so someone with no phone for notifications still hears of it:
-          // in their chat with the Team agent, or, with none, in each of their own direct chats.
-          const told: Array<AvalonChatId> = [];
-          const teamAgent = Option.isSome(chats)
-            ? yield* LeadAccess.teamAgent(member.orgId).pipe(
-                Effect.provideService(SqlClient.SqlClient, sql),
-                Effect.mapError(toPersistenceSqlError("AvalonPeople.teamAgent")),
-              )
-            : null;
+          // Their chat with the Team agent. A teammate restricted from it still joins, without one.
           if (Option.isSome(chats)) {
-            // A teammate restricted from it hears in their own chats instead; joining goes on.
+            const teamAgent = yield* LeadAccess.teamAgent(member.orgId).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.mapError(toPersistenceSqlError("AvalonPeople.teamAgent")),
+            );
             if (
               teamAgent !== null &&
               (yield* Reach.reaches(
@@ -884,57 +893,28 @@ export const make = Effect.gen(function* () {
                 Effect.mapError(toPersistenceSqlError("AvalonPeople.teamAgentReach")),
               ))
             )
-              told.push(
-                (yield* chats.value.createDirect(
-                  { _tag: "person", orgId: member.orgId, personId },
-                  { orgId: member.orgId, agentId: teamAgent },
-                )).chatId,
+              yield* chats.value.createDirect(
+                { _tag: "person", orgId: member.orgId, personId },
+                { orgId: member.orgId, agentId: teamAgent },
               );
           }
-          if (parent !== null)
-            yield* postPersonDeviceNotice(
-              member.orgId,
-              personId,
-              `device-linked:${issued.sessionId}`,
-              AVALON_DEVICE_LINKED_NOTICE,
-              now,
-              told,
-            );
-          if (
-            parent !== null &&
-            !isOwnerHimself(identity.owner, personId) &&
-            Option.isSome(chats) &&
-            teamAgent !== null
-          ) {
-            const { chatId } = yield* chats.value.createDirect(
-              { _tag: "person", orgId: member.orgId, personId: identity.owner.personId },
-              { orgId: member.orgId, agentId: teamAgent },
-            );
-            const notice = yield* repo
-              .insertMessage({
-                orgId: member.orgId,
-                chatId,
-                audience: "chat",
-                messageId: AvalonMessageId.make(`device-linked-owner:${issued.sessionId}`),
-                author: { _tag: "system" },
-                kind: "text",
-                body: avalonDeviceLinkedOwnerNotice(member.displayName),
-                intent: null,
-                mentions: [],
-                replyTo: null,
-                widgetId: null,
-                floorRunId: null,
-                status: "posted",
-                sentBy: null,
-                clientMessageId: null,
-                createdAt: iso(now),
-                editedAt: null,
-                silent: true,
-              })
-              .pipe(Effect.mapError(toPersistenceSqlError("AvalonPeople.linkedOwnerNotice")));
-            yield* sql.afterCommit(
-              hub.publish({ type: "message.posted", orgId: member.orgId, message: notice }),
-            );
+          if (parent !== null) {
+            // Someone else signing in as them rings through quiet hours, on their other devices.
+            yield* tellDevice(member.orgId, personId, {
+              id: `device-linked:${issued.sessionId}`,
+              title: "New device linked",
+              line: "If it wasn't you, remove it",
+              to: { _tag: "device", personId, deviceId: issued.sessionId },
+              loud: "urgent",
+            });
+            if (!isOwnerHimself(identity.owner, personId))
+              yield* tellDevice(member.orgId, identity.owner.personId, {
+                id: `device-linked-owner:${issued.sessionId}`,
+                title: "New device linked",
+                line: `By ${member.displayName}. If that's unexpected, remove their access in Settings → Team.`,
+                to: { _tag: "person", personId },
+                loud: "silent",
+              });
           }
           if (Option.isSome(groups)) yield* groups.value.joinCompany(member.orgId, personId);
           return {
@@ -943,24 +923,10 @@ export const make = Effect.gen(function* () {
             sessionId: issued.sessionId,
             accessToken: issued.token,
             expiresAt: DateTime.formatIso(issued.expiresAt),
-            linked: parent !== null,
           };
         }),
       )
-      .pipe(
-        Effect.mapError(sqlError("AvalonPeople.accept")),
-        // Every device a person links themself is announced on their phones, after it commits.
-        Effect.tap((accepted) =>
-          accepted.linked && Option.isSome(push)
-            ? push.value.notify({
-                _tag: "device",
-                orgId: accepted.orgId,
-                sessionId: accepted.sessionId,
-              })
-            : Effect.void,
-        ),
-        Effect.map(({ linked: _, ...accepted }) => accepted),
-      );
+      .pipe(Effect.mapError(sqlError("AvalonPeople.accept")));
   });
   const list = Effect.fn("AvalonPeople.list")(function* (
     session: AuthenticatedSession,
@@ -1064,10 +1030,6 @@ export const make = Effect.gen(function* () {
         // Files is everyone's; kept on the wire for apps that still show the switch.
         docs: true,
         money: kept === undefined ? places.money : kept.money === 1,
-        leads: [],
-        leading: yield* ledProjects(orgId, personId).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-        ),
       } satisfies AvalonPersonPlaces;
     },
     Effect.mapError(toPersistenceSqlError("AvalonPeople.places")),
@@ -1160,78 +1122,18 @@ export const make = Effect.gen(function* () {
     if (deviceType === "desktop") return "Computer";
     return "Device";
   };
-  const personDirectNoticeChats = Effect.fn("AvalonPeople.personDirectNoticeChats")(function* (
-    orgId: AvalonOrgId,
-    personId: AvalonPersonId,
-    initial: ReadonlyArray<AvalonChatId> = [],
-  ) {
-    const told: Array<AvalonChatId> = [...initial];
-    if (told.length === 0 && Option.isSome(chats)) {
-      const teamAgent = yield* LeadAccess.teamAgent(orgId).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.mapError(toPersistenceSqlError("AvalonPeople.teamAgent")),
-      );
-      if (
-        teamAgent !== null &&
-        (yield* Reach.reaches(orgId, Reach.person(personId), Reach.agent(teamAgent)).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.mapError(toPersistenceSqlError("AvalonPeople.teamAgentReach")),
-        ))
-      ) {
-        told.push(
-          (yield* chats.value.createDirect(
-            { _tag: "person", orgId, personId },
-            { orgId, agentId: teamAgent },
-          )).chatId,
-        );
-      }
-    }
-    if (told.length === 0) {
-      for (const joined of yield* repo
-        .listMembersByPerson({ orgId, personId })
-        .pipe(Effect.mapError(toPersistenceSqlError("AvalonPeople.linkedNoticeChats")))) {
-        if (joined.leftAt !== null) continue;
-        const chat = yield* repo
-          .getChat({ orgId, chatId: joined.chatId })
-          .pipe(Effect.mapError(toPersistenceSqlError("AvalonPeople.linkedNoticeChat")));
-        if (Option.isSome(chat) && chat.value.kind === "direct") told.push(joined.chatId);
-      }
-    }
-    return [...new Set(told)];
-  });
-  const postPersonDeviceNotice = Effect.fn("AvalonPeople.postPersonDeviceNotice")(function* (
-    orgId: AvalonOrgId,
-    personId: AvalonPersonId,
-    key: string,
-    body: string,
-    now: number,
-    initial: ReadonlyArray<AvalonChatId> = [],
-  ) {
-    for (const chatId of yield* personDirectNoticeChats(orgId, personId, initial)) {
-      const notice = yield* repo
-        .insertMessage({
-          orgId,
-          chatId,
-          audience: "chat",
-          messageId: AvalonMessageId.make(`${key}:${chatId}`),
-          author: { _tag: "system" },
-          kind: "text",
-          body,
-          intent: null,
-          mentions: [],
-          replyTo: null,
-          widgetId: null,
-          floorRunId: null,
-          status: "posted",
-          sentBy: null,
-          clientMessageId: null,
-          createdAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
-          editedAt: null,
-        })
-        .pipe(Effect.mapError(toPersistenceSqlError("AvalonPeople.linkedNotice")));
-      yield* sql.afterCommit(hub.publish({ type: "message.posted", orgId, message: notice }));
-    }
-  });
+  const tellDevice = (orgId: AvalonOrgId, personId: AvalonPersonId, news: News) =>
+    tell({ orgId, personId, news: [news] }).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(sqlError("AvalonPeople.tellDevice")),
+    );
+  const deviceRemoved = (sessionId: string, personId: AvalonPersonId, gone: string, from: string) =>
+    ({
+      id: `device-removed:${sessionId}`,
+      title: `${gone} signed out`,
+      line: `From ${from}. If that wasn't you, check your devices.`,
+      to: { _tag: "person", personId },
+    }) satisfies News;
   /** Whether the caller reaches this person's devices as the owner level, not as themself. */
   const asOwnerLevel = (caller: { readonly personId: AvalonPersonId }, personId: AvalonPersonId) =>
     caller.personId !== personId;
@@ -1490,27 +1392,22 @@ export const make = Effect.gen(function* () {
         const from = devices.find((device) => device.current);
         // The device is already signed out: a notice that cannot be posted must not fail the call.
         if (from !== undefined && from.sessionId !== input.sessionId) {
-          const now = (yield* DateTime.now).epochMilliseconds;
-          yield* sql
-            .withTransaction(
-              postPersonDeviceNotice(
-                input.orgId,
-                input.personId,
-                `device-removed:${input.sessionId}`,
-                avalonDeviceRemovedNotice(
-                  shownDeviceName(target.label, target.deviceType),
-                  shownDeviceName(from.label, from.deviceType),
-                ),
-                now,
-              ),
-            )
-            .pipe(
-              Effect.catchCause((cause) =>
-                Effect.logWarning("Avalon Flow could not post the device-removed notice", {
-                  cause,
-                }),
-              ),
-            );
+          yield* tellDevice(
+            input.orgId,
+            input.personId,
+            deviceRemoved(
+              input.sessionId,
+              input.personId,
+              shownDeviceName(target.label, target.deviceType),
+              shownDeviceName(from.label, from.deviceType),
+            ),
+          ).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Avalon Flow could not post the device-removed notice", {
+                cause,
+              }),
+            ),
+          );
         }
       }
       return { revoked };
@@ -1546,15 +1443,15 @@ export const make = Effect.gen(function* () {
             input.sessionId !== session.sessionId
           ) {
             const from = rows.find((r) => r.session_id === session.sessionId);
-            yield* postPersonDeviceNotice(
+            yield* tellDevice(
               input.orgId,
               input.personId,
-              `device-removed:${input.sessionId}`,
-              avalonDeviceRemovedNotice(
+              deviceRemoved(
+                input.sessionId,
+                input.personId,
                 shownDeviceName(target.client_label, target.client_device_type),
                 shownDeviceName(from?.client_label ?? null, from?.client_device_type ?? null),
               ),
-              now,
             );
           }
           yield* refresh.touch(input.orgId, "people");
@@ -1703,7 +1600,8 @@ export const make = Effect.gen(function* () {
           if (before === null) {
             // Removed, they hold no level anywhere; what they had is kept for a new link to restore.
             yield* sql`UPDATE avalon_people SET removed_access_json = json_object('access', access,
-                'clients', sees_clients, 'money', sees_money),
+                'clients', sees_clients, 'money', sees_money,
+                'roles', ${rolesKept(sql, input.orgId, input.personId)}),
                 access = 'member', sees_clients = 1, sees_money = 0,
                 removed_at = ${now}
               WHERE org_id = ${input.orgId} AND person_id = ${input.personId}`.pipe(
@@ -1720,10 +1618,7 @@ export const make = Effect.gen(function* () {
                   reason: { kind: "person_removed", personId: input.personId },
                 })
                 .pipe(Effect.mapError(sqlError("AvalonPeople.removeAccessAsks")));
-            yield* viewMoved(input.orgId, input.personId);
             if (gone.access === "co_owner") yield* closeStranded(input.orgId, gone);
-            if (Option.isSome(records))
-              yield* noteTasks(records.value, caller.personId, input, "accessRemoved");
             if (Option.isSome(chats))
               yield* leaverCards({ orgId: input.orgId, gone, removedAt: now }).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
@@ -1898,34 +1793,6 @@ export const make = Effect.gen(function* () {
       )
       .pipe(Effect.mapError(sqlError("AvalonPeople.removeAccess")));
   });
-  /**
-   * Each open task, deal and client the person holds says, in its history, that `by` removed their
-   * access or that they came back; it stays theirs either way, so no agent starts on it.
-   */
-  const noteTasks = Effect.fn("AvalonPeople.noteTasks")(function* (
-    tasks: AvalonRecords["Service"],
-    by: AvalonPersonId,
-    input: { readonly orgId: AvalonOrgId; readonly personId: AvalonPersonId },
-    field: "accessRemoved" | "accessBack",
-  ) {
-    const held = yield* sql<{ key: string; registerId: string }>`SELECT key,
-        register_id AS "registerId" FROM avalon_records
-      WHERE org_id = ${input.orgId} AND owner_kind = 'person' AND owner_id = ${input.personId}
-        AND ((register_id = 'work' AND state NOT IN ('done', 'dropped'))
-          OR (register_id = 'deals' AND state = 'open')
-          OR (register_id = 'clients' AND category IN ('client', 'prospect') AND state = 'open'))
-      ORDER BY key`.pipe(Effect.mapError(toPersistenceSqlError("AvalonPeople.heldTasks")));
-    const writer: Writer = { actor: { _tag: "person", personId: by }, via: "owner", askedBy: by };
-    for (const task of held)
-      yield* tasks.update(
-        input.orgId,
-        task.registerId === "deals" ? { ...writer, deal: true } : writer,
-        task.key,
-        {},
-        undefined,
-        [{ field, from: `person:${input.personId}`, to: null }],
-      );
-  });
   /** In the change that took their owner-level: the mail asks it left unconfirmable close. */
   const closeStranded = Effect.fn("AvalonPeople.closeStranded")(function* (
     orgId: AvalonOrgId,
@@ -2034,11 +1901,14 @@ export const make = Effect.gen(function* () {
             Effect.mapError(toPersistenceSqlError("AvalonPeople.setAccess")),
           );
           yield* scopesMoved(input.orgId, "AvalonPeople.setAccessScopes");
+          yield* takeRoles(input.orgId, input.personId, caller.personId).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.mapError(sqlError("AvalonPeople.setAccessRoles")),
+          );
           if (input.access === "co_owner")
             yield* Handovers.forget(input.orgId, input.personId).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
             );
-          yield* viewMoved(input.orgId, input.personId);
           if (before === "co_owner" && input.access === "member") {
             yield* closeStranded(input.orgId, was);
             // A member can't invite: what they sent as a co-owner and nobody used goes, from any
@@ -2151,10 +2021,6 @@ export const make = Effect.gen(function* () {
         : { clients: places.clients, docs: true, money: places.money },
       leads: [],
       refused,
-      shell: yield* shellFor(
-        input.orgId,
-        all ? AVALON_OWNER_LEVEL : viewerOfPeople([caller.personId]),
-      ).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
       ...(yield* companyMoney(input.orgId).pipe(
         Effect.map(({ homeCurrency, country, financialYearStartMonth }) => ({
           homeCurrency,
@@ -2215,8 +2081,6 @@ export const make = Effect.gen(function* () {
             Effect.provideService(AvalonChatRepository, repo),
             Effect.provideService(AvalonChatHub, hub),
             Effect.provideService(AvalonRefreshObserver, refresh),
-            (e) =>
-              Option.isSome(records) ? Effect.provideService(e, AvalonRecords, records.value) : e,
           );
           if (!changed) return yield* missing;
           return yield* placesFor(input.orgId, input.personId);
@@ -2270,7 +2134,7 @@ export const make = Effect.gen(function* () {
         display_name AS "displayName", handle, avatar_attachment_id AS "pictureId",
         role_tags_json AS "roleTags", skills, time_zone AS "timeZone", work_hours_json AS "workHours",
         talk_style AS "talkStyle", quiet_hours_json AS "quietHours", away_until AS away,
-        removed_at IS NOT NULL AS removed
+        away_from AS "awayFrom", removed_at IS NOT NULL AS removed
       FROM avalon_people WHERE org_id = ${orgId}
         ${personId === undefined ? sql`` : sql`AND person_id = ${personId}`}
       ORDER BY display_name, person_id`;
@@ -2278,10 +2142,7 @@ export const make = Effect.gen(function* () {
       const company = rows.some((row) => row.away !== null)
         ? yield* ownerZone(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql))
         : "UTC";
-      // Away ends on its day, on their own clock: the profile stops saying it then.
-      return rows.map((row) =>
-        decodeProfile(row, (day, zone) => stillAway(day, validZone(zone) ?? company, now)),
-      );
+      return rows.map((row) => decodeProfile(row, company, now));
     },
     Effect.mapError(toPersistenceSqlError("AvalonPeople.profiles")),
   );
@@ -2353,24 +2214,15 @@ export const make = Effect.gen(function* () {
         quietHours,
       };
     // The Team list's open and late counts: owner-level, as people_read's load is.
-    const now = yield* Clock.currentTimeMillis;
-    const held = yield* sql<{ personId: string; open: number; late: number }>`SELECT
-        owner_id AS "personId", COUNT(*) AS open,
-        SUM(due_at IS NOT NULL AND due_at < ${now}) AS late
-      FROM avalon_records WHERE org_id = ${orgId} AND register_id = 'work' AND owner_kind = 'person'
-        AND state NOT IN ('done', 'dropped')
-      GROUP BY owner_id ORDER BY owner_id`.pipe(
-      Effect.mapError(toPersistenceSqlError("AvalonPeople.load")),
+    const load = yield* loads(orgId, yield* Clock.currentTimeMillis).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(sqlError("AvalonPeople.load")),
     );
-    const load = new Map(held.map((row) => [row.personId, row]));
     return {
-      profiles: rows.map((profile) => ({
-        ...withEdit(profile),
-        load: {
-          open: load.get(profile.personId)?.open ?? 0,
-          late: load.get(profile.personId)?.late ?? 0,
-        },
-      })),
+      profiles: rows.map((profile) => {
+        const { open, late } = load(profile.personId);
+        return { ...withEdit(profile), load: { open, late } };
+      }),
       ownerPersonId: identity.owner.personId,
       quietHours,
     };
@@ -2410,6 +2262,11 @@ export const make = Effect.gen(function* () {
         reason: "not_allowed",
         message: "Only they can choose where what they open from a chat shows.",
       });
+    if (input.awayFrom != null && !(input.awayUntil != null && input.awayFrom < input.awayUntil))
+      return yield* new AvalonChatError({
+        reason: "invalid_state",
+        message: "The last day away can't be before the first.",
+      });
     const picture = input.picture;
     if (picture != null && picture.type !== "image")
       return yield* new AvalonChatError({
@@ -2441,8 +2298,13 @@ export const make = Effect.gen(function* () {
               input.orgId,
               input.personId,
             );
-          const [before] = yield* sql<{ pictureId: string | null }>`
-            SELECT avatar_attachment_id AS "pictureId" FROM avalon_people
+          const [before] = yield* sql<{
+            pictureId: string | null;
+            away: string | null;
+            awayFrom: string | null;
+          }>`
+            SELECT avatar_attachment_id AS "pictureId", away_until AS away,
+              away_from AS "awayFrom" FROM avalon_people
             WHERE org_id = ${input.orgId} AND person_id = ${input.personId}`.pipe(
             Effect.mapError(toPersistenceSqlError("AvalonPeople.updateProfile")),
           );
@@ -2463,6 +2325,13 @@ export const make = Effect.gen(function* () {
             Effect.provideService(SqlClient.SqlClient, sql),
             Effect.mapError(toPersistenceSqlError("AvalonPeople.updateProfile")),
           );
+          if (input.awayUntil !== undefined)
+            yield* leaveForOwner({
+              orgId: input.orgId,
+              personId: input.personId,
+              by: caller.personId,
+              before,
+            }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
           yield* refresh.touch(input.orgId, "people");
           const [row] = yield* profileRows(input.orgId, input.personId);
           if (row === undefined) return yield* missing;

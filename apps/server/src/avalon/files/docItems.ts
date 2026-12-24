@@ -8,7 +8,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Docs from "../work/docs.ts";
+import * as Docs from "../docs/docs.ts";
 import { DOC_UNDOABLE } from "./core.ts";
 import { filedByCaller } from "./docFiling.ts";
 import { AvalonFiles } from "./AvalonFiles.ts";
@@ -192,14 +192,7 @@ const placeDoc = Effect.fn("AvalonFiles.docs.move")(function* (
         : role.startsWith("client:") && record !== undefined
           ? { _tag: "client", partyId: record }
           : role.startsWith("project:") && record !== undefined
-            ? {
-                _tag: "project",
-                projectId: record,
-                partyId:
-                  (yield* files.own.sql<{ partyId: string | null }>`SELECT party_id AS "partyId"
-                    FROM avalon_records WHERE org_id = ${orgId} AND record_id = ${record}`)[0]
-                    ?.partyId ?? null,
-              }
+            ? { _tag: "project", projectId: record }
             : undefined;
   if (filing === undefined) return yield* NOT_A_HOME;
   if (role === home) return yield* change();
@@ -214,7 +207,7 @@ const placeDoc = Effect.fn("AvalonFiles.docs.move")(function* (
       (r.project_id IS NULL AND EXISTS (SELECT 1 FROM avalon_doc_versions ov
         WHERE ov.org_id = r.org_id AND ov.record_id = r.record_id
           AND ov.audience = 'owner_only')) AS ownerTurn
-    FROM avalon_records r WHERE r.org_id = ${orgId} AND r.record_id = ${doc.recordId}
+    FROM avalon_docs r WHERE r.org_id = ${orgId} AND r.record_id = ${doc.recordId}
       AND r.team_shared = 0 AND json_extract(r.fields_json, '$.home') IS NOT 'company'`;
   const keep =
     turn !== undefined &&

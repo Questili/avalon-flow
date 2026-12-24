@@ -1,0 +1,2323 @@
+{
+  "space": "admissions",
+  "name": "Admissions",
+  "kinds": {
+    "classes": {
+      "title": "name",
+      "fields": {
+        "name": {
+          "type": "text",
+          "need": true
+        },
+        "seats": {
+          "type": "number",
+          "need": true
+        },
+        "fee": {
+          "type": "money",
+          "need": true
+        },
+        "closes": {
+          "type": "date",
+          "need": true
+        }
+      },
+      "unique": ["name"],
+      "values": {
+        "taken": "count(applications where stage in ('offered', 'enrolled'))",
+        "free": "seats - taken"
+      },
+      "rules": {
+        "seats_left": {
+          "say": "This class has no seats left.",
+          "is": "free >= 0"
+        }
+      }
+    },
+    "families": {
+      "title": "name",
+      "fields": {
+        "name": {
+          "type": "text",
+          "need": true
+        },
+        "phone": {
+          "type": "text",
+          "need": true
+        },
+        "email": {
+          "type": "text"
+        }
+      }
+    },
+    "applications": {
+      "title": "child",
+      "fields": {
+        "number": {
+          "type": "serial",
+          "pattern": "A-{year}-{000}",
+          "at": "submit"
+        },
+        "child": {
+          "type": "text",
+          "need": true
+        },
+        "born": {
+          "type": "date",
+          "need": true
+        },
+        "family": {
+          "type": "link",
+          "to": "families",
+          "need": true
+        },
+        "class": {
+          "type": "link",
+          "to": "classes",
+          "need": true
+        },
+        "fee": {
+          "type": "money",
+          "start": "class.fee"
+        },
+        "applied_on": {
+          "type": "date",
+          "start": "today"
+        },
+        "certificate": {
+          "type": "file"
+        },
+        "interviewer": {
+          "type": "person"
+        },
+        "visit": {
+          "type": "date",
+          "time": true
+        },
+        "remarks": {
+          "type": "text",
+          "long": true
+        },
+        "answer_by": {
+          "type": "date"
+        },
+        "why": {
+          "type": "text"
+        }
+      },
+      "stages": {
+        "started": {},
+        "submitted": {},
+        "interview": {},
+        "offered": {},
+        "enrolled": {
+          "locks": true
+        },
+        "declined": {
+          "locks": true
+        },
+        "withdrawn": {
+          "locks": true
+        }
+      },
+      "moves": {
+        "submit": {
+          "from": ["started"],
+          "to": "submitted"
+        },
+        "invite": {
+          "from": ["submitted"],
+          "to": "interview",
+          "asks": ["interviewer", "visit"]
+        },
+        "offer": {
+          "from": ["interview"],
+          "to": "offered",
+          "asks": ["answer_by"],
+          "tap": true
+        },
+        "enrol": {
+          "from": ["offered"],
+          "to": "enrolled",
+          "tap": true
+        },
+        "decline": {
+          "from": ["submitted", "interview"],
+          "to": "declined",
+          "asks": ["why"],
+          "tap": true
+        },
+        "withdraw": {
+          "from": ["started", "submitted", "interview", "offered", "enrolled"],
+          "to": "withdrawn",
+          "asks": ["why"]
+        },
+        "reopen": {
+          "from": ["declined", "withdrawn"],
+          "to": "submitted",
+          "tap": true
+        }
+      },
+      "unique": ["child", "family", "class"],
+      "values": {
+        "paid": "sum(payments.amount where how != 'refund') - sum(payments.amount where how = 'refund')",
+        "owed": "if(stage in ('offered', 'enrolled'), fee - paid, 0)",
+        "to_give_back": "if(stage in ('declined', 'withdrawn'), paid, 0)"
+      },
+      "rules": {
+        "on_time": {
+          "say": "Applications for this class have closed.",
+          "is": "stage != 'submitted' or applied_on <= class.closes"
+        },
+        "certificate": {
+          "say": "Add the birth certificate before making an offer.",
+          "is": "stage not in ('offered', 'enrolled') or not blank(certificate)"
+        },
+        "fee_paid": {
+          "say": "The fee must be paid before enrolling.",
+          "is": "stage != 'enrolled' or paid >= fee"
+        },
+        "not_overpaid": {
+          "say": "Payments can't come to more than the fee.",
+          "is": "paid <= fee and paid >= 0"
+        }
+      },
+      "done": "stage in ('enrolled', 'declined', 'withdrawn') and to_give_back = 0",
+      "waits": {
+        "on": "interviewer",
+        "by": "visit",
+        "while": "stage = 'interview'"
+      },
+      "prints": ["offer letter"]
+    },
+    "payments": {
+      "posted": true,
+      "title": "paid_on",
+      "fields": {
+        "application": {
+          "type": "link",
+          "to": "applications",
+          "need": true
+        },
+        "how": {
+          "type": "choice",
+          "of": ["cash", "transfer", "refund"],
+          "need": true
+        },
+        "amount": {
+          "type": "money",
+          "need": true
+        },
+        "paid_on": {
+          "type": "date",
+          "need": true,
+          "start": "today"
+        }
+      },
+      "same": ["application", "how", "amount", "paid_on"]
+    }
+  },
+  "figures": {
+    "waiting": "count(applications where stage in ('submitted', 'interview'))",
+    "enrolled": "count(applications where stage = 'enrolled')",
+    "seats_free": "sum(classes.free)",
+    "fees_in": "sum(payments.amount on paid_on where how != 'refund') - sum(payments.amount on paid_on where how = 'refund')"
+  },
+  "roles": {
+    "office": {
+      "classes": {
+        "see": "all"
+      },
+      "families": {
+        "see": "all",
+        "do": ["add", "edit"]
+      },
+      "applications": {
+        "see": "all",
+        "do": ["add", "edit", "submit", "invite", "withdraw"]
+      },
+      "payments": {
+        "see": "all",
+        "do": ["add"]
+      }
+    },
+    "teacher": {
+      "applications": {
+        "see": "interviewer = me",
+        "show": ["child", "born", "class", "visit", "remarks", "stage"],
+        "do": ["edit"]
+      }
+    }
+  },
+  "screens": {
+    "home": {
+      "now": {
+        "figures": ["waiting", "seats_free", "fees_in in this_month"]
+      },
+      "do": {
+        "buttons": ["add applications", "read applications"]
+      },
+      "pipeline": {
+        "list": "applications",
+        "show": ["child", "class", "visit", "owed"],
+        "as": ["board", "rows", "calendar"],
+        "by": "stage",
+        "on": "visit"
+      },
+      "classes": {
+        "list": "classes",
+        "show": ["name", "seats", "taken", "free", "closes"]
+      }
+    }
+  },
+  "examples": [
+    {
+      "say": "The last seat is offered once, and enrolling waits for the fee.",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "c1",
+          "with": {
+            "name": "Class 1",
+            "seats": 1,
+            "fee": 12000,
+            "closes": "2027-01-31"
+          }
+        },
+        {
+          "add": "families",
+          "as": "rao",
+          "with": {
+            "name": "Rao",
+            "phone": "557"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "mia",
+          "with": {
+            "child": "Mia",
+            "born": "2020-05-01",
+            "family": "rao",
+            "class": "c1",
+            "certificate": "file1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "dev",
+          "with": {
+            "child": "Dev",
+            "born": "2020-05-01",
+            "family": "rao",
+            "class": "c1",
+            "certificate": "file2"
+          }
+        },
+        {
+          "move": "mia",
+          "by": "submit"
+        },
+        {
+          "move": "dev",
+          "by": "submit"
+        },
+        {
+          "move": "mia",
+          "by": "invite",
+          "with": {
+            "interviewer": "tess",
+            "visit": "2027-01-05T09:00"
+          }
+        },
+        {
+          "move": "dev",
+          "by": "invite",
+          "with": {
+            "interviewer": "tess",
+            "visit": "2027-01-05T10:00"
+          }
+        },
+        {
+          "move": "mia",
+          "by": "offer",
+          "with": {
+            "answer_by": "2027-01-15"
+          }
+        },
+        {
+          "refuse": {
+            "move": "dev",
+            "by": "offer",
+            "with": {
+              "answer_by": "2027-01-15"
+            }
+          },
+          "because": "seats_left"
+        },
+        {
+          "refuse": {
+            "move": "mia",
+            "by": "enrol"
+          },
+          "because": "fee_paid"
+        },
+        {
+          "edit": "c1",
+          "with": {
+            "fee": 15000
+          }
+        },
+        {
+          "add": "payments",
+          "as": "p1",
+          "with": {
+            "application": "mia",
+            "how": "transfer",
+            "amount": 12000
+          }
+        },
+        {
+          "move": "mia",
+          "by": "enrol"
+        },
+        {
+          "move": "mia",
+          "by": "withdraw",
+          "with": {
+            "why": "Moved away"
+          }
+        },
+        {
+          "expect": {
+            "mia.to_give_back": 12000,
+            "mia.done": false,
+            "fees_in": 12000,
+            "seats_free": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.waiting",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "submit",
+          "with": {}
+        },
+        {
+          "move": "applications_1",
+          "by": "invite",
+          "with": {
+            "interviewer": "ana",
+            "visit": "2026-12-22T10:00"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "offer",
+          "with": {
+            "answer_by": "2026-12-22"
+          }
+        },
+        {
+          "expect": {
+            "waiting": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.waiting",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_2",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 2",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "submit",
+          "with": {}
+        },
+        {
+          "move": "applications_1",
+          "by": "invite",
+          "with": {
+            "interviewer": "ana",
+            "visit": "2026-12-22T10:00"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "offer",
+          "with": {
+            "answer_by": "2026-12-22"
+          }
+        },
+        {
+          "add": "payments",
+          "as": "payments_1",
+          "with": {
+            "application": "applications_1",
+            "how": "transfer",
+            "amount": 100
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "enrol",
+          "with": {}
+        },
+        {
+          "expect": {
+            "waiting": 0,
+            "enrolled": 1,
+            "fees_in": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.waiting",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "submit",
+          "with": {}
+        },
+        {
+          "move": "applications_1",
+          "by": "decline",
+          "with": {
+            "why": "applications why 2"
+          }
+        },
+        {
+          "expect": {
+            "waiting": 0,
+            "seats_free": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.waiting",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "withdraw",
+          "with": {
+            "why": "applications why 2"
+          }
+        },
+        {
+          "expect": {
+            "waiting": 0,
+            "seats_free": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.enrolled",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "submit",
+          "with": {}
+        },
+        {
+          "expect": {
+            "enrolled": 0,
+            "waiting": 1,
+            "seats_free": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.enrolled",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "submit",
+          "with": {}
+        },
+        {
+          "move": "applications_1",
+          "by": "invite",
+          "with": {
+            "interviewer": "ana",
+            "visit": "2026-12-22T10:00"
+          }
+        },
+        {
+          "expect": {
+            "enrolled": 0,
+            "waiting": 1,
+            "seats_free": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.enrolled",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "submit",
+          "with": {}
+        },
+        {
+          "move": "applications_1",
+          "by": "invite",
+          "with": {
+            "interviewer": "ana",
+            "visit": "2026-12-22T10:00"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "offer",
+          "with": {
+            "answer_by": "2026-12-22"
+          }
+        },
+        {
+          "expect": {
+            "enrolled": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.enrolled",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "submit",
+          "with": {}
+        },
+        {
+          "move": "applications_1",
+          "by": "decline",
+          "with": {
+            "why": "applications why 2"
+          }
+        },
+        {
+          "expect": {
+            "enrolled": 0,
+            "seats_free": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.enrolled",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "withdraw",
+          "with": {
+            "why": "applications why 2"
+          }
+        },
+        {
+          "expect": {
+            "enrolled": 0,
+            "seats_free": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.fees_in",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "add": "payments",
+          "as": "payments_1",
+          "with": {
+            "application": "applications_1",
+            "how": "transfer",
+            "amount": 100
+          }
+        },
+        {
+          "add": "payments",
+          "as": "payments_2",
+          "with": {
+            "application": "applications_1",
+            "how": "refund",
+            "amount": 100
+          }
+        },
+        {
+          "expect": {
+            "fees_in": 0,
+            "seats_free": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.classes.values.taken",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_2",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 2",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "submit",
+          "with": {}
+        },
+        {
+          "move": "applications_1",
+          "by": "invite",
+          "with": {
+            "interviewer": "ana",
+            "visit": "2026-12-22T10:00"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "offer",
+          "with": {
+            "answer_by": "2026-12-22"
+          }
+        },
+        {
+          "add": "payments",
+          "as": "payments_1",
+          "with": {
+            "application": "applications_1",
+            "how": "transfer",
+            "amount": 100
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "enrol",
+          "with": {}
+        },
+        {
+          "expect": {
+            "classes_1.taken": 1,
+            "classes_1.done": true,
+            "classes_1.free": 0,
+            "enrolled": 1,
+            "fees_in": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.applications.values.paid",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "add": "payments",
+          "as": "payments_1",
+          "with": {
+            "application": "applications_1",
+            "how": "cash",
+            "amount": 100
+          }
+        },
+        {
+          "expect": {
+            "applications_1.paid": 100,
+            "applications_1.done": false,
+            "applications_1.owed": 0,
+            "applications_1.to_give_back": 0,
+            "seats_free": 1,
+            "fees_in": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.applications.values.paid",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "add": "payments",
+          "as": "payments_1",
+          "with": {
+            "application": "applications_1",
+            "how": "transfer",
+            "amount": 100
+          }
+        },
+        {
+          "add": "payments",
+          "as": "payments_2",
+          "with": {
+            "application": "applications_1",
+            "how": "refund",
+            "amount": 100
+          }
+        },
+        {
+          "expect": {
+            "applications_1.paid": 0,
+            "applications_1.done": false,
+            "applications_1.owed": 0,
+            "applications_1.to_give_back": 0,
+            "seats_free": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.applications.values.owed",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "submit",
+          "with": {}
+        },
+        {
+          "move": "applications_1",
+          "by": "invite",
+          "with": {
+            "interviewer": "ana",
+            "visit": "2026-12-22T10:00"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "offer",
+          "with": {
+            "answer_by": "2026-12-22"
+          }
+        },
+        {
+          "expect": {
+            "applications_1.owed": 100,
+            "applications_1.done": false,
+            "applications_1.paid": 0,
+            "applications_1.to_give_back": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.applications.values.owed",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "submit",
+          "with": {}
+        },
+        {
+          "move": "applications_1",
+          "by": "invite",
+          "with": {
+            "interviewer": "ana",
+            "visit": "2026-12-22T10:00"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "offer",
+          "with": {
+            "answer_by": "2026-12-22"
+          }
+        },
+        {
+          "add": "payments",
+          "as": "payments_1",
+          "with": {
+            "application": "applications_1",
+            "how": "cash",
+            "amount": 100
+          }
+        },
+        {
+          "expect": {
+            "applications_1.owed": 0,
+            "applications_1.done": false,
+            "applications_1.paid": 100,
+            "applications_1.to_give_back": 0,
+            "fees_in": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.applications.values.owed",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "submit",
+          "with": {}
+        },
+        {
+          "expect": {
+            "applications_1.owed": 0,
+            "applications_1.done": false,
+            "applications_1.paid": 0,
+            "applications_1.to_give_back": 0,
+            "waiting": 1,
+            "seats_free": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.applications.values.owed",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "submit",
+          "with": {}
+        },
+        {
+          "move": "applications_1",
+          "by": "invite",
+          "with": {
+            "interviewer": "ana",
+            "visit": "2026-12-22T10:00"
+          }
+        },
+        {
+          "expect": {
+            "applications_1.owed": 0,
+            "applications_1.done": false,
+            "applications_1.paid": 0,
+            "applications_1.to_give_back": 0,
+            "waiting": 1,
+            "seats_free": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.applications.values.owed",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "submit",
+          "with": {}
+        },
+        {
+          "move": "applications_1",
+          "by": "decline",
+          "with": {
+            "why": "applications why 2"
+          }
+        },
+        {
+          "expect": {
+            "applications_1.owed": 0,
+            "applications_1.done": true,
+            "applications_1.paid": 0,
+            "applications_1.to_give_back": 0,
+            "seats_free": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.applications.values.owed",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "withdraw",
+          "with": {
+            "why": "applications why 2"
+          }
+        },
+        {
+          "expect": {
+            "applications_1.owed": 0,
+            "applications_1.done": true,
+            "applications_1.paid": 0,
+            "applications_1.to_give_back": 0,
+            "seats_free": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.applications.values.to_give_back",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "submit",
+          "with": {}
+        },
+        {
+          "add": "payments",
+          "as": "payments_1",
+          "with": {
+            "application": "applications_1",
+            "how": "cash",
+            "amount": 100
+          }
+        },
+        {
+          "expect": {
+            "applications_1.to_give_back": 0,
+            "applications_1.done": false,
+            "applications_1.paid": 100,
+            "applications_1.owed": 0,
+            "waiting": 1,
+            "seats_free": 1,
+            "fees_in": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.applications.values.to_give_back",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "submit",
+          "with": {}
+        },
+        {
+          "move": "applications_1",
+          "by": "invite",
+          "with": {
+            "interviewer": "ana",
+            "visit": "2026-12-22T10:00"
+          }
+        },
+        {
+          "add": "payments",
+          "as": "payments_1",
+          "with": {
+            "application": "applications_1",
+            "how": "cash",
+            "amount": 100
+          }
+        },
+        {
+          "expect": {
+            "applications_1.to_give_back": 0,
+            "applications_1.done": false,
+            "applications_1.paid": 100,
+            "applications_1.owed": 0,
+            "waiting": 1,
+            "seats_free": 1,
+            "fees_in": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.applications.values.to_give_back",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_2",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 2",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "submit",
+          "with": {}
+        },
+        {
+          "move": "applications_1",
+          "by": "invite",
+          "with": {
+            "interviewer": "ana",
+            "visit": "2026-12-22T10:00"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "offer",
+          "with": {
+            "answer_by": "2026-12-22"
+          }
+        },
+        {
+          "add": "payments",
+          "as": "payments_1",
+          "with": {
+            "application": "applications_1",
+            "how": "transfer",
+            "amount": 100
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "enrol",
+          "with": {}
+        },
+        {
+          "expect": {
+            "applications_1.to_give_back": 0,
+            "applications_1.done": true,
+            "applications_1.paid": 100,
+            "applications_1.owed": 0,
+            "enrolled": 1,
+            "fees_in": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.applications.values.to_give_back",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "submit",
+          "with": {}
+        },
+        {
+          "move": "applications_1",
+          "by": "decline",
+          "with": {
+            "why": "applications why 2"
+          }
+        },
+        {
+          "add": "payments",
+          "as": "payments_1",
+          "with": {
+            "application": "applications_1",
+            "how": "cash",
+            "amount": 100
+          }
+        },
+        {
+          "expect": {
+            "applications_1.to_give_back": 100,
+            "applications_1.done": false,
+            "applications_1.paid": 100,
+            "applications_1.owed": 0,
+            "seats_free": 1,
+            "fees_in": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.applications.rules.on_time",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "edit": "applications_1",
+          "with": {
+            "applied_on": null
+          }
+        },
+        {
+          "refuse": {
+            "move": "applications_1",
+            "by": "submit",
+            "with": {}
+          },
+          "because": "on_time"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.applications.rules.on_time",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "submit",
+          "with": {}
+        },
+        {
+          "move": "applications_1",
+          "by": "invite",
+          "with": {
+            "interviewer": "ana",
+            "visit": "2026-12-22T10:00"
+          }
+        },
+        {
+          "edit": "applications_1",
+          "with": {
+            "applied_on": null
+          }
+        },
+        {
+          "edit": "applications_1",
+          "with": {
+            "interviewer": null
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "offer",
+          "with": {
+            "answer_by": "2026-12-22"
+          }
+        },
+        {
+          "add": "payments",
+          "as": "payments_1",
+          "with": {
+            "application": "applications_1",
+            "how": "cash",
+            "amount": 100
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "enrol",
+          "with": {}
+        },
+        {
+          "expect": {
+            "enrolled": 1,
+            "fees_in": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.applications.rules.on_time",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_2",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 2",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "move": "applications_2",
+          "by": "submit",
+          "with": {}
+        },
+        {
+          "move": "applications_2",
+          "by": "invite",
+          "with": {
+            "interviewer": "ana",
+            "visit": "2026-12-22T10:00"
+          }
+        },
+        {
+          "edit": "applications_2",
+          "with": {
+            "applied_on": null
+          }
+        },
+        {
+          "move": "applications_2",
+          "by": "decline",
+          "with": {
+            "why": "applications why 3"
+          }
+        },
+        {
+          "expect": {
+            "seats_free": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.applications.rules.on_time",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "edit": "applications_1",
+          "with": {
+            "applied_on": null
+          }
+        },
+        {
+          "move": "applications_1",
+          "by": "withdraw",
+          "with": {
+            "why": "applications why 2"
+          }
+        },
+        {
+          "expect": {
+            "seats_free": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.applications.rules.not_overpaid",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "refuse": {
+            "add": "payments",
+            "with": {
+              "application": "applications_1",
+              "how": "cash",
+              "amount": 100.01
+            }
+          },
+          "because": "not_overpaid"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.applications.rules.not_overpaid",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "classes_1",
+          "with": {
+            "name": "classes name 1",
+            "seats": 1,
+            "fee": 100,
+            "closes": "2026-12-22"
+          }
+        },
+        {
+          "add": "families",
+          "as": "families_1",
+          "with": {
+            "name": "families name 1",
+            "phone": "families phone 1"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "applications_1",
+          "with": {
+            "family": "families_1",
+            "class": "classes_1",
+            "child": "applications child 1",
+            "born": "2026-12-22",
+            "certificate": "file",
+            "interviewer": "ana"
+          }
+        },
+        {
+          "refuse": {
+            "add": "payments",
+            "with": {
+              "application": "applications_1",
+              "how": "refund",
+              "amount": 100
+            }
+          },
+          "because": "not_overpaid"
+        }
+      ]
+    },
+    {
+      "say": "No offer without the birth certificate.",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "c1",
+          "with": {
+            "name": "Class 1",
+            "seats": 5,
+            "fee": 100,
+            "closes": "2027-01-31"
+          }
+        },
+        {
+          "add": "families",
+          "as": "rao",
+          "with": {
+            "name": "Rao",
+            "phone": "55700"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "mia",
+          "with": {
+            "child": "Mia",
+            "born": "2020-05-01",
+            "family": "rao",
+            "class": "c1"
+          }
+        },
+        {
+          "move": "mia",
+          "by": "submit"
+        },
+        {
+          "move": "mia",
+          "by": "invite",
+          "with": {
+            "interviewer": "tess",
+            "visit": "2027-01-05T09:00"
+          }
+        },
+        {
+          "refuse": {
+            "move": "mia",
+            "by": "offer",
+            "with": {
+              "answer_by": "2027-01-15"
+            }
+          },
+          "because": "certificate"
+        },
+        {
+          "move": "mia",
+          "by": "decline",
+          "with": {
+            "why": "No certificate"
+          }
+        },
+        {
+          "expect": {
+            "mia.done": true,
+            "c1.taken": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "A family can withdraw before it brings the certificate.",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "c1",
+          "with": {
+            "name": "Class 1",
+            "seats": 5,
+            "fee": 100,
+            "closes": "2027-01-31"
+          }
+        },
+        {
+          "add": "families",
+          "as": "rao",
+          "with": {
+            "name": "Rao",
+            "phone": "55700"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "mia",
+          "with": {
+            "child": "Mia",
+            "born": "2020-05-01",
+            "family": "rao",
+            "class": "c1"
+          }
+        },
+        {
+          "move": "mia",
+          "by": "submit"
+        },
+        {
+          "move": "mia",
+          "by": "withdraw",
+          "with": {
+            "why": "Moved away"
+          }
+        },
+        {
+          "expect": {
+            "mia.done": true
+          }
+        }
+      ]
+    }
+  ]
+}

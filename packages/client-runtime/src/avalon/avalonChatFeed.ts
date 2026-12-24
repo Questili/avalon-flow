@@ -15,11 +15,9 @@ import {
   type AvalonMessage,
   type AvalonOrgsListResult,
   type AvalonPersonId,
-  type AvalonRecordKey,
   type AvalonWaitingItem,
   type AvalonWidget,
   avalonIsBrief,
-  avalonIsMoveNotice,
   avalonNoticeWords,
   avalonThreadLinksAsWords,
   avalonPlainTables,
@@ -50,6 +48,8 @@ import {
   avalonReplyKey,
   type AvalonHeldDraft,
 } from "./avalonLive.ts";
+import { avalonEvenTables } from "./avalonEvenTables.ts";
+import { avalonDatesAsRead } from "./avalonReadDates.ts";
 import { avalonSentences } from "./avalonScreenState.ts";
 import type { AvalonSynced } from "./avalonStreams.ts";
 
@@ -280,8 +280,6 @@ export type AvalonFeedRow =
       readonly openAgents: boolean;
       /** The viewer's message to send again when the lead didn't answer it; null offers nothing. */
       readonly retry: AvalonMessagesRetryInput | null;
-      /** The task or project a hand-off notice is about, to open from the line; null for none. */
-      readonly open: AvalonNoticeOpen | null;
     }
   /**
    * Words carried into this chat (`relay`): `sent_by` what one agent asked another, `reply_from`
@@ -353,34 +351,22 @@ function avalonRelaySummary(
   return summary;
 }
 
+const READ_SHOWN = 2;
+/** What a turn read, as a line under a message has room for: the server's "; " list, then a count. */
+const readShort = (sources: string) => {
+  const all = sources.split("; ");
+  return all.length <= READ_SHOWN + 1
+    ? sources
+    : `${all.slice(0, READ_SHOWN).join("; ")} and ${all.length - READ_SHOWN} more`;
+};
+
 const avalonRelayAfterReading = (relay: NonNullable<AvalonMessage["relay"]>) =>
   relay.afterReading === undefined
     ? {}
-    : { afterReading: `Sent after reading: ${relay.afterReading}` };
+    : { afterReading: `Sent after reading: ${readShort(relay.afterReading)}` };
 
 const isSystem = (message: AvalonMessage) =>
   message.kind === "system" || message.author._tag === "system";
-
-/** What a notice opens: a task ("W-7", "M-2") or a project ("P-2"). */
-export type AvalonNoticeOpen = {
-  readonly key: AvalonRecordKey;
-  readonly kind: "task" | "project";
-  readonly label: string;
-};
-const NOTICE_KEY = /\b([A-Z]{1,4})-(\d{1,6})\b/;
-/** The one entry a hand-off notice names, to open from it; a list of several opens none. */
-const avalonNoticeOpen = (message: Pick<AvalonMessage, "messageId" | "body">) => {
-  if (!avalonIsMoveNotice(message.messageId) || message.body.includes("\n")) return null;
-  const found = NOTICE_KEY.exec(message.body);
-  if (found === null) return null;
-  const key: AvalonRecordKey = `${found[1]}-${found[2]}`;
-  const project = found[1] === "P";
-  return {
-    key,
-    kind: project ? "project" : "task",
-    label: project ? "Open project" : "Open task",
-  } satisfies AvalonNoticeOpen;
-};
 
 // The no-agent notice leads with a heading paragraph ("No agent is running\n\nNobody is …").
 const NOTICE_HEADING = /^([^\n.:!?]{1,60})\n\n([\s\S]+)$/;
@@ -613,7 +599,7 @@ const deferredFooters = new WeakMap<
   { readonly body: MessageRow; readonly footer: ReplyFooterRow }
 >();
 
-function deferredFooter(row: MessageRow) {
+export function deferredFooter(row: MessageRow) {
   let held = deferredFooters.get(row);
   if (held === undefined) {
     held = {
@@ -764,10 +750,21 @@ export function buildAvalonFeedRows(
   clearUpdates = false,
 ): ReadonlyArray<AvalonFeedRow> {
   const replied = clearUpdates ? repliedTurns(messages) : null;
+  // A withdrawn reply is one line, however many messages it was.
+  const withdrawn = new Set(
+    messages.flatMap((one) => (one.withdrawn === undefined ? [] : [one.sourceWakeupId])),
+  );
   const visible = messages
     .filter(
       (message) =>
         message.status !== "dismissed" &&
+        !(
+          message.status === "deleted" &&
+          message.withdrawn === undefined &&
+          message.author._tag === "agent" &&
+          message.sourceWakeupId !== undefined &&
+          withdrawn.has(message.sourceWakeupId)
+        ) &&
         !(
           message.progress === true &&
           message.sourceWakeupId !== undefined &&
@@ -869,7 +866,6 @@ export function buildAvalonFeedRows(
             }),
         openAgents: noAgent,
         retry,
-        open: avalonNoticeOpen(message),
       });
       previousAuthor = null;
       return;
@@ -960,7 +956,7 @@ const BARE_URL = /<?(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])>?/g;
 
 /** Markdown read aloud: link text without its address, no markers, one sentence per line. */
 export function avalonPlainText(markdown: string): string {
-  return avalonPlainTables(avalonThreadLinksAsWords(markdown))
+  return avalonDatesAsRead(avalonPlainTables(avalonThreadLinksAsWords(markdown)))
     .split("\n")
     .filter((line) => !/^\s*(```|~~~)/.test(line))
     .map((line) =>
@@ -1164,7 +1160,7 @@ export function avalonBlocksOnOwnLines(body: string): string {
  */
 export const avalonBodyMarkdown = (body: string) =>
   replaceMarkdownImages(
-    avalonThreadLinksAsWords(avalonBlocksOnOwnLines(body)),
+    avalonDatesAsRead(avalonEvenTables(avalonThreadLinksAsWords(avalonBlocksOnOwnLines(body)))),
     (source, _alt, written) => (OUTSIDE_SOURCE.test(source) ? written : null),
   ).replace(HTML_IMAGE, (tag) => (HTML_OUTSIDE_SOURCE.test(tag) ? tag : "Image"));
 
@@ -1253,8 +1249,8 @@ export function avalonWithdrawnLine(row: MessageRow): string | null {
 }
 
 /** Under a message whose words its agent put in place after reading outside text (`afterReading`). */
-export const avalonChangedAfterReading = (source: string) =>
-  msg`Changed after reading: ${{ source }}`;
+export const avalonChangedAfterReading = (sources: string) =>
+  msg`Changed after reading: ${{ source: readShort(sources) }}`;
 
 /** The mark under a changed message: an agent puts the current version in place, a person edits. */
 export function avalonChangedMark(
@@ -1434,9 +1430,30 @@ export const AVALON_CHAT_COPY = {
   landMissing: msg("Couldn't find that message. It may have been deleted."),
   empty: "Everyone in this chat reads what you write here.",
   emptyDirect: "It reads every message here.",
+  startTalking: "Say hello to get started",
   awayHolds: (away: string) => `${away}. Avalon Flow holds what can wait until then.`,
   unseen: (count: number) =>
     `${count} new ${count === 1 ? "message" : "messages"}. Scroll to the latest.`,
   suggestion: "Suggestion, not sent yet",
   openChatWith: (chatTitle: string) => `Open the chat with ${chatTitle}`,
 } as const;
+
+/**
+ * What a chat nobody has written in says. Only an agent's says who reads it: between two people
+ * the header already does.
+ */
+export function avalonEmptyChat(chat: {
+  readonly direct: boolean;
+  /** Null between people, and until this device learns the agent's name. */
+  readonly agentName: string | null;
+  readonly about: string | null;
+}): { readonly title: string; readonly detail: string | null } {
+  if (chat.agentName !== null)
+    return {
+      title: AVALON_CHAT_COPY.sayHello(chat.agentName),
+      detail: chat.about ?? AVALON_CHAT_COPY.emptyDirect,
+    };
+  return chat.direct
+    ? { title: AVALON_CHAT_COPY.startTalking, detail: null }
+    : { title: AVALON_CHAT_COPY.none, detail: AVALON_CHAT_COPY.empty };
+}

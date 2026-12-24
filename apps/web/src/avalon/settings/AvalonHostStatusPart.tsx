@@ -31,7 +31,6 @@ import {
   AvalonSettingsFold,
   AvalonSettingsLoadFailed,
   AvalonSettingsLoading,
-  AvalonSettingsRow,
   AvalonSettingsSection,
   AvalonSettingsStatus,
 } from "./AvalonSettingsLayout";
@@ -57,6 +56,8 @@ export function AvalonHostStatusPart(props: {
   readonly orgId: AvalonOrgId;
   readonly notices?: ReadonlyArray<AvalonComputerNotice>;
   readonly can: AvalonHostStatusAbilities | null;
+  /** The page's own Space section already says the disk is low or full. */
+  readonly spaceShown?: boolean;
   readonly taps: Readonly<Record<PageControl, AvalonHostPageTap>> | null;
 }) {
   const { environmentId, orgId } = props;
@@ -154,39 +155,24 @@ export function AvalonHostStatusPart(props: {
         <AvalonSettingsEmpty>{failure.text}</AvalonSettingsEmpty>
       );
     }
-    const view = avalonHostStatusView(rows, now, props.can, m);
-    if (view.allFine !== null)
-      return (
-        <div role="status" className="flex flex-col gap-0.5 px-4 py-3">
-          <p className="text-sm text-foreground">{view.allFine}</p>
-          {view.lastRestart === null ? null : (
-            <p className="text-pretty text-xs text-muted-foreground">{view.lastRestart}</p>
-          )}
-        </div>
-      );
-    if (view.rows.length === 0) return <AvalonSettingsEmpty>{m(COPY.empty)}</AvalonSettingsEmpty>;
+    const view = avalonHostStatusView(rows, now, props.can, m, props.spaceShown);
+    if (view.fine === null && view.rows.length === 0)
+      return <AvalonSettingsEmpty>{m(COPY.empty)}</AvalonSettingsEmpty>;
     return (
-      <ul aria-label={m(COPY.title)} className="flex flex-col divide-y divide-border/50">
-        {view.rows.map((row) =>
-          row.state === "ok" ? (
-            <li key={row.area} aria-label={row.accessibilityLabel}>
-              <AvalonSettingsRow
-                title={row.title}
-                detail={row.sentence}
-                status={
-                  <span className="inline-flex items-baseline gap-1.5 tabular-nums">
-                    <AvalonSettingsStatus tone="quiet">{row.stateLabel}</AvalonSettingsStatus>
-                    <span className="text-xs text-muted-foreground">{`· ${row.when}`}</span>
-                  </span>
-                }
-                wrap
-              />
-            </li>
-          ) : (
-            <AttentionRow key={row.area} row={row} control={control(row)} done={lineFor(row)} />
-          ),
+      <>
+        {view.rows.length === 0 ? null : (
+          <ul aria-label={m(COPY.title)} className="flex flex-col divide-y divide-border/50">
+            {view.rows.map((row) => (
+              <AttentionRow key={row.area} row={row} control={control(row)} done={lineFor(row)} />
+            ))}
+          </ul>
         )}
-      </ul>
+        {view.fine === null ? null : (
+          <p role="status" className="px-4 py-3 text-sm text-foreground">
+            {view.fine}
+          </p>
+        )}
+      </>
     );
   })();
 

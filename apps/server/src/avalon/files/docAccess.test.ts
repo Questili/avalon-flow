@@ -21,7 +21,7 @@ const inFiles = (persona: Persona) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const items = yield* sql<{ fileId: string; key: DocKey }>`SELECT f.file_id AS "fileId",
-        r.key FROM avalon_files f JOIN avalon_records r ON r.org_id = f.org_id AND r.record_id = f.record_id
+        r.key FROM avalon_files f JOIN avalon_docs r ON r.org_id = f.org_id AND r.record_id = f.record_id
       WHERE f.org_id = ${orgId}`;
     const viewer = yield* viewerOf(orgId, {
       _tag: "person",
@@ -40,19 +40,8 @@ const sorted = (keys: Iterable<DocKey>) =>
   [...keys].toSorted((a, b) => Number(a.slice(2)) - Number(b.slice(2)));
 const keys = (...numbers: ReadonlyArray<number>) => numbers.map((n) => `D-${n}` as DocKey);
 
-/** What each person read on main, Files never on: the Docs rule. */
-const MAIN: Record<Persona, ReadonlyArray<DocKey>> = {
-  owner: DOC_KEYS,
-  coOwner: DOC_KEYS,
-  lead: keys(1, 2, 3, 4, 8, 9, 10, 11),
-  member: keys(1, 2, 3, 4, 7, 8, 9, 10, 11, 15),
-  memberNoClients: keys(1, 2, 3, 4, 5, 8, 9, 10, 11),
-  memberNoFiles: keys(4, 6),
-  projectPerson: keys(1, 2, 3, 4, 8, 9, 10, 11),
-  teammate: keys(1, 2, 3, 8, 9, 10, 11),
-};
 /**
- * What each reads now, by the one rule: every doc but what is labelled (D-12, D-13, each draft its
+ * What each reads, by the one rule: every doc but what is labelled (D-12, D-13, each draft its
  * own, D-7 Meera's priced draft), money without Money (D-8 opens to Tara alone), and mail from a
  * mailbox not theirs (D-9 the company's, D-15 Meera's own).
  */
@@ -74,13 +63,11 @@ describe("Files is the one rule for docs", () => {
     Effect.gen(function* () {
       const t = yield* setup;
       yield* seedCompany(`${t.stateDir}/attachments`);
-      const before = new Map<Persona, ReadonlySet<DocKey>>();
-      for (const persona of PERSONAS) before.set(persona, yield* docsSeen(persona, "main"));
       // Before the move no doc has a Files item: each opens as its home folder will, so the move
       // itself changes nobody's sight.
       for (const persona of PERSONAS)
         assert.deepStrictEqual(
-          sorted(yield* docsSeen(persona, "now")),
+          sorted(yield* docsSeen(persona)),
           sorted(NOW[persona]),
           `${persona} before the move`,
         );
@@ -88,9 +75,7 @@ describe("Files is the one rule for docs", () => {
       assert.strictEqual(yield* t.files.syncDocs(orgId), 0);
 
       for (const persona of PERSONAS) {
-        const was = before.get(persona)!;
-        const now = yield* docsSeen(persona, "now");
-        assert.deepStrictEqual(sorted(was), sorted(MAIN[persona]), `${persona} on main`);
+        const now = yield* docsSeen(persona);
         assert.deepStrictEqual(sorted(now), sorted(NOW[persona]), `${persona} now`);
         // Nothing labelled, and no company mail, opens to anyone below the owner level.
         assert.deepStrictEqual(
@@ -126,12 +111,12 @@ describe("Files is the one rule for docs", () => {
       // A doc already in Files from a host that ran with Files on, then refiled in Docs to the
       // company: its item sits in the client's folder, which is no longer its home.
       assert.isTrue(yield* t.files.syncDoc(orgId, "d3"));
-      yield* sql`UPDATE avalon_records SET party_id = NULL,
+      yield* sql`UPDATE avalon_docs SET party_id = NULL,
           fields_json = json_set(COALESCE(fields_json, '{}'), '$.home', 'company')
         WHERE org_id = ${orgId} AND record_id = 'd3'`;
       // Who sees what by the doc rule, with the old-way filing in place, before the move runs.
       const before = new Map<Persona, ReadonlySet<DocKey>>();
-      for (const persona of PERSONAS) before.set(persona, yield* docsSeen(persona, "now"));
+      for (const persona of PERSONAS) before.set(persona, yield* docsSeen(persona));
       // A run stopped halfway: some docs done, the rest not yet.
       for (const id of ["d1", "d2", "d4", "d5"]) assert.isTrue(yield* t.files.syncDoc(orgId, id));
 
@@ -151,7 +136,7 @@ describe("Files is the one rule for docs", () => {
       const docs = yield* sql<{ recordId: string; key: DocKey; latest: number }>`SELECT
           r.record_id AS "recordId", r.key, (SELECT MAX(v.version) FROM avalon_doc_versions v
             WHERE v.org_id = r.org_id AND v.record_id = r.record_id) AS latest
-        FROM avalon_records r WHERE r.org_id = ${orgId} AND r.register_id = 'docs'`;
+        FROM avalon_docs r WHERE r.org_id = ${orgId}`;
       assert.strictEqual(yield* t.files.homeRoleOf(orgId, "d3"), "company");
       for (const doc of docs) {
         const items = yield* sql<{ fileId: string; docVersion: number; trashedAt: number | null }>`
@@ -183,9 +168,9 @@ describe("Files is the one rule for docs", () => {
         );
         // Its old address still opens it: the key leads to the same doc, and Files' item to it.
         const [byKey] = yield* sql<{ recordId: string; itemRecord: string }>`SELECT
-            r.record_id AS "recordId", f.record_id AS "itemRecord" FROM avalon_records r
+            r.record_id AS "recordId", f.record_id AS "itemRecord" FROM avalon_docs r
           JOIN avalon_files f ON f.org_id = r.org_id AND f.file_id = ${item.fileId}
-          WHERE r.org_id = ${orgId} AND r.register_id = 'docs' AND r.key = ${doc.key}`;
+          WHERE r.org_id = ${orgId} AND r.key = ${doc.key}`;
         assert.deepStrictEqual(
           byKey,
           { recordId: doc.recordId, itemRecord: doc.recordId },
@@ -199,7 +184,7 @@ describe("Files is the one rule for docs", () => {
       // Nobody sees a doc after the move they did not see before it, nor loses one: the doc
       // refiled to the company after it was mirrored goes home, as the same people read it there.
       for (const persona of PERSONAS) {
-        const now = yield* docsSeen(persona, "now");
+        const now = yield* docsSeen(persona);
         const was = before.get(persona)!;
         assert.deepStrictEqual(
           sorted([...now].filter((key) => !was.has(key))),

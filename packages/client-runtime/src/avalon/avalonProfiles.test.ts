@@ -1,16 +1,16 @@
 import { describe, expect, it } from "@effect/vitest";
-import { AvalonChatError, AvalonPersonId } from "@t3tools/contracts";
+import { AVALON_OWNER_NAME_UNSET, AvalonChatError, AvalonPersonId } from "@t3tools/contracts";
 
 import {
   AVALON_GITHUB_LOGIN,
   avalonGithubLoginFailure,
   avalonGithubLoginInput,
   avalonHoursLine,
+  avalonOwnerToName,
   avalonParseRoleTags,
   avalonProfileChanges,
   avalonProfileDraft,
   avalonProfileOffersMessage,
-  avalonProfileShowsTasks,
   avalonQuietLine,
   avalonQuietSource,
   avalonTimeZoneChoices,
@@ -117,12 +117,6 @@ describe("avalonProfiles", () => {
     });
   });
 
-  it("lists a person's tasks once: not on your own, not over a screen that lists them", () => {
-    expect(avalonProfileShowsTasks({ mine: false, overTheirTasks: false })).toBe(true);
-    expect(avalonProfileShowsTasks({ mine: true, overTheirTasks: false })).toBe(false);
-    expect(avalonProfileShowsTasks({ mine: false, overTheirTasks: true })).toBe(false);
-  });
-
   it("offers Message on a teammate's profile, never on your own or on someone removed", () => {
     expect(avalonProfileOffersMessage({ mine: false, profile })).toBe(true);
     expect(avalonProfileOffersMessage({ mine: true, profile })).toBe(false);
@@ -165,6 +159,20 @@ describe("a GitHub username", () => {
   it("tells someone whose own username waits who confirms it, the same on web and phone", () => {
     expect(AVALON_GITHUB_LOGIN.waiting).toBe("Waiting for an owner to confirm it");
     expect(AVALON_GITHUB_LOGIN.confirmedBy).toContain("An owner confirms it in Team");
+  });
+});
+
+describe("avalonOwnerToName", () => {
+  it("asks only the owner, and only while nobody has said their name", () => {
+    const asha = profile.personId;
+    const unnamed = { ...profile, displayName: AVALON_OWNER_NAME_UNSET };
+    const held = { profiles: [unnamed], ownerPersonId: asha };
+    expect(avalonOwnerToName(held, asha)).toBe(unnamed);
+    expect(avalonOwnerToName({ ...held, profiles: [profile] }, asha)).toBeNull();
+    expect(
+      avalonOwnerToName({ ...held, ownerPersonId: AvalonPersonId.make("rhea") }, asha),
+    ).toBeNull();
+    expect(avalonOwnerToName(null, asha)).toBeNull();
   });
 });
 

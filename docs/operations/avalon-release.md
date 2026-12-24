@@ -6,7 +6,18 @@ An Avalon Flow release is a commit on `main` that runs on the host. Deploying st
 
 1. Verify the commit on a clean checkout and review CI results.
 2. Before deploying the host, check `AVALON_REQUIRED_PHONE_LEVEL` in `apps/server/src/avalon/appRequirement.ts` against what is currently running on the host. If the commit raises it, verify a phone build carrying that level (`AVALON_APP_LEVEL` in `packages/client-runtime/src/avalon/avalonAppLevel.ts`) is already published and installable before running `update.sh` (see [Minimum phone app](../../ops/avalon/host/README.md#minimum-phone-app)); otherwise older phones will be turned away as soon as the host restarts.
-3. Deploy the commit you checked: `ssh` to the host, then `sudo -iu avalon ./t3code/ops/avalon/host/update.sh <commit>`. It builds that commit even if `main` has moved on, so a merge after the check doesn't ship unchecked. It backs up the database, switches, checks health, and rolls back by itself. A non-zero exit means the host is on the previous build again. Its last lines say why. The first deploy that brings the Avalon Flow name and its check needs the host's clone fast-forwarded first: see [Update](../../ops/avalon/host/README.md#update).
+3. (The first release with Spaces is deployed [its own way](#the-release-that-moves-the-lists-into-spaces).) Deploy the commit you checked: `ssh` to the host, then `sudo -iu avalon ./t3code/ops/avalon/host/update.sh <commit>`. It builds that commit even if `main` has moved on, so a merge after the check doesn't ship unchecked. It backs up the database, switches, checks health, and rolls back by itself. A non-zero exit means the host is on the previous build again. Its last lines say why. The first deploy that brings the Avalon Flow name and its check needs the host's clone fast-forwarded first: see [Update](../../ops/avalon/host/README.md#update).
+
+## The release that moves the lists into Spaces
+
+A build with Spaces doesn't show the old lists, so a plain `update.sh <commit>` refuses while a host still has lists to move. Two runs replace step 3 of that one deploy. On a host that still runs under the name Kin they are the two runs of [`adopt-kin-host.sh`](../../ops/avalon/host/README.md#a-host-from-before-the-rename) as root, which give it today's names in the same stop. Everywhere else, as `avalon`:
+
+1. `update.sh <commit> --rehearse`, at any time. It builds the commit and tries the whole move on a copy, beside the running server. The owner reads the list it prints. What is under "Do these first" is done in the version they use today, and then it is rehearsed again. When it passes, it ends with the next command, with a code that stands for that list, and with how long the server will be away, reckoned from how long the rehearsal took.
+2. `update.sh <commit> --agreed <code>`, when nobody minds that long without the server. It stops the server, takes a copy, moves everything in one transaction with every check run again, and starts the new build. More work done since the rehearsal is fine. A new kind of difference is refused, and then rehearse again. If the move or the new build fails, today's build starts again on the untouched lists. If the run itself is cut off, run the same command again.
+
+Add `--person <id>` to both when it says it can't tell who the owner is.
+
+The way back is `update.sh --undo-move`. It puts back the lists, the settings and the build from right before the move, starts that build and says so. Everything written after the move is only in the database it moves aside, `statev2.sqlite.after-move-<sha>` (with `-2`, `-3` and so on when that name is taken: it never replaces one). Whoever signed in since signs in again. If it is cut off, run it again. Moving again later starts with a new rehearsal. It needs the earlier build, which later updates remove from `~/avalon-builds`, so decide within the next update or two. The copy itself is never pruned.
 
 ## Cut a desktop release
 

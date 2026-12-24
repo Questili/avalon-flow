@@ -43,7 +43,9 @@ export function AvalonStopRows(props: AvalonWorkTarget) {
   const label = left === null ? (state ?? "") : avalonStillRunningLine(left, locale, m);
   return (
     <ListSection title={AVALON_STOP.title}>
-      <ListRowLayout label={label} {...(description === "" ? {} : { description })} />
+      {label === "" ? null : (
+        <ListRowLayout label={label} {...(description === "" ? {} : { description })} />
+      )}
       {again === null ? null : (
         <ListActionRow
           label={m(again.trying ? AVALON_STOP_RETRY.busy : AVALON_STOP_RETRY.label)}

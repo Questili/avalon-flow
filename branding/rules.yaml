@@ -1636,6 +1636,7 @@ leaks:
       files:
         - ops/avalon/agent/client.ts
         - ops/avalon/agent/runner.ts
+        - ops/avalon/host/adopt-kin-host.sh
         - ops/avalon/host/backup.sh
         - ops/avalon/host/clean-temp.sh
         - ops/avalon/host/install.sh

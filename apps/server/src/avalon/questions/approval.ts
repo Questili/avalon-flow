@@ -1,6 +1,7 @@
 import { sha256Hex } from "../shortHash.ts";
 import {
   AVALON_TEXT_LOCALE,
+  AvalonChatError,
   avalonApproveOpeningNote,
   type AvalonDocKind,
   AvalonEventId,
@@ -30,16 +31,6 @@ export const DRAFT_WORDS: Record<DraftKind, string> = {
   post: "post",
 };
 
-/** An approved quote or invoice whose entry names another client than its card did. */
-export const approvedClient = (title: string) =>
-  `Nothing was made: the approved draft is for ${title}, so make the entry for that client.`;
-
-/** The one list an approved quote or invoice is made on; every other kind makes no entry. */
-export const DRAFT_LIST: Partial<Record<DraftKind, "quotes" | "invoices">> = {
-  quote: "quotes",
-  invoice: "invoices",
-};
-
 /**
  * The draft on its question, as the card showed it when it was asked: names, kind, party and the
  * card's own line are fixed then, never looked up again.
@@ -49,11 +40,8 @@ const StoredDraftJson = Schema.fromJsonString(
     kind: Schema.Literals(DRAFT_KINDS),
     for: Schema.NullOr(
       Schema.Struct({
-        key: Schema.String,
-        title: Schema.String,
         recordId: Schema.String,
-        list: Schema.Literals(["clients", "deals"]),
-        partyId: Schema.NullOr(Schema.String),
+        title: Schema.String,
       }),
     ),
     text: Schema.String,
@@ -115,8 +103,8 @@ export const draftMoved = Effect.fn("AvalonApproval.draftMoved")(function* (
   const [doc] = yield* sql<{ state: string; version: number | null }>`SELECT r.state,
       (SELECT MAX(v.version) FROM avalon_doc_versions v
         WHERE v.org_id = r.org_id AND v.record_id = r.record_id) AS version
-    FROM avalon_records r
-    WHERE r.org_id = ${orgId} AND r.record_id = ${draft.doc.recordId} AND r.register_id = 'docs'`;
+    FROM avalon_docs r
+    WHERE r.org_id = ${orgId} AND r.record_id = ${draft.doc.recordId}`;
   return doc === undefined || doc.state === "dropped" || doc.version !== draft.doc.version;
 });
 
@@ -245,12 +233,7 @@ export const approvedDocOrigin = (questionId: string) => `approved-draft:${quest
 /** The one thing an approval made, recorded against it at its write (`recordMade`). */
 const MadeJson = Schema.fromJsonString(
   Schema.Union([
-    Schema.Struct({
-      kind: Schema.Literal("entry"),
-      recordId: Schema.String,
-      key: Schema.String,
-      list: Schema.String,
-    }),
+    Schema.Struct({ kind: Schema.Literal("entry"), recordId: Schema.String }),
     Schema.Struct({ kind: Schema.Literal("doc"), recordId: Schema.String, key: Schema.String }),
     Schema.Struct({ kind: Schema.Literal("mail"), askId: Schema.String }),
     // The saved post (`postId`), then the week card that carries it alone (`cardId`).
@@ -412,15 +395,25 @@ export const recordMade = Effect.fn("AvalonApproval.recordMade")(function* (
 
 /**
  * What a write in this wake makes under its approval, if it is the approved kind's first: the
- * mail's Confirm card for a mail, the saved post for a post.
+ * mail's Confirm card for a mail, the saved post for a post, the record for a quote or invoice.
+ * A second record is refused, so its caller's transaction leaves nothing.
  */
 export const madeUnderApproval = Effect.fn("AvalonApproval.madeUnder")(function* (
   turn: Turn,
   made: Made,
 ) {
   const approval = yield* approvedFor(turn);
-  if (approval === undefined || approval.made !== null) return;
+  if (approval === undefined) return;
   const kind = approval.draft.kind;
+  if (made.kind === "entry") {
+    if (!(yield* recordMade(turn.orgId, approval.questionId, made)))
+      return yield* new AvalonChatError({
+        reason: "not_allowed",
+        message: "The approved draft is already made. Nothing was saved.",
+      });
+    return;
+  }
+  if (approval.made !== null) return;
   if ((made.kind === "mail" && kind === "mail") || (made.kind === "post" && kind === "post"))
     yield* recordMade(turn.orgId, approval.questionId, made);
 });

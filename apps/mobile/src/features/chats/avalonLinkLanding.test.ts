@@ -1,3 +1,6 @@
+import * as NodeFS from "node:fs";
+import * as NodeModule from "node:module";
+import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonLinkLanding, avalonNotificationLanding } from "./avalonLinkLanding";
@@ -93,5 +96,101 @@ describe("a notification's paths", () => {
         ),
       ).toBeUndefined();
     }
+  });
+});
+
+describe("dynamic Space and Home links resolve against routes.tsx", () => {
+  const { getStateFromPath } = NodeModule.createRequire(
+    NodeModule.createRequire(import.meta.url).resolve("@react-navigation/native/package.json"),
+  )("@react-navigation/core") as {
+    readonly getStateFromPath: typeof import("@react-navigation/native").getStateFromPath;
+  };
+  const routesSource = NodeFS.readFileSync(NodePath.join(__dirname, "routes.tsx"), "utf8");
+  const extractLinking = (screenName: string) => {
+    const start = routesSource.indexOf(`  ${screenName}: createNativeStackScreen(`);
+    expect(start, screenName).toBeGreaterThan(-1);
+    const block = routesSource.slice(start, start + 420);
+    const pathMatch = block.match(/path:\s*"([^"]+)"/);
+    const aliasMatch = block.match(/alias:\s*\[([^\]]+)\]/);
+    const aliases = aliasMatch ? [...aliasMatch[1]!.matchAll(/"([^"]+)"/g)].map((m) => m[1]!) : [];
+    return { path: pathMatch![1]!, alias: aliases };
+  };
+  const screens = {
+    Home: "",
+    AvalonEngine: extractLinking("AvalonEngine"),
+    AvalonEngineRecord: extractLinking("AvalonEngineRecord"),
+    AvalonEngineDraft: extractLinking("AvalonEngineDraft"),
+    AvalonWaiting: extractLinking("AvalonWaiting"),
+  };
+  const read = (path: string) => getStateFromPath(path, { initialRouteName: "Home", screens });
+
+  it.each([
+    [
+      "/kin/env-1/org-1/engine/clinic",
+      "AvalonEngine",
+      { environmentId: "env-1", orgId: "org-1", space: "clinic" },
+    ],
+    [
+      "/kin/env-1/org-1/app/clinic",
+      "AvalonEngine",
+      { environmentId: "env-1", orgId: "org-1", space: "clinic" },
+    ],
+    [
+      "/kin/env-1/org-1/engine/clinic?screen=archive&record=rec-9",
+      "AvalonEngine",
+      {
+        environmentId: "env-1",
+        orgId: "org-1",
+        space: "clinic",
+        screen: "archive",
+        record: "rec-9",
+      },
+    ],
+    [
+      "/kin/env-1/org-1/engine/clinic/records/rec-9",
+      "AvalonEngineRecord",
+      { environmentId: "env-1", orgId: "org-1", space: "clinic", record: "rec-9" },
+    ],
+    [
+      "/kin/env-1/org-1/app/clinic/records/rec-9",
+      "AvalonEngineRecord",
+      { environmentId: "env-1", orgId: "org-1", space: "clinic", record: "rec-9" },
+    ],
+    [
+      "/kin/env-1/org-1/engine/draft-4/draft",
+      "AvalonEngineDraft",
+      { environmentId: "env-1", orgId: "org-1", draft: "draft-4" },
+    ],
+    ["/kin/env-1/org-1/waiting", "AvalonWaiting", { environmentId: "env-1", orgId: "org-1" }],
+    ["/kin/waiting", "AvalonWaiting", undefined],
+    ["/kin/env-1/org-1/bell", "AvalonWaiting", { environmentId: "env-1", orgId: "org-1" }],
+  ])("parses %s to %s", (path, name, params) => {
+    const state = read(path);
+    expect(state?.routes.at(-1)).toMatchObject(params === undefined ? { name } : { name, params });
+  });
+
+  it("stacks Space under its record when a Space record push arrives", () => {
+    const action = avalonNotificationLanding(
+      ["/kin/env-1/org-1/engine/clinic", "/kin/env-1/org-1/engine/clinic/records/rec-9"],
+      read,
+      { routes: [{ name: "Home", key: "home" }] },
+    );
+    expect(action).toEqual({
+      type: "RESET",
+      payload: {
+        index: 2,
+        routes: [
+          { name: "Home", key: "home" },
+          {
+            name: "AvalonEngine",
+            params: { environmentId: "env-1", orgId: "org-1", space: "clinic" },
+          },
+          {
+            name: "AvalonEngineRecord",
+            params: { environmentId: "env-1", orgId: "org-1", space: "clinic", record: "rec-9" },
+          },
+        ],
+      },
+    });
   });
 });

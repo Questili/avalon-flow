@@ -1,14 +1,11 @@
-import { capText } from "../text.ts";
 import {
-  formatAvalonMoney,
-  AVALON_AGENT_INSTRUCTIONS_MAX,
   AVALON_EXPORT_HOLDS,
   AVALON_EXPORT_LEAVES,
   AVALON_EXPORT_ROUTE,
   AvalonChatError,
   type AvalonChatId,
   type AvalonMessageId,
-  AvalonAttachment,
+  type AvalonAttachment,
   AvalonRoleTags,
   AvalonDocFile,
   type AvalonExportLink,
@@ -35,66 +32,52 @@ import { AvalonFiles } from "../files/AvalonFiles.ts";
 import { openStored } from "../files/stored.ts";
 import { checkExportSize } from "./exportSize.ts";
 import { logoFile } from "../gendocs/brand.ts";
-import { CHARACTER_ORIGIN } from "./docs.ts";
-import { docFileGone } from "./teamView.ts";
+import { docFileGone as avalonDocFileGone } from "../docs/docRules.ts";
+import { CHARACTER_ORIGIN } from "../docs/docs.ts";
 import { AvalonMemoryChanges } from "../memory/MemoryChanges.ts";
 import * as SecretScan from "../memory/secretScan.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
+import { chatRecordId } from "../chat/memberAccess.ts";
+import { chatRefsFor, recordChatName } from "../chat/recordChat.ts";
 import { accessSql, isOwnerLevelSql } from "../people/AvalonAccess.ts";
-import { handoverRows } from "../people/handoverRows.ts";
-import type {
-  ImportAgentInstruction,
-  ImportClient,
-  ImportEntry,
-  ImportHandover,
-  ImportHeader,
-  ImportList,
-  ImportProject,
-} from "./importFormat.ts";
 import { companyName } from "./companyProfile.ts";
-import { LISTS, parseFields, type FieldValues } from "./lists.ts";
 import { dayIn } from "./money.ts";
-import { iso, ownerZone, stepsOf, workFailure } from "./recordRows.ts";
-import {
-  allLists,
-  keyFor,
-  legacyFieldType,
-  PRESETS,
-  type ListDef,
-  type PresetId,
-} from "./registers.ts";
-import { spacesFor, schedulesFor } from "./exportSpaces.ts";
-import { numbersFor, budgetsFor, linksFor, statementsFor } from "./exportFigures.ts";
-import { agentsFor, companyFor, projectMembersFor } from "./exportCompany.ts";
-import { socialPostsFor } from "./exportSocial.ts";
-import { assignmentsFor, entryHistoryFor, numberSeriesFor } from "./exportHistory.ts";
+import { iso, ownerZone, workFailure } from "./recordRows.ts";
+import { agentsFor, companyFor } from "./exportCompany.ts";
+import { changesFor, notesFor, recordFiles, spacesFor, spacesOf } from "./exportSpaces.ts";
 import {
   connectionsFor,
   fileHistoryFor,
   mailRulesFor,
-  promisesFor,
+  schedulesFor,
   settingsFor,
 } from "./exportSettings.ts";
-import * as OwnerDocs from "./ownerDocs.ts";
+import * as OwnerDocs from "../docs/ownerDocs.ts";
 import { zipStream, type ZipEntry } from "./zipStream.ts";
 
 /**
- * Everything the owner can take away: the company's clients, projects and entries as the JSONL
- * `avalon import` reads, its docs as files, and the files its entries and docs hold, as one zip
+ * Everything the owner can take away: each Space's records as spreadsheets, how each Space is set
+ * up, the company's docs as files, and the files its docs, notes and chats hold, as one zip
  * streamed page by page. The list names content sources. Chat history and memory screening
  * also consult their own visibility rules. Never dump raw rows or walk the host's blob store.
  */
 export const EXPORT_READS = [
   "avalon_orgs",
-  "avalon_registers",
-  "avalon_records",
-  "avalon_record_payments",
-  "avalon_issued_numbers",
+  "avalon_engine_spaces",
+  "avalon_engine_versions",
+  "avalon_engine_changes",
+  "avalon_engine_roles",
+  "avalon_engine_record_notes",
+  "avalon_docs",
+  "avalon_doc_sequences",
+  "avalon_doc_links",
+  "avalon_doc_changes",
+  "avalon_doc_comments",
+  "avalon_doc_comment_files",
+  "avalon_doc_looks",
   "avalon_doc_versions",
   "avalon_doc_files",
-  "avalon_record_comments",
-  "avalon_client_touches",
   "avalon_people",
   "avalon_handovers",
   "avalon_agents",
@@ -106,29 +89,16 @@ export const EXPORT_READS = [
   "avalon_file_copies",
   "avalon_leads",
   "avalon_company_profile",
-  "avalon_number_values",
-  "avalon_money_budgets",
-  "avalon_record_links",
-  "avalon_widgets",
-  "avalon_space_shapes",
   "avalon_schedules",
   "avalon_scheduled_memory",
-  "avalon_social_groups",
-  "avalon_social_posts",
-  "avalon_number_series",
-  "avalon_record_changes",
   "avalon_trigger_settings",
   "avalon_company_settings",
-  "avalon_company_shell",
-  "avalon_space_bars",
-  "avalon_space_editors",
   "avalon_budget_limits",
   "avalon_agent_defaults",
   "avalon_agent_instructions",
   "avalon_team_agents",
   "avalon_visual_hosts",
   "avalon_visual_seal",
-  "avalon_recipe_defaults",
   "avalon_reach_limits",
   "avalon_connections",
   "avalon_connection_tools",
@@ -137,20 +107,15 @@ export const EXPORT_READS = [
   "avalon_github_branch_guards",
   "avalon_mail_rules",
   "avalon_bill_senders",
-  "avalon_bank_senders",
-  "avalon_chat_promises",
   "avalon_file_changes",
 ] as const;
 
-/** Rows `avalon import` takes as entries; the rest are rows of their own or files here. */
-const NOT_ENTRIES = ["clients", "projects", "docs"];
 const PAGE = 200;
 const MISSING_FILE = "MISSING.txt";
 const RULES_FILE = "standing-rules.md";
 const HELD_MARK = "\u0000";
 const MISSING_HEAD = "These files belong in this export but aren't fully in it:";
 const LINK_TTL_MS = 10 * 60 * 1000;
-const NUMBER = /^[A-Za-z0-9/-]{1,32}$/;
 
 const ExportClaims = Schema.Struct({
   kind: Schema.Literal("avalon-export"),
@@ -191,10 +156,7 @@ export const theOrgOwner = Effect.fn("AvalonExport.owner")(function* (
   return person;
 });
 
-// New exports carry Avalon Flow's name. `avalon import --file` reads any path, so an export made
-// under the old name (avalon.jsonl, avalon-<date>.zip) still imports.
 const EXPORT_FALLBACK_NAME = "avalon-flow";
-const EXPORT_RECORDS_FILE = "avalon-flow.jsonl";
 
 const fileNameFor = (name: string, now: number, zone: string) =>
   `${
@@ -254,93 +216,19 @@ export const readExportToken = Effect.fn("AvalonExport.readToken")(function* (
   return Option.filter(claims, (one) => one.expiresAt > now);
 });
 
-const decimal = (minor: number, currency: string) =>
-  formatAvalonMoney(minor, currency, { bare: true, cents: "always" });
 const line = (row: unknown) => `${JSON.stringify(row)}\n`;
 const some = <A>(key: string, value: A | null | undefined | "") =>
   value === null || value === undefined || value === "" ? {} : { [key]: value };
 
-type RecordRow = {
+type DocRow = {
   readonly recordId: string;
-  readonly registerId: string;
   readonly key: string;
   readonly title: string;
-  readonly state: ImportEntry["state"] & string;
-  readonly category: string | null;
-  readonly partyId: string | null;
-  readonly projectId: string | null;
-  readonly dueAt: number | null;
-  readonly dueAllDay: number;
-  readonly dateAt: number | null;
-  readonly dateAllDay: number;
-  readonly amountMinor: number | null;
-  readonly currency: string | null;
-  readonly sensitive: number;
-  readonly confirmed: number;
-  readonly notes: string;
-  readonly fieldsJson: string;
-  readonly stepsJson: string | null;
-  readonly urgent: number | null;
-  readonly createdAt: number;
-  readonly closedAt: number | null;
-};
-
-/** The definition `avalon import` makes this list from again. */
-const listSpec = (def: ListDef): ImportList => {
-  const preset = (Object.hasOwn(PRESETS, def.id) ? PRESETS[def.id as PresetId] : undefined) as
-    | (typeof PRESETS)[PresetId]
-    | undefined;
-  const fields = def.fields.flatMap((one): Array<NonNullable<ImportList["fields"]>[number]> => {
-    if (one.retired === true) return [];
-    const had = preset?.fields.find((field) => field.key === one.key);
-    if (had !== undefined) {
-      // A template's field comes back with the template; only choices added to it travel.
-      const added = (one.choices ?? []).filter((item) => !(had.choices ?? []).includes(item));
-      return one.type === "choice" && added.length > 0
-        ? [{ label: had.label, type: one.type, choices: added }]
-        : [];
-    }
-    return [
-      {
-        label: one.label,
-        type: legacyFieldType(one),
-        ...some("choices", one.choices),
-        ...some("link", one.link === "list" ? undefined : one.link),
-        ...(one.sensitive && one.type !== "money" && one.type !== "file"
-          ? { sensitive: true }
-          : {}),
-      },
-    ];
-  });
-  const categories = def.categories.filter((one) => !preset?.categories.includes(one));
-  const extras = {
-    ...(fields.length === 0 ? {} : { fields }),
-    ...(categories.length === 0 ? {} : { categories }),
-    ...(def.categoryLabels === undefined ? {} : { categoryLabels: def.categoryLabels }),
-    ...(def.numbering === undefined ? {} : { numbering: def.numbering }),
-  };
-  if (preset !== undefined) return { list: def.id, ...extras };
-  return {
-    list: def.id,
-    name: def.name,
-    noun: def.noun,
-    prefix: def.prefix,
-    states: def.states,
-    ...(Object.keys(def.stateLabels).length === 0 ? {} : { stateNames: def.stateLabels }),
-    amount: def.amount,
-    currency: def.currency,
-    sensitive: def.sensitive,
-    ...(def.payments === true ? { payments: true } : {}),
-    ...some("dueLabel", def.dueLabel),
-    ...some("dateLabel", def.dateLabel),
-    ...extras,
-  };
 };
 
 const make = Effect.fn("AvalonExport.make")(function* (
   orgId: AvalonOrgId,
   personId: AvalonPersonId,
-  owner: AvalonPersonId,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const fs = yield* FileSystem.FileSystem;
@@ -348,13 +236,6 @@ const make = Effect.fn("AvalonExport.make")(function* (
   const { attachmentsDir } = config;
   const zone = yield* ownerZone(orgId);
   const displayName = yield* companyName(orgId);
-  const lists = yield* allLists(orgId);
-  const defined = [...lists.values()].filter((def) => def.builtIn === null);
-  const parties = new Map(
-    (yield* sql<{ recordId: string; key: string }>`SELECT record_id AS "recordId", key
-      FROM avalon_records WHERE org_id = ${orgId} AND register_id IN ('clients', 'projects')
-      ORDER BY record_id`).map((row) => [row.recordId, row.key] as const),
-  );
   const fileKeys = new Set<string>();
   const files: Array<{
     readonly folder: string;
@@ -368,72 +249,12 @@ const make = Effect.fn("AvalonExport.make")(function* (
     files.push({ folder, attachmentId, ...(name === undefined ? {} : { name }) });
   };
 
-  const day = (ms: number | null, allDay: number) =>
-    ms === null ? undefined : allDay === 1 ? dayIn(ms, zone) : iso(ms);
-
-  /** Built-in list array fields that hold old-company person/agent ids and cannot be ported raw. */
-  const UNPORTABLE_ARRAYS = new Set(["members", "attendees", "alsoOn"]);
-
-  /** A field as `avalon import` takes it; scalar values stay in `fields`, built-in lists go in sibling `fieldLists`. */
-  const fieldsOf = (row: RecordRow, def: ListDef | undefined) => {
-    const values: FieldValues = parseFields(row.fieldsJson);
-    const fields: Record<string, string | { amount: string; currency: string }> = {};
-    const fieldLists: Record<string, ReadonlyArray<string>> = {};
-    const builtIn = LISTS[row.registerId as keyof typeof LISTS];
-    for (const [key, value] of Object.entries(values)) {
-      const spec = def?.fields.find((one) => one.key === key);
-      if (spec?.type === "file") {
-        for (const id of Array.isArray(value) ? value : typeof value === "string" ? [value] : [])
-          keepFile(`files/${row.key}`, id);
-        continue;
-      }
-      if (spec?.retired === true) continue;
-      if (def?.builtIn === null && spec === undefined) continue;
-      if (def?.builtIn !== null && builtIn !== undefined && !builtIn.fields.includes(key)) continue;
-      // A field added to a list is made again by its label, so it carries the label's key.
-      const preset = Object.hasOwn(PRESETS, row.registerId)
-        ? PRESETS[row.registerId as PresetId]
-        : undefined;
-      const outKey =
-        spec === undefined || preset?.fields.some((one) => one.key === key) || def?.builtIn !== null
-          ? key
-          : (keyFor(spec.label) ?? key);
-      if (Array.isArray(value)) {
-        if (def?.builtIn !== null && !UNPORTABLE_ARRAYS.has(key)) {
-          const items = value
-            .filter((item): item is string => typeof item === "string" && item.trim() !== "")
-            .map((item) => item.trim())
-            .filter((item) => item.length <= 500)
-            .slice(0, 20);
-          if (items.length > 0) fieldLists[outKey] = items;
-        }
-      } else if (typeof value === "object" && "currency" in value) {
-        fields[outKey] = { amount: decimal(value.minor, value.currency), currency: value.currency };
-      } else if (typeof value === "string") {
-        if (spec?.type === "person") {
-          if (value === `person:${owner}`) fields[outKey] = "owner";
-        } else if (spec !== undefined && legacyFieldType(spec) === "link") {
-          const linked = parties.get(value);
-          if (linked !== undefined) fields[outKey] = linked;
-        } else if (value.trim() !== "" && value.length <= 500) fields[outKey] = value;
-      }
-    }
-    return { fields, fieldLists };
-  };
-
-  const selectRecords = sql`SELECT record_id AS "recordId", register_id AS "registerId", key,
-      title, state, category, party_id AS "partyId", project_id AS "projectId", due_at AS "dueAt",
-      due_all_day AS "dueAllDay", date_at AS "dateAt", date_all_day AS "dateAllDay",
-      amount_minor AS "amountMinor", currency, sensitive, confirmed, notes,
-      fields_json AS "fieldsJson", steps_json AS "stepsJson", urgent, created_at AS "createdAt", closed_at AS "closedAt"
-    FROM avalon_records r`;
-  /** One register's rows in pages, so a company's whole history never sits in memory. */
-  const pages = (registers: ReadonlyArray<string>, not: boolean) =>
+  const selectDocs = sql`SELECT record_id AS "recordId", key, title FROM avalon_docs r`;
+  const docPages = () =>
     Stream.paginate("", (after: string) =>
-      sql<RecordRow>`${selectRecords} WHERE org_id = ${orgId}
-          AND (r.register_id <> 'docs' OR (NOT ${docFileGone(sql)}
-            AND substr(coalesce(r.origin_key,''),1,${CHARACTER_ORIGIN.length}) <> ${CHARACTER_ORIGIN}))
-          AND ${not ? sql`register_id NOT IN ${sql.in(registers)}` : sql`register_id IN ${sql.in(registers)}`}
+      sql<DocRow>`${selectDocs} WHERE org_id = ${orgId}
+          AND NOT ${avalonDocFileGone(sql)}
+          AND substr(coalesce(r.origin_key,''),1,${CHARACTER_ORIGIN.length}) <> ${CHARACTER_ORIGIN}
           AND record_id > ${after} ORDER BY record_id LIMIT ${PAGE}`.pipe(
         Effect.map(
           (rows) =>
@@ -444,167 +265,8 @@ const make = Effect.fn("AvalonExport.make")(function* (
         ),
       ),
     );
-
-  const header: ImportHeader = {
-    format: "avalon-import",
-    version: 1,
-    batch: "avalon-export",
-    ...some("source", capText(displayName ?? "", 60).trim()),
-    ...(defined.length === 0 ? {} : { lists: defined.map(listSpec) }),
-  };
-  const clientRows = pages(["clients"], false).pipe(
-    Stream.map((row) => {
-      const fields = parseFields(row.fieldsJson);
-      const text = (key: string) => {
-        const value = fields[key];
-        return typeof value === "string" && value.trim() !== "" ? value : undefined;
-      };
-      const tags = Array.isArray(fields.tags)
-        ? fields.tags
-            .filter((item): item is string => typeof item === "string" && item.trim() !== "")
-            .map((item) => item.trim())
-            .filter((item) => item.length <= 60)
-            .slice(0, 20)
-        : [];
-      const client: ImportClient = {
-        source: row.key,
-        name: row.title,
-        ...(row.category === "vendor" || row.category === "client" || row.category === "prospect"
-          ? { kind: row.category }
-          : {}),
-        ...some("cameFrom", text("source")),
-        ...(tags.length === 0 ? {} : { tags }),
-        ...some("nickname", text("nickname")),
-        ...(row.state === "dropped" ? { state: "dropped" as const } : {}),
-        ...some("gstin", text("gstin")),
-        ...(fields.accountsForTax === "true" || fields.accountsForTax === "false"
-          ? { accountsForTax: fields.accountsForTax === "true" }
-          : {}),
-        ...some("address", text("address")),
-        ...some("terms", text("terms")),
-        ...some("placeOfSupply", text("placeOfSupply")),
-        ...some("notes", row.notes),
-        ...(row.sensitive === 1 ? { sensitive: true } : {}),
-        createdAt: iso(row.createdAt),
-      };
-      return line({ client });
-    }),
-  );
-  const projectRows = pages(["projects"], false).pipe(
-    Stream.map((row) => {
-      const project: ImportProject = {
-        source: row.key,
-        name: row.title,
-        ...some("client", row.partyId === null ? undefined : parties.get(row.partyId)),
-        ...(row.state === "done" || row.state === "dropped" ? { state: row.state } : {}),
-        ...some("target", day(row.dueAt, row.dueAllDay)),
-        ...some("notes", row.notes),
-        ...(row.sensitive === 1 ? { sensitive: true } : {}),
-        createdAt: iso(row.createdAt),
-        ...some("closedAt", row.closedAt === null ? undefined : iso(row.closedAt)),
-      };
-      return line({ project });
-    }),
-  );
-  const entryRows = Stream.paginate("", (after: string) =>
-    Effect.gen(function* () {
-      const rows = yield* sql<RecordRow>`${selectRecords} WHERE org_id = ${orgId}
-          AND register_id NOT IN ${sql.in(NOT_ENTRIES)} AND record_id > ${after}
-          ORDER BY record_id LIMIT ${PAGE}`;
-      const ids = rows.map((row) => row.recordId);
-      const payments =
-        ids.length === 0
-          ? []
-          : yield* sql<{
-              paymentId: string;
-              recordId: string;
-              amountMinor: number;
-              currency: string;
-              paidOn: string;
-              note: string;
-              withheld: number;
-              receivedMinor: number | null;
-              receivedCurrency: string | null;
-              rate: string | null;
-              creditNote: string | null;
-            }>`SELECT p.payment_id AS "paymentId", p.record_id AS "recordId",
-                p.amount_minor AS "amountMinor", p.currency, p.paid_on AS "paidOn", p.note,
-                p.withheld, p.received_minor AS "receivedMinor",
-                p.received_currency AS "receivedCurrency", p.rate, cn.key AS "creditNote"
-              FROM avalon_record_payments p
-              LEFT JOIN avalon_records cn ON cn.org_id = p.org_id
-                AND cn.register_id = 'credit_notes' AND p.origin_key = 'credit_note:' || cn.record_id
-              WHERE p.org_id = ${orgId} AND p.voided_at IS NULL
-                AND p.record_id IN ${sql.in(ids)} ORDER BY p.paid_on, p.payment_id`;
-      const numbers =
-        ids.length === 0
-          ? []
-          : yield* sql<{ recordId: string; number: string }>`SELECT record_id AS "recordId",
-                number FROM avalon_issued_numbers WHERE org_id = ${orgId}
-                AND record_id IN ${sql.in(ids)} ORDER BY record_id`;
-      const lines = rows.map((row) => {
-        const def = lists.get(row.registerId);
-        const number = numbers.find((one) => one.recordId === row.recordId)?.number;
-        const paid = payments.filter((one) => one.recordId === row.recordId);
-        const { fields, fieldLists } = fieldsOf(row, def);
-        const steps = stepsOf(row);
-        const entry: ImportEntry = {
-          source: row.key,
-          list: row.registerId,
-          title: row.title,
-          state: row.state,
-          ...some("category", row.category),
-          ...some("client", row.partyId === null ? undefined : parties.get(row.partyId)),
-          ...some("project", row.projectId === null ? undefined : parties.get(row.projectId)),
-          ...some("due", day(row.dueAt, row.dueAllDay)),
-          ...some("date", day(row.dateAt, row.dateAllDay)),
-          ...(row.amountMinor === null || row.currency === null
-            ? {}
-            : { amount: decimal(row.amountMinor, row.currency), currency: row.currency }),
-          ...some("notes", row.notes),
-          ...(steps.length > 0 ? { steps } : {}),
-          ...(row.registerId === "work" ? { urgent: row.urgent === 1 } : {}),
-          ...(Object.keys(fields).length === 0 ? {} : { fields }),
-          ...(Object.keys(fieldLists).length === 0 ? {} : { fieldLists }),
-          ...(row.sensitive === 1 ? { sensitive: true } : {}),
-          ...(row.confirmed === 0 ? { suggested: true } : {}),
-          ...(number !== undefined && NUMBER.test(number) ? { number } : {}),
-          createdAt: iso(row.createdAt),
-          ...some("closedAt", row.closedAt === null ? undefined : iso(row.closedAt)),
-          ...(paid.length === 0
-            ? {}
-            : {
-                payments: paid.map((one) => ({
-                  source: one.paymentId,
-                  amount: decimal(one.amountMinor, one.currency),
-                  currency: one.currency,
-                  paidOn: one.paidOn,
-                  ...some("note", one.note),
-                  ...(one.withheld === 1 ? { withheld: true } : {}),
-                  ...(one.receivedMinor === null || one.receivedCurrency === null
-                    ? {}
-                    : {
-                        received: {
-                          amount: decimal(one.receivedMinor, one.receivedCurrency),
-                          currency: one.receivedCurrency,
-                        },
-                      }),
-                  ...some("rate", one.rate),
-                  ...some("creditNote", one.creditNote),
-                })),
-              }),
-        };
-        return line({ entry });
-      });
-      return [
-        lines,
-        rows.length < PAGE ? Option.none() : Option.some(rows.at(-1)!.recordId),
-      ] as const;
-    }),
-  );
-
   /** Each doc as it reads now: its markdown, or the file it is. */
-  const docEntries = pages(["docs"], false).pipe(
+  const docEntries = docPages().pipe(
     Stream.mapEffect((row) =>
       Effect.gen(function* () {
         const [latest] = yield* sql<{
@@ -641,7 +303,7 @@ const make = Effect.fn("AvalonExport.make")(function* (
    * one is in docs/ already, and a file version's file isn't written. A doc any version of which
    * was filed from another person's mailbox stays out, as `docEntries` keeps its file out.
    */
-  const docHistory = pages(["docs"], false).pipe(
+  const docHistory = docPages().pipe(
     Stream.flatMap((row) =>
       Stream.unwrap(
         Effect.gen(function* () {
@@ -700,82 +362,6 @@ const make = Effect.fn("AvalonExport.make")(function* (
       ),
     ),
   );
-
-  /** Each entry's comments, oldest first, and the files they hold. */
-  const commentRows = Stream.paginate({ key: "", seq: 0 }, (after: { key: string; seq: number }) =>
-    sql<{
-      key: string;
-      seq: number;
-      at: number;
-      byKind: string;
-      by: string | null;
-      body: string;
-      filesJson: string;
-    }>`
-      SELECT r.key, c.seq, c.created_at AS at, c.author_kind AS "byKind",
-        p.display_name AS by, c.body, c.files_json AS "filesJson"
-      FROM avalon_record_comments c
-      JOIN avalon_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
-      LEFT JOIN avalon_people p ON c.author_kind = 'person' AND p.org_id = c.org_id
-        AND p.person_id = c.author_id
-      WHERE c.org_id = ${orgId} AND c.removed_at IS NULL AND (r.key, c.seq) > (${after.key}, ${after.seq})
-      ORDER BY r.key, c.seq LIMIT ${PAGE}`.pipe(
-      Effect.map((rows) => {
-        const lines = rows.map((row) => {
-          const files = Option.getOrElse(decodeCommentFiles(row.filesJson), () => []);
-          for (const one of files) keepFile(`files/${row.key}`, one.id, safeName(one.name));
-          return line({
-            entry: row.key,
-            at: iso(row.at),
-            by: row.byKind === "agent" ? "agent" : (row.by ?? "person"),
-            text: row.body,
-            ...(files.length === 0 ? {} : { files: files.map((one) => safeName(one.name)) }),
-          });
-        });
-        const last = rows.at(-1);
-        return [
-          lines,
-          rows.length < PAGE || last === undefined
-            ? Option.none()
-            : Option.some({ key: last.key, seq: last.seq }),
-        ] as const;
-      }),
-    ),
-  ).pipe(Stream.flatMap((lines) => Stream.fromIterable(lines)));
-
-  /** Contact logged with each client, oldest first. */
-  const contactRows = Stream.paginate("", (after: string) =>
-    sql<{
-      touchId: string;
-      client: string;
-      at: number;
-      kind: string;
-      who: string | null;
-      note: string;
-    }>`
-      SELECT t.touch_id AS "touchId", r.key AS client, t.at, t.kind, p.display_name AS who, t.note
-      FROM avalon_client_touches t
-      JOIN avalon_records r ON r.org_id = t.org_id AND r.record_id = t.party_id
-      LEFT JOIN avalon_people p ON p.org_id = t.org_id AND p.person_id = t.person_id
-      WHERE t.org_id = ${orgId} AND t.removed_at IS NULL AND t.touch_id > ${after}
-      ORDER BY t.touch_id LIMIT ${PAGE}`.pipe(
-      Effect.map(
-        (rows) =>
-          [
-            rows.map((row) =>
-              line({
-                client: row.client,
-                at: iso(row.at),
-                kind: row.kind,
-                ...some("who", row.who),
-                ...some("note", row.note),
-              }),
-            ),
-            rows.length < PAGE ? Option.none() : Option.some(rows.at(-1)!.touchId),
-          ] as const,
-      ),
-    ),
-  ).pipe(Stream.flatMap((lines) => Stream.fromIterable(lines)));
 
   const people = Stream.paginate("", (after: string) =>
     Effect.gen(function* () {
@@ -869,6 +455,7 @@ const make = Effect.fn("AvalonExport.make")(function* (
         kind: string;
         title: string | null;
         createdAt: string;
+        teamId: string | null;
         taskRecordId: string | null;
       }>`
       SELECT c.chat_id AS "chatId", c.kind, coalesce(nullif(trim(c.title), ''), CASE WHEN c.kind = 'direct' THEN (
@@ -878,12 +465,24 @@ const make = Effect.fn("AvalonExport.make")(function* (
           WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id AND m.left_at IS NULL
             AND (m.person_id IS NULL OR m.person_id <> ${personId}) ORDER BY m.member_id LIMIT 1
         ) END) AS title, c.created_at AS "createdAt",
-        c.task_record_id AS "taskRecordId"
+        c.team_id AS "teamId", c.task_record_id AS "taskRecordId"
       FROM avalon_chats c WHERE c.org_id = ${orgId} AND c.chat_id > ${after}
         AND c.archived_at IS NULL AND (c.task_record_id IS NOT NULL OR EXISTS (
           SELECT 1 FROM avalon_chat_members m WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id
             AND m.principal_kind = 'person' AND m.person_id = ${personId} AND m.left_at IS NULL))
       ORDER BY c.chat_id LIMIT ${PAGE}`.pipe(
+        Effect.flatMap((rows) => {
+          const about = (row: (typeof rows)[number]) =>
+            chatRecordId(row.teamId, row.taskRecordId) ?? "";
+          return chatRefsFor(orgId, personId, rows.map(about).filter(Boolean)).pipe(
+            Effect.map((refs) =>
+              rows.map(({ teamId, ...row }) => ({
+                ...row,
+                title: recordChatName(row.title, refs.get(about({ teamId, ...row }))),
+              })),
+            ),
+          );
+        }),
         Effect.map(
           (rows) =>
             [rows, rows.length < PAGE ? Option.none() : Option.some(rows.at(-1)!.chatId)] as const,
@@ -1025,8 +624,9 @@ const make = Effect.fn("AvalonExport.make")(function* (
   const section = <E, R>(
     name: string,
     source: Stream.Stream<{ row: unknown; text: string }, E, R>,
+    formats: ReadonlyArray<"jsonl" | "txt"> = ["jsonl", "txt"],
   ) =>
-    Stream.fromIterable(["jsonl", "txt"]).pipe(
+    Stream.fromIterable(formats).pipe(
       Stream.mapEffect((format) =>
         Effect.gen(function* () {
           const context = yield* Effect.context<R>();
@@ -1082,6 +682,25 @@ const make = Effect.fn("AvalonExport.make")(function* (
   const rulesText = Option.isSome(rules) ? rules.value.text.trim() : "";
   const rulesHeld = rulesText !== "" && !(yield* safeToWrite("standing-rules", rulesText));
   const heldBack = held.filter(Boolean).length + (rulesHeld ? 1 : 0);
+  const spaces = yield* spacesOf(viewer);
+  const keepNoteFile = (record: string, file: { readonly id: string; readonly name: string }) => {
+    const folder = `files/${safeName(record)}`;
+    const name = `${file.id.slice(-6)} ${safeName(file.name)}`;
+    keepFile(folder, file.id, name);
+    return `${folder}/${name}`;
+  };
+  const records = recordFiles(spaces, safeName).pipe(
+    Stream.map(({ name, data }) => ({
+      name,
+      data: data.pipe(
+        Stream.catch(() => {
+          missing.push(`${name}  could not finish reading this list`);
+          return Stream.empty;
+        }),
+        Stream.encodeText,
+      ),
+    })),
+  );
   const company = yield* companyFor(viewer, displayName ?? "");
   const companyLogo = Stream.unwrap(
     Effect.gen(function* () {
@@ -1197,132 +816,35 @@ const make = Effect.fn("AvalonExport.make")(function* (
       : [
           `Redacted: ${heldBack} of these looked like they held a password or key, so they are marked redacted instead.`,
         ]),
-    "spaces.txt and spaces.jsonl  Layouts, undo history and editors for Spaces you can open.",
+    "Spaces/  Each Space you can open has a folder, with one spreadsheet for each of its lists. The first column is the record's id.",
+    "spaces.txt and spaces.jsonl  How each Space is set up, who holds which role in it, and its published versions. An archived Space is only here: bring it back to take its records out.",
+    "record-changes.jsonl  Every change to every record you can open: who, when and each field before and after. Values that look like passwords or keys are left out.",
+    "record-notes.txt and record-notes.jsonl  What people and agents wrote under each record. The files they put there are in files/.",
     "schedules.txt and schedules.jsonl  Schedules and check-ins in the company list, including recent completed items.",
-    "numbers.txt and numbers.jsonl  Tracked numbers and recorded values, including corrections.",
-    "budgets.txt and budgets.jsonl  Spending limits and this month’s spending.",
-    "links.txt and links.jsonl  Links between entries you can open.",
-    "statements.txt and statements.jsonl  Statement review cards and rows you can see. Recorded transactions are in the entries.",
     "agents.txt and agents.jsonl  Agents and their current characters as shown on their pages. Character docs are here instead of in docs/.",
     "company.txt and company.jsonl  Company details without bank information. The current logo is in company/ if you can open it.",
-    "social-posts.txt and social-posts.jsonl  Posts from when agents could run social accounts: what each said, its state then, the account and when.",
-    "project-members.txt and project-members.jsonl  Who leads each project and who is on it.",
-    "assignments.txt and assignments.jsonl  Who holds each entry, who gave it and who else is on it, and how repeating tasks repeat.",
-    "number-series.txt and number-series.jsonl  The last number given in each numbering series. avalon import also starts each series after the highest number it brings in.",
-    "entry-history.txt and entry-history.jsonl  Every change to every entry, oldest first: who, when and each field's before and after.",
-    "Entry history holds earlier values of notes and fields; values that look like passwords or keys are left out.",
     "docs/history/  Each doc's earlier versions as its History shows them. Earlier versions of file docs are not included.",
-    "settings.txt and settings.jsonl  Company settings: time zone, quiet hours, warning/run settings, bar and dock sections, team bar pins and your own bar pins, daily work limits, agent defaults, your own agent instructions, allowed visual hosts, doc recipe defaults and reach limits.",
+    "settings.txt and settings.jsonl  Company settings: time zone, quiet hours, warning and run settings, daily work limits, agent defaults, your own agent instructions, allowed visual hosts and reach limits.",
     "connections.txt and connections.jsonl  Connected services (company connections and tool modes, teammates' connected mailbox accounts, teammates' own services by label and host, and GitHub watch/repo settings), with no tokens, keys, auth headers or mailbox contents.",
-    "mail-rules.txt and mail-rules.jsonl  Active and paused company-mailbox mail rules (rules on personal mailboxes, including your own, are left out), plus approved, waiting and declined billing and bank alert senders (with four-digit account endings).",
-    "promises.txt and promises.jsonl  Your own chat promises from chats you can read. Company obligation entries are in avalon-flow.jsonl.",
+    "mail-rules.txt and mail-rules.jsonl  Active and paused company-mailbox mail rules (rules on personal mailboxes, including your own, are left out), plus approved, waiting and declined billing senders.",
     "file-history.txt and file-history.jsonl  Files Activity and undo history for files you can open.",
-    "Not included: tokens, API keys, refresh tokens, passwords, recovery/pairing codes, sessions and full bank account details from company profile (security; four-digit bank alert endings appear in mail-rules.*); personal-mailbox mail rules, even your own (scoped to company mail rules); archived chats (retired); private chats, private memory, private mail docs and other people's chat promises (only their reader sees them); other people's Space layouts, personal bar pins and personal agent instructions (private preferences); personal mailbox contents (private); the Trash in Files (trashed items); chat pins and background watches (view shortcuts and runtime loops); operational logs, queues, caches and usage counters (ephemeral host state).",
+    "Not included: tokens, API keys, refresh tokens, passwords, recovery/pairing codes, sessions and full bank account details from the company profile (security); personal-mailbox mail rules, even your own (scoped to company mail rules); archived chats (retired); private chats, private memory, private mail docs (only their reader sees them); other people's own agent instructions and saved views (private preferences); personal mailbox contents (private); the Trash in Files (trashed items); chat pins and background watches (view shortcuts and runtime loops); operational logs, queues, caches and usage counters (ephemeral host state).",
     "",
-    `${EXPORT_RECORDS_FILE}  Clients, contacts, projects, every list and its entries with their payments, in the format \`avalon import\` reads.`,
-    `                   Restore it as the server owner on the computer running Avalon Flow with: avalon import --file ${EXPORT_RECORDS_FILE} --apply`,
-    "                   What it makes is owned by whoever imports it.",
     "docs/      Each doc as it reads now, and the files docs show.",
     "Company Files/  The current files and folders you can open, except those in the Trash.",
-    "files/     Files kept on entries, such as invoice PDFs and receipts, and on their comments.",
-    "comments.jsonl  Each entry's comments, oldest first.",
+    "files/     Files people put in notes under a record. Files on the records themselves are in Company Files/.",
     "people.jsonl  Teammates, their @handles, roles, access switches and handovers. Profile pictures are in people/.",
-    "contacts.jsonl  The contact logged with each client: calls, meetings, emails and messages.",
     `${MISSING_FILE}     Only when a file couldn't be included: which ones, and why.`,
     "",
   ].join("\n");
 
-  // Unified active non-owner handovers (including Money and Clients switches, excluding removed/personal
-  // mailboxes) and the exporting owner's own secret-screened agent instructions.
-  const handoverExportRows = Stream.unwrap(
-    Effect.gen(function* () {
-      const held = yield* handoverRows(orgId).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.orDie,
-      );
-      if (held.length === 0) return Stream.empty;
-      const peopleById = new Map(
-        (yield* sql<{ personId: string; handle: string; displayName: string }>`
-          SELECT person_id AS "personId", handle, display_name AS "displayName"
-          FROM avalon_people WHERE org_id = ${orgId} AND removed_at IS NULL`).map((row) => [
-          row.personId,
-          row,
-        ]),
-      );
-      const boxesById = new Map(
-        (yield* sql<{ connectionId: string; mailbox: string }>`
-          SELECT connection_id AS "connectionId", COALESCE(account_label, label) AS mailbox
-          FROM avalon_connections
-          WHERE org_id = ${orgId} AND kind = 'builtin' AND person_id IS NULL AND removed_at IS NULL`).map(
-          (row) => [row.connectionId, row.mailbox],
-        ),
-      );
-      const out: Array<string> = [];
-      for (const one of held) {
-        const who = peopleById.get(one.personId);
-        if (who === undefined) continue;
-        const mailbox = one.thing === "mailbox" ? boxesById.get(one.scope ?? "") : undefined;
-        if (one.thing === "mailbox" && mailbox === undefined) continue;
-        const handover: ImportHandover = {
-          handle: who.handle,
-          person: who.displayName,
-          thing: one.thing,
-          ...some("mailbox", mailbox),
-        };
-        out.push(line({ handover }));
-      }
-      return Stream.fromIterable(out);
-    }),
-  );
-  const agentInstructionRows = Stream.unwrap(
-    Effect.gen(function* () {
-      const [exporter] = yield* sql<{ handle: string }>`SELECT handle FROM avalon_people
-        WHERE org_id = ${orgId} AND person_id = ${personId} AND removed_at IS NULL`;
-      if (exporter === undefined) return Stream.empty;
-      const rows = yield* sql<{
-        agent: string;
-        domain: string | null;
-        body: string;
-      }>`SELECT a.display_name AS agent, l.domain, i.body
-        FROM avalon_agent_instructions i
-        JOIN avalon_agents a ON a.org_id = i.org_id AND a.agent_id = i.agent_id
-        LEFT JOIN avalon_leads l ON l.org_id = i.org_id AND l.agent_id = i.agent_id
-        WHERE i.org_id = ${orgId} AND i.person_id = ${personId}
-          AND a.role = 'lead' AND a.retired_at IS NULL AND trim(i.body) <> ''
-        ORDER BY i.agent_id`;
-      const kept: Array<string> = [];
-      for (const row of rows) {
-        const trimmed = row.body.trim();
-        if (trimmed === "" || trimmed.length > AVALON_AGENT_INSTRUCTIONS_MAX) continue;
-        if (!(yield* safeToWrite("agent-instructions", trimmed, false))) continue;
-        const agentInstruction: ImportAgentInstruction = {
-          exporterHandle: exporter.handle,
-          agent: row.agent,
-          ...some("domain", row.domain),
-          body: trimmed,
-        };
-        kept.push(line({ agentInstruction }));
-      }
-      return Stream.fromIterable(kept);
-    }),
-  );
-
-  const lines = Stream.make(line(header)).pipe(
-    Stream.concat(clientRows),
-    Stream.concat(projectRows),
-    Stream.concat(entryRows),
-    Stream.concat(handoverExportRows),
-    Stream.concat(agentInstructionRows),
-  );
   const paths = new Set<string>();
   return zipStream(
     Stream.fromIterable<ZipEntry<SqlError.SqlError, never>>([
       { name: "README.txt", data: text(readme) },
-      { name: EXPORT_RECORDS_FILE, data: lines.pipe(Stream.encodeText) },
-      { name: "comments.jsonl", data: commentRows.pipe(Stream.encodeText) },
-      { name: "contacts.jsonl", data: contactRows.pipe(Stream.encodeText) },
       { name: "people.jsonl", data: people.pipe(Stream.encodeText) },
     ]).pipe(
+      Stream.concat(records),
       Stream.concat(
         Stream.make(
           { name: "chats.jsonl", data: chats(false).pipe(Stream.encodeText) },
@@ -1342,31 +864,23 @@ const make = Effect.fn("AvalonExport.make")(function* (
               ),
             }),
       ),
-      Stream.concat(section("spaces", spacesFor(viewer))),
+      Stream.concat(section("spaces", spacesFor(spaces))),
       Stream.concat(section("schedules", schedulesFor(viewer))),
-      Stream.concat(section("numbers", numbersFor(viewer, missing))),
-      Stream.concat(section("budgets", budgetsFor(viewer))),
-      Stream.concat(section("links", linksFor(viewer))),
-      Stream.concat(section("statements", statementsFor(viewer))),
       Stream.concat(section("agents", agentsFor(viewer))),
       Stream.concat(section("company", Stream.make(company))),
-      Stream.concat(section("social-posts", socialPostsFor(orgId))),
+      Stream.concat(section("record-changes", changesFor(spaces), ["jsonl"])),
       Stream.concat(
-        section("project-members", projectMembersFor(orgId)).pipe(
-          Stream.concat(section("assignments", assignmentsFor(orgId))),
-          Stream.concat(section("number-series", numberSeriesFor(orgId))),
-          Stream.concat(section("entry-history", entryHistoryFor(orgId))),
-          Stream.concat(section("settings", settingsFor(viewer, missing))),
+        section("record-notes", notesFor(spaces, keepNoteFile)).pipe(
+          Stream.concat(section("settings", settingsFor(viewer))),
           Stream.concat(section("connections", connectionsFor(viewer))),
           Stream.concat(section("mail-rules", mailRulesFor(viewer))),
-          Stream.concat(section("promises", promisesFor(viewer))),
           Stream.concat(section("file-history", fileHistoryFor(viewer, actor))),
         ),
       ),
       Stream.concat(companyLogo),
       Stream.concat(docEntries.pipe(Stream.concat(docHistory))),
       Stream.concat(companyFiles),
-      // Last: the docs and entries above named the files.
+      // Last: the docs, notes and chats above named the files.
       Stream.concat(fileEntries),
       Stream.filter(({ name }) => {
         if (paths.has(name)) {
@@ -1390,9 +904,6 @@ const safeName = (name: string) =>
 const extname = (path: string) => /\.[A-Za-z0-9]{1,10}$/.exec(path)?.[0] ?? "";
 const decodeRoles = Schema.decodeUnknownOption(Schema.fromJsonString(AvalonRoleTags));
 const decodeDocFile = Schema.decodeUnknownOption(Schema.fromJsonString(AvalonDocFile));
-const decodeCommentFiles = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Array(AvalonAttachment)),
-);
 const text = (value: string) => Stream.make(new TextEncoder().encode(value));
 
 /** The zip, after checking again that `personId` is owner-level in the org. */
@@ -1401,12 +912,6 @@ export const exportZip = Effect.fn("AvalonExport.zip")(function* (
   personId: AvalonPersonId,
 ) {
   if (!(yield* activeOwner(orgId, personId))) return yield* ownerOnly;
-  const sql = yield* SqlClient.SqlClient;
-  const [owner] = yield* sql<{ personId: AvalonPersonId }>`SELECT p.person_id AS "personId"
-    FROM avalon_people p
-    WHERE p.org_id = ${orgId} AND p.removed_at IS NULL AND ${sql.literal(accessSql("p"))} = 'owner'
-    ORDER BY p.access = 'owner' DESC, p.person_id LIMIT 1`;
-  if (owner === undefined) return yield* ownerOnly;
   yield* checkExportSize(orgId, personId);
-  return yield* make(orgId, personId, owner.personId);
+  return yield* make(orgId, personId);
 }, workFailure);

@@ -5,7 +5,6 @@ import {
   type AvalonChat,
   type AvalonChatId,
   type AvalonChatStreamEvent,
-  type AvalonChatTaskRef,
   type AvalonPresence,
   type AvalonMemberId,
   type AvalonChatMember,
@@ -26,7 +25,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { streamBehind } from "../streamBehind.ts";
 import { AssetSigner } from "../../assets/AssetSigner.ts";
 import { avalonViewerSession } from "../media/tokens.ts";
-import { titlesIn, withLinks } from "./messageLinks.ts";
+import { type LinkTitles, titlesIn, withLinks } from "./messageLinks.ts";
 import { isDismissedSystemLine, messageForViewer } from "./messageView.ts";
 import { isAgentHandoff, memberReads } from "./sharing.ts";
 import { readableMemberForPerson } from "./memberAccess.ts";
@@ -42,11 +41,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 type ChatEvent =
   | { readonly type: "chat.created"; readonly chat: AvalonChat }
-  | {
-      readonly type: "chat.updated";
-      readonly chatId: AvalonChatId;
-      readonly task?: AvalonChatTaskRef;
-    }
   | {
       readonly type: "message.posted";
       readonly message: AvalonMessage;
@@ -183,7 +177,7 @@ const make = Effect.gen(function* () {
     yield* Queue.fail(queue, streamBehind);
   });
   // One message reaches every open screen at once: its titles are matched for the first of them.
-  const matched = new WeakMap<AvalonMessage, ReadonlyArray<string>>();
+  const matched = new WeakMap<AvalonMessage, LinkTitles>();
   const matching = yield* Semaphore.make(1);
   const titlesOf = (message: AvalonMessage) =>
     matching.withPermit(

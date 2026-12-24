@@ -24,8 +24,6 @@ import { resolveLead } from "../lead/LeadMemory.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
 import { wordOf } from "../pulse/holds.ts";
 import { laneFor } from "../reply/replyLane.ts";
-import * as CardActions from "../widgets/cardActions.ts";
-import * as CardPlans from "../widgets/cardPlans.ts";
 import * as ChoiceCard from "../widgets/choiceCard.ts";
 import { askPerson, AskPersonInput } from "./askPerson.ts";
 import { reopenAsked, turnTaskKeys } from "./cardTask.ts";
@@ -38,7 +36,6 @@ const LegacyAskInput = Schema.Struct({
     Schema.Struct({
       label: AvalonChoiceOption.fields.label,
       kind: AvalonChoiceOption.fields.kind,
-      action: Schema.optional(CardPlans.CardActionInput),
     }),
     // Fewer than two is refused in the handler, with what to do instead (`FEWER_THAN_TWO`).
   ),
@@ -55,7 +52,6 @@ const LegacyCloseInput = Schema.Struct({
   answer: Schema.optional(AvalonTrimmedText.check(Schema.isMaxLength(200))),
 });
 
-const isAvalonChatError = Schema.is(AvalonChatError);
 const decodeLegacyAsk = Schema.decodeUnknownEffect(LegacyAskInput);
 const decodeLegacyClose = Schema.decodeUnknownEffect(LegacyCloseInput);
 const decodeLegacyPersonAsk = Schema.decodeUnknownEffect(AskPersonInput);
@@ -87,26 +83,8 @@ const makeLegacyAsk = Effect.fn("Test.legacyAsk")(function* (
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
   const chatId = lane.value.chatId;
-  // Each action is checked as this turn could do it; its button and line are the server's own.
-  const drawAll = Effect.forEach(card.options, (option) =>
-    option.action === undefined ? Effect.undefined : CardActions.draw(lead, chatId, option.action),
-  );
-  const drawn = yield* drawAll;
-  const alternatives = drawn.flatMap((one) => {
-    const option = one === undefined ? undefined : CardActions.ordinaryExpenseOption(one.plan);
-    return option === undefined ? [] : [option];
-  });
-  const offered = [...drawn, ...alternatives];
-  const asked = {
-    ...card,
-    options: [...card.options, ...alternatives.map(({ label }) => ({ label }))],
-    actions: offered,
-  };
+  const asked = card;
   const options = ChoiceCard.choiceCardState(asked).options;
-  const plans = options.flatMap((option, index) => {
-    const one = offered[index];
-    return one === undefined ? [] : [{ optionId: option.optionId, plan: one.plan }];
-  });
   // The default may name an option by the agent's words or by the server's button; "none"
   // is read first, so no option's label can take it.
   const wanted = ChoiceCard.readAs(chosen);
@@ -117,22 +95,7 @@ const makeLegacyAsk = Effect.fn("Test.legacyAsk")(function* (
     : asked.options.flatMap((option, index) =>
         names(option.label) || names(options[index]!.label) ? [index] : [],
       );
-  if (plans.length > 0) {
-    const labels = options.map((option) => ChoiceCard.readAs(option.label));
-    const twice = options.find((_, index) => labels.indexOf(labels[index]!) !== index);
-    if (twice !== undefined)
-      return yield* new AvalonChatError({
-        reason: "invalid_state",
-        message: `Two options would read “${twice.label}”. Avalon Flow labels an option with an action by what it does; give the others their own words.`,
-      });
-    if (named.length > 1)
-      return yield* new AvalonChatError({
-        reason: "invalid_state",
-        message: `default “${chosen}” names more than one option. Give each option its own label.`,
-      });
-  }
   const at = named[0];
-  const defaultPlan = at === undefined ? undefined : offered[at]?.plan;
   // A refused repeat posts nothing; an allowed one is stored in its card's own transaction.
   const planned = yield* Questions.planAsk({
     orgId: lead.orgId,
@@ -146,11 +109,6 @@ const makeLegacyAsk = Effect.fn("Test.legacyAsk")(function* (
     about,
     intent,
     now,
-    acts: defaultPlan,
-    held:
-      defaultPlan === undefined
-        ? undefined
-        : yield* CardActions.untakenAtDay(lead.orgId, defaultPlan),
     ownerLevelAsked:
       (yield* wordOf({ orgId: lead.orgId, agentId: lead.agentId, wakeupId }))?.ownerLevel === true,
     wakeupId,
@@ -165,48 +123,20 @@ const makeLegacyAsk = Effect.fn("Test.legacyAsk")(function* (
           ...planned,
           about: normaliseAbout([...planned.about, ...(yield* turnTaskKeys(turn))]),
         };
-  // Drawn again inside the card's transaction: what was checked is what is stored.
-  const recheck = drawAll.pipe(
-    Effect.flatMap((again) =>
-      again.every((one, index) => JSON.stringify(one?.plan) === JSON.stringify(drawn[index]?.plan))
-        ? Effect.void
-        : Effect.fail(
-            new AvalonChatError({
-              reason: "invalid_state",
-              message: "What an option names changed while its card was made. Ask again.",
-            }),
-          ),
-    ),
-    Effect.mapError((error) =>
-      isAvalonChatError(error)
-        ? error
-        : new AvalonChatError({ reason: "unavailable", message: "Avalon Flow is unavailable." }),
-    ),
-    Effect.provideService(SqlClient.SqlClient, sql),
-  );
   const result = yield* (yield* AvalonLevelGate).ask(
     { ...lead, wakeupId },
     {
       ...asked,
       ...(plan === undefined ? {} : { untilAnswered: true as const }),
-      ...(plans.length === 0 ? {} : { recheck }),
       chatId,
       clientMessageId: `${STORED_ID.ask}${wakeupId}:${key.slice(0, 32)}`,
     },
-    plan === undefined && plans.length === 0
+    plan === undefined
       ? undefined
       : (widget) =>
-          Effect.gen(function* () {
-            if (plan !== undefined)
-              yield* Questions.recordAsk(plan, { widgetId: widget.widgetId, options });
-            yield* CardPlans.sealPlans({
-              orgId: lead.orgId,
-              chatId,
-              widgetId: widget.widgetId,
-              plans,
-              now,
-            });
-          }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+          Questions.recordAsk(plan, { widgetId: widget.widgetId, options }).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          ),
   );
   if (plan !== undefined)
     yield* reopenAsked({ ...turn, personId: plan.personId, about: plan.about });
@@ -222,8 +152,8 @@ const makeLegacyAsk = Effect.fn("Test.legacyAsk")(function* (
         messageId: result.messageId,
         question: plan.questionId,
         by: DateTime.formatIso(DateTime.makeUnsafe(plan.dueAt)),
-        ...(plan.untaken === undefined ? {} : { untaken: plan.untaken }),
-        ...(plan.note === undefined ? {} : { note: plan.note }),
+        untaken: plan.untaken,
+        note: plan.note,
       };
 });
 

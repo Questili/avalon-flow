@@ -24,6 +24,7 @@ import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState, type ComponentRef } from "react";
 import { Linking, TextInput, View } from "react-native";
 
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -41,7 +42,7 @@ import { avalonHaptics } from "./avalonHaptics";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { avalonHomeTabAtom } from "./state/avalonHomeTab";
 import { readAvalonIsHome } from "./state/avalonHome";
-import { joinAvalon, readAvalonJoinStanding } from "./state/avalonJoin";
+import { joinAvalon, avalonSavedSignInAtom, readAvalonJoinStanding } from "./state/avalonJoin";
 import { avalonLeavingAtom } from "./state/avalonLeaving";
 import { AvalonWorkFieldBox } from "./components/AvalonWorkPieces";
 import { readAvalonSignedInAs } from "./state/useAvalonReconnect";
@@ -74,7 +75,12 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
   // An opened link fills the form and shows its host; nothing is sent until Join is pressed.
   const [arrived] = useState(() => avalonJoinArrived(props.openedLink, readAvalonJoinStanding));
   const [problem, setProblem] = useState<string | null>(arrived.problem);
-  const [standing, setStanding] = useState<Standing | null>(signingOut ? null : arrived.standing);
+  const [found, setStanding] = useState<Standing | null>(signingOut ? null : arrived.standing);
+  // Full access is read from what is saved, before the host has said whether it still holds.
+  const signIn = useAtomValue(
+    avalonSavedSignInAtom(found?._tag === "fullAccess" ? found.environmentId : null),
+  );
+  const standing = signIn === "refused" ? null : found;
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const focused = useIsFocused();
   const [scanning, setScanning] = useState(false);
@@ -109,10 +115,15 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
   // Spending a link for someone else signs out whoever is in, so it asks by name first.
   const askSwitch = (joinTarget: AvalonJoinTarget, environmentId: Standing["environmentId"]) => {
     const copy = avalonJoinSwitchCopy(readAvalonSignedInAs(environmentId), "phone");
-    Dialog.alert(m(copy.title), m(copy.detail), [
-      { text: m(standingCopy.cancel), style: "cancel" },
-      { text: m(copy.action), style: "destructive", onPress: () => void redeem(joinTarget) },
-    ]);
+    Dialog.alert(
+      m(copy.title),
+      m(copy.detail),
+      [
+        { text: m(standingCopy.cancel), style: "cancel" },
+        { text: m(copy.action), style: "destructive", onPress: () => void redeem(joinTarget) },
+      ],
+      { cancelable: true },
+    );
   };
 
   const join = (value: string) => {
@@ -135,6 +146,7 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
         { text: gt`Cancel`, style: "cancel" },
         { text: gt`Open Settings`, onPress: () => void Linking.openSettings() },
       ],
+      { cancelable: true },
     );
   };
 
@@ -173,7 +185,11 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
         >
-          {standing !== null ? (
+          {standing !== null && signIn === "asking" ? (
+            <View className="items-center py-12">
+              <AppActivityIndicator />
+            </View>
+          ) : standing !== null ? (
             <EmptyState
               variant="plain"
               title={

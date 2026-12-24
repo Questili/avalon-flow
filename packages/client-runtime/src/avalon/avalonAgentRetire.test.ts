@@ -52,7 +52,7 @@ describe("retiring an agent", () => {
     ["invalid_state", "Tech lead is your only active agent"],
     ["not_allowed", "Only the person who set up this agent can retire it."],
     ["not_found", "This agent is no longer here."],
-    ["unavailable", "Agents aren't running on this server right now."],
+    ["unavailable", "Agents aren't running right now."],
   ] as const)("says why a retire was refused as %s", (reason, text) => {
     expect(avalonRetireProblem(refusal(reason), "Tech lead")).toContain(text);
   });

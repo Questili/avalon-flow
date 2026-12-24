@@ -9,7 +9,8 @@ import { shortHash } from "../shortHash.ts";
 import { mailProviderOf } from "../connections/mailProviders.ts";
 import type { SenderCheckReason, SenderCheckVerdict } from "../connections/MailText.ts";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../durations.ts";
-import type { ArrivalClass, ArrivalContact, ArrivalRows } from "./classify.ts";
+import type { ArrivalClass, ArrivalRows } from "./classify.ts";
+import { contactsAt, papersNamed } from "./spaceMatches.ts";
 
 /**
  * A watched mailbox gets one row per message. The ledger keeps sender address, class, reason
@@ -29,14 +30,15 @@ export const mailKeyOf = (orgId: AvalonOrgId, from: string, internetId: string |
     : shortHash([orgId, from.toLowerCase(), internetId.trim()].join("\0"), 32);
 
 /**
- * Avalon's rows that classify decides on, read in the feed's transaction. With `senders` (as
- * `senderOf` gives them), only those addresses' contacts: classify looks up no other.
+ * Avalon's rows that classify decides on, read in the feed's transaction: for `senders` (as
+ * `senderOf` gives them), only those addresses' contacts, and the papers `subjects` may name.
  */
 export const rowsFor = Effect.fn("AvalonArrivalStore.rows")(function* (
   orgId: AvalonOrgId,
   connectionId: string,
   own: ReadonlyArray<string>,
-  senders?: ReadonlyArray<string>,
+  senders: ReadonlyArray<string>,
+  subjects: ReadonlyArray<string>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const addresses = new Set(own.map((address) => address.toLowerCase()));
@@ -51,54 +53,13 @@ export const rowsFor = Effect.fn("AvalonArrivalStore.rows")(function* (
     FROM avalon_connection_asks
     WHERE org_id = ${orgId} AND connection_id = ${connectionId} AND state = 'sent'
     ORDER BY done_at, ask_id`;
-  const fromSender = (value: string) =>
-    senders === undefined ? sql`1 = 1` : sql`${sql.literal(value)} IN ${sql.in(senders)}`;
-  // A main address is found by index (K286), others among contacts that keep several, and each
-  // contact by its key: never a walk of every contact. INDEXED BY and CROSS JOIN hold that plan.
-  const contacts =
-    senders?.length === 0
-      ? []
-      : yield* sql<ArrivalContact & { email: string; main: number }>`SELECT
-      lower(e.value) AS email, e.key = 'email' AS main, r.key, r.title,
-      c.record_id AS "clientId", c.key AS "clientKey", c.title AS "clientTitle"
-    FROM (SELECT r2.record_id, 'email' AS key, json_extract(r2.fields_json, '$.email') AS value
-          FROM avalon_records r2 INDEXED BY idx_avalon_records_contact_email
-          WHERE r2.org_id = ${orgId} AND r2.register_id = 'contacts'
-            AND ${fromSender("lower(json_extract(r2.fields_json, '$.email'))")}
-        UNION ALL SELECT r2.record_id, 'emails', j.value
-          FROM avalon_records r2 INDEXED BY idx_avalon_records_contact_emails,
-            json_each(r2.fields_json, '$.emails') j
-          WHERE r2.org_id = ${orgId} AND r2.register_id = 'contacts'
-            AND json_type(r2.fields_json, '$.emails') IS NOT NULL
-            AND ${fromSender("lower(j.value)")}) e
-      CROSS JOIN avalon_records r ON r.org_id = ${orgId} AND r.record_id = e.record_id
-      LEFT JOIN avalon_records c ON c.org_id = r.org_id AND c.record_id = r.party_id
-        AND c.register_id = 'clients'
-    WHERE r.register_id = 'contacts' AND r.state = 'open'
-      AND e.value IS NOT NULL
-    ORDER BY main, r.key`;
-  // `+r.key`: sort the open entries the register index finds, never walk every entry by key.
-  const money = yield* sql<{ key: string; list: string; number: unknown; shown: number }>`SELECT
-      r.key, r.register_id AS list, json_extract(r.fields_json, '$.number') AS number,
-      (SELECT COUNT(*) FROM avalon_records o WHERE o.org_id = r.org_id
-        AND json_extract(o.fields_json, '$.number') = trim(json_extract(r.fields_json, '$.number')))
-        AS shown
-    FROM avalon_records r WHERE r.org_id = ${orgId} AND r.register_id IN ('invoices', 'quotes')
-      AND r.state IN ('open', 'waiting')
-    ORDER BY +r.key`;
   return {
     own: addresses,
     sentThreads: new Map(
       sent.flatMap((row) => (row.threadId === null ? [] : [[row.threadId, row.agentId] as const])),
     ),
-    // A contact's main address wins; another one only where no main one has it (as the watch).
-    contacts: new Map(contacts.map((row) => [row.email, row])),
-    money: money.map((row) => ({
-      key: row.key,
-      list: row.list,
-      number: typeof row.number === "string" ? row.number : null,
-      unique: row.shown === 1,
-    })),
+    contacts: yield* contactsAt(orgId, senders),
+    money: yield* papersNamed(orgId, subjects),
   } satisfies ArrivalRows;
 });
 

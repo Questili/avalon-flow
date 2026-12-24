@@ -103,7 +103,7 @@ const CALL_ISSUE = (repo: string, trigger: AvalonGithubTrigger) => [
   trigger.kind === "label"
     ? `${ref(repo, trigger)} was marked for Avalon Flow: work it.`
     : `${trigger.author} asked you on ${ref(repo, trigger)}: do what they asked.`,
-  `First comment on the issue in one or two lines saying what you will do (gh issue comment ${trigger.number} --repo ${repo}). For a code change, hand it to a delegated task (delegate_task, isolation worktree, the repo's project; clone it first if Avalon Flow has no project for it) that works on a branch and opens a PR whose body says "Closes #${trigger.number}". Link the issue to its Avalon Flow task with avalon_github_link when there is one.`,
+  `First comment on the issue in one or two lines saying what you will do (gh issue comment ${trigger.number} --repo ${repo}). For a code change, hand it to a delegated task (delegate_task, isolation worktree, the repo's project; clone it first if Avalon Flow has no project for it) that works on a branch and opens a PR whose body says "Closes #${trigger.number}". Link the issue to its record in Avalon Flow with avalon_github_link when there is one.`,
   "If they asked a question, answer it in a comment instead.",
 ];
 
@@ -134,7 +134,7 @@ const CALL_WITHOUT_SHELL = (repo: string, trigger: AvalonGithubTrigger) => [
           : "",
         "If the request needs work, don't start it and don't hand it to a coding task: this turn can do neither. Tell the owner what you found and what should happen next; the owner can start it from chat.",
         trigger.item === "issue"
-          ? "Link the issue to its Avalon Flow task with avalon_github_link when there is one."
+          ? "Link the issue to its record in Avalon Flow with avalon_github_link when there is one."
           : "",
       ]
     : []),

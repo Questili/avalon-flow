@@ -29,8 +29,9 @@ import K107Connections from "./migrations/K107_Connections.ts";
 import LegacyBankAlerts from "./migrations/K204_BankAlerts.ts";
 import BankSendersMigration from "./migrations/K229_BankSenders.ts";
 import BillCropsMigration from "./migrations/K236_BillCrops.ts";
-import { billPhotoPreviewId } from "../work/billPhotoForModel.ts";
+import { billPhotoPreviewId } from "../bills/billPhotoForModel.ts";
 import CardTapDeliveries from "./migrations/K237_CardTapDeliveries.ts";
+import { verifyAvalonDocsMigration } from "./migrations/K320_AvalonDocs.ts";
 
 import { assert, describe, it } from "@effect/vitest";
 import { AvalonAgentId, AvalonOrgId, STORED_ID } from "@t3tools/contracts";
@@ -400,7 +401,7 @@ describe("Avalon migrations", () => {
           1,
         );
         // Host sessions and the host's public reference rates carry no org. The FTS5 tables are
-        // reached through avalon_search_rows.
+        // reached through avalon_search_rows, avalon_doc_search_rows and avalon_engine_words_of.
         for (const { name } of before.filter(
           (row) =>
             ![
@@ -412,7 +413,10 @@ describe("Avalon migrations", () => {
               "avalon_reference_rates",
               "avalon_reference_rate_status",
               "avalon_search",
-            ].includes(row.name) && !row.name.startsWith("avalon_search_"),
+              "avalon_doc_search",
+            ].includes(row.name) &&
+            !/^avalon_(doc_)?search_/.test(row.name) &&
+            !/^avalon_engine_words(_(config|data|docsize|idx))?$/.test(row.name),
         )) {
           const columns = yield* sql<{ name: string; notnull: number }>`
           SELECT name, "notnull" FROM pragma_table_info(${name})
@@ -453,6 +457,10 @@ describe("Avalon migrations", () => {
         assert.deepStrictEqual(indexes, [
           { name: "idx_avalon_agents_org_agent" },
           { name: "idx_avalon_auth_session_keys_revoked" },
+          { name: "idx_avalon_bell_about" },
+          { name: "idx_avalon_bell_at" },
+          { name: "idx_avalon_bell_shown" },
+          { name: "idx_avalon_bell_waiting" },
           { name: "idx_avalon_bill_reads_attachment" },
           { name: "idx_avalon_bill_reads_batch" },
           { name: "idx_avalon_bill_reads_event" },
@@ -469,7 +477,17 @@ describe("Avalon migrations", () => {
           { name: "idx_avalon_client_touches_party" },
           { name: "idx_avalon_connection_calls_connection" },
           { name: "idx_avalon_connection_calls_wakeup" },
+          { name: "idx_avalon_doc_changes_org" },
+          { name: "idx_avalon_doc_changes_record" },
+          { name: "idx_avalon_doc_changes_wakeup" },
+          { name: "idx_avalon_doc_links_target" },
           { name: "idx_avalon_doc_versions_file" },
+          { name: "idx_avalon_docs_party" },
+          { name: "idx_avalon_docs_project" },
+          { name: "idx_avalon_docs_scope" },
+          { name: "idx_avalon_docs_state" },
+          { name: "idx_avalon_docs_title" },
+          { name: "idx_avalon_docs_updated" },
           { name: "idx_avalon_dream_runs_material" },
           { name: "idx_avalon_events_dedupe" },
           { name: "idx_avalon_events_held_by" },
@@ -519,8 +537,6 @@ describe("Avalon migrations", () => {
           { name: "idx_avalon_pr_review_posts_widget" },
           { name: "idx_avalon_pull_requests_state" },
           { name: "idx_avalon_pulse_facts_open" },
-          { name: "idx_avalon_push_about_at" },
-          { name: "idx_avalon_push_about_key" },
           { name: "idx_avalon_push_devices_person" },
           { name: "idx_avalon_push_outcomes_at" },
           { name: "idx_avalon_push_outcomes_chat" },
@@ -557,6 +573,7 @@ describe("Avalon migrations", () => {
           { name: "idx_avalon_records_title" },
           { name: "idx_avalon_reference_rates_currency" },
           { name: "idx_avalon_scope_members_person" },
+          { name: "idx_avalon_scopes_ref" },
           { name: "idx_avalon_shadow_entries_promotion" },
           { name: "idx_avalon_shadow_entries_review" },
           { name: "idx_avalon_social_groups_party" },
@@ -574,7 +591,6 @@ describe("Avalon migrations", () => {
           { name: "idx_avalon_waiting_person_resolved_at" },
           { name: "idx_avalon_wakeups_cache_part" },
           { name: "idx_avalon_wakeups_running_chat_key" },
-          { name: "idx_avalon_wakeups_running_lead" },
           { name: "idx_avalon_wakeups_running_thread" },
           { name: "idx_avalon_wakeups_started" },
           { name: "idx_avalon_wakeups_unretired_agent" },
@@ -678,7 +694,6 @@ describe("Avalon migrations", () => {
       yield* sql`DROP INDEX avalon_message_wakeup_cards`;
       yield* sql`DROP INDEX idx_avalon_record_changes_wakeup`;
       yield* sql`DROP INDEX idx_avalon_messages_posting_wakeup`;
-      yield* sql`ALTER TABLE avalon_messages DROP COLUMN tool_lapsed_json`;
       yield* sql`ALTER TABLE avalon_messages DROP COLUMN posting_wakeup_id`;
       yield* undoWhy;
       yield* sql`ALTER TABLE avalon_messages DROP COLUMN group_manager_json`;
@@ -736,7 +751,6 @@ describe("Avalon migrations", () => {
       yield* sql`DROP TABLE avalon_floor_notices`;
       yield* sql`DROP TABLE avalon_floor_grants`;
       yield* sql`DROP TABLE avalon_floor_runs`;
-      yield* sql`DROP TABLE avalon_ping_deliveries`;
       yield* sql`DROP TABLE avalon_ping_escalations`;
       yield* sql`DROP TABLE avalon_ping_items`;
       yield* sql`DROP INDEX avalon_chat_members_one_owner`;
@@ -781,7 +795,7 @@ describe("Avalon migrations", () => {
         "reply_chat_id",
       ])
         yield* sql`ALTER TABLE avalon_wakeups DROP COLUMN ${sql(column)}`;
-      yield* sql`DROP INDEX idx_avalon_wakeups_running_lead`;
+      yield* sql`DROP INDEX IF EXISTS idx_avalon_wakeups_running_lead`;
       yield* sql`CREATE UNIQUE INDEX idx_avalon_wakeups_running_org ON avalon_wakeups(org_id) WHERE status = 'running'`;
       yield* sql`DROP INDEX idx_avalon_leads_org_domain`;
       yield* sql`DROP TABLE avalon_lead_access`;
@@ -864,7 +878,7 @@ describe("Avalon migrations", () => {
         "resumed",
       ])
         yield* sql`ALTER TABLE avalon_wakeups DROP COLUMN ${sql(column)}`;
-      yield* sql`DROP INDEX idx_avalon_wakeups_running_lead`;
+      yield* sql`DROP INDEX IF EXISTS idx_avalon_wakeups_running_lead`;
       yield* sql`CREATE UNIQUE INDEX idx_avalon_wakeups_running_org ON avalon_wakeups(org_id) WHERE status = 'running'`;
       yield* sql`DROP INDEX idx_avalon_leads_org_domain`;
       yield* sql`DROP TABLE avalon_lead_access`;
@@ -928,7 +942,7 @@ describe("Avalon migrations", () => {
       for (const column of workerColumns)
         yield* sql`ALTER TABLE avalon_workers DROP COLUMN ${sql(column)}`;
       yield* undoApproverKeyConfirmations;
-      yield* sql`DROP INDEX idx_avalon_wakeups_running_lead`;
+      yield* sql`DROP INDEX IF EXISTS idx_avalon_wakeups_running_lead`;
       yield* sql`CREATE UNIQUE INDEX idx_avalon_wakeups_running_org ON avalon_wakeups(org_id) WHERE status = 'running'`;
       yield* undoPeopleInvites;
       yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 32`;
@@ -974,7 +988,7 @@ describe("Avalon migrations", () => {
         yield* sql`INSERT INTO avalon_lead_deliveries ${sql.insert(delivery)}`;
         yield* undoApproverKeyConfirmations;
         yield* undoPeopleInvites;
-        yield* sql`DROP INDEX idx_avalon_wakeups_running_lead`;
+        yield* sql`DROP INDEX IF EXISTS idx_avalon_wakeups_running_lead`;
         yield* sql`CREATE UNIQUE INDEX idx_avalon_wakeups_running_org ON avalon_wakeups(org_id) WHERE status = 'running'`;
         yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 33`;
         assert.deepStrictEqual((yield* avalonHistory).slice(-2), [
@@ -1050,7 +1064,8 @@ describe("Avalon migrations", () => {
           { message_id: "routine:morning", status: "posted" },
           { message_id: `${STORED_ID.levelLowered}e-1`, status: "dismissed" },
           { message_id: `${STORED_ID.memory}dream`, status: "dismissed" },
-          { message_id: `${STORED_ID.memory}other`, status: "posted" },
+          // K323: the bell holds what the app itself says of a memory.
+          { message_id: `${STORED_ID.memory}other`, status: "dismissed" },
         ],
       );
       assert.deepStrictEqual(yield* sql`SELECT widget_id FROM avalon_widgets`, [
@@ -1161,58 +1176,58 @@ describe("Avalon migrations", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("K034 swaps the running wake-up index to per lead on a database with rows", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`DROP INDEX idx_avalon_wakeups_running_lead`;
-      yield* sql`CREATE UNIQUE INDEX idx_avalon_wakeups_running_org ON avalon_wakeups(org_id) WHERE status = 'running'`;
-      yield* undoPeopleInvites;
-      yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 34`;
-      yield* sql`INSERT INTO avalon_orgs (org_id, name, created_at) VALUES ('org', 'Avalon', ${timestamp})`;
-      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
+  it.effect(
+    "K034 to K326 leave one running wake-up per agent and chat, on a database with rows",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`DROP INDEX IF EXISTS idx_avalon_wakeups_running_lead`;
+        yield* sql`CREATE UNIQUE INDEX idx_avalon_wakeups_running_org ON avalon_wakeups(org_id) WHERE status = 'running'`;
+        yield* undoPeopleInvites;
+        yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 34`;
+        yield* sql`INSERT INTO avalon_orgs (org_id, name, created_at) VALUES ('org', 'Avalon', ${timestamp})`;
+        yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
         VALUES ('owner', 'org', 'owner', 'Owner', ${timestamp})`;
-      yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
         VALUES ('direct', 'org', 'direct', 'owner:lead', 0, ${timestamp})`;
-      for (const agent of ["lead", "lead-2"]) {
-        yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        for (const agent of ["lead", "lead-2"]) {
+          yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
           VALUES (${agent}, 'org', 'Lead', 'lead', 'owner', ${timestamp})`;
-        yield* sql`INSERT INTO avalon_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+          yield* sql`INSERT INTO avalon_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
           VALUES (${agent}, 'org', 'Lead', 0, '{}', '[]', 'direct')`;
-      }
-      const wakeup = (id: string, agent: string, status: string) =>
-        sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, model, started_at, ended_at, status, event_ids)
+        }
+        const wakeup = (id: string, agent: string, status: string) =>
+          sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, model, started_at, ended_at, status, event_ids)
           VALUES (${id}, 'org', ${agent}, 'test', 1000, ${status === "running" ? null : 2000}, ${status}, '[]')`;
-      yield* wakeup("running", "lead", "running");
-      yield* wakeup("done", "lead", "completed");
-      yield* wakeup("done-2", "lead-2", "completed");
+        yield* wakeup("running", "lead", "running");
+        yield* wakeup("done", "lead", "completed");
+        yield* wakeup("done-2", "lead-2", "completed");
 
-      assert.deepStrictEqual(yield* runAvalonMigrations(), avalonMigrationsFrom(34));
-      assert.deepStrictEqual(
-        yield* sql`SELECT name FROM sqlite_master WHERE type = 'index' AND name GLOB 'idx_avalon_wakeups_running*' ORDER BY name`,
-        [
-          { name: "idx_avalon_wakeups_running_chat_key" },
-          { name: "idx_avalon_wakeups_running_lead" },
-          { name: "idx_avalon_wakeups_running_thread" },
-        ],
-      );
-      assert.deepStrictEqual(
-        yield* sql`SELECT name FROM pragma_index_info('idx_avalon_wakeups_running_lead') ORDER BY seqno`,
-        [{ name: "org_id" }, { name: "agent_id" }],
-      );
-      yield* wakeup("also-running", "lead-2", "running");
-      const overlap = yield* Effect.exit(wakeup("overlap", "lead", "running"));
-      assert.isTrue(Exit.isFailure(overlap));
-      assert.include(String(overlap), "UNIQUE constraint failed");
-      assert.deepStrictEqual(
-        yield* sql`SELECT wakeup_id, agent_id, status FROM avalon_wakeups ORDER BY wakeup_id`,
-        [
-          { wakeup_id: "also-running", agent_id: "lead-2", status: "running" },
-          { wakeup_id: "done", agent_id: "lead", status: "completed" },
-          { wakeup_id: "done-2", agent_id: "lead-2", status: "completed" },
-          { wakeup_id: "running", agent_id: "lead", status: "running" },
-        ],
-      );
-    }).pipe(Effect.provide(layer)),
+        assert.deepStrictEqual(yield* runAvalonMigrations(), avalonMigrationsFrom(34));
+        assert.deepStrictEqual(
+          yield* sql`SELECT name FROM sqlite_master WHERE type = 'index' AND name GLOB 'idx_avalon_wakeups_running*' ORDER BY name`,
+          [
+            { name: "idx_avalon_wakeups_running_chat_key" },
+            { name: "idx_avalon_wakeups_running_thread" },
+          ],
+        );
+        yield* wakeup("also-running", "lead-2", "running");
+        yield* sql`UPDATE avalon_wakeups SET reply_chat_id = 'direct' WHERE wakeup_id = 'running'`;
+        yield* wakeup("other-chat", "lead", "running");
+        const overlap = yield* Effect.exit(wakeup("overlap", "lead", "running"));
+        assert.isTrue(Exit.isFailure(overlap));
+        assert.include(String(overlap), "UNIQUE constraint failed");
+        assert.deepStrictEqual(
+          yield* sql`SELECT wakeup_id, agent_id, status FROM avalon_wakeups ORDER BY wakeup_id`,
+          [
+            { wakeup_id: "also-running", agent_id: "lead-2", status: "running" },
+            { wakeup_id: "done", agent_id: "lead", status: "completed" },
+            { wakeup_id: "done-2", agent_id: "lead-2", status: "completed" },
+            { wakeup_id: "other-chat", agent_id: "lead", status: "running" },
+            { wakeup_id: "running", agent_id: "lead", status: "running" },
+          ],
+        );
+      }).pipe(Effect.provide(layer)),
   );
 
   it.effect("K053 turns what the nightly pass let the team know into suggestions", () =>
@@ -2129,12 +2144,14 @@ describe("Avalon migrations", () => {
         rowid: number;
       }>`SELECT rowid FROM avalon_search WHERE avalon_search MATCH 'playbooks'`;
       assert.lengthOf(yield* found, 0);
+      // K320 gives docs their own index, so that is where it ends up.
+      const doc = sql`SELECT rowid FROM avalon_doc_search WHERE avalon_doc_search MATCH 'playbooks'`;
       assert.deepStrictEqual(yield* runAvalonMigrations(), avalonMigrationsFrom(201));
-      assert.lengthOf(yield* found, 1);
+      assert.lengthOf(yield* doc, 1);
       // Run again: the index is rebuilt from what is stored, so the doc is found once.
       yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 201`;
       assert.deepStrictEqual(yield* runAvalonMigrations(), avalonMigrationsFrom(201));
-      assert.lengthOf(yield* found, 1);
+      assert.lengthOf(yield* doc, 1);
       // Without FTS5 there is no index to rebuild, and search scans.
       yield* sql`DROP TABLE avalon_search`;
       yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 201`;
@@ -3049,7 +3066,6 @@ describe("Avalon migrations", () => {
         yield* runAvalonMigrations();
         // A host on K212: no sent rows, its phones registered before topics.
         yield* sql`DROP TABLE avalon_push_sent`;
-        yield* sql`DROP TABLE avalon_push_about`;
         yield* sql`ALTER TABLE avalon_push_devices DROP COLUMN withdraws`;
         yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 213`;
         yield* sql`INSERT INTO avalon_orgs (org_id, name, created_at) VALUES ('org', 'Avalon', 1)`;
@@ -3365,13 +3381,12 @@ describe("Avalon migrations", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("K251 and Avalon's first adoption take the same lists by the bank's name", () =>
+  it.effect("K251 takes the lists that hold the bank's rows by the bank's name", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const { bankListToBe } = yield* Effect.promise(
-        () => import("../work/statements/bankList.ts"),
+      const { presetDefinition } = yield* Effect.promise(
+        () => import("../spaceEngine/movein/old/presets.testkit.ts"),
       );
-      const { presetDefinition } = yield* Effect.promise(() => import("../work/registers.ts"));
       const preset = presetDefinition("expenses", "INR");
       const shapes: ReadonlyArray<
         readonly [
@@ -3402,9 +3417,6 @@ describe("Avalon migrations", () => {
             created_at, definition_json) VALUES (${org}, 'bank_transactions', 'Avalon ledger', 'BNK',
             0, 1, ${JSON.stringify({ ...preset, team: true, teamSince: 0 })})`;
       }
-      const runtime: Array<boolean> = [];
-      for (const [org] of shapes)
-        runtime.push((yield* bankListToBe(AvalonOrgId.make(org)))?.id === "ledger");
       yield* sql`DROP INDEX avalon_registers_bank_register`;
       yield* sql`ALTER TABLE avalon_registers DROP COLUMN bank_register`;
       yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 251`;
@@ -3416,7 +3428,7 @@ describe("Avalon migrations", () => {
             AND register_id = 'ledger' AND bank_register = 1`).length === 1,
         );
       const expected = shapes.map(([, , taken]) => taken);
-      assert.deepStrictEqual([runtime, migrated], [expected, expected]);
+      assert.deepStrictEqual(migrated, expected);
     }).pipe(Effect.provide(layer)),
   );
 
@@ -3466,11 +3478,9 @@ describe("Avalon migrations", () => {
       });
       yield* dropAdditions;
       yield* sql`INSERT INTO avalon_orgs (org_id, name, created_at) VALUES ('tidewater', 'Tidewater Freight', 1)`;
-      yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, created_at)
-        VALUES ('tidewater', 'docs', 'Docs', 'D', 1)`;
-      yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title,
+      yield* sql`INSERT INTO avalon_docs (org_id, record_id, key, title,
           owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at)
-        VALUES ('tidewater', 'doc-1', 'docs', 'D-1', 'Launch plan', 'person', 'rhea', 'person',
+        VALUES ('tidewater', 'doc-1', 'D-1', 'Launch plan', 'person', 'rhea', 'person',
           'seed:doc-1', 1, 1)`;
       yield* sql`INSERT INTO avalon_doc_versions (org_id, record_id, version, body_kind, body, title,
           kind, summary, operations_json, actor_kind, actor_id, via, origin_key, created_at)
@@ -3663,7 +3673,7 @@ describe("Avalon migrations", () => {
           ],
         );
         // Exercise the new indexes independently of the previous version's stricter index.
-        yield* sql`DROP INDEX idx_avalon_wakeups_running_lead`;
+        yield* sql`DROP INDEX IF EXISTS idx_avalon_wakeups_running_lead`;
         const sameChat = yield* Effect.exit(sql`UPDATE avalon_wakeups
         SET status = 'running', thread_id = 'other-thread', reply_chat_id = 'room'
         WHERE wakeup_id = 'interrupted'`);
@@ -3681,13 +3691,9 @@ describe("Avalon migrations", () => {
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
-  // K034 keeps the agent to one turn; K271's chat key is the rule that stays once K034 goes.
-  it.effect.each([
-    { k034: "kept", refused: ["same-chat", "mate-turn", "no-chat-turn", "upkeep"], running: [] },
-    { k034: "dropped", refused: ["same-chat", "upkeep"], running: ["mate-turn", "no-chat-turn"] },
-  ])(
-    "with K034 $k034, the database refuses a second running turn from another connection in one chat, or a second with no chat",
-    ({ k034, refused, running }) =>
+  it.effect(
+    "the database refuses a second running turn from another connection in one chat, or a second with no chat",
+    () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const dir = yield* fs.makeTempDirectoryScoped({ prefix: "avalon-chat-key-" });
@@ -3698,7 +3704,6 @@ describe("Avalon migrations", () => {
           const sql = yield* SqlClient.SqlClient;
           yield* runMigrations();
           yield* runAvalonMigrations();
-          if (k034 === "dropped") yield* sql`DROP INDEX idx_avalon_wakeups_running_lead`;
           yield* ownerOnlyWakeup({ orgId, agentId, wakeupId: "owner-turn" });
           yield* sql`UPDATE avalon_wakeups SET status = 'running', reply_chat_id = 'owner-dm'
             WHERE wakeup_id = 'owner-turn'`;
@@ -3726,7 +3731,10 @@ describe("Avalon migrations", () => {
               AND wakeup_id <> 'owner-turn' ORDER BY wakeup_id`;
           return { failed, running: rows.map(({ wakeup_id }) => wakeup_id) };
         }).pipe(Effect.provide(database));
-        assert.deepStrictEqual(outcomes, { failed: refused, running });
+        assert.deepStrictEqual(outcomes, {
+          failed: ["same-chat", "upkeep"],
+          running: ["mate-turn", "no-chat-turn"],
+        });
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
@@ -4072,9 +4080,13 @@ describe("Avalon migrations", () => {
       yield* sql`INSERT INTO avalon_search_rows (org_id, record_id, part) VALUES ('org', 'doc', 'public')`;
       yield* sql`INSERT INTO avalon_search (rowid, title, body, kind)
         SELECT id, 'Cargo draft', ' person-id-9 ', '' FROM avalon_search_rows`;
+      assert.lengthOf(
+        yield* sql`SELECT rowid FROM avalon_search WHERE avalon_search MATCH '"person-id-9"'`,
+        1,
+      );
+      // K320 gives docs their own index, so that is where it ends up.
       const found = (word: string) =>
-        sql`SELECT rowid FROM avalon_search WHERE avalon_search MATCH ${word}`;
-      assert.lengthOf(yield* found('"person-id-9"'), 1);
+        sql`SELECT rowid FROM avalon_doc_search WHERE avalon_doc_search MATCH ${word}`;
       assert.deepStrictEqual(yield* runAvalonMigrations(), avalonMigrationsFrom(223));
       assert.deepStrictEqual(
         [(yield* found('"person-id-9"')).length, (yield* found("cargo")).length],
@@ -4905,7 +4917,7 @@ it.effect("Looks upgrades K232 with one mark per org, person and record", () =>
   }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
 
-it.effect("K229 carries only companies and endings with existing bank alerts", () =>
+it.effect("K229 keeps every old bank alert, and K322 leaves no list of senders or passwords", () =>
   Effect.gen(function* () {
     const sql = yield* legacyBankAlerts;
     const rows = yield* bankAlertRows(sql);
@@ -4926,29 +4938,27 @@ it.effect("K229 carries only companies and endings with existing bank alerts", (
       yield* sql`SELECT COUNT(*) AS n FROM avalon_bank_alerts WHERE sender_address IS NOT NULL`,
       [{ n: 0 }],
     );
-    const carried = yield* sql`SELECT org_id, address, bank_key, bank_name, accounts_json, state,
-      matched_from, seen_count, decided_by_person_id FROM avalon_bank_senders ORDER BY address`;
-    assert.lengthOf(carried, 2);
-    assert.strictEqual(new Set(carried.map((row) => row.address)).size, 2);
-    for (const { address, ...row } of carried) {
-      assert.match(String(address), /^alerts@hdfcbank[.]/);
-      assert.deepStrictEqual(row, {
-        org_id: "existing",
-        bank_key: "hdfc",
-        bank_name: "HDFC Bank",
-        accounts_json: '["4821","5530"]',
-        state: "approved",
-        matched_from: "carried",
-        seen_count: 0,
-        decided_by_person_id: null,
-      });
-    }
     assert.deepStrictEqual(yield* runAvalonMigrations(), []);
     // Run again by hand, as on a database whose migration record was lost: nothing changes.
-    const senders = yield* sql`SELECT * FROM avalon_bank_senders ORDER BY address`;
     yield* BankSendersMigration;
-    assert.deepStrictEqual(yield* sql`SELECT * FROM avalon_bank_senders ORDER BY address`, senders);
     assert.deepStrictEqual(yield* bankAlertRows(sql), rows);
+    yield* sql`UPDATE avalon_bank_alerts SET outcome = 'held' WHERE alert_id = 'a5'`;
+    for (const kind of ["ui", "chart"])
+      yield* sql`INSERT INTO avalon_turn_figures (org_id, figure_id, wakeup_id, agent_id, chat_id,
+          kind, embed_json, client_message_id, created_at)
+        VALUES ('existing', ${kind}, 'wake', 'lead', 'chat', ${kind}, '{}', ${kind}, 1)`;
+    yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 322`;
+    assert.deepStrictEqual(yield* runAvalonMigrations(), avalonMigrationsFrom(322));
+    assert.deepStrictEqual(
+      yield* bankAlertRows(sql),
+      rows.filter((row) => row.alert_id !== "a5"),
+    );
+    assert.deepStrictEqual(yield* sql`SELECT kind FROM avalon_turn_figures`, [{ kind: "chart" }]);
+    assert.deepStrictEqual(
+      yield* sql`SELECT name FROM sqlite_master WHERE name IN
+        ('avalon_bank_senders', 'avalon_statement_passwords', 'avalon_statement_password_budget')`,
+      [],
+    );
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
@@ -5821,39 +5831,6 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("K131 carries each statement's wrong passwords into its budget, and reruns cleanly", () =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    yield* runAvalonMigrations();
-    yield* sql`INSERT INTO avalon_orgs VALUES ('org', 'Invented Co', '2026-11-12T00:00:00.000Z')`;
-    for (const [id, card, chat] of [
-      ["st_a", 5, 0],
-      ["st_b", 2, 3],
-      ["st_c", 0, 0],
-    ] as const)
-      yield* sql`INSERT INTO avalon_bank_statements (org_id, statement_id, attachment_id, file_name,
-          chat_id, agent_id, wakeup_id, status, created_at, password_attempts,
-          chat_password_attempts)
-        VALUES ('org', ${id}, ${`att-${id}`}, 'invented.pdf', 'chat', 'lead', 'wake',
-          'needs_password', 1, ${card}, ${chat})`;
-    yield* sql`DELETE FROM avalon_statement_password_budget`;
-    yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 131`;
-    assert.deepStrictEqual(yield* runAvalonMigrations(), avalonMigrationsFrom(131));
-    const budget = sql`SELECT budget_key AS key, remaining, refill_at IS NOT NULL AS "refills"
-      FROM avalon_statement_password_budget ORDER BY budget_key`;
-    // One out of tries takes a password again at once, as sending the file again let it before.
-    const carried = [
-      { key: "card:st:st_a", remaining: 0, refills: 1 },
-      { key: "card:st:st_b", remaining: 3, refills: 0 },
-      { key: "chat:st:st_b", remaining: 2, refills: 0 },
-    ];
-    assert.deepStrictEqual(yield* budget, carried);
-    yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 131`;
-    assert.deepStrictEqual(yield* runAvalonMigrations(), avalonMigrationsFrom(131));
-    assert.deepStrictEqual(yield* budget, carried);
-  }).pipe(Effect.provide(layer)),
-);
-
 it.effect(
   "K142 lets Microsoft connections in and keeps every connection and what refers to it",
   () =>
@@ -6209,7 +6186,6 @@ it.effect(
       yield* sql`ALTER TABLE avalon_connection_asks DROP COLUMN teammate_held`;
       yield* sql`ALTER TABLE avalon_connection_asks DROP COLUMN asked_by`;
       yield* sql`ALTER TABLE avalon_connection_asks DROP COLUMN shared_held`;
-      yield* sql`ALTER TABLE avalon_messages DROP COLUMN tool_lapsed_json`;
       yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 282`;
       yield* sql`PRAGMA foreign_keys = OFF`;
       yield* sql`INSERT INTO avalon_connections (org_id, connection_id, label, kind, url_host, auth,
@@ -6239,10 +6215,6 @@ it.effect(
       assert.include(
         (yield* columns("avalon_connection_asks")).map(({ name }) => name),
         "asked_by",
-      );
-      assert.include(
-        (yield* columns("avalon_messages")).map(({ name }) => name),
-        "tool_lapsed_json",
       );
       yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 282`;
       assert.deepStrictEqual(yield* runAvalonMigrations(), avalonMigrationsFrom(282));
@@ -6518,6 +6490,103 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect(
+  "K320 moves every doc with versions, links, history, comments, looks and search into avalon_docs and fails on mismatch",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* migrateThrough(319);
+      yield* sql`INSERT INTO avalon_orgs VALUES ('org', 'Invented Co', '2026-12-01T00:00:00.000Z')`;
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('owner', 'org', 'owner', 'Owner', '2026-12-01T00:00:00.000Z')`;
+      yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, next_number, created_at)
+        VALUES ('org', 'docs', 'Docs', 'D', 1, 5, 100), ('org', 'work', 'Work', 'W', 1, 2, 100)`;
+      yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state,
+          owner_kind, owner_id, category, sensitive, team_shared, fields_json, rev,
+          created_by_kind, created_by_id, origin_key, created_at, updated_at)
+        VALUES
+          ('org', 'doc-1', 'docs', 'D-4', 'Launch plan', 'open', 'person', 'owner', 'prd', 1, 0,
+            '{"home":"company"}', 2, 'person', 'owner', 'doc:launch', 100, 200),
+          ('org', 'task-1', 'work', 'W-1', 'Ship launch', 'open', 'person', 'owner', 'task', 0, 0,
+            '{}', 1, 'person', 'owner', 'task:ship', 100, 100)`;
+      yield* sql`INSERT INTO avalon_doc_versions (org_id, record_id, version, body_kind, body, title,
+          kind, summary, operations_json, actor_kind, actor_id, via, origin_key, created_at)
+        VALUES ('org', 'doc-1', 1, 'markdown', '## Scope\n\nShip avalon_docs', 'Launch plan',
+          'created', 'Created', '[{"op":"create"}]', 'person', 'owner', 'owner', 'v1:doc-1', 100)`;
+      yield* sql`INSERT INTO avalon_record_links (org_id, record_id, kind, target, relation, created_at)
+        VALUES ('org', 'doc-1', 'record', 'task-1', 'relates', 150),
+               ('org', 'task-1', 'record', 'doc-1', 'relates', 150)`;
+      yield* sql`INSERT INTO avalon_record_changes (seq, org_id, record_id, rev, at, actor_kind,
+          actor_id, via, kind, fields_json)
+        VALUES (10, 'org', 'doc-1', 1, 100, 'person', 'owner', 'owner', 'created', '[]'),
+               (11, 'org', 'task-1', 1, 100, 'person', 'owner', 'owner', 'created', '[]')`;
+      yield* sql`INSERT INTO avalon_record_comments (org_id, comment_id, record_id, seq, author_kind,
+          author_id, body, request_hash, created_at)
+        VALUES ('org', 'com-1', 'doc-1', 1, 'person', 'owner', 'Looks right', 'hash-1', 180)`;
+      yield* sql`INSERT INTO avalon_record_comment_files (org_id, attachment_id, comment_id)
+        VALUES ('org', 'att-1', 'com-1')`;
+      yield* sql`INSERT INTO avalon_looks (org_id, person_id, record_id, looked_at)
+        VALUES ('org', 'owner', 'doc-1', 190), ('org', 'owner', 'task-1', 190)`;
+
+      // Run K320 and prove everything moved accurately.
+      assert.deepStrictEqual(yield* runAvalonMigrations(), avalonMigrationsFrom(320));
+      assert.deepStrictEqual(
+        yield* sql`SELECT record_id, key, title, category, sensitive, rev FROM avalon_docs`,
+        [
+          {
+            record_id: "doc-1",
+            key: "D-4",
+            title: "Launch plan",
+            category: "prd",
+            sensitive: 1,
+            rev: 2,
+          },
+        ],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT record_id, register_id FROM avalon_records ORDER BY record_id`,
+        [{ record_id: "task-1", register_id: "work" }],
+      );
+      assert.deepStrictEqual(yield* sql`SELECT org_id, next_number FROM avalon_doc_sequences`, [
+        { org_id: "org", next_number: 5 },
+      ]);
+      assert.deepStrictEqual(yield* sql`SELECT record_id, target, relation FROM avalon_doc_links`, [
+        { record_id: "doc-1", target: "task-1", relation: "relates" },
+      ]);
+      assert.deepStrictEqual(yield* sql`SELECT seq, record_id, rev FROM avalon_doc_changes`, [
+        { seq: 10, record_id: "doc-1", rev: 1 },
+      ]);
+      assert.deepStrictEqual(yield* sql`SELECT comment_id, body FROM avalon_doc_comments`, [
+        { comment_id: "com-1", body: "Looks right" },
+      ]);
+      assert.deepStrictEqual(
+        yield* sql`SELECT attachment_id, comment_id FROM avalon_doc_comment_files`,
+        [{ attachment_id: "att-1", comment_id: "com-1" }],
+      );
+      assert.deepStrictEqual(
+        yield* sql`SELECT person_id, record_id, looked_at FROM avalon_doc_looks`,
+        [{ person_id: "owner", record_id: "doc-1", looked_at: 190 }],
+      );
+      const [verSchema] = yield* sql<{ sql: string }>`SELECT sql FROM sqlite_master
+        WHERE type = 'table' AND name = 'avalon_doc_versions'`;
+      assert.include(verSchema!.sql, "REFERENCES avalon_docs");
+      assert.notInclude(verSchema!.sql, "REFERENCES avalon_records");
+
+      // Re-running K320 is safe.
+      yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 320`;
+      assert.deepStrictEqual(yield* runAvalonMigrations(), avalonMigrationsFrom(320));
+
+      // Deliberately inject a mismatch between avalon_records and avalon_docs: verifier must fail.
+      yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state,
+          owner_kind, owner_id, category, sensitive, team_shared, fields_json, rev,
+          created_by_kind, created_by_id, origin_key, created_at, updated_at)
+        VALUES ('org', 'doc-1', 'docs', 'D-4', 'TAMPERED TITLE', 'open', 'person', 'owner', 'prd', 1, 0,
+          '{"home":"company"}', 2, 'person', 'owner', 'doc:launch', 100, 200)`;
+      const mismatch = yield* Effect.exit(verifyAvalonDocsMigration(sql));
+      assert.isTrue(Exit.isFailure(mismatch));
+    }).pipe(Effect.provide(Sqlite.layerMemory)),
+);
+
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 it.effect(
@@ -6595,4 +6664,31 @@ it.effect(
         );
       }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: `${folder}/statev2.sqlite` })));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("K324 takes a record's name off the chats about it, and leaves every other name", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runAvalonMigrations();
+    yield* sql`INSERT INTO avalon_orgs (org_id, name, created_at) VALUES ('org', 'Avalon', ${timestamp})`;
+    for (const [id, title, team, task] of [
+      ["task", "Priya's raise", null, "tasks:1"],
+      ["group", "Priya's raise", "record:tasks:2", null],
+      ["invoice", "Invoice INV-7", "invoice:invoices:7", null],
+      ["plain", "Payments team", null, null],
+      ["team", "Design", "design", null],
+    ] as const)
+      yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, title, team_id, task_record_id,
+          last_seq, created_at)
+        VALUES (${id}, 'org', 'team_group', ${title}, ${team}, ${task}, 0, ${timestamp})`;
+    yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 324`;
+    assert.deepStrictEqual(yield* runAvalonMigrations(), avalonMigrationsFrom(324));
+    assert.deepStrictEqual(yield* sql`SELECT chat_id AS id, title FROM avalon_chats ORDER BY id`, [
+      { id: "group", title: "Chat about a record" },
+      { id: "invoice", title: "Chat about a record" },
+      { id: "plain", title: "Payments team" },
+      { id: "task", title: "Chat about a record" },
+      { id: "team", title: "Design" },
+    ]);
+  }).pipe(Effect.provide(Sqlite.layerMemory)),
 );

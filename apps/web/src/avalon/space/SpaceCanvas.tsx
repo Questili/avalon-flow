@@ -1,0 +1,51 @@
+import { cn } from "../../lib/utils";
+import { SPACE_FILL } from "./surfaces";
+
+/** One column reads best narrow; a side column or a board keeps the room it needs. */
+const spaceWidth = (wide: boolean) => (wide ? "max-w-7xl" : "max-w-5xl");
+
+export function SpaceCanvas(props: {
+  readonly main?: boolean;
+  readonly hidden?: boolean;
+  readonly wide?: boolean;
+  readonly children: React.ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        "min-h-0 min-w-0 flex-1 overflow-y-auto scrollbar-gutter-both",
+        props.hidden && (props.main ? "hidden" : "hidden lg:block"),
+      )}
+    >
+      <div
+        className={cn(
+          "mx-auto flex w-full flex-col gap-6 px-3 py-4 sm:gap-8 sm:px-6 sm:py-6 lg:px-8",
+          spaceWidth(props.wide === true),
+        )}
+      >
+        {props.children}
+      </div>
+    </div>
+  );
+}
+
+/** The open record: beside its list on a wide screen, the whole page on a phone or as `main`. */
+export function SpacePane(props: {
+  readonly label: string;
+  readonly main: boolean;
+  readonly children: React.ReactNode;
+}) {
+  return (
+    <aside
+      aria-label={props.label}
+      className={cn(
+        "flex min-h-0 w-full flex-col overflow-y-auto scrollbar-gutter-both",
+        !props.main &&
+          "lg:w-[30rem] lg:shrink-0 lg:border-s lg:border-border lg:shadow-lg/5 dark:lg:border-foreground/10",
+        SPACE_FILL,
+      )}
+    >
+      {props.children}
+    </aside>
+  );
+}

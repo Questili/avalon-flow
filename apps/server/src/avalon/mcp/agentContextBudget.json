@@ -1,99 +1,79 @@
 {
-  "mcpToolListJsonBytes": 73344,
-  "avalonToolListJsonBytes": 3590,
+  "mcpToolListJsonBytes": 73087,
+  "avalonToolListJsonBytes": 3333,
   "avalonInstructionsBytes": {
-    "owner": 11950,
-    "confined": 11939
+    "owner": 9978,
+    "confined": 9967
   },
-  "avalonSharedInstructionsHash": "2de9dfa7b0bfd9b653da23734f824ea8ab24b968f7f1a61c6bf6f808dae3a7ee",
+  "avalonSharedInstructionsHash": "39d1b225cfed79dad9091d06331a796f147d41bcc63bc739e3b173c788bb58de",
   "avalonLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "avalonLeadToolBytes": {
     "agent_update": {
-      "desc": 165,
-      "schema": 261
+      "desc": 139,
+      "schema": 287
     },
     "handover": {
-      "desc": 361,
-      "schema": 431
+      "desc": 325,
+      "schema": 507
     },
     "away_set": {
-      "desc": 367,
-      "schema": 179
+      "desc": 303,
+      "schema": 125
     },
     "bill_cut": {
-      "desc": 271,
-      "schema": 623
+      "desc": 243,
+      "schema": 586
     },
     "bill_read": {
-      "desc": 245,
-      "schema": 1166
+      "desc": 224,
+      "schema": 1084
     },
     "bill_recut": {
-      "desc": 209,
-      "schema": 587
+      "desc": 192,
+      "schema": 555
     },
     "bill_set": {
-      "desc": 636,
-      "schema": 1074
+      "desc": 544,
+      "schema": 866
     },
     "bills_add": {
-      "desc": 495,
-      "schema": 146
+      "desc": 429,
+      "schema": 127
     },
     "bills_list": {
-      "desc": 271,
-      "schema": 135
-    },
-    "budget_set": {
-      "desc": 392,
-      "schema": 398
-    },
-    "client_read": {
-      "desc": 544,
-      "schema": 75
+      "desc": 192,
+      "schema": 103
     },
     "company_profile": {
-      "desc": 1088,
-      "schema": 836
-    },
-    "company_sections": {
-      "desc": 571,
-      "schema": 625
-    },
-    "dates_query": {
-      "desc": 311,
-      "schema": 278
-    },
-    "deal_stages": {
-      "desc": 158,
-      "schema": 46
+      "desc": 694,
+      "schema": 1335
     },
     "doc_create": {
-      "desc": 1108,
-      "schema": 1541
+      "desc": 787,
+      "schema": 1239
     },
     "doc_edit": {
-      "desc": 781,
-      "schema": 1005
+      "desc": 531,
+      "schema": 845
     },
     "doc_history": {
-      "desc": 114,
-      "schema": 220
+      "desc": 94,
+      "schema": 176
     },
     "doc_link": {
-      "desc": 201,
-      "schema": 232
+      "desc": 123,
+      "schema": 192
     },
     "doc_move": {
-      "desc": 350,
-      "schema": 823
+      "desc": 268,
+      "schema": 761
     },
     "files_list": {
-      "desc": 315,
+      "desc": 215,
       "schema": 157
     },
     "files_read": {
-      "desc": 186,
+      "desc": 170,
       "schema": 108
     },
     "files_make_folder": {
@@ -109,7 +89,7 @@
       "schema": 105
     },
     "files_trash": {
-      "desc": 59,
+      "desc": 53,
       "schema": 73
     },
     "files_restore": {
@@ -117,99 +97,99 @@
       "schema": 73
     },
     "files_save": {
-      "desc": 442,
-      "schema": 449
+      "desc": 431,
+      "schema": 597
     },
     "doc_read": {
-      "desc": 347,
-      "schema": 348
+      "desc": 275,
+      "schema": 250
     },
     "doc_restore": {
-      "desc": 245,
-      "schema": 395
+      "desc": 163,
+      "schema": 227
     },
     "doc_rewrite": {
-      "desc": 316,
-      "schema": 467
+      "desc": 183,
+      "schema": 342
     },
     "docs_search": {
-      "desc": 300,
-      "schema": 422
+      "desc": 298,
+      "schema": 170
     },
     "avalon_ask": {
-      "desc": 793,
-      "schema": 800
+      "desc": 703,
+      "schema": 784
     },
     "avalon_cancel": {
-      "desc": 297,
+      "desc": 264,
       "schema": 81
     },
     "avalon_chart": {
-      "desc": 1659,
+      "desc": 1427,
       "schema": 2080
     },
     "avalon_chat_post": {
-      "desc": 547,
-      "schema": 346
+      "desc": 360,
+      "schema": 292
     },
     "avalon_chat_read": {
-      "desc": 280,
+      "desc": 216,
       "schema": 271
     },
     "avalon_chat_search": {
-      "desc": 324,
+      "desc": 263,
       "schema": 125
     },
     "avalon_computer": {
-      "desc": 298,
+      "desc": 224,
       "schema": 46
     },
     "avalon_why_read": {
-      "desc": 459,
+      "desc": 365,
       "schema": 231
     },
     "avalon_connection_call": {
-      "desc": 1008,
+      "desc": 774,
       "schema": 178
     },
     "avalon_connection_key": {
-      "desc": 515,
+      "desc": 334,
       "schema": 125
     },
     "avalon_connection_note": {
-      "desc": 291,
+      "desc": 204,
       "schema": 121
     },
     "avalon_connection_offer": {
-      "desc": 326,
+      "desc": 281,
       "schema": 83
     },
     "avalon_connection_tools": {
-      "desc": 994,
+      "desc": 683,
       "schema": 88
     },
     "avalon_defer": {
-      "desc": 640,
-      "schema": 851
+      "desc": 473,
+      "schema": 716
     },
     "avalon_document": {
-      "desc": 1327,
-      "schema": 1250
+      "desc": 966,
+      "schema": 721
     },
     "avalon_github_comment": {
-      "desc": 356,
-      "schema": 269
+      "desc": 218,
+      "schema": 206
     },
     "avalon_github_diff": {
       "desc": 147,
       "schema": 146
     },
     "avalon_github_link": {
-      "desc": 172,
-      "schema": 161
+      "desc": 193,
+      "schema": 194
     },
     "avalon_github_read": {
-      "desc": 679,
+      "desc": 555,
       "schema": 693
     },
     "avalon_github_review": {
@@ -217,253 +197,181 @@
       "schema": 451
     },
     "avalon_github_review_ask": {
-      "desc": 770,
+      "desc": 643,
       "schema": 134
     },
     "avalon_github_watch": {
-      "desc": 344,
+      "desc": 201,
       "schema": 302
     },
     "avalon_hand_off": {
-      "desc": 1622,
-      "schema": 741
-    },
-    "avalon_issue": {
-      "desc": 1406,
-      "schema": 405
+      "desc": 1040,
+      "schema": 376
     },
     "avalon_journal": {
-      "desc": 130,
+      "desc": 104,
       "schema": 208
     },
     "avalon_leads": {
-      "desc": 242,
+      "desc": 138,
       "schema": 46
     },
     "avalon_place": {
-      "desc": 378,
-      "schema": 171
+      "desc": 324,
+      "schema": 131
     },
     "avalon_react": {
-      "desc": 317,
+      "desc": 160,
       "schema": 221
     },
-    "avalon_receipt": {
-      "desc": 1099,
-      "schema": 817
-    },
     "avalon_recipe_undo": {
-      "desc": 223,
+      "desc": 160,
       "schema": 158
     },
     "avalon_recipes": {
-      "desc": 403,
-      "schema": 206
+      "desc": 125,
+      "schema": 182
     },
     "avalon_relay": {
-      "desc": 886,
-      "schema": 768
+      "desc": 757,
+      "schema": 618
     },
     "avalon_schedule": {
-      "desc": 859,
-      "schema": 959
+      "desc": 629,
+      "schema": 752
     },
     "avalon_schedule_control": {
-      "desc": 137,
+      "desc": 107,
       "schema": 152
     },
     "avalon_send": {
-      "desc": 93,
-      "schema": 927
+      "desc": 81,
+      "schema": 782
     },
     "avalon_skip": {
       "desc": 94,
       "schema": 57
     },
     "avalon_take_private": {
-      "desc": 385,
-      "schema": 176
-    },
-    "avalon_ui": {
-      "desc": 1929,
-      "schema": 68
+      "desc": 332,
+      "schema": 134
     },
     "avalon_visual": {
-      "desc": 2429,
-      "schema": 190
+      "desc": 2167,
+      "schema": 138
     },
     "avalon_widget_upsert": {
-      "desc": 266,
+      "desc": 157,
       "schema": 1307
     },
-    "list_define": {
-      "desc": 651,
-      "schema": 5312
-    },
     "mail_rule": {
-      "desc": 446,
+      "desc": 439,
       "schema": 960
     },
     "memory_label": {
-      "desc": 380,
+      "desc": 351,
       "schema": 151
     },
     "memory_read": {
-      "desc": 215,
+      "desc": 104,
       "schema": 73
     },
     "memory_search": {
-      "desc": 225,
-      "schema": 510
+      "desc": 171,
+      "schema": 442
     },
     "memory_write": {
-      "desc": 1769,
-      "schema": 1896
+      "desc": 1208,
+      "schema": 1781
     },
     "message_replace": {
-      "desc": 593,
+      "desc": 505,
       "schema": 119
     },
     "message_withdraw": {
-      "desc": 669,
+      "desc": 578,
       "schema": 117
     },
-    "money_in_check": {
-      "desc": 774,
-      "schema": 288
-    },
-    "money_propose": {
-      "desc": 1122,
-      "schema": 292
-    },
-    "money_query": {
-      "desc": 1092,
-      "schema": 579
-    },
-    "money_summary": {
-      "desc": 432,
-      "schema": 46
-    },
-    "number_record": {
-      "desc": 250,
-      "schema": 360
-    },
-    "numbers_read": {
-      "desc": 289,
-      "schema": 133
-    },
-    "numbers_watch": {
-      "desc": 401,
-      "schema": 1196
-    },
-    "payment_record": {
-      "desc": 1274,
-      "schema": 858
-    },
     "people_read": {
-      "desc": 278,
+      "desc": 213,
       "schema": 46
     },
     "people_update": {
-      "desc": 339,
-      "schema": 866
-    },
-    "pipeline_read": {
-      "desc": 723,
-      "schema": 93
-    },
-    "project_note": {
-      "desc": 191,
-      "schema": 135
+      "desc": 295,
+      "schema": 842
     },
     "pulse_handle": {
-      "desc": 855,
-      "schema": 1014
+      "desc": 666,
+      "schema": 694
     },
     "pulse_nudge": {
-      "desc": 291,
-      "schema": 446
+      "desc": 223,
+      "schema": 394
     },
     "pulse_read": {
-      "desc": 283,
-      "schema": 529
+      "desc": 299,
+      "schema": 285
     },
-    "record_assign": {
-      "desc": 558,
-      "schema": 946
+    "space_check": {
+      "desc": 106,
+      "schema": 147
     },
-    "record_comment": {
-      "desc": 343,
-      "schema": 208
+    "space_do": {
+      "desc": 140,
+      "schema": 899
     },
-    "record_create": {
-      "desc": 3005,
-      "schema": 4455
+    "space_draft": {
+      "desc": 257,
+      "schema": 854
     },
-    "record_get": {
-      "desc": 230,
-      "schema": 183
+    "space_find": {
+      "desc": 118,
+      "schema": 929
     },
-    "record_hand_back": {
-      "desc": 324,
-      "schema": 254
+    "space_guide": {
+      "desc": 87,
+      "schema": 46
     },
-    "record_link": {
-      "desc": 162,
-      "schema": 158
+    "space_map": {
+      "desc": 148,
+      "schema": 249
     },
-    "record_update": {
-      "desc": 1454,
-      "schema": 4031
+    "space_import": {
+      "desc": 293,
+      "schema": 2225
     },
-    "records_query": {
-      "desc": 1021,
-      "schema": 1501
+    "space_manage_ask": {
+      "desc": 180,
+      "schema": 818
     },
-    "space_catalogue": {
-      "desc": 310,
-      "schema": 149
-    },
-    "space_read": {
-      "desc": 408,
-      "schema": 409
-    },
-    "space_shape": {
-      "desc": 1277,
-      "schema": 4916
-    },
-    "statement_read": {
-      "desc": 1389,
-      "schema": 2068
-    },
-    "statement_rows": {
-      "desc": 667,
-      "schema": 502
-    },
-    "touch_log": {
-      "desc": 362,
-      "schema": 581
+    "space_publish_ask": {
+      "desc": 111,
+      "schema": 608
     },
     "web_page": {
-      "desc": 549,
+      "desc": 325,
       "schema": 108
+    },
+    "space_trigger": {
+      "desc": 282,
+      "schema": 1473
     }
   },
   "avalonLeadPromptBytes": {
     "ownerReply": 1709,
-    "setUp": 3315,
-    "checkIn": 3721,
-    "pulse": 3761,
-    "scheduled": 4009,
-    "reminder": 3635,
-    "groupReply": 3108
+    "setUp": 3112,
+    "checkIn": 3490,
+    "pulse": 3533,
+    "scheduled": 3784,
+    "reminder": 3183,
+    "groupReply": 2774
   },
-  "avalonToolIndexBytes": 8840,
+  "avalonToolIndexBytes": 7186,
   "avalonTurnStartBytes": {
-    "claudeAgent": 38459,
-    "codex": 38321,
-    "acpRegistry": 38710,
-    "antigravity": 38710,
-    "opencode": 38864
+    "claudeAgent": 25158,
+    "codex": 25020,
+    "acpRegistry": 25409,
+    "antigravity": 25409,
+    "opencode": 24984
   }
 }

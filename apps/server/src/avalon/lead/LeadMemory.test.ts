@@ -42,6 +42,7 @@ import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { KEY_SENT_STORED, takenPrivateClientId } from "../chat/keySent.ts";
 import * as AvalonChatRepository from "../chat/AvalonChatRepository.ts";
 import { AvalonChatService } from "../chat/AvalonChatService.ts";
+import { ON_THEIR_CARD } from "../widgets/askedCard.ts";
 import { authorityLayer, startWakeupRun } from "../chat/WakeupAuthority.testkit.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
 import * as Avalon from "../layer.ts";
@@ -566,7 +567,6 @@ it.live(
           "avalon_ask",
           "avalon_chart",
           "avalon_visual",
-          "avalon_ui",
           "avalon_send",
           "avalon_skip",
           "avalon_react",
@@ -933,7 +933,7 @@ it.live(
         assert.strictEqual(first.scheduled, "due_card");
         assert.strictEqual(
           first.note,
-          "No question was posted. Planned for its due time: a card asking to start, move or cancel it; Avalon Flow checks then who and what still stand. Nothing starts on its own then, so confirm that they will be asked, not that it will start.",
+          "It is set, and lists show it once this turn ends. No question was posted. Planned for its due time: a card asking to start, move or cancel it; Avalon Flow checks then who and what still stand. Nothing starts on its own then, so confirm that they will be asked, not that it will start.",
         );
         // A due start asks first while LEAD-11's stop switch is unbuilt: the note says so.
         for (const [onDue, ask, scheduled, asks, planned] of [
@@ -962,7 +962,7 @@ it.live(
         assert.strictEqual(asked.scheduled, "ask_follow_up");
         assert.strictEqual(
           asked.note,
-          "No question was posted. Planned for its due time: a follow-up to ask Member; Avalon Flow checks then who and what still stand.",
+          "It is set, and lists show it once this turn ends. No question was posted. Planned for its due time: a follow-up to ask Member; Avalon Flow checks then who and what still stand.",
         );
         yield* sql`UPDATE avalon_people SET away_until = '2026-11-16'
           WHERE org_id = ${orgId} AND person_id = 'fixture-member'`;
@@ -971,6 +971,28 @@ it.live(
         assert.include(whileAway.note, " Recorded return date: 2026-11-16.");
         yield* sql`UPDATE avalon_people SET away_until = NULL
           WHERE org_id = ${orgId} AND person_id = 'fixture-member'`;
+        // After outside text the same follow-up waits on one card, and so does replacing one.
+        yield* markOutside(fixtureTurn, "web:example.org");
+        const held = yield* service
+          .defer(scope, {
+            ...askMember,
+            what: "Invented list from a mail",
+            replaces: asked.itemId,
+          })
+          .pipe(Effect.provideService(AvalonChatService, chats));
+        assert.strictEqual(held.note, ON_THEIR_CARD);
+        const [plan] = yield* sql<{ does: string; detail: string }>`SELECT
+            json_extract(p.plan_json, '$.does') AS does,
+            json_extract(w.state_json, '$.detail') AS detail
+          FROM avalon_card_plans p JOIN avalon_widgets w ON w.widget_id = p.widget_id
+          WHERE p.option_id = 'option-1' AND json_extract(p.plan_json, '$.kind') = 'asked'`;
+        assert.deepStrictEqual(JSON.parse(plan!.does), {
+          do: "remind",
+          itemId: held.itemId,
+          replaces: asked.itemId,
+        });
+        assert.include(plan!.detail, "Invented list from a mail");
+        yield* sql`DELETE FROM avalon_wakeup_outside_reads WHERE wakeup_id = 'fixture-wakeup'`;
         yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
           VALUES ('other-meera', ${other}, 'meera', 'Meera', '2026-11-08T00:00:00.000Z')`;
         for (const [ask, onDue, refusal] of [
@@ -1335,37 +1357,6 @@ it.live(
           "Only the owner's own message",
         );
         yield* keySent(sent!.clientId);
-        // A feed of watched numbers changes only through numbers_watch, and its ids are its own.
-        yield* sql`INSERT INTO avalon_profile_changes (org_id, change_id, agent_id, wakeup_id,
-            patch_json, base_rev, widget_id, proposed_at, applied_at)
-          VALUES (${orgId}, 'nw_feed', 'chief', 'earlier', ${JSON.stringify({
-            numbers: [],
-            feed: { source: "Invented analytics", every: "day", at: "08:00" },
-            base: "invented",
-          })}, 0, NULL, 0, 0)`;
-        yield* sql`INSERT INTO avalon_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
-            source_event, said_by, audience, content_sha256, inbox_thread_id, created_at,
-            updated_at)
-          VALUES ('task-feed', ${orgId}, 'feed-invented', 'chief', 'first-chat',
-            ${`${STORED_ID.numbers}nw_feed`}, 'fixture-member', 'owner_only', 'hash', 'inbox', 0, 0)`;
-        assert.strictEqual(
-          (yield* Effect.flip(
-            service.schedule(scope, {
-              ...scheduleInput,
-              replaces: AvalonMemoryItemId.make("feed-invented"),
-            }),
-          )).message,
-          "That schedule fetches watched numbers. Change it with numbers_watch, or archive the number to stop it.",
-        );
-        assert.include(
-          (yield* Effect.flip(
-            service.schedule(scope, {
-              ...scheduleInput,
-              itemId: AvalonMemoryItemId.make("feed-mine"),
-            }),
-          )).message,
-          "That id is a feed's.",
-        );
         const outsideTurn = { ...fixtureTurn, agentId };
         const setOwnerWords = (body: string) =>
           sql`UPDATE avalon_messages SET body = ${body} WHERE org_id = ${orgId}
@@ -4131,12 +4122,13 @@ it.effect(
         );
         assert.include((yield* labelOf(planted.sched.itemId)) ?? "", "lena@brightwell.example");
         assert.include((yield* labelOf(planted.def.itemId)) ?? "", "lena@brightwell.example");
-        // The routine is saved paused, saying why: only its person's Resume starts it.
-        assert.include(planted.sched.note ?? "", "taps Resume");
+        // The routine is saved paused: only its person's Start, on its card, starts it.
+        assert.strictEqual(planted.sched.note, ON_THEIR_CARD);
         const [held] = yield* sql<{ note: string }>`SELECT note FROM avalon_scheduled_control
           WHERE org_id = ${orgId} AND id = ${`native:${planted.sched.itemId}`}
             AND paused_at IS NOT NULL AND paused_by IS NULL AND paused_by_owner = 0`;
-        assert.include(held?.note ?? "", "tap Resume");
+        assert.include(held?.note ?? "", "tap Start");
+        yield* sql`DELETE FROM avalon_scheduled_control WHERE org_id = ${orgId}`;
 
         yield* seedNative(
           planted.sched.itemId,
@@ -4270,7 +4262,7 @@ it.effect(
           }),
         );
         assert.isNull(yield* labelOf(rewritten.itemId));
-      }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provideService(AvalonChatService, chats), Effect.provide(layer));
     }).pipe(
       Effect.provide(
         Layer.mergeAll(runtime, Vcs.layer).pipe(

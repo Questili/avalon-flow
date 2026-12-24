@@ -18,18 +18,12 @@ import * as Statement from "effect/sql/Statement";
 
 import * as ServerConfig from "../../config.ts";
 import { makeMigratedSqliteLayer } from "./migratedSqlite.testkit.ts";
-import { AvalonIdentity, type PersonIdentity } from "../chat/AvalonIdentity.ts";
+import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import * as RefreshHub from "../chat/AvalonRefreshHub.ts";
-import { rowsFor } from "../arrivals/ArrivalStore.ts";
 import { visible } from "../files/visibility.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
-import { loads } from "../lead/peopleRead.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
-import * as AvalonRecords from "../work/AvalonRecords.ts";
-import * as Work from "../work/ownerWork.ts";
-import { lastHolderMessageByTask, unreadTaskChats } from "../work/taskDiscuss.ts";
-import * as Touches from "../work/touches.ts";
 import * as AvalonPersistence from "./AvalonPersistence.ts";
 
 // The server's own SQLite on the migrated schema with no statistics, as every host runs once
@@ -38,12 +32,8 @@ import * as AvalonPersistence from "./AvalonPersistence.ts";
 const orgId = AvalonOrgId.make("org");
 const ownerId = AvalonPersonId.make("owner");
 const memberId = AvalonPersonId.make("zoya");
-const as = (personId: AvalonPersonId): ReadonlyArray<PersonIdentity> => [
-  { _tag: "person", orgId, personId },
-];
 
 const layer = Layer.mergeAll(
-  AvalonRecords.layer,
   Layer.mock(AvalonIdentity)({
     owner: { _tag: "person", orgId, personId: ownerId },
     isAgentThread: () => false,
@@ -87,45 +77,8 @@ interface HotQuery {
   readonly index: string;
 }
 
-const TASKS = Array.from({ length: 200 }, (_, index) => `task-${index}`);
-
 /** Add a hot query here, one line each, once its index is in a migration. */
 const HOT_QUERIES: ReadonlyArray<HotQuery> = [
-  {
-    name: "Work summary's closed count",
-    run: Work.summary(as(ownerId), { orgId }),
-    match: /COUNT\(\*\) AS closed/,
-    alias: "r",
-    index: "idx_avalon_records_register",
-  },
-  {
-    name: "A teammate's Tasks: the projects of the clients they see",
-    run: Work.list(as(memberId), { orgId, open: true }),
-    match: /lp\.register_id = 'projects'/,
-    alias: "lp",
-    index: "idx_avalon_records_party",
-  },
-  {
-    name: "The client senses' owed obligations",
-    run: Touches.clientRows(orgId, Date.parse("2026-01-02T00:00:00.000Z")),
-    match: /category = 'obligation'/,
-    alias: "avalon_records",
-    index: "idx_avalon_records_register",
-  },
-  {
-    name: "What each person and agent holds, in an owner's turn",
-    run: loads(orgId, Date.parse("2026-01-02T00:00:00.000Z")),
-    match: /GROUP BY owner_kind, owner_id/,
-    alias: "avalon_records",
-    index: "idx_avalon_records_open_work_load",
-  },
-  {
-    name: "A mail-feed pass's open invoices and quotes",
-    run: rowsFor(orgId, "mailbox", [], []),
-    match: /AS shown/,
-    alias: "r",
-    index: "idx_avalon_records_register",
-  },
   {
     name: "Who may see a file: its own folders, never every file in the company",
     run: visible(
@@ -136,20 +89,6 @@ const HOT_QUERIES: ReadonlyArray<HotQuery> = [
     match: /json_array_length\(s\.chain_json\)/,
     alias: "n",
     index: String.raw`sqlite_autoindex_avalon_files_1 \(org_id=\? AND file_id`,
-  },
-  {
-    name: "The Open list's unread task chats: from the listed tasks, never every message",
-    run: unreadTaskChats(orgId, memberId, TASKS),
-    match: /SELECT DISTINCT c\.task_record_id/,
-    alias: "avalon_messages",
-    index: String.raw`\w+ \(chat_id=\? AND seq`,
-  },
-  {
-    name: "Tasks' last word from their holder: from the listed tasks",
-    run: lastHolderMessageByTask(orgId, memberId, TASKS),
-    match: /JOIN avalon_messages m ON/,
-    alias: "m",
-    index: String.raw`\w+ \(org_id=\? AND chat_id`,
   },
   {
     name: "A turn's reply lane, from its own events",

@@ -5,8 +5,6 @@ import { AsyncResult } from "effect/reactivity";
 import { useAvalonHost } from "./useAvalonHost";
 import { useAvalonProfileResult } from "./useAvalonWork";
 
-export { useAvalonOpenCounts } from "./useAvalonWork";
-
 /** The org's profiles as last read, or null before the first answer. */
 export function useAvalonProfiles(environmentId: EnvironmentId | null, orgId: AvalonOrgId | null) {
   const result = useAvalonProfileResult(environmentId, orgId);

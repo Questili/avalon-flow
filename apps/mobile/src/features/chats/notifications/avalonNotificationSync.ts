@@ -4,6 +4,7 @@ import {
   avalonInboxSettledSince,
   type AvalonInboxState,
 } from "@t3tools/client-runtime/avalon/avalonInboxModel";
+import type { AvalonHost } from "@t3tools/client-runtime/avalon/avalonHost";
 import { avalonSessionEnds } from "@t3tools/client-runtime/avalon/avalonSessionEnd";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -18,7 +19,7 @@ import * as Notifications from "expo-notifications";
 import { AppState, Platform } from "react-native";
 
 import { appAtomRegistry } from "../../../state/atom-registry";
-import { avalonClient } from "../state/avalonClient";
+import { avalonBell, avalonClient } from "../state/avalonClient";
 import { avalonHostAtom } from "../state/useAvalonHost";
 import { avalonCoalesced } from "./avalonCoalesced";
 import {
@@ -163,6 +164,8 @@ async function reconcileWithHost(
 export function installAvalonNotificationSync(): () => void {
   let environmentId: EnvironmentId | null = null;
   let unsubscribeInbox: (() => void) | null = null;
+  let unsubscribeBell: (() => void) | null = null;
+  let bell = 0;
   let inbox: AvalonInboxState | null = null;
   let badge: number | null = null;
   // Once per coming to the front, when the host first answers; again whenever a push arrives,
@@ -194,7 +197,7 @@ export function installAvalonNotificationSync(): () => void {
   const reconcile = () => {
     if (environmentId === null || inbox === null) return;
     const live = inbox;
-    updateBadge(avalonBadgeCount(live));
+    updateBadge(avalonBadgeCount(live) + bell);
     void dismissAvalonNotifications(environmentId, (chatId) =>
       avalonChatSettled(live, chatId),
     ).catch(warn("Clearing read Avalon notifications failed"));
@@ -204,6 +207,9 @@ export function installAvalonNotificationSync(): () => void {
     generation++;
     unsubscribeInbox?.();
     unsubscribeInbox = null;
+    unsubscribeBell?.();
+    unsubscribeBell = null;
+    bell = 0;
     environmentId = null;
     arrivals.length = 0;
     inbox = null;
@@ -212,14 +218,33 @@ export function installAvalonNotificationSync(): () => void {
     badge = null;
   };
 
+  // The host names the company after it connects, so this is asked again until it has.
+  const watchBell = (host: AvalonHost) => {
+    if (unsubscribeBell !== null || host._tag !== "host" || host.probe._tag !== "ready") return;
+    const orgId = host.probe.orgs.me[0]?.orgId;
+    if (orgId === undefined) return;
+    unsubscribeBell = appAtomRegistry.subscribe(
+      avalonBell.shown({ environmentId: host.environmentId, orgId }),
+      ({ unread }) => {
+        bell = unread;
+        reconcile();
+      },
+      { immediate: true },
+    );
+  };
+
   const sync = () => {
     const host = appAtomRegistry.get(avalonHostAtom);
     const next =
       host._tag === "host" && AppState.currentState === "active" ? host.environmentId : null;
-    if (next === environmentId) return reconcile();
+    if (next === environmentId) {
+      watchBell(host);
+      return reconcile();
+    }
     reset();
     environmentId = next;
     if (next === null) return;
+    watchBell(host);
     unsubscribeInbox = appAtomRegistry.subscribe(
       avalonClient.inbox({ environmentId: next, input: {} }),
       (result) => {
@@ -239,7 +264,7 @@ export function installAvalonNotificationSync(): () => void {
 
   const unsubscribeEnd = avalonSessionEnds.onEnd(({ orgId }) => {
     if (environmentId === orgId) reset();
-    else if (inbox !== null) updateBadge(avalonBadgeCount(inbox), true);
+    else if (inbox !== null) updateBadge(avalonBadgeCount(inbox) + bell, true);
   });
   const unsubscribeHost = appAtomRegistry.subscribe(avalonHostAtom, sync, { immediate: true });
   const appState = AppState.addEventListener("change", sync);

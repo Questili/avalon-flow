@@ -1,5 +1,3 @@
-import { capText } from "../text.ts";
-import { normalizeAddress } from "../connections/MailSignals.ts";
 import { senderCheckSummary } from "../connections/MailText.ts";
 import { shortHash } from "../shortHash.ts";
 import {
@@ -7,7 +5,7 @@ import {
   AvalonEventId,
   type AvalonAgentId,
   type AvalonChatId,
-  type AvalonPersonId,
+  AvalonPersonId,
   type AvalonOrgId,
   type AvalonPulseOutsideLine,
 } from "@t3tools/contracts";
@@ -19,15 +17,14 @@ import type {
   AvalonConnectionActivity,
   AvalonConnections,
 } from "../connections/ConnectionsService.ts";
-import * as AvalonShell from "../shell/AvalonShell.ts";
-import { addressesIn } from "../connections/MailProvider.ts";
 import { markEventPrivate } from "../connections/privateCarry.ts";
 import { redactMailSecrets } from "../connections/mailSecretGuard.ts";
-import { quietBankSenderAddresses } from "../work/statements/bankSenderRows.ts";
 import { MAIL_PRESETS } from "../connections/mailProviders.ts";
 import { agentQuietUntil, personQuietUntil } from "../triggers/quietHold.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
-import { logTouch } from "../work/touches.ts";
+import { isRowDone, recordTitle, whoFor } from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import { readCatalog, tableOf, titleColumns } from "../spaceEngine/store/catalog.ts";
 import { latestByThread } from "../arrivals/ArrivalStore.ts";
 import { checkInMailMark } from "../arrivals/classify.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
@@ -112,17 +109,10 @@ const calendarLines = (
   }));
 };
 
-/** What else a pass does with one mailbox's new mail (bank alerts): false when it couldn't. */
-export type OnMail = (
-  orgId: AvalonOrgId,
-  activity: Extract<AvalonConnectionActivity, { readonly _tag: "mail" }>,
-) => Effect.Effect<boolean>;
-
 /** Every live connection that is signed in and not paused, through the connections service. */
 export const fromConnections = (
   connections: AvalonConnections["Service"],
   sql: SqlClient.SqlClient,
-  onMail?: OnMail,
 ): OutsideSource => ({
   read: Effect.fn("AvalonPulseOutside.read")(
     function* (orgId: AvalonOrgId) {
@@ -131,9 +121,6 @@ export const fromConnections = (
       WHERE org_id = ${orgId} AND removed_at IS NULL AND paused_at IS NULL AND state = 'active'
         AND preset IN ${sql.in(MAIL_PRESETS)} AND person_id IS NULL
       ORDER BY created_at, connection_id`;
-      const money = yield* AvalonShell.sectionOnFor(orgId, "money").pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-      );
       const mailboxes: Array<{
         connectionId: string;
         label: string;
@@ -153,8 +140,6 @@ export const fromConnections = (
           ),
         );
         if (activity === undefined || activity._tag === "unsupported") continue;
-        // As with a failed read: the mailbox stays where it was, and the next pass reads it again.
-        if (onMail !== undefined && !(yield* onMail(orgId, activity))) continue;
         mailboxes.push({ ...row, activity });
         seen.push({
           connectionId: row.connectionId,
@@ -162,12 +147,8 @@ export const fromConnections = (
           cursor: activity._tag === "mail" ? activity.cursor : null,
         });
       }
-      const hidden = yield* quietBankSenderAddresses(orgId, money).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-      );
       for (const { connectionId, label, activity } of mailboxes) {
         for (const mail of activity.mail) {
-          if (hidden.has(normalizeAddress(addressesIn(mail.from)[0]) ?? "")) continue;
           const line = mailLine(label, activity.account, mail);
           lines.push(line);
           mailThreads.set(line, { connectionId, threadId: mail.threadId });
@@ -203,8 +184,6 @@ interface PlaybookMatch {
   /** Money threads go to Finance; client mail and meetings to the Chief of staff. */
   readonly domain: "finance" | "chief";
   readonly replyAgentId?: string;
-  /** The client whose contact wrote it: mail from a client is contact with that client. */
-  readonly clientId?: string;
   readonly arrivalId?: string;
   /** An hour's ordinary mail at one mailbox in one wake (`arrivals/mailDigest.ts`). */
   readonly digest?: {
@@ -212,10 +191,6 @@ interface PlaybookMatch {
     readonly text: string;
     readonly more: ReadonlyArray<AvalonPulseOutsideLine>;
     readonly notListed: number;
-    readonly clients: ReadonlyArray<{
-      readonly clientId: string;
-      readonly line: AvalonPulseOutsideLine;
-    }>;
     /** A person's own mailbox's digest: their direct chat with the agent, their turn alone. */
     readonly own?: { readonly personId: AvalonPersonId; readonly chatId: AvalonChatId };
   };
@@ -240,42 +215,57 @@ interface RuleMatch {
 
 export type Matched = PlaybookMatch | RuleMatch;
 
-/** Calendar matches for watches and check-ins. Mail is classified by the arrival feed. */
-export const matchLines = Effect.fn("AvalonPulseOutside.match")(function* (
+/** The open records whose titles these words carry, longest title first, as this person sees them. */
+const recordsNamed = Effect.fn("AvalonPulseOutside.recordsNamed")(function* (
   orgId: AvalonOrgId,
-  lines: ReadonlyArray<AvalonPulseOutsideLine>,
+  readerId: AvalonPersonId,
+  words: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  if (lines.length === 0) return [];
-  const meetings = yield* sql<{ key: string; title: string; registerId: string }>`SELECT key,
-      title, register_id AS "registerId" FROM avalon_records
-    WHERE org_id = ${orgId} AND state IN ('open', 'doing', 'waiting')
-      AND ((register_id = 'work' AND category = 'meeting') OR register_id = 'clients')
-    ORDER BY key`;
+  const store = yield* spaceStore();
+  const { c } = yield* store.company(orgId);
+  const who = yield* whoFor(orgId, readerId);
+  const catalog = yield* readCatalog(orgId);
+  const named: Array<{ readonly id: string; readonly title: string }> = [];
+  for (const kind of Object.values(c.kinds)) {
+    const table = catalog.get(kind.name);
+    const titled = table === undefined ? [] : titleColumns(kind, table);
+    if (table === undefined || titled.length === 0) continue;
+    // The rest of a title is only for readers who are shown it, so it decides nothing here.
+    const title = titled[0]!;
+    for (const { id } of yield* sql.unsafe<{ id: string }>(
+      `SELECT i.id FROM ${tableOf(table.kind)} t JOIN avalon_engine_ids i ON i.rid = t.rid
+        WHERE i.org_id = ? AND t.gone_at IS NULL AND length(${title}) >= 4
+          AND instr(?, lower(${title})) > 0 ORDER BY length(${title}) DESC, i.rid`,
+      [orgId, words],
+    )) {
+      const row = yield* store.record(orgId, who, id);
+      if (row === undefined || (row.cells[kind.title[0]!] ?? null) === null) continue;
+      if (!isRowDone(kind, row)) named.push({ id, title: recordTitle(kind, row) });
+    }
+  }
+  return named.toSorted((a, b) => b.title.length - a.title.length || (a.id < b.id ? -1 : 1));
+});
+
+/** Calendar changes that name an open record. Mail is classified by the arrival feed. */
+export const matchLines = Effect.fn("AvalonPulseOutside.match")(function* (
+  orgId: AvalonOrgId,
+  readerId: AvalonPersonId,
+  lines: ReadonlyArray<AvalonPulseOutsideLine>,
+) {
+  const calendar = lines.filter((line) => line.source === "calendar");
+  if (calendar.length === 0) return [];
+  const records = yield* recordsNamed(
+    orgId,
+    readerId,
+    calendar.map((line) => (line.subject ?? "").toLowerCase()).join("\n"),
+  );
   const matched: Array<Matched> = [];
-  for (const line of lines) {
-    if (line.source !== "calendar") continue;
+  for (const line of calendar) {
     const subject = (line.subject ?? "").toLowerCase();
-    const meeting =
-      meetings.find(
-        (row) =>
-          row.registerId === "work" &&
-          row.title.toLowerCase() === subject.replace(/ \(cancelled\)$/, ""),
-      ) ??
-      meetings.find(
-        (row) =>
-          row.registerId === "clients" &&
-          row.title.length >= 3 &&
-          subject.includes(row.title.toLowerCase()),
-      );
-    if (meeting !== undefined)
-      matched.push({
-        line: {
-          ...line,
-          matched: `${meeting.registerId === "work" ? "meeting" : "client"} ${meeting.key} ${meeting.title}`,
-        },
-        domain: "chief",
-      });
+    const record = records.find((one) => subject.includes(one.title.toLowerCase()));
+    if (record !== undefined)
+      matched.push({ line: { ...line, matched: `${record.id} ${record.title}` }, domain: "chief" });
   }
   return matched;
 });
@@ -332,10 +322,11 @@ export const poll = Effect.fn("AvalonPulseOutside.poll")(function* (
   source: OutsideSource,
 ) {
   const { lines } = yield* source.read(orgId);
-  const matched = yield* matchLines(
-    orgId,
-    lines.filter((line) => line.source === "calendar"),
-  );
+  const chief = yield* liveLead(yield* SqlClient.SqlClient, orgId, {
+    prefer: CHIEF_OF_STAFF_DOMAIN,
+  });
+  if (chief === undefined) return [];
+  const matched = yield* matchLines(orgId, AvalonPersonId.make(chief.ownerPersonId), lines);
   return (yield* wakeMatches(orgId, at, matched)).map((wake) => wake.lineId);
 });
 
@@ -390,26 +381,6 @@ export const wakeMatches = Effect.fn("AvalonPulseOutside.wakeMatches")(function*
     if (agentId === undefined) continue;
     const digest = "digest" in match ? match.digest : undefined;
     const key = "rule" in match ? match.rule.key : (digest?.key ?? outsideKey(line));
-    const clients =
-      digest?.clients ??
-      ("clientId" in match && match.clientId !== undefined
-        ? [{ clientId: match.clientId, line }]
-        : []);
-    for (const client of clients) {
-      const sent = client.line.at === null ? Number.NaN : Date.parse(client.line.at);
-      yield* logTouch(orgId, {
-        partyId: client.clientId,
-        kind: "email",
-        at: Number.isFinite(sent) && sent >= 0 ? Math.min(sent, at) : at,
-        note: capText(client.line.subject ?? "", 300),
-        personId: null,
-        by: { kind: "agent", id: agentId },
-        originKey: `mail-in:${outsideKey(client.line)}`,
-        now: at,
-      }).pipe(
-        Effect.catch((cause) => Effect.logWarning("Avalon couldn't note client mail", { cause })),
-      );
-    }
     const eventId = AvalonEventId.make(`pulse-${shortHash(`${orgId}\0${key}`, 32)}`);
     const own = digest?.own;
     const notBefore =

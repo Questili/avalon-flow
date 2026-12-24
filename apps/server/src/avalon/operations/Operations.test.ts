@@ -3,48 +3,27 @@ import {
   AuthAdministrativeClientScopes,
   AuthAvalonChatScope,
   AuthSessionId,
-  EnvironmentId,
   AvalonAgentId,
   AvalonChatError,
-  AvalonChatId,
-  AvalonMemberId,
   AvalonOrgId,
   AvalonPersonId,
-  AvalonRecordKey,
-  AvalonWidgetId,
-  ProviderInstanceId,
-  ThreadId,
   STORED_ID,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as PlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 
 import { ServerConfig } from "../../config.ts";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
-import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { OrchestratorV2 } from "../../orchestration-v2/Orchestrator.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as Sqlite from "../../persistence/Sqlite.ts";
 import * as AvalonAttachmentStore from "../chat/AvalonAttachmentStore.ts";
 import { AvalonIdentity, AvalonIdentityConfig } from "../chat/AvalonIdentity.ts";
-import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import * as AvalonChatLayer from "../chat/layer.ts";
-import { AvalonServer, type Services } from "../AvalonServer.ts";
-import { AvalonConnections } from "../connections/ConnectionsService.ts";
-import * as AvalonShell from "../shell/AvalonShell.ts";
-import { makeAvalonWorkHandlers } from "../work/rpcHandlers.ts";
-import * as Work from "../work/ownerWork.ts";
-import * as LeadWork from "../work/leadWork.ts";
-import { AvalonRecords } from "../work/AvalonRecords.ts";
-import { setStateMine, updateTask } from "../tasksKey/tasks.ts";
-import type { LiveTasksKey } from "../tasksKey/TasksKeys.ts";
-import * as ActionCatalogue from "../widgets/actionCatalogue.ts";
-import * as CardActions from "../widgets/cardActions.ts";
 import * as Operations from "./Operations.ts";
 
 const at = "2026-11-15T09:00:00.000Z";
@@ -61,7 +40,7 @@ const memberSession: AuthenticatedSession = {
   scopes: [AuthAvalonChatScope],
 };
 
-const baseLayer = Layer.mergeAll(Operations.layer, AvalonShell.layer).pipe(
+const baseLayer = Operations.layer.pipe(
   Layer.provideMerge(AvalonChatLayer.layerWithWork),
   Layer.provideMerge(
     AvalonAttachmentStore.layer.pipe(
@@ -165,155 +144,6 @@ const seedPeopleAndAgent = Effect.fn("OperationsTest.seed")(function* () {
 });
 
 describe("Operations runner", () => {
-  it.effect(
-    "records task state changes through every door: RPC, set_task_state, update_task, agent record_update, and card tap",
-    () =>
-      Effect.gen(function* () {
-        const { orgId, ownerId, agentId } = yield* seedPeopleAndAgent();
-        const sql = yield* SqlClient.SqlClient;
-        const identity = yield* AvalonIdentity;
-        const owner = [identity.owner];
-        const task = yield* Work.create(owner, {
-          orgId,
-          clientRequestId: "ops-task-1",
-          title: "Verify operations runner doors",
-        });
-
-        // 1. Agent task tool: record_update (before a person sets state by hand)
-        const leadScope: McpInvocationScope = {
-          environmentId: EnvironmentId.make("test"),
-          requestNamespace: "test",
-          issuedAt: 0,
-          capabilities: new Set(),
-          client: undefined,
-          thread: {
-            threadId: ThreadId.make("chief-thread"),
-            providerSessionId: "test",
-            providerInstanceId: ProviderInstanceId.make("claude"),
-          },
-        };
-        const afterAgent = yield* LeadWork.update(leadScope, {
-          key: task.key,
-          state: "doing",
-          sourceEventId: "evt-1",
-        });
-        assert.strictEqual(afterAgent.state, "doing");
-
-        // 2. Screen RPC: avalon.work.update
-        const ctx = yield* Effect.context<
-          | Operations.Operations
-          | AvalonIdentity
-          | AvalonRecords
-          | AvalonShell.AvalonShell
-          | AvalonChatService
-          | SqlClient.SqlClient
-        >();
-        const avalonServer = Layer.succeed(AvalonServer, {
-          taskCardUpdater: Layer.empty,
-          services: Option.some(ctx as unknown as import("effect/Context").Context<Services>),
-          subscribeForViewer: Option.none(),
-        });
-        const workRpc = yield* makeAvalonWorkHandlers(ownerSession).pipe(
-          Effect.provide(avalonServer),
-        );
-        const afterRpc = yield* workRpc["avalon.work.update"]({
-          orgId,
-          key: task.key,
-          rev: afterAgent.rev,
-          state: "open",
-        });
-        assert.strictEqual(afterRpc.state, "open");
-
-        // 3. Programmatic access MCP: set_task_state + update_task
-        const keyId = AuthSessionId.make("key-owner-1");
-        yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at)
-          VALUES (${keyId}, ${STORED_ID.codingAgent}, ${`["${STORED_ID.prefix}tasks"]`}, 'bearer-access-token', ${at}, '2099-01-01T00:00:00.000Z')`;
-        yield* sql`INSERT INTO avalon_tasks_keys (session_id, org_id, person_id, label, created_at, expires_at, made_by_session_id)
-          VALUES (${keyId}, ${orgId}, ${ownerId}, 'Test key', 0, ${Date.parse("2099-01-01T00:00:00.000Z")}, ${ownerSession.sessionId})`;
-        const holder: LiveTasksKey = {
-          orgId,
-          personId: ownerId,
-          sessionId: keyId,
-          reach: "everything",
-        };
-        const afterSetState = yield* setStateMine(holder, { key: task.key, state: "doing" });
-        assert.strictEqual(afterSetState.state, "doing");
-        const afterUpdateTask = yield* updateTask(holder, {
-          key: AvalonRecordKey.make(task.key),
-          title: "Verify operations runner doors (updated)",
-        });
-        assert.strictEqual(afterUpdateTask.title, "Verify operations runner doors (updated)");
-
-        // 4. Card tap: task.done
-        const latest = yield* Work.get(owner, { orgId, key: task.key });
-        const prepared = yield* ActionCatalogue.prepareForCall(
-          {
-            _tag: "agent",
-            orgId,
-            agentId,
-            ownerPersonId: ownerId,
-            threadId: ThreadId.make("chief-thread"),
-            wakeupId: "wake-1",
-            startedAt: 0,
-          },
-          AvalonChatId.make("owner-chat"),
-          "task.done",
-          { target: task.key },
-        );
-        const cardRes = yield* CardActions.run(
-          {
-            orgId,
-            personId: ownerId,
-            memberId: AvalonMemberId.make("cm-owner"),
-            now: 1_000,
-            widget: {
-              widgetId: AvalonWidgetId.make("wid-task-done"),
-              chatId: AvalonChatId.make("owner-chat"),
-              messageId: "msg-1" as never,
-              type: "choice",
-              state: { question: "Mark done?", options: [], answer: null },
-            } as never,
-          },
-          prepared.plan,
-          { records: yield* AvalonRecords, chat: yield* AvalonChatService },
-        ).pipe(Effect.provide(Layer.mock(AvalonConnections)({})));
-        assert.strictEqual(cardRes?.title, "Done");
-        assert.strictEqual((yield* Work.get(owner, { orgId, key: task.key })).state, "done");
-        assert.isAbove(latest.rev, 0);
-
-        const rows = yield* readOps(orgId);
-        assert.strictEqual(rows.length, 5);
-        assert.deepStrictEqual(
-          rows.map((r) => [
-            r.operation,
-            r.mark,
-            r.actorKind,
-            r.actorId,
-            r.via,
-            r.target,
-            r.status,
-            r.tappedBy,
-          ]),
-          [
-            ["work.update", "change", "agent", agentId, "turn:wake-1", task.key, "ok", null],
-            ["work.update", "change", "person", ownerId, "rpc", task.key, "ok", null],
-            ["work.update", "change", "person", ownerId, `key:${keyId}`, task.key, "ok", null],
-            ["work.update", "change", "person", ownerId, `key:${keyId}`, task.key, "ok", null],
-            [
-              "work.update",
-              "change",
-              "person",
-              ownerId,
-              "card:wid-task-done",
-              task.key,
-              "ok",
-              ownerId,
-            ],
-          ],
-        );
-      }).pipe(Effect.scoped, Effect.provide(baseLayer)),
-  );
-
   it.effect(
     "refuses a member on owner-level actions across RPC, agent, and programmatic-key doors, and blocks agent taps",
     () =>
@@ -429,7 +259,7 @@ describe("Operations runner", () => {
         .withTransaction(
           Effect.gen(function* () {
             yield* ops.run(
-              "work.update",
+              "mail.cancel",
               { orgId, actor: { kind: "person", personId: ownerId }, via: "rpc" },
               { target: "W-1", execute: () => Effect.succeed("ok") },
             );

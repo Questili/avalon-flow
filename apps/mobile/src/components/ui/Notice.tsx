@@ -1,6 +1,6 @@
 import { useGT } from "gt-react-native";
 import { useEffect } from "react";
-import { AccessibilityInfo, Platform, Pressable, View } from "react-native";
+import { AccessibilityInfo, Platform, Pressable, useWindowDimensions, View } from "react-native";
 
 import { useReduceMotionEnabled } from "../../lib/appState";
 import { cn } from "../../lib/cn";
@@ -27,13 +27,28 @@ export function Notice(props: {
   const gt = useGT();
   const reduceMotion = useReduceMotionEnabled();
   const danger = props.tone === "danger";
+  // Beside large words the button would leave the message no width at all.
+  const stackAction = useWindowDimensions().fontScale >= 1.5;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- announces the message to VoiceOver through AccessibilityInfo
   useEffect(() => {
     // Live regions reach TalkBack; VoiceOver needs an explicit announcement.
     if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(props.message);
   }, [props.message]);
 
-  const content = (
+  const action = props.action ? (
+    <View className={stackAction ? "self-start" : "self-center"}>
+      <Button
+        tone="secondary"
+        size="compact"
+        label={props.action.label}
+        onPress={props.action.onPress}
+        disabled={props.action.pending}
+        // The message already says it's pending, so Reduce Motion drops the spinner.
+        loading={props.action.pending === true && !reduceMotion}
+      />
+    </View>
+  ) : null;
+  const line = (
     <View className="flex-row items-start gap-3">
       {props.icon ? (
         <View className="pt-0.5">
@@ -60,19 +75,7 @@ export function Notice(props: {
       >
         {props.message}
       </AppText>
-      {props.action ? (
-        <View className="self-center">
-          <Button
-            tone="secondary"
-            size="compact"
-            label={props.action.label}
-            onPress={props.action.onPress}
-            disabled={props.action.pending}
-            // The message already says it's pending, so Reduce Motion drops the spinner.
-            loading={props.action.pending === true && !reduceMotion}
-          />
-        </View>
-      ) : null}
+      {stackAction ? null : action}
       {props.onDismiss ? (
         <Pressable
           accessibilityRole="button"
@@ -90,6 +93,15 @@ export function Notice(props: {
       ) : null}
     </View>
   );
+  const content =
+    stackAction && action !== null ? (
+      <View className="gap-3">
+        {line}
+        {action}
+      </View>
+    ) : (
+      line
+    );
   if (props.floating && Platform.OS === "ios")
     return (
       <GlassSurface className="p-4" style={{ borderRadius: 20 }}>

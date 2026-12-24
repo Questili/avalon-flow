@@ -51,6 +51,11 @@ it.effect(
       assert.deepStrictEqual(yield* owner("run-notice"), []);
       yield* wakeup("w-b", "run-notice", "completed");
       assert.deepStrictEqual(yield* owner("run-notice"), ["w-b"]);
+      // A provider that takes no steer mid-prompt starts the same run again on the steer's message.
+      yield* wakeup("w-d", "run-d", "completed");
+      yield* run("run-d", 8, `${STORED_ID.steerMsg}w-d:1`);
+      yield* message(`${STORED_ID.steerMsg}w-d:1`, "run-d", "system");
+      assert.deepStrictEqual(yield* owner("run-d"), ["w-d"]);
       // The launch window: the wake-up's own run before Avalon stores its id.
       yield* wakeup("w-c", null, "completed");
       yield* run("run-c", 7, `${STORED_ID.wakeupMsg}w-c`);

@@ -295,6 +295,7 @@ describe("avalonScheduledWithCheckIn", () => {
     expect(avalonScheduledWithCheckIn(checkInDetail(), checkInOn(true)).item.can).toEqual({
       ...noControls,
       pause: true,
+      runNow: true,
     });
   });
 

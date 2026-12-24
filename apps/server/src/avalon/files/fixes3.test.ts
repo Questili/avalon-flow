@@ -38,11 +38,9 @@ const docWith = Effect.fn("fixes3.docWith")(function* (
   by: { readonly kind: "person" | "agent"; readonly id: string; readonly turn: string | null },
 ) {
   if (version === 1) {
-    yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, created_at)
-      VALUES (${orgId}, 'docs', 'Docs', 'D', 1)`;
-    yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
+    yield* sql`INSERT INTO avalon_docs (org_id, record_id, key, title, owner_kind,
         owner_id, created_by_kind, origin_key, created_at, updated_at, state, team_shared, fields_json)
-      VALUES (${orgId}, 'doc', 'docs', 'D-1', 'Brief', 'person', ${rhea}, 'person', 'seed:doc', 1, 1,
+      VALUES (${orgId}, 'doc', 'D-1', 'Brief', 'person', ${rhea}, 'person', 'seed:doc', 1, 1,
         'open', 1, '{"home":"company"}')`;
   }
   yield* sql`INSERT INTO avalon_doc_versions (org_id, record_id, version, body_kind, body, title, kind,

@@ -69,6 +69,7 @@ type SchemaName = {
 }[keyof typeof Avalon];
 
 const samples = {
+  AvalonTimeZone: [Avalon.AvalonTimeZone, ["UTC", "Asia/Kolkata"]],
   AvalonTriggerId: [Avalon.AvalonTriggerId, ["trigger-1"]],
   AvalonTriggerFireId: [Avalon.AvalonTriggerFireId, [fire.fireId]],
   AvalonWebhookSourceId: [Avalon.AvalonWebhookSourceId, ["source-1"]],

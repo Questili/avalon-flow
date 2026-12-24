@@ -1,0 +1,1122 @@
+{
+  "space": "invoices",
+  "name": "Invoices",
+  "kinds": {
+    "clients": {
+      "title": "name",
+      "fields": {
+        "name": {
+          "type": "text",
+          "need": true
+        },
+        "billing_email": {
+          "type": "text"
+        },
+        "address": {
+          "type": "text",
+          "long": true
+        },
+        "tax_number": {
+          "type": "text"
+        }
+      },
+      "values": {
+        "owed": "sum(invoices.owed)"
+      }
+    },
+    "invoices": {
+      "title": "number",
+      "currency": "own",
+      "fields": {
+        "number": {
+          "type": "serial",
+          "pattern": "INV-{year}-{0000}",
+          "at": "send"
+        },
+        "client": {
+          "type": "link",
+          "to": "clients",
+          "need": true
+        },
+        "people": {
+          "type": "person",
+          "many": true
+        },
+        "issued": {
+          "type": "date",
+          "start": "today"
+        },
+        "due": {
+          "type": "date"
+        },
+        "tax_percent": {
+          "type": "number",
+          "unit": "%",
+          "start": "0"
+        },
+        "void_reason": {
+          "type": "text"
+        }
+      },
+      "stages": {
+        "draft": {},
+        "sent": {
+          "locks": true
+        },
+        "void": {
+          "locks": true
+        }
+      },
+      "moves": {
+        "send": {
+          "from": ["draft"],
+          "to": "sent",
+          "asks": ["issued", "due"],
+          "tap": true
+        },
+        "void": {
+          "from": ["draft", "sent"],
+          "to": "void",
+          "asks": ["void_reason"],
+          "tap": true
+        }
+      },
+      "values": {
+        "net": "sum(lines.amount)",
+        "tax": "round(net * tax_percent / 100)",
+        "total": "net + tax",
+        "cash": "sum(payments.amount where how = 'cash') - sum(payments.amount where how = 'refund')",
+        "withheld": "sum(payments.amount where how = 'tax withheld')",
+        "settled": "cash + withheld + sum(payments.amount where how = 'written off')",
+        "owed": "if(stage = 'sent', total - settled, 0)",
+        "to_give_back": "if(stage = 'void', cash, 0)",
+        "status": "if(stage != 'sent', stage, if(owed = 0, 'paid', if(due < today, 'overdue', if(settled > 0, 'part paid', 'sent'))))"
+      },
+      "rules": {
+        "not_overpaid": {
+          "say": "Payments can't come to more than the invoice.",
+          "is": "stage != 'sent' or settled <= total"
+        },
+        "has_lines": {
+          "say": "Add at least one line before sending.",
+          "is": "stage != 'sent' or total > 0"
+        }
+      },
+      "done": "if(stage = 'void', to_give_back = 0, stage = 'sent' and owed = 0)",
+      "prints": ["invoice"]
+    },
+    "lines": {
+      "title": "what",
+      "currency": "invoice",
+      "fields": {
+        "invoice": {
+          "type": "link",
+          "to": "invoices",
+          "need": true,
+          "part": true
+        },
+        "what": {
+          "type": "text",
+          "need": true
+        },
+        "qty": {
+          "type": "number",
+          "need": true,
+          "start": "1"
+        },
+        "rate": {
+          "type": "money",
+          "need": true
+        }
+      },
+      "values": {
+        "amount": "round(qty * rate)"
+      }
+    },
+    "payments": {
+      "posted": true,
+      "title": "paid_on",
+      "currency": "invoice",
+      "fields": {
+        "invoice": {
+          "type": "link",
+          "to": "invoices",
+          "need": true
+        },
+        "how": {
+          "type": "choice",
+          "of": ["cash", "tax withheld", "refund", "written off"],
+          "need": true
+        },
+        "amount": {
+          "type": "money",
+          "need": true
+        },
+        "arrived": {
+          "type": "money",
+          "currency": "home"
+        },
+        "paid_on": {
+          "type": "date",
+          "need": true
+        },
+        "proof": {
+          "type": "file"
+        }
+      },
+      "same": ["invoice", "how", "amount", "paid_on"],
+      "rules": {
+        "after_sending": {
+          "say": "Send the invoice before recording money on it.",
+          "is": "invoice.stage = 'sent' or how = 'refund'"
+        },
+        "bank_amount": {
+          "say": "Say what reached or left the bank.",
+          "is": "if(how in ('cash', 'refund'), arrived > 0, blank(arrived))"
+        },
+        "refund_fits": {
+          "say": "You can't give back more than arrived.",
+          "is": "invoice.cash >= 0"
+        }
+      }
+    }
+  },
+  "figures": {
+    "owed": "sum(invoices.owed)",
+    "overdue": "sum(invoices.owed where status = 'overdue')",
+    "received": "sum(payments.arrived on paid_on where how = 'cash') - sum(payments.arrived on paid_on where how = 'refund')",
+    "tax_withheld": "sum(payments.amount on paid_on where how = 'tax withheld')"
+  },
+  "roles": {
+    "accounts": {
+      "clients": {
+        "see": "all",
+        "do": ["add", "edit"]
+      },
+      "invoices": {
+        "see": "all",
+        "do": ["add", "edit", "send"]
+      },
+      "payments": {
+        "see": "all",
+        "do": ["add", "reverse"]
+      }
+    },
+    "designer": {
+      "invoices": {
+        "see": "people has me",
+        "show": ["number", "client", "status"]
+      }
+    }
+  },
+  "screens": {
+    "home": {
+      "now": {
+        "figures": ["owed", "overdue", "received in this_month"]
+      },
+      "do": {
+        "buttons": ["add invoices", "add payments"]
+      },
+      "open": {
+        "list": "invoices",
+        "where": "status not in ('paid', 'void')",
+        "show": ["number", "client", "status", "due", "owed"],
+        "as": ["rows", "table", "board"],
+        "by": "status",
+        "sort": "due",
+        "total": "owed"
+      },
+      "months": {
+        "figures": ["received by month"],
+        "as": "bars"
+      }
+    },
+    "invoice": {
+      "of": "invoices",
+      "top": {
+        "record": ["client", "status", "due", "total", "cash", "withheld", "owed", "to_give_back"]
+      },
+      "do": {
+        "buttons": ["send", "add payments", "print invoice", "void"]
+      },
+      "lines": {
+        "list": "lines",
+        "show": ["what", "qty", "rate", "amount"],
+        "total": "amount"
+      },
+      "paid": {
+        "list": "payments",
+        "show": ["paid_on", "how", "amount", "proof"]
+      }
+    }
+  },
+  "examples": [
+    {
+      "say": "A client pays part and holds back tax. Cancelling later does not lose the cash.",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "clients",
+          "as": "nila",
+          "with": {
+            "name": "Nila Foods"
+          }
+        },
+        {
+          "add": "invoices",
+          "as": "inv",
+          "with": {
+            "client": "nila",
+            "tax_percent": 18
+          }
+        },
+        {
+          "add": "lines",
+          "as": "l1",
+          "with": {
+            "invoice": "inv",
+            "what": "Logo",
+            "qty": 1,
+            "rate": 50000
+          }
+        },
+        {
+          "refuse": {
+            "add": "payments",
+            "with": {
+              "invoice": "inv",
+              "how": "cash",
+              "amount": 100,
+              "arrived": 100,
+              "paid_on": "2026-12-01"
+            }
+          },
+          "because": "after_sending"
+        },
+        {
+          "move": "inv",
+          "by": "send",
+          "with": {
+            "issued": "2026-12-01",
+            "due": "2026-12-15"
+          }
+        },
+        {
+          "add": "payments",
+          "as": "p1",
+          "with": {
+            "invoice": "inv",
+            "how": "cash",
+            "amount": 30000,
+            "arrived": 30000,
+            "paid_on": "2026-12-10"
+          }
+        },
+        {
+          "add": "payments",
+          "as": "p2",
+          "with": {
+            "invoice": "inv",
+            "how": "tax withheld",
+            "amount": 5000,
+            "paid_on": "2026-12-10"
+          }
+        },
+        {
+          "expect": {
+            "inv.total": 59000,
+            "inv.owed": 24000,
+            "inv.status": "overdue",
+            "nila.owed": 24000,
+            "received": 30000,
+            "tax_withheld": 5000
+          }
+        },
+        {
+          "refuse": {
+            "add": "payments",
+            "with": {
+              "invoice": "inv",
+              "how": "cash",
+              "amount": 24001,
+              "arrived": 24001,
+              "paid_on": "2026-12-11"
+            }
+          },
+          "because": "not_overpaid"
+        },
+        {
+          "refuse": {
+            "edit": "l1",
+            "with": {
+              "rate": 1
+            }
+          },
+          "because": "locked"
+        },
+        {
+          "move": "inv",
+          "by": "void",
+          "with": {
+            "void_reason": "Work cancelled"
+          }
+        },
+        {
+          "expect": {
+            "inv.owed": 0,
+            "inv.to_give_back": 30000,
+            "received": 30000,
+            "inv.done": false
+          }
+        },
+        {
+          "add": "payments",
+          "as": "p3",
+          "with": {
+            "invoice": "inv",
+            "how": "refund",
+            "amount": 30000,
+            "arrived": 30000,
+            "paid_on": "2026-12-20"
+          }
+        },
+        {
+          "expect": {
+            "received": 0,
+            "inv.done": true
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.overdue",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "clients",
+          "as": "clients_1",
+          "with": {
+            "name": "clients name 1"
+          }
+        },
+        {
+          "add": "invoices",
+          "as": "invoices_1",
+          "with": {
+            "client": "clients_1",
+            "due": "2026-12-22"
+          }
+        },
+        {
+          "add": "lines",
+          "as": "lines_1",
+          "with": {
+            "invoice": "invoices_1",
+            "what": "lines what 1",
+            "rate": 100
+          }
+        },
+        {
+          "move": "invoices_1",
+          "by": "send",
+          "with": {
+            "issued": "2026-12-22",
+            "due": "2026-12-22"
+          }
+        },
+        {
+          "expect": {
+            "overdue": 0,
+            "owed": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.overdue",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "clients",
+          "as": "clients_1",
+          "with": {
+            "name": "clients name 1"
+          }
+        },
+        {
+          "add": "invoices",
+          "as": "invoices_1",
+          "with": {
+            "client": "clients_1",
+            "due": "2026-12-22"
+          }
+        },
+        {
+          "add": "lines",
+          "as": "lines_1",
+          "with": {
+            "invoice": "invoices_1",
+            "what": "lines what 1",
+            "rate": 100
+          }
+        },
+        {
+          "move": "invoices_1",
+          "by": "send",
+          "with": {
+            "issued": "2026-12-22",
+            "due": "2026-12-22"
+          }
+        },
+        {
+          "add": "payments",
+          "as": "payments_1",
+          "with": {
+            "invoice": "invoices_1",
+            "how": "cash",
+            "amount": 50,
+            "arrived": 100,
+            "paid_on": "2026-12-22"
+          }
+        },
+        {
+          "expect": {
+            "overdue": 0,
+            "owed": 50,
+            "received": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.tax_withheld",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "clients",
+          "as": "clients_1",
+          "with": {
+            "name": "clients name 1"
+          }
+        },
+        {
+          "add": "invoices",
+          "as": "invoices_1",
+          "with": {
+            "client": "clients_1",
+            "due": "2026-12-22"
+          }
+        },
+        {
+          "add": "lines",
+          "as": "lines_1",
+          "with": {
+            "invoice": "invoices_1",
+            "what": "lines what 1",
+            "rate": 100
+          }
+        },
+        {
+          "move": "invoices_1",
+          "by": "send",
+          "with": {
+            "issued": "2026-12-22",
+            "due": "2026-12-22"
+          }
+        },
+        {
+          "add": "payments",
+          "as": "payments_1",
+          "with": {
+            "invoice": "invoices_1",
+            "how": "cash",
+            "amount": 100,
+            "arrived": 100,
+            "paid_on": "2026-12-22"
+          }
+        },
+        {
+          "add": "payments",
+          "as": "payments_2",
+          "with": {
+            "invoice": "invoices_1",
+            "how": "refund",
+            "amount": 100,
+            "arrived": 100,
+            "paid_on": "2026-12-22"
+          }
+        },
+        {
+          "add": "payments",
+          "as": "payments_3",
+          "with": {
+            "invoice": "invoices_1",
+            "how": "cash",
+            "amount": 100,
+            "arrived": 100,
+            "paid_on": "2027-01-01"
+          }
+        },
+        {
+          "expect": {
+            "tax_withheld": 0,
+            "received": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.invoices.values.owed",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "clients",
+          "as": "clients_1",
+          "with": {
+            "name": "clients name 1"
+          }
+        },
+        {
+          "add": "invoices",
+          "as": "invoices_1",
+          "with": {
+            "client": "clients_1",
+            "due": "2026-12-22"
+          }
+        },
+        {
+          "edit": "invoices_1",
+          "with": {
+            "tax_percent": null
+          }
+        },
+        {
+          "expect": {
+            "invoices_1.owed": 0,
+            "invoices_1.done": false,
+            "invoices_1.net": 0,
+            "invoices_1.tax": null,
+            "invoices_1.total": null,
+            "invoices_1.cash": 0,
+            "invoices_1.withheld": 0,
+            "invoices_1.settled": 0,
+            "invoices_1.to_give_back": 0,
+            "invoices_1.status": "draft"
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.invoices.values.status",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "clients",
+          "as": "clients_1",
+          "with": {
+            "name": "clients name 1"
+          }
+        },
+        {
+          "add": "invoices",
+          "as": "invoices_1",
+          "with": {
+            "client": "clients_1",
+            "due": "2026-12-22"
+          }
+        },
+        {
+          "add": "lines",
+          "as": "lines_1",
+          "with": {
+            "invoice": "invoices_1",
+            "what": "lines what 1",
+            "rate": 100
+          }
+        },
+        {
+          "move": "invoices_1",
+          "by": "send",
+          "with": {
+            "issued": "2026-12-22",
+            "due": "2026-12-22"
+          }
+        },
+        {
+          "expect": {
+            "invoices_1.status": "sent",
+            "invoices_1.done": false,
+            "invoices_1.net": 100,
+            "invoices_1.tax": 0,
+            "invoices_1.total": 100,
+            "invoices_1.cash": 0,
+            "invoices_1.withheld": 0,
+            "invoices_1.settled": 0,
+            "invoices_1.owed": 100,
+            "invoices_1.to_give_back": 0,
+            "owed": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.invoices.values.status",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "clients",
+          "as": "clients_1",
+          "with": {
+            "name": "clients name 1"
+          }
+        },
+        {
+          "add": "invoices",
+          "as": "invoices_1",
+          "with": {
+            "client": "clients_1",
+            "due": "2026-12-22"
+          }
+        },
+        {
+          "add": "lines",
+          "as": "lines_1",
+          "with": {
+            "invoice": "invoices_1",
+            "what": "lines what 1",
+            "rate": 100
+          }
+        },
+        {
+          "move": "invoices_1",
+          "by": "send",
+          "with": {
+            "issued": "2026-12-22",
+            "due": "2026-12-22"
+          }
+        },
+        {
+          "add": "payments",
+          "as": "payments_1",
+          "with": {
+            "invoice": "invoices_1",
+            "how": "cash",
+            "amount": 50,
+            "arrived": 100,
+            "paid_on": "2026-12-22"
+          }
+        },
+        {
+          "expect": {
+            "invoices_1.status": "part paid",
+            "invoices_1.done": false,
+            "invoices_1.net": 100,
+            "invoices_1.tax": 0,
+            "invoices_1.total": 100,
+            "invoices_1.cash": 50,
+            "invoices_1.withheld": 0,
+            "invoices_1.settled": 50,
+            "invoices_1.owed": 50,
+            "invoices_1.to_give_back": 0,
+            "owed": 50,
+            "received": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.invoices.values.status",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "clients",
+          "as": "clients_1",
+          "with": {
+            "name": "clients name 1"
+          }
+        },
+        {
+          "add": "invoices",
+          "as": "invoices_1",
+          "with": {
+            "client": "clients_1",
+            "due": "2026-12-22"
+          }
+        },
+        {
+          "move": "invoices_1",
+          "by": "void",
+          "with": {
+            "void_reason": "invoices void_reason 2"
+          }
+        },
+        {
+          "expect": {
+            "invoices_1.status": "void",
+            "invoices_1.done": true,
+            "invoices_1.net": 0,
+            "invoices_1.tax": 0,
+            "invoices_1.total": 0,
+            "invoices_1.cash": 0,
+            "invoices_1.withheld": 0,
+            "invoices_1.settled": 0,
+            "invoices_1.owed": 0,
+            "invoices_1.to_give_back": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.invoices.rules.not_overpaid",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "clients",
+          "as": "clients_1",
+          "with": {
+            "name": "clients name 1"
+          }
+        },
+        {
+          "add": "invoices",
+          "as": "invoices_1",
+          "with": {
+            "client": "clients_1",
+            "due": "2026-12-22"
+          }
+        },
+        {
+          "add": "invoices",
+          "as": "invoices_2",
+          "with": {
+            "client": "clients_1",
+            "due": "2026-12-22"
+          }
+        },
+        {
+          "edit": "invoices_1",
+          "with": {
+            "tax_percent": null
+          }
+        },
+        {
+          "move": "invoices_1",
+          "by": "void",
+          "with": {
+            "void_reason": "invoices void_reason 3"
+          }
+        },
+        {
+          "edit": "invoices_2",
+          "with": {
+            "tax_percent": null
+          }
+        },
+        {
+          "refuse": {
+            "move": "invoices_2",
+            "by": "send",
+            "with": {
+              "issued": "2026-12-22",
+              "due": "2026-12-22"
+            }
+          },
+          "because": "not_overpaid"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.invoices.rules.has_lines",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "clients",
+          "as": "clients_1",
+          "with": {
+            "name": "clients name 1"
+          }
+        },
+        {
+          "add": "invoices",
+          "as": "invoices_1",
+          "with": {
+            "client": "clients_1",
+            "due": "2026-12-22"
+          }
+        },
+        {
+          "refuse": {
+            "move": "invoices_1",
+            "by": "send",
+            "with": {
+              "issued": "2026-12-22",
+              "due": "2026-12-22"
+            }
+          },
+          "because": "has_lines"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.payments.rules.after_sending",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "clients",
+          "as": "clients_1",
+          "with": {
+            "name": "clients name 1"
+          }
+        },
+        {
+          "add": "invoices",
+          "as": "invoices_1",
+          "with": {
+            "client": "clients_1",
+            "due": "2026-12-22"
+          }
+        },
+        {
+          "move": "invoices_1",
+          "by": "void",
+          "with": {
+            "void_reason": "invoices void_reason 2"
+          }
+        },
+        {
+          "refuse": {
+            "add": "payments",
+            "with": {
+              "invoice": "invoices_1",
+              "how": "cash",
+              "amount": 100,
+              "arrived": 100,
+              "paid_on": "2026-12-22"
+            }
+          },
+          "because": "after_sending"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.payments.rules.after_sending",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "clients",
+          "as": "clients_1",
+          "with": {
+            "name": "clients name 1"
+          }
+        },
+        {
+          "add": "invoices",
+          "as": "invoices_1",
+          "with": {
+            "client": "clients_1",
+            "due": "2026-12-22"
+          }
+        },
+        {
+          "refuse": {
+            "add": "payments",
+            "with": {
+              "invoice": "invoices_1",
+              "how": "tax withheld",
+              "amount": 100,
+              "arrived": 100,
+              "paid_on": "2026-12-22"
+            }
+          },
+          "because": "after_sending"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.payments.rules.after_sending",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "clients",
+          "as": "clients_1",
+          "with": {
+            "name": "clients name 1"
+          }
+        },
+        {
+          "add": "invoices",
+          "as": "invoices_1",
+          "with": {
+            "client": "clients_1",
+            "due": "2026-12-22"
+          }
+        },
+        {
+          "refuse": {
+            "add": "payments",
+            "with": {
+              "invoice": "invoices_1",
+              "how": "written off",
+              "amount": 100,
+              "arrived": 100,
+              "paid_on": "2026-12-22"
+            }
+          },
+          "because": "after_sending"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.payments.rules.bank_amount",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "clients",
+          "as": "clients_1",
+          "with": {
+            "name": "clients name 1"
+          }
+        },
+        {
+          "add": "invoices",
+          "as": "invoices_1",
+          "with": {
+            "client": "clients_1",
+            "due": "2026-12-22"
+          }
+        },
+        {
+          "refuse": {
+            "add": "payments",
+            "with": {
+              "invoice": "invoices_1",
+              "how": "refund",
+              "amount": 100,
+              "arrived": 0,
+              "paid_on": "2026-12-22"
+            }
+          },
+          "because": "bank_amount"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.payments.rules.refund_fits",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "clients",
+          "as": "clients_1",
+          "with": {
+            "name": "clients name 1"
+          }
+        },
+        {
+          "add": "invoices",
+          "as": "invoices_1",
+          "with": {
+            "client": "clients_1",
+            "due": "2026-12-22"
+          }
+        },
+        {
+          "refuse": {
+            "add": "payments",
+            "with": {
+              "invoice": "invoices_1",
+              "how": "refund",
+              "amount": 100,
+              "arrived": 100,
+              "paid_on": "2026-12-22"
+            }
+          },
+          "because": "refund_fits"
+        }
+      ]
+    },
+    {
+      "say": "Writing off the rest settles an invoice without counting as money received.",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "clients",
+          "as": "nila",
+          "with": {
+            "name": "Nila Foods"
+          }
+        },
+        {
+          "add": "invoices",
+          "as": "draft",
+          "with": {
+            "client": "nila",
+            "due": "2026-12-01"
+          }
+        },
+        {
+          "add": "invoices",
+          "as": "inv",
+          "with": {
+            "client": "nila"
+          }
+        },
+        {
+          "add": "lines",
+          "with": {
+            "invoice": "inv",
+            "what": "Logo",
+            "qty": 1,
+            "rate": 100
+          }
+        },
+        {
+          "move": "inv",
+          "by": "send",
+          "with": {
+            "issued": "2026-12-01",
+            "due": "2026-12-10"
+          }
+        },
+        {
+          "add": "payments",
+          "with": {
+            "invoice": "inv",
+            "how": "cash",
+            "amount": 30,
+            "arrived": 30,
+            "paid_on": "2026-12-05"
+          }
+        },
+        {
+          "expect": {
+            "overdue": 70,
+            "draft.status": "draft",
+            "inv.status": "overdue"
+          }
+        },
+        {
+          "add": "payments",
+          "with": {
+            "invoice": "inv",
+            "how": "written off",
+            "amount": 70,
+            "paid_on": "2026-12-20"
+          }
+        },
+        {
+          "expect": {
+            "inv.cash": 30,
+            "inv.withheld": 0,
+            "inv.settled": 100,
+            "inv.owed": 0,
+            "inv.status": "paid",
+            "inv.done": true,
+            "received": 30,
+            "tax_withheld": 0,
+            "overdue": 0
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -43,8 +43,9 @@ import * as ServerOwnership from "../../serverOwnership.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { managedRoots, runClearAllChats } from "../cli/chatsCommand.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
-import * as Bills from "../work/bills.ts";
-import * as AvalonRecords from "../work/AvalonRecords.ts";
+import * as Bills from "../bills/bills.ts";
+import { addTask, publishStarters, writeAs } from "../spaceEngine/tasks.testkit.ts";
+import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
 import { chatColumns, knownChatColumn, runClearInTransaction } from "./clearAllChats.ts";
 import { CARD_POINTERS, MESSAGE_POINTERS } from "./clearedRefs.ts";
 import { fileHolder } from "./keptFiles.ts";
@@ -547,6 +548,7 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
   );
   yield* service.send(tara, { chatId: pair.chatId, body: "Just us", clientMessageId: "p1" });
 
+  yield* publishStarters(orgId, owner.personId);
   // The business those chats produced.
   for (const [registerId, prefix] of [
     ["test-clients", "TCL"],
@@ -554,7 +556,6 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
     ["test-tasks", "TTA"],
     ["test-bills", "TBI"],
     ["test-invoices", "TIN"],
-    ["test-docs", "TDO"],
     ["work", "WK"],
   ] as const)
     yield* sql`INSERT OR IGNORE INTO avalon_registers (org_id, register_id, name, key_prefix, created_at)
@@ -583,9 +584,11 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
   yield* record("task-2", "work", "Paint the gate");
   yield* record("project-1", "work", "Gate project");
   // Tara's own task: she sees it, and its chat, while it is hers.
-  yield* record("task-3", "work", "Fix the gate");
-  yield* sql`UPDATE avalon_records SET owner_id = 'tara' WHERE record_id = 'task-3'`;
-  yield* sql`UPDATE avalon_chats SET task_record_id = 'task-3' WHERE chat_id = ${taskChat.chatId}`;
+  const gateTask = yield* addTask(orgId, owner.personId, {
+    title: "Fix the gate",
+    ownerId: "tara",
+  });
+  yield* sql`UPDATE avalon_chats SET task_record_id = ${gateTask} WHERE chat_id = ${taskChat.chatId}`;
   yield* sql`UPDATE avalon_chats SET task_record_id = 'task-2' WHERE chat_id = ${releaseChat.chatId}`;
   yield* record("bill-1", "test-bills", "Power bill", {
     amount: 12_000,
@@ -601,7 +604,19 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
     fields: { receipt: [receipt.id], note: "airport" },
   });
   yield* record("invoice-1", "test-invoices", "Invoice for Invented Client", { amount: 90_000 });
-  yield* record("doc-1", "test-docs", "Quarterly report");
+  yield* row("avalon_docs", {
+    org_id: orgId,
+    record_id: "doc-1",
+    key: "DOC-1",
+    title: "Quarterly report",
+    owner_kind: "person",
+    owner_id: owner.personId,
+    created_by_kind: "person",
+    created_by_id: owner.personId,
+    origin_key: "test:doc-1",
+    created_at: at,
+    updated_at: at,
+  });
   yield* sql`INSERT INTO avalon_record_payments (org_id, payment_id, record_id, amount_minor, currency,
       paid_on, origin_key, created_at, created_by_kind, created_by_id)
     VALUES (${orgId}, 'pay-1', 'invoice-1', 90000, 'USD', '2026-01-04', 'card:w-pay', ${at},
@@ -841,11 +856,20 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
   });
   // A picture made in the launch group and not shared with Docs: its image opens for whom the
   // reply it was posted on does.
-  yield* sql`INSERT OR IGNORE INTO avalon_registers (org_id, register_id, name, key_prefix, created_at)
-    VALUES (${orgId}, 'docs', 'docs', 'DOC', ${at})`;
-  yield* record("picture-1", "docs", "Launch poster");
-  yield* sql`UPDATE avalon_records SET origin_key = 'picture:launch-poster', team_shared = 0
-    WHERE record_id = 'picture-1'`;
+  yield* row("avalon_docs", {
+    org_id: orgId,
+    record_id: "picture-1",
+    key: "D-POSTER",
+    title: "Launch poster",
+    owner_kind: "person",
+    owner_id: owner.personId,
+    created_by_kind: "person",
+    created_by_id: owner.personId,
+    origin_key: "picture:launch-poster",
+    created_at: at,
+    updated_at: at,
+    team_shared: 0,
+  });
   yield* row("avalon_doc_versions", {
     org_id: orgId,
     record_id: "picture-1",
@@ -971,6 +995,7 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
     tara,
     uma,
     identity,
+    gateTask,
     chats: {
       anaChat,
       benChat,
@@ -1066,7 +1091,6 @@ const WRITTEN = new Set([
   "avalon_questions",
   "avalon_held_posts",
   "avalon_session_seen",
-  "avalon_push_about",
   "avalon_push_sent",
   "avalon_records",
   "avalon_connection_asks",
@@ -1101,7 +1125,7 @@ describe("clearing every chat in a company", () => {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const config = yield* ServerConfig.ServerConfig;
         const company = yield* seedCompany();
-        const { orgId, owner, tara, uma, chats, files } = company;
+        const { orgId, owner, tara, uma, chats, files, gateTask } = company;
         const people = [owner, tara, uma];
         const opens = Effect.fn("test.opens")(function* () {
           const all: Record<string, ReadonlyArray<boolean>> = {};
@@ -1387,26 +1411,30 @@ describe("clearing every chat in a company", () => {
         // there, and only while the picture's own rule lets her (a label takes it away).
         assert.deepStrictEqual(opensBefore[files.poster], [true, true, false]);
         assert.deepStrictEqual(opensAfter[files.poster], [true, true, false]);
-        yield* sql`UPDATE avalon_records SET sensitive = 1 WHERE record_id = 'picture-1'`;
+        yield* sql`UPDATE avalon_docs SET sensitive = 1 WHERE record_id = 'picture-1'`;
         assert.isFalse(yield* service.attachmentReadable(tara, files.poster));
         assert.isTrue(yield* service.attachmentReadable(owner, files.poster));
-        yield* sql`UPDATE avalon_records SET sensitive = 0 WHERE record_id = 'picture-1'`;
+        yield* sql`UPDATE avalon_docs SET sensitive = 0 WHERE record_id = 'picture-1'`;
         assert.deepStrictEqual(opensAfter[files.receipt], [true, false, false]);
         assert.deepStrictEqual(opensAfter[files.avatar], [true, true, true]);
         assert.deepStrictEqual(opensAfter[files.chatOnly], [false, false, false]);
         assert.deepStrictEqual(opensBefore[files.talkedOnly], [true, false, false]);
         assert.deepStrictEqual(opensAfter[files.talkedOnly], [false, false, false]);
+        // Tara opened the task chat's file through the task; once the task is out of her
+        // sight she can't, though its chat is gone. Owner level still sees every task.
+        assert.isTrue(yield* service.attachmentReadable(tara, files.taskFile));
+        yield* writeAs(orgId, owner.personId, [
+          { do: "edit", id: gateTask, with: { owner: owner.personId, private: "yes" } },
+        ]);
+        assert.isFalse(yield* service.attachmentReadable(tara, files.taskFile));
+        assert.isTrue(yield* service.attachmentReadable(owner, files.taskFile));
+        yield* writeAs(orgId, owner.personId, [
+          { do: "edit", id: gateTask, with: { owner: "tara", private: "no" } },
+        ]);
         // Removed from the team, Tara opens none of it, as she couldn't open the group then.
         yield* sql`UPDATE avalon_people SET removed_at = ${at} WHERE person_id = ${tara.personId}`;
         assert.isFalse(yield* service.attachmentReadable(tara, files.groupPhoto));
         yield* sql`UPDATE avalon_people SET removed_at = NULL WHERE person_id = ${tara.personId}`;
-        // Tara opened the task chat's file through the task; once the task is out of her
-        // sight she can't, though its chat is gone. Owner level still sees every task.
-        assert.isTrue(yield* service.attachmentReadable(tara, files.taskFile));
-        yield* sql`UPDATE avalon_records SET owner_id = ${owner.personId} WHERE record_id = 'task-3'`;
-        assert.isFalse(yield* service.attachmentReadable(tara, files.taskFile));
-        assert.isTrue(yield* service.attachmentReadable(owner, files.taskFile));
-        yield* sql`UPDATE avalon_records SET owner_id = 'tara' WHERE record_id = 'task-3'`;
         // Leaving her chat and joining again, she reads from the new join on (`recordJoin`).
         assert.isTrue(yield* service.attachmentReadable(tara, files.taraKept));
         const [rejoined] = yield* sql<{ joinedSeq: number | null }>`SELECT joined_seq AS "joinedSeq"
@@ -1457,9 +1485,10 @@ describe("clearing every chat in a company", () => {
           assert.include(pointers.walked, `${one.table}.${one.column}`);
 
         // A second run finds nothing and changes nothing.
+        const settled = yield* everything();
         const again = yield* runClearInTransaction(orgId, () => Effect.void);
         assert.isTrue(again.empty);
-        assert.deepStrictEqual(yield* everything(), after);
+        assert.deepStrictEqual(yield* everything(), settled);
         assert.deepStrictEqual((yield* planSweep(config.attachmentsDir)).remove, []);
 
         // A deleted group's id left in a NOT NULL history column opens nothing: not its words,
@@ -1485,7 +1514,7 @@ describe("clearing every chat in a company", () => {
         }
         const readAgain = Bills.readAgain([owner], { orgId, sha256: "sha-bill" }).pipe(
           Effect.provideService(Identity.AvalonIdentity, company.identity),
-          Effect.provide(Layer.provideMerge(AvalonRecords.layer, AvalonEventQueue.layer)),
+          Effect.provide(Layer.merge(AvalonEventQueue.layer, SpaceRecords.layer)),
         );
         assert.deepStrictEqual(yield* readAgain, { queued: 0 });
         assert.deepStrictEqual(
@@ -1499,7 +1528,7 @@ describe("clearing every chat in a company", () => {
         yield* sql`UPDATE avalon_bill_reads SET chat_id = ${chats.anaChat.chatId},
             card_chat_id = ${chats.anaChat.chatId}
           WHERE sha256 = 'sha-bill'`;
-        assert.deepStrictEqual(yield* everything(), after);
+        assert.deepStrictEqual(yield* everything(), settled);
 
         // Ana wakes in her owner chat on a new conversation, and the chat reads normally.
         const freshThread = ThreadId.make(`${STORED_ID.prefix}owner-chat:ana-2`);
@@ -1542,7 +1571,7 @@ describe("clearing every chat in a company", () => {
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const service = yield* Service.AvalonChatService;
-        const { orgId, owner, tara, uma, chats } = yield* seedCompany();
+        const { orgId, owner, tara, uma, chats, gateTask } = yield* seedCompany();
         // A picture made in Tara's task chat, never shared with the team: its image is on the
         // reply there, its version's file stands apart from any message.
         const sketch = yield* service.send(owner, {
@@ -1554,10 +1583,9 @@ describe("clearing every chat in a company", () => {
         });
         const image = sketch.attachments![0]!.id;
         const versionFile = `${STORED_ID.attachmentDash}5ce7c401-0000-4000-8000-000000000f11-png`;
-        yield* row("avalon_records", {
+        yield* row("avalon_docs", {
           org_id: orgId,
           record_id: "picture-2",
-          register_id: "docs",
           key: "D-SKETCH",
           title: "Gate sketch",
           owner_kind: "person",
@@ -1607,16 +1635,20 @@ describe("clearing every chat in a company", () => {
         assert.deepStrictEqual(yield* opens(uma), [false, false]);
         assert.deepStrictEqual(yield* opens(owner), [true, true]);
         // The task out of her sight: its chat is out of her sight, and so is the picture.
-        yield* sql`UPDATE avalon_records SET owner_id = ${owner.personId} WHERE record_id = 'task-3'`;
+        yield* writeAs(orgId, owner.personId, [
+          { do: "edit", id: gateTask, with: { owner: owner.personId, private: "yes" } },
+        ]);
         assert.deepStrictEqual(yield* opens(tara), [false, false]);
-        yield* sql`UPDATE avalon_records SET owner_id = 'tara' WHERE record_id = 'task-3'`;
+        yield* writeAs(orgId, owner.personId, [
+          { do: "edit", id: gateTask, with: { owner: "tara", private: "no" } },
+        ]);
         assert.deepStrictEqual(yield* opens(tara), [true, true]);
         // Off the team: nothing.
         yield* sql`UPDATE avalon_people SET removed_at = ${at} WHERE person_id = ${tara.personId}`;
         assert.deepStrictEqual(yield* opens(tara), [false, false]);
         yield* sql`UPDATE avalon_people SET removed_at = NULL WHERE person_id = ${tara.personId}`;
         // A label of the owner's takes it from her, as the picture's own rule says.
-        yield* sql`UPDATE avalon_records SET sensitive = 1 WHERE record_id = 'picture-2'`;
+        yield* sql`UPDATE avalon_docs SET sensitive = 1 WHERE record_id = 'picture-2'`;
         assert.deepStrictEqual(yield* opens(tara), [false, false]);
       }).pipe(Effect.provide(layer)),
   );
@@ -1707,16 +1739,6 @@ describe("clearing every chat in a company", () => {
         );
         for (const id of [upper, onRecord, files.receipt])
           assert.isTrue(yield* service.attachmentReadable(owner, id), id);
-        const detail = yield* Effect.gen(function* () {
-          const records = yield* AvalonRecords.AvalonRecords;
-          return yield* records.detail((yield* records.getById(orgId, "expense-1"))!);
-        }).pipe(
-          Effect.provideService(Identity.AvalonIdentity, company.identity),
-          Effect.provide(Layer.provideMerge(AvalonRecords.layer, AvalonEventQueue.layer)),
-        );
-        assert.deepStrictEqual(detail.files, [
-          { attachmentId: onRecord, name: "receipt.png", mimeType: "image/png" },
-        ]);
       }).pipe(Effect.provide(layer)),
   );
 

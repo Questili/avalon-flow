@@ -13,6 +13,7 @@ import { runAvalonCommand } from "./avalonRunCommand.ts";
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import type { AtomCommandResult } from "../state/runtime.ts";
 import { createAvalonRpcCommand } from "./avalonAccess.ts";
+import { avalonSureDeviceRegion } from "./avalonCompanyProfile.ts";
 import { avalonNowMs } from "./avalonNow.ts";
 
 export const AVALON_TIME_ZONE_PLACEHOLDER = "City or region";
@@ -110,8 +111,9 @@ const answered = (result: AtomCommandResult<unknown, unknown>) => {
 };
 
 /**
- * The owner's own device keeps the company's zone: once per app run and org, when none was set
- * (the host's stands in) or it differs, this device's zone is stored. A co-owner's never is.
+ * The owner's own device gives the company its first zone, while none is set and the host's stands
+ * in. After that only a person changes it, so an owner who travels never moves the company's day.
+ * A new company takes this device's country too, where nothing about it is in doubt.
  */
 export function createAvalonOwnerTimeZoneSync<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
@@ -127,6 +129,10 @@ export function createAvalonOwnerTimeZoneSync<R, ER>(
   const set = createAvalonRpcCommand(runtime, {
     label: "avalon:time-zone:set",
     tag: "avalon.triggers.setTimeZone",
+  });
+  const setProfile = createAvalonRpcCommand(runtime, {
+    label: "avalon:country:set",
+    tag: "avalon.work.setCompanyProfile",
   });
   // Running or settled. The calls authorize themselves, waiting for the session to load.
   const started = new Set<string>();
@@ -148,10 +154,15 @@ export function createAvalonOwnerTimeZoneSync<R, ER>(
       const me = await runAvalonCommand(registry, accessRead, target);
       if (me._tag !== "Success") return settled(me);
       if (me.value.access !== "owner") return;
+      const country = me.value.countryNeeded === true ? avalonSureDeviceRegion() : null;
+      if (country !== null)
+        await runAvalonCommand(registry, setProfile, {
+          environmentId,
+          input: { orgId, rev: 0, country },
+        });
       const stored = await runAvalonCommand(registry, read, target);
       if (stored._tag !== "Success") return settled(stored);
-      if (stored.value.fromHost !== true && avalonSameTimeZone(stored.value.timeZone, device))
-        return;
+      if (stored.value.fromHost !== true) return;
       settled(
         await runAvalonCommand(registry, set, {
           environmentId,

@@ -2,9 +2,7 @@ import { sha256Hex } from "../shortHash.ts";
 import { capText } from "../text.ts";
 import {
   type AvalonAgentId,
-  type AvalonChatId,
   AvalonChatError,
-  AvalonMessageId,
   type AvalonOrgId,
   type AvalonPersonId,
   AvalonWorkerId,
@@ -13,31 +11,18 @@ import {
 } from "@t3tools/contracts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Clock from "effect/Clock";
-import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
-import * as Docs from "../work/docs.ts";
-import { AvalonRecords, type Writer } from "../work/AvalonRecords.ts";
+import * as Docs from "../docs/docs.ts";
+import type { Writer } from "../docs/writer.ts";
 import { AVALON_OWNER_LEVEL } from "../work/teamView.ts";
-import { isMoney, parseFields } from "../work/lists.ts";
-import { dayIn, formatMoney } from "../work/money.ts";
-import { isOwnerOnly, ownerZone, type RecordRow } from "../work/recordRows.ts";
-import { priceDraft, pricedByDocuments, unpriced } from "./amounts.ts";
+import { dayIn } from "../work/money.ts";
+import { ownerZone } from "../work/recordRows.ts";
 import { gatherFacts, jobSensitive } from "./facts.ts";
-import { InvoiceDetails, printedInvoiceDetails } from "./invoiceDetails.ts";
-import { issuedNumber } from "./numbering.ts";
-import { computeData, type TaxRegime } from "./compute.ts";
-import {
-  amountProblem,
-  assembleInputs,
-  declaredFigures,
-  issuable,
-  needsEntry,
-  type Value,
-} from "./recipe.ts";
+import { type TaxRegime } from "./compute.ts";
+import { assembleInputs, type Value } from "./recipe.ts";
 import { recipeLabelled } from "./recipeLabels.ts";
 import { AvalonDocRenderer } from "./render.ts";
 import type { Taken } from "./returnPath.ts";
@@ -45,12 +30,19 @@ import { AvalonWorkspace, type StoredRecipe } from "./workspace.ts";
 
 // A recipe's document, made by the server in the call that asks for it: the exact inputs, rendered
 // (`render.ts`), each file filed as a version of its doc with provenance from the job row written
-// here. Issuing an entry makes its documents again in place.
+// here.
 
 const sha256 = sha256Hex;
 const invalid = (message: string) => new AvalonChatError({ reason: "invalid_state", message });
-const isChatError = Schema.is(AvalonChatError);
 const NOTHING = "Nothing was made.";
+/** A lone file goes out under its document's title: "January accounts.pdf", never "report.pdf". */
+const namedFor = (title: string, made: string) => {
+  const stem = title
+    .replaceAll(/[/\\:*?"<>|\p{Cc}]+/gu, " ")
+    .replaceAll(/\s+/g, " ")
+    .replaceAll(/^[ .]+|[ .]+$/g, "");
+  return stem === "" ? made : `${capText(stem, 100)}${/\.[a-z0-9]+$/i.exec(made)?.[0] ?? ""}`;
+};
 
 /** Who asked: an agent in its turn, or the owner from a client. */
 export type Requester =
@@ -67,10 +59,7 @@ export type Requester =
 export type MakeRequest = {
   readonly orgId: AvalonOrgId;
   readonly recipe: string;
-  /** When the person picked an earlier invoice, keep its layout through draft and issue. */
-  readonly recipeCommit?: string;
-  readonly entry: string | undefined;
-  /** Only the recipe's inputs that are the requester's; never a figure Avalon stores. */
+  /** Only the recipe's inputs that are the requester's; never what Avalon reads itself. */
   readonly given: Readonly<Record<string, unknown>>;
   /** A doc whose own text is the recipe's body, such as a PRD made a PDF with report. */
   readonly doc?: string | undefined;
@@ -93,8 +82,6 @@ export type MadeDocument = {
 export type Made = {
   readonly jobId: string;
   readonly recipe: string;
-  readonly number: string | null;
-  readonly draft: boolean;
   readonly sensitive: boolean;
   readonly documents: ReadonlyArray<MadeDocument>;
   /** Only for a preview: the files, never filed. */
@@ -105,9 +92,6 @@ export type Made = {
 
 const Stored = Schema.fromJsonString(
   Schema.Struct({
-    draft: Schema.Boolean,
-    pinnedRecipe: Schema.optional(Schema.Literal(true)),
-    companyDetails: Schema.optional(InvoiceDetails),
     documents: Schema.Array(
       Schema.Struct({
         recordId: Schema.String,
@@ -120,23 +104,14 @@ const Stored = Schema.fromJsonString(
 );
 const decodeStored = Schema.decodeUnknownOption(Stored);
 const encodeStored = Schema.encodeEffect(Stored);
-const decodeGiven = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
-);
-
 type Plan = {
-  readonly entry: RecordRow | undefined;
-  /** The draft takes what its documents come to as its amount and tax once this one is made. */
-  readonly priced: boolean;
   readonly inputs: Readonly<Record<string, Value>>;
   readonly inputsHash: string;
-  readonly number: string | null;
-  readonly draft: boolean;
   readonly sensitive: boolean;
   readonly docOrigin: string;
   readonly logo: { readonly bytes: Uint8Array; readonly extension: string } | null;
   readonly tax: TaxRegime;
-  readonly bankInputs: ReadonlyArray<string>;
+  readonly country: string | null | undefined;
 };
 
 /** The doc's latest text as the body (and its title as the title) of a recipe that lays out Markdown. */
@@ -167,81 +142,13 @@ const fromDoc = Effect.fn("AvalonDocMaker.fromDoc")(function* (
   };
 });
 
-/** A title that names its entry by key ("Invoice INV-1") names it by its issued number instead. */
-const numberedTitle = (title: string, key: string | undefined, number: string | null) =>
-  key === undefined || number === null
-    ? title
-    : title.replace(
-        new RegExp(`(?<![\\w-])${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`, "g"),
-        number,
-      );
-
-/**
- * What an issued document comes to, as its recipe declares it, when that is what its entry
- * records: a document never shows a total its entry doesn't. `undefined` for any other document.
- */
-const issuedFigures = (recipe: StoredRecipe, final: Plan) => {
-  const entry = final.entry;
-  if (entry === undefined || final.number === null || final.draft || !issuable(recipe))
-    return undefined;
-  const problem = amountProblem(recipe);
-  if (problem !== undefined) return invalid(`${NOTHING} ${problem}`);
-  const computed = computeData(final.inputs, recipe.computed, final.tax);
-  if ("error" in computed) return invalid(`${NOTHING} ${computed.error}`);
-  const figures = declaredFigures(recipe, computed.data);
-  if ("error" in figures) return invalid(`${NOTHING} The ${recipe.name} recipe: ${figures.error}.`);
-  const recorded =
-    entry.amountMinor === null
-      ? null
-      : { minor: entry.amountMinor, currency: entry.currency ?? "" };
-  if (
-    recorded === null ||
-    recorded.minor !== figures.total.minor ||
-    recorded.currency !== figures.total.currency
-  )
-    return invalid(
-      `${NOTHING} ${final.number}'s document comes to ${formatMoney(figures.total)}, but ${entry.key} is recorded at ${recorded === null ? "no amount" : formatMoney(recorded)}. Correct whichever is wrong, then make it again.`,
-    );
-  const stored = parseFields(entry.fieldsJson).tax;
-  if (
-    stored !== undefined &&
-    stored !== null &&
-    isMoney(stored) &&
-    (stored.minor !== figures.tax.minor || stored.currency !== figures.tax.currency)
-  )
-    return invalid(
-      `${NOTHING} ${final.number}'s document charges ${formatMoney(figures.tax)} of tax, but ${entry.key} records ${formatMoney(stored)}. Correct whichever is wrong, then make it again.`,
-    );
-  return figures;
-};
-
-/** The exact inputs from stored rows and the requester's own, and what follows from them. */
+/** The exact inputs, the company's own details and the requester's, and what follows from them. */
 const plan = Effect.fn("AvalonDocMaker.plan")(function* (
   request: MakeRequest,
   recipe: StoredRecipe,
 ) {
-  const records = yield* AvalonRecords;
-  const found =
-    request.entry === undefined ? undefined : yield* records.get(request.orgId, request.entry);
-  const priced =
-    found !== undefined && issuable(recipe) && (yield* pricedByDocuments(request.orgId, found));
-  // Its lines, not the amount an earlier document set, are what this document comes to.
-  const entry = priced ? unpriced(found) : found;
-  if (request.entry !== undefined && entry === undefined)
-    return yield* new AvalonChatError({
-      reason: "not_found",
-      message: `No entry ${request.entry}. ${NOTHING}`,
-    });
-  if (needsEntry(recipe) && entry === undefined)
-    return yield* invalid(
-      `The ${recipe.name} recipe is for one entry: name it in entry. ${NOTHING}`,
-    );
-  if (recipe.list !== null && entry !== undefined && entry.registerId !== recipe.list)
-    return yield* invalid(
-      `The ${recipe.name} recipe is for ${recipe.list} entries, and ${entry.key} isn't one. ${NOTHING}`,
-    );
   const source = yield* fromDoc(request, recipe);
-  const gathered = yield* gatherFacts(request.orgId, recipe, entry, source.given);
+  const gathered = yield* gatherFacts(request.orgId, recipe, source.given);
   const assembled = assembleInputs(recipe, source.given, gathered.facts, gathered.currency);
   if ("error" in assembled) return yield* assembled.error;
   // The logo's bytes are part of what was rendered, though the template sees only its path.
@@ -259,48 +166,17 @@ const plan = Effect.fn("AvalonDocMaker.plan")(function* (
     ),
   );
   return {
-    entry,
-    priced,
     inputs: assembled.inputs,
     inputsHash,
-    number: recipe.numbered ? gathered.number : null,
-    draft: recipe.numbered && gathered.number === null,
     sensitive:
       source.sensitive ||
-      jobSensitive(recipe, assembled.inputs, gathered) ||
+      jobSensitive(recipe, assembled.inputs) ||
       (yield* recipeLabelled(request.orgId, recipe)),
-    docOrigin:
-      entry === undefined
-        ? `recipe:${recipe.name}:${inputsHash}`
-        : `recipe:${recipe.name}:${entry.recordId}`,
+    docOrigin: `recipe:${recipe.name}:${inputsHash}`,
     logo: gathered.logo,
     tax: gathered.tax,
-    bankInputs: gathered.bankInputs,
+    country: gathered.country,
   } satisfies Plan;
-});
-
-export const WriteTransactionRenderKind = Context.Reference<"issued-entry" | "receipt" | undefined>(
-  "AvalonDocMaker.WriteTransactionRenderKind",
-  { defaultValue: () => undefined },
-);
-
-const timeRender = Effect.fn("AvalonDocMaker.timeRender")(function* <A, E, R>(
-  render: Effect.Effect<A, E, R>,
-) {
-  const documentKind = yield* WriteTransactionRenderKind;
-  if (documentKind === undefined) return yield* render;
-  const started = yield* Clock.monotonicTimeNanos;
-  return yield* render.pipe(
-    Effect.onExit(() =>
-      Clock.monotonicTimeNanos.pipe(
-        Effect.flatMap((ended) =>
-          Effect.logInfo("Avalon document render in write transaction").pipe(
-            Effect.annotateLogs({ documentKind, elapsedMs: Number(ended - started) / 1_000_000 }),
-          ),
-        ),
-      ),
-    ),
-  );
 });
 
 // In a source document, an explicit blank replaces the source text rather than inheriting it.
@@ -324,8 +200,6 @@ export const makeDocument = Effect.fn("AvalonDocMaker.make")(function* (request:
   const fingerprint = sha256(
     stableStringify({
       recipe: request.recipe,
-      ...(request.recipeCommit === undefined ? {} : { recipeCommit: request.recipeCommit }),
-      entry: request.entry ?? null,
       given,
       // Only when set, so a request made before docs could be named keeps its fingerprint.
       ...(request.doc === undefined ? {} : { doc: request.doc }),
@@ -340,11 +214,10 @@ export const makeDocument = Effect.fn("AvalonDocMaker.make")(function* (request:
       : yield* sql<{
           outcomeJson: string | null;
           recipe: string;
-          number: string | null;
           sensitive: number;
           request: string | null;
         }>`
-    SELECT outcome_json AS "outcomeJson", recipe, number, sensitive, request_sha256 AS request
+    SELECT outcome_json AS "outcomeJson", recipe, sensitive, request_sha256 AS request
     FROM avalon_doc_jobs WHERE org_id = ${request.orgId} AND worker_id = ${jobId} ORDER BY worker_id`;
   if (done?.request != null && done.request !== fingerprint)
     return yield* new AvalonChatError({
@@ -356,15 +229,13 @@ export const makeDocument = Effect.fn("AvalonDocMaker.make")(function* (request:
     return {
       jobId,
       recipe: done.recipe,
-      number: done.number,
-      draft: stored.value.draft,
       sensitive: done.sensitive === 1,
       documents: stored.value.documents,
       files: [],
       written: [],
     } satisfies Made;
 
-  const recipes = yield* workspace.recipes(request.orgId, request.recipeCommit);
+  const recipes = yield* workspace.recipes(request.orgId);
   const recipe = recipes.find((one) => one.name === request.recipe);
   if (recipe === undefined)
     return yield* new AvalonChatError({
@@ -374,18 +245,16 @@ export const makeDocument = Effect.fn("AvalonDocMaker.make")(function* (request:
   const first = yield* plan(request, recipe);
   const now = yield* Clock.currentTimeMillis;
   const day = dayIn(now, yield* ownerZone(request.orgId));
-  const rendered = yield* timeRender(
-    renderer.render({
-      orgId: request.orgId,
-      recipe,
-      commit: recipe.commit,
-      inputs: first.inputs,
-      day,
-      logo: first.logo,
-      tax: first.tax,
-      bankInputs: first.bankInputs,
-    }),
-  );
+  const rendered = yield* renderer.render({
+    orgId: request.orgId,
+    recipe,
+    commit: recipe.commit,
+    inputs: first.inputs,
+    day,
+    logo: first.logo,
+    tax: first.tax,
+    country: first.country,
+  });
   if (rendered._tag === "failed")
     return yield* invalid(
       `${NOTHING} The ${recipe.name} recipe didn't render because ${rendered.reason}`,
@@ -395,8 +264,6 @@ export const makeDocument = Effect.fn("AvalonDocMaker.make")(function* (request:
     return {
       jobId,
       recipe: recipe.name,
-      number: first.number,
-      draft: first.draft,
       sensitive: first.sensitive,
       documents: [],
       files: rendered.files,
@@ -419,17 +286,15 @@ export const makeDocument = Effect.fn("AvalonDocMaker.make")(function* (request:
           `${NOTHING} The figures changed while Avalon Flow was rendering; ask again.`,
         );
       const sensitive = final.sensitive || first.sensitive;
-      const figures = issuedFigures(recipe, final);
-      if (isChatError(figures)) return yield* figures;
       const inserted =
         yield* sql`INSERT INTO avalon_doc_jobs (org_id, worker_id, agent_id, wakeup_id,
-          mode, recipe, recipe_commit, entry_record_id, inputs_sha256, number, sensitive,
+          mode, recipe, recipe_commit, inputs_sha256, sensitive,
           doc_origin, worktree_path, branch, chat_id, audience, answered_message_id,
           answered_author_kind, answered_author_id, created_at, removed_at, given_json, title,
           asked_by_person_id, request_sha256)
         VALUES (${request.orgId}, ${jobId}, ${agentId ?? ""},
           ${requester._tag === "agent" ? requester.wakeupId : ""}, 'document', ${recipe.name},
-          ${recipe.commit}, ${final.entry?.recordId ?? null}, ${final.inputsHash}, ${final.number},
+          ${recipe.commit}, ${final.inputsHash},
           ${sensitive ? 1 : 0}, ${final.docOrigin}, '', '',
           ${requester._tag === "agent" ? requester.chatId : null}, 'owner_only',
           ${requester._tag === "agent" ? (requester.answered?.messageId ?? null) : null},
@@ -440,21 +305,15 @@ export const makeDocument = Effect.fn("AvalonDocMaker.make")(function* (request:
         ON CONFLICT (org_id, worker_id) DO NOTHING RETURNING worker_id`;
       if (inserted.length === 0)
         return yield* invalid(`${NOTHING} This request is already being made; ask again.`);
-      if (figures !== undefined)
-        yield* sql`INSERT INTO avalon_doc_job_figures (org_id, worker_id, entry_record_id, number,
-            total_minor, tax_minor, currency, taxes_json, rendered_at)
-          VALUES (${request.orgId}, ${jobId}, ${final.entry!.recordId}, ${final.number},
-            ${figures.total.minor}, ${figures.tax.minor}, ${figures.total.currency},
-            ${stableStringify(figures.taxes)}, ${now})`;
       const owner: AvalonWorkPrincipal =
         requester._tag === "agent"
           ? { _tag: "agent", agentId: requester.agentId }
           : { _tag: "person", personId: requester.personId };
       const documents: Array<MadeDocument> = [];
       const written: Array<Docs.Written> = [];
-      const named = numberedTitle(request.title, final.entry?.key, final.number);
       for (const file of rendered.files) {
-        const title = rendered.files.length === 1 ? named : `${named} · ${file.name}`;
+        const title =
+          rendered.files.length === 1 ? request.title : `${request.title} · ${file.name}`;
         const filed = yield* Docs.fileVersion(
           request.orgId,
           requester.writer,
@@ -473,17 +332,12 @@ export const makeDocument = Effect.fn("AvalonDocMaker.make")(function* (request:
             docOrigin: `${final.docOrigin}:${file.name}`,
             originKey: `${STORED_ID.docJob}${jobId}:${file.name}`,
             title: capText(title, 200),
-            summary: final.draft
-              ? `Draft ${recipe.name}`
-              : final.number !== null
-                ? `Issued ${final.number}`
-                : `Generated ${recipe.name}`,
+            summary: `Generated ${recipe.name}`,
             owner,
             sensitive,
-            ...(final.entry?.partyId == null ? {} : { partyId: final.entry.partyId }),
             file: {
               attachmentId: attachments.get(file.name)!,
-              name: file.name,
+              name: rendered.files.length === 1 ? namedFor(request.title, file.name) : file.name,
               mimeType: file.mimeType,
               bytes: file.bytes.length,
               sha256: file.sha256,
@@ -491,19 +345,11 @@ export const makeDocument = Effect.fn("AvalonDocMaker.make")(function* (request:
               recipe: { name: recipe.name, commit: recipe.commit },
               inputsHash: final.inputsHash,
               workerId: jobId,
-              number: final.number,
-              draft: final.draft,
+              number: null,
+              draft: false,
             },
           },
         );
-        if (final.entry !== undefined)
-          yield* Docs.link(
-            request.orgId,
-            requester.writer,
-            { key: filed.row.key },
-            [final.entry.key],
-            "relates",
-          );
         written.push(filed);
         documents.push({
           recordId: filed.row.recordId,
@@ -512,25 +358,12 @@ export const makeDocument = Effect.fn("AvalonDocMaker.make")(function* (request:
           version: filed.version.version,
         });
       }
-      const companyDetails =
-        final.entry?.registerId === "invoices" && final.number !== null
-          ? printedInvoiceDetails(recipe, final.inputs)
-          : undefined;
       yield* sql`UPDATE avalon_doc_jobs SET collected_at = ${now},
-          outcome_json = ${yield* encodeStored({
-            draft: final.draft,
-            documents,
-            ...(companyDetails === undefined ? {} : { companyDetails }),
-            ...(request.recipeCommit === undefined ? {} : { pinnedRecipe: true as const }),
-          })}
+          outcome_json = ${yield* encodeStored({ documents })}
         WHERE org_id = ${request.orgId} AND worker_id = ${jobId}`;
-      if (final.entry !== undefined && issuable(recipe))
-        yield* priceDraft(request.orgId, requester.writer, final.entry.key, final.priced);
       return {
         jobId,
         recipe: recipe.name,
-        number: final.number,
-        draft: final.draft,
         sensitive,
         documents,
         files: [],
@@ -538,93 +371,4 @@ export const makeDocument = Effect.fn("AvalonDocMaker.make")(function* (request:
       } satisfies Made;
     }),
   );
-});
-
-/**
- * After an entry is issued: each document made for it from a recipe that doesn't carry its number
- * yet is made again, in place, with what was asked for it last time, so the doc gets a new version
- * that does. Asking again after one failed makes only that one again.
- */
-export const remakeForEntry = Effect.fn("AvalonDocMaker.remake")(function* (input: {
-  readonly orgId: AvalonOrgId;
-  readonly entryKey: string;
-  readonly requester: Requester;
-  readonly admit: Effect.Effect<void, AvalonChatError, SqlClient.SqlClient>;
-}) {
-  const sql = yield* SqlClient.SqlClient;
-  const records = yield* AvalonRecords;
-  const entry = yield* records.get(input.orgId, input.entryKey);
-  if (entry === undefined) return { documents: [], written: [], problems: [] };
-  const number = (yield* issuedNumber(input.orgId, entry.recordId)) ?? "none";
-  const by = input.requester._tag === "agent" ? input.requester.wakeupId : input.requester.personId;
-  // The latest render per doc: what it was made with is what it is made with again.
-  const rows = yield* sql<{
-    recipe: string;
-    givenJson: string;
-    title: string;
-    docOrigin: string;
-    recipeCommit: string | null;
-  }>`SELECT recipe, given_json AS "givenJson", title, doc_origin AS "docOrigin",
-      CASE WHEN json_extract(outcome_json, '$.pinnedRecipe') = 1 THEN recipe_commit END AS "recipeCommit" FROM (
-      SELECT recipe, recipe_commit, outcome_json, given_json, title, doc_origin, ROW_NUMBER() OVER (
-        PARTITION BY doc_origin ORDER BY created_at DESC, worker_id DESC) AS latest
-      FROM avalon_doc_jobs
-      WHERE org_id = ${input.orgId} AND entry_record_id = ${entry.recordId}
-        AND given_json IS NOT NULL AND recipe IS NOT NULL AND outcome_json IS NOT NULL) made
-    WHERE latest = 1 AND NOT EXISTS (SELECT 1 FROM avalon_doc_jobs done
-      WHERE done.org_id = ${input.orgId} AND done.doc_origin = made.doc_origin
-        AND done.number = ${number} AND done.outcome_json IS NOT NULL)
-    ORDER BY doc_origin LIMIT 20`;
-  const documents: Array<MadeDocument> = [];
-  const written: Array<Docs.Written> = [];
-  const problems: Array<string> = [];
-  for (const row of rows) {
-    const given = decodeGiven(row.givenJson);
-    const made = yield* makeDocument({
-      orgId: input.orgId,
-      recipe: row.recipe,
-      ...(row.recipeCommit === null ? {} : { recipeCommit: row.recipeCommit }),
-      entry: entry.key,
-      given: given._tag === "Some" ? given.value : {},
-      title: row.title,
-      requester: input.requester,
-      jobKey: `remake:${row.docOrigin}:${number}:${by}`,
-      admit: input.admit,
-    }).pipe(
-      Effect.catchTags({
-        AvalonChatError: (error) =>
-          isOwnerOnly(error)
-            ? Effect.fail(error)
-            : Effect.sync(() => problems.push(error.message)).pipe(Effect.as(undefined)),
-      }),
-    );
-    if (made !== undefined) {
-      documents.push(...made.documents);
-      written.push(...made.written);
-    }
-  }
-  return { documents, written, problems };
-});
-
-/**
- * After an Issue card's tap commits: its documents made again with the number, and the card's
- * chat told of any that couldn't be, with the retry (`avalon_issue` again makes only those).
- */
-export const remakeAfterIssueTap = Effect.fn("AvalonDocMaker.remakeAfterIssueTap")(function* (
-  input: Parameters<typeof remakeForEntry>[0] & { readonly chatId: AvalonChatId },
-) {
-  const { chatId, ...remake } = input;
-  const problems = yield* remakeForEntry(remake).pipe(
-    Effect.map((remade) => remade.problems),
-    Effect.catchTags({ AvalonChatError: (error) => Effect.succeed([error.message]) }),
-  );
-  if (problems.length === 0) return;
-  const key = input.entryKey;
-  yield* (yield* AvalonChatService).notice({
-    orgId: input.orgId,
-    chatId,
-    messageId: AvalonMessageId.make(`${STORED_ID.issueRemake}${input.orgId}:${key}`),
-    audience: "owner",
-    body: `${key} is issued, but its documents weren't all made again with its number (${problems.join("; ")}). Ask the agent to issue ${key} again to make them.`,
-  });
 });

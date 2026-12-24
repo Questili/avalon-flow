@@ -1,10 +1,18 @@
-import type { AvalonDockTab } from "@t3tools/client-runtime/avalon/avalonJoin";
-import type { AvalonSpaceIcon } from "@t3tools/contracts";
-import { Pressable, View, type StyleProp, type ViewStyle } from "react-native";
+import { useGT } from "gt-react-native";
+import {
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 
 import { AppText } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
-import { avalonDockShownBadges, avalonDockSymbol } from "../avalonBar";
+import { avalonDockShownBadges, avalonPhoneDockSymbol } from "../avalonBar";
+import type { AvalonPhoneDockIcons } from "../avalonPhoneDock";
+import type { AvalonPhoneDockTab } from "../avalonPhoneDock";
 import { avalonDockNativeTab } from "./avalonDockTitles";
 
 export interface AvalonDockBarColors {
@@ -18,23 +26,27 @@ export interface AvalonDockBarColors {
 
 /**
  * Android's dock drawn with the app's own symbols, for what its native bar can't draw: each
- * Space's chosen icon, and badges. iOS's native bar draws both itself.
+ * Space's icon, and badges. iOS's native bar draws both itself.
  */
-export function AvalonDockBar(props: {
-  readonly tabs: ReadonlyArray<AvalonDockTab>;
-  readonly selectedTab: AvalonDockTab;
-  readonly onSelect: (tab: AvalonDockTab) => void;
+export function AvalonDockBar<Tab extends string = AvalonPhoneDockTab>(props: {
+  readonly tabs: ReadonlyArray<Tab>;
+  readonly selectedTab: Tab;
+  readonly onSelect: (tab: Tab) => void;
   /** Keyed by native tab, as `avalonDockNativeTitles` gives them. */
   readonly titles: Readonly<Record<string, string>>;
-  readonly badges?: Partial<Readonly<Record<AvalonDockTab, string>>> | undefined;
-  readonly icons?: Readonly<Record<string, AvalonSpaceIcon>> | undefined;
+  readonly badges?: Partial<Readonly<Record<Tab, string>>> | undefined;
+  readonly icons?: AvalonPhoneDockIcons | undefined;
   readonly colors: AvalonDockBarColors;
   readonly labelSize: number;
   readonly height: number;
   readonly style?: StyleProp<ViewStyle>;
 }) {
+  const gt = useGT();
   const { colors } = props;
   const badges = avalonDockShownBadges(props.tabs, props.badges);
+  // Grows with larger text to the cap the iOS dock used; the pill grows with it. Scaled here, as
+  // Android's own cap leaves the line height out.
+  const badgeScale = Math.min(useWindowDimensions().fontScale, 1.3);
   return (
     <View
       accessibilityRole="tablist"
@@ -53,7 +65,9 @@ export function AvalonDockBar(props: {
             accessibilityRole="tab"
             accessibilityLabel={title}
             accessibilityState={{ selected }}
-            {...(badge === undefined ? {} : { accessibilityValue: { text: badge } })}
+            {...(badge === undefined
+              ? {}
+              : { accessibilityValue: { text: badge === "" ? gt`New` : badge } })}
             {...(colors.ripple === undefined
               ? {}
               : { android_ripple: { color: colors.ripple, borderless: true, radius: 32 } })}
@@ -64,20 +78,39 @@ export function AvalonDockBar(props: {
               style={{
                 width: 64,
                 height: 32,
-                borderRadius: 16,
                 alignItems: "center",
                 justifyContent: "center",
-                backgroundColor: selected ? colors.indicator : "transparent",
               }}
             >
+              {selected ? (
+                // Android squares a view's corners when its colour comes later, so it is drawn anew.
+                <View
+                  style={[
+                    StyleSheet.absoluteFill,
+                    { borderRadius: 16, backgroundColor: colors.indicator },
+                  ]}
+                />
+              ) : null}
               <SymbolView
-                name={avalonDockSymbol(tab, props.icons)}
+                name={avalonPhoneDockSymbol(tab, props.icons)}
                 size={24}
                 tintColor={tint}
                 type="monochrome"
                 weight="regular"
               />
-              {badge === undefined ? null : (
+              {badge === undefined ? null : badge === "" ? (
+                <View
+                  style={{
+                    position: "absolute",
+                    top: 2,
+                    left: 38,
+                    width: 8,
+                    height: 8,
+                    borderRadius: 4,
+                    backgroundColor: colors.badge,
+                  }}
+                />
+              ) : (
                 <View
                   accessibilityElementsHidden
                   importantForAccessibility="no-hide-descendants"
@@ -95,13 +128,12 @@ export function AvalonDockBar(props: {
                   }}
                 >
                   <AppText
-                    // Grows with larger text to the cap the iOS dock used; the pill grows with it.
-                    maxFontSizeMultiplier={1.3}
+                    allowFontScaling={false}
                     numberOfLines={1}
                     style={{
                       color: colors.badgeText,
-                      fontSize: 11,
-                      lineHeight: 14,
+                      fontSize: 11 * badgeScale,
+                      lineHeight: 14 * badgeScale,
                       fontWeight: "600",
                       fontVariant: ["tabular-nums"],
                     }}

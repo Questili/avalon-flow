@@ -1,5 +1,4 @@
 import {
-  AVALON_MESSAGE_BODY_MAX_LENGTH,
   AvalonChatError,
   AvalonChatId,
   AvalonMemoryItemId,
@@ -8,6 +7,7 @@ import {
   AvalonPersonId,
   AvalonWaitingId,
   avalonCodeSpan,
+  avalonShownText,
   type MemoryItemHead,
 } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -21,13 +21,13 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 import { PersistenceSqlError, toPersistenceSqlError } from "../../persistence/Errors.ts";
+import { tell, untell } from "../bell/bell.ts";
 import * as Chat from "../chat/AvalonChatServiceKey.ts";
 import type { WriteAudience } from "../chat/AvalonChatRepository.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as Cache from "../memory/MemoryCache.ts";
 import { chatShared } from "../chat/sharing.ts";
 import { reaches, storedLabels } from "../memory/sensitivity.ts";
-import { personQuietUntil } from "./quietHold.ts";
 import { retiredOwnerChat } from "../lead/Retirement.ts";
 import { typedSql } from "../chat/keySent.ts";
 import { chasedItemStamps, stampNotice } from "../lead/OutsideContent.ts";
@@ -97,19 +97,17 @@ function ownerDay(now: number, zone: string) {
 // Chases stored before their words were plain end in a fenced title; read as the plain words now.
 const OLD_OVERDUE = /^Was due (.+?)\. What's the status\? > (`+) (.*) \2$/;
 const OLD_REVIEW = /^(Your review is requested on .+?)\. Can you review it\? > (`+) (.*) \2$/;
+const plainStep = (step: string) =>
+  step
+    .replace(OLD_OVERDUE, "$3 was due $1. What's the status?")
+    .replace(OLD_REVIEW, "$1 for $3. Can you review it?");
+/** The one row a chase keeps in its person's bell. */
+const aboutChase = (itemId: string) => `avalon-chase:${itemId}`;
 /**
  * A chase's step inside the line Avalon posts, in “ ”: people read it as written (`avalonShownText`); it
  * parses as no markup and reads to an agent as quoted words, never as Avalon's own.
  */
-function quotedStep(step: string) {
-  const plain = step
-    .replace(OLD_OVERDUE, "$3 was due $1. What's the status?")
-    .replace(OLD_REVIEW, "$1 for $3. Can you review it?");
-  return `“${avalonCodeSpan(plain)}”`;
-}
-export function quoted(value: string) {
-  return `> ${avalonCodeSpan(value)}`;
-}
+const quotedStep = (step: string) => `“${avalonCodeSpan(plainStep(step))}”`;
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -154,6 +152,11 @@ const make = Effect.gen(function* () {
   ) {
     yield* sql`UPDATE avalon_ping_items SET stopped_at = ${now} WHERE org_id = ${r.orgId} AND item_id = ${r.itemId}
       AND (${closed ? 1 : 0} OR person = ${r.person})`;
+    yield* untell({
+      orgId: r.orgId,
+      about: aboutChase(r.itemId),
+      ...(closed ? {} : { personId: r.person }),
+    }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
     const pending =
       yield* sql`SELECT person FROM avalon_ping_items WHERE org_id = ${r.orgId} AND item_id = ${r.itemId} AND stopped_at IS NULL ORDER BY person`;
     if (pending.length > 0) return;
@@ -189,10 +192,10 @@ const make = Effect.gen(function* () {
             yield* sql<Row>`SELECT * FROM avalon_ping_items WHERE org_id = ${r.orgId} AND person = ${r.person} AND item_id = ${r.itemId} ORDER BY item_id`;
           const previous = rows[0];
           if (previous?.stopped_at != null && head.status === "open" && head.invalid_at === null) {
-            yield* sql`DELETE FROM avalon_ping_deliveries WHERE org_id = ${r.orgId} AND person = ${r.person} AND item_id = ${r.itemId}`;
             yield* sql`DELETE FROM avalon_ping_escalations WHERE org_id = ${r.orgId} AND item_id = ${r.itemId} AND waiting_id IN
             (SELECT waiting_id FROM avalon_waiting WHERE org_id = ${r.orgId} AND resolved_at IS NOT NULL ORDER BY waiting_id)`;
-            yield* sql`UPDATE avalon_ping_items SET request_json = ${json}, stopped_at = NULL, first_day = NULL, first_seq = NULL
+            yield* sql`UPDATE avalon_ping_items SET request_json = ${json}, stopped_at = NULL, first_day = NULL, first_seq = NULL,
+              alone_seq = NULL
             WHERE org_id = ${r.orgId} AND person = ${r.person} AND item_id = ${r.itemId}`;
           } else {
             if (previous && previous.request_json !== json) return yield* conflict;
@@ -318,20 +321,17 @@ const make = Effect.gen(function* () {
                 ORDER BY person, item_id`).map((row) => [pingKey(row.person, row.item_id), row]),
             );
             const answered = new Set(
-              (yield* sql<{ person: string; itemId: string }>`SELECT DISTINCT d.person,
-                  d.item_id AS "itemId"
+              (yield* sql<{ person: string; itemId: string }>`SELECT DISTINCT i.person,
+                  i.item_id AS "itemId"
                 FROM avalon_ping_items i
-                CROSS JOIN avalon_ping_deliveries d ON d.org_id = i.org_id AND d.person = i.person
-                  AND d.item_id = i.item_id
-                JOIN avalon_messages m ON m.org_id = d.org_id
+                CROSS JOIN avalon_messages m ON m.org_id = i.org_id
                   AND m.chat_id = CASE WHEN json_valid(i.request_json)
                     THEN json_extract(i.request_json, '$.chatId') END
-                  AND m.author_person_id = d.person
+                  AND m.author_person_id = i.person
                   AND ${sql.literal(typedSql("m"))} AND m.status = 'posted'
-                  AND m.seq > d.seq
-                  AND (m.reply_to = d.message_id OR d.item_count = 1)
-                WHERE i.org_id = ${orgId} AND i.stopped_at IS NULL
-                ORDER BY d.person, d.item_id`).map((row) => pingKey(row.person, row.itemId)),
+                  AND m.seq > i.alone_seq
+                WHERE i.org_id = ${orgId} AND i.stopped_at IS NULL AND i.alone_seq IS NOT NULL
+                ORDER BY i.person, i.item_id`).map((row) => pingKey(row.person, row.itemId)),
             );
             const stopOpen = (r: Request, closed: boolean, resolution?: "closed" | "answered") =>
               stop(r, now, closed, resolution).pipe(
@@ -433,16 +433,8 @@ const make = Effect.gen(function* () {
                     ORDER BY l.person, l.item_id`).map((one) => pingKey(one.person, one.itemId)),
             );
             for (const candidates of batches.values()) {
-              const person = candidates[0]!.request.person;
-              const quiet =
-                (yield* personQuietUntil(orgId, person, now).pipe(
-                  Effect.provideService(SqlClient.SqlClient, sql),
-                )) !== undefined;
-              const batch = [];
-              const stamps: Array<string> = [];
-              // People read these as plain words: the step names the follow-up and when it was due.
-              const lines: Array<string> = [];
-              let length = 0;
+              const { person, chatId } = candidates[0]!.request;
+              const batch: Array<(typeof candidates)[number] & { escalatedAt: number | null }> = [];
               for (const candidate of candidates) {
                 const { row, request: r, name } = candidate;
                 const stamp = stampOf.get(r.itemId);
@@ -474,34 +466,29 @@ const make = Effect.gen(function* () {
                   yield* sql`INSERT INTO avalon_ping_escalations (org_id, item_id, waiting_id, escalated_at) VALUES (${orgId}, ${r.itemId}, ${notice.waiting.waitingId}, ${now}) ON CONFLICT DO NOTHING RETURNING item_id`;
                   escalated.add(r.itemId);
                 }
-                if (quiet) continue;
-                if (!sentToday.has(pingKey(r.person, r.itemId))) {
-                  const line = `Reminder: ${quotedStep(r.nextStep)}`;
-                  if (length + line.length + 1 > AVALON_MESSAGE_BODY_MAX_LENGTH) continue;
-                  lines.push(line);
-                  length += line.length + 1;
-                  if (stamp !== undefined) stamps.push(stamp);
+                if (!sentToday.has(pingKey(r.person, r.itemId)))
                   batch.push({ ...candidate, escalatedAt });
-                }
               }
-              const first = batch[0];
-              if (!first) continue;
-              const { message } = yield* chat.notice({
-                messageId: yield* decodeMessageId(SecureRandom.uuidV4Unsafe()).pipe(Effect.orDie),
+              if (batch.length === 0) continue;
+              yield* tell({
                 orgId,
-                chatId: first.request.chatId,
-                audience: first.audience,
-                body: lines.join("\n"),
-              });
-              yield* stampNotice(orgId, message.messageId, stamps).pipe(
-                Effect.provideService(SqlClient.SqlClient, sql),
-              );
+                personId: person,
+                news: batch.map(({ request: r }) => ({
+                  id: `${aboutChase(r.itemId)}:${day}`,
+                  about: aboutChase(r.itemId),
+                  title: "Follow-up",
+                  line: avalonShownText(avalonCodeSpan(plainStep(r.nextStep))),
+                  to: { _tag: "chat", chatId },
+                })),
+              }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+              const [last] = yield* sql<{ seq: number }>`SELECT last_seq AS seq FROM avalon_chats
+                WHERE org_id = ${orgId} AND chat_id = ${chatId}`;
+              const seq = last?.seq ?? 0;
               for (const { request: r, escalatedAt } of batch) {
-                yield* sql`INSERT INTO avalon_ping_deliveries (org_id, person, item_id, message_id, seq, item_count)
-              VALUES (${orgId}, ${r.person}, ${r.itemId}, ${message.messageId}, ${message.seq}, ${batch.length}) ON CONFLICT DO NOTHING RETURNING item_id`;
                 yield* sql`INSERT INTO avalon_ping_ledger (org_id, person, item_id, day, pinged_at, escalated_at) VALUES (${orgId}, ${r.person}, ${r.itemId}, ${day}, ${now}, ${escalatedAt}) ON CONFLICT DO NOTHING RETURNING item_id`;
                 sentToday.add(pingKey(r.person, r.itemId));
-                yield* sql`UPDATE avalon_ping_items SET first_day = COALESCE(first_day, ${day}), first_seq = COALESCE(first_seq, ${message.seq}) WHERE org_id = ${orgId} AND person = ${r.person} AND item_id = ${r.itemId}`;
+                yield* sql`UPDATE avalon_ping_items SET first_day = COALESCE(first_day, ${day}), first_seq = COALESCE(first_seq, ${seq}),
+                  alone_seq = COALESCE(alone_seq, ${batch.length === 1 ? seq : null}) WHERE org_id = ${orgId} AND person = ${r.person} AND item_id = ${r.itemId}`;
               }
             }
           }),

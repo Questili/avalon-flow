@@ -147,8 +147,8 @@ it.effect("parks warm-up until activation and shares downloads with concurrent s
     const binary = `${directory}/typst`;
     assert.deepStrictEqual(yield* Fiber.joinAll([first, second]), [binary, binary]);
     const fontsDir = yield* Fiber.join(fonts);
-    assert.isDefined(fontsDir);
-    assert.sameMembers(yield* fs.readDirectory(fontsDir!), [...PINNED_FONT_FILES]);
+    assert.lengthOf(fontsDir, 1);
+    assert.sameMembers(yield* fs.readDirectory(fontsDir[0]!), [...PINNED_FONT_FILES]);
     assert.strictEqual(yield* toolchain.ensure(), binary);
     assert.deepStrictEqual(requests, [`${archiveRoot}.tar.xz`, ...PINNED_FONT_FILES]);
   }).pipe(
@@ -192,7 +192,7 @@ it.effect.each(["Typst", "fonts"] as const)(
       assert.lengthOf(warnings, 1);
       assert.strictEqual(requests.at(-1), failedFile);
       assert.strictEqual(yield* toolchain.ensure(), `${directory}/typst`);
-      assert.isDefined(yield* toolchain.fonts());
+      assert.lengthOf(yield* toolchain.fonts(), 1);
       const expected = [`${archiveRoot}.tar.xz`, ...PINNED_FONT_FILES];
       expected.splice(expected.indexOf(failedFile), 0, failedFile);
       assert.deepStrictEqual(requests, expected);
@@ -286,13 +286,13 @@ it.effect("gives up on fonts that hang, and remembers a failed fetch for a while
     const hanging = yield* Effect.forkChild(toolchain.fonts());
     yield* Deferred.await(asked);
     yield* TestClock.adjust("2 minutes");
-    assert.isUndefined(yield* Fiber.join(hanging));
+    assert.isEmpty(yield* Fiber.join(hanging));
     // Within the pause after a failure, a render doesn't ask again.
-    assert.isUndefined(yield* toolchain.fonts());
+    assert.isEmpty(yield* toolchain.fonts());
     assert.strictEqual(requests, 1);
     yield* TestClock.adjust("15 minutes");
-    assert.isUndefined(yield* toolchain.fonts());
-    assert.isUndefined(yield* toolchain.fonts());
+    assert.isEmpty(yield* toolchain.fonts());
+    assert.isEmpty(yield* toolchain.fonts());
     assert.strictEqual(requests, 2);
   }).pipe(
     Effect.provide(
@@ -300,6 +300,39 @@ it.effect("gives up on fonts that hang, and remembers a failed fetch for a while
         Layer.provideMerge(Layer.succeed(HttpClient.HttpClient, http)),
         Layer.provideMerge(ProcessRunner.layer),
         Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-fonts-" })),
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  );
+});
+
+it.effect("a page is made only with the font of each script it holds", () => {
+  const requests: Array<string> = [];
+  const http = HttpClient.make((request) =>
+    Effect.sync(() => {
+      const file = decodeURIComponent(new URL(request.url).pathname.split("/").at(-1)!);
+      if (file.startsWith("Noto")) requests.push(file.slice(0, file.indexOf("[")));
+      return HttpClientResponse.fromWeb(request, new Response(null, { status: 503 }));
+    }),
+  );
+  return Effect.gen(function* () {
+    const toolchain = yield* AvalonToolchain;
+    const asked = Effect.fn("test.asked")(function* (text: string, country?: string) {
+      requests.length = 0;
+      const made = yield* toolchain.fonts({ text, country }).pipe(Effect.result);
+      return [made._tag, ...requests];
+    });
+    assert.deepStrictEqual(yield* asked("Müller, żółć, Привет, हिन्दी, €"), ["Success"]);
+    assert.deepStrictEqual(yield* asked("梅田商店", "JP"), ["Failure", "NotoSansJP"]);
+    assert.deepStrictEqual(yield* asked("梅田 お茶", "US"), ["Failure", "NotoSansJP"]);
+    assert.deepStrictEqual(yield* asked("北京公司", "CN"), ["Failure", "NotoSansSC"]);
+    assert.deepStrictEqual(yield* asked("شركة", "KW"), ["Failure", "NotoSansArabic"]);
+  }).pipe(
+    Effect.provide(
+      layer.pipe(
+        Layer.provideMerge(Layer.succeed(HttpClient.HttpClient, http)),
+        Layer.provideMerge(ProcessRunner.layer),
+        Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-scripts-" })),
         Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       ),
     ),

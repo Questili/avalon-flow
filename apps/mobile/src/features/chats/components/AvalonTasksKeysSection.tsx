@@ -116,16 +116,21 @@ export function AvalonTasksKeysSection(
 
   const confirmRemove = (row: AvalonTasksKeyRow) => {
     const removal = avalonTasksKeyRemoveCopy(row.label, holder);
-    Dialog.alert(removal.title, removal.detail, [
-      { text: cancel, style: "cancel" },
-      {
-        text: removal.confirm,
-        style: "destructive",
-        onPress: () => {
-          void remove(row);
+    Dialog.alert(
+      removal.title,
+      removal.detail,
+      [
+        { text: cancel, style: "cancel" },
+        {
+          text: removal.confirm,
+          style: "destructive",
+          onPress: () => {
+            void remove(row);
+          },
         },
-      },
-    ]);
+      ],
+      { cancelable: true },
+    );
   };
 
   const hasKeys = rows !== null && rows.length > 0;
@@ -138,7 +143,7 @@ export function AvalonTasksKeysSection(
   return (
     <View className="gap-2">
       <ListSection
-        title={AVALON_TASKS_KEYS_COPY.title}
+        {...(folded ? {} : { title: AVALON_TASKS_KEYS_COPY.title })}
         footer={
           folded
             ? undefined
@@ -149,7 +154,7 @@ export function AvalonTasksKeysSection(
       >
         {folded ? (
           <ListActionRow
-            label={AVALON_TASKS_KEYS_COPY.foldedTitle}
+            label={AVALON_TASKS_KEYS_COPY.title}
             description={AVALON_TASKS_KEYS_COPY.foldedDetail}
             icon="terminal"
             onPress={() => setShown(true)}
@@ -261,7 +266,7 @@ function AvalonTasksKeyMakeSheet(props: {
   const issue = useAtomCommand(avalonClient.tasksKeyIssue, { reportFailure: false });
   const [made, setMade] = useState<AvalonTasksKeysIssueResult | null>(null);
   const [label, setLabel] = useState("");
-  const [reach, setReach] = useState<AvalonTasksKeyReach>("tasks");
+  const [reach, setReach] = useState<AvalonTasksKeyReach>("spaces");
   const [answerCards, setAnswerCards] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);

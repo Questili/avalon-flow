@@ -26,6 +26,7 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as RpcGroup from "effect/rpc/RpcGroup";
@@ -347,11 +348,13 @@ const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const decodeJson = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
 
 it.effect(
-  "the first start after the rename moves the app's own settings and nobody's account",
+  "the first start after the rename, or after going back to before it, moves the app's own files",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const { settingsPath, keybindingsConfigPath } = yield* ServerConfig;
+      const path = yield* Path.Path;
+      const { settingsPath, keybindingsConfigPath, stateDir } = yield* ServerConfig;
+      const daily = (name: string) => path.join(stateDir, `${name}-cache-daily`);
       const accounts = {
         kinVerifyScript: { driver: "claude", kinSessionCarry: "theirs" },
       };
@@ -379,6 +382,17 @@ it.effect(
         yield* fs.readFileString(keybindingsConfigPath),
         '[{"key":"mod+j","command":"avalon.switchList"},{"key":"mod+k","command":"script.kin.run"}]',
       );
+      // Going back runs the old version, which makes its folder again beside today's.
+      for (const [name, day] of [
+        ["avalon", "2026-12-20"],
+        ["kin", "2026-12-22"],
+      ] as const) {
+        yield* fs.makeDirectory(daily(name), { recursive: true });
+        yield* fs.writeFileString(path.join(daily(name), "org"), day);
+      }
+      yield* Effect.scoped(Layer.build(beforeServing(Layer.empty)));
+      assert.isFalse(yield* fs.exists(daily("kin")));
+      assert.strictEqual(yield* fs.readFileString(path.join(daily("avalon"), "org")), "2026-12-22");
     }).pipe(
       Effect.provide(
         ServerConfig.layerTest("/private/tmp", { prefix: "avalon-kin-settings-" }).pipe(

@@ -38,8 +38,7 @@ import { AvalonServer } from "../AvalonServer.ts";
 import { turnChat } from "../lead/Audience.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import { ENGINEERING_DOMAIN, liveLead } from "../lead/orgLeads.ts";
-import { AvalonRecords } from "../work/AvalonRecords.ts";
-import { githubClosed } from "../work/githubEntries.ts";
+import { followPull, type PullEvent } from "../work/githubEntries.ts";
 import { agentPostLines, signed } from "./agentMark.ts";
 import { headKey, receiptOf } from "./boundReview.ts";
 import { notice, postedLine, UNFINISHED } from "./askedFor.ts";
@@ -72,12 +71,11 @@ import { gitHubApp } from "./AvalonGitHubApp.ts";
 import { reviewText } from "./reviewDiff.ts";
 import { AvalonGitHubHook } from "./appHook.ts";
 import {
-  CHECKS_OFFER,
   checkAuthorLinked,
   checksAt,
   checksFollowUp,
   checksLine,
-  claimChecksOffer,
+  claimChecksWords,
 } from "./headChecks.ts";
 import { HOUR_MS, MINUTE_MS } from "../durations.ts";
 import { agentWorkLimits } from "../agentWorkLimits.ts";
@@ -330,11 +328,14 @@ const Issue = Schema.Struct({
   labels: Schema.Array(Schema.Struct({ name: Schema.String })),
   created_at: Schema.String,
   html_url: Schema.String,
+  closed_at: Schema.optional(Schema.NullOr(Schema.String)),
   pull_request: Schema.optional(Schema.Unknown),
 });
 const Pull = Schema.Struct({
   draft: Schema.optional(Schema.Boolean),
   merged: Schema.optional(Schema.NullOr(Schema.Boolean)),
+  requested_reviewers: Schema.optional(Schema.Array(Schema.Unknown)),
+  requested_teams: Schema.optional(Schema.Array(Schema.Unknown)),
   head: Schema.Struct({
     ref: Schema.String,
     sha: Schema.String,
@@ -714,6 +715,15 @@ const readCommentPages = Effect.fn("AvalonGitHubWatch.readComments")(function* (
   return { comments: collected, incomplete };
 });
 
+const pullEvent = (issue: typeof Issue.Type, pull: typeof Pull.Type): PullEvent | undefined => {
+  if (pull.merged === true) return { did: "merged", at: "" };
+  if (issue.state !== "open") return { did: "closed", at: issue.closed_at ?? "" };
+  const asked = [...(pull.requested_reviewers ?? []), ...(pull.requested_teams ?? [])];
+  return asked.length > 0 && pull.draft !== true
+    ? { did: "review_asked", at: pull.head.sha }
+    : undefined;
+};
+
 /** Reads one issue or PR and what is new on it since `since`; `refused` when GitHub refused it. */
 export const readThread = Effect.fn("AvalonGitHubWatch.snapshot")(function* (
   get: (path: string) => Effect.Effect<ApiAnswer>,
@@ -761,6 +771,7 @@ export const readThread = Effect.fn("AvalonGitHubWatch.snapshot")(function* (
   const facts = Option.getOrUndefined(pullFacts);
   return {
     merged: facts?.merged === true,
+    event: facts === undefined ? undefined : pullEvent(issue.value, facts),
     pullTag,
     commentsIncomplete,
     thread: {
@@ -1340,7 +1351,6 @@ export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const api = yield* AvalonGitHubApi;
   const queue = yield* AvalonEventQueue.AvalonEventQueue;
-  const records = yield* Effect.serviceOption(AvalonRecords);
   // Loaded at build: static imports of these close an import cycle through Avalon's leads.
   const { AvalonChatService } = yield* Effect.promise(() => import("../chat/AvalonChatService.ts"));
   const { closeQuestionsAbout } = yield* Effect.promise(
@@ -1981,17 +1991,16 @@ export const make = Effect.gen(function* () {
     if (read.commentsIncomplete) tally.later = true;
     let current: ThreadSnapshot = read.thread;
     const at = `${current.repo.toLowerCase()}#${current.number}`;
-    if (current.item === "pull" && read.merged && Option.isSome(records))
-      yield* githubClosed({
+    if (read.event !== undefined)
+      yield* followPull({
         orgId,
         repo: current.repo,
         number: current.number,
-        item: "pull_request",
+        event: read.event,
       }).pipe(
-        Effect.provideService(AvalonRecords, records.value),
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.catchCause((cause) =>
-          Effect.logWarning("Avalon couldn't close Work entries for a merge", { cause }),
+          Effect.logWarning("Avalon couldn't move Space records for a pull request", { cause }),
         ),
       );
     // A question about it stops waiting; its asker learns as of any closed question, unwoken.
@@ -2979,7 +2988,7 @@ export const ownerGitHubReview = Effect.fn("AvalonGitHubWatch.ownerGitHubReview"
       (yield* writesTo(get, repo, author)) === true);
   const checks = yield* checksAt(lead.orgId, repo, head);
   const line = checksLine(checks, head, inside);
-  const mayOffer = yield* checksFollowUp({ ...lead, repo, headSha: head, checks });
+  const mayOffer = yield* checksFollowUp({ orgId: lead.orgId, repo, checks });
   const sent = yield* sendReview(lead, { ...input, repo, body: `${input.body}\n\n${line}` }, head);
   if (sent === undefined) return undefined;
   if (sent._tag === "posted") {
@@ -3005,7 +3014,7 @@ export const ownerGitHubReview = Effect.fn("AvalonGitHubWatch.ownerGitHubReview"
                 AND m.chat_id = c.chat_id AND m.principal_kind = 'person'
                 AND m.person_id = a.owner_person_id AND m.left_at IS NULL)`;
             if (ownerChat === undefined) return;
-            const offer = mayOffer && (yield* claimChecksOffer(orgId, repo));
+            const words = mayOffer ? yield* claimChecksWords(orgId, repo) : undefined;
             const message = yield* chats.value.insertMessage({
               orgId,
               chatId: ownerChat.chatId,
@@ -3013,7 +3022,7 @@ export const ownerGitHubReview = Effect.fn("AvalonGitHubWatch.ownerGitHubReview"
               messageId: AvalonMessageId.make(`${STORED_ID.reviewOwner}${sent.url}`),
               author: { _tag: "system" },
               kind: "system",
-              body: `${postedLine(`${repo}#${input.number}`, reviewedHead, sent.url)}\n\n${line}${offer ? `\n\n${CHECKS_OFFER}` : ""}`,
+              body: `${postedLine(`${repo}#${input.number}`, reviewedHead, sent.url)}\n\n${line}${words === undefined ? "" : `\n\n${words}`}`,
               intent: null,
               mentions: [],
               replyTo: null,

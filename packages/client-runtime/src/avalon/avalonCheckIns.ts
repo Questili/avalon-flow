@@ -24,7 +24,7 @@ export const AVALON_CHECK_INS = {
   editMenu: "Edit…",
   changeTime: "Change time",
   pause: "Pause",
-  resume: "Resume",
+  resume: "Start",
   removeMenu: "Remove…",
   runNowPending: "Starting…",
   turnOff: "Turn off",
@@ -216,7 +216,10 @@ const SEEDED_NAMES: Readonly<Record<string, readonly [stored: string, shown: str
 };
 
 /** A check-in's name in the company's list, the seeded ones as Your check-ins names them. */
-export function avalonCheckInName(checkIn: Pick<AvalonCheckIn, "scheduleId" | "title">): string {
+export function avalonCheckInName(checkIn: {
+  readonly scheduleId: string;
+  readonly title: string;
+}): string {
   const seeded = SEEDED_NAMES[checkIn.scheduleId];
   return seeded !== undefined && checkIn.title === seeded[0] ? seeded[1] : checkIn.title;
 }

@@ -18,9 +18,7 @@ import * as ServerConfig from "../../config.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as AvalonEnabled from "../AvalonEnabled.ts";
 import { characters, setCharacter } from "../lead/characters.ts";
-import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
-import * as AvalonRecords from "../work/AvalonRecords.ts";
 import { announceToServer, cliChanges } from "./announce.ts";
 
 class AvalonCharacterCliError extends Schema.TaggedError<AvalonCharacterCliError>()(
@@ -130,9 +128,7 @@ export const characterCommand = Command.make("character", {
           );
         }).pipe(
           Effect.provide(
-            AvalonRecords.layer.pipe(
-              Layer.provideMerge(AvalonEventQueue.layer),
-              Layer.provideMerge(AvalonPersistence.layer),
+            AvalonPersistence.layer.pipe(
               Layer.provideMerge(SqlitePersistence.layerConfig),
               Layer.provideMerge(ServerConfig.layer(config)),
               Layer.provide(changes.layer),

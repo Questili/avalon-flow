@@ -8,6 +8,10 @@ import {
   type AvalonFileVersionView,
 } from "@t3tools/client-runtime/avalon/avalonFiles";
 import {
+  AVALON_IMPORT_FILE,
+  avalonImportFileName,
+} from "@t3tools/client-runtime/avalon/engine/importFile";
+import {
   avalonFileSendable,
   AVALON_FILE_SEND,
 } from "@t3tools/client-runtime/avalon/avalonFileSend";
@@ -42,6 +46,7 @@ import { nativeViewerErrorMessage } from "../../lib/attachmentDownload";
 import { useNowMinuteMs } from "../../lib/clock";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useEngineMayImport } from "./engine/importCalls";
 import { AvalonFileText } from "./components/AvalonFileText";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { AvalonScrollView, useAvalonBottomInset } from "./components/AvalonScrollView";
@@ -157,6 +162,7 @@ function AvalonFileView(
   const [busy, setBusy] = useState<"share" | "view" | null>(null);
   const [sending, setSending] = useState(false);
   const { canPost } = useAvalonFilesChanges(props, m);
+  const canImport = useEngineMayImport(environmentId);
   const [viewing, setViewing] = useState<{
     readonly source: FilePreviewSource;
     readonly dispose: () => void;
@@ -212,6 +218,7 @@ function AvalonFileView(
   }
 
   const { item, open } = held;
+  const rows = open === undefined || item.trashed !== undefined ? null : avalonImportFileName(open);
   const row = avalonFileRow(item, names, now, m);
   const pictureKey = `${item.id}:${item.changedAt}`;
   const subtitle = [row.kind, row.size].filter((one) => one !== "").join(" · ");
@@ -353,6 +360,21 @@ function AvalonFileView(
             disabled={waiting}
             onPress={() => void share()}
           />
+          {rows === null || !canImport ? null : (
+            <ListRow
+              icon="tray.and.arrow.down"
+              label={m(AVALON_IMPORT_FILE.action)}
+              disabled={waiting}
+              onPress={() =>
+                navigation.navigate("AvalonEngineImportTo", {
+                  environmentId: String(environmentId),
+                  orgId: String(orgId),
+                  name: rows,
+                  file: { from: "files", id: String(fileId) },
+                })
+              }
+            />
+          )}
           {!canPost || !avalonFileSendable(item) ? null : (
             <ListRow
               icon="bubble.left"
@@ -367,7 +389,7 @@ function AvalonFileView(
           )}
         </ListSection>
       )}
-      <AvalonFileVersions {...props} names={names} now={now} />
+      <AvalonFileVersions {...props} names={names} now={now} fixed={item.bySpace === true} />
       {sending ? (
         <Suspense fallback={null}>
           <AvalonFileSendSheet
@@ -462,6 +484,8 @@ function AvalonFileVersions(
     readonly fileId: AvalonFileId;
     readonly names: Parameters<typeof avalonFileVersions>[1];
     readonly now: Date;
+    /** Changed where a Space's record holds it, not here. */
+    readonly fixed: boolean;
   },
 ) {
   const m = useMessages();
@@ -536,7 +560,7 @@ function AvalonFileVersions(
                   <Text textRole="footnote" className="text-foreground-muted">
                     {m(AVALON_FILES.versionGone)}
                   </Text>
-                ) : version.bringBack !== null && changes.canChange ? (
+                ) : version.bringBack !== null && changes.canChange && !props.fixed ? (
                   <Button
                     tone="secondary"
                     size="compact"

@@ -28,7 +28,6 @@ import {
   type AvalonChatSummary,
   type AvalonMessage,
   type AvalonPulseEvent,
-  type AvalonPulseFact,
   type AvalonPulseSubscribeInput,
   type AvalonWaitingItem,
   STORED_ID,
@@ -47,7 +46,6 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { buildAvalonFeedRows } from "./avalonChatFeed.ts";
 import { AvalonChatState, AvalonInboxState } from "./avalonInboxModel.ts";
-import { avalonPulseLiveStream } from "./avalonPulseStream.ts";
 import { createAvalonSessionEnds } from "./avalonSessionEnd.ts";
 import {
   applyAvalonClearUpdatesSave,
@@ -214,21 +212,6 @@ const provider = Effect.fnUntraced(function* (
 const avalonError = (reason: AvalonChatError["reason"]) =>
   new AvalonChatError({ reason, message: reason });
 
-const fact = (key: string, title = key) =>
-  ({
-    sense: "task_late",
-    family: "work",
-    key,
-    subject: { kind: "record", key: "W-1", title },
-    scope: {},
-    since: at,
-    consequence: title,
-    actor: { _tag: "owner" },
-    sensitive: false,
-    wake: "now",
-    handled: null,
-  }) as unknown as AvalonPulseFact;
-
 // What the chat stream asks a host for beyond its messages: "Seen by" and typing.
 const acceptEvents = ["reads", "typing"];
 
@@ -258,68 +241,6 @@ describe("Avalon streams", () => {
   ])("keeps the previous retry delay for attempt %i", (attempt, millis) => {
     expect(subscriptionRetryDelay("1 second", attempt)).toEqual(Duration.millis(millis));
   });
-
-  it.effect(
-    "Needs attention folds what moved, and a new session names the page held so nothing is resent",
-    () =>
-      Effect.gen(function* () {
-        const subscribed = yield* Queue.unbounded<AvalonPulseSubscribeInput>();
-        const asOf = at as unknown as Extract<AvalonPulseEvent, { _tag: "changed" }>["asOf"];
-        const replies: Array<Stream.Stream<AvalonPulseEvent, AvalonChatError>> = [
-          Stream.make<ReadonlyArray<AvalonPulseEvent>>(
-            {
-              _tag: "snapshot",
-              read: { asOf, total: 2, facts: [fact("a"), fact("b")] },
-              hash: "h1",
-            },
-            {
-              _tag: "changed",
-              asOf,
-              total: 2,
-              updated: [fact("b", "b moved"), fact("c")],
-              removed: ["a"],
-              hash: "h2",
-            },
-          ).pipe(Stream.concat(Stream.fail(avalonError("unavailable")))),
-          Stream.make<ReadonlyArray<AvalonPulseEvent>>(
-            { _tag: "current", hash: "h2" },
-            { _tag: "changed", asOf, total: 1, updated: [], removed: ["b"], hash: "h3" },
-          ).pipe(Stream.concat(Stream.never)),
-        ];
-        const activeSession = yield* SubscriptionRef.make<Option.Option<RpcSession>>(
-          Option.some(
-            fakeSession({
-              chat: () => Stream.never,
-              inbox: Stream.never,
-              pulse: (input) =>
-                Stream.fromEffect(Queue.offer(subscribed, input)).pipe(
-                  Stream.drain,
-                  Stream.concat(replies.shift() ?? Stream.never),
-                ),
-            }),
-          ),
-        );
-        const provide = yield* provider(activeSession, new Map());
-        const pages = yield* Queue.unbounded<ReadonlyArray<string>>();
-        yield* avalonPulseLiveStream({ orgId: "org" as AvalonPulseSubscribeInput["orgId"] }).pipe(
-          Stream.runForEach((read) =>
-            Queue.offer(
-              pages,
-              read.facts.map((one) => `${one.key}:${one.subject.title}`),
-            ),
-          ),
-          provide,
-          Effect.forkChild,
-        );
-        expect(yield* Queue.take(subscribed)).toEqual({ orgId: "org" });
-        expect(yield* Queue.take(pages)).toEqual(["a:a", "b:b"]);
-        expect(yield* Queue.take(pages)).toEqual(["b:b moved", "c:c"]);
-        yield* TestClock.adjust(1000);
-        expect(yield* Queue.take(subscribed)).toEqual({ orgId: "org", held: "h2" });
-        // `current` shows nothing new; the change after it applies to the page held.
-        expect(yield* Queue.take(pages)).toEqual(["c:c"]);
-      }),
-  );
 
   it.each([
     ["unavailable", true],

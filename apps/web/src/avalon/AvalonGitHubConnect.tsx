@@ -204,7 +204,7 @@ function GitHubSection(props: {
   return (
     <>
       {props.page === true ? (
-        <AvalonSettingsPage purpose={COPY.purpose}>
+        <AvalonSettingsPage>
           <AvalonSettingsSection title={COPY.accountTitle} problem={problem}>
             {accountRow}
           </AvalonSettingsSection>

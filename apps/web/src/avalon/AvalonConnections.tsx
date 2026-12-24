@@ -1,7 +1,6 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { useGT, useMessages } from "gt-react";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import { AVALON_BANK_SENDERS as BANK } from "@t3tools/client-runtime/avalon/avalonBankSenders";
 import { AVALON_BILL_SENDERS as BILLS } from "@t3tools/client-runtime/avalon/avalonBillSenders";
 import {
   AVALON_CONNECTIONS_COPY as COPY,
@@ -21,7 +20,6 @@ import {
   avalonIsMailConnection,
   avalonIsOwnerClientService,
   avalonMailNeedingSignIn,
-  avalonServiceNote,
   avalonServicesToAdd,
   avalonWaitingCount,
   type AvalonConnectionDraft,
@@ -63,17 +61,11 @@ import {
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "../components/ui/select";
 import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { useAtomCommand } from "../state/use-atom-command";
 import { avalonConnectionBrandKind } from "@t3tools/client-runtime/avalon/avalonConnectionBrand";
 import { AvalonConnectionIcon } from "./AvalonConnectionIcon";
+import { AvalonServiceCombobox } from "./AvalonServiceCombobox";
 import { AvalonConnectionPage } from "./AvalonConnectionPage";
 import { OwnerClientSetup, openSignInWindow, SignInWaiting } from "./AvalonConnectionSignIn";
 import { AvalonGitHubConnect, AvalonGitHubPage } from "./AvalonGitHubConnect";
@@ -85,12 +77,7 @@ import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { AvalonVisualHosts } from "./AvalonVisualHosts";
 import { avalonClient } from "./avalonClient";
 import { avalonSettingsAtIn, avalonSettingsFindIn } from "./avalonSettingsAddress";
-import { AvalonBankSendersSection } from "./settings/AvalonBankSendersSection";
 import { AvalonBillSendersSection } from "./settings/AvalonBillSendersSection";
-import {
-  AvalonStatementPasswordsSection,
-  useAvalonStatementPasswords,
-} from "./settings/AvalonStatementPasswordsSection";
 import { AvalonMailRulePage, AvalonMailRulesBlock } from "./settings/AvalonMailRules";
 import { AvalonMailRuleNew } from "./settings/AvalonMailRuleNew";
 import {
@@ -105,7 +92,7 @@ import {
 } from "./settings/AvalonSettingsLayout";
 import { AvalonSettingsSubpage } from "./settings/AvalonSettingsSubpage";
 import { useAvalonHost, useAvalonHostAt } from "./useAvalonHost";
-import { useAvalonBankSenders, useAvalonBillSenders } from "./useAvalonMoney";
+import { useAvalonBillSenders } from "./useAvalonCompany";
 
 type Target = { readonly environmentId: EnvironmentId; readonly orgId: AvalonOrgId };
 /** The drill-in that replaces the list: one connection's page, or GitHub's. */
@@ -118,9 +105,7 @@ type Open =
     }
   | { readonly kind: "github" }
   | { readonly kind: "mailRules" }
-  | { readonly kind: "bank" }
   | { readonly kind: "bills" }
-  | { readonly kind: "statements" }
   | {
       readonly kind: "rule";
       readonly id: string;
@@ -205,15 +190,12 @@ function ConnectionsBody(
       ? { kind: "connection", id: named }
       : searched === "avalon-mail-rules"
         ? { kind: "mailRules" }
-        : searched === "avalon-bank-senders"
-          ? { kind: "bank" }
-          : searched === "avalon-bill-senders"
-            ? { kind: "bills" }
-            : null,
+        : searched === "avalon-bill-senders"
+          ? { kind: "bills" }
+          : null,
   );
   const isCompanySearch =
     searched === "avalon-mail-rules" ||
-    searched === "avalon-bank-senders" ||
     searched === "avalon-bill-senders" ||
     searched === "avalon-connections";
   const [tab, setTab] = useState<ConnectionsTab>("company");
@@ -249,9 +231,9 @@ function ConnectionsBody(
   });
   const stopped = avalonMailNeedingSignIn(accounts);
   const others = connections.filter((connection) => !avalonIsMailConnection(connection));
-  const services = view?.services ?? [];
+  const services = [...(view?.services ?? []), ...(view?.moreServices ?? [])];
   const mailServices = avalonAddableServices(services.filter(isMailService));
-  const servicesToAdd = avalonServicesToAdd(services, connections);
+  const servicesToAdd = avalonServicesToAdd(view?.services ?? [], connections, view?.moreServices);
 
   const opened =
     open?.kind === "connection" || open?.kind === "rule"
@@ -340,22 +322,6 @@ function ConnectionsBody(
         </AvalonSettingsPage>
       </AvalonSettingsSubpage>
     );
-  if (open?.kind === "bank")
-    return (
-      <AvalonSettingsSubpage title={BANK.title} backTo={m(COPY.title)} onBack={back}>
-        <AvalonSettingsPage>
-          <AvalonBankSendersSection environmentId={environmentId} orgId={orgId} />
-        </AvalonSettingsPage>
-      </AvalonSettingsSubpage>
-    );
-  if (open?.kind === "statements")
-    return (
-      <AvalonSettingsSubpage title={gt`Statement passwords`} backTo={m(COPY.title)} onBack={back}>
-        <AvalonSettingsPage>
-          <AvalonStatementPasswordsSection environmentId={environmentId} orgId={orgId} />
-        </AvalonSettingsPage>
-      </AvalonSettingsSubpage>
-    );
   if (open?.kind === "bills")
     return (
       <AvalonSettingsSubpage title={BILLS.title} backTo={m(COPY.title)} onBack={back}>
@@ -398,13 +364,7 @@ function ConnectionsBody(
           </ToggleGroup>
         </div>
       </div>
-      <AvalonSettingsPage
-        purpose={
-          <>
-            {m(COPY.purpose)} <AvalonGuideLink context="connections" />
-          </>
-        }
-      >
+      <AvalonSettingsPage purpose={<AvalonGuideLink context="connections" />}>
         {activeTab === "company" ? (
           <>
             {props.staleSince === null ? null : (
@@ -598,7 +558,7 @@ function ConnectionsBody(
           <AddDialog
             title={adding.title}
             offered={adding.offered}
-            services={view.services}
+            services={services}
             signInAddress={view.signInAddress}
             actions={actions}
             onClose={() => setAdding(null)}
@@ -614,23 +574,18 @@ function ConnectionsBody(
 }
 
 /**
- * Mail rules, bank alert addresses and billing senders, one row each with what it means and how
+ * Mail rules and billing senders, one row each with what it means and how
  * many wait for an answer. Each shows to whoever its own list shows to, and opens that list.
  */
 function MailWorkSection(
   props: Target & {
-    readonly onOpen: (kind: "mailRules" | "bank" | "bills" | "statements") => void;
+    readonly onOpen: (kind: "mailRules" | "bills") => void;
   },
 ) {
-  const gt = useGT();
   const m = useMessages();
   const { environmentId, orgId } = props;
-  const statements = useAvalonStatementPasswords(props);
   const rulesPermission = useAtomValue(
     avalonClient.mailRulesList.permissionStateAtom(environmentId),
-  );
-  const bankPermission = useAtomValue(
-    avalonClient.bankSendersList.permissionStateAtom(environmentId),
   );
   const billPermission = useAtomValue(
     avalonClient.billSendersList.permissionStateAtom(environmentId),
@@ -643,7 +598,6 @@ function MailWorkSection(
         : AVALON_MAIL_RULES_IDLE,
     ),
   );
-  const bank = useAvalonBankSenders(props, bankPermission === "granted").state;
   const bills = useAvalonBillSenders(props, billPermission === "granted").state;
   const rows = [
     {
@@ -657,16 +611,6 @@ function MailWorkSection(
       ),
     },
     {
-      kind: "bank" as const,
-      shown: bankPermission !== "refused" && bank._tag !== "refused",
-      title: BANK.title,
-      detail: m(LIST.bankDetail),
-      waiting: avalonWaitingCount(
-        bank._tag === "ready" ? bank.value.rows : null,
-        (row) => row.state === "waiting",
-      ),
-    },
-    {
       kind: "bills" as const,
       shown: billPermission !== "refused" && bills._tag !== "refused",
       title: BILLS.title,
@@ -675,13 +619,6 @@ function MailWorkSection(
         bills._tag === "ready" ? bills.value.rows : null,
         (row) => row.state === "waiting",
       ),
-    },
-    {
-      kind: "statements" as const,
-      shown: !statements.hidden,
-      title: gt`Statement passwords`,
-      detail: gt`Saved for locked bank statements`,
-      waiting: null,
     },
   ].filter((row) => row.shown);
   if (rows.length === 0) return null;
@@ -753,7 +690,7 @@ export function AddDialog(props: {
     org: useId(),
     secretUrl: useId(),
   };
-  const service = services.find((entry) => entry.service === draft.service);
+  const service = chosen ? services.find((entry) => entry.service === draft.service) : undefined;
   const custom = draft.service === "custom";
   const signIn = service?.connect === "sign_in";
   const ownerClient =
@@ -826,15 +763,12 @@ export function AddDialog(props: {
                 {services.length === 1 ? null : (
                   <>
                     <Label htmlFor={ids.service}>{m(COPY.serviceLabel)}</Label>
-                    <Select
-                      items={services.map((entry) => ({
-                        value: entry.service,
-                        label: entry.label,
-                      }))}
-                      value={chosen ? draft.service : null}
-                      onValueChange={(value) => {
-                        const picked = services.find((entry) => entry.service === value);
-                        if (picked === undefined || !picked.available) return;
+                    <AvalonServiceCombobox
+                      id={ids.service}
+                      services={services}
+                      value={service ?? null}
+                      disabled={busy}
+                      onPick={(picked) => {
                         setChosen(true);
                         setProblem(null);
                         setWaiting(null);
@@ -842,34 +776,10 @@ export function AddDialog(props: {
                         setOwnClient(false);
                         setDraft({ ...avalonConnectionDraft(picked.service), key: draft.key });
                       }}
-                    >
-                      <SelectTrigger id={ids.service} aria-label={m(COPY.serviceLabel)}>
-                        <SelectValue placeholder={m(COPY.chooseService)} />
-                      </SelectTrigger>
-                      <SelectPopup>
-                        {services.map((entry) => {
-                          const note = avalonServiceNote(entry);
-                          const brand = avalonConnectionBrandKind(entry.service);
-                          return (
-                            <SelectItem
-                              key={entry.service}
-                              value={entry.service}
-                              disabled={!entry.available}
-                            >
-                              <span className="flex items-center gap-2">
-                                {brand === null ? null : <AvalonConnectionIcon service={brand} />}
-                                <span>
-                                  {note === undefined ? entry.label : `${entry.label} · ${m(note)}`}
-                                </span>
-                              </span>
-                            </SelectItem>
-                          );
-                        })}
-                      </SelectPopup>
-                    </Select>
+                    />
                   </>
                 )}
-                {!chosen || service?.setup == null ? null : (
+                {service?.setup == null ? null : (
                   <p className="text-xs text-muted-foreground">{service.setup}</p>
                 )}
                 {signIn && !setup && waiting === null && service !== undefined ? (

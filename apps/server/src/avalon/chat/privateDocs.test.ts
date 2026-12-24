@@ -19,7 +19,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import * as Team from "../questions/AvalonAsks.testkit.ts";
-import { AVALON_SPACE_PRESETS } from "../spaces/presets.ts";
+import { addTask, worksInTasks, writeAs } from "../spaceEngine/tasks.testkit.ts";
 import { docsForViewer, PRIVATE_DOC, viewportRefs } from "./privateDocs.ts";
 
 // Invented org, people and doc only.
@@ -125,16 +125,14 @@ it.effect("shows a doc labelled sensitive since as a private document to all but
       VALUES ('lead', ${orgId}, 'Lead', 0, '{}', '[]', 'lead-chat')`;
     yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
       VALUES (${orgId}, 'docs', 'Docs', 'D', 1, 0)`;
-    yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-        owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
-      VALUES (${orgId}, 'doc-plan', 'docs', 'D-1', 'Invented plan', 'agent', 'lead', 0, 'agent',
-        'doc-plan', 0, 0)`;
+    yield* sql`INSERT INTO avalon_docs (org_id, record_id, key, title, owner_kind, owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
+        VALUES (${orgId}, 'doc-plan', 'D-1', 'Invented plan', 'agent', 'lead', 0, 'agent', 'doc-plan', 0, 0)`;
     const page = { messages: [message], widgets: [card] };
     const seenBy = (personId: AvalonPersonId) => docsForViewer(orgId, { personId }, page);
     // Not sensitive: everyone in the chat sees it as it was sent.
     assert.deepStrictEqual(yield* seenBy(mateId), page);
 
-    yield* sql`UPDATE avalon_records SET sensitive = 1 WHERE org_id = ${orgId} AND key = 'D-1'`;
+    yield* sql`UPDATE avalon_docs SET sensitive = 1 WHERE org_id = ${orgId} AND key = 'D-1'`;
     const mate = yield* seenBy(mateId);
     assert.deepStrictEqual(mate.messages[0]!.refs, [
       {
@@ -161,7 +159,7 @@ it.effect("shows a doc labelled sensitive since as a private document to all but
     const otherId = AvalonPersonId.make("other");
     yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
       VALUES (${otherId}, ${orgId}, 'other', 'Other', ${at}, 'member')`;
-    yield* sql`UPDATE avalon_records SET category = 'proposal',
+    yield* sql`UPDATE avalon_docs SET category = 'proposal',
         fields_json = json_object('draftFor', ${mateId})
       WHERE org_id = ${orgId} AND key = 'D-1'`;
     assert.deepStrictEqual(yield* seenBy(mateId), page);
@@ -184,46 +182,42 @@ it.effect("shows a doc labelled sensitive since as a private document to all but
       yield* sql`DELETE FROM avalon_doc_versions WHERE org_id = ${orgId} AND version = 2`;
     }
     assert.deepStrictEqual(yield* seenBy(mateId), page);
-    yield* sql`UPDATE avalon_records SET marked_by_person_id = ${ownerId}
+    yield* sql`UPDATE avalon_docs SET marked_by_person_id = ${ownerId}
       WHERE org_id = ${orgId} AND key = 'D-1'`;
     assert.notProperty((yield* seenBy(mateId)).widgets[0]!.state, "draft");
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect(
-  "a shared task needs every teammate, and custom Spaces need an open home for each reader",
-  () =>
-    Effect.gen(function* () {
-      const { records, sql } = yield* Team.seed();
-      const writer = { actor: Team.rhea, via: "owner" } as const;
-      const { row } = yield* records.create(Team.orgId, writer, {
-        title: "Plan routes",
-        owner: Team.zoya,
-        originKey: "route",
-      });
-      const layout = JSON.stringify({ ...AVALON_SPACE_PRESETS.tasks, name: "Dispatch" });
-      yield* sql`INSERT INTO avalon_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
-      VALUES (${Team.orgId}, 'team-route', '', 1, ${layout}, ${Team.rhea.personId}, 'rpc', 0)`;
-      const view = viewportRefs(Team.orgId, { chatId: Team.groupId, author: Team.rhea.personId }, [
-        { _tag: "record", key: row.key },
-        { _tag: "space", space: "team-route" },
-      ]);
-      const initial = yield* view;
-      assert.strictEqual(initial.spaces.get("team-route"), "Dispatch");
-      assert.isFalse(initial.records.has(row.key));
-      yield* records.update(Team.orgId, writer, row.key, {
-        fields: { alsoOn: [`person:${Team.arjun.personId}`] },
-      });
-      assert.deepStrictEqual((yield* view).records.get(row.key)?.ref, {
-        _tag: "record",
-        key: row.key,
-        kind: "task",
-        title: "Plan routes",
-      });
-      yield* records.update(Team.orgId, writer, row.key, { state: "dropped" });
-      yield* sql`INSERT INTO avalon_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
-      VALUES (${Team.orgId}, 'team-route', '', 2, json_set(${layout}, '$.archived', json('true')), ${Team.rhea.personId}, 'rpc', 1)`;
-      const gone = yield* view;
-      assert.strictEqual(gone.records.size + gone.spaces.size, 0);
-    }).pipe(Effect.provide(Team.layer)),
+it.effect("a record or Space pointed at in a chat needs everyone in it to be able to open it", () =>
+  Effect.gen(function* () {
+    yield* Team.seed();
+    const id = yield* addTask(Team.orgId, Team.rhea.personId, {
+      title: "Plan routes",
+      ownerId: Team.zoya.personId,
+      also: { shared: "yes" },
+    });
+    const view = viewportRefs(Team.orgId, { chatId: Team.groupId, author: Team.rhea.personId }, [
+      { _tag: "record", key: id },
+      { _tag: "space", space: "tasks" },
+    ]);
+    // Arjun reads this chat too, and has no place in Tasks yet.
+    const before = yield* view;
+    assert.strictEqual(before.records.size + before.spaces.size, 0);
+    yield* worksInTasks(Team.orgId, Team.arjun.personId, Team.rhea.personId);
+    const open = yield* view;
+    assert.strictEqual(open.spaces.get("tasks"), "Tasks");
+    assert.deepStrictEqual(open.records.get(id)?.ref, {
+      _tag: "record",
+      key: id,
+      kind: "record",
+      space: "tasks",
+      title: "Plan routes",
+    });
+    yield* writeAs(Team.orgId, Team.rhea.personId, [
+      { do: "edit", id, with: { private: "yes", owner: Team.rhea.personId } },
+    ]);
+    const hidden = yield* view;
+    assert.strictEqual(hidden.records.size, 0);
+    assert.strictEqual(hidden.spaces.size, 1);
+  }).pipe(Effect.provide(Team.layer)),
 );

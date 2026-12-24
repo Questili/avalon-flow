@@ -1,0 +1,89 @@
+import * as Rpc from "effect/rpc/Rpc";
+import * as Schema from "effect/Schema";
+
+import { AuthAvalonChatScope, EnvironmentAuthorizationError } from "./auth.ts";
+import { AvalonTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
+import { AvalonChatError, AvalonChatId, AvalonOrgId, AvalonWidgetId } from "./avalonChat.ts";
+
+/** Printable pages for any Space record, driven by the definition and company settings. */
+const Name = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/));
+const RecordId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
+const Variant = AvalonTrimmedText.check(Schema.isMaxLength(80));
+
+export const AvalonEnginePrintOption = Schema.Struct({
+  id: Variant,
+  label: AvalonTrimmedText,
+});
+export type AvalonEnginePrintOption = typeof AvalonEnginePrintOption.Type;
+
+export const AvalonEnginePrintInput = Schema.Struct({
+  orgId: AvalonOrgId,
+  space: Name,
+  record: RecordId,
+  variant: Schema.optional(Variant),
+});
+export type AvalonEnginePrintInput = typeof AvalonEnginePrintInput.Type;
+
+export const AvalonEnginePrintMailHint = Schema.Struct({
+  to: Schema.optional(Schema.String),
+  subject: Schema.String,
+  body: Schema.String,
+  canSend: Schema.Boolean,
+});
+export type AvalonEnginePrintMailHint = typeof AvalonEnginePrintMailHint.Type;
+
+export const AvalonEnginePrintResult = Schema.Struct({
+  name: AvalonTrimmedText,
+  title: AvalonTrimmedText,
+  mimeType: Schema.Literal("application/pdf"),
+  bytes: NonNegativeInt,
+  pages: Schema.NullOr(NonNegativeInt),
+  sha256: Schema.String,
+  pdfBase64: Schema.String,
+  previewBase64: Schema.optional(Schema.String),
+  /** Whether the record's own field for this print now holds it. Absent when it has none to fill. */
+  saved: Schema.optional(Schema.Boolean),
+  mail: Schema.optional(AvalonEnginePrintMailHint),
+});
+export type AvalonEnginePrintResult = typeof AvalonEnginePrintResult.Type;
+
+export const AvalonEnginePrintMailInput = Schema.Struct({
+  orgId: AvalonOrgId,
+  space: Name,
+  record: RecordId,
+  variant: Schema.optional(Variant),
+  to: Schema.Array(AvalonTrimmedText).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
+  cc: Schema.optional(Schema.Array(AvalonTrimmedText).check(Schema.isMaxLength(20))),
+  subject: AvalonTrimmedText.check(Schema.isMaxLength(300)),
+  body: Schema.String.check(Schema.isMaxLength(20_000)),
+});
+export type AvalonEnginePrintMailInput = typeof AvalonEnginePrintMailInput.Type;
+
+export const AvalonEnginePrintMailResult = Schema.Struct({
+  chatId: AvalonChatId,
+  widgetId: AvalonWidgetId,
+  fileName: AvalonTrimmedText,
+  service: AvalonTrimmedText,
+  from: Schema.NullOr(Schema.String),
+});
+export type AvalonEnginePrintMailResult = typeof AvalonEnginePrintMailResult.Type;
+
+const error = Schema.Union([AvalonChatError, EnvironmentAuthorizationError]);
+
+export const AvalonEnginePrintRpcs = [
+  Rpc.make("avalon.engine.print", {
+    payload: AvalonEnginePrintInput,
+    success: AvalonEnginePrintResult,
+    error,
+  }),
+  Rpc.make("avalon.engine.printMail", {
+    payload: AvalonEnginePrintMailInput,
+    success: AvalonEnginePrintMailResult,
+    error,
+  }),
+] as const;
+
+export const AVALON_ENGINE_PRINT_RPC_SCOPES = {
+  "avalon.engine.print": AuthAvalonChatScope,
+  "avalon.engine.printMail": AuthAvalonChatScope,
+} as const;

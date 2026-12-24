@@ -59,6 +59,7 @@ import { personHoldNow } from "../triggers/quietHold.ts";
 import { textLocale } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { offlineCatchUpWords, type OfflineCounts } from "./offlineWords.ts";
+import { tellOwners } from "../bell/bell.ts";
 import { iso } from "../dayText.ts";
 import * as Status from "./statusRows.ts";
 
@@ -296,7 +297,7 @@ export class AvalonHostCare extends Context.Service<
     readonly postOfflineNotice: (
       orgId: AvalonOrgId,
       notice: OfflineCounts & { readonly from: number; readonly to: number },
-    ) => Effect.Effect<boolean, AvalonChatError>;
+    ) => Effect.Effect<void, AvalonChatError>;
     readonly status: (
       orgId: AvalonOrgId,
       personId?: AvalonPersonId,
@@ -769,10 +770,9 @@ const make = Effect.gen(function* () {
       orgId: AvalonOrgId,
       notice: OfflineCounts & { readonly from: number; readonly to: number },
     ) {
-      return yield* sql.withTransaction(
+      yield* sql.withTransaction(
         Effect.gen(function* () {
           const at = yield* noticeWhen(orgId);
-          const body = offlineCatchUpWords(at(notice.from), at(notice.to), notice);
           const actionable = (notice.older ?? 0) + (notice.scheduled ?? 0) > 0;
           // Use notice.to so the checked_at guard rejects a delayed notice if markStarted
           // already recorded a newer restart.
@@ -796,23 +796,15 @@ const make = Effect.gen(function* () {
               ...(actionable ? {} : { keepAttention: true }),
             },
           );
-          if (!actionable) return true;
-          const messageId = AvalonMessageId.make(`${STORED_ID.offline}${notice.from}`);
-          if (Option.isSome(yield* repo.getMessage({ orgId, messageId }))) return true;
-          const lead = yield* noticeOwner(orgId);
-          if (lead === undefined || (yield* noticeHeld(orgId, lead.ownerPersonId)) !== undefined)
-            return false;
-          const chatId = yield* ownerPrivateChat(sql, orgId, lead.ownerPersonId);
-          if (chatId === undefined) return false;
-          const message = yield* insertNotice(
+          if (!actionable) return;
+          yield* tellOwners({
             orgId,
-            chatId,
-            messageId,
-            `${body} ${retryAction}`,
-            yield* Clock.currentTimeMillis,
-          );
-          yield* publish({ type: "message.posted", orgId, message });
-          return true;
+            news: {
+              id: `${STORED_ID.offline}${notice.from}`,
+              title: "Avalon Flow was offline",
+              line: offlineCatchUpWords(at(notice.from), at(notice.to), notice),
+            },
+          });
         }),
       );
     },
@@ -1529,56 +1521,40 @@ const make = Effect.gen(function* () {
   );
 
   /**
-   * The owner who tapped Back up now hears when that run failed, in the chat host troubles post
-   * to: with a recent good backup no trouble opens, and Settings alone is easy to miss.
+   * The owner who tapped Back up now hears when that run failed: with a recent good backup no trouble opens, and Settings alone is easy to miss.
    * `settled` is false when Avalon Flow couldn't finish settling the run, which itself failed.
    */
-  const tellTappedBackupFailed = Effect.fn("AvalonHostCare.tellTappedBackupFailed")(function* (
-    orgId: AvalonOrgId,
-    askedAt: number,
-    settled: boolean,
-  ) {
-    const file = yield* fs
-      .readFileString(path.join(config.stateDir, HostBackup.BACKUP_STATUS_FILE))
-      .pipe(Effect.option, Effect.map(Option.getOrUndefined));
-    const record = Option.getOrUndefined(HostBackup.backupRecord(file));
-    const ran = record?.ranAt != null && record.ranAt >= askedAt ? record : undefined;
-    if (ran?.ok === true || (settled && ran === undefined)) return;
-    const at = yield* noticeWhen(orgId);
-    const why =
-      ran !== undefined && ran.error.trim() !== ""
-        ? ran.error.trim().replace(/([^.!?])$/, "$1.")
-        : "It stopped before it could record a result.";
-    const lastGoodAt = ran?.lastGoodAt ?? record?.lastGoodAt ?? null;
-    const body = [
-      `Back up now failed: ${why}`,
-      lastGoodAt === null
-        ? "There is no good backup yet."
-        : `The last good backup is still the one from ${at(lastGoodAt)}.`,
-      "Open Settings › Avalon Flow's computer and choose Back up now to try again.",
-    ].join(" ");
-    yield* sql.withTransaction(
-      Effect.gen(function* () {
-        const messageId = AvalonMessageId.make(`${STORED_ID.host}backup-failed:${askedAt}`);
-        if (Option.isSome(yield* repo.getMessage({ orgId, messageId }))) return;
-        const lead = yield* noticeOwner(orgId);
-        const chatId =
-          lead === undefined ? undefined : yield* ownerPrivateChat(sql, orgId, lead.ownerPersonId);
-        if (chatId === undefined)
-          return yield* Effect.logWarning("Avalon had no owner chat to say Back up now failed", {
-            orgId,
-          });
-        const message = yield* insertNotice(
-          orgId,
-          chatId,
-          messageId,
-          body,
-          yield* Clock.currentTimeMillis,
-        );
-        yield* publish({ type: "message.posted", orgId, message });
-      }),
-    );
-  });
+  const tellTappedBackupFailed = Effect.fn("AvalonHostCare.tellTappedBackupFailed")(
+    function* (orgId: AvalonOrgId, askedAt: number, settled: boolean) {
+      const file = yield* fs
+        .readFileString(path.join(config.stateDir, HostBackup.BACKUP_STATUS_FILE))
+        .pipe(Effect.option, Effect.map(Option.getOrUndefined));
+      const record = Option.getOrUndefined(HostBackup.backupRecord(file));
+      const ran = record?.ranAt != null && record.ranAt >= askedAt ? record : undefined;
+      if (ran?.ok === true || (settled && ran === undefined)) return;
+      const at = yield* noticeWhen(orgId);
+      const why =
+        ran !== undefined && ran.error.trim() !== ""
+          ? ran.error.trim().replace(/([^.!?])$/, "$1.")
+          : "It stopped before it could record a result.";
+      const lastGoodAt = ran?.lastGoodAt ?? record?.lastGoodAt ?? null;
+      const last =
+        lastGoodAt === null
+          ? "There is no good backup yet."
+          : `The last good backup is from ${at(lastGoodAt)}.`;
+      yield* tellOwners({
+        orgId,
+        news: {
+          id: `${STORED_ID.host}backup-failed:${askedAt}`,
+          about: `${STORED_ID.host}backup-failed`,
+          title: "Back up now failed",
+          line: `${why} ${last}`,
+          to: { _tag: "settings" },
+        },
+      });
+    },
+    Effect.provideService(SqlClient.SqlClient, sql),
+  );
 
   const backUpNow = Effect.fn("AvalonHostCare.backUpNow")(
     function* (_orgId: AvalonOrgId) {

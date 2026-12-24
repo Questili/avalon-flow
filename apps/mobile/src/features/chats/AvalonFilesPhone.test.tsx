@@ -1,6 +1,5 @@
 import {
   AvalonAgentId,
-  AvalonListId,
   AvalonPersonId,
   type AvalonFileChange,
   type AvalonFileItem,
@@ -28,16 +27,13 @@ const { state } = vi.hoisted(() => ({
     item: null as unknown,
     lines: null as unknown,
     under: null as unknown,
-    lists: { _tag: "loading" } as Record<string, unknown>,
     places: { answered: true, destinations: ["chats", "tasks", "files"] },
     scheduled: false,
-    canMakeList: false,
     starter: null as unknown,
     host: { _tag: "host", connected: true } as Record<string, unknown>,
     undone: [] as Array<string>,
     brought: [] as Array<string>,
     pushed: [] as Array<{ readonly name: string; readonly params: Record<string, unknown> }>,
-    asked: [] as Array<string>,
     local: null as unknown,
     undrawable: false,
     answer: null as unknown,
@@ -68,6 +64,7 @@ const { state } = vi.hoisted(() => ({
 const press = (props: Props) => props.onPress as (() => void) | undefined;
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
+  AppState: { currentState: "active", addEventListener: () => ({ remove: () => {} }) },
   RefreshControl: () => null,
   useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1, scale: 3 }),
   View: ({ children }: Props) => <div>{children}</div>,
@@ -250,15 +247,10 @@ vi.mock("./state/useAvalonReconnect", () => ({
     reconnecting: state.reconnecting,
   }),
 }));
-vi.mock("./state/avalonChatOnly", () => ({ avalonPlacesAtom: () => ({ read: "places" }) }));
 vi.mock("./state/avalonScheduled", () => ({
   avalonScheduled: { listRead: { permissionAtom: () => ({ read: "scheduled" }) } },
 }));
-vi.mock("./state/useAvalonMoney", () => ({
-  useAvalonLists: () => ({ state: state.lists, waiting: false, refresh: () => {} }),
-  useAvalonListNew: () => ({ allowed: state.canMakeList }),
-  useAvalonAskAgent: () => ({ name: "Finance", ask: (text: string) => state.asked.push(text) }),
-}));
+vi.mock("./engine/importCalls", () => ({ useEngineMayImport: () => false }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => async () => state.answer }));
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: {
@@ -458,6 +450,7 @@ vi.mock("./components/AvalonScrollView", () => ({
 vi.mock("./components/AvalonLoadFailed", () => ({
   AvalonLoadFailed: ({ title }: Props) => <p data-failed="">{String(title)}</p>,
 }));
+vi.mock("react-native-keyboard-controller", () => ({ useKeyboardState: () => 0 }));
 vi.mock("../../components/ui/Toast", () => ({
   Toast: (props: Props) => {
     const action = props.action as { readonly label: string; readonly onPress: () => void };
@@ -508,21 +501,12 @@ vi.mock("./components/AvalonWorkPieces", () => ({
   },
 }));
 
-import { AvalonFileList } from "./components/AvalonFileList";
 import { AvalonTabContext } from "./components/AvalonTab";
 import { AvalonFileMoveScreen } from "./AvalonFileSheets";
 import { AvalonFileScreen } from "./AvalonFileScreen";
 import { AvalonFilesPage, AvalonFilesScreen } from "./AvalonFilesScreen";
-import { AvalonListsPage } from "./AvalonListsScreen";
-import { useAvalonTaskMenus } from "./state/useAvalonTaskMenus";
 
 const maya = AvalonPersonId.make("p-maya");
-const names = {
-  people: new Map(),
-  agents: new Map(),
-  me: AvalonPersonId.make("p-me"),
-  zone: "Europe/London",
-} as never;
 const target = { environmentId: "env-1" as never, orgId: "org-1" as never };
 const item = (patch: Partial<AvalonFileItem>): AvalonFileItem => ({
   id: "F-2",
@@ -565,15 +549,12 @@ afterEach(async () => {
   state.lines = null;
   state.under = null;
   state.starter = null;
-  state.canMakeList = false;
   state.scheduled = false;
   state.places = { answered: true, destinations: ["chats", "tasks", "files"] };
-  state.lists = { _tag: "loading" };
   state.host = { _tag: "host", connected: true };
   state.pushed = [];
   state.undone = [];
   state.brought = [];
-  state.asked = [];
   state.local = null;
   state.undrawable = false;
   state.answer = null;
@@ -616,11 +597,10 @@ const click = (container: HTMLElement, text: string) =>
   });
 const tab = {
   bottomClearance: 80,
-  settings: { accessibilityLabel: "Settings", onPress: () => {} },
 };
 
 describe("Files on the phone", () => {
-  it("is the Files tab at the top: no Back, Settings in the bar", async () => {
+  it("is the Files tab at the top: no Back", async () => {
     state.list = { path: [], items: [company] };
     const screen = await render(
       <AvalonTabContext value={tab as never}>
@@ -628,7 +608,6 @@ describe("Files on the phone", () => {
       </AvalonTabContext>,
     );
     expect(screen.querySelector("header")?.dataset.back).toBe("no");
-    expect(screen.querySelector("header")?.textContent).toContain("Settings");
   });
 
   it("keeps Recent files in the grid, opening it as a separate read-only page", async () => {
@@ -1596,145 +1575,5 @@ describe("Move to on the phone", () => {
       "Company already has something called Assigning work.md, so nothing was changed.",
     );
     expect(screen.textContent).not.toContain("computer");
-  });
-});
-
-describe("a client's or project's Files on the phone", () => {
-  it("unfolds a client's files in place and offers its folder for the remaining files", async () => {
-    state.under = {
-      folder: item({ id: "F-9", kind: "folder", name: "Acme" }),
-      path: [
-        { id: "F-0", name: "" },
-        { id: "F-8", name: "Clients" },
-      ],
-      items: [
-        item({ parentId: "F-9" }),
-        item({
-          id: "F-3",
-          name: "Archive.txt",
-          parentId: "F-9",
-          changedAt: "2026-12-01T09:00:00.000Z",
-        }),
-      ],
-    };
-    const screen = await render(
-      <AvalonFileList {...target} names={names} filedUnder={"C-1" as never} fold shown={1} />,
-    );
-    expect(screen.querySelector("[data-fold]")?.textContent).toContain(
-      "Files: 2 · newest: Brief.txt",
-    );
-    expect(screen.querySelector("[data-row]")).toBeNull();
-    await click(screen, "Files");
-    expect(state.pushed).toEqual([]);
-    expect(screen.textContent).not.toContain("Archive.txt");
-    const file = screen.querySelector<HTMLButtonElement>("[data-row]");
-    expect(file?.textContent).toBe("Brief.txt");
-    await act(async () => file!.click());
-    await click(screen, "See all in Files");
-    expect(state.pushed).toEqual([
-      {
-        name: "AvalonFile",
-        params: { environmentId: "env-1", orgId: "org-1", file: "F-2", name: "Brief.txt" },
-      },
-      {
-        name: "AvalonFiles",
-        params: {
-          environmentId: "env-1",
-          orgId: "org-1",
-          folder: "F-9",
-          name: "Acme",
-          above: ["Files", "Clients"],
-        },
-      },
-    ]);
-  });
-
-  it("lists a project's files, each opening in place", async () => {
-    state.under = {
-      folder: item({ id: "F-9", kind: "folder", name: "Launch" }),
-      path: [],
-      items: [item({ id: "F-7", name: "Plan", doc: { key: "D-9" as never } })],
-    };
-    const screen = await render(
-      <AvalonFileList {...target} names={names} filedUnder={"P-1" as never} shown={5} />,
-    );
-    await click(screen, "Plan");
-    expect(state.pushed).toEqual([
-      { name: "AvalonDoc", params: { environmentId: "env-1", orgId: "org-1", doc: "D-9" } },
-    ]);
-  });
-});
-
-function TaskMenus({ page }: { readonly page: "tasks" | "settings" }) {
-  const menus = useAvalonTaskMenus(target, page);
-  return menus.flatMap((menu) =>
-    menu.items.map((item) =>
-      "items" in item ? null : (
-        <button key={item.id} type="button" onClick={item.onPress}>
-          {item.title}
-        </button>
-      ),
-    ),
-  );
-}
-
-describe("Lists on the phone", () => {
-  it("keeps Scheduled gated and omits user-facing Lists from task/settings menus", async () => {
-    state.lists = { _tag: "refused" };
-    const screen = await render(<TaskMenus page="tasks" />);
-    expect(screen.textContent).toBe("");
-    state.scheduled = true;
-    await redraw(<TaskMenus page="tasks" />);
-    expect(screen.textContent).toBe("Scheduled");
-    await click(screen, "Scheduled");
-    expect(state.pushed.at(-1)).toEqual({ name: "AvalonScheduled", params: target });
-    state.places = { answered: true, destinations: ["chats", "tasks", "money", "files"] };
-    await redraw(<TaskMenus page="tasks" />);
-    expect(screen.textContent).toBe("Scheduled");
-    await redraw(<TaskMenus page="settings" />);
-    expect(screen.textContent).toBe("");
-    state.scheduled = false;
-    state.places = { answered: false, destinations: ["chats"] };
-    state.lists = { _tag: "ready" };
-    await redraw(<TaskMenus page="settings" />);
-    expect(screen.textContent).toBe("");
-    state.places = { answered: true, destinations: ["chats"] };
-    await redraw(<TaskMenus page="settings" />);
-    expect(screen.textContent).toBe("");
-  });
-
-  const def = (list: string, name: string) => ({
-    list: AvalonListId.make(list),
-    name,
-    builtIn: false,
-    archivedAt: null,
-    open: 2,
-    amount: false,
-  });
-
-  it("opens a list from its row; the owner level makes one, anyone else asks an agent", async () => {
-    state.lists = {
-      _tag: "ready",
-      stale: false,
-      value: { lists: [def("equipment", "Equipment")] },
-    };
-    state.canMakeList = true;
-    const owner = await render(<AvalonListsPage {...target} />);
-    expect(owner.querySelector("header")?.textContent).toContain("New list");
-    await click(owner, "Equipment");
-    expect(state.pushed.at(-1)).toEqual({
-      name: "AvalonList",
-      params: { environmentId: "env-1", orgId: "org-1", list: "equipment" },
-    });
-    await unmount?.();
-    state.canMakeList = false;
-    const member = await render(<AvalonListsPage {...target} />);
-    expect(member.querySelector("header")?.textContent).toContain("Ask an agent to start one");
-  });
-
-  it("says when Lists aren't open to this person", async () => {
-    state.lists = { _tag: "refused" };
-    const screen = await render(<AvalonListsPage {...target} />);
-    expect(screen.querySelector("[data-empty]")?.textContent).toContain("Lists aren't open to you");
   });
 });

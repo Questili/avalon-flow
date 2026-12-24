@@ -35,7 +35,6 @@ import { Route as ChatSettingsThreadsRouteImport } from './routes/_chat.settings
 import { Route as ChatSettingsStorageRouteImport } from './routes/_chat.settings.storage'
 import { Route as ChatSettingsSourceControlRouteImport } from './routes/_chat.settings.source-control'
 import { Route as ChatSettingsSnapShotRouteImport } from './routes/_chat.settings.snap-shot'
-import { Route as ChatSettingsSectionsRouteImport } from './routes/_chat.settings.sections'
 import { Route as ChatSettingsSecretsRouteImport } from './routes/_chat.settings.secrets'
 import { Route as ChatSettingsScheduledTasksRouteImport } from './routes/_chat.settings.scheduled-tasks'
 import { Route as ChatSettingsProvidersRouteImport } from './routes/_chat.settings.providers'
@@ -49,7 +48,6 @@ import { Route as ChatSettingsGeneralRouteImport } from './routes/_chat.settings
 import { Route as ChatSettingsDiffsRouteImport } from './routes/_chat.settings.diffs'
 import { Route as ChatSettingsDiagnosticsRouteImport } from './routes/_chat.settings.diagnostics'
 import { Route as ChatSettingsDevicesRouteImport } from './routes/_chat.settings.devices'
-import { Route as ChatSettingsDealsRouteImport } from './routes/_chat.settings.deals'
 import { Route as ChatSettingsConnectionsRouteImport } from './routes/_chat.settings.connections'
 import { Route as ChatSettingsCompanyRouteImport } from './routes/_chat.settings.company'
 import { Route as ChatSettingsCheckInsRouteImport } from './routes/_chat.settings.check-ins'
@@ -62,29 +60,26 @@ import { Route as ChatSettingsArchivedRouteImport } from './routes/_chat.setting
 import { Route as ChatSettingsAppearanceRouteImport } from './routes/_chat.settings.appearance'
 import { Route as ChatSettingsAccessRouteImport } from './routes/_chat.settings.access'
 import { Route as ChatSettingsAboutRouteImport } from './routes/_chat.settings.about'
+import { Route as ChatSettingsSplatRouteImport } from './routes/_chat.settings.$'
 import { Route as ChatDraftDraftIdRouteImport } from './routes/_chat.draft.$draftId'
 import { Route as ChatEnvironmentIdThreadIdRouteImport } from './routes/_chat.$environmentId.$threadId'
 import { Route as ChatAvalonEnvironmentIdOrgIdIndexRouteImport } from './routes/_chat.avalon.$environmentId.$orgId.index'
 import { Route as ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRouteImport } from './routes/_chat.linked.$viaEnvironmentId.$linkedEnvironmentId.$linkedThreadId'
-import { Route as ChatAvalonEnvironmentIdOrgIdWorkRouteImport } from './routes/_chat.avalon.$environmentId.$orgId.work'
-import { Route as ChatAvalonEnvironmentIdOrgIdWaitingRouteImport } from './routes/_chat.avalon.$environmentId.$orgId.waiting'
 import { Route as ChatAvalonEnvironmentIdOrgIdTeamRouteImport } from './routes/_chat.avalon.$environmentId.$orgId.team'
 import { Route as ChatAvalonEnvironmentIdOrgIdSettingsRouteImport } from './routes/_chat.avalon.$environmentId.$orgId.settings'
 import { Route as ChatAvalonEnvironmentIdOrgIdScheduledRouteImport } from './routes/_chat.avalon.$environmentId.$orgId.scheduled'
-import { Route as ChatAvalonEnvironmentIdOrgIdNumbersRouteImport } from './routes/_chat.avalon.$environmentId.$orgId.numbers'
 import { Route as ChatAvalonEnvironmentIdOrgIdMemoryRouteImport } from './routes/_chat.avalon.$environmentId.$orgId.memory'
-import { Route as ChatAvalonEnvironmentIdOrgIdListsRouteImport } from './routes/_chat.avalon.$environmentId.$orgId.lists'
-import { Route as ChatAvalonEnvironmentIdOrgIdPlacesRouteImport } from './routes/_chat.avalon.$environmentId.$orgId._places'
+import { Route as ChatAvalonEnvironmentIdOrgIdFilesRouteImport } from './routes/_chat.avalon.$environmentId.$orgId.files'
+import { Route as ChatAvalonEnvironmentIdOrgIdDocsRouteImport } from './routes/_chat.avalon.$environmentId.$orgId.docs'
+import { Route as ChatAvalonEnvironmentIdOrgIdChatsRouteImport } from './routes/_chat.avalon.$environmentId.$orgId.chats'
+import { Route as ChatAvalonEnvironmentIdOrgIdBillsRouteImport } from './routes/_chat.avalon.$environmentId.$orgId.bills'
 import { Route as ChatAvalonEnvironmentIdOrgIdChatIdRouteImport } from './routes/_chat.avalon.$environmentId.$orgId.$chatId'
+import { Route as ChatAvalonEnvironmentIdOrgIdSplatRouteImport } from './routes/_chat.avalon.$environmentId.$orgId.$'
 import { Route as ChatAvalonEnvironmentIdOrgIdSettingsIndexRouteImport } from './routes/_chat.avalon.$environmentId.$orgId.settings.index'
-import { Route as ChatAvalonEnvironmentIdOrgIdSpaceSpaceRouteImport } from './routes/_chat.avalon.$environmentId.$orgId.space.$space'
 import { Route as ChatAvalonEnvironmentIdOrgIdSettingsPageRouteImport } from './routes/_chat.avalon.$environmentId.$orgId.settings.$page'
-import { Route as ChatAvalonEnvironmentIdOrgIdListListRouteImport } from './routes/_chat.avalon.$environmentId.$orgId.list.$list'
-import { Route as ChatAvalonEnvironmentIdOrgIdPlacesTasksRouteImport } from './routes/_chat.avalon.$environmentId.$orgId._places.tasks'
-import { Route as ChatAvalonEnvironmentIdOrgIdPlacesMoneyRouteImport } from './routes/_chat.avalon.$environmentId.$orgId._places.money'
-import { Route as ChatAvalonEnvironmentIdOrgIdPlacesFilesRouteImport } from './routes/_chat.avalon.$environmentId.$orgId._places.files'
-import { Route as ChatAvalonEnvironmentIdOrgIdPlacesDocsRouteImport } from './routes/_chat.avalon.$environmentId.$orgId._places.docs'
-import { Route as ChatAvalonEnvironmentIdOrgIdPlacesClientsRouteImport } from './routes/_chat.avalon.$environmentId.$orgId._places.clients'
+import { Route as ChatAvalonEnvironmentIdOrgIdRecordRecordRouteImport } from './routes/_chat.avalon.$environmentId.$orgId.record.$record'
+import { Route as ChatAvalonEnvironmentIdOrgIdEngineSpaceRouteImport } from './routes/_chat.avalon.$environmentId.$orgId.engine.$space'
+import { Route as ChatAvalonEnvironmentIdOrgIdEngineSpaceDraftRouteImport } from './routes/_chat.avalon.$environmentId.$orgId.engine.$space_.draft'
 
 const WelcomeRoute = WelcomeRouteImport.update({
   id: '/welcome',
@@ -217,11 +212,6 @@ const ChatSettingsSnapShotRoute = ChatSettingsSnapShotRouteImport.update({
   path: '/snap-shot',
   getParentRoute: () => ChatSettingsRoute,
 } as any)
-const ChatSettingsSectionsRoute = ChatSettingsSectionsRouteImport.update({
-  id: '/sections',
-  path: '/sections',
-  getParentRoute: () => ChatSettingsRoute,
-} as any)
 const ChatSettingsSecretsRoute = ChatSettingsSecretsRouteImport.update({
   id: '/secrets',
   path: '/secrets',
@@ -290,11 +280,6 @@ const ChatSettingsDevicesRoute = ChatSettingsDevicesRouteImport.update({
   path: '/devices',
   getParentRoute: () => ChatSettingsRoute,
 } as any)
-const ChatSettingsDealsRoute = ChatSettingsDealsRouteImport.update({
-  id: '/deals',
-  path: '/deals',
-  getParentRoute: () => ChatSettingsRoute,
-} as any)
 const ChatSettingsConnectionsRoute = ChatSettingsConnectionsRouteImport.update({
   id: '/connections',
   path: '/connections',
@@ -357,6 +342,11 @@ const ChatSettingsAboutRoute = ChatSettingsAboutRouteImport.update({
   path: '/about',
   getParentRoute: () => ChatSettingsRoute,
 } as any)
+const ChatSettingsSplatRoute = ChatSettingsSplatRouteImport.update({
+  id: '/$',
+  path: '/$',
+  getParentRoute: () => ChatSettingsRoute,
+} as any)
 const ChatDraftDraftIdRoute = ChatDraftDraftIdRouteImport.update({
   id: '/draft/$draftId',
   path: '/draft/$draftId',
@@ -382,18 +372,6 @@ const ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute =
       getParentRoute: () => ChatRoute,
     } as any,
   )
-const ChatAvalonEnvironmentIdOrgIdWorkRoute =
-  ChatAvalonEnvironmentIdOrgIdWorkRouteImport.update({
-    id: '/$environmentId/$orgId/work',
-    path: '/$environmentId/$orgId/work',
-    getParentRoute: () => ChatAvalonRoute,
-  } as any)
-const ChatAvalonEnvironmentIdOrgIdWaitingRoute =
-  ChatAvalonEnvironmentIdOrgIdWaitingRouteImport.update({
-    id: '/$environmentId/$orgId/waiting',
-    path: '/$environmentId/$orgId/waiting',
-    getParentRoute: () => ChatAvalonRoute,
-  } as any)
 const ChatAvalonEnvironmentIdOrgIdTeamRoute =
   ChatAvalonEnvironmentIdOrgIdTeamRouteImport.update({
     id: '/$environmentId/$orgId/team',
@@ -412,28 +390,34 @@ const ChatAvalonEnvironmentIdOrgIdScheduledRoute =
     path: '/$environmentId/$orgId/scheduled',
     getParentRoute: () => ChatAvalonRoute,
   } as any)
-const ChatAvalonEnvironmentIdOrgIdNumbersRoute =
-  ChatAvalonEnvironmentIdOrgIdNumbersRouteImport.update({
-    id: '/$environmentId/$orgId/numbers',
-    path: '/$environmentId/$orgId/numbers',
-    getParentRoute: () => ChatAvalonRoute,
-  } as any)
 const ChatAvalonEnvironmentIdOrgIdMemoryRoute =
   ChatAvalonEnvironmentIdOrgIdMemoryRouteImport.update({
     id: '/$environmentId/$orgId/memory',
     path: '/$environmentId/$orgId/memory',
     getParentRoute: () => ChatAvalonRoute,
   } as any)
-const ChatAvalonEnvironmentIdOrgIdListsRoute =
-  ChatAvalonEnvironmentIdOrgIdListsRouteImport.update({
-    id: '/$environmentId/$orgId/lists',
-    path: '/$environmentId/$orgId/lists',
+const ChatAvalonEnvironmentIdOrgIdFilesRoute =
+  ChatAvalonEnvironmentIdOrgIdFilesRouteImport.update({
+    id: '/$environmentId/$orgId/files',
+    path: '/$environmentId/$orgId/files',
     getParentRoute: () => ChatAvalonRoute,
   } as any)
-const ChatAvalonEnvironmentIdOrgIdPlacesRoute =
-  ChatAvalonEnvironmentIdOrgIdPlacesRouteImport.update({
-    id: '/$environmentId/$orgId/_places',
-    path: '/$environmentId/$orgId',
+const ChatAvalonEnvironmentIdOrgIdDocsRoute =
+  ChatAvalonEnvironmentIdOrgIdDocsRouteImport.update({
+    id: '/$environmentId/$orgId/docs',
+    path: '/$environmentId/$orgId/docs',
+    getParentRoute: () => ChatAvalonRoute,
+  } as any)
+const ChatAvalonEnvironmentIdOrgIdChatsRoute =
+  ChatAvalonEnvironmentIdOrgIdChatsRouteImport.update({
+    id: '/$environmentId/$orgId/chats',
+    path: '/$environmentId/$orgId/chats',
+    getParentRoute: () => ChatAvalonRoute,
+  } as any)
+const ChatAvalonEnvironmentIdOrgIdBillsRoute =
+  ChatAvalonEnvironmentIdOrgIdBillsRouteImport.update({
+    id: '/$environmentId/$orgId/bills',
+    path: '/$environmentId/$orgId/bills',
     getParentRoute: () => ChatAvalonRoute,
   } as any)
 const ChatAvalonEnvironmentIdOrgIdChatIdRoute =
@@ -442,17 +426,17 @@ const ChatAvalonEnvironmentIdOrgIdChatIdRoute =
     path: '/$environmentId/$orgId/$chatId',
     getParentRoute: () => ChatAvalonRoute,
   } as any)
+const ChatAvalonEnvironmentIdOrgIdSplatRoute =
+  ChatAvalonEnvironmentIdOrgIdSplatRouteImport.update({
+    id: '/$environmentId/$orgId/$',
+    path: '/$environmentId/$orgId/$',
+    getParentRoute: () => ChatAvalonRoute,
+  } as any)
 const ChatAvalonEnvironmentIdOrgIdSettingsIndexRoute =
   ChatAvalonEnvironmentIdOrgIdSettingsIndexRouteImport.update({
     id: '/',
     path: '/',
     getParentRoute: () => ChatAvalonEnvironmentIdOrgIdSettingsRoute,
-  } as any)
-const ChatAvalonEnvironmentIdOrgIdSpaceSpaceRoute =
-  ChatAvalonEnvironmentIdOrgIdSpaceSpaceRouteImport.update({
-    id: '/$environmentId/$orgId/space/$space',
-    path: '/$environmentId/$orgId/space/$space',
-    getParentRoute: () => ChatAvalonRoute,
   } as any)
 const ChatAvalonEnvironmentIdOrgIdSettingsPageRoute =
   ChatAvalonEnvironmentIdOrgIdSettingsPageRouteImport.update({
@@ -460,41 +444,23 @@ const ChatAvalonEnvironmentIdOrgIdSettingsPageRoute =
     path: '/$page',
     getParentRoute: () => ChatAvalonEnvironmentIdOrgIdSettingsRoute,
   } as any)
-const ChatAvalonEnvironmentIdOrgIdListListRoute =
-  ChatAvalonEnvironmentIdOrgIdListListRouteImport.update({
-    id: '/$environmentId/$orgId/list/$list',
-    path: '/$environmentId/$orgId/list/$list',
+const ChatAvalonEnvironmentIdOrgIdRecordRecordRoute =
+  ChatAvalonEnvironmentIdOrgIdRecordRecordRouteImport.update({
+    id: '/$environmentId/$orgId/record/$record',
+    path: '/$environmentId/$orgId/record/$record',
     getParentRoute: () => ChatAvalonRoute,
   } as any)
-const ChatAvalonEnvironmentIdOrgIdPlacesTasksRoute =
-  ChatAvalonEnvironmentIdOrgIdPlacesTasksRouteImport.update({
-    id: '/tasks',
-    path: '/tasks',
-    getParentRoute: () => ChatAvalonEnvironmentIdOrgIdPlacesRoute,
+const ChatAvalonEnvironmentIdOrgIdEngineSpaceRoute =
+  ChatAvalonEnvironmentIdOrgIdEngineSpaceRouteImport.update({
+    id: '/$environmentId/$orgId/engine/$space',
+    path: '/$environmentId/$orgId/engine/$space',
+    getParentRoute: () => ChatAvalonRoute,
   } as any)
-const ChatAvalonEnvironmentIdOrgIdPlacesMoneyRoute =
-  ChatAvalonEnvironmentIdOrgIdPlacesMoneyRouteImport.update({
-    id: '/money',
-    path: '/money',
-    getParentRoute: () => ChatAvalonEnvironmentIdOrgIdPlacesRoute,
-  } as any)
-const ChatAvalonEnvironmentIdOrgIdPlacesFilesRoute =
-  ChatAvalonEnvironmentIdOrgIdPlacesFilesRouteImport.update({
-    id: '/files',
-    path: '/files',
-    getParentRoute: () => ChatAvalonEnvironmentIdOrgIdPlacesRoute,
-  } as any)
-const ChatAvalonEnvironmentIdOrgIdPlacesDocsRoute =
-  ChatAvalonEnvironmentIdOrgIdPlacesDocsRouteImport.update({
-    id: '/docs',
-    path: '/docs',
-    getParentRoute: () => ChatAvalonEnvironmentIdOrgIdPlacesRoute,
-  } as any)
-const ChatAvalonEnvironmentIdOrgIdPlacesClientsRoute =
-  ChatAvalonEnvironmentIdOrgIdPlacesClientsRouteImport.update({
-    id: '/clients',
-    path: '/clients',
-    getParentRoute: () => ChatAvalonEnvironmentIdOrgIdPlacesRoute,
+const ChatAvalonEnvironmentIdOrgIdEngineSpaceDraftRoute =
+  ChatAvalonEnvironmentIdOrgIdEngineSpaceDraftRouteImport.update({
+    id: '/$environmentId/$orgId/engine/$space_/draft',
+    path: '/$environmentId/$orgId/engine/$space/draft',
+    getParentRoute: () => ChatAvalonRoute,
   } as any)
 
 export interface FileRoutesByFullPath {
@@ -516,6 +482,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
+  '/settings/$': typeof ChatSettingsSplatRoute
   '/settings/about': typeof ChatSettingsAboutRoute
   '/settings/access': typeof ChatSettingsAccessRoute
   '/settings/appearance': typeof ChatSettingsAppearanceRoute
@@ -528,7 +495,6 @@ export interface FileRoutesByFullPath {
   '/settings/check-ins': typeof ChatSettingsCheckInsRoute
   '/settings/company': typeof ChatSettingsCompanyRoute
   '/settings/connections': typeof ChatSettingsConnectionsRoute
-  '/settings/deals': typeof ChatSettingsDealsRoute
   '/settings/devices': typeof ChatSettingsDevicesRoute
   '/settings/diagnostics': typeof ChatSettingsDiagnosticsRoute
   '/settings/diffs': typeof ChatSettingsDiffsRoute
@@ -542,7 +508,6 @@ export interface FileRoutesByFullPath {
   '/settings/providers': typeof ChatSettingsProvidersRoute
   '/settings/scheduled-tasks': typeof ChatSettingsScheduledTasksRoute
   '/settings/secrets': typeof ChatSettingsSecretsRoute
-  '/settings/sections': typeof ChatSettingsSectionsRoute
   '/settings/snap-shot': typeof ChatSettingsSnapShotRoute
   '/settings/source-control': typeof ChatSettingsSourceControlRoute
   '/settings/storage': typeof ChatSettingsStorageRoute
@@ -552,27 +517,23 @@ export interface FileRoutesByFullPath {
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/avalon/': typeof ChatAvalonIndexRoute
+  '/avalon/$environmentId/$orgId/$': typeof ChatAvalonEnvironmentIdOrgIdSplatRoute
   '/avalon/$environmentId/$orgId/$chatId': typeof ChatAvalonEnvironmentIdOrgIdChatIdRoute
-  '/avalon/$environmentId/$orgId': typeof ChatAvalonEnvironmentIdOrgIdPlacesRouteWithChildren
-  '/avalon/$environmentId/$orgId/lists': typeof ChatAvalonEnvironmentIdOrgIdListsRoute
+  '/avalon/$environmentId/$orgId/bills': typeof ChatAvalonEnvironmentIdOrgIdBillsRoute
+  '/avalon/$environmentId/$orgId/chats': typeof ChatAvalonEnvironmentIdOrgIdChatsRoute
+  '/avalon/$environmentId/$orgId/docs': typeof ChatAvalonEnvironmentIdOrgIdDocsRoute
+  '/avalon/$environmentId/$orgId/files': typeof ChatAvalonEnvironmentIdOrgIdFilesRoute
   '/avalon/$environmentId/$orgId/memory': typeof ChatAvalonEnvironmentIdOrgIdMemoryRoute
-  '/avalon/$environmentId/$orgId/numbers': typeof ChatAvalonEnvironmentIdOrgIdNumbersRoute
   '/avalon/$environmentId/$orgId/scheduled': typeof ChatAvalonEnvironmentIdOrgIdScheduledRoute
   '/avalon/$environmentId/$orgId/settings': typeof ChatAvalonEnvironmentIdOrgIdSettingsRouteWithChildren
   '/avalon/$environmentId/$orgId/team': typeof ChatAvalonEnvironmentIdOrgIdTeamRoute
-  '/avalon/$environmentId/$orgId/waiting': typeof ChatAvalonEnvironmentIdOrgIdWaitingRoute
-  '/avalon/$environmentId/$orgId/work': typeof ChatAvalonEnvironmentIdOrgIdWorkRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
   '/avalon/$environmentId/$orgId/': typeof ChatAvalonEnvironmentIdOrgIdIndexRoute
-  '/avalon/$environmentId/$orgId/clients': typeof ChatAvalonEnvironmentIdOrgIdPlacesClientsRoute
-  '/avalon/$environmentId/$orgId/docs': typeof ChatAvalonEnvironmentIdOrgIdPlacesDocsRoute
-  '/avalon/$environmentId/$orgId/files': typeof ChatAvalonEnvironmentIdOrgIdPlacesFilesRoute
-  '/avalon/$environmentId/$orgId/money': typeof ChatAvalonEnvironmentIdOrgIdPlacesMoneyRoute
-  '/avalon/$environmentId/$orgId/tasks': typeof ChatAvalonEnvironmentIdOrgIdPlacesTasksRoute
-  '/avalon/$environmentId/$orgId/list/$list': typeof ChatAvalonEnvironmentIdOrgIdListListRoute
+  '/avalon/$environmentId/$orgId/engine/$space': typeof ChatAvalonEnvironmentIdOrgIdEngineSpaceRoute
+  '/avalon/$environmentId/$orgId/record/$record': typeof ChatAvalonEnvironmentIdOrgIdRecordRecordRoute
   '/avalon/$environmentId/$orgId/settings/$page': typeof ChatAvalonEnvironmentIdOrgIdSettingsPageRoute
-  '/avalon/$environmentId/$orgId/space/$space': typeof ChatAvalonEnvironmentIdOrgIdSpaceSpaceRoute
   '/avalon/$environmentId/$orgId/settings/': typeof ChatAvalonEnvironmentIdOrgIdSettingsIndexRoute
+  '/avalon/$environmentId/$orgId/engine/$space/draft': typeof ChatAvalonEnvironmentIdOrgIdEngineSpaceDraftRoute
 }
 export interface FileRoutesByTo {
   '/approve-agent': typeof ApproveAgentRoute
@@ -592,6 +553,7 @@ export interface FileRoutesByTo {
   '/': typeof ChatIndexRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
+  '/settings/$': typeof ChatSettingsSplatRoute
   '/settings/about': typeof ChatSettingsAboutRoute
   '/settings/access': typeof ChatSettingsAccessRoute
   '/settings/appearance': typeof ChatSettingsAppearanceRoute
@@ -604,7 +566,6 @@ export interface FileRoutesByTo {
   '/settings/check-ins': typeof ChatSettingsCheckInsRoute
   '/settings/company': typeof ChatSettingsCompanyRoute
   '/settings/connections': typeof ChatSettingsConnectionsRoute
-  '/settings/deals': typeof ChatSettingsDealsRoute
   '/settings/devices': typeof ChatSettingsDevicesRoute
   '/settings/diagnostics': typeof ChatSettingsDiagnosticsRoute
   '/settings/diffs': typeof ChatSettingsDiffsRoute
@@ -618,7 +579,6 @@ export interface FileRoutesByTo {
   '/settings/providers': typeof ChatSettingsProvidersRoute
   '/settings/scheduled-tasks': typeof ChatSettingsScheduledTasksRoute
   '/settings/secrets': typeof ChatSettingsSecretsRoute
-  '/settings/sections': typeof ChatSettingsSectionsRoute
   '/settings/snap-shot': typeof ChatSettingsSnapShotRoute
   '/settings/source-control': typeof ChatSettingsSourceControlRoute
   '/settings/storage': typeof ChatSettingsStorageRoute
@@ -628,25 +588,22 @@ export interface FileRoutesByTo {
   '/settings/worktrees': typeof ChatSettingsWorktreesRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/avalon': typeof ChatAvalonIndexRoute
+  '/avalon/$environmentId/$orgId/$': typeof ChatAvalonEnvironmentIdOrgIdSplatRoute
   '/avalon/$environmentId/$orgId/$chatId': typeof ChatAvalonEnvironmentIdOrgIdChatIdRoute
-  '/avalon/$environmentId/$orgId': typeof ChatAvalonEnvironmentIdOrgIdIndexRoute
-  '/avalon/$environmentId/$orgId/lists': typeof ChatAvalonEnvironmentIdOrgIdListsRoute
+  '/avalon/$environmentId/$orgId/bills': typeof ChatAvalonEnvironmentIdOrgIdBillsRoute
+  '/avalon/$environmentId/$orgId/chats': typeof ChatAvalonEnvironmentIdOrgIdChatsRoute
+  '/avalon/$environmentId/$orgId/docs': typeof ChatAvalonEnvironmentIdOrgIdDocsRoute
+  '/avalon/$environmentId/$orgId/files': typeof ChatAvalonEnvironmentIdOrgIdFilesRoute
   '/avalon/$environmentId/$orgId/memory': typeof ChatAvalonEnvironmentIdOrgIdMemoryRoute
-  '/avalon/$environmentId/$orgId/numbers': typeof ChatAvalonEnvironmentIdOrgIdNumbersRoute
   '/avalon/$environmentId/$orgId/scheduled': typeof ChatAvalonEnvironmentIdOrgIdScheduledRoute
   '/avalon/$environmentId/$orgId/team': typeof ChatAvalonEnvironmentIdOrgIdTeamRoute
-  '/avalon/$environmentId/$orgId/waiting': typeof ChatAvalonEnvironmentIdOrgIdWaitingRoute
-  '/avalon/$environmentId/$orgId/work': typeof ChatAvalonEnvironmentIdOrgIdWorkRoute
   '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
-  '/avalon/$environmentId/$orgId/clients': typeof ChatAvalonEnvironmentIdOrgIdPlacesClientsRoute
-  '/avalon/$environmentId/$orgId/docs': typeof ChatAvalonEnvironmentIdOrgIdPlacesDocsRoute
-  '/avalon/$environmentId/$orgId/files': typeof ChatAvalonEnvironmentIdOrgIdPlacesFilesRoute
-  '/avalon/$environmentId/$orgId/money': typeof ChatAvalonEnvironmentIdOrgIdPlacesMoneyRoute
-  '/avalon/$environmentId/$orgId/tasks': typeof ChatAvalonEnvironmentIdOrgIdPlacesTasksRoute
-  '/avalon/$environmentId/$orgId/list/$list': typeof ChatAvalonEnvironmentIdOrgIdListListRoute
+  '/avalon/$environmentId/$orgId': typeof ChatAvalonEnvironmentIdOrgIdIndexRoute
+  '/avalon/$environmentId/$orgId/engine/$space': typeof ChatAvalonEnvironmentIdOrgIdEngineSpaceRoute
+  '/avalon/$environmentId/$orgId/record/$record': typeof ChatAvalonEnvironmentIdOrgIdRecordRecordRoute
   '/avalon/$environmentId/$orgId/settings/$page': typeof ChatAvalonEnvironmentIdOrgIdSettingsPageRoute
-  '/avalon/$environmentId/$orgId/space/$space': typeof ChatAvalonEnvironmentIdOrgIdSpaceSpaceRoute
   '/avalon/$environmentId/$orgId/settings': typeof ChatAvalonEnvironmentIdOrgIdSettingsIndexRoute
+  '/avalon/$environmentId/$orgId/engine/$space/draft': typeof ChatAvalonEnvironmentIdOrgIdEngineSpaceDraftRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -669,6 +626,7 @@ export interface FileRoutesById {
   '/_chat/': typeof ChatIndexRoute
   '/_chat/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/_chat/draft/$draftId': typeof ChatDraftDraftIdRoute
+  '/_chat/settings/$': typeof ChatSettingsSplatRoute
   '/_chat/settings/about': typeof ChatSettingsAboutRoute
   '/_chat/settings/access': typeof ChatSettingsAccessRoute
   '/_chat/settings/appearance': typeof ChatSettingsAppearanceRoute
@@ -681,7 +639,6 @@ export interface FileRoutesById {
   '/_chat/settings/check-ins': typeof ChatSettingsCheckInsRoute
   '/_chat/settings/company': typeof ChatSettingsCompanyRoute
   '/_chat/settings/connections': typeof ChatSettingsConnectionsRoute
-  '/_chat/settings/deals': typeof ChatSettingsDealsRoute
   '/_chat/settings/devices': typeof ChatSettingsDevicesRoute
   '/_chat/settings/diagnostics': typeof ChatSettingsDiagnosticsRoute
   '/_chat/settings/diffs': typeof ChatSettingsDiffsRoute
@@ -695,7 +652,6 @@ export interface FileRoutesById {
   '/_chat/settings/providers': typeof ChatSettingsProvidersRoute
   '/_chat/settings/scheduled-tasks': typeof ChatSettingsScheduledTasksRoute
   '/_chat/settings/secrets': typeof ChatSettingsSecretsRoute
-  '/_chat/settings/sections': typeof ChatSettingsSectionsRoute
   '/_chat/settings/snap-shot': typeof ChatSettingsSnapShotRoute
   '/_chat/settings/source-control': typeof ChatSettingsSourceControlRoute
   '/_chat/settings/storage': typeof ChatSettingsStorageRoute
@@ -705,27 +661,23 @@ export interface FileRoutesById {
   '/_chat/settings/worktrees': typeof ChatSettingsWorktreesRoute
   '/threads/$environmentId/$threadId': typeof ThreadsEnvironmentIdThreadIdRoute
   '/_chat/avalon/': typeof ChatAvalonIndexRoute
+  '/_chat/avalon/$environmentId/$orgId/$': typeof ChatAvalonEnvironmentIdOrgIdSplatRoute
   '/_chat/avalon/$environmentId/$orgId/$chatId': typeof ChatAvalonEnvironmentIdOrgIdChatIdRoute
-  '/_chat/avalon/$environmentId/$orgId/_places': typeof ChatAvalonEnvironmentIdOrgIdPlacesRouteWithChildren
-  '/_chat/avalon/$environmentId/$orgId/lists': typeof ChatAvalonEnvironmentIdOrgIdListsRoute
+  '/_chat/avalon/$environmentId/$orgId/bills': typeof ChatAvalonEnvironmentIdOrgIdBillsRoute
+  '/_chat/avalon/$environmentId/$orgId/chats': typeof ChatAvalonEnvironmentIdOrgIdChatsRoute
+  '/_chat/avalon/$environmentId/$orgId/docs': typeof ChatAvalonEnvironmentIdOrgIdDocsRoute
+  '/_chat/avalon/$environmentId/$orgId/files': typeof ChatAvalonEnvironmentIdOrgIdFilesRoute
   '/_chat/avalon/$environmentId/$orgId/memory': typeof ChatAvalonEnvironmentIdOrgIdMemoryRoute
-  '/_chat/avalon/$environmentId/$orgId/numbers': typeof ChatAvalonEnvironmentIdOrgIdNumbersRoute
   '/_chat/avalon/$environmentId/$orgId/scheduled': typeof ChatAvalonEnvironmentIdOrgIdScheduledRoute
   '/_chat/avalon/$environmentId/$orgId/settings': typeof ChatAvalonEnvironmentIdOrgIdSettingsRouteWithChildren
   '/_chat/avalon/$environmentId/$orgId/team': typeof ChatAvalonEnvironmentIdOrgIdTeamRoute
-  '/_chat/avalon/$environmentId/$orgId/waiting': typeof ChatAvalonEnvironmentIdOrgIdWaitingRoute
-  '/_chat/avalon/$environmentId/$orgId/work': typeof ChatAvalonEnvironmentIdOrgIdWorkRoute
   '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId': typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
   '/_chat/avalon/$environmentId/$orgId/': typeof ChatAvalonEnvironmentIdOrgIdIndexRoute
-  '/_chat/avalon/$environmentId/$orgId/_places/clients': typeof ChatAvalonEnvironmentIdOrgIdPlacesClientsRoute
-  '/_chat/avalon/$environmentId/$orgId/_places/docs': typeof ChatAvalonEnvironmentIdOrgIdPlacesDocsRoute
-  '/_chat/avalon/$environmentId/$orgId/_places/files': typeof ChatAvalonEnvironmentIdOrgIdPlacesFilesRoute
-  '/_chat/avalon/$environmentId/$orgId/_places/money': typeof ChatAvalonEnvironmentIdOrgIdPlacesMoneyRoute
-  '/_chat/avalon/$environmentId/$orgId/_places/tasks': typeof ChatAvalonEnvironmentIdOrgIdPlacesTasksRoute
-  '/_chat/avalon/$environmentId/$orgId/list/$list': typeof ChatAvalonEnvironmentIdOrgIdListListRoute
+  '/_chat/avalon/$environmentId/$orgId/engine/$space': typeof ChatAvalonEnvironmentIdOrgIdEngineSpaceRoute
+  '/_chat/avalon/$environmentId/$orgId/record/$record': typeof ChatAvalonEnvironmentIdOrgIdRecordRecordRoute
   '/_chat/avalon/$environmentId/$orgId/settings/$page': typeof ChatAvalonEnvironmentIdOrgIdSettingsPageRoute
-  '/_chat/avalon/$environmentId/$orgId/space/$space': typeof ChatAvalonEnvironmentIdOrgIdSpaceSpaceRoute
   '/_chat/avalon/$environmentId/$orgId/settings/': typeof ChatAvalonEnvironmentIdOrgIdSettingsIndexRoute
+  '/_chat/avalon/$environmentId/$orgId/engine/$space_/draft': typeof ChatAvalonEnvironmentIdOrgIdEngineSpaceDraftRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -748,6 +700,7 @@ export interface FileRouteTypes {
     | '/projects/$projectKey'
     | '/$environmentId/$threadId'
     | '/draft/$draftId'
+    | '/settings/$'
     | '/settings/about'
     | '/settings/access'
     | '/settings/appearance'
@@ -760,7 +713,6 @@ export interface FileRouteTypes {
     | '/settings/check-ins'
     | '/settings/company'
     | '/settings/connections'
-    | '/settings/deals'
     | '/settings/devices'
     | '/settings/diagnostics'
     | '/settings/diffs'
@@ -774,7 +726,6 @@ export interface FileRouteTypes {
     | '/settings/providers'
     | '/settings/scheduled-tasks'
     | '/settings/secrets'
-    | '/settings/sections'
     | '/settings/snap-shot'
     | '/settings/source-control'
     | '/settings/storage'
@@ -784,27 +735,23 @@ export interface FileRouteTypes {
     | '/settings/worktrees'
     | '/threads/$environmentId/$threadId'
     | '/avalon/'
+    | '/avalon/$environmentId/$orgId/$'
     | '/avalon/$environmentId/$orgId/$chatId'
-    | '/avalon/$environmentId/$orgId'
-    | '/avalon/$environmentId/$orgId/lists'
+    | '/avalon/$environmentId/$orgId/bills'
+    | '/avalon/$environmentId/$orgId/chats'
+    | '/avalon/$environmentId/$orgId/docs'
+    | '/avalon/$environmentId/$orgId/files'
     | '/avalon/$environmentId/$orgId/memory'
-    | '/avalon/$environmentId/$orgId/numbers'
     | '/avalon/$environmentId/$orgId/scheduled'
     | '/avalon/$environmentId/$orgId/settings'
     | '/avalon/$environmentId/$orgId/team'
-    | '/avalon/$environmentId/$orgId/waiting'
-    | '/avalon/$environmentId/$orgId/work'
     | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
     | '/avalon/$environmentId/$orgId/'
-    | '/avalon/$environmentId/$orgId/clients'
-    | '/avalon/$environmentId/$orgId/docs'
-    | '/avalon/$environmentId/$orgId/files'
-    | '/avalon/$environmentId/$orgId/money'
-    | '/avalon/$environmentId/$orgId/tasks'
-    | '/avalon/$environmentId/$orgId/list/$list'
+    | '/avalon/$environmentId/$orgId/engine/$space'
+    | '/avalon/$environmentId/$orgId/record/$record'
     | '/avalon/$environmentId/$orgId/settings/$page'
-    | '/avalon/$environmentId/$orgId/space/$space'
     | '/avalon/$environmentId/$orgId/settings/'
+    | '/avalon/$environmentId/$orgId/engine/$space/draft'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/approve-agent'
@@ -824,6 +771,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$environmentId/$threadId'
     | '/draft/$draftId'
+    | '/settings/$'
     | '/settings/about'
     | '/settings/access'
     | '/settings/appearance'
@@ -836,7 +784,6 @@ export interface FileRouteTypes {
     | '/settings/check-ins'
     | '/settings/company'
     | '/settings/connections'
-    | '/settings/deals'
     | '/settings/devices'
     | '/settings/diagnostics'
     | '/settings/diffs'
@@ -850,7 +797,6 @@ export interface FileRouteTypes {
     | '/settings/providers'
     | '/settings/scheduled-tasks'
     | '/settings/secrets'
-    | '/settings/sections'
     | '/settings/snap-shot'
     | '/settings/source-control'
     | '/settings/storage'
@@ -860,25 +806,22 @@ export interface FileRouteTypes {
     | '/settings/worktrees'
     | '/threads/$environmentId/$threadId'
     | '/avalon'
+    | '/avalon/$environmentId/$orgId/$'
     | '/avalon/$environmentId/$orgId/$chatId'
-    | '/avalon/$environmentId/$orgId'
-    | '/avalon/$environmentId/$orgId/lists'
-    | '/avalon/$environmentId/$orgId/memory'
-    | '/avalon/$environmentId/$orgId/numbers'
-    | '/avalon/$environmentId/$orgId/scheduled'
-    | '/avalon/$environmentId/$orgId/team'
-    | '/avalon/$environmentId/$orgId/waiting'
-    | '/avalon/$environmentId/$orgId/work'
-    | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
-    | '/avalon/$environmentId/$orgId/clients'
+    | '/avalon/$environmentId/$orgId/bills'
+    | '/avalon/$environmentId/$orgId/chats'
     | '/avalon/$environmentId/$orgId/docs'
     | '/avalon/$environmentId/$orgId/files'
-    | '/avalon/$environmentId/$orgId/money'
-    | '/avalon/$environmentId/$orgId/tasks'
-    | '/avalon/$environmentId/$orgId/list/$list'
+    | '/avalon/$environmentId/$orgId/memory'
+    | '/avalon/$environmentId/$orgId/scheduled'
+    | '/avalon/$environmentId/$orgId/team'
+    | '/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
+    | '/avalon/$environmentId/$orgId'
+    | '/avalon/$environmentId/$orgId/engine/$space'
+    | '/avalon/$environmentId/$orgId/record/$record'
     | '/avalon/$environmentId/$orgId/settings/$page'
-    | '/avalon/$environmentId/$orgId/space/$space'
     | '/avalon/$environmentId/$orgId/settings'
+    | '/avalon/$environmentId/$orgId/engine/$space/draft'
   id:
     | '__root__'
     | '/_chat'
@@ -900,6 +843,7 @@ export interface FileRouteTypes {
     | '/_chat/'
     | '/_chat/$environmentId/$threadId'
     | '/_chat/draft/$draftId'
+    | '/_chat/settings/$'
     | '/_chat/settings/about'
     | '/_chat/settings/access'
     | '/_chat/settings/appearance'
@@ -912,7 +856,6 @@ export interface FileRouteTypes {
     | '/_chat/settings/check-ins'
     | '/_chat/settings/company'
     | '/_chat/settings/connections'
-    | '/_chat/settings/deals'
     | '/_chat/settings/devices'
     | '/_chat/settings/diagnostics'
     | '/_chat/settings/diffs'
@@ -926,7 +869,6 @@ export interface FileRouteTypes {
     | '/_chat/settings/providers'
     | '/_chat/settings/scheduled-tasks'
     | '/_chat/settings/secrets'
-    | '/_chat/settings/sections'
     | '/_chat/settings/snap-shot'
     | '/_chat/settings/source-control'
     | '/_chat/settings/storage'
@@ -936,27 +878,23 @@ export interface FileRouteTypes {
     | '/_chat/settings/worktrees'
     | '/threads/$environmentId/$threadId'
     | '/_chat/avalon/'
+    | '/_chat/avalon/$environmentId/$orgId/$'
     | '/_chat/avalon/$environmentId/$orgId/$chatId'
-    | '/_chat/avalon/$environmentId/$orgId/_places'
-    | '/_chat/avalon/$environmentId/$orgId/lists'
+    | '/_chat/avalon/$environmentId/$orgId/bills'
+    | '/_chat/avalon/$environmentId/$orgId/chats'
+    | '/_chat/avalon/$environmentId/$orgId/docs'
+    | '/_chat/avalon/$environmentId/$orgId/files'
     | '/_chat/avalon/$environmentId/$orgId/memory'
-    | '/_chat/avalon/$environmentId/$orgId/numbers'
     | '/_chat/avalon/$environmentId/$orgId/scheduled'
     | '/_chat/avalon/$environmentId/$orgId/settings'
     | '/_chat/avalon/$environmentId/$orgId/team'
-    | '/_chat/avalon/$environmentId/$orgId/waiting'
-    | '/_chat/avalon/$environmentId/$orgId/work'
     | '/_chat/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId'
     | '/_chat/avalon/$environmentId/$orgId/'
-    | '/_chat/avalon/$environmentId/$orgId/_places/clients'
-    | '/_chat/avalon/$environmentId/$orgId/_places/docs'
-    | '/_chat/avalon/$environmentId/$orgId/_places/files'
-    | '/_chat/avalon/$environmentId/$orgId/_places/money'
-    | '/_chat/avalon/$environmentId/$orgId/_places/tasks'
-    | '/_chat/avalon/$environmentId/$orgId/list/$list'
+    | '/_chat/avalon/$environmentId/$orgId/engine/$space'
+    | '/_chat/avalon/$environmentId/$orgId/record/$record'
     | '/_chat/avalon/$environmentId/$orgId/settings/$page'
-    | '/_chat/avalon/$environmentId/$orgId/space/$space'
     | '/_chat/avalon/$environmentId/$orgId/settings/'
+    | '/_chat/avalon/$environmentId/$orgId/engine/$space_/draft'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -1156,13 +1094,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatSettingsSnapShotRouteImport
       parentRoute: typeof ChatSettingsRoute
     }
-    '/_chat/settings/sections': {
-      id: '/_chat/settings/sections'
-      path: '/sections'
-      fullPath: '/settings/sections'
-      preLoaderRoute: typeof ChatSettingsSectionsRouteImport
-      parentRoute: typeof ChatSettingsRoute
-    }
     '/_chat/settings/secrets': {
       id: '/_chat/settings/secrets'
       path: '/secrets'
@@ -1254,13 +1185,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatSettingsDevicesRouteImport
       parentRoute: typeof ChatSettingsRoute
     }
-    '/_chat/settings/deals': {
-      id: '/_chat/settings/deals'
-      path: '/deals'
-      fullPath: '/settings/deals'
-      preLoaderRoute: typeof ChatSettingsDealsRouteImport
-      parentRoute: typeof ChatSettingsRoute
-    }
     '/_chat/settings/connections': {
       id: '/_chat/settings/connections'
       path: '/connections'
@@ -1345,6 +1269,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatSettingsAboutRouteImport
       parentRoute: typeof ChatSettingsRoute
     }
+    '/_chat/settings/$': {
+      id: '/_chat/settings/$'
+      path: '/$'
+      fullPath: '/settings/$'
+      preLoaderRoute: typeof ChatSettingsSplatRouteImport
+      parentRoute: typeof ChatSettingsRoute
+    }
     '/_chat/draft/$draftId': {
       id: '/_chat/draft/$draftId'
       path: '/draft/$draftId'
@@ -1373,20 +1304,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRouteImport
       parentRoute: typeof ChatRoute
     }
-    '/_chat/avalon/$environmentId/$orgId/work': {
-      id: '/_chat/avalon/$environmentId/$orgId/work'
-      path: '/$environmentId/$orgId/work'
-      fullPath: '/avalon/$environmentId/$orgId/work'
-      preLoaderRoute: typeof ChatAvalonEnvironmentIdOrgIdWorkRouteImport
-      parentRoute: typeof ChatAvalonRoute
-    }
-    '/_chat/avalon/$environmentId/$orgId/waiting': {
-      id: '/_chat/avalon/$environmentId/$orgId/waiting'
-      path: '/$environmentId/$orgId/waiting'
-      fullPath: '/avalon/$environmentId/$orgId/waiting'
-      preLoaderRoute: typeof ChatAvalonEnvironmentIdOrgIdWaitingRouteImport
-      parentRoute: typeof ChatAvalonRoute
-    }
     '/_chat/avalon/$environmentId/$orgId/team': {
       id: '/_chat/avalon/$environmentId/$orgId/team'
       path: '/$environmentId/$orgId/team'
@@ -1408,13 +1325,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatAvalonEnvironmentIdOrgIdScheduledRouteImport
       parentRoute: typeof ChatAvalonRoute
     }
-    '/_chat/avalon/$environmentId/$orgId/numbers': {
-      id: '/_chat/avalon/$environmentId/$orgId/numbers'
-      path: '/$environmentId/$orgId/numbers'
-      fullPath: '/avalon/$environmentId/$orgId/numbers'
-      preLoaderRoute: typeof ChatAvalonEnvironmentIdOrgIdNumbersRouteImport
-      parentRoute: typeof ChatAvalonRoute
-    }
     '/_chat/avalon/$environmentId/$orgId/memory': {
       id: '/_chat/avalon/$environmentId/$orgId/memory'
       path: '/$environmentId/$orgId/memory'
@@ -1422,18 +1332,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatAvalonEnvironmentIdOrgIdMemoryRouteImport
       parentRoute: typeof ChatAvalonRoute
     }
-    '/_chat/avalon/$environmentId/$orgId/lists': {
-      id: '/_chat/avalon/$environmentId/$orgId/lists'
-      path: '/$environmentId/$orgId/lists'
-      fullPath: '/avalon/$environmentId/$orgId/lists'
-      preLoaderRoute: typeof ChatAvalonEnvironmentIdOrgIdListsRouteImport
+    '/_chat/avalon/$environmentId/$orgId/files': {
+      id: '/_chat/avalon/$environmentId/$orgId/files'
+      path: '/$environmentId/$orgId/files'
+      fullPath: '/avalon/$environmentId/$orgId/files'
+      preLoaderRoute: typeof ChatAvalonEnvironmentIdOrgIdFilesRouteImport
       parentRoute: typeof ChatAvalonRoute
     }
-    '/_chat/avalon/$environmentId/$orgId/_places': {
-      id: '/_chat/avalon/$environmentId/$orgId/_places'
-      path: '/$environmentId/$orgId'
-      fullPath: '/avalon/$environmentId/$orgId'
-      preLoaderRoute: typeof ChatAvalonEnvironmentIdOrgIdPlacesRouteImport
+    '/_chat/avalon/$environmentId/$orgId/docs': {
+      id: '/_chat/avalon/$environmentId/$orgId/docs'
+      path: '/$environmentId/$orgId/docs'
+      fullPath: '/avalon/$environmentId/$orgId/docs'
+      preLoaderRoute: typeof ChatAvalonEnvironmentIdOrgIdDocsRouteImport
+      parentRoute: typeof ChatAvalonRoute
+    }
+    '/_chat/avalon/$environmentId/$orgId/chats': {
+      id: '/_chat/avalon/$environmentId/$orgId/chats'
+      path: '/$environmentId/$orgId/chats'
+      fullPath: '/avalon/$environmentId/$orgId/chats'
+      preLoaderRoute: typeof ChatAvalonEnvironmentIdOrgIdChatsRouteImport
+      parentRoute: typeof ChatAvalonRoute
+    }
+    '/_chat/avalon/$environmentId/$orgId/bills': {
+      id: '/_chat/avalon/$environmentId/$orgId/bills'
+      path: '/$environmentId/$orgId/bills'
+      fullPath: '/avalon/$environmentId/$orgId/bills'
+      preLoaderRoute: typeof ChatAvalonEnvironmentIdOrgIdBillsRouteImport
       parentRoute: typeof ChatAvalonRoute
     }
     '/_chat/avalon/$environmentId/$orgId/$chatId': {
@@ -1443,19 +1367,19 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatAvalonEnvironmentIdOrgIdChatIdRouteImport
       parentRoute: typeof ChatAvalonRoute
     }
+    '/_chat/avalon/$environmentId/$orgId/$': {
+      id: '/_chat/avalon/$environmentId/$orgId/$'
+      path: '/$environmentId/$orgId/$'
+      fullPath: '/avalon/$environmentId/$orgId/$'
+      preLoaderRoute: typeof ChatAvalonEnvironmentIdOrgIdSplatRouteImport
+      parentRoute: typeof ChatAvalonRoute
+    }
     '/_chat/avalon/$environmentId/$orgId/settings/': {
       id: '/_chat/avalon/$environmentId/$orgId/settings/'
       path: '/'
       fullPath: '/avalon/$environmentId/$orgId/settings/'
       preLoaderRoute: typeof ChatAvalonEnvironmentIdOrgIdSettingsIndexRouteImport
       parentRoute: typeof ChatAvalonEnvironmentIdOrgIdSettingsRoute
-    }
-    '/_chat/avalon/$environmentId/$orgId/space/$space': {
-      id: '/_chat/avalon/$environmentId/$orgId/space/$space'
-      path: '/$environmentId/$orgId/space/$space'
-      fullPath: '/avalon/$environmentId/$orgId/space/$space'
-      preLoaderRoute: typeof ChatAvalonEnvironmentIdOrgIdSpaceSpaceRouteImport
-      parentRoute: typeof ChatAvalonRoute
     }
     '/_chat/avalon/$environmentId/$orgId/settings/$page': {
       id: '/_chat/avalon/$environmentId/$orgId/settings/$page'
@@ -1464,77 +1388,29 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatAvalonEnvironmentIdOrgIdSettingsPageRouteImport
       parentRoute: typeof ChatAvalonEnvironmentIdOrgIdSettingsRoute
     }
-    '/_chat/avalon/$environmentId/$orgId/list/$list': {
-      id: '/_chat/avalon/$environmentId/$orgId/list/$list'
-      path: '/$environmentId/$orgId/list/$list'
-      fullPath: '/avalon/$environmentId/$orgId/list/$list'
-      preLoaderRoute: typeof ChatAvalonEnvironmentIdOrgIdListListRouteImport
+    '/_chat/avalon/$environmentId/$orgId/record/$record': {
+      id: '/_chat/avalon/$environmentId/$orgId/record/$record'
+      path: '/$environmentId/$orgId/record/$record'
+      fullPath: '/avalon/$environmentId/$orgId/record/$record'
+      preLoaderRoute: typeof ChatAvalonEnvironmentIdOrgIdRecordRecordRouteImport
       parentRoute: typeof ChatAvalonRoute
     }
-    '/_chat/avalon/$environmentId/$orgId/_places/tasks': {
-      id: '/_chat/avalon/$environmentId/$orgId/_places/tasks'
-      path: '/tasks'
-      fullPath: '/avalon/$environmentId/$orgId/tasks'
-      preLoaderRoute: typeof ChatAvalonEnvironmentIdOrgIdPlacesTasksRouteImport
-      parentRoute: typeof ChatAvalonEnvironmentIdOrgIdPlacesRoute
+    '/_chat/avalon/$environmentId/$orgId/engine/$space': {
+      id: '/_chat/avalon/$environmentId/$orgId/engine/$space'
+      path: '/$environmentId/$orgId/engine/$space'
+      fullPath: '/avalon/$environmentId/$orgId/engine/$space'
+      preLoaderRoute: typeof ChatAvalonEnvironmentIdOrgIdEngineSpaceRouteImport
+      parentRoute: typeof ChatAvalonRoute
     }
-    '/_chat/avalon/$environmentId/$orgId/_places/money': {
-      id: '/_chat/avalon/$environmentId/$orgId/_places/money'
-      path: '/money'
-      fullPath: '/avalon/$environmentId/$orgId/money'
-      preLoaderRoute: typeof ChatAvalonEnvironmentIdOrgIdPlacesMoneyRouteImport
-      parentRoute: typeof ChatAvalonEnvironmentIdOrgIdPlacesRoute
-    }
-    '/_chat/avalon/$environmentId/$orgId/_places/files': {
-      id: '/_chat/avalon/$environmentId/$orgId/_places/files'
-      path: '/files'
-      fullPath: '/avalon/$environmentId/$orgId/files'
-      preLoaderRoute: typeof ChatAvalonEnvironmentIdOrgIdPlacesFilesRouteImport
-      parentRoute: typeof ChatAvalonEnvironmentIdOrgIdPlacesRoute
-    }
-    '/_chat/avalon/$environmentId/$orgId/_places/docs': {
-      id: '/_chat/avalon/$environmentId/$orgId/_places/docs'
-      path: '/docs'
-      fullPath: '/avalon/$environmentId/$orgId/docs'
-      preLoaderRoute: typeof ChatAvalonEnvironmentIdOrgIdPlacesDocsRouteImport
-      parentRoute: typeof ChatAvalonEnvironmentIdOrgIdPlacesRoute
-    }
-    '/_chat/avalon/$environmentId/$orgId/_places/clients': {
-      id: '/_chat/avalon/$environmentId/$orgId/_places/clients'
-      path: '/clients'
-      fullPath: '/avalon/$environmentId/$orgId/clients'
-      preLoaderRoute: typeof ChatAvalonEnvironmentIdOrgIdPlacesClientsRouteImport
-      parentRoute: typeof ChatAvalonEnvironmentIdOrgIdPlacesRoute
+    '/_chat/avalon/$environmentId/$orgId/engine/$space_/draft': {
+      id: '/_chat/avalon/$environmentId/$orgId/engine/$space_/draft'
+      path: '/$environmentId/$orgId/engine/$space/draft'
+      fullPath: '/avalon/$environmentId/$orgId/engine/$space/draft'
+      preLoaderRoute: typeof ChatAvalonEnvironmentIdOrgIdEngineSpaceDraftRouteImport
+      parentRoute: typeof ChatAvalonRoute
     }
   }
 }
-
-interface ChatAvalonEnvironmentIdOrgIdPlacesRouteChildren {
-  ChatAvalonEnvironmentIdOrgIdPlacesClientsRoute: typeof ChatAvalonEnvironmentIdOrgIdPlacesClientsRoute
-  ChatAvalonEnvironmentIdOrgIdPlacesDocsRoute: typeof ChatAvalonEnvironmentIdOrgIdPlacesDocsRoute
-  ChatAvalonEnvironmentIdOrgIdPlacesFilesRoute: typeof ChatAvalonEnvironmentIdOrgIdPlacesFilesRoute
-  ChatAvalonEnvironmentIdOrgIdPlacesMoneyRoute: typeof ChatAvalonEnvironmentIdOrgIdPlacesMoneyRoute
-  ChatAvalonEnvironmentIdOrgIdPlacesTasksRoute: typeof ChatAvalonEnvironmentIdOrgIdPlacesTasksRoute
-}
-
-const ChatAvalonEnvironmentIdOrgIdPlacesRouteChildren: ChatAvalonEnvironmentIdOrgIdPlacesRouteChildren =
-  {
-    ChatAvalonEnvironmentIdOrgIdPlacesClientsRoute:
-      ChatAvalonEnvironmentIdOrgIdPlacesClientsRoute,
-    ChatAvalonEnvironmentIdOrgIdPlacesDocsRoute:
-      ChatAvalonEnvironmentIdOrgIdPlacesDocsRoute,
-    ChatAvalonEnvironmentIdOrgIdPlacesFilesRoute:
-      ChatAvalonEnvironmentIdOrgIdPlacesFilesRoute,
-    ChatAvalonEnvironmentIdOrgIdPlacesMoneyRoute:
-      ChatAvalonEnvironmentIdOrgIdPlacesMoneyRoute,
-    ChatAvalonEnvironmentIdOrgIdPlacesTasksRoute:
-      ChatAvalonEnvironmentIdOrgIdPlacesTasksRoute,
-  }
-
-const ChatAvalonEnvironmentIdOrgIdPlacesRouteWithChildren =
-  ChatAvalonEnvironmentIdOrgIdPlacesRoute._addFileChildren(
-    ChatAvalonEnvironmentIdOrgIdPlacesRouteChildren,
-  )
 
 interface ChatAvalonEnvironmentIdOrgIdSettingsRouteChildren {
   ChatAvalonEnvironmentIdOrgIdSettingsPageRoute: typeof ChatAvalonEnvironmentIdOrgIdSettingsPageRoute
@@ -1556,47 +1432,50 @@ const ChatAvalonEnvironmentIdOrgIdSettingsRouteWithChildren =
 
 interface ChatAvalonRouteChildren {
   ChatAvalonIndexRoute: typeof ChatAvalonIndexRoute
+  ChatAvalonEnvironmentIdOrgIdSplatRoute: typeof ChatAvalonEnvironmentIdOrgIdSplatRoute
   ChatAvalonEnvironmentIdOrgIdChatIdRoute: typeof ChatAvalonEnvironmentIdOrgIdChatIdRoute
-  ChatAvalonEnvironmentIdOrgIdPlacesRoute: typeof ChatAvalonEnvironmentIdOrgIdPlacesRouteWithChildren
-  ChatAvalonEnvironmentIdOrgIdListsRoute: typeof ChatAvalonEnvironmentIdOrgIdListsRoute
+  ChatAvalonEnvironmentIdOrgIdBillsRoute: typeof ChatAvalonEnvironmentIdOrgIdBillsRoute
+  ChatAvalonEnvironmentIdOrgIdChatsRoute: typeof ChatAvalonEnvironmentIdOrgIdChatsRoute
+  ChatAvalonEnvironmentIdOrgIdDocsRoute: typeof ChatAvalonEnvironmentIdOrgIdDocsRoute
+  ChatAvalonEnvironmentIdOrgIdFilesRoute: typeof ChatAvalonEnvironmentIdOrgIdFilesRoute
   ChatAvalonEnvironmentIdOrgIdMemoryRoute: typeof ChatAvalonEnvironmentIdOrgIdMemoryRoute
-  ChatAvalonEnvironmentIdOrgIdNumbersRoute: typeof ChatAvalonEnvironmentIdOrgIdNumbersRoute
   ChatAvalonEnvironmentIdOrgIdScheduledRoute: typeof ChatAvalonEnvironmentIdOrgIdScheduledRoute
   ChatAvalonEnvironmentIdOrgIdSettingsRoute: typeof ChatAvalonEnvironmentIdOrgIdSettingsRouteWithChildren
   ChatAvalonEnvironmentIdOrgIdTeamRoute: typeof ChatAvalonEnvironmentIdOrgIdTeamRoute
-  ChatAvalonEnvironmentIdOrgIdWaitingRoute: typeof ChatAvalonEnvironmentIdOrgIdWaitingRoute
-  ChatAvalonEnvironmentIdOrgIdWorkRoute: typeof ChatAvalonEnvironmentIdOrgIdWorkRoute
   ChatAvalonEnvironmentIdOrgIdIndexRoute: typeof ChatAvalonEnvironmentIdOrgIdIndexRoute
-  ChatAvalonEnvironmentIdOrgIdListListRoute: typeof ChatAvalonEnvironmentIdOrgIdListListRoute
-  ChatAvalonEnvironmentIdOrgIdSpaceSpaceRoute: typeof ChatAvalonEnvironmentIdOrgIdSpaceSpaceRoute
+  ChatAvalonEnvironmentIdOrgIdEngineSpaceRoute: typeof ChatAvalonEnvironmentIdOrgIdEngineSpaceRoute
+  ChatAvalonEnvironmentIdOrgIdRecordRecordRoute: typeof ChatAvalonEnvironmentIdOrgIdRecordRecordRoute
+  ChatAvalonEnvironmentIdOrgIdEngineSpaceDraftRoute: typeof ChatAvalonEnvironmentIdOrgIdEngineSpaceDraftRoute
 }
 
 const ChatAvalonRouteChildren: ChatAvalonRouteChildren = {
   ChatAvalonIndexRoute: ChatAvalonIndexRoute,
+  ChatAvalonEnvironmentIdOrgIdSplatRoute:
+    ChatAvalonEnvironmentIdOrgIdSplatRoute,
   ChatAvalonEnvironmentIdOrgIdChatIdRoute:
     ChatAvalonEnvironmentIdOrgIdChatIdRoute,
-  ChatAvalonEnvironmentIdOrgIdPlacesRoute:
-    ChatAvalonEnvironmentIdOrgIdPlacesRouteWithChildren,
-  ChatAvalonEnvironmentIdOrgIdListsRoute:
-    ChatAvalonEnvironmentIdOrgIdListsRoute,
+  ChatAvalonEnvironmentIdOrgIdBillsRoute:
+    ChatAvalonEnvironmentIdOrgIdBillsRoute,
+  ChatAvalonEnvironmentIdOrgIdChatsRoute:
+    ChatAvalonEnvironmentIdOrgIdChatsRoute,
+  ChatAvalonEnvironmentIdOrgIdDocsRoute: ChatAvalonEnvironmentIdOrgIdDocsRoute,
+  ChatAvalonEnvironmentIdOrgIdFilesRoute:
+    ChatAvalonEnvironmentIdOrgIdFilesRoute,
   ChatAvalonEnvironmentIdOrgIdMemoryRoute:
     ChatAvalonEnvironmentIdOrgIdMemoryRoute,
-  ChatAvalonEnvironmentIdOrgIdNumbersRoute:
-    ChatAvalonEnvironmentIdOrgIdNumbersRoute,
   ChatAvalonEnvironmentIdOrgIdScheduledRoute:
     ChatAvalonEnvironmentIdOrgIdScheduledRoute,
   ChatAvalonEnvironmentIdOrgIdSettingsRoute:
     ChatAvalonEnvironmentIdOrgIdSettingsRouteWithChildren,
   ChatAvalonEnvironmentIdOrgIdTeamRoute: ChatAvalonEnvironmentIdOrgIdTeamRoute,
-  ChatAvalonEnvironmentIdOrgIdWaitingRoute:
-    ChatAvalonEnvironmentIdOrgIdWaitingRoute,
-  ChatAvalonEnvironmentIdOrgIdWorkRoute: ChatAvalonEnvironmentIdOrgIdWorkRoute,
   ChatAvalonEnvironmentIdOrgIdIndexRoute:
     ChatAvalonEnvironmentIdOrgIdIndexRoute,
-  ChatAvalonEnvironmentIdOrgIdListListRoute:
-    ChatAvalonEnvironmentIdOrgIdListListRoute,
-  ChatAvalonEnvironmentIdOrgIdSpaceSpaceRoute:
-    ChatAvalonEnvironmentIdOrgIdSpaceSpaceRoute,
+  ChatAvalonEnvironmentIdOrgIdEngineSpaceRoute:
+    ChatAvalonEnvironmentIdOrgIdEngineSpaceRoute,
+  ChatAvalonEnvironmentIdOrgIdRecordRecordRoute:
+    ChatAvalonEnvironmentIdOrgIdRecordRecordRoute,
+  ChatAvalonEnvironmentIdOrgIdEngineSpaceDraftRoute:
+    ChatAvalonEnvironmentIdOrgIdEngineSpaceDraftRoute,
 }
 
 const ChatAvalonRouteWithChildren = ChatAvalonRoute._addFileChildren(
@@ -1604,6 +1483,7 @@ const ChatAvalonRouteWithChildren = ChatAvalonRoute._addFileChildren(
 )
 
 interface ChatSettingsRouteChildren {
+  ChatSettingsSplatRoute: typeof ChatSettingsSplatRoute
   ChatSettingsAboutRoute: typeof ChatSettingsAboutRoute
   ChatSettingsAccessRoute: typeof ChatSettingsAccessRoute
   ChatSettingsAppearanceRoute: typeof ChatSettingsAppearanceRoute
@@ -1616,7 +1496,6 @@ interface ChatSettingsRouteChildren {
   ChatSettingsCheckInsRoute: typeof ChatSettingsCheckInsRoute
   ChatSettingsCompanyRoute: typeof ChatSettingsCompanyRoute
   ChatSettingsConnectionsRoute: typeof ChatSettingsConnectionsRoute
-  ChatSettingsDealsRoute: typeof ChatSettingsDealsRoute
   ChatSettingsDevicesRoute: typeof ChatSettingsDevicesRoute
   ChatSettingsDiagnosticsRoute: typeof ChatSettingsDiagnosticsRoute
   ChatSettingsDiffsRoute: typeof ChatSettingsDiffsRoute
@@ -1630,7 +1509,6 @@ interface ChatSettingsRouteChildren {
   ChatSettingsProvidersRoute: typeof ChatSettingsProvidersRoute
   ChatSettingsScheduledTasksRoute: typeof ChatSettingsScheduledTasksRoute
   ChatSettingsSecretsRoute: typeof ChatSettingsSecretsRoute
-  ChatSettingsSectionsRoute: typeof ChatSettingsSectionsRoute
   ChatSettingsSnapShotRoute: typeof ChatSettingsSnapShotRoute
   ChatSettingsSourceControlRoute: typeof ChatSettingsSourceControlRoute
   ChatSettingsStorageRoute: typeof ChatSettingsStorageRoute
@@ -1641,6 +1519,7 @@ interface ChatSettingsRouteChildren {
 }
 
 const ChatSettingsRouteChildren: ChatSettingsRouteChildren = {
+  ChatSettingsSplatRoute: ChatSettingsSplatRoute,
   ChatSettingsAboutRoute: ChatSettingsAboutRoute,
   ChatSettingsAccessRoute: ChatSettingsAccessRoute,
   ChatSettingsAppearanceRoute: ChatSettingsAppearanceRoute,
@@ -1653,7 +1532,6 @@ const ChatSettingsRouteChildren: ChatSettingsRouteChildren = {
   ChatSettingsCheckInsRoute: ChatSettingsCheckInsRoute,
   ChatSettingsCompanyRoute: ChatSettingsCompanyRoute,
   ChatSettingsConnectionsRoute: ChatSettingsConnectionsRoute,
-  ChatSettingsDealsRoute: ChatSettingsDealsRoute,
   ChatSettingsDevicesRoute: ChatSettingsDevicesRoute,
   ChatSettingsDiagnosticsRoute: ChatSettingsDiagnosticsRoute,
   ChatSettingsDiffsRoute: ChatSettingsDiffsRoute,
@@ -1667,7 +1545,6 @@ const ChatSettingsRouteChildren: ChatSettingsRouteChildren = {
   ChatSettingsProvidersRoute: ChatSettingsProvidersRoute,
   ChatSettingsScheduledTasksRoute: ChatSettingsScheduledTasksRoute,
   ChatSettingsSecretsRoute: ChatSettingsSecretsRoute,
-  ChatSettingsSectionsRoute: ChatSettingsSectionsRoute,
   ChatSettingsSnapShotRoute: ChatSettingsSnapShotRoute,
   ChatSettingsSourceControlRoute: ChatSettingsSourceControlRoute,
   ChatSettingsStorageRoute: ChatSettingsStorageRoute,

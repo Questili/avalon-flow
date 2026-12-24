@@ -1,6 +1,7 @@
 import { EnvironmentAuthInvalidError, STORED_ID } from "@t3tools/contracts";
 import {
   credentialMissingError,
+  environmentMismatchError,
   mapRemoteDpopEnvironmentError,
   mapRemoteEnvironmentError,
 } from "../connection/errors.ts";
@@ -21,14 +22,12 @@ import {
   avalonJoinPressed,
   avalonBrowserJoinStanding,
   avalonChatOnlyEnvironments,
-  avalonDockTabs,
-  avalonHomeTabs,
   avalonJoinFailureMessage,
   avalonJoinNeedsNewLink,
   avalonJoinOffersApp,
   avalonJoinStanding,
   avalonJoinTarget,
-  avalonPlaceReach,
+  avalonSignInRefused,
   avalonViewerOwnerLevel,
   avalonViewerReachKey,
 } from "./avalonJoin.ts";
@@ -76,8 +75,14 @@ describe("the phone's join form", () => {
 describe("avalonJoinStanding", () => {
   const target = { link, address: "avalon.example.test" };
   const saved = (chatOnly: boolean, connected: boolean, url = "https://avalon.example.test/") => [
-    { environmentId: team, httpBaseUrls: [url], chatOnly, connected },
+    { environmentId: team, httpBaseUrls: [url], chatOnly, connected, refused: false },
   ];
+  const blocked = (lastFailure: ConnectionBlockedError) => ({ phase: "blocked", lastFailure });
+  const refusedBy = (lastFailure: ConnectionBlockedError) =>
+    saved(false, false).map((one) => ({
+      ...one,
+      refused: avalonSignInRefused(blocked(lastFailure)),
+    }));
 
   it.each([
     { label: "an Avalon this phone has never joined", saved: [], expected: { _tag: "new" } },
@@ -100,6 +105,37 @@ describe("avalonJoinStanding", () => {
       label: "a full session, connected or not, which a join must never replace",
       saved: saved(false, false),
       expected: { _tag: "fullAccess", environmentId: team },
+    },
+    {
+      label: "a full session whose company was set up again at the same address",
+      saved: refusedBy(environmentMismatchError({ expected: team, actual: laptop })),
+      expected: { _tag: "new" },
+    },
+    {
+      label: "a full session its host signed out",
+      saved: refusedBy(
+        new ConnectionBlockedError({
+          reason: "authentication",
+          detail: "Signed out.",
+          sessionCredentialRejected: true,
+        }),
+      ),
+      expected: { _tag: "new" },
+    },
+    {
+      label: "a full session blocked by anything but its host's refusal",
+      saved: refusedBy(
+        new ConnectionBlockedError({ reason: "configuration", detail: "No tunnel." }),
+      ),
+      expected: { _tag: "fullAccess", environmentId: team },
+    },
+    {
+      label: "a new sign-in beside the refused one it replaced",
+      saved: [
+        ...refusedBy(environmentMismatchError({ expected: team, actual: laptop })),
+        ...saved(true, true).map((one) => ({ ...one, environmentId: laptop })),
+      ],
+      expected: { _tag: "member", environmentId: laptop },
     },
   ])("is $expected._tag for $label", ({ saved, expected }) => {
     expect(avalonJoinStanding(target, saved)).toEqual(expected);
@@ -189,52 +225,6 @@ describe("the app's shell", () => {
     // The session outranks memory both ways: a teammate later paired with full access, and back.
     expect(chatOnly({ team: owner }, [team])).toEqual([]);
     expect(chatOnly({ team: teammate, laptop: teammate }, [])).toEqual([team, laptop]);
-  });
-
-  it("offers the Avalon tabs a session has been allowed, and no others", () => {
-    expect(avalonHomeTabs(teammate, false)).toEqual(["chats", "work", "settings"]);
-    expect(avalonHomeTabs(owner, true)).toEqual(["chats", "work", "team", "memory", "settings"]);
-    // A co-owner's session is a teammate's; their kind opens the owner's places.
-    expect(avalonHomeTabs(teammate, true)).toEqual(["chats", "work", "team", "memory", "settings"]);
-    expect(avalonHomeTabs(null, false)).toEqual(["chats", "settings"]);
-  });
-
-  it("docks Chats and every place of Work the grant reaches and the host has not refused", () => {
-    const none = { money: false, clients: false };
-    expect(avalonDockTabs(owner, true, none)).toEqual([
-      "chats",
-      "tasks",
-      "money",
-      "clients",
-      "files",
-    ]);
-    expect(avalonDockTabs(teammate, true, none)).toEqual([
-      "chats",
-      "tasks",
-      "money",
-      "clients",
-      "files",
-    ]);
-    expect(avalonDockTabs(owner, true, { ...none, money: true })).toEqual([
-      "chats",
-      "tasks",
-      "clients",
-      "files",
-    ]);
-    // Files is everyone's who reads Work, whatever the host says of their places.
-    expect(avalonDockTabs(teammate, false, none)).toEqual(["chats", "tasks", "files"]);
-    // Anyone else gets the places the host says they reach, and still loses a refused one.
-    const reach = avalonPlaceReach({ places: { money: false, clients: true } });
-    expect(avalonDockTabs(teammate, false, none, reach)).toEqual([
-      "chats",
-      "tasks",
-      "clients",
-      "files",
-    ]);
-    // Leading a project opens no place: a lead's dock is their switches'.
-    const lead = avalonPlaceReach({ places: { money: false, clients: false } });
-    expect(avalonDockTabs(teammate, false, none, lead)).toEqual(["chats", "tasks", "files"]);
-    expect(avalonDockTabs(null, true, none)).toEqual(["chats"]);
   });
 
   it("moves an open place's read key when the owner switches a place either way, and only then", () => {

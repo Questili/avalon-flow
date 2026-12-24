@@ -1,5 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
-import type { AvalonPlaces } from "@t3tools/client-runtime/avalon/avalonPlaces";
 import {
   AVALON_PINS_COPY,
   avalonChatMayWritePins,
@@ -18,7 +16,8 @@ import type {
   AvalonOrgId,
 } from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult } from "effect/reactivity";
+import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 
@@ -27,7 +26,6 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { Button } from "../../../components/ui/Button";
 import { Sheet } from "../../../components/ui/Sheet";
 import { cn } from "../../../lib/cn";
-import { avalonPlacesAtom } from "../state/avalonChatOnly";
 import {
   subscribeAvalonPinsForeground,
   useAvalonPinActions,
@@ -37,7 +35,6 @@ import {
 import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 
 const LARGE_TEXT_SCALE = 1.5;
-const noPlacesAtom = Atom.make<AvalonPlaces>({ destinations: [], answered: false });
 
 export interface AvalonChatPinsController {
   readonly visible: boolean;
@@ -67,7 +64,6 @@ export function useAvalonChatPins(props: {
     subscribeForeground: subscribeAvalonPinsForeground,
   });
   const actions = useAvalonPinActions({ environmentId, orgId });
-  const places = useAtomValue(enabled ? avalonPlacesAtom({ environmentId, orgId }) : noPlacesAtom);
   const [open, setOpen] = useState(false);
   const [unpinning, setUnpinning] = useState<AvalonChatPinId | null>(null);
   const [problem, setProblem] = useState<{
@@ -79,22 +75,17 @@ export function useAvalonChatPins(props: {
   const strip = avalonPinStrip(pins, views, {
     canUnpin: actions.canUnpin,
     writable,
-    hasMoney: places.destinations.includes("money"),
   });
   const visible = enabled && supported && strip.count > 0 && strip.first !== null;
 
   const openSource = (opens: NonNullable<AvalonPinView["opens"]>) => {
     setOpen(false);
-    const target = { environmentId: String(environmentId), orgId: String(orgId) };
-    if (opens.kind === "project") {
-      navigation.navigate("AvalonProject", { ...target, project: opens.key });
-      return;
-    }
-    if (opens.kind === "goal") {
-      navigation.navigate("AvalonWork", { ...target, show: "money" });
-      return;
-    }
-    navigation.navigate("AvalonWorkItem", { ...target, task: opens.key });
+    navigation.navigate("AvalonEngineRecord", {
+      environmentId: String(environmentId),
+      orgId: String(orgId),
+      space: opens.space,
+      record: opens.key,
+    });
   };
 
   const unpin = async (pinId: AvalonChatPinId) => {
@@ -146,7 +137,7 @@ export function AvalonChatPinsStrip(props: { readonly pins: AvalonChatPinsContro
         name="pin"
         size={13}
         tintColorClassName={
-          !large && first.view.tone === "late" ? "accent-danger" : "accent-icon-muted"
+          !large && first.view.tone === "late" ? "accent-danger-foreground" : "accent-icon-muted"
         }
       />
       {large ? (
@@ -259,6 +250,7 @@ function AvalonPinSheetRow(props: {
   readonly onOpen: (opens: NonNullable<AvalonPinView["opens"]>) => void;
   readonly onUnpin: (pinId: AvalonChatPinId) => Promise<void>;
 }) {
+  const m = useMessages();
   const { item } = props;
   const opens = item.view.opens;
   // At the largest text sizes the button would leave the title no room, so it goes under it.
@@ -312,14 +304,18 @@ function AvalonPinSheetRow(props: {
           </Pressable>
         )}
         {item.canUnpin ? (
-          <Button
-            tone="secondary"
-            size="compact"
-            label={AVALON_PINS_COPY.unpinFromChat}
-            loading={props.unpinning === item.pin.pinId}
-            disabled={props.unpinning !== null}
-            onPress={() => void props.onUnpin(item.pin.pinId)}
-          />
+          // A button sits at the top of its row unless something else holds it in the middle.
+          <View>
+            <Button
+              tone="secondary"
+              size="compact"
+              label={m(AVALON_PINS_COPY.unpin)}
+              accessibilityLabel={AVALON_PINS_COPY.unpinLabel(item.view.title)}
+              loading={props.unpinning === item.pin.pinId}
+              disabled={props.unpinning !== null}
+              onPress={() => void props.onUnpin(item.pin.pinId)}
+            />
+          </View>
         ) : null}
       </View>
       {props.problem === null ? null : (

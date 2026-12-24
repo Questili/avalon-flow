@@ -1,4 +1,4 @@
-import { AvalonChatError, type AvalonPersonId } from "@t3tools/contracts";
+import { AvalonChatError } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -13,25 +13,19 @@ import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { peopleBehind } from "../lead/Audience.ts";
 import { resolveLead } from "../lead/LeadMemory.ts";
 import { accessOf } from "../people/AvalonAccess.ts";
-import { sectionOnFor } from "../shell/AvalonShell.ts";
-import { allSeeClients } from "../work/teamView.ts";
 import { AVALON_PLACES } from "./places.ts";
 
 type Role = keyof (typeof AVALON_PLACES)[number]["roles"];
 
 const RECORD_STEPS: Readonly<Record<string, string>> = {
   chat: "a chat",
-  "?client": "a client",
-  "?task": "a task",
-  "?list": "a list",
   "?doc": "a doc",
   "?folder": "a folder",
   "?file": "a file",
-  "?project": "a project",
 };
 
 export const placeWords = (steps: ReadonlyArray<string>) =>
-  (steps[0] === "home" ? (steps.length === 1 ? ["chats"] : steps.slice(1)) : steps)
+  (steps[0] === "home" && steps.length > 1 ? steps.slice(1) : steps)
     .map((step) => {
       const label = /^(?:section|dialog|sheet|menu|button|card):(.+)$/.exec(step)?.[1];
       return (
@@ -237,8 +231,13 @@ const restoring = (action?: string) =>
 function sayPlace(place: Place, action: string | undefined, words?: ReadonlyArray<string>) {
   if (place.id === "recovery-code" && words?.includes("password"))
     return "Avalon Flow has no passwords. You get back in with a linked device or a recovery code under Settings › Profile › Your devices (teammates without a linked device ask the owner or a co-owner for a new link).";
+  if (place.id === "home") return "On the phone, the bell on Chats.";
   if (place.id === "bottom-bar")
-    return `${placeWords(place.web)} › … beside the Space › Pin, Unpin, Move up or Move down`;
+    return `${placeWords(place.web)} › … beside the Space › Move up, Move down or Hide for me`;
+  if (place.id === "agent-manage")
+    return restoring(action)
+      ? "Settings › Agents › the agent › Restore"
+      : "the agent's chat › its name";
   const adding = opensForm(action);
   const last = place.web.at(-1);
   const steps =
@@ -250,60 +249,30 @@ function sayPlace(place: Place, action: string | undefined, words?: ReadonlyArra
     return (
       path +
       (restoring(action)
-        ? " › Archived › the Space › Restore space"
-        : " › the Space › Archive space") +
-      " (under Team layout for a team Space, for owners and co-owners)"
+        ? " › Archived › the Space › Bring it back"
+        : " › the Space › Manage › Archive it")
     );
   if (place.id !== "check-ins" || adding) return path;
-  if (action === "pause") return `${path}. Use the check-in's Turn off switch.`;
-  if (action === "set") return `${path}. Open the check-in to edit it; its switch is Turn off.`;
+  if (action === "pause") return `${path} › the check-in › Pause`;
+  if (action === "set") return `${path} › the check-in › Edit`;
   return path;
 }
 
 function phonePlace(place: Place, action: string | undefined) {
   if (place.id === "space-archive")
-    return (
-      "On the phone, open Settings › Spaces" +
-      (restoring(action) ? " › Archived" : "") +
-      " › the Space › More."
-    );
+    return restoring(action)
+      ? "On the phone, open Settings › Spaces › Archived › the Space."
+      : "On the phone, open the Space, then its menu.";
   if (place.id === "linked-devices")
     return `On the phone: Settings › This phone › Your devices${opensForm(action) ? " › Link a device" : ""}.`;
-  if (place.id === "bottom-bar") return "On the phone, open Settings › Bottom bar.";
+  if (place.id === "bottom-bar") return "On the phone, open Settings › Spaces.";
   if (place.web[0] === "settings" && place.id !== "owner-linked-devices")
     return "On the phone, Settings is the gear on Chats.";
 }
 
-// A deal's places, which open only with the company's Deals section on (`Deals.*`, `DEALS_OFF`).
-const DEAL_PLACES: ReadonlySet<string> = new Set([
-  "deals",
-  "deal",
-  "deal-form",
-  "deal-edit",
-  "deal-concerns",
-  "deal-concern-deals",
-]);
-// Places whose screens need the Clients switch (`Deals.switchedOn`, the Prospects Space, stage
-// editing): being on a project alone doesn't open them.
-const NEEDS_CLIENTS: ReadonlySet<string> = new Set([
-  ...DEAL_PLACES,
-  "space-prospects",
-  "deal-stages",
-]);
-/** What the turn's people and the company's sections close, besides each place's own roles. */
-type Closed = { readonly withoutClients: boolean; readonly dealsOff: boolean };
-const OPEN: Closed = { withoutClients: false, dealsOff: false };
-const reachOf = (place: Place, role: Role, closed: Closed) =>
-  closed.dealsOff && DEAL_PLACES.has(place.id)
-    ? undefined
-    : closed.withoutClients && NEEDS_CLIENTS.has(place.id)
-      ? "none"
-      : place.roles[role];
-
 export function findPlaces(
   about: string,
   role: Role,
-  closed = OPEN,
 ): Extract<typeof PlaceResult.Type, { readonly matches: unknown }> {
   if (
     /\bdismiss(?:ed|ing)?\b/i.test(about) ||
@@ -315,8 +284,7 @@ export function findPlaces(
   const intent = [...new Set(words)].toSorted().join(" ");
   const action = words.find((word) => ACTIONS.has(word));
   const candidates = (intent === "" ? [] : (placesByIntent.get(intent) ?? [])).flatMap((place) => {
-    const own = reachOf(place, role, closed);
-    if (own === undefined) return [];
+    const own = place.roles[role];
     const ownerOnly = own === "none";
     const reach = ownerOnly ? place.roles.owner : own;
     if (reach !== "both" && reach !== "web") return [];
@@ -460,7 +428,12 @@ const phrasesOf = (place: { readonly name: string; readonly synonyms?: ReadonlyA
   [place.name, ...(place.synonyms ?? [])].map(nearWordsOf).filter((words) => words.size > 0);
 const nearPhrases = AVALON_PLACES.map((place) => {
   const destructive = wordsOf(place.name).some((word) => DESTRUCTIVE.has(word));
-  return { place, phrases: phrasesOf(place), destructive };
+  // A synonym that only pauses isn't held to the verb its place's name destroys with.
+  const phrases = phrasesOf(place).map((words) => ({
+    words,
+    destructive: destructive && !words.has("pause"),
+  }));
+  return { place, phrases };
 });
 
 function nearScore(phrase: ReadonlySet<string>, asked: ReadonlySet<string>, destructive: boolean) {
@@ -481,16 +454,16 @@ function nearScore(phrase: ReadonlySet<string>, asked: ReadonlySet<string>, dest
  * With no exact match: the places this role opens that share a telling word with the ask, most
  * shared first (then shared verbs, then the closest-fitting phrase).
  */
-function nearPlaces(about: string, role: Role, closed: Closed) {
+function nearPlaces(about: string, role: Role) {
   const asked = nearWordsOf(about);
   const action = wordsOf(about).find((word) => ACTIONS.has(word));
   return nearPhrases
-    .flatMap(({ place, phrases, destructive }, order) => {
-      const reach = reachOf(place, role, closed);
+    .flatMap(({ place, phrases }, order) => {
+      const reach = place.roles[role];
       if (reach !== "both" && reach !== "web") return [];
       let best = { words: 0, actions: 0, fit: 0 };
       for (const phrase of phrases) {
-        const score = nearScore(phrase, asked, destructive);
+        const score = nearScore(phrase.words, asked, phrase.destructive);
         if (
           score !== undefined &&
           (score.words > best.words ||
@@ -505,7 +478,13 @@ function nearPlaces(about: string, role: Role, closed: Closed) {
       return GENERIC_PATHS.has(say) ? [] : [{ place, say, order, ...best }];
     })
     .toSorted(
-      (a, b) => b.words - a.words || b.actions - a.actions || b.fit - a.fit || a.order - b.order,
+      (a, b) =>
+        // A place whose whole phrase was said, verb and all, comes before one that shares more.
+        Number(b.fit === 1 && b.actions > 0) - Number(a.fit === 1 && a.actions > 0) ||
+        b.words - a.words ||
+        b.actions - a.actions ||
+        b.fit - a.fit ||
+        a.order - b.order,
     )
     .slice(0, NEAR_SHOWN)
     .map(({ place, say }) => {
@@ -514,11 +493,34 @@ function nearPlaces(about: string, role: Role, closed: Closed) {
     });
 }
 
+/** What people ask about the app itself that no place answers: every word a question needs, and the truth. */
+const ANSWERS = [
+  {
+    asks: [
+      /\b(?:chats?|messages?|conversations?|write|type)\b/i,
+      /\b(?:who|anyone|anybody|else|private|privacy|owners?)\b/i,
+      /\b(?:reads?|sees?|opens?|private|privacy)\b/i,
+    ],
+    answer:
+      "Nobody else can open a person's chat with an agent, an owner included. A group is read by its members, and a chat between two people by those two. Whoever runs Avalon Flow's computer holds its data.",
+  },
+  {
+    asks: [
+      /\b(?:data|information|telemetry|analytics)\b/i,
+      /\b(?:where|goes?|stored?|kept|privacy|private|usage|collects?|shares?|telemetry|analytics)\b/i,
+    ],
+    answer:
+      "Everything is kept on Avalon Flow's computer. What an agent works on also goes to the AI company it runs on, its web searches go out, and a connected service gets what is sent to it. Avalon Flow sends nobody usage data.",
+  },
+] as const;
+
 /** The tool's answer: exact matches as `findPlaces` gives them, else the near places, else none. */
-export function placeAnswer(about: string, role: Role, closed = OPEN): typeof PlaceResult.Type {
-  const exact = findPlaces(about, role, closed);
+export function placeAnswer(about: string, role: Role): typeof PlaceResult.Type {
+  const exact = findPlaces(about, role);
   if (exact !== NO_PLACE) return exact;
-  const near = nearPlaces(about, role, closed);
+  const known = ANSWERS.find(({ asks }) => asks.every((one) => one.test(about)));
+  if (known !== undefined) return { matches: [], note: known.answer };
+  const near = nearPlaces(about, role);
   return near.length === 0 ? exact : { note: NEAR_NOTE, near };
 }
 
@@ -535,7 +537,7 @@ const enabled = McpToolAccess.threadBoundGate(() => {
 
 const PlaceText = Schema.String.check(Schema.isMaxLength(80));
 const About = PlaceText.annotate({
-  description: "What the person wants to find or do, in their own words (≤80 characters).",
+  description: "Their own words (≤80 characters).",
 });
 export const PlaceInput = Schema.Struct({
   about: Schema.optional(About),
@@ -557,7 +559,7 @@ export function placeQueryText(input: typeof PlaceInput.Type): string | undefine
 export const AvalonPlaceToolkit = Toolkit.make(
   Tool.make("avalon_place", {
     description:
-      "Where something lives in Avalon Flow, for a person to do it themselves (settings, export, download, backup, copy of data, where is…): the place on web and phone as Avalon Flow's own map gives it. Ask here before saying something cannot be done here. Only for what no tool of yours does. about: their words. A near list is not an answer: if none fits, say you couldn't find it.",
+      "Where something lives in Avalon Flow, for a person to do it themselves (settings, export, download, backup, where is…), who can read a chat, and where data goes. Ask here before saying something cannot be done here. Only for what no tool of yours does. A near list is not an answer: if none fits, say you couldn't find it.",
     parameters: PlaceParameters,
     success: PlaceResult,
     failure: AvalonChatError,
@@ -584,20 +586,9 @@ export const handlers = McpToolAccess.toLayer(AvalonPlaceToolkit, {
         const people = yield* peopleBehind(lead);
         const audience = people && (people.askers.size > 0 ? people.askers : people.readers);
         const [person] = audience?.size === 1 ? audience : [];
-        const dealsOff = !(yield* sectionOnFor(lead.orgId, "deals"));
-        if (person === undefined) {
-          // No one person: the turn's readers below the owner level, and none known reads as none.
-          const team: Array<AvalonPersonId> = [];
-          for (const reader of people?.readers ?? [])
-            if ((yield* accessOf(lead.orgId, reader)) === "member") team.push(reader);
-          const withoutClients = !(yield* allSeeClients(lead.orgId, team));
-          return placeAnswer(about, "member", { withoutClients, dealsOff });
-        }
-        // Leading a project is a label: a lead reaches what a member does.
-        const role = (yield* accessOf(lead.orgId, person)) ?? "member";
-        const teammate = role === "member";
-        const withoutClients = teammate && !(yield* allSeeClients(lead.orgId, [person]));
-        return placeAnswer(about, role, { withoutClients, dealsOff });
+        // No one person asking reads as a teammate, as does leading a project.
+        const role = person === undefined ? undefined : yield* accessOf(lead.orgId, person);
+        return placeAnswer(about, role ?? "member");
       },
       Effect.mapError((error) =>
         isAvalonChatError(error)

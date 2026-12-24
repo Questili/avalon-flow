@@ -6,13 +6,13 @@ import {
   avalonIsOwnerClientService,
   type AvalonOwnerClientService,
   type AvalonConnection,
-  type AvalonToolLapsed,
   type AvalonConnectionAcceptInput,
   type AvalonConnectionAddInput,
   type AvalonConnectionCall,
   type AvalonConnectionDetail,
   type AvalonConnectionId,
   type AvalonConnectionRef,
+  type AvalonConnectionPreset,
   type AvalonConnectionService,
   type AvalonConnectionSetSignInClientInput,
   type AvalonConnectionSetToolModesInput,
@@ -56,12 +56,11 @@ export const AVALON_CONNECTIONS_COPY = {
   describedChanged: msg("What the service says it does changed too."),
   inputsChanged: msg("What it takes changed too."),
   title: msg("Connections"),
-  purpose: msg("What your agents can look things up in, and what they may do there."),
   noAvalon: msg("Connect to your Avalon Flow to manage its connections."),
   github: "GitHub",
   rowDetail: msg("Outside services your agents can read from."),
   intro: msg(
-    "Services your agents can use, in chats only you can see. You choose each tool they may use, and nothing is sent without your Confirm.",
+    "Agents use these only in chats only you can see, and nothing is sent without your Confirm.",
   ),
   add: msg("Add connection"),
   emptyTitle: msg("Nothing connected yet"),
@@ -76,6 +75,7 @@ export const AVALON_CONNECTIONS_COPY = {
   addTitle: msg("Add a connection"),
   serviceLabel: msg("Service"),
   chooseService: msg("Choose a service"),
+  searchServices: msg("Search services"),
   nameLabel: msg("Name"),
   nameOptional: msg("Name (optional)"),
   namePlaceholder: msg("Shown to you and your agents"),
@@ -113,15 +113,13 @@ export const AVALON_CONNECTIONS_COPY = {
   copied: msg("Copied"),
   saveClient: msg("Save and continue"),
   ownClient: msg("This account signs in with its own client"),
-  ownClientDetail: msg(
-    "If this account's organization keeps its sign-in client to itself, paste that client here. Only this account uses it.",
-  ),
+  ownClientDetail: msg("For an account whose organization keeps its sign-in client to itself."),
   usualClient: msg("Use the usual client"),
   accountTitle: msg("Account"),
   noteLabel: msg("What it's for"),
   notePlaceholder: msg("For example: client work, or personal, never send from here"),
   noteHint: msg("Your agents read this when they choose which account to send from."),
-  noteNone: msg("No note yet. Your agents pick by what you've told them."),
+  noteNone: msg("No note yet"),
   noteAdd: msg("Add a note"),
   noteEdit: msg("Edit note"),
   noteTitle: msg("What is this account for?"),
@@ -129,7 +127,7 @@ export const AVALON_CONNECTIONS_COPY = {
   defaultAddress: msg("default"),
   toolsTitle: msg("Tools"),
   toolsDetail: msg(
-    "Off: agents can't use it. Allowed: agents use it when they need to; events with another guest, on a shared calendar, or when sharing can't be read still ask you (your main calendar skips the sharing check). Ask me first: nothing happens until you say yes on a card showing exactly what it will do.",
+    "Ask me first shows you a card with exactly what it will do. Even when Allowed, events with another guest, or on a calendar that is shared or can't be checked, ask you.",
   ),
   modeOff: msg("Off"),
   modeAllowed: msg("Allowed"),
@@ -147,9 +145,7 @@ export const AVALON_CONNECTIONS_COPY = {
   teammatesDetail: msg(
     "Teammates use shared tools through the company's agents. Any payment, outgoing mail, access change, permanent deletion or unclear action waits for an owner to confirm.",
   ),
-  toolsDetailHeld: msg(
-    "Off: agents can't use it. Allowed: agents use it when they need to. Waits for your tap: nothing happens until you say yes on a card showing exactly what it will do.",
-  ),
+  toolsDetailHeld: msg("Waits for your tap shows you a card with exactly what it will do."),
   alwaysAsk: msg("Sends from your account: always asks you"),
   holdNotJudged: msg("Not looked at yet."),
   holdUnsure: msg("Could not tell what this does."),
@@ -172,9 +168,7 @@ export const AVALON_CONNECTIONS_COPY = {
   changedTitle: msg("Changed since you last looked"),
   changedShort: msg("Changed"),
   lookAt: msg("Look at the change"),
-  changedDetail: msg(
-    "The service updated this tool. Agents can still use it under its current safety mark; look at what changed when you have a moment.",
-  ),
+  changedDetail: msg("Agents can still use it. Look at what changed when you have a moment."),
   accept: msg("Allow the new version"),
   acceptAll: msg("Allow all changes"),
   instructionsChanged: msg("The service changed its notes to agents."),
@@ -186,7 +180,7 @@ export const AVALON_CONNECTIONS_COPY = {
   reachRow: msg("Only reads this service"),
   reachShort: msg("Turn off if it can also read other websites."),
   reachDetail: msg(
-    "Turn this off if the service can fetch pages or data from elsewhere. Agents then stop using it in a chat once they have read anything from outside.",
+    "Turn this off if the service can fetch pages from elsewhere. Agents then stop using it in a chat once they have read anything from outside.",
   ),
   pause: msg("Pause"),
   resume: msg("Resume"),
@@ -201,9 +195,7 @@ export const AVALON_CONNECTIONS_COPY = {
   save: msg("Save"),
   remove: msg("Remove connection"),
   removeTitle: (label: string, resolve: M = mSource) => resolve(msg`Remove ${{ label }}?`),
-  removeDetail: msg(
-    "Agents stop using it at once and Avalon Flow deletes its key. To use it again, add it again.",
-  ),
+  removeDetail: msg("Agents stop using it at once and Avalon Flow deletes its key."),
   removeConfirm: msg("Remove"),
 } as const;
 
@@ -544,9 +536,6 @@ export const avalonToolModeOptionLabel = (
           : AVALON_CONNECTIONS_COPY.modeWaitsForTap,
   );
 
-export const avalonToolModeLabel = (mode: AvalonConnectionToolMode, resolve: M = mSource) =>
-  avalonToolModeOptionLabel(mode, true, resolve);
-
 /** The off tools with a suggested mark, unchanged since shown: one tap sets them. */
 export const avalonSuggestedModes = (rows: ReadonlyArray<AvalonToolRow>): Modes =>
   rows.flatMap((row) =>
@@ -614,7 +603,7 @@ export const avalonConnectionDraftTyped = (draft: AvalonConnectionDraft): boolea
   ].some((field) => field.trim() !== "");
 
 /** The service's line in the Add sheet's list: Google waits for its one-time setup. */
-export const avalonServiceNote = (service: AvalonConnectionService) =>
+const avalonServiceNote = (service: AvalonConnectionService) =>
   !service.available
     ? AVALON_CONNECTIONS_COPY.soon
     : service.needsSetup
@@ -622,6 +611,37 @@ export const avalonServiceNote = (service: AvalonConnectionService) =>
       : service.connect === "sign_in"
         ? AVALON_CONNECTIONS_COPY.signIn
         : undefined;
+
+/** The quiet line under a service in the Add list: what it is for, unless something comes first. */
+export const avalonServiceLine = (service: AvalonConnectionService) =>
+  service.available && !service.needsSetup && service.purpose !== undefined
+    ? service.purpose
+    : avalonServiceNote(service);
+
+/** Every service one can add, by name, with the server you name yourself last. */
+export const avalonServiceChoices = (
+  services: ReadonlyArray<AvalonConnectionService>,
+  more: ReadonlyArray<AvalonConnectionService> | undefined,
+): ReadonlyArray<AvalonConnectionService> =>
+  [...services, ...(more ?? [])].sort(
+    (a, b) =>
+      Number(a.service === "custom") - Number(b.service === "custom") ||
+      Number(b.available) - Number(a.available) ||
+      a.label.localeCompare(b.label),
+  );
+
+/** The choices a search finds by name or purpose. Another service stays: it is what's left. */
+export const avalonServicesFound = (
+  choices: ReadonlyArray<AvalonConnectionService>,
+  query: string,
+): ReadonlyArray<AvalonConnectionService> => {
+  const words = query.trim().toLowerCase().split(/\s+/);
+  return choices.filter(
+    (one) =>
+      one.service === "custom" ||
+      words.every((word) => `${one.label} ${one.purpose ?? ""}`.toLowerCase().includes(word)),
+  );
+};
 
 export { avalonIsOwnerClientService, type AvalonOwnerClientService };
 
@@ -662,7 +682,7 @@ export const AVALON_OWNER_CLIENT_SETUP: Readonly<
   google: {
     title: msg("Set up Google once"),
     detail: msg(
-      "Google needs a sign-in client from your company's Google Cloud. It takes about ten minutes, on a computer, and you do it once. If your company already has a Google sign-in client for a mail app, you can use it instead: add the address below to its Authorized redirect URIs and paste its client ID and secret.",
+      "About ten minutes on a computer, once. If your company already has a Google sign-in client for a mail app, add the address below to its Authorized redirect URIs and paste its client ID and secret instead.",
     ),
     steps: [
       msg(
@@ -687,7 +707,7 @@ export const AVALON_OWNER_CLIENT_SETUP: Readonly<
   microsoft: {
     title: msg("Set up Microsoft once"),
     detail: msg(
-      "Microsoft needs Avalon Flow registered as an app. It takes about ten minutes, on a computer, and you do it once; every work, school or outlook.com account then signs in with it. If your organization asks an admin to approve new apps, the admin approves Avalon Flow the first time. An app your company already has with a Web redirect and a client secret works too: add the address below to its Web redirect URIs and paste its application ID and secret.",
+      "About ten minutes on a computer, once; your organization's admin may have to approve it. If your company already has an app with a Web redirect and a client secret, add the address below to its Web redirect URIs and paste its application ID and secret instead.",
     ),
     steps: [
       msg(
@@ -1142,61 +1162,24 @@ const AVALON_MAIL_TOOL_COPY: Readonly<
 const avalonMailToolGroup = (toolName: string): AvalonMailPermission | null =>
   MAIL_TOOL_GROUP[toolName] ?? null;
 
-/** The owner's notice that a tool choice was set back, in the reader's language. */
-export function avalonToolLapsedLine(lapsed: AvalonToolLapsed, resolve: M = mSource): string {
-  const { tool, connection } = lapsed;
-  const setting = resolve(
-    lapsed.mail ? AVALON_CONNECTIONS_COPY.modeAskFirst : AVALON_CONNECTIONS_COPY.modeWaitsForTap,
-  );
-  const audience = resolve(AVALON_CONNECTIONS_COPY.audienceOwnerOnly);
-  const what =
-    lapsed.mode && lapsed.ownerOnly
-      ? resolve(
-          msg`${{ tool }} on ${{ connection }} was set back to ${{ setting }} and ${{ audience }}.`,
-        )
-      : resolve(
-          msg`${{ tool }} on ${{ connection }} was set back to ${{ setting: lapsed.mode ? setting : audience }}.`,
-        );
-  const why =
-    lapsed.why === "replaced"
-      ? msg("The service replaced it with a different tool under the same name.")
-      : lapsed.why === "sendsMoney"
-        ? msg("Its updated description now says it sends money.")
-        : lapsed.why === "sendsMail"
-          ? msg("Its updated description now says it sends mail.")
-          : lapsed.why === "irreversibleDelete"
-            ? msg("Its updated description now says it deletes data permanently.")
-            : lapsed.why === "changesAccess"
-              ? msg("Its updated description now says it changes access.")
-              : lapsed.why === "sendsOut"
-                ? msg("It sends out of the company.")
-                : msg("Its description changed in a riskier way.");
-  // Non-breaking spaces keep the settings path on one line in every language.
-  const where = resolve(msg("You can review it in Settings › Connections.")).replaceAll(
-    " › ",
-    "\u00a0›\u00a0",
-  );
-  return `${what} ${resolve(why)} ${where}`;
-}
-
 /** A mail account: Google or Microsoft, signed in through Avalon. */
 export const avalonIsMailConnection = (connection: Pick<AvalonConnection, "kind" | "preset">) =>
   connection.kind === "builtin" &&
   (connection.preset === "google" || connection.preset === "microsoft");
+
+/** What no setting of company mail lets an agent do alone. */
+const MAIL_WAITS = msg(
+  "Every agent can use company mail and calendars. Sending, declining invitations, and events with another guest or on a shared calendar always wait for you.",
+);
 
 export const AVALON_MAIL_COPY = {
   section: msg("Company mail and calendar"),
   providerAccounts: (preset: "google" | "microsoft", resolve: M = mSource) =>
     resolve(preset === "google" ? msg("Google accounts") : msg("Microsoft accounts")),
   open: msg("Open"),
-  sectionDetail: msg(
-    "For every company account. Sending mail, declining invitations, and events with another guest or on a shared calendar always wait for you.",
-  ),
   /** Under a choice one account's tools don't share. */
   differsByTool: msg("Set differently for each tool below. Pick one to set them all."),
-  accountDetail: msg(
-    "Sending mail, declining invitations, and events with another guest or on a shared calendar always wait for you.",
-  ),
+  accountDetail: MAIL_WAITS,
   add: msg("Add company account"),
   addTitle: (provider: string, resolve: M = mSource) => resolve(msg`Add a ${{ provider }} account`),
   empty: msg("Add a Google or Microsoft account and your agents can read mail and your calendar."),
@@ -1244,9 +1227,7 @@ export const AVALON_MAIL_COPY = {
   addServiceTitle: msg("Add a service"),
   removeAccountTitle: (address: string, resolve: M = mSource) =>
     resolve(msg`Remove ${{ address }}?`),
-  removeAccountDetail: msg(
-    "Agents stop using it at once and Avalon Flow forgets its sign-in. To use it again, add it again.",
-  ),
+  removeAccountDetail: msg("Agents stop using it at once and Avalon Flow forgets its sign-in."),
 } as const;
 
 export const AVALON_MAIL_PERMISSIONS: ReadonlyArray<{
@@ -1376,7 +1357,7 @@ export function avalonUseRow(
 export const AVALON_MY_MAILBOX_COPY = {
   title: msg("Your connections"),
   none: msg(
-    "Connect your personal Google or Microsoft mailbox so Avalon Flow can draft follow-ups. Only you can confirm a send. Owners can see the address and connection status, not your mail.",
+    "Avalon Flow drafts your follow-ups from it. Only you can send, and owners see its address, never your mail.",
   ),
   connected: (address: string, resolve: M = mSource) =>
     resolve(
@@ -1409,9 +1390,7 @@ export const AVALON_MY_MAILBOX_COPY = {
   disconnect: msg("Disconnect"),
   loadFailed: msg("Couldn't load your mailbox"),
   teammatesTitle: msg("Teammates' mailboxes"),
-  teammatesFooter: msg(
-    "Which address each person connected. Avalon Flow never shows you what is in it or sends from it for you.",
-  ),
+  teammatesFooter: msg("You see each address, never the mail in it."),
   teammateNeedsSignIn: msg("Needs signing in again"),
   /** Whose a connected mailbox is, said beside it. */
   companys: msg("Company account"),
@@ -1421,14 +1400,14 @@ export const AVALON_MY_MAILBOX_COPY = {
   makeMineTitle: (address: string, resolve: M = mSource) =>
     resolve(msg`Make ${{ address }} your own mailbox?`),
   makeMineDetail: msg(
-    "Avalon Flow will stop watching this mailbox for the company, and no bank alert is read from it. From now on your agents read it when working for you alone: in your own chats with them, and when Avalon Flow prepares something for you. Avalon Flow checks it hourly for a private summary. For someone else's request, tap Allow once to share one search or thread. Only you confirm what goes from it. Cards waiting to send from it close unsent. Notes, tasks and drafts Avalon Flow already made from its mail stay the company's.",
+    "Avalon Flow stops watching it for the company, and no bank alert is read from it. Your agents read it only when working for you, and only you confirm what goes from it. Cards waiting to send from it close unsent. What Avalon Flow already made from its mail stays the company's.",
   ),
   makeMineAction: msg("Make it mine"),
   makeCompanys: msg("Make this the company's mailbox"),
   makeCompanysTitle: (address: string, resolve: M = mSource) =>
     resolve(msg`Make ${{ address }} the company's mailbox?`),
   makeCompanysDetail: msg(
-    "Avalon Flow starts watching it for the company now. Mail that came while it was yours won't be flagged, but the company's agents can still read that mail, and everything else in it, when asked. What goes from it needs an owner's Confirm. Cards waiting to send from it close unsent. What you sent from it stays yours.",
+    "The company's agents can read everything in it when asked, older mail too, and what goes from it needs an owner's Confirm. Mail that came while it was yours won't be flagged. Cards waiting to send from it close unsent. What you sent from it stays yours.",
   ),
   makeCompanysAction: msg("Make it the company's"),
   moving: "move this mailbox",
@@ -1445,9 +1424,9 @@ export const avalonOwnMailboxReads = (
         msg`${plural(
           { count },
           {
-            "=1": "Your agents read it when working for you alone: in your own chats with them, and when Avalon Flow prepares something for you. Avalon Flow checks it hourly for a private summary, never for the company. For someone else's request, tap Allow once to share one search or thread.",
+            "=1": "Your agents read it only when working for you, and Avalon Flow checks it hourly for a private summary. If someone else needs something from it, Allow once shares one search or thread.",
             other:
-              "Your agents read these when working for you alone: in your own chats with them, and when Avalon Flow prepares something for you. Avalon Flow checks them hourly for a private summary, never for the company. For someone else's request, tap Allow once to share one search or thread.",
+              "Your agents read these only when working for you, and Avalon Flow checks them hourly for a private summary. If someone else needs something from them, Allow once shares one search or thread.",
           },
         )}`,
       )
@@ -1455,9 +1434,9 @@ export const avalonOwnMailboxReads = (
         msg`${plural(
           { count },
           {
-            "=1": "Agents read it in your direct chats with them, never for company monitoring. Avalon Flow checks it hourly for a private summary. For someone else's request, tap Allow once to share one search or thread. Owners can see the address and connection status, not your mail. Only you can confirm a send.",
+            "=1": "Agents read it only in your direct chats with them, and Avalon Flow checks it hourly for a private summary. If someone else needs something from it, Allow once shares one search or thread. Only you can send, and owners see its address, never your mail.",
             other:
-              "Agents read these in your direct chats with them, never for company monitoring. Avalon Flow checks them hourly for a private summary. For someone else's request, tap Allow once to share one search or thread. Owners can see the addresses and connection status, not your mail. Only you can confirm a send.",
+              "Agents read these only in your direct chats with them, and Avalon Flow checks them hourly for a private summary. If someone else needs something from them, Allow once shares one search or thread. Only you can send, and owners see their addresses, never your mail.",
           },
         )}`,
       );
@@ -1494,9 +1473,7 @@ export const AVALON_CONNECTIONS_LIST = {
   stoppedSeveralDetail: msg("Agents can't use them until you sign in again. Open each one below."),
   ownMail: msg("Your own mail"),
   companyMail: msg("Company mail"),
-  companyMailDetail: msg(
-    "Every agent can use these. Sending mail, declining invitations, and events with another guest or on a shared calendar always wait for you.",
-  ),
+  companyMailDetail: MAIL_WAITS,
   addCompanyMail: msg("Add company mail"),
   /** Company mailboxes shown before "Show N more": about a screen's worth. */
   companyMailShown: 8,
@@ -1580,24 +1557,24 @@ export function avalonCompanyMailLine(
 }
 
 /**
- * Services the Add a service menu offers: the key services not connected yet, and the custom
+ * Services the Add a service list offers: those not connected yet by name, and the custom
  * server last, which can be added any number of times. Mail has its own add, so it isn't here.
  */
 export function avalonServicesToAdd(
   services: ReadonlyArray<AvalonConnectionService>,
   connections: ReadonlyArray<Pick<AvalonConnection, "preset">>,
+  more?: ReadonlyArray<AvalonConnectionService>,
 ): ReadonlyArray<AvalonConnectionService> {
   const held = new Set(connections.flatMap((one) => (one.preset === null ? [] : [one.preset])));
-  return [
-    ...avalonAddableServices(
-      services.filter(
-        (service) =>
-          service.service !== "google" &&
-          service.service !== "microsoft" &&
-          (service.service === "custom" || !held.has(service.service)),
-      ),
+  return avalonServiceChoices(
+    services.filter(
+      (service) =>
+        service.service !== "google" &&
+        service.service !== "microsoft" &&
+        !held.has(service.service as AvalonConnectionPreset),
     ),
-  ].sort((a, b) => Number(a.service === "custom") - Number(b.service === "custom"));
+    more,
+  );
 }
 
 /** How many entries in a loaded list wait for someone's answer; null while it isn't loaded. */

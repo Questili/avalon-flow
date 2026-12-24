@@ -1,17 +1,13 @@
 import * as NodeZlib from "node:zlib";
 
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 
 import { computeData, type TaxRegime } from "./compute.ts";
 import { taxRegimeOf } from "./facts.ts";
 import { sampleInputs } from "./recipeLabels.ts";
 import { assembleInputs, parseRecipe, type Recipe, type Value } from "./recipe.ts";
-import { runCapped } from "../runCapped.ts";
-import { typstEnv } from "./render.ts";
 import { typeMismatch } from "./returnPath.ts";
+import { billedRecipe, tableRecipe, tableSample } from "./recipes.testkit.ts";
 import { STARTER_FILES } from "./starter.ts";
 import { sheetCells, tableFiles, tableTooLarge, toCsv, toXlsx } from "./tables.ts";
 
@@ -21,7 +17,6 @@ const recipe = (name: string): Recipe => {
   if ("reason" in parsed) return assert.fail(parsed.reason);
   return parsed;
 };
-const invoice = recipe("invoice");
 type ShownMoney = { readonly minor: number; readonly currency: string; readonly text: string };
 const notRegistered = taxRegimeOf({ country: "IN", tax: null, taxRegistered: false });
 const inr = (minor: number) => ({ minor, currency: "INR" });
@@ -42,9 +37,9 @@ const base: Readonly<Record<string, Value>> = {
 /** The invoice as its template reads it: every declared input, null unless given. */
 const computeInvoice = (given: Readonly<Record<string, Value>>, tax?: TaxRegime) => {
   const inputs = Object.fromEntries(
-    invoice.inputs.map((input) => [input.name, given[input.name] ?? null]),
+    billedRecipe.inputs.map((input) => [input.name, given[input.name] ?? null]),
   );
-  const result = computeData(inputs, invoice.computed, tax);
+  const result = computeData(inputs, billedRecipe.computed, tax);
   if ("error" in result) throw new Error(result.error);
   return result.data as {
     readonly tax: {
@@ -71,80 +66,7 @@ const computeInvoice = (given: Readonly<Record<string, Value>>, tax?: TaxRegime)
   };
 };
 
-const typst = process.env.AVALON_TEST_TYPST;
-for (const name of ["invoice", "quotation"]) {
-  for (const scenario of ["client accounts for tax", "export under LUT", "mixed rates"]) {
-    it.live.skipIf(typst === undefined)(`${name} prints the right Tax column for ${scenario}`, () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: "avalon-starter-tax-" });
-        const path = `recipes/${name}/`;
-        const one = recipe(name);
-        const sample = sampleInputs(one, STARTER_FILES[path + "sample.json"]);
-        if (typeof sample === "string") return assert.fail(sample);
-        const lut = scenario === "export under LUT";
-        const marked = scenario === "client accounts for tax";
-        const computed = computeData(
-          {
-            ...sample,
-            draft: true,
-            logo: null,
-            total: null,
-            taxRecorded: null,
-            clientGstin: null,
-            clientPlace: lut ? "United Kingdom" : "Maharashtra",
-            exportUnderLut: true,
-            lines: [
-              { description: "Consulting", quantity: "1", sac: null, unit: null, rate: inr(10000) },
-              {
-                description: "Manual",
-                quantity: "1",
-                sac: null,
-                unit: null,
-                rate: inr(1000),
-                taxRate: "0",
-              },
-            ],
-          },
-          one.computed,
-          marked
-            ? {
-                _tag: "gst",
-                customerAccounts: {
-                  line: "Tax to be accounted for by the customer.",
-                  taxIdLabel: "GSTIN",
-                  taxNumber: "27AAAAA1111A1Z5",
-                },
-              }
-            : undefined,
-        );
-        if ("error" in computed) return assert.fail(computed.error);
-        yield* fs.writeFileString(`${root}/template.typ`, STARTER_FILES[path + "template.typ"]!);
-        yield* fs.writeFileString(`${root}/inputs.json`, JSON.stringify(computed.data));
-        const query = yield* runCapped({
-          command: typst!,
-          args: ["eval", "query(table).first()", "--in", "template.typ", "--root", root],
-          env: typstEnv(),
-          cwd: root,
-          timeoutMs: 5_000,
-          maxStdout: 100_000,
-        });
-        if (query._tag !== "exited") return assert.fail(query._tag);
-        assert.strictEqual(query.code, 0, query.stderr);
-        const table = new TextDecoder().decode(query.stdout);
-        if (marked || lut) {
-          assert.notInclude(table, '"text":"Tax"');
-        } else {
-          assert.include(table, '"text":"Tax"');
-          assert.include(table, '"text":"18%"');
-          assert.include(table, '"text":"0%"');
-        }
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    );
-  }
-}
-
-describe("invoice", () => {
+describe("a bill's figures", () => {
   it("charges a company outside India its own one tax, and none without a rate", () => {
     const gbp = (minor: number) => ({ minor, currency: "GBP" });
     const uk = taxRegimeOf({
@@ -560,7 +482,7 @@ const inflatePart = (zip: Buffer, name: string) => {
   );
 };
 
-describe("accountant-pack", () => {
+describe("sheets", () => {
   it("totals each currency exactly, leaves void invoices out, and neutralises formula text", async () => {
     const sheet = {
       name: "Invoices",
@@ -605,7 +527,7 @@ describe("accountant-pack", () => {
     assert.include(part, '<c r="B2" s="1"><v>-1.00</v></c>');
   });
 
-  it("totals bank rows per direction, never credits and debits together", () => {
+  it("totals rows per value, never credits and debits together", () => {
     const cells = sheetCells(
       [
         { key: "BNK-1", direction: "credit", amount: inr(11600000) },
@@ -629,51 +551,23 @@ describe("accountant-pack", () => {
   });
 });
 
-it("ships four recipes that parse, read only what Avalon supplies, and make their samples", async () => {
-  const [inv, pack, report, receipt] = ["invoice", "accountant-pack", "report", "receipt"].map(
-    recipe,
-  );
+it("ships one recipe, which parses and makes its sample, and makes a table recipe's files", async () => {
+  // No recipe carries a script: a template, a declaration and a sample.
   assert.deepStrictEqual(
-    [inv!, pack!, report!, receipt!].map((one) => [
-      one.name,
-      one.kind,
-      one.list,
-      one.numbered,
-      one.sensitive,
-      one.default,
-    ]),
-    [
-      ["invoice", "typst", "invoices", true, true, true],
-      ["accountant-pack", "table", null, false, true, false],
-      ["report", "typst", null, false, false, false],
-      ["receipt", "typst", "receipts", true, true, true],
-    ],
+    Object.keys(STARTER_FILES).filter((file) => file.startsWith("recipes/")),
+    ["recipes/report/RECIPE.md", "recipes/report/template.typ", "recipes/report/sample.json"],
   );
-  // No recipe carries a script any more: a template, a declaration and a sample.
-  assert.deepStrictEqual(
-    Object.keys(STARTER_FILES).filter((file) => /\.(mjs|js|py|sh)$/.test(file)),
-    [],
-  );
-  for (const one of [inv!, report!, receipt!]) {
-    const sample = sampleInputs(one, STARTER_FILES[`recipes/${one.name}/sample.json`]);
-    if (typeof sample === "string") return assert.fail(sample);
-    assert.property(computeData(sample, one.computed), "data", one.name);
-  }
-  const packSample = sampleInputs(pack!, STARTER_FILES["recipes/accountant-pack/sample.json"]);
+  const report = recipe("report");
+  assert.deepStrictEqual([report.name, report.kind, report.sensitive], ["report", "typst", false]);
+  const sample = sampleInputs(report, STARTER_FILES["recipes/report/sample.json"]);
+  if (typeof sample === "string") return assert.fail(sample);
+  assert.property(computeData(sample, report.computed), "data");
+  const packSample = sampleInputs(tableRecipe, tableSample);
   if (typeof packSample === "string") return assert.fail(packSample);
-  const files = tableFiles(pack!, packSample);
+  const files = tableFiles(tableRecipe, packSample);
   assert.deepStrictEqual(
     files.map((file) => file.name),
-    [
-      "accounts-2026-10.xlsx",
-      "sales-register-2026-10.csv",
-      "receipts-2026-10.csv",
-      "tax-withheld-2026-10.csv",
-      "expenses-2026-10.csv",
-      "unpaid-expenses-2026-10.csv",
-      "owed-to-partners-2026-10.csv",
-      "bank-2026-10.csv",
-    ],
+    ["month-2026-10.xlsx", "bills-2026-10.csv", "spend-2026-10.csv"],
   );
   for (const file of files)
     assert.isUndefined(await typeMismatch(file.name.endsWith("xlsx") ? "xlsx" : "csv", file.bytes));
@@ -685,7 +579,7 @@ it("ships four recipes that parse, read only what Avalon supplies, and make thei
         ? false
         : undefined;
   assert.property(
-    assembleInputs(report!, { title: "Q3", taxRecorded: "₹1" }, facts, "INR"),
+    assembleInputs(report, { title: "Q3", taxRecorded: "₹1" }, facts, "INR"),
     "error",
   );
   // A day the agent gives is a real calendar day: 31 February isn't, 29 February 2028 is.
@@ -702,7 +596,7 @@ it("ships four recipes that parse, read only what Avalon supplies, and make thei
     ["2026-12-31", true],
   ] as const)
     assert.strictEqual("inputs" in assembleInputs(dated, { on }, facts, "INR"), real, on);
-  const made = assembleInputs(report!, { title: "Q3", body: "Hello" }, facts, "INR");
+  const made = assembleInputs(report, { title: "Q3", body: "Hello" }, facts, "INR");
   assert.deepStrictEqual(Object.keys("inputs" in made ? made.inputs : {}), [
     "title",
     "subtitle",
@@ -712,18 +606,22 @@ it("ships four recipes that parse, read only what Avalon supplies, and make thei
     "logo",
     "brandPrimary",
     "brandFont",
+    "paper",
     "charts",
   ]);
 
   // A sample is checked as an agent's inputs are before Avalon renders from it.
   for (const wrong of [{ title: "x".repeat(60_001) }, { title: { minor: 1, currency: "INR" } }])
-    assert.match(String(sampleInputs(report!, JSON.stringify(wrong))), /sample.json has inputs/);
+    assert.match(String(sampleInputs(report, JSON.stringify(wrong))), /sample.json has inputs/);
   for (const wrong of [
-    { month: "2026-10", invoices: [{ key: "INV-1", script: "x" }] },
-    { month: "2026-10", invoices: [{ key: "INV-1", amount: { minor: 1.5, currency: "INR" } }] },
-    { month: "2026-10", invoices: {} },
+    { month: "2026-10", bills: [{ key: "INV-1", script: "x" }] },
+    { month: "2026-10", bills: [{ key: "INV-1", amount: { minor: 1.5, currency: "INR" } }] },
+    { month: "2026-10", bills: {} },
   ])
-    assert.match(String(sampleInputs(pack!, JSON.stringify(wrong))), /sample.json has inputs/);
+    assert.match(
+      String(sampleInputs(tableRecipe, JSON.stringify(wrong))),
+      /sample.json has inputs/,
+    );
 
   // A year of rows fits; the work and size budgets, not a row count, bound what is made from them.
   const ledger = parseRecipe(
@@ -739,14 +637,17 @@ it("ships four recipes that parse, read only what Avalon supplies, and make thei
     assembleInputs(ledger, { rows: [...year, { title: "One more" }] }, facts, "INR"),
     "error",
   );
-  const invoices = Array.from({ length: 50_000 }, (_, index) => ({
+  const bills = Array.from({ length: 50_000 }, (_, index) => ({
     key: `INV-${index}`,
     amount: inr(118_000),
   }));
-  assert.isUndefined(tableTooLarge(pack!, { ...packSample, invoices }));
+  assert.isUndefined(tableTooLarge(tableRecipe, { ...packSample, bills }));
   assert.match(
     String(
-      tableTooLarge({ sheets: Array.from({ length: 7 }, () => pack!.sheets[0]!) }, { invoices }),
+      tableTooLarge(
+        { sheets: Array.from({ length: 30 }, () => tableRecipe.sheets[0]!) },
+        { bills },
+      ),
     ),
     /sheets grow too large/,
   );

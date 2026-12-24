@@ -1,0 +1,98 @@
+import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_CONNECT_AI } from "@t3tools/client-runtime/avalon/avalonIntro";
+import {
+  AVALON_CHIEF_OF_STAFF,
+  avalonLeadNoModel,
+} from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
+import {
+  makeAvalonFirstAgentHook,
+  type AvalonFirstAgent,
+} from "@t3tools/client-runtime/avalon/react/avalonFirstAgentHooks";
+import { AuthProvidersManageScope, type EnvironmentId } from "@t3tools/contracts";
+import { useNavigate } from "@tanstack/react-router";
+import { useMessages } from "gt-react";
+
+import { Button } from "../components/ui/button";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
+import { useEnvironmentScope } from "../state/session";
+import { useAtomCommand } from "../state/use-atom-command";
+import { useAvalonAgentModels } from "./useAvalonAgentModels";
+import { avalonClient, refreshAvalonAgents } from "./avalonClient";
+import { AvalonLoadingLine } from "./AvalonPageLine";
+import { useAvalonOpenChat } from "./useAvalonOpenChat";
+import type { AvalonWorkTarget } from "./useAvalonWork";
+
+const useAvalonFirstAgentHere = makeAvalonFirstAgentHook({
+  avalonClient,
+  refreshAvalonAgents,
+  useAtomCommand,
+});
+
+/** A new company's first agent on its way, and its chat opened once it is there. */
+export function useAvalonFirstAgent(target: AvalonWorkTarget): AvalonFirstAgent | null {
+  const openChat = useAvalonOpenChat();
+  const { checking, offered, withMediumEffort } = useAvalonAgentModels(target.environmentId);
+  // The host tells a session that can't sign accounts in of none, so there is no answer to wait for.
+  const canSignIn = useEnvironmentScope(target.environmentId, AuthProvidersManageScope);
+  return useAvalonFirstAgentHere(
+    target,
+    { offered, withMediumEffort, checking: checking && canSignIn },
+    (chatId) => openChat(target.environmentId, target.orgId, chatId),
+  );
+}
+
+/** An agent's empty chat, or the place it will be, while no AI account can answer. */
+export function AvalonConnectAi(props: {
+  readonly environmentId: EnvironmentId;
+  readonly agentName: string;
+}) {
+  const m = useMessages();
+  const navigate = useNavigate();
+  const canSignIn = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
+  return (
+    <Empty size="compact">
+      <EmptyHeader>
+        <EmptyTitle>{props.agentName}</EmptyTitle>
+        <EmptyDescription>
+          {m(canSignIn ? AVALON_CONNECT_AI.detail : avalonLeadNoModel(false).detail)}
+        </EmptyDescription>
+      </EmptyHeader>
+      {canSignIn ? (
+        <Button
+          size="sm"
+          onClick={() =>
+            void navigate({
+              to: "/settings/providers",
+              search: { environmentId: props.environmentId },
+            })
+          }
+        >
+          {m(AVALON_CONNECT_AI.action)}
+        </Button>
+      ) : null}
+    </Empty>
+  );
+}
+
+export function AvalonFirstAgentLine(props: {
+  readonly environmentId: EnvironmentId;
+  readonly first: AvalonFirstAgent;
+}) {
+  const m = useMessages();
+  const { first } = props;
+  if (first._tag === "account")
+    return (
+      <AvalonConnectAi environmentId={props.environmentId} agentName={AVALON_CHIEF_OF_STAFF.name} />
+    );
+  if (first._tag === "making") return <AvalonLoadingLine />;
+  return (
+    <Empty size="compact">
+      <EmptyHeader>
+        <EmptyTitle>{first.problem}</EmptyTitle>
+      </EmptyHeader>
+      <Button size="sm" variant="outline" onClick={first.retry}>
+        {m(AVALON_RETRY)}
+      </Button>
+    </Empty>
+  );
+}

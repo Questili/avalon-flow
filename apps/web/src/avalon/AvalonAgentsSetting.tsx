@@ -26,7 +26,8 @@ import { Switch } from "../components/ui/switch";
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../hooks/useSettings";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
-import { AvalonAgentModelPicker, useAvalonAgentModels } from "./AvalonAgentModelPicker";
+import { AvalonAgentModelPicker } from "./AvalonAgentModelPicker";
+import { useAvalonAgentModels } from "./useAvalonAgentModels";
 import { avalonClient } from "./avalonClient";
 import { AvalonSettingsField, AvalonSettingsFormDialog } from "./settings/AvalonSettingsControls";
 import {

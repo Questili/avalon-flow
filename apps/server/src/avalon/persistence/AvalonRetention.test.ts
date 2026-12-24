@@ -35,35 +35,43 @@ it.layer(layer)("Avalon retention", (it) => {
         for (const key of ["item:def-1", "end"])
           yield* sql`INSERT INTO avalon_lead_tool_calls (org_id, wakeup_id, call_key, request_hash) VALUES ('ambermill', ${wake.id}, ${key}, 'hash')`;
       }
-      // Held bank alert mail keeps 30 days; every other alert row stays.
-      for (const [id, outcome, days] of [
-        ["held-old", "held", 31],
-        ["held-recent", "held", 29],
-        ["unparsed-old", "unparsed", 31],
-        ["sender-old", "sender", 31],
-        ["recorded-old", "recorded", 31],
-      ] as const)
-        yield* sql`INSERT INTO avalon_bank_alerts (org_id, alert_id, connection_id, thread_id, sent_at,
-          outcome, seen_at) VALUES ('ambermill', ${id}, 'inbox', ${id}, ${now - days * DAY},
-          ${outcome}, ${now - days * DAY})`;
       for (const days of [8, 7, 6])
         yield* sql`INSERT INTO avalon_gate_hits (at, rule, attempted, place, org_id)
           VALUES (${now - days * DAY}, 'role', 'avalon.example', 'member', 'ambermill')`;
       for (const days of [8, 7, 6])
         yield* sql`INSERT INTO avalon_push_outcomes (at, org_id, person_id, platform, outcome, reason)
           VALUES (${now - days * DAY}, 'ambermill', 'rhea', 'ios', 'suppressed', 'watching_chat')`;
+      // A Space's answers to taps and agents go after 90 days; what may be read or come again stays.
+      yield* sql`INSERT INTO avalon_engine_companies (org_id) VALUES ('ambermill')`;
+      for (const [source, days] of [
+        ["rpc", 91],
+        ["turn", 91],
+        ["key", 91],
+        ["undo", 91],
+        ["rpc", 89],
+        ["import", 400],
+        ["feed", 400],
+        ["card", 400],
+      ] as const)
+        yield* sql`INSERT INTO avalon_engine_requests (org_id, request_id, asked, seq, wrote, at)
+          VALUES ('ambermill', ${`["${source}","rhea","${days}"]`}, 'hash', 1, '[]',
+            ${now - days * DAY})`;
       yield* TestClock.setTime(now);
       yield* AvalonRetention.prune();
+      assert.deepStrictEqual(
+        (yield* sql<{ id: string }>`SELECT request_id AS id FROM avalon_engine_requests
+          ORDER BY request_id`).map((row) => row.id),
+        [
+          '["card","rhea","400"]',
+          '["feed","rhea","400"]',
+          '["import","rhea","400"]',
+          '["rpc","rhea","89"]',
+        ],
+      );
       assert.deepStrictEqual(yield* sql`SELECT at FROM avalon_gate_hits ORDER BY at`, [
         { at: now - 7 * DAY },
         { at: now - 6 * DAY },
       ]);
-      assert.deepStrictEqual(
-        (yield* sql<{
-          id: string;
-        }>`SELECT alert_id AS id FROM avalon_bank_alerts ORDER BY alert_id`).map((row) => row.id),
-        ["held-recent", "recorded-old", "sender-old", "unparsed-old"],
-      );
       assert.deepStrictEqual(yield* sql`SELECT at FROM avalon_push_outcomes ORDER BY at`, [
         { at: now - 7 * DAY },
         { at: now - 6 * DAY },

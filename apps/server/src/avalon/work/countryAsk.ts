@@ -1,4 +1,5 @@
 import {
+  AVALON_NO_CURRENCY,
   AvalonAgentId,
   AvalonAnswerCountryCardInput,
   AvalonChatError,
@@ -22,9 +23,12 @@ import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import type { AgentIdentity, PersonIdentity } from "../chat/AvalonIdentity.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
+import { turnAsker, turnChat } from "../lead/Audience.ts";
 import { holders, holdsSql } from "../people/handoverRows.ts";
+import { ownerLevelAsked } from "../people/AvalonAccess.ts";
 import type { SenseContext } from "../pulse/senses/shared.ts";
-import { DAY_MS } from "../pulse/thresholds.ts";
+import { DAY_MS } from "../durations.ts";
+import { directChatWith } from "../triggers/deferralOrigin.ts";
 import { holdFor } from "../triggers/quietHold.ts";
 import {
   companyName,
@@ -32,9 +36,12 @@ import {
   readProfile,
   setProfile,
   unknownCountry,
+  waitingOnCountry,
   writeCountryAsk,
 } from "./companyProfile.ts";
 import { COUNTRY_CURRENCIES, countryCurrency } from "./countryCurrency.ts";
+import { wakeRefused } from "./countryWake.ts";
+import type { Lead } from "./leadWork.ts";
 import { theOwner } from "./ownerWork.ts";
 import { iso, workFailure } from "./recordRows.ts";
 import { turnThreadFor, turnThreadSql } from "../lead/turnThread.ts";
@@ -48,9 +55,18 @@ const countryNames = new Intl.DisplayNames(["en"], { type: "region", fallback: "
 const clientMessageId = (round: 1 | 2, personId: string) =>
   `${STORED_ID.countryAsk}${round}:${personId}`;
 
+/** A new company starts with a currency nobody chose, which says nothing about where it is. */
+const isOnlyDefault = (profile: { readonly pending: boolean; readonly homeCurrency: string }) =>
+  profile.pending && profile.homeCurrency === AVALON_NO_CURRENCY;
 /** The countries the company's records allow: a GSTIN or PAN is India's; else its currency's. */
-const recordsFit = (profile: { readonly taxNumber: boolean; readonly homeCurrency: string }) => {
-  if (profile.taxNumber) return ["IN"];
+const recordsFit = (
+  profile: Pick<
+    Effect.Success<ReturnType<typeof countryAskProfile>>,
+    "indian" | "homeCurrency" | "pending"
+  >,
+) => {
+  if (profile.indian) return ["IN"];
+  if (isOnlyDefault(profile)) return undefined;
   const fit = Object.keys(COUNTRY_CURRENCIES).filter(
     (code) => COUNTRY_CURRENCIES[code] === profile.homeCurrency,
   );
@@ -138,8 +154,7 @@ const postCard = Effect.fn("AvalonCountryAsk.postCard")(function* (
   profile: Effect.Success<ReturnType<typeof countryAskProfile>>,
   round: 1 | 2,
 ) {
-  const company = yield* companyName(agent.orgId);
-  if (company === undefined) return false;
+  const company = (yield* companyName(agent.orgId)) ?? "your company";
   const fits = recordsFit(profile);
   const state = {
     company,
@@ -158,21 +173,27 @@ const postCard = Effect.fn("AvalonCountryAsk.postCard")(function* (
   return true;
 });
 
-export const postCountryAskIn = Effect.fn("AvalonCountryAsk.postIn")(function* (
+/** Puts the question in this chat, if it isn't there; whether it is there to be answered now. */
+const postCountryAskIn = Effect.fn("AvalonCountryAsk.postIn")(function* (
   orgId: AvalonOrgId,
   chatId: AvalonChatId,
 ) {
   const chats = yield* Effect.serviceOption(AvalonChatService);
-  if (Option.isNone(chats)) return;
+  if (Option.isNone(chats)) return false;
   const sql = yield* SqlClient.SqlClient;
-  yield* sql.withTransaction(
+  return yield* sql.withTransaction(
     Effect.gen(function* () {
       const profile = yield* countryAskProfile(orgId);
-      if (!profile.pending || profile.country !== null || profile.ask?.done === true) return;
+      if (!profile.pending || profile.country !== null) return false;
       const nextAt = profile.ask?.nextAt ?? null;
-      if (nextAt !== null && nextAt > (yield* Clock.currentTimeMillis)) return;
-      if ((yield* countryCards(orgId, undefined, true)).some((card) => card.chatId === chatId))
-        return;
+      const here = (yield* countryCards(orgId, undefined, true)).filter(
+        (card) => card.chatId === chatId,
+      );
+      if (here.some((card) => card.closedAt === null)) return true;
+      // Put off before, and needed again now: the earlier card gives up its key to the new one.
+      for (const { widgetId, clientId } of here)
+        yield* sql`UPDATE avalon_messages SET client_message_id = ${`${clientId}:${widgetId}`}
+          WHERE org_id = ${orgId} AND chat_id = ${chatId} AND client_message_id = ${clientId}`;
       const [direct] = yield* sql<{
         personId: string;
         agentId: string;
@@ -193,7 +214,7 @@ export const postCountryAskIn = Effect.fn("AvalonCountryAsk.postIn")(function* (
       WHERE c.org_id = ${orgId} AND c.chat_id = ${chatId} AND c.kind = 'direct'
         AND c.archived_at IS NULL AND c.direct_key = p.person_id || ':' || a.agent_id
         AND ${sql.literal(holdsSql("p.org_id", "p.person_id", "company"))}`;
-      if (direct === undefined) return;
+      if (direct === undefined) return false;
       const round = nextAt !== null ? 2 : (profile.ask?.round ?? 1);
       const posted = yield* postCard(
         chats.value,
@@ -211,9 +232,25 @@ export const postCountryAskIn = Effect.fn("AvalonCountryAsk.postIn")(function* (
       );
       if (posted && (profile.ask === undefined || nextAt !== null))
         yield* writeCountryAsk(orgId, { round, nextAt: null });
+      return posted;
     }),
   );
 });
+/** Asks whoever runs the company, where they asked for what needs it. False when that isn't here. */
+export const askCountryHere = Effect.fn("AvalonCountryAsk.askHere")(
+  function* (lead: Lead) {
+    const { orgId, agentId, wakeupId } = lead;
+    if (!(yield* ownerLevelAsked(orgId, agentId, wakeupId))) return false;
+    const chat = yield* turnChat(lead);
+    const asker = yield* turnAsker(lead);
+    if (chat?.asked !== true || asker === null) return false;
+    const direct = yield* directChatWith(yield* SqlClient.SqlClient, orgId, asker, agentId);
+    return direct === chat.chatId && (yield* postCountryAskIn(orgId, direct));
+  },
+  Effect.catchCause((cause) =>
+    Effect.as(Effect.logWarning("Avalon could not post the country card", cause), false),
+  ),
+);
 
 export const postCountryAsk = Effect.fn("AvalonCountryAsk.post")(
   function* (ctx: SenseContext) {
@@ -364,15 +401,23 @@ export const answerCountryCard = Effect.fn("AvalonCountryAsk.answer")(function* 
       if (widget.closedAt !== null) return profile;
       const cards = yield* countryCards(orgId, undefined, answer._tag === "country");
       if (answer._tag === "country") {
+        const before = yield* waitingOnCountry(orgId);
         const saved =
           profile.country === answer.country
             ? profile
             : yield* setProfile(
                 orgId,
                 { _tag: "person", personId },
-                { country: answer.country, homeCurrency: profile.homeCurrency },
+                {
+                  country: answer.country,
+                  ...(isOnlyDefault(yield* countryAskProfile(orgId))
+                    ? {}
+                    : { homeCurrency: profile.homeCurrency }),
+                },
                 undefined,
               );
+        if (before.pending && saved.country !== null)
+          yield* wakeRefused(orgId, before.waiting, saved.country, saved.homeCurrency);
         yield* closeCards(
           orgId,
           cards,

@@ -5,7 +5,6 @@ import {
   AvalonAgentId,
   AvalonOrgId,
   AvalonPersonId,
-  AvalonRecordKey,
   type AvalonOpenRead,
   STORED_ID,
 } from "@t3tools/contracts";
@@ -26,8 +25,7 @@ import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import * as Pulse from "../pulse/people.ts";
 import * as AvalonPulse from "../pulse/AvalonPulse.ts";
-import * as AvalonRecords from "../work/AvalonRecords.ts";
-import { movePage } from "../work/workMoves.ts";
+import { addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
 import * as AvalonOpen from "./AvalonOpen.ts";
 
 // Invented company, people, tasks and money only: Ambermill.
@@ -50,34 +48,19 @@ const identity = Layer.mock(AvalonIdentity)({
   isAgentThread: () => false,
   isLeadThread: () => false,
 });
-const layer = AvalonRecords.layer.pipe(
-  Layer.provideMerge(Layer.mergeAll(AvalonChatRepository.layer, RefreshHub.layer, identity)),
+const layer = Layer.mergeAll(AvalonChatRepository.layer, RefreshHub.layer, identity).pipe(
   Layer.provideMerge(AvalonEventQueue.layer),
   Layer.provideMerge(AvalonPersistence.layer),
   Layer.provideMerge(makeMigratedSqliteLayer()),
 );
 
-const task = Effect.fn("test.task")(function* (entry: {
-  readonly key: string;
-  readonly owner: AvalonPersonId;
-  readonly dueAt: number;
-  readonly register?: string;
-  readonly state?: string;
-  readonly sensitive?: number;
-  readonly teamShared?: number;
-  readonly amount?: number;
-}) {
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state, owner_kind,
-      owner_id, due_at, amount_minor, currency, sensitive, team_shared, created_by_kind,
-      created_by_id, origin_key, created_at, updated_at)
-    VALUES (${orgId}, ${`r-${entry.key}`}, ${entry.register ?? "work"}, ${entry.key},
-      ${`Invented ${entry.key}`}, ${entry.state ?? "open"}, 'person', ${entry.owner},
-      ${entry.dueAt}, ${entry.amount ?? null}, ${entry.amount === undefined ? null : "EUR"},
-      ${entry.sensitive ?? 0}, ${entry.teamShared ?? 0}, 'person', ${entry.owner},
-      ${`origin-${entry.key}`}, ${NOW - HOUR}, ${NOW - HOUR})`;
-  yield* scopesNamed(orgId);
-});
+const task = (
+  title: string,
+  holder: AvalonPersonId,
+  dueAt: number,
+  also?: Record<string, string>,
+) =>
+  addTask(orgId, rhea, { title, ownerId: holder, dueAt, ...(also === undefined ? {} : { also }) });
 
 /** A card in a chat waiting on `person`; foreign keys are off while these are seeded. */
 const waiting = Effect.fn("test.waiting")(function* (input: {
@@ -129,41 +112,15 @@ const seed = Effect.gen(function* () {
         worker_projects_json, owner_chat_id, domain)
       VALUES (${agent}, ${orgId}, ${agent}, 0, '{}', '[]', ${`chat-${agent}`}, ${domain})`;
   }
-  for (const [id, prefix] of [
-    ["work", "W"],
-    ["invoices", "INV"],
-  ] as const)
-    yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-      VALUES (${orgId}, ${id}, ${id}, ${prefix}, 1, 0)`;
-  yield* scopesNamed(orgId);
-
-  // Rhea's late task (a fact) and a sensitive late one; Meera's own late task.
-  yield* task({ key: "W-1", owner: rhea, dueAt: NOW - 2 * DAY });
-  yield* task({ key: "W-2", owner: rhea, dueAt: NOW - 2 * DAY, sensitive: 1 });
-  yield* task({ key: "W-3", owner: meera, dueAt: NOW - 2 * DAY });
-  // Started an hour ago, so no due-soon or stalled fact stands for them: due later today in UTC, and due in Zoya's
-  // today, the company's tomorrow.
-  yield* task({ key: "W-4", owner: meera, dueAt: NOW + 3 * HOUR, state: "doing" });
-  yield* task({ key: "W-5", owner: zoya, dueAt: NOW + 17 * HOUR, state: "doing" });
-  yield* task({ key: "W-6", owner: meera, dueAt: NOW + 17 * HOUR, state: "doing" });
-  // Overdue and shared with the team; one dropped, whose Confirm card still waits.
-  yield* task({
-    key: "INV-1",
-    register: "invoices",
-    state: "waiting",
-    owner: rhea,
-    dueAt: NOW - 20 * DAY,
-    amount: 4_000_00,
-    teamShared: 1,
-  });
-  yield* task({
-    key: "INV-2",
-    register: "invoices",
-    state: "dropped",
-    owner: rhea,
-    dueAt: NOW - 20 * DAY,
-    amount: 1_000_00,
-  });
+  yield* TestClock.setTime(NOW);
+  // tasks:1 and 2 are Rhea's late ones, the second private; 3 is Meera's late one.
+  yield* task("Send the deck", rhea, NOW - 2 * DAY);
+  yield* task("Salary talk", rhea, NOW - 2 * DAY, { private: "yes" });
+  yield* task("Print the banner", meera, NOW - 2 * DAY);
+  // tasks:4 is due today, 5 in Zoya's today and the company's tomorrow, 6 tomorrow.
+  yield* task("Call the venue", meera, NOW + 3 * HOUR);
+  yield* task("Book the caterer", zoya, NOW + 17 * HOUR);
+  yield* task("Pack the van", meera, NOW + 17 * HOUR);
 
   yield* sql`PRAGMA foreign_keys = OFF`;
   for (const [chat, person, left] of [
@@ -209,10 +166,9 @@ const seed = Effect.gen(function* () {
   });
   yield* waiting({ id: "wait-send", person: rhea, chat: "chat-rhea", reason: "question" });
   yield* sql`INSERT INTO avalon_connection_asks (org_id, ask_id, connection_id, tool_name, pin_digest,
-      payload_json, agent_id, wakeup_id, chat_id, widget_id, entry_record_id, state, proposed_at)
-    VALUES (${orgId}, 'ask-1', 'conn-1', 'send', 'p',
-      '{"attachments":[{"entryRecordId":"r-INV-2"}]}', ${finance}, 'wake-1', 'chat-rhea',
-      'g-wait-send', 'r-INV-2', 'open', ${NOW - DAY})`;
+      payload_json, agent_id, wakeup_id, chat_id, widget_id, state, proposed_at)
+    VALUES (${orgId}, 'ask-1', 'conn-1', 'send', 'p', '{}', ${finance}, 'wake-1', 'chat-rhea',
+      'g-wait-send', 'declined', ${NOW - DAY})`;
   yield* waiting({ id: "wait-answered", person: rhea, chat: "chat-rhea" });
   yield* sql`INSERT INTO avalon_questions (question_id, org_id, agent_id, person_id, chat_id, kind,
       widget_id, question, safe, asked_at, due_at, act_at, state)
@@ -221,29 +177,29 @@ const seed = Effect.gen(function* () {
   yield* sql`PRAGMA foreign_keys = ON`;
 });
 
-const open = (personId: AvalonPersonId, ownerLevel = false) =>
-  AvalonOpen.compute({ orgId, viewer: { personId, ownerLevel }, at: NOW });
+const open = (personId: AvalonPersonId, ownerLevel = false, rowCap?: number) =>
+  AvalonOpen.compute({
+    orgId,
+    viewer: { personId, ownerLevel },
+    at: NOW,
+    rowCap,
+    acceptSenses: ["entry_late", "entry_check"],
+  });
 const ids = (read: AvalonOpenRead) => read.rows.map((row) => row.id);
 const factsOn = (read: AvalonOpenRead, key: string) =>
   read.rows.filter((row) => row.item._tag === "fact" && row.item.fact.subject.key === key);
 
-it.effect("a late task is one row: its fact stands for it, in Needs you's order", () =>
+it.effect("a late record is one row, late ones first, then what waits in chats", () =>
   Effect.gen(function* () {
     yield* seed;
     const read = yield* open(rhea, true);
-    assert.lengthOf(factsOn(read, "W-1"), 1);
-    assert.notInclude(ids(read), "task:W-1");
-    assert.isTrue(factsOn(read, "W-1")[0]!.late);
-    // Owner level reads the invoice's own fact, so no "invoices overdue" row beside it.
-    assert.notInclude(ids(read), "money:overdue");
-    assert.isTrue(read.rows.some((row) => row.id.startsWith("fact:invoice_overdue:INV-1")));
-    // Urgent work facts, then money facts, then waiting.
-    const kinds = read.rows.map((row) =>
-      row.item._tag === "fact" ? `fact:${row.item.fact.family}` : row.item._tag,
-    );
+    const about = read.rows.filter((row) => JSON.stringify(row.item).includes('tasks:1"'));
+    assert.lengthOf(about, 1);
+    assert.isTrue(about[0]!.late);
+    const kinds = read.rows.map((row) => (row.item._tag === "waiting" ? "chat" : "record"));
     assert.deepStrictEqual(
       kinds.filter((kind, index) => kinds.indexOf(kind) === index),
-      ["fact:work", "fact:money", "waiting"],
+      ["record", "chat"],
     );
     assert.strictEqual(read.counts.needsYou, read.rows.length);
   }).pipe(Effect.provide(layer)),
@@ -254,8 +210,8 @@ it.effect("each role reads what it may see, and no more", () =>
     yield* seed;
     // A co-owner sees every fact, the sensitive one too.
     const coOwner = yield* open(arjun, true);
-    assert.lengthOf(factsOn(coOwner, "W-1"), 1);
-    assert.lengthOf(factsOn(coOwner, "W-2"), 1);
+    assert.lengthOf(factsOn(coOwner, "tasks:1"), 1);
+    assert.lengthOf(factsOn(coOwner, "tasks:2"), 1);
     // What waits on Rhea, the co-owner sees marked as hers, last and counted as nobody's here.
     const others = coOwner.rows.flatMap((row) => (row.item._tag === "waiting" ? [row] : []));
     assert.deepStrictEqual(
@@ -265,23 +221,22 @@ it.effect("each role reads what it may see, and no more", () =>
     assert.strictEqual(coOwner.rows.at(-1)?.id, "waiting:wait-approval");
     assert.strictEqual(coOwner.counts.waiting, 0);
     assert.strictEqual(coOwner.counts.needsYou, coOwner.rows.length - 1);
-    // Meera: her own late task, today's and tomorrow's; none of Rhea's, no money fact or row.
+    // Meera: her own late one and today's, not yet tomorrow's, and none of Rhea's.
     const member = yield* open(meera);
-    assert.deepStrictEqual(
-      ids(member).filter((id) => !id.startsWith("fact:")),
-      ["task:W-4", "task:W-6"],
+    const seen = member.rows.flatMap((row) =>
+      row.item._tag === "spaceWait" ? [[row.item.wait.recordId, row.late]] : [],
     );
-    assert.lengthOf(factsOn(member, "W-3"), 1);
-    assert.lengthOf(factsOn(member, "W-1"), 0);
-    assert.lengthOf(factsOn(member, "W-2"), 0);
-    assert.isFalse(member.rows.some((row) => row.id.includes("INV-")));
-    // Dev may read money: the invoice he sees is one "overdue" row, as no money fact reaches him.
-    const withMoney = yield* open(dev);
-    const money = withMoney.rows.find((row) => row.id === "money:overdue");
-    assert.deepStrictEqual(money?.item, { _tag: "money", invoices: 1 });
-    assert.isFalse(withMoney.rows.some((row) => row.item._tag === "fact"));
+    assert.deepStrictEqual(seen, [
+      ["tasks:3", true],
+      ["tasks:4", false],
+    ]);
+    assert.isFalse(JSON.stringify(member).includes("Salary talk"));
+    assert.isFalse(JSON.stringify(member).includes("Send the deck"));
+    // Dev has no part in Tasks.
+    const outsider = yield* open(dev);
+    assert.isFalse(outsider.rows.some((row) => row.item._tag !== "waiting"));
     // A teammate sees nothing that waits on anyone else, owner level or not.
-    for (const read of [member, withMoney])
+    for (const read of [member, outsider])
       assert.isFalse(
         read.rows.some((row) => row.item._tag === "waiting" && row.item.waiting.waitsFor),
       );
@@ -322,7 +277,7 @@ it.effect("waiting counts only cards still open, in chats the person is still in
       ["waiting:wait-dev"],
     );
     assert.strictEqual(devRead.counts.waiting, 1);
-    // Rhea: an expired approval, a send of a voided invoice and an answered question are settled.
+    // Rhea: an expired approval, a declined send and an answered question are settled.
     const from = yield* AvalonOpen.sources({
       orgId,
       viewer: { personId: rhea, ownerLevel: true },
@@ -345,123 +300,57 @@ it.effect("waiting counts only cards still open, in chats the person is still in
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("its tasks are the ones Tasks counts under Needs you, in Tasks' order", () =>
+it.effect("Later and Undo change only the reader's reminders and badge, not the record", () =>
   Effect.gen(function* () {
     yield* seed;
-    // Due in ten days: on her list, not yet in Needs you. Undated and handed back: it is.
-    yield* task({ key: "W-7", owner: meera, dueAt: NOW + 10 * DAY });
-    yield* task({ key: "W-8", owner: meera, dueAt: NOW + 2 * DAY });
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`UPDATE avalon_records SET due_at = NULL, handed_back_at = ${NOW - HOUR}
-      WHERE org_id = ${orgId} AND key = 'W-8'`;
-    for (const [personId, ownerLevel] of [
-      [rhea, true],
-      [dev, false],
-      [meera, false],
-      [zoya, false],
-    ] as const) {
-      const read = yield* open(personId, ownerLevel);
-      const tasks = yield* movePage({
-        orgId,
-        personId,
-        ownerLevel,
-        filter: { at: NOW, ...(ownerLevel ? {} : { team: personId }) },
-        offset: 0,
-        limit: 100,
-        at: NOW,
-      });
-      const counted = tasks.moves.filter((move) => move.group === "needsYou" && !move.under);
-      const late = (key: string) => (tasks.rows.find((row) => row.key === key)?.dueAt ?? NOW) < NOW;
-      assert.strictEqual(read.counts.tasks, tasks.counts.needsYou);
-      // Each is a row of its own unless its fact stands for it.
-      const covered = new Set(
-        read.rows.flatMap((row) =>
-          row.item._tag === "fact" && row.item.fact.subject.kind === "record"
-            ? [row.item.fact.subject.key]
-            : [],
-        ),
-      );
-      assert.deepStrictEqual(
-        ids(read).filter((id) => id.startsWith("task:")),
-        counted
-          .filter((move) => !covered.has(move.key))
-          // Late ones lead the list, each part in Tasks' order.
-          .toSorted((a, b) => Number(late(b.key)) - Number(late(a.key)))
-          .map((move) => `task:${move.key}`),
-      );
-    }
-    const member = yield* open(meera);
-    assert.notInclude(ids(member), "task:W-7");
-    const undated = member.rows.find((row) => row.id === "task:W-8")?.item;
-    assert.isTrue(undated?._tag === "task" && undated.dueAt === undefined);
-  }).pipe(Effect.provide(layer)),
-);
-
-it.effect("Later and Undo change only the reader's reminders and badge, not the task", () =>
-  Effect.gen(function* () {
-    yield* seed;
-    yield* TestClock.setTime(NOW);
     const as = (personId: AvalonPersonId) => [{ _tag: "person", orgId, personId }] as const;
-    const record = AvalonRecordKey.make("W-3");
+    const record = "tasks:3";
+    const about = (read: AvalonOpenRead) =>
+      read.rows.filter((row) => JSON.stringify(row.item).includes(`${record}"`));
     const before = yield* open(meera);
     const ownerBefore = yield* open(rhea, true);
-    const coBefore = yield* open(arjun, true);
-    const fact = factsOn(before, record)[0]!.item;
+    // Meera's own late one is hers to do; the owners hear of it as a fact.
+    assert.strictEqual(about(before)[0]!.item._tag, "spaceWait");
+    const fact = factsOn(ownerBefore, record)[0]!.item;
     if (fact._tag !== "fact") return yield* Effect.die(new Error("No fact."));
-    const factKey = fact.fact.key;
+    // Short of room, facts are cut first, though they rank above some of what waits on her.
+    const hers = ownerBefore.rows.filter((row) => row.item._tag !== "fact");
+    assert.notDeepEqual(ownerBefore.rows.slice(0, hers.length), hers);
+    const cut = yield* open(rhea, true, hers.length);
+    assert.deepStrictEqual(cut, { ...ownerBefore, rows: hers });
     const until = "2026-11-20";
     const set = { orgId, action: "set", record, until } as const;
-    const read = (id: AvalonPersonId) =>
-      Pulse.read(as(id), { orgId, includeHandled: true, limit: 8 });
     const held = yield* Pulse.aside(as(arjun), set);
-    assert.isNotNull(held.aside);
     assert.include(held.aside, { mine: true, liftable: true, byYou: true });
-    const otherDevice = yield* read(arjun);
-    assert.deepStrictEqual(otherDevice.setAside, [held.aside]);
-    assert.lengthOf(factsOn(yield* open(arjun, true), record), 0);
-    assert.strictEqual(otherDevice.outline?.open, (yield* read(rhea)).outline!.open - 1);
+    assert.lengthOf(about(yield* open(arjun, true)), 0);
     assert.deepStrictEqual(yield* open(rhea, true), ownerBefore);
     assert.deepStrictEqual(yield* open(meera), before);
-    assert.isUndefined((yield* read(rhea)).setAside);
-    yield* Pulse.handle(as(rhea), { orgId, factKey, action: "set_aside", until });
-    assert.lengthOf(factsOn(yield* open(rhea, true), record), 0);
-    const service = yield* AvalonPulse.read({ orgId, at: NOW, viewer: { _tag: "owner" } });
-    assert.isTrue(service.facts.some((one) => one.key === factKey));
+
     yield* Pulse.aside(as(meera), set);
     const mine = yield* open(meera);
-    assert.deepStrictEqual(
-      ids(mine),
-      ids(before).filter((id) => id !== `fact:${factKey}`),
-    );
+    assert.lengthOf(about(mine), 0);
     assert.strictEqual(mine.counts.needsYou, before.counts.needsYou - 1);
-    assert.strictEqual(mine.counts.tasks, before.counts.tasks! - 1);
-    yield* Pulse.handle(as(rhea), { orgId, factKey, action: "undo" });
-    assert.deepStrictEqual(yield* open(rhea, true), ownerBefore);
-    assert.deepStrictEqual(yield* open(meera), mine);
+    assert.strictEqual(mine.counts.spaceWaits, before.counts.spaceWaits! - 1);
+    const service = yield* AvalonPulse.read({ orgId, at: NOW, viewer: { _tag: "owner" } });
+    assert.isTrue(service.facts.some((one) => one.key === fact.fact.key));
     yield* Pulse.aside(as(meera), { orgId, record, action: "lift" });
     assert.deepStrictEqual(yield* open(meera), before);
-    assert.lengthOf(factsOn(yield* open(arjun, true), record), 0);
-    yield* TestClock.setTime(NOW + DAY);
-    assert.isUndefined((yield* read(arjun)).setAside);
-    assert.lengthOf(
-      factsOn(
-        yield* AvalonOpen.compute({
-          orgId,
-          viewer: { personId: arjun, ownerLevel: true },
-          at: NOW + DAY,
-        }),
-        record,
-      ),
-      factsOn(coBefore, record).length,
-    );
+    // His ends on its day.
+    const later = yield* AvalonOpen.compute({
+      orgId,
+      viewer: { personId: arjun, ownerLevel: true },
+      at: NOW + DAY,
+      acceptSenses: ["entry_late", "entry_check"],
+    });
+    assert.lengthOf(about(later), 1);
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("a handled fact leaves the list with its task, and its Undo brings both back", () =>
+it.effect("a handled fact leaves the owner's list, and its Undo brings it back", () =>
   Effect.gen(function* () {
     yield* seed;
     const before = yield* open(rhea, true);
-    const fact = factsOn(before, "W-1")[0]!;
+    const fact = factsOn(before, "tasks:3")[0]!;
     if (fact.item._tag !== "fact") return yield* Effect.die(new Error("No fact."));
     const factKey = fact.item.fact.key;
     const handle = (action: "not_a_problem" | "undo") =>
@@ -476,7 +365,6 @@ it.effect("a handled fact leaves the list with its task, and its Undo brings bot
     yield* handle("not_a_problem");
     const handled = yield* open(rhea, true);
     assert.notInclude(ids(handled), fact.id);
-    assert.notInclude(ids(handled), "task:W-1");
     assert.strictEqual(handled.counts.needsYou, before.counts.needsYou - 1);
     yield* handle("undo");
     assert.deepStrictEqual(ids(yield* open(rhea, true)), ids(before));
@@ -504,31 +392,26 @@ it.effect("counts stay whole past the 200 rows sent, in the same number of queri
       const read = yield* open(arjun, true).pipe(Effect.withTracer(tracer));
       return { read, queries: statements.length };
     });
+    const add = (count: number) =>
+      writeAs(
+        orgId,
+        rhea,
+        Array.from({ length: count }, (_, index) => ({
+          do: "add" as const,
+          kind: "tasks",
+          with: { what: `Invented ${index}`, owner: arjun, due: "2026-11-19" },
+        })),
+      );
+    yield* add(1);
     const small = yield* counted();
-    // 21 of Arjun's tasks due later today, with no cap of 20 on them.
-    for (let index = 0; index < 21; index += 1)
-      yield* task({
-        key: `W-${100 + index}`,
-        owner: arjun,
-        dueAt: NOW + HOUR + index,
-        state: "doing",
-      });
+    yield* add(20);
     const some = yield* counted();
-    assert.strictEqual(
-      some.read.rows.filter((row) => row.item._tag === "task").length,
-      21 + small.read.rows.filter((row) => row.item._tag === "task").length,
-    );
-    for (let index = 21; index < 300; index += 1)
-      yield* task({
-        key: `W-${100 + index}`,
-        owner: arjun,
-        dueAt: NOW + HOUR + index,
-        state: "doing",
-      });
+    assert.strictEqual(some.read.rows.length, small.read.rows.length + 20);
+    yield* add(279);
     const many = yield* counted();
     assert.lengthOf(many.read.rows, 200);
-    assert.strictEqual(many.read.counts.needsYou, small.read.counts.needsYou + 300);
-    assert.strictEqual(many.read.counts.tasks, small.read.counts.tasks! + 300);
+    assert.strictEqual(many.read.counts.needsYou, small.read.counts.needsYou + 299);
+    assert.strictEqual(many.read.counts.spaceWaits, small.read.counts.spaceWaits! + 299);
     assert.strictEqual(many.queries, some.queries);
   }).pipe(Effect.provide(layer)),
 );
@@ -583,5 +466,44 @@ it.effect(
       assert.include(details, "avalon_questions_org_widget_state");
       assert.include(details, "avalon_questions_org_raise_widget_state");
       assert.notMatch(details, /SCAN\s+q\b/);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "scanned bills wait on whoever added them until each is decided, and on no teammate",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const bill = (sha: string, state: string, by: AvalonPersonId, batch: string) =>
+        sql`INSERT INTO avalon_bill_reads (org_id, sha256, attachment_id, chat_id, message_id, name,
+          file_type, mime_type, size_bytes, batch_id, position, agent_id, card_chat_id, widget_id,
+          added_by_person_id, added_at, state)
+        VALUES (${orgId}, ${sha.repeat(64)}, ${`a-${sha}`}, 'chat-finance', 'm', 'Bill.jpg', 'image',
+          'image/jpeg', 8, ${batch}, 0, ${finance}, 'chat-finance', ${`w-${batch}`}, ${by}, ${NOW - HOUR},
+          ${state})`;
+      yield* bill("a", "duplicate", rhea, "b1");
+      yield* bill("b", "unreadable", rhea, "b1");
+      yield* bill("c", "waiting", rhea, "b1");
+      yield* bill("d", "waiting", rhea, "b2");
+      const batches = (person: AvalonPersonId, ownerLevel: boolean) =>
+        AvalonOpen.compute({ orgId, viewer: { personId: person, ownerLevel }, at: NOW }).pipe(
+          Effect.map((open) => ({
+            count: open.counts.billBatches,
+            rows: open.rows.flatMap(({ item }) =>
+              item._tag === "billBatch" ? [[item.batchId, item.bills]] : [],
+            ),
+          })),
+        );
+      const none = { count: undefined, rows: [] };
+      assert.deepStrictEqual(yield* batches(rhea, true), { count: 1, rows: [["b1", 2]] });
+      assert.deepStrictEqual(yield* batches(arjun, true), none);
+      assert.deepStrictEqual(yield* batches(meera, false), none);
+      // Whoever added them may no longer decide, so they wait on the owners.
+      yield* sql`UPDATE avalon_bill_reads SET added_by_person_id = ${meera}`;
+      assert.deepStrictEqual(yield* batches(arjun, true), { count: 1, rows: [["b1", 2]] });
+      assert.deepStrictEqual(yield* batches(meera, false), none);
+      yield* sql`UPDATE avalon_bill_reads SET dismissed_at = ${NOW} WHERE batch_id = 'b1'`;
+      assert.deepStrictEqual(yield* batches(rhea, true), none);
     }).pipe(Effect.provide(layer)),
 );

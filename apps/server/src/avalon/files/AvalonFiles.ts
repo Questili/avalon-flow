@@ -10,13 +10,14 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../../config.ts";
 import { AvalonAttachmentStore } from "../chat/AvalonAttachmentStore.ts";
+import { adoptFiles } from "../spaceEngine/files/adopt.ts";
 import { BlobStore, hostBlobsDir } from "../storage/BlobStore.ts";
 import { build } from "./core.ts";
 import { AvalonDocFiling } from "./docFiling.ts";
 import { makeDocumentReader } from "./readContents.ts";
 import { withUpkeep } from "./upkeep.ts";
 
-export { ASK_OWNER, OUTSIDE_FILES, OWNERS_ALWAYS } from "./core.ts";
+export { ASK_OWNER, OWNERS_ALWAYS } from "./core.ts";
 export type { FilesActor } from "./visibility.ts";
 
 /** Lists, opens and changes the company's files, deciding every item from stored rows. */
@@ -50,7 +51,7 @@ export const make = Effect.fn("AvalonFiles.make")(function* (roots: {
   );
 });
 
-/** How long a doc's write waits for its file to follow, before it lets the rest finish later. */
+/** How long a write waits for its file to follow, before it lets the rest finish later. */
 const FILING_WAIT = Duration.seconds(5);
 
 /** The service, and the filing it gives every doc write on this host. */
@@ -60,21 +61,26 @@ export const layer = Layer.effectContext(
     const files = yield* make({ stateDir: config.stateDir, attachmentsDir: config.attachmentsDir });
     const sql = yield* SqlClient.SqlClient;
     const scope = yield* Effect.scope;
-    // After the doc's write commits: the write waits for its row in Files, so whoever reads the
-    // doc next reads it where it now is; past the wait the filing finishes in the background.
-    const filing = {
-      written: Effect.fn("AvalonDocFiling.written")((orgId: AvalonOrgId, recordId: string) =>
-        sql.afterCommit(
-          files.syncDoc(orgId, recordId, undefined, true).pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning("Avalon couldn't file a doc in Files.", cause),
-            ),
-            Effect.provideService(SqlClient.SqlClient, sql),
-            Effect.forkIn(scope),
-            Effect.flatMap((fiber) => Fiber.await(fiber).pipe(Effect.timeoutOption(FILING_WAIT))),
-            Effect.asVoid,
+    // After the write commits: the write waits for its row in Files, so whoever reads it next
+    // reads it where it now is; past the wait the filing finishes in the background.
+    const following = <E>(filed: Effect.Effect<unknown, E, SqlClient.SqlClient>, what: string) =>
+      sql.afterCommit(
+        filed.pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning(`Avalon couldn't file ${what} in Files.`, cause),
           ),
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.forkIn(scope),
+          Effect.flatMap((fiber) => Fiber.await(fiber).pipe(Effect.timeoutOption(FILING_WAIT))),
+          Effect.asVoid,
         ),
+      );
+    const filing = {
+      attached: Effect.fn("AvalonDocFiling.attached")((orgId: AvalonOrgId) =>
+        following(adoptFiles(files.own, orgId), "a record's file"),
+      ),
+      written: Effect.fn("AvalonDocFiling.written")((orgId: AvalonOrgId, recordId: string) =>
+        following(files.syncDoc(orgId, recordId, undefined, true), "a doc"),
       ),
       ownOwnersLabel: Effect.fn("AvalonDocFiling.ownOwnersLabel")(
         (orgId: AvalonOrgId, recordId: string) =>

@@ -23,6 +23,7 @@ export const CARD_POINTERS = [
 /** Nullable columns outside a chat's own rows that name one of its messages; a clear empties them. */
 export const MESSAGE_POINTERS = [
   { table: "avalon_records", column: "source_message_id" },
+  { table: "avalon_docs", column: "source_message_id" },
   { table: "avalon_doc_versions", column: "answered_message_id" },
   { table: "avalon_doc_jobs", column: "answered_message_id" },
   { table: "avalon_key_pushes", column: "message_id" },

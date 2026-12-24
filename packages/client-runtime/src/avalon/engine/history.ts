@@ -1,0 +1,318 @@
+import { useAtomValue } from "@effect/atom-react";
+import {
+  type AvalonEngineHistoryEntry,
+  type AvalonEngineHistoryPage,
+  type AvalonEngineUndoOffer,
+  type AvalonEngineUndoResult,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import { useEffect, useEffectEvent, useState } from "react";
+
+import { createAvalonRpcCommand } from "../avalonAccess.ts";
+import { avalonListSend } from "../avalonLists.ts";
+import { runAvalonCommand } from "../avalonRunCommand.ts";
+import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
+import type { AvalonHookApp } from "../react/avalonHookApp.ts";
+import { avalonSchedule } from "../react/avalonPeopleHooks.ts";
+import { avalonEngineMoment } from "./cells.ts";
+import type { AvalonLookContext } from "./lookTypes.ts";
+
+/** Entries shown before folding into "Earlier changes". */
+const AVALON_ENGINE_HISTORY_SHOWN = 3;
+
+export type AvalonEngineUndoOutcome =
+  | AvalonEngineUndoResult
+  | { readonly _tag: "unsent"; readonly say: string; readonly retry: boolean };
+
+/** Joins newest page with loaded earlier pages, deduped by seq, newest first. */
+export function avalonEngineHistoryJoined(
+  newest: ReadonlyArray<AvalonEngineHistoryEntry>,
+  older: ReadonlyArray<AvalonEngineHistoryEntry>,
+): ReadonlyArray<AvalonEngineHistoryEntry> {
+  const seen = new Set(newest.map((one) => one.seq));
+  return [...newest, ...older.filter((one) => !seen.has(one.seq))].sort((a, b) => b.seq - a.seq);
+}
+
+/**
+ * Folds a record's history to the newest three lines until opened, then shows every loaded entry
+ * and offers loading earlier pages from the server when more exist.
+ */
+export function avalonEngineHistoryFold(
+  entries: ReadonlyArray<AvalonEngineHistoryEntry>,
+  input: { readonly open: boolean; readonly older: number },
+): {
+  readonly entries: ReadonlyArray<AvalonEngineHistoryEntry>;
+  readonly earlier: { readonly count: number; readonly loads: boolean } | null;
+  readonly hide: boolean;
+} {
+  const folded = !input.open && entries.length > AVALON_ENGINE_HISTORY_SHOWN;
+  const hidden = folded ? entries.length - AVALON_ENGINE_HISTORY_SHOWN : 0;
+  const remaining = hidden + Math.max(0, input.older);
+  return {
+    entries: folded ? entries.slice(0, AVALON_ENGINE_HISTORY_SHOWN) : entries,
+    earlier: remaining > 0 ? { count: remaining, loads: hidden === 0 } : null,
+    hide: input.open && entries.length > AVALON_ENGINE_HISTORY_SHOWN,
+  };
+}
+
+/** Plain-word provenance pieces for one history entry. */
+export function avalonEngineHistoryLine(
+  entry: AvalonEngineHistoryEntry,
+  context: AvalonLookContext,
+): {
+  readonly who: string | null;
+  readonly forWhom: string | null;
+  readonly through: string | null;
+  readonly when: string;
+} {
+  const through =
+    entry.via === undefined || entry.via.kind === "undo"
+      ? null
+      : entry.via.kind === "coding_agent"
+        ? `coding agent “${entry.via.name}”`
+        : entry.via.name;
+  return {
+    who: entry.who?.name ?? null,
+    forWhom: entry.forWhom?.name ?? null,
+    through,
+    when: avalonEngineMoment(entry.at, context),
+  };
+}
+
+/** Whether an undo offer is still within its window at `nowMs`. */
+export function avalonEngineUndoActive(
+  offer: AvalonEngineUndoOffer | undefined,
+  nowMs: number,
+): AvalonEngineUndoOffer | null {
+  if (offer === undefined) return null;
+  return nowMs <= offer.until ? offer : null;
+}
+
+/** How long until an Undo closes, never past the longest a timer runs: a device's clock can be wrong. */
+export const avalonEngineUndoLeft = (until: number, nowMs: number) =>
+  Math.min(Math.max(0, until - nowMs), 2_147_483_647);
+
+/** The Undo on offer now, gone the moment its short window closes rather than at the clock's next minute. */
+export function useAvalonEngineUndoOffer(
+  offer: AvalonEngineUndoOffer | undefined,
+  nowMs: number,
+): AvalonEngineUndoOffer | null {
+  const [closed, setClosed] = useState<number | null>(null);
+  const active = avalonEngineUndoActive(offer, nowMs);
+  const seq = active?.seq;
+  const until = active?.until;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer closes the server's Undo window between minute clock ticks
+  useEffect(() => {
+    if (seq === undefined || until === undefined) return;
+    return avalonSchedule(
+      () => setClosed(seq),
+      avalonEngineUndoLeft(until, DateTime.toEpochMillis(DateTime.nowUnsafe())),
+    );
+  }, [seq, until]);
+  return active === null || active.seq === closed ? null : active;
+}
+
+/** Changes to draw under a line: a move's own words already say its step. */
+export const avalonEngineHistoryChanges = (entry: AvalonEngineHistoryEntry) =>
+  entry.op === "move" ? entry.changes.filter((one) => one.field !== "stage") : entry.changes;
+
+/** More first values than this wait behind a button: most still stand on the record itself. */
+export const AVALON_ENGINE_HISTORY_STARTED_WITH = 3;
+
+interface LoadedPage {
+  readonly key: string;
+  readonly page: AvalonEngineHistoryPage;
+}
+
+type PageRead =
+  | { readonly ok: true; readonly value: AvalonEngineHistoryPage }
+  | { readonly ok: false; readonly problem: string; readonly retry?: boolean };
+
+/** What was read so far with the page before it, as one page that ends where that one does. */
+function avalonEngineHistoryMore(
+  held: AvalonEngineHistoryPage,
+  earlier: AvalonEngineHistoryPage,
+): AvalonEngineHistoryPage {
+  const { next: _next, older: _older, ...rest } = held;
+  return {
+    ...rest,
+    entries: avalonEngineHistoryJoined(held.entries, earlier.entries),
+    ...(earlier.next === undefined ? {} : { next: earlier.next }),
+    ...(earlier.older === undefined ? {} : { older: earlier.older }),
+  };
+}
+
+/**
+ * The newest history, read again as far back as `depth` lines. Joining a new first page to earlier
+ * pages held from before would lose the lines between them, and keep ones since closed to this reader.
+ */
+export async function readAvalonEngineHistory(
+  read: (before: number | undefined) => Promise<PageRead>,
+  depth: number,
+): Promise<PageRead> {
+  const first = await read(undefined);
+  if (!first.ok) return first;
+  let page = first.value;
+  while (page.entries.length < depth && page.next !== undefined) {
+    const more = await read(page.next);
+    if (!more.ok) return more;
+    page = avalonEngineHistoryMore(page, more.value);
+  }
+  return { ok: true, value: page };
+}
+
+interface FailedRead {
+  readonly key: string;
+  readonly problem: string;
+  readonly retry: boolean;
+}
+
+/**
+ * Record history ("What happened") and server-side Undo hooks for one app's client runtime.
+ */
+export function makeAvalonEngineHistoryHooks<R, ER>(app: AvalonHookApp<R, ER>) {
+  const readHistory = createAvalonRpcCommand(app.runtime, {
+    label: "avalon:engine:history",
+    tag: "avalon.engine.history",
+  });
+  const sendUndo = createAvalonRpcCommand(app.runtime, {
+    label: "avalon:engine:undo",
+    tag: "avalon.engine.undo",
+  });
+
+  function useAvalonEngineHistory(
+    target: AvalonScreenTarget,
+    ask: {
+      readonly record: string;
+      /** The record page's own place in the changes: a move here, or under it, reads this again. */
+      readonly seq: number;
+      readonly under?: boolean;
+      readonly enabled?: boolean;
+    },
+  ) {
+    const { environmentId, orgId } = target;
+    const { record, seq, under = true, enabled = true } = ask;
+    const mayUndo = useAtomValue(sendUndo.permissionAtom(environmentId));
+    const key = JSON.stringify([environmentId, orgId, record, under]);
+    const [attempt, setAttempt] = useState(0);
+    const [loaded, setLoaded] = useState<LoadedPage | null>(null);
+    const [failed, setFailed] = useState<FailedRead | null>(null);
+    const [loadingMore, setLoadingMore] = useState(false);
+    const [moreProblem, setMoreProblem] = useState<string | null>(null);
+    const [undoBusy, setUndoBusy] = useState(false);
+    const [undoProblem, setUndoProblem] = useState<string | null>(null);
+    const current = loaded?.key === key ? loaded.page : null;
+
+    const readPage = (before: number | undefined) =>
+      avalonListSend({
+        online: () => app.avalonHostConnected(environmentId),
+        send: () =>
+          runAvalonCommand(app.registry, readHistory, {
+            environmentId,
+            input: { orgId, record, under, ...(before === undefined ? {} : { before }) },
+          }),
+      });
+    const readAgain = useEffectEvent(() =>
+      readAvalonEngineHistory(readPage, current?.entries.length ?? 0),
+    );
+
+    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads record history from the host whenever the record's page reads something newer
+    useEffect(() => {
+      if (!enabled) return;
+      let active = true;
+      const run = async () => {
+        const result = await readAgain();
+        if (!active) return;
+        if (!result.ok) {
+          setFailed({ key, problem: result.problem, retry: result.retry !== false });
+          // Refused: the record closed to them, so what it showed them before goes too.
+          if (result.retry === false) setLoaded(null);
+          return;
+        }
+        setFailed(null);
+        setLoaded({ key, page: result.value });
+      };
+      void run();
+      return () => {
+        active = false;
+      };
+      // oxlint-disable-next-line react/exhaustive-effect-dependencies -- a newer page and a retry ask for the same read again
+    }, [enabled, key, seq, attempt]);
+
+    const currentFailed = failed?.key === key ? failed : null;
+
+    const loadEarlier = async () => {
+      if (current?.next === undefined || loadingMore) return;
+      setLoadingMore(true);
+      setMoreProblem(null);
+      const result = await readPage(current.next);
+      setLoadingMore(false);
+      if (!result.ok) {
+        setMoreProblem(result.problem);
+        return;
+      }
+      // Read again meanwhile, the list may end elsewhere by now, so only what still joins is added.
+      setLoaded((held) =>
+        held?.key === key && held.page.next === current.next
+          ? { key, page: avalonEngineHistoryMore(held.page, result.value) }
+          : held,
+      );
+    };
+
+    const undo = async (seq?: number): Promise<AvalonEngineUndoOutcome> => {
+      setUndoBusy(true);
+      setUndoProblem(null);
+      const requestId = app.newId();
+      const result = await avalonListSend({
+        online: () => app.avalonHostConnected(environmentId),
+        send: () =>
+          runAvalonCommand(app.registry, sendUndo, {
+            environmentId,
+            input: {
+              orgId,
+              requestId,
+              record,
+              ...(seq === undefined ? {} : { seq }),
+            },
+          }),
+      });
+      setUndoBusy(false);
+      if (!result.ok) {
+        setUndoProblem(result.problem);
+        if (result.retry === false) setAttempt((n) => n + 1);
+        return { _tag: "unsent", say: result.problem, retry: result.retry !== false };
+      }
+      setUndoProblem(
+        (result.value._tag === "refused" ? result.value.say : result.value.stays) ?? null,
+      );
+      setAttempt((n) => n + 1);
+      return result.value;
+    };
+
+    return {
+      loading: enabled && current === null && currentFailed === null,
+      entries: current?.entries ?? [],
+      older: current?.older ?? 0,
+      next: current?.next,
+      undoOffer: current?.undo,
+      failed:
+        currentFailed === null
+          ? null
+          : { problem: currentFailed.problem, retry: currentFailed.retry },
+      loadingMore,
+      moreProblem,
+      loadEarlier,
+      mayUndo,
+      undoBusy,
+      undoProblem,
+      clearUndoProblem: () => setUndoProblem(null),
+      undo,
+      refresh: () => {
+        setFailed(null);
+        setAttempt((n) => n + 1);
+      },
+    };
+  }
+
+  return { useAvalonEngineHistory };
+}

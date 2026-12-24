@@ -8,7 +8,7 @@ import { ScheduledTaskUpsertSchedule, ScheduledTaskWebhookDeliveryId } from "./s
 
 import { TimeOfDay, TimeZone } from "./avalonTime.ts";
 
-export { canonicalTimeZone } from "./avalonTime.ts";
+export { canonicalTimeZone, TimeZone as AvalonTimeZone } from "./avalonTime.ts";
 
 const [interval, fixedTime, once] = ScheduledTaskUpsertSchedule.members;
 const Weekday = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 6 }));
@@ -135,11 +135,16 @@ export type AvalonTriggerSettings = typeof AvalonTriggerSettings.Type;
 
 export const AvalonOwnerTimeZoneGetInput = Schema.Struct({ orgId: AvalonOrgId });
 export type AvalonOwnerTimeZoneGetInput = typeof AvalonOwnerTimeZoneGetInput.Type;
-export const AvalonOwnerTimeZone = Schema.Struct({ orgId: AvalonOrgId, timeZone: TimeZone });
+const companyZone = { orgId: AvalonOrgId, timeZone: TimeZone };
+/** `chosen` when a person picked it. Without it a device reports its own, kept only while none is set. */
+export const AvalonOwnerTimeZone = Schema.Struct({
+  ...companyZone,
+  chosen: Schema.optionalKey(Schema.Literal(true)),
+});
 export type AvalonOwnerTimeZone = typeof AvalonOwnerTimeZone.Type;
 /** The zone Avalon uses; `fromHost` while the owner has set none and the host's stands in. */
 export const AvalonOwnerTimeZoneRead = Schema.Struct({
-  ...AvalonOwnerTimeZone.fields,
+  ...companyZone,
   fromHost: Schema.optionalKey(Schema.Literal(true)),
 });
 export type AvalonOwnerTimeZoneRead = typeof AvalonOwnerTimeZoneRead.Type;

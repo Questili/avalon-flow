@@ -1,5 +1,3 @@
-import { avalonChatAgreementCandidate } from "@t3tools/client-runtime/avalon/react/avalonAgreementHooks";
-import { AvalonChatPromises } from "./AvalonChatPromises";
 import { AVALON_PEOPLE_CHAT } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
 import { avalonAwayLine } from "@t3tools/client-runtime/avalon/avalonAway";
 import { AvalonComposerNotice } from "./AvalonComposerNotice";
@@ -22,15 +20,14 @@ import {
   type AvalonFeedRow,
   type AvalonFeedViewer,
   AVALON_CHAT_COPY,
+  avalonEmptyChat,
 } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { avalonRepinsEnd } from "@t3tools/client-runtime/avalon/avalonFeedFollow";
 import {
   avalonIntroSendsTo,
-  AVALON_INTRO_COUNTRY,
   AVALON_INTRO_PROMPTS,
   AVALON_INTRO_START_HINT,
 } from "@t3tools/client-runtime/avalon/avalonIntro";
-import { avalonIntroSetUpLine } from "@t3tools/client-runtime/avalon/avalonSetUp";
 import {
   avalonHeldCardAgent,
   avalonRetiredChatLine,
@@ -69,10 +66,10 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonDocs";
 import {
   AuthOrchestrationOperateScope,
+  AuthProvidersManageScope,
   AvalonChatId,
   avalonComputerNoticeId,
   avalonNoticesOnlyChat,
-  AvalonOrgId,
   type EnvironmentId,
   type AvalonAttachment,
   type AvalonChatPinsResult,
@@ -83,7 +80,7 @@ import {
   avalonWhenFormat,
 } from "@t3tools/contracts";
 import { Link, Navigate, useRouter } from "@tanstack/react-router";
-import { useGT, useLocale, useMessages } from "gt-react";
+import { msg, useGT, useLocale, useMessages } from "gt-react";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -122,6 +119,7 @@ import {
   EmptyTitle,
 } from "../components/ui/empty";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
+import { useSidebar } from "../components/ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip";
 import { Spinner } from "../components/ui/spinner";
 import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
@@ -206,9 +204,9 @@ import { AVALON_COMPOSER_ATTRIBUTE, AvalonLoadingLine } from "./AvalonPageLine";
 import { AVALON_UNSENT_ATTRIBUTE } from "./AvalonUpdatedLine";
 import { avalonDeadEndCopy } from "./avalonTeammateMark";
 import { avalonHostKeptTarget, useAvalonHost, useAvalonHostAt } from "./useAvalonHost";
-import { useAvalonCountryNeeded } from "./useAvalonMoney";
+import { useAvalonAgentModels } from "./useAvalonAgentModels";
+import { AvalonConnectAi } from "./AvalonFirstAgent";
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
-import { useAvalonWhatWeSellAnswer } from "./useAvalonDocs";
 import { openAvalonSettings } from "./avalonSettingsAddress";
 import { clearAvalonDraft, avalonDraftAtom, avalonDraftKey, restoreDraft } from "./avalonDraft";
 import { avalonWaiting } from "./avalonWaiting";
@@ -229,6 +227,9 @@ import {
 } from "@t3tools/client-runtime/avalon/react/useAvalonChatSession";
 import { makeAvalonChatFeedStateHooks } from "@t3tools/client-runtime/avalon/react/useAvalonChatFeedState";
 import { useAvalonChatStops } from "@t3tools/client-runtime/avalon/react/useAvalonChatStops";
+import { useAvalonSlowRefresh } from "@t3tools/client-runtime/avalon/react/useAvalonSlowRefresh";
+import { AVALON_FILES } from "@t3tools/client-runtime/avalon/avalonFiles";
+import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
 import { makeAvalonChatReactionHooks } from "@t3tools/client-runtime/avalon/react/useAvalonChatReactions";
 import {
   useAvalonChatWorkTrail,
@@ -376,6 +377,7 @@ function Conversation(props: ChatViewProps) {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <AvalonChatHeader
+        chats={{ environmentId: props.environmentId, orgId: props.orgId }}
         title={title}
         avatar={avatar}
         face={session.headerFace ?? undefined}
@@ -504,6 +506,8 @@ function Conversation(props: ChatViewProps) {
 
 /** Who the chat is with, and their open tasks. What the lead is doing right now reads under the feed. */
 function AvalonChatHeader(props: {
+  /** Whose list Back opens on a narrow window. */
+  readonly chats: { readonly environmentId: EnvironmentId; readonly orgId: string };
   /** Null while a direct chat's agent isn't named yet. */
   readonly title: string | null;
   readonly avatar: AvalonAvatarView | null;
@@ -517,6 +521,7 @@ function AvalonChatHeader(props: {
 }) {
   const gt = useGT();
   const backLabel = gt`Back to chats`;
+  const { isMobile } = useSidebar();
   const subtitle = props.tasks;
   const titleId = useId();
   const face =
@@ -533,16 +538,18 @@ function AvalonChatHeader(props: {
   const open = props.onOpenProfile;
   return (
     <WorkspacePageHeader electron={hasDesktopWindowChrome}>
-      <Button
-        size="icon-sm"
-        variant="ghost"
-        aria-label={backLabel}
-        title={backLabel}
-        className="[-webkit-app-region:no-drag]"
-        render={<Link to="/avalon" />}
-      >
-        <ArrowLeftIcon />
-      </Button>
+      {!isMobile ? null : (
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={backLabel}
+          title={backLabel}
+          className="[-webkit-app-region:no-drag]"
+          render={<Link to="/avalon/$environmentId/$orgId/chats" params={props.chats} />}
+        >
+          <ArrowLeftIcon />
+        </Button>
+      )}
       {open === null ? face : null}
       {/* The details button sits in the heading, never a heading or a nav in a button. */}
       <WorkspaceBreadcrumb
@@ -991,79 +998,66 @@ function AvalonChatFeed(props: {
     const widget = message.widgetId === null ? undefined : widgets.get(message.widgetId);
     const reacting = reactions.forMessage(message, widget);
     return (
-      <>
-        <AvalonMessageRow
-          row={item}
-          head={shown?.head ?? null}
-          direct={session.direct}
-          widget={widget}
-          environmentId={environmentId}
-          viewerPersonId={props.viewer.personId}
-          firstName={props.viewer.firstName ?? null}
-          heldFor={avalonHeldCardAgent(message.author, props.viewer, retired?.name ?? null)}
-          readOnly={readOnly !== null}
-          orgId={props.orgId}
-          reactions={reacting.chips}
-          onReact={reacting.onReact}
-          replyQuote={quoteOf(message.replyTo)}
-          onReply={
-            canReply && message.status === "posted" && message.author._tag !== "system"
-              ? () => composerHandle.current?.reply(avalonReplyTarget(message, authorOf(item)))
-              : null
-          }
-          onUiReply={
-            canReply
-              ? (text) => {
-                  restoreDraft(draftKey, text);
-                  composerRef.current?.focus();
-                }
-              : undefined
-          }
-          onJumpToStart={() => jumpToMessage(message.messageId, 0)}
-          previewKey={previewKey}
-          connected={connected}
-          mentionNames={session.mentionNames}
-          seenBy={
-            ownLatest?.messageId === message.messageId && connected ? (
-              <AvalonSeenByLine
-                peers={session.quiet.peers}
-                seq={ownLatest.seq}
-                members={seenMembers}
-                viewerMemberId={viewerMemberId}
-              />
-            ) : null
-          }
-          {...(group === undefined
-            ? {}
-            : {
-                group: {
-                  question:
-                    group.question?.message.widgetId == null
-                      ? undefined
-                      : widgets.get(group.question.message.widgetId),
-                  tasks: group.tasks.map((task) =>
-                    task.message.widgetId === null ? undefined : widgets.get(task.message.widgetId),
-                  ),
-                },
-              })}
-        />
-        {avalonChatAgreementCandidate(message, props.viewer.personId) ? (
-          <AvalonChatPromises
-            key={message.messageId}
-            environmentId={environmentId}
-            orgId={message.orgId}
-            result="open"
-            messageId={message.messageId}
-          />
-        ) : null}
-      </>
+      <AvalonMessageRow
+        row={item}
+        head={shown?.head ?? null}
+        direct={session.direct}
+        widget={widget}
+        environmentId={environmentId}
+        viewerPersonId={props.viewer.personId}
+        firstName={props.viewer.firstName ?? null}
+        heldFor={avalonHeldCardAgent(message.author, props.viewer, retired?.name ?? null)}
+        readOnly={readOnly !== null}
+        orgId={props.orgId}
+        reactions={reacting.chips}
+        onReact={reacting.onReact}
+        replyQuote={quoteOf(message.replyTo)}
+        onReply={
+          canReply && message.status === "posted" && message.author._tag !== "system"
+            ? () => composerHandle.current?.reply(avalonReplyTarget(message, authorOf(item)))
+            : null
+        }
+        onJumpToStart={() => jumpToMessage(message.messageId, 0)}
+        previewKey={previewKey}
+        connected={connected}
+        mentionNames={session.mentionNames}
+        seenBy={
+          ownLatest?.messageId === message.messageId && connected ? (
+            <AvalonSeenByLine
+              peers={session.quiet.peers}
+              seq={ownLatest.seq}
+              members={seenMembers}
+              viewerMemberId={viewerMemberId}
+            />
+          ) : null
+        }
+        {...(group === undefined
+          ? {}
+          : {
+              group: {
+                question:
+                  group.question?.message.widgetId == null
+                    ? undefined
+                    : widgets.get(group.question.message.widgetId),
+                tasks: group.tasks.map((task) =>
+                  task.message.widgetId === null ? undefined : widgets.get(task.message.widgetId),
+                ),
+              },
+            })}
+      />
     );
   };
 
+  // A page opened from inside a row comes back to it (`avalonLeftChat.ts`).
+  const inRow = (messageId: string, row: ReactNode) => (
+    <div className="contents" data-avalon-message={messageId}>
+      {row}
+    </div>
+  );
   const renderItem = ({ item }: { readonly item: AvalonChatRow }) => {
     switch (item.type) {
       case "message":
-        return renderMessage(item);
+        return inRow(item.message.messageId, renderMessage(item));
       case "footer":
         return (
           <AvalonReplyFooter
@@ -1075,7 +1069,7 @@ function AvalonChatFeed(props: {
           />
         );
       case "cards":
-        return renderMessage(item.first, item);
+        return inRow(item.first.message.messageId, renderMessage(item.first, item));
       case "system": {
         const { retry } = item;
         const inPlace = avalonAskInPlace(item.message, { personId: props.viewer.personId });
@@ -1097,9 +1091,7 @@ function AvalonChatFeed(props: {
                       });
                     }
               }
-              open={
-                item.open === null ? null : { target: item.open, environmentId, orgId: props.orgId }
-              }
+              names={{ environmentId, orgId: props.orgId, links: item.message.links }}
             />
             {inPlace.kind === "card" ? (
               <div className="mx-auto w-full max-w-4xl px-4 pb-1">
@@ -1147,9 +1139,22 @@ function AvalonChatFeed(props: {
                 composerRef.current?.focus();
               })
             }
-            onDiscard={() =>
+            onDiscard={(canUndo) =>
               void avalonOutbox.discard(item.entry.clientMessageId).then((body) => {
-                if (body !== null) avalonLocalPreviews.forget(item.entry.clientMessageId);
+                if (body === null) return;
+                avalonLocalPreviews.forget(item.entry.clientMessageId);
+                if (!canUndo) return;
+                const toast = toastManager.add({
+                  title: lineWords(msg("Message deleted")),
+                  timeout: AVALON_UNDO_MS,
+                  actionProps: {
+                    children: lineWords(AVALON_FILES.undo),
+                    onClick: () => {
+                      toastManager.close(toast);
+                      restoreDraft(draftKey, body);
+                    },
+                  },
+                });
               })
             }
           />
@@ -1169,9 +1174,10 @@ function AvalonChatFeed(props: {
     }
   };
 
+  const slow = useAvalonSlowRefresh(connected && !chat.live);
   const notice =
     avalonStaleNotice(
-      { connected, offline: ready.offline, live: chat.live, savedAt: chat.savedAt },
+      { connected, offline: ready.offline, live: chat.live, savedAt: chat.savedAt, slow },
       "idle",
       (date) => offlineTime.format(date),
     )?.message ?? null;
@@ -1180,10 +1186,7 @@ function AvalonChatFeed(props: {
     showIntro && screen.agentName !== null ? (
       <AvalonIntro
         environmentId={environmentId}
-        orgId={props.orgId}
         agentName={screen.agentName}
-        charter={screen.charter}
-        setsUp={screen.setsUp}
         onSend={(text) => void sendMessage({ body: text })}
         onStart={(text) => {
           appAtomRegistry.set(avalonDraftAtom(draftKey), text);
@@ -1235,25 +1238,22 @@ function AvalonChatFeed(props: {
     </div>
   );
 
-  const retiredEmpty = retired === null ? null : avalonRetiredEmptyChat(retired.name);
+  const emptyWords =
+    retired === null
+      ? avalonEmptyChat({
+          direct: session.direct !== false,
+          agentName: screen.agentName,
+          about: screen.about ?? null,
+        })
+      : avalonRetiredEmptyChat(retired.name);
   const empty = feed.empty
     ? (intro ?? (
         <Empty size="compact">
           <EmptyHeader>
-            <EmptyTitle>
-              {retiredEmpty !== null
-                ? retiredEmpty.title
-                : screen.agentName === null
-                  ? AVALON_CHAT_COPY.none
-                  : AVALON_CHAT_COPY.sayHello(screen.agentName)}
-            </EmptyTitle>
-            <EmptyDescription>
-              {retiredEmpty !== null
-                ? retiredEmpty.detail
-                : screen.agentName === null
-                  ? AVALON_CHAT_COPY.empty
-                  : (screen.about ?? AVALON_CHAT_COPY.emptyDirect)}
-            </EmptyDescription>
+            <EmptyTitle>{emptyWords.title}</EmptyTitle>
+            {emptyWords.detail === null ? null : (
+              <EmptyDescription>{emptyWords.detail}</EmptyDescription>
+            )}
           </EmptyHeader>
         </Empty>
       ))
@@ -1410,7 +1410,7 @@ function AvalonChatFeed(props: {
             {paused === null ? null : (
               <AvalonPausedLine environmentId={environmentId} {...paused} />
             )}
-            {connected && chat.live && trail.steps.length > 0 ? (
+            {connected && chat.live && trail.saysMore ? (
               <ComposerSurface.Shell className="mb-2">
                 <AvalonWorkTrail
                   environmentId={environmentId}
@@ -1594,65 +1594,34 @@ function AvalonPresenceLine(props: {
   );
 }
 
-/** First run in the owner's chat with their lead: what it does and a few asks to start with. */
+/** First run in the owner's chat with their lead: a few asks to start with, once it can answer. */
 function AvalonIntro(props: {
   readonly environmentId: EnvironmentId;
-  readonly orgId: string;
   readonly agentName: string;
-  readonly charter: string | null;
-  readonly setsUp: boolean;
   readonly onSend: (text: string) => void;
   readonly onStart: (text: string) => void;
 }) {
-  const router = useRouter();
-  const countryNeeded = useAvalonCountryNeeded(props);
-  const ownerLevel = useAvalonOwnerLevel(props.environmentId);
-  const countryFirst = countryNeeded && ownerLevel;
-  const answer = useAvalonWhatWeSellAnswer(
-    { environmentId: props.environmentId, orgId: AvalonOrgId.make(props.orgId) },
-    props.setsUp && ownerLevel,
-  );
+  const { checking, offered } = useAvalonAgentModels(props.environmentId);
+  const canSignIn = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
+  if (canSignIn && !checking && offered.length === 0)
+    return <AvalonConnectAi environmentId={props.environmentId} agentName={props.agentName} />;
   return (
     <Empty size="compact">
       <EmptyHeader>
         <EmptyTitle>{AVALON_CHAT_COPY.sayHello(props.agentName)}</EmptyTitle>
-        <EmptyDescription>
-          {props.charter ??
-            `Ask for what you need in plain words. ${props.agentName} replies here, and asks you when a decision is yours.`}
-        </EmptyDescription>
-        {typeof answer === "string" ? (
-          <EmptyDescription>{avalonIntroSetUpLine(props.agentName, answer)}</EmptyDescription>
-        ) : null}
       </EmptyHeader>
       <div className="flex flex-wrap justify-center gap-2">
-        {countryFirst ? (
-          <Button size="sm" onClick={() => openAvalonSettings(router.history, "company")}>
-            {AVALON_INTRO_COUNTRY}
+        {AVALON_INTRO_PROMPTS.map((prompt) => (
+          <Button
+            key={prompt.text}
+            size="sm"
+            variant="outline"
+            title={prompt.send ? avalonIntroSendsTo(props.agentName) : AVALON_INTRO_START_HINT}
+            onClick={() => (prompt.send ? props.onSend : props.onStart)(prompt.text)}
+          >
+            {prompt.label}
           </Button>
-        ) : null}
-        {AVALON_INTRO_PROMPTS.map((prompt) =>
-          prompt.send ? (
-            <Button
-              key={prompt.text}
-              size="sm"
-              variant="outline"
-              title={avalonIntroSendsTo(props.agentName)}
-              onClick={() => props.onSend(prompt.text)}
-            >
-              {prompt.label}
-            </Button>
-          ) : (
-            <Button
-              key={prompt.text}
-              size="sm"
-              variant="outline"
-              title={AVALON_INTRO_START_HINT}
-              onClick={() => props.onStart(prompt.text)}
-            >
-              {prompt.label}
-            </Button>
-          ),
-        )}
+        ))}
       </div>
     </Empty>
   );

@@ -1,6 +1,7 @@
+import { AVALON_IMPORT_FILE } from "@t3tools/client-runtime/avalon/engine/importFile";
 import type { AvalonReplyButton } from "@t3tools/client-runtime/avalon/avalonReplyButtons";
 import type { AvalonMessageLinkTarget, AvalonReactionEmoji } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import {
   Platform,
@@ -92,6 +93,12 @@ export function AvalonMessageSheet(props: {
   /** What the reply names, each a row that opens it (`avalonReplyButtons`). */
   readonly opens: ReadonlyArray<AvalonReplyButton>;
   readonly onOpen: (to: AvalonMessageLinkTarget) => void;
+  /** Its files whose rows can go to a Space. */
+  readonly imports?: ReadonlyArray<{
+    readonly id: string;
+    readonly name: string;
+    readonly onPress: () => void;
+  }>;
   /** Quotes this message in the composer; absent where the chat takes no replies. */
   readonly onReply?: (() => void) | null;
   readonly onClose: () => void;
@@ -104,7 +111,8 @@ export function AvalonMessageSheet(props: {
   // An explicit height, so the sheet measures the text rather than its own current size.
   const [textHeight, setTextHeight] = useState(0);
   const { height } = useWindowDimensions();
-  const { onReact, onClose } = props;
+  const m = useMessages();
+  const { imports = [], onReact, onClose } = props;
   const hasBody = props.body.trim().length > 0;
   // The list scrolls under its own top row, so at the largest sizes the chat still shows above:
   // the whole sheet, top row included, stays within this share of the screen.
@@ -242,6 +250,23 @@ export function AvalonMessageSheet(props: {
               ) : null}
             </ListSection>
           ) : null}
+          {imports.length === 0 ? null : (
+            <ListSection>
+              {imports.map((one, index) => (
+                <View key={one.id} className={cn(index > 0 && "border-t border-border-subtle")}>
+                  <ListActionRow
+                    icon="tray.and.arrow.down"
+                    label={m(AVALON_IMPORT_FILE.action)}
+                    description={one.name}
+                    onPress={() => {
+                      onClose();
+                      one.onPress();
+                    }}
+                  />
+                </View>
+              ))}
+            </ListSection>
+          )}
           {props.opens.length === 0 ? null : (
             <ListSection>
               {props.opens.map((open, index) => (

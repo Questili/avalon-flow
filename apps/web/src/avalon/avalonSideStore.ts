@@ -31,6 +31,3 @@ export const openAvalonSide = (
   item: AvalonSideItem,
 ) =>
   avalonSideStore.set(avalonSideOpen(state, avalonSideScope(here.environmentId, here.orgId), item));
-
-/** Whether this window is wide enough to keep a record beside the chat ("lg"), read at a tap. */
-export const avalonSideRoomNow = () => window.matchMedia("(min-width: 1024px)").matches;

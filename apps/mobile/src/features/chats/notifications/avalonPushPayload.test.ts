@@ -29,7 +29,8 @@ import {
   avalonWithdrawnIds,
 } from "./avalonPushPayload";
 
-const chatLink = `/kin/env-1/${STORED_ID.defaultOrg}/chats/chat-1`;
+const chatLink = "/kin/env-1/kin-default/chats/chat-1";
+const bell = { kin: 1, orgId: "kin-default", deepLink: "/kin/env-1/kin-default/bell" };
 const deferral = {
   kin: 1,
   orgId: STORED_ID.defaultOrg,
@@ -73,44 +74,6 @@ describe("avalonNotificationRoute", () => {
         deepLink: `/kin/env%201/${STORED_ID.defaultOrg}/chats/c%2F1`,
       },
       `/kin/env%201/${STORED_ID.defaultOrg}/chats/c%2F1`,
-    ],
-    [
-      "an old host’s approval push naming a chat, to the company’s Chats",
-      {
-        kin: 1,
-        orgId: STORED_ID.defaultOrg,
-        chatId: "chat-1",
-        pendingActionId: "act-1",
-        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/actions/act-1`,
-      },
-      `/kin/env-1/${STORED_ID.defaultOrg}/chats`,
-    ],
-    [
-      "an old host’s approval push without a chat, to the company’s Chats",
-      {
-        kin: 1,
-        orgId: STORED_ID.defaultOrg,
-        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/actions/act-1`,
-      },
-      `/kin/env-1/${STORED_ID.defaultOrg}/chats`,
-    ],
-    [
-      "an already-delivered approval-settings push, to the company’s Chats",
-      {
-        kin: 1,
-        orgId: STORED_ID.defaultOrg,
-        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/approvals`,
-      },
-      `/kin/env-1/${STORED_ID.defaultOrg}/chats`,
-    ],
-    [
-      "a device linked to the person",
-      {
-        kin: 1,
-        orgId: STORED_ID.defaultOrg,
-        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/people/zoya/devices`,
-      },
-      `/kin/env-1/${STORED_ID.defaultOrg}/people/zoya/devices`,
     ],
     ["JSON-encoded data", JSON.stringify(deferral), chatLink],
     // Each lead's DM and each group is its own chat, so each push opens its own chat.
@@ -169,104 +132,80 @@ describe("avalonNotificationRoute", () => {
       },
       `${chatLink}?message=msg-1`,
     ],
+    ["several things told at once, to Home", { ...bell, landing: { _tag: "bell" } }, bell.deepLink],
     [
-      "a deal over the exact message it came from, not the legacy entry screen",
+      "one record told of, over Home",
       {
-        ...deferral,
-        subject: { _tag: "record", key: "DL-4", kind: "entry" },
+        ...bell,
         landing: {
-          _tag: "record",
-          recordKind: "deal",
-          key: "DL-4",
-          fallback: { chatId: "chat-1", messageId: "msg 4" },
+          _tag: "bell",
+          to: { _tag: "record", key: "rec-7", kind: "record", space: "clinic" },
         },
       },
-      [`${chatLink}?message=msg%204`, `/kin/env-1/${STORED_ID.defaultOrg}/records/deal/DL-4`],
+      [bell.deepLink, "/kin/env-1/kin-default/engine/clinic/records/rec-7"],
     ],
     [
-      "a task move, to the task over its source notice even without a chat link",
+      "a device warning, to that person's devices over Home",
+      {
+        ...bell,
+        landing: { _tag: "bell", to: { _tag: "device", personId: "zoya", deviceId: "d-1" } },
+      },
+      [bell.deepLink, "/kin/env-1/kin-default/people/zoya/devices"],
+    ],
+    [
+      "a Space told of, over Home",
+      { ...bell, landing: { _tag: "bell", to: { _tag: "space", space: "stock" } } },
+      [bell.deepLink, "/kin/env-1/kin-default/engine/stock"],
+    ],
+    [
+      "a destination this build can't read, to Home",
+      { ...bell, landing: { _tag: "bell", to: { _tag: "person", personId: ".." } } },
+      bell.deepLink,
+    ],
+    [
+      "an older push for what waits",
+      { kin: 1, orgId: "kin-default", deepLink: "/kin/env-1/kin-default/waiting" },
+      "/kin/env-1/kin-default/waiting",
+    ],
+    [
+      "a dynamic Space push",
       {
         kin: 1,
-        orgId: STORED_ID.defaultOrg,
-        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/work/W-4`,
-        landing: {
-          _tag: "record",
-          recordKind: "task",
-          key: "W-4",
-          fallback: { chatId: "chat-1", messageId: "msg-4" },
-        },
+        orgId: "kin-default",
+        deepLink: "/kin/env-1/kin-default/engine/clinic",
       },
-      [`${chatLink}?message=msg-4`, `/kin/env-1/${STORED_ID.defaultOrg}/records/task/W-4`],
+      "/kin/env-1/kin-default/engine/clinic",
     ],
     [
-      "a task taken back, to the notice instead of Tasks",
+      "a dynamic Space record push, stacked over its Space so Back lands in the Space",
       {
         kin: 1,
-        orgId: STORED_ID.defaultOrg,
-        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/work`,
-        subject: { _tag: "tasks" },
-        landing: { _tag: "notice", chatId: "chat-1", messageId: "msg-4" },
+        orgId: "kin-default",
+        deepLink: "/kin/env-1/kin-default/engine/clinic/records/rec-42",
       },
-      `${chatLink}?message=msg-4`,
+      [
+        "/kin/env-1/kin-default/engine/clinic",
+        "/kin/env-1/kin-default/engine/clinic/records/rec-42",
+      ],
     ],
     [
-      "a device warning over the chat it came in",
-      {
-        ...deferral,
-        landing: { _tag: "device", personId: "zoya", deviceId: "d-1" },
-      },
-      [chatLink, `/kin/env-1/${STORED_ID.defaultOrg}/people/zoya/devices`],
-    ],
-    [
-      "a mismatched device landing only to the person named on the link",
+      "an /app/ Space record push with a chat, stacked over that chat",
       {
         kin: 1,
-        orgId: STORED_ID.defaultOrg,
-        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/people/zoya/devices`,
-        landing: { _tag: "device", personId: "someone-else", deviceId: "d-1" },
+        orgId: "kin-default",
+        chatId: "chat-1",
+        deepLink: "/kin/env-1/kin-default/app/clinic/records/rec-42",
       },
-      `/kin/env-1/${STORED_ID.defaultOrg}/people/zoya/devices`,
+      [chatLink, "/kin/env-1/kin-default/engine/clinic/records/rec-42"],
     ],
     [
-      "a grouped update to Tasks instead of a single legacy record",
+      "a Space draft push",
       {
-        ...deferral,
-        subject: { _tag: "record", kind: "task", key: "W-4" },
-        landing: {
-          _tag: "set",
-          title: "Your tasks",
-          records: [
-            { recordKind: "task", key: "W-4" },
-            { recordKind: "task", key: "W-5" },
-          ],
-        },
+        kin: 1,
+        orgId: "kin-default",
+        deepLink: "/kin/env-1/kin-default/engine/draft-9/draft",
       },
-      [chatLink, `/kin/env-1/${STORED_ID.defaultOrg}/work`],
-    ],
-    [
-      "a task, to its sheet over the chat",
-      { ...deferral, subject: { _tag: "record", key: "W-4", kind: "task" } },
-      [chatLink, `/kin/env-1/${STORED_ID.defaultOrg}/records/task/W-4`],
-    ],
-    [
-      "an invoice, to its entry over the chat",
-      { ...deferral, subject: { _tag: "record", key: "INV-12", kind: "entry" } },
-      [chatLink, `/kin/env-1/${STORED_ID.defaultOrg}/records/entry/INV-12`],
-    ],
-    [
-      "a client, to its page over the chat",
-      { ...deferral, subject: { _tag: "record", key: "C-1", kind: "client" } },
-      [chatLink, `/kin/env-1/${STORED_ID.defaultOrg}/records/client/C-1`],
-    ],
-    [
-      "a doc, to its page over the chat",
-      { ...deferral, subject: { _tag: "record", key: "D-3", kind: "doc" } },
-      [chatLink, `/kin/env-1/${STORED_ID.defaultOrg}/docs/D-3`],
-    ],
-    [
-      "several tasks, to Tasks over the chat",
-      { ...deferral, subject: { _tag: "tasks" } },
-      [chatLink, `/kin/env-1/${STORED_ID.defaultOrg}/work`],
+      "/kin/env-1/kin-default/engine/draft-9/draft",
     ],
     // A subject a later build sends, or one that isn't well formed, still opens the chat.
     [
@@ -275,50 +214,24 @@ describe("avalonNotificationRoute", () => {
       chatLink,
     ],
     [
-      "a malformed key, to the chat",
-      { ...deferral, subject: { _tag: "record", key: "../settings", kind: "task" } },
+      "an old push about a record, to the chat it came in",
+      { ...deferral, subject: { _tag: "record", key: "W-4", kind: "task" } },
       chatLink,
     ],
     [
-      "a retired approval ignores its subject and opens the company’s Chats",
-      {
-        kin: 1,
-        orgId: STORED_ID.defaultOrg,
-        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/approvals`,
-        subject: { _tag: "record", key: "W-4", kind: "task" },
-      },
-      `/kin/env-1/${STORED_ID.defaultOrg}/chats`,
-    ],
-    // Someone's moves on the reader's tasks come in no chat.
-    [
-      "someone's moves on several of your tasks, to Tasks",
-      {
-        kin: 1,
-        orgId: STORED_ID.defaultOrg,
-        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/work`,
-      },
-      `/kin/env-1/${STORED_ID.defaultOrg}/work`,
+      "an old Tasks push, to all Spaces",
+      { kin: 1, orgId: "kin-default", deepLink: "/kin/env-1/kin-default/work" },
+      "/kin/env-1/kin-default/spaces",
     ],
     [
-      "someone's move on one task, to it over Tasks",
-      {
-        kin: 1,
-        orgId: STORED_ID.defaultOrg,
-        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/work/W-31`,
-      },
-      [
-        `/kin/env-1/${STORED_ID.defaultOrg}/work`,
-        `/kin/env-1/${STORED_ID.defaultOrg}/records/task/W-31`,
-      ],
+      "an old push for one task, to what it is in its Space now",
+      { kin: 1, orgId: "kin-default", deepLink: "/kin/env-1/kin-default/work/W-31" },
+      "/kin/env-1/kin-default/records/W-31",
     ],
     [
-      "being put on a project, to the project",
-      {
-        kin: 1,
-        orgId: STORED_ID.defaultOrg,
-        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/projects/P-2`,
-      },
-      `/kin/env-1/${STORED_ID.defaultOrg}/records/project/P-2`,
+      "an old push for a project, to what it is in its Space now",
+      { kin: 1, orgId: "kin-default", deepLink: "/kin/env-1/kin-default/projects/P-2" },
+      "/kin/env-1/kin-default/records/P-2",
     ],
   ])("routes %s", (_name, data, path) => {
     const route = avalonNotificationRoute(response({ data }));
@@ -519,12 +432,6 @@ describe("avalonNotificationRoute", () => {
       "monday",
       "kin.deferral.heads_up",
       { ...deferral, landing: { _tag: "chat", chatId: "chat-2", messageId: "msg-2" } },
-    ],
-    [
-      "a malformed device destination",
-      "monday",
-      "kin.deferral.heads_up",
-      { ...deferral, landing: { _tag: "device", personId: "..", deviceId: "d-1" } },
     ],
     ["a button the category doesn't show", "monday", "kin.deferral.confirmed", deferral],
     // An older build registered these; the card no longer takes them, so the card just opens.

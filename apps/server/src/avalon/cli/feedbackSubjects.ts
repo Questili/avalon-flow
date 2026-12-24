@@ -11,12 +11,10 @@ export const AVALON_CLI_COMMANDS: ReadonlyArray<string> = [
   "t3 avalon lead restore",
   "t3 avalon lead charter",
   "t3 avalon lead character",
-  "t3 avalon import",
+  "t3 avalon movein",
   "t3 avalon people",
   "t3 avalon people invite",
   "t3 avalon people invites",
   "t3 avalon people revoke-invite",
   "t3 avalon pulse",
-  "t3 avalon statement",
-  "t3 avalon statement reread",
 ];

@@ -12,7 +12,7 @@ kv clock advance 11m >/dev/null
 # Midday for both, so neither's quiet hours hold what this checks.
 COMPANY="$(q "select time_zone from avalon_trigger_settings limit 1")"
 NOON="$(zone_at 12)"
-kv as owner rpc avalon.triggers.setTimeZone "{\"timeZone\":\"$NOON\"}" >/dev/null
+kv as owner rpc avalon.triggers.setTimeZone "{\"chosen\":true,\"timeZone\":\"$NOON\"}" >/dev/null
 kv as owner rpc avalon.people.updateProfile "{\"personId\":\"$ZOYA\",\"timeZone\":\"$NOON\"}" >/dev/null
 
 SUBJECT="Vendor bank change $RUN"
@@ -36,12 +36,11 @@ kv as owner web open chat:chief >/dev/null
 kv as owner web wait "Send this to Zoya Sheikh?" >/dev/null || fail "Rhea has no card for the relay"
 card="$(keep card.txt kv as owner web snapshot)"
 expect_in "$card" "$WORDS" "the card doesn't show the exact words"
-expect_in "$card" "Goes to Zoya Sheikh" "the card doesn't say who it goes to"
-kv as owner web click --name "Send to Zoya Sheikh" --within "Send this to Zoya Sheikh?" >/dev/null
+kv as owner web click --name Send --within "Send this to Zoya Sheikh?" >/dev/null
 for _ in $(seq 1 20); do [[ "$(in_zoya)" == "1" ]] && break; sleep 0.5; done
 [[ "$(in_zoya)" == "1" ]] || fail "Rhea's Send didn't deliver the words to Zoya once"
 relay="$(q "select relay_json from avalon_messages where body = '$WORDS'")"
 expect_in "$relay" '"afterReading"' "the delivered relay doesn't say it followed outside text: $relay"
-kv as owner rpc avalon.triggers.setTimeZone "{\"timeZone\":\"${COMPANY:-Asia/Kolkata}\"}" >/dev/null
+kv as owner rpc avalon.triggers.setTimeZone "{\"chosen\":true,\"timeZone\":\"${COMPANY:-Asia/Kolkata}\"}" >/dev/null
 kv as owner rpc avalon.people.updateProfile "{\"personId\":\"$ZOYA\",\"timeZone\":\"Asia/Kolkata\"}" >/dev/null
 pass "after a stranger's mail, Chief's relay to Zoya waits on Rhea's card with its words, and her Send delivers it once, marked"

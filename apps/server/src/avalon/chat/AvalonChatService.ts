@@ -19,15 +19,14 @@ import {
   AVALON_MESSAGE_BODY_MAX_LENGTH,
   AVALON_CHOICE_DISMISS_ACTION,
   AVALON_CHOICE_UNDISMISS_ACTION,
-  AVALON_CHOICE_UNDO_ACTION,
   AVALON_FIGURE_SCHEME,
-  type AvalonUiProgram,
   AVALON_PEOPLE_CHAT_TEAM_PREFIX,
   AVALON_REPLY_FAILURE_PREFIX,
   avalonIsPeopleChat,
   AvalonAskSubmit,
   type AvalonAskId,
   AvalonChatError,
+  AvalonEmbed,
   AvalonChatId,
   type AvalonEventId,
   AvalonMemberId,
@@ -124,7 +123,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
-import { AVALON_UI_CARD_TYPE, validateState } from "../widgets/registry.ts";
+import { validateState } from "../widgets/registry.ts";
 import * as DeferralCard from "../widgets/deferralCard.ts";
 import { AvalonEventQueue } from "../lead/AvalonEventQueue.ts";
 import { cardTapFailureId } from "../lead/cardTapDeliveries.ts";
@@ -133,6 +132,7 @@ import * as VisualCard from "../widgets/visualCard.ts";
 import * as CardPlans from "../widgets/cardPlans.ts";
 import * as Asks from "../questions/AvalonAsks.ts";
 import * as ChoiceCard from "../widgets/choiceCard.ts";
+import { TapAhead } from "./tapAhead.ts";
 import { answerByReply, askedForCard, questionForCard } from "../questions/openQuestions.ts";
 import { asPersonWaits, type AvalonDeferralGithubReader } from "../triggers/deferralGithub.ts";
 import { undoDeferral } from "../triggers/AvalonTriggerService.ts";
@@ -141,15 +141,16 @@ import { restartFollowUp } from "../triggers/startAgain.ts";
 import * as ScheduledTasks from "../widgets/scheduledTaskCard.ts";
 import { settleStandingReminder } from "../triggers/standingReminder.ts";
 import * as ReminderCard from "../widgets/reminderCard.ts";
+import { setCompanyZone } from "../triggers/routines.ts";
 import { answerChange, savedCompanyName } from "../work/companyProfile.ts";
-import { answerShellChange } from "../shell/changes.ts";
-import { AvalonRefreshHub, AvalonRefreshObserver, AvalonWorkRefresh } from "./AvalonRefreshHub.ts";
+import { AvalonRefreshHub, AvalonRefreshObserver } from "./AvalonRefreshHub.ts";
 import { failedReplyRequest, replaceSystemNotice } from "./systemNotice.ts";
 import { docsForViewer } from "./privateDocs.ts";
+import { chatsShownTo, type StoredChat } from "./recordChat.ts";
 import { holds } from "../people/handoverRows.ts";
 import {
-  booksReceiptCard,
   cardsForViewer,
+  hiddenSpaceCards,
   OPEN_CARD_HANDOVERS,
   sendTapRefused,
 } from "./privateCards.ts";
@@ -170,15 +171,13 @@ import { effectiveAudience } from "../lead/Audience.ts";
 import { AvalonStop } from "../lead/AvalonStop.ts";
 import { isOrgOwner } from "../lead/orgState.ts";
 import { keepVisualPageLoad } from "./visualOutside.ts";
-import { docPageSources } from "../work/docFiles.ts";
-import { turnSensitive } from "../work/sensitiveReads.ts";
 import {
-  AVALON_OWNER_LEVEL,
-  PICTURE_DOC_ORIGIN,
-  docFileGone,
-  docFileServed,
-  viewerOfPeople,
-} from "../work/teamView.ts";
+  docFileGone as avalonDocFileGone,
+  docFileServed as avalonDocFileServed,
+} from "../docs/access.ts";
+import { docPageSources } from "../docs/docFiles.ts";
+import { turnSensitive } from "../work/sensitiveReads.ts";
+import { AVALON_OWNER_LEVEL, PICTURE_DOC_ORIGIN, viewerOfPeople } from "../work/teamView.ts";
 import { hasTurnChanges } from "../lead/turnChanges.ts";
 import * as Repository from "./AvalonChatRepository.ts";
 import type { WriteAudience } from "./AvalonChatRepository.ts";
@@ -190,7 +189,7 @@ import { finishPersonJoin, onPersonJoined } from "../lead/ChatSharing.ts";
 import { queueForMessage, showQueuedLine } from "../lead/queueForMessage.ts";
 import {
   actorCanSeeChat,
-  discussionRecordId,
+  chatRecordId,
   personCanReadChat,
   repliesForViewer,
   sightOf,
@@ -214,7 +213,6 @@ import { isDismissedSystemLine } from "./messageView.ts";
 import { keyMessageSourceKey, typedSql } from "./keySent.ts";
 import { codingAgentSource, stampEvent } from "../lead/OutsideContent.ts";
 import { CodingAgentTap, tapper } from "../work/keyCall.ts";
-import { captureChatPromises } from "../work/chatPromises.ts";
 import { canManageGroup, chatShared, memberReads, teammateWipeBlock } from "./sharing.ts";
 import { mentionsInChat } from "./mentions.ts";
 import { AvalonChatService } from "./AvalonChatServiceKey.ts";
@@ -298,6 +296,14 @@ export type ChoiceAnswerHandler = (input: {
   AvalonChoiceOutcome | undefined,
   AvalonChatError | Repository.RepositoryError | SqlError.SqlError | Schema.SchemaError
 >;
+/** Runs before a tap's transaction, for work too long to hold everyone else's writes (`tapAhead.ts`). */
+export type ChoiceAheadHandler = (input: {
+  readonly orgId: AvalonOrgId;
+  readonly chatId: AvalonChatId;
+  readonly widgetId: AvalonWidgetId;
+  readonly optionId: string;
+  readonly personId: AvalonPersonId;
+}) => Effect.Effect<unknown>;
 const decodeMailRuleCard = Schema.decodeUnknownOption(AvalonMailRuleCardState);
 
 export type MailRuleTapHandler = (input: {
@@ -337,6 +343,7 @@ export type AvalonChatServiceShape = {
     handler: ChoiceAnswerHandler,
     refused?: ChoiceRefusedHandler,
     dismissed?: ChoiceDismissHandler,
+    ahead?: ChoiceAheadHandler,
   ) => Effect.Effect<void, never, Scope.Scope>;
   /**
    * Reads a deferral's committed item for a card tap, attached by the lead runtime that owns
@@ -367,8 +374,6 @@ export type AvalonChatServiceShape = {
     /** Files Avalon already stored, such as a worker's screenshots; never a member's upload. */
     readonly attachments?: ReadonlyArray<AvalonAttachment>;
     readonly askRef?: NonNullable<AvalonMessage["askRef"]>;
-    /** The owner's tool-lapse notice, said from this in the reader's language. */
-    readonly toolLapsed?: NonNullable<AvalonMessage["toolLapsed"]>;
     readonly waitingFor?: AvalonPersonId;
     /** Who `body` is for (`WriteAudience`), checked against the chat in the write's transaction. */
     readonly audience: WriteAudience;
@@ -447,7 +452,7 @@ export type AvalonChatServiceShape = {
       readonly chatId: AvalonChatId;
       readonly messageId: AvalonMessageId;
       readonly body: string;
-      readonly money?: ReadonlyArray<string>;
+      readonly lines?: ReadonlyArray<string>;
       /** An earlier turn's message: joined only while nothing but Avalon's lines came after it. */
       readonly onlyIfLast?: true;
     },
@@ -508,7 +513,8 @@ export type AvalonChatServiceShape = {
     readonly orgId: AvalonOrgId;
     readonly widgetId: AvalonWidgetId;
     readonly expectedRevision: number;
-    readonly state: Pick<AvalonChoiceCardState, "question" | "detail" | "options">;
+    readonly state: Pick<AvalonChoiceCardState, "question" | "detail"> &
+      Partial<Pick<AvalonChoiceCardState, "options">>;
     readonly rebind: (widget: AvalonWidget) => Effect.Effect<void, SqlError.SqlError>;
   }) => Effect.Effect<AvalonWidget, ServiceError>;
   /**
@@ -635,6 +641,8 @@ export type AvalonChatServiceShape = {
       readonly personId: AvalonPersonId;
       readonly state: AvalonChoiceCardState;
       readonly clientMessageId: string;
+      /** Stored for this card alone; they show above it. */
+      readonly files?: ReadonlyArray<AvalonAttachment>;
       /** Group-hosted work approval: visible to every member in the group. */
       readonly forChat?: true;
       /** Avalon's own unprompted card: it waits in Needs you but never rings. */
@@ -713,18 +721,6 @@ export type AvalonChatServiceShape = {
       readonly intent: "answer" | "evidence";
     },
   ) => Effect.Effect<AvalonWidget | { readonly figure: string }, ServiceError>;
-  /**
-   * `avalon_ui`'s figure, staged for the turn's reply in its own chat: the compiled program stays on
-   * the host and the message gets only its reference. Outside such a turn it is refused.
-   */
-  readonly stageUi: (
-    identity: AgentIdentity,
-    input: {
-      readonly chatId: AvalonChatId;
-      readonly clientMessageId: string;
-      readonly program: AvalonUiProgram;
-    },
-  ) => Effect.Effect<{ readonly figure: string }, ServiceError>;
   /**
    * `avalon_picture`'s image and its doc's chip, on the turn's reply in that chat, or on a message
    * of its own outside one. `attachmentId` is the image it carries: a retry's is the earlier one.
@@ -994,6 +990,12 @@ const WORKING_PRESENCE: ReadonlySet<AvalonPresenceState> = new Set([
   "stalled",
 ]);
 
+/** A Space card is off a person's list while its chat hides it; one that can't be judged is too. */
+const hiddenCards = (identity: PersonIdentity, widgetIds: ReadonlyArray<AvalonWidgetId>) =>
+  hiddenSpaceCards(identity.orgId, identity.personId, widgetIds).pipe(
+    Effect.orElseSucceed(() => new Set(widgetIds)),
+  );
+
 /**
  * What waits on a person in chats they are still in: the chat list's rule, and the open list's.
  * With `others`, after them, what of someone else's they may see (`listOwnersOpenWaiting`).
@@ -1020,20 +1022,12 @@ export const waitingFor = Effect.fn("AvalonChatService.waitingFor")(function* (
     Effect.provideService(SqlClient.SqlClient, sqlOpt.value),
     Effect.orElseSucceed(() => new Set<AvalonChatId>()),
   );
-  const shown = combined.filter((item) => visible.has(item.chatId));
-  // A payment's receipt card waits only on someone who may answer it (`booksReceiptCard`).
-  return yield* Effect.gen(function* () {
-    if (yield* ownerLevel(identity.orgId, identity.personId)) return shown;
-    return yield* Effect.filter(shown, ({ widgetId }) =>
-      widgetId === null
-        ? Effect.succeed(true)
-        : booksReceiptCard(identity.orgId, identity.personId, widgetId).pipe(
-            Effect.map((answers) => answers !== false),
-          ),
-    );
-  }).pipe(
-    Effect.provideService(SqlClient.SqlClient, sqlOpt.value),
-    Effect.orElseSucceed(() => shown),
+  const hidden = yield* hiddenCards(
+    identity,
+    combined.flatMap((item) => (item.widgetId === null ? [] : [item.widgetId])),
+  ).pipe(Effect.provideService(SqlClient.SqlClient, sqlOpt.value));
+  return combined.filter(
+    (item) => visible.has(item.chatId) && (item.widgetId === null || !hidden.has(item.widgetId)),
   );
 });
 
@@ -1083,7 +1077,6 @@ const make = Effect.gen(function* () {
   const clearedAt = (clearedSeq: number) => (clearedSeq > 0 ? { clearedSeq } : {});
   const sql = yield* SqlClient.SqlClient;
   const refresh = yield* AvalonRefreshObserver;
-  const refreshWork = yield* AvalonWorkRefresh;
   // Absent outside the server's layer: a chat list then hears no change of role while open.
   const refreshes = yield* Effect.serviceOption(AvalonRefreshHub);
   const resumeInbox = makeInboxResume();
@@ -1091,6 +1084,7 @@ const make = Effect.gen(function* () {
   let onMailRuleTap: MailRuleTapHandler | undefined;
   let onRefused: ChoiceRefusedHandler | undefined;
   let onDismiss: ChoiceDismissHandler | undefined;
+  let onAhead: ChoiceAheadHandler | undefined;
   let deferralItems:
     | {
         readonly read: DeferralItemReader;
@@ -1465,8 +1459,8 @@ const make = Effect.gen(function* () {
   ) {
     const owner = yield* ownerLevel(person.orgId, person.personId);
     const rows = yield* sql<{ served: number }>`SELECT
-          (r.record_id IS NOT NULL AND ${owner ? sql`NOT ${docFileGone(sql)}` : docFileServed(sql, person.personId, keptImages)}) AS served
-        FROM avalon_doc_versions pv LEFT JOIN avalon_records r ON r.org_id = pv.org_id AND r.record_id = pv.record_id
+          (r.record_id IS NOT NULL AND ${owner ? sql`NOT ${avalonDocFileGone(sql)}` : avalonDocFileServed(sql, person.personId, keptImages)}) AS served
+        FROM avalon_doc_versions pv LEFT JOIN avalon_docs r ON r.org_id = pv.org_id AND r.record_id = pv.record_id
         WHERE pv.org_id = ${person.orgId}
           AND ${pictures ? sql`r.origin_key LIKE ${`${PICTURE_DOC_ORIGIN}%`}` : sql`1 = 1`}
           AND (pv.record_id, pv.version) IN (SELECT record_id, version FROM avalon_doc_versions
@@ -1866,19 +1860,6 @@ const make = Effect.gen(function* () {
       const chat = yield* requireRecord(repo.getChat(member));
       yield* floor.open(stampedMessage, chat);
       if (
-        input.clientId?.kind === "send" &&
-        input.keySource === undefined &&
-        !input.silent &&
-        stampedMessage.kind === "text" &&
-        stampedMessage.origin === undefined &&
-        stampedMessage.widgetId === null
-      ) {
-        yield* captureChatPromises(stampedMessage, stampedMessage.author.personId).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.mapError(toPersistenceSqlError("AvalonChatService.captureChatPromises")),
-        );
-      }
-      if (
         chat.kind !== "direct" &&
         stampedMessage.kind === "text" &&
         stampedMessage.origin === undefined &&
@@ -2041,11 +2022,7 @@ const make = Effect.gen(function* () {
     reaction: { readonly emoji: AvalonReactionEmoji } | null,
     committed?: DeferralCard.DeferralCommitted,
   ) {
-    if (
-      widget.type === "chart" ||
-      widget.type === AVALON_VISUAL_CARD_TYPE ||
-      widget.type === AVALON_UI_CARD_TYPE
-    )
+    if (widget.type === "chart" || widget.type === AVALON_VISUAL_CARD_TYPE)
       return yield* invalidState;
     // A deferral tap that committed answers its exact repeat as it did, whatever the card shows now.
     if (widget.type === "deferral") {
@@ -2106,14 +2083,27 @@ const make = Effect.gen(function* () {
             widgetId: widget.widgetId,
             optionId: choice.option.optionId,
           }).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(cardTapError));
-    if (sealed !== undefined && (reaction !== null || sealed.plan === undefined))
+    if (sealed !== undefined && reaction === null && sealed.plan === undefined)
+      return yield* new AvalonChatError({
+        reason: "invalid_state",
+        message:
+          "This button's action is no longer offered, so nothing was done. Dismiss the card.",
+      });
+    if (sealed !== undefined && reaction !== null)
       return yield* new AvalonChatError({
         reason: "not_allowed",
         message: "This option runs only from a tap on it.",
       });
     // A question asked for another chat answers there: its tap starts no turn here.
     const runs =
-      (sealed?.plan !== undefined && CardPlans.runsItself(sealed.plan)) ||
+      (sealed?.plan !== undefined &&
+        !(
+          (sealed.plan.kind === "space_publish" ||
+            sealed.plan.kind === "space_act" ||
+            sealed.plan.kind === "space_import" ||
+            sealed.plan.kind === "agent_create") &&
+          sealed.plan.more === true
+        )) ||
       (choice !== null &&
         (yield* askedForCard(identity.orgId, widget.widgetId).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
@@ -2356,11 +2346,9 @@ const make = Effect.gen(function* () {
     const changed =
       asked === undefined
         ? undefined
-        : yield* answerShellChange(asked).pipe(
-            Effect.filterOrElse(Predicate.isNotUndefined, () => answerChange(asked)),
+        : yield* answerChange({ ...asked, setZone: setCompanyZone }).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
             Effect.provideService(AvalonRefreshObserver, refresh),
-            Effect.provideService(AvalonWorkRefresh, refreshWork),
             Effect.mapError(cardTapError),
           );
     if (sealed !== undefined && onChoice === undefined)
@@ -2443,64 +2431,6 @@ const make = Effect.gen(function* () {
     }
     return message;
   });
-  const undoChoice = Effect.fn("AvalonChatService.undoChoice")(function* (
-    identity: PersonIdentity,
-    member: AvalonChatMember | undefined,
-    widget: AvalonWidget,
-    request: AvalonWidgetsActInput,
-  ) {
-    const card = yield* decodeChoiceCard(widget.state).pipe(Effect.mapError(() => invalidState));
-    if (card.outcome?.undone !== undefined)
-      return yield* invalid("This action was already undone.");
-    if (card.answer === null || card.outcome?.undo === undefined)
-      return yield* invalid("This card has no action to undo.");
-    if (widget.revision !== request.revision)
-      return yield* new AvalonChatError({
-        reason: "widget_changed",
-        message: REFUSAL_WORDS.cardChanged,
-      });
-    const sealed = yield* CardPlans.planFor({
-      orgId: identity.orgId,
-      chatId: widget.chatId,
-      widgetId: widget.widgetId,
-      optionId: AVALON_CHOICE_UNDO_ACTION,
-    }).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(cardTapError));
-    if (onChoice === undefined || sealed?.plan?.kind !== "undo_repaid")
-      return yield* new AvalonChatError({
-        reason: "unavailable",
-        message: "Avalon Flow is unavailable.",
-      });
-    const outcome = yield* onChoice({
-      orgId: identity.orgId,
-      widget,
-      personId: identity.personId,
-      memberId: member?.memberId,
-      option: card.outcome.undo,
-      plan: sealed.plan,
-      via: "tap",
-      now: yield* Clock.currentTimeMillis,
-    }).pipe(Effect.mapError(dismissError));
-    if (outcome === undefined) return yield* invalidState;
-    const at = yield* now;
-    const name = (yield* requireRecord(repo.getPerson(identity))).displayName;
-    const undone = yield* repo.updateWidget({
-      ...widget,
-      audience: "chat",
-      state: {
-        ...card,
-        outcome: {
-          ...outcome,
-          undone: { personId: identity.personId, name: capText(name, 200), at },
-        },
-      },
-      expectedRevision: widget.revision,
-      updatedAt: at,
-    });
-    yield* sql.afterCommit(
-      hub.publish({ type: "widget.updated", orgId: identity.orgId, widget: undone }),
-    );
-    return yield* requireRecord(repo.getMessage(widget));
-  });
   const actOnMailRule = Effect.fn("AvalonChatService.actOnMailRule")(function* (
     identity: PersonIdentity,
     member: AvalonChatMember,
@@ -2580,8 +2510,6 @@ const make = Effect.gen(function* () {
     const inHome =
       !companyAsk || Option.isSome(yield* repo.activeMember({ ...widget, principal: identity }));
     const member = inHome ? (yield* tapTarget(identity, widget.widgetId)).member : undefined;
-    if (request.actionId === AVALON_CHOICE_UNDO_ACTION)
-      return yield* undoChoice(identity, member, widget, request);
     const input =
       request.actionId === AVALON_CHOICE_DISMISS_ACTION
         ? { button: AVALON_CHOICE_DISMISS_ACTION, dismiss: true as const }
@@ -2730,8 +2658,6 @@ const make = Effect.gen(function* () {
         request.actionId === AVALON_CHOICE_UNDISMISS_ACTION)
     )
       return yield* dismissOn(identity, widget, request);
-    if (widget.type === "choice" && request.actionId === AVALON_CHOICE_UNDO_ACTION)
-      return yield* undoChoice(identity, member, widget, request);
     if (widget.type === "approval")
       return yield* new AvalonChatError({
         reason: "use_approvals",
@@ -2815,6 +2741,24 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => undefined),
     );
   });
+  /** Before the tap's transaction: what the answer to an open choice card works out ahead of it. */
+  const choiceAheadOf = Effect.fn("AvalonChatService.choiceAhead")(
+    function* (caller: PersonCaller, input: AvalonWidgetsActInput) {
+      if (onAhead === undefined || typeof input.value !== "string") return undefined;
+      const identity = yield* personFor(caller, input);
+      const { widget } = yield* tapTarget(identity, input.widgetId);
+      if (widget.type !== "choice" || widget.closedAt !== null) return undefined;
+      return yield* onAhead({
+        orgId: identity.orgId,
+        chatId: widget.chatId,
+        widgetId: widget.widgetId,
+        optionId: input.value,
+        personId: identity.personId,
+      });
+      // A tap that isn't allowed is refused where every tap is.
+    },
+    Effect.orElseSucceed(() => undefined),
+  );
   /** The cards a newer one replaced say what was chosen on it, once (`closeReplaced`'s `by`). */
   const tellReplaced = Effect.fn("AvalonChatService.tellReplaced")(function* (
     newer: AvalonWidget,
@@ -3025,7 +2969,6 @@ const make = Effect.gen(function* () {
         owner ? AVALON_OWNER_LEVEL : viewerOfPeople([row.personId]),
         agent.orgId,
         agent.wakeupId,
-        agent.agentId,
       ).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.mapError(toPersistenceSqlError("AvalonChatService.setChoiceOutcome")),
@@ -3070,7 +3013,7 @@ const make = Effect.gen(function* () {
   const unlinkedRows = Effect.fn("AvalonChatService.unlinkedRows")(function* (
     identity: PersonIdentity,
     entries: ReadonlyArray<{
-      readonly chat: AvalonChat;
+      readonly chat: StoredChat;
       readonly member: AvalonChatMember;
       readonly unread: number;
     }>,
@@ -3081,21 +3024,14 @@ const make = Effect.gen(function* () {
   ) {
     if (entries.length === 0) return [];
     const { orgId, personId } = identity;
-    const recordIds = entries.flatMap(({ chat }) => discussionRecordId(chat.teamId) ?? []);
-    const refs = new Map<string, NonNullable<AvalonChat["recordRef"]>>();
-    if (recordIds.length) {
-      const records = yield* sql<{
-        recordId: string;
-        registerId: string;
-        key: string;
-        title: string;
-      }>`
-        SELECT record_id AS "recordId", register_id AS "registerId", key, title
-        FROM avalon_records WHERE org_id = ${orgId} AND record_id IN ${sql.in(recordIds)}`.pipe(
-        Effect.mapError(toPersistenceSqlError("AvalonChatService.recordRefs")),
-      );
-      for (const { recordId, ...ref } of records) refs.set(recordId, ref);
-    }
+    const shown = yield* chatsShownTo(
+      orgId,
+      personId,
+      entries.map(({ chat }) => chat),
+    ).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(toPersistenceSqlError("AvalonChatService.recordRefs")),
+    );
     const history = yield* repo.previewCandidates({
       orgId,
       personId,
@@ -3211,15 +3147,13 @@ const make = Effect.gen(function* () {
       const { authorId, otherId } = labels[index]!;
       const authorName = authorId === undefined ? undefined : names.get(authorId);
       const otherName = otherId === undefined ? undefined : names.get(otherId);
-      const recordRef = refs.get(discussionRecordId(chat.teamId) ?? "");
       const corrected = activity.get(chat.chatId);
       const lines = Option.isSome(presence) ? presence.value.lines(orgId, chat.chatId) : [];
       const activeWakeups = lines
         .filter(avalonHasActiveWakeup)
         .map(({ agentId, wakeupId }) => ({ agentId, wakeupId }));
       return {
-        ...chat,
-        ...(recordRef && { recordRef }),
+        ...shown[index]!,
         lastMessageAt: corrected === undefined ? chat.lastMessageAt : corrected.at,
         ...(otherName === undefined ? {} : { title: otherName }),
         // A group carries only the viewer's membership; a pair also says who it is with.
@@ -3348,7 +3282,7 @@ const make = Effect.gen(function* () {
     const request = yield* (
       identity._tag === "agent" ? decodeAgentSend(input) : decodeSend(input)
     ).pipe(Effect.mapError(() => invalidState));
-    const { member, taskRecordId } = yield* memberAndTaskFor(identity, request.chatId);
+    const member = yield* memberFor(identity, request.chatId);
     yield* canWrite(identity, member);
     if (identity._tag === "person") yield* answerable(identity, request.chatId);
     // A lead posts text; only a person's message can be files alone, or point at a doc.
@@ -3394,11 +3328,6 @@ const make = Effect.gen(function* () {
     )
       return yield* notFound;
     const chat = yield* requireRecord(repo.getChat(member));
-    if (chat.task?.state === "dropped")
-      return yield* new AvalonChatError({
-        reason: "invalid_state",
-        message: "This task was dropped, so its discussion chat is read-only.",
-      });
     // A chat with someone whose access was removed keeps its history and takes nothing new, as
     // opening a chat with them doesn't (`AvalonGroups.withPerson`).
     if (identity._tag === "person" && Option.isNone(existing) && avalonIsPeopleChat(chat)) {
@@ -3453,30 +3382,7 @@ const make = Effect.gen(function* () {
       keySource: input.keySource,
       ...(input.replies === false ? { replies: false as const } : {}),
     });
-    const senderRead =
-      identity._tag === "person"
-        ? yield* moveMarks(member, message.seq, true)
-        : { moved: false, previousSeq: 0 };
-    if (taskRecordId !== null) {
-      const otherPeople = (yield* sql<{
-        personId: string;
-      }>`SELECT DISTINCT person_id AS "personId"
-        FROM avalon_chat_members
-        WHERE org_id = ${identity.orgId} AND chat_id = ${chat.chatId}
-          AND principal_kind = 'person' AND left_at IS NULL AND person_id IS NOT NULL
-          AND member_id != ${member.memberId}`.pipe(
-        Effect.mapError(toPersistenceSqlError("AvalonChatService.sendTaskRefreshMembers")),
-      )).map((row) => row.personId);
-      const notifyPeople =
-        identity._tag === "person" && senderRead.moved && senderRead.previousSeq < message.seq - 1
-          ? [...new Set([...otherPeople, identity.personId])]
-          : otherPeople;
-      if (notifyPeople.length > 0) {
-        yield* sql.afterCommit(
-          refreshWork(identity.orgId, [taskRecordId], notifyPeople).pipe(Effect.ignore),
-        );
-      }
-    }
+    if (identity._tag === "person") yield* moveMarks(member, message.seq, true);
     // A reply someone waits on doesn't use up the hourly room for unprompted notices.
     if (
       Option.isNone(existing) &&
@@ -3499,12 +3405,12 @@ const make = Effect.gen(function* () {
         | "chart"
         | typeof AVALON_DOC_CARD
         | typeof AVALON_VISUAL_CARD_TYPE
-        | typeof AVALON_UI_CARD_TYPE
         | typeof AVALON_MAIL_RULE_CARD_TYPE;
       readonly intent: AvalonAgentIntent;
       readonly state: Effect.Effect<unknown, AvalonChatError>;
       /** A stored file the card draws; read under the same rule as the message. */
       readonly file?: string;
+      readonly files?: ReadonlyArray<AvalonAttachment> | undefined;
       readonly askPersonId?: AvalonPersonId;
       readonly forChat?: true;
       readonly silent?: true | undefined;
@@ -3562,6 +3468,7 @@ const make = Effect.gen(function* () {
     const message = yield* post(identity, member, {
       chatId: input.chatId,
       body: "",
+      attachments: input.files,
       intent: input.intent,
       kind: "text",
       mentions: [],
@@ -3669,25 +3576,22 @@ const make = Effect.gen(function* () {
   const storedPicture = Schema.fromJsonString(Repository.StagedPicture);
   const encodePicture = Schema.encodeEffect(storedPicture);
   const decodePicture = Schema.decodeEffect(storedPicture);
-  const storedEmbed = Schema.fromJsonString(Repository.StagedFigure);
+  const storedEmbed = Schema.fromJsonString(AvalonEmbed);
   const decodeEmbed = Schema.decodeEffect(storedEmbed);
   const encodeEmbed = Schema.encodeEffect(storedEmbed);
   const stageFigure = Effect.fn("AvalonChatService.stageFigure")(function* (
     agent: AgentIdentity & { wakeupId: NonNullable<AgentIdentity["wakeupId"]> },
     input: { chatId: AvalonChatId; clientMessageId: string },
-    embed: Exclude<Repository.StagedFigure, { _tag: "broken" }>,
+    embed: Exclude<AvalonEmbed, { _tag: "broken" }>,
   ) {
     const member = yield* memberFor(agent, input.chatId);
     yield* canWrite(agent, member);
     const rows = yield* figureRows(agent, input.chatId, false);
     const existing = rows.find((row) => row.clientId === input.clientMessageId);
-    const title = (
-      embed._tag === "chart"
-        ? embed.chart.title
-        : embed._tag === "ui"
-          ? embed.program.title
-          : embed.title
-    ).replace(/[[\]\\]/g, "");
+    const title = (embed._tag === "chart" ? embed.chart.title : embed.title).replace(
+      /[[\]\\]/g,
+      "",
+    );
     const result = (id: string) => ({ figure: `![${title}](${AVALON_FIGURE_SCHEME}${id})` });
     if (existing !== undefined) return { ...result(existing.id), kept: false };
     const id = `f_${Buffer.from(SecureRandom.randomBytesUnsafe(8)).toString("base64url").slice(0, 10)}`;
@@ -3883,7 +3787,6 @@ const make = Effect.gen(function* () {
         kind: agent === undefined ? "system" : "text",
         body: input.body,
         ...(input.askRef === undefined ? {} : { askRef: input.askRef }),
-        ...(input.toolLapsed === undefined ? {} : { toolLapsed: input.toolLapsed }),
         ...(input.attachments === undefined || input.attachments.length === 0
           ? {}
           : { attachments: input.attachments }),
@@ -3949,18 +3852,20 @@ const make = Effect.gen(function* () {
       );
     }),
     attachChoiceAnswers: Effect.fn("AvalonChatService.attachChoiceAnswers")(
-      function* (handler, refused, dismissed) {
+      function* (handler, refused, dismissed, ahead) {
         yield* Effect.acquireRelease(
           Effect.sync(() => {
             onChoice = handler;
             onRefused = refused;
             onDismiss = dismissed;
+            onAhead = ahead;
           }),
           () =>
             Effect.sync(() => {
               if (onChoice === handler) onChoice = undefined;
               if (onRefused === refused) onRefused = undefined;
               if (onDismiss === dismissed) onDismiss = undefined;
+              if (onAhead === ahead) onAhead = undefined;
             }),
         );
       },
@@ -4041,7 +3946,7 @@ const make = Effect.gen(function* () {
     }, transaction),
     markUnread: Effect.fn("AvalonChatService.markUnread")(function* (caller, input) {
       const identity = yield* personFor(caller, input);
-      const { member, taskRecordId } = yield* memberAndTaskFor(identity, input.chatId);
+      const member = yield* memberFor(identity, input.chatId);
       const seq = yield* repo.markUnread({ ...member, updatedAt: yield* now });
       if (seq === undefined) return;
       yield* hub.publish({
@@ -4051,10 +3956,6 @@ const make = Effect.gen(function* () {
         memberId: member.memberId,
         seq,
       });
-      if (taskRecordId !== null)
-        yield* sql.afterCommit(
-          refreshWork(identity.orgId, [taskRecordId], [identity.personId]).pipe(Effect.ignore),
-        );
     }, transaction),
     pin: Effect.fn("AvalonChatService.pin")(function* (caller, input) {
       const identity = yield* personFor(caller, input);
@@ -4455,10 +4356,6 @@ const make = Effect.gen(function* () {
                         seq: event.seq,
                       })
                     : Option.none();
-                case "chat.updated":
-                  return event.chatId === input.chatId && event.task !== undefined
-                    ? Option.some<AvalonChatStreamEvent>({ _tag: "task", task: event.task })
-                    : Option.none();
                 default:
                   return Option.none();
               }
@@ -4751,19 +4648,25 @@ const make = Effect.gen(function* () {
                     ).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
                   )
                     return yield* notFound;
+                  if (
+                    item.resolvedAt === null &&
+                    item.widgetId !== null &&
+                    (yield* hiddenCards(viewer, [item.widgetId]).pipe(
+                      Effect.provideService(SqlClient.SqlClient, sql),
+                    )).size > 0
+                  )
+                    return yield* notFound;
                   return { _tag: "waiting" as const, item, cursor: null };
                 }
                 // The viewer was taken out, or the group ended: the row leaves their list.
                 if (event.type === "member.removed") {
                   // A task chat's leaver may have just lost sight of the task: its title, step and
                   // holder stay behind, so the row says only that the chat is gone.
-                  const {
-                    task,
-                    recordRef: _recordRef,
-                    ...chat
-                  } = yield* requireRecord(repo.getChat(event.member));
+                  const { taskRecordId, ...chat } = yield* requireRecord(
+                    repo.getChat(event.member),
+                  );
                   const hidden =
-                    task === undefined && discussionRecordId(chat.teamId) === null
+                    chatRecordId(chat.teamId, taskRecordId) === null
                       ? {}
                       : { title: null, lastMessageAt: null };
                   return {
@@ -5296,13 +5199,8 @@ const make = Effect.gen(function* () {
     ),
     markRead: Effect.fn("AvalonChatService.markRead")(function* (identity, input) {
       identity = yield* identityFor(identity, input);
-      const { member, taskRecordId } = yield* memberAndTaskFor(identity, input.chatId);
-      const { moved } = yield* moveMarks(member, input.seq, false);
-      if (moved && identity._tag === "person" && taskRecordId !== null) {
-        yield* sql.afterCommit(
-          refreshWork(identity.orgId, [taskRecordId], [identity.personId]).pipe(Effect.ignore),
-        );
-      }
+      const member = yield* memberFor(identity, input.chatId);
+      yield* moveMarks(member, input.seq, false);
     }, transaction),
     typing: Effect.fn("AvalonChatService.typing")(function* (identity, input) {
       identity = yield* identityFor(identity, input);
@@ -5800,8 +5698,6 @@ const make = Effect.gen(function* () {
         input.type === "chart" ||
         // Only avalon_visual posts one, and its page is stored once.
         input.type === AVALON_VISUAL_CARD_TYPE ||
-        // Only an unplaced avalon_ui figure posts one, and it names its stored program.
-        input.type === AVALON_UI_CARD_TYPE ||
         input.type === AVALON_MONEY_IN_CHECK_CARD ||
         (input.type === "task" && input.widgetId === undefined)
       )
@@ -5929,6 +5825,7 @@ const make = Effect.gen(function* () {
     }, transaction),
     act: Effect.fn("AvalonChatService.act")(function* (caller, input) {
       const committed = yield* committedDeferral(caller, input);
+      const ahead = yield* choiceAheadOf(caller, input);
       return yield* refusedAfter(
         actInside(caller, input, committed).pipe(
           Effect.tap((result) =>
@@ -5940,7 +5837,7 @@ const make = Effect.gen(function* () {
         ),
         caller,
         input,
-      );
+      ).pipe(Effect.provideService(TapAhead, ahead));
     }),
     attachDeferralItems: Effect.fn("AvalonChatService.attachDeferralItems")(
       function* (read, _github) {
@@ -6099,6 +5996,7 @@ const make = Effect.gen(function* () {
         chatId: input.chatId,
         clientMessageId: input.clientMessageId,
         askPersonId: input.personId,
+        files: input.files,
         ...(input.forChat === true ? { forChat: true as const } : {}),
         silent: input.silent,
         type: "choice",
@@ -6195,27 +6093,6 @@ const make = Effect.gen(function* () {
         }
         const embed = yield* decodeEmbed(row.json).pipe(Effect.mapError(cardTapError));
         if (embed._tag === "broken") continue;
-        if (embed._tag === "ui") {
-          // Past what the reply holds, a UI figure is its own card: still only its reference.
-          const card = yield* postCard(agent, {
-            chatId,
-            intent,
-            clientMessageId: `${STORED_ID.figure}${row.id}`,
-            type: AVALON_UI_CARD_TYPE,
-            state: validateState(AVALON_UI_CARD_TYPE, {
-              _tag: "ui",
-              v: 1,
-              figureId: row.id,
-              title: embed.program.title,
-              fallback: embed.program.fallback,
-            }),
-          });
-          yield* sql`UPDATE avalon_turn_figures SET message_id = ${card.messageId}
-              WHERE org_id = ${agent.orgId} AND figure_id = ${row.id} AND message_id IS NULL`.pipe(
-            Effect.mapError(toPersistenceSqlError("AvalonChatService.settleFigures")),
-          );
-          continue;
-        }
         const widget = yield* postCard(agent, {
           chatId,
           intent,
@@ -6261,20 +6138,6 @@ const make = Effect.gen(function* () {
         intent: input.intent,
         state: validateState("chart", chart),
       });
-    }, transaction),
-    stageUi: Effect.fn("AvalonChatService.stageUi")(function* (identity, input) {
-      const wakeupId = yield* figureLane(identity, input.chatId);
-      if (wakeupId === null)
-        return yield* new AvalonChatError({
-          reason: "invalid_state",
-          message:
-            "avalon_ui shows in your reply to the chat this turn answers; call it in that turn.",
-        });
-      const { figure } = yield* stageFigure({ ...identity, wakeupId }, input, {
-        _tag: "ui",
-        program: input.program,
-      });
-      return { figure };
     }, transaction),
     visual: Effect.fn("AvalonChatService.visual")(function* (identity, input) {
       const page = yield* VisualCard.visualPage(input);

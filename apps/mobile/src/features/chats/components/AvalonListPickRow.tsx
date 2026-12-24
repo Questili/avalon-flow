@@ -2,6 +2,7 @@ import { AVALON_LISTS } from "@t3tools/client-runtime/avalon/avalonLists";
 import { useGT } from "gt-react-native";
 import { View } from "react-native";
 
+import { SymbolView } from "../../../components/ui/AppSymbol";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { Menu } from "../../../components/ui/Menu";
 
@@ -16,12 +17,16 @@ export function AvalonListPickRow(props: {
   readonly current: string | null;
   readonly choices: ReadonlyArray<{ readonly value: string; readonly label: string }>;
   readonly disabled: boolean;
+  /** The detail's name first and its value at the end, as in a form. */
+  readonly labelFirst?: boolean;
+  /** What a detail that must be picked says until it is; there is then no way to pick nothing. */
+  readonly needs?: string | undefined;
   /** Its own page, when it is a client or a project. */
   readonly onOpen?: (() => void) | undefined;
   readonly onPick: (value: string | null) => void;
 }) {
   const gt = useGT();
-  const shown = props.shown ?? AVALON_LISTS.entry.none;
+  const shown = props.shown ?? props.needs ?? AVALON_LISTS.entry.none;
   return (
     <Menu
       title={props.label}
@@ -36,7 +41,9 @@ export function AvalonListPickRow(props: {
           title: choice.label,
           state: choice.value === props.current ? ("on" as const) : ("off" as const),
         })),
-        ...(props.current === null ? [] : [{ id: NOTHING, title: AVALON_LISTS.entry.none }]),
+        ...(props.current === null || props.needs !== undefined
+          ? []
+          : [{ id: NOTHING, title: AVALON_LISTS.entry.none }]),
       ]}
       onPressAction={({ nativeEvent: { event } }) => {
         if (event === OPEN) return props.onOpen?.();
@@ -47,7 +54,22 @@ export function AvalonListPickRow(props: {
       }}
     >
       <View pointerEvents="none">
-        <ListRowLayout label={shown} detail={props.label} disabled={props.disabled} />
+        <ListRowLayout
+          label={props.labelFirst ? props.label : shown}
+          detail={props.labelFirst ? shown : props.label}
+          disabled={props.disabled}
+          {...(props.labelFirst
+            ? {
+                accessory: (
+                  <SymbolView
+                    name={{ ios: "chevron.up.chevron.down", android: "keyboard_arrow_down" }}
+                    size={14}
+                    tintColorClassName="accent-chevron"
+                  />
+                ),
+              }
+            : {})}
+        />
       </View>
     </Menu>
   );

@@ -10,7 +10,6 @@ import {
   AVALON_BILLS,
   avalonBillBatchItems,
   avalonBillBatchSentence,
-  avalonBillExpenseStart,
   avalonBillFileRefusal,
   avalonBillAsFile,
   avalonBillFixStart,
@@ -26,20 +25,16 @@ import {
   type AvalonBillRowView,
   type AvalonBillTone,
 } from "@t3tools/client-runtime/avalon/avalonBills";
-import { avalonCategoryLabel } from "@t3tools/client-runtime/avalon/avalonLists";
 import { avalonWorkRefused } from "@t3tools/client-runtime/avalon/avalonWork";
 import { AVALON_CHAT_PHOTO_MAX_EDGE } from "@t3tools/client-runtime/avalon/avalonPhotoFit";
 import {
   EnvironmentId,
-  AVALON_DEFAULT_HOME_CURRENCY,
-  AvalonOrgId,
+  AVALON_NO_CURRENCY,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   type AvalonFileRef,
 } from "@t3tools/contracts";
 import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
 import { Image as ExpoImage } from "expo-image";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import { memo, useEffect, useRef, useState } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
 
@@ -64,11 +59,12 @@ import {
 import { useAssetUrl } from "../../state/assets";
 import { AvalonAddressSentence } from "./components/AvalonSenderAddress";
 import { avalonWholeWords } from "./components/avalonTextGrows";
+import { targetOf } from "./components/AvalonFormShell";
 import { AvalonWorkFrame, AvalonWorkLoading } from "./components/AvalonWorkPieces";
 import { forgetAvalonSharedFile, useAvalonSharedFileHold } from "./state/avalonSharedFileCopy";
 import type { AvalonSharedFile } from "./state/avalonSharedFile";
-import { avalonBillFixParamsOf, avalonExpenseParamsOfBill } from "./state/avalonBillsPick";
-import { useAvalonHomeCurrency, useAvalonLists, avalonListsOf } from "./state/useAvalonMoney";
+import { avalonBillFixParamsOf } from "./state/avalonBillsPick";
+import { useAvalonHomeCurrency } from "./state/useAvalonMoney";
 import {
   useAvalonBillActions,
   useAvalonBillBatch,
@@ -93,14 +89,6 @@ export type AvalonBillsParams = {
   readonly orgId: string;
   /** One batch's list; left out, every batch. */
   readonly batch?: string;
-};
-
-const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
-const decodeOrgId = Schema.decodeUnknownOption(AvalonOrgId);
-const targetOf = (params: AvalonBillsAddParams): AvalonWorkTarget | null => {
-  const environmentId = Option.getOrNull(decodeEnvironmentId(params.environmentId));
-  const orgId = Option.getOrNull(decodeOrgId(params.orgId));
-  return environmentId === null || orgId === null ? null : { environmentId, orgId };
 };
 
 /**
@@ -393,40 +381,23 @@ function Review(props: AvalonWorkTarget & { readonly batchId: string }) {
   const { environmentId, orgId } = props;
   const { state, rows, batch, refresh } = useAvalonBillBatch(props, props.batchId);
   const actions = useAvalonBillActions(props, props.batchId, refresh);
-  const lists = useAvalonLists(props, { enabled: true });
-  const expenses = avalonListsOf(lists).find((one) => one.list === "expenses") ?? null;
-  const home = useAvalonHomeCurrency(props) ?? AVALON_DEFAULT_HOME_CURRENCY;
+  const home = useAvalonHomeCurrency(props) ?? AVALON_NO_CURRENCY;
   const now = new Date(useNowMinuteMs());
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
   const skipped = actions.kept?.skipped;
-  const views = avalonBillRowViews(rows, {
-    categoryLabel: (category) => avalonCategoryLabel(category, expenses),
-    ...(skipped === undefined ? {} : { skipped }),
-  });
+  const views = avalonBillRowViews(rows, skipped === undefined ? {} : { skipped });
   const base = { environmentId: String(environmentId), orgId: String(orgId) };
-  const openKey = (task: string) => navigation.navigate("AvalonWorkItem", { ...base, task });
+  const openKey = (key: string) => navigation.navigate("AvalonRecordLanding", { ...base, key });
   const run = (view: AvalonBillRowView, action: AvalonBillAction) => {
     switch (action) {
-      case "keep":
-      case "drop":
       case "addAnyway":
       case "dismiss":
       case "readAgain":
         return void actions.act(view, action);
-      case "edit":
       case "openExpense":
         return view.expense === null ? undefined : openKey(view.expense.key);
       case "openDuplicate":
         return view.duplicateOf === null ? undefined : openKey(view.duplicateOf);
-      case "byHand":
-        return navigation.navigate(
-          "AvalonExpenseNew",
-          avalonExpenseParamsOfBill(
-            base,
-            avalonBillExpenseStart(view.row, home, expenses?.categories ?? []),
-            avalonBillName(view.row),
-          ),
-        );
       case "fix":
         return navigation.navigate(
           "AvalonBillFix",
@@ -438,7 +409,11 @@ function Review(props: AvalonWorkTarget & { readonly batchId: string }) {
               file: view.file,
               picture: view.picture,
             },
-            avalonBillFixStart(view.row, home, expenses?.categories ?? []),
+            avalonBillFixStart(
+              view.row,
+              home,
+              view.row.read.category === undefined ? [] : [view.row.read.category],
+            ),
           ),
         );
     }
@@ -543,13 +518,9 @@ const LARGE_TEXT_SCALE = 1.5;
 const WHOLE_FIELDS: ReadonlySet<AvalonBillField["key"]> = new Set(["number", "amount"]);
 
 const CHANGES: ReadonlySet<AvalonBillAction> = new Set([
-  "keep",
-  "drop",
   "addAnyway",
   "dismiss",
-  "byHand",
   "readAgain",
-  "edit",
   "fix",
 ]);
 
@@ -720,11 +691,7 @@ const BillRow = memo(function BillRow(props: {
             <Button
               key={action}
               size="compact"
-              tone={
-                action === "keep" || action === "addAnyway" || action === "fix"
-                  ? "secondary"
-                  : "text"
-              }
+              tone={action === "addAnyway" || action === "fix" ? "secondary" : "text"}
               label={label(view, action)}
               accessibilityLabel={`${label(view, action)}: ${view.name}`}
               disabled={props.busy && CHANGES.has(action)}

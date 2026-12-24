@@ -6,25 +6,20 @@ import {
   AVALON_MAIL_RULE_CARD_TYPE,
   AvalonMailRuleCardState,
   AVALON_MEMORY_CHANGES_CARD,
-  AVALON_MONEY_IN_CHECK_CARD,
-  AVALON_STATEMENT_PASSWORD_CARD,
   AVALON_SECRET_REQUEST_CARD,
   AvalonSecretRequestCardState,
-  AVALON_STATEMENT_REVIEW_CARD,
   AvalonOwnerCheckCard,
   AvalonReminderCard,
   AvalonRoutineCard,
   AvalonScheduledTaskCard,
   AvalonTaskCardState,
   avalonTaskCardActive,
-  AvalonUiRef,
   AvalonVisualCardState,
   type EnvironmentId,
   type AvalonMessage,
   type AvalonOrgId,
   type AvalonPersonId,
   type AvalonRoutineSection,
-  type AvalonStatementReviewCard,
   type AvalonWidget,
   avalonWhenFormat,
 } from "@t3tools/contracts";
@@ -33,6 +28,7 @@ import * as Schema from "effect/Schema";
 import { mSource, msg, part, plural, type M } from "gt-i18n";
 
 import { avalonHeldLine } from "./avalonAgentRetire.ts";
+import { AVALON_BRIEFS } from "./avalonCheckIns.ts";
 import { avalonBillBatchCardView, type AvalonBillBatchCardView } from "./avalonBills.ts";
 import { avalonChartCardView, type AvalonChartView } from "./avalonChart.ts";
 import { avalonDocCardView, type AvalonDocCardView } from "./avalonDocs.ts";
@@ -43,7 +39,6 @@ import {
 } from "./avalonHostCare.ts";
 import { avalonLinkLabel, avalonSafeWebUrl } from "./avalonLinks.ts";
 import { avalonMailRuleCardView } from "./avalonMailRules.ts";
-import { avalonMoneyInCheckView, type AvalonMoneyInCheckView } from "./avalonMoneyInCheck.ts";
 import { avalonSentences } from "./avalonScreenState.ts";
 import { scheduledText } from "./scheduledText.ts";
 import { avalonZoneLabel } from "./avalonTimeZone.ts";
@@ -68,12 +63,6 @@ import {
   type AvalonDeferralCardView,
 } from "./avalonDeferralPresentation.ts";
 import {
-  avalonStatementPasswordView,
-  avalonStatementReviewView,
-  type AvalonStatementPasswordView,
-  type AvalonStatementReviewView,
-} from "./avalonStatementPresentation.ts";
-import {
   avalonMemoryChangesView,
   type AvalonMemoryChangesCardView,
 } from "./avalonMemoryChangesPresentation.ts";
@@ -81,6 +70,7 @@ import {
 export const AVALON_MISSING_CARD_TEXT = "This card hasn't loaded yet.";
 /** A card this build can't read: newer than the app, so never drawn empty. */
 export const AVALON_UPDATE_CARD_TEXT = msg("Update Avalon Flow to see this card.");
+export const AVALON_OPEN_RECORD = msg("Open its record");
 
 type TaskStatus = AvalonTaskCardState["status"];
 
@@ -120,17 +110,13 @@ export type AvalonCardView =
   | { readonly kind: "choice"; readonly choice: AvalonChoiceCardView }
   | { readonly kind: "country"; readonly country: AvalonCountryCardView }
   | { readonly kind: "chart"; readonly chart: AvalonChartView }
-  | { readonly kind: "ui"; readonly ref: AvalonUiRef; readonly widget: AvalonWidget }
   | { readonly kind: "visual"; readonly orgId: AvalonOrgId; readonly visual: AvalonVisualCardState }
   | { readonly kind: "digest"; readonly digest: AvalonDigestCardView }
   | { readonly kind: "memory_changes"; readonly changes: AvalonMemoryChangesCardView }
   | { readonly kind: "doc"; readonly doc: AvalonDocCardView }
-  | { readonly kind: "statement_review"; readonly review: AvalonStatementReviewView }
-  | { readonly kind: "statement_password"; readonly password: AvalonStatementPasswordView }
   /** T3's own secret request, drawn by T3's card: what it asks and where it stands, no value. */
   | { readonly kind: "secret_request"; readonly item: AvalonSecretRequestCardState }
   | { readonly kind: "bill_batch"; readonly bills: AvalonBillBatchCardView }
-  | { readonly kind: "money_in_check"; readonly check: AvalonMoneyInCheckView }
   /** Drawn with the reader's clock (`avalonHostTroubleCardView`), so it carries the widget. */
   | { readonly kind: "host_trouble"; readonly widget: AvalonWidget }
   /** Drawn with the reader's clock and level (`avalonMailRuleCardView`), so it carries the widget. */
@@ -152,7 +138,6 @@ const STATUS: Record<TaskStatus, { readonly label: string; readonly tone: Avalon
 
 const decodeTaskState = Schema.decodeUnknownOption(AvalonTaskCardState);
 const decodeRoutine = Schema.decodeUnknownOption(AvalonRoutineCard);
-const decodeUi = Schema.decodeUnknownOption(AvalonUiRef);
 const decodeVisual = Schema.decodeUnknownOption(AvalonVisualCardState);
 const decodeSecretRequest = Schema.decodeUnknownOption(AvalonSecretRequestCardState);
 const decodeReminder = Schema.decodeUnknownOption(AvalonReminderCard);
@@ -277,7 +262,6 @@ function avalonTaskCardView(
   const progress = active ? (state.progress ?? null) : null;
   const parts = [
     `Task: ${title}`,
-    state.workKey ?? null,
     label,
     progress,
     detail,
@@ -376,7 +360,7 @@ const readableTimes = (text: string) =>
 
 function avalonRoutineView(card: AvalonRoutineCard): AvalonDigestCardView {
   return digestView({
-    eyebrow: card.routine === "morning_brief" ? "Morning brief" : "Evening summary",
+    eyebrow: AVALON_BRIEFS.titles[card.routine === "morning_brief" ? "morning" : "evening"],
     title: formatDay(card.day),
     rows: card.rows.map((row, index) => {
       const text = clamp(row.title, 280);
@@ -521,7 +505,8 @@ function lastRunLine(
       // Held by a trouble on Avalon's computer: the note is why, as the trouble's own card says it.
       return note === "" ? "Running now." : `Waiting to run: ${note.replace(/\.$/, "")}.`;
     case "posted":
-      return note === "" ? `Last run ${at}.` : `Last run ${at}: ${note}`;
+      // What it said is a message in this chat.
+      return `Last run ${at}.`;
     case "failed":
       return `The run at ${at} didn't finish.`;
     case "skipped":
@@ -561,7 +546,6 @@ export function avalonScheduledTaskCardView(
           : []),
         ...[avalonAskedByLine(card.askedBy, viewer)].filter((line) => line !== null),
       ];
-  const running = card.lastRun?.status === "running";
   const canAct =
     open && (ownerLevel !== false || (viewer !== null && card.askedBy?.personId === viewer));
   return {
@@ -573,15 +557,12 @@ export function avalonScheduledTaskCardView(
     title,
     agent: null,
     lines,
-    countdown:
-      open && card.status === "active" && nextMs !== null ? { to: nextMs, kind: "run" } : null,
+    countdown: null,
     actions: canAct
-      ? [
-          ...(running ? [] : [actions.run_now]),
-          card.status === "paused" ? actions.resume : actions.pause,
-          actions.edit,
-          actions.delete,
-        ]
+      ? // Scheduled has the rest: a run now, and Delete for one that runs.
+        card.status === "paused"
+        ? [actions.resume, actions.delete]
+        : [actions.pause, actions.edit]
       : [],
     accessibilityLabel: avalonSentences([`Scheduled task: ${title}`, ...lines]),
   };
@@ -746,10 +727,6 @@ function avalonLiveCardView(
       const chart = avalonChartCardView(widget);
       return chart === null ? unknown(widget, resolve) : { kind: "chart", chart };
     }
-    case "ui": {
-      const ref = decodeUi(widget.state);
-      return Option.isSome(ref) ? { kind: "ui", ref: ref.value, widget } : unknown(widget, resolve);
-    }
     case "visual": {
       const visual = decodeVisual(widget.state);
       return Option.isSome(visual)
@@ -766,16 +743,6 @@ function avalonLiveCardView(
       const doc = avalonDocCardView(widget);
       return doc === null ? unknown(widget, resolve) : { kind: "doc", doc };
     }
-    case AVALON_STATEMENT_REVIEW_CARD: {
-      const review = avalonStatementReviewView(widget);
-      return review === null ? unknown(widget, resolve) : { kind: "statement_review", review };
-    }
-    case AVALON_STATEMENT_PASSWORD_CARD: {
-      const password = avalonStatementPasswordView(widget);
-      return password === null
-        ? unknown(widget, resolve)
-        : { kind: "statement_password", password };
-    }
     case AVALON_SECRET_REQUEST_CARD: {
       const item = decodeSecretRequest(widget.state);
       return Option.isSome(item)
@@ -785,10 +752,6 @@ function avalonLiveCardView(
     case AVALON_BILL_BATCH_CARD: {
       const bills = avalonBillBatchCardView(widget);
       return bills === null ? unknown(widget, resolve) : { kind: "bill_batch", bills };
-    }
-    case AVALON_MONEY_IN_CHECK_CARD: {
-      const check = avalonMoneyInCheckView(widget);
-      return check === null ? unknown(widget, resolve) : { kind: "money_in_check", check };
     }
     case AVALON_MEMORY_CHANGES_CARD: {
       const changes = avalonMemoryChangesView(widget);
@@ -946,30 +909,6 @@ export function avalonMailRuleReceipt(
   }
 }
 
-/** An applied or replaced statement; an undone one stays open to confirm again. */
-export function avalonStatementReceipt(
-  card: Pick<AvalonStatementReviewCard, "status" | "title">,
-  resolve: M = mSource,
-): AvalonCardReceipt | null {
-  switch (card.status) {
-    case "applied":
-      return {
-        tone: "done",
-        status: resolve(AVALON_CARD_RECEIPT_COPY.recorded),
-        summary: card.title,
-      };
-    case "replaced":
-      return {
-        tone: "muted",
-        status: resolve(AVALON_CARD_RECEIPT_COPY.replaced),
-        summary: card.title,
-      };
-    case "open":
-    case "undone":
-      return null;
-  }
-}
-
 /**
  * A bill batch with nothing left for anyone: read to the end, no bill needing a person, and no
  * clean set left to keep. An older host that draws no clean set never folds, as it can't say.
@@ -987,16 +926,6 @@ export function avalonBillBatchReceipt(
   return outstanding
     ? null
     : { tone: "done", status: resolve(AVALON_CARD_RECEIPT_COPY.billsDone), summary: bills.text };
-}
-
-/** A money-in check a newer one replaced; the current check stays whole, gaps and all. */
-export function avalonMoneyInReceipt(
-  check: AvalonMoneyInCheckView,
-  resolve: M = mSource,
-): AvalonCardReceipt | null {
-  return check.superseded
-    ? { tone: "muted", status: resolve(AVALON_CARD_RECEIPT_COPY.newerCheck), summary: check.title }
-    : null;
 }
 
 // "<who> said not now…" in either of its forms, matched on the words around the name.

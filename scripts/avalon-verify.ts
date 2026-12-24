@@ -79,7 +79,7 @@ const HELP = `avalon-verify [--instance <name>] <command>
   doctor                                  is this instance ours, on this commit, healthy?
   down [--wipe]                           stop exactly what up started (--wipe deletes its state)
   people                                  seeded people and agents
-  as <person> web open <route>            tasks | money | clients?client=C-1 | chat:<agent> | /path
+  as <person> web open <route>            home | engine/tasks | engine/tasks?record=tasks:1 | chat:<agent> | /path
   as <person> web snapshot [--full]       accessibility tree of the open sheet/dialog, else main
   as <person> web back                    the browser's Back
   as <person> web click --name "<name>" [--role r] [--nth n] [--within "<card or section name>"]
@@ -91,6 +91,7 @@ const HELP = `avalon-verify [--instance <name>] <command>
                                           kept for that person's later commands until changed;
                                           at --touch, click is a touch tap
   as <person> rpc <method> ['<json>']     a client RPC as that person (orgId is filled in)
+     [--until <text>] [--timeout <s>]     reads a stream until an item holds that text
   as <person> wire <method> ['<json>'] --watch a,b,c [--settle <s>] [--find "<text>"]
                                           the RPC as that person; prints what each watcher's open
                                           page received over its socket meanwhile, one JSON line each
@@ -205,7 +206,7 @@ async function up(instance: Instance, args: Args) {
     console.log(`up: already running · ${summary(instance)} · checked in ${seconds(started)}`);
     return;
   }
-  if (!running) state = await startServer(instance);
+  if (!running) state = await startServer(instance, name);
   // `prompt wait` reads what the scripted agent was sent.
   NodeFS.mkdirSync(instance.meta, { recursive: true });
   NodeFS.writeFileSync(capturePromptsFlag(instance), "");
@@ -505,11 +506,22 @@ async function mailSignIn(instance: Instance, address: string | undefined) {
 
 async function rpc(instance: Instance, person: string, args: Args) {
   const [method, json] = args.positional;
-  if (method === undefined) throw new VerifyError("rpc needs a method, such as avalon.work.list");
+  if (method === undefined)
+    throw new VerifyError("rpc needs a method, such as avalon.engine.spaces");
   const payload = { orgId: ORG, ...(json === undefined ? {} : (JSON.parse(json) as object)) };
   const connection = await rpcAs(instance, person);
   try {
-    const result = await connection.call(method, payload);
+    const until = flag(args, "until");
+    const result = await connection.call(
+      method,
+      payload,
+      until === undefined
+        ? {}
+        : {
+            until: (values) => JSON.stringify(values).includes(until),
+            timeoutMs: Number(flag(args, "timeout") ?? "300") * 1000,
+          },
+    );
     console.log(JSON.stringify(Array.isArray(result) && result.length === 1 ? result[0] : result));
   } finally {
     connection.close();
@@ -978,7 +990,9 @@ async function main() {
     case "db": {
       const sql = args.positional[0];
       if (sql === undefined)
-        throw new VerifyError('db needs SQL: db "select key, title from avalon_records limit 5"');
+        throw new VerifyError(
+          'db needs SQL: db "select id, made_by from avalon_engine_ids limit 5"',
+        );
       return console.log(query(instance, sql));
     }
     case "phone":

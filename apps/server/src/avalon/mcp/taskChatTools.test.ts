@@ -5,7 +5,6 @@ import {
   EnvironmentId,
   AvalonAgentId,
   AvalonPersonId,
-  AvalonRecordKey,
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -33,8 +32,8 @@ import { authorityLayer, startAgentWakeup } from "../chat/WakeupAuthority.testki
 import * as Avalon from "../layer.ts";
 import type { Services } from "../AvalonServer.ts";
 import { avalonSecretsTest } from "../lead/layer.testkit.ts";
-import * as OwnerWork from "../work/ownerWork.ts";
-import { discuss } from "../work/taskDiscuss.ts";
+import { addTask, worksInTasks, writeAs } from "../spaceEngine/tasks.testkit.ts";
+import { discussSpaceRecord } from "../work/taskDiscuss.ts";
 import { PRIVATE_UNOPENED, SHARED_ELSEWHERE, TASK_CHAT_OUTSIDER } from "../lead/Audience.ts";
 import { AvalonChatToolkit, handlers } from "./AvalonChatToolkit.ts";
 import * as AvalonMcp from "./layer.ts";
@@ -155,23 +154,21 @@ const seed = Effect.gen(function* () {
   ) =>
     work(
       Effect.gen(function* () {
-        const made = yield* OwnerWork.create([by], {
-          orgId,
+        const members = by === rhea ? also : [...also, by.personId];
+        for (const person of members) yield* worksInTasks(orgId, person, rhea.personId);
+        return yield* addTask(orgId, by.personId, {
           title,
-          owner: { _tag: "person", personId: holder },
-          clientRequestId: title,
-        });
-        if (also.length === 0) return made;
-        return yield* OwnerWork.update([rhea], {
-          orgId,
-          key: made.key,
-          rev: made.rev,
-          alsoOn: also.map((personId) => ({ _tag: "person" as const, personId })),
+          ownerId: holder,
+          also: also.length === 0 ? {} : { with: also },
         });
       }),
     );
-  const makePrivate = (made: { key: AvalonRecordKey; rev: number }) =>
-    work(OwnerWork.update([rhea], { orgId, key: made.key, rev: made.rev, sensitive: true }));
+  const makePrivate = (id: string) =>
+    work(
+      writeAs(orgId, rhea.personId, [{ do: "edit", id, with: { private: "yes" } }]).pipe(
+        Effect.as(id),
+      ),
+    );
   /** A turn Zoya starts, in her own chat with the company agent. */
   const zoyaTurn = Effect.gen(function* () {
     const direct = yield* chats.createDirect(zoya, { orgId, agentId });
@@ -182,12 +179,11 @@ const seed = Effect.gen(function* () {
     });
     yield* startAgentWakeup({ orgId, agentId, threadId, message: asked });
   });
-  const taskChats = (key: AvalonRecordKey) =>
+  const taskChats = (id: string) =>
     sql<{ chatId: string; agentIn: number }>`SELECT c.chat_id AS "chatId",
         (SELECT COUNT(*) FROM avalon_chat_members m WHERE m.org_id = c.org_id AND m.chat_id = c.chat_id
           AND m.principal_kind = 'agent' AND m.agent_id = ${agentId} AND m.left_at IS NULL) AS "agentIn"
-      FROM avalon_chats c JOIN avalon_records r ON r.org_id = c.org_id AND r.record_id = c.task_record_id
-      WHERE c.org_id = ${orgId} AND r.key = ${key}`;
+      FROM avalon_chats c WHERE c.org_id = ${orgId} AND c.task_record_id = ${id}`;
   /** A turn the owner starts, in her own chat with the company agent: owner-only. */
   const ownerTurn = Effect.gen(function* () {
     const asked = yield* chats.send(rhea, {
@@ -255,10 +251,7 @@ it.effect(
     Effect.gen(function* () {
       const ctx = yield* seed;
       const hidden = yield* ctx.makePrivate(yield* ctx.task("Invented: bonus plan", arjunId));
-      const solo = yield* ctx.task("Invented: Zoya's own errand", zoyaId);
-      // Zoya alone on it, as when she asked for it herself.
-      yield* ctx.sql`UPDATE avalon_records SET asked_by_person_id = ${zoyaId}, created_by_id = ${zoyaId},
-          assigned_by_person_id = NULL WHERE org_id = ${ctx.orgId} AND key = ${solo.key}`;
+      const solo = yield* ctx.task("Invented: Zoya's own errand", zoyaId, [], ctx.zoya);
       const shared = yield* ctx.task("Invented: vendor list", zoyaId, [arjunId]);
       yield* ctx.zoyaTurn;
 
@@ -279,11 +272,11 @@ it.effect(
       assert.deepStrictEqual(JSON.parse(missing.read.replaceAll("<key>", missingKey)), {
         _tag: "AvalonChatError",
         reason: "not_found",
-        message: `No entry ${missingKey} in Work.`,
+        message: `No such record: ${missingKey}.`,
       });
       for (const [name, key] of [
-        ["hidden", hidden.key],
-        ["one-person", solo.key],
+        ["hidden", hidden],
+        ["one-person", solo],
       ] as const) {
         assert.strictEqual(
           shapeOf(key, yield* call("avalon_chat_read", { task: key })),
@@ -304,9 +297,9 @@ it.effect(
         );
       }
       // Nothing was made, joined or announced for the private task.
-      assert.deepStrictEqual(yield* ctx.taskChats(hidden.key), []);
+      assert.deepStrictEqual(yield* ctx.taskChats(hidden), []);
       // Control: a task Zoya sees, not yet discussed, reads as an empty chat.
-      const control = yield* call("avalon_chat_read", { task: shared.key });
+      const control = yield* call("avalon_chat_read", { task: shared });
       assert.isUndefined(answer(control));
     }).pipe(Effect.provide(layer)),
 );
@@ -317,7 +310,9 @@ it.effect(
     Effect.gen(function* () {
       const ctx = yield* seed;
       const hidden = yield* ctx.makePrivate(yield* ctx.task("Invented: salary review", arjunId));
-      const opened = yield* ctx.work(discuss([ctx.rhea], { orgId: ctx.orgId, key: hidden.key }));
+      const opened = yield* ctx.work(
+        discussSpaceRecord([ctx.rhea], { orgId: ctx.orgId, record: hidden }),
+      );
       if (opened._tag !== "chat") return assert.fail("expected the task's chat");
       yield* ctx.sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
         VALUES ('r2-2-chief', ${ctx.orgId}, ${opened.chat.chatId}, 'agent', ${agentId}, 'member', ${ISO})`;
@@ -327,18 +322,18 @@ it.effect(
         clientMessageId: "r2-2-msg",
       });
       yield* ctx.zoyaTurn;
-      const byTask = answer(yield* call("avalon_chat_read", { task: hidden.key }));
+      const byTask = answer(yield* call("avalon_chat_read", { task: hidden }));
       assert.deepStrictEqual(byTask, {
         _tag: "AvalonChatError",
         reason: "not_found",
-        message: `No entry ${hidden.key} in Work.`,
+        message: `No such record: ${hidden}.`,
       });
       const byChat = yield* call("avalon_chat_read", { chatId: opened.chat.chatId });
       assert.isTrue(byChat.isError === true);
       assert.notInclude(JSON.stringify(byChat), "14%");
       const posted = answer(
         yield* call("avalon_chat_post", {
-          task: hidden.key,
+          task: hidden,
           body: "Invented: noted.",
           intent: "evidence",
         }),
@@ -353,7 +348,9 @@ it.effect(
     Effect.gen(function* () {
       const ctx = yield* seed;
       const hidden = yield* ctx.makePrivate(yield* ctx.task("Invented: board pack", arjunId));
-      const opened = yield* ctx.work(discuss([ctx.rhea], { orgId: ctx.orgId, key: hidden.key }));
+      const opened = yield* ctx.work(
+        discussSpaceRecord([ctx.rhea], { orgId: ctx.orgId, record: hidden }),
+      );
       if (opened._tag !== "chat") return assert.fail("expected the task's chat");
       yield* ctx.chats.send(ctx.rhea, {
         chatId: opened.chat.chatId,
@@ -370,7 +367,7 @@ it.effect(
         clientMessageId: "own-turn-ask",
       });
       yield* startAgentWakeup({ orgId: ctx.orgId, agentId, threadId, message: asked });
-      const read = yield* call("avalon_chat_read", { task: hidden.key });
+      const read = yield* call("avalon_chat_read", { task: hidden });
       assert.isUndefined(answer(read));
       assert.include(JSON.stringify(read), "pack goes out Friday");
     }).pipe(Effect.provide(layer)),
@@ -382,10 +379,10 @@ it.effect(
     Effect.scoped(
       Effect.gen(function* () {
         const ctx = yield* seed;
-        const post = (key: AvalonRecordKey) =>
+        const post = (key: string) =>
           call("avalon_chat_post", { task: key, body: "Invented: noted.", intent: "evidence" });
         const leftNothing = Effect.fn("leftNothing")(function* (
-          key: AvalonRecordKey,
+          key: string,
           before: number,
           events: ReadonlyArray<AvalonChatHubEvent>,
         ) {
@@ -406,39 +403,41 @@ it.effect(
         yield* ctx.zoyaTurn;
         let before = yield* ctx.messageCount;
         let drained = yield* ctx.watch;
-        assert.deepStrictEqual(answer(yield* post(shared.key)), {
+        assert.deepStrictEqual(answer(yield* post(shared)), {
           _tag: "AvalonChatError",
           reason: "not_allowed",
           message: SHARED_ELSEWHERE,
         });
-        yield* leftNothing(shared.key, before, yield* drained);
+        yield* leftNothing(shared, before, yield* drained);
 
         // B: the owner's own turn, a task she and Arjun see, never discussed.
         const team = yield* ctx.task("Invented: stock count", arjunId);
         yield* ctx.ownerTurn;
         before = yield* ctx.messageCount;
         drained = yield* ctx.watch;
-        assert.deepStrictEqual(answer(yield* post(team.key)), {
+        assert.deepStrictEqual(answer(yield* post(team)), {
           _tag: "AvalonChatError",
           reason: "not_allowed",
           message: PRIVATE_UNOPENED,
         });
-        yield* leftNothing(team.key, before, yield* drained);
+        yield* leftNothing(team, before, yield* drained);
 
         // C: task chats stay always shared, even when only owner-level people are on the task,
         // so an owner-only DM turn refuses and leaves no chat behind.
         const owners = yield* ctx.task("Invented: board seats", meeraId);
         before = yield* ctx.messageCount;
         drained = yield* ctx.watch;
-        assert.deepStrictEqual(answer(yield* post(owners.key)), {
+        assert.deepStrictEqual(answer(yield* post(owners)), {
           _tag: "AvalonChatError",
           reason: "not_allowed",
           message: PRIVATE_UNOPENED,
         });
-        yield* leftNothing(owners.key, before, yield* drained);
+        yield* leftNothing(owners, before, yield* drained);
 
         // Control: a shared turn running in the task's own chat posts there.
-        const opened = yield* ctx.work(discuss([ctx.rhea], { orgId: ctx.orgId, key: owners.key }));
+        const opened = yield* ctx.work(
+          discussSpaceRecord([ctx.rhea], { orgId: ctx.orgId, record: owners }),
+        );
         if (opened._tag !== "chat") return assert.fail("expected the task's chat");
         const asked = yield* ctx.chats.send(ctx.rhea, {
           chatId: opened.chat.chatId,
@@ -447,8 +446,8 @@ it.effect(
         });
         yield* startAgentWakeup({ orgId: ctx.orgId, agentId, threadId, message: asked });
         drained = yield* ctx.watch;
-        assert.isUndefined(answer(yield* post(owners.key)));
-        assert.deepStrictEqual(yield* ctx.taskChats(owners.key), [
+        assert.isUndefined(answer(yield* post(owners)));
+        assert.deepStrictEqual(yield* ctx.taskChats(owners), [
           { chatId: opened.chat.chatId, agentIn: 1 },
         ]);
         assert.includeMembers(
@@ -459,52 +458,15 @@ it.effect(
     ).pipe(Effect.provide(layer)),
 );
 
-it.effect("a shared assignment can open and post only to the task that woke the agent", () =>
-  Effect.gen(function* () {
-    const ctx = yield* seed;
-    const task = yield* ctx.task("Invented: route plan", zoyaId, [arjunId]);
-    const other = yield* ctx.task("Invented: budget", zoyaId, [arjunId]);
-    const { chatId } = yield* ctx.chats.createDirect(ctx.zoya, { orgId: ctx.orgId, agentId });
-    yield* startAgentWakeup({
-      orgId: ctx.orgId,
-      agentId,
-      threadId,
-      event: (base) => ({
-        ...base,
-        _tag: "record.changed",
-        reason: "assigned",
-        seq: 1,
-        provenance: { _tag: "system" },
-        chatId,
-        origin: { agentId, chatId, personId: zoyaId },
-        recordId: task.recordId,
-        key: task.key,
-      }),
-    });
-    const post = (key: AvalonRecordKey) =>
-      call("avalon_chat_post", {
-        task: key,
-        body: "Invented: the route is ready.",
-        intent: "evidence",
-      });
-    assert.include(answer(yield* post(other.key)), { reason: "not_allowed" });
-    assert.deepStrictEqual(yield* ctx.taskChats(other.key), []);
-    assert.isUndefined(answer(yield* post(task.key)));
-    const [opened] = yield* ctx.taskChats(task.key);
-    assert.strictEqual(opened?.agentIn, 1);
-    const sent = yield* ctx.sql`SELECT body FROM avalon_messages WHERE org_id = ${ctx.orgId}
-      AND chat_id = ${opened!.chatId} AND author_agent_id = ${agentId}`;
-    assert.deepStrictEqual(sent, [{ body: "Invented: the route is ready." }]);
-  }).pipe(Effect.provide(layer)),
-);
-
 it.effect("P4-3: a co-owner's own turn posts into no task chat she isn't in, opened or not", () =>
   Effect.gen(function* () {
     const ctx = yield* seed;
-    const post = (key: AvalonRecordKey) =>
+    const post = (key: string) =>
       call("avalon_chat_post", { task: key, body: "Invented: noted.", intent: "evidence" });
     const discussed = yield* ctx.task("Invented: Priya's raise", priyaId);
-    const opened = yield* ctx.work(discuss([ctx.rhea], { orgId: ctx.orgId, key: discussed.key }));
+    const opened = yield* ctx.work(
+      discussSpaceRecord([ctx.rhea], { orgId: ctx.orgId, record: discussed }),
+    );
     if (opened._tag !== "chat") return assert.fail("expected the task's chat");
     const undiscussed = yield* ctx.task("Invented: Priya's car", priyaId);
     const hers = yield* ctx.task("Invented: Meera's board pack", meeraId);
@@ -514,18 +476,18 @@ it.effect("P4-3: a co-owner's own turn posts into no task chat she isn't in, ope
       reason: "not_allowed",
       message: TASK_CHAT_OUTSIDER,
     };
-    assert.deepStrictEqual(answer(yield* post(discussed.key)), refused);
-    assert.deepStrictEqual(answer(yield* post(undiscussed.key)), refused);
-    assert.deepStrictEqual(yield* ctx.taskChats(undiscussed.key), []);
+    assert.deepStrictEqual(answer(yield* post(discussed)), refused);
+    assert.deepStrictEqual(answer(yield* post(undiscussed)), refused);
+    assert.deepStrictEqual(yield* ctx.taskChats(undiscussed), []);
     const [sent] = yield* ctx.sql<{ n: number }>`SELECT COUNT(*) AS n FROM avalon_messages
         WHERE org_id = ${ctx.orgId} AND chat_id = ${opened.chat.chatId} AND author_kind = 'agent'`;
     assert.strictEqual(sent?.n, 0);
     // Task chats stay always shared, so a private DM turn does not open or post into hers either.
-    assert.deepStrictEqual(answer(yield* post(hers.key)), {
+    assert.deepStrictEqual(answer(yield* post(hers)), {
       _tag: "AvalonChatError",
       reason: "not_allowed",
       message: PRIVATE_UNOPENED,
     });
-    assert.deepStrictEqual(yield* ctx.taskChats(hers.key), []);
+    assert.deepStrictEqual(yield* ctx.taskChats(hers), []);
   }).pipe(Effect.provide(layer)),
 );

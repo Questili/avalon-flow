@@ -120,7 +120,7 @@ export function avalonRetireProblem(error: unknown, name: string): string {
       return "This agent is no longer here.";
     default:
       return avalonFailureText(error, `Couldn't retire ${name}.`, {
-        busy: "Agents aren't running on this server right now.",
+        busy: "Agents aren't running right now.",
       });
   }
 }

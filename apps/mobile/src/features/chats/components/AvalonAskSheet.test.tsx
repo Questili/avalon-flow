@@ -242,7 +242,7 @@ it.each([
   expect(screen.html()).toContain(`data-direct="${seen}"`);
 });
 
-it("offers View in chat when opened from Waiting on you", async () => {
+it("offers View in chat when opened from Home", async () => {
   phone.result = AsyncResult.success({
     kind: "card",
     ask: { chatId: "finance-rhea", widget: ask },

@@ -2,8 +2,6 @@ export const typedName = (text: string) => text.trim().toLowerCase();
 
 export const spacedName = (text: string) => text.toLowerCase().replace(/\s+/g, " ");
 
-export const titleKey = (text: string) => spacedName(text.trim());
-
 /** A name as a person types it: case, spacing and punctuation don't count. */
 export const fold = (text: string) =>
   text
@@ -13,18 +11,32 @@ export const fold = (text: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 
-const distance = (a: string, b: string) => {
+// Kept between calls: a name is compared with tens of thousands of others.
+const ROWS: [Array<number>, Array<number>] = [[], []];
+/** How many letters differ, or more than `most` as soon as that is sure: no reader asks how far. */
+const distance = (a: string, b: string, most: number) => {
   if (a === b) return 0;
-  let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
+  if (Math.abs(a.length - b.length) > most) return most + 1;
+  let [previous, current] = ROWS;
+  for (let j = 0; j <= b.length; j += 1) previous[j] = j;
   for (let i = 1; i <= a.length; i += 1) {
-    const current = [i];
-    for (let j = 1; j <= b.length; j += 1)
-      current[j] = Math.min(
+    // Further from the middle than `most` it has cost more than that already.
+    const from = Math.max(1, i - most);
+    const to = Math.min(b.length, i + most);
+    current[from - 1] = from === 1 ? i : most + 1;
+    if (to < b.length) current[to + 1] = most + 1;
+    let least = current[from - 1]!;
+    for (let j = from; j <= to; j += 1) {
+      const here = Math.min(
         previous[j]! + 1,
         current[j - 1]! + 1,
         previous[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1),
       );
-    previous = current;
+      current[j] = here;
+      if (here < least) least = here;
+    }
+    if (least > most) return most + 1;
+    [previous, current] = [current, previous];
   }
   return previous[b.length]!;
 };
@@ -45,7 +57,14 @@ export type NameMatch<T> =
  * Grove Clinics), else a unique close spelling. When others also answer to it, by any of those or
  * as a whole word of their name, the several it could be; otherwise the nearest names to offer.
  */
-export const matchName = <T extends { readonly key?: string | null; readonly name: string }>(
+export const matchName = <
+  T extends {
+    readonly key?: string | null;
+    readonly name: string;
+    /** `fold` of its name, from whoever compares many names with the same ones. */
+    readonly folded?: string;
+  },
+>(
   typed: string,
   candidates: ReadonlyArray<T>,
   mode: "fuzzy" | "wordPrefix" = "fuzzy",
@@ -58,7 +77,7 @@ export const matchName = <T extends { readonly key?: string | null; readonly nam
   if (wanted === "") return { _tag: "none", nearest: [] };
   const exact = candidates.filter((one) => one.name.trim() === typed.trim());
   if (exact.length === 1) return { _tag: "found", item: exact[0]! };
-  const folded = candidates.map((one) => ({ one, name: fold(one.name) }));
+  const folded = candidates.map((one) => ({ one, name: one.folded ?? fold(one.name) }));
   if (mode === "wordPrefix") {
     const matches = folded
       .filter(({ name }) => name.startsWith(wanted) || name.includes(" " + wanted))
@@ -78,20 +97,31 @@ export const matchName = <T extends { readonly key?: string | null; readonly nam
     const all = [...pool, ...words].map(({ one }) => one);
     return all.length === 1 ? { _tag: "found", item: all[0]! } : { _tag: "ambiguous", items: all };
   }
-  const close = candidates.filter((one) => {
-    const name = fold(one.name);
-    return (
-      distance(name, wanted) <= slack(wanted) ||
-      distance(name.slice(0, wanted.length), wanted) <= slack(wanted)
-    );
-  });
+  const typos = slack(wanted);
+  const close = folded
+    .filter(
+      ({ name }) =>
+        distance(name, wanted, typos) <= typos ||
+        distance(name.slice(0, wanted.length), wanted, typos) <= typos,
+    )
+    .map(({ one }) => one);
   if (close.length === 1) return { _tag: "found", item: close[0]! };
   if (close.length > 1) return { _tag: "ambiguous", items: close };
-  const nearest = candidates
-    .map((one) => ({ one, score: distance(fold(one.name).slice(0, wanted.length + 3), wanted) }))
-    .filter(({ score }) => score <= Math.max(3, Math.ceil(wanted.length / 2)))
-    .toSorted((a, b) => a.score - b.score)
-    .slice(0, NEAREST)
-    .map(({ one }) => one);
-  return { _tag: "none", nearest };
+  // Only someone who is asked which one they meant looks at these, and they cost the most to find.
+  let nearest: ReadonlyArray<T> | undefined;
+  return {
+    _tag: "none",
+    get nearest() {
+      const far = Math.max(3, Math.ceil(wanted.length / 2));
+      return (nearest ??= folded
+        .map(({ one, name }) => ({
+          one,
+          score: distance(name.slice(0, wanted.length + 3), wanted, far),
+        }))
+        .filter(({ score }) => score <= far)
+        .toSorted((a, b) => a.score - b.score)
+        .slice(0, NEAREST)
+        .map(({ one }) => one));
+    },
+  };
 };

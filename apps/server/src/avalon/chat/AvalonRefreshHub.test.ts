@@ -10,7 +10,6 @@ import {
   AvalonPersonId,
   ProviderInstanceId,
   type AvalonMyMailbox,
-  STORED_ID,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -29,18 +28,12 @@ import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { AvalonConnections } from "../connections/ConnectionsService.ts";
-import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import * as Provision from "../lead/AvalonLeadProvision.ts";
-import * as AvalonShell from "../shell/AvalonShell.ts";
-import * as AvalonRecords from "../work/AvalonRecords.ts";
-import * as Money from "../work/ownerMoney.ts";
-import { defineList, proposalFor } from "../work/registers.ts";
-import * as WorkStream from "../work/workStream.ts";
-import { undoBatch } from "../work/importUndo.ts";
 import { newCompanyProfileJson, setProfile } from "../work/companyProfile.ts";
+import { AvalonChatService } from "./AvalonChatServiceKey.ts";
 import { AvalonIdentity } from "./AvalonIdentity.ts";
 import * as RefreshHub from "./AvalonRefreshHub.ts";
-import { announceRefreshes, subscribeRefreshes } from "./refreshes.ts";
+import { subscribeRefreshes } from "./refreshes.ts";
 
 const layer = Provision.layer.pipe(
   Layer.provideMerge(RefreshHub.layer),
@@ -48,10 +41,6 @@ const layer = Provision.layer.pipe(
   Layer.provideMerge(ServerSettings.layerTest({})),
 );
 const paired = Layer.effectDiscard(pairSession("phone")).pipe(Layer.provideMerge(layer));
-const withRecords = AvalonRecords.layer.pipe(
-  Layer.provideMerge(AvalonEventQueue.layer),
-  Layer.provideMerge(paired),
-);
 const owner: Provision.LeadCreator = {
   _tag: "session",
   session: {
@@ -113,7 +102,7 @@ describe("AvalonRefreshHub", () => {
   );
 
   it.effect(
-    "tells a teammate only about their own lead list, people, the time zone, the lists she sees, the stop switch, the chart rule moving and what needs attention, never the owner's reads",
+    "tells a teammate only about their own lead list, people, the time zone, the stop switch, the chart rule moving and what needs attention, never the owner's reads",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -124,12 +113,7 @@ describe("AvalonRefreshHub", () => {
           VALUES ('priya', ${me.orgId}, 'priya', 'Priya', '2026-11-09T00:00:00.000Z')`;
         const priya = { ...me, personId: AvalonPersonId.make("priya") };
         // She already has her chat with Finance, as anyone may.
-        yield* Provision.allow({
-          editor: owner,
-          orgId: me.orgId,
-          agentId: finance.agentId,
-          personId: priya.personId,
-        });
+        yield* (yield* AvalonChatService).createDirect(priya, finance);
         // A company created now, its country not chosen yet.
         yield* sql`INSERT INTO avalon_company_profile (org_id, profile_json, rev, updated_at,
             updated_by_kind, updated_by_id)
@@ -146,6 +130,7 @@ describe("AvalonRefreshHub", () => {
         assert.deepStrictEqual(yield* Queue.take(priyaSees), {
           timeZone: 0,
           people: 0,
+          bell: 0,
           leads: 0,
           pulse: 0,
           workLists: 0,
@@ -180,27 +165,20 @@ describe("AvalonRefreshHub", () => {
           leads: start.leads,
         });
         assert.deepInclude(yield* Queue.take(ownerSees), { leads: (start.leads ?? 0) + 1 });
-        // A list definition she sees no entry of, such as a money list the owner renamed.
-        yield* sql.withTransaction(
-          (yield* RefreshHub.AvalonRefreshObserver).touch(me.orgId, "workLists"),
-        );
-        yield* TestClock.adjust(RefreshHub.AVALON_REFRESH_SETTLE);
-        assert.deepInclude(yield* Queue.take(ownerSees), {
-          workLists: (start.workLists ?? 0) + 1,
-        });
-
         // The owner restricts Priya from Finance: her chat with it closes and her list changed, so
         // hers is the next thing she hears.
-        yield* Provision.disallow({
+        yield* Provision.reachSet({
           editor: owner,
           orgId: me.orgId,
-          agentId: finance.agentId,
-          personId: priya.personId,
+          a: { kind: "person", personId: priya.personId },
+          b: { kind: "agent", agentId: finance.agentId },
+          restricted: true,
         });
         yield* TestClock.adjust(RefreshHub.AVALON_REFRESH_SETTLE);
         const moved = {
           timeZone: 0,
           people: 0,
+          bell: 0,
           leads: 1,
           pulse: 0,
           workLists: 0,
@@ -245,17 +223,6 @@ describe("AvalonRefreshHub", () => {
           moneyStatements: (heard.moneyStatements ?? 0) + 1,
         });
         assert.strictEqual(yield* Queue.size(priyaSees), 0);
-        yield* AvalonShell.AvalonShell.use((shell) =>
-          shell.set(me.orgId, me.personId, 0, [{ id: "deals", on: false }]),
-        ).pipe(Effect.provide(AvalonShell.layer));
-        yield* TestClock.adjust(RefreshHub.AVALON_REFRESH_SETTLE);
-        assert.deepStrictEqual(yield* Queue.take(priyaSees), {
-          ...moved,
-          company: 1,
-          stop: 1,
-          shell: 1,
-          pulse: 1,
-        });
         // The owner seals charts: she hears only that the rule moved, so her open charts load
         // again under it; the list of websites stays the owner level's read.
         yield* sql.withTransaction(
@@ -266,8 +233,6 @@ describe("AvalonRefreshHub", () => {
           ...moved,
           company: 1,
           stop: 1,
-          shell: 1,
-          pulse: 1,
           visualHosts: 1,
         });
       }).pipe(Effect.scoped, Effect.provide(paired)),
@@ -344,41 +309,6 @@ describe("AvalonRefreshHub", () => {
           assert.property(seen, "leads");
         }
       }).pipe(Effect.withTracer(tracer), Effect.scoped, Effect.provide(paired)),
-  );
-
-  it.effect("moves a member's list refresh when team sharing opens or closes a list", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const { owner: rhea } = yield* AvalonIdentity;
-      const { orgId } = rhea;
-      const arjun = { ...rhea, personId: AvalonPersonId.make("arjun") };
-      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
-        VALUES (${arjun.personId}, ${orgId}, 'arjun', 'Arjun', '2026-11-09T00:00:00.000Z')`;
-      const refreshes = subscribeRefreshes([arjun], { orgId });
-      const queue = yield* Stream.toQueue(refreshes, { capacity: "unbounded" });
-      const first = yield* Queue.take(queue);
-      yield* defineList(orgId, yield* proposalFor(orgId, { name: "Bookings" }), 0);
-      assert.deepStrictEqual(yield* Stream.runHead(refreshes), Option.some(first));
-      assert.strictEqual(yield* Queue.size(queue), 0);
-      const change = (team: boolean, rev: number) => {
-        const input = { orgId, list: "bookings", rev, team };
-        return Money.updateList([rhea], input);
-      };
-      // Who sees it moved: their lists, their list sections and their pulse are each told.
-      yield* change(true, 1);
-      const at = (step: number) => ({
-        workLists: (first.workLists ?? 0) + step,
-        shell: (first.shell ?? 0) + step,
-        pulse: (first.pulse ?? 0) + step,
-      });
-      const opened = at(1);
-      assert.deepInclude(Option.getOrThrow(yield* Stream.runHead(refreshes)), opened);
-      yield* TestClock.adjust(RefreshHub.AVALON_REFRESH_SETTLE);
-      assert.deepInclude(yield* Queue.take(queue), opened);
-      yield* change(false, 2);
-      yield* TestClock.adjust(RefreshHub.AVALON_REFRESH_SETTLE);
-      assert.deepInclude(yield* Queue.take(queue), at(2));
-    }).pipe(Effect.scoped, Effect.provide(withRecords)),
   );
 
   it.effect("a member hears connections only when their own connections read changed", () => {
@@ -523,32 +453,6 @@ describe("AvalonRefreshHub", () => {
     }).pipe(Effect.scoped, Effect.provide(Layer.merge(paired, connections)));
   });
 
-  it.effect("moves the lists a new company made while waiting when its country is saved", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const { owner: me } = yield* AvalonIdentity;
-      yield* sql`INSERT INTO avalon_company_profile (org_id, profile_json, rev, updated_at,
-          updated_by_kind, updated_by_id)
-        VALUES (${me.orgId}, ${yield* newCompanyProfileJson}, 1, 0, 'person', ${me.personId})`;
-      yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in,
-          created_at, definition_json, rev)
-        VALUES (${me.orgId}, 'expenses', 'Expenses', 'EXP', 0, 0,
-          ${JSON.stringify({ currency: "INR", currencyPending: true })}, 1)`;
-      const { queue, first } = yield* watch(me.orgId);
-      yield* setProfile(
-        me.orgId,
-        { _tag: "person", personId: me.personId },
-        { country: "GB" },
-        undefined,
-      );
-      yield* TestClock.adjust(RefreshHub.AVALON_REFRESH_SETTLE);
-      assert.deepInclude(yield* Queue.take(queue), {
-        company: (first.company ?? 0) + 1,
-        workLists: (first.workLists ?? 0) + 1,
-      });
-    }).pipe(Effect.scoped, Effect.provide(paired)),
-  );
-
   it.effect(
     "refuses to start Avalon's services on the no-op observer, which would drop every notice",
     () =>
@@ -558,171 +462,6 @@ describe("AvalonRefreshHub", () => {
         const wired = yield* Effect.context<never>();
         assert.isTrue(Exit.isSuccess(yield* Effect.exit(RefreshHub.requireRefreshObserver(wired))));
       }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect(
-    "moves Work choices when a client changes, and takes the owner's word for another process's writes",
-    () =>
-      Effect.gen(function* () {
-        const { owner: me } = yield* AvalonIdentity;
-        const records = yield* AvalonRecords.AvalonRecords;
-        const ownerSees = yield* Stream.toQueue(subscribeRefreshes([me], { orgId: me.orgId }), {
-          capacity: "unbounded",
-        });
-        const work = yield* Stream.toQueue(records.changes(me.orgId), { capacity: "unbounded" });
-        const start = yield* Queue.take(ownerSees);
-        const first = yield* Queue.take(work);
-        yield* records.create(
-          me.orgId,
-          { actor: { _tag: "system" }, via: "import" },
-          {
-            list: "clients",
-            title: "Invented Acme",
-            owner: { _tag: "person", personId: me.personId },
-            originKey: "acme",
-          },
-        );
-        yield* TestClock.adjust(RefreshHub.AVALON_REFRESH_SETTLE);
-        assert.deepInclude(yield* Queue.take(ownerSees), {
-          workChoices: (start.workChoices ?? 0) + 1,
-        });
-        const created = yield* Queue.take(work);
-        assert.isAbove(created.seq, first.seq);
-        assert.strictEqual(created.key, "C-1");
-
-        // What the `avalon` CLI wrote in its own process reaches these listeners through the owner.
-        yield* announceRefreshes([me], {
-          orgId: me.orgId,
-          topics: ["leads", "workChoices", "leads"],
-          records: true,
-        });
-        yield* TestClock.adjust(RefreshHub.AVALON_REFRESH_SETTLE);
-        assert.deepInclude(yield* Queue.take(ownerSees), {
-          leads: (start.leads ?? 0) + 1,
-          workChoices: (start.workChoices ?? 0) + 2,
-        });
-        const announced = yield* Queue.take(work);
-        assert.strictEqual(announced.seq, created.seq + 1);
-        // Everyone's own number moves too, so a viewer who resumes later reads again.
-        assert.deepStrictEqual([...(announced.team?.keys() ?? [])], [me.personId]);
-        // An owner's open Work screens read again only once the number they were told moves.
-        const rows = yield* WorkStream.makeWorkStream([me], { orgId: me.orgId, acceptRows: true });
-        yield* rows.start(created.seq);
-        const told = yield* rows.batch(rows.pendingOf(announced));
-        assert.deepStrictEqual(
-          told.map((event) => [event._tag, event.seq]),
-          [
-            ["snapshot-required", announced.seq],
-            ["counts", announced.seq],
-          ],
-        );
-        const someone = { ...me, personId: AvalonPersonId.make("someone") };
-        assert.include(
-          yield* announceRefreshes([someone], {
-            orgId: me.orgId,
-            topics: ["leads"],
-            records: true,
-          }).pipe(Effect.flip),
-          { reason: "not_allowed" },
-        );
-        assert.strictEqual(yield* Queue.size(work), 0);
-      }).pipe(Effect.scoped, Effect.provide(withRecords)),
-  );
-
-  it.effect(
-    "refreshes a clients-won pin for a member whose Work stream cannot name the client",
-    () =>
-      Effect.gen(function* () {
-        const { owner: rhea } = yield* AvalonIdentity;
-        const { orgId } = rhea;
-        const sql = yield* SqlClient.SqlClient;
-        const records = yield* AvalonRecords.AvalonRecords;
-        const zoya = { ...rhea, personId: AvalonPersonId.make("avalon-person-zoya") };
-        yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
-        VALUES (${zoya.personId}, ${orgId}, 'zoya', 'Zoya', '2026-11-01T00:00:00.000Z')`;
-        const changes = yield* Stream.toQueue(records.changes(orgId), { capacity: "unbounded" });
-        const opening = yield* Queue.take(changes);
-        const refreshes = yield* Stream.toQueue(subscribeRefreshes([zoya], { orgId }), {
-          capacity: "unbounded",
-        });
-        const before = yield* Queue.take(refreshes);
-        const ownerWork = yield* WorkStream.makeWorkStream([rhea], { orgId, acceptRows: true });
-        const memberWork = yield* WorkStream.makeWorkStream([zoya], { orgId, acceptRows: true });
-        yield* ownerWork.start(opening.seq);
-        yield* memberWork.start(opening.seq);
-        const writer = { actor: { _tag: "system" as const }, via: "import" as const };
-        const chatId = `${STORED_ID.attachmentDash}tidewater-freight`;
-        yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, last_seq, created_at)
-          VALUES (${chatId}, ${orgId}, 'team_group', 0, '2026-11-01T00:00:00.000Z')`;
-        // With no clients-won goal pinned, a client write tells a member nothing.
-        yield* records.create(orgId, writer, {
-          list: "clients",
-          title: "Tidewater Freight",
-          originKey: "import:tidewater:avalon-client-tidewater",
-          owner: { _tag: "person", personId: rhea.personId },
-        });
-        yield* Queue.take(changes);
-        yield* undoBatch(orgId, rhea.personId, "tidewater", { apply: true, includeChanged: false });
-        const won = yield* records.create(orgId, writer, {
-          list: "goals",
-          title: "Clients won this quarter",
-          originKey: "avalon-goal-clients-won",
-          owner: { _tag: "person", personId: rhea.personId },
-          fields: { measure: "clients_won", target: "4" },
-        });
-        yield* Queue.take(changes);
-        yield* TestClock.adjust(RefreshHub.AVALON_REFRESH_SETTLE);
-        assert.strictEqual(yield* Queue.size(refreshes), 0);
-        yield* sql`INSERT INTO avalon_chat_pins VALUES (${`${STORED_ID.attachmentDash}pin-clients-won`}, ${orgId}, ${chatId},
-          ${won.row.recordId}, ${rhea.personId}, 0)`;
-        yield* records.create(
-          orgId,
-          { actor: { _tag: "system" }, via: "import" },
-          {
-            list: "clients",
-            title: "Juniper Cold Chain",
-            originKey: "import:juniper:avalon-client-juniper",
-            owner: { _tag: "person", personId: rhea.personId },
-          },
-        );
-        const changed = yield* Queue.take(changes);
-        assert.isTrue(
-          (yield* ownerWork.batch(ownerWork.pendingOf(changed))).some(
-            (event) => event._tag === "upsert" && event.record.key === "C-2",
-          ),
-        );
-        assert.deepStrictEqual(memberWork.pendingOf(changed), []);
-        yield* TestClock.adjust(RefreshHub.AVALON_REFRESH_SETTLE);
-        assert.strictEqual(yield* Queue.size(refreshes), 1);
-        assert.strictEqual((yield* Queue.take(refreshes)).pins, (before.pins ?? 0) + 1);
-        yield* undoBatch(orgId, rhea.personId, "juniper", { apply: true, includeChanged: false });
-        yield* TestClock.adjust(RefreshHub.AVALON_REFRESH_SETTLE);
-        assert.strictEqual(yield* Queue.size(refreshes), 1);
-        assert.strictEqual((yield* Queue.take(refreshes)).pins, (before.pins ?? 0) + 2);
-
-        const goal = yield* records.create(orgId, writer, {
-          list: "goals",
-          title: "Juniper Cold Chain referrals",
-          originKey: "avalon-goal-juniper",
-          owner: { _tag: "person", personId: rhea.personId },
-          fields: { measure: "manual", target: "100", current: "62" },
-        });
-        yield* Queue.take(changes);
-        yield* sql`INSERT INTO avalon_chat_pins VALUES (${`${STORED_ID.attachmentDash}pin-referrals`}, ${orgId}, ${chatId},
-          ${goal.row.recordId}, ${rhea.personId}, 0)`;
-        yield* records.update(
-          orgId,
-          writer,
-          goal.row.key,
-          { fields: { current: "63" } },
-          goal.row.rev,
-        );
-        const newGoal = yield* Queue.take(changes);
-        assert.deepStrictEqual(memberWork.pendingOf(newGoal), []);
-        yield* TestClock.adjust(RefreshHub.AVALON_REFRESH_SETTLE);
-        assert.strictEqual(yield* Queue.size(refreshes), 1);
-        assert.strictEqual((yield* Queue.take(refreshes)).pins, (before.pins ?? 0) + 3);
-      }).pipe(Effect.scoped, Effect.provide(withRecords)),
   );
 
   // Every write to a table behind one of these reads is in a file that tells the hub. A new file
@@ -770,9 +509,9 @@ describe("AvalonRefreshHub", () => {
       avalon_trigger_settings: ["triggers/routines.ts"],
       avalon_visual_hosts: ["chat/AvalonVisualHosts.ts"],
       avalon_visual_seal: ["chat/AvalonVisualHosts.ts"],
-      avalon_money_budgets: ["work/budgets.ts"],
+      avalon_money_budgets: [],
       // The host's clear of every chat marks reads in flight unreadable with the server stopped.
-      avalon_bill_reads: ["work/bills.ts", "chat/clearAllChats.ts"],
+      avalon_bill_reads: ["bills/bills.ts", "chat/clearAllChats.ts"],
       avalon_github_watch: ["github/GitHubWatch.ts"],
       avalon_github_branch_guards: ["github/branchGuard.ts"],
       avalon_github_owner_uses: [
@@ -783,56 +522,23 @@ describe("AvalonRefreshHub", () => {
       avalon_budget_limits: ["lead/AvalonBudget.ts"],
       // Pause and resume touch `stop`. The heartbeat and pending offline notices have no stop state.
       avalon_org_state: ["lead/AvalonStop.ts", "host/offlineCatchUp.ts"],
-      // A zone change renames due-keyed facts; AvalonRoutines.configure touches pulse (pinned below).
-      // An invoice choice marks the fact of a credit its own transaction explains, which no read senses.
       // A stale card's close clears its fact's `woke_at`, which only the next Pulse pass reads.
-      avalon_pulse_facts: [
-        "pulse/AvalonPulse.ts",
-        "pulse/retell.ts",
-        "work/allDayZone.ts",
-        "work/statements/invoiceCredits.ts",
-      ],
+      avalon_pulse_facts: ["pulse/AvalonPulse.ts", "pulse/retell.ts"],
       avalon_pulse_snoozes: ["pulse/AvalonPulse.ts", "pulse/holds.ts"],
-      // Lists read only rows a company defined (`built_in = 0`). The deals files write the built-in
-      // deals row's stages and pipeline flag, and AvalonRecords a built-in row and the next number,
-      // which no list read selects. The bank list's mark moves `workLists` as it is set.
-      avalon_registers: [
-        "spaces/AvalonSpaces.ts",
-        "work/registers.ts",
-        "work/statements/bankList.ts",
-        "work/ownerMoney.ts",
-        "work/companyProfile.ts",
-        "work/importUndo.ts",
-        "work/deals.ts",
-        "work/dealStages.ts",
-        "work/AvalonRecords.ts",
-      ],
-      // Cash and the outlook read statements once `read`. The other writers set them unreadable,
-      // scanned, a draft or its proof rounds, none of which those reads show.
-      avalon_bank_statements: [
-        "work/statements/statementReview.ts",
-        "work/statements/statementApply.ts",
-        "work/ownerStatements.ts",
-        "work/leadStatements.ts",
-        "work/statements/statementReading.ts",
-      ],
-      avalon_bank_statement_entries: [
-        "work/statements/statementReview.ts",
-        "work/statements/statementApply.ts",
-        // A zone change moves undo days; AvalonRoutines.configure touches moneyStatements (below).
-        "work/allDayZone.ts",
-      ],
-      // An import's and an undo's own row: each chunk moves `imports`, as does each run's end.
-      avalon_import_runs: ["work/AvalonImport.ts", "work/importUndo.ts"],
+      // Frozen by the move: nothing may write these.
+      avalon_registers: [],
+      avalon_bank_statements: [],
+      avalon_bank_statement_entries: [],
+      avalon_import_runs: [],
       // A key's last use, written as the key is admitted, shows at the next read.
       avalon_tasks_keys: [
         "tasksKey/TasksKeys.ts",
         "people/AvalonPeople.ts",
         "auth/linkedDevices.ts",
       ],
-      avalon_company_shell: ["shell/AvalonShell.ts"],
-      avalon_space_editors: ["spaces/editors.ts"],
-      avalon_chat_promises: ["work/chatPromises.ts"],
+      avalon_company_shell: [],
+      avalon_space_editors: [],
+      avalon_chat_promises: [],
     };
     const write = new RegExp(
       `(?:INSERT INTO|UPDATE|DELETE FROM)\\s+(${Object.keys(writers).join("|")})\\b`,
@@ -840,13 +546,14 @@ describe("AvalonRefreshHub", () => {
     );
     const found: Array<string> = [];
     for (const file of NodeFS.readdirSync(root, { recursive: true, encoding: "utf8" })) {
-      if (!file.endsWith(".ts") || /\.test\.ts$|\.testkit\.ts$|migrations\//.test(file)) continue;
+      // The one-time move writes with no screen open.
+      if (!file.endsWith(".ts") || /\.test\.ts$|\.testkit\.ts$|migrations\/|movein\//.test(file))
+        continue;
       for (const match of NodeFS.readFileSync(NodePath.join(root, file), "utf8").matchAll(write))
         if (!writers[match[1]!]!.includes(file)) found.push(`${file}: ${match[1]}`);
     }
     assert.deepStrictEqual(found, []);
     const routines = NodeFS.readFileSync(NodePath.join(root, "triggers/routines.ts"), "utf8");
-    assert.include(routines, "keepAllDayDays(settings.orgId, before, settings.timeZone)");
     for (const topic of ["pulse", "moneyStatements"])
       assert.include(routines, `refresh.touch(settings.orgId, "${topic}")`);
     const briefs = NodeFS.readFileSync(NodePath.join(root, "pulse/checkIns.ts"), "utf8");

@@ -2138,15 +2138,15 @@ it.effect(
           Effect.map((error) => error._tag),
         );
       const unauthorized = "EnvironmentAuthorizationError";
-      assert.strictEqual(yield* refused(priya["avalon.lead.access.list"](lead)), unauthorized);
-      assert.strictEqual(
-        yield* refused(priya["avalon.lead.access.grant"]({ ...lead, personId: priyaId })),
-        unauthorized,
-      );
-      assert.strictEqual(
-        yield* refused(priya["avalon.lead.access.revoke"]({ ...lead, personId: samId })),
-        unauthorized,
-      );
+      const reach = (personId: AvalonPersonId, restricted: boolean) => ({
+        ...org,
+        a: { kind: "person" as const, personId },
+        b: { kind: "agent" as const, agentId: finance.agentId },
+        restricted,
+      });
+      assert.strictEqual(yield* refused(priya["avalon.reach.list"](org)), unauthorized);
+      for (const change of [reach(priyaId, false), reach(samId, true)])
+        assert.strictEqual(yield* refused(priya["avalon.reach.set"](change)), unauthorized);
       assert.strictEqual(
         yield* refused(priya["avalon.lead.update"]({ ...lead, intro: "Mine now." })),
         unauthorized,
@@ -2200,21 +2200,9 @@ it.effect(
       assert.include(yield* send(owner, chat.chatId, "owner-in").pipe(Effect.flip), {
         reason: "not_found",
       });
-      const listed = Effect.map(owner["avalon.lead.access.list"](lead), (result) =>
-        result.people.map((one) => one.personId),
-      );
-      assert.includeMembers(yield* listed, [priyaId, samId]);
-
       // Restricted: she reads what was said and can add nothing, and can't start over.
-      const revoked = yield* owner["avalon.lead.access.revoke"]({ ...lead, personId: priyaId });
-      assert.notInclude(
-        revoked.people.map((one) => one.personId),
-        priyaId,
-      );
-      assert.include(
-        revoked.people.map((one) => one.personId),
-        samId,
-      );
+      const { limits } = yield* owner["avalon.reach.set"](reach(priyaId, true));
+      assert.lengthOf(limits, 1);
       assert.include(yield* send(priya, chat.chatId, "hers-2").pipe(Effect.flip), {
         reason: "not_allowed",
       });
@@ -2225,7 +2213,7 @@ it.effect(
       assert.deepStrictEqual((yield* contacts).contacts, []);
       assert.deepStrictEqual((yield* contacts).messageable, []);
       // Lifted: the same chat.
-      yield* owner["avalon.lead.access.grant"]({ ...lead, personId: priyaId });
+      yield* owner["avalon.reach.set"](reach(priyaId, false));
       yield* send(priya, chat.chatId, "hers-3");
       assert.strictEqual((yield* contacts).contacts?.[0]?.chatId, chat.chatId);
 

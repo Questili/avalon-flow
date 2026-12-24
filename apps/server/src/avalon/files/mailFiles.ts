@@ -40,7 +40,7 @@ const attachment = Effect.fn("AvalonFiles.mailAttachment")(function* (
     docKey: string | null;
   }>`
     SELECT f.sha256, f.record_id AS "recordId", d.key AS "docKey" FROM avalon_files f
-    LEFT JOIN avalon_records d ON d.org_id = f.org_id AND d.record_id = f.record_id
+    LEFT JOIN avalon_docs d ON d.org_id = f.org_id AND d.record_id = f.record_id
     WHERE f.org_id = ${orgId} AND f.file_id = ${item.id}`;
   if (row?.recordId != null)
     return row.docKey === null

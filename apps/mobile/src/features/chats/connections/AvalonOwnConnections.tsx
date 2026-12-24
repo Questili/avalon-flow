@@ -7,6 +7,7 @@ import {
   avalonConnectionAddCheck,
   avalonConnectionDraft,
   avalonConnectionDraftTyped,
+  avalonServiceChoices,
   type AvalonConnectionDraft,
 } from "@t3tools/client-runtime/avalon/avalonConnections";
 import {
@@ -43,6 +44,7 @@ import { AvalonLoadFailed } from "../components/AvalonLoadFailed";
 import { AvalonScrollView } from "../components/AvalonScrollView";
 import { useAvalonAskBeforeDiscard } from "../components/AvalonWorkPieces";
 import { avalonClient } from "../state/avalonClient";
+import { AvalonServiceMark } from "./AvalonConnectionIcon";
 import { useAvalonHostAt } from "../state/useAvalonHost";
 import {
   decodeConnectionId,
@@ -84,18 +86,23 @@ export function AvalonOwnConnectionsSection(props: {
     if (!AsyncResult.isSuccess(done)) setProblem(avalonFailureText(done, doing, undefined, m));
   };
   const confirmRemove = (connection: AvalonOwnKeyConnection) =>
-    Dialog.alert(avalonOwnConnectionRemoveTitle(connection.label, m), m(COPY.removeDetail), [
-      { text: m(COPY.cancel), style: "cancel" },
-      {
-        text: m(COPY.remove),
-        style: "destructive",
-        onPress: () =>
-          void run(
-            remove({ environmentId, input: { orgId, connectionId: connection.connectionId } }),
-            "remove it",
-          ),
-      },
-    ]);
+    Dialog.alert(
+      avalonOwnConnectionRemoveTitle(connection.label, m),
+      m(COPY.removeDetail),
+      [
+        { text: m(COPY.cancel), style: "cancel" },
+        {
+          text: m(COPY.remove),
+          style: "destructive",
+          onPress: () =>
+            void run(
+              remove({ environmentId, input: { orgId, connectionId: connection.connectionId } }),
+              "remove it",
+            ),
+        },
+      ],
+      { cancelable: true },
+    );
   return (
     <>
       {problem === null ? null : <ErrorBanner message={problem} />}
@@ -172,14 +179,19 @@ export function AvalonTeammatesConnectionsSection(props: {
   };
   const choose = (connection: AvalonPersonKeyConnection) => {
     const ref = { orgId, connectionId: connection.connectionId };
-    Dialog.alert(avalonOwnConnectionRemoveTitle(connection.label, m), m(COPY.theirsRemoveDetail), [
-      { text: m(COPY.cancel), style: "cancel" },
-      {
-        text: m(COPY.remove),
-        style: "destructive" as const,
-        onPress: () => void run(remove({ environmentId, input: ref }), "remove it"),
-      },
-    ]);
+    Dialog.alert(
+      avalonOwnConnectionRemoveTitle(connection.label, m),
+      m(COPY.theirsRemoveDetail),
+      [
+        { text: m(COPY.cancel), style: "cancel" },
+        {
+          text: m(COPY.remove),
+          style: "destructive" as const,
+          onPress: () => void run(remove({ environmentId, input: ref }), "remove it"),
+        },
+      ],
+      { cancelable: true },
+    );
   };
   return (
     <>
@@ -239,7 +251,7 @@ function AddOwn(props: { readonly target: AvalonConnectionsTarget }) {
   const { environmentId, orgId } = props.target;
   const { view, result, reload } = useOwnView(props.target);
   const add = useAtomCommand(avalonClient.myConnectionAdd, { reportFailure: false });
-  const services = view?.keyServices ?? [];
+  const services = avalonServiceChoices(view?.keyServices ?? [], view?.moreServices);
   const [draft, setDraft] = useState<AvalonConnectionDraft | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -308,6 +320,8 @@ function AddOwn(props: { readonly target: AvalonConnectionsTarget }) {
                   <ListChoiceRow
                     key={entry.service}
                     label={entry.label}
+                    leading={<AvalonServiceMark service={entry.service} label={entry.label} />}
+                    {...(entry.purpose === undefined ? {} : { description: entry.purpose })}
                     selected={entry.service === shown.service}
                     separated={index > 0}
                     disabled={busy}

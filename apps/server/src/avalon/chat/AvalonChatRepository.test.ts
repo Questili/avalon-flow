@@ -1,9 +1,11 @@
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
+import { publishStarters, worksInTasks } from "../spaceEngine/tasks.testkit.ts";
 import * as DateTime from "effect/DateTime";
 import { EventId, STORED_ID } from "@t3tools/contracts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import { CommandId, MessageId } from "@t3tools/contracts";
 import { startWakeupRun, authorityLayer } from "./WakeupAuthority.testkit.ts";
+import type { StoredChat } from "./recordChat.ts";
 import type { McpThreadCaller } from "../../mcp/McpInvocationContext.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -16,7 +18,6 @@ import {
   AvalonWidgetId,
   AvalonWakeupId,
   AvalonWaitingId,
-  AvalonChat,
   AvalonChatMember,
   AvalonMessage,
   AvalonWidget,
@@ -30,7 +31,6 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { CodingAgentCall } from "../work/keyCall.ts";
-import { AVALON_SPACE_PRESETS } from "../spaces/presets.ts";
 import { captureChatCursor } from "../lead/sessionChanges.ts";
 import * as Tracer from "effect/Tracer";
 import * as Repository from "./AvalonChatRepository.ts";
@@ -60,7 +60,7 @@ const agentMemberId = decodeMemberId("lead-member");
 const widgetId = decodeWidgetId("widget");
 const waitingId = decodeWaitingId("waiting");
 const scope = { orgId, chatId, memberId };
-const chat: AvalonChat = {
+const chat: StoredChat = {
   orgId,
   chatId,
   kind: "direct",
@@ -71,6 +71,7 @@ const chat: AvalonChat = {
   createdAt: timestamp,
   archivedAt: null,
   leadAgentId: null,
+  taskRecordId: null,
 };
 const owner: AvalonChatMember = {
   orgId,
@@ -172,18 +173,18 @@ const seed = Effect.gen(function* () {
 
 describe("AvalonChatRepository", () => {
   it.effect(
-    "only the person in a direct chat can point at their own Space, not a coding key or another person",
+    "a person can point at a Space everyone in the chat opens, a coding key never can",
     () =>
       Effect.gen(function* () {
         const repo = yield* seed;
         const sql = yield* SqlClient.SqlClient;
-        const body = JSON.stringify({ ...AVALON_SPACE_PRESETS.tasks, name: "My launch" });
-        yield* sql`INSERT INTO avalon_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
-        VALUES (${orgId}, 'mine-launch', ${personId}, 1, ${body}, ${personId}, 'rpc', 0)`;
+        yield* sql`UPDATE avalon_people SET access = 'owner' WHERE person_id = ${personId}`;
+        yield* publishStarters(orgId, personId);
+        yield* worksInTasks(orgId, personId, personId);
         const send = (id: string) =>
-          repo.insertMessage({ ...message(id), refs: [{ _tag: "space", space: "mine-launch" }] });
+          repo.insertMessage({ ...message(id), refs: [{ _tag: "space", space: "tasks" }] });
         assert.deepStrictEqual((yield* send("owner-view")).refs, [
-          { _tag: "space", space: "mine-launch", title: "My launch" },
+          { _tag: "space", space: "tasks", title: "Tasks" },
         ]);
         assert.include(
           yield* Effect.flip(send("key-view").pipe(Effect.provideService(CodingAgentCall, "key"))),
@@ -324,7 +325,6 @@ describe("AvalonChatRepository", () => {
         VALUES (${agentId}, ${orgId}, 'Lead', 0, '{}', '[]', ${chatId})`;
       // Today one turn runs per agent and per thread (K034, K269); without those indexes the
       // writer still takes the later of two. The earlier turn's id sorts first.
-      yield* sql`DROP INDEX IF EXISTS idx_avalon_wakeups_running_lead`;
       yield* sql`DROP INDEX IF EXISTS idx_avalon_wakeups_running_thread`;
       for (const [wakeupId, startedAt, replyChat] of [
         ["a-earlier-turn", 0, "chat-a"],

@@ -1,6 +1,4 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { makeAvalonLimitsOffHooks } from "@t3tools/client-runtime/avalon/react/avalonLimitsOffHooks";
-import { useMessages } from "gt-react";
 import {
   AVALON_DAILY_LIMIT,
   type AvalonDailyLimitChoice,
@@ -20,16 +18,9 @@ import { AvalonConfirm } from "./AvalonConfirm";
 import { avalonNewLeadTarget } from "./AvalonNewLeadButton";
 import { avalonClient } from "./avalonClient";
 import { AvalonSettingsChoice } from "./settings/AvalonSettingsControls";
-import {
-  AvalonSettingsLines,
-  AvalonSettingsRow,
-  AvalonSettingsStatus,
-} from "./settings/AvalonSettingsLayout";
+import { AvalonSettingsRow, AvalonSettingsStatus } from "./settings/AvalonSettingsLayout";
 import { useAvalonHost } from "./useAvalonHost";
 import type { AvalonWorkTarget } from "./useAvalonWork";
-import { avalonHookApp } from "./avalonHookApp";
-
-const { useAvalonLimitsOffLines } = makeAvalonLimitsOffHooks(avalonHookApp);
 
 /** The owner's daily limit, one row with one choice; nothing shows where there is no Avalon to set. */
 export function AvalonDailyLimitSetting() {
@@ -49,25 +40,12 @@ function DailyLimit(props: AvalonWorkTarget & { readonly searchId: string }) {
   const set = useAtomCommand(avalonClient.budgetSet, { reportFailure: false });
   const [failed, setFailed] = useState(false);
   const [asking, setAsking] = useState<AvalonDailyLimitChoice | null>(null);
-  const offLines = useAvalonLimitsOffLines(props.environmentId, useMessages());
   const budget = Option.getOrNull(AsyncResult.value(result));
   // Only the owner reads the limit; a teammate's read is refused, so there is nothing to show.
   if (!canSet || AsyncResult.isFailure(result)) return null;
+  // Switched off on the host, a limit holds nothing, so there is nothing to set.
+  if (budget !== null && !avalonLimitsOn(budget)) return null;
   const used = avalonDailyLimitUsed(budget);
-  // Switched off on the host, a limit holds nothing: no choice, only what today used.
-  if (budget !== null && !avalonLimitsOn(budget))
-    return (
-      <AvalonSettingsRow
-        searchId={props.searchId}
-        title={AVALON_DAILY_LIMIT.title}
-        wrap
-        detail={
-          <AvalonSettingsLines
-            lines={[...offLines, used === null ? null : `${AVALON_DAILY_LIMIT.used}: ${used}`]}
-          />
-        }
-      />
-    );
   const { choices, current } = avalonDailyLimitChoices(budget);
   const waiting = avalonDailyLimitWaiting(budget);
   const choose = (picked: AvalonDailyLimitChoice) => {

@@ -269,8 +269,7 @@ describe("an unsent message on the phone", () => {
       await tap("Send the proofs to the north desk.");
       expect(said).toEqual({ edited: 1, deleted: 0 });
       await tap("Delete");
-      expect(said.deleted).toBe(0);
-      asked[0]?.onConfirm();
+      expect(asked).toEqual([]);
       expect(said).toEqual({ edited: 1, deleted: 1 });
     },
   );

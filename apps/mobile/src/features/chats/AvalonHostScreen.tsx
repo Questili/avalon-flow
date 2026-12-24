@@ -226,6 +226,7 @@ function Host(props: {
       <AvalonHostStatus
         target={target}
         notices={props.notices}
+        spaceShown={space !== null && space.level !== "ok"}
         can={
           canAct
             ? {
@@ -358,12 +359,7 @@ function Host(props: {
       )}
 
       <ListSection title={AVALON_HOST_COPY.agents}>
-        <Line
-          title={view.running}
-          detail={
-            view.waiting ?? (view.failing.length === 0 ? AVALON_HOST_COPY.nothingFailing : null)
-          }
-        />
+        <Line title={view.running} detail={view.waiting} />
         {(canAct && view.canRetry) || again.tap.line !== null ? (
           <View className="gap-3 px-4 py-3">
             <TapLine tap={again.tap} />

@@ -1,8 +1,6 @@
-import { AVALON_NOTES, avalonNotesVersions } from "@t3tools/client-runtime/avalon/avalonTemplates";
-import type { AvalonWorkNames } from "@t3tools/client-runtime/avalon/avalonWork";
 import { AVALON_WORK_COPY } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
-import type { AvalonDocDetail, AvalonRecordDetail } from "@t3tools/contracts";
-import { RotateCcwIcon } from "lucide-react";
+import type { AvalonDocDetail } from "@t3tools/contracts";
+
 import { useState, type ReactNode } from "react";
 
 import {
@@ -46,8 +44,12 @@ export function AvalonConfirm(props: {
       <AlertDialogPopup>
         <AlertDialogHeader>
           <AlertDialogTitle>{ask?.title}</AlertDialogTitle>
-          <AlertDialogDescription>{ask?.detail}</AlertDialogDescription>
-          {props.children}
+          <AlertDialogDescription className="shrink-0">{ask?.detail}</AlertDialogDescription>
+          {props.children ? (
+            <div className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1 pb-1">
+              {props.children}
+            </div>
+          ) : null}
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="outline" />}>
@@ -94,46 +96,4 @@ export function useAvalonDocLabel(target: AvalonWorkTarget, doc: AvalonDocDetail
       />
     ),
   };
-}
-
-/** Earlier versions of an entry's notes, folded away, each with who wrote it and a way back. */
-export function AvalonNotesVersions(props: {
-  readonly item: AvalonRecordDetail;
-  readonly names: AvalonWorkNames;
-  readonly now: Date;
-  readonly busy: boolean;
-  /** Null where this device may not change the entry. */
-  readonly onRestore: ((notes: string) => void) | null;
-}) {
-  const versions = avalonNotesVersions(props.item, props.names, props.now);
-  if (versions.length === 0) return null;
-  return (
-    <details className="group text-sm">
-      <summary className="cursor-pointer rounded-sm text-xs text-muted-foreground outline-none ring-ring select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset">
-        {AVALON_NOTES.earlier(versions.length)}
-      </summary>
-      <ol className="mt-2 flex flex-col divide-y divide-border/60">
-        {versions.map((version) => (
-          <li key={version.key} className="flex flex-col gap-1 py-2">
-            <span className="text-xs text-muted-foreground">
-              {version.by ?? AVALON_NOTES.first}
-            </span>
-            <p className="line-clamp-4 whitespace-pre-wrap text-foreground">{version.text}</p>
-            {props.onRestore === null ? null : (
-              <Button
-                size="xs"
-                variant="outline"
-                className="self-start"
-                disabled={props.busy}
-                onClick={() => props.onRestore?.(version.text)}
-              >
-                <RotateCcwIcon />
-                {AVALON_NOTES.restore}
-              </Button>
-            )}
-          </li>
-        ))}
-      </ol>
-    </details>
-  );
 }

@@ -5,6 +5,7 @@ import { ChevronRightIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
 import { AvalonInitials } from "../AvalonAvatar";
+import { AVALON_TASK_LEAD_TONE } from "../AvalonTaskRowParts";
 import {
   amountColumn,
   bandsShown,
@@ -25,7 +26,7 @@ import { Amount, ChoiceValue, NoValue } from "./values";
  * heading is left out.
  */
 export function ListRows(props: Drawn) {
-  const { block, kit, groups } = props;
+  const { block, kit, groups, slots } = props;
   const rest = restColumns(props);
   const chip = rest.find((name) => fieldOf(props, name)?.kind === "choice");
   const people = rest.filter((name) => fieldOf(props, name)?.kind === "person");
@@ -52,53 +53,87 @@ export function ListRows(props: Drawn) {
               <GroupBand
                 label={<GroupLabel drawn={props} value={group.value} />}
                 count={props.groupCount?.(group.value) ?? group.rows.length}
-                sum={props.groupSum?.(group.value) ?? props.sum(group.rows) ?? null}
+                sum={props.groupSum?.(group.value) ?? null}
               />
             ) : null}
             <ul className={cn("flex flex-col divide-y", SPACE_HAIRLINE)}>
               {group.rows.map((row) => {
                 const open = props.opener(row);
                 const total = rowTotal(props, row);
-                const { who, words } = metaOf(row);
+                const under = slots?.under?.(row) ?? null;
                 const chipValue = chip === undefined ? undefined : row.values[chip];
                 const chipField = fieldOf(props, chip);
                 const chipText = chipField === undefined ? null : kit.text(chipField, chipValue);
+                const loud = slots?.said?.(row) ?? null;
+                // What the pill says isn't said again under the name.
+                const said = loud !== null && loud.text === chipText ? null : loud;
+                const { who, words: all } = metaOf(row);
+                const words = all.filter((word) => word !== chipText);
                 const inner = (
-                  <span className="flex w-full min-w-0 items-center gap-3">
-                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  // With large text the values wrap under the name instead of squeezing it out.
+                  <span className="flex grow basis-0 min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                    {slots?.before?.(row)}
+                    <span className="flex min-w-0 shrink grow basis-20 flex-col gap-0.5">
                       <RowName
                         drawn={props}
                         row={row}
-                        className="line-clamp-2 min-w-0 text-sm font-medium text-foreground"
+                        className={cn(
+                          "line-clamp-2 min-w-0 text-sm font-medium wrap-anywhere",
+                          slots?.quiet?.(row) === true
+                            ? "text-muted-foreground"
+                            : "text-foreground",
+                        )}
                       />
-                      {who.length === 0 && words.length === 0 ? null : (
-                        // Who never gives way: the rest of the line cuts off before it does.
-                        <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-                          {who.map((one, at) => (
+                      {who.length === 0 && words.length === 0 && said === null ? null : (
+                        // Who and Late stay whole; trailing details wrap cleanly without a dangling dot.
+                        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                          {who.map((one) => (
                             <span key={one.id} className="flex min-w-0 shrink-0 items-center gap-1">
-                              {at === 0 ? null : <span aria-hidden>· </span>}
                               <span aria-hidden className="shrink-0">
-                                <AvalonInitials seed={one.id} name={one.name} size={16} />
+                                <AvalonInitials
+                                  seed={`person:${one.id}`}
+                                  name={one.name}
+                                  size={16}
+                                />
                               </span>
                               <span className="max-w-40 truncate text-foreground/80">
                                 {one.name}
                               </span>
                             </span>
                           ))}
-                          {words.length === 0 ? null : (
-                            <span className="min-w-0 truncate">
-                              {who.length === 0 ? null : <span aria-hidden>· </span>}
-                              {words.join(" · ")}
+                          {said === null ? null : (
+                            <span
+                              className={cn(
+                                "shrink-0 font-medium",
+                                AVALON_TASK_LEAD_TONE[said.tone],
+                              )}
+                            >
+                              {said.text}
                             </span>
+                          )}
+                          {words.length === 0 ? null : (
+                            <span className="line-clamp-2 min-w-0">{words.join(" · ")}</span>
                           )}
                         </span>
                       )}
+                      {under}
                     </span>
                     {chipField === undefined ||
                     typeof chipValue !== "string" ||
                     chipText === null ? null : (
-                      <span className="shrink-0">
-                        <ChoiceValue field={chipField} id={chipValue} name={chipText} />
+                      <span className="shrink-0 text-xs font-medium text-muted-foreground">
+                        <ChoiceValue
+                          field={chipField}
+                          id={chipValue}
+                          name={chipText}
+                          tone={
+                            loud !== said && loud?.tone === "late"
+                              ? "late"
+                              : slots?.quiet?.(row) === true
+                                ? "done"
+                                : undefined
+                          }
+                        />
                       </span>
                     )}
                     {hasTotal ? (
@@ -110,17 +145,25 @@ export function ListRows(props: Drawn) {
                         )}
                       </span>
                     ) : null}
-                    {open !== undefined ? (
-                      <ChevronRightIcon
-                        aria-hidden
-                        className="size-4 shrink-0 text-muted-foreground/60 transition-colors group-hover/row:text-foreground rtl:rotate-180"
-                      />
-                    ) : null}
                   </span>
                 );
-                const look = "flex min-h-12 w-full items-center px-4 py-2 text-start";
+                const control = slots?.control?.(row) ?? null;
+                const end = slots?.end?.(row) ?? null;
+                const look = cn(
+                  "flex min-h-12 w-full min-w-0 items-center gap-3 px-4 py-2 text-start",
+                  control !== null && "ps-1",
+                  end !== null && "pe-12",
+                );
                 return (
-                  <li key={row.key}>
+                  <li
+                    key={row.key}
+                    className={
+                      control === null && end === null
+                        ? undefined
+                        : "relative flex items-center gap-1 has-aria-[current=true]:bg-primary/[0.07] dark:has-aria-[current=true]:bg-primary/[0.16]"
+                    }
+                  >
+                    {control === null ? null : <span className="ps-2">{control}</span>}
                     {open === undefined ? (
                       <div className={look}>{inner}</div>
                     ) : (
@@ -129,11 +172,24 @@ export function ListRows(props: Drawn) {
                         data-avalon-row={row.key}
                         aria-current={kit.openKey === row.key ? true : undefined}
                         onClick={open}
-                        className={cn(look, "group/row focus-visible:rounded-xl", SPACE_ROW_STATES)}
+                        className={cn(
+                          look,
+                          "group/row focus-visible:rounded-xl",
+                          SPACE_ROW_STATES,
+                          (control !== null || end !== null) &&
+                            "aria-[current=true]:bg-transparent dark:aria-[current=true]:bg-transparent",
+                        )}
                       >
                         {inner}
+                        {slots?.choosing !== true && !slots?.end?.(row) ? (
+                          <ChevronRightIcon
+                            aria-hidden
+                            className="size-4 shrink-0 text-muted-foreground/60 transition-colors group-hover/row:text-foreground rtl:rotate-180"
+                          />
+                        ) : null}
                       </button>
                     )}
+                    {end === null ? null : <span className="absolute end-3">{end}</span>}
                   </li>
                 );
               })}

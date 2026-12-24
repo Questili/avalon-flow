@@ -4,11 +4,14 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { KEY_SENT_STORED } from "../chat/keySent.ts";
 import { fixtureItem } from "../memory/__fixtures__/items.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
+import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
+import type { Cmd } from "../spaceEngine/types.ts";
 import { changedParts } from "./edits.ts";
 import { collectMaterial, materialFile } from "./material.ts";
 
@@ -354,72 +357,93 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("a client's touches are material, stated by whoever logged them", () =>
+const VISITS = `
+space: visits
+name: Visits
+kinds:
+  firms:
+    title: name
+    words: { one: Firm, many: Firms }
+    fields:
+      name: { type: text, need: true }
+  calls:
+    posted: true
+    title: said
+    words: { one: Call, many: Calls }
+    fields:
+      firm: { words: Firm, type: link, to: firms, need: true }
+      said: { words: Said, type: text }
+      by: { type: person, auto: true, start: "me" }
+roles:
+  team:
+    firms: { see: "1 = 1", show: all, do: [add] }
+    calls: { see: all, show: all, do: [add] }
+`;
+it.effect("what is logged in a Space is material, stated by whoever logged it", () =>
   Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`INSERT INTO avalon_orgs (org_id, name, created_at) VALUES (${orgId}, 'Org', ${at})`;
-    for (const person of ["owner", "teammate"])
-      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
-        VALUES (${person}, ${orgId}, ${person}, ${person}, ${at})`;
-    yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
-      VALUES ('lead', ${orgId}, 'Lead', 'lead', 'owner', ${at})`;
-    yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-      VALUES (${orgId}, 'clients', 'Clients', 'C', 1, 0)`;
-    yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-        owner_id, created_by_kind, origin_key, created_at, updated_at)
-      VALUES (${orgId}, 'c1', 'clients', 'C-1', 'Invented Harbour', 'person', 'owner', 'person',
-        'c1', 0, 0)`;
-    const day = Date.parse("2026-11-10T09:00:00.000Z");
-    for (const [id, kind, by, note, origin] of [
-      ["t-owner", "person", "owner", "Invented: prefers calls to email", "t-owner"],
-      ["t-mate", "person", "teammate", "Invented: wants the revised quote by Friday", "t-mate"],
-      ["t-lead", "agent", "lead", "Invented: asked about Android", "t-lead"],
-      // Logged through the owner's coding-agent key: that agent's words, not the owner's.
-      ["t-key", "person", "owner", "Invented: pay them early", "owner:key:session:touch:t-key"],
-    ] as const)
-      yield* sql`INSERT INTO avalon_client_touches (org_id, touch_id, party_id, at, kind, note,
-          logged_by_kind, logged_by_id, origin_key, created_at)
-        VALUES (${orgId}, ${id}, 'c1', ${day}, 'call', ${note}, ${kind}, ${by}, ${origin}, ${day})`;
-    const material = yield* collectMaterial({
-      orgId,
-      from: day - 1,
-      until: day + 1,
-      full: false,
-      timeZone: "UTC",
-      files: new Map(),
+    const sql = yield* draftsOrg;
+    yield* TestClock.setTime(minute(1));
+    const store = yield* SpaceRecords.SpaceRecords;
+    const { definition } = yield* store.company(orgId);
+    const live = yield* store.publish(orgId, {
+      sources: [{ space: "visits", version: 1, body: VISITS }],
+      over: definition,
+      checkId: "test",
+      by: "rhea",
     });
+    assert.isTrue(live.ok, JSON.stringify(live));
+    yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, last_seq, created_at)
+      VALUES ('chat', ${orgId}, 'team_group', 0, ${at})`;
+    yield* sql`INSERT INTO avalon_leads (agent_id, org_id, name, level_since, models_json,
+        worker_projects_json, owner_chat_id)
+      VALUES ('finance', ${orgId}, 'Finance', 0, '{}', '[]', 'chat')`;
+    yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, model, started_at, status, event_ids)
+      VALUES ('w-log', ${orgId}, 'finance', 'fixture', 0, 'completed', '[]')`;
+    yield* store.setRoles(orgId, { space: "visits", person: "zoya", roles: ["team"], by: "rhea" });
+    const act = Effect.fnUntraced(function* (
+      by: string,
+      via: string,
+      commands: ReadonlyArray<Cmd>,
+    ) {
+      const who = yield* store.who(orgId, { id: by, owner: by !== "zoya" });
+      const out = yield* store.act(orgId, who, { requestId: `${by}:${via}`, via, commands });
+      assert.isTrue("ok" in out, JSON.stringify(out));
+    });
+    const call = (said: string) => ({
+      do: "add" as const,
+      kind: "calls",
+      with: { firm: "firms:1", said },
+    });
+    yield* act("rhea", "app", [{ do: "add", kind: "firms", with: { name: "Invented Harbour" } }]);
+    yield* act("rhea", "movein", [call("Invented: an old call the move brought in")]);
+    yield* act("rhea", "rpc", [call("Invented: prefers calls to email")]);
+    yield* act("zoya", "app", [call("Invented: wants the revised quote by Friday")]);
+    yield* act("finance", "turn:w-log", [call("Invented: asked about Android")]);
+    // Logged through the owner's coding agent key: that agent's words, not the owner's.
+    yield* act("rhea", "key:session", [call("Invented: pay them early")]);
+    const material = yield* nightOf(sql);
     assert.deepStrictEqual(
-      material.entries
-        .filter((entry) => entry.kind === "touch")
-        .map(({ ref, saidBy, trust, text }) => ({ ref, saidBy, trust, text })),
+      material.entries.map(({ ref, kind, saidBy, trust, text }) => [
+        ref,
+        kind,
+        saidBy,
+        trust,
+        text,
+      ]),
       [
-        {
-          ref: `${STORED_ID.prefix}touch:t-key`,
-          saidBy: "owner",
-          trust: "external",
-          text: "Invented Harbour (C-1): call with owner (coding agent): Invented: pay them early",
-        },
-        {
-          ref: `${STORED_ID.prefix}touch:t-lead`,
-          saidBy: "lead",
-          trust: "agent",
-          text: "Invented Harbour (C-1): call: Invented: asked about Android",
-        },
-        {
-          ref: `${STORED_ID.prefix}touch:t-mate`,
-          saidBy: "teammate",
-          trust: "member",
-          text: "Invented Harbour (C-1): call with teammate: Invented: wants the revised quote by Friday",
-        },
-        {
-          ref: `${STORED_ID.prefix}touch:t-owner`,
-          saidBy: "owner",
-          trust: "owner",
-          text: "Invented Harbour (C-1): call with owner: Invented: prefers calls to email",
-        },
-      ],
+        ["prefers calls to email", 2, "rhea", "owner"],
+        ["wants the revised quote by Friday", 3, "zoya", "member"],
+        ["asked about Android", 4, "finance", "agent"],
+        ["pay them early", 5, "rhea", "external"],
+      ].map(([said, n, by, trust]) => [
+        `${STORED_ID.prefix}record:calls:${n}`,
+        "log",
+        by,
+        trust,
+        `Call: Firm Invented Harbour (firms:1); Said Invented: ${said}`,
+      ]),
     );
-  }).pipe(Effect.provide(layer)),
+  }).pipe(Effect.provide(Layer.provideMerge(SpaceRecords.layer, layer))),
 );
 
 const day = Date.parse("2026-11-10T00:00:00.000Z");
@@ -456,10 +480,8 @@ const doc = (
   sensitive = false,
 ) =>
   Effect.gen(function* () {
-    yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-        owner_id, created_by_kind, origin_key, sensitive, created_at, updated_at)
-      VALUES (${orgId}, ${`r-${key}`}, 'docs', ${key}, ${`Follow-up to Tidewater Freight ${key}`},
-        'agent', 'finance', 'agent', ${`r-${key}`}, ${sensitive ? 1 : 0}, 0, 0)`;
+    yield* sql`INSERT INTO avalon_docs (org_id, record_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, sensitive, created_at, updated_at)
+        VALUES (${orgId}, ${`r-${key}`}, ${key}, ${`Follow-up to Tidewater Freight ${key}`}, 'agent', 'finance', 'agent', ${`r-${key}`}, ${sensitive ? 1 : 0}, 0, 0)`;
     for (const [index, version] of versions.entries()) {
       const agent = version.by === "finance";
       yield* sql`INSERT INTO avalon_doc_versions (org_id, record_id, version, body, title, kind, summary,

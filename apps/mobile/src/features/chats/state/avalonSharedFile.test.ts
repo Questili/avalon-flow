@@ -25,13 +25,13 @@ describe("avalonSharedFileLanding", () => {
     [
       "a CSV",
       { uri: `${inbox}/clients.csv` },
-      { reads: "AvalonImport", name: "clients.csv", mimeType: "text/csv" },
+      { reads: null, name: "clients.csv", mimeType: "text/csv" },
     ],
     [
       "an XLSX",
       { uri: `${inbox}/crm-export.xlsx` },
       {
-        reads: "AvalonImport",
+        reads: null,
         name: "crm-export.xlsx",
         mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       },
@@ -39,10 +39,10 @@ describe("avalonSharedFileLanding", () => {
     [
       "an Android share naming its type and name",
       { uri: "content://media/external/file/42", name: "patients.csv", mimeType: "text/csv" },
-      { reads: "AvalonImport", name: "patients.csv", mimeType: "text/csv" },
+      { reads: null, name: "patients.csv", mimeType: "text/csv" },
     ],
     [
-      "a type no import screen reads, which still goes to Files or a chat",
+      "a type no screen reads, which still goes to Files or a chat",
       { uri: `${inbox}/notes.docx` },
       { reads: null, name: "notes.docx", mimeType: "application/octet-stream" },
     ],
@@ -59,7 +59,7 @@ describe("avalonSharedFileLanding", () => {
         mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       },
     ],
-  ])("offers %s Files, a chat and the import screen that reads it", (_case, shared, landing) => {
+  ])("offers %s Files, a chat and the screen that reads it", (_case, shared, landing) => {
     expect(avalonSharedFileLanding(shared)).toEqual({
       offers: landing.reads === null ? ["files", "chat"] : ["files", "chat", landing.reads],
       file: { uri: shared.uri, name: landing.name, mimeType: landing.mimeType },

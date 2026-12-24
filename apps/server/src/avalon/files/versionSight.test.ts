@@ -7,6 +7,7 @@ import type { AvalonChatError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type { Success } from "effect/Effect";
 
+import { addRecord, keepRecord, openStudio } from "../access/studio.testkit.ts";
 import {
   confirm,
   failure,
@@ -143,20 +144,15 @@ describe("older versions after sight widened", () => {
   test("by its client's label lifted", () =>
     Effect.gen(function* () {
       const t = yield* setup;
-      const { files, sql } = t;
-      yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-        VALUES (${orgId}, 'clients', 'Clients', 'C', 1, 1)`;
-      yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at, state,
-          sensitive)
-        VALUES (${orgId}, 'c-label', 'clients', 'C-1', 'Harbourline', 'person', 'rhea', 'person',
-          'rhea', 'test:c1', 1, 1, 'open', 1)`;
-      const folder = yield* files.folderFor(orgId, "client:c-label");
+      const { files } = t;
+      yield* openStudio(orgId, "team");
+      yield* addRecord(orgId, "clients", { name: "Harbourline", kept: "yes" });
+      const folder = yield* files.folderFor(orgId, "client:clients:1");
       const { fileId, writeBatch } = yield* twoVersions(t, folder, "Terms.txt");
       assert.isTrue(
         (yield* failure(files.get(orgId, member, { id: fileId }))).reason === "not_found",
       );
-      yield* sql`UPDATE avalon_records SET sensitive = 0 WHERE org_id = ${orgId} AND record_id = 'c-label'`;
+      yield* keepRecord(orgId, "clients:1", false);
       yield* files.get(orgId, member, { id: fileId });
       assert.deepStrictEqual(yield* history(t, fileId, writeBatch), {
         versions: 0,

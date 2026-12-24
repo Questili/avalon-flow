@@ -37,15 +37,6 @@ function enclosingObject(text: string, index: number) {
 }
 
 describe("Avalon phone chrome", () => {
-  it("keys the Tasks tab and its fallback by both host and company", () => {
-    // A ready host can replace another without a loading screen. Both can have a W-1.
-    for (const file of ["AvalonWorkScreen.tsx", "AvalonSpaceWorkHome.tsx"]) {
-      const screen = sources.find(({ name }) => name === file)?.text ?? "";
-      const mount = screen.match(/<(?:AvalonWorkPlace|AvalonTasksList)\s[^>]+>/)?.[0];
-      expect(mount, file).toMatch(/\bkey=\{[^}]*\benvironmentId\b[^}]*\borgId\b/);
-    }
-  });
-
   it("keeps every list's add button out of Android's overflow menu", () => {
     const folded = sources.flatMap(({ name, text }) =>
       [...text.matchAll(/icon: "plus"/g)]
@@ -61,21 +52,13 @@ describe("Avalon phone chrome", () => {
     expect(folded).toEqual([]);
   });
 
-  it("puts Settings on every tab's bar", () => {
-    // Settings itself, and Chats, which Home hands Settings directly.
-    const exempt = new Set(["AvalonSettings.tsx", "AvalonChatsScreen.tsx"]);
-    const missing = sources
-      .filter(({ text }) => text.includes("useAvalonTab()") && text.includes("<AppBar"))
-      .filter(({ name, text }) => !exempt.has(name) && !text.includes("avalonTabActions("))
-      .map(({ name }) => name);
-    expect(missing).toEqual([]);
+  it("keeps Settings and the bell on Chats' bar alone", () => {
     const home = sources.find(({ name }) => name === "AvalonHomeScreen.tsx")?.text ?? "";
-    expect(home).toContain("value={docked ? { bottomClearance, settings, holdDraft } : null}");
-    expect(home).not.toContain('navigate("AvalonBarPlaces"');
-    // All spaces lives in Settings only, not on Chats' bar.
-    const chats = sources.find(({ name }) => name === "AvalonChatsScreen.tsx")?.text ?? "";
-    expect(chats).not.toContain('navigate("AvalonBarPlaces"');
+    expect(home).toContain("value={docked ? { bottomClearance, holdDraft } : null}");
     expect(home).toContain("actions={[settings]}");
+    // All spaces lives in Settings only.
+    const chats = sources.find(({ name }) => name === "AvalonChatsScreen.tsx")?.text ?? "";
+    expect(home + chats).not.toContain('navigate("AvalonBarPlaces"');
   });
 
   it("clears Android's gesture bar under every page's last row", () => {
@@ -133,12 +116,6 @@ describe("Avalon phone chrome", () => {
       )
       .map(({ name }) => name);
     expect(silent).toEqual([]);
-  });
-  it("leaves room under Tasks' compact Mine/Team for its touch area on Android", () => {
-    // The control's slop reaches 8 below its track; the list header ends there, and the first
-    // row below takes any tap past the header's edge.
-    const tasks = sources.find(({ name }) => name === "AvalonTasksList.tsx")?.text ?? "";
-    expect(tasks).toMatch(/paddingBottom: Platform\.OS === "android" \? 8 : 0/);
   });
   it("never squeezes a History time into a column too narrow for it", () => {
     // A fixed 56dp column broke "12:30 AM" into "12:30 A" over "M".

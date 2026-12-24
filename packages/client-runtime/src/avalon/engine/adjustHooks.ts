@@ -1,0 +1,139 @@
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import type {
+  EnvironmentId,
+  AvalonEngineAdjustPatch,
+  AvalonEngineAdjustView,
+  AvalonOrgId,
+} from "@t3tools/contracts";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { useState } from "react";
+
+import type { AtomCommandResult } from "../../state/runtime.ts";
+import { createAvalonQueryAtomFamily, createAvalonRpcCommand } from "../avalonAccess.ts";
+import { avalonGuardedRead } from "../avalonClient.ts";
+import { avalonListSend } from "../avalonLists.ts";
+import { runAvalonCommand } from "../avalonRunCommand.ts";
+import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
+import { avalonWorkReadState } from "../avalonWorkForms.ts";
+import { makeAvalonLiveHooks, type AvalonHookApp } from "../react/avalonHookApp.ts";
+import type { AvalonEngineHears } from "./live.ts";
+
+const FRESH_MS = 5_000;
+
+interface AdjustSpaceAsk {
+  readonly orgId: AvalonOrgId;
+  readonly viewer: string;
+  readonly space: string;
+}
+
+type Read<A> = Atom.Atom<AsyncResult.AsyncResult<A, unknown>>;
+
+/** Hand-editing a Space's words, steps, choices, rule numbers, and fields shown (owners only). */
+export function makeAvalonEngineAdjustHooks<R, ER>(
+  app: AvalonHookApp<R, ER>,
+  { engineDefinitions }: AvalonEngineHears,
+) {
+  const { runtime } = app;
+  const { useAvalonLiveScope } = makeAvalonLiveHooks(app);
+  const refreshTrigger = (target: {
+    readonly environmentId: EnvironmentId;
+    readonly input: AdjustSpaceAsk;
+  }) => engineDefinitions(target.environmentId, target.input.viewer, target.input.orgId);
+
+  const readAdjust = avalonGuardedRead(
+    createAvalonRpcCommand(runtime, {
+      label: "avalon:engine:adjust:read",
+      tag: "avalon.engine.adjustRead",
+    }),
+  );
+  const adjustAtom = createAvalonQueryAtomFamily(runtime, {
+    label: "avalon:engine:adjust",
+    execute: ({ orgId, space }: AdjustSpaceAsk) => readAdjust({ orgId, space }),
+    staleTimeMs: FRESH_MS,
+    refreshTrigger,
+  });
+  const previewCmd = createAvalonRpcCommand(runtime, {
+    label: "avalon:engine:adjust:preview",
+    tag: "avalon.engine.adjustPreview",
+  });
+  const applyCmd = createAvalonRpcCommand(runtime, {
+    label: "avalon:engine:adjust:apply",
+    tag: "avalon.engine.adjustApply",
+  });
+  const undoCmd = createAvalonRpcCommand(runtime, {
+    label: "avalon:engine:adjust:undo",
+    tag: "avalon.engine.adjustUndo",
+  });
+
+  function useAvalonEngineAdjust(target: AvalonScreenTarget, space: string) {
+    const { environmentId, orgId } = target;
+    const { viewer, atom: waiting } = useAvalonLiveScope(target);
+    const atom: Read<AvalonEngineAdjustView> =
+      viewer === null ? waiting : adjustAtom({ environmentId, input: { orgId, space, viewer } });
+    const view = avalonWorkReadState(useAtomValue(atom));
+    const refresh = useAtomRefresh(atom);
+    const may = useAtomValue(applyCmd.permissionAtom(environmentId));
+    const [busy, setBusy] = useState(false);
+    const [problem, setProblem] = useState<string | null>(null);
+
+    const run = async <A>(
+      send: () => Promise<AtomCommandResult<A, unknown>>,
+    ): Promise<A | null> => {
+      setBusy(true);
+      setProblem(null);
+      try {
+        const result = await avalonListSend({
+          online: () => app.avalonHostConnected(environmentId),
+          send,
+        });
+        if (result.ok) return result.value;
+        setProblem(result.problem);
+        return null;
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    return {
+      view,
+      refresh,
+      may,
+      busy,
+      problem,
+      clear: () => setProblem(null),
+      preview: async (version: number, patch: AvalonEngineAdjustPatch) => {
+        const result = await avalonListSend({
+          online: () => app.avalonHostConnected(environmentId),
+          send: () =>
+            runAvalonCommand(app.registry, previewCmd, {
+              environmentId,
+              input: { orgId, space, version, patch },
+            }),
+        });
+        return result.ok ? result.value : ({ kind: "unknown", problem: result.problem } as const);
+      },
+      apply: async (version: number, patch: AvalonEngineAdjustPatch, overDraft = false) => {
+        const done = await run(() =>
+          runAvalonCommand(app.registry, applyCmd, {
+            environmentId,
+            input: { orgId, space, version, patch, ...(overDraft ? { overDraft } : {}) },
+          }),
+        );
+        if (done !== null) refresh();
+        return done;
+      },
+      undo: async (version: number, backTo: number) => {
+        const done = await run(() =>
+          runAvalonCommand(app.registry, undoCmd, {
+            environmentId,
+            input: { orgId, space, version, backTo },
+          }),
+        );
+        if (done !== null) refresh();
+        return done;
+      },
+    };
+  }
+
+  return { useAvalonEngineAdjust };
+}

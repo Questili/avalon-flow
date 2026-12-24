@@ -190,17 +190,14 @@ describe("AvalonHostStatusPart", () => {
     expect(screen.container.querySelector("details[open]")).not.toBeNull();
   });
 
-  it("shows one quiet line when every area is fine, with the last restart", async () => {
+  it("shows one quiet line when every area is fine", async () => {
     answer({ rows: AREAS.map(fine) });
     await using _screen = await render(part);
     await expect.element(page.getByText(/^Everything is working\. Checked /)).toBeVisible();
-    await expect
-      .element(page.getByText(/^Last restart at .+: Avalon Flow restarted after being offline\.$/))
-      .toBeVisible();
     await expect.element(page.getByRole("list", { name: "Status" })).not.toBeInTheDocument();
   });
 
-  it("lists failing, then needs attention, then the fine areas, and Mark as handled settles the restart", async () => {
+  it("lists failing, then needs attention, one line for the rest, and Mark as handled settles the restart", async () => {
     answer({
       rows: AREAS.map((area) =>
         area === "last_restart" ? skipped : area === "memory_online" ? memory : fine(area),
@@ -209,8 +206,8 @@ describe("AvalonHostStatusPart", () => {
     await using _screen = await render(part);
     await expect.element(rows().first()).toHaveAccessibleName(/^Online copy of memory\. Failing\./);
     await expect.element(rows().nth(1)).toHaveAccessibleName(/^Last restart\. Needs attention\./);
-    await expect.element(rows().nth(2)).toHaveAccessibleName(/^Saving memory\. Fine\./);
-    expect(rows().elements()).toHaveLength(9);
+    expect(rows().elements()).toHaveLength(2);
+    await expect.element(page.getByText("Everything else is working.")).toBeVisible();
     await expect
       .element(page.getByText("Open the affected chat or scheduled task to try the work again."))
       .toBeVisible();
@@ -222,7 +219,7 @@ describe("AvalonHostStatusPart", () => {
       .element(page.getByRole("button", { name: "Mark as handled" }))
       .not.toBeInTheDocument();
     await expect.element(rows().first()).toHaveAccessibleName(/^Online copy of memory\. Failing\./);
-    await expect.element(rows().nth(1)).toHaveAccessibleName(/^Saving memory\. Fine\./);
+    expect(rows().elements()).toHaveLength(1);
   });
 
   it("says a failed read with Try again, which reads again", async () => {

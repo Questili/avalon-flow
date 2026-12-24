@@ -140,9 +140,11 @@ export const AVALON_FILES = {
   widerLaterTitle: msg("More people could see this later"),
   widenLater: msg("Go ahead"),
   keepNarrow: msg("Keep it owners only"),
+  newVersion: msg("Save as new version"),
+  keepBoth: msg("Keep both"),
+  againDetail: msg("You can bring the earlier version back later."),
   avalon: msg("Avalon Flow"),
   you: msg("You"),
-  entryLine: msg("The company's folders and files"),
   loading: msg("Loading Files"),
   searching: msg("Searching Files"),
   offline: {
@@ -282,17 +284,17 @@ export const AVALON_FILES_MAX_BYTES = PROVIDER_SEND_TURN_MAX_FILE_BYTES;
 
 export type AvalonFileIcon = "folder" | "doc" | "pdf" | "image" | "file";
 
-function avalonFileIcon(item: Pick<AvalonFileItem, "kind" | "doc" | "mimeType" | "name">) {
-  if (item.kind === "folder") return "folder" satisfies AvalonFileIcon;
-  if (item.doc !== undefined) return "doc" satisfies AvalonFileIcon;
+function avalonFileIcon(
+  item: Pick<AvalonFileItem, "kind" | "doc" | "mimeType" | "name">,
+): AvalonFileIcon {
+  if (item.kind === "folder") return "folder";
+  if (item.doc !== undefined) return "doc";
   const type = item.mimeType?.toLowerCase() ?? "";
-  if (type === "application/pdf" || /\.pdf$/i.test(item.name))
-    return "pdf" satisfies AvalonFileIcon;
-  if (type.startsWith("image/")) return "image" satisfies AvalonFileIcon;
+  if (type === "application/pdf" || /\.pdf$/i.test(item.name)) return "pdf";
+  if (type.startsWith("image/")) return "image";
   // An uploaded Markdown file reads as the written docs beside it do.
-  if (type === "text/markdown" || /\.(md|markdown)$/i.test(item.name))
-    return "doc" satisfies AvalonFileIcon;
-  return "file" satisfies AvalonFileIcon;
+  if (type === "text/markdown" || /\.(md|markdown)$/i.test(item.name)) return "doc";
+  return "file";
 }
 
 const KIND_WORDS = {
@@ -385,9 +387,22 @@ export interface AvalonFileRowView {
   /** In Trash: "Moved to Trash by Maya · 12 days left". */
   readonly trashed: string | null;
   readonly ownersOnly: boolean;
-  /** Shows "From outside": it came from outside, or a doc saved after reading outside text. */
+  /** Shows "From outside": it came from outside. A doc's own page says what it was saved after. */
   readonly untrusted: boolean;
   readonly accessibilityLabel: string;
+}
+
+/** What a file is and how big, for a row on any screen. */
+export function avalonFileLook(
+  item: Pick<AvalonFileItem, "kind" | "doc" | "mimeType" | "name" | "bytes">,
+  resolve: M = mSource,
+) {
+  const icon = avalonFileIcon(item);
+  return {
+    icon,
+    kind: resolve(KIND_WORDS[icon]),
+    size: item.kind === "folder" ? "" : avalonFileSize(item.bytes, resolve),
+  };
 }
 
 export function avalonFileRow(
@@ -396,14 +411,12 @@ export function avalonFileRow(
   now: Date,
   resolve: M = mSource,
 ): AvalonFileRowView {
-  const icon = avalonFileIcon(item);
-  const kind = resolve(KIND_WORDS[icon]);
+  const { icon, kind, size } = avalonFileLook(item, resolve);
   const who = avalonFileByName(item.changedBy, names, resolve);
   const when = avalonFileWhen(item.changedAt, now, resolve);
   const changed = when === "" ? who : resolve(msg`${{ who }} · ${{ when }}`);
   const trashed =
     item.trashed === undefined ? null : avalonFileTrashLine(item.trashed, names, resolve);
-  const size = item.kind === "folder" ? "" : avalonFileSize(item.bytes, resolve);
   return {
     id: item.id,
     name: item.name,
@@ -414,7 +427,7 @@ export function avalonFileRow(
     when,
     trashed,
     ownersOnly: item.narrower === true,
-    untrusted: item.untrusted === true || item.afterReading !== undefined,
+    untrusted: item.untrusted === true,
     accessibilityLabel: [item.name, kind, size, trashed ?? changed]
       .filter((one) => one !== "")
       .join(", "),
@@ -427,6 +440,8 @@ function avalonFileTrashLine(
   resolve: M = mSource,
 ) {
   const who = avalonFileByName(trashed.by, names, resolve);
+  if (trashed.onRecord === true)
+    return resolve(msg`Moved to Trash by ${{ who }} · kept while a record uses it`);
   const days = trashed.daysLeft;
   if (days === undefined) return resolve(msg`Moved to Trash by ${{ who }} · kept until deleted`);
   return resolve(
@@ -494,12 +509,12 @@ export type AvalonFileAction = "open" | "rename" | "move" | "copy" | "trash" | "
  * in Files like any file, but never copied: its versions and history belong to the one doc.
  */
 export function avalonFileActions(
-  item: Pick<AvalonFileItem, "doc" | "trashed" | "parentId" | "canTrash">,
+  item: Pick<AvalonFileItem, "doc" | "trashed" | "parentId" | "canTrash" | "bySpace">,
 ): ReadonlyArray<{ readonly action: AvalonFileAction; readonly off: string | null }> {
   const can = item.doc?.can;
   if (item.trashed !== undefined)
     return can?.trash === false ? [] : [{ action: "restore", off: null }];
-  if (item.parentId === null) return [{ action: "open", off: null }];
+  if (item.parentId === null || item.bySpace === true) return [{ action: "open", off: null }];
   return [
     { action: "open", off: null },
     ...(can?.rename === false ? [] : [{ action: "rename" as const, off: null }]),
@@ -520,11 +535,19 @@ export function avalonFileActions(
 export function avalonFileOwnersOnlySwitch(
   item: Pick<
     AvalonFileItem,
-    "doc" | "trashed" | "parentId" | "audience" | "narrower" | "ownersFixed" | "role" | "untrusted"
+    | "doc"
+    | "trashed"
+    | "parentId"
+    | "audience"
+    | "narrower"
+    | "ownersFixed"
+    | "role"
+    | "untrusted"
+    | "bySpace"
   >,
   resolve: M = mSource,
 ): { readonly checked: boolean; readonly off: string | null } | null {
-  if (item.trashed !== undefined || item.parentId === null) return null;
+  if (item.trashed !== undefined || item.parentId === null || item.bySpace === true) return null;
   if (item.doc !== undefined && item.narrower !== true) return null;
   // The host refuses to lift its own mark: no switch there, as with Avalon's own folders.
   const avalonMark =
@@ -613,6 +636,13 @@ export function avalonFilesChangedText(
 /** The host's refusal in its own words when they are for a person, else a plain sentence. */
 export function avalonFilesRefusal(cause: unknown, what: string) {
   return avalonFailure(cause, what).text;
+}
+
+/** Asked before an upload that would sit beside this person's own file of the same name. */
+export function avalonFilesAgainTitle(names: ReadonlyArray<string>, resolve: M = mSource): string {
+  return names.length === 1
+    ? resolve(msg`${{ name: names[0]! }} is already in this folder`)
+    : resolve(msg`${{ count: names.length }} of these files are already in this folder`);
 }
 
 /** The question's title: named people now, or only people given that place later. */
@@ -801,12 +831,6 @@ export function avalonFileViewerTarget(search: {
     typeof search.section === "string" && search.section !== "" ? search.section : null;
   return { _tag: "doc", key: search.doc, ...(section === null ? {} : { section }) };
 }
-
-/** The address' search for a target, the inverse of `avalonFileViewerTarget`. */
-export const avalonFileViewerSearch = (target: AvalonFileViewerTarget) =>
-  target._tag === "file"
-    ? { file: target.id }
-    : { doc: target.key, ...(target.section === undefined ? {} : { section: target.section }) };
 
 export interface AvalonFileVersionView {
   readonly id: string;

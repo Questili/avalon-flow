@@ -9,7 +9,6 @@ import {
 import { formatAttachmentSize } from "../state/attachments.ts";
 import { avalonNow } from "./avalonNow.ts";
 import {
-  AVALON_AGENT_INSTRUCTIONS_MAX,
   AVALON_CHOICE_CARD_ACTION,
   AVALON_CHOICE_DISMISS_ACTION,
   AVALON_CHOICE_UNDISMISS_ACTION,
@@ -78,6 +77,8 @@ export interface AvalonChoiceCardView {
   }>;
   /** A picture of what is asked about, such as a new logo: a file in the card's chat. */
   readonly image: { readonly attachmentId: string; readonly mimeType: string } | null;
+  /** The Space draft an answer would publish. */
+  readonly spaceDraft: string | null;
   readonly answer: {
     readonly optionId: string;
     readonly label: string;
@@ -89,6 +90,10 @@ export interface AvalonChoiceCardView {
     readonly text: string;
     /** Where what it made lives, to open from the card: a list, in its place. */
     readonly open: AvalonChoiceOpen | null;
+    /** The Space it put live. */
+    readonly space: string | null;
+    /** Spaces that went live with nobody but owners in them. */
+    readonly unheld: ReadonlyArray<string>;
     /** The tap did nothing: nobody chose, and nothing waits to be approved. */
     readonly refused: boolean;
   } | null;
@@ -277,11 +282,16 @@ function avalonPlainName(name: string): string {
   return lower.charAt(0).toUpperCase() + lower.slice(1);
 }
 
+// A moment a tool is given, written for machines: shown on the reader's own clock.
+const INSTANT = /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)$/;
+
 const argText = (value: unknown): string =>
   value === null
     ? "None"
     : typeof value === "string"
-      ? value
+      ? INSTANT.test(value) && !Number.isNaN(Date.parse(value))
+        ? formatAvalonWhen(Date.parse(value), "dayTime")
+        : value
       : Array.isArray(value) && value.length === 0
         ? "None"
         : Array.isArray(value) && value.every((one) => typeof one !== "object" || one === null)
@@ -374,7 +384,7 @@ export const AVALON_SEND_EDIT_COPY = {
 
 export const AVALON_SEND_COPY = {
   noBank:
-    "The company has no bank details yet, so this invoice doesn't say how to pay. Add them on your computer, in Settings → Company details, then make its PDF again.",
+    "The company has no bank details yet, so this doesn't say how to pay. Add them in Settings → Company details.",
   readAll: "Read the whole email",
   hideAll: "Hide the email",
 } as const;
@@ -835,10 +845,10 @@ export function avalonChoiceCardView(
     askedBy: by === undefined ? null : line(by),
     // Answered, the title says what happened, never the question it asked.
     question:
-      card.answer !== null && card.outcome !== undefined
-        ? line(card.outcome.title)
-        : card.send?.outcome != null && card.send.outcome.state !== "sending"
-          ? sentTitle(card.send)
+      card.send?.outcome != null && card.send.outcome.state !== "sending"
+        ? sentTitle(card.send)
+        : card.answer !== null && card.outcome !== undefined
+          ? line(card.outcome.title)
           : line(callQuestion(card.question, card.send, resolve)),
     outcome:
       card.answer === null || card.outcome === undefined
@@ -847,6 +857,8 @@ export function avalonChoiceCardView(
             title: line(card.outcome.title),
             text: card.outcome.text.trim(),
             open: card.outcome.open ?? null,
+            space: card.outcome.space ?? null,
+            unheld: card.outcome.unheld ?? [],
             refused: card.outcome.refused === true,
           },
     undo:
@@ -868,6 +880,7 @@ export function avalonChoiceCardView(
       card.draftDoc,
       card.answer !== null && card.outcome?.refused === true,
     ),
+    spaceDraft: card.answer === null ? (card.spaceDraft ?? null) : null,
     options,
     image: card.image === undefined ? null : card.image,
     send,
@@ -975,7 +988,7 @@ export const AVALON_CHOICE_DISMISS_COPY = {
   undoName: "Undo dismiss and show the question again",
 } as const;
 
-const DISMISS_NEGATIVE_OPTION = /^(?:cancel|decline|not now|dismiss)$/i;
+const DISMISS_NEGATIVE_OPTION = /^(?:cancel|decline|not now|dismiss|don['’]t send)$/i;
 
 const hasNegativeOption = (
   options: ReadonlyArray<{ readonly kind?: string | null; readonly label: string }> | undefined,
@@ -986,7 +999,7 @@ const hasNegativeOption = (
 
 /**
  * Whether the viewer is offered Dismiss: an open card that asks them, not a Confirm for
- * something leaving the company or any card that already offers Cancel/Decline/Not now.
+ * something leaving the company or any card that already offers Cancel/Decline/Not now/Don't send.
  */
 export function avalonChoiceDismissible(
   view: Pick<AvalonChoiceCardView, "send" | "awaiting"> & {
@@ -1085,10 +1098,14 @@ export function avalonChoiceDecidedLine(
     if (yes) return `${who} confirmed it.`;
     return `${who} chose not to ${mail ? "send it" : "go ahead"}.`;
   }
-  const chosenLine = `${who} chose “${answer.label}”`;
-  if (view.outcome !== null && view.outcome.title.replace(/\.+$/u, "") === chosenLine) return null;
-  return `${chosenLine}.`;
+  if (mine && saysOnlyChoice(view)) return null;
+  return `${who} chose “${answer.label}”.`;
 }
+
+/** An agent's own outcome is headed "You chose “Wait”": what came of it is in its text. */
+const saysOnlyChoice = (view: Pick<AvalonChoiceCardView, "answer" | "outcome">) =>
+  view.answer !== null &&
+  view.outcome?.title.replace(/\.+$/u, "") === `You chose “${view.answer.label}”`;
 
 /** "Undone by you at 9:52 AM.", or by name on another day: under a taken default's note. */
 export function avalonChoiceUndoneLine(
@@ -1630,11 +1647,6 @@ export function avalonChoiceInlineDirty(
   );
 }
 
-export function avalonChoiceLessonLine(reason: string): string | null {
-  const line = `- ${reason.replace(/\s+/gu, " ")}`;
-  return line.length > AVALON_AGENT_INSTRUCTIONS_MAX ? null : line;
-}
-
 /** Shared copy: resolve each with the app's `m`. */
 export const AVALON_CHOICE_INLINE_COPY = {
   dockHeading: {
@@ -1643,13 +1655,8 @@ export const AVALON_CHOICE_INLINE_COPY = {
   },
   feedbackUnavailable: msg("This device can’t send feedback."),
   feedbackFailed: msg("Couldn’t send feedback."),
-  lessonFailed: msg("Lesson not saved"),
-  lessonSaving: msg("Saving lesson…"),
-  lessonSaved: msg("Lesson saved"),
   replyInChat: msg("Reply in chat"),
   sendEdits: msg("Send with edits"),
-  why: msg("Why?"),
-  whyHint: msg("Say why, so the agent learns for next time (optional)"),
 } as const;
 
 export type AvalonReviewStatusTone = "done" | "declined" | "failed" | "dismissed" | "lapsed";
@@ -1681,13 +1688,38 @@ export function avalonReviewStatusLine(
   if (outcome?.tone === "error") return { tone: "failed", text: outcome.text };
   const chosen = view.options.find((option) => option.id === view.answer?.optionId);
   const text =
-    avalonChoiceDecidedLine(view, viewerPersonId) ??
+    (view.outcome === null
+      ? avalonChoiceDecidedLine(view, viewerPersonId)
+      : saysOnlyChoice(view)
+        ? line(view.outcome.text)
+        : (outcome?.text ?? view.outcome.title)) ??
     outcome?.text ??
     avalonChoiceOutcomeSentence(view.answer?.label ?? "", view.answer?.personId === viewerPersonId);
   return {
     tone: chosen?.kind === "no" || view.outcome?.refused === true ? "declined" : "done",
     text,
   };
+}
+
+/** The folded line's two halves. What came of a tap says it all, so what was asked isn't said beside it. */
+export function avalonReviewStatusSaid(
+  view: AvalonChoiceCardView,
+  line: AvalonReviewStatusLine,
+  said: {
+    readonly question: string;
+    readonly ended: string | null;
+    readonly undone: string | null;
+  },
+): { readonly status: string; readonly summary: string | null } {
+  const answer = view.send?.answer;
+  if (answer?.warn === true) return { status: answer.text, summary: said.question };
+  if (said.undone !== null) return { status: said.undone, summary: said.question };
+  const isOutcome =
+    view.outcome !== null && (said.ended === null || said.ended === view.outcome.text);
+  const status = said.ended ?? line.text;
+  // "Set" or "Started" alone leaves out who and when, which its text says.
+  const bare = isOutcome && status === view.outcome?.title && !status.includes(" ");
+  return { status, summary: bare ? view.outcome.text : isOutcome ? null : said.question };
 }
 
 export type AvalonChoiceCardStatus =
@@ -1892,55 +1924,4 @@ export function avalonChoiceCardActions(options: {
   /** A settled card's Undo (`avalonChoiceUndoOffer`). */
   const undo = () => press(AVALON_CHOICE_UNDO_ACTION);
   return { tick, press, pickFrom, sendEdit, saveEdit, discardEdit, dismiss, undo };
-}
-
-/** Whether a tap on this option is a mail card's Cancel, which is asked and held for Undo. */
-export function avalonMailCancels(
-  view: Pick<AvalonChoiceCardView, "send" | "options">,
-  optionId: string,
-): boolean {
-  return (
-    view.send?.edit != null && view.options.find((option) => option.id === optionId)?.kind === "no"
-  );
-}
-
-export interface AvalonHeldPress {
-  /** Starts the wait; a second hold while one waits changes nothing. */
-  readonly hold: () => void;
-  /** Drops the waiting press: nothing is sent. */
-  readonly undo: () => void;
-  /** Sends a waiting press now, as leaving the screen does. */
-  readonly flush: () => void;
-  readonly waiting: () => boolean;
-}
-
-/** A press held back `delayMs` so it can be undone; it is sent at most once. */
-export function createAvalonHeldPress<H>(input: {
-  readonly delayMs: number;
-  readonly send: () => void;
-  readonly timers: {
-    readonly set: (run: () => void, ms: number) => H;
-    readonly clear: (handle: H) => void;
-  };
-}): AvalonHeldPress {
-  const { timers } = input;
-  let handle: { readonly value: H } | null = null;
-  const fire = () => {
-    if (handle === null) return;
-    timers.clear(handle.value);
-    handle = null;
-    input.send();
-  };
-  return {
-    hold: () => {
-      if (handle === null) handle = { value: timers.set(fire, input.delayMs) };
-    },
-    undo: () => {
-      if (handle === null) return;
-      timers.clear(handle.value);
-      handle = null;
-    },
-    flush: fire,
-    waiting: () => handle !== null,
-  };
 }

@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type {
   AvalonChatId,
   AvalonChatPin,
+  AvalonChatPinId,
   AvalonChatPinInput,
   AvalonChatPinsResult,
   AvalonChatUnpinInput,
@@ -14,7 +15,16 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useState } from "react";
 
-import { avalonNextDayStart, avalonPinView, type AvalonPinZones } from "../avalonPins.ts";
+import { squashAtomCommandFailure } from "../../state/runtime.ts";
+import { selectAvalonInboxView } from "../avalonInboxModel.ts";
+import {
+  avalonNextDayStart,
+  avalonPinFailureText,
+  avalonPinnableChats,
+  avalonPinView,
+  type AvalonPinZones,
+} from "../avalonPins.ts";
+import type { AvalonDirectory } from "../avalonScreenState.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import { avalonWorkDueZone } from "../avalonWork.ts";
 import type { AvalonHookApp } from "./avalonHookApp.ts";
@@ -43,9 +53,7 @@ function dueTime(pin: AvalonChatPin) {
     pin.state === "dropped"
   )
     return null;
-  if (pin._tag === "task" && pin.dueAt !== null) return { allDay: pin.dueAllDay };
-  if (pin._tag === "project" && pin.targetAt !== null) return { allDay: pin.targetAllDay };
-  return null;
+  return pin.dueAt === null ? null : { allDay: pin.dueAllDay };
 }
 
 export function makeAvalonPinsHooks<R, ER>({
@@ -157,5 +165,70 @@ export function makeAvalonPinsHooks<R, ER>({
     };
   }
 
-  return { useAvalonPinZones, useAvalonPins, useAvalonPinActions };
+  /** A record's page: the reader's chats, which of them it is pinned in, and one press either way. */
+  function useAvalonRecordPins(
+    target: AvalonScreenTarget,
+    key: string,
+    directory: AvalonDirectory,
+  ) {
+    const { environmentId, orgId } = target;
+    const actions = useAvalonPinActions(target);
+    const inboxAtom = avalonClient.inbox({ environmentId, input: {} });
+    const inboxRead = useAtomValue(inboxAtom);
+    const pinnedAtom = avalonClient.chatPinnedIn({ environmentId, input: { orgId, key } });
+    const pinnedRead = useAtomValue(pinnedAtom);
+    const [busy, setBusy] = useState<AvalonChatId | null>(null);
+    const [problem, setProblem] = useState<string | null>(null);
+    const inbox = Option.getOrNull(AsyncResult.value(inboxRead))?.value ?? null;
+    const pinned = Option.getOrNull(AsyncResult.value(pinnedRead))?.pins ?? null;
+    const chats =
+      inbox === null || pinned === null
+        ? null
+        : avalonPinnableChats({
+            orgId,
+            inbox: selectAvalonInboxView(inbox),
+            directory,
+          }).map((chat) => ({
+            ...chat,
+            pinId: pinned.find((pin) => pin.chatId === chat.chatId)?.pinId ?? null,
+          }));
+    const failed = AsyncResult.isFailure(pinnedRead)
+      ? pinnedRead
+      : AsyncResult.isFailure(inboxRead)
+        ? inboxRead
+        : null;
+    const press = async (chat: {
+      readonly chatId: AvalonChatId;
+      readonly pinId: AvalonChatPinId | null;
+    }) => {
+      if (busy !== null) return;
+      const { chatId, pinId } = chat;
+      setBusy(chatId);
+      setProblem(null);
+      const outcome =
+        pinId === null
+          ? await actions.pin({ chatId, key })
+          : await actions.unpin({ chatId, pinId });
+      if (AsyncResult.isFailure(outcome))
+        setProblem(
+          avalonPinFailureText(squashAtomCommandFailure(outcome), pinId === null ? "pin" : "unpin"),
+        );
+      registry.refresh(pinnedAtom);
+      setBusy(null);
+    };
+    return {
+      chats,
+      failed: chats === null ? failed : null,
+      retry: () => {
+        registry.refresh(inboxAtom);
+        registry.refresh(pinnedAtom);
+      },
+      may: (pinId: AvalonChatPinId | null) => (pinId === null ? actions.canPin : actions.canUnpin),
+      busy,
+      problem,
+      press,
+    };
+  }
+
+  return { useAvalonPinZones, useAvalonPins, useAvalonPinActions, useAvalonRecordPins };
 }

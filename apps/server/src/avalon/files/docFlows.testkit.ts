@@ -13,7 +13,6 @@ import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
-import * as AvalonRecords from "../work/AvalonRecords.ts";
 import { people, seedCompany } from "./docSeed.testkit.ts";
 import { orgId, rhea } from "./files.testkit.ts";
 import * as BlobStore from "../storage/BlobStore.ts";
@@ -28,7 +27,7 @@ const identity = Layer.mock(AvalonIdentity)({
   isAgentThread: () => true,
   isLeadThread: () => true,
 });
-const engine = Layer.mergeAll(AvalonRecords.layer, identity, Layer.mock(AvalonLevelGate)({})).pipe(
+const engine = Layer.mergeAll(identity, Layer.mock(AvalonLevelGate)({})).pipe(
   Layer.provideMerge(AvalonEventQueue.layer),
   Layer.provideMerge(AvalonPersistence.layer),
   Layer.provideMerge(makeMigratedSqliteLayer()),

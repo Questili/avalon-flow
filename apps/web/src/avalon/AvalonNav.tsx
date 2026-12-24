@@ -1,36 +1,33 @@
+import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { useAtomValue } from "@effect/atom-react";
 import { avalonAttentionBadge } from "@t3tools/client-runtime/avalon/avalonAttention";
-import { AVALON_WAITING_TITLE } from "@t3tools/client-runtime/avalon/avalonInboxModel";
 import {
-  avalonPlaceSpace,
-  avalonSpaceDestinations,
-  avalonSpaceFolded,
-  avalonSpaceName,
-  avalonDestinationName,
-  avalonPrimarySpace,
-} from "@t3tools/client-runtime/avalon/avalonNavigation";
+  avalonPlaceCount,
+  avalonSpacePlaces,
+  type AvalonSpacePlace,
+} from "@t3tools/client-runtime/avalon/engine/places";
+import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
 import { AVALON_NAV_ARCHIVED_LABEL } from "@t3tools/client-runtime/avalon/avalonNavCopy";
 import { AVALON_SCHEDULED } from "@t3tools/client-runtime/avalon/avalonScheduled";
+import type { AvalonScreenTarget as AvalonWorkTarget } from "@t3tools/client-runtime/avalon/avalonScreenReads";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
-import { type ReactElement, useId, useState } from "react";
 import {
-  BellIcon,
   CalendarClockIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   FolderIcon,
+  HouseIcon,
   type LucideIcon,
   PlusIcon,
-  UsersIcon,
+  SearchIcon,
 } from "lucide-react";
+import { type KeyboardEvent, type ReactElement, useId, useState } from "react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Separator } from "../components/ui/separator";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
-import { toastManager } from "../components/ui/toast";
-import { cn } from "../lib/utils";
 import {
   SidebarGroup,
   SidebarMenu,
@@ -38,34 +35,26 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "../components/ui/sidebar";
-import {
-  avalonDestinationAt,
-  avalonDestinationLink,
-  avalonInboxWaitingCountAtom,
-  avalonListShownAt,
-} from "./avalonListSwitch";
-import {
-  avalonNavRowOf,
-  useAvalonNavDirectory,
-  useAvalonNewSpaceAsk,
-  type AvalonNavSpace,
-} from "./avalonNavSpaces";
-import { AvalonNavBarMenu, AvalonNavPinMenu, useAvalonNavPins } from "./AvalonNavPins";
-import { avalonSpaceLucide } from "./avalonSpaceIcon";
-import { useAvalonTasksNeedsYou } from "./useAvalonSidebarAttention";
-import { avalonScheduled } from "./useAvalonScheduled";
+import { openCommandPalette } from "../commandPaletteBus";
+import { cn } from "../lib/utils";
+import { EngineArchivedSpaces } from "./engine/EngineArchived";
+import { EnginePlaceItems } from "./engine/EnginePlace";
+import { NewSpaceDialog } from "./engine/build/NewSpaceDialog";
+import { engineIcon } from "./engine/engineIcon";
+import { avalonEngineShownAtom } from "./engine/avalonEngineHooks";
+import { AvalonEngineSpaceMenu, AvalonEngineSpacesArrangeMenu } from "./AvalonEngineNavMenu";
+import { orderEngineSpaces, useAvalonEngineNavPrefs } from "./avalonEngineNavPrefs";
+import { useAvalonNewSpaceAsk } from "./avalonNavSpaces";
+import { useAvalonHomeMark } from "./useAvalonHomeMark";
+import { useAvalonOpenSpaceWaits } from "./useAvalonSidebarAttention";
 import { avalonHostKeptTarget, useAvalonHost } from "./useAvalonHost";
-import { useAvalonSeesClients } from "./useAvalonOwnerLevel";
-import { useAvalonDestinations } from "./useAvalonDestinations";
-import { useAvalonShell } from "./useAvalonShell";
-import type { AvalonScreenTarget as AvalonWorkTarget } from "@t3tools/client-runtime/avalon/avalonScreenReads";
+import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
+import { avalonScheduled } from "./useAvalonScheduled";
 
-// The row says which one is current; the router's own match would also mark `/avalon` (Chats) on
+// The row says which one is current; the router's own match would also mark `/avalon` (Home) on
 // every page under it.
 const ONLY_HERE = { exact: true, includeSearch: false } as const;
-const DIRECT_SPACES_LIMIT = 5;
-
-const needsBadgeLabel = (badge: string) => `${badge} need you`;
+const DIRECT_SPACES_LIMIT = 6;
 
 interface AvalonNavRow {
   readonly id: string;
@@ -75,15 +64,18 @@ interface AvalonNavRow {
   readonly link: ReactElement;
   readonly data: Readonly<Record<`data-${string}`, string | undefined>>;
   readonly badge?: { readonly text: string; readonly label: string; readonly urgent: boolean };
-  readonly team?: boolean;
+  /** A dot: something is new, and nothing here waits. */
+  readonly news?: boolean;
+  /** Quiet status pill beside the row name, such as Paused. */
+  readonly mark?: string;
   readonly quiet?: boolean;
   readonly menu?: ReactElement;
+  readonly onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
 }
 
 /**
- * Avalon Flow's sidebar: Waiting on you and Files, then the Spaces in one flat list (pinned first,
- * first five shown directly and any remainder under More spaces), then the utilities. T3's coding
- * threads are not offered in Avalon Flow.
+ * Avalon Flow's sidebar navigation: Home, Search, Files, then the company's own Spaces in the
+ * person's order with "+", followed by utilities. T3's coding threads are not offered here.
  */
 export function AvalonNav() {
   const target = avalonHostKeptTarget(useAvalonHost());
@@ -92,225 +84,288 @@ export function AvalonNav() {
 }
 
 function AvalonNavList(props: AvalonWorkTarget) {
-  const { environmentId } = props;
+  const { environmentId, orgId } = props;
   const gt = useGT();
   const m = useMessages();
-  const places = useAvalonDestinations(props);
-  const waitingCount = useAtomValue(avalonInboxWaitingCountAtom(environmentId));
-  // The same number as Tasks' Needs you heading, as the phone's dock badge reads it.
-  const tasksNeedYou = useAvalonTasksNeedsYou(props);
-  const shell = useAvalonShell(environmentId);
+  const mark = useAvalonHomeMark(props);
+  const spaceWaits = useAvalonOpenSpaceWaits(props);
   const pathname = useLocation({ select: (location) => location.pathname });
   const { isMobile, setOpenMobile } = useSidebar();
-  const { spaces, bar } = useAvalonNavDirectory(props);
-  const seesClients = useAvalonSeesClients(environmentId);
-  const destinations = avalonSpaceDestinations(places.destinations, { spaces, bar }, seesClients);
+  const engine = useAtomValue(avalonEngineShownAtom(props));
+  const navPrefs = useAvalonEngineNavPrefs(props);
   const utilities = useAvalonNavUtilities(props, { pathname });
-  const current = avalonListShownAt(pathname) === "avalon" ? avalonDestinationAt(pathname) : null;
-  const openSpace = /^\/avalon\/[^/]+\/[^/]+\/space\/([^/?#]+)/.exec(pathname)?.[1] ?? null;
+  const [announcement, setAnnouncement] = useState("");
 
-  const waitingBadge = avalonAttentionBadge(waitingCount);
-  const waitingRow: AvalonNavRow = {
-    id: "waiting",
-    icon: BellIcon,
-    name: AVALON_WAITING_TITLE,
-    active: /^\/avalon\/[^/]+\/[^/]+\/waiting(?:$|[/?#])/.test(pathname),
+  const isHome =
+    pathname === "/avalon" ||
+    pathname === "/avalon/" ||
+    /^\/avalon\/[^/]+\/[^/]+\/?$/.test(pathname);
+  const isFiles = /^\/avalon\/[^/]+\/[^/]+\/files(?:$|[/?#])/.test(pathname);
+  const engineAt = /^\/avalon\/[^/]+\/[^/]+\/engine\/([^/?#]+)(\/draft)?/.exec(pathname);
+
+  const homeRow: AvalonNavRow = {
+    id: "home",
+    icon: HouseIcon,
+    name: m(AVALON_HOME.title),
+    active: isHome,
     link: (
       <Link
         activeOptions={ONLY_HERE}
-        to="/avalon/$environmentId/$orgId/waiting"
-        params={{ environmentId, orgId: props.orgId }}
+        to="/avalon/$environmentId/$orgId"
+        params={{ environmentId, orgId }}
       />
     ),
-    data: { "data-avalon-page": "waiting" },
-    ...(waitingBadge === null
+    data: { "data-avalon-page": "home", "data-avalon-destination": "home" },
+    news: mark.news,
+    ...(mark.count === null
       ? {}
       : {
           badge: {
-            text: waitingBadge,
-            label: gt`${{ count: waitingBadge }} waiting on you`,
+            text: mark.count,
+            label: gt`${{ count: mark.count }} waiting on you`,
             urgent: true,
           },
         }),
   };
+
   const filesRow: AvalonNavRow = {
     id: "files",
     icon: FolderIcon,
-    name: avalonDestinationName("files", shell),
-    active: current === "files",
+    name: gt`Files`,
+    active: isFiles,
     link: (
       <Link
         activeOptions={ONLY_HERE}
-        {...avalonDestinationLink("files", props, isMobile, pathname)}
+        to="/avalon/$environmentId/$orgId/files"
+        params={{ environmentId, orgId }}
       />
     ),
-    data: { "data-avalon-destination": "files" },
+    data: { "data-avalon-page": "files", "data-avalon-destination": "files" },
   };
-  const needs = (count: number | undefined) => {
-    const text = avalonAttentionBadge(count ?? 0);
-    return text === null ? {} : { badge: { text, label: needsBadgeLabel(text), urgent: true } };
-  };
-  const listed = (space: AvalonNavSpace): AvalonNavRow => ({
-    id: space.id,
-    icon: avalonSpaceLucide(space.id, space.icon),
-    name: avalonSpaceName(space, shell),
-    active: openSpace === space.id,
-    link: (
-      <Link
-        activeOptions={ONLY_HERE}
-        to="/avalon/$environmentId/$orgId/space/$space"
-        params={{ ...props, space: space.id }}
-      />
-    ),
-    data: { "data-avalon-space": space.id },
-    ...(space.shared ? { team: true } : {}),
-    ...(space.archived ? { quiet: true } : {}),
-  });
-  // An archived Space on screen is its own row's, never the place it was once the Space of.
-  const archivedOnScreen = spaces.some((space) => space.archived && space.id === openSpace);
 
-  const primary = destinations.flatMap((destination): AvalonNavRow[] => {
-    if (avalonPrimarySpace(destination) === null) return [];
-    const opens = avalonPlaceSpace(spaces, destination, seesClients);
-    // Clients standing as the Projects Space is that Space's row, in Clients' place.
-    if (opens !== null && opens.space !== destination) {
-      const space = spaces.find((one) => one.id === opens.space);
-      if (space !== undefined)
-        return [
-          {
-            ...listed(space),
-            active: openSpace === space.id || current === destination,
-            link: (
-              <Link
-                activeOptions={ONLY_HERE}
-                {...avalonDestinationLink(destination, props, isMobile, pathname, space.id)}
-              />
-            ),
-            data: { "data-avalon-destination": destination, "data-avalon-space": space.id },
-          },
-        ];
-    }
-    return [
-      {
-        id: destination,
-        icon: avalonSpaceLucide(destination),
-        name: opens?.name ?? avalonDestinationName(destination, shell),
-        active: current === destination && !archivedOnScreen,
-        link: (
-          <Link
-            activeOptions={ONLY_HERE}
-            {...avalonDestinationLink(destination, props, isMobile, pathname, opens?.space ?? null)}
-          />
-        ),
-        data: {
-          "data-avalon-destination": destination,
-          "data-avalon-space": opens?.space,
-        },
-        ...needs(destination === "tasks" ? (tasksNeedYou ?? 0) : 0),
-      },
-    ];
-  });
-  const ownRow = (space: AvalonNavSpace) => !avalonSpaceFolded(space, destinations, seesClients);
-  const others = spaces
-    .filter((space) => !space.archived && avalonPrimarySpace(space.id) === null && ownRow(space))
-    .map(listed);
-  const clientsAs = destinations.includes("clients")
-    ? avalonPlaceSpace(spaces, "clients", seesClients)?.space
-    : undefined;
-  const pins = useAvalonNavPins(props, { destinations, shell, seesClients, spaces, bar });
-  const rowOf = (tab: string) => avalonNavRowOf(tab, clientsAs);
-  const rows = [...primary, ...others];
-  const titleOf = (tab: string) =>
-    rows.find((row) => row.id === rowOf(tab))?.name ??
-    pins.choices.find((choice) => choice.id === tab)?.title ??
-    tab;
-  const tabOf = (row: AvalonNavRow | undefined) =>
-    row && pins.choices.find((choice) => rowOf(choice.id) === row.id)?.id;
-  // A pinned row moves past its pinned neighbours; a row with no bar tab has nothing to pin.
-  const withMenu = (
-    row: AvalonNavRow,
-    above?: AvalonNavRow,
-    below?: AvalonNavRow,
+  const searchRow: AvalonNavRow = {
+    id: "search",
+    icon: SearchIcon,
+    name: gt({ context: "sidebar, opens the search box" })`Search`,
+    active: false,
+    link: <button type="button" onClick={() => openCommandPalette()} />,
+    data: { "data-avalon-search": "" },
+  };
+
+  const top: ReadonlyArray<AvalonNavRow> = [homeRow, searchRow, filesRow];
+
+  const ordered = orderEngineSpaces(avalonSpacePlaces(engine.spaces), navPrefs.prefs);
+
+  const moveSpace = (spaceId: string, name: string, delta: -1 | 1) => {
+    navPrefs.move(ordered.visible, spaceId, delta);
+    setAnnouncement(delta < 0 ? gt`Moved ${{ name }} up` : gt`Moved ${{ name }} down`);
+  };
+
+  const makeLiveRow = (
+    space: Pick<AvalonSpacePlace, "space" | "name" | "icon"> &
+      Partial<Pick<AvalonSpacePlace, "paused" | "spaces" | "opens">>,
+    options: { readonly index?: number; readonly hidden?: boolean } = {},
   ): AvalonNavRow => {
-    const tab = tabOf(row);
-    if (tab === undefined) return row;
+    const paused = space.paused === true;
+    const opens = space.opens ?? space.space;
+    const waits = avalonAttentionBadge(
+      avalonPlaceCount({ spaces: space.spaces ?? [] }, spaceWaits.bySpace),
+    );
+    const isHidden = options.hidden === true;
+    const index = options.index ?? -1;
+    const canMoveUp = !isHidden && index > 0;
+    const canMoveDown = !isHidden && index >= 0 && index < ordered.visible.length - 1;
     return {
-      ...row,
-      menu: (
-        <AvalonNavPinMenu
-          name={row.name}
-          tab={tab}
-          pins={pins}
-          titleOf={titleOf}
-          above={tabOf(above)}
-          below={tabOf(below)}
+      id: `engine:${space.space}`,
+      icon: engineIcon(space.icon),
+      name: space.name,
+      active:
+        engineAt !== null &&
+        engineAt[2] === undefined &&
+        (engineAt[1] === space.space ||
+          space.spaces?.some((one) => one.space === engineAt[1]) === true),
+      link: (
+        <Link
+          activeOptions={ONLY_HERE}
+          to="/avalon/$environmentId/$orgId/engine/$space"
+          params={{ environmentId, orgId, space: opens }}
         />
       ),
+      data: {
+        "data-avalon-engine-space": space.space,
+        ...(paused ? { "data-avalon-space-paused": "true" } : {}),
+      },
+      ...(paused
+        ? {
+            mark: gt({ context: "sidebar badge for a paused Space" })`Paused`,
+            quiet: true,
+          }
+        : {}),
+      ...(waits === null
+        ? {}
+        : {
+            badge: {
+              text: waits,
+              label: gt`${{ count: waits }} waiting on you`,
+              urgent: true,
+            },
+          }),
+      ...(options.index === undefined && !isHidden
+        ? {}
+        : {
+            menu: (
+              <AvalonEngineSpaceMenu
+                name={space.name}
+                hidden={isHidden}
+                place={<EnginePlaceItems row target={props} space={space.space} />}
+                canMoveUp={canMoveUp}
+                canMoveDown={canMoveDown}
+                onMoveUp={() => moveSpace(space.space, space.name, -1)}
+                onMoveDown={() => moveSpace(space.space, space.name, 1)}
+                onToggleHidden={() => {
+                  if (isHidden) {
+                    navPrefs.unhide(space.space);
+                    setAnnouncement(gt`Showing ${{ name: space.name }} in sidebar`);
+                  } else {
+                    navPrefs.hide(space.space);
+                    setAnnouncement(gt`Hid ${{ name: space.name }} from sidebar`);
+                  }
+                }}
+              />
+            ),
+            ...(isHidden
+              ? {}
+              : {
+                  onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+                    if (!event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+                    if (event.key === "ArrowUp" && canMoveUp) {
+                      event.preventDefault();
+                      moveSpace(space.space, space.name, -1);
+                    } else if (event.key === "ArrowDown" && canMoveDown) {
+                      event.preventDefault();
+                      moveSpace(space.space, space.name, 1);
+                    }
+                  },
+                }),
+          }),
     };
   };
-  const pinnedIds = pins.pinned.map(rowOf);
-  const pinnedRows = rows
-    .filter((row) => pinnedIds.includes(row.id))
-    .toSorted((a, b) => pinnedIds.indexOf(a.id) - pinnedIds.indexOf(b.id))
-    .map((row, at, all) => withMenu(row, all[at - 1], all[at + 1]));
-  const unpinnedRows = rows
-    .filter((row) => !pinnedIds.includes(row.id))
-    .map((row) => withMenu(row));
-  const orderedSpaces = [...pinnedRows, ...unpinnedRows];
-  const directSpaces = orderedSpaces.slice(0, DIRECT_SPACES_LIMIT);
-  const overflowSpaces = orderedSpaces.slice(DIRECT_SPACES_LIMIT);
-  const archived = spaces.filter((space) => space.archived && ownRow(space)).map(listed);
-  const top = [waitingRow, ...(destinations.includes("files") ? [filesRow] : [])];
+
+  const visibleRows = ordered.visible.map((space, index) => makeLiveRow(space, { index }));
+  // Folding away a single Space would take the row it saves.
+  const direct = visibleRows.length === DIRECT_SPACES_LIMIT + 1 ? undefined : DIRECT_SPACES_LIMIT;
+  const directSpaces = visibleRows.slice(0, direct);
+  const overflowSpaces = direct === undefined ? [] : visibleRows.slice(direct);
+  const hiddenRows = ordered.hidden.map((space) => makeLiveRow(space, { hidden: true }));
+
+  const drafts = engine.drafts.map((draft): AvalonNavRow => ({
+    id: `draft:${draft.draftId}`,
+    icon: engineIcon(draft.icon),
+    name: draft.name,
+    active: engineAt?.[1] === draft.draftId && engineAt[2] !== undefined,
+    link: (
+      <Link
+        activeOptions={ONLY_HERE}
+        to="/avalon/$environmentId/$orgId/engine/$space/draft"
+        params={{ environmentId, orgId, space: draft.draftId }}
+      />
+    ),
+    data: { "data-avalon-engine-draft": draft.draftId },
+    quiet: true,
+  }));
 
   const close = () => {
     if (isMobile) setOpenMobile(false);
   };
+
+  const hasAnyLiveOrDraft = engine.spaces.length > 0 || drafts.length > 0;
   const spacesHeading = useId();
   return (
     <SidebarGroup>
       <nav aria-label="Avalon Flow" className="flex flex-col gap-2">
+        <span role="status" aria-live="polite" className="sr-only">
+          {announcement}
+        </span>
         <SidebarMenu>
           {top.map((row) => (
             <AvalonNavLink key={row.id} row={row} onClick={close} />
           ))}
         </SidebarMenu>
-        {rows.length === 0 && archived.length === 0 ? null : (
-          <div role="group" aria-labelledby={spacesHeading} className="flex flex-col gap-1">
-            <div className="flex h-7 items-center gap-1 ps-2 pe-0.5">
-              <h2
-                id={spacesHeading}
-                className="min-w-0 flex-1 truncate text-xs font-medium text-sidebar-muted-foreground"
-              >
-                {gt({ context: "sidebar heading over the work areas" })`Spaces`}
-              </h2>
-              <AvalonNavBarMenu pins={pins} />
-              <AvalonNewSpaceButton {...props} onOpen={close} />
-            </div>
-            <SidebarMenu>
-              {directSpaces.map((row) => (
-                <AvalonNavLink key={row.id} row={row} onClick={close} />
-              ))}
-              {overflowSpaces.length === 0 ? null : (
+        <div role="group" aria-labelledby={spacesHeading} className="flex flex-col gap-1">
+          <div className="flex h-7 items-center gap-1 ps-2 pe-0.5">
+            <h2
+              id={spacesHeading}
+              className="min-w-0 flex-1 truncate text-xs font-medium text-sidebar-muted-foreground"
+            >
+              {gt({ context: "sidebar heading over the work areas" })`Spaces`}
+            </h2>
+            <AvalonEngineSpacesArrangeMenu
+              customizedOrder={ordered.customizedOrder}
+              hiddenCount={hiddenRows.length}
+              onResetOrder={() => {
+                navPrefs.resetOrder();
+                setAnnouncement(gt`Reset Spaces order`);
+              }}
+              onShowAll={() => {
+                navPrefs.showAll();
+                setAnnouncement(gt`Showing all hidden Spaces`);
+              }}
+            />
+            <AvalonNewSpaceButton {...props} onOpen={close} />
+          </div>
+          <SidebarMenu>
+            {directSpaces.map((row) => (
+              <AvalonNavLink key={row.id} row={row} onClick={close} />
+            ))}
+            {engine.waiting === true ? null : !hasAnyLiveOrDraft ? (
+              <AvalonNewSpaceButton {...props} first onOpen={close} />
+            ) : visibleRows.length === 0 && hiddenRows.length > 0 ? (
+              <p className="px-2 py-1 text-xs text-sidebar-muted-foreground">
+                {gt`All Spaces are hidden`}
+              </p>
+            ) : null}
+            {overflowSpaces.length === 0 ? null : (
+              <AvalonNavFold
+                name={gt({
+                  context: "sidebar, additional Spaces beyond the first six",
+                })`More Spaces`}
+                count={overflowSpaces.length}
+                kind="more"
+                rows={overflowSpaces}
+                start={false}
+                onClick={close}
+              />
+            )}
+            <AvalonNavFold
+              name={gt({ context: "sidebar, Spaces being built that nobody uses yet" })`Drafts`}
+              count={drafts.length}
+              kind="drafts"
+              rows={drafts}
+              start={false}
+              onClick={close}
+            />
+            <AvalonNavFold
+              name={gt({ context: "sidebar, Spaces hidden by this person for themselves" })`Hidden`}
+              count={hiddenRows.length}
+              kind="hidden"
+              rows={hiddenRows}
+              start={false}
+              onClick={close}
+            />
+            <EngineArchivedSpaces target={props}>
+              {(away) => (
                 <AvalonNavFold
-                  name={gt({
-                    context: "sidebar, additional Spaces beyond the first five",
-                  })`More spaces`}
-                  kind="more"
-                  rows={overflowSpaces}
+                  name={m(AVALON_NAV_ARCHIVED_LABEL)}
+                  count={away.length}
+                  kind="archived"
+                  rows={away.map((space) => makeLiveRow(space))}
                   start={false}
                   onClick={close}
                 />
               )}
-              <AvalonNavFold
-                name={m(AVALON_NAV_ARCHIVED_LABEL)}
-                kind="archived"
-                rows={archived}
-                start={false}
-                onClick={close}
-              />
-            </SidebarMenu>
-          </div>
-        )}
+            </EngineArchivedSpaces>
+          </SidebarMenu>
+        </div>
         {utilities.length === 0 ? null : (
           <>
             <Separator className="mx-2 w-auto!" />
@@ -332,14 +387,13 @@ function AvalonNavList(props: AvalonWorkTarget) {
  */
 function AvalonNavFold(props: {
   readonly name: string;
-  readonly kind: "more" | "archived";
+  readonly count?: number;
+  readonly kind: "more" | "drafts" | "hidden" | "archived";
   readonly rows: ReadonlyArray<AvalonNavRow>;
   readonly start: boolean | null;
   readonly onClick: () => void;
 }) {
   const active = props.rows.some((row) => row.active);
-  // Held while the page stays on the same side of the fold; moving across follows it. Holding the
-  // resting state too keeps a pin made from the open fold from snapping it shut.
   const [held, setHeld] = useState<{ readonly active: boolean; readonly open: boolean } | null>(
     null,
   );
@@ -358,6 +412,11 @@ function AvalonNavFold(props: {
         >
           {open ? <ChevronDownIcon /> : <ChevronRightIcon />}
           <span className="min-w-0 flex-1 truncate font-normal">{props.name}</span>
+          {props.count === undefined ? null : (
+            <span className="shrink-0 text-xs text-sidebar-muted-foreground tabular-nums">
+              {props.count}
+            </span>
+          )}
         </SidebarMenuButton>
       </SidebarMenuItem>
       {open
@@ -380,17 +439,32 @@ function AvalonNavLink(props: { readonly row: AvalonNavRow; readonly onClick: ()
         aria-current={row.active ? "page" : undefined}
         {...row.data}
         onClick={props.onClick}
+        onKeyDown={row.onKeyDown}
         render={row.link}
       >
         <Icon />
         <span className={cn("min-w-0 flex-1 truncate", row.quiet && "font-normal")}>
           {row.name}
         </span>
-        {row.team ? (
-          <span className="flex shrink-0 opacity-70">
-            <UsersIcon aria-hidden className="size-3" />
-            <span className="sr-only">{gt`, shared with the team`}</span>
+        {row.mark === undefined ? null : (
+          <span
+            className={cn(
+              "flex shrink-0",
+              row.menu &&
+                "group-hover/menu-item:invisible group-has-[[data-popup-open]]/menu-item:invisible group-has-[[data-avalon-space-menu]:focus-visible]/menu-item:invisible any-pointer-coarse:visible! any-pointer-coarse:me-6",
+            )}
+          >
+            <Badge size="sm" variant="outline">
+              {row.mark}
+            </Badge>
           </span>
+        )}
+        {row.news === true ? (
+          <span
+            role="img"
+            aria-label={gt`New`}
+            className="me-1.5 size-2 shrink-0 rounded-full bg-primary"
+          />
         ) : null}
         {row.badge === undefined ? null : (
           <span
@@ -415,37 +489,55 @@ function AvalonNavLink(props: { readonly row: AvalonNavRow; readonly onClick: ()
   );
 }
 
-/** Spaces' +: asks the person's Chief of staff for a new Space. Nothing is made here. */
-function AvalonNewSpaceButton(props: AvalonWorkTarget & { readonly onOpen: () => void }) {
+/** Opens the New Space dialog: Spaces' +, or the only row while a company has none (`first`). */
+function AvalonNewSpaceButton(
+  props: AvalonWorkTarget & { readonly first?: boolean; readonly onOpen: () => void },
+) {
   const gt = useGT();
+  const m = useMessages();
   const ask = useAvalonNewSpaceAsk(props);
-  const [busy, setBusy] = useState(false);
-  if (ask === null) return null;
-  const label = gt`Ask your Chief of staff for a new Space`;
-  const open = async () => {
-    setBusy(true);
-    const problem = await ask();
-    setBusy(false);
-    if (problem === null) props.onOpen();
-    else toastManager.add({ type: "error", title: problem });
-  };
+  const owner = useAvalonOwnerLevel(props.environmentId);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  if (!owner && ask === null)
+    return props.first ? (
+      <p className="px-2 py-1 text-xs text-sidebar-muted-foreground">
+        {m(AVALON_SCREEN_COPY.noSpacesYet)}
+      </p>
+    ) : null;
+  const label = gt`New Space`;
   return (
-    <SharedTooltipTrigger
-      label={label}
-      side="right"
-      render={
-        <Button
-          variant="ghost-muted"
-          size="icon-xs"
-          aria-label={label}
-          data-avalon-new-space=""
-          disabled={busy}
-          onClick={() => void open()}
-        />
-      }
-    >
-      <PlusIcon />
-    </SharedTooltipTrigger>
+    <>
+      {props.first ? (
+        <SidebarMenuItem>
+          <SidebarMenuButton data-avalon-empty-space-cta="" onClick={() => setDialogOpen(true)}>
+            <PlusIcon />
+            <span className="min-w-0 flex-1 truncate">{gt`Start your first Space`}</span>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      ) : (
+        <SharedTooltipTrigger
+          label={label}
+          side="right"
+          render={
+            <Button
+              variant="ghost-muted"
+              size="icon-xs"
+              aria-label={label}
+              data-avalon-new-space=""
+              onClick={() => setDialogOpen(true)}
+            />
+          }
+        >
+          <PlusIcon />
+        </SharedTooltipTrigger>
+      )}
+      <NewSpaceDialog
+        target={props}
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        onDone={props.onOpen}
+      />
+    </>
   );
 }
 

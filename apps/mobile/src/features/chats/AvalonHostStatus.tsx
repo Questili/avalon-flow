@@ -17,7 +17,7 @@ import {
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { msg, useMessages } from "gt-react-native";
+import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -48,6 +48,8 @@ export function AvalonHostStatus(props: {
   readonly target: AvalonWorkTarget;
   readonly notices?: ReadonlyArray<AvalonComputerNotice>;
   readonly can: AvalonHostStatusAbilities | null;
+  /** The page's own Space section already says the disk is low or full. */
+  readonly spaceShown?: boolean;
   readonly taps: Readonly<Record<ScreenControl, AvalonHostScreenTap>> | null;
 }) {
   const { environmentId, orgId } = props.target;
@@ -64,7 +66,6 @@ export function AvalonHostStatus(props: {
   const handled = useAtomCommand(avalonClient.hostRestartHandled, { reportFailure: false });
   const [opened, setOpened] = useState<string | null>(null);
   const [noticesOpen, setNoticesOpen] = useState(false);
-  const [expanded, setExpanded] = useState(false);
   const [marking, setMarking] = useState(false);
   const [done, setDone] = useState<Done>(null);
   const refresh = () => refreshAvalonHost(environmentId, orgId);
@@ -158,27 +159,11 @@ export function AvalonHostStatus(props: {
         </View>
       );
     }
-    const view = avalonHostStatusView(rows, now, props.can, m);
-    if (view.allFine !== null)
-      return (
-        <View className="gap-1 px-4 py-3" accessibilityLiveRegion="polite">
-          <Text textRole="body" className="text-foreground">
-            {view.allFine}
-          </Text>
-          {view.lastRestart === null ? null : (
-            <Text className="text-sm text-foreground-muted">{view.lastRestart}</Text>
-          )}
-        </View>
-      );
-    if (view.rows.length === 0) return <Quiet text={m(COPY.empty)} />;
-    const actionable = view.rows.filter(
-      (row) =>
-        row.state !== "ok" || row.control !== null || row.action !== null || lineFor(row) !== null,
-    );
-    const fold = actionable.length > 0 && actionable.length < view.rows.length;
+    const view = avalonHostStatusView(rows, now, props.can, m, props.spaceShown);
+    if (view.fine === null && view.rows.length === 0) return <Quiet text={m(COPY.empty)} />;
     return (
       <>
-        {(fold && !expanded ? actionable : view.rows).map((row, index) => (
+        {view.rows.map((row, index) => (
           <View
             key={row.area}
             className={cn("gap-1 px-4 py-3", index > 0 && "border-t border-border-subtle")}
@@ -192,11 +177,10 @@ export function AvalonHostStatus(props: {
                   <Text
                     textRole="caption"
                     className={cn(
+                      "font-t3-medium",
                       row.state === "failing"
-                        ? "font-t3-medium text-danger-foreground"
-                        : row.state === "needs_attention"
-                          ? "font-t3-medium text-warning-foreground"
-                          : "text-foreground-muted",
+                        ? "text-danger-foreground"
+                        : "text-warning-foreground",
                     )}
                   >
                     {row.stateLabel}
@@ -206,10 +190,7 @@ export function AvalonHostStatus(props: {
                   </Text>
                 </View>
               </View>
-              <Text
-                textRole="body"
-                className={row.state === "ok" ? "text-foreground-muted" : "text-foreground"}
-              >
+              <Text textRole="body" className="text-foreground">
                 {row.sentence}
               </Text>
               {row.action === null ? null : (
@@ -223,14 +204,16 @@ export function AvalonHostStatus(props: {
             {row.control === null ? null : <View className="pt-2">{control(row)}</View>}
           </View>
         ))}
-        {fold ? (
-          <View className="border-t border-border-subtle">
-            <ListActionRow
-              label={expanded ? m(msg("Show less")) : m(msg("Show more"))}
-              onPress={() => setExpanded(!expanded)}
-            />
+        {view.fine === null ? null : (
+          <View
+            className={cn("px-4 py-3", view.rows.length > 0 && "border-t border-border-subtle")}
+            accessibilityLiveRegion="polite"
+          >
+            <Text textRole="body" className="text-foreground">
+              {view.fine}
+            </Text>
           </View>
-        ) : null}
+        )}
       </>
     );
   })();

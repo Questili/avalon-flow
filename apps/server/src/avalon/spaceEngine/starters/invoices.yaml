@@ -1,0 +1,3272 @@
+# Invoices: what clients owe us, what they paid, quotes, credit notes, advances and receipts.
+# Matches today's lists "invoices", "quotes", "credit_notes", "receipts" and the payments on them.
+# What today does and this file can't say is in the Money ledger (Gaps), never quietly left out.
+#
+# One thing differs from today on purpose, and the ledger says so:
+#   refund  Today money given back to a client can only be a payment taken back or an expense.
+#           Design A's `refund` keeps both dates true.
+space: invoices
+name: Invoices
+icon: document
+uses:
+  clients:
+    fields:
+      terms_days: { words: Days to pay, type: number, unit: days }
+      # Its own rate, where that isn't the company's usual one: another state's, another country's, or none.
+      tax_percent: { words: Tax rate, type: number, unit: "%", places: 3 }
+      second_tax_percent:
+        {
+          words: company.second_tax_name,
+          type: number,
+          unit: "%",
+          places: 3,
+          applies: { company.has_second_tax: ["yes"] },
+        }
+    values:
+      owed: "sum(invoices.owed)"
+      overdue: "sum(invoices.overdue)"
+      open_invoices: "count(invoices where owing = 'yes')"
+      oldest_overdue: "earliest(invoices.due_on where status = 'overdue')"
+      days_overdue: "if(blank(oldest_overdue), 0, days(oldest_overdue, today))"
+      advance_left: "sum(advances.unused)"
+  projects:
+    values:
+      overdue_invoices: "count(invoices where status = 'overdue')"
+      billed: "sum(invoices.total where stage = 'issued')"
+      received: "sum(invoices.received) + sum(invoices.from_advance) + sum(advances.unused)"
+      owed: "sum(invoices.owed)"
+      quoted: "sum(quotes.total where stage = 'accepted')"
+      awaiting_answer: "sum(quotes.total where stage = 'sent')"
+kinds:
+  invoices:
+    title: number
+    words: { one: Invoice, many: Invoices, add: New invoice }
+    currency: own
+    asks: [client, what, typed_total, tax_percent, due]
+    fields:
+      number: { words: Number, type: serial, pattern: "INV/{company_year}/{000}", at: issue }
+      what: { words: For, type: text, need: true }
+      client: { words: Client, type: link, to: clients }
+      project: { words: Project, type: link, to: projects }
+      quote: { words: Quote, type: link, to: quotes }
+      bill_to_name: { words: Bill to, type: text }
+      bill_to_address: { words: Billing address, type: text, long: true, as: address }
+      bill_to_tax_number: { words: Tax number, type: text }
+      bill_to_place:
+        {
+          words: Place of supply,
+          type: text,
+          as: place,
+          applies: { company.taxes_by_state: ["yes"] },
+        }
+      bill_to_email: { words: Billing email, type: text, as: email }
+      issued: { words: Issued on, type: date, need_at: [issued], suggest: "today" }
+      due: { words: Due, type: date }
+      days_to_pay: { words: Days to pay, type: number, unit: days, start: "client.terms_days" }
+      typed_total: { words: "Total, tax included", type: money }
+      typed_tax: { words: Tax, type: money }
+      tax_percent: {
+          words: Tax rate,
+          type: number,
+          unit: "%",
+          need: true,
+          places: 3,
+          # What this client is charged, wherever they are, before the company's usual rate.
+          start: "if(company.tax_registered = 'no', 0, if(not blank(client.tax_percent), client.tax_percent, if(blank(company.tax_rate), 0, company.tax_rate)))",
+        }
+      second_tax_percent:
+        {
+          words: company.second_tax_name,
+          type: number,
+          unit: "%",
+          places: 3,
+          applies: { company.has_second_tax: ["yes"] },
+          start: "if(company.tax_registered = 'no', 0, if(not blank(client.tax_percent), if(blank(client.second_tax_percent), 0, client.second_tax_percent), if(blank(company.second_tax_rate), 0, company.second_tax_rate)))",
+        }
+      export_taxed:
+        {
+          words: Tax is paid on the export,
+          type: choice,
+          of: ["yes", "no"],
+          applies: { company.taxes_by_state: ["yes"] },
+          start: "'no'",
+        }
+      prices_include_tax:
+        {
+          words: Prices include tax,
+          type: choice,
+          of: ["yes", "no"],
+          need: true,
+          start: "if(blank(company.prices_include_tax), 'no', company.prices_include_tax)",
+        }
+      code: { words: company.item_code_name, type: text, start: "company.tax_code" }
+      looks_after: { words: Looked after by, type: person, start: "me" }
+      file: { words: PDF, type: file, print: invoice }
+      message: { words: Note to the client, type: text, long: true }
+      notes: { words: Notes, type: text, long: true }
+      private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
+      repeat_every: { words: Repeats every, type: choice, of: [month, quarter, year] }
+      registered: { words: Registered when issued, type: choice, of: ["yes", "no"], auto: true }
+      tax_parts:
+        {
+          words: Taxes it is split into,
+          type: number,
+          places: 0,
+          auto: true,
+          need: true,
+          start: "1",
+        }
+      # What its page said when it went out: a company that moves changes no old invoice.
+      headed: { words: Headed, type: text, auto: true }
+      tax_called: { words: Tax charged as, type: text, auto: true }
+      second_tax_called: { words: Second tax charged as, type: text, auto: true }
+      noted: { words: Said of its tax, type: text, auto: true }
+    stages:
+      {
+        draft: { words: Draft },
+        issued: { words: Issued, locks: true },
+        void: { words: Void, locks: true },
+      }
+    moves:
+      # First, as it is what finishes any invoice.
+      void: { words: Void, from: [draft, issued], to: void, tap: true }
+      # What it was charged on is kept from here: moving the company or the client changes no old invoice.
+      issue:
+        words: Issue
+        from: [draft]
+        to: issued
+        asks: [issued]
+        tap: true
+        sets:
+          bill_to_name: billed_name
+          bill_to_address: billed_address
+          bill_to_tax_number: billed_tax_number
+          bill_to_place: billed_place
+          registered: is_registered
+          tax_parts: "if(splits_here = 'yes', 2, 1)"
+          headed: heading_now
+          tax_called: tax_name_now
+          second_tax_called: company.second_tax_name
+          noted: note_now
+        only_if:
+          may_charge_tax:
+            {
+              say: "Only a company registered for tax can charge it. Set the tax to 0, or add your tax number in Company details.",
+              is: "tax = 0 or is_registered = 'yes'",
+            }
+          client_pays_tax:
+            {
+              say: "This client pays the tax themselves. Set the tax to 0.",
+              is: "tax = 0 or pays_own_tax = 'no'",
+            }
+          export_untaxed:
+            {
+              say: "This client is abroad, and a sale abroad goes out without tax. Set the tax to 0, or say that tax is paid on the export.",
+              is: "tax = 0 or abroad = 'no' or export_taxed = 'yes'",
+            }
+          place_known:
+            {
+              say: "Say where the client is under Place of supply, so the right tax is charged.",
+              is: "if(tax > 0 and blank(billed_place) and not blank(company.state_tax_name), 'unknown', 'known') = 'known'",
+            }
+      correct:
+        { words: Correct the amount, from: [issued], to: issued, asks: [typed_total], tap: true }
+      correct_tax:
+        { words: Correct the tax, from: [issued], to: issued, asks: [typed_tax], tap: true }
+      change_due: { words: Change the due day, from: [issued], to: issued, asks: [due], tap: true }
+      rename: { words: Rename, from: [issued], to: issued, asks: [what], tap: true }
+      file_under:
+        { words: Move to a project, from: [issued], to: issued, asks: [project], tap: true }
+      restore: { words: Undo void, from: [void], to: previous, tap: true }
+    values:
+      hidden: "if(private = 'yes', 'yes', if(not blank(project) and project.hidden = 'yes', 'yes', if(blank(client), 'no', client.private)))"
+      theirs: "project.theirs"
+      net: "sum(lines.amount)"
+      total: "if(count(lines) = 0, if(blank(typed_total), 0, typed_total), net + tax_on_top)"
+      # Each of the taxes it is split into is rounded by itself. A draft counts as one until Issue settles
+      # where it is supplied, so nobody can tell a client's place from an amount.
+      tax_on_top: "tax_parts * sum(lines.amount where invoice.prices_include_tax = 'no' by part_rate as round(amount * part_rate / 100)) + sum(lines.amount where invoice.prices_include_tax = 'no' by second_at as round(amount * second_at / 100))"
+      # Out of prices that have it in them, or out of a typed total, it is what the value before tax leaves.
+      tax_inside: "sum(lines.amount where invoice.prices_include_tax = 'yes' by full_at as amount - round(amount * 100 / (100 + full_at)))"
+      tax: "if(count(lines) > 0, tax_on_top + tax_inside, if(blank(typed_tax), tax_at_rate, typed_tax))"
+      second_rate: { is: "if(blank(second_tax_percent), 0, second_tax_percent)", unit: "%" }
+      full_rate: { is: "tax_percent + second_rate", unit: "%" }
+      # What the rate alone takes out of a typed total. A typed tax that is the same has that rate.
+      tax_at_rate: "if(blank(typed_total), 0, typed_total - round(typed_total * 100 / (100 + full_rate)))"
+      taxable: "total - tax"
+      # A second tax stands beside the first. Where a sale inside a state is taxed in two equal halves, so do they.
+      second_tax: "if(count(lines) > 0, sum(lines.amount where invoice.prices_include_tax = 'no' by second_at as round(amount * second_at / 100)) + sum(lines.second_inside), if(full_rate = 0, 0, round(tax * second_rate / full_rate)))"
+      half_tax: "if(in_halves = 'yes', round((tax - second_tax) / 2), 0)"
+      first_tax: "tax - half_tax - second_tax"
+      # Without both places nobody knows which tax it is, also where they were filled in after it was issued.
+      tax_name_now: "if(splits_here = 'yes', company.central_tax_name, if(blank(company.state_tax_name) or blank(company.state) or blank(billed_place), company.tax_name, company.interstate_tax_name))"
+      first_tax_name: "if(blank(tax_called), tax_name_now, tax_called)"
+      second_tax_name: "if(blank(second_tax_called), company.second_tax_name, second_tax_called)"
+      # One rate for all of it, or none to name.
+      one_rate: { is: "if(is_one_rate = 'yes', tax_percent, 0)", unit: "%" }
+      is_one_rate: "if(count(lines) = 0, if(blank(typed_tax), 'yes', if(typed_tax = tax_at_rate, 'yes', 'no')), if(count(lines where not blank(tax_percent) or not blank(second_tax_percent)) > 0, 'no', 'yes'))"
+      one_second_rate: { is: "if(is_one_rate = 'yes', second_rate, 0)", unit: "%" }
+      half_rate: { is: "one_rate / 2", unit: "%" }
+      first_rate: { is: "if(in_halves = 'yes', half_rate, one_rate)", unit: "%" }
+      received: "sum(payments.amount where how = 'money received') - sum(payments.amount where how = 'refund')"
+      tax_withheld: "sum(payments.amount where how = 'tax withheld')"
+      from_advance: "sum(payments.amount where how = 'from advance')"
+      credited: "sum(credit_notes.amount where stage = 'issued')"
+      settled: "received + tax_withheld + from_advance + credited"
+      balance: "total - settled"
+      owed: "if(stage = 'issued', balance, 0)"
+      owing: "if(owed > 0, 'yes', 'no')"
+      due_on: "if(blank(due), issued + days_to_pay, due)"
+      late: "if(blank(due_on), 'no', if(due_on < today, 'yes', 'no'))"
+      status:
+        {
+          is: "if(stage != 'issued', stage, if(owed = 0, 'paid', if(late = 'yes', 'overdue', if(settled > 0, 'part paid', 'issued'))))",
+          late: [overdue],
+        }
+      overdue: "if(status = 'overdue', owed, 0)"
+      days_late: "if(status = 'overdue', days(due_on, today), 0)"
+      same_state: "if(blank(bill_to_place) or blank(company.state), 'no', if(bill_to_place = company.state, 'yes', 'no'))"
+      splits_here: "if(blank(billed_place) or blank(company.state) or blank(company.state_tax_name), 'no', if(billed_place = company.state, 'yes', 'no'))"
+      in_halves: "if(stage = 'draft', splits_here, if(tax_parts = 2, 'yes', 'no'))"
+      billed_place: "if(not blank(bill_to_place), bill_to_place, if(blank(state_of(bill_to_tax_number)), client.place, state_of(bill_to_tax_number)))"
+      # Only where a sale within a state is taxed in two halves does it matter which country a place is in.
+      abroad: "if(blank(billed_place) or blank(company.state_tax_name), 'no', if(blank(state_of(billed_place)), 'yes', 'no'))"
+      is_registered: "if(not blank(registered), registered, if(blank(company.state_tax_name) or not blank(company.tax_number), company.tax_registered, 'no'))"
+      pays_own_tax: "if(blank(client.accounts_for_tax), 'no', client.accounts_for_tax)"
+      billed_name: "if(blank(bill_to_name), client.name, bill_to_name)"
+      billed_address: "if(blank(bill_to_address), client.address, bill_to_address)"
+      billed_tax_number: "if(not blank(bill_to_tax_number), bill_to_tax_number, if(blank(client.gstin), client.tax_number, client.gstin))"
+      billed_tax_label: "if(abroad = 'yes' or blank(company.tax_id_name), 'Tax number', company.tax_id_name)"
+      heading_now: "if(is_registered = 'no', 'Invoice', if(tax = 0 and abroad = 'no' and pays_own_tax = 'no', company.untaxed_invoice_name, company.invoice_name))"
+      document: "if(blank(headed), heading_now, headed)"
+      reverse_charge: "if(company.taxes_by_state = 'yes' and is_registered = 'yes', if(pays_own_tax = 'yes', 'Yes', 'No'), '')"
+      note_now: "if(tax > 0, if(abroad = 'yes', company.taxed_export_note, ''), if(pays_own_tax = 'yes', company.customer_pays_note, if(company.tax_registered = 'no', company.not_registered_note, if(abroad = 'yes', company.export_note, ''))))"
+      tax_note: "if(blank(headed), note_now, noted)"
+      undertaking: "if(abroad = 'yes' and tax = 0, company.export_undertaking, '')"
+    rules:
+      not_overpaid:
+        {
+          say: "That is more than is still owed on this invoice.",
+          is: "stage != 'issued' or settled <= total",
+        }
+      has_amount: { say: "Set an amount before issuing.", is: "stage != 'issued' or total > 0" }
+      void_keeps_cash:
+        {
+          say: "Take the payments back or give the money back first.",
+          is: "stage = 'issued' or (received = 0 and from_advance = 0)",
+        }
+      tax_fits:
+        {
+          say: "The tax can't be more than the invoice.",
+          is: "blank(typed_tax) or blank(typed_total) or typed_tax <= typed_total",
+        }
+      repeat_needs_date:
+        {
+          say: "Set a due date before making it repeat.",
+          is: "blank(repeat_every) or not blank(due)",
+        }
+      advances_stand:
+        {
+          say: "Take the advance off the invoice first.",
+          is: "count(payments where how = 'from advance' and blank(advance.amount)) = 0",
+        }
+    done: "stage = 'void' or (stage = 'issued' and owed = 0)"
+    waits:
+      {
+        on: "if(blank(looks_after), added_by, looks_after)",
+        by: due_on,
+        while: "stage = 'issued'",
+        say: "Invoice due",
+      }
+    repeats: due
+    prints:
+      invoice:
+        heading: document
+        stamps: { void: Void }
+        to:
+          words: Billed to
+          name: billed_name
+          show: [billed_address, { show: billed_tax_number, called: billed_tax_label }]
+        dates: [{ show: issued, words: Date }, { show: due_on, words: Due }]
+        facts:
+          - { show: billed_place, words: Place of supply, as: place }
+          - { show: reverse_charge, words: Tax payable on reverse charge }
+        lists:
+          items:
+            list: lines
+            show:
+              - { show: what, words: Description }
+              - code
+              - { show: qty, words: Qty }
+              - unit
+              - rate
+              - { show: taxed_at, words: Tax }
+              - { show: second_at, words: company.second_tax_name }
+              - amount
+            none: { what: what, code: code, amount: taxable }
+          payments:
+            {
+              words: Payments,
+              list: payments,
+              show: [paid_on, how, reference, amount],
+              sort: paid_on,
+            }
+        totals:
+          - { show: taxable, words: company.before_tax_name }
+          - each: items
+            by: taxed_at
+            show:
+              - { show: rate_value, words: Value taxed, at: taxed_at }
+              - { show: rate_first, called: first_tax_name, at: first_rate }
+              - { show: rate_half, called: company.state_tax_name, at: half_rate }
+            none:
+              - { show: first_tax, called: first_tax_name, at: first_rate }
+              - { show: half_tax, called: company.state_tax_name, at: half_rate }
+          - each: items
+            by: second_at
+            show: [{ show: rate_second_tax, called: second_tax_name, at: second_at }]
+            none: [{ show: second_tax, called: second_tax_name, at: one_second_rate }]
+          - { show: total, big: true }
+          - { show: from_advance, words: Less advance, less: true }
+          - { show: received, words: Less received, less: true }
+          - { show: tax_withheld, words: Less tax withheld, less: true }
+          - { show: credited, words: Less credit notes, less: true }
+          - { show: balance, words: Balance due, big: true }
+        in_words: [{ show: total, words: company.amount_in_words_name }]
+        notes:
+          - { show: tax_note, words: Tax }
+          - { show: undertaking, words: Letter of undertaking }
+          - { show: message, words: Notes }
+        company: [address, tax_number, state, bank, upi]
+        foot: company.unsigned_note
+  lines:
+    title: what
+    words: { one: Line, many: Lines, add: Add line }
+    currency: invoice
+    fields:
+      invoice: { words: Invoice, type: link, to: invoices, need: true, part: true }
+      what: { words: For, type: text, need: true }
+      code: { words: company.item_code_name, type: text, start: "invoice.code" }
+      qty: { words: Quantity, type: number, need: true, start: "1" }
+      unit: { words: Unit, type: text }
+      rate: { words: Rate, type: money, need: true }
+      tax_percent: { words: Its own tax rate, type: number, unit: "%", places: 3 }
+      second_tax_percent:
+        {
+          words: Its own second tax rate,
+          type: number,
+          unit: "%",
+          places: 3,
+          applies: { company.has_second_tax: ["yes"] },
+        }
+    values:
+      amount: "round(qty * rate)"
+      taxed_at: "if(blank(tax_percent), invoice.tax_percent, tax_percent)"
+      part_rate: "taxed_at / invoice.tax_parts"
+      # A line with no tax has none of the second one either, unless it says so.
+      second_at:
+        {
+          is: "if(not blank(second_tax_percent), second_tax_percent, if(taxed_at = 0 and not blank(tax_percent), 0, invoice.second_rate))",
+          unit: "%",
+        }
+      full_at: { is: "taxed_at + second_at", unit: "%" }
+      second_inside: "if(invoice.prices_include_tax = 'yes', round(amount * second_at / (100 + full_at)), 0)"
+      # All that is charged at this line's rate, and the tax on it: one line of a page for each rate.
+      at_rate: "sum(lines.amount where currency = this.currency and invoice = this.invoice and taxed_at = this.taxed_at)"
+      before_tax: "if(invoice.prices_include_tax = 'yes', sum(lines.amount where currency = this.currency and invoice = this.invoice and taxed_at = this.taxed_at by full_at as round(amount * 100 / (100 + full_at))), at_rate)"
+      # Said only where there are several rates: with one it is the value of the whole.
+      rate_value: "if(count(lines where invoice = this.invoice and taxed_at != this.taxed_at) = 0, 0, before_tax)"
+      rate_tax: "if(invoice.prices_include_tax = 'yes', at_rate - before_tax - sum(lines.second_inside where currency = this.currency and invoice = this.invoice and taxed_at = this.taxed_at), invoice.tax_parts * round(at_rate * part_rate / 100))"
+      rate_half: "if(invoice.in_halves = 'yes', round(rate_tax / 2), 0)"
+      rate_first: "rate_tax - rate_half"
+      half_rate: { is: "taxed_at / 2", unit: "%" }
+      first_rate: { is: "if(invoice.in_halves = 'yes', half_rate, taxed_at)", unit: "%" }
+      rate_second_tax: "if(invoice.prices_include_tax = 'yes', sum(lines.second_inside where currency = this.currency and invoice = this.invoice and second_at = this.second_at), round(sum(lines.amount where currency = this.currency and invoice = this.invoice and second_at = this.second_at) * second_at / 100))"
+      first_tax_name: "invoice.first_tax_name"
+      second_tax_name: "invoice.second_tax_name"
+  payments:
+    posted: true
+    title: paid_on
+    words: { one: Payment, many: Payments, add: Record payment }
+    currency: invoice
+    asks: [invoice, how, amount, paid_on, arrived, note]
+    fields:
+      invoice: { words: Invoice, type: link, to: invoices, need: true }
+      how:
+        {
+          words: How,
+          type: choice,
+          of: [money received, tax withheld, from advance, refund],
+          need: true,
+          suggest: "'money received'",
+        }
+      advance: { words: Advance, type: link, to: advances }
+      amount: { words: Amount, type: money, need: true, suggest: "invoice.owed" }
+      arrived: { words: Reached the bank, type: money, currency: home }
+      rate_used: { words: Exchange rate, type: text }
+      mode:
+        {
+          words: { one: Paid by, options: { payment app: company.payment_app_name } },
+          type: choice,
+          of: [bank transfer, payment app, cheque, cash, card, other],
+        }
+      reference: { words: Reference, type: text }
+      paid_on: { words: Paid on, type: date, need: true, suggest: "today" }
+      note: { words: Note, type: text }
+      proof: { words: Proof, type: file }
+    same: [invoice, how, amount, paid_on]
+    values:
+      hidden: "invoice.hidden"
+      theirs: "invoice.theirs"
+      receipted: "count(receipts where stage != 'void')"
+      billed_name: "invoice.billed_name"
+      billed_address: "invoice.billed_address"
+      billed_tax_number: "invoice.billed_tax_number"
+      billed_tax_label: "invoice.billed_tax_label"
+      invoice_number: "invoice.number"
+    rules:
+      after_issue:
+        { say: "Issue the invoice before recording money on it.", is: "invoice.stage = 'issued'" }
+      more_than_nothing: { say: "A payment is more than nothing.", is: "amount > 0" }
+      names_advance:
+        {
+          say: "Pick the advance this comes from.",
+          is: "if(how = 'from advance', not blank(advance), blank(advance))",
+        }
+      advance_once:
+        { say: "That advance is already used.", is: "blank(advance) or advance.times_used <= 1" }
+      own_client:
+        {
+          say: "That advance is from another client.",
+          is: "blank(advance) or advance.client = invoice.client",
+        }
+      nothing_in_bank:
+        {
+          say: "Tax held back and advances bring no new money in.",
+          is: "how in ('money received', 'refund') or blank(arrived)",
+        }
+      refund_fits: { say: "You can't give back more than arrived.", is: "invoice.received >= 0" }
+  credit_notes:
+    title: number
+    words: { one: Credit note, many: Credit notes, add: New credit note }
+    currency: invoice
+    asks: [invoice, amount, reason]
+    fields:
+      number: { words: Number, type: serial, pattern: "CN/{company_year}/{000}", at: issue }
+      invoice: { words: Invoice, type: link, to: invoices, need: true }
+      amount: { words: Amount, type: money, need: true }
+      reason: { words: Reason, type: text }
+      what: { words: For, type: text }
+      notes: { words: Notes, type: text, long: true }
+      private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
+      issued: { words: Issued on, type: date, suggest: "today" }
+      file: { words: PDF, type: file, print: credit note }
+    stages:
+      {
+        draft: { words: Draft },
+        issued: { words: Issued, locks: true },
+        void: { words: Void, locks: true },
+      }
+    moves:
+      issue: { words: Issue, from: [draft], to: issued, asks: [issued], tap: true }
+      void: { words: Void, from: [draft, issued], to: void, tap: true }
+    values:
+      hidden: "if(private = 'yes', 'yes', invoice.hidden)"
+      theirs: "invoice.theirs"
+      billed_name: "invoice.billed_name"
+      billed_address: "invoice.billed_address"
+      billed_tax_number: "invoice.billed_tax_number"
+      billed_tax_label: "invoice.billed_tax_label"
+      invoice_day: "invoice.issued"
+      place: "invoice.bill_to_place"
+      in_halves: "invoice.in_halves"
+      one_rate: "invoice.one_rate"
+      one_second_rate: "invoice.one_second_rate"
+      half_rate: "invoice.half_rate"
+      first_rate: "invoice.first_rate"
+      # The amount has its tax in it: at the rate its invoice charged, or the same share of it where that
+      # had several. The share is out of 100,000 so it keeps enough decimals to come out to the last coin.
+      tax_share: "if(invoice.total = 0, 0, invoice.tax * 100000 / invoice.total)"
+      second_share: "if(invoice.tax = 0, 0, invoice.second_tax * 100000 / invoice.tax)"
+      tax: "if(one_rate + one_second_rate = 0, if(invoice.tax = 0, 0, round(amount * tax_share / 100000)), amount - round(amount * 100 / (100 + one_rate + one_second_rate)))"
+      taxable: "amount - tax"
+      second_tax: "round(tax * second_share / 100000)"
+      half_tax: "if(in_halves = 'yes', round((tax - second_tax) / 2), 0)"
+      first_tax: "tax - half_tax - second_tax"
+      first_tax_name: "invoice.first_tax_name"
+      second_tax_name: "invoice.second_tax_name"
+    rules:
+      more_than_nothing: { say: "A credit note is more than nothing.", is: "amount > 0" }
+      issued_invoice:
+        {
+          say: "Only an issued invoice can be credited.",
+          is: "stage != 'issued' or invoice.stage != 'draft'",
+        }
+    done: "stage != 'draft'"
+    prints:
+      credit note:
+        stamps: { void: Void }
+        to:
+          words: Credited to
+          name: billed_name
+          show: [billed_address, { show: billed_tax_number, called: billed_tax_label }]
+        dates: [{ show: issued, words: Date }]
+        facts:
+          [
+            { show: invoice, words: For invoice },
+            { show: invoice_day, words: Invoice date },
+            { show: place, words: Place of supply, as: place },
+          ]
+        totals:
+          - { show: taxable, words: company.before_tax_name }
+          - { show: first_tax, called: first_tax_name, at: first_rate }
+          - { show: half_tax, called: company.state_tax_name, at: half_rate }
+          - { show: second_tax, called: second_tax_name, at: one_second_rate }
+          - { show: amount, words: Total credited, big: true }
+        in_words: [{ show: amount, words: company.amount_in_words_name }]
+        notes: [reason]
+        company: [address, tax_number, state]
+        foot: company.unsigned_note
+  advances:
+    posted: true
+    title: towards
+    words: { one: Advance, many: Advances, add: Record advance }
+    currency: own
+    asks: [client, amount, paid_on, towards, project, mode]
+    fields:
+      client: { words: Client, type: link, to: clients, need: true }
+      project: { words: Project, type: link, to: projects }
+      amount: { words: Amount, type: money, need: true }
+      arrived: { words: Reached the bank, type: money, currency: home }
+      paid_on: { words: Paid on, type: date, need: true, suggest: "today" }
+      towards: { words: Towards, type: text }
+      mode:
+        {
+          words: { one: Paid by, options: { payment app: company.payment_app_name } },
+          type: choice,
+          of: [bank transfer, payment app, cheque, cash, card, other],
+        }
+      reference: { words: Reference, type: text }
+      proof: { words: Proof, type: file }
+      private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
+    same: [client, amount, paid_on]
+    values:
+      hidden: "if(private = 'yes' or (not blank(project) and project.hidden = 'yes'), 'yes', client.private)"
+      theirs: "project.theirs"
+      times_used: "count(payments where how = 'from advance')"
+      unused: "if(times_used = 0, amount, 0)"
+      receipted: "count(receipts where stage != 'void')"
+      client_name: "client.name"
+      client_address: "client.address"
+      client_tax_number: "if(blank(client.gstin), client.tax_number, client.gstin)"
+      client_tax_label: "if(blank(company.tax_id_name) or (company.taxes_by_state = 'yes' and blank(client.gstin)), 'Tax number', company.tax_id_name)"
+      for_what: "if(blank(towards), 'Advance', towards)"
+    rules:
+      more_than_nothing: { say: "An advance is more than nothing.", is: "amount > 0" }
+  receipts:
+    title: number
+    words: { one: Receipt, many: Receipts, add: Make receipt }
+    asks: [payment, advance]
+    fields:
+      number: { words: Number, type: serial, pattern: "RCT/{company_year}/{000}", at: issue }
+      payment: { words: Payment, type: link, to: payments }
+      advance: { words: Advance, type: link, to: advances }
+      dated: { words: Dated, type: date, start: "today" }
+      what: { words: For, type: text }
+      towards: { words: Towards, type: text }
+      mode:
+        {
+          words: { one: Paid by, options: { payment app: company.payment_app_name } },
+          type: choice,
+          of: [bank transfer, payment app, cheque, cash, card, other],
+        }
+      reference: { words: Reference, type: text }
+      notes: { words: Notes, type: text, long: true }
+      private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
+      file: { words: PDF, type: file, print: receipt }
+    stages:
+      {
+        draft: { words: Draft },
+        issued: { words: Issued, locks: true },
+        void: { words: Void, locks: true },
+      }
+    moves:
+      issue: { words: Issue, from: [draft], to: issued, tap: true }
+      void: { words: Void, from: [draft, issued], to: void, tap: true }
+    values:
+      hidden: "if(private = 'yes', 'yes', if(blank(payment), advance.hidden, payment.hidden))"
+      theirs: "if(blank(payment), advance.theirs, payment.theirs)"
+      paid: "payment.amount"
+      in_advance: "advance.amount"
+      received_from: "if(blank(payment), advance.client_name, payment.billed_name)"
+      their_address: "if(blank(payment), advance.client_address, payment.billed_address)"
+      their_tax_number: "if(blank(payment), advance.client_tax_number, payment.billed_tax_number)"
+      their_tax_label: "if(blank(payment), advance.client_tax_label, payment.billed_tax_label)"
+      received_on: "if(blank(payment), advance.paid_on, payment.paid_on)"
+      for_what: "if(not blank(towards), towards, if(blank(payment), advance.for_what, payment.invoice_number))"
+      paid_by: "if(not blank(mode), mode, if(blank(payment), advance.mode, payment.mode))"
+      paid_reference: "if(not blank(reference), reference, if(blank(payment), advance.reference, payment.reference))"
+    rules:
+      once:
+        {
+          say: "This money already has a receipt.",
+          is: "(blank(payment) or payment.receipted <= 1) and (blank(advance) or advance.receipted <= 1)",
+        }
+      for_one_thing:
+        {
+          say: "A receipt is for one payment or one advance.",
+          is: "if(blank(payment), not blank(advance), blank(advance))",
+        }
+      real_money:
+        {
+          say: "Only money that arrived gets a receipt. Void the receipt before taking the money back.",
+          is: "stage = 'void' or blank(payment) or payment.how = 'money received'",
+        }
+      advance_stands:
+        {
+          say: "Void its receipt first.",
+          is: "stage = 'void' or blank(advance) or not blank(advance.amount)",
+        }
+    done: "stage != 'draft'"
+    prints:
+      receipt:
+        stamps: { void: Void }
+        to:
+          {
+            words: Received from,
+            name: received_from,
+            show: [their_address, { show: their_tax_number, called: their_tax_label }],
+          }
+        dates: [{ show: dated, words: Date }]
+        facts:
+          [
+            { show: for_what, words: Towards },
+            { show: received_on, words: Received on },
+            { show: paid_by, words: Paid by },
+            { show: paid_reference, words: Reference },
+          ]
+        totals:
+          - { show: paid, words: Amount received, big: true }
+          - { show: in_advance, words: Amount received in advance, big: true }
+        in_words:
+          - { show: paid, words: company.amount_in_words_name }
+          - { show: in_advance, words: company.amount_in_words_name }
+        company: [address, tax_number]
+        foot: company.unsigned_note
+  quotes:
+    title: number
+    words: { one: Quote, many: Quotes, add: New quote }
+    currency: own
+    asks: [client, what, typed_total, tax_percent, valid_until]
+    fields:
+      number: { words: Number, type: serial, pattern: "QT/{company_year}/{000}", at: send }
+      what: { words: For, type: text, need: true }
+      client: { words: Client, type: link, to: clients }
+      project: { words: Project, type: link, to: projects }
+      bill_to_name: { words: Bill to, type: text }
+      bill_to_address: { words: Billing address, type: text, long: true, as: address }
+      bill_to_tax_number: { words: Tax number, type: text }
+      bill_to_place:
+        {
+          words: Place of supply,
+          type: text,
+          as: place,
+          applies: { company.taxes_by_state: ["yes"] },
+        }
+      bill_to_email: { words: Billing email, type: text, as: email }
+      dated: { words: Dated, type: date, suggest: "today" }
+      valid_until: { words: Valid until, type: date }
+      typed_total: { words: "Total, tax included", type: money }
+      typed_tax: { words: Tax, type: money }
+      tax_percent: {
+          words: Tax rate,
+          type: number,
+          unit: "%",
+          need: true,
+          places: 3,
+          # What this client is charged, wherever they are, before the company's usual rate.
+          start: "if(company.tax_registered = 'no', 0, if(not blank(client.tax_percent), client.tax_percent, if(blank(company.tax_rate), 0, company.tax_rate)))",
+        }
+      second_tax_percent:
+        {
+          words: company.second_tax_name,
+          type: number,
+          unit: "%",
+          places: 3,
+          applies: { company.has_second_tax: ["yes"] },
+          start: "if(company.tax_registered = 'no', 0, if(not blank(client.tax_percent), if(blank(client.second_tax_percent), 0, client.second_tax_percent), if(blank(company.second_tax_rate), 0, company.second_tax_rate)))",
+        }
+      export_taxed:
+        {
+          words: Tax is paid on the export,
+          type: choice,
+          of: ["yes", "no"],
+          applies: { company.taxes_by_state: ["yes"] },
+          start: "'no'",
+        }
+      prices_include_tax:
+        {
+          words: Prices include tax,
+          type: choice,
+          of: ["yes", "no"],
+          need: true,
+          start: "if(blank(company.prices_include_tax), 'no', company.prices_include_tax)",
+        }
+      code: { words: company.item_code_name, type: text, start: "company.tax_code" }
+      looks_after: { words: Looked after by, type: person, start: "me" }
+      file: { words: PDF, type: file, print: quotation }
+      message: { words: Note to the client, type: text, long: true }
+      notes: { words: Notes, type: text, long: true }
+      private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
+    stages:
+      {
+        draft: { words: Draft },
+        sent: { words: Sent },
+        accepted: { words: Accepted },
+        void: { words: Void, locks: true },
+      }
+    moves:
+      send:
+        words: Send
+        from: [draft]
+        to: sent
+        asks: [dated, valid_until]
+        tap: true
+        sets: { bill_to_place: billed_place }
+      accept: { words: Mark accepted, from: [draft, sent], to: accepted }
+      not_accepted: { words: Not accepted after all, from: [accepted], to: sent }
+      void: { words: Void, from: [draft, sent, accepted], to: void }
+      restore: { words: Undo void, from: [void], to: draft }
+      make_invoice:
+        words: Make invoice
+        from: [draft, sent, accepted]
+        to: accepted
+        tap: true
+        makes:
+          kind: invoices
+          link: quote
+          once: true
+          with:
+            what: what
+            client: client
+            project: project
+            bill_to_name: bill_to_name
+            bill_to_address: bill_to_address
+            bill_to_tax_number: bill_to_tax_number
+            bill_to_place: bill_to_place
+            bill_to_email: bill_to_email
+            typed_total: typed_total
+            typed_tax: typed_tax
+            tax_percent: tax_percent
+            second_tax_percent: second_tax_percent
+            export_taxed: export_taxed
+            prices_include_tax: prices_include_tax
+            code: code
+            looks_after: looks_after
+            notes: notes
+            private: private
+          parts:
+            from: quote_lines
+            to: lines
+            with:
+              what: what
+              code: code
+              qty: qty
+              unit: unit
+              rate: rate
+              tax_percent: tax_percent
+              second_tax_percent: second_tax_percent
+    values:
+      hidden: "if(private = 'yes', 'yes', if(not blank(project) and project.hidden = 'yes', 'yes', if(blank(client), 'no', client.private)))"
+      theirs: "project.theirs"
+      net: "sum(quote_lines.amount)"
+      total: "if(count(quote_lines) = 0, if(blank(typed_total), 0, typed_total), net + tax_on_top)"
+      tax_on_top: "if(rounds_in_halves = 'yes', 2 * sum(quote_lines.amount where quote.prices_include_tax = 'no' by taxed_at as round(amount * taxed_at / 200)), sum(quote_lines.amount where quote.prices_include_tax = 'no' by taxed_at as round(amount * taxed_at / 100))) + sum(quote_lines.amount where quote.prices_include_tax = 'no' by second_at as round(amount * second_at / 100))"
+      tax_inside: "sum(quote_lines.amount where quote.prices_include_tax = 'yes' by full_at as amount - round(amount * 100 / (100 + full_at)))"
+      tax: "if(count(quote_lines) > 0, tax_on_top + tax_inside, if(blank(typed_tax), tax_at_rate, typed_tax))"
+      second_rate: { is: "if(blank(second_tax_percent), 0, second_tax_percent)", unit: "%" }
+      full_rate: { is: "tax_percent + second_rate", unit: "%" }
+      # What the rate alone takes out of a typed total. A typed tax that is the same has that rate.
+      tax_at_rate: "if(blank(typed_total), 0, typed_total - round(typed_total * 100 / (100 + full_rate)))"
+      taxable: "total - tax"
+      second_tax: "if(count(quote_lines) > 0, sum(quote_lines.amount where quote.prices_include_tax = 'no' by second_at as round(amount * second_at / 100)) + sum(quote_lines.second_inside), if(full_rate = 0, 0, round(tax * second_rate / full_rate)))"
+      half_tax: "if(in_halves = 'yes', round((tax - second_tax) / 2), 0)"
+      first_tax: "tax - half_tax - second_tax"
+      first_tax_name: "if(in_halves = 'yes', company.central_tax_name, if(blank(company.state_tax_name) or blank(company.state) or blank(billed_place), company.tax_name, company.interstate_tax_name))"
+      second_tax_name: "company.second_tax_name"
+      is_one_rate: "if(count(quote_lines) = 0, if(blank(typed_tax), 'yes', if(typed_tax = tax_at_rate, 'yes', 'no')), if(count(quote_lines where not blank(tax_percent) or not blank(second_tax_percent)) > 0, 'no', 'yes'))"
+      one_rate: { is: "if(is_one_rate = 'yes', tax_percent, 0)", unit: "%" }
+      one_second_rate: { is: "if(is_one_rate = 'yes', second_rate, 0)", unit: "%" }
+      half_rate: { is: "one_rate / 2", unit: "%" }
+      first_rate: { is: "if(in_halves = 'yes', half_rate, one_rate)", unit: "%" }
+      rounds_in_halves: "if(blank(bill_to_place) or blank(company.state) or blank(company.state_tax_name), 'no', if(bill_to_place = company.state, 'yes', 'no'))"
+      in_halves: "if(blank(billed_place) or blank(company.state) or blank(company.state_tax_name), 'no', if(billed_place = company.state, 'yes', 'no'))"
+      billed_place: "if(not blank(bill_to_place), bill_to_place, if(blank(state_of(bill_to_tax_number)), client.place, state_of(bill_to_tax_number)))"
+      # Only where a sale within a state is taxed in two halves does it matter which country a place is in.
+      abroad: "if(blank(billed_place) or blank(company.state_tax_name), 'no', if(blank(state_of(billed_place)), 'yes', 'no'))"
+      billed_name: "if(blank(bill_to_name), client.name, bill_to_name)"
+      billed_address: "if(blank(bill_to_address), client.address, bill_to_address)"
+      billed_tax_number: "if(not blank(bill_to_tax_number), bill_to_tax_number, if(blank(client.gstin), client.tax_number, client.gstin))"
+      billed_tax_label: "if(abroad = 'yes' or blank(company.tax_id_name), 'Tax number', company.tax_id_name)"
+      expired: "if(stage = 'sent' and not blank(valid_until) and valid_until < today, 'yes', 'no')"
+      invoiced: "count(invoices where stage != 'void')"
+      left_to_invoice: "if(stage = 'accepted' and invoiced = 0, 'yes', 'no')"
+    done: "stage in ('accepted', 'void')"
+    waits:
+      {
+        on: "if(blank(looks_after), added_by, looks_after)",
+        by: valid_until,
+        while: "stage = 'sent'",
+        say: "Follow up on quote",
+      }
+    prints:
+      quotation:
+        stamps: { void: Void }
+        to:
+          words: Prepared for
+          name: billed_name
+          show: [billed_address, { show: billed_tax_number, called: billed_tax_label }]
+        dates: [{ show: dated, words: Date }, valid_until]
+        facts: [{ show: billed_place, words: Place of supply, as: place }]
+        lists:
+          items:
+            list: quote_lines
+            show:
+              - { show: what, words: Description }
+              - code
+              - { show: qty, words: Qty }
+              - unit
+              - rate
+              - { show: taxed_at, words: Tax }
+              - { show: second_at, words: company.second_tax_name }
+              - amount
+            none: { what: what, code: code, amount: taxable }
+        totals:
+          - { show: taxable, words: Value before tax }
+          - each: items
+            by: taxed_at
+            show:
+              - { show: rate_value, words: Value taxed, at: taxed_at }
+              - { show: rate_first, called: first_tax_name, at: first_rate }
+              - { show: rate_half, called: company.state_tax_name, at: half_rate }
+            none:
+              - { show: first_tax, called: first_tax_name, at: first_rate }
+              - { show: half_tax, called: company.state_tax_name, at: half_rate }
+          - each: items
+            by: second_at
+            show: [{ show: rate_second_tax, called: second_tax_name, at: second_at }]
+            none: [{ show: second_tax, called: second_tax_name, at: one_second_rate }]
+          - { show: total, big: true }
+        in_words: [{ show: total, words: company.amount_in_words_name }]
+        notes: [{ show: message, words: Terms }]
+        company: [address, tax_number]
+        foot: This is a quotation, not an invoice.
+  quote_lines:
+    title: what
+    words: { one: Quote line, many: Quote lines, add: Add line }
+    currency: quote
+    fields:
+      quote: { words: Quote, type: link, to: quotes, need: true, part: true }
+      what: { words: For, type: text, need: true }
+      code: { words: company.item_code_name, type: text, start: "quote.code" }
+      qty: { words: Quantity, type: number, need: true, start: "1" }
+      unit: { words: Unit, type: text }
+      rate: { words: Rate, type: money, need: true }
+      tax_percent: { words: Its own tax rate, type: number, unit: "%", places: 3 }
+      second_tax_percent:
+        {
+          words: Its own second tax rate,
+          type: number,
+          unit: "%",
+          places: 3,
+          applies: { company.has_second_tax: ["yes"] },
+        }
+    values:
+      amount: "round(qty * rate)"
+      taxed_at: "if(blank(tax_percent), quote.tax_percent, tax_percent)"
+      # A line with no tax has none of the second one either, unless it says so.
+      second_at:
+        {
+          is: "if(not blank(second_tax_percent), second_tax_percent, if(taxed_at = 0 and not blank(tax_percent), 0, quote.second_rate))",
+          unit: "%",
+        }
+      full_at: { is: "taxed_at + second_at", unit: "%" }
+      second_inside: "if(quote.prices_include_tax = 'yes', round(amount * second_at / (100 + full_at)), 0)"
+      # All that is charged at this line's rate, and the tax on it: one line of a page for each rate.
+      at_rate: "sum(quote_lines.amount where currency = this.currency and quote = this.quote and taxed_at = this.taxed_at)"
+      before_tax: "if(quote.prices_include_tax = 'yes', sum(quote_lines.amount where currency = this.currency and quote = this.quote and taxed_at = this.taxed_at by full_at as round(amount * 100 / (100 + full_at))), at_rate)"
+      # Said only where there are several rates: with one it is the value of the whole.
+      rate_value: "if(count(quote_lines where quote = this.quote and taxed_at != this.taxed_at) = 0, 0, before_tax)"
+      rate_tax: "if(quote.prices_include_tax = 'yes', at_rate - before_tax - sum(quote_lines.second_inside where currency = this.currency and quote = this.quote and taxed_at = this.taxed_at), if(quote.rounds_in_halves = 'yes', 2 * round(at_rate * taxed_at / 200), round(at_rate * taxed_at / 100)))"
+      rate_half: "if(quote.in_halves = 'yes', round(rate_tax / 2), 0)"
+      rate_first: "rate_tax - rate_half"
+      half_rate: { is: "taxed_at / 2", unit: "%" }
+      first_rate: { is: "if(quote.in_halves = 'yes', half_rate, taxed_at)", unit: "%" }
+      rate_second_tax: "if(quote.prices_include_tax = 'yes', sum(quote_lines.second_inside where currency = this.currency and quote = this.quote and second_at = this.second_at), round(sum(quote_lines.amount where currency = this.currency and quote = this.quote and second_at = this.second_at) * second_at / 100))"
+      first_tax_name: "quote.first_tax_name"
+      second_tax_name: "quote.second_tax_name"
+figures:
+  owed: "sum(invoices.owed)"
+  owed_count: "count(invoices where owing = 'yes')"
+  overdue: { is: "sum(invoices.overdue)", late: true }
+  overdue_count: { is: "count(invoices where status = 'overdue')", late: true }
+  billed: "sum(invoices.total on issued where stage = 'issued')"
+  received: "sum(payments.amount on paid_on where how = 'money received') + sum(advances.amount on paid_on) - sum(payments.amount on paid_on where how = 'refund')"
+  reached_bank: "sum(payments.arrived on paid_on where how = 'money received' and not blank(arrived)) + sum(advances.arrived on paid_on where not blank(arrived)) - sum(payments.arrived on paid_on where how = 'refund' and not blank(arrived))"
+  bank_amount_unknown: "count(payments on paid_on where how in ('money received', 'refund') and blank(arrived)) + count(advances on paid_on where blank(arrived))"
+  tax_withheld: "sum(payments.amount on paid_on where how = 'tax withheld')"
+  quotes_waiting: "count(quotes where stage = 'sent')"
+  quotes_waiting_worth: "sum(quotes.total where stage = 'sent')"
+  advances_left: "sum(advances.unused)"
+automations:
+  late: { when: { late: invoices }, tell: me }
+  chase:
+    when: { late: invoices, by: 10 }
+    agent: "Read what was last said about this invoice. If a reminder makes sense now, draft a short, polite one to the client and show it to me."
+    needs: [mail]
+roles:
+  project_lead:
+    also: [keeps_drafts]
+    invoices:
+      {
+        see: "hidden = 'no' and theirs = 'yes'",
+        show:
+          [
+            number,
+            what,
+            client,
+            project,
+            quote,
+            issued,
+            due,
+            days_to_pay,
+            repeat_every,
+            bill_to_name,
+            bill_to_address,
+            bill_to_tax_number,
+            bill_to_place,
+            bill_to_email,
+            looks_after,
+            file,
+            typed_total,
+            typed_tax,
+            tax_percent,
+            second_tax_percent,
+            export_taxed,
+            prices_include_tax,
+            code,
+            message,
+            notes,
+            stage,
+            status,
+            net,
+            tax,
+            total,
+            received,
+            tax_withheld,
+            from_advance,
+            credited,
+            settled,
+            owed,
+            owing,
+            due_on,
+            late,
+            overdue,
+            days_late,
+            private,
+          ],
+        in_full: [credited],
+        do: [add],
+      }
+    payments: { see: "hidden = 'no' and theirs = 'yes'", do: [] }
+    advances: { see: "hidden = 'no' and theirs = 'yes'", do: [] }
+    receipts: { see: "hidden = 'no' and not blank(advance) and theirs = 'yes'", do: [] }
+    quotes:
+      {
+        see: "hidden = 'no' and theirs = 'yes'",
+        show:
+          [
+            number,
+            what,
+            client,
+            project,
+            dated,
+            valid_until,
+            bill_to_name,
+            bill_to_address,
+            bill_to_tax_number,
+            bill_to_place,
+            bill_to_email,
+            looks_after,
+            file,
+            typed_total,
+            typed_tax,
+            tax_percent,
+            second_tax_percent,
+            export_taxed,
+            prices_include_tax,
+            code,
+            message,
+            notes,
+            stage,
+            tax,
+            total,
+            private,
+          ],
+        do: [add],
+      }
+  # A draft is theirs to work on. Once it goes out, only an owner changes it.
+  keeps_drafts:
+    invoices:
+      {
+        see: "stage = 'draft' and hidden = 'no' and theirs = 'yes'",
+        show:
+          [
+            number,
+            what,
+            project,
+            quote,
+            issued,
+            due,
+            days_to_pay,
+            bill_to_name,
+            bill_to_address,
+            bill_to_tax_number,
+            bill_to_place,
+            bill_to_email,
+            looks_after,
+            file,
+            typed_total,
+            typed_tax,
+            tax_percent,
+            second_tax_percent,
+            export_taxed,
+            prices_include_tax,
+            notes,
+            code,
+            message,
+            private,
+          ],
+        do: [edit],
+      }
+    quotes:
+      {
+        see: "stage = 'draft' and hidden = 'no' and theirs = 'yes'",
+        show:
+          [
+            number,
+            what,
+            project,
+            dated,
+            valid_until,
+            bill_to_name,
+            bill_to_address,
+            bill_to_tax_number,
+            bill_to_place,
+            bill_to_email,
+            looks_after,
+            file,
+            typed_total,
+            typed_tax,
+            tax_percent,
+            second_tax_percent,
+            export_taxed,
+            prices_include_tax,
+            notes,
+            code,
+            message,
+            private,
+          ],
+        do: [edit],
+      }
+  bookkeeper:
+    invoices:
+      {
+        see: "hidden = 'no'",
+        in_full: [billed_name, billed_address, billed_tax_number, billed_place, pays_own_tax],
+        do: [],
+      }
+    quotes:
+      {
+        see: "hidden = 'no'",
+        in_full: [billed_name, billed_address, billed_tax_number, billed_place],
+        do: [],
+      }
+    payments: { see: "hidden = 'no'", do: [add, reverse] }
+    advances:
+      {
+        see: "hidden = 'no'",
+        in_full: [client_name, client_address, client_tax_number, client_tax_label],
+        do: [],
+      }
+    receipts: { see: "hidden = 'no'", do: [] }
+    credit_notes: { see: "hidden = 'no'", do: [] }
+screens:
+  home:
+    now: { figures: [owed, overdue, "received in this_month", "tax_withheld in this_month"] }
+    do: { buttons: [add invoices, add quotes, add advances, read invoices] }
+    open:
+      {
+        words: Awaiting payment,
+        list: invoices,
+        where: "owing = 'yes'",
+        show: [number, what, client, status, due_on, days_late, owed],
+        as: [rows, table, calendar],
+        on: due,
+        sort: due_on,
+        total: owed,
+      }
+    drafts:
+      {
+        instead_of: open,
+        words: Drafts,
+        list: invoices,
+        where: "stage = 'draft'",
+        show: [what, client, total],
+        total: total,
+      }
+    paid:
+      {
+        instead_of: open,
+        words: Paid,
+        list: invoices,
+        where: "status = 'paid'",
+        show: [number, what, client, issued, total],
+        sort: -issued,
+      }
+    all:
+      {
+        instead_of: open,
+        words: All invoices,
+        list: invoices,
+        show: [number, what, client, status, issued, due_on, total, owed],
+        as: [rows, table],
+        total: total,
+      }
+    quotes:
+      {
+        words: Quotes sent,
+        list: quotes,
+        where: "stage = 'sent'",
+        show: [number, what, client, valid_until, expired, total],
+        total: total,
+      }
+    accepted:
+      {
+        instead_of: quotes,
+        words: Ready to invoice,
+        list: quotes,
+        where: "left_to_invoice = 'yes'",
+        show: [number, what, client, total],
+      }
+    all_quotes:
+      {
+        instead_of: quotes,
+        words: All quotes,
+        list: quotes,
+        show: [number, what, client, stage, valid_until, total],
+        sort: -dated,
+      }
+    credit_notes:
+      { words: Credit notes, list: credit_notes, show: [number, invoice, reason, amount, stage] }
+    advances:
+      {
+        words: Advances,
+        list: advances,
+        show: [client, towards, paid_on, amount, unused],
+        sort: -paid_on,
+        total: unused,
+      }
+    receipts:
+      {
+        instead_of: advances,
+        words: Receipts,
+        list: receipts,
+        show: [number, dated, stage, paid, in_advance],
+        sort: -dated,
+      }
+    months: { words: Received by month, figures: ["received by month"], as: bars }
+  invoice:
+    of: invoices
+    top:
+      {
+        record:
+          [
+            status,
+            owed,
+            due_on,
+            total,
+            tax,
+            received,
+            tax_withheld,
+            from_advance,
+            credited,
+            what,
+            client,
+            project,
+            quote,
+            issued,
+            repeat_every,
+            billed_place,
+            file,
+            message,
+            notes,
+          ],
+        lead: [owed, status, due_on],
+      }
+    do: { buttons: [issue, add payments, add credit_notes, print invoice, correct, void, restore] }
+    lines:
+      { words: Line items, list: lines, show: [what, code, qty, unit, rate, amount], total: amount }
+    paid:
+      {
+        words: Payments,
+        list: payments,
+        show: [paid_on, how, amount, arrived, rate_used, note],
+        sort: -paid_on,
+      }
+    credits: { words: Credit notes, list: credit_notes, show: [number, reason, amount, stage] }
+  quote:
+    of: quotes
+    top:
+      {
+        record:
+          [
+            stage,
+            total,
+            tax,
+            valid_until,
+            expired,
+            what,
+            client,
+            project,
+            dated,
+            invoiced,
+            file,
+            notes,
+          ],
+        lead: [total, valid_until],
+      }
+    do:
+      {
+        buttons:
+          [send, accept, not_accepted, make_invoice, add invoices, print quotation, void, restore],
+      }
+    lines:
+      {
+        words: Line items,
+        list: quote_lines,
+        show: [what, code, qty, unit, rate, amount],
+        total: amount,
+      }
+examples:
+  - say: Kaveri pays 40,000 of a 118,000 invoice and holds back 10,000 tax. It still owes 68,000, six days late. Only 40,000 counts as received.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: kaveri, with: { name: Kaveri Foods } }
+      - {
+          add: invoices,
+          as: inv,
+          with: { what: Packaging design, client: kaveri, tax_percent: 18, due: 2026-12-16 },
+        }
+      - { add: lines, as: l1, with: { invoice: inv, what: Packs, qty: 4, rate: 25000 } }
+      - { expect: { inv.total: 118000, inv.tax: 18000, inv.owed: 0, inv.status: draft, owed: 0 } }
+      - {
+          refuse:
+            {
+              add: payments,
+              with:
+                {
+                  invoice: inv,
+                  how: money received,
+                  amount: 40000,
+                  arrived: 40000,
+                  paid_on: 2026-12-08,
+                },
+            },
+          because: after_issue,
+        }
+      - { move: inv, by: issue, with: { issued: 2026-12-01 } }
+      - {
+          add: payments,
+          as: p1,
+          with:
+            {
+              invoice: inv,
+              how: money received,
+              amount: 40000,
+              arrived: 40000,
+              paid_on: 2026-12-08,
+            },
+        }
+      - { expect: { inv.owed: 78000, received: 40000 } }
+      - {
+          add: payments,
+          as: p2,
+          with: { invoice: inv, how: tax withheld, amount: 10000, paid_on: 2026-12-08 },
+        }
+      - {
+          expect:
+            {
+              inv.owed: 68000,
+              inv.status: overdue,
+              inv.days_late: 6,
+              inv.received: 40000,
+              inv.tax_withheld: 10000,
+              inv.settled: 50000,
+              kaveri.owed: 68000,
+              kaveri.overdue: 68000,
+              kaveri.open_invoices: 1,
+              kaveri.oldest_overdue: 2026-12-16,
+              kaveri.days_overdue: 6,
+              received: 40000,
+              reached_bank: 40000,
+              tax_withheld: 10000,
+              overdue: 68000,
+              overdue_count: 1,
+              billed: 118000,
+              inv.done: false,
+            },
+        }
+      - {
+          refuse:
+            {
+              add: payments,
+              with:
+                {
+                  invoice: inv,
+                  how: money received,
+                  amount: 68000.01,
+                  arrived: 68000.01,
+                  paid_on: 2026-12-10,
+                },
+            },
+          because: not_overpaid,
+        }
+      - {
+          refuse:
+            {
+              add: payments,
+              with: { invoice: inv, how: money received, amount: 0, paid_on: 2026-12-10 },
+            },
+          because: more_than_nothing,
+        }
+      - {
+          refuse:
+            {
+              add: payments,
+              with:
+                { invoice: inv, how: tax withheld, amount: 100, arrived: 100, paid_on: 2026-12-10 },
+            },
+          because: nothing_in_bank,
+        }
+      - { refuse: { edit: l1, with: { rate: 1 } }, because: locked }
+      - {
+          add: payments,
+          as: p3,
+          with:
+            {
+              invoice: inv,
+              how: money received,
+              amount: 68000,
+              arrived: 68000,
+              paid_on: 2026-12-21,
+            },
+        }
+      - { expect: { inv.status: paid, inv.done: true, owed: 0, owed_count: 0, received: 108000 } }
+      - { reverse: p3 }
+      - { expect: { inv.status: overdue, inv.owed: 68000, received: 40000 } }
+  - say: Northwind pays a $1,000 invoice in two parts, $500 then $300. 41,500 and 25,350 reach the bank. It still owes $200.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: nw, with: { name: Northwind Robotics } }
+      - {
+          add: invoices,
+          as: inv,
+          with:
+            { currency: USD, what: Robot arm UI, client: nw, typed_total: 1000, due: 2026-12-10 },
+        }
+      - { move: inv, by: issue, with: { issued: 2026-11-10 } }
+      - {
+          add: payments,
+          as: p1,
+          with:
+            {
+              invoice: inv,
+              how: money received,
+              amount: 500,
+              arrived: 41500,
+              rate_used: "83",
+              paid_on: 2026-11-28,
+            },
+        }
+      - {
+          add: payments,
+          as: p2,
+          with:
+            {
+              invoice: inv,
+              how: money received,
+              amount: 300,
+              arrived: 25350,
+              rate_used: "84.5",
+              paid_on: 2026-12-15,
+            },
+        }
+      - {
+          expect:
+            {
+              inv.owed: 200,
+              inv.received: 800,
+              inv.status: overdue,
+              received: 800,
+              reached_bank: 66850,
+              bank_amount_unknown: 0,
+              nw.owed: 200,
+              overdue: 200,
+            },
+        }
+      - {
+          add: invoices,
+          as: home,
+          with: { what: Shelf labels, client: nw, typed_total: 47200, due: 2027-01-04 },
+        }
+      - { move: home, by: issue, with: { issued: 2026-12-20 } }
+      - { expect: { home.owed: 47200, inv.owed: 200, overdue: 200, owed_count: 2 } }
+      - {
+          add: payments,
+          as: p3,
+          with: { invoice: inv, how: money received, amount: 200, paid_on: 2026-12-22 },
+        }
+      - {
+          expect:
+            {
+              inv.status: paid,
+              received: 1000,
+              owed: 47200,
+              reached_bank: 66850,
+              bank_amount_unknown: 1,
+            },
+        }
+  - say: Orbit pays 20,000, then the work is cancelled. You can't void the invoice until you give the 20,000 back.
+    today: 2027-01-05
+    me: rhea
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - {
+          add: invoices,
+          as: inv,
+          with:
+            { what: Retainer, client: orbit, typed_total: 47200, typed_tax: 7200, due: 2026-12-31 },
+        }
+      - { refuse: { move: inv, by: restore }, because: from }
+      - { move: inv, by: issue, with: { issued: 2026-12-01 } }
+      - {
+          add: payments,
+          as: p1,
+          with:
+            {
+              invoice: inv,
+              how: money received,
+              amount: 20000,
+              arrived: 20000,
+              paid_on: 2026-12-20,
+            },
+        }
+      - { refuse: { move: inv, by: void }, because: void_keeps_cash }
+      - {
+          refuse:
+            {
+              add: payments,
+              with:
+                {
+                  invoice: inv,
+                  how: refund,
+                  amount: 20000.01,
+                  arrived: 20000.01,
+                  paid_on: 2027-01-04,
+                },
+            },
+          because: refund_fits,
+        }
+      - {
+          add: payments,
+          as: p2,
+          with: { invoice: inv, how: refund, amount: 20000, arrived: 20000, paid_on: 2027-01-04 },
+        }
+      - { expect: { received: 0, reached_bank: 0, inv.owed: 47200 } }
+      - { move: inv, by: void }
+      - { expect: { owed: 0, inv.done: true, inv.status: void, billed: 0, received: 0 } }
+      - { move: inv, by: restore }
+      - { expect: { owed: 47200, inv.status: overdue, inv.tax: 7200 } }
+  - say: You take 9,000 off Kaveri's 59,000 invoice with a credit note. It owes 50,000. Voiding the credit note puts it back to 59,000. An issued credit note stays when the invoice itself is voided, and nothing is owed on that one whatever is credited.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: kaveri, with: { name: Kaveri Foods } }
+      - {
+          add: invoices,
+          as: inv,
+          with:
+            {
+              what: Label set,
+              client: kaveri,
+              typed_total: 59000,
+              typed_tax: 9000,
+              due: 2027-01-11,
+            },
+        }
+      - { add: credit_notes, as: early, with: { invoice: inv, amount: 100 } }
+      - {
+          refuse: { move: early, by: issue, with: { issued: 2026-12-22 } },
+          because: issued_invoice,
+        }
+      - { add: credit_notes, as: slip, with: { invoice: inv, amount: 200 } }
+      - { move: slip, by: void }
+      - { move: inv, by: issue, with: { issued: 2026-12-12 } }
+      - {
+          add: credit_notes,
+          as: cn,
+          with: { invoice: inv, amount: 9000, reason: One label dropped },
+        }
+      - { expect: { inv.owed: 59000 } }
+      - { move: cn, by: issue, with: { issued: 2026-12-22 } }
+      - {
+          expect:
+            {
+              inv.owed: 50000,
+              inv.credited: 9000,
+              inv.status: part paid,
+              tax_withheld: 0,
+              received: 0,
+            },
+        }
+      - { refuse: { edit: cn, with: { amount: 1 } }, because: locked }
+      - { add: credit_notes, as: big, with: { invoice: inv, amount: 50000.01 } }
+      - { refuse: { move: big, by: issue, with: { issued: 2026-12-22 } }, because: not_overpaid }
+      - {
+          refuse: { add: credit_notes, with: { invoice: inv, amount: 0 } },
+          because: more_than_nothing,
+        }
+      - { move: cn, by: void }
+      - { expect: { inv.owed: 59000, inv.credited: 0, cn.done: true, early.done: false } }
+      - { move: early, by: issue, with: { issued: 2026-12-22 } }
+      - { move: inv, by: void }
+      - { expect: { early.stage: issued, inv.owed: 0 } }
+      - { add: credit_notes, as: whole, with: { invoice: inv, amount: 60000 } }
+      - { move: whole, by: issue, with: { issued: 2026-12-22 } }
+      - { expect: { inv.credited: 60100, inv.owed: 0 } }
+  - say: Kaveri sends a 15,000 advance on 17 December. Using it on an invoice lowers what it owes, but the money is counted once.
+    today: 2027-01-10
+    me: rhea
+    steps:
+      - { add: clients, as: kaveri, with: { name: Kaveri Foods, terms_days: 15 } }
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: projects, as: range, with: { name: Spring range, client: kaveri } }
+      - {
+          add: advances,
+          as: adv,
+          with:
+            {
+              client: kaveri,
+              project: range,
+              amount: 15000,
+              arrived: 15000,
+              paid_on: 2026-12-17,
+              towards: Spring range,
+              mode: payment app,
+            },
+        }
+      - {
+          refuse: { add: advances, with: { client: kaveri, amount: 0, paid_on: 2026-12-17 } },
+          because: more_than_nothing,
+        }
+      - {
+          expect:
+            {
+              received: 15000,
+              kaveri.advance_left: 15000,
+              advances_left: 15000,
+              range.received: 15000,
+            },
+        }
+      - {
+          add: invoices,
+          as: inv,
+          with: { what: Spring range, client: kaveri, project: range, typed_total: 40000 },
+        }
+      - { add: invoices, as: other, with: { what: Signs, client: orbit, typed_total: 40000 } }
+      - { move: inv, by: issue, with: { issued: 2027-01-02 } }
+      - { move: other, by: issue, with: { issued: 2027-01-02 } }
+      - { expect: { inv.due_on: 2027-01-17, inv.status: issued, other.status: issued } }
+      - {
+          refuse:
+            {
+              add: payments,
+              with:
+                {
+                  invoice: other,
+                  how: from advance,
+                  advance: adv,
+                  amount: 15000,
+                  paid_on: 2027-01-03,
+                },
+            },
+          because: own_client,
+        }
+      - {
+          refuse:
+            {
+              add: payments,
+              with: { invoice: inv, how: from advance, amount: 15000, paid_on: 2027-01-03 },
+            },
+          because: names_advance,
+        }
+      - {
+          add: payments,
+          as: p,
+          with:
+            { invoice: inv, how: from advance, advance: adv, amount: 15000, paid_on: 2027-01-03 },
+        }
+      - {
+          expect:
+            {
+              inv.owed: 25000,
+              inv.from_advance: 15000,
+              inv.received: 0,
+              received: 15000,
+              kaveri.advance_left: 0,
+              range.received: 15000,
+              range.owed: 25000,
+              range.billed: 40000,
+            },
+        }
+      - {
+          refuse:
+            {
+              add: payments,
+              with:
+                {
+                  invoice: inv,
+                  how: from advance,
+                  advance: adv,
+                  amount: 15000,
+                  paid_on: 2027-01-04,
+                },
+            },
+          because: advance_once,
+        }
+      - { refuse: { reverse: adv }, because: advances_stand }
+      - { refuse: { move: inv, by: void }, because: void_keeps_cash }
+      - { reverse: p }
+      - { expect: { inv.owed: 40000, kaveri.advance_left: 15000, range.received: 15000 } }
+      - { add: receipts, as: r, with: { advance: adv } }
+      - { move: r, by: issue }
+      - { expect: { r.in_advance: 15000, r.done: true } }
+      - { refuse: { add: receipts, with: { advance: adv } }, because: once }
+      - { refuse: { add: receipts, with: { dated: 2027-01-10 } }, because: for_one_thing }
+  - say: Lumen accepts a 1,062,000 quote. It asks for an invoice until one is made. A second quote is past its last day, and once void it counts nowhere.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: lumen, with: { name: Lumen Grove } }
+      - { add: projects, as: app, with: { name: Booking app, client: lumen } }
+      - {
+          add: quotes,
+          as: q,
+          with: { what: Booking app, client: lumen, project: app, tax_percent: 18 },
+        }
+      - { add: quote_lines, as: ql, with: { quote: q, what: Booking app, qty: 1.5, rate: 600000 } }
+      - { expect: { q.total: 1062000, quotes_waiting: 0 } }
+      - { expect: { app.awaiting_answer: 0, app.quoted: 0 } }
+      - { move: q, by: send, with: { dated: 2026-12-05, valid_until: 2027-01-05 } }
+      - {
+          expect:
+            {
+              quotes_waiting: 1,
+              quotes_waiting_worth: 1062000,
+              app.awaiting_answer: 1062000,
+              app.quoted: 0,
+              q.expired: "no",
+              q.left_to_invoice: "no",
+              q.done: false,
+            },
+        }
+      - { move: q, by: accept }
+      - { expect: { q.left_to_invoice: "yes", quotes_waiting: 0, q.done: true } }
+      - { add: quotes, as: gone, with: { what: Extras, project: app, typed_total: 700 } }
+      - { move: gone, by: void }
+      - { expect: { app.awaiting_answer: 0, app.quoted: 1062000 } }
+      - {
+          add: invoices,
+          as: inv,
+          with: { what: Booking app, client: lumen, quote: q, typed_total: 1062000 },
+        }
+      - { expect: { q.invoiced: 1, q.left_to_invoice: "no" } }
+      - {
+          add: quotes,
+          as: old,
+          with: { what: Clinic signs, client: lumen, project: app, typed_total: 5000 },
+        }
+      - { move: old, by: send, with: { dated: 2026-11-20, valid_until: 2026-12-20 } }
+      - { expect: { old.expired: "yes", old.total: 5000, app.awaiting_answer: 5000 } }
+      - { move: old, by: void }
+      - { expect: { app.awaiting_answer: 0, app.quoted: 1062000 } }
+  - say: You find a wrong amount on an issued invoice. Correcting it needs your tap, and it can't go below what was already paid.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {
+          add: invoices,
+          as: inv,
+          with: { what: Brand audit, bill_to_name: Ila Rao, typed_total: 75000 },
+        }
+      - { refuse: { edit: inv, with: { typed_tax: 75001 } }, because: tax_fits }
+      - { refuse: { edit: inv, with: { repeat_every: month } }, because: repeat_needs_date }
+      - { move: inv, by: issue, with: { issued: 2026-10-05 } }
+      - { expect: { inv.status: issued, overdue: 0 } }
+      - {
+          add: payments,
+          as: p,
+          with:
+            {
+              invoice: inv,
+              how: money received,
+              amount: 30000,
+              arrived: 30000,
+              paid_on: 2026-10-18,
+            },
+        }
+      - { add: receipts, as: r, with: { payment: p } }
+      - { expect: { r.paid: 30000, inv.status: part paid } }
+      - { refuse: { edit: inv, with: { typed_total: 70000 } }, because: locked }
+      - { refuse: { move: inv, by: correct, with: { typed_total: 29999 } }, because: not_overpaid }
+      - { move: inv, by: correct, with: { typed_total: 70000 } }
+      - { expect: { inv.owed: 40000 } }
+      - {
+          add: payments,
+          as: t,
+          with: { invoice: inv, how: tax withheld, amount: 7000, paid_on: 2026-10-18 },
+        }
+      - { refuse: { add: receipts, with: { payment: t } }, because: real_money }
+      - { add: invoices, as: empty, with: { what: Nothing yet } }
+      - { refuse: { move: empty, by: issue, with: { issued: 2026-12-22 } }, because: has_amount }
+      - { edit: empty, with: { typed_total: 10 } }
+      - { move: empty, by: void }
+      - { move: empty, by: restore }
+      - { expect: { empty.stage: draft } }
+  - say: Something due today isn't late yet, and a quote still holds on its last day.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - {
+          add: invoices,
+          as: inv,
+          with:
+            { what: Tax only, client: orbit, typed_total: 100, typed_tax: 100, due: 2026-12-22 },
+        }
+      - { move: inv, by: issue, with: { issued: 2026-12-01 } }
+      - { add: quotes, as: q, with: { what: Signs, client: orbit, typed_total: 5000 } }
+      - { move: q, by: send, with: { dated: 2026-12-01, valid_until: 2026-12-22 } }
+      - { expect: { inv.status: issued, overdue: 0, owed: 100, q.expired: "no" } }
+      - {
+          add: advances,
+          as: a,
+          with: { client: orbit, amount: 700, arrived: 700, paid_on: 2026-12-02 },
+        }
+      - {
+          add: advances,
+          as: b,
+          with: { currency: USD, client: orbit, amount: 50, paid_on: 2026-12-03 },
+        }
+      - { expect: { a.unused: 700, b.unused: 50, reached_bank: 700, bank_amount_unknown: 1 } }
+  - say: Kaveri has one invoice at each step. Three still owe money, 800 in all, and only one of them is overdue. The draft and the void one count nowhere.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: kaveri, with: { name: Kaveri Foods } }
+      - { add: projects, as: range, with: { name: Spring range, client: kaveri } }
+      - {
+          add: invoices,
+          as: draft,
+          with: { what: One, client: kaveri, project: range, typed_total: 100, due: 2026-12-01 },
+        }
+      - {
+          add: invoices,
+          as: sent,
+          with: { what: Two, client: kaveri, project: range, typed_total: 200, due: 2027-01-10 },
+        }
+      - {
+          add: invoices,
+          as: late,
+          with: { what: Three, client: kaveri, project: range, typed_total: 300, due: 2026-12-21 },
+        }
+      - {
+          add: invoices,
+          as: part,
+          with: { what: Four, client: kaveri, project: range, typed_total: 400, due: 2027-01-10 },
+        }
+      - {
+          add: invoices,
+          as: paid,
+          with: { what: Five, client: kaveri, project: range, typed_total: 500, due: 2026-12-01 },
+        }
+      - {
+          add: invoices,
+          as: gone,
+          with: { what: Six, client: kaveri, project: range, typed_total: 600, due: 2026-12-01 },
+        }
+      - { move: sent, by: issue, with: { issued: 2026-12-10 } }
+      - { move: late, by: issue, with: { issued: 2026-12-10 } }
+      - { move: part, by: issue, with: { issued: 2026-12-10 } }
+      - { move: paid, by: issue, with: { issued: 2026-12-10 } }
+      - { move: gone, by: issue, with: { issued: 2026-12-10 } }
+      - {
+          add: payments,
+          with:
+            { invoice: part, how: money received, amount: 100, arrived: 100, paid_on: 2026-12-15 },
+        }
+      - {
+          add: payments,
+          with:
+            { invoice: paid, how: money received, amount: 500, arrived: 500, paid_on: 2026-12-15 },
+        }
+      - { move: gone, by: void }
+      - {
+          expect:
+            {
+              draft.status: draft,
+              sent.status: issued,
+              late.status: overdue,
+              part.status: part paid,
+              paid.status: paid,
+              gone.status: void,
+            },
+        }
+      - {
+          expect:
+            {
+              draft.overdue: 0,
+              sent.overdue: 0,
+              late.overdue: 300,
+              part.overdue: 0,
+              paid.overdue: 0,
+              gone.overdue: 0,
+              draft.days_late: 0,
+              sent.days_late: 0,
+              late.days_late: 1,
+              part.days_late: 0,
+              paid.days_late: 0,
+              gone.days_late: 0,
+              kaveri.oldest_overdue: 2026-12-21,
+              kaveri.days_overdue: 1,
+            },
+        }
+      - {
+          expect:
+            { draft.done: false, sent.done: false, paid.done: true, gone.done: true, sent.tax: 0 },
+        }
+      - { expect: { owed: 800, owed_count: 3, overdue: 300, overdue_count: 1, billed: 1400 } }
+      - {
+          expect:
+            {
+              kaveri.owed: 800,
+              kaveri.open_invoices: 3,
+              range.overdue_invoices: 1,
+              range.billed: 1400,
+              range.owed: 800,
+              range.received: 600,
+            },
+        }
+      - {
+          refuse:
+            {
+              add: payments,
+              with:
+                { invoice: gone, how: money received, amount: 1, arrived: 1, paid_on: 2026-12-20 },
+            },
+          because: after_issue,
+        }
+      - { add: invoices, as: empty, with: { what: Never filled in } }
+      - { move: empty, by: void }
+  - say: There is one quote at each step. Only the sent one is waiting, and its last day was yesterday. A sent quote with no last day never runs out.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: lumen, with: { name: Lumen Grove } }
+      - {
+          add: quotes,
+          as: draft,
+          with: { what: One, client: lumen, typed_total: 100, valid_until: 2026-12-21 },
+        }
+      - { add: quotes, as: sent, with: { what: Two, client: lumen, typed_total: 200 } }
+      - { add: quotes, as: yes, with: { what: Three, client: lumen, typed_total: 400 } }
+      - { add: quotes, as: gone, with: { what: Four, client: lumen, typed_total: 800 } }
+      - { move: sent, by: send, with: { dated: 2026-12-01, valid_until: 2026-12-21 } }
+      - { move: yes, by: send, with: { dated: 2026-12-01, valid_until: 2026-12-21 } }
+      - { move: gone, by: send, with: { dated: 2026-12-01, valid_until: 2026-12-21 } }
+      - { move: yes, by: accept }
+      - { move: gone, by: void }
+      - {
+          expect:
+            {
+              quotes_waiting: 1,
+              quotes_waiting_worth: 200,
+              draft.expired: "no",
+              sent.expired: "yes",
+              yes.expired: "no",
+              gone.expired: "no",
+            },
+        }
+      - { expect: { draft.done: false, sent.done: false, yes.done: true, gone.done: true } }
+      - { edit: sent, with: { valid_until: null } }
+      - { expect: { sent.expired: "no" } }
+      - {
+          add: invoices,
+          as: inv,
+          with: { what: Three, client: lumen, quote: yes, typed_total: 400 },
+        }
+      - { expect: { yes.left_to_invoice: "no" } }
+      - { move: inv, by: void }
+      - { expect: { yes.invoiced: 0, yes.left_to_invoice: "yes" } }
+  - say: You void a wrong receipt and make another. Only the one that stands counts, and money with a receipt can't be taken back until you void the receipt.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: kaveri, with: { name: Kaveri Foods } }
+      - { add: advances, as: adv, with: { client: kaveri, amount: 100, paid_on: 2026-12-10 } }
+      - { add: invoices, as: inv, with: { what: Labels, client: kaveri, typed_total: 100 } }
+      - { move: inv, by: issue, with: { issued: 2026-12-10 } }
+      - {
+          add: payments,
+          as: pay,
+          with: { invoice: inv, how: money received, amount: 50, paid_on: 2026-12-11 },
+        }
+      - { add: receipts, as: r1, with: { advance: adv } }
+      - { add: receipts, as: p1, with: { payment: pay } }
+      - { expect: { r1.done: false, adv.receipted: 1, pay.receipted: 1 } }
+      - { move: r1, by: issue }
+      - { move: p1, by: issue }
+      - { expect: { r1.done: true, adv.receipted: 1, pay.receipted: 1 } }
+      - { refuse: { reverse: adv }, because: advance_stands }
+      - { refuse: { reverse: pay }, because: real_money }
+      - { refuse: { add: receipts, with: { payment: pay } }, because: once }
+      - { move: r1, by: void }
+      - { move: p1, by: void }
+      - { expect: { r1.done: true, adv.receipted: 0, pay.receipted: 0 } }
+      - { add: receipts, as: r2, with: { advance: adv } }
+      - { expect: { r2.done: false, adv.receipted: 1 } }
+      - { refuse: { reverse: adv }, because: advance_stands }
+      - { move: r2, by: void }
+      - { reverse: adv }
+      - { reverse: pay }
+      - { add: credit_notes, as: cn, with: { invoice: inv, amount: 10 } }
+      - { expect: { cn.done: false } }
+      - { move: cn, by: issue, with: { issued: 2026-12-12 } }
+      - { expect: { cn.done: true } }
+  - say: Only owners see money that is marked private, or that belongs to a private client or project.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: quiet, with: { name: Quiet Harbour, private: "yes" } }
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: projects, as: secret, with: { name: Buyout, client: orbit, private: "yes" } }
+      - { add: projects, as: site, with: { name: Website, client: orbit } }
+      - {
+          add: invoices,
+          as: own,
+          with: { what: One, client: orbit, private: "yes", typed_total: 100 },
+        }
+      - { add: invoices, as: theirs, with: { what: Two, client: quiet, typed_total: 100 } }
+      - {
+          add: invoices,
+          as: buyout,
+          with: { what: Three, client: orbit, project: secret, typed_total: 100 },
+        }
+      - {
+          add: invoices,
+          as: plain,
+          with: { what: Four, client: orbit, project: site, typed_total: 100 },
+        }
+      - { add: invoices, as: loose, with: { what: Five, typed_total: 100 } }
+      - {
+          expect:
+            {
+              own.hidden: "yes",
+              theirs.hidden: "yes",
+              buyout.hidden: "yes",
+              plain.hidden: "no",
+              loose.hidden: "no",
+            },
+        }
+      - { add: quotes, as: q1, with: { what: One, client: orbit, private: "yes" } }
+      - { add: quotes, as: q2, with: { what: Two, client: quiet } }
+      - { add: quotes, as: q3, with: { what: Three, client: orbit, project: secret } }
+      - { add: quotes, as: q4, with: { what: Four, client: orbit, project: site } }
+      - { add: quotes, as: q5, with: { what: Five } }
+      - {
+          expect:
+            {
+              q1.hidden: "yes",
+              q2.hidden: "yes",
+              q3.hidden: "yes",
+              q4.hidden: "no",
+              q5.hidden: "no",
+            },
+        }
+      - { add: advances, as: a1, with: { client: quiet, amount: 10, paid_on: 2026-12-10 } }
+      - {
+          add: advances,
+          as: a2,
+          with: { client: orbit, project: secret, amount: 10, paid_on: 2026-12-10 },
+        }
+      - {
+          add: advances,
+          as: a3,
+          with: { client: orbit, project: site, amount: 20, paid_on: 2026-12-10 },
+        }
+      - { add: advances, as: a4, with: { client: orbit, amount: 30, paid_on: 2026-12-10 } }
+      - {
+          add: advances,
+          as: a5,
+          with: { client: orbit, amount: 40, paid_on: 2026-12-10, private: "yes" },
+        }
+      - {
+          expect:
+            {
+              a1.hidden: "yes",
+              a2.hidden: "yes",
+              a3.hidden: "no",
+              a4.hidden: "no",
+              a5.hidden: "yes",
+            },
+        }
+      - { move: theirs, by: issue, with: { issued: 2026-12-10 } }
+      - { move: plain, by: issue, with: { issued: 2026-12-10 } }
+      - {
+          add: payments,
+          as: p1,
+          with: { invoice: theirs, how: money received, amount: 10, paid_on: 2026-12-10 },
+        }
+      - {
+          add: payments,
+          as: p2,
+          with: { invoice: plain, how: money received, amount: 10, paid_on: 2026-12-10 },
+        }
+      - { add: receipts, as: r1, with: { payment: p1 } }
+      - { add: receipts, as: r2, with: { payment: p2 } }
+      - { add: receipts, as: r3, with: { advance: a1 } }
+      - { add: receipts, as: r4, with: { advance: a3 } }
+      - {
+          add: payments,
+          as: p3,
+          with: { invoice: plain, how: money received, amount: 20, paid_on: 2026-12-10 },
+        }
+      - { add: receipts, as: r5, with: { payment: p3, private: "yes" } }
+      - { add: credit_notes, as: c1, with: { invoice: plain, amount: 5, private: "yes" } }
+      - { add: credit_notes, as: c2, with: { invoice: plain, amount: 5 } }
+      - {
+          expect:
+            {
+              p1.hidden: "yes",
+              p2.hidden: "no",
+              r1.hidden: "yes",
+              r2.hidden: "no",
+              r3.hidden: "yes",
+              r4.hidden: "no",
+              r5.hidden: "yes",
+              c1.hidden: "yes",
+              c2.hidden: "no",
+            },
+        }
+  - say: The client pays part, keeps back tax and uses an advance. Only money that reaches the bank asks for a bank amount.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: invoices, as: inv, with: { what: Signs, client: orbit, typed_total: 1000 } }
+      - { move: inv, by: issue, with: { issued: 2026-12-01 } }
+      - {
+          add: advances,
+          as: adv,
+          with: { client: orbit, amount: 200, arrived: 200, paid_on: 2026-12-02 },
+        }
+      - {
+          add: payments,
+          with: { invoice: inv, how: tax withheld, amount: 100, paid_on: 2026-12-10 },
+        }
+      - {
+          refuse:
+            {
+              add: payments,
+              with:
+                {
+                  invoice: inv,
+                  how: from advance,
+                  advance: adv,
+                  amount: 200,
+                  arrived: 200,
+                  paid_on: 2026-12-10,
+                },
+            },
+          because: nothing_in_bank,
+        }
+      - {
+          add: payments,
+          with: { invoice: inv, how: from advance, advance: adv, amount: 200, paid_on: 2026-12-10 },
+        }
+      - { expect: { inv.owed: 700, bank_amount_unknown: 0 } }
+      - {
+          add: payments,
+          with: { invoice: inv, how: money received, amount: 300, paid_on: 2026-12-11 },
+        }
+      - { expect: { inv.owed: 400, bank_amount_unknown: 1 } }
+      - {
+          add: payments,
+          as: back,
+          with: { invoice: inv, how: refund, amount: 50, paid_on: 2026-12-12 },
+        }
+      - { expect: { inv.owed: 450, bank_amount_unknown: 2, tax_withheld: 100, received: 450 } }
+      - { refuse: { add: receipts, with: { payment: back } }, because: real_money }
+  - say: You note the tax before you know the amount, and make the rent invoice repeat because it has a due date.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: invoices, as: tax, with: { what: Labels, typed_tax: 10 } }
+      - { expect: { tax.total: 0, tax.tax: 10 } }
+      - { refuse: { edit: tax, with: { typed_total: 9 } }, because: tax_fits }
+      - { add: invoices, as: rent, with: { what: Rent, due: 2026-12-31, repeat_every: month } }
+      - { refuse: { edit: rent, with: { due: null } }, because: repeat_needs_date }
+  - say: A quote is left to invoice only once it is accepted. One with no amount yet comes to nothing.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: quotes, as: q, with: { what: Clinic signs } }
+      - { expect: { q.total: 0, q.left_to_invoice: "no" } }
+      - { edit: q, with: { typed_total: 500 } }
+      - { expect: { q.total: 500, q.left_to_invoice: "no" } }
+      - { move: q, by: send, with: { dated: 2026-12-22, valid_until: 2027-01-22 } }
+      - { expect: { q.left_to_invoice: "no" } }
+      - { move: q, by: accept }
+      - { expect: { q.left_to_invoice: "yes" } }
+      - { move: q, by: void }
+      - { expect: { q.left_to_invoice: "no" } }
+  - say: A client with two overdue invoices counts days overdue from the oldest one, and drops to zero once both are paid.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - {
+          add: invoices,
+          as: future_sent,
+          with: { what: Upcoming, client: orbit, typed_total: 100, due: 2027-01-10 },
+        }
+      - {
+          add: invoices,
+          as: future_part,
+          with: { what: Retainer, client: orbit, typed_total: 200, due: 2027-01-15 },
+        }
+      - { move: future_sent, by: issue, with: { issued: 2026-12-01 } }
+      - { move: future_part, by: issue, with: { issued: 2026-12-01 } }
+      - {
+          add: payments,
+          with:
+            {
+              invoice: future_part,
+              how: money received,
+              amount: 50,
+              arrived: 50,
+              paid_on: 2026-12-10,
+            },
+        }
+      - { expect: { orbit.oldest_overdue: null, orbit.days_overdue: 0 } }
+      - {
+          add: invoices,
+          as: older,
+          with: { what: Phase 1, client: orbit, typed_total: 100, due: 2026-12-10 },
+        }
+      - {
+          add: invoices,
+          as: newer,
+          with: { what: Phase 2, client: orbit, typed_total: 200, due: 2026-12-18 },
+        }
+      - { move: older, by: issue, with: { issued: 2026-12-01 } }
+      - { move: newer, by: issue, with: { issued: 2026-12-05 } }
+      - {
+          expect:
+            {
+              older.days_late: 12,
+              newer.days_late: 4,
+              orbit.oldest_overdue: 2026-12-10,
+              orbit.days_overdue: 12,
+            },
+        }
+      - {
+          add: payments,
+          with:
+            { invoice: older, how: money received, amount: 100, arrived: 100, paid_on: 2026-12-22 },
+        }
+      - { expect: { older.days_late: 0, orbit.oldest_overdue: 2026-12-18, orbit.days_overdue: 4 } }
+      - {
+          add: payments,
+          with:
+            { invoice: newer, how: money received, amount: 200, arrived: 200, paid_on: 2026-12-22 },
+        }
+      - { expect: { orbit.oldest_overdue: null, orbit.days_overdue: 0 } }
+  - say: Turning an accepted quote into an invoice copies its lines and currency once, and refuses a second time.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: nw, with: { name: Northwind Robotics } }
+      - { add: quotes, as: q, with: { currency: USD, what: Robot UI, client: nw, tax_percent: 10 } }
+      - { add: quote_lines, with: { quote: q, what: Design, qty: 2, rate: 500 } }
+      - { add: quote_lines, with: { quote: q, what: Build, qty: 1, rate: 1000 } }
+      - { move: q, by: send, with: { dated: 2026-12-20, valid_until: 2027-01-20 } }
+      - { move: q, by: accept }
+      - { move: q, by: make_invoice, as: inv }
+      - {
+          expect:
+            {
+              inv.stage: draft,
+              inv.net: 2000,
+              inv.total: 2200,
+              q.invoiced: 1,
+              q.left_to_invoice: "no",
+            },
+        }
+      - { refuse: { move: q, by: make_invoice }, because: once }
+  - say: An April-year company in Karnataka numbers invoices by its company year and spots same-state supply.
+    today: 2026-12-22
+    me: rhea
+    company: { year_start_month: 4, state: Karnataka }
+    steps:
+      - {
+          add: invoices,
+          as: a,
+          with: { what: Local work, bill_to_place: Karnataka, typed_total: 1000 },
+        }
+      - {
+          add: invoices,
+          as: b,
+          with: { what: Out of state, bill_to_place: Maharashtra, typed_total: 1000 },
+        }
+      - { move: a, by: issue, with: { issued: 2026-12-22 } }
+      - { expect: { a.number: "INV/26-27/001", a.same_state: "yes", b.same_state: "no" } }
+      - { expect: { a.in_halves: "no", a.splits_here: "no" } }
+      - { add: quotes, as: q, with: { what: Local work, bill_to_place: Karnataka } }
+      - { expect: { q.in_halves: "no", q.rounds_in_halves: "no" } }
+      - { day: 2027-04-02 }
+      - { move: b, by: issue, with: { issued: 2027-04-02 } }
+      - { expect: { b.number: "INV/27-28/001" } }
+  - say: Lumen sends 30,000 ahead and gets a receipt for it. When it goes on the 100,000 invoice, no tax was held back and there is no second receipt. The accepted quote stays invoiced after the invoice is sent.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: lumen, with: { name: Lumen Grove } }
+      - { add: projects, as: app, with: { name: Booking app, client: lumen } }
+      - {
+          add: quotes,
+          as: q,
+          with: { what: Booking app, client: lumen, project: app, typed_total: 100000 },
+        }
+      - { move: q, by: send, with: { dated: 2026-12-01, valid_until: 2026-12-31 } }
+      - {
+          add: advances,
+          as: ahead,
+          with: { client: lumen, project: app, amount: 30000, arrived: 30000, paid_on: 2026-12-10 },
+        }
+      - { add: receipts, as: r, with: { advance: ahead } }
+      - { move: r, by: issue }
+      - { expect: { r.in_advance: 30000, r.theirs: "yes" } }
+      - { move: q, by: make_invoice, as: inv }
+      - { move: inv, by: issue, with: { issued: 2026-12-15 } }
+      - { expect: { inv.owed: 100000, q.invoiced: 1, q.left_to_invoice: "no" } }
+      - {
+          add: payments,
+          as: used,
+          with:
+            { invoice: inv, how: from advance, advance: ahead, amount: 30000, paid_on: 2026-12-15 },
+        }
+      - { expect: { inv.owed: 70000, tax_withheld: 0, received: 30000 } }
+      - { refuse: { add: receipts, with: { payment: used } }, because: real_money }
+      - {
+          add: payments,
+          as: rest,
+          with:
+            {
+              invoice: inv,
+              how: money received,
+              amount: 70000,
+              arrived: 70000,
+              paid_on: 2026-12-20,
+            },
+        }
+      - { add: receipts, as: r2, with: { payment: rest } }
+      - { expect: { r2.paid: 70000, r2.theirs: "yes", inv.status: paid } }
+  - say: Until you fill in your own state, no invoice counts as same state, whether or not it says where the client is.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: invoices, as: a, with: { what: Local work, bill_to_place: Karnataka } }
+      - { add: invoices, as: b, with: { what: Place not known } }
+      - { expect: { a.same_state: "no", b.same_state: "no" } }
+  - say: You type a total with the tax already in it. 11,800 at 18% holds 1,800 of tax, and 1,200 holds 183.05. A tax you type yourself is kept, and at 0% there is no tax.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {
+          add: invoices,
+          as: logo,
+          with: { what: Logo, typed_total: 11800, tax_percent: 18, due: 2027-01-10 },
+        }
+      - { add: invoices, as: card, with: { what: Card, typed_total: 1200, tax_percent: 18 } }
+      - { expect: { logo.total: 11800, logo.tax: 1800, card.total: 1200, card.tax: 183.05 } }
+      - { move: logo, by: issue, with: { issued: 2026-12-22 } }
+      - { expect: { logo.owed: 11800, logo.tax: 1800, billed: 11800 } }
+      - { edit: card, with: { typed_tax: 100 } }
+      - { expect: { card.total: 1200, card.tax: 100 } }
+      - { edit: card, with: { typed_tax: null, tax_percent: 0 } }
+      - { expect: { card.total: 1200, card.tax: 0 } }
+      - { add: invoices, as: later, with: { what: Price to come, tax_percent: 18 } }
+      - { expect: { later.total: 0, later.tax: 0 } }
+      - { add: lines, with: { invoice: card, what: Cards, qty: 10, rate: 100 } }
+      - { expect: { card.total: 1000, card.tax: 0 } }
+  - say: A quote's typed total has its tax in it too. 11,800 at 18% holds 1,800, and so does the invoice made from it. With lines the tax goes on top.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: quotes, as: logo, with: { what: Logo, typed_total: 11800, tax_percent: 18 } }
+      - { expect: { logo.total: 11800, logo.tax: 1800 } }
+      - { move: logo, by: accept }
+      - { move: logo, by: make_invoice, as: inv }
+      - { expect: { inv.total: 11800, inv.tax: 1800 } }
+      - {
+          add: quotes,
+          as: card,
+          with: { what: Card, typed_total: 1200, typed_tax: 100, tax_percent: 18 },
+        }
+      - { expect: { card.total: 1200, card.tax: 100 } }
+      - { edit: card, with: { typed_tax: null, tax_percent: 0 } }
+      - { expect: { card.total: 1200, card.tax: 0 } }
+      - { add: quote_lines, with: { quote: card, what: Cards, qty: 10, rate: 100 } }
+      - { expect: { card.total: 1000, card.tax: 0 } }
+      - { edit: card, with: { tax_percent: 18 } }
+      - { expect: { card.total: 1180, card.tax: 180 } }
+      - { add: quotes, as: later, with: { what: Price to come, tax_percent: 18 } }
+      - { expect: { later.total: 0, later.tax: 0 } }
+  - say: Nobody has said which state the company is in. An invoice and a quote with tax say GST, and never guess that it is IGST.
+    today: 2026-12-22
+    me: rhea
+    company:
+      {
+        country: IN,
+        state_tax_name: SGST,
+        tax_name: GST,
+        tax_id_name: GSTIN,
+        tax_registered: "yes",
+        tax_number: 29AABCT1234F1Z5,
+        tax_rate: 18,
+      }
+    steps:
+      - { add: clients, as: kaveri, with: { name: Kaveri Foods, place_of_supply: Karnataka } }
+      - {
+          add: invoices,
+          as: bill,
+          with: { what: Labels, client: kaveri, typed_total: 1180, due: 2027-01-05 },
+        }
+      - { expect: { bill.first_tax_name: GST, bill.first_tax: 180 } }
+      - { add: quotes, as: q, with: { what: Labels, client: kaveri, typed_total: 1180 } }
+      - { expect: { q.first_tax_name: GST, q.first_tax: 180 } }
+  - say: Tidewater is in Karnataka. A sale to Kaveri in the same state is taxed half as CGST and half as SGST, to the last coin. A sale to Deccan in Maharashtra has one IGST. Both say who they bill and carry the company's SAC code.
+    today: 2026-12-22
+    me: rhea
+    company:
+      {
+        country: IN,
+        state: Karnataka,
+        state_tax_name: SGST,
+        tax_name: GST,
+        tax_id_name: GSTIN,
+        tax_registered: "yes",
+        tax_number: 29AABCT1234F1Z5,
+        tax_rate: 18,
+        tax_code: "998391",
+      }
+    steps:
+      - {
+          add: clients,
+          as: kaveri,
+          with:
+            {
+              name: Kaveri Foods,
+              address: 22 MG Road,
+              gstin: 29BBBBB2222B1Z5,
+              place_of_supply: Karnataka,
+            },
+        }
+      - {
+          add: clients,
+          as: deccan,
+          with: { name: Deccan Traders, tax_number: T-77, place_of_supply: Maharashtra },
+        }
+      - { add: invoices, as: near, with: { what: Labels, client: kaveri, due: 2027-01-05 } }
+      - { add: lines, as: art, with: { invoice: near, what: Artwork, qty: 12, rate: 850.35 } }
+      - { add: lines, as: visit, with: { invoice: near, what: Press visit, qty: 1.5, rate: 1200 } }
+      - {
+          expect:
+            {
+              near.net: 12004.2,
+              near.tax: 2160.76,
+              near.taxable: 12004.2,
+              near.first_tax: 1080.38,
+              near.half_tax: 1080.38,
+              near.first_tax_name: CGST,
+              near.one_rate: 18,
+              near.half_rate: 9,
+              near.in_halves: "yes",
+              near.total: 14164.96,
+              near.document: Tax invoice,
+              near.is_registered: "yes",
+              near.reverse_charge: "No",
+              near.tax_note: "",
+              near.undertaking: "",
+              near.pays_own_tax: "no",
+              near.billed_name: Kaveri Foods,
+              near.billed_address: 22 MG Road,
+              near.billed_tax_number: 29BBBBB2222B1Z5,
+              near.billed_tax_label: GSTIN,
+              art.taxed_at: 18,
+              art.code: "998391",
+            },
+        }
+      - { edit: art, with: { tax_percent: 5 } }
+      - {
+          expect:
+            {
+              art.taxed_at: 5,
+              near.one_rate: 0,
+              near.half_rate: 0,
+              near.tax: 834.21,
+              near.billed_place: Karnataka,
+              near.splits_here: "yes",
+              near.abroad: "no",
+              art.part_rate: 5,
+              art.at_rate: 10204.2,
+              art.half_rate: 2.5,
+              art.first_tax_name: CGST,
+              art.rate_tax: 510.21,
+              art.rate_first: 255.1,
+              art.rate_half: 255.11,
+              visit.at_rate: 1800,
+              visit.rate_tax: 324,
+            },
+        }
+      - { move: near, by: issue, with: { issued: 2026-12-22 } }
+      - {
+          expect:
+            {
+              near.in_halves: "yes",
+              art.part_rate: 2.5,
+              art.rate_tax: 510.22,
+              art.rate_first: 255.11,
+              art.rate_half: 255.11,
+              visit.rate_first: 162,
+              near.tax: 834.22,
+              near.first_tax: 417.11,
+              near.half_tax: 417.11,
+            },
+        }
+      - {
+          add: payments,
+          as: part,
+          with:
+            {
+              invoice: near,
+              how: money received,
+              amount: 2838.42,
+              paid_on: 2026-12-22,
+              mode: bank transfer,
+              reference: "4455",
+            },
+        }
+      - { expect: { near.balance: 10000, near.owed: 10000 } }
+      - { add: receipts, as: slip, with: { payment: part } }
+      - {
+          expect:
+            {
+              part.billed_name: Kaveri Foods,
+              part.billed_address: 22 MG Road,
+              part.billed_tax_number: 29BBBBB2222B1Z5,
+              part.billed_tax_label: GSTIN,
+              part.invoice_number: INV/2026/001,
+              slip.received_from: Kaveri Foods,
+              slip.their_address: 22 MG Road,
+              slip.their_tax_number: 29BBBBB2222B1Z5,
+              slip.their_tax_label: GSTIN,
+              slip.received_on: 2026-12-22,
+              slip.for_what: INV/2026/001,
+              slip.paid_by: bank transfer,
+              slip.paid_reference: "4455",
+            },
+        }
+      - { add: credit_notes, as: back, with: { invoice: near, amount: 10 } }
+      - {
+          expect:
+            {
+              back.tax_share: 6497.8401,
+              back.tax: 0.65,
+              back.taxable: 9.35,
+              back.first_tax: 0.32,
+              back.half_tax: 0.33,
+              back.in_halves: "yes",
+              back.half_rate: 0,
+            },
+        }
+      - {
+          add: invoices,
+          as: far,
+          with: { what: Cartons, client: deccan, typed_total: 11800, due: 2027-01-05 },
+        }
+      - {
+          expect:
+            {
+              far.tax: 1800,
+              far.taxable: 10000,
+              far.half_tax: 0,
+              far.first_tax: 1800,
+              far.in_halves: "no",
+              far.billed_tax_number: T-77,
+            },
+        }
+      - {
+          edit: far,
+          with: { bill_to_name: Deccan Exports, bill_to_address: Dock 4, bill_to_tax_number: T-78 },
+        }
+      - {
+          expect:
+            {
+              far.billed_name: Deccan Exports,
+              far.billed_address: Dock 4,
+              far.billed_tax_number: T-78,
+            },
+        }
+      - { edit: far, with: { bill_to_place: Karnataka } }
+      - { expect: { far.billed_place: Karnataka, far.in_halves: "yes", far.splits_here: "yes" } }
+      - { edit: far, with: { bill_to_place: Japan } }
+      - { expect: { far.in_halves: "no", far.splits_here: "no", far.abroad: "yes" } }
+      - { edit: far, with: { bill_to_place: null } }
+      - { move: far, by: issue, with: { issued: 2026-12-22 } }
+      - { add: credit_notes, as: some, with: { invoice: far, amount: 1180 } }
+      - {
+          expect:
+            {
+              some.tax_share: 15254.2373,
+              some.tax: 180,
+              some.taxable: 1000,
+              some.half_tax: 0,
+              some.first_tax: 180,
+              some.first_tax_name: IGST,
+              some.one_rate: 18,
+              some.half_rate: 9,
+              some.in_halves: "no",
+              some.billed_name: Deccan Exports,
+              some.billed_address: Dock 4,
+              some.billed_tax_number: T-78,
+              some.billed_tax_label: GSTIN,
+              some.invoice_day: 2026-12-22,
+              some.place: Maharashtra,
+            },
+        }
+  - say: Tax you can't charge is stopped before the invoice goes out. Say where the client is, take the tax off for a client who pays it themselves, and a sale with no tax is a bill of supply. A client abroad is invoiced without tax under the letter of undertaking.
+    today: 2026-12-22
+    me: rhea
+    company:
+      {
+        country: IN,
+        state: Karnataka,
+        state_tax_name: SGST,
+        tax_name: GST,
+        tax_id_name: GSTIN,
+        tax_registered: "yes",
+        tax_number: 29AABCT1234F1Z5,
+        tax_rate: 18,
+        export_undertaking: AD290426000001 of 1 Apr 2026,
+      }
+    steps:
+      - {
+          add: clients,
+          as: own,
+          with: { name: Freight Desk, accounts_for_tax: "yes", place_of_supply: Karnataka },
+        }
+      - { add: invoices, as: a, with: { what: Haulage, client: own, typed_total: 1180 } }
+      - { refuse: { move: a, by: issue, with: { issued: 2026-12-22 } }, because: client_pays_tax }
+      - { edit: a, with: { tax_percent: 0 } }
+      - { move: a, by: issue, with: { issued: 2026-12-22 } }
+      - {
+          expect:
+            {
+              a.pays_own_tax: "yes",
+              a.reverse_charge: "Yes",
+              a.document: Tax invoice,
+              a.tax_note: "Reverse charge: the customer accounts for the tax.",
+              a.tax: 0,
+            },
+        }
+      - { add: invoices, as: b, with: { what: Posters, typed_total: 1180 } }
+      - { refuse: { move: b, by: issue, with: { issued: 2026-12-22 } }, because: place_known }
+      - { edit: b, with: { tax_percent: 0 } }
+      - { expect: { b.document: Bill of supply, b.tax_note: "", b.undertaking: "" } }
+      - {
+          add: invoices,
+          as: c,
+          with: { what: Website, bill_to_place: Japan, bill_to_name: Harbour, typed_total: 1180 },
+        }
+      - { refuse: { move: c, by: issue, with: { issued: 2026-12-22 } }, because: export_untaxed }
+      - {
+          expect:
+            {
+              c.billed_tax_label: Tax number,
+              c.tax_note: SUPPLY MEANT FOR EXPORT ON PAYMENT OF INTEGRATED TAX,
+              c.undertaking: "",
+              c.first_tax: 180,
+            },
+        }
+      - { edit: c, with: { tax_percent: 0 } }
+      - {
+          expect:
+            {
+              c.document: Tax invoice,
+              c.tax_note: SUPPLY MEANT FOR EXPORT UNDER BOND OR LETTER OF UNDERTAKING WITHOUT PAYMENT OF INTEGRATED TAX,
+              c.undertaking: AD290426000001 of 1 Apr 2026,
+            },
+        }
+      - { move: c, by: issue, with: { issued: 2026-12-22 } }
+      - {
+          add: invoices,
+          as: d,
+          with: { what: Posters, bill_to_place: Japan, export_taxed: "yes", typed_total: 1180 },
+        }
+      - { move: d, by: issue, with: { issued: 2026-12-22 } }
+      - { expect: { d.first_tax: 180, d.abroad: "yes" } }
+  - say: A company that isn't registered for tax can't charge it. Its invoice says so and isn't called a tax invoice.
+    today: 2026-12-22
+    me: rhea
+    company:
+      {
+        country: IN,
+        state: Karnataka,
+        state_tax_name: SGST,
+        tax_name: GST,
+        tax_registered: "no",
+        tax_rate: 18,
+      }
+    steps:
+      - {
+          add: invoices,
+          as: a,
+          with: { what: Labels, bill_to_place: Karnataka, typed_total: 1000 },
+        }
+      - {
+          expect:
+            {
+              a.tax: 0,
+              a.is_registered: "no",
+              a.document: Invoice,
+              a.reverse_charge: "",
+              a.tax_note: "GST not charged: the supplier is not registered under GST.",
+            },
+        }
+      - { edit: a, with: { tax_percent: 18 } }
+      - { refuse: { move: a, by: issue, with: { issued: 2026-12-22 } }, because: may_charge_tax }
+      - { edit: a, with: { tax_percent: 0 } }
+      - { move: a, by: issue, with: { issued: 2026-12-22 } }
+  - say: In a country with one sales tax there is one tax line, called what that country calls it.
+    today: 2026-12-22
+    me: rhea
+    company: { country: GB, tax_name: VAT, tax_registered: "yes", tax_rate: 20 }
+    steps:
+      - { add: invoices, as: a, with: { what: Shop signs } }
+      - { add: lines, with: { invoice: a, what: Signs, qty: 3, rate: 125.05 } }
+      - { move: a, by: issue, with: { issued: 2026-12-22 } }
+      - {
+          expect:
+            {
+              a.tax: 75.03,
+              a.first_tax: 75.03,
+              a.first_tax_name: VAT,
+              a.document: Invoice,
+              a.reverse_charge: "",
+              a.total: 450.18,
+              a.billed_tax_label: VAT number,
+              a.tax_note: "",
+            },
+        }
+      - { add: credit_notes, as: back, with: { invoice: a, amount: 60 } }
+      - { expect: { back.tax: 10, back.first_tax: 10, back.first_tax_name: VAT } }
+      - { add: invoices, as: typed, with: { what: Sign repair, typed_total: 1180, typed_tax: 180 } }
+      - { add: credit_notes, as: bit, with: { invoice: typed, amount: 1 } }
+      - { expect: { bit.tax: 0.15, bit.taxable: 0.85 } }
+      - { add: invoices, as: far, with: { what: Posters, typed_total: 120, bill_to_place: Japan } }
+      - { expect: { far.tax: 20, far.tax_note: "", far.document: Invoice, far.abroad: "no" } }
+      - { edit: far, with: { tax_percent: 0 } }
+      - { expect: { far.tax: 0, far.tax_note: "", far.document: Invoice } }
+      - { add: quotes, as: q, with: { what: Banner, typed_total: 120 } }
+      - { expect: { q.first_tax: 20, q.first_tax_name: VAT, q.billed_tax_label: VAT number } }
+      - { edit: q, with: { bill_to_place: Japan } }
+      - { expect: { q.abroad: "no" } }
+      - { add: clients, as: copse, with: { name: Copse, tax_number: G-1 } }
+      - {
+          add: advances,
+          as: ahead,
+          with: { client: copse, amount: 50, paid_on: 2026-12-20, mode: bank transfer },
+        }
+      - {
+          expect:
+            {
+              ahead.client_tax_number: G-1,
+              ahead.client_tax_label: VAT number,
+              ahead.for_what: Advance,
+            },
+        }
+  - say: What an invoice was charged on stays with it. One issued while the company was registered in its client's state keeps its two halves and its name after the company moves, even once it is void.
+    today: 2026-12-22
+    me: rhea
+    company:
+      { country: IN, state: Kerala, state_tax_name: SGST, tax_name: GST, tax_registered: "no" }
+    steps:
+      - {
+          add: invoices,
+          as: old,
+          with:
+            {
+              what: Labels,
+              typed_total: 1180,
+              tax_percent: 18,
+              bill_to_place: Karnataka,
+              registered: "yes",
+              tax_parts: 2,
+              headed: Bill,
+              tax_called: Old GST,
+              second_tax_called: Cess,
+              noted: Charged in Karnataka,
+            },
+        }
+      - { move: old, by: void }
+      - {
+          expect:
+            {
+              old.in_halves: "yes",
+              old.is_registered: "yes",
+              old.document: Bill,
+              old.first_tax_name: Old GST,
+              old.second_tax_name: Cess,
+              old.tax_note: Charged in Karnataka,
+              old.first_tax: 90,
+            },
+        }
+  - say: A quote splits the tax as its invoice will. An advance names the client on its receipt.
+    today: 2026-12-22
+    me: rhea
+    company:
+      {
+        country: IN,
+        state: Karnataka,
+        state_tax_name: SGST,
+        tax_name: GST,
+        tax_id_name: GSTIN,
+        tax_registered: "yes",
+        tax_number: 29AABCT1234F1Z5,
+        tax_rate: 18,
+        tax_code: "998391",
+      }
+    steps:
+      - {
+          add: clients,
+          as: kaveri,
+          with:
+            {
+              name: Kaveri Foods,
+              address: 22 MG Road,
+              gstin: 29BBBBB2222B1Z5,
+              place_of_supply: Karnataka,
+            },
+        }
+      - { add: quotes, as: typed, with: { what: Reprint, typed_total: 1180, typed_tax: 180 } }
+      - { expect: { typed.tax: 180, typed.one_rate: 18 } }
+      - { edit: typed, with: { typed_tax: 100 } }
+      - { expect: { typed.tax: 100, typed.one_rate: 0 } }
+      - { edit: typed, with: { typed_tax: null } }
+      - { expect: { typed.tax: 180, typed.one_rate: 18 } }
+      - { add: quotes, as: q, with: { what: Labels, client: kaveri } }
+      - { add: quote_lines, as: art, with: { quote: q, what: Artwork, qty: 12, rate: 850.35 } }
+      - {
+          expect:
+            {
+              q.tax: 1836.76,
+              q.taxable: 10204.2,
+              q.first_tax: 918.38,
+              q.half_tax: 918.38,
+              q.first_tax_name: CGST,
+              q.one_rate: 18,
+              q.half_rate: 9,
+              q.in_halves: "yes",
+              q.billed_name: Kaveri Foods,
+              q.billed_address: 22 MG Road,
+              q.billed_tax_number: 29BBBBB2222B1Z5,
+              q.billed_tax_label: GSTIN,
+              art.taxed_at: 18,
+            },
+        }
+      - { expect: { q.billed_place: Karnataka, q.rounds_in_halves: "no" } }
+      - { edit: q, with: { bill_to_place: Karnataka } }
+      - {
+          expect:
+            { q.rounds_in_halves: "yes", q.tax: 1836.76, q.tax_on_top: 1836.76, q.tax_inside: 0 },
+        }
+      - { expect: { art.rate_tax: 1836.76, art.rate_first: 918.38 } }
+      - { edit: q, with: { bill_to_place: Japan } }
+      - { expect: { q.rounds_in_halves: "no", q.in_halves: "no", q.abroad: "yes" } }
+      - { edit: q, with: { bill_to_place: Maharashtra } }
+      - {
+          expect:
+            {
+              q.billed_place: Maharashtra,
+              q.rounds_in_halves: "no",
+              q.first_tax: 1836.76,
+              q.half_tax: 0,
+              q.in_halves: "no",
+              q.abroad: "no",
+              art.rate_tax: 1836.76,
+              art.rate_half: 0,
+              art.rate_first: 1836.76,
+              art.first_tax_name: IGST,
+              art.half_rate: 9,
+            },
+        }
+      - {
+          edit: q,
+          with:
+            {
+              bill_to_place: Japan,
+              bill_to_name: Harbour,
+              bill_to_address: Dock 4,
+              bill_to_tax_number: T-78,
+            },
+        }
+      - {
+          expect:
+            {
+              q.billed_name: Harbour,
+              q.billed_address: Dock 4,
+              q.billed_tax_number: T-78,
+              q.billed_tax_label: Tax number,
+            },
+        }
+      - { edit: art, with: { tax_percent: 0 } }
+      - { expect: { art.taxed_at: 0, q.tax: 0, q.one_rate: 0 } }
+      - {
+          add: advances,
+          as: ahead,
+          with:
+            {
+              client: kaveri,
+              amount: 500,
+              paid_on: 2026-12-20,
+              towards: Spring range,
+              mode: cheque,
+              reference: "0042",
+            },
+        }
+      - { add: clients, as: deccan, with: { name: Deccan Traders, tax_number: T-77 } }
+      - { add: advances, as: other, with: { client: deccan, amount: 70, paid_on: 2026-12-20 } }
+      - { expect: { other.client_tax_number: T-77, other.client_tax_label: Tax number } }
+      - { add: receipts, as: slip, with: { advance: ahead } }
+      - {
+          add: receipts,
+          as: own,
+          with: { advance: other, towards: Deposit, mode: cash, reference: "77" },
+        }
+      - { expect: { own.for_what: Deposit, own.paid_by: cash, own.paid_reference: "77" } }
+      - {
+          expect:
+            {
+              ahead.client_name: Kaveri Foods,
+              ahead.client_address: 22 MG Road,
+              ahead.client_tax_number: 29BBBBB2222B1Z5,
+              ahead.client_tax_label: GSTIN,
+              ahead.for_what: Spring range,
+              slip.received_from: Kaveri Foods,
+              slip.their_address: 22 MG Road,
+              slip.their_tax_number: 29BBBBB2222B1Z5,
+              slip.their_tax_label: GSTIN,
+              slip.received_on: 2026-12-20,
+              slip.for_what: Spring range,
+              slip.paid_by: cheque,
+              slip.paid_reference: "0042",
+            },
+        }
+  - say: Nobody has to type a state Kaveri's GSTIN already gives, on the client or on the invoice. The number wins over a place typed beside it, and a place typed on the invoice wins over both.
+    today: 2026-12-22
+    me: rhea
+    company:
+      {
+        country: IN,
+        state: Karnataka,
+        state_tax_name: SGST,
+        tax_name: GST,
+        tax_registered: "yes",
+        tax_number: 29AABCT1234F1Z5,
+        tax_rate: 18,
+      }
+    steps:
+      - {
+          add: clients,
+          as: kaveri,
+          with: { name: Kaveri Foods, gstin: 29BBBBB2222B1Z5, place_of_supply: Maharashtra },
+        }
+      - { add: invoices, as: a, with: { what: Labels, client: kaveri, typed_total: 100 } }
+      - { expect: { kaveri.place: Karnataka, a.billed_place: Karnataka } }
+      - { move: a, by: issue, with: { issued: 2026-12-22 } }
+      - { expect: { a.tax: 15.25, a.taxable: 84.75, a.first_tax: 7.62, a.half_tax: 7.63 } }
+      - { add: invoices, as: b, with: { what: Labels, client: kaveri, typed_total: 100 } }
+      - { edit: b, with: { bill_to_tax_number: 27CCCCC3333C1Z5 } }
+      - { expect: { b.billed_place: Maharashtra, b.in_halves: "no" } }
+      - { edit: b, with: { bill_to_place: Kerala } }
+      - { expect: { b.billed_place: Kerala } }
+      - { add: quotes, as: q, with: { what: Labels, client: kaveri, typed_total: 100 } }
+      - { expect: { q.billed_place: Karnataka, q.tax: 15.25, q.first_tax: 7.62, q.half_tax: 7.63 } }
+      - { edit: q, with: { bill_to_tax_number: 27CCCCC3333C1Z5 } }
+      - { expect: { q.billed_place: Maharashtra } }
+      - { edit: q, with: { bill_to_place: Kerala } }
+      - { expect: { q.billed_place: Kerala } }
+      - {
+          refuse: { add: invoices, with: { what: Labels, bill_to_place: Karnatka } },
+          because: type,
+        }
+  - say: A shop whose prices have the tax in them takes it out of each line, once for each rate. The total is what the prices add up to, on the quote and on the invoice made from it.
+    today: 2026-12-22
+    me: rhea
+    company:
+      { country: GB, tax_name: VAT, tax_registered: "yes", tax_rate: 20, prices_include_tax: "yes" }
+    steps:
+      - { add: quotes, as: q, with: { what: Picnic } }
+      - { add: quote_lines, as: rug, with: { quote: q, what: Rug, rate: 100 } }
+      - {
+          add: quote_lines,
+          as: pie,
+          with: { quote: q, what: Pie, qty: 2, rate: 5, tax_percent: 5 },
+        }
+      - {
+          expect:
+            {
+              q.total: 110,
+              q.tax: 17.15,
+              q.taxable: 92.85,
+              q.tax_inside: 17.15,
+              q.tax_on_top: 0,
+              rug.at_rate: 100,
+              rug.rate_tax: 16.67,
+              pie.at_rate: 10,
+              pie.rate_tax: 0.48,
+              pie.rate_first: 0.48,
+              pie.half_rate: 2.5,
+              pie.first_tax_name: VAT,
+            },
+        }
+      - { move: q, by: accept }
+      - { move: q, by: make_invoice, as: inv }
+      - { expect: { inv.total: 110, inv.tax: 17.15, inv.taxable: 92.85, inv.tax_inside: 17.15 } }
+      - { add: lines, as: jam, with: { invoice: inv, what: Jam, rate: 100 } }
+      - {
+          expect:
+            {
+              jam.at_rate: 200,
+              jam.rate_tax: 33.33,
+              jam.rate_first: 33.33,
+              jam.rate_half: 0,
+              jam.first_tax_name: VAT,
+              jam.half_rate: 10,
+              inv.total: 210,
+              inv.tax: 33.81,
+            },
+        }
+      - { edit: inv, with: { prices_include_tax: "no" } }
+      - {
+          expect:
+            {
+              inv.total: 250.5,
+              inv.tax: 40.5,
+              inv.tax_on_top: 40.5,
+              inv.tax_inside: 0,
+              jam.rate_tax: 40,
+            },
+        }
+  - say: After an invoice is sent you can still put right its tax, its due day, its name and its project. What it comes to stays the same.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: lumen, with: { name: Lumen Grove } }
+      - { add: projects, as: app, with: { name: Booking app, client: lumen } }
+      - {
+          add: invoices,
+          as: inv,
+          with: { what: App, client: lumen, typed_total: 1180, typed_tax: 100, due: 2026-12-30 },
+        }
+      - { move: inv, by: issue, with: { issued: 2026-12-22 } }
+      - { move: inv, by: correct_tax, with: { typed_tax: 180 } }
+      - { move: inv, by: change_due, with: { due: 2027-01-10 } }
+      - { move: inv, by: rename, with: { what: Booking app } }
+      - { move: inv, by: file_under, with: { project: app } }
+      - { expect: { inv.tax: 180, inv.total: 1180, inv.due_on: 2027-01-10, inv.what: Booking app } }
+      - {
+          add: payments,
+          with:
+            {
+              invoice: inv,
+              how: money received,
+              amount: 1000,
+              paid_on: 2026-12-22,
+              mode: payment app,
+            },
+        }
+      - {
+          add: payments,
+          with:
+            { invoice: inv, how: money received, amount: 50, paid_on: 2026-12-23, mode: cheque },
+        }
+      - {
+          add: payments,
+          with: { invoice: inv, how: money received, amount: 60, paid_on: 2026-12-24, mode: cash },
+        }
+      - {
+          add: payments,
+          with: { invoice: inv, how: money received, amount: 40, paid_on: 2026-12-25, mode: card },
+        }
+      - {
+          add: payments,
+          with: { invoice: inv, how: money received, amount: 30, paid_on: 2026-12-26, mode: other },
+        }
+      - { expect: { inv.status: paid } }
+      - {
+          add: advances,
+          with: { client: lumen, amount: 10, paid_on: 2026-12-22, mode: payment app },
+        }
+      - { add: advances, with: { client: lumen, amount: 20, paid_on: 2026-12-23, mode: cash } }
+      - { add: advances, with: { client: lumen, amount: 30, paid_on: 2026-12-24, mode: card } }
+      - { add: advances, with: { client: lumen, amount: 40, paid_on: 2026-12-25, mode: other } }
+  - say: In Québec two taxes stand on the same price, each at its own rate and rounded by itself. A client in Ontario is charged that province's one tax, and a line may have only the first.
+    today: 2026-12-22
+    me: rhea
+    company:
+      {
+        country: CA,
+        tax_name: GST/HST,
+        tax_registered: "yes",
+        tax_rate: 5,
+        second_tax_name: QST,
+        second_tax_rate: 9.975,
+      }
+    steps:
+      - { add: clients, as: ontario, with: { name: Lakeside, tax_percent: 13 } }
+      - { add: clients, as: abroad, with: { name: Harbour, tax_percent: 0, second_tax_percent: 0 } }
+      - { add: invoices, as: a, with: { what: Shop signs } }
+      - { add: lines, as: signs, with: { invoice: a, what: Signs, qty: 1, rate: 100 } }
+      - {
+          expect:
+            {
+              a.first_tax: 5,
+              a.second_tax: 9.98,
+              a.tax: 14.98,
+              a.total: 114.98,
+              a.one_second_rate: 9.975,
+              a.full_rate: 14.975,
+              a.first_rate: 5,
+              a.second_tax_name: QST,
+              signs.rate_second_tax: 9.98,
+              signs.first_rate: 5,
+              signs.second_tax_name: QST,
+              signs.full_at: 14.975,
+              signs.rate_value: 0,
+            },
+        }
+      - {
+          add: lines,
+          as: advice,
+          with: { invoice: a, what: Advice, qty: 1, rate: 50, second_tax_percent: 0 },
+        }
+      - {
+          expect:
+            {
+              a.first_tax: 7.5,
+              a.second_tax: 9.98,
+              a.one_second_rate: 0,
+              advice.rate_second_tax: 0,
+            },
+        }
+      - { add: lines, as: book, with: { invoice: a, what: Book, qty: 1, rate: 20, tax_percent: 0 } }
+      - { expect: { a.tax: 17.48, book.second_at: 0, book.rate_value: 20, signs.rate_value: 150 } }
+      - { move: a, by: issue, with: { issued: 2026-12-22 } }
+      - { expect: { a.second_tax_name: QST, a.first_tax_name: GST/HST, a.document: Invoice } }
+      - { add: credit_notes, as: back, with: { invoice: a, amount: 187.48 } }
+      - { expect: { back.tax: 17.48, back.second_tax: 9.98, back.first_tax: 7.5 } }
+      - { add: invoices, as: typed, with: { what: Banner, typed_total: 1149.75 } }
+      - { expect: { typed.tax: 149.75, typed.first_tax: 50, typed.second_tax: 99.75 } }
+      - { edit: typed, with: { typed_tax: 149.75 } }
+      - { expect: { typed.is_one_rate: "yes" } }
+      - { add: credit_notes, as: bit, with: { invoice: typed, amount: 114.98 } }
+      - {
+          expect:
+            {
+              bit.tax: 14.98,
+              bit.one_second_rate: 9.975,
+              bit.first_rate: 5,
+              bit.second_tax_name: QST,
+            },
+        }
+      - { add: invoices, as: b, with: { what: Posters, client: ontario, typed_total: 113 } }
+      - { expect: { b.tax: 13, b.second_tax: 0, b.first_tax: 13 } }
+      - { edit: b, with: { second_tax_percent: null } }
+      - { expect: { b.second_rate: 0, b.tax: 13 } }
+      - { add: invoices, as: c, with: { what: Posters, client: abroad, typed_total: 100 } }
+      - { expect: { c.tax: 0, c.second_tax: 0 } }
+      - {
+          add: invoices,
+          as: till,
+          with: { what: Shop sale, client: ontario, prices_include_tax: "yes", tax_percent: 5 },
+        }
+      - { edit: till, with: { second_tax_percent: 9.975 } }
+      - {
+          add: lines,
+          as: zine,
+          with: { invoice: till, what: Zine, qty: 1, rate: 210, second_tax_percent: 0 },
+        }
+      - {
+          add: lines,
+          as: pin,
+          with:
+            {
+              invoice: till,
+              what: Pin,
+              qty: 1,
+              rate: 219.95,
+              tax_percent: 0,
+              second_tax_percent: 9.975,
+            },
+        }
+      - { add: lines, as: mug, with: { invoice: till, what: Mug, qty: 1, rate: 114.98 } }
+      - {
+          expect:
+            {
+              till.tax: 44.93,
+              till.second_tax: 29.93,
+              till.total: 544.93,
+              mug.second_inside: 9.98,
+              mug.rate_first: 15,
+              mug.before_tax: 300,
+              mug.rate_second_tax: 29.93,
+              zine.rate_second_tax: 0,
+              pin.rate_first: 0,
+            },
+        }
+      - { add: quotes, as: q, with: { what: Banner } }
+      - { add: quote_lines, as: cloth, with: { quote: q, what: Cloth, qty: 1, rate: 100 } }
+      - {
+          expect:
+            {
+              q.tax: 14.98,
+              q.second_tax: 9.98,
+              q.second_tax_name: QST,
+              q.one_second_rate: 9.975,
+              q.full_rate: 14.975,
+              q.first_rate: 5,
+              cloth.rate_second_tax: 9.98,
+              cloth.second_tax_name: QST,
+              cloth.first_rate: 5,
+              cloth.full_at: 14.975,
+              cloth.rate_value: 0,
+            },
+        }
+      - {
+          add: quote_lines,
+          as: free,
+          with: { quote: q, what: Book, qty: 1, rate: 20, tax_percent: 0 },
+        }
+      - {
+          expect:
+            { free.second_at: 0, cloth.rate_value: 100, q.one_second_rate: 0, q.is_one_rate: "no" },
+        }
+      - { edit: free, with: { second_tax_percent: 9.975 } }
+      - { expect: { free.second_at: 9.975, q.second_tax: 11.97 } }
+      - { edit: q, with: { prices_include_tax: "yes" } }
+      - { expect: { cloth.second_inside: 8.68, cloth.before_tax: 86.98, q.total: 120 } }
+      - { edit: free, with: { tax_percent: 5, second_tax_percent: 0, rate: 210 } }
+      - {
+          add: quote_lines,
+          as: pin,
+          with:
+            {
+              quote: q,
+              what: Pin,
+              qty: 1,
+              rate: 109.98,
+              tax_percent: 0,
+              second_tax_percent: 9.975,
+            },
+        }
+      - {
+          expect:
+            {
+              q.second_tax: 18.66,
+              cloth.rate_first: 14.34,
+              cloth.rate_second_tax: 18.66,
+              free.rate_second_tax: 0,
+              pin.rate_first: 0,
+            },
+        }
+      - { edit: q, with: { second_tax_percent: null } }
+      - { expect: { q.second_rate: 0 } }
+      - { add: quotes, as: typed_quote, with: { what: Sign, typed_total: 1149.75 } }
+      - { expect: { typed_quote.second_tax: 99.75, typed_quote.first_tax: 50 } }
+      - { add: quotes, as: far, with: { what: Sign, client: abroad, typed_total: 100 } }
+      - { expect: { far.second_tax: 0, far.first_tax: 0 } }
+      - { add: invoices, as: mix, with: { what: Pens } }
+      - { add: lines, as: pen, with: { invoice: mix, what: Pen, rate: 10, tax_percent: 5 } }
+      - { add: quotes, as: ask, with: { what: Pens } }
+      - { add: quote_lines, as: nib, with: { quote: ask, what: Pen, rate: 10, tax_percent: 5 } }
+      - { expect: { pen.second_at: 9.975, nib.second_at: 9.975 } }
+      - { add: quotes, as: poster, with: { what: Poster } }
+      - {
+          add: quote_lines,
+          with: { quote: poster, what: Sheet, qty: 1, rate: 50, second_tax_percent: 0 },
+        }
+      - { expect: { poster.is_one_rate: "no", poster.one_second_rate: 0 } }
+  - say: In Japan prices have the tax in them, there are no smaller coins than a yen, and tax is rounded once for each rate.
+    today: 2026-12-22
+    me: rhea
+    company:
+      {
+        country: JP,
+        tax_name: Consumption tax,
+        tax_registered: "yes",
+        tax_rate: 10,
+        prices_include_tax: "yes",
+      }
+    steps:
+      - { add: invoices, as: a, with: { currency: JPY, what: Party } }
+      - { add: lines, as: hall, with: { invoice: a, what: Hall, qty: 3, rate: 3333 } }
+      - { add: lines, as: tea, with: { invoice: a, what: Tea, qty: 7, rate: 151, tax_percent: 8 } }
+      - {
+          expect:
+            {
+              a.total: 11056 JPY,
+              a.tax: 987 JPY,
+              hall.rate_value: 9090 JPY,
+              hall.rate_first: 909 JPY,
+              tea.rate_value: 979 JPY,
+              tea.rate_first: 78 JPY,
+              a.is_one_rate: "no",
+              a.first_tax_name: Consumption tax,
+            },
+        }

@@ -133,7 +133,7 @@ describe("solo calendar safety invariants (H1, H2, H3, SF3, SF4)", () => {
     },
   ) =>
     prepareMail({
-      fillRecipient: false,
+      fillFor: [],
       provider: makeStub(event, calls, options?.instances, options?.preset, options?.ownedUnshared),
       http: {} as HttpClient.HttpClient,
       token: Effect.succeed("tok"),
@@ -877,7 +877,7 @@ describe("a mail is as long and as widely sent as its provider takes", () => {
   const ACCOUNT = "rhea@invented-co.example";
   const prepSend = (provider: MailProvider, args: Readonly<Record<string, unknown>>) =>
     prepareMail({
-      fillRecipient: false,
+      fillFor: [],
       provider,
       http: {} as HttpClient.HttpClient,
       token: Effect.succeed("tok"),

@@ -9,7 +9,6 @@ import { installAvalonAccessEnded, installAvalonChatOnlyMemory } from "./state/a
 import { clearAppShortcuts } from "../shortcuts/appShortcutsRuntime";
 import { startAvalonSharedFileInbox } from "./avalonSharedFileInbox";
 import * as avalonHome from "./state/avalonHome";
-import { avalonIntroDismissedAtom } from "./state/avalonIntroDismissed";
 import { appAtomRegistry } from "../../state/atom-registry";
 import "./state/avalonDictation";
 import { startAvalonOutbox } from "./state/avalonOutboxDelivery";
@@ -63,7 +62,6 @@ export function installAvalon(
     }),
     installAvalonNotificationSync(),
     installAvalonChatOnlyMemory(),
-    appAtomRegistry.mount(avalonIntroDismissedAtom),
     avalonHome.installAvalonShellReset(resetToHome),
     installAvalonAccessEnded((ended) => {
       whenRootNavigationReady(() => {

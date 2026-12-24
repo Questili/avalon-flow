@@ -18,7 +18,10 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonAgentRetire";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonDocMarkdown } from "@t3tools/client-runtime/avalon/avalonChatFeed";
-import { avalonCheckInLine } from "@t3tools/client-runtime/avalon/avalonCheckIns";
+import {
+  avalonCheckInLine,
+  avalonCheckInName,
+} from "@t3tools/client-runtime/avalon/avalonCheckIns";
 import {
   avalonAgentArea,
   avalonAgentInHand,
@@ -65,7 +68,8 @@ import { isChatOnlySession } from "./avalonChatOnlySession";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { AvalonRestoreAgent, AvalonRetireAgent } from "./AvalonAgentRetire";
-import { AvalonAgentModelPicker, useAvalonAgentModels } from "./AvalonAgentModelPicker";
+import { AvalonAgentModelPicker } from "./AvalonAgentModelPicker";
+import { useAvalonAgentModels } from "./useAvalonAgentModels";
 import { AvalonAvatar } from "./AvalonAvatar";
 import { prefillAvalonDraft } from "./avalonDraft";
 import { openAvalonSettingsInstead } from "./avalonSettingsAddress";
@@ -76,7 +80,8 @@ import { AvalonAgentReach } from "./AvalonReach";
 import { avalonGroupFormAtom } from "./avalonGroupForm";
 import { avalonLeadFormAtom } from "./avalonLeadForm";
 import { avalonPeoplePickAtom } from "./avalonPeoplePickerState";
-import { AVALON_PLACE_PATH } from "./avalonPlaces";
+import { avalonChatRecordPlace } from "./avalonPlaces";
+import { AVALON_FILES_PATH } from "./avalonPlaceSearch";
 import type { AvalonAgentPageTarget } from "./avalonAgentPageLink";
 import { AvalonLoadFailed } from "./AvalonWorkParts";
 import { avalonNewLeadTarget } from "./AvalonNewLeadButton";
@@ -85,10 +90,7 @@ import { useAvalonWorkDirectory } from "./useAvalonWork";
 import { useNowMinuteMs } from "./useAvalonClock";
 import { Skeleton } from "../components/ui/skeleton";
 
-type AvalonAgentOpenSettings = (
-  section: "check-ins" | "connections" | "memory",
-  find?: string,
-) => void;
+type AvalonAgentOpenSettings = (section: "connections" | "memory", find?: string) => void;
 
 /** Who the viewer is to an agent's page; the host decides again on every read and write. */
 function useAvalonAgentPageCan(environmentId: EnvironmentId) {
@@ -393,12 +395,7 @@ function AgentPageBody(props: {
         orgId={orgId}
         onClose={props.onClose}
       />
-      <AgentCheckIns
-        environmentId={environmentId}
-        orgId={orgId}
-        page={page}
-        onOpenSettings={props.onOpenSettings}
-      />
+      <AgentCheckIns environmentId={environmentId} orgId={orgId} page={page} />
       <AvalonAgentSection
         title={AVALON_AGENT_PAGE.reach}
         action={
@@ -435,7 +432,7 @@ function AgentPageBody(props: {
             {page.playbooks.map((playbook) => (
               <li key={playbook.key}>
                 <Link
-                  to={AVALON_PLACE_PATH.files}
+                  to={AVALON_FILES_PATH}
                   params={{ environmentId, orgId }}
                   search={{ doc: playbook.key }}
                   onClick={props.onClose}
@@ -722,7 +719,7 @@ function AgentCharacter(props: {
               onClick={() => {
                 props.onClose();
                 void navigate({
-                  to: AVALON_PLACE_PATH.files,
+                  to: AVALON_FILES_PATH,
                   params: { environmentId, orgId },
                   search: { doc: character.key, history: true },
                 });
@@ -795,9 +792,9 @@ function AgentCheckIns(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: AvalonOrgId;
   readonly page: AvalonAgentPage;
-  readonly onOpenSettings: (section: "check-ins") => void;
 }) {
   const { environmentId, orgId, page } = props;
+  const quiet = avalonAgentQuietLine(page.quietHours);
   const result = useAtomValue(avalonClient.checkIns({ environmentId, input: { orgId } }));
   const checkIns = (Option.getOrNull(AsyncResult.value(result))?.checkIns ?? []).filter(
     (checkIn) => checkIn.agentId === page.profile.agentId,
@@ -806,7 +803,13 @@ function AgentCheckIns(props: {
     <AvalonAgentSection
       title={AVALON_AGENT_PAGE.checkIns}
       action={
-        <Button size="xs" variant="ghost" onClick={() => props.onOpenSettings("check-ins")}>
+        <Button
+          size="xs"
+          variant="ghost"
+          render={
+            <Link to="/avalon/$environmentId/$orgId/scheduled" params={{ environmentId, orgId }} />
+          }
+        >
           Change
         </Button>
       }
@@ -818,7 +821,7 @@ function AgentCheckIns(props: {
           {checkIns.map((checkIn) => (
             <li key={checkIn.scheduleId} className="flex flex-col">
               <span className="text-sm text-foreground">
-                {checkIn.title}
+                {avalonCheckInName(checkIn)}
                 {checkIn.on ? "" : " (off)"}
               </span>
               <span className="text-xs text-muted-foreground">
@@ -828,7 +831,7 @@ function AgentCheckIns(props: {
           ))}
         </ul>
       )}
-      <p className="text-xs text-muted-foreground">{avalonAgentQuietLine(page.quietHours)}</p>
+      {quiet === null ? null : <p className="text-xs text-muted-foreground">{quiet}</p>}
     </AvalonAgentSection>
   );
 }
@@ -857,13 +860,13 @@ function AgentInHand(props: {
               {detail === null ? null : (
                 <span className="text-xs text-muted-foreground">{detail}</span>
               )}
-              {item.key === undefined ? (
+              {item.record === undefined ? (
                 <span className="text-sm text-foreground">{item.title}</span>
               ) : (
                 <Link
-                  to={AVALON_PLACE_PATH.tasks}
-                  params={{ environmentId, orgId }}
-                  search={{ task: item.key }}
+                  to="/avalon/$environmentId/$orgId/engine/$space"
+                  params={{ environmentId, orgId, space: item.record.space }}
+                  search={{ record: item.record.id }}
                   onClick={props.onClose}
                   className="text-sm text-foreground underline-offset-4 hover:underline"
                 >
@@ -879,13 +882,7 @@ function AgentInHand(props: {
 }
 
 const changePlace = (change: AvalonAgentChange) =>
-  change.registerId === "docs"
-    ? { to: AVALON_PLACE_PATH.files, search: { doc: change.key } }
-    : change.registerId === "clients"
-      ? { to: AVALON_PLACE_PATH.clients, search: { client: change.key } }
-      : change.registerId === "projects"
-        ? { to: AVALON_PLACE_PATH.clients, search: { project: change.key } }
-        : { to: AVALON_PLACE_PATH.tasks, search: { task: change.key } };
+  avalonChatRecordPlace({ key: change.key, kind: change.registerId === "docs" ? "doc" : "entry" });
 
 /** The agent's last changes to records, read from `avalon_record_changes`, each with its way back. */
 function AgentChanged(props: {
@@ -944,7 +941,7 @@ function AgentChanged(props: {
                 </span>
                 <Link
                   to={place.to}
-                  params={{ environmentId, orgId }}
+                  params={{ environmentId, orgId, ...place.params }}
                   search={place.search}
                   onClick={props.onClose}
                   className="text-sm break-words text-foreground underline-offset-4 hover:underline"

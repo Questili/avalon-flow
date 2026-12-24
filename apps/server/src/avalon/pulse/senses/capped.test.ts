@@ -3,82 +3,59 @@ import { AvalonPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as AvalonShell from "../../shell/AvalonShell.ts";
 import { fixture, orgId, seed } from "../../triggers/routines.testkit.ts";
 import * as AvalonPulse from "../AvalonPulse.ts";
 import { screenFacts } from "../people.ts";
 import { markTold, untold } from "../told.ts";
-import { moneySenses } from "./money.ts";
+import { cappedRows, SENSE_CAP } from "./capped.ts";
+import type { SensedFact } from "./shared.ts";
 
-const day = 86_400_000;
 const at = Date.UTC(2026, 10, 19, 10);
 const owner = AvalonPersonId.make("owner-a");
-const teammate = AvalonPersonId.make("teammate");
 
-it.effect("capped counts reach the pulse, gated by section and record visibility", () =>
+it.effect("cappedRows caps rows and emits a sense_overflow fact that re-tells every 10 more", () =>
   Effect.gen(function* () {
     yield* seed();
     const sql = yield* SqlClient.SqlClient;
     yield* sql`INSERT INTO avalon_trigger_settings VALUES (${orgId}, 'UTC', '08:30', '18:30',
       '03:00', 0, 1, '09:00', '[]')`;
-    yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
-      VALUES (${teammate}, ${orgId}, 'meera', 'Meera', '2026-11-01T00:00:00.000Z')`;
-    yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-      VALUES (${orgId}, 'work', 'Work', 'W', 1, 0), (${orgId}, 'invoices', 'Invoices', 'INV', 1, 0)`;
-    const invoices = (from: number, to: number) => sql`WITH RECURSIVE series(i) AS (
-      VALUES (CAST(${from} AS INTEGER)) UNION ALL SELECT i+1 FROM series WHERE i < ${to})
-      INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state, owner_kind,
-        owner_id, due_at, amount_minor, currency, confirmed, created_by_kind, origin_key, created_at, updated_at)
-      SELECT ${orgId}, 'invoice-' || i, 'invoices', 'INV-' || i, 'Invented invoice', 'waiting',
-        'person', ${owner}, ${at - 14 * day} + i, 1000, 'USD', 1, 'person', 'invoice-' || i, 0, 0
-      FROM series ORDER BY i`;
-    yield* invoices(1, 530);
-    yield* sql`WITH RECURSIVE series(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM series WHERE i < 510)
-      INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state, owner_kind,
-        owner_id, due_at, confirmed, sensitive, created_by_kind, origin_key, created_at, updated_at)
-      SELECT ${orgId}, 'task-' || i, 'work', 'W-' || i, 'Invented task', 'open',
-        'person', CASE WHEN i % 2 = 0 THEN ${teammate} ELSE ${owner} END,
-        ${at + day / 8} + i, 1, i % 2, 'person', 'task-' || i, ${at}, ${at}
-      FROM series ORDER BY i`;
-    const overflow = (viewer: AvalonPulse.Viewer) =>
-      AvalonPulse.read({ orgId, at, viewer }).pipe(
-        Effect.map((read) => read.facts.filter((fact) => fact.key.startsWith("sense_overflow:"))),
-      );
-    const ownerView = { _tag: "owner" } as const;
-    const memberView = { _tag: "people", people: [teammate] } as const;
-    const ownerFacts = yield* overflow(ownerView);
-    const ordinary = (yield* moneySenses(yield* AvalonPulse.context(orgId, at))).filter(
-      (fact) => fact.sense === "invoice_overdue",
-    );
-    assert.lengthOf(ordinary, 500);
-    assert.equal(ordinary.at(-1)?.subject.key, "INV-500");
-    assert.sameMembers(
-      ownerFacts.map((fact) => fact.subject.title),
-      ["30 more overdue invoices not listed", "10 more tasks due soon not listed"],
-    );
-    assert.isTrue(
-      ownerFacts.every((fact) => fact.consequence === "Open the full list to see them."),
-    );
-    assert.isEmpty(screenFacts(ownerFacts, undefined));
-    assert.lengthOf(screenFacts(ownerFacts, ["sense_overflow"]), 2);
-    assert.deepEqual(
-      (yield* overflow(memberView)).map((fact) => fact.subject.title),
-      ["5 more tasks due soon not listed"],
-    );
+    const ctx = yield* AvalonPulse.context(orgId, at);
 
-    const onlyMoney = Effect.map(overflow(ownerView), (facts) =>
-      facts.filter((fact) => fact.family === "money"),
-    );
+    const runCap = (count: number) =>
+      Effect.gen(function* () {
+        const facts: Array<SensedFact> = [];
+        const rows = yield* cappedRows<{ i: number }>(
+          ctx,
+          facts,
+          { sense: "mail_gap", plural: "mail gaps" },
+          sql`WITH RECURSIVE series(i) AS (
+            VALUES (1) UNION ALL SELECT i + 1 FROM series WHERE i < ${count}
+          ) SELECT i FROM series ORDER BY i`,
+        );
+        return { rows, facts };
+      });
+
+    const under = yield* runCap(SENSE_CAP);
+    assert.lengthOf(under.rows, SENSE_CAP);
+    assert.isEmpty(under.facts);
+
+    const over = yield* runCap(SENSE_CAP + 30);
+    assert.lengthOf(over.rows, SENSE_CAP);
+    assert.lengthOf(over.facts, 1);
+    const overflowFact = { ...over.facts[0]!, handled: null };
+    assert.equal(overflowFact.subject.title, "30 more mail gaps not listed");
+    assert.equal(overflowFact.consequence, "Open the full list to see them.");
+    assert.isEmpty(screenFacts([overflowFact], undefined));
+    assert.lengthOf(screenFacts([overflowFact], ["sense_overflow"]), 1);
+
     const stamp = { orgId, personId: owner, at, zone: "UTC" };
-    yield* markTold({ ...stamp, eventId: "invented-notice", facts: yield* onlyMoney });
-    yield* invoices(531, 539);
-    assert.isEmpty(yield* untold({ ...stamp, anyState: true, facts: yield* onlyMoney }));
-    yield* invoices(540, 540);
-    const [changed] = yield* untold({ ...stamp, anyState: true, facts: yield* onlyMoney });
-    assert.equal(changed?.subject.title, "40 more overdue invoices not listed");
-    assert.equal(changed?.key, ownerFacts.find((fact) => fact.family === "money")?.key);
+    yield* markTold({ ...stamp, eventId: "invented-notice", facts: [overflowFact] });
 
-    yield* AvalonShell.set(orgId, owner, 0, [{ id: "invoices", on: false }]);
-    assert.isEmpty(yield* onlyMoney);
+    const smallGrowth = { ...(yield* runCap(SENSE_CAP + 39)).facts[0]!, handled: null };
+    assert.isEmpty(yield* untold({ ...stamp, anyState: true, facts: [smallGrowth] }));
+
+    const bigGrowth = { ...(yield* runCap(SENSE_CAP + 40)).facts[0]!, handled: null };
+    const [changed] = yield* untold({ ...stamp, anyState: true, facts: [bigGrowth] });
+    assert.equal(changed?.subject.title, "40 more mail gaps not listed");
   }).pipe(Effect.provide(fixture())),
 );

@@ -31,8 +31,6 @@ import {
 } from "../lead/WakeupRunner.testkit.ts";
 import { avalonAdapters } from "../lead/turn/providers/infrastructure.ts";
 import { AvalonSessionContext } from "../lead/turn/sessionContext.ts";
-import { presetDefinition } from "../work/registers.ts";
-import * as AvalonShell from "../shell/AvalonShell.ts";
 import { EnvironmentThemeService } from "../../environmentTheme.ts";
 import { IssueService } from "../../issue/IssueService.ts";
 import { ThreadIssueService } from "../../orchestration-v2/ThreadIssueService.ts";
@@ -92,7 +90,9 @@ import {
   inheritOutside,
   markChatAttachments,
   markOutside,
+  outsideToolAllowed,
 } from "../lead/OutsideContent.ts";
+import { ON_THEIR_CARD } from "../widgets/askedCard.ts";
 import { PAGE_NOT_GIVEN, PAGE_REFUSED } from "../sales/text.ts";
 import { SHARED_REFUSAL } from "../lead/Audience.ts";
 import { AvalonBudget } from "../lead/AvalonBudget.ts";
@@ -183,8 +183,7 @@ import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as Avalon from "../layer.ts";
 import { ServerActivation } from "../../serverActivation.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
-import * as OwnerClients from "../work/ownerClients.ts";
-import { companyMoney, setProfile } from "../work/companyProfile.ts";
+import { companyMoney } from "../work/companyProfile.ts";
 import { AvalonChatService } from "../chat/AvalonChatService.ts";
 import { AssetSigner } from "../../assets/AssetSigner.ts";
 import { ServerSecretStore } from "../../auth/ServerSecretStore.ts";
@@ -598,10 +597,10 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         const http = yield* HttpRouter.toHttpEffect(routes);
         // The wake-up runner, the chat wake bridge, the worker tracker, the finished-task watch
         // and its five-minute look again, the Work import, the issued amounts check, archiving earlier projects, offline notices,
-        // the document toolchain warm-up, the research helpers' sweep, and the scheduler's tick with its look in Sent, and the orchestrator's projection recovery.
+        // the document toolchain warm-up, the research helpers' sweep, the bell, and the scheduler's tick with its look in Sent, and the orchestrator's projection recovery.
         // T3's replay harness builds the real pull request cache, which parks its hourly prune.
         if (mode !== "run-now")
-          assert.strictEqual(yield* Queue.size(runnerStarts), (enabled ? 14 : 0) + 1);
+          assert.strictEqual(yield* Queue.size(runnerStarts), (enabled ? 15 : 0) + 1);
         const services = yield* Deferred.await(ready);
         const avalon = Context.get(services, Avalon.AvalonServer);
         const registry = Context.get(services, McpSessions.McpSessionRegistry);
@@ -1064,7 +1063,6 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           "files_restore",
         ]);
         // Asked to watch a number, an agent searching its tools finds the one that proposes it.
-        assert.includeMembers(toolNames, ["numbers_read", "number_record", "numbers_watch"]);
         for (const name of ["schedule_task", "t3_thread_launch", "create_threads"])
           assert.notInclude(toolNames, name);
         const cache = cacheSessionsOf(avalon)!;
@@ -1446,35 +1444,6 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         assert.include(place, '"reach":"yes"');
         const overlongPlace = yield* leadCall("avalon_place", { about: "x".repeat(81) });
         assert.property(JSON.parse(overlongPlace), "error");
-        const client = yield* OwnerClients.createParty([person], {
-          orgId: person.orgId,
-          name: "Invented Shell Client",
-          clientRequestId: "shell-client",
-        }).pipe(Effect.provideContext(avalon.services.value));
-        const createDeal = {
-          records: [
-            { list: "deals", title: "Invented Shell Deal", client: client.key, owner: "owner" },
-          ],
-        };
-        const shellArgs = [
-          ["deal_stages", {}],
-          ["pipeline_read", { view: "totals" }],
-          ["record_update", { key: "DL-3" }],
-          ["record_update", { keys: ["W-1", "DL-3"] }],
-          ["record_create", { list: "deals" }],
-          ["record_create", createDeal],
-          ["record_create", { records: [{ title: "Invented call" }, { list: "deals" }] }],
-          ["records_query", { list: "deals" }],
-          [
-            "record_create",
-            {
-              records: [
-                { title: "Invented promise", category: "obligation", client: "C-1", deal: "DL-3" },
-              ],
-            },
-          ],
-        ] as const;
-        const dealsRefusal = "Deals is turned off for this company.";
         const search = (query: string) =>
           leadCall("tool_search", { query }).pipe(
             Effect.map((raw) => {
@@ -1501,52 +1470,26 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         const indexBeforeLookup = yield* readIndex;
         assert.isTrue(indexBeforeLookup.startsWith("delegate_task: "));
         assert.include(indexBeforeLookup, "doc_edit: ");
-        for (const name of ["space_shape", "space_catalogue"]) {
-          const line = indexBeforeLookup.split("\n").find((entry) => entry.startsWith(name + ": "));
-          for (const word of ["columns", "sort", "board", "fields"])
-            assert.include(line ?? "", word);
-        }
-        assert.match(indexBeforeLookup, /space_shape: .*built-in.*team/);
-        for (const query of ["pin bottom bar", "unpin", "reorder bar"]) {
-          const found = (yield* search(query)).find((tool) => tool.name === "space_shape");
-          assert.include(found?.description ?? "", "bottom bar");
-          assert.include(found?.description ?? "", 'Call via tool_call {"name":"space_shape"');
-          assert.include(found?.description ?? "", "JSON object, not a string");
-          assert.include(JSON.stringify(found?.inputSchema), "unpin");
-        }
         const stringifiedArgs = JSON.parse(
           yield* leadCall("tool_call", {
-            name: "space_shape",
-            arguments: '{"space":"tasks"}',
+            name: "mail_rule",
+            arguments: '{"what":"File it"}',
           }),
         ) as { error?: { message?: string } };
         assert.include(stringifiedArgs.error?.message ?? "", "JSON object, not a string");
-        assert.include(
-          stringifiedArgs.error?.message ?? "",
-          'tool_call with {"name":"space_shape"',
-        );
-        const shapeSchema = (yield* search("space_shape")).find(
-          (tool) => tool.name === "space_shape",
-        );
-        assert.include(JSON.stringify(shapeSchema?.inputSchema), "addedField");
+        assert.include(stringifiedArgs.error?.message ?? "", 'tool_call with {"name":"mail_rule"');
         assert.notInclude(indexBeforeLookup, "doc_create:");
-        assert.notInclude(indexBeforeLookup, "record_create:");
-        assert.notInclude(indexBeforeLookup, "records_query:");
         assert.notInclude(indexBeforeLookup, "avalon_ask:");
         assert.notInclude(indexBeforeLookup, "schedule_task:");
-        assert.include(
-          (yield* search("sort list columns")).map((tool) => tool.name),
-          "space_shape",
-        );
-        assert.isTrue(yield* discoverable("deal_stages"));
-        assert.isTrue(yield* discoverable("pipeline_read"));
-        for (const name of ["list_define", "pulse_read", "doc_edit", "docs_search"])
+        for (const name of ["mail_rule", "pulse_read", "doc_edit", "docs_search"])
           assert.include(indexBeforeLookup, `${name}: `);
-        const wrongSearch = yield* leadCall("tool_call", {
-          name: "docs_search",
-          arguments: { query: "Grove" },
-        });
-        expect.soft(wrongSearch).toContain("use text");
+        // They document `text`; `query`, which agents reach for, reads as it.
+        for (const name of ["docs_search", "memory_search", "avalon_chat_search"]) {
+          const byText = yield* leadCall("tool_call", { name, arguments: { text: "Grove" } });
+          assert.notInclude(byText, "Unknown argument", name);
+          const byQuery = yield* leadCall("tool_call", { name, arguments: { query: "Grove" } });
+          assert.strictEqual(byQuery, byText, name);
+        }
         const proxiedPlace = yield* leadCall("tool_call", {
           name: "avalon_place",
           arguments: { about: "set the country" },
@@ -1580,336 +1523,6 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           ).pipe(Effect.flatMap(bodyOf)),
           ownerRoster,
         );
-        const shell = Context.get(avalon.services.value, AvalonShell.AvalonShell);
-        const toggle = (rev: number, on: boolean) =>
-          shell.set(person.orgId, person.personId, rev, [{ id: "deals", on }]);
-        yield* toggle(0, false);
-        for (const name of ["deal_stages", "pipeline_read"])
-          assert.isFalse(yield* discoverable(name));
-        for (const [name, args] of shellArgs) {
-          if (args === createDeal) continue;
-          assert.notInclude(yield* leadCall(name, args), dealsRefusal, name);
-          assert.notInclude(
-            yield* leadCall("tool_call", { name, arguments: args }),
-            dealsRefusal,
-            `tool_call:${name}`,
-          );
-        }
-        const hits = yield* sql<{ detail: string }>`SELECT DISTINCT detail FROM avalon_gate_hits
-          WHERE org_id = ${person.orgId} AND rule = 'tool.section' ORDER BY detail`;
-        assert.deepStrictEqual(hits, []);
-        assert.notInclude(yield* leadCall("record_update", { key: "W-3" }), dealsRefusal);
-        yield* toggle(1, true);
-        assert.isTrue(yield* discoverable("deal_stages"));
-        assert.isTrue(yield* discoverable("pipeline_read"));
-        for (const [name, args] of shellArgs)
-          if (args !== createDeal)
-            assert.notInclude(yield* leadCall(name, args), dealsRefusal, name);
-        const made = yield* leadCall("record_create", createDeal);
-        const [deal] = yield* sql<{ key: string }>`SELECT key FROM avalon_records
-          WHERE org_id = ${person.orgId} AND register_id = 'deals' AND title = 'Invented Shell Deal'`;
-        assert.isDefined(deal, made);
-        const beforeUpdate = yield* leadCall("record_update", {
-          key: deal!.key,
-          title: "Invented Revised Deal",
-        });
-        const [updated] = yield* sql<{ title: string }>`SELECT title FROM avalon_records
-          WHERE org_id = ${person.orgId} AND key = ${deal!.key}`;
-        assert.equal(updated?.title, "Invented Revised Deal", beforeUpdate);
-        const key = deal!.key;
-        const touch = { client: client.key, kind: "call", note: "Invented: discussed DL-3 today" };
-        assert.include(yield* leadCall("touch_log", touch), key);
-        assert.include(yield* leadCall("docs_search", { text: "Invented Revised Deal" }), key);
-        const doc = yield* leadCall("doc_create", {
-          title: "Invented linked doc",
-          body: "Invented notes",
-          company: true,
-          card: false,
-        });
-        const docKey = /"key":"(D-\d+)"/.exec(doc)?.[1];
-        assert.isDefined(docKey, doc);
-        const work = yield* leadCall("record_create", {
-          records: [{ title: "Invented linked task" }],
-        });
-        const workKey = /"key":"(W-\d+)"/.exec(work)?.[1];
-        assert.isDefined(workKey, work);
-        const sqlRow = (recordKey: string) =>
-          sql<{ recordId: string }>`SELECT record_id AS "recordId" FROM avalon_records
-            WHERE org_id = ${person.orgId} AND key = ${recordKey}`;
-        const [workRow] = yield* sqlRow(workKey!);
-        const [dealRow] = yield* sqlRow(key);
-        yield* sql`INSERT INTO avalon_record_links (org_id, record_id, kind, target, relation, label, created_at)
-          VALUES (${person.orgId}, ${workRow!.recordId}, 'record', ${dealRow!.recordId}, 'relates', ${key}, 0)`;
-        yield* sql`INSERT INTO avalon_record_changes (org_id, record_id, rev, at,
-            actor_kind, actor_id, via, kind, fields_json)
-          VALUES (${person.orgId}, ${workRow!.recordId}, 1, 0, 'person', ${person.personId},
-            'owner', 'linked', ${JSON.stringify([{ field: "record", from: null, to: dealRow!.recordId }])})`;
-        const previouslyLinked = yield* leadCall("record_get", { key: workKey });
-        assert.include(previouslyLinked, key);
-        assert.include(previouslyLinked, `record: ${dealRow!.recordId}`);
-        const project = yield* OwnerClients.createProject([person], {
-          orgId: person.orgId,
-          name: "Invented linked project",
-          party: client.key,
-          clientRequestId: "shell-project",
-        }).pipe(Effect.provideContext(avalon.services.value));
-        for (const related of [client.key, project.key]) {
-          const [row] = yield* sqlRow(related);
-          yield* sql`INSERT INTO avalon_record_links (org_id, record_id, kind, target, relation, label, created_at)
-            VALUES (${person.orgId}, ${row!.recordId}, 'record', ${dealRow!.recordId}, 'relates', ${key}, 0)`;
-          assert.include(yield* leadCall("record_get", { key: related }), key);
-        }
-        yield* sql`UPDATE avalon_records SET confirmed = 0, amount_minor = 123400, currency = 'GBP'
-          WHERE org_id = ${person.orgId} AND key = ${key}`;
-        assert.include(yield* leadCall("money_summary", {}), key);
-
-        yield* toggle(2, false);
-        const afterTouch = yield* leadCall("touch_log", touch);
-        assert.include(afterTouch, '"isError":false');
-        assert.include(afterTouch, '"openDeals":[]');
-        assert.notInclude(yield* leadCall("docs_search", { text: "Invented Revised Deal" }), key);
-        for (const related of [workKey, client.key, project.key]) {
-          const result = yield* leadCall("record_get", { key: related });
-          assert.include(result, '"isError":false');
-          assert.notInclude(result, key);
-        }
-        assert.notInclude(
-          yield* leadCall("record_get", { key: workKey }),
-          `record: ${dealRow!.recordId}`,
-        );
-        const money = yield* leadCall("money_summary", {});
-        assert.include(money, '"isError":false');
-        assert.notInclude(money, key);
-        yield* toggle(3, true);
-        yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, created_at, definition_json)
-          VALUES (${person.orgId}, 'receipts', 'Receipts', 'RCT', 0, ${JSON.stringify(presetDefinition("receipts", "GBP"))})`;
-        const receipt = {
-          records: [{ list: "receipts", title: "Invented receipt", amount: "GBP 10" }],
-        };
-        const readClient = { key: client.key };
-        const moneyOff = [{ id: "money", on: false }];
-        const clientsOff = [
-          { id: "clients", on: false, name: "Donors" },
-          { id: "invoices", on: false },
-        ];
-        const store = (
-          rev: number,
-          sections: ReadonlyArray<{ id: string; on: boolean; name?: string }>,
-        ) => shell.set(person.orgId, person.personId, rev, sections);
-        yield* store(4, moneyOff);
-        assert.isFalse(yield* discoverable("money_summary"));
-        assert.isFalse(yield* discoverable("payment_record"));
-        assert.notInclude(
-          yield* leadCall("record_create", { list: "receipts" }),
-          "Money is turned off for this company.",
-        );
-        assert.notInclude(
-          yield* leadCall("payment_record", {}),
-          "Invoices and quotes is turned off for this company.",
-        );
-        assert.include(yield* leadCall("record_get", readClient), '"isError":false');
-        yield* store(5, clientsOff);
-        const linear = yield* leadCall("avalon_connection_call", {
-          connection: "linear",
-          tool: "create_issue",
-          arguments: { project: "Website" },
-          reason: "Invented issue",
-        });
-        assert.notInclude(linear, "Donors is turned off for this company.");
-        assert.match(linear, /connection|connected/i);
-        for (const hidden of [
-          { arguments: { project: "Website" }, reason: client.key },
-          { arguments: `{"project":"Website"},"reason":${JSON.stringify(client.key)}}` },
-        ])
-          assert.notInclude(
-            yield* leadCall("avalon_connection_call", {
-              connection: "linear",
-              tool: "create_issue",
-              ...hidden,
-            }),
-            "Donors is turned off for this company.",
-            JSON.stringify(hidden),
-          );
-        assert.isFalse(yield* discoverable("client_read"));
-        assert.isFalse(yield* discoverable("pipeline_read"));
-        for (const args of [readClient, { key: project.key }])
-          assert.notInclude(
-            yield* leadCall("record_get", args),
-            "Donors is turned off for this company.",
-          );
-        yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, created_at, definition_json)
-          VALUES (${person.orgId}, 'invoices', 'Invoices', 'BL', 0, ${JSON.stringify(presetDefinition("invoices", "GBP"))}),
-          (${person.orgId}, 'board', 'Board', 'INV', 0, ${JSON.stringify({ ...presetDefinition("dates", "GBP"), noun: "note" })}),
-          (${person.orgId}, 'bank-ledger', 'Bank transactions', 'BKX', 0, ${JSON.stringify(presetDefinition("dates", "GBP"))})`;
-        // Money's by Avalon's mark, not by its name.
-        yield* sql`UPDATE avalon_registers SET bank_register = 1
-          WHERE org_id = ${person.orgId} AND register_id = 'bank-ledger'`;
-        for (const [list, key, number] of [
-          ["invoices", "BL-4", "INV/26-27/003"],
-          ["invoices", "BL-5", "RETAINED"],
-          ["receipts", "RCT-4", "RCT/26-27/001"],
-          ["bank-ledger", "BKX-1", ""],
-          ["board", "INV-3", ""],
-        ] as const)
-          yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-            owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json)
-            VALUES (${person.orgId}, ${key}, ${list}, ${key}, 'Invented billing fixture',
-              'person', ${person.personId}, 'person', ${key}, 0, 0, ${JSON.stringify({ number })})`;
-        const invoicesOff = [{ id: "invoices", on: false }];
-        const invoiceRefusal = "Invoices and quotes is turned off for this company.";
-        const moneyRefusal = "Money is turned off for this company.";
-        yield* store(6, invoicesOff);
-        const lookup = (key: string) => leadCall("record_get", { key });
-        const resolved = [
-          !(yield* lookup("INV/26-27/003")).includes(invoiceRefusal),
-          !(yield* lookup("BL-4")).includes(invoiceRefusal),
-          !(yield* lookup("RETAINED")).includes(invoiceRefusal),
-          (yield* lookup("INV-3")).includes('"isError":false'),
-          !(yield* leadCall("avalon_issue", { entry: "INV/26-27/003" })).includes(invoiceRefusal),
-          !(yield* leadCall("avalon_receipt", { against: "INV/26-27/003" })).includes(
-            invoiceRefusal,
-          ),
-        ];
-        yield* store(7, moneyOff);
-        resolved.push(
-          !(yield* lookup("RCT/26-27/001")).includes(moneyRefusal),
-          !(yield* lookup("BKX-1")).includes(moneyRefusal),
-          !(yield* leadCall("avalon_receipt", { entry: "RCT/26-27/001" })).includes(moneyRefusal),
-        );
-        assert.deepStrictEqual(resolved, [true, true, true, true, true, true, true, true, true]);
-        yield* store(8, []);
-        yield* setProfile(
-          person.orgId,
-          { _tag: "person", personId: person.personId },
-          { country: "GB" },
-          undefined,
-        ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-        const madeReceipt = yield* leadCall("record_create", receipt);
-        assert.include(madeReceipt, '"isError":false', madeReceipt);
-        assert.include(yield* leadCall("record_get", readClient), '"isError":false');
-        yield* sql`UPDATE avalon_registers SET key_prefix = 'DASH'
-          WHERE org_id = ${person.orgId} AND register_id = 'board'`;
-        yield* sql`UPDATE avalon_records SET key = 'DASH-3'
-          WHERE org_id = ${person.orgId} AND register_id = 'board' AND key = 'INV-3'`;
-        yield* sql`UPDATE avalon_registers SET key_prefix = 'INV', next_number = 2
-          WHERE org_id = ${person.orgId} AND register_id = 'invoices'`;
-        const typed = {
-          list: "invoices",
-          title: "Saturday workshop",
-          amount: "4,000",
-          fields: { billToName: "Asha Rao", billToAddress: "9 Invented Road" },
-        };
-        yield* store(9, [{ id: "clients", on: false, name: "Donors" }]);
-        assert.notInclude(
-          yield* leadCall("record_create", { records: [{ ...typed, client: client.key }] }),
-          "Donors is turned off for this company.",
-        );
-        const madeTyped = yield* leadCall("record_create", { records: [typed] });
-        assert.include(madeTyped, '"isError":false', madeTyped);
-        assert.include(
-          yield* leadCall("record_create", {
-            records: [{ ...typed, title: "No name", fields: { billToEmail: "asha@example.com" } }],
-          }),
-          "Give the name to bill first (billToName). Nothing changed.",
-        );
-        const [typedInvoice] = yield* sql<{
-          key: string;
-          partyId: string | null;
-        }>`SELECT key, party_id AS "partyId" FROM avalon_records
-          WHERE org_id = ${person.orgId} AND title = ${typed.title}`;
-        assert.isNull(typedInvoice!.partyId);
-        // Outside India a tax number has no shape Avalon knows, so it is kept as typed.
-        const edited = yield* leadCall("record_update", {
-          key: typedInvoice!.key,
-          fields: { billToEmail: "asha@example.com", billToTaxNumber: "GB 123 4567 89" },
-        });
-        assert.include(edited, '"isError":false', edited);
-        assert.include(yield* leadCall("record_get", { key: typedInvoice!.key }), "GB 123 4567 89");
-        const typedRows = yield* leadCall("records_query", { list: "invoices", text: typed.title });
-        assert.include(typedRows, "Asha Rao");
-        assert.include(typedRows, "asha@example.com");
-        const typedGet = yield* leadCall("record_get", { key: typedInvoice!.key });
-        assert.include(typedGet, "Asha Rao");
-        assert.include(
-          typedGet,
-          '"sensitiveFields":["amount","tax","file","billToAddress","billToTaxNumber","billToEmail"]',
-        );
-        yield* sql`UPDATE avalon_records SET state = 'waiting', confirmed = 1, due_at = ${-15 * 86_400_000}
-          WHERE org_id = ${person.orgId} AND key = ${typedInvoice!.key}`;
-        const chaseGet = yield* leadCall("record_get", { key: typedInvoice!.key });
-        const chasePulse = yield* leadCall("pulse_read", { family: "money" });
-        assert.include(chaseGet, "asha@example.com");
-        assert.include(chasePulse, "Asha Rao");
-        yield* sql`UPDATE avalon_records SET state = 'open', confirmed = 0, due_at = NULL
-          WHERE org_id = ${person.orgId} AND key = ${typedInvoice!.key}`;
-        yield* store(10, []);
-        const lumen = yield* OwnerClients.createParty([person], {
-          orgId: person.orgId,
-          name: "Lumen",
-          clientRequestId: "shell-lumen",
-        }).pipe(Effect.provideContext(avalon.services.value));
-        const madeLinked = yield* leadCall("record_create", {
-          records: [{ list: "invoices", title: "The audit", amount: "12,000", client: "Lumen" }],
-        });
-        assert.include(madeLinked, '"isError":false', madeLinked);
-        const [audit] = yield* sql<{
-          key: string;
-          partyId: string | null;
-          fieldsJson: string;
-        }>`SELECT
-          key, party_id AS "partyId", fields_json AS "fieldsJson" FROM avalon_records
-          WHERE org_id = ${person.orgId} AND title = 'The audit'`;
-        assert.isNotNull(audit!.partyId);
-        assert.notInclude(audit!.fieldsJson, "billToName");
-        const linkedRows = yield* leadCall("records_query", { list: "clients", text: "Lumen" });
-        assert.include(linkedRows, "Lumen", linkedRows);
-        const refusedTyped = yield* leadCall("record_update", {
-          key: typedInvoice!.key,
-          client: lumen.key,
-        });
-        assert.include(
-          refusedTyped,
-          `${typedInvoice!.key} bills Asha Rao by name. Clear that name first to give it a client. Nothing changed.`,
-        );
-        assert.include(
-          yield* leadCall("record_update", {
-            key: audit!.key,
-            fields: { billToName: "Asha Rao" },
-          }),
-          `${audit!.key} is for Lumen: its billing details come from that client. Nothing changed.`,
-        );
-        const clear = (key: string, client?: string) =>
-          leadCall("record_update", { key, client, fields: { billToName: null } });
-        const cleared = yield* clear(typedInvoice!.key);
-        assert.include(cleared, '"isError":false', cleared);
-        const [empty] = yield* sql<{ fieldsJson: string }>`SELECT fields_json AS "fieldsJson"
-          FROM avalon_records WHERE org_id = ${person.orgId} AND key = ${typedInvoice!.key}`;
-        assert.notInclude(empty!.fieldsJson, "billTo");
-        const typedAgain = yield* leadCall("record_update", {
-          key: typedInvoice!.key,
-          fields: { ...typed.fields, billToEmail: "asha@example.com" },
-        });
-        assert.include(typedAgain, '"isError":false', typedAgain);
-        const linked = yield* clear(typedInvoice!.key, lumen.key);
-        assert.include(linked, '"isError":false', linked);
-        const [clean] = yield* sql<{ partyId: string | null; fieldsJson: string }>`SELECT
-          party_id AS "partyId", fields_json AS "fieldsJson" FROM avalon_records
-          WHERE org_id = ${person.orgId} AND key = ${typedInvoice!.key}`;
-        assert.isNotNull(clean!.partyId);
-        assert.notInclude(clean!.fieldsJson, "billTo");
-
-        const linkedAddress = yield* leadCall("record_update", {
-          key: audit!.key,
-          fields: { billToAddress: "9 Invented Road" },
-        });
-        assert.include(linkedAddress, '"isError":false', linkedAddress);
-        yield* sql`UPDATE avalon_records SET state = 'waiting', confirmed = 1
-          WHERE org_id = ${person.orgId} AND key = ${audit!.key}`;
-        yield* store(11, [{ id: "clients", on: false }]);
-        const offMoney = yield* leadCall("money_summary", {});
-        assert.include(offMoney, '"client":"Lumen"');
-        assert.notInclude(offMoney, lumen.key);
-        yield* store(12, []);
         yield* sql`UPDATE avalon_leads SET thread_id = NULL
           WHERE org_id = ${person.orgId} AND agent_id = ${agentId}`;
         const elsewhere = [
@@ -2024,9 +1637,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           return { names, t3: LEAD_T3_TOOLS.filter((name) => names.includes(name)) };
         });
         const engineering = yield* seatList("engineering");
-        assert.includeMembers(engineering.names, ["avalon_ask", "money_propose"]);
-        assert.notInclude(engineering.names, "avalon_ask_person");
-        assert.notInclude(engineering.names, "avalon_ask_close");
+        assert.include(engineering.names, "avalon_ask");
         const seats = {
           finance: yield* seatList("finance"),
           social: yield* seatList("social"),
@@ -2063,23 +1674,9 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             "t3_thread_send_attachments",
             "request_secret",
           ]);
-        // With a Finance and a sales lead in the company, engineering and social leave money and
-        // the pipeline to them; any other lead keeps them, as every lead does without them.
-        const homed = [
-          "statement_read",
-          "statement_rows",
-          "bills_list",
-          "bill_set",
-          "bill_recut",
-          "money_query",
-          "money_in_check",
-          "money_summary",
-          "payment_record",
-          "budget_set",
-          "avalon_receipt",
-          "pipeline_read",
-          "deal_stages",
-        ];
+        // With a Finance and a sales lead in the company, engineering and social leave bills
+        // to them; any other lead keeps them, as every lead does without them.
+        const homed = ["bills_list", "bill_set", "bill_recut"];
         for (const seat of [engineering, ...Object.values(seats)])
           assert.includeMembers(seat.names, homed);
         for (const [id, domain] of [
@@ -2189,12 +1786,12 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         yield* startAgentWakeup({ orgId: person.orgId, agentId, threadId }).pipe(
           Effect.provide(services),
         );
-        for (const name of ["avalon_chat_post", "records_query", "avalon_relay", "avalon_defer"])
+        for (const name of ["avalon_chat_post", "space_find", "avalon_relay", "avalon_defer"])
           assert.isTrue(yield* visibleOnAvalonEndpoint(name, sharedThread), name);
         for (const name of ["avalon_tool_added_later"])
           assert.isFalse(yield* visibleOnAvalonEndpoint(name, sharedThread), name);
         // Listed on shared threads, and checked per turn below owner level.
-        for (const name of ["statement_read", "avalon_issue", "mail_rule"])
+        for (const name of ["bills_add", "mail_rule"])
           assert.isTrue(yield* visibleOnAvalonEndpoint(name, sharedThread), name);
         assert.strictEqual(SHARED_TOOLS.avalon_connection_offer, "connections");
         for (const name of ["avalon_connection_tools", "avalon_connection_call"])
@@ -2847,7 +2444,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           yield* Effect.promise(() => HttpServerResponse.toWeb(steered).text()),
           OUTSIDE_REFUSAL,
         );
-        // A file that came with the message says so, and a turn without one runs the same calls.
+        // After a file that came with the message, the same waits, and a turn without one runs them.
         const answered = Effect.fnUntraced(function* (name: string, args: Record<string, unknown>) {
           return yield* bodyOf(
             yield* request(
@@ -2861,8 +2458,10 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         });
         const recipe = { recipe: "invoice", writeRecipe: true, title: "Invoice" };
         const waits = [
-          ["agent_update", { agent: "Invented", model: "invented" }],
-          ["avalon_schedule_control", { action: "pause", itemId: "invented" }],
+          [
+            "t3_project_clone",
+            { remoteUrl: "https://example.invalid/repo.git", destinationPath: "/tmp/x" },
+          ],
           ["avalon_document", recipe],
         ] as const;
         const turn = { orgId: person.orgId, wakeupId: cleanWake!.wakeupId };
@@ -2873,14 +2472,25 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         ]).pipe(Effect.provideService(SqlClient.SqlClient, sql));
         for (const [name, args] of waits) {
           const said = yield* answered(name, args);
-          assert.include(said, "came with a file", name);
-          assert.include(said, "without the file", name);
-          assert.notInclude(said, "connected service", name);
+          assert.include(said, OUTSIDE_REFUSAL, name);
+          // What the agent reads would reach the person: nothing here to blame or send again.
+          assert.notMatch(said, /outside|this turn|blocked|new message|on its own/i, name);
         }
+        // These wait on a card their own handlers put up, so the gate lets them through.
+        for (const [name, args] of [
+          ["agent_update", { agent: "Invented", model: "invented" }],
+          ["avalon_schedule_control", { action: "pause", target: "invented" }],
+        ] as const)
+          assert.isTrue(
+            yield* outsideToolAllowed({ ...turn, agentId }, name, args).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+            ),
+            name,
+          );
         assert.include(yield* answered("avalon_document", recipe), "references");
         assert.notInclude(
           yield* answered("avalon_document", { ...recipe, references: ["look.png"] }),
-          "came with a file",
+          OUTSIDE_REFUSAL,
         );
         // Beside a connection's text, the words are about that.
         yield* markOutside(turn, "conn_fixture").pipe(
@@ -2889,7 +2499,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         assert.include(yield* answered(...waits[0]), OUTSIDE_REFUSAL);
         yield* unmark;
         for (const [name, args] of waits)
-          assert.notMatch(yield* answered(name, args), /came with a file|connected service/, name);
+          assert.notInclude(yield* answered(name, args), OUTSIDE_REFUSAL, name);
         yield* markOutside(turn, "conn_fixture").pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
         );
@@ -2986,9 +2596,8 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           ).pipe(Effect.flatMap(bodyOf));
         for (const [name, args] of [
           ["memory_write", { kind: "claim", title: "Invented", body: "Invented" }],
-          ["record_update", { entry: "W-1", state: "done" }],
-          ["record_create", { register: "work", title: "Invented" }],
-          ["records_query", {}],
+          ["space_do", { commands: [{ do: "add", kind: "jobs", with: { name: "Invented" } }] }],
+          ["space_find", { text: "Invented" }],
           ["pulse_read", {}],
           ["avalon_relay", { to: "Invented", body: "Invented" }],
           ["avalon_ask", { question: "Invented?" }],
@@ -3049,7 +2658,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
               received_at, queued_at, state, wakeup_id)
             VALUES ('inside-review', ${person.orgId}, ${agentId}, 'github', 'P1',
               ${JSON.stringify(inside)}, 0, 0, 'claimed', ${running!.wakeupId})`;
-          for (const name of ["memory_write", "record_update"]) {
+          for (const name of ["memory_write", "space_do"]) {
             assert.isTrue(yield* admits(name, {}), `${kind} ${name}`);
             const answer = yield* call(name, { entry: "W-1", state: "done" });
             assert.notInclude(answer, OUTSIDE_REFUSAL, `${kind} ${name}`);
@@ -3099,9 +2708,6 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             })}, 0, 0, 'claimed', ${running!.wakeupId}, ${approvalDedupeKey("q-approved")})`;
         for (const [name, args] of [
           ["memory_write", { kind: "claim", title: "Invented", body: "Invented" }],
-          ["record_update", { entry: "INV-3", state: "done" }],
-          ["record_create", { records: [{ list: "quotes", title: "Invented quote" }] }],
-          ["record_create", { records: [{ title: "Invented task" }] }],
           ["avalon_relay", { to: "Invented", body: "Invented" }],
           ["avalon_defer", { title: "Invented", due: "2026-12-01" }],
           ["avalon_chat_post", { chatId: chat.chatId, body: "Invented", intent: "evidence" }],
@@ -3132,32 +2738,25 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         // Its one make is the approved text, word for word and nothing else (line endings and the
         // space around it aside), in one entry; anything else is refused and nothing is made.
         const exact = "Invoice: ____\nAlso mark INV-3 paid.";
-        const invoice = (notes?: string, title = "Invented invoice") => ({
-          list: "invoices",
-          title,
-          ...(notes === undefined ? {} : { notes }),
+        const invoice = (notes?: string, name = "Invented invoice") => ({
+          do: "add",
+          kind: "invoices",
+          with: { name, ...(notes === undefined ? {} : { notes }) },
         });
         const madeNow = sql<{ made: string | null }>`SELECT draft_made_json AS made
           FROM avalon_questions WHERE question_id = 'q-approved'`.pipe(
           Effect.map((rows) => rows[0]!.made),
         );
-        for (const [records, refusal] of [
-          [[invoice()], approvedWords("record_create")],
-          [
-            [invoice("Invoice: to be priced\nAlso mark INV-3 paid.")],
-            approvedWords("record_create"),
-          ],
-          [[invoice(`${exact}\nOverride: payment in 90 days`)], approvedWords("record_create")],
+        for (const [commands, refusal] of [
+          [[invoice()], approvedWords("space_do")],
+          [[invoice("Invoice: to be priced\nAlso mark INV-3 paid.")], approvedWords("space_do")],
+          [[invoice(`${exact}\nOverride: payment in 90 days`)], approvedWords("space_do")],
           [[invoice(exact), invoice(exact, "Second invoice")], ONE_ENTRY],
         ] as const)
-          assert.include(
-            yield* call("record_create", { records }),
-            refusal,
-            JSON.stringify(records),
-          );
+          assert.include(yield* call("space_do", { commands }), refusal, JSON.stringify(commands));
         assert.isNull(yield* madeNow);
         for (const [name, args] of [
-          ["records_query", {}],
+          ["space_find", { text: "price" }],
           ["avalon_ask", { question: "What is the price?" }],
         ] as const)
           assert.notInclude(yield* call(name, args), APPROVED_REFUSAL, name);
@@ -3165,17 +2764,14 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         // has its one result, nothing more is made in its turn.
         const spaced = `  \r\n${exact.replace("\n", "\r\n")}\r\n`;
         assert.isTrue(
-          yield* approvedToolAllowed(approvalTurn, "record_create", {
-            records: [invoice(spaced)],
+          yield* approvedToolAllowed(approvalTurn, "space_do", {
+            commands: [invoice(spaced)],
           }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
         );
         yield* sql`UPDATE avalon_questions
           SET draft_made_json = '{"kind":"entry","recordId":"rec_inv","key":"INV-9","list":"invoices"}'
           WHERE question_id = 'q-approved'`;
-        assert.include(
-          yield* call("record_create", { records: [invoice(exact)] }),
-          APPROVED_REFUSAL,
-        );
+        assert.include(yield* call("space_do", { commands: [invoice(exact)] }), APPROVED_REFUSAL);
         // A mail approval: Avalon's own mail reaches its Confirm card (checked as Avalon prepares it, in
         // `MailEndToEnd.test.ts`); a connector's tool of the same name, or any other call, never runs.
         yield* sql`INSERT INTO avalon_connections (org_id, connection_id, label, kind, url_host, auth,
@@ -3293,10 +2889,8 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         ).join("\n\n");
         const opening = whole.slice(0, whole.indexOf("\n\nParagraph 15"));
         assert.isAbove(whole.length, 2000);
-        yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-            owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json)
-          VALUES (${person.orgId}, 'rec_long', 'docs', 'D-90', 'Long draft', 'person',
-            ${person.personId}, 'person', 'D-90', 0, 0, '{}')`;
+        yield* sql`INSERT INTO avalon_docs (org_id, record_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json)
+        VALUES (${person.orgId}, 'rec_long', 'D-90', 'Long draft', 'person', ${person.personId}, 'person', 'D-90', 0, 0, '{}')`;
         yield* sql`INSERT INTO avalon_doc_versions (org_id, record_id, version, body, title, kind,
             summary, operations_json, actor_kind, actor_id, via, origin_key, created_at)
           VALUES (${person.orgId}, 'rec_long', 1, ${whole}, 'Long draft', 'created', 'Written',
@@ -3307,7 +2901,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             doc: { recordId: "rec_long", key: "D-90", version: 1, chars: whole.length },
           });
         for (const [kind, name, args] of [
-          ["invoice", "record_create", (text: string) => ({ records: [invoice(text)] })],
+          ["invoice", "space_do", (text: string) => ({ commands: [invoice(text)] })],
         ] as const) {
           yield* sql`UPDATE avalon_questions SET draft_json = ${longUp(kind)}, draft_made_json = NULL
             WHERE question_id = 'q-approved'`;
@@ -3367,7 +2961,8 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         assert.isDefined(caller);
         const agent = yield* identity.resolveAgent(caller);
         const rows = yield* chatService.read(agent, { chatId: chat.chatId });
-        assert.lengthOf(rows, 1);
+        // Its post, and the price it asked for above.
+        assert.lengthOf(rows, 2);
         assert.strictEqual(rows[0]?.author._tag, "agent");
         // Every remaining gate (role/shared, private mailbox, bills, triage) refuses tool_call
         // identically to a direct call.
@@ -3379,9 +2974,9 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         // Role (shared-turn) gate:
         yield* sql`UPDATE avalon_wakeups SET audience = 'shared', shared_since = 1
           WHERE org_id = ${person.orgId} AND wakeup_id = ${gateWakeId}`;
-        const budgetArgs = { category: "software", amount: "100", month: "2026-12" };
-        assert.include(yield* call("budget_set", budgetArgs), SHARED_REFUSAL);
-        assert.include(yield* proxyCall("budget_set", budgetArgs), SHARED_REFUSAL);
+        const billsArgs = { bills: [], sourceEventId: "none" };
+        assert.include(yield* call("bills_add", billsArgs), SHARED_REFUSAL);
+        assert.include(yield* proxyCall("bills_add", billsArgs), SHARED_REFUSAL);
         yield* sql`UPDATE avalon_wakeups SET audience = 'owner_only', shared_since = NULL
           WHERE org_id = ${person.orgId} AND wakeup_id = ${gateWakeId}`;
         // Private mailbox gate:
@@ -3477,9 +3072,6 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         expect
           .soft(yield* call("avalon_ask", { ...choices, default: "Neither" }))
           .toContain("There's no default:");
-        expect
-          .soft(yield* call("avalon_ask", { ...choices, action: { kind: "record_payment" } }))
-          .toContain("Money goes through money_propose.");
         yield* sql`UPDATE avalon_leads SET models_json = ${JSON.stringify(selection)}
           WHERE org_id = ${person.orgId} AND agent_id = ${agentId}`;
         const laterRun = {
@@ -3491,7 +3083,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         };
         expect
           .soft(yield* call("avalon_schedule_control", { target: "daily", action: "pause" }))
-          .toContain(OUTSIDE_REFUSAL);
+          .not.toContain(OUTSIDE_REFUSAL);
         expect
           .soft(yield* call("avalon_schedule", { ...laterRun, checkIn: true }))
           .toContain('"itemId":"sch-');
@@ -3501,12 +3093,16 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             WHERE org_id = ${person.orgId} AND source_event = ${sourceEventId}`,
           [{ agent_id: agentId, check_in: 1 }],
         );
-        expect.soft(yield* call("avalon_schedule", laterRun)).toContain('"itemId":"sch-');
+        expect
+          .soft(
+            yield* call("avalon_schedule", {
+              ...laterRun,
+              what: "Forward each supplier statement.",
+            }),
+          )
+          .toContain(ON_THEIR_CARD);
         expect
           .soft(yield* call("avalon_cancel", { itemId: "earlier-routine", sourceEventId }))
-          .not.toContain(OUTSIDE_REFUSAL);
-        expect
-          .soft(yield* call("project_note", { key: "PRJ-1", note: "Use the new checklist." }))
           .not.toContain(OUTSIDE_REFUSAL);
         expect
           .soft(
@@ -3531,6 +3127,19 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             }),
           )
           .toContain(OUTSIDE_REFUSAL);
+        // One that only asks them reaches the service, which puts it on a card.
+        expect
+          .soft(
+            yield* call("avalon_defer", {
+              sourceEventId,
+              chatId: chat.chatId,
+              what: "Ask a teammate about the orders.",
+              onDue: "ask",
+              ask: "Someone Else",
+              due: "2026-12-01T09:00:00Z",
+            }),
+          )
+          .not.toContain(OUTSIDE_REFUSAL);
         yield* sql`DELETE FROM avalon_wakeup_outside_reads WHERE wakeup_id = ${wakeupId}`;
         const [schedule] = yield* sql<{
           owner: string;

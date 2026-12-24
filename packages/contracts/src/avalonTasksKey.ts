@@ -10,11 +10,11 @@ import {
 } from "./baseSchemas.ts";
 import { AvalonChatError, AvalonOrgId, AvalonPersonId } from "./avalonChat.ts";
 
-/** Where a person's coding agent reaches the tasks they hold, on the host their invite used. */
+/** Where a person's coding agent reaches their Spaces and chats, on the host their invite used. */
 export const AVALON_TASKS_KEY_PATH = "/avalon/you/mcp";
 export const AVALON_TASKS_KEY_LABEL_MAX_LENGTH = 60;
 
-export const AvalonTasksKeyReach = Schema.Literals(["tasks", "everything"]);
+export const AvalonTasksKeyReach = Schema.Literals(["spaces", "everything"]);
 export type AvalonTasksKeyReach = typeof AvalonTasksKeyReach.Type;
 
 /** One coding-agent key as its holder and the owner see it; never its secret. */

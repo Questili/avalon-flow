@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Zoya suggests a change to a playbook from the doc: her chat with the team agent opens with the doc and a starter line.
 source "$(dirname "$0")/lib.sh"
-DOC="$(kv db "select key from avalon_records where register_id = 'docs' and title = 'Chasing money' limit 1" | tail -1)"
+DOC="$(kv db "select key from avalon_docs where title = 'Chasing money' limit 1" | tail -1)"
 [[ "$DOC" == D-* ]] || fail "no Chasing money playbook in the seed"
 kv as zoya web open "docs?doc=$DOC" >/dev/null
 # Suggest a change sits on the doc's own bar; the owner's Change this is neither there nor in Doc actions.

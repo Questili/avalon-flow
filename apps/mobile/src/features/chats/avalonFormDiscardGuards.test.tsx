@@ -20,7 +20,11 @@ const env = vi.hoisted(() => ({
   preventEnabled: false,
   preventHandler: null as ((event: { readonly data: { readonly action: unknown } }) => void) | null,
   dispatched: [] as Array<unknown>,
-  alerts: [] as Array<{ readonly title: string; readonly buttons: ReadonlyArray<AlertButton> }>,
+  alerts: [] as Array<{
+    readonly title: string;
+    readonly buttons: ReadonlyArray<AlertButton>;
+    readonly cancelable?: boolean | undefined;
+  }>,
 }));
 
 vi.mock("react-native", () => ({
@@ -64,8 +68,13 @@ vi.mock("@react-navigation/native", () => ({
 }));
 
 vi.mock("../../components/ui/Dialog", () => ({
-  alert: (title: string, _message: unknown, buttons: ReadonlyArray<AlertButton>) => {
-    env.alerts.push({ title, buttons });
+  alert: (
+    title: string,
+    _message: unknown,
+    buttons: ReadonlyArray<AlertButton>,
+    options?: { readonly cancelable?: boolean },
+  ) => {
+    env.alerts.push({ title, buttons, cancelable: options?.cancelable });
   },
 }));
 
@@ -90,7 +99,6 @@ vi.mock("./components/AvalonLoadFailed", () => ({ AvalonLoadFailed: () => null }
 vi.mock("./components/AvalonAvatar", () => ({ AvalonAvatar: () => null }));
 vi.mock("./components/AvalonTab", () => ({ avalonTabActions: {}, useAvalonTab: () => ({}) }));
 vi.mock("./components/AvalonTick", () => ({ AVALON_TICK_COLUMN: 0, AvalonTick: () => null }));
-vi.mock("./components/AvalonUnreadPill", () => ({ AvalonUnreadButton: () => null }));
 vi.mock("./components/AvalonWorkStateSymbol", () => ({ AvalonWorkStateSymbol: () => null }));
 vi.mock("./components/avalonTextGrows", () => ({
   avalonLines: () => 1,
@@ -145,6 +153,8 @@ describe("Mobile form discard guards", () => {
     const backAction = { type: "GO_BACK" };
     env.preventHandler?.({ data: { action: backAction } });
     expect(env.alerts).toHaveLength(1);
+    // Android's Back on the question keeps editing.
+    expect(env.alerts[0]!.cancelable).toBe(true);
     expect(env.alerts[0]?.title).toBe(AVALON_FORM_DISCARD.title);
     expect(env.dispatched).toHaveLength(0);
 
@@ -248,8 +258,9 @@ describe("Mobile form discard guards", () => {
     expect(own).toMatch(/useAvalonAskBeforeDiscard\(value\.trim\(\) !== ""\)/);
     expect(own.match(/leave\(\);\s*navigation\.goBack\(\);/g)).toHaveLength(2);
     // Text edited in place on a page that is itself no form.
-    for (const page of ["./AvalonAgentInstructions.tsx", "./components/AvalonProjectNote.tsx"])
-      expect(source(page)).toMatch(/useAvalonAskBeforeDiscard\(draft !== null && /);
+    expect(source("./AvalonAgentInstructions.tsx")).toMatch(
+      /useAvalonAskBeforeDiscard\(draft !== null && /,
+    );
 
     // Mobile BriefForm wires useAvalonAskBeforeDiscard(avalonFormTyped(opened, draft)) and releases before goBack().
     expect(briefsSource).toMatch(/useAvalonAskBeforeDiscard\(avalonFormTyped\(opened, draft\)\)/);

@@ -6,7 +6,7 @@ import * as HttpClient from "effect/http/HttpClient";
 
 import { wholeMail } from "./FakeMail.ts";
 import { MAIL_TOOL, type Mailbox } from "./MailProvider.ts";
-import { dmarcPassedFor, senderVerdictForAddress } from "./MailText.ts";
+import { senderVerdictForAddress } from "./MailText.ts";
 import { microsoftMail } from "./Microsoft.ts";
 
 const TOKEN = "at-invented";
@@ -330,9 +330,8 @@ describe("Microsoft mail", () => {
           [
             thread.messages[0].senderCheck,
             senderVerdictForAddress(arrival!.authResults, arrival!.fromAddress),
-            dmarcPassedFor(arrival!.authResults, "client.example"),
           ],
-          [check, check, check === "passed"],
+          [check, check],
         );
       }).pipe(Effect.provide(graph.layer));
     },

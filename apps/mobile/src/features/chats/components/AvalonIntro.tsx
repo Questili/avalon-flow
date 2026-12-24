@@ -1,92 +1,82 @@
 import { useNavigation } from "@react-navigation/native";
-import type { EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
-import { View } from "react-native";
-
-import { Button } from "../../../components/ui/Button";
-import { EmptyState } from "../../../components/ui/EmptyState";
 import {
-  avalonIntroSendsTo,
-  AVALON_INTRO_COUNTRY,
+  AVALON_CONNECT_AI,
   AVALON_INTRO_PROMPTS,
   AVALON_INTRO_START_HINT,
+  avalonIntroSendsTo,
 } from "@t3tools/client-runtime/avalon/avalonIntro";
-import { avalonLeadIntroDetail } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
-import { avalonIntroSetUpLine } from "@t3tools/client-runtime/avalon/avalonSetUp";
-import { useAvalonWhatWeSellAnswer } from "../state/useAvalonDocs";
-import { useAvalonIsOwnerLevel } from "../state/avalonChatOnly";
-import { useAvalonCountryNeeded } from "../state/useAvalonMoney";
+import { AVALON_CHAT_COPY } from "@t3tools/client-runtime/avalon/avalonChatFeed";
+import { avalonLeadNoModel } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
+import { AuthProvidersManageScope, type EnvironmentId } from "@t3tools/contracts";
+import { useMessages } from "gt-react-native";
+import { View } from "react-native";
+
+import { AppText as Text } from "../../../components/ui/AppText";
+import { Button } from "../../../components/ui/Button";
+import { EmptyState } from "../../../components/ui/EmptyState";
+import { useEnvironmentScope } from "../../../state/session";
+import { useAvalonAgentModelOptions } from "../AvalonAgentModelRow";
+
+/** An agent's empty chat, or the place it will be, while no AI account can answer. */
+export function AvalonConnectAi(props: {
+  readonly environmentId: EnvironmentId;
+  readonly agentName: string;
+}) {
+  const navigation = useNavigation();
+  const m = useMessages();
+  const canSignIn = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
+  return (
+    <EmptyState
+      variant="plain"
+      title={props.agentName}
+      detail={m(canSignIn ? AVALON_CONNECT_AI.detail : avalonLeadNoModel(false).detail)}
+      {...(canSignIn
+        ? {
+            actionLabel: m(AVALON_CONNECT_AI.action),
+            onAction: () => navigation.navigate("SettingsProviderAccounts"),
+          }
+        : {})}
+    />
+  );
+}
 
 /**
- * First run in the owner's chat with their lead: what the lead is for and a few asks to start with.
+ * First run in the owner's chat with their lead: a few asks to start with, once it can answer.
  * Gone once the owner has sent anything (`avalonIntroVisible`).
  */
 export function AvalonIntro(props: {
   readonly environmentId: EnvironmentId;
-  readonly orgId: AvalonOrgId;
   readonly agentName: string;
-  /** What the owner made the lead for; null until it loads, or when it has none. */
-  readonly charter: string | null;
-  /** The viewer's own Chief of staff, whose intro may name the company's answer. */
-  readonly setsUp: boolean;
   readonly onSend: (text: string) => void;
   readonly onStart: (text: string) => void;
 }) {
-  const navigation = useNavigation();
-  const countryNeeded = useAvalonCountryNeeded(props);
-  const ownerLevel = useAvalonIsOwnerLevel(props.environmentId);
-  const answer = useAvalonWhatWeSellAnswer(props, props.setsUp && ownerLevel);
-  const detail = avalonLeadIntroDetail(props.charter);
+  const { checking, modelOptions } = useAvalonAgentModelOptions(props.environmentId);
+  const canSignIn = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
   return (
     <View className="w-full max-w-[520px] self-center">
-      <EmptyState
-        variant="plain"
-        title={
-          (props.charter ?? "").trim() === "" ? `What ${props.agentName} does` : props.agentName
-        }
-        detail={
-          typeof answer === "string"
-            ? `${detail}\n\n${avalonIntroSetUpLine(props.agentName, answer)}`
-            : detail
-        }
-        action={
+      {canSignIn && !checking && modelOptions.length === 0 ? (
+        <AvalonConnectAi environmentId={props.environmentId} agentName={props.agentName} />
+      ) : (
+        <View className="items-center gap-5 px-8 py-8">
+          <Text textRole="title" className="text-center font-t3-bold text-foreground">
+            {AVALON_CHAT_COPY.sayHello(props.agentName)}
+          </Text>
           <View className="flex-row flex-wrap justify-center gap-2">
-            {countryNeeded && ownerLevel ? (
+            {AVALON_INTRO_PROMPTS.map((prompt) => (
               <Button
-                tone="primary"
+                key={prompt.text}
+                tone="secondary"
                 size="compact"
-                label={AVALON_INTRO_COUNTRY}
-                onPress={() =>
-                  navigation.navigate("AvalonCompany", {
-                    environmentId: String(props.environmentId),
-                    orgId: String(props.orgId),
-                  })
+                label={prompt.label}
+                accessibilityHint={
+                  prompt.send ? avalonIntroSendsTo(props.agentName) : AVALON_INTRO_START_HINT
                 }
+                onPress={() => (prompt.send ? props.onSend : props.onStart)(prompt.text)}
               />
-            ) : null}
-            {AVALON_INTRO_PROMPTS.map((prompt) =>
-              prompt.send ? (
-                <Button
-                  key={prompt.text}
-                  tone="secondary"
-                  size="compact"
-                  label={prompt.label}
-                  accessibilityHint={avalonIntroSendsTo(props.agentName)}
-                  onPress={() => props.onSend(prompt.text)}
-                />
-              ) : (
-                <Button
-                  key={prompt.text}
-                  tone="secondary"
-                  size="compact"
-                  label={prompt.label}
-                  accessibilityHint={AVALON_INTRO_START_HINT}
-                  onPress={() => props.onStart(prompt.text)}
-                />
-              ),
-            )}
+            ))}
           </View>
-        }
-      />
+        </View>
+      )}
     </View>
   );
 }

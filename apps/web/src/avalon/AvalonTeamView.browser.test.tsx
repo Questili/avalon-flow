@@ -18,7 +18,6 @@ type Read<T> = { readonly _tag: "loading" } | { readonly _tag: "failed" } | (T &
 const host = vi.hoisted(() => ({
   people: null as unknown,
   invites: null as unknown,
-  tasks: null as unknown,
   sent: [] as Array<{ readonly label: string; readonly input: unknown }>,
   viewer: "owner" as "owner" | "co_owner" | "member",
   maySetPlaces: true,
@@ -65,25 +64,23 @@ vi.mock("./avalonPictures", async () => {
   };
 });
 vi.mock("./useAvalonWork", () => ({
-  useAvalonOpenCounts: () => undefined,
   useAvalonWorkDirectory: () => ({ names: new Map() }),
 }));
-vi.mock("./useAvalonShell", () => ({
-  useAvalonShell: () => null,
-  useAvalonSectionNamed: () => (text: string) => text,
-}));
-vi.mock("@t3tools/client-runtime/avalon/avalonAccess", async () => {
+vi.mock(import("@t3tools/client-runtime/avalon/avalonAccess"), async (importOriginal) => {
   const { Atom } = await import("effect/reactivity");
   const access = Atom.make(() => host.viewer);
   const me = Atom.make(null);
-  return { avalonAccessAtom: () => access, avalonAccessMeAtom: () => me };
+  return {
+    ...(await importOriginal()),
+    avalonAccessAtom: () => access,
+    avalonAccessMeAtom: () => me,
+  };
 });
 // Docs read through Files' client, which this page never opens.
 vi.mock("./useAvalonFiles", () => ({ avalonFiles: {} }));
 vi.mock("./AvalonAvatar", () => ({ AvalonAvatar: () => null, AvalonInitials: () => null }));
 vi.mock("./AvalonAway", () => ({
   AvalonAwayRow: () => null,
-  AvalonHandOverButton: () => <button type="button">Give all open tasks to…</button>,
 }));
 vi.mock("./AvalonDevices", () => ({
   AvalonMyDevices: () => null,
@@ -94,6 +91,9 @@ vi.mock("./AvalonGithubLogin", () => ({
   AvalonGithubLoginRow: () => null,
   AvalonTeammateStatus: () => null,
 }));
+// Their Spaces read the engine; its own tests cover them.
+vi.mock("./engine/EngineMany", () => ({ EngineHeldRow: () => null }));
+vi.mock("./engine/EnginePersonSpaces", () => ({ EnginePersonSpaces: () => null }));
 vi.mock("./AvalonReach", () => ({ AvalonPersonReach: () => null, AvalonReachList: () => null }));
 vi.mock("../state/use-atom-command", async () => {
   const { AsyncResult } = await import("effect/reactivity");
@@ -129,7 +129,6 @@ vi.mock("./avalonClient", async () => {
   };
   const people = Atom.make(() => answer(host.people));
   const invites = Atom.make(() => answer(host.invites));
-  const tasks = Atom.make(() => answer(host.tasks));
   const projects = Atom.make(R.success({ theirs: [], open: [] }));
   const reach = Atom.make(R.success({ limits: [] }));
   const connections = Atom.make(
@@ -148,7 +147,6 @@ vi.mock("./avalonClient", async () => {
     avalonClient: {
       people: () => people,
       invites: () => invites,
-      personTasks: () => tasks,
       teammateProjects: () => projects,
       reach: () => reach,
       inviteCreate: cmd("avalon:invite:create"),
@@ -181,13 +179,11 @@ const person = (
 function setup(input: {
   readonly people: Read<AvalonPeopleListResult> | Record<string, unknown>;
   readonly invites?: Read<AvalonPeopleListInvitesResult> | Record<string, unknown>;
-  readonly tasks?: unknown;
   readonly viewer?: "owner" | "co_owner" | "member";
   readonly maySetPlaces?: boolean;
 }) {
   host.people = input.people;
   host.invites = input.invites ?? { invites: [] };
-  host.tasks = input.tasks ?? { _tag: "loading" };
   host.viewer = input.viewer ?? "owner";
   host.maySetPlaces = input.maySetPlaces ?? true;
   host.invitesSent = [];
@@ -201,37 +197,6 @@ const renderTeam = () =>
   );
 
 describe("Settings → Team says what it offers", () => {
-  it("offers Give all open tasks only once their task list has loaded", async () => {
-    setup({
-      people: {
-        people: [person("rhea", "Rhea Kapoor", "owner"), person("zoya", "Zoya Sheikh", "member")],
-        joined: ["rhea", "zoya"],
-      },
-      tasks: { _tag: "loading" },
-    });
-    await using _screen = await renderTeam();
-    await page.getByRole("button", { name: "Open Zoya Sheikh" }).click();
-
-    await expect.element(page.getByRole("heading", { name: "Tasks" })).toBeVisible();
-    expect(page.getByRole("button", { name: "Give all open tasks to…" }).query()).toBeNull();
-  });
-
-  it("offers Give all open tasks beside a loaded list", async () => {
-    setup({
-      people: {
-        people: [person("rhea", "Rhea Kapoor", "owner"), person("zoya", "Zoya Sheikh", "member")],
-        joined: ["rhea", "zoya"],
-      },
-      tasks: { records: [], total: 1, count: "1 open task" },
-    });
-    await using _screen = await renderTeam();
-    await page.getByRole("button", { name: "Open Zoya Sheikh" }).click();
-
-    await expect
-      .element(page.getByRole("button", { name: "Give all open tasks to…" }))
-      .toBeVisible();
-  });
-
   it("gives focus back to Add teammate inside Settings when its dialog closes", async () => {
     setup({
       people: {
@@ -259,12 +224,12 @@ describe("Settings → Team says what it offers", () => {
     await expect.element(add).toHaveFocus();
   });
 
-  it("lists what a teammate holds beside Money and Clients, and switching one off takes it back", async () => {
+  it("lists what a teammate holds beside money papers, and switching one off takes it back", async () => {
     setup({
       people: {
         people: [person("rhea", "Rhea Kapoor", "owner"), person("zoya", "Zoya Sheikh", "member")],
         joined: ["rhea", "zoya"],
-        places: [{ personId: "zoya", money: false, clients: true, leads: [] }],
+        places: [{ personId: "zoya", money: true, clients: true, leads: [] }],
         handovers: [
           { personId: "zoya", thing: "clients" },
           { personId: "zoya", thing: "books" },
@@ -279,7 +244,9 @@ describe("Settings → Team says what it offers", () => {
     await expect
       .element(page.getByRole("heading", { name: "What they can see and do" }))
       .toBeVisible();
-    await expect.element(page.getByRole("switch", { name: "Can see Clients" })).toBeChecked();
+    await expect.element(page.getByRole("switch", { name: "Can see money papers" })).toBeChecked();
+    // Clients are a Space: its own people list says who sees them, so no switch here pretends to.
+    expect(page.getByText("Can see Clients").query()).toBeNull();
     await expect.element(page.getByRole("switch", { name: "Keeps the books" })).toBeChecked();
     await expect.element(page.getByRole("switch", { name: "Manages people" })).not.toBeChecked();
     await expect
@@ -310,11 +277,10 @@ describe("Settings → Team says what it offers", () => {
         joined: ["rhea", "meera", "zoya"],
         places: [{ personId: "zoya", clients: true, docs: true, money: false, leads: [] }],
       },
-      tasks: { records: [], total: 0, count: "Nothing open" },
     });
     await using _screen = await renderTeam();
 
-    // Add teammate hides the Money/Clients chooser and sends no `sees` payload.
+    // Add teammate hides the money papers chooser and sends no `sees` payload.
     await page.getByRole("button", { name: "Add teammate" }).click();
     await expect.element(page.getByRole("dialog", { name: "Add a teammate" })).toBeVisible();
     expect(page.getByRole("button", { name: /More/ }).query()).toBeNull();
@@ -326,9 +292,8 @@ describe("Settings → Team says what it offers", () => {
 
     // Teammate page shows places read-only (no switches) and hides Access picker.
     await page.getByRole("button", { name: "Open Zoya Sheikh" }).click();
-    await expect.element(page.getByText("Can see Clients")).toBeVisible();
-    expect(page.getByRole("switch", { name: "Can see Clients" }).query()).toBeNull();
-    expect(page.getByRole("switch", { name: "Can see Money" }).query()).toBeNull();
+    await expect.element(page.getByText("Can see money papers")).toBeVisible();
+    expect(page.getByRole("switch", { name: "Can see money papers" }).query()).toBeNull();
     expect(page.getByRole("switch", { name: "Keeps the books" }).query()).toBeNull();
     expect(page.getByText("What they can do").query()).toBeNull();
     await expect.element(page.getByRole("button", { name: "Remove" })).toBeVisible();

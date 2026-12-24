@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  formatAvalonLate,
   formatAvalonWhen,
   AVALON_TEXT_LOCALE,
+  avalonDayName,
+  avalonEndsWithDay,
   avalonWhenParts,
 } from "./avalonWhen.ts";
 
@@ -31,24 +32,17 @@ describe("one way to write a day and a time", () => {
     ).toBe("09:05");
   });
 
-  // V27: a task due in 1999 read "244382 hours past due".
-  it.each([
-    [0, "for under an hour"],
-    [1, "for 1 hour"],
-    [47, "for 47 hours"],
-    [48, "for 2 days"],
-    [59 * 24 + 23, "for 59 days"],
-    [60 * 24, "since 18 Sept 2026"],
-  ])("writes %i hours late as %s", (hours, text) => {
-    const from = AT - 60 * 24 * 3_600_000;
-    expect(
-      formatAvalonLate(from, from + hours * 3_600_000, { zone: ZONE, locale: AVALON_TEXT_LOCALE }),
-    ).toBe(text);
-  });
-  it("names the day a long-late thing began", () => {
-    expect(
-      formatAvalonLate(Date.UTC(1999, 0, 1, 6), AT, { zone: ZONE, locale: AVALON_TEXT_LOCALE }),
-    ).toBe("since 1 Jan 1999");
+  it("names a day as the company writes it, and finds it again in a title whoever wrote it", () => {
+    const moment = "2026-01-05T15:46";
+    expect(["en-GB", "en-US", "en-ZA"].map((locale) => avalonDayName(moment, locale))).toEqual([
+      "5 Jan 2026 15:46",
+      "Jan 5, 2026 3:46 PM",
+      "05 Jan 2026 15:46",
+    ]);
+    for (const locale of ["en-GB", "en-US", "en-ZA", "en-IN", "en-CA"]) {
+      expect(avalonEndsWithDay(`Visit, ${avalonDayName(moment, locale)}`, moment)).toBe(true);
+      expect(avalonEndsWithDay(avalonDayName("2026-05-01T15:46", locale), moment)).toBe(false);
+    }
   });
 
   it("reads an instant's calendar fields in a zone", () => {

@@ -37,17 +37,21 @@ const replace = (row: AvalonHostStatusRow) =>
   allFine.map((one) => (one.area === row.area ? row : one));
 
 describe("avalonHostStatusView", () => {
-  it("says one quiet line when every area is fine, keeping the last restart's sentence", () => {
+  it("says one quiet line when every area is fine", () => {
     expect(avalonComputerNeedsAttention(allFine)).toBe(false);
     const view = avalonHostStatusView(allFine, NOW, can);
     expect(view.rows).toEqual([]);
-    expect(view.allFine).toMatch(/^Everything is working\. Checked .+\.$/);
-    expect(view.lastRestart).toMatch(
-      /^Last restart at .+: Avalon Flow restarted after being offline\.$/,
-    );
+    expect(view.fine).toMatch(/^Everything is working\. Checked .+\.$/);
   });
 
-  it("puts failing first, then needs attention, then the fine areas in the server's order", () => {
+  it("leaves space to the page's own section, and never says everything works while it is low", () => {
+    const rows = replace({ ...fine("disk_space"), state: "failing" });
+    const view = avalonHostStatusView(rows, NOW, can, undefined, true);
+    expect(view.rows).toEqual([]);
+    expect(view.fine).toBe("Space needs attention. Everything else is working.");
+  });
+
+  it("lists only what is wrong, failing first, and says the rest works", () => {
     const rows = replace({
       ...fine("memory_writes"),
       state: "failing",
@@ -69,23 +73,15 @@ describe("avalonHostStatusView", () => {
       avalonComputerNeedsAttention(rows.filter((row) => row.state !== "needs_attention")),
     ).toBe(true);
     const view = avalonHostStatusView(rows, NOW, can);
-    expect(view.allFine).toBeNull();
+    expect(view.fine).toBe("Everything else is working.");
     expect(view.rows.map((row) => [row.area, row.stateLabel, row.control])).toEqual([
       ["memory_writes", "Failing", null],
       ["last_restart", "Needs attention", "mark_handled"],
-      ["memory_online", "Fine", null],
-      ["memory_nightly", "Fine", null],
-      ["backup", "Fine", null],
-      ["disk_space", "Fine", null],
-      ["provider_plan", "Fine", null],
-      ["agents", "Fine", null],
-      ["connections", "Fine", null],
     ]);
     const restart = view.rows[1]!;
     expect(restart.episode).toBe("1796000000000");
     expect(restart.action).toBe("Open the affected chat or scheduled task to try the work again.");
     expect(restart.when).toMatch(/^Since .+, checked .+$/);
-    expect(view.rows[2]!.when).toMatch(/^Checked /);
     expect(restart.accessibilityLabel).toBe(
       "Last restart. Needs attention. Avalon Flow restarted and skipped some work that arrived while it was offline. Open the affected chat or scheduled task to try the work again.",
     );
@@ -115,11 +111,7 @@ describe("avalonHostStatusView", () => {
   });
 
   it("is not all-fine when the server sent nothing", () => {
-    expect(avalonHostStatusView([], NOW, can)).toEqual({
-      rows: [],
-      allFine: null,
-      lastRestart: null,
-    });
+    expect(avalonHostStatusView([], NOW, can)).toEqual({ rows: [], fine: null });
   });
 });
 

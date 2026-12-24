@@ -5,7 +5,6 @@ import {
   AVALON_CURRENCY_CODES,
   avalonCurrency,
   avalonImpliedRate,
-  avalonRateShown,
   mentionsAvalonMoney,
   parseAvalonMoney,
 } from "./avalonCurrency.ts";
@@ -16,24 +15,13 @@ const intlDecimals = (code: string) =>
 
 describe("one currency table", () => {
   it.each([
-    [
-      { minor: 100_000, currency: "USD" },
-      { minor: 8_350_000, currency: "INR" },
-      "83.500000",
-      "83.50",
-    ],
-    [{ minor: 12_000, currency: "JPY" }, { minor: 14_280, currency: "USD" }, "0.011900", "0.0119"],
-    [
-      { minor: 14_280, currency: "USD" },
-      { minor: 12_000, currency: "JPY" },
-      "84.033613",
-      "84.033613",
-    ],
+    [{ minor: 100_000, currency: "USD" }, { minor: 8_350_000, currency: "INR" }, "83.500000"],
+    [{ minor: 12_000, currency: "JPY" }, { minor: 14_280, currency: "USD" }, "0.011900"],
+    [{ minor: 14_280, currency: "USD" }, { minor: 12_000, currency: "JPY" }, "84.033613"],
   ] as const)(
     "uses major units and rounds the exact ratio to six places: %j / %j",
-    (owed, received, stored, shown) => {
+    (owed, received, stored) => {
       expect(avalonImpliedRate(owed, received)).toBe(stored);
-      expect(avalonRateShown(stored)).toBe(shown);
     },
   );
 
@@ -90,6 +78,15 @@ describe("one currency table", () => {
     expect(parseAvalonMoney("120 for web", "INR")).toHaveProperty("error");
     expect(parseAvalonMoney("PKR\u00a01500.50", "INR")).toHaveProperty("error");
     expect(parseAvalonMoney("$5 and ₹5", "INR")).toHaveProperty("error");
+  });
+
+  it.each([
+    ["500円", "CNY", { minor: 500, currency: "JPY" }],
+    ["500元", "TWD", { minor: 50_000, currency: "TWD" }],
+    ["500元", "HKD", { minor: 50_000, currency: "HKD" }],
+    ["500元", "USD", { minor: 50_000, currency: "CNY" }],
+  ])("reads %s in a company that keeps %s", (text, home, money) => {
+    expect(parseAvalonMoney(text, home)).toEqual({ money });
   });
 
   // K005: a comma or dot is read as one grouping only, and a form that fits none is refused.

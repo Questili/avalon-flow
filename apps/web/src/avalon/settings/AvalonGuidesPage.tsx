@@ -19,23 +19,21 @@ import { toastManager } from "../../components/ui/toast";
 import { cn } from "../../lib/utils";
 import { isChatOnlySession } from "../avalonChatOnlySession";
 import { avalonClient } from "../avalonClient";
-import { avalonDestinationLink } from "../avalonListSwitch";
 import { AvalonOwnerSetupChecklist } from "../AvalonOnboardingCard";
 import { avalonSettingsFindIn, openAvalonSettings } from "../avalonSettingsAddress";
 import { useAvalonOpenAgentChat } from "../useAvalonOpenChat";
-import { useAvalonOwnerLevel, useAvalonSeesClients } from "../useAvalonOwnerLevel";
+import { useAvalonOwnerLevel } from "../useAvalonOwnerLevel";
 import { AvalonGetHelpPanel } from "./AvalonGetHelp";
 import { AvalonSettingsPage, AvalonSettingsSection } from "./AvalonSettingsLayout";
 import type { AvalonSettingsTarget } from "./avalonSettingsTarget";
 
-/** Settings › Help & guides: six plain-language topics, live setup checklist, Chief prompts & Support. */
+/** Settings › Help & guides: plain-language topics, live setup checklist, Chief prompts & Support. */
 export function AvalonGuidesPage(props: AvalonSettingsTarget) {
   const m = useMessages();
   const router = useRouter();
   const navigate = useNavigate();
   const openAgentChat = useAvalonOpenAgentChat();
   const ownerLevel = useAvalonOwnerLevel(props.environmentId);
-  const seesClients = useAvalonSeesClients(props.environmentId);
   const computer = !isChatOnlySession();
 
   const initialFind = useLocation({
@@ -44,11 +42,7 @@ export function AvalonGuidesPage(props: AvalonSettingsTarget) {
   const [selectedId, setSelectedId] = useState<AvalonGuideTopicId>(
     () => avalonGuideTopicById(initialFind).id,
   );
-  const topics = avalonGuideTopicsForRole({
-    ownerLevel,
-    computer,
-    seesClients: ownerLevel || seesClients,
-  });
+  const topics = avalonGuideTopicsForRole({ ownerLevel, computer });
   const topic = topics.find((item) => item.id === selectedId) ?? topics[0]!;
 
   const leadsResult = useAtomValue(
@@ -70,14 +64,14 @@ export function AvalonGuidesPage(props: AvalonSettingsTarget) {
       case "settings:rules":
         openAvalonSettings(router.history, "rules");
         return;
-      case "settings:check-ins":
-        openAvalonSettings(router.history, "check-ins");
+      case "scheduled":
+        void navigate({
+          to: "/avalon/$environmentId/$orgId/scheduled",
+          params: { environmentId: props.environmentId, orgId: props.orgId },
+        });
         return;
       case "settings:connections":
         openAvalonSettings(router.history, "connections");
-        return;
-      case "settings:sections":
-        openAvalonSettings(router.history, "sections");
         return;
       case "settings:team":
         openAvalonSettings(router.history, "team");
@@ -87,15 +81,6 @@ export function AvalonGuidesPage(props: AvalonSettingsTarget) {
         return;
       case "settings:providers":
         void navigate({ to: "/settings/providers" });
-        return;
-      case "place:tasks":
-        void navigate(avalonDestinationLink("tasks", props));
-        return;
-      case "place:money":
-        void navigate(avalonDestinationLink("money", props));
-        return;
-      case "place:clients":
-        void navigate(avalonDestinationLink("clients", props));
         return;
     }
   };
@@ -140,7 +125,7 @@ export function AvalonGuidesPage(props: AvalonSettingsTarget) {
       </div>
 
       {topic.id === "getting-started" && ownerLevel ? (
-        <AvalonOwnerSetupChecklist target={props} inGuides />
+        <AvalonOwnerSetupChecklist target={props} />
       ) : null}
 
       <AvalonSettingsSection title={m(topic.title)} description={m(topic.summary)}>

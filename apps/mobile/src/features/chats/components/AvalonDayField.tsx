@@ -11,6 +11,7 @@ import type { AppSymbolName } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Chip } from "../../../components/ui/Chip";
 import { ListRow } from "../../../components/ui/ListRow";
+import { useHardwareBack } from "../../../lib/backHandler";
 import { AvalonMonthGrid, avalonPhoneWeekStartsOn } from "./AvalonMonthGrid";
 import { useAvalonTextGrows } from "./avalonTextGrows";
 
@@ -41,6 +42,10 @@ export function AvalonDayField(props: {
   const { day, now, zone } = props;
   const none = props.none === undefined ? AVALON_WORK_NEW_COPY.noDue : props.none;
   const [open, setOpen] = useState(false);
+  useHardwareBack(open, () => {
+    setOpen(false);
+    return true;
+  });
   const grows = useAvalonTextGrows();
   const choices = props.choices ?? avalonWorkDueChoices(now, zone);
   const [month, setMonth] = useState((day ?? choices[0]!.day).slice(0, 7));

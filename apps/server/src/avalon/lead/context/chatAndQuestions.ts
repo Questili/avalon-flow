@@ -5,6 +5,7 @@ import * as OwnMessages from "../../chat/ownMessages.ts";
 import { readablePrivately } from "../../connections/privateCarry.ts";
 import { ownerLevelPeople } from "../../people/AvalonAccess.ts";
 import { openAskLines } from "../../questions/AvalonAsks.ts";
+import { openCardLines } from "../../spaceEngine/build/ownCards.ts";
 import {
   OPEN_QUESTION_HEADINGS,
   askedForSection,
@@ -15,7 +16,7 @@ import {
 import { DECLINED_RULE, declinedRequests } from "../declinedSection.ts";
 import { buildAddedAgentGroupDigest } from "../groupDigest.ts";
 import { quote } from "../quote.ts";
-import { UNDO_RULE, asksUndo, recentChanges } from "../undoSection.ts";
+import { UNDO_RULE, asksUndo, changedLately } from "../undoSection.ts";
 import {
   PROMPT_HEADINGS,
   QUOTE_LABELS,
@@ -33,6 +34,9 @@ import {
   type LeadContextEntry,
   type LeadContextProvider,
 } from "./types.ts";
+
+const TAKE_BACK_RULE =
+  "Take back one that is settled or wrong now with avalon_ask close; never tell them not to tap it.";
 
 export const chatAndQuestionsProviders: ReadonlyArray<LeadContextProvider> = [
   {
@@ -115,11 +119,14 @@ export const chatAndQuestionsProviders: ReadonlyArray<LeadContextProvider> = [
       const askLines =
         ctx.input.lane === undefined
           ? []
-          : yield* openAskLines({
-              orgId: ctx.orgId,
-              agentId: ctx.agentId,
-              chatId: ctx.input.lane.chatId,
-            }).pipe(
+          : yield* Effect.forEach([openAskLines, openCardLines], (read) =>
+              read({
+                orgId: ctx.orgId,
+                agentId: ctx.agentId,
+                chatId: ctx.input.lane!.chatId,
+              }),
+            ).pipe(
+              Effect.map((read) => read.flat()),
               Effect.provideService(SqlClient.SqlClient, ctx.sql),
               Effect.orElseSucceed(() => []),
             );
@@ -155,6 +162,7 @@ export const chatAndQuestionsProviders: ReadonlyArray<LeadContextProvider> = [
               quote(QUOTE_LABELS.eventData, { openAsks: askLines }, true),
             ),
           ),
+          partEntry(sharedPart(questionSectionPlaces.askedHere, TAKE_BACK_RULE)),
         );
       }
       return entries;
@@ -313,7 +321,7 @@ export const chatAndQuestionsProviders: ReadonlyArray<LeadContextProvider> = [
     requiredScopes: [LEAD_CONTEXT_SCOPES.standard, LEAD_CONTEXT_SCOPES.ownerOnly],
     entries: Effect.fnUntraced(function* (ctx) {
       if (ctx.input.lane === undefined || !asksUndo(ctx.events)) return [];
-      const changedLately = yield* recentChanges({
+      const lately = yield* changedLately({
         wakeupId: ctx.input.wakeupId,
         directWith: ctx.ownLevel ? ctx.directWith?.personId : undefined,
         orgId: ctx.orgId,
@@ -324,7 +332,7 @@ export const chatAndQuestionsProviders: ReadonlyArray<LeadContextProvider> = [
         Effect.provideService(SqlClient.SqlClient, ctx.sql),
         Effect.catch(readFailed("Avalon recent changes unavailable")),
       );
-      if (changedLately === null) {
+      if (lately === null) {
         return [
           partEntry(ownerPart(promptSectionPlaces.changedLately, PROMPT_HEADINGS.changedLately)),
           partEntry(
@@ -335,14 +343,14 @@ export const chatAndQuestionsProviders: ReadonlyArray<LeadContextProvider> = [
           ),
         ];
       }
-      if (changedLately.length === 0) return [];
+      if (lately.length === 0) return [];
       return [
         partEntry(ownerPart(promptSectionPlaces.changedLately, PROMPT_HEADINGS.changedLately)),
         partEntry(ownerPart("changedLately", UNDO_RULE)),
         partEntry(
           ownerPart(
             "changedLately",
-            changedLately
+            lately
               .map(
                 (change) =>
                   `- ${change.from}, ${ctx.chatClock(change.at, ctx.now, ctx.timeZone)}: ${change.line}`,

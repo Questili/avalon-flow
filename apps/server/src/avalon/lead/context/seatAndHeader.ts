@@ -13,7 +13,7 @@ import {
   INDEX_NEARLY_FULL,
   PASSED_ON_SPEAKER,
   PROMPT_HEADINGS,
-  REPLY_SHAPE,
+  replyShape,
   SHARED_TURN_LINE,
   indexAsOfLine,
   indexLines,
@@ -291,7 +291,12 @@ export const seatAndHeaderProviders: ReadonlyArray<LeadContextProvider> = [
                   : [
                       sharedPart(
                         "header",
-                        ctx.groupLine(ctx.room, ctx.agentId, ctx.laneChat.leadAgentId ?? null),
+                        ctx.groupLine(
+                          ctx.room,
+                          ctx.agentId,
+                          ctx.laneChat.leadAgentId ?? null,
+                          ctx.input.lane.mode === "reply",
+                        ),
                       ),
                     ]),
               ...(pausedHere === undefined ? [] : [sharedPart("header", pausedHere)]),
@@ -421,7 +426,7 @@ export const seatAndHeaderProviders: ReadonlyArray<LeadContextProvider> = [
       if (seat?.character === undefined || !(ctx.input.lane?.mode === "reply" || ctx.replyDue)) {
         return [];
       }
-      return [partEntry(sharedPart("message", REPLY_SHAPE))];
+      return [partEntry(sharedPart("message", replyShape(seat.ownWords)))];
     }),
   },
 ];

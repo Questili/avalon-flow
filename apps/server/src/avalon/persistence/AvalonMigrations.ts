@@ -229,6 +229,14 @@ import GitHubRepoRouting from "./migrations/K315_GitHubRepoRouting.ts";
 import QualityCounters from "./migrations/K316_QualityCounters.ts";
 import ArchiveTeamRoom from "./migrations/K317_ArchiveTeamRoom.ts";
 import RepayableFunding from "./migrations/K318_RepayableFunding.ts";
+import SpaceEngine from "./migrations/K319_SpaceEngine.ts";
+import AvalonDocs from "./migrations/K320_AvalonDocs.ts";
+import RecordScopes from "./migrations/K321_RecordScopes.ts";
+import DropUnread from "./migrations/K322_DropUnread.ts";
+import Bell from "./migrations/K323_Bell.ts";
+import RecordChatNames from "./migrations/K324_RecordChatNames.ts";
+import AwayFrom from "./migrations/K325_AwayFrom.ts";
+import TurnsPerChat from "./migrations/K326_TurnsPerChat.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -561,6 +569,14 @@ const migrations = {
   "316_QualityCounters": QualityCounters,
   "317_ArchiveTeamRoom": ArchiveTeamRoom,
   "318_RepayableFunding": RepayableFunding,
+  "319_SpaceEngine": SpaceEngine,
+  "320_AvalonDocs": AvalonDocs,
+  "321_RecordScopes": RecordScopes,
+  "322_DropUnread": DropUnread,
+  "323_Bell": Bell,
+  "324_RecordChatNames": RecordChatNames,
+  "325_AwayFrom": AwayFrom,
+  "326_TurnsPerChat": TurnsPerChat,
 };
 export const avalonMigrationLoader = Migrator.fromRecord(migrations);
 

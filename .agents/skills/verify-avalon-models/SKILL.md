@@ -1,21 +1,19 @@
 ---
 name: verify-avalon-models
-description: Model-check Avalon's riskiest flows (the send card, a turn's reply, the loose check-in, money recorded on a Confirm, changing who a person is, a task's hand-offs, Work's live stream, an agent's open question, GitHub events, a catalogue action on an ask) with TLA+ and draw them as statecharts the owner can read. Use when changing the code a model covers, when a model or property test fails, or when asked for a chart of one of these flows.
+description: Model-check Avalon's riskiest flows (the send card, a turn's reply, several people asking one agent at once, the loose check-in, changing who a person is, an agent's open question, GitHub events, a catalogue action on an ask) with TLA+ and draw them as statecharts the owner can read. Use when changing the code a model covers, when a model or property test fails, or when asked for a chart of one of these flows.
 ---
 
 # Verify Avalon's models
 
-Ten small TLA+ models live in `verification/avalon/<name>/`. Each has a `README.md` with its rules, bound, what it leaves out, and the files it covers. A passing model shows that the design holds, not that the code follows it: product proof is a test or a `verify-avalon` scenario.
+Eleven small TLA+ models live in `verification/avalon/<name>/`. Each has a `README.md` with its rules, bound, what it leaves out, and the files it covers. A passing model shows that the design holds, not that the code follows it: product proof is a test or a `verify-avalon` scenario.
 
 | Model           | Run it when you change                                                                                                                                                                                          |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `send`          | `connections/ConnectionsService.ts` asks and sends, `connections/Sending.ts`, `work/cardAnswers.ts`, start-up resume in `layer.ts`                                                                              |
 | `reply`         | `reply/AvalonReplyBridge.ts`, `lead/WakeupRunner.ts` finish and cleanup, `lead/AvalonEventQueue.ts` claim, steer and requeue, `floor/AvalonFloor.ts`, relays and nudges                                         |
+| `turns`         | `lead/AvalonEventQueue.ts` `turnRoomSql`, claim, steer, `giveWay` and requeue, `lead/WakeupRunner.ts` recovery: several people asking one agent at once                                                         |
 | `checkin`       | `scheduledTasks/Schedule.ts` or `ScheduledTaskService.ts` timing, `pulse/checkIn*.ts`, `pulse/AvalonPulse.ts` holds, `triggers/avalonSchedules.ts`, `triggers/quietHold.ts`, `quietHours.ts`, `heldDelivery.ts` |
-| `money`         | `gendocs/receiptProposals.ts`, `gendocs/receipts.ts`, `chat/privateCards.ts` `booksReceiptCard`, `work/statements/statementApply.ts`, `statementReview.ts`, `statementMatch.ts`, `AvalonRecords.ts` payments    |
 | `people`        | `people/AvalonPeople.ts`, `AvalonAccess.ts`, `personNamed.ts`, `pulse/senses/work.ts`, `work/teamView.ts`, `lead/Audience.ts`, `lead/ChatSharing.ts`                                                            |
-| `tasks`         | `work/AvalonRecords.ts` hand-offs, `leadWork.ts` assign and hand back, `ownerWork.ts`, `assignNotices.ts`, `teamView.ts`, `pulse/senses/work.ts`                                                                |
-| `stream`        | `work/workStream.ts`, `AvalonRecords.ts` ticks (`logChange`, `peopleMoved`, `announce`), `teamView.ts` numbers, client `avalonWorkRows.ts` and `avalonWorkStream.ts`                                            |
 | `questions`     | `questions/openQuestions.ts`, `questions/rules.ts`, `widgets/choiceCard.ts` expiry, `work/cardAnswers.ts`, `avalon_ask` and `avalon_ask_close` in `lead/mcp/handlers.ts`, `triggers/deferralFlow.ts` sweep      |
 | `github-events` | `github/GitHubWatch.ts` looks and `handle`, `github/githubTriggers.ts`, `github/agentMark.ts`, `github/ghSign.ts`                                                                                               |
 | `ask`           | `questions/AvalonAsks.ts`, `questions/openQuestions.ts`, `widgets/cardPlans.ts` and `widgets/cardActions.ts` catalogue actions, expiry and delivery                                                             |

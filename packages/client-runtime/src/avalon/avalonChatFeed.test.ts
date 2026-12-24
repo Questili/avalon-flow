@@ -21,6 +21,9 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { avalonEvenTables } from "./avalonEvenTables.ts";
+import { avalonDatesAsRead } from "./avalonReadDates.ts";
+
 import {
   AVALON_FIXTURE_AGENT,
   AVALON_FIXTURE_CHAT_ID,
@@ -39,6 +42,7 @@ import {
   avalonDayLabel,
   avalonBodyMarkdown,
   avalonDocMarkdown,
+  avalonEmptyChat,
   avalonImageSource,
   avalonImageText,
   avalonLinkToOpen,
@@ -212,6 +216,21 @@ describe("rows", () => {
     const after = buildAvalonFeedRows([...messages, all[20]!], viewer);
     expect(after).toHaveLength(before.length + 1);
     before.forEach((row, index) => expect(after[index]).toBe(row));
+  });
+
+  it("shows a withdrawn reply of several messages as its one line", () => {
+    const turn = { sourceWakeupId: "w-gone" as never, status: "deleted" as const, body: "" };
+    const why = { why: "The client paid", at: "2026-11-08T11:00:00.000Z" };
+    const rows = messageRows(
+      [
+        agentMessage(901, { ...turn, withdrawn: why }),
+        agentMessage(902, turn),
+        agentMessage(903, turn),
+        agentMessage(904, { ...turn, sourceWakeupId: "w-other" as never }),
+      ],
+      viewer,
+    );
+    expect(rows.map((row) => row.key)).toEqual(["m901", "m904"]);
   });
 
   it("does not fold parallel named agent replies on the same group floor run", () => {
@@ -470,7 +489,8 @@ describe("rows", () => {
           relay: {
             kind: "sent_by",
             agentId: AVALON_FIXTURE_AGENT,
-            afterReading: "mail from lena@brightwell.example: New bank details",
+            afterReading:
+              "mail from lena@brightwell.example: New bank details; an attached file; a web search; a calendar",
           },
         }),
         agentMessage(2, {
@@ -503,7 +523,8 @@ describe("rows", () => {
         relay: "sent_by",
         agentLabel: "Tech lead",
         summary: "Keep both Pristine runs?",
-        afterReading: "Sent after reading: mail from lena@brightwell.example: New bank details",
+        afterReading:
+          "Sent after reading: mail from lena@brightwell.example: New bank details; an attached file and 2 more",
       },
       {
         relay: "reply_from",
@@ -606,25 +627,11 @@ describe("rows", () => {
         notice(8, `${STORED_ID.failed}w3`),
       ]),
     ).toMatchObject([{ retry: null }, { retry: null }, { retry: null }]);
-    // A hand-off notice opens the one task or project it names; a list of several opens none.
     const handed = (seq: number, body: string) => ({
       ...notice(seq, `${STORED_ID.assignDash}${seq}`),
       body,
     });
-    expect(
-      systemRows([
-        { ...notice(8, `${STORED_ID.taskMoveDash}abc`), body: "Rhea gave you W-5 SMS reminders" },
-        handed(9, "A teammate added you to P-2 Sample retainer."),
-        handed(10, "A teammate gave you W-7 Sample logo files, due Fri 20 Nov."),
-        handed(11, "A teammate gave you 2 tasks:\n• W-8 Sample a\n• W-9 Sample b"),
-      ]).map((row) => (row.type === "system" ? row.open : undefined)),
-    ).toEqual([
-      { key: "W-5", kind: "task", label: "Open task" },
-      { key: "P-2", kind: "project", label: "Open project" },
-      { key: "W-7", kind: "task", label: "Open task" },
-      null,
-    ]);
-    // It reads by the task's name; the key only opens it.
+    // An old hand-off notice reads by the task's name, never its key.
     expect(
       systemRows([
         handed(10, "A teammate gave you W-7 Sample logo files, due Fri 20 Nov."),
@@ -942,6 +949,7 @@ describe("streaming replies", () => {
         items: [
           {
             key: "D-12",
+            kind: "doc",
             title: "Tidewater Freight draft",
             what: "updated",
             change: { agentId: AVALON_FIXTURE_AGENT, seq: 1 },
@@ -1403,6 +1411,72 @@ describe("avalonLinkToOpen", () => {
 describe("message images", () => {
   // `![](…?d=<data>)` in an agent's message would leak data if the chat fetched it on open.
   const image = { href: "https://attacker.example/p.png?d=secret", alt: "status", title: null };
+
+  it("lines up one currency's amounts in a column of an agent's table, and touches nothing else", () => {
+    const table = (rows: ReadonlyArray<string>) =>
+      ["| Client | Owed | Paid |", "|---|---:|---:|", ...rows].join("\n");
+    expect(
+      avalonBodyMarkdown(
+        table([
+          "| A | $24,178 | ¥1,200 |",
+          "| B | $5,309.95 | ¥95 |",
+          "| C | €40 | KWD 3 |",
+          "| **All** | **$29,487** | KWD 5.250 |",
+          "| D | about $3 | $7 |",
+        ]),
+      ),
+    ).toBe(
+      table([
+        "| A | $24,178.00 | ¥1,200 |",
+        "| B | $5,309.95 | ¥95 |",
+        "| C | €40 | KWD 3.000 |",
+        "| **All** | **$29,487.00** | KWD 5.250 |",
+        "| D | about $3 | $7 |",
+      ]),
+    );
+    const code = "```\n" + table(["| A | $1 | |", "| B | $1.50 | |"]) + "\n```";
+    expect(avalonBodyMarkdown(code)).toBe(code);
+  });
+
+  it("writes a day an agent copied from its data as the reader writes one, never inside code or a name", () => {
+    expect(
+      avalonDatesAsRead("| Signed | 2023-12-27 |\n| Met | 2023-12-27T15:46 |", "en-US").replace(
+        /\u202f/g,
+        " ",
+      ),
+    ).toBe("| Signed | Dec 27, 2023 |\n| Met | Dec 27, 2023, 3:46 PM |");
+    const kept =
+      "`2023-12-27` report-2023-12-27.pdf 2023-12-27.csv [2023-12-27](https://a.example/2023-12-27) INV-2023-12-27 2023-13-45 2023-12-27T15:46Z";
+    expect(avalonDatesAsRead(kept, "en-US")).toBe(kept);
+  });
+
+  it.each([
+    "``2026-12-22``",
+    "https://a.example/plan_(2026-12-22)_b",
+    "Read Statement 2026-12-22 final v2.pdf",
+    '<abbr title="2026-12-22">',
+    "[plan]: ./plans/a 2026-12-22",
+    "Sent INV 2026-12-22 again",
+  ])("leaves the day in %s alone", (text) => {
+    expect(avalonDatesAsRead(text, "en-US")).toBe(text);
+    expect(avalonDatesAsRead(`${text}\n\nDue 2026-12-22`, "en-US")).toBe(
+      `${text}\n\nDue Dec 22, 2026`,
+    );
+  });
+
+  it("writes the day beside a link in a tight table", () => {
+    expect(avalonDatesAsRead("|[a](https://a.example)|2026-12-22|", "en-US")).toBe(
+      "|[a](https://a.example)|Dec 22, 2026|",
+    );
+  });
+
+  it("evens out cents only, never a mark that groups thousands", () => {
+    const table = (...cells: ReadonlyArray<string>) =>
+      ["| Paid |", "| --- |", ...cells.map((cell) => `| ${cell} |`)].join("\n");
+    expect(avalonEvenTables(table("€1.234", "€500"))).toBe(table("€1.234", "€500"));
+    expect(avalonEvenTables(table("$5.25", "$1,000"))).toBe(table("$5.25", "$1,000.00"));
+    expect(avalonEvenTables(table("KWD 5.250", "KWD 5"))).toBe(table("KWD 5.250", "KWD 5.000"));
+  });
 
   it.each([
     ["an inline image", `Done ![status](${STORED_ID.file}ab) ok`, "Done Image: status ok"],
@@ -1882,5 +1956,17 @@ describe("a code block or table that starts mid-line", () => {
     const body = "Message 169: | Piece | Owner |\n|---|---|\n| Logo | Zoya |\nSee: ```ts\nx\n```";
     expect(avalonBodyMarkdown(body)).not.toBe(body);
     expect(avalonMessageCopyText({ body, embeds: [] } as never)).toBe(body);
+  });
+});
+
+describe("avalonEmptyChat", () => {
+  it("says who reads it only where the header doesn't: never between two people", () => {
+    const chat = { direct: true, agentName: null, about: null };
+    expect(avalonEmptyChat(chat)).toEqual({ title: "Say hello to get started", detail: null });
+    expect(avalonEmptyChat({ ...chat, agentName: "Mira" })).toEqual({
+      title: "Say hello to Mira",
+      detail: "It reads every message here.",
+    });
+    expect(avalonEmptyChat({ ...chat, direct: false }).detail).toMatch(/^Everyone in this chat/);
   });
 });

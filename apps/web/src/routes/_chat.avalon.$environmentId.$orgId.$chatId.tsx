@@ -1,13 +1,17 @@
 import type { EnvironmentId } from "@t3tools/contracts";
-import { createFileRoute } from "@tanstack/react-router";
+import { useAtomValue } from "@effect/atom-react";
+import { createFileRoute, redirect, useLocation } from "@tanstack/react-router";
 
+import { avalonLeftChatAtom } from "../avalon/avalonLeftChat";
 import { AvalonChatView } from "../avalon/AvalonChatView";
 import { AvalonChatWithPanel } from "../avalon/AvalonSidePanel";
-import { validatedSearch } from "../avalon/avalonPlaceSearch";
+import { AVALON_OLD_PAGES, avalonOldAddress, validatedSearch } from "../avalon/avalonPlaceSearch";
 
 function AvalonChatRoute() {
   const { environmentId, orgId, chatId } = Route.useParams();
   const { message } = Route.useSearch();
+  const left = useAtomValue(avalonLeftChatAtom);
+  const entry = useLocation({ select: ({ state }) => state.__TSR_key });
   return (
     <AvalonChatWithPanel environmentId={environmentId as EnvironmentId} orgId={orgId}>
       <AvalonChatView
@@ -16,7 +20,7 @@ function AvalonChatRoute() {
         environmentId={environmentId as EnvironmentId}
         orgId={orgId}
         chatId={chatId}
-        message={message}
+        message={left !== null && left.entry === entry ? left.message : message}
       />
     </AvalonChatWithPanel>
   );
@@ -30,5 +34,10 @@ export const Route = createFileRoute("/_chat/avalon/$environmentId/$orgId/$chatI
       ["message"],
       typeof raw.message === "string" && raw.message !== "" ? { message: raw.message } : {},
     ),
+  // An address from before Spaces has a page's name where a chat's id goes.
+  beforeLoad: ({ params, location }) => {
+    if (AVALON_OLD_PAGES.has(params.chatId))
+      throw redirect(avalonOldAddress(location.search, params));
+  },
   component: AvalonChatRoute,
 });

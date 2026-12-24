@@ -124,9 +124,12 @@ async function capture({ directory, connect }: TurnHost, prompt: string) {
   NodeFS.writeFileSync(NodePath.join(dir, `${name}.json`), JSON.stringify({ prompt, tools }));
 }
 
-/** T3's notice that a delegated task finished, as T3 words it or as Avalon's prompt names it. */
+/**
+ * T3's notice that a delegated task finished, as T3 words it or as Avalon's prompt names it. T3 names a
+ * task by its title and child thread, whose id ends as the task's own does.
+ */
 const NOTICE =
-  /Delegated tasks? ([^\s,]+)|task\.finished[\s\S]*?taskIds\\*"\s*:\s*\[\s*\\*"([^"\\]+)/;
+  /Delegated task [^\n]*?(?:in child thread thread:(\S+)|with taskId (\S+))|task\.finished[\s\S]*?taskIds\\*"\s*:\s*\[\s*\\*"([^"\\]+)/;
 
 /**
  * Avalon waking the asker because its question's day came: an ask's (questions/AvalonAsks.ts, quoted as
@@ -364,7 +367,7 @@ async function runTurn(host: TurnHost, prompt: string, report?: Report): Promise
     return { reply: "" };
   };
   if (id === undefined) return idle();
-  const task = notice?.[1] ?? notice?.[2];
+  const task = notice?.[1] === undefined ? (notice?.[2] ?? notice?.[3]) : `node:${notice[1]}`;
   const scriptPath = NodePath.join(directory, "turns", `${id}.json`);
   const resultPath = NodePath.join(directory, "turns", `${id}.result.json`);
   // A turn re-run after a restart must not repeat its tool calls; every notice and due turn is its own.

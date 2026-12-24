@@ -13,8 +13,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import * as AvalonBlocks from "../blocks/AvalonBlocks.ts";
-import * as AvalonShell from "../shell/AvalonShell.ts";
-import { sectionOfTool } from "../shell/sections.ts";
 import * as McpToolPolicy from "../mcp/toolPolicy.ts";
 import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import * as McpToolExposure from "../../mcp/McpToolExposure.ts";
@@ -197,7 +195,7 @@ const governingTurn = (threadId: ThreadId) =>
   Effect.map(companyWork(threadId), (found) => found.turn);
 
 const ANSWER_REFUSAL =
-  "Blocked. This turn carries a question answer from outside the owner's own conversation. Ask the owner to start the work in a fresh turn.";
+  "Not started: someone else's answer woke you, and this starts only on the owner's word. Tell the owner what you would start and ask in one line whether to go on.";
 
 const followsOthersAnswer = Effect.fn("AvalonAgentSession.followsOthersAnswer")(function* (
   turn: Turn,
@@ -407,27 +405,6 @@ export const visibleOnAvalonEndpoint = Effect.fn("AvalonAgentSession.visible")(f
   return !codingT3Tools.has(name) || (yield* threadSeat(threadId))?.seat === "engineering";
 });
 
-/** Discovery uses the same thread policy for a tool's name and its full definition. */
-const visibleForDiscovery = Effect.fnUntraced(function* (name: string, threadId: ThreadId) {
-  if (name === "record_comment") return false;
-  const section = sectionOfTool(name);
-  if (section !== null) {
-    const avalon = yield* Effect.serviceOption(AvalonServer);
-    const services = Option.flatMap(avalon, (entry) => entry.services);
-    if (Option.isNone(services)) return false;
-    const { owner } = Context.get(services.value, AvalonIdentity);
-    if (
-      !(yield* AvalonShell.sectionOnFor(owner.orgId, section).pipe(
-        Effect.provideContext(services.value),
-        // Discovery only accepts a boolean. Fail the request rather than cache a partial catalog.
-        Effect.orDie,
-      ))
-    )
-      return false;
-  }
-  return yield* visibleOnAvalonEndpoint(name, threadId);
-});
-
 /** A stable index for a thread's current configuration, with no records or turn/user text. */
 export const leadCatalog = Effect.fn("AvalonAgentSession.toolCatalog")(function* (
   thread: ThreadId,
@@ -436,7 +413,9 @@ export const leadCatalog = Effect.fn("AvalonAgentSession.toolCatalog")(function*
   const services = Option.flatMap(avalon, (entry) => entry.services);
   if (Option.isNone(services) || Context.getOption(services.value, AvalonIdentity)._tag === "None")
     return "";
-  const names = yield* Effect.filter(leadToolNames, (name) => visibleForDiscovery(name, thread));
+  const names = yield* Effect.filter(leadToolNames, (name) =>
+    visibleOnAvalonEndpoint(name, thread),
+  );
   return names.map((name) => `${name}: ${leadToolSummaries[name]}`).join("\n");
 });
 
@@ -446,7 +425,7 @@ export const discovery = Effect.fn("AvalonAgentSession.discovery")(function* (na
   if (thread === undefined) return false;
   if (Option.isSome(yield* Effect.serviceOption(AvalonResearchHelper)))
     return HELPER_TOOLS.has(name);
-  return yield* visibleForDiscovery(name, thread);
+  return yield* visibleOnAvalonEndpoint(name, thread);
 });
 
 export const endpointVisibility = McpToolPolicy.toolVisibility((name, method) =>
@@ -461,7 +440,7 @@ export const endpointVisibility = McpToolPolicy.toolVisibility((name, method) =>
       if (method !== "tools/list") yield* recordHiddenTool(thread, name);
       return false;
     }
-    if (method === "tools/list") return yield* visibleForDiscovery(name, thread);
+    if (method === "tools/list") return yield* visibleOnAvalonEndpoint(name, thread);
     // Calls on a triage thread get the running turn's refusal from AvalonToolGate.
     if (thread.startsWith(TRIAGE_THREAD_PREFIX)) return true;
     const visible = yield* visibleOnAvalonEndpoint(name, thread);

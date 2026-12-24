@@ -6,25 +6,35 @@ import {
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts";
 import { getMessages, msg, type M } from "gt-react-native";
+import type { ImagePickerAsset, ImagePickerResult } from "expo-image-picker";
 import { Platform } from "react-native";
 
 import {
   createComposerFileAttachment,
   removeDocumentPickerCacheFiles,
   removePersistedComposerAttachmentFile,
+  removeTemporaryCapture,
   type DraftComposerFileAttachment,
 } from "../../../lib/composerImages";
 import { beginForegroundHandoff } from "../../../lib/foreground-handoff";
 import { uuidv4 } from "../../../lib/uuid";
 import { avalonPickedPhotoName } from "./avalonPickedName";
 
+/** Takes a photo in the app's own camera; null when the person backed out. */
+export interface AvalonCapture {
+  readonly capture: (maxVideoBytes: number) => Promise<ImagePickerResult | null>;
+}
+
 type Picked = { readonly uri: string; readonly name: string; readonly mimeType?: string };
 
 /**
- * Files from the document picker or the photo library, kept byte for byte with their own name
+ * Files from the document picker, the photo library or the camera, kept byte for byte with their own name
  * and type: a company file is stored as chosen, never fitted the way chat photos are.
  */
-export async function avalonFilesPick(from: "file" | "photo"): Promise<{
+export async function avalonFilesPick(
+  from: "file" | "photo" | AvalonCapture,
+  many = true,
+): Promise<{
   readonly drafts: ReadonlyArray<DraftComposerFileAttachment>;
   readonly error: string | null;
 }> {
@@ -32,7 +42,12 @@ export async function avalonFilesPick(from: "file" | "photo"): Promise<{
   const m = await getMessages();
   const endHandoff = beginForegroundHandoff();
   try {
-    picked = from === "file" ? await pickDocuments() : await pickLibrary(m);
+    picked =
+      from === "file"
+        ? await pickDocuments(many)
+        : from === "photo"
+          ? await pickLibrary(m, many)
+          : await takePhoto(from, m);
   } catch (cause) {
     return { drafts: [], error: errorDisplayMessage(cause, m) ?? m(AVALON_FILES.uploadFailed) };
   } finally {
@@ -76,31 +91,48 @@ export async function avalonFilesPick(from: "file" | "photo"): Promise<{
     return { drafts: [], error: errorDisplayMessage(cause, m) ?? m(AVALON_FILES.uploadFailed) };
   } finally {
     if (from === "file") await removeDocumentPickerCacheFiles(picked.map((asset) => asset.uri));
+    if (typeof from === "object") for (const one of picked) await removeTemporaryCapture(one.uri);
   }
 }
 
-async function pickDocuments(): Promise<ReadonlyArray<Picked>> {
+async function pickDocuments(many: boolean): Promise<ReadonlyArray<Picked>> {
   const { getDocumentAsync } = await import("expo-document-picker");
-  const result = await getDocumentAsync({ multiple: true, copyToCacheDirectory: true });
+  const result = await getDocumentAsync({ multiple: many, copyToCacheDirectory: true });
   return result.canceled ? [] : result.assets;
 }
 
-async function pickLibrary(m: M): Promise<ReadonlyArray<Picked>> {
+async function takePhoto(from: AvalonCapture, m: M): Promise<ReadonlyArray<Picked>> {
+  const result = await from.capture(0);
+  if (result === null || result.canceled) return [];
+  // The camera names a photo by a random id, so it is named by when it was taken.
+  return named(
+    result.assets.map((asset) => ({ ...asset, fileName: null })),
+    m,
+  );
+}
+
+async function pickLibrary(m: M, many: boolean): Promise<ReadonlyArray<Picked>> {
   const picker = await import("expo-image-picker");
-  const { File } = await import("expo-file-system");
   const result = await picker.launchImageLibraryAsync({
     mediaTypes: ["images", "videos"],
-    allowsMultipleSelection: true,
-    selectionLimit: PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+    allowsMultipleSelection: many,
+    selectionLimit: many ? PROVIDER_SEND_TURN_MAX_ATTACHMENTS : 1,
     base64: false,
     quality: 1,
     shouldDownloadFromNetwork: true,
     // iOS otherwise hands back a JPEG transcode of HEIC photos.
     preferredAssetRepresentationMode: picker.UIImagePickerPreferredAssetRepresentationMode.Current,
   });
-  if (result.canceled) return [];
+  return result.canceled ? [] : named(result.assets, m);
+}
+
+async function named(
+  assets: ReadonlyArray<ImagePickerAsset>,
+  m: M,
+): Promise<ReadonlyArray<Picked>> {
+  const { File } = await import("expo-file-system");
   const now = new Date();
-  return result.assets.map((asset, index) => {
+  return assets.map((asset, index) => {
     const mimeType = asset.mimeType || new File(asset.uri).type || "application/octet-stream";
     return {
       uri: asset.uri,

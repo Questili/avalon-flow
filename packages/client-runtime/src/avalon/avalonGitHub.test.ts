@@ -419,7 +419,7 @@ describe("avalonGitHubInstantRow", () => {
       [
         "attention",
         "Events to tick",
-        `On GitHub, tick "Pull request", "Issue comment" and "Check suite" under Subscribe to events on the App's Permissions & events page. Also make sure Active is ticked under Webhook on the App's General page: GitHub doesn't let Avalon Flow check that. Until then Avalon Flow checks GitHub every minute, so nothing is missed.`,
+        `On GitHub, tick "Pull request", "Issue comment" and "Check suite" under Subscribe to events on the App's Permissions & events page. Also make sure Active is ticked under Webhook on the App's General page. Until then Avalon Flow checks every minute.`,
         `Open Permissions & events -> ${settingsUrl}`,
       ],
     ],
@@ -429,7 +429,7 @@ describe("avalonGitHubInstantRow", () => {
       [
         "attention",
         "Events to tick",
-        `On GitHub, tick "Issues" under Subscribe to events on the App's Permissions & events page. Also make sure Active is ticked under Webhook on the App's General page: GitHub doesn't let Avalon Flow check that. Until then Avalon Flow checks GitHub every minute, so nothing is missed.`,
+        `On GitHub, tick "Issues" under Subscribe to events on the App's Permissions & events page. Also make sure Active is ticked under Webhook on the App's General page. Until then Avalon Flow checks every minute.`,
         null,
       ],
     ],
@@ -439,19 +439,14 @@ describe("avalonGitHubInstantRow", () => {
       [
         "muted",
         "Every minute",
-        "This Avalon Flow has no public address, so GitHub can't reach it. Avalon Flow checks GitHub every minute instead.",
+        "GitHub can't reach this Avalon Flow: it has no public address.",
         null,
       ],
     ],
     [
       "error",
       instant("error"),
-      [
-        "attention",
-        "Every minute",
-        "Avalon Flow couldn't set up GitHub to tell it at once. Avalon Flow keeps checking GitHub every minute instead.",
-        null,
-      ],
+      ["attention", "Every minute", "Avalon Flow couldn't set up GitHub to tell it at once.", null],
     ],
     [
       "error, the App's events going to another address",
@@ -459,7 +454,7 @@ describe("avalonGitHubInstantRow", () => {
       [
         "attention",
         "Every minute",
-        "This App already sends its events to another address, so Avalon Flow left it as it is. Avalon Flow keeps checking GitHub every minute.",
+        "This App already sends its events to another address, so Avalon Flow left it as it is.",
         null,
       ],
     ],
@@ -469,7 +464,7 @@ describe("avalonGitHubInstantRow", () => {
       [
         "muted",
         "Every minute",
-        "Avalon Flow didn't make this GitHub App, so it hasn't touched the App's webhook. Avalon Flow can set the webhook so GitHub tells it the moment something happens. If the App already sends its events somewhere else, Avalon Flow leaves it as it is.",
+        "GitHub can tell Avalon Flow the moment something happens. An App that already sends its events elsewhere is left as it is.",
         null,
       ],
     ],

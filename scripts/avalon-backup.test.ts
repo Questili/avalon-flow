@@ -100,7 +100,7 @@ STATUS="$HOME/.t3/userdata/avalon-backup-status.json"
 export BACKUP_DEVICE=/dev/backup
 mkdir "$HOME/.t3/userdata/outside-media-cache" "$HOME/.t3/userdata/kin"
 echo 11111111-1111-4111-8111-111111111111 > "$HOME/.t3/userdata/environment-id"
-touch "$HOME/.t3/userdata/outside-media-cache/clip" "$DB.failed-abc" "$DB.failed-abc-wal" "$HOME/.t3/userdata/kin/kept"
+touch "$HOME/.t3/userdata/outside-media-cache/clip" "$DB.failed-abc" "$DB.failed-abc-wal" "$DB.after-move-abc" "$HOME/.t3/userdata/kin/kept"
 backup() { bash "$SCRIPT" --dest "$HOME/backup" --user "$(id -un)" --i-know-dest-is-encrypted >/dev/null; echo "status $?"; }
 for days in 3 20; do mkdir "$HOME/backup/avalon-$(date -d "-$days days" +%F)"; done
 backup

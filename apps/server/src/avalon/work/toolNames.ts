@@ -1,7 +1,6 @@
-import type { AvalonOrgId, AvalonWorkPrincipal } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-
+import type { AvalonOrgId, AvalonWorkPrincipal } from "@t3tools/contracts";
 import { accessSql } from "../people/AvalonAccess.ts";
 import { principalOfText } from "./projectSpine.ts";
 
@@ -55,6 +54,7 @@ export const shownName = (
 export type ToolNamer = <W extends AvalonWorkPrincipal | null>(
   who: W,
 ) => W extends null ? undefined : string;
+
 export const toolNamer =
   (names: ToolNames, reader: ToolReader): ToolNamer =>
   <W extends AvalonWorkPrincipal | null>(who: W) =>
@@ -80,7 +80,7 @@ export const orgOwner = Effect.fn("AvalonToolNames.orgOwner")(function* (
 });
 
 /** Every person's and agent's name in an org, with whoever "owner" means to this reader. */
-export const toolNamesOf = Effect.fn("AvalonToolNames.load")(function* (
+const toolNamesOf = Effect.fn("AvalonToolNames.load")(function* (
   orgId: AvalonOrgId | string,
   owner: string | null,
 ) {

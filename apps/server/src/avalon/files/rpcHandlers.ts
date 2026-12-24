@@ -111,6 +111,7 @@ export const makeAvalonFilesHandlers = Effect.fn("makeAvalonFilesHandlers")(func
           input.parentId,
           input.attachments,
           sessionUploadOwner(session),
+          input.same,
         ),
       ),
     "avalon.files.move": (input) =>

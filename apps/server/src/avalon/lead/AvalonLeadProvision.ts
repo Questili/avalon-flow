@@ -7,7 +7,6 @@ import {
   AvalonLeadDomain,
   AvalonLeadIntro,
   avalonCharacterSeat,
-  type AvalonLeadAccessResult,
   type AvalonLeadContact,
   type AvalonLeadProfile,
   type AvalonReachListResult,
@@ -22,6 +21,7 @@ import {
   type ServerSettings,
   type TrimmedNonEmptyString,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -59,6 +59,10 @@ import { AvalonStop } from "./AvalonStop.ts";
 import * as Retirement from "./Retirement.ts";
 import { tracked } from "./tracked.ts";
 import { AvalonHostCare } from "../host/AvalonHostCare.ts";
+import { whoFor } from "../spaceEngine/service/chatRefs.ts";
+import { readSpaceWaits } from "../spaceEngine/waits/query.ts";
+import { timeIn } from "../work/money.ts";
+import { fieldDateAt, ownerZone } from "../work/recordRows.ts";
 import { checkLeadNoticeNow } from "../hostBackup.ts";
 import * as LeadAccess from "./LeadAccess.ts";
 import * as Reach from "./Reach.ts";
@@ -481,7 +485,7 @@ type Tracked = Effect.Success<ReturnType<typeof tracked>>[number];
 
 /**
  * Which reminders and schedules `personId` may see in a lead's list: only ones in a chat they are
- * in now, whose card is at or after where they joined. Work entries are listed as before.
+ * in now, whose card is at or after where they joined.
  */
 const readableBy = Effect.fn("AvalonLeadProvision.readableBy")(function* (
   orgId: AvalonOrgId,
@@ -497,10 +501,43 @@ const readableBy = Effect.fn("AvalonLeadProvision.readableBy")(function* (
   );
   const from = new Map(rows.map((row) => [row.chatId, row.from ?? 0]));
   return (item: Tracked) => {
-    if (item.kind === "work") return true;
     const joined = item.chatId === null ? undefined : from.get(item.chatId);
     return joined !== undefined && (item.anchorSeq === null || item.anchorSeq >= joined);
   };
+});
+
+/** What waits on agents in the company's Spaces, as `personId` may know it, soonest first. */
+export const waitingFor = Effect.fn("AvalonLeadProvision.waitingFor")(function* (
+  orgId: AvalonOrgId,
+  personId: AvalonPersonId,
+  agentId?: AvalonAgentId,
+) {
+  const zone = yield* ownerZone(orgId);
+  const found = yield* readSpaceWaits({
+    orgId,
+    who: yield* whoFor(orgId, personId),
+    moment: timeIn(yield* Clock.currentTimeMillis, zone).slice(0, 16),
+    ...(agentId === undefined ? {} : { on: agentId }),
+  });
+  return found
+    .toSorted((a, b) =>
+      a.by === b.by ? 0 : b.by === null || (a.by !== null && a.by < b.by) ? -1 : 1,
+    )
+    .flatMap((item) => {
+      const due = item.by === null ? undefined : fieldDateAt(item.by, zone);
+      return item.holders.map((holder) => ({
+        agentId: holder,
+        row: {
+          kind: "work",
+          title: capText(item.title, 280),
+          ...(due === undefined
+            ? {}
+            : { dueAt: DateTime.formatIso(DateTime.makeUnsafe(due.at)), dueAllDay: due.allDay }),
+          chatId: null,
+          record: { space: item.space, id: item.id },
+        } satisfies AvalonLeadTracking,
+      }));
+    });
 });
 
 const profileOf = (
@@ -508,6 +545,7 @@ const profileOf = (
   working: ReadonlySet<string>,
   items: ReadonlyArray<Tracked>,
   sees: (item: Tracked) => boolean,
+  waits: Effect.Success<ReturnType<typeof waitingFor>>,
 ): AvalonLeadProfile => ({
   orgId: lead.orgId,
   agentId: lead.agentId,
@@ -519,28 +557,19 @@ const profileOf = (
   model: lead.model.model,
   ownerChatId: lead.ownerChatId,
   working: working.has(lead.agentId),
-  tracking: items
-    .filter((item) => item.agentId === lead.agentId && item.title.trim() !== "" && sees(item))
-    .slice(0, AVALON_LEAD_TRACKING_CAP)
-    .map((item): AvalonLeadTracking => ({
-      kind: item.kind,
-      title: capText(item.title, 280),
-      ...(item.dueAt === null
-        ? {}
-        : { dueAt: DateTime.formatIso(DateTime.makeUnsafe(item.dueAt)) }),
-      ...(item.dueAllDay === 1 ? { dueAllDay: true } : {}),
-      chatId: item.chatId,
-      ...(item.key === null ? {} : { key: item.key }),
-      ...(item.state === null ? {} : { state: item.state }),
-      ...(item.waitingOnKind === null || item.waitingOnId === null
-        ? {}
-        : {
-            waitingOn:
-              item.waitingOnKind === "agent"
-                ? { _tag: "agent" as const, agentId: AvalonAgentId.make(item.waitingOnId) }
-                : { _tag: "person" as const, personId: AvalonPersonId.make(item.waitingOnId) },
-          }),
-    })),
+  tracking: [
+    ...waits.filter((item) => item.agentId === lead.agentId).map((item) => item.row),
+    ...items
+      .filter((item) => item.agentId === lead.agentId && item.title.trim() !== "" && sees(item))
+      .map((item): AvalonLeadTracking => ({
+        kind: item.kind,
+        title: capText(item.title, 280),
+        ...(item.dueAt === null
+          ? {}
+          : { dueAt: DateTime.formatIso(DateTime.makeUnsafe(item.dueAt)) }),
+        chatId: item.chatId,
+      })),
+  ].slice(0, AVALON_LEAD_TRACKING_CAP),
   ...(lead.pausedAt === null
     ? {}
     : { paused: { at: DateTime.formatIso(DateTime.makeUnsafe(lead.pausedAt)) } }),
@@ -601,7 +630,8 @@ export const profiles = Effect.fn("AvalonLeadProvision.profiles")(function* (
   const working = new Set(running.map((row) => row.agentId));
   const items = yield* tracked(person.orgId);
   const sees = yield* readableBy(person.orgId, person.personId);
-  return leads.map((lead) => profileOf(lead, working, items, sees));
+  const waits = yield* waitingFor(person.orgId, person.personId);
+  return leads.map((lead) => profileOf(lead, working, items, sees, waits));
 });
 
 /**
@@ -689,6 +719,7 @@ export const profileIn = Effect.fn("AvalonLeadProvision.profileIn")(function* (
     new Set(running.length > 0 ? [lead.agentId] : []),
     yield* tracked(lead.orgId),
     yield* readableBy(lead.orgId, reader),
+    yield* waitingFor(lead.orgId, reader, lead.agentId),
   );
 });
 
@@ -980,59 +1011,6 @@ const ownedLead = Effect.fn("AvalonLeadProvision.ownedLead")(function* (input: {
   return { person, lead };
 });
 
-/**
- * Everyone who may message the agent now, since they were added or last let back; owners and
- * co-owners marked, as they are never restricted. `everyone` (the team agent, as older phones
- * read it) only while no one is restricted from it, so those phones list who can and may lift.
- */
-const accessRows = Effect.fn("AvalonLeadProvision.accessRows")(function* (lead: LeadSummary) {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{
-    personId: AvalonPersonId;
-    displayName: string;
-    createdAt: string;
-    lifted: number | null;
-    ownerLevel: number;
-    restricted: number;
-  }>`
-    SELECT p.person_id AS "personId", p.display_name AS "displayName", p.created_at AS "createdAt",
-      (SELECT MAX(rl.lifted_at) FROM avalon_reach_limits rl WHERE rl.org_id = p.org_id
-        AND rl.one_kind = 'agent' AND rl.one_id = ag.agent_id AND rl.other_kind = 'person'
-        AND rl.other_id = p.person_id) AS lifted,
-      (${sql.literal(ownerLevelSql("p.org_id", "p.person_id"))}
-        OR p.person_id = ag.owner_person_id) AS "ownerLevel",
-      ${sql.literal(Reach.restrictedSql("p.org_id", "ag.agent_id", "p.person_id"))} AS restricted
-    FROM avalon_people p
-    JOIN avalon_agents ag ON ag.org_id = p.org_id AND ag.agent_id = ${lead.agentId}
-    WHERE p.org_id = ${lead.orgId} AND p.removed_at IS NULL
-    ORDER BY p.created_at, p.person_id`.pipe(
-    Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.accessRows")),
-  );
-  const team = yield* LeadAccess.teamAgent(lead.orgId).pipe(
-    Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.accessRows")),
-  );
-  return {
-    everyone: team === lead.agentId && rows.every((row) => row.restricted === 0),
-    people: rows
-      .filter((row) => row.restricted === 0)
-      .map((row) => ({
-        personId: row.personId,
-        displayName: row.displayName as AvalonLeadAccessResult["people"][number]["displayName"],
-        since:
-          row.lifted === null ? row.createdAt : DateTime.formatIso(DateTime.makeUnsafe(row.lifted)),
-        ownerLevel: row.ownerLevel === 1,
-      })),
-  } satisfies AvalonLeadAccessResult;
-});
-
-/** Who besides the owner may message one of the owner's leads. Owner only, like `update`. */
-export const access = Effect.fn("AvalonLeadProvision.access")(function* (
-  input: Parameters<typeof ownedLead>[0],
-) {
-  const { lead } = yield* ownedLead(input);
-  return yield* accessRows(lead);
-});
-
 /** A refused restriction or lift, as the agent page's error: owners and co-owners conflict. */
 const limitRefused = (change: Reach.LimitChange) =>
   change._tag === "refused"
@@ -1075,38 +1053,6 @@ export const allow = Effect.fn("AvalonLeadProvision.allow")(function* (
           { _tag: "person", orgId: lead.orgId, personId: input.personId },
           { orgId: lead.orgId, agentId: lead.agentId },
         );
-      return yield* accessRows(lead);
-    }),
-  );
-});
-
-/**
- * The owner restricts a person and one of their leads, both ways (`Reach`). Nothing they send
- * wakes it from here on and what was still waiting is dropped; a reply already under way still
- * lands. Their chat stays theirs to read but not to write in, and one they never wrote in leaves
- * their list. Owners and co-owners are never restricted.
- */
-export const disallow = Effect.fn("AvalonLeadProvision.disallow")(function* (
-  input: Parameters<typeof ownedLead>[0] & { readonly personId: AvalonPersonId },
-) {
-  const sql = yield* SqlClient.SqlClient;
-  return yield* transaction(
-    sql,
-    "AvalonLeadProvision.disallow",
-    Effect.gen(function* () {
-      const { person, lead } = yield* ownedLead(input);
-      const change = yield* Reach.setLimit({
-        orgId: lead.orgId,
-        by: person.personId,
-        a: Reach.person(input.personId),
-        b: Reach.agent(lead.agentId),
-        restricted: true,
-      }).pipe(Effect.mapError(toPersistenceSqlError("AvalonLeadProvision.disallow")));
-      yield* limitRefused(change);
-      if (change._tag !== "changed") return yield* accessRows(lead);
-      yield* leadsChanged(lead.orgId);
-      yield* closeDirect(yield* closeDeps, lead, input.personId, null);
-      return yield* accessRows(lead);
     }),
   );
 });

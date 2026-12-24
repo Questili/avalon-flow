@@ -70,13 +70,6 @@ export type AvalonPersonPlaceSwitches = typeof AvalonPersonPlaceSwitches.Type;
 export const AvalonPersonPlaces = Schema.Struct({
   personId: AvalonPersonId,
   ...AvalonPersonPlaceSwitches.fields,
-  /**
-   * Always empty now. Phones built before leading became a label open Money and Clients from
-   * it, so the host never fills it; `leading` carries the label.
-   */
-  leads: Schema.Array(AvalonRecordRef),
-  /** The projects they lead: who is asked first about each. Absent from an older host. */
-  leading: Schema.optional(Schema.Array(AvalonRecordRef)),
 });
 export type AvalonPersonPlaces = typeof AvalonPersonPlaces.Type;
 
@@ -226,15 +219,6 @@ export const AvalonPeopleLinkDeviceResult = Schema.Struct({
 });
 export type AvalonPeopleLinkDeviceResult = typeof AvalonPeopleLinkDeviceResult.Type;
 export const AVALON_DEVICE_LINK_TTL_MINUTES = 10;
-/** One wording wherever Avalon says a device was linked: never the device's own, chosen name. */
-export const AVALON_DEVICE_LINKED_NOTICE =
-  "A new device was just linked to your Avalon Flow. If it wasn't you, remove it in Your devices.";
-export function avalonDeviceLinkedOwnerNotice(displayName: string): string {
-  return `${displayName} linked a new device to Avalon Flow. If that's unexpected, remove their access in Settings → Team.`;
-}
-export function avalonDeviceRemovedNotice(removedDevice: string, fromDevice: string): string {
-  return `You signed out ${removedDevice} from ${fromDevice}. If that wasn't you, check Your devices.`;
-}
 
 /**
  * An owner-level person's own recovery code: shown once when made, kept only as a hash. It signs a
@@ -269,9 +253,6 @@ export const AvalonRecoveryRedeemResult = Schema.Struct({
   credential: TrimmedNonEmptyString,
 });
 export type AvalonRecoveryRedeemResult = typeof AvalonRecoveryRedeemResult.Type;
-export function avalonRecoveryUsedOwnerNotice(displayName: string): string {
-  return `${displayName} signed in on a new device with a recovery code. If that's unexpected, remove the device in Settings → Team.`;
-}
 
 /** Signs a person out everywhere and cancels their unused invite links. They stay a person. */
 export const AvalonPeopleRemoveAccessInput = Schema.Struct({
@@ -314,7 +295,7 @@ export const AvalonAccessMeResult = Schema.Struct({
   access: AvalonPersonAccess,
   // Absent from a host older than places; an owner-level person's are all on.
   places: Schema.optional(AvalonPersonPlaceSwitches),
-  /** Always empty now, as in `AvalonPersonPlaces`: older phones open places from it. */
+  /** Always empty now: older phones open places from it. */
   leads: Schema.optional(Schema.Array(AvalonRecordRef)),
   /**
    * The places this host refuses the caller, by the check Money refuses with; `docs` is never
@@ -363,6 +344,9 @@ export type AvalonChatsSettleAfterHours = typeof AvalonChatsSettleAfterHours.Typ
 export const AvalonChatOpensIn = Schema.Literals(["side", "main"]);
 export type AvalonChatOpensIn = typeof AvalonChatOpensIn.Type;
 
+/** What the owner is called until they say their name (`AVALON_OWNER_DISPLAY_NAME`'s default). */
+export const AVALON_OWNER_NAME_UNSET = "Owner";
+
 /** Who someone is, in their own words. Everyone in the org reads it. */
 export const AvalonPersonProfile = Schema.Struct({
   personId: AvalonPersonId,
@@ -394,10 +378,15 @@ export const AvalonPersonProfile = Schema.Struct({
   /** Where what they open from a chat shows; absent, beside it ("side"). Only on their own profile. */
   chatOpensIn: Schema.optional(AvalonChatOpensIn),
   /**
-   * Away until this day, on their own calendar: shown on their profile so teammates and agents
+   * The day they are back, on their own calendar: shown on their profile so teammates and agents
    * can plan around it. Absent once the day has come, and from older hosts.
    */
   awayUntil: Schema.optional(AvalonDay),
+  /**
+   * Their first day away, only while it is still ahead: with it they are not away yet. Absent
+   * once they are away, and from older hosts, whose leave always starts at once.
+   */
+  awayFrom: Schema.optional(AvalonDay),
   /** Their access was removed: kept so history still names them, never offered to message. */
   removed: Schema.optional(Schema.Literal(true)),
   /** The tasks they hold now, visible to owners. */
@@ -442,8 +431,13 @@ export const AvalonPeopleUpdateProfileInput = Schema.Struct({
   chatsSettleAfterHours: Schema.optional(AvalonChatsSettleAfterHours),
   /** Only their own. */
   chatOpensIn: Schema.optional(AvalonChatOpensIn),
-  /** Away until this day on their calendar; null is "I'm back". The owner level sets a teammate's. */
+  /**
+   * The day they are back, on their calendar; null is "I'm back", or cancels a leave still ahead.
+   * The owner level sets a teammate's.
+   */
   awayUntil: Schema.optional(Schema.NullOr(AvalonDay)),
+  /** Their first day away, sent with `awayUntil`; absent or null is from now. */
+  awayFrom: Schema.optional(Schema.NullOr(AvalonDay)),
   picture: Schema.optional(Schema.NullOr(AvalonAttachment)),
 });
 export type AvalonPeopleUpdateProfileInput = typeof AvalonPeopleUpdateProfileInput.Type;

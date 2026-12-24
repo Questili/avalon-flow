@@ -150,6 +150,8 @@ export function AvalonSettingsFormDialog(props: {
   readonly typed: boolean;
   readonly onSubmit: () => void;
   readonly onClose: () => void;
+  /** A dialog opened from this one, kept out of its form so saving there doesn't save here. */
+  readonly over?: ReactNode;
   readonly children: ReactNode;
 }) {
   const notReady = props.notReady ?? null;
@@ -203,7 +205,14 @@ export function AvalonSettingsFormDialog(props: {
           <DialogFooter>
             {props.remove === undefined ? null : <div className="sm:me-auto">{props.remove}</div>}
             {props.secondary}
-            <Button type="button" variant="outline" disabled={props.busy} onClick={discard.close}>
+            <Button
+              type="button"
+              variant="outline"
+              // Stacked on a phone, the way out stays last.
+              className="max-sm:-order-1"
+              disabled={props.busy}
+              onClick={discard.close}
+            >
               {AVALON_SETTINGS_COPY.cancel}
             </Button>
             <Button type="submit" disabled={props.busy || notReady !== null} aria-busy={props.busy}>
@@ -212,6 +221,7 @@ export function AvalonSettingsFormDialog(props: {
           </DialogFooter>
         </form>
         {discard.ask}
+        {props.over}
       </DialogPopup>
     </Dialog>
   );

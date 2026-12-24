@@ -1,10 +1,5 @@
+import { makeAvalonBellClient } from "@t3tools/client-runtime/avalon/avalonBellClient";
 import { makeAvalonClient } from "@t3tools/client-runtime/avalon/avalonClient";
-import {
-  buildAvalonCachedDock,
-  AvalonCachedDockStoredSchema,
-  normalizeAvalonCachedDock,
-  type AvalonCachedDockSnapshot,
-} from "@t3tools/client-runtime/avalon/avalonDockCache";
 import { makeAvalonScreenReads } from "@t3tools/client-runtime/avalon/avalonScreenReads";
 import { createAvalonRpcCommand } from "@t3tools/client-runtime/avalon/avalonAccess";
 import { watchAvalonChatForPush } from "@t3tools/client-runtime/avalon-push";
@@ -51,48 +46,18 @@ export const avalonCachedOrgsAtom = Atom.family((environmentId: EnvironmentId) =
     .pipe(Atom.withLabel(`avalon:orgs-cache:${environmentId}`)),
 );
 
-// Accepts both the legacy built-in array and the v2 snapshot with custom Space titles & icons.
-const dockCache = persistQuery(AvalonCachedDockStoredSchema);
-const DOCK_CACHE_KEY = "dock";
-
-/** The dock this device last drew from a live answer, for a cold start before the host answers. */
-export const avalonCachedDockAtom = Atom.family((environmentId: EnvironmentId) =>
-  connectionAtomRuntime
-    .atom(
-      Effect.gen(function* () {
-        const cached = yield* withAvalonCache(dockCache.load(environmentId, DOCK_CACHE_KEY));
-        return Option.getOrNull(Option.map(cached, normalizeAvalonCachedDock));
-      }),
-    )
-    .pipe(Atom.withLabel(`avalon:dock-cache:${environmentId}`)),
-);
-
-export const saveAvalonDockAtom = connectionAtomRuntime.fn(
-  (input: { readonly environmentId: EnvironmentId; readonly snapshot: AvalonCachedDockSnapshot }) =>
-    withAvalonCache(
-      dockCache.save(input.environmentId, DOCK_CACHE_KEY, buildAvalonCachedDock(input.snapshot)),
-    ).pipe(
-      Effect.andThen(
-        Effect.sync(() => appAtomRegistry.refresh(avalonCachedDockAtom(input.environmentId))),
-      ),
-    ),
-);
-
 // One per environment: two companies dropped together each finish, neither interrupts the other.
 const forgetAvalonCacheAtom = Atom.family((environmentId: EnvironmentId) =>
   connectionAtomRuntime.fn((_: void) =>
     clearAvalonCache(environmentId).pipe(
       Effect.andThen(
-        Effect.sync(() => {
-          appAtomRegistry.refresh(avalonCachedOrgsAtom(environmentId));
-          appAtomRegistry.refresh(avalonCachedDockAtom(environmentId));
-        }),
+        Effect.sync(() => appAtomRegistry.refresh(avalonCachedOrgsAtom(environmentId))),
       ),
     ),
   ),
 );
 
-/** A removed host's directory and dock go from memory too, so the next person never reads them. */
+/** A removed host's directory goes from memory too, so the next person never reads them. */
 export const forgetAvalonCache = (environmentId: EnvironmentId): Promise<void> => {
   const forget = forgetAvalonCacheAtom(environmentId);
   // Mounted for the call: an unmounted family member would be dropped before its result came.
@@ -127,13 +92,15 @@ const avalon = makeAvalonClient(connectionAtomRuntime, appAtomRegistry, {
 });
 
 export const markAvalonHostKnown = avalon.markAvalonHostKnown;
-export const retryAvalonWorkLive = avalon.retryAvalonWorkLive;
 export const retryAvalonAccess = avalon.retryAccess;
 export const refreshAvalonAccessMe = avalon.refreshAccessMe;
 export const refreshAvalonAgents = avalon.refreshAvalonAgents;
 export const refreshAvalonBriefs = avalon.refreshAvalonBriefs;
 export const refreshAvalonHost = avalon.refreshAvalonHost;
 export const refreshAvalonCacheDays = avalon.refreshAvalonCacheDays;
+
+/** What Avalon Flow told this person, on this phone's connection. */
+export const avalonBell = makeAvalonBellClient(connectionAtomRuntime);
 
 /** Push uses the phone's runtime; the rest is the shared client. */
 export const avalonClient = {
@@ -161,4 +128,4 @@ export const avalonClient = {
 };
 
 /** Which atom each data hook reads, and what a change reads again. */
-export const avalonReads = makeAvalonScreenReads(avalon.avalonClient, appAtomRegistry);
+export const avalonReads = makeAvalonScreenReads(avalon.avalonClient);

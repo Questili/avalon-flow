@@ -13,10 +13,6 @@ export const AVALON_TASK_LEAD_TONE = {
   working: "text-update-foreground",
 } as const;
 
-/** A task row's open area: the title and its line, one press target. */
-export const AVALON_TASK_ROW_OPEN =
-  "flex min-w-0 flex-col gap-0.5 rounded-md px-2 py-1.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset aria-[current=true]:bg-accent";
-
 /**
  * A task's state circle: a button that marks it done or reopens it where the reader may, else
  * the state's mark alone. Tasks and every Space list of tasks draw the same one.
@@ -26,10 +22,13 @@ export function AvalonTaskTick(props: {
   /** What a press does; null where this reader, browser or host can't change it. */
   readonly tick: "done" | "reopen" | null;
   readonly title: string;
+  /** What the press is called, when it isn't the usual Mark done or Reopen. */
+  readonly label?: string | undefined;
   readonly saving: boolean;
   readonly onTick: (to: "done" | "open") => void;
 }) {
   const { tick } = props;
+  const label = tick === null ? "" : (props.label ?? TICK_LABEL[tick]);
   if (tick === null)
     return (
       <span className="mt-1.5 flex size-7 shrink-0 items-center justify-center sm:size-6">
@@ -42,8 +41,8 @@ export function AvalonTaskTick(props: {
         size="icon-xs"
         variant="ghost"
         disabled={props.saving}
-        aria-label={`${TICK_LABEL[tick]}: ${props.title}`}
-        title={TICK_LABEL[tick]}
+        aria-label={`${label}: ${props.title}`}
+        title={label}
         // The second click of a double click would land on the flipped circle and undo it.
         onClick={(event) =>
           event.detail > 1 ? undefined : props.onTick(tick === "done" ? "done" : "open")

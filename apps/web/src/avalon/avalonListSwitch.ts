@@ -1,19 +1,13 @@
-import { avalonAccessMeAtom } from "@t3tools/client-runtime/avalon/avalonAccess";
 import {
   avalonInboxAttention,
   NO_AVALON_LIST_ATTENTION,
   type AvalonList,
   type AvalonListAttention,
 } from "@t3tools/client-runtime/avalon/avalonListSwitch";
+import { avalonSpacePlaces } from "@t3tools/client-runtime/avalon/engine/places";
 import type { AvalonHost } from "@t3tools/client-runtime/avalon/avalonHost";
 import { selectAvalonInboxView } from "@t3tools/client-runtime/avalon/avalonInboxModel";
-import {
-  avalonPlaceSpace,
-  avalonSpaceDestinations,
-  avalonPrimarySpace,
-  type AvalonDestination,
-} from "@t3tools/client-runtime/avalon/avalonNavigation";
-import { avalonSeesClients } from "@t3tools/client-runtime/avalon/avalonSeesClients";
+import { avalonMeIn } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import {
   THREAD_JUMP_KEYBINDING_COMMANDS,
   type EnvironmentId,
@@ -21,20 +15,20 @@ import {
 } from "@t3tools/contracts";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import type { AnyRouter } from "@tanstack/react-router";
-import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
+import { Atom, type AtomRegistry } from "effect/reactivity";
 
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
-import { connectionAtomRuntime } from "../connection/runtime";
 import { resolveShortcutCommand } from "../keybindings";
 import { registerCommands } from "../shortcuts/dispatcher";
 import { environmentPresentations } from "../state/presentation";
 import { primaryServerKeybindingsAtom } from "../state/server";
 
+import { avalonEngineShownAtom } from "./engine/avalonEngineHooks";
 import { avalonClient } from "./avalonClient";
-import { AVALON_PLACE_PATH, AVALON_SPACE_PATH } from "./avalonPlacePaths";
-import type { AvalonWorkTarget } from "./useAvalonWork";
+import { engineNavStorageKey, getEngineNavPrefs, orderEngineSpaces } from "./avalonEngineNavPrefs";
 import { hasSavedAvalonHost, avalonHostAtom, avalonHostKeptTarget } from "./useAvalonHost";
-import { avalonOwnerLevelHereAtom, avalonPlacesAtom } from "./avalonPlacesAtom";
+import { avalonCodingLanding } from "./avalonRootLanding";
+import { startAvalonBackToChat } from "./avalonLeftChat";
 import { startAvalonStrayThreadLanding } from "./avalonStrayThread";
 import { AVALON_WEB_ONLY } from "./avalonWebOnly";
 
@@ -43,6 +37,9 @@ export function avalonListAt(pathname: string): AvalonList {
 }
 
 let lastAvalonHref: string | null = null;
+let codingOpen = false;
+/** Whether the page last open in this tab was a coding one, so `/` leads back to coding. */
+export const avalonCodingOpen = () => codingOpen;
 // Kept for the tab, so Settings or Usage reloaded over Avalon doesn't swap the thread list in behind.
 const BEHIND_MODAL_KEY = "t3code:avalon:list-behind-modal";
 const readListBehindModal = (): AvalonList => {
@@ -61,55 +58,6 @@ export function forgetAvalonListBehindModal(): void {
     window.sessionStorage.removeItem(BEHIND_MODAL_KEY);
   } catch {}
 }
-// The chat last open, for Chats on a wide window; null before one has been.
-// With its host: every host uses the same org id, so a chat id means nothing on another one.
-let lastAvalonChat: { readonly environmentId: string; readonly chatId: string } | null = null;
-
-// Pages under a company that aren't a chat; anything else there is a chat id.
-const AVALON_NOT_CHAT = new Set([
-  "tasks",
-  "money",
-  "clients",
-  "docs",
-  "numbers",
-  "settings",
-  "team",
-  "memory",
-  "work",
-  "files",
-  "lists",
-  "scheduled",
-  "waiting",
-]);
-
-/** The chat open at `pathname`, or null on any other page. */
-const avalonChatAt = (pathname: string) => {
-  const parts = pathname.split("/");
-  const page = parts[4];
-  return parts[1] === "avalon" &&
-    parts.length === 5 &&
-    page !== undefined &&
-    !AVALON_NOT_CHAT.has(page)
-    ? page
-    : null;
-};
-
-/**
- * Which of the five destinations `pathname` is in: a chat, the list or Settings are Chats; a list,
- * a page of its own off the dock, is none of them.
- */
-export function avalonDestinationAt(pathname: string): AvalonDestination | null {
-  if (avalonListAt(pathname) !== "avalon") return null;
-  const [, , , , page, space] = pathname.split("/");
-  if (page === "space") return avalonPrimarySpace(space);
-  if (page === "list" || page === "lists" || page === "scheduled" || page === "waiting")
-    return null;
-  if (page === "tasks" || page === "money" || page === "clients" || page === "files") return page;
-  // An old Docs address is on its way to Files.
-  if (page === "docs") return "files";
-  return "chats";
-}
-
 /**
  * The list on screen at `pathname`. Settings and Usage open over the page they came from, so
  * they keep that page's list instead of swapping the thread list in behind them.
@@ -143,7 +91,7 @@ const CODING_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
 
 // Before environments connect and answer, the resolver reads `none` or a host it hasn't probed; only a
 // connected environment can say whether Avalon still runs.
-const settledAvalonHostAtom = Atom.make((get): AvalonHost => {
+export const settledAvalonHostAtom = Atom.make((get): AvalonHost => {
   const host = get(avalonHostAtom);
   if (host._tag === "host") {
     return host.connected && host.probe._tag !== "pending" ? host : { _tag: "searching" };
@@ -156,8 +104,8 @@ const settledAvalonHostAtom = Atom.make((get): AvalonHost => {
 }).pipe(Atom.withLabel("avalon:host-settled"));
 
 /**
- * Remembers the last Avalon page and chat, and always opens a fresh launch to Avalon while a host runs it.
- * Only a launch at `/` is redirected; a deep link or a reload keeps its page.
+ * Remembers the last Avalon page, and opens a launch at `/` straight to Avalon in a browser that has
+ * used it. A first sign-in, and `/` later on, are `AvalonHomeGate`'s.
  */
 export function startAvalonListTracking(
   router: AnyRouter,
@@ -173,10 +121,8 @@ export function startAvalonListTracking(
       } catch {}
     listBehindModal = list;
     if (pathname === "/") return;
+    codingOpen = avalonCodingLanding(pathname) !== null;
     if (list === "avalon") lastAvalonHref = href;
-    const [, , environmentId] = pathname.split("/");
-    const chatId = avalonChatAt(pathname);
-    if (environmentId !== undefined && chatId !== null) lastAvalonChat = { environmentId, chatId };
   };
   record();
   const stopRecording = router.subscribe("onResolved", record);
@@ -213,40 +159,23 @@ export function startAvalonListTracking(
       }
     });
   };
-  if (router.state.location.pathname === "/") {
-    if (hasSavedAvalonHost()) void openStartList();
-    // A host first found during this launch still opens it to Avalon.
-    else
-      whenSettled((host) => {
-        if (host._tag === "host" && router.state.location.pathname === "/") {
-          void router.navigate({ to: "/avalon", replace: true });
-        }
-      });
-  }
+  if (hasSavedAvalonHost()) void openStartList();
 
   const stopStrayLanding = startAvalonStrayThreadLanding(router, registry);
+  const stopBackToChat = startAvalonBackToChat(router, registry);
 
   return () => {
     cancelled = true;
     stopRecording();
     stopSettle();
     stopStrayLanding();
+    stopBackToChat();
   };
-}
-
-/** A blank new task on Tasks, for whoever has Tasks and may add one. */
-function openAvalonNewTask(router: AnyRouter, registry: AtomRegistry.AtomRegistry) {
-  const target = avalonHostKeptTarget(registry.get(avalonHostAtom));
-  if (target === null) return;
-  if (!registry.get(avalonClient.workCreate.permissionAtom(target.environmentId))) return;
-  if (!registry.get(avalonPlacesAtom(target)).destinations.includes("tasks")) return;
-  void router.navigate({ to: AVALON_PLACE_PATH.tasks, params: target, search: { open: "new" } });
 }
 
 /**
  * Opens the chat after or before the open one, in the order the list shows them and around its
- * ends; with none open, the first or the last. Goes by the rows on screen, as the digits go by
- * the nav's links, so a folded group is skipped and an opened one is walked.
+ * ends; with none open, the first or the last.
  */
 function stepAvalonChat(step: 1 | -1) {
   const rows = [...document.querySelectorAll<HTMLElement>("[data-avalon-chat-row]")].filter(
@@ -261,18 +190,9 @@ function stepAvalonChat(step: 1 | -1) {
   row.scrollIntoView({ block: "nearest" });
 }
 
-// The places' order on the phone's dock and in the palette, which the digits follow.
-const AVALON_DESTINATION_ORDER: ReadonlyArray<string> = [
-  "chats",
-  "tasks",
-  "money",
-  "clients",
-  "files",
-] satisfies ReadonlyArray<AvalonDestination>;
-
 /**
- * Whether a form or Settings is open over the page: New and the chat steps would leave it from
- * behind, past the form's own discard prompt.
+ * Whether a form or Settings is open over the page: chat steps would leave it from behind, past
+ * the form's own discard prompt.
  */
 const avalonPageCovered = (router: AnyRouter) =>
   document.querySelector('[role="dialog"], [role="alertdialog"]') !== null ||
@@ -297,8 +217,7 @@ export function registerAvalonListCommands(
         if (command === null || !CODING_COMMANDS.has(command)) return false;
         event.preventDefault();
         if (event.repeat || avalonPageCovered(router)) return;
-        if (command === "chat.new") openAvalonNewTask(router, registry);
-        else if (command === "thread.next") stepAvalonChat(1);
+        if (command === "thread.next") stepAvalonChat(1);
         else if (command === "thread.previous") stepAvalonChat(-1);
       },
     },
@@ -306,55 +225,37 @@ export function registerAvalonListCommands(
   const stopDestinations = registerCommands(
     {},
     {
-      // Over Avalon, ⌘1 to ⌘5 (Ctrl elsewhere) open the destinations in the phone's and palette's
-      // order, wherever the sidebar draws them (Files sits above the Spaces there).
-      // Over threads the digits stay T3's thread jumps; capture runs ahead of the hidden thread list's.
+      // Over Avalon, ⌘1..⌘9 (Ctrl elsewhere) jump to Home, Files, and the
+      // person's visible Spaces in their order, even while a narrow sidebar sheet is closed.
       capture: true,
       when: () => avalonListShownAt(router.state.location.pathname) === "avalon",
       onKeyDown: (event) => {
         const mod = isMacPlatform(navigator.platform) ? event.metaKey : event.ctrlKey;
-        if (!mod || event.altKey || event.shiftKey || !/^Digit[1-5]$/.test(event.code))
+        if (!mod || event.altKey || event.shiftKey || !/^Digit[1-9]$/.test(event.code))
           return false;
-        const shown = [
-          ...document.querySelectorAll<HTMLElement>("[data-avalon-destination]"),
-        ].filter((element) => element.offsetParent !== null);
         const index = Number(event.code.slice(5)) - 1;
-        const kept = avalonHostKeptTarget(registry.get(avalonHostAtom));
-        const linkFor = (destination: string) =>
-          shown.find((element) => element.dataset.avalonDestination === destination);
-        const shortcut = (target: AvalonWorkTarget | null) => {
-          if (target === null) {
-            const link = AVALON_DESTINATION_ORDER.map(linkFor).filter((row) => row !== undefined)[
-              index
-            ];
-            return link ? () => link.click() : null;
-          }
-          const places = registry.get(avalonPlacesAtom(target)).destinations;
-          const read = registry.get(
-            avalonClient.spacesList({
-              environmentId: target.environmentId,
-              input: { orgId: target.orgId },
-            }),
-          );
-          const directory = AsyncResult.getOrElse(read, () => null);
-          const seesClients =
-            registry.get(avalonOwnerLevelHereAtom(target.environmentId)) ||
-            avalonSeesClients(
-              registry.get(avalonAccessMeAtom(connectionAtomRuntime, target.environmentId)),
-            );
-          const destination = avalonSpaceDestinations(places, directory, seesClients)[index];
-          if (!destination) return null;
-          // A folded Space keeps its digit even when its link isn't mounted.
-          const link = linkFor(destination);
-          if (link) return () => link.click();
-          const opens = avalonPlaceSpace(directory?.spaces ?? [], destination, seesClients);
-          return () =>
-            void router.navigate(
-              avalonDestinationLink(destination, target, true, null, opens?.space ?? null),
-            );
-        };
-        const go = shortcut(kept);
-        if (go === null) return false;
+        const host = registry.get(avalonHostAtom);
+        const kept = avalonHostKeptTarget(host);
+        if (kept === null) return false;
+        const engine = registry.get(avalonEngineShownAtom(kept));
+        const viewerId = avalonMeIn(host, kept.orgId);
+        const ordered = orderEngineSpaces(
+          avalonSpacePlaces(engine.spaces),
+          getEngineNavPrefs(engineNavStorageKey(kept, viewerId)),
+        );
+        const targets: Array<() => void> = [
+          () => void router.navigate({ to: "/avalon/$environmentId/$orgId", params: kept }),
+          () => void router.navigate({ to: "/avalon/$environmentId/$orgId/files", params: kept }),
+          ...ordered.visible.map(
+            (place) => () =>
+              void router.navigate({
+                to: "/avalon/$environmentId/$orgId/engine/$space",
+                params: { ...kept, space: place.opens },
+              }),
+          ),
+        ];
+        const go = targets[index];
+        if (go === undefined) return false;
         event.preventDefault();
         if (!event.repeat) go();
       },
@@ -413,7 +314,7 @@ export const avalonInboxUnreadAtom = Atom.family((environmentId: EnvironmentId) 
   }).pipe(Atom.withLabel(`avalon:inbox-unread:${environmentId}`)),
 );
 
-/** How many items are waiting on the viewer in the Avalon inbox, for the Waiting on you badge. */
+/** How many items are waiting on the viewer in the Avalon inbox, for Home's badge. */
 export const avalonInboxWaitingCountAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get): number => {
     const result = get(avalonClient.inbox({ environmentId, input: {} }));
@@ -424,29 +325,3 @@ export const avalonInboxWaitingCountAtom = Atom.family((environmentId: Environme
 export const noAttentionAtom = Atom.make(NO_AVALON_LIST_ATTENTION).pipe(
   Atom.withLabel("avalon:no-attention"),
 );
-
-/** Where a destination opens; the nav, the command palette and the digits all go through it. */
-export function avalonDestinationLink(
-  destination: AvalonDestination,
-  target: AvalonWorkTarget,
-  narrow = false,
-  /** Where the person is: Chats pressed in a chat goes to the Chats home, as a tab pressed twice. */
-  from: string | null = null,
-  /** The Space it opens as (`avalonPlaceSpace`), null for its own page. */
-  space: string | null = null,
-) {
-  if (space !== null) return { to: AVALON_SPACE_PATH, params: { ...target, space } } as const;
-  if (destination !== "chats")
-    return { to: AVALON_PLACE_PATH[destination], params: target } as const;
-  // A wide window shows the list beside the chat, so from elsewhere Chats comes back to the chat
-  // you left.
-  const chatId =
-    narrow ||
-    (from !== null && avalonChatAt(from) !== null) ||
-    lastAvalonChat?.environmentId !== target.environmentId
-      ? null
-      : lastAvalonChat.chatId;
-  return chatId === null
-    ? ({ to: "/avalon" } as const)
-    : ({ to: "/avalon/$environmentId/$orgId/$chatId", params: { ...target, chatId } } as const);
-}

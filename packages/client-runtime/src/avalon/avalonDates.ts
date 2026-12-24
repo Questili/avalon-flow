@@ -1,16 +1,12 @@
 // oxlint-disable effecttsgo/global-date -- Pure view helpers format host ISO times for React render, outside an Effect runtime.
-import { avalonDateRowLate, avalonWhenFormat, avalonWhenParts } from "@t3tools/contracts";
+import { avalonDateRowLate, avalonWhenFormat } from "@t3tools/contracts";
 import type {
   AvalonCalendarEvent,
   AvalonCalendarSource,
   AvalonDateRow,
-  AvalonDatesInput,
-  AvalonDatesResult,
   AvalonRecordKey,
 } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
 
-import type { AtomCommandResult } from "../state/runtime.ts";
 import {
   avalonCalendarPlace,
   type AvalonCalendarPlaced,
@@ -26,11 +22,10 @@ import {
   avalonWorkDueZone,
   type AvalonWorkNames,
 } from "./avalonWork.ts";
-import { avalonWorkReadState } from "./avalonWorkForms.ts";
 
 /** Everything with a date, whatever list it is in: an agenda by day, and a month to look across. */
 
-export const AVALON_DATES = {
+const AVALON_DATES = {
   title: "All dates",
   summary: "Everything due or dated, across every list",
   loadFailed: "Couldn't load your dates",
@@ -49,39 +44,8 @@ export const AVALON_DATES = {
   today: "Today",
 };
 
-/** How far back and ahead the agenda looks. */
-const AVALON_DATES_BEHIND_DAYS = 30;
-const AVALON_DATES_AHEAD_DAYS = 90;
-const READ_CAP = 400;
-
-/** The first instant of `day` where the owner is, so a month there is a month here too. */
-export function avalonZonedDayStart(day: string, zone: string | null): Date {
-  const [year, month, date] = day.split("-").map((part) => Number.parseInt(part, 10));
-  const local = new Date(year ?? 1970, (month ?? 1) - 1, date ?? 1);
-  if (zone === null) return local;
-  const wanted = Date.UTC(year ?? 1970, (month ?? 1) - 1, date ?? 1);
-  const wallAt = (instant: number) => {
-    const part = avalonWhenParts(instant, zone);
-    return Date.UTC(part.year, part.month - 1, part.day, part.hour, part.minute);
-  };
-  try {
-    wallAt(wanted);
-  } catch {
-    return local;
-  }
-  // The zone's offset at the guess, applied twice so a clock change that day still lands right.
-  let instant = wanted - (wallAt(wanted) - wanted);
-  instant = wanted - (wallAt(instant) - instant);
-  return new Date(instant);
-}
-
-const shiftDay = (day: string, days: number) => {
-  const [year, month, date] = day.split("-").map((part) => Number.parseInt(part, 10));
-  return avalonWorkDayOf(new Date(year ?? 1970, (month ?? 1) - 1, (date ?? 1) + days));
-};
-
 /** Today where the owner is. */
-export const avalonOwnerToday = (now: Date, names: AvalonWorkNames) =>
+const avalonOwnerToday = (now: Date, names: AvalonWorkNames) =>
   avalonWorkAllDay(now.toISOString(), true, names) ?? avalonWorkDayOf(now);
 
 /** Today for whoever is reading, which heads the agenda and marks the month, as Tasks counts it. */
@@ -92,44 +56,6 @@ export const avalonShiftMonth = (month: string, by: number) => {
   const at = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 + by, 1);
   return avalonWorkDayOf(at).slice(0, 7);
 };
-
-export interface AvalonDatesWindow {
-  readonly from: string;
-  readonly to: string;
-}
-
-/** The agenda's window: a month back for what slipped, three ahead for what is coming. */
-export const avalonAgendaWindow = (today: string, zone: string | null): AvalonDatesWindow => ({
-  from: avalonZonedDayStart(shiftDay(today, -AVALON_DATES_BEHIND_DAYS), zone).toISOString(),
-  to: avalonZonedDayStart(shiftDay(today, AVALON_DATES_AHEAD_DAYS + 1), zone).toISOString(),
-});
-
-export const avalonMonthWindow = (month: string, zone: string | null): AvalonDatesWindow => ({
-  from: avalonZonedDayStart(`${month}-01`, zone).toISOString(),
-  to: avalonZonedDayStart(`${avalonShiftMonth(month, 1)}-01`, zone).toISOString(),
-});
-
-export type AvalonDatesRead =
-  | { readonly _tag: "failed" }
-  | { readonly _tag: "refused" }
-  | { readonly _tag: "ready"; readonly rows: ReadonlyArray<AvalonDateRow>; readonly more: boolean };
-
-/** Reads a window a page at a time, up to a cap that says so when it is reached. */
-export async function avalonReadDates(
-  read: (input: AvalonDatesInput) => Promise<AtomCommandResult<AvalonDatesResult, unknown>>,
-  input: AvalonDatesInput,
-): Promise<AvalonDatesRead> {
-  const rows: Array<AvalonDateRow> = [];
-  let cursor: string | null = null;
-  do {
-    const result = await read({ ...input, limit: 200, ...(cursor === null ? {} : { cursor }) });
-    if (!AsyncResult.isSuccess(result))
-      return { _tag: avalonWorkReadState(result)._tag === "refused" ? "refused" : "failed" };
-    rows.push(...result.value.rows);
-    cursor = result.value.nextCursor;
-  } while (cursor !== null && rows.length < READ_CAP);
-  return { _tag: "ready", rows, more: cursor !== null };
-}
 
 export interface AvalonDateRowView {
   /** An entry with both a due date and its own date is on the list twice. */
@@ -268,49 +194,6 @@ const workByDay = (rows: ReadonlyArray<AvalonDateRow>, names: AvalonWorkNames, n
   }
   return days;
 };
-
-export interface AvalonAgendaDay {
-  readonly day: string;
-  /** "Today", "Tomorrow", "Fri 14 Nov". */
-  readonly label: string;
-  readonly past: boolean;
-  /** Work's rows alone, as the host sent them. */
-  readonly rows: ReadonlyArray<AvalonDateRowView>;
-  readonly entries: ReadonlyArray<AvalonDatesEntry>;
-}
-
-/**
- * Rows under the day they fall on, soonest day first, each day's rows as the host sent them. An
- * event spanning days shows once, on its first day in view.
- */
-export function avalonDatesAgenda(
-  rows: ReadonlyArray<AvalonDateRow>,
-  names: AvalonWorkNames,
-  now: Date,
-  calendar?: AvalonDatesCalendar,
-): ReadonlyArray<AvalonAgendaDay> {
-  const today = avalonReaderToday(now, names);
-  const work = workByDay(rows, names, now);
-  const agendaFirst = shiftDay(avalonOwnerToday(now, names), -AVALON_DATES_BEHIND_DAYS);
-  const events = new Map<string, Array<AvalonCalendarRowView>>();
-  for (const placed of placeEvents(calendar, names, today)) {
-    const day =
-      placed.first < agendaFirst && placed.last >= agendaFirst ? agendaFirst : placed.first;
-    events.set(day, [...(events.get(day) ?? []), placed.on(day)]);
-  }
-  return [...new Set([...work.keys(), ...events.keys()])]
-    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
-    .map((day) => {
-      const held = work.get(day) ?? [];
-      return {
-        day,
-        label: avalonWorkDueLabel(day, new Date(`${today}T12:00:00`)),
-        past: day < today,
-        rows: held.map((one) => one.view),
-        entries: dayEntries(held, events.get(day) ?? []),
-      };
-    });
-}
 
 export interface AvalonMonthCell {
   readonly day: string;

@@ -2,7 +2,6 @@ import { assert, describe, it } from "@effect/vitest";
 
 import { readStatementFile } from "./statementFiles.ts";
 import { pdf } from "./statementPdf.testkit.ts";
-import { stated } from "./statementProof.ts";
 
 const opening = "Opening Balance: 1000.00";
 const closing = "Closing Balance: 850.00";
@@ -329,42 +328,4 @@ describe.each(["csv", "pdf"] as const)("%s statement balance labels", (format) =
       );
     },
   );
-});
-
-describe("balances supplied by a page reader", () => {
-  it.each([
-    "Your Total Amount Due: 1150.00",
-    "Statement summary - Total Dues: 1150.00",
-    previous + " " + total,
-    "Statement Total Amount Due 1,150.00",
-    "Previous Balance   Amount Due Date   Total Amount Due\n1000.00            15-05-2026        1150.00",
-    "Amount Due: 1150.00",
-    "Closing: 1150.00",
-    "C/F: 1150.00",
-    "Balance Carried Forward: 1150.00",
-  ])("keeps the page label in %s", (line) => {
-    assert.isTrue(stated([line], "closing", 115_000, "INR"));
-  });
-
-  it.each(["Opening", "Previous", "Last Statement Balance", "Balance Brought Forward", "B/F"])(
-    "keeps %s as page evidence",
-    (label) => {
-      assert.isTrue(stated([label + ": 1000.00"], "opening", 100_000, "INR"));
-    },
-  );
-
-  it.each(partial)("never proves the closing balance with %s", (label) => {
-    for (const line of [
-      label + ": 250.00",
-      label + ": 250.00 " + total,
-      label.padEnd(25) + "Total Amount Due\n" + "250.00".padEnd(25) + "1150.00",
-    ]) {
-      assert.isFalse(stated([line], "closing", 25_000, "INR"));
-      if (line.includes("1150.00")) assert.isTrue(stated([line], "closing", 115_000, "INR"));
-    }
-  });
-
-  it("does not accept a fee as the closing balance", () => {
-    assert.isFalse(stated(["2026-04-01 Closing balance fee 10.00"], "closing", 1000, "INR"));
-  });
 });

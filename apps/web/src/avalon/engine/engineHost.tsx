@@ -1,0 +1,120 @@
+import type { AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
+import type { AvalonEngineListPlace } from "@t3tools/client-runtime/avalon/engine/hooks";
+import {
+  AVALON_LIST_QUERY,
+  type AvalonListQuery,
+} from "@t3tools/client-runtime/avalon/engine/lists";
+import type {
+  AvalonAttachment,
+  AvalonEngineCard,
+  AvalonEngineCommand,
+  AvalonEngineListBlock,
+  AvalonEngineRow,
+} from "@t3tools/contracts";
+import type { ReactNode } from "react";
+
+import type { AvalonWorkTarget } from "../useAvalonWork";
+import { avalonEngineHooks } from "./avalonEngineHooks";
+
+export const { useAvalonEnginePage, useAvalonEngineAct } = avalonEngineHooks;
+const { useAvalonEngineList } = avalonEngineHooks;
+
+/** One list as this reader narrowed it, and the ways to narrow it further. */
+export type EngineListRead = ReturnType<typeof useAvalonEngineList> & {
+  /** Nothing can be asked again, so there is nothing to search or narrow with. */
+  readonly still?: true;
+};
+/** What managing a Space needs to know about it. */
+export interface EngineManagePartProps {
+  readonly target: AvalonWorkTarget;
+  readonly space: AvalonEngineCard;
+  readonly zone: string | undefined;
+  readonly online: boolean;
+  /** This person may change things from this device. */
+  readonly may: boolean;
+}
+export interface EngineListReadProps {
+  readonly target: AvalonWorkTarget;
+  readonly place: AvalonEngineListPlace;
+  readonly block: AvalonEngineListBlock;
+  readonly seq: number;
+  /** What it opens narrowed to, such as the words typed in the tab beside it. */
+  readonly start?: AvalonListQuery | undefined;
+  readonly saves: number;
+  readonly children: (read: EngineListRead) => ReactNode;
+}
+
+/** Where a page reads and writes. A draft hands over one with made-up records. */
+export interface EngineHost {
+  readonly target: AvalonWorkTarget;
+  readonly me: string;
+  readonly people: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  readonly zone: string | undefined;
+  readonly now: number;
+  readonly currency: string | undefined;
+  readonly country: string | null | undefined;
+  readonly online: boolean;
+  /** This person may change things from this device. */
+  readonly may: boolean;
+  /** Its records are made up, so nothing can be done to them. */
+  readonly made?: true;
+  readonly ListRead: (props: EngineListReadProps) => ReactNode;
+  /** All of these are saved, or none. */
+  readonly act: (
+    commands: ReadonlyArray<AvalonEngineCommand>,
+    /** New files they name. */
+    uploads?: ReadonlyArray<AvalonAttachment>,
+  ) => Promise<AvalonEngineAnswer>;
+  /** The Space's own menu; a draft has none. */
+  readonly Manage?: (props: EngineManagePartProps) => ReactNode;
+  /** Something was saved beside `act`. Without it nothing can be done to several records at once. */
+  readonly saved?: () => void;
+  /** How often something was saved from here, so a list shows it at once. */
+  readonly saves: number;
+  /** Null goes back to what the open record was opened from, or closes it with `all`. */
+  readonly open: (row: Pick<AvalonEngineRow, "id" | "kind"> | null, how?: EngineOpening) => void;
+  /** Leaves this record if it is the one open now. */
+  readonly leave?: (id: string) => void;
+  /** The record the open one was opened from. */
+  readonly under?: string | undefined;
+}
+
+export interface EngineOpening {
+  /** Opened from this record, which Back then returns to. */
+  readonly over?: string;
+  readonly all?: true;
+}
+
+/** A list the host narrows, sorts, groups and pages. */
+export function LiveListRead(props: EngineListReadProps) {
+  return props.children(
+    useAvalonEngineList(
+      props.target,
+      props.place,
+      props.block,
+      props.seq,
+      props.start,
+      props.saves,
+    ),
+  );
+}
+
+/** A list as its page has it, where nothing can be asked again: a draft's made-up records. */
+export function StillListRead(props: EngineListReadProps) {
+  return props.children({
+    block: props.block,
+    fresh: 0,
+    gone: new Set(),
+    moved: false,
+    query: AVALON_LIST_QUERY,
+    setQuery: () => undefined,
+    narrowed: false,
+    loading: false,
+    failed: null,
+    retry: () => undefined,
+    more: null,
+    hold: () => undefined,
+    showNew: () => undefined,
+    still: true,
+  });
+}

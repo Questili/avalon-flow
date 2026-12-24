@@ -10,7 +10,9 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { validZone } from "../triggers/quietHold.ts";
-import { stillAway, storedWorkHours, workingAt } from "../triggers/quietHours.ts";
+import { awayAt, leaveAhead, storedWorkHours, workingAt } from "../triggers/quietHours.ts";
+import { readWaitLoads } from "../spaceEngine/waits/query.ts";
+import { dayIn, timeIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { playbookThreshold } from "../work/playbooks.ts";
 import { accessSql } from "../people/AvalonAccess.ts";
@@ -26,12 +28,6 @@ const Load = Schema.Struct({
   open: Schema.Number,
   late: Schema.Number,
   dueThisWeek: Schema.Number,
-  openBySize: Schema.Struct({
-    S: Schema.Number,
-    M: Schema.Number,
-    L: Schema.Number,
-    unsized: Schema.Number,
-  }),
   overloaded: Schema.Boolean,
 });
 /** How people_read labels its answer: its text fields are data a person wrote. */
@@ -49,6 +45,8 @@ export const PeopleReadResult = Schema.Struct({
       workingNow: Schema.NullOr(Schema.Boolean),
       // Back on this day, on their calendar: Avalon holds non-urgent messages until then.
       awayUntil: Schema.optional(Schema.String),
+      // Set only while their leave is ahead: they are here until this day.
+      awayFrom: Schema.optional(Schema.String),
       // Never signed in: what Avalon sends them waits in their chat, and nothing alerts them.
       signedIn: Schema.Boolean,
       load: Schema.optional(Load),
@@ -78,47 +76,27 @@ export const describeHours = (hours: AvalonWorkHours) => {
 };
 
 /**
- * What each person and agent holds in Work now, counted on read: open tasks, late ones, due
- * within a week, open work by size, and whether that reaches the playbook's overloaded mark.
+ * What waits on each person and agent in the company's Spaces, counted on read: open, late, due
+ * within a week, and whether that reaches the playbook's overloaded mark.
  */
 export const loads = Effect.fn("AvalonPeopleRead.loads")(function* (
   orgId: AvalonOrgId,
   now: number,
 ) {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{
-    kind: string;
-    id: string;
-    open: number;
-    late: number;
-    week: number;
-    s: number;
-    m: number;
-    l: number;
-  }>`SELECT owner_kind AS kind, owner_id AS id, COUNT(*) AS open,
-      SUM(due_at IS NOT NULL AND due_at < ${now}) AS late,
-      SUM(due_at IS NOT NULL AND due_at < ${now + WEEK_MS}) AS week,
-      SUM(json_extract(fields_json, '$.size') = 'S') AS s,
-      SUM(json_extract(fields_json, '$.size') = 'M') AS m,
-      SUM(json_extract(fields_json, '$.size') = 'L') AS l
-    FROM avalon_records WHERE org_id = ${orgId} AND register_id = 'work'
-      AND state NOT IN ('done', 'dropped')
-    GROUP BY owner_kind, owner_id ORDER BY owner_kind, owner_id`;
+  const zone = yield* ownerZone(orgId);
+  const held = yield* readWaitLoads(
+    orgId,
+    timeIn(now, zone).slice(0, 16),
+    dayIn(now + WEEK_MS, zone),
+  );
   const overloadedAt = (yield* playbookThreshold(orgId, "overloaded_load")).value;
-  const byHolder = new Map(rows.map((row) => [`${row.kind}:${row.id}`, row]));
-  return (kind: "person" | "agent", id: string) => {
-    const row = byHolder.get(`${kind}:${id}`);
-    const open = row?.open ?? 0;
+  return (id: string) => {
+    const one = held.get(id);
+    const open = one?.open ?? 0;
     return {
       open,
-      late: row?.late ?? 0,
-      dueThisWeek: row?.week ?? 0,
-      openBySize: {
-        S: row?.s ?? 0,
-        M: row?.m ?? 0,
-        L: row?.l ?? 0,
-        unsized: open - (row?.s ?? 0) - (row?.m ?? 0) - (row?.l ?? 0),
-      },
+      late: one?.late ?? 0,
+      dueThisWeek: one?.soon ?? 0,
       overloaded: open >= overloadedAt,
     };
   };
@@ -148,8 +126,9 @@ export const readPeople = Effect.fn("AvalonPeopleRead.read")(function* (turn: {
     timeZone: string | null;
     workHours: string | null;
     away: string | null;
+    awayFrom: string | null;
   }>`SELECT person_id AS id, display_name AS name, role_tags_json AS "roleTags", skills, time_zone AS "timeZone",
-      work_hours_json AS "workHours", away_until AS away
+      work_hours_json AS "workHours", away_until AS away, away_from AS "awayFrom"
     FROM avalon_people p WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
     ORDER BY display_name, person_id`;
   const joined = new Set<string>(yield* signedInPeople(orgId));
@@ -166,7 +145,9 @@ export const readPeople = Effect.fn("AvalonPeopleRead.read")(function* (turn: {
   const people = yield* Effect.forEach(rows, (row) =>
     Effect.gen(function* () {
       const hours = storedWorkHours(row.workHours) ?? null;
-      const away = stillAway(row.away, validZone(row.timeZone) ?? company, now);
+      const zone = validZone(row.timeZone) ?? company;
+      const away = awayAt(row, zone, now);
+      const ahead = leaveAhead(row, zone, now);
       return {
         name: cappedText(row.name),
         personId: row.id,
@@ -179,11 +160,11 @@ export const readPeople = Effect.fn("AvalonPeopleRead.read")(function* (turn: {
           : hours === null || row.timeZone === null
             ? null
             : workingAt(hours, row.timeZone, now),
-        // Back on this day, on their calendar: Avalon holds non-urgent messages until then.
-        ...(away && row.away !== null ? { awayUntil: row.away } : {}),
+        ...((away || ahead) && row.away !== null ? { awayUntil: row.away } : {}),
+        ...(ahead && row.awayFrom !== null ? { awayFrom: row.awayFrom } : {}),
         // Never signed in: what Avalon sends them waits in their chat, and nothing alerts them.
         signedIn: joined.has(row.id),
-        ...(load === undefined ? {} : { load: load("person", row.id) }),
+        ...(load === undefined ? {} : { load: load(row.id) }),
       };
     }),
   );
@@ -194,7 +175,7 @@ export const readPeople = Effect.fn("AvalonPeopleRead.read")(function* (turn: {
         agentId: agent.id,
         roleTags,
         about: cappedText(agent.intro),
-        ...(load === undefined ? {} : { load: load("agent", agent.id) }),
+        ...(load === undefined ? {} : { load: load(agent.id) }),
       })),
     ),
   );

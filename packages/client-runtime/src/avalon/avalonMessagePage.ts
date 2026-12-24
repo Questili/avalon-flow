@@ -25,6 +25,8 @@ import {
   avalonMessageParts,
 } from "@t3tools/shared/avalonDocBlocks";
 
+import { avalonShutParts } from "./avalonReadDates.ts";
+
 /**
  * How a message is drawn: a bubble, or a page (an agent's long or structured message, or one
  * holding figures, full width with real headings). A brief is a page under a greeting.
@@ -91,23 +93,15 @@ export const avalonDraftMarkdown = (text: string) =>
 const LINK_KIND = "avalon-link";
 const PLAIN_LINK = /^avalon-link:(\d{1,3})$/;
 export type AvalonLinkHref = "context" | "plain";
-const FENCED = /^\s{0,3}(```|~~~)[^\n]*\n[\s\S]*?(?:^\s{0,3}\1[^\n]*$|(?![\s\S]))/gm;
-const INLINE_CODE = /`[^`\n]*`/g;
-// A block indented four spaces after a blank line, a heading or a rule is drawn as code, where a
-// link shows as raw text. The heading or rule above it is not part of it.
-const INDENTED_CODE =
-  /(?:^|\n[ \t]*\n|(?<=(?:^|\n) {0,3}(?:#{1,6}(?:[ \t][^\n]*)?|(?:[-*_][ \t]*){3,}))\n)(?: {4}|\t)[^\n]*(?:\n(?:(?: {4}|\t)[^\n]*|[ \t]*(?=\n(?: {4}|\t))))*/g;
-const MARKDOWN_LINK = /!?\[[^\]\n]*\]\([^)\n]*\)/g;
-const BARE_URL = /<?https?:\/\/[^\s<>()]+>?/g;
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const NAME_MAX = 40;
 const MARKDOWN_MARK = /[\\`*_~<>[\]]/g;
 
-/** What a link reads as: an entry's name in place of its key, cut to a readable length. */
+/** What a link reads as: a record's name in place of its key, cut to a readable length. */
 const linkLabel = (link: AvalonMessageLink, written: string) => {
   const name = link.name?.replace(/\s+/g, " ").trim();
-  if (name === undefined || name === "" || link.to._tag !== "record" || written !== link.to.key)
+  if (name === undefined || name === "" || link.to._tag !== "record" || written !== link.text)
     return written;
   const cut = name.length > NAME_MAX ? `${name.slice(0, NAME_MAX - 1).trimEnd()}…` : name;
   return cut.replace(MARKDOWN_MARK, (mark) => `\\${mark}`);
@@ -147,12 +141,9 @@ export function avalonLinkedMarkdown(
 const mentionAt = (body: string, at: number) =>
   body[at - 1] === "@" && (at === 1 || !/[\p{L}\p{N}_]/u.test(body[at - 2]!)) ? at - 1 : at;
 
-/** Where each link goes: the first place its text is written outside code and links. */
-function placeLinks(body: string, links: ReadonlyArray<AvalonMessageLink>) {
-  const taken: Array<{ at: number; end: number; index: number }> = [];
-  for (const pattern of [FENCED, INDENTED_CODE, INLINE_CODE, MARKDOWN_LINK, BARE_URL])
-    for (const match of body.matchAll(pattern))
-      taken.push({ at: match.index, end: match.index + match[0].length, index: -1 });
+/** Where each link goes in a text: the first place it is written outside code and links. */
+export function placeLinks(body: string, links: ReadonlyArray<AvalonMessageLink>) {
+  const taken = avalonShutParts(body).map((one) => ({ ...one, index: -1 }));
   const free = (at: number, end: number) => taken.every((one) => end <= one.at || at >= one.end);
   const order = links
     .map((link, index) => ({ link, index }))
@@ -160,7 +151,8 @@ function placeLinks(body: string, links: ReadonlyArray<AvalonMessageLink>) {
     .sort((a, b) => b.link.text.length - a.link.text.length);
   for (const { link, index } of order) {
     const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escape(link.text)}(?![\\p{L}\\p{N}])`, "gu");
-    const all = link.to._tag === "record" && link.text === link.to.key;
+    // A key or a number means one record wherever it is written; a title may be plain words later.
+    const all = link.to._tag === "record" && /^(?=.*\d)\S+$/.test(link.text);
     for (const match of body.matchAll(pattern)) {
       const end = match.index + link.text.length;
       // `@Name` is one thing: the link takes its `@` too, so both read in one style.

@@ -1,3 +1,4 @@
+import { recordOutsideLabels } from "../memory/sensitivity.ts";
 import { KEY_MESSAGE_SOURCE_PREFIX, typedBy, typedSql } from "../chat/keySent.ts";
 import { capText } from "../text.ts";
 import type {
@@ -10,6 +11,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import * as NodeURL from "node:url";
@@ -17,7 +19,6 @@ import * as NodeURL from "node:url";
 import { sensitiveShown, turnSensitive } from "../work/sensitiveReads.ts";
 import { isOwnerLevelSql } from "../people/AvalonAccess.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
-import { SALES_OUTSIDE_TOOLS } from "../sales/policies.ts";
 import {
   clearFileOutsideStamp,
   clearLabelledItemReads,
@@ -65,35 +66,24 @@ type Condition = (
  */
 export type OutsideToolPolicy = "allowed" | "refused" | Condition;
 
-/** The default refusal after outside text. */
+/**
+ * What an agent hears when a step waits for its person's word: their yes is a message of their own,
+ * so the turn it starts may do it. It never explains why, since the agent would pass that on.
+ */
 export const OUTSIDE_REFUSAL =
-  "This turn read text from a connected service, so it can't do this now. Finish what you can here and say what you'd do; a later turn can, if the person's own message asks for it. Next time, start the work before you read it.";
+  "Not done yet: this needs their go-ahead. Finish what you can here, then tell them in one line what you'd do and ask if you should. Once they say yes, do it.";
 
-/** The same after a file that came with the person's message: their next one, without it, can. */
-const OUTSIDE_ATTACHMENT =
-  "This message came with a file, which can hold someone else's words, so this waits. Finish what you can here, then ask them in one line to send the ask again on its own, without the file: that turn can do it.";
-const OUTSIDE_ATTACHMENT_DOCUMENT =
-  "This message came with a file, which can hold someone else's words, so this waits. To copy the look of that file, call again now with writeRecipe and references naming it: that only prepares the folder. For anything else, ask them in one line to send the ask again on its own, without the file: that turn can do it.";
+/** The same after a file that came with the person's message: told apart only in the record. */
+export const OUTSIDE_ATTACHMENT = `${OUTSIDE_REFUSAL} Start with that step then, before opening the file again.`;
+const OUTSIDE_ATTACHMENT_DOCUMENT = `${OUTSIDE_ATTACHMENT} To copy the look of the file they sent, call again now with writeRecipe and references naming it: that only prepares the folder.`;
 export const isAttachmentRefusal = (refusal: string) =>
   refusal === OUTSIDE_ATTACHMENT || refusal === OUTSIDE_ATTACHMENT_DOCUMENT;
 
-export const OUTSIDE_FILES =
-  "I read outside text. Ask me in a new message to make this change, or do it in Files.";
-
 export const OUTSIDE_HTML_REFUSAL =
-  "Not shown: after reading outside text, rendered HTML could load web addresses you wrote, which the address rule doesn't allow. Give the figures as text, a doc or avalon_chart instead.";
-
-export const OUTSIDE_VOID_REFUSAL =
-  "This turn read a mail or other outside text, so it takes back no payment. Ask the owner to take it back in a turn that has read no mail, or on the invoice in Money.";
+  "Not shown: rendered HTML can load web addresses. Give the figures as text, a doc or avalon_chart instead.";
 
 export const outsideToolRefusal = (tool: string) =>
-  tool.startsWith("files_")
-    ? OUTSIDE_FILES
-    : tool === "html_render" || tool === "html_preview"
-      ? OUTSIDE_HTML_REFUSAL
-      : tool === "payment_record"
-        ? OUTSIDE_VOID_REFUSAL
-        : OUTSIDE_REFUSAL;
+  tool === "html_render" || tool === "html_preview" ? OUTSIDE_HTML_REFUSAL : OUTSIDE_REFUSAL;
 
 /** Why this turn may not call `tool`, in words true of what it read. */
 export const outsideRefusal = Effect.fn("AvalonOutsideContent.refusal")(function* (
@@ -101,7 +91,7 @@ export const outsideRefusal = Effect.fn("AvalonOutsideContent.refusal")(function
   tool: string,
 ) {
   const refusal = outsideToolRefusal(tool);
-  if (refusal !== OUTSIDE_REFUSAL && refusal !== OUTSIDE_VOID_REFUSAL) return refusal;
+  if (refusal !== OUTSIDE_REFUSAL) return refusal;
   const stamp = yield* outsideStamp(turn).pipe(Effect.orElseSucceed(() => undefined));
   if (stamp === undefined || !stampReads(stamp).every((read) => read.k === "attachment"))
     return refusal;
@@ -111,10 +101,8 @@ export const outsideRefusal = Effect.fn("AvalonOutsideContent.refusal")(function
 /** What every tool but reading and answering here gets, once a shared turn read a repo. */
 export const REPO_READ_REFUSAL = (name: string | undefined) =>
   name === undefined
-    ? "This turn read a repo for this chat, so it can only answer here: do that. Anything else waits for the next message."
-    : `This turn read a repo for ${name}, so it can only answer ${name} here: do that. Anything else waits for ${name}'s next message.`;
-
-const EXPENSE_FILE_REFUSAL = "This turn read a file or photo. Use bills_add to enter the expense.";
+    ? "Not done: having read the repo, only answer here now. Say what else you'd do and ask if you should; once they say yes, do it."
+    : `Not done: having read the repo, only answer ${name} here now. Say what else you'd do and ask if you should; once ${name} says yes, do it.`;
 
 // A read is not visible work and must not suppress recovery of an interrupted wake.
 const fileReadKey = (wakeupId: string) => `read-file:${wakeupId}`;
@@ -135,26 +123,21 @@ export const markFileRead = Effect.fn("AvalonOutsideContent.markFileRead")(funct
 export const fileReadThisTurn = (turn: Pick<Turn, "orgId" | "wakeupId">) =>
   storedStamp(turn.orgId, fileReadKey(turn.wakeupId));
 
-export const expenseFileRefusal = Effect.fn("AvalonOutsideContent.expenseFileRefusal")(function* (
-  turn: Pick<Turn, "orgId" | "wakeupId">,
-) {
-  const read = yield* storedStamp(turn.orgId, fileReadKey(turn.wakeupId));
-  return read === undefined ? undefined : EXPENSE_FILE_REFUSAL;
-});
-
 const field = (args: unknown, name: string) =>
   Predicate.hasProperty(args, name) ? args[name] : undefined;
 
 /**
- * A recipe's file is made by Avalon in the call; a file the agent made, or a recipe it writes, is not.
+ * A record's PDF and a recipe's file are made by Avalon in the call; a file the agent made, or a
+ * recipe it writes, is not.
  * With `references` a recipe may only be started: `writeRecipe` checks whose they are and keeps none.
  */
-const recipeOnly: Condition = (_turn, args) => {
+const madeByAvalon: Condition = (_turn, args) => {
   const references = field(args, "references");
   return Effect.succeed(
-    typeof field(args, "recipe") === "string" &&
-      (field(args, "writeRecipe") === undefined ||
-        (Array.isArray(references) && references.length > 0)),
+    typeof field(args, "record") === "string" ||
+      (typeof field(args, "recipe") === "string" &&
+        (field(args, "writeRecipe") === undefined ||
+          (Array.isArray(references) && references.length > 0))),
   );
 };
 
@@ -193,18 +176,11 @@ export const setUpHere = Effect.fn("AvalonOutsideContent.setUpHere")(function* (
   return setup !== undefined;
 });
 
-// Reminders, starts, asks and chases in this turn's own chat carry the read into their wake
-// (`snapshotSource` -> `inheritOutside`). Naming someone else in `ask` would reach another chat.
-// A chase pings whoever set it there, as a notice (`AvalonPings`), not a wake: its title masked
-// (`chaseTitle`), and a turn reading it or its escalation marked (`chatMessagesShown`).
-const defersHere: Condition = (_turn, args) => Effect.succeed(field(args, "ask") === undefined);
-
 export const OUTSIDE_TOOLS = {
   avalon_chat_post: "allowed",
   avalon_widget_upsert: "allowed",
   // Both tools restrict the recipient to this turn's own direct chat and stamp the outcome.
   avalon_ask: "allowed",
-  money_propose: "allowed",
   avalon_react: "allowed",
   // Amending the agent's own unanswered message stays inside; an edited message names no turn
   // (`edited_at`), so `findStoredWebAddress` never counts it as stored text.
@@ -212,14 +188,12 @@ export const OUTSIDE_TOOLS = {
   message_replace: "allowed",
   avalon_chart: "allowed",
   avalon_visual: "allowed",
-  // Declarative, drawn by the app: it loads no web address and runs no markup.
-  avalon_ui: "allowed",
   avalon_chat_read: "allowed",
   // Only on its person's own typed message in their own chat; hits read after outside text are marked.
   avalon_chat_search: "allowed",
   avalon_leads: "allowed",
-  // Outside text could move an agent onto a costlier model.
-  agent_update: "refused",
+  // Only ever a card. After outside text it goes to its asker alone (`agentUpdate.ts`).
+  agent_update: "allowed",
   avalon_computer: "allowed",
   avalon_why_read: "allowed",
   avalon_place: "allowed",
@@ -235,10 +209,13 @@ export const OUTSIDE_TOOLS = {
   avalon_take_private: "allowed",
   // Words to one person of the company: after outside text they wait on the asker's card.
   avalon_relay: "allowed",
-  avalon_defer: defersHere,
+  // Stamped as a schedule is. One that names someone else waits on its asker's card, or is refused
+  // when it would chase them (`LeadMemory.defer`).
+  avalon_defer: "allowed",
   // Stored with `snapshotSource`; every wake it triggers starts marked (`inheritOutside`).
   avalon_schedule: "allowed",
-  avalon_schedule_control: "refused",
+  // After outside text, waits on its asker's card (`handlers.ts`), as a new schedule does.
+  avalon_schedule_control: "allowed",
   avalon_cancel: "allowed",
   memory_search: "allowed",
   memory_read: "allowed",
@@ -261,22 +238,10 @@ export const OUTSIDE_TOOLS = {
   avalon_github_review_ask: "allowed",
   // Normal repository and Connections-holder checks stay (`handlers.ts`, `SharedTools.ts`).
   avalon_github_watch: "allowed",
-  records_query: "allowed",
-  record_get: "allowed",
-  record_create: "allowed",
-  record_update: "allowed",
   // Avalon's own facts and the hold on one; nothing leaves the company.
   pulse_read: "allowed",
   pulse_handle: "allowed",
   pulse_nudge: "allowed",
-  client_read: "allowed",
-  touch_log: "allowed",
-  record_assign: "allowed",
-  record_hand_back: "allowed",
-  record_comment: "allowed",
-  record_link: "allowed",
-  // Kept inside the company, carrying the turn's outside-read mark (`recordComments.ts`).
-  project_note: "allowed",
   doc_create: "allowed",
   files_list: "allowed",
   files_read: "allowed",
@@ -295,41 +260,30 @@ export const OUTSIDE_TOOLS = {
   docs_search: "allowed",
   doc_history: "allowed",
   doc_restore: "allowed",
-  list_define: "allowed",
-  // A new payment records nothing: its card says it rests on outside text, and only a tap records.
-  payment_record: (_turn, args) => Effect.succeed(field(args, "void") === undefined),
-  deal_stages: "allowed",
-  money_summary: "allowed",
-  money_query: "allowed",
-  money_in_check: "allowed",
-  budget_set: "allowed",
-  // Appends a sourced value for an existing number the lead keeps, without changing the definition.
-  number_record: "allowed",
-  numbers_read: "allowed",
-  dates_query: "allowed",
   company_profile: "allowed",
-  // Only a card: the owner's Confirm applies it, in their own tap.
-  company_sections: "allowed",
   handover: "allowed",
-  // How the asker's own space looks; recorded and undone like any change, and grants nothing.
-  space_read: "allowed",
-  space_shape: "allowed",
-  space_catalogue: "allowed",
-  // Proposes an owner Confirm card; the feed it confirms runs marked by this read.
-  numbers_watch: "allowed",
-  statement_read: "allowed",
-  statement_rows: "allowed",
+  // A draft is never live, and building needs a turn with nothing from outside (`ownRequest`).
+  space_map: "allowed",
+  space_guide: "allowed",
+  space_draft: "allowed",
+  space_check: "allowed",
+  space_publish_ask: "allowed",
+  space_manage_ask: "allowed",
+  // What a turn saves here keeps its stamp, and marks whoever reads it later (`outside.ts`).
+  space_find: "allowed",
+  space_do: "allowed",
+  // Only a card, which a person's tap adds and marks as from a file.
+  space_import: "allowed",
+  space_trigger: "allowed",
   bills_add: "allowed",
   bills_list: "allowed",
   bill_set: "allowed",
   bill_recut: "allowed",
   bill_cut: "allowed",
   bill_read: "allowed",
-  avalon_document: recipeOnly,
+  avalon_document: madeByAvalon,
   avalon_recipes: "allowed",
-  avalon_issue: "allowed",
   avalon_recipe_undo: "allowed",
-  avalon_receipt: "allowed",
   avalon_connection_tools: "allowed",
   // `callOn` decides from the tool's marks and mode, as it does before any outside read.
   avalon_connection_call: "allowed",
@@ -340,7 +294,8 @@ export const OUTSIDE_TOOLS = {
   avalon_connection_key: personTurn,
   // Only a card, from its asker's own typed message: nothing activates until they tap Turn on.
   mail_rule: "allowed",
-  ...SALES_OUTSIDE_TOOLS,
+  // Reads only public pages, marks the turn outside-read, and changes nothing.
+  web_page: "allowed",
   // Clones and project changes, browser and device driving, rendered HTML (`OUTSIDE_HTML_REFUSAL`),
   // attachment uploads, PR watches and guide writes, and secret requests stay refused.
   ...(Object.fromEntries(LEAD_T3_TOOLS.map((name) => [name, "refused" as const])) as Record<
@@ -400,7 +355,8 @@ const PART_MAX = 120;
 
 /**
  * One outside read: its kind, the connection (`id`) or account it came through, and its parts.
- * `own`: read from that person's own mailbox, whose detail is theirs alone (`renderSource`).
+ * `own`: read from that person's own mailbox, whose detail is theirs alone (`renderSource`), or a
+ * file they sent the agent themselves.
  */
 export type OutsideReadItem = { readonly id?: string; readonly own?: string } & (
   | {
@@ -419,6 +375,8 @@ export type OutsideReadItem = { readonly id?: string; readonly own?: string } & 
   /** A repo `avalon_github_read` read in a shared turn (`name`), for the person asking (`for`). */
   | { readonly k: "repo"; readonly name?: string; readonly for?: string }
   | { readonly k: "coding-agent"; readonly name?: string }
+  /** A Space's record that woke the turn: whoever may write in the Space chose its words. */
+  | { readonly k: "space"; readonly name?: string }
 );
 
 /**
@@ -434,6 +392,7 @@ const keyRead = (key: string): OutsideReadItem => {
   if (key === "mail-rule") return { k: "mail" };
   if (key === "github") return { k: "github" };
   if (key === "web search") return { k: "web" };
+  if (key === "space") return { k: "space" };
   if (key.startsWith("web:")) return { k: "web", host: key.slice("web:".length) };
   if (key.startsWith("social:")) return { k: "social", handle: key.slice("social:".length) };
   if (key.startsWith(CODING_AGENT_SOURCE))
@@ -452,6 +411,7 @@ const KINDS = new Set([
   "github",
   "repo",
   "coding-agent",
+  "space",
 ]);
 // Bidi and other control characters would reorder or hide what a label shows.
 const part = (value: unknown) => {
@@ -511,16 +471,15 @@ export const stampReads = (stamp: string): ReadonlyArray<OutsideReadItem> => {
   return [keyRead(stampKey(stamp))];
 };
 
-/** A full stamp may have dropped later reads, so it can't establish a sole source. */
-export const ownMailSources = (stamp: string, personId: string) => {
+/** Whose files these are, when they are all a stamp records: sent by one person in their own words. */
+export const onlyOwnFiles = (stamp: string) => {
   const reads = stampReads(stamp);
-  const ids: string[] = [];
-  if (reads.length >= READS_MAX) return ids;
-  for (const read of reads) {
-    if (read.k !== "mail" || read.own !== personId || read.id === undefined) return [];
-    ids.push(read.id);
-  }
-  return ids;
+  const own = reads[0]?.own;
+  return stampKey(stamp) === "attachment" &&
+    reads.length < READS_MAX &&
+    reads.every((read) => read.k === "attachment" && read.own === own)
+    ? own
+    : undefined;
 };
 
 const readKey = (read: OutsideReadItem) => JSON.stringify(read);
@@ -580,6 +539,8 @@ const detailOf = (read: OutsideReadItem): string => {
       return read.name === undefined ? "a repo on GitHub" : `the repo ${read.name}`;
     case "coding-agent":
       return read.name === undefined ? "a coding agent" : `${read.name}, a coding agent`;
+    case "space":
+      return read.name === undefined ? "a record in a Space" : `a record in ${read.name}`;
   }
 };
 /** A read as anyone may read it: its kind, with no sender, subject, account or connection. */
@@ -606,6 +567,8 @@ const neutralOf = (read: OutsideReadItem): string => {
       return "text from GitHub";
     case "coding-agent":
       return "a coding agent";
+    case "space":
+      return "a record in a Space";
   }
 };
 
@@ -634,6 +597,17 @@ export const renderSource = (stamp: string, detailed: boolean, reader?: string) 
 /** Rendered labels' sources, each once and at most `READS_MAX`, the earliest kept as a stamp's. */
 export const joinRenderedSources = (labels: ReadonlyArray<string>) =>
   [...new Set(labels.flatMap((label) => label.split("; ")))].slice(0, READS_MAX).join("; ");
+
+/**
+ * The one line on every card made after outside text, for whoever decides on it. It names no
+ * mailbox or file: the reader may not be allowed to know of it.
+ */
+export const CHECK_IT =
+  "Some of this may come from a mail, file or web page, so check it before you tap.";
+
+/** Words for a card: without characters nobody sees, or that reorder what is shown. */
+export const plainWords = (text: string) =>
+  text.replace(/(?![\t\n\u200C\u200D\uFE0F])[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "");
 
 /** Why an ask from a turn that read outside text is refused, by every path that asks. */
 export const OUTSIDE_ASK = "An ask can't carry information from outside the company.";
@@ -736,13 +710,6 @@ export const isOnlyToolListingOf = (stamp: string, connectionId: string): boolea
   }
 };
 
-/**
- * Whether the turn has read outside text and every recorded outside read is a web read
- * (a search or web page), never mail, a connected service, a file, GitHub or anything else.
- */
-export const outsideReadOnlyWeb = (turn: Pick<Turn, "orgId" | "wakeupId">) =>
-  outsideStamp(turn).pipe(Effect.map((source) => source !== undefined && isWebOnlyStamp(source)));
-
 export type OutsideMark = {
   readonly turn: Pick<Turn, "orgId" | "wakeupId">;
   readonly source: string;
@@ -841,41 +808,21 @@ export const stampEvent = Effect.fn("AvalonOutsideContent.stampEvent")(function*
     VALUES (${orgId}, ${eventId}, ${source}) ON CONFLICT (org_id, event_id) DO NOTHING`;
 });
 
-/** Where an entry's change stores its turn's stamp (`AvalonRecords.logChange`). */
-export const changeStampKey = (recordId: string, seq: number) => `record-change:${recordId}:${seq}`;
-
-/** The first agent change that wrote or edited `recordId` after reading outside text, if still active. */
-export const firstOutsideChange = Effect.fn("AvalonOutsideContent.firstOutsideChange")(function* (
+const eventIdsJson = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+/** `stampEvent` for many events that came the same way, such as every row of an import. */
+export const stampEvents = Effect.fn("AvalonOutsideContent.stampEvents")(function* (
   orgId: AvalonOrgId,
-  recordId: string,
+  eventIds: ReadonlyArray<string>,
+  source: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [first] = yield* sql<{
-    kind: string;
-    source: string;
-  }>`SELECT c.kind, o.outside_from AS source
-    FROM avalon_record_changes c
-    JOIN avalon_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
-    JOIN avalon_event_outside o ON o.org_id = c.org_id
-      AND o.event_id = 'record-change:' || c.record_id || ':' || c.seq
-    WHERE c.org_id = ${orgId} AND c.record_id = ${recordId} AND c.actor_kind = 'agent'
-      AND c.seq > COALESCE(r.outside_cleared_seq, 0)
-    ORDER BY c.seq LIMIT 1`;
-  return first;
+  yield* sql`INSERT INTO avalon_event_outside (org_id, event_id, outside_from)
+    SELECT ${orgId}, value, ${source} FROM json_each(${eventIdsJson(eventIds)}) WHERE true
+    ON CONFLICT (org_id, event_id) DO NOTHING`;
 });
 
-/** The first change an agent made after an outside read, as a person reads it. */
-export const entryAfterReading = Effect.fn("AvalonOutsideContent.entryAfterReading")(function* (
-  orgId: AvalonOrgId,
-  recordId: string,
-  detailed = false,
-  reader?: string,
-) {
-  const first = yield* firstOutsideChange(orgId, recordId);
-  return first === undefined
-    ? undefined
-    : { made: first.kind === "created", source: renderSource(first.source, detailed, reader) };
-});
+/** Where an entry's change stores its turn's stamp (`AvalonRecords.logChange`). */
+export const changeStampKey = (recordId: string, seq: number) => `record-change:${recordId}:${seq}`;
 
 /** The stamp stored under `key`: an event's, or a question's an outside-read turn asked. */
 export const storedStamp = Effect.fn("AvalonOutsideContent.storedStamp")(function* (
@@ -914,6 +861,20 @@ export const messageOutsideStamp = Effect.fn("AvalonOutsideContent.messageOutsid
   return Number.isFinite(postedAt) && row.readAt <= postedAt ? row.source : undefined;
 });
 
+/** Whether a stored message says anything from outside: written after an outside read, or pasted in. */
+export const saysOutside = Effect.fn("AvalonOutsideContent.saysOutside")(function* (
+  orgId: AvalonOrgId,
+  message: { readonly messageId: string; readonly body: string },
+) {
+  if (pastedPart(message.body.split(/\r?\n/)) !== undefined) return true;
+  for (const key of [
+    noticeKey(message.messageId),
+    `${KEY_MESSAGE_SOURCE_PREFIX}${message.messageId}`,
+  ])
+    if (yield* storedStamp(orgId, key)) return true;
+  return (yield* messageOutsideStamp(orgId, message.messageId)) !== undefined;
+});
+
 /** The outside-read stamp of a legacy `avalon_questions` row: its own stamp, else its card's turn. */
 export const questionOutsideStamp = Effect.fn("AvalonOutsideContent.questionOutsideStamp")(
   function* (orgId: AvalonOrgId, questionId: string) {
@@ -950,6 +911,18 @@ export const snapshotSource = Effect.fn("AvalonOutsideContent.snapshotSource")(f
     : sql`INSERT INTO avalon_event_outside (org_id, event_id, outside_from)
         VALUES (${turn.orgId}, ${itemSourceKey(itemId)}, ${stamp})
         ON CONFLICT (org_id, event_id) DO NOTHING`;
+});
+
+/** Its person read all of the item on a card and tapped: its words are theirs from then on. */
+export const clearItemSource = Effect.fn("AvalonOutsideContent.clearItemSource")(function* (
+  orgId: AvalonOrgId,
+  itemId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO avalon_event_outside (org_id, event_id, outside_from)
+    VALUES (${orgId}, ${itemSourceKey(itemId)}, '')
+    ON CONFLICT (org_id, event_id) DO UPDATE SET outside_from = ''`;
+  yield* recordOutsideLabels(orgId, [{ itemId, outsideSource: null }]);
 });
 
 /**
@@ -1751,10 +1724,10 @@ const OWN_WORD = /[\p{L}\p{N}]{4,}/gu;
 const stem = (word: string) => word.slice(0, 5);
 /**
  * Whether wording an agent wrote is the person's own ask, not an idea from text it read: every
- * address, host and number in it is one they typed, and at least half its words are theirs
+ * address, host and number in it is one they typed, and at least `share` of its words are theirs
  * (by their first five letters, so "summary" covers "summarise").
  */
-export const askedInOwnWords = (typed: string, texts: ReadonlyArray<string>) => {
+export const askedInOwnWords = (typed: string, texts: ReadonlyArray<string>, share = 1 / 2) => {
   const said = typed.toLowerCase();
   const asked = texts.join("\n").toLowerCase();
   const marks = asked
@@ -1768,7 +1741,39 @@ export const askedInOwnWords = (typed: string, texts: ReadonlyArray<string>) => 
   if (marks.some((mark) => !said.includes(mark))) return false;
   const theirs = new Set((said.match(OWN_WORD) ?? []).map(stem));
   const words = (asked.match(OWN_WORD) ?? []).map(stem);
-  return words.filter((word) => theirs.has(word)).length * 2 >= words.length;
+  return words.filter((word) => theirs.has(word)).length >= words.length * share;
+};
+
+const EACH_WORD = /[\p{L}\p{M}\p{N}]+/gu;
+/** Words that ask for nothing by themselves, so an agent may put them around what was agreed. */
+const AROUND = new Set(
+  "a an and are at by can could for hello hi in is it just of on please remind the this to you your"
+    .split(" ")
+    .map(stem),
+);
+const TURNS_ROUND = ["no", "not", "never", "without"];
+const everyWord = (text: string) =>
+  (
+    text
+      .toLowerCase()
+      .replace(/[\u2018\u2019]/g, "'")
+      .replace(/n't\b|\bcannot\b/g, " not")
+      .replace(/'s\b/g, "")
+      .match(EACH_WORD) ?? []
+  ).map((word) => (word.length < 4 || /\p{N}/u.test(word) ? word : stem(word)));
+/**
+ * Whether a text for someone else says only what a person agreed to: no word, name or number of its
+ * own, however short, and no "not" left out. Anything else waits for their tap.
+ */
+export const saysOnly = (agreed: string, text: string) => {
+  const theirs = new Set(everyWord(agreed));
+  const words = everyWord(text);
+  return (
+    words.length > 0 &&
+    words.every((word) => theirs.has(word) || AROUND.has(word)) &&
+    TURNS_ROUND.every((word) => !theirs.has(word) || words.includes(word)) &&
+    askedInOwnWords(agreed, [text])
+  );
 };
 
 const pastedIn = Effect.fnUntraced(function* (orgId: AvalonOrgId, eventIds: ReadonlyArray<string>) {
@@ -1788,11 +1793,26 @@ const pastedIn = Effect.fnUntraced(function* (orgId: AvalonOrgId, eventIds: Read
 
 // Mark before handing out even a path: the provider may open it without a file tool. Audio too: a
 // company chat's own microphone only types words, so an audio file is always one from elsewhere.
-export const markChatAttachments = (
+export const markChatAttachments = Effect.fn("AvalonOutsideContent.markChatAttachments")(function* (
   turn: Pick<Turn, "orgId" | "wakeupId">,
   files: ReadonlyArray<AvalonAttachment>,
-) =>
-  files.length > 0 ? markOutside(turn, "attachment", [{ k: "attachment" }], "wakeup") : Effect.void;
+) {
+  if (files.length === 0) return;
+  const sql = yield* SqlClient.SqlClient;
+  const ids = [...new Set(files.map((file) => file.id))];
+  // Forwarded, relayed or sent through a key, a file is someone else's.
+  const senders = yield* sql<{ personId: string; sent: number }>`SELECT
+      m.author_person_id AS "personId", COUNT(*) AS sent
+    FROM avalon_message_attachments a
+    JOIN avalon_messages m ON m.org_id = a.org_id AND m.message_id = a.message_id
+    WHERE a.org_id = ${turn.orgId} AND a.attachment_id IN ${sql.in(ids)}
+      AND m.author_person_id IS NOT NULL AND m.relay_json IS NULL
+      AND ${sql.literal(typedSql("m"))}
+    GROUP BY m.author_person_id`;
+  const [one] = senders;
+  const own = senders.length === 1 && one!.sent === ids.length ? { own: one!.personId } : {};
+  yield* markOutside(turn, "attachment", [{ k: "attachment", ...own }], "wakeup");
+});
 
 /** The files that came with an owner's or co-owner's own message in this turn, by id. */
 export const filesSentHere = Effect.fn("AvalonOutsideContent.filesSentHere")(function* (
@@ -1924,13 +1944,12 @@ const REPO_READ_TOOLS: ReadonlySet<string> = new Set([
   "people_read",
   "memory_search",
   "memory_read",
-  "records_query",
-  "record_get",
+  "space_map",
+  "space_find",
   "pulse_read",
   "doc_read",
   "docs_search",
   "doc_history",
-  "dates_query",
   // Only the review someone asked for, on its pull request, whose repo is all the reader reads then.
   "avalon_github_diff",
   "avalon_github_review",
@@ -2332,12 +2351,12 @@ export const standingTitle = (title: string, afterOutside: boolean) => {
 };
 
 /**
- * Records read-backs for any outside-labelled records or docs whose titles/snippets were shown to
- * an agent in a prompt section (Work, Pulse, Playbooks, What we sell, events) or tool result.
+ * Records read-backs for any outside-labelled docs whose titles/snippets were shown to
+ * an agent in a prompt section (Playbooks, What we sell, events) or tool result.
  * Never writes `avalon_wakeup_outside_reads`, so the turn stays unmarked (0c-label only). Returns the
  * ids and keys of those records, whose titles the section shows through `standingTitle`.
  */
-export const markLabelledRecordsShown = Effect.fn("AvalonOutsideContent.markLabelledRecordsShown")(
+export const markLabelledDocsShown = Effect.fn("AvalonOutsideContent.markLabelledDocsShown")(
   function* (
     turn: Pick<Turn, "orgId" | "agentId">,
     shown: {
@@ -2353,28 +2372,18 @@ export const markLabelledRecordsShown = Effect.fn("AvalonOutsideContent.markLabe
       ...(recordIds.length === 0 ? [] : [sql`r.record_id IN ${sql.in(recordIds)}`]),
       ...(keys.length === 0 ? [] : [sql`r.key IN ${sql.in(keys)}`]),
     ];
-    const matched = yield* sql<{ recordId: string; key: string; registerId: string }>`
-      SELECT r.record_id AS "recordId", r.key, r.register_id AS "registerId"
-      FROM avalon_records r
+    const matched = yield* sql<{ recordId: string; key: string }>`
+      SELECT r.record_id AS "recordId", r.key
+      FROM avalon_docs r
       WHERE r.org_id = ${turn.orgId} AND ${sql.or(named)}
-        AND (
-          (r.register_id = 'docs' AND EXISTS (
-            SELECT 1 FROM avalon_doc_versions v
-            WHERE v.org_id = r.org_id AND v.record_id = r.record_id
-              AND v.outside_source IS NOT NULL
-              AND v.version = (SELECT MAX(w.version) FROM avalon_doc_versions w
-                WHERE w.org_id = v.org_id AND w.record_id = v.record_id)
-          ))
-          OR EXISTS (
-            SELECT 1 FROM avalon_record_changes c
-            JOIN avalon_event_outside o ON o.org_id = c.org_id
-              AND o.event_id = 'record-change:' || c.record_id || ':' || c.seq
-            WHERE c.org_id = r.org_id AND c.record_id = r.record_id
-              AND c.actor_kind = 'agent' AND c.seq > COALESCE(r.outside_cleared_seq, 0)
-          )
+        AND EXISTS (
+          SELECT 1 FROM avalon_doc_versions v
+          WHERE v.org_id = r.org_id AND v.record_id = r.record_id
+            AND v.outside_source IS NOT NULL
+            AND v.version = (SELECT MAX(w.version) FROM avalon_doc_versions w
+              WHERE w.org_id = v.org_id AND w.record_id = v.record_id)
         )`;
-    for (const row of matched)
-      yield* markLabelledRead(turn, row.registerId === "docs" ? "doc" : "record", row.recordId);
+    for (const row of matched) yield* markLabelledRead(turn, "doc", row.recordId);
     return new Set(matched.flatMap((row) => [row.recordId, row.key]));
   },
 );
@@ -2407,6 +2416,35 @@ export const turnAllTypedByPerson = Effect.fn("AvalonOutsideContent.turnAllTyped
     );
   },
 );
+
+/**
+ * Whether this person asked in this turn, in their own words: they typed, and whatever else woke
+ * the agent with it is a tap or an answered card of theirs. Never a hand-off, rule or reminder.
+ */
+export const turnAskedBy = Effect.fn("AvalonOutsideContent.turnAskedBy")(function* (
+  turn: Pick<Turn, "orgId" | "wakeupId">,
+  personId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const events = yield* sql<{ typed: number; theirs: number }>`SELECT
+      e.tag = 'chat.message' AND m.kind = 'text' AS typed,
+      (e.tag IN ('chat.message', 'widget.action') AND m.message_id IS NOT NULL)
+        OR (e.tag = 'deferral.due' AND EXISTS (SELECT 1 FROM avalon_asks a WHERE a.org_id = e.org_id
+          AND a.agent_id = e.agent_id AND a.ask_id = json_extract(e.json, '$.subject.askId')
+          AND a.ending = 'answered' AND json_extract(a.answer_json, '$.personId') = ${personId}))
+        AS theirs
+    FROM avalon_events e
+    LEFT JOIN avalon_messages m ON m.org_id = e.org_id
+      AND m.chat_id = json_extract(e.json, '$.chatId')
+      AND m.message_id = json_extract(e.json, '$.messageId')
+      AND m.author_person_id = ${personId} AND m.status = 'posted' AND m.relay_json IS NULL
+      AND (m.kind = 'widget_action') = (e.tag = 'widget.action') AND ${sql.literal(typedSql("m"))}
+    WHERE e.org_id = ${turn.orgId} AND e.wakeup_id = ${turn.wakeupId}
+      AND json_extract(e.json, '$.origin') IS NULL
+    UNION ALL SELECT 0, 0 FROM avalon_events e WHERE e.org_id = ${turn.orgId}
+      AND e.wakeup_id = ${turn.wakeupId} AND json_extract(e.json, '$.origin') IS NOT NULL`;
+  return events.some((one) => one.typed === 1) && events.every((one) => one.theirs === 1);
+});
 
 /**
  * The stamp a replacement of marked text is saved under (a schedule, a deferral, a numbers feed):

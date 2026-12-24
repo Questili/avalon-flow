@@ -1,0 +1,872 @@
+import * as Rpc from "effect/rpc/Rpc";
+import * as Schema from "effect/Schema";
+
+import { AuthAvalonChatScope, EnvironmentAuthorizationError } from "./auth.ts";
+import { AvalonTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
+import { AvalonChatError, AvalonOrgId } from "./avalonChat.ts";
+import { AvalonEngineFile, AvalonEngineUploads } from "./avalonEngineFiles.ts";
+import { AvalonDay } from "./avalonMoney.ts";
+import { AVALON_ENGINE_NOTES_RPC_SCOPES, AvalonEngineNotesRpcs } from "./avalonEngineNotes.ts";
+import {
+  AVALON_ENGINE_HISTORY_RPC_SCOPES,
+  AvalonEngineHistoryRpcs,
+} from "./avalonEngineHistory.ts";
+import {
+  AVALON_ENGINE_PRINT_RPC_SCOPES,
+  AvalonEnginePrintOption,
+  AvalonEnginePrintRpcs,
+} from "./avalonEnginePrints.ts";
+import { AvalonEngineIcon } from "./avalonEngineIcon.ts";
+import { AvalonRequestId } from "./avalonSchemas.ts";
+
+export * from "./avalonEngineFiles.ts";
+export * from "./avalonEngineIcon.ts";
+export * from "./avalonEngineHistory.ts";
+import {
+  AVALON_ENGINE_TRIGGER_RPC_SCOPES,
+  AvalonEngineNeed,
+  AvalonEngineTriggerRpcs,
+} from "./avalonEngineTriggers.ts";
+
+/**
+ * Spaces that a definition describes: the host works out a page for one person, and every app
+ * draws the same page with its own components. Nothing here knows what an invoice is.
+ */
+const Name = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/));
+const Words = AvalonTrimmedText;
+const RecordId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
+/** A step a record can stand at. `done` when a record there is finished, whatever else it holds. */
+const Step = Schema.Struct({
+  id: Schema.String,
+  label: Words,
+  done: Schema.optional(Schema.Boolean),
+});
+
+export const AvalonEngineValueType = Schema.Union([
+  Schema.TaggedStruct("number", {
+    unit: Schema.optional(Words),
+    places: Schema.optional(NonNegativeInt),
+  }),
+  Schema.TaggedStruct("money", {
+    /** One value can hold several currencies, so there is no order to sort by. */
+    mixed: Schema.optional(Schema.Boolean),
+  }),
+  Schema.TaggedStruct("date", { time: Schema.Boolean }),
+  Schema.TaggedStruct("choice", {
+    of: Schema.Array(Step),
+  }),
+  Schema.TaggedStruct("text", {
+    long: Schema.optional(Schema.Boolean),
+    as: Schema.optional(
+      Schema.Literals([
+        "phone",
+        "email",
+        "address",
+        "web",
+        // Checked, and a place picked, by what is known of the company's country.
+        "place",
+        "tax_number",
+        "bank_code",
+        "postcode",
+      ]),
+    ),
+    many: Schema.optional(Schema.Boolean),
+  }),
+  Schema.TaggedStruct("person", { many: Schema.Boolean }),
+  Schema.TaggedStruct("link", { kind: Name, many: Schema.Boolean }),
+  Schema.TaggedStruct("file", { many: Schema.Boolean }),
+  Schema.TaggedStruct("yesno", {}),
+]);
+export type AvalonEngineValueType = typeof AvalonEngineValueType.Type;
+
+/** `null` is blank. A link the reader can't open has no id. Amounts are whole minor units. */
+export const AvalonEngineCell = Schema.NullOr(
+  Schema.Union([
+    Schema.String,
+    Schema.Number,
+    Schema.Boolean,
+    Schema.TaggedStruct("money", {
+      amounts: Schema.Array(Schema.Struct({ minor: Schema.Int, currency: Schema.String })),
+    }),
+    Schema.TaggedStruct("texts", { texts: Schema.Array(Schema.String) }),
+    Schema.TaggedStruct("links", {
+      to: Schema.Array(Schema.Struct({ id: Schema.NullOr(RecordId), title: Schema.String })),
+    }),
+    Schema.TaggedStruct("people", {
+      who: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+    }),
+    Schema.TaggedStruct("files", {
+      files: Schema.Array(AvalonEngineFile),
+    }),
+  ]),
+);
+export type AvalonEngineCell = typeof AvalonEngineCell.Type;
+
+/** It goes with these choices of other fields, all of them to hold. Else it is drawn only once filled in. */
+const Applies = Schema.optional(
+  Schema.Array(Schema.Struct({ field: Name, is: Schema.Array(Schema.String) })),
+);
+
+export const AvalonEngineColumn = Schema.Struct({
+  name: Name,
+  label: Words,
+  type: AvalonEngineValueType,
+  /** Worked out by a formula, so nobody types it. */
+  worked: Schema.Boolean,
+  /** This person may change it from a row or a record. */
+  editable: Schema.Boolean,
+  /** What says a record is late: these choices, or any "yes" and any amount above nothing. */
+  late: Schema.optional(Schema.Union([Schema.Literal(true), Schema.Array(Schema.String)])),
+  /** The date that ends the stay this one starts. It is in each row's `cells` even with no column. */
+  until: Schema.optional(Name),
+  applies: Applies,
+});
+export type AvalonEngineColumn = typeof AvalonEngineColumn.Type;
+
+export const AvalonEngineFormField = Schema.Struct({
+  name: Name,
+  label: Words,
+  type: AvalonEngineValueType,
+  need: Schema.Boolean,
+  start: Schema.optional(AvalonEngineCell),
+  signed: Schema.optional(Schema.Boolean),
+  /** The form asks for this under More, not at first. */
+  more: Schema.optional(Schema.Boolean),
+  /** The link on this form whose record says what this starts as, such as an item's price. */
+  from: Schema.optional(Name),
+  applies: Applies,
+});
+export type AvalonEngineFormField = typeof AvalonEngineFormField.Type;
+
+/** Something this person may do here. Never sent for something they may not. */
+export const AvalonEngineDoable = Schema.Struct({
+  /** "add", "edit", "reverse", or the name of a move. */
+  id: Name,
+  kind: Name,
+  label: Words,
+  asks: Schema.Array(AvalonEngineFormField),
+  /** The app asks first. */
+  confirm: Schema.Boolean,
+  /** Nothing this person may do takes it back, so the question says so. */
+  final: Schema.optional(Schema.Boolean),
+  /**
+   * On an add, when a new one is made up of rows added on its own page, so that page is what comes
+   * next: the kinds those rows need there first.
+   */
+  holds: Schema.optional(Schema.Array(Name)),
+  /** Where a move leaves the record. */
+  to: Schema.optional(Name),
+  /** The kind a move also adds one of, when this person may open it. */
+  makes: Schema.optional(Name),
+  /**
+   * It adds one for each of a list: "fees". On the record's own page also how many it would add now
+   * for this person, and then `what` is "95 fees".
+   */
+  adds: Schema.optional(Schema.Struct({ what: Words, count: Schema.optional(NonNegativeInt) })),
+  /** By the stage it left, the move this person can take it back with at once. */
+  back: Schema.optional(Schema.Record(Schema.String, Name)),
+  /** By the stage it left, a short sequence of one-tap moves back when no single move returns. */
+  backSteps: Schema.optional(Schema.Record(Schema.String, Schema.Array(Name))),
+});
+export type AvalonEngineDoable = typeof AvalonEngineDoable.Type;
+
+export const AvalonEngineRow = Schema.Struct({
+  id: RecordId,
+  kind: Name,
+  rev: NonNegativeInt,
+  title: Schema.String,
+  cells: Schema.Record(Schema.String, AvalonEngineCell),
+  /** Ids from the block's `can` that fit this record now. */
+  can: Schema.Array(Name),
+  /** Where it stands, when this person may know and `cells` doesn't already say. */
+  stage: Schema.optional(Name),
+  /** Nothing is left to do on it, as its kind's `done` says. */
+  done: Schema.optional(Schema.Boolean),
+  /** The day it was waited for has passed and it isn't done. */
+  late: Schema.optional(Schema.Boolean),
+});
+export type AvalonEngineRow = typeof AvalonEngineRow.Type;
+
+/**
+ * What a kind's own rules say that decides how its records are drawn. All of it comes from the
+ * definition, so a screen keeps its shape as records arrive. A cell named here is in each row's
+ * `cells` when this person may see it, even if no column shows it.
+ */
+export const AvalonEngineFacts = Schema.Struct({
+  /** Only added and reversed: a ledger. */
+  posted: Schema.optional(Schema.Boolean),
+  /** The move its list offers as a circle to tap. */
+  tick: Schema.optional(Name),
+  /** The yes or no its list ticks in place. */
+  check: Schema.optional(Name),
+  /** A rule bounds what is left of a whole. */
+  level: Schema.optional(Schema.Struct({ left: Name, of: Name })),
+  /** When it is waited for. */
+  due: Schema.optional(Name),
+});
+export type AvalonEngineFacts = typeof AvalonEngineFacts.Type;
+
+export const AvalonEngineFigure = Schema.Struct({
+  name: Schema.String,
+  label: Words,
+  /** Which Space it comes from, when shown outside it. */
+  from: Schema.optional(Words),
+  type: AvalonEngineValueType,
+  value: AvalonEngineCell,
+  period: Schema.optional(Words),
+  parts: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        key: Schema.String,
+        /** What a choice, a person or a record is called. A month, a day and a text say themselves. */
+        label: Schema.optional(Words),
+        value: AvalonEngineCell,
+      }),
+    ),
+  ),
+  /** It counts something late, and there is some now. */
+  late: Schema.optional(Schema.Boolean),
+  /** This person opens records it leaves out: what it adds up is hidden from them there. */
+  partly: Schema.optional(Schema.Boolean),
+});
+export type AvalonEngineFigure = typeof AvalonEngineFigure.Type;
+
+const BlockId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
+export const AvalonEngineListBlock = Schema.TaggedStruct("list", {
+  id: BlockId,
+  label: Words,
+  kind: Name,
+  /** The first is how it opens. */
+  views: Schema.Array(Schema.Literals(["rows", "board", "calendar"])),
+  columns: Schema.Array(AvalonEngineColumn),
+  /** What a board groups by; only a stage or a field this person may set. Always a column too. */
+  by: Schema.optional(Name),
+  /** What a calendar places records on, and what sizes them. */
+  on: Schema.optional(Name),
+  lasts: Schema.optional(Name),
+  can: Schema.Array(AvalonEngineDoable),
+  facts: Schema.optional(AvalonEngineFacts),
+  rows: Schema.Array(AvalonEngineRow),
+  count: NonNegativeInt,
+  total: Schema.optional(AvalonEngineCell),
+  /** The column `total` adds up, which is what its rows end with. */
+  totals: Schema.optional(Name),
+  groups: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        value: Schema.String,
+        label: Words,
+        count: NonNegativeInt,
+        total: Schema.optional(AvalonEngineCell),
+      }),
+    ),
+  ),
+  next: Schema.optional(Schema.String),
+  empty: Words,
+  /** Set when the engine added this list because something links here. */
+  from: Schema.optional(Words),
+  /**
+   * The block this list is another way in to, such as Team beside Mine: tabs in one place with one
+   * search, in the order they arrive. When that block isn't on the page, the first of these leads.
+   */
+  insteadOf: Schema.optional(BlockId),
+  /** It stands behind another tab, so only its count was read: ask for its rows when it is opened. */
+  later: Schema.optional(Schema.Literal(true)),
+});
+export type AvalonEngineListBlock = typeof AvalonEngineListBlock.Type;
+export const AvalonEngineBlockView = Schema.Union([
+  Schema.TaggedStruct("figures", { id: BlockId, items: Schema.Array(AvalonEngineFigure) }),
+  Schema.TaggedStruct("bars", {
+    id: BlockId,
+    label: Words,
+    series: Schema.Array(AvalonEngineFigure),
+  }),
+  Schema.TaggedStruct("buttons", { id: BlockId, can: Schema.Array(AvalonEngineDoable) }),
+  Schema.TaggedStruct("record", {
+    id: BlockId,
+    columns: Schema.Array(AvalonEngineColumn),
+    row: AvalonEngineRow,
+    /** The columns the page leads with, under the record's name. */
+    lead: Schema.optional(Schema.Array(Name)),
+  }),
+  AvalonEngineListBlock,
+]);
+export type AvalonEngineBlockView = typeof AvalonEngineBlockView.Type;
+
+export const AvalonEngineCard = Schema.Struct({
+  space: Name,
+  name: Words,
+  version: NonNegativeInt,
+  /** Its picture. Absent when it names none and nothing fits its words. */
+  icon: Schema.optional(AvalonEngineIcon),
+  screens: Schema.Array(Schema.Struct({ id: Name, label: Words })),
+  kinds: Schema.Array(
+    Schema.Struct({
+      kind: Name,
+      one: Words,
+      many: Words,
+      stages: Schema.Array(Step),
+      /** This person may bring rows of it into this Space. */
+      add: Schema.optional(Schema.Boolean),
+    }),
+  ),
+  paused: Schema.Boolean,
+  /** The Space it is a part of now. Someone who can open only the part still reads this name. */
+  inside: Schema.optional(
+    Schema.Struct({ space: Name, name: Words, icon: Schema.optional(AvalonEngineIcon) }),
+  ),
+});
+export type AvalonEngineCard = typeof AvalonEngineCard.Type;
+export const AvalonEnginePublished = Schema.Struct({
+  ...AvalonEngineCard.fields,
+  /**
+   * What just went live with roles to give and nobody given one, so its owner is asked who should
+   * have them. Absent when there is nothing to ask.
+   */
+  asks: Schema.optional(Schema.Array(Name)),
+});
+export type AvalonEnginePublished = typeof AvalonEnginePublished.Type;
+
+export const AvalonEnginePageView = Schema.Struct({
+  space: AvalonEngineCard,
+  screen: Schema.Struct({ id: Name, title: Schema.String }),
+  /** The company's day when this was drawn, or its story's on a draft: dates are read against it. */
+  today: Schema.optional(Schema.String),
+  /** The newest change this page has seen. */
+  seq: NonNegativeInt,
+  /** The record this page is about, with everything this person may do to it. */
+  about: Schema.optional(
+    Schema.Struct({
+      row: AvalonEngineRow,
+      stage: Schema.optional(Name),
+      can: Schema.Array(AvalonEngineDoable),
+      facts: Schema.optional(AvalonEngineFacts),
+      prints: Schema.optional(Schema.Array(AvalonEnginePrintOption)),
+    }),
+  ),
+  blocks: Schema.Array(AvalonEngineBlockView),
+  /** This Space's own page, while it holds no record this person may see. */
+  unused: Schema.optional(Schema.Boolean),
+});
+export type AvalonEnginePageView = typeof AvalonEnginePageView.Type;
+
+export const AvalonEnginePageInput = Schema.Struct({
+  orgId: AvalonOrgId,
+  space: Name,
+  screen: Schema.optional(Name),
+  record: Schema.optional(RecordId),
+  /** Asks for the rows of a tab when it is opened, so the others come with their count (`later`). */
+  oneTab: Schema.optional(Schema.Boolean),
+});
+export type AvalonEnginePageInput = typeof AvalonEnginePageInput.Type;
+
+/** Holds what the last row was sorted by, which may be the longest text a field keeps. */
+export const AvalonEngineListCursor = Schema.String.check(Schema.isMaxLength(300_000));
+
+export const AvalonEngineListInput = Schema.Struct({
+  orgId: AvalonOrgId,
+  space: Name,
+  screen: Name,
+  record: Schema.optional(RecordId),
+  block: BlockId,
+  search: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
+  filters: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        name: Name,
+        is: Schema.optional(
+          Schema.Array(Schema.NullOr(Schema.String)).check(Schema.isMaxLength(100)),
+        ),
+        from: Schema.optional(AvalonDay),
+        before: Schema.optional(AvalonDay),
+      }),
+    ).check(Schema.isMaxLength(12)),
+  ),
+  sort: Schema.optional(Schema.Struct({ name: Name, down: Schema.Boolean })),
+  group: Schema.optional(Name),
+  cursor: Schema.optional(AvalonEngineListCursor),
+});
+export type AvalonEngineListInput = typeof AvalonEngineListInput.Type;
+
+export const AvalonEngineUnseenInput = Schema.Struct({
+  orgId: AvalonOrgId,
+  kind: Name,
+  id: Schema.optional(RecordId),
+  given: Schema.Record(
+    Name,
+    Schema.Union([Schema.String, Schema.Array(Schema.String).check(Schema.isMaxLength(100))]),
+  ),
+});
+export type AvalonEngineUnseenInput = typeof AvalonEngineUnseenInput.Type;
+export const AvalonEngineUnseen = Schema.Struct({
+  person: Schema.String,
+  name: Words,
+  /** For an owner: the linked record that is closed to them, as this record calls it. */
+  link: Schema.optional(Words),
+});
+export type AvalonEngineUnseen = typeof AvalonEngineUnseen.Type;
+
+/**
+ * What an app sends for a field: text, number, yes/no, or several texts or ids. An amount goes with
+ * the currency the person saw, and is refused if the record keeps another.
+ */
+export const AvalonEngineSentField = Schema.NullOr(
+  Schema.Union([
+    Schema.String,
+    Schema.Number,
+    Schema.Boolean,
+    Schema.Array(Schema.String),
+    Schema.Struct({ minor: Schema.Int, currency: Schema.String }),
+  ]),
+);
+export const AvalonEngineSentFields = Schema.Record(Schema.String, AvalonEngineSentField);
+export const AvalonEngineCommand = Schema.Union([
+  Schema.Struct({
+    do: Schema.Literal("add"),
+    kind: Name,
+    as: Schema.optional(Name),
+    with: AvalonEngineSentFields,
+    notSameAs: Schema.optional(Schema.Array(RecordId)),
+  }),
+  Schema.Struct({
+    do: Schema.Literal("edit"),
+    id: RecordId,
+    rev: Schema.optional(NonNegativeInt),
+    with: AvalonEngineSentFields,
+  }),
+  Schema.Struct({
+    do: Schema.Literal("move"),
+    id: RecordId,
+    rev: Schema.optional(NonNegativeInt),
+    by: Name,
+    with: Schema.optional(AvalonEngineSentFields),
+  }),
+  Schema.Struct({ do: Schema.Literal("reverse"), id: RecordId }),
+]);
+export type AvalonEngineCommand = typeof AvalonEngineCommand.Type;
+/** All of these are saved, or none. Sending the same `requestId` again changes nothing. */
+export const AvalonEngineActInput = Schema.Struct({
+  orgId: AvalonOrgId,
+  requestId: AvalonRequestId,
+  commands: Schema.Array(AvalonEngineCommand).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
+  uploads: Schema.optional(AvalonEngineUploads),
+});
+export type AvalonEngineActInput = typeof AvalonEngineActInput.Type;
+export const AvalonEngineActResult = Schema.Union([
+  Schema.TaggedStruct("done", {
+    seq: NonNegativeInt,
+    wrote: Schema.Array(
+      Schema.Struct({ id: RecordId, kind: Name, rev: NonNegativeInt, as: Schema.optional(Name) }),
+    ),
+  }),
+  /** It looks like one that is already here. Send again with `notSameAs` to keep both. */
+  Schema.TaggedStruct("same", { step: NonNegativeInt, like: Schema.Array(AvalonEngineRow) }),
+  Schema.TaggedStruct("refused", {
+    say: Words,
+    step: NonNegativeInt,
+    field: Schema.optional(Name),
+    fix: Schema.Array(AvalonEngineRow),
+    /**
+     * Fields of an edit someone saved since the record was opened, as they stand now. Sent again
+     * with this `rev`, the edit takes their place. `by` is null for the person's own other device.
+     */
+    over: Schema.optional(
+      Schema.Struct({
+        rev: NonNegativeInt,
+        by: Schema.NullOr(Schema.String),
+        cells: Schema.Record(Name, AvalonEngineCell),
+      }),
+    ),
+  }),
+]);
+export type AvalonEngineActResult = typeof AvalonEngineActResult.Type;
+
+export const AvalonEngineProblemLine = Schema.Struct({
+  place: Schema.String,
+  say: Schema.String,
+  /** What would fit there, best first. */
+  fits: Schema.Array(Schema.String),
+  /** The shortest way to make it go wrong, one step a line. */
+  steps: Schema.optional(Schema.Array(Schema.String)),
+});
+export const AvalonEngineCheckReport = Schema.Struct({
+  /** "passed" only when every part finished. Out of time is "unfinished", never "passed". */
+  result: Schema.Literals(["passed", "failed", "unfinished"]),
+  problems: Schema.Array(AvalonEngineProblemLine),
+  notices: Schema.Array(Schema.String),
+  unchecked: Schema.Array(Schema.String),
+  states: NonNegativeInt,
+  ms: NonNegativeInt,
+  engine: Schema.String,
+});
+export type AvalonEngineCheckReport = typeof AvalonEngineCheckReport.Type;
+export const AvalonEngineCheckProgress = Schema.Union([
+  Schema.TaggedStruct("working", { say: Words, done: NonNegativeInt, of: NonNegativeInt }),
+  Schema.TaggedStruct("finished", { checkId: Schema.String, report: AvalonEngineCheckReport }),
+]);
+export type AvalonEngineCheckProgress = typeof AvalonEngineCheckProgress.Type;
+
+/** What an owner reads before the tap. Written by the host from the definition, never by an agent. */
+export const AvalonEnginePublishCard = Schema.Struct({
+  draftId: Schema.String,
+  checkId: Schema.String,
+  name: Words,
+  /** It puts this earlier version back, as a new one. What people added since stays. */
+  backTo: Schema.optional(NonNegativeInt),
+  /** Nobody uses this Space yet. */
+  isNew: Schema.Boolean,
+  /** What people will notice, worst first: who sees or does more, then the rest. */
+  lines: Schema.Array(Words),
+  /** All a new Space does by itself, one line each. */
+  itself: Schema.Array(Words),
+  /** Outside apps it needs. */
+  connects: Schema.Array(AvalonEngineNeed),
+});
+export type AvalonEnginePublishCard = typeof AvalonEnginePublishCard.Type;
+export const AvalonEngineDraftView = Schema.Struct({
+  draftId: Schema.String,
+  space: Name,
+  body: Schema.String,
+  rev: NonNegativeInt,
+  /** The live version this draft would replace; null for a new Space. */
+  over: Schema.NullOr(NonNegativeInt),
+  /** It is this earlier version again. */
+  backTo: Schema.optional(NonNegativeInt),
+  problems: Schema.Array(AvalonEngineProblemLine),
+  card: Schema.NullOr(AvalonEnginePublishCard),
+  /** Every Space it brings with it: "Clients, Projects and Tasks". */
+  name: Schema.optional(Words),
+  icon: Schema.optional(AvalonEngineIcon),
+  /** It is exactly what is live now, so there is nothing to publish. */
+  live: Schema.optional(Schema.Boolean),
+  /** A check of it is running; `avalon.engine.check` joins that one. */
+  checking: Schema.optional(Schema.Boolean),
+  /** What the last check said, while it still holds for this draft. */
+  report: Schema.optional(AvalonEngineCheckReport),
+});
+export type AvalonEngineDraftView = typeof AvalonEngineDraftView.Type;
+
+/** A Space being built, for whoever may publish it. */
+export const AvalonEngineDraftCard = Schema.Struct({
+  draftId: Schema.String,
+  name: Words,
+  icon: Schema.optional(AvalonEngineIcon),
+  /** Someone is already using this Space, and the draft would change it. */
+  changes: Schema.Boolean,
+});
+export type AvalonEngineDraftCard = typeof AvalonEngineDraftCard.Type;
+/** What a role gives of one kind, or of several it treats alike. Written by the host from the definition. */
+export const AvalonEngineRoleLine = Schema.Struct({
+  /** "Invoices and quotes". */
+  of: Words,
+  /** Which of them, said of whoever holds the role. */
+  sees: Words,
+  /** Absent when they can only look. */
+  can: Schema.optional(Words),
+  /** What of each is kept from them, the most telling first. */
+  hides: Schema.optional(Words),
+  /** Every hidden detail, when `hides` only counts some. */
+  hidden: Schema.optional(Schema.Array(Words)),
+  /** Whatever else is true of it and too long to lead with. */
+  more: Schema.optional(Schema.Array(Words)),
+});
+export type AvalonEngineRoleLine = typeof AvalonEngineRoleLine.Type;
+const Someone = Schema.Struct({ id: Schema.String, name: Words });
+/** When, in milliseconds. */
+const When = NonNegativeInt;
+/**
+ * What a role can't do by itself: records that follow others, such as visits their project, aren't
+ * shown to who can't open those, and one that must be linked to another can't be added by them.
+ */
+export const AvalonEngineRoleNeed = Schema.Struct({
+  /** What they follow, said in the middle of a sentence: "projects". */
+  follow: Words,
+  /** What someone sees none of until they can open those: "visits or materials". */
+  none: Schema.optional(Words),
+  /** What they see only when it is linked to none of those. */
+  some: Schema.optional(Words),
+  /** What they may add, and can't: each has to be linked to one of those. */
+  add: Schema.optional(Words),
+  /** The Space that keeps what they follow. */
+  space: Name,
+  name: Words,
+  version: NonNegativeInt,
+  /** Its roles that would open it, and what each gives there. Empty when it has none to give. */
+  roles: Schema.Array(
+    Schema.Struct({ role: Name, name: Words, says: Schema.Array(AvalonEngineRoleLine) }),
+  ),
+  /** Who on the team can't open it now, holding this role or not. */
+  people: Schema.Array(Schema.String),
+  /** Giving this role to everyone would leave some of them without. */
+  everyone: Schema.Boolean,
+});
+export type AvalonEngineRoleNeed = typeof AvalonEngineRoleNeed.Type;
+/** One role in one Space, and who was given it there. */
+export const AvalonEngineRolePart = Schema.Struct({
+  space: Name,
+  name: Words,
+  /** Send it with `avalon.engine.setRoles`: the words were written from this version. */
+  version: NonNegativeInt,
+  /** Empty when it opens nothing yet. */
+  says: Schema.Array(AvalonEngineRoleLine),
+  needs: Schema.optional(Schema.Array(AvalonEngineRoleNeed)),
+});
+export type AvalonEngineRolePart = typeof AvalonEngineRolePart.Type;
+const Given = Schema.Struct({
+  by: Someone,
+  at: When,
+  /** Only in these of its Spaces; absent when it is all of them. */
+  only: Schema.optional(Schema.Array(Name)),
+});
+/** A role an owner can give. Spaces kept in one place give roles of the same name together. */
+export const AvalonEngineRole = Schema.Struct({
+  role: Name,
+  name: Words,
+  in: Schema.Array(AvalonEngineRolePart),
+  /** Everyone on the team who isn't an owner has it, now and whoever joins later. */
+  everyone: Schema.optional(Given),
+  people: Schema.Array(Schema.Struct({ ...Someone.fields, ...Given.fields })),
+});
+export type AvalonEngineRole = typeof AvalonEngineRole.Type;
+/** One role of one Space given or taken. `person` is null for everyone on the team. */
+export const AvalonEngineRoleChange = Schema.Struct({
+  space: Name,
+  role: Name,
+  person: Schema.NullOr(Schema.String),
+  has: Schema.Boolean,
+});
+export type AvalonEngineRoleChange = typeof AvalonEngineRoleChange.Type;
+/** Who can open a Space, and those kept inside it, and what each may do there, for its owners. */
+export const AvalonEnginePeople = Schema.Struct({
+  space: Name,
+  name: Words,
+  version: NonNegativeInt,
+  /** They see and do everything, and hold no role. */
+  owners: Schema.Array(Someone),
+  roles: Schema.Array(AvalonEngineRole),
+  /** Everyone else in the company, holding a role here or not. */
+  team: Schema.Array(Someone),
+  /** Why it can't be archived now: the Spaces that stand on it. Absent when it can. */
+  stays: Schema.optional(Words),
+});
+export type AvalonEnginePeople = typeof AvalonEnginePeople.Type;
+
+export const AvalonEngineVersion = Schema.Struct({
+  version: NonNegativeInt,
+  at: When,
+  /** Who tapped. */
+  by: Someone,
+  /** Their own words, when they gave any. */
+  why: Schema.optional(Words),
+  /** What changed, as the card they tapped said it. */
+  says: Schema.Array(Words),
+  live: Schema.Boolean,
+  backTo: Schema.optional(NonNegativeInt),
+});
+export type AvalonEngineVersion = typeof AvalonEngineVersion.Type;
+/** One thing someone did to a Space itself: a sentence, never edited. */
+export const AvalonEngineNote = Schema.Struct({
+  seq: NonNegativeInt,
+  at: When,
+  by: Someone,
+  say: Words,
+});
+export type AvalonEngineNote = typeof AvalonEngineNote.Type;
+/** A Space put away. Its records, versions and roles are kept for when it comes back. */
+export const AvalonEngineArchived = Schema.Struct({
+  space: Name,
+  name: Words,
+  icon: Schema.optional(AvalonEngineIcon),
+  version: NonNegativeInt,
+  at: When,
+  by: Someone,
+  /** Roles everyone on the team gets back with it. */
+  everyone: Schema.Array(Words),
+  /** Who gets a role back with it, by name. */
+  people: Schema.Array(Schema.Struct({ ...Someone.fields, role: Words })),
+});
+export type AvalonEngineArchived = typeof AvalonEngineArchived.Type;
+
+/** Where a Space is now, and where it was among the ones beside it: place it there to undo it. */
+export const AvalonEnginePlaced = Schema.Struct({
+  into: Schema.NullOr(Name),
+  was: Schema.NullOr(Schema.Struct({ space: Name, at: NonNegativeInt })),
+});
+export type AvalonEnginePlaced = typeof AvalonEnginePlaced.Type;
+
+const error = Schema.Union([AvalonChatError, EnvironmentAuthorizationError]);
+const OneSpace = Schema.Struct({ orgId: AvalonOrgId, space: Name });
+/** There is a draft that was never published, and going back would write over it. */
+const overDraft = Schema.optional(Schema.Boolean);
+const Draft = Schema.Struct({ orgId: AvalonOrgId, draftId: Schema.String });
+export const AvalonEngineRpcs = [
+  Rpc.make("avalon.engine.spaces", {
+    payload: Schema.Struct({ orgId: AvalonOrgId }),
+    success: Schema.Struct({
+      spaces: Schema.Array(AvalonEngineCard),
+      /** Only for an owner, and only when there are any. */
+      drafts: Schema.optional(Schema.Array(AvalonEngineDraftCard)),
+    }),
+    error,
+  }),
+  Rpc.make("avalon.engine.page", {
+    payload: AvalonEnginePageInput,
+    success: AvalonEnginePageView,
+    error,
+  }),
+  Rpc.make("avalon.engine.list", {
+    payload: AvalonEngineListInput,
+    success: AvalonEngineListBlock,
+    error,
+  }),
+  /**
+   * Asked while a form is open: who a record is being given to that wouldn't be able to open it.
+   * Nothing is refused for it. `given` holds the form's choices, people and links so far.
+   */
+  Rpc.make("avalon.engine.unseen", {
+    payload: AvalonEngineUnseenInput,
+    success: Schema.Struct({ people: Schema.Array(AvalonEngineUnseen) }),
+    error,
+  }),
+  Rpc.make("avalon.engine.act", {
+    payload: AvalonEngineActInput,
+    success: AvalonEngineActResult,
+    error,
+  }),
+  /** For good. `rev` is the one they looked at: a newer one stays. */
+  Rpc.make("avalon.engine.draftDiscard", {
+    payload: Schema.Struct({ ...Draft.fields, rev: NonNegativeInt }),
+    success: Schema.Void,
+    error,
+  }),
+  Rpc.make("avalon.engine.draft", { payload: Draft, success: AvalonEngineDraftView, error }),
+  Rpc.make("avalon.engine.check", {
+    payload: Draft,
+    success: AvalonEngineCheckProgress,
+    error,
+    stream: true,
+  }),
+  Rpc.make("avalon.engine.publish", {
+    payload: Schema.Struct({
+      ...Draft.fields,
+      checkId: Schema.String,
+      /** Why, in the owner's own words. Kept with the version. */
+      why: Schema.optional(Words.check(Schema.isMaxLength(200))),
+    }),
+    success: AvalonEnginePublished,
+    error,
+  }),
+  Rpc.make("avalon.engine.pause", {
+    payload: Schema.Struct({ orgId: AvalonOrgId, space: Name, paused: Schema.Boolean }),
+    success: AvalonEngineCard,
+    error,
+  }),
+  /** Keeps a Space inside another, as one of its tabs, or takes it out. Changes nobody's access. */
+  Rpc.make("avalon.engine.place", {
+    payload: Schema.Struct({
+      ...OneSpace.fields,
+      into: Schema.NullOr(Name),
+      /** Its turn among what is there; last when absent. */
+      at: Schema.optional(NonNegativeInt),
+    }),
+    success: AvalonEnginePlaced,
+    error,
+  }),
+  Rpc.make("avalon.engine.people", {
+    payload: Schema.Struct({ ...OneSpace.fields, beside: Schema.optional(Schema.Array(Name)) }),
+    success: AvalonEnginePeople,
+    error,
+  }),
+  /**
+   * One teammate's roles in every Space, for their own page. Each is a `AvalonEnginePeople` that names
+   * nobody else; empty for an owner, who needs none.
+   */
+  Rpc.make("avalon.engine.personSpaces", {
+    payload: Schema.Struct({ orgId: AvalonOrgId, person: Schema.String }),
+    success: Schema.Struct({ spaces: Schema.Array(AvalonEnginePeople) }),
+    error,
+  }),
+  /**
+   * Gives and takes roles, all or none. Open pages follow at once.
+   */
+  Rpc.make("avalon.engine.setRoles", {
+    payload: Schema.Struct({
+      orgId: AvalonOrgId,
+      /** The Spaces whose words the owner read, as they were then. */
+      read: Schema.Array(Schema.Struct({ space: Name, version: NonNegativeInt })),
+      changes: Schema.NonEmptyArray(AvalonEngineRoleChange),
+    }),
+    success: AvalonEnginePeople,
+    error,
+  }),
+  Rpc.make("avalon.engine.versions", {
+    payload: OneSpace,
+    success: Schema.Struct({ name: Words, versions: Schema.Array(AvalonEngineVersion) }),
+    error,
+  }),
+  /**
+   * Drafts an earlier version again. It then takes its own check, card and tap, as any draft does.
+   * `problems` says at once which records it couldn't hold, and why.
+   */
+  Rpc.make("avalon.engine.goBack", {
+    payload: Schema.Struct({ ...OneSpace.fields, version: NonNegativeInt, overDraft }),
+    success: AvalonEngineDraftView,
+    error,
+  }),
+  Rpc.make("avalon.engine.notes", {
+    payload: Schema.Struct({ ...OneSpace.fields, before: Schema.optional(NonNegativeInt) }),
+    success: Schema.Struct({
+      notes: Schema.Array(AvalonEngineNote),
+      /** Send as `before` for older ones. */
+      next: Schema.optional(NonNegativeInt),
+    }),
+    error,
+  }),
+  Rpc.make("avalon.engine.archived", {
+    payload: Schema.Struct({ orgId: AvalonOrgId }),
+    success: Schema.Struct({ spaces: Schema.Array(AvalonEngineArchived) }),
+    error,
+  }),
+  /** Takes a Space out of everyone's way. Refused, naming them, while other Spaces stand on it. */
+  Rpc.make("avalon.engine.archive", { payload: OneSpace, success: AvalonEngineArchived, error }),
+  /** Live again at once if nothing beside it changed; otherwise a draft to check first. */
+  Rpc.make("avalon.engine.bringBack", {
+    payload: Schema.Struct({ ...OneSpace.fields, overDraft }),
+    success: Schema.Union([
+      Schema.TaggedStruct("live", { space: AvalonEngineCard }),
+      Schema.TaggedStruct("draft", { draft: AvalonEngineDraftView }),
+    ]),
+    error,
+  }),
+  ...AvalonEngineNotesRpcs,
+  ...AvalonEngineHistoryRpcs,
+  ...AvalonEnginePrintRpcs,
+  ...AvalonEngineTriggerRpcs,
+] as const;
+
+export const AVALON_ENGINE_RPC_SCOPES = {
+  ...AVALON_ENGINE_NOTES_RPC_SCOPES,
+  ...AVALON_ENGINE_HISTORY_RPC_SCOPES,
+  ...AVALON_ENGINE_PRINT_RPC_SCOPES,
+  "avalon.engine.spaces": AuthAvalonChatScope,
+  "avalon.engine.page": AuthAvalonChatScope,
+  "avalon.engine.list": AuthAvalonChatScope,
+  "avalon.engine.unseen": AuthAvalonChatScope,
+  "avalon.engine.act": AuthAvalonChatScope,
+  "avalon.engine.draftDiscard": AuthAvalonChatScope,
+  "avalon.engine.draft": AuthAvalonChatScope,
+  "avalon.engine.check": AuthAvalonChatScope,
+  "avalon.engine.publish": AuthAvalonChatScope,
+  "avalon.engine.pause": AuthAvalonChatScope,
+  "avalon.engine.place": AuthAvalonChatScope,
+  "avalon.engine.people": AuthAvalonChatScope,
+  "avalon.engine.personSpaces": AuthAvalonChatScope,
+  "avalon.engine.setRoles": AuthAvalonChatScope,
+  "avalon.engine.versions": AuthAvalonChatScope,
+  "avalon.engine.goBack": AuthAvalonChatScope,
+  "avalon.engine.notes": AuthAvalonChatScope,
+  "avalon.engine.archived": AuthAvalonChatScope,
+  "avalon.engine.archive": AuthAvalonChatScope,
+  "avalon.engine.bringBack": AuthAvalonChatScope,
+  ...AVALON_ENGINE_TRIGGER_RPC_SCOPES,
+} as const;

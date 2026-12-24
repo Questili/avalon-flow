@@ -15,6 +15,7 @@ import {
   AvalonMessageId,
   AvalonOrgId,
   AvalonPersonId,
+  AvalonRecordName,
   AvalonText,
   AvalonTrimmedText,
   AvalonWidgetId,
@@ -279,9 +280,9 @@ export type AvalonDocDetail = typeof AvalonDocDetail.Type;
 export const AvalonDocsListInput = Schema.Struct({
   orgId: AvalonOrgId,
   owner: Schema.optional(AvalonWorkPrincipal),
-  /** A client's or vendor's key. */
-  party: Schema.optional(AvalonRecordKey),
-  project: Schema.optional(AvalonRecordKey),
+  /** The record it is filed under, by its id. */
+  party: Schema.optional(AvalonRecordName),
+  project: Schema.optional(AvalonRecordName),
   archived: Schema.optional(Schema.Boolean),
   /** Case-insensitive match on the title and the latest version's text. */
   text: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
@@ -402,13 +403,9 @@ export const AvalonDocReadersInput = Schema.Struct({
 });
 export type AvalonDocReadersInput = typeof AvalonDocReadersInput.Type;
 
-/** The longest answer to "What does your company sell, and to whom?". */
-export const AVALON_SELLS_MAX = 300;
 /** The owner level starts What we sell: Avalon writes its outline once, or brings an archived one back. */
 export const AvalonDocStartWhatWeSellInput = Schema.Struct({
   orgId: AvalonOrgId,
-  /** A new company's answer to what it sells and to whom, written first; older hosts ignore it. */
-  sells: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(AVALON_SELLS_MAX))),
 });
 export type AvalonDocStartWhatWeSellInput = typeof AvalonDocStartWhatWeSellInput.Type;
 
@@ -466,7 +463,7 @@ export const AvalonDocRenderInput = Schema.Struct({
   orgId: AvalonOrgId,
   recipe: TrimmedNonEmptyString.check(Schema.isPattern(/^[a-z][a-z0-9-]{1,39}$/)),
   /** The entry it is for, when the recipe reads one. */
-  entry: Schema.optional(AvalonRecordKey),
+  entry: Schema.optional(AvalonRecordName),
   /** Only the recipe's inputs that aren't read from stored rows, such as `month`. */
   inputs: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   /** A doc whose text the recipe lays out, such as a PRD as a PDF with `report`. */
@@ -542,17 +539,8 @@ export const AvalonRecipeLabelInput = Schema.Struct({
 });
 export type AvalonRecipeLabelInput = typeof AvalonRecipeLabelInput.Type;
 
-/** Makes the recipe the one its list uses unless another is picked. */
-export const AvalonRecipeDefaultInput = AvalonRecipeUndoInput;
-export type AvalonRecipeDefaultInput = typeof AvalonRecipeDefaultInput.Type;
-export const AvalonRecipeDefaultResult = Schema.Struct({
-  list: TrimmedNonEmptyString,
-  recipe: TrimmedNonEmptyString,
-});
-export type AvalonRecipeDefaultResult = typeof AvalonRecipeDefaultResult.Type;
-
 /** The money lists one search box looks through, by the rules the Money place reads them. */
-export const AVALON_MONEY_SEARCH_KINDS = ["invoices", "quotes", "expenses", "receipts"] as const;
+const AVALON_MONEY_SEARCH_KINDS = ["invoices", "quotes", "expenses", "receipts"] as const;
 /**
  * What one search box looks through: Work and the light CRM's entries, and docs; with
  * `everything`, money entries and, for the owner level, what the agents remember (`memory`).
@@ -643,7 +631,9 @@ export const AvalonDocCardDraft = Schema.Struct({
   /** For a post: where it goes. */
   on: Schema.optional(AvalonTrimmedText),
   /** The client it was filed for; Send to sends it for this client only. */
-  client: Schema.optional(AvalonRecordRef),
+  client: Schema.optional(
+    Schema.Struct({ recordId: AvalonRecordId, key: AvalonRecordName, title: AvalonTrimmedText }),
+  ),
   /** Who "Send to" sends it up to: set only in a teammate's own chat with the agent. */
   sendTo: Schema.optional(AvalonNamedPerson),
   /** Sent up: to whom, and when; `held` while it waits for them to be back. */
@@ -730,7 +720,6 @@ const AVALON_DOCS_WS_METHODS = {
   label: "avalon.docs.label",
   clearRecipeLabel: "avalon.docs.clearRecipeLabel",
   labelRecipe: "avalon.docs.labelRecipe",
-  setDefaultRecipe: "avalon.docs.setDefaultRecipe",
   startWhatWeSell: "avalon.docs.startWhatWeSell",
   editSection: "avalon.docs.editSection",
   readers: "avalon.docs.readers",
@@ -796,11 +785,6 @@ export const AvalonDocsRpcs = [
     success: AvalonRecipeClearLabelResult,
     error,
   }),
-  Rpc.make(AVALON_DOCS_WS_METHODS.setDefaultRecipe, {
-    payload: AvalonRecipeDefaultInput,
-    success: AvalonRecipeDefaultResult,
-    error,
-  }),
   Rpc.make(AVALON_DOCS_WS_METHODS.startWhatWeSell, {
     payload: AvalonDocStartWhatWeSellInput,
     success: AvalonDocDetail,
@@ -838,8 +822,6 @@ export const AVALON_DOCS_RPC_SCOPES = {
   [AVALON_DOCS_WS_METHODS.label]: AuthAvalonChatScope,
   [AVALON_DOCS_WS_METHODS.clearRecipeLabel]: AuthAvalonChatScope,
   [AVALON_DOCS_WS_METHODS.labelRecipe]: AuthAvalonChatScope,
-  // Which recipe makes a list's documents, as undoing a recipe's change is.
-  [AVALON_DOCS_WS_METHODS.setDefaultRecipe]: AuthAvalonChatScope,
   // Writes Avalon's outline once, as restore writes a version; it starts no agent work.
   [AVALON_DOCS_WS_METHODS.startWhatWeSell]: AuthAvalonChatScope,
   // Writes a version, as restore does; it starts no agent work.

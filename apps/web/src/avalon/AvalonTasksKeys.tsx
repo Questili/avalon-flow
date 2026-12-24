@@ -136,7 +136,7 @@ export function AvalonTasksKeysSection(
 
   return (
     <AvalonSettingsSection
-      title={AVALON_TASKS_KEYS_COPY.title}
+      {...(folded ? {} : { title: AVALON_TASKS_KEYS_COPY.title })}
       {...(props.searchId === undefined ? {} : { searchId: props.searchId })}
       description={
         folded
@@ -162,7 +162,7 @@ export function AvalonTasksKeysSection(
     >
       {folded ? (
         <AvalonSettingsRow
-          title={AVALON_TASKS_KEYS_COPY.foldedTitle}
+          title={AVALON_TASKS_KEYS_COPY.title}
           wrap
           detail={AVALON_TASKS_KEYS_COPY.foldedDetail}
           control={
@@ -277,7 +277,7 @@ function AvalonTasksKeyDialog(props: {
   const issue = useAtomCommand(avalonClient.tasksKeyIssue, { reportFailure: false });
   const [made, setMade] = useState<AvalonTasksKeysIssueResult | null>(null);
   const [label, setLabel] = useState("");
-  const [reach, setReach] = useState<AvalonTasksKeyReach>("tasks");
+  const [reach, setReach] = useState<AvalonTasksKeyReach>("spaces");
   const [answerCards, setAnswerCards] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -358,7 +358,7 @@ function AvalonTasksKeyDialog(props: {
                     value={reach}
                     disabled={busy}
                     onValueChange={(value) => {
-                      setReach(value === "everything" ? "everything" : "tasks");
+                      setReach(value === "everything" ? "everything" : "spaces");
                       setAnswerCards(false);
                     }}
                   >

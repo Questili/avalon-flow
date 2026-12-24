@@ -25,7 +25,7 @@ const options = [
   { optionId: "option-2", label: "Leave it" },
 ];
 
-describe("an open question in Waiting on you", () => {
+describe("an open question on Home", () => {
   it("says what the agent does on which day, and marks its default", () => {
     const now = new Date(2026, 10, 16, 11, 30).getTime();
     const view = avalonWaitingAskView(

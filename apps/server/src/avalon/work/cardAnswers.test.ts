@@ -8,9 +8,7 @@ import {
   AvalonAgentId,
   AvalonChatError,
   AvalonChatId,
-  AvalonMemberId,
   AvalonMemoryItemId,
-  AvalonMessageId,
   AvalonOrgId,
   AvalonPersonId,
   AvalonWakeupId,
@@ -20,7 +18,6 @@ import {
   type AvalonWidget,
   STORED_ID,
 } from "@t3tools/contracts";
-import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -38,25 +35,22 @@ import * as DocumentText from "../../provider/DocumentText.ts";
 import * as Vcs from "../../vcs/VcsProcess.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as AvalonAttachmentStore from "../chat/AvalonAttachmentStore.ts";
-import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
 import { AvalonChatService } from "../chat/AvalonChatService.ts";
 import * as Chat from "../chat/layer.ts";
-import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
 import * as ConnectionSecrets from "../connections/ConnectionSecrets.ts";
-import { AvalonConnections, layer as connectionsLayer } from "../connections/ConnectionsService.ts";
+import { layer as connectionsLayer } from "../connections/ConnectionsService.ts";
 import { guarded } from "../connections/EgressGuard.ts";
 import * as McpGateway from "../connections/McpGateway.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
-import { AvalonDocRenderer, layer as docRendererLayer } from "../gendocs/render.ts";
+import { layer as docRendererLayer } from "../gendocs/render.ts";
 import { AvalonToolchain } from "../gendocs/toolchain.ts";
-import { AvalonWorkspace, layer as workspaceLayer } from "../gendocs/workspace.ts";
+import { layer as workspaceLayer } from "../gendocs/workspace.ts";
 import { recordAudience, turnAudience } from "../lead/Audience.ts";
 import { wakeupRun } from "../lead/Audience.testkit.ts";
 import { wakeEvent } from "../lead/ChatWake.ts";
-import { AvalonBudget } from "../lead/AvalonBudget.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import { AvalonLeadPrompt, PROMPT_HEADINGS, TURN_DIVIDER } from "../lead/LeadPrompt.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
@@ -85,103 +79,9 @@ import * as ScopedMarkdownMemory from "../storage/ScopedMarkdownMemory.ts";
 import * as ScopedMemoryStore from "../storage/ScopedMemoryStore.ts";
 import * as AvalonSchedules from "../triggers/avalonSchedules.ts";
 import { answerChoice } from "./cardAnswers.ts";
-import * as AvalonRecords from "./AvalonRecords.ts";
 
-// Invented: Ambermill's owner Rhea cancels a mail card in chat.
 const orgId = AvalonOrgId.make("ambermill");
 const rhea = AvalonPersonId.make("ambermill-rhea");
-
-const layer = Layer.mergeAll(
-  AvalonRecords.layer,
-  Layer.mock(AvalonIdentity)({
-    owner: { _tag: "person" as const, orgId, personId: rhea },
-    isAgentThread: () => true,
-    isLeadThread: () => true,
-  }),
-  Layer.mock(AvalonLevelGate)({
-    ask: () =>
-      Effect.fail(new AvalonChatError({ reason: "unavailable", message: "No chat here." })),
-  }),
-  Layer.mock(AvalonChatService)({}),
-  // A receipt's PDF needs these; a mail card's answer never reaches them.
-  Layer.mock(AvalonChatHub)({}),
-  Layer.mock(AvalonChatRepository)({}),
-  Layer.mock(AvalonDocRenderer)({}),
-  Layer.mock(AvalonWorkspace)({}),
-  Layer.mock(AvalonBudget)({}),
-  Layer.mock(AvalonConnections)({
-    answerAsk: () => Effect.succeed({ _tag: "declined" as const, askId: "ask-1" }),
-  }),
-).pipe(
-  Layer.provideMerge(AvalonEventQueue.layer),
-  Layer.provideMerge(AvalonPersistence.layer),
-  Layer.provideMerge(makeMigratedSqliteLayer()),
-  Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ AVALON_ENABLED: true }))),
-  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-card-answers-" })),
-  Layer.provideMerge(NodeServices.layer),
-);
-
-it.layer(layer)((it) => {
-  it.effect("a mail cancelled on its card tells an open Tasks list to read again", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const taken = sql<{ seq: number | null }>`SELECT seq FROM sqlite_sequence
-        WHERE name = 'avalon_record_changes'`.pipe(Effect.map(([row]) => row?.seq ?? 0));
-      yield* sql`INSERT INTO avalon_orgs VALUES (${orgId}, 'Ambermill', '2026-11-01')`;
-      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
-        VALUES (${rhea}, ${orgId}, 'rhea', 'Rhea', '2026-11-01', 'owner')`;
-      yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in,
-          created_at, definition_json) VALUES (${orgId}, 'clients', 'clients', 'C', 1, 0, '{}')`;
-      yield* (yield* AvalonRecords.AvalonRecords).create(
-        orgId,
-        { actor: { _tag: "system" }, via: "import" },
-        {
-          list: "clients",
-          title: "Lumen Grove Clinics",
-          owner: { _tag: "person", personId: rhea },
-          originKey: "lumen",
-        },
-      );
-      const before = yield* taken;
-      const scope = yield* Scope.make();
-      const outcome = yield* sql.withTransaction(
-        answerChoice(
-          {
-            orgId,
-            widget: {
-              orgId,
-              chatId: AvalonChatId.make("chat-1"),
-              widgetId: AvalonWidgetId.make("card-1"),
-              messageId: AvalonMessageId.make("message-1"),
-              widgetClass: "native",
-              type: "choice",
-              revision: 1,
-              state: {},
-              source: null,
-              feed: null,
-              awaiting: [rhea],
-              pinnedAt: null,
-              closedAt: null,
-              updatedAt: "2026-11-20T09:00:00.000Z",
-            },
-            personId: rhea,
-            memberId: AvalonMemberId.make("member-rhea"),
-            option: { label: "Cancel", kind: "no" },
-            via: "tap",
-            now: Date.UTC(2026, 10, 20, 9),
-          },
-          scope,
-        ),
-      );
-      assert.deepStrictEqual(outcome, {
-        title: "Not sent",
-        text: "Nothing was sent.",
-      });
-      // `AvalonRecords.announce` takes the next number once the cancel commits.
-      assert.strictEqual(yield* taken, before + 1);
-    }),
-  );
-});
 
 const started = Date.parse("2026-11-27T12:00:00.000Z");
 const atIso = DateTime.formatIso(DateTime.makeUnsafe(started));
@@ -272,7 +172,7 @@ const withCardDecisionEnv = <A, E, R>(
         ensure: () =>
           Effect.fail(new AvalonChatError({ reason: "unavailable", message: "no Typst here" })),
         present: () => Effect.undefined,
-        fonts: () => Effect.undefined,
+        fonts: () => Effect.succeed([]),
       });
       const docs = docRendererLayer.pipe(
         Layer.provideMerge(toolchain),

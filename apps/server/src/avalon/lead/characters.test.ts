@@ -28,10 +28,10 @@ import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import { salesRules } from "../sales/instructions.ts";
 import { salesRulesFor } from "../sales/seat.ts";
 import { companyMoney } from "../work/companyProfile.ts";
-import * as AvalonRecords from "../work/AvalonRecords.ts";
-import * as Docs from "../work/docs.ts";
+import * as Docs from "../docs/docs.ts";
 import { choiceCardState } from "../widgets/choiceCard.ts";
 import { type CharacterMoney, defaultCharacterFor, shippedLines } from "./characterDefaults.ts";
+import { replyShape } from "./context/constants.ts";
 import * as AvalonEventQueue from "./AvalonEventQueue.ts";
 import {
   type Character,
@@ -41,6 +41,7 @@ import {
   colleagueLine,
   avalonPartFor,
   ownersPart,
+  ownersWords,
   seedCharacters,
   setCharacter,
   splitCharacters,
@@ -67,7 +68,7 @@ const identity = Layer.mock(AvalonIdentity)({
       threadId: ThreadId.make("chief-thread"),
     }),
 });
-const layer = Layer.mergeAll(AvalonRecords.layer, identity, AvalonChatHub.layer).pipe(
+const layer = Layer.mergeAll(identity, AvalonChatHub.layer).pipe(
   Layer.provideMerge(chatRepository),
   Layer.provideMerge(AvalonEventQueue.layer),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-characters-" })),
@@ -231,6 +232,10 @@ it("a turn reads Avalon's part, then the owner's under one line, and neither whe
   assert.notInclude(characterForTurn(avalonOnly, false), "## Examples");
   assert.isTrue(characterForTurn(both, false).endsWith(`${OWN_WORDS}\nNever on a Sunday.`));
   assert.notInclude(characterForTurn(both, false), "To colleagues");
+  // The turn's last line says the owner's words again, and where others read, no more than above.
+  assert.include(replyShape([ownersWords(both, false), ""]), 'told you: "Never on a Sunday."');
+  assert.notInclude(replyShape([ownersWords(both, false)]), "Talk tiles");
+  assert.notInclude(replyShape([ownersWords(avalonOnly, true), ""]), "told you");
   // No default: the doc is the whole character, as before there were two parts.
   assert.isTrue(characterForTurn(custom, true).endsWith("# Growth\n\nInvented: our own."));
   assert.strictEqual(characterForTurn(custom, false), "Invented: our own.");
@@ -296,7 +301,7 @@ const versionsOf = (agentId: string) =>
     SqlClient.SqlClient,
     (sql) => sql<{ version: number; summary: string; body: string }>`SELECT v.version,
         v.summary, v.body FROM avalon_doc_versions v
-      JOIN avalon_records r ON r.org_id = v.org_id AND r.record_id = v.record_id
+      JOIN avalon_docs r ON r.org_id = v.org_id AND r.record_id = v.record_id
       WHERE r.org_id = ${orgId} AND r.origin_key = ${`${STORED_ID.character}${agentId}`}
       ORDER BY v.version`,
   );
@@ -428,7 +433,7 @@ it.effect(
         SELECT org_id, record_id, 2, body_kind, ${planted}, title, 'edited', 'From a mail', '[]', 1,
           'agent', ${growth}, 'lead', 'planted', created_at + 1, 'conn-mail'
         FROM avalon_doc_versions WHERE org_id = ${orgId} AND version = 1 AND record_id = (
-          SELECT record_id FROM avalon_records WHERE org_id = ${orgId} AND key = ${doc!.key})`;
+          SELECT record_id FROM avalon_docs WHERE org_id = ${orgId} AND key = ${doc!.key})`;
       assert.notInclude((yield* characters(orgId, growth))[0]!.body, planted);
       // A later clean turn can't build on it unseen either; the owner's own words are carried.
       assert.isTrue(Docs.isHeld(yield* edit("held-2")));

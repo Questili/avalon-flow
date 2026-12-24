@@ -4,7 +4,7 @@ Status: draft, 7 Nov 2026. Covers DESIGN.md sections 5, 7 (widget envelope only)
 
 ## Goal
 
-People and agents talk in chats. A chat holds messages whose author the server sets, never the client. Messages may carry a widget. A task card in a chat opens the T3 thread doing the work. Each person sees which chats are unread and one **Waiting on you** list.
+People and agents talk in chats. A chat holds messages whose author the server sets, never the client. Messages may carry a widget. A task card in a chat opens the T3 thread doing the work. Each person sees which chats are unread and one **Home** page of what needs them and what is new.
 
 Direct chats, group chats and invited members are built. Guests and polls are still open ([PLAN.md](../PLAN.md), W7-2).
 
@@ -195,7 +195,7 @@ export const AvalonWidget = Schema.Struct({
   state: Schema.Unknown, // validated by the type's own schema, below
   source: Schema.NullOr(Schema.Struct({ threadId: ThreadId, itemId: TurnItemId })), // generated only
   feed: Schema.NullOr(Schema.Struct({ kind: TrimmedNonEmptyString, key: TrimmedNonEmptyString })), // live only
-  awaiting: Schema.Array(AvalonPersonId), // who it waits on; drives Waiting on you
+  awaiting: Schema.Array(AvalonPersonId), // who it waits on; drives Home
   pinnedAt: Schema.NullOr(IsoDateTime),
   closedAt: Schema.NullOr(IsoDateTime),
   updatedAt: IsoDateTime,
@@ -254,10 +254,10 @@ Mapping precedence: archived/deleted gives cancelled with "Thread no longer avai
 
 The phase-1 updater rebuilds its open-card index for the reserved default org and tracks subsequent committed card creates/closes. Unlinked events do no SQL. Each linked thread has a sliding single-entry queue with a leading/trailing one-second Effect Clock throttle; closing its last card releases its worker. A bounded coalesced index-change signal reconciles workers without retaining closed thread ids. The credential registry is constructed before orchestration, so the shared Avalon Flow root owns the index and the gated MCP transport starts the updater after orchestration is available.
 
-### Read state and Waiting on you
+### Read state and Home
 
 - **Read state:** `avalon_read_state (org_id, chat_id, member_id, last_read_seq, answered_seq)`, two marks that only move forward. `last_read_seq` is how far the person has seen: `avalon.messages.markRead({ chatId, seq })` moves it as they have the chat open. Unread count, the badge, Settled and banners follow it; unread count is the posted messages with `seq > last_read_seq` not authored by the member. `answered_seq` is how far they have answered: their own send (to it), a reaction (to the message reacted to) or a card answer (to the card's message), each of which moves `last_read_seq` at least as far. Only agent-side readers follow it: an agent's unanswered messages, `message_withdraw` / `message_replace`, and the review wake.
-- **Waiting on you:** `avalon_waiting (org_id, waiting_id, person_id, chat_id, message_id, widget_id, reason, created_at, resolved_at, resolution)`. `reason` is `approval | decision | question | suggestion | mention`. Rows come from:
+- **What needs someone:** `avalon_waiting (org_id, waiting_id, person_id, chat_id, message_id, widget_id, reason, created_at, resolved_at, resolution)`. `reason` is `approval | decision | question | suggestion | mention`. Rows come from:
   - a widget upsert with `awaiting` (one row per person; removed people resolve as `superseded`),
   - an agent message with `intent: "question"` that mentions a person, or any agent question in a direct chat,
   - a guest suggestion (for the owner),

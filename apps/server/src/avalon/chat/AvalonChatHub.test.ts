@@ -1,4 +1,5 @@
 import { assert, it } from "@effect/vitest";
+import { addTask } from "../spaceEngine/tasks.testkit.ts";
 import {
   AvalonAgentId,
   AvalonChatId,
@@ -198,12 +199,13 @@ it.effect("matches a message's titles once for every open screen, each linked to
         mutedUntil: null,
       });
     }
-    yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-      VALUES (${orgId}, 'work', 'Work', 'W', 1, 0)`;
-    yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-        owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
-      VALUES (${orgId}, 'w1', 'work', 'W-1', 'Print the menus', 'person', 'asha', 0, 'person', 'w1', 0, 0),
-        (${orgId}, 'w2', 'work', 'W-2', 'Call the florist', 'person', 'bela', 0, 'person', 'w2', 0, 0)`;
+    const tasks = yield* Effect.forEach(
+      [
+        { title: "Print the menus", ownerId: "asha", also: { private: "yes" } },
+        { title: "Call the florist", ownerId: "bela", also: { private: "yes" } },
+      ],
+      (task) => addTask(orgId, personId, task),
+    );
     const said: AvalonMessage = {
       orgId,
       chatId,
@@ -259,19 +261,19 @@ it.effect("matches a message's titles once for every open screen, each linked to
           ? event.message.links?.map((link) => (link.to._tag === "record" ? link.to.key : null))
           : null,
       ),
-      [["W-1", "W-2"], ["W-1"], ["W-2"]],
+      [tasks, tasks.slice(0, 1), tasks.slice(1)],
     );
-    const wholeList = reads.filter(
-      (text) => text.includes("instr(trim(r.title)") && !text.includes("json_each(?)"),
-    );
-    assert.strictEqual(wholeList.length, 1);
+    // Each kind's titles are gone through once, however many screens are open.
+    const scans = reads.filter((text) => text.includes("instr(?, lower(trim("));
+    assert.isNotEmpty(scans);
+    assert.lengthOf(scans, new Set(scans).size);
 
     reads.length = 0;
     const [plain] = yield* Stream.runCollect(unlinked.pipe(Stream.take(1))).pipe(
       Effect.withTracer(tracer),
     );
     assert.deepStrictEqual(plain, { type: "message.posted", orgId, message: said });
-    assert.isFalse(reads.some((text) => text.includes("avalon_records")));
+    assert.isFalse(reads.some((text) => text.includes("avalon_engine_")));
 
     assert.deepStrictEqual(yield* Stream.runCollect(removals.pipe(Stream.take(1))), [read(1)]);
   }).pipe(Effect.provide(layer)),

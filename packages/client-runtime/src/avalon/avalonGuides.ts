@@ -5,27 +5,17 @@
 
 import { msg } from "gt-i18n";
 
-export type AvalonGuideTopicId =
-  | "getting-started"
-  | "agents"
-  | "work-money"
-  | "spaces"
-  | "automation"
-  | "support";
+export type AvalonGuideTopicId = "getting-started" | "agents" | "spaces" | "automation" | "support";
 
 export type AvalonGuideActionTarget =
   | "settings:company"
   | "settings:agents"
   | "settings:rules"
-  | "settings:check-ins"
+  | "scheduled"
   | "settings:connections"
-  | "settings:sections"
   | "settings:team"
   | "settings:notifications"
-  | "settings:providers"
-  | "place:tasks"
-  | "place:money"
-  | "place:clients";
+  | "settings:providers";
 
 export interface AvalonGuidePrompt {
   readonly id: string;
@@ -85,7 +75,7 @@ export const AVALON_GUIDE_TOPICS: readonly AvalonGuideTopic[] = [
         "Nothing leaves your company without you: outgoing emails, invoices, and key actions pause for your approval.",
       ),
       msg(
-        "Invite teammates with just the places they need; everyone else stays focused on their own chats and tasks.",
+        "Invite teammates with just the Spaces they need; everyone else stays focused on their own chats.",
       ),
     ],
     actions: [
@@ -149,57 +139,17 @@ export const AVALON_GUIDE_TOPICS: readonly AvalonGuideTopic[] = [
     ],
   },
   {
-    id: "work-money",
-    title: msg("Tasks, Clients & Money"),
-    summary: msg(
-      "Every task, client, deal, invoice, and expense stays linked so nothing falls through the cracks.",
-    ),
-    bullets: [
-      msg(
-        "Open any task to check off steps, see linked files, or start a focused discussion right beside it.",
-      ),
-      msg("Clients and Prospects keep contacts, deals, and project history in one place."),
-      msg("Money tracks invoices, bills, bank alerts, and approvals with a full audit trail."),
-    ],
-    actions: [
-      { label: msg("Open Tasks"), target: "place:tasks" },
-      { label: msg("Open Clients"), target: "place:clients" },
-      { label: msg("Open Money"), target: "place:money", ownerOnly: true },
-    ],
-    prompts: [
-      {
-        id: "work-overdue",
-        label: msg("Check overdue work"),
-        prompt: msg(
-          "List any overdue tasks or stalled follow-ups and recommend what to unblock first.",
-        ),
-      },
-      {
-        id: "work-money",
-        label: msg("Review money snapshot"),
-        prompt: msg(
-          "Give me a quick snapshot of unpaid invoices, upcoming bills, and anything waiting on approval.",
-        ),
-        ownerOnly: true,
-      },
-    ],
-  },
-  {
     id: "spaces",
-    title: msg("Spaces & Custom Views"),
+    title: msg("Spaces"),
     summary: msg(
-      "Spaces let your team organize any list (from orders to inventory) with custom fields, views, and actions.",
+      "A Space keeps one kind of record, such as clients, tasks, invoices or orders, with its own fields and views.",
     ),
     bullets: [
-      msg(
-        "Pin the Spaces you use every day to your navigation bar, and reach the rest from All Spaces.",
-      ),
-      msg(
-        "Ask an agent to build a new Space or add columns, groupings, and quick actions to an existing one.",
-      ),
-      msg("Each Space respects team access, so teammates only see the records meant for them."),
+      msg("Open a Space from the menu. Open a record to see what it links to and what changed."),
+      msg("Ask your Chief of staff for a new Space, or for a field or view in one you have."),
+      msg("Each Space has its own list of people, so teammates see only what is meant for them."),
     ],
-    actions: [{ label: msg("Manage Spaces"), target: "settings:sections", ownerOnly: true }],
+    actions: [],
     prompts: [
       {
         id: "spaces-create",
@@ -208,6 +158,11 @@ export const AVALON_GUIDE_TOPICS: readonly AvalonGuideTopic[] = [
           "Help me design a custom Space for my team. Ask what we want to track and propose the fields and views.",
         ),
         ownerOnly: true,
+      },
+      {
+        id: "spaces-late",
+        label: msg("Check what is late"),
+        prompt: msg("List anything late or stalled in our Spaces and say what to unblock first."),
       },
       {
         id: "spaces-views",
@@ -235,7 +190,7 @@ export const AVALON_GUIDE_TOPICS: readonly AvalonGuideTopic[] = [
     ],
     actions: [
       { label: msg("Connections"), target: "settings:connections" },
-      { label: msg("Check-ins"), target: "settings:check-ins", ownerOnly: true },
+      { label: msg("Scheduled"), target: "scheduled" },
     ],
     prompts: [
       {
@@ -291,14 +246,12 @@ export function avalonGuideTopicById(id: string | null | undefined): AvalonGuide
 export function avalonGuideTopicsForRole(input: {
   readonly ownerLevel: boolean;
   readonly computer?: boolean;
-  readonly seesClients?: boolean;
 }): readonly AvalonGuideTopic[] {
   return AVALON_GUIDE_TOPICS.map((topic) => ({
     ...topic,
     actions: topic.actions.filter((action) => {
       if (action.ownerOnly && !input.ownerLevel) return false;
       if (action.target === "settings:providers" && input.computer === false) return false;
-      if (action.target === "place:clients" && input.seesClients === false) return false;
       return true;
     }),
     prompts: topic.prompts.filter((prompt) => !prompt.ownerOnly || input.ownerLevel),

@@ -1,8 +1,7 @@
 // oxlint-disable effecttsgo/global-console, effecttsgo/any-unknown-in-error-context -- a nightly scale report; each read fails in its own way and a failure is a refusal.
 // 25-person company load and wire budget test: seeds one invented company (2 owners, 23 teammates,
-// 40 chats including groups, 2,000 messages, 300 tasks, 60 clients, 12 projects, 60 invoices,
-// 60 expenses, 100 docs), runs every person's app-open reads, then posts 25 messages at once. Then,
-// on a database file as a server has, one long message in a room all 25 have open, with 10,000 tasks.
+// 40 chats including groups, 2,000 messages), runs every person's chat reads, then posts 25 messages
+// at once. Then, on a database file as a server has, one long message in a room all 25 have open.
 // Nightly in .github/workflows/avalon.yml; by hand:
 //   node apps/server/scripts/avalon-company-scale.ts
 import {
@@ -31,8 +30,6 @@ import * as Groups from "../src/avalon/chat/AvalonGroups.ts";
 import type { AgentIdentity, PersonIdentity } from "../src/avalon/chat/AvalonIdentity.ts";
 import { environment } from "../src/avalon/chat/TaskCard.testkit.ts";
 import * as AvalonOpen from "../src/avalon/open/people.ts";
-import * as AvalonPulse from "../src/avalon/pulse/AvalonPulse.ts";
-import * as Pulse from "../src/avalon/pulse/people.ts";
 import * as Presence from "../src/avalon/reply/AvalonPresence.ts";
 import {
   as,
@@ -40,26 +37,11 @@ import {
   created,
   layerStoredIn,
   memberId,
-  NOW,
   orgId,
   ownerId,
-  SCHEMAS,
   seed,
-  type SeedSize,
   wireBytes,
 } from "../src/avalon/wireBudget.testkit.ts";
-import * as Clients from "../src/avalon/work/ownerClients.ts";
-import * as Money from "../src/avalon/work/ownerMoney.ts";
-import * as Work from "../src/avalon/work/ownerWork.ts";
-
-const COMPANY_SIZE: SeedSize = {
-  clients: 60,
-  projects: 12,
-  tasks: 300,
-  invoices: 60,
-  expenses: 60,
-  docs: 100,
-};
 
 const EXTRA_TEAMMATES: ReadonlyArray<readonly [id: string, name: string]> = [
   ["aarav", "Aarav"],
@@ -115,9 +97,6 @@ const CHAT_LINES = [
   "Confirmed the numbers stay the same for this quarter. I added the summary to the project notes.",
 ] as const;
 
-// oxlint-disable-next-line effecttsgo/global-date -- fixed invented epoch (NOW).
-const END_OF_TODAY = new Date(NOW + 86_400_000).toISOString();
-
 interface Budget {
   readonly maxMs: number;
   readonly maxBytes: number;
@@ -126,22 +105,13 @@ interface Budget {
 // Ceilings calibrated with ~3-4x headroom (50 ms minimum floor for fast reads) over measured
 // 3-run medians across all 25 people, plus 1.5-2.5x wire-byte headroom under 64 KiB.
 const READ_BUDGETS: Readonly<Record<string, Budget>> = {
-  lists: { maxMs: 50, maxBytes: 16 * 1024 },
-  projects: { maxMs: 50, maxBytes: 16 * 1024 },
-  tasks: { maxMs: 50, maxBytes: 64 * 1024 },
-  dueToday: { maxMs: 50, maxBytes: 24 * 1024 },
-  summary: { maxMs: 50, maxBytes: 16 * 1024 },
-  clients: { maxMs: 50, maxBytes: 32 * 1024 },
   chatSnapshot: { maxMs: 50, maxBytes: 32 * 1024 },
   chatHistory: { maxMs: 50, maxBytes: 48 * 1024 },
-  needsYou: { maxMs: 75, maxBytes: 16 * 1024 },
 };
 
 const BURST_PER_PERSON_BUDGET: Budget = { maxMs: 50, maxBytes: 2 * 1024 };
 const BURST_WALL_BUDGET_MS = 300;
-const EXPECTED_CLIENTS_REFUSED = 11;
 
-const BUSY_ROOM_TASKS = 10_000;
 const BUSY_ROOM_BODY = 5_000;
 const BUSY_ROOM_WRITE_BUDGET_MS = 250;
 
@@ -189,7 +159,7 @@ const seedCompany = Effect.fn("AvalonCompanyScale.seedCompany")(function* () {
   const chats = yield* ChatService.AvalonChatService;
   const groups = yield* Groups.AvalonGroups;
 
-  yield* seed(COMPANY_SIZE);
+  yield* seed();
 
   // Add 22 teammates beside owner, co-owner (meera) and member (zoya) -> 25 people total.
   const addedTeammates = yield* Effect.forEach(EXTRA_TEAMMATES, ([id, name], index) =>
@@ -226,19 +196,6 @@ const seedCompany = Effect.fn("AvalonCompanyScale.seedCompany")(function* () {
     people: as(personId),
   }));
   const allPeople: ReadonlyArray<PersonEntry> = [ownerEntry, coOwnerEntry, ...teammates];
-
-  // Spread open tasks across all 23 teammates so every person holds real work and projects.
-  const openTasks = yield* sql<{ key: string }>`SELECT key FROM avalon_records
-    WHERE org_id = ${orgId} AND register_id = 'work' AND state NOT IN ('done', 'dropped')
-      AND owner_id = ${ownerId}
-    ORDER BY key`;
-  yield* Effect.forEach(openTasks.slice(0, 184), ({ key }, index) =>
-    Work.assign(ownerEntry.people, {
-      orgId,
-      key,
-      to: { _tag: "person", personId: teammates[index % teammates.length]!.personId },
-    }),
-  );
 
   // Register one lead agent and seed 25 direct chats + 15 group chats = 40 chats total.
   const agentId = AvalonAgentId.make("chief");
@@ -334,8 +291,6 @@ const seedCompany = Effect.fn("AvalonCompanyScale.seedCompany")(function* () {
     }
   }
 
-  yield* AvalonPulse.tick(orgId, NOW);
-
   return {
     allPeople,
     companyRoomId: groupChats[0]!.chatId,
@@ -352,44 +307,6 @@ const program = Effect.gen(function* () {
   const chats = yield* ChatService.AvalonChatService;
 
   const reads: ReadonlyArray<ScaleRead> = [
-    {
-      name: "lists",
-      schema: SCHEMAS.lists,
-      run: (person) => Money.lists(person.people, { orgId }),
-    },
-    {
-      name: "projects",
-      schema: SCHEMAS.projects,
-      run: (person) => Clients.projects(person.people, { orgId }),
-    },
-    {
-      name: "tasks",
-      schema: SCHEMAS.list,
-      run: (person) => Work.list(person.people, { orgId, open: true, acceptCompactRows: true }),
-    },
-    {
-      name: "dueToday",
-      schema: SCHEMAS.list,
-      run: (person) =>
-        Work.list(person.people, {
-          orgId,
-          owner: { _tag: "person", personId: person.personId },
-          open: true,
-          dueBy: END_OF_TODAY,
-          limit: 20,
-          acceptCompactRows: true,
-        }),
-    },
-    {
-      name: "summary",
-      schema: SCHEMAS.summary,
-      run: (person) => Work.summary(person.people, { orgId }),
-    },
-    {
-      name: "clients",
-      schema: SCHEMAS.parties,
-      run: (person) => Clients.parties(person.people, { orgId }),
-    },
     {
       name: "chatSnapshot",
       schema: AvalonChatListEvent,
@@ -412,11 +329,6 @@ const program = Effect.gen(function* () {
           limit: 50,
         }),
     },
-    {
-      name: "needsYou",
-      schema: SCHEMAS.pulse,
-      run: (person) => Pulse.read(person.people, { orgId, includeHandled: true, limit: 8 }),
-    },
   ];
 
   // Warm both owner and teammate SQL/JS paths before timing all 25 people.
@@ -426,7 +338,7 @@ const program = Effect.gen(function* () {
   }
 
   const report: Array<string> = [
-    `seeded ${allPeople.length} people (2 owners, ${allPeople.length - 2} teammates), ${totalChats} chats, ${totalMessages} messages, ${COMPANY_SIZE.tasks} tasks, ${COMPANY_SIZE.clients} clients in ${seedMs} ms`,
+    `seeded ${allPeople.length} people (2 owners, ${allPeople.length - 2} teammates), ${totalChats} chats, ${totalMessages} messages in ${seedMs} ms`,
   ];
   const failures: Array<string> = [];
 
@@ -464,17 +376,12 @@ const program = Effect.gen(function* () {
     }
     const p50 = Math.round(percentile(allowedTimes.length > 0 ? allowedTimes : allTimes, 0.5));
     const maxMs = Math.round(Math.max(...allTimes));
-    const expectedRefused =
-      read.name === "clients" || read.name === "projects" ? EXPECTED_CLIENTS_REFUSED : 0;
     const problems: Array<string> = [];
-    if (refused !== expectedRefused) {
-      problems.push(`${refused} refused, expected ${expectedRefused}`);
-    }
+    if (refused > 0) problems.push(`${refused} refused`);
     if (maxBytes > budget.maxBytes) problems.push(`${maxBytes} B, over ${budget.maxBytes} B`);
     if (maxMs > budget.maxMs) problems.push(`${maxMs} ms, over ${budget.maxMs} ms`);
-    const note = refused > 0 ? ` (${allPeople.length - refused} allowed, ${refused} refused)` : "";
     report.push(
-      `${problems.length === 0 ? "ok  " : "FAIL"} ${read.name.padEnd(16)} p50 ${`${p50} ms`.padStart(6)}  max ${`${maxMs} ms`.padStart(6)} (<= ${budget.maxMs} ms)  max ${`${maxBytes} B`.padStart(8)} (<= ${budget.maxBytes} B)  slowest=${slowest.person}${note}${problems.length > 0 ? `  ${problems.join("; ")}` : ""}`,
+      `${problems.length === 0 ? "ok  " : "FAIL"} ${read.name.padEnd(16)} p50 ${`${p50} ms`.padStart(6)}  max ${`${maxMs} ms`.padStart(6)} (<= ${budget.maxMs} ms)  max ${`${maxBytes} B`.padStart(8)} (<= ${budget.maxBytes} B)  slowest=${slowest.person}${problems.length > 0 ? `  ${problems.join("; ")}` : ""}`,
     );
     if (problems.length > 0) failures.push(`${read.name}: ${problems.join("; ")}`);
   }
@@ -535,15 +442,7 @@ const busyRoom = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const chats = yield* ChatService.AvalonChatService;
   const { allPeople, companyRoomId } = yield* seedCompany();
-  yield* sql`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${BUSY_ROOM_TASKS}),
-      people AS (SELECT person_id, row_number() OVER (ORDER BY person_id) - 1 AS at FROM avalon_people)
-    INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
-      sensitive, created_by_kind, origin_key, created_at, updated_at)
-    SELECT ${orgId}, 'busy-' || i, 'work', 'W-' || (100000 + i), 'Prepare handover pack ' || i || ' for review',
-      'person', (SELECT person_id FROM people WHERE at = i % ${allPeople.length}), 0, 'person',
-      'busy-' || i, ${NOW}, ${NOW} FROM n`;
-
-  const links = new Map<AvalonPersonId, number>();
+  const heardBy = new Set<AvalonPersonId>();
   const heard = yield* Deferred.make<void>();
   yield* Effect.forEach(allPeople, (person) =>
     Effect.gen(function* () {
@@ -556,9 +455,9 @@ const busyRoom = Effect.gen(function* () {
         Stream.runForEach((event) =>
           Effect.gen(function* () {
             if (event._tag === "message" && event.message.body.length >= BUSY_ROOM_BODY)
-              links.set(person.personId, event.message.links?.length ?? 0);
+              heardBy.add(person.personId);
             yield* Deferred.succeed(opened[0], undefined);
-            if (links.size === allPeople.length) yield* Deferred.succeed(heard, undefined);
+            if (heardBy.size === allPeople.length) yield* Deferred.succeed(heard, undefined);
           }),
         ),
       );
@@ -577,11 +476,7 @@ const busyRoom = Effect.gen(function* () {
     }),
   );
 
-  const mentions = [7, 1_208, 4_419, 9_950].map((i) => `Prepare handover pack ${i} for review`);
-  const body = `${mentions.join(". ")}. ${CHAT_LINES.join(" ").repeat(20)}`.slice(
-    0,
-    BUSY_ROOM_BODY,
-  );
+  const body = CHAT_LINES.join(" ").repeat(20).slice(0, BUSY_ROOM_BODY);
   const start = performance.now();
   yield* chats.send(allPeople[0]!.identity, {
     chatId: companyRoomId,
@@ -596,19 +491,11 @@ const busyRoom = Effect.gen(function* () {
   }
   const everyoneMs = Math.round(performance.now() - start);
   const waitedMs = Math.round(waited);
-  const linkedTo = (role: PersonEntry["role"]) =>
-    allPeople
-      .filter((person) => person.role === role)
-      .reduce((sum, person) => sum + (links.get(person.personId) ?? 0), 0);
   const problems: Array<string> = [];
   if (waitedMs > BUSY_ROOM_WRITE_BUDGET_MS)
     problems.push(`a write waited ${waitedMs} ms, over ${BUSY_ROOM_WRITE_BUDGET_MS} ms`);
-  // Each task named is one teammate's: the owner and co-owner may open all, teammates only theirs.
-  for (const role of ["owner", "co_owner", "member"] as const)
-    if (linkedTo(role) !== mentions.length)
-      problems.push(`${role} links ${linkedTo(role)}, expected ${mentions.length}`);
   return {
-    report: `${problems.length === 0 ? "ok  " : "FAIL"} ${"busyRoom(25)".padEnd(16)} unrelated write waited ${waitedMs} ms at most (<= ${BUSY_ROOM_WRITE_BUDGET_MS} ms); all 25 had a ${body.length} B message in ${everyoneMs} ms, ${BUSY_ROOM_TASKS} tasks${problems.length > 0 ? `  ${problems.join("; ")}` : ""}`,
+    report: `${problems.length === 0 ? "ok  " : "FAIL"} ${"busyRoom(25)".padEnd(16)} unrelated write waited ${waitedMs} ms at most (<= ${BUSY_ROOM_WRITE_BUDGET_MS} ms); all 25 had a ${body.length} B message in ${everyoneMs} ms${problems.length > 0 ? `  ${problems.join("; ")}` : ""}`,
     failures: problems.map((problem) => `busyRoom: ${problem}`),
   };
 }).pipe(Effect.scoped);

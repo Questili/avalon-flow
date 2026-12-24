@@ -3,6 +3,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 
 const unfiled = {
+  attached: (_orgId: AvalonOrgId) => Effect.void,
   written: (_orgId: AvalonOrgId, _recordId: string) => Effect.void,
   ownOwnersLabel: (_orgId: AvalonOrgId, _recordId: string) => Effect.succeed(false),
   clearOwnersLabel: (_orgId: AvalonOrgId, _personId: AvalonPersonId, _recordId: string) =>
@@ -16,6 +17,8 @@ const unfiled = {
  * running (tests, the `avalon` CLI); the sweep files anything a failed step left behind.
  */
 export class AvalonDocFiling extends Context.Reference<{
+  /** A record was given a file Avalon keeps that isn't in Files yet. */
+  readonly attached: (orgId: AvalonOrgId) => Effect.Effect<void>;
   readonly written: (orgId: AvalonOrgId, recordId: string) => Effect.Effect<void>;
   readonly ownOwnersLabel: (orgId: AvalonOrgId, recordId: string) => Effect.Effect<boolean>;
   readonly clearOwnersLabel: (

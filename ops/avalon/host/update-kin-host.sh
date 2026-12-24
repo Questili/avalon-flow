@@ -30,7 +30,13 @@ if git -C "$KIN_REPO" cat-file -e "$FIX:ops/avalon" 2>/dev/null ||
   refuse "$2 is a build from after the rename. Move the host first (adopt-kin-host.sh)."
 fi
 # Before update.sh is read, so the fix's own copy of it runs.
-git -C "$KIN_REPO" merge --ff-only "$FIX" || refuse "$KIN_REPO can't fast-forward to $2."
+if git -C "$KIN_REPO" cat-file -e HEAD:ops/avalon 2>/dev/null; then
+  # A rehearsal of the move brought the clone to the release. That is on origin, so leaving it loses nothing.
+  [ -n "$(git -C "$KIN_REPO" branch -r --contains HEAD)" ] || refuse "$KIN_REPO has commits that aren't on origin."
+  git -C "$KIN_REPO" reset -q --keep "$FIX" || refuse "$KIN_REPO has changes that aren't from a release."
+else
+  git -C "$KIN_REPO" merge --ff-only "$FIX" || refuse "$KIN_REPO can't fast-forward to $2."
+fi
 
 # shellcheck disable=SC1091
 source "$KIN_REPO/ops/kin/host/update.sh"

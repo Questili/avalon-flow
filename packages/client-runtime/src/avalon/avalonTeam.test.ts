@@ -29,7 +29,6 @@ import {
   avalonShareLink,
   avalonTeamShareContext,
   avalonNamesakeHandle,
-  avalonOpenCountsFollower,
   avalonPickLine,
   avalonPickablePeople,
   avalonRemovedNamesake,
@@ -39,6 +38,7 @@ import {
   avalonTeammateActions,
   avalonTeammateKind,
   avalonTeammateNameMatch,
+  avalonTeammateAt,
   avalonTeammatePage,
   avalonTeammateKindEditable,
   type AvalonTeamEdits,
@@ -87,6 +87,8 @@ describe("avalonTeamView", () => {
       people: [...list.people, person(AvalonPersonId.make("ines"), "Ines")],
       profiles: [
         { personId: mira, roleTags: ["design"], awayUntil: "2026-11-30" },
+        // A leave still ahead is not away yet.
+        { personId: "ines", roleTags: [], awayUntil: "2026-11-30", awayFrom: "2026-11-28" },
         { personId: owner, roleTags: [] },
       ] as never,
     };
@@ -113,6 +115,21 @@ describe("avalonTeamView", () => {
     expect(
       avalonTeamEntrySummary({ people: [person(owner, "Olu")], joined: [], invites: [] }, owner),
     ).toBe("Add the people you work with");
+  });
+
+  it("turns the page of someone still invited into their own once they have joined", () => {
+    const rows = avalonTeamView(list, AVALON_TEAM_NO_EDITS, owner);
+    const { key } = rows.find((row) => row.name === "Anouk")!;
+    expect(avalonTeammateAt(rows, key)).toMatchObject({ state: "invited" });
+    const anouk = AvalonPersonId.make("anouk");
+    const joined = avalonTeamView(
+      { people: [...list.people, person(anouk, "Anouk")], joined: [mira, anouk], invites: [] },
+      AVALON_TEAM_NO_EDITS,
+      owner,
+    );
+    expect(avalonTeammateAt(joined, key)).toMatchObject({ state: "joined", personId: anouk });
+    const cancelled = avalonTeamView({ ...list, invites: [] }, AVALON_TEAM_NO_EDITS, owner);
+    expect(avalonTeammateAt(cancelled, key)).toBeNull();
   });
 
   it("finds people by every typed word in their name, roles or line", () => {
@@ -175,7 +192,10 @@ describe("avalonTeamView", () => {
     );
     expect(withRole?.line).toBe("Owner · Design");
     expect(AVALON_TEAM_GROUPS.seesDefault(AVALON_NEW_TEAMMATE_SEES)).toBe(
-      "Teammate · can also see Clients",
+      "Teammate · sees the Spaces they are in",
+    );
+    expect(AVALON_TEAM_GROUPS.seesDefault({ ...AVALON_NEW_TEAMMATE_SEES, money: true })).toBe(
+      "Teammate · can also see money papers",
     );
     expect(avalonTeammateActions(coOwner!, "co_owner").remove).toBe(true);
     expect(avalonTeammateActions(coOwner!, "owner").remove).toBe(true);
@@ -199,40 +219,16 @@ describe("avalonTeamView", () => {
     expect(avalonTeammateKindEditable(away("co_owner"), "owner")).toBe(true);
   });
 
-  it("carries a member's places and says which projects they lead", () => {
-    const placed: AvalonTeamList = {
-      ...list,
-      people: [{ ...person(mira, "Mira"), access: "member" }],
-      joined: [mira],
-      invites: [],
-      places: [
-        {
-          personId: mira,
-          clients: true,
-          docs: false,
-          money: false,
-          leads: [{ recordId: "p1" as never, key: "P-1", title: "Atlas" as never }],
-        },
-      ],
-    };
-    const [row] = avalonTeamView(placed, AVALON_TEAM_NO_EDITS, owner);
-    expect([row?.detail, row?.line, row?.places?.clients]).toEqual([
-      "Leads Atlas",
-      "Teammate · Leads Atlas",
-      true,
-    ]);
-  });
-
   it("opens a teammate's page on what they can see and do, with the rest folded and removal last", () => {
     const placed: AvalonTeamList = {
       ...list,
-      places: [{ personId: mira, clients: true, docs: true, money: false, leads: [] }],
+      places: [{ personId: mira, clients: true, docs: true, money: false }],
     };
     const [, joined, invited, noAccess] = avalonTeamView(placed, AVALON_TEAM_NO_EDITS, owner);
     expect(avalonTeammatePage(joined!, "owner")).toEqual({
       canSee: true,
       canDo: true,
-      folds: ["tasks", "projects", "reach", "profile", "devices"],
+      folds: ["reach", "profile", "devices"],
       link: "devices",
       remove: true,
     });
@@ -246,7 +242,7 @@ describe("avalonTeamView", () => {
     });
     // Without a device, the link to let them back in stays open, and there are no devices to fold.
     expect(avalonTeammatePage(noAccess!, "owner")).toMatchObject({
-      folds: ["tasks", "reach", "profile"],
+      folds: ["reach", "profile"],
       link: "open",
       remove: true,
     });
@@ -259,7 +255,7 @@ describe("avalonTeamView", () => {
     expect(avalonTeammatePage(coOwner, "co_owner")).toEqual({
       canSee: false,
       canDo: true,
-      folds: ["tasks", "reach", "profile", "devices"],
+      folds: ["reach", "profile", "devices"],
       link: "devices",
       remove: true,
     });
@@ -282,7 +278,7 @@ describe("avalonTeamView", () => {
     expect(avalonTeammatePage(joined!, "member", true)).toEqual({
       canSee: true,
       canDo: false,
-      folds: ["tasks", "projects", "reach", "profile", "devices"],
+      folds: ["reach", "profile", "devices"],
       link: "devices",
       remove: true,
     });
@@ -515,6 +511,18 @@ describe("avalonInviteLiveState", () => {
       }),
     ).toBe("joined");
 
+    // The person is there before their sign-in is: they still joined.
+    expect(
+      avalonInviteLiveState({
+        invite: newInvite,
+        list: { ...afterRedeem, joined: [] },
+        edits: AVALON_TEAM_NO_EDITS,
+        targetWasJoined: false,
+        seen: true,
+        nowMs: beforeExpiry,
+      }),
+    ).toBe("joined");
+
     // Fast redemption before the first invites refresh even observed the invite: still joined.
     expect(
       avalonInviteLiveState({
@@ -539,7 +547,8 @@ describe("avalonInviteLiveState", () => {
       }),
     ).toBe("expired");
 
-    // Remote cancellation (gone from list.invites, person never joined): expired.
+    // Gone from list.invites with nobody to show for it: used, or cancelled by another owner. The
+    // people are read apart from the invites, so it may be a join this list has yet to show.
     expect(
       avalonInviteLiveState({
         invite: newInvite,
@@ -549,7 +558,7 @@ describe("avalonInviteLiveState", () => {
         seen: true,
         nowMs: beforeExpiry,
       }),
-    ).toBe("expired");
+    ).toBe("used");
 
     // Past expiresAt: expired even if still in list.invites.
     expect(
@@ -806,31 +815,6 @@ describe("createAvalonTeamActions", () => {
     expect(yes.seen.map((edits) => edits.removed.has(tomas))).toEqual([true, false]);
     expect(yes.calls).toEqual(["remove:tomas", "refresh"]);
     expect(states(yes.edits())).toContainEqual(["Tomas", "no_access", "i-tomas"]);
-  });
-});
-
-describe("avalonOpenCountsFollower", () => {
-  it("reads the counts again when a task change lands, once per change for every open screen", () => {
-    const follow = avalonOpenCountsFollower();
-    // [company, Work's task change number or null while it isn't live, read again?]
-    const steps: ReadonlyArray<readonly [string, number | null, boolean]> = [
-      ["a", null, false], // Work not live yet: nothing to follow
-      ["a", 4, true], // first seen: the counts may predate it (avatars keep them alive)
-      ["a", 4, false], // a second screen showing counts over the first
-      ["a", 5, true], // a task finished
-      ["a", null, false], // offline: keep what is shown
-      ["a", 5, false], // back, nothing moved
-      ["b", 5, true], // another company follows on its own
-      ["a", 2, true], // the stream started over
-    ];
-    expect(steps.map(([key, seq]) => follow(key, seq))).toEqual(steps.map(([, , read]) => read));
-
-    // A stream epoch reset landing on the identical sequence number still triggers one refresh.
-    const markFollow = avalonOpenCountsFollower();
-    expect(markFollow("a", { seq: 5, epoch: 1 })).toBe(true);
-    expect(markFollow("a", { seq: 5, epoch: 1 })).toBe(false);
-    expect(markFollow("a", { seq: 5, epoch: 2 })).toBe(true);
-    expect(markFollow("a", { seq: 5, epoch: 2 })).toBe(false);
   });
 });
 

@@ -6,7 +6,10 @@ import { AvalonPersonId, STORED_ID } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { legacySeenBy, seenBy, viewerOfPeople } from "../work/teamView.ts";
+import { nameOrgScopes } from "../access/AvalonScopes.ts";
+import { addRecord, holdRoles, openStudio } from "../access/studio.testkit.ts";
+import { docSeenBy } from "../docs/access.ts";
+import { viewerOfPeople } from "../work/teamView.ts";
 import { orgId, rhea } from "./files.testkit.ts";
 
 /**
@@ -75,17 +78,26 @@ export const seedCompany = (attachmentsDir: string) =>
     yield* member(people.memberNoFiles, 0, 1);
     yield* member(people.projectPerson, 1, 1);
     yield* member(people.teammate, 1, 0, 1);
-    for (const [id, name, prefix] of [
-      ["docs", "Docs", "D"],
-      ["clients", "Clients", "C"],
-      ["projects", "Projects", "P"],
-      ["work", "Tasks", "T"],
-    ] as const)
-      yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in,
-          created_at) VALUES (${orgId}, ${id}, ${name}, ${prefix}, 1, 1)`;
+    // Harbourline is `clients:1`, Harbour refit `projects:1`, Quay lights `projects:2`.
+    yield* openStudio(orgId, "team");
+    const client = yield* addRecord(orgId, "clients", { name: "Harbourline" });
+    const refit = yield* addRecord(orgId, "projects", {
+      name: "Harbour refit",
+      lead: people.lead,
+      crew: [people.member, people.memberNoClients, people.memberNoFiles],
+      client,
+    });
+    yield* addRecord(orgId, "projects", { name: "Quay lights" });
+    // Whoever is on a project also changes it.
+    for (const id of [people.lead, people.member, people.memberNoClients, people.memberNoFiles])
+      yield* holdRoles(orgId, id, ["team", "crew"]);
+    yield* addRecord(orgId, "tasks", {
+      title: "Measure the slipway",
+      holder: people.projectPerson,
+      project: refit,
+    });
     const record = (row: {
       readonly id: string;
-      readonly register: string;
       readonly key: string;
       readonly title: string;
       readonly owner?: string;
@@ -100,38 +112,15 @@ export const seedCompany = (attachmentsDir: string) =>
       readonly origin?: string;
       readonly by?: string;
     }) =>
-      sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, party_id, project_id, category, created_by_kind, created_by_id, origin_key,
-          created_at, updated_at, state, team_shared, sensitive, marked_by_person_id, fields_json)
-        VALUES (${orgId}, ${row.id}, ${row.register}, ${row.key}, ${row.title}, 'person',
-          ${row.owner ?? rhea}, ${row.party ?? null}, ${row.project ?? null},
-          ${row.category ?? null}, 'person', ${row.by ?? rhea},
-          ${row.origin ?? `seed:${row.id}`}, ${at}, ${at}, ${row.state ?? "open"},
-          ${row.teamShared ?? 0}, ${row.sensitive ?? 0}, ${row.markedBy ?? null},
-          ${JSON.stringify(row.fields ?? {})})`;
-    yield* record({ id: "c1", register: "clients", key: "C-1", title: "Harbourline" });
-    yield* record({
-      id: "p1",
-      register: "projects",
-      key: "P-1",
-      title: "Harbour refit",
-      owner: people.lead,
-      party: "c1",
-      fields: {
-        members: [people.member, people.memberNoClients, people.memberNoFiles].map(
-          (id) => `person:${id}`,
-        ),
-      },
-    });
-    yield* record({ id: "p2", register: "projects", key: "P-2", title: "Quay lights" });
-    yield* record({
-      id: "t1",
-      register: "work",
-      key: "T-1",
-      title: "Measure the slipway",
-      owner: people.projectPerson,
-      project: "p1",
-    });
+      sql`INSERT INTO avalon_docs (org_id, record_id, key, title, owner_kind,
+            owner_id, party_id, project_id, category, created_by_kind, created_by_id, origin_key,
+            created_at, updated_at, state, team_shared, sensitive, marked_by_person_id, fields_json)
+          VALUES (${orgId}, ${row.id}, ${row.key}, ${row.title}, 'person',
+            ${row.owner ?? rhea}, ${row.party ?? null}, ${row.project ?? null},
+            ${row.category ?? null}, 'person', ${row.by ?? rhea},
+            ${row.origin ?? `seed:${row.id}`}, ${at}, ${at}, ${row.state ?? "open"},
+            ${row.teamShared ?? 0}, ${row.sensitive ?? 0}, ${row.markedBy ?? null},
+            ${JSON.stringify(row.fields ?? {})})`;
     const version = (
       id: string,
       n: number,
@@ -157,13 +146,13 @@ export const seedCompany = (attachmentsDir: string) =>
       });
     const doc = (
       key: DocKey,
-      row: Omit<Parameters<typeof record>[0], "id" | "register" | "key">,
+      row: Omit<Parameters<typeof record>[0], "id" | "key">,
       body = `# ${DOCS[key]}\n`,
       file?: Parameters<typeof version>[4],
     ) =>
       Effect.gen(function* () {
         const id = `d${key.slice(2)}`;
-        yield* record({ ...row, id, register: "docs", key });
+        yield* record({ ...row, id, key });
         yield* version(id, 1, row.by ?? rhea, body, file);
       });
     const madeFile = (name: string, number: string | null, mail = false, privateTo?: string) => ({
@@ -191,8 +180,8 @@ export const seedCompany = (attachmentsDir: string) =>
     });
     yield* doc("D-1", { title: "Company handbook", fields: { home: "company" } });
     yield* doc("D-2", { title: "Team notes", teamShared: 1 });
-    yield* doc("D-3", { title: "Harbourline brief", party: "c1", teamShared: 1 });
-    yield* doc("D-4", { title: "Refit plan", party: "c1", project: "p1" });
+    yield* doc("D-3", { title: "Harbourline brief", party: "clients:1", teamShared: 1 });
+    yield* doc("D-4", { title: "Refit plan", party: "clients:1", project: "projects:1" });
     yield* doc("D-5", {
       title: "Nora's draft",
       fields: { draftFor: people.memberNoClients },
@@ -230,28 +219,24 @@ export const seedCompany = (attachmentsDir: string) =>
       origin: `${STORED_ID.character}finance`,
     });
     yield* doc("D-13", { title: "Pay review", fields: { home: "company" }, sensitive: 1 });
-    yield* doc("D-14", { title: "Lights spec", project: "p2" });
+    yield* doc("D-14", { title: "Lights spec", project: "projects:2" });
     yield* doc(
       "D-15",
       { title: "Berth booking", owner: people.member, fields: { draftFor: people.member } },
       "",
       { n: 15, ext: "pdf", json: madeFile("Berth booking.pdf", null, true, people.member) },
     );
+    // As a host's start leaves them.
+    yield* nameOrgScopes(orgId);
   });
 
-/** The doc keys a person reads, by the rule Docs used on main (`legacySeenBy`) or now (`seenBy`). */
-export const docsSeen = (persona: Persona, rule: "main" | "now") =>
+/** The doc keys a person reads in Docs. */
+export const docsSeen = (persona: Persona) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const personId = people[persona];
     const ownerLevel = persona === "owner" || persona === "coOwner";
-    const viewer = viewerOfPeople([personId]);
-    const where = ownerLevel
-      ? sql`1 = 1`
-      : rule === "main"
-        ? legacySeenBy(sql, viewer)
-        : seenBy(sql, viewer);
-    const rows = yield* sql<{ key: string }>`SELECT r.key FROM avalon_records r
-      WHERE r.org_id = ${orgId} AND r.register_id = 'docs' AND ${where}`;
+    const viewer = viewerOfPeople([people[persona]]);
+    const rows = yield* sql<{ key: string }>`SELECT r.key FROM avalon_docs r
+      WHERE r.org_id = ${orgId} AND ${ownerLevel ? sql`1 = 1` : docSeenBy(sql, viewer)}`;
     return new Set(rows.map((row) => row.key as DocKey));
   });

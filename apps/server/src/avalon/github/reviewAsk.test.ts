@@ -1,3 +1,5 @@
+import { outsideIn } from "../spaceEngine/build/outside.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
@@ -71,7 +73,6 @@ import { LeadMemory } from "../lead/LeadMemory.ts";
 import { handlers as leadHandlers } from "../lead/mcp/handlers.ts";
 import { AvalonLeadToolkit } from "../lead/mcp/tools.ts";
 import * as Reach from "../lead/Reach.ts";
-import { AvalonRecords } from "../work/AvalonRecords.ts";
 import { signed } from "./agentMark.ts";
 import {
   blocksLine,
@@ -3495,57 +3496,96 @@ it.effect(
   },
 );
 
+const CRATES = `space: crates
+name: Crates
+kinds:
+  crates:
+    title: name
+    words: { one: Crate, many: Crates }
+    fields:
+      name: { type: text, need: true }
+      packer: { type: person }
+      pages: { type: text, many: true, as: web }
+    stages: { open: {}, shut: {} }
+    moves:
+      shut_it: { from: [open], to: shut, on: merged }
+    done: "stage = 'shut'"
+roles:
+  packer:
+    crates: { see: "packer = me", show: all, do: [edit] }
+`;
+
 it.effect(
-  "teammates link watched PRs only to visible Work tasks, without outside instructions",
+  "teammates link watched PRs only to records they can open, without outside instructions",
   () => {
     const { github, layer } = harness();
     return Effect.gen(function* () {
-      const { orgId, sql, owner, ask, directOf } = yield* ambermill(github);
-      const records = Context.get(
-        Option.getOrThrow((yield* Avalon.AvalonServer).services),
-        AvalonRecords,
-      );
-      const make = (title: string, sensitive: boolean) =>
-        records
-          .create(
-            orgId,
-            { actor: owner, via: "owner" },
-            {
-              list: "work",
-              title,
-              sensitive,
-              originKey: title,
-              owner: { _tag: "person", personId: AvalonPersonId.make(sensitive ? "meera" : "dev") },
-            },
-          )
-          .pipe(Effect.map((created) => created.row));
-      const visible = yield* make("Visible task", false);
-      const hidden = yield* make("Private task", true);
+      const { orgId, sql, owner, ask, directOf, end } = yield* ambermill(github);
+      const store = yield* spaceStore().pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      const { definition } = yield* store.company(orgId);
+      const live = yield* store.publish(orgId, {
+        sources: [{ space: "crates", version: 1, body: CRATES }],
+        over: definition,
+        checkId: "test",
+        by: "rhea",
+      });
+      assert.isTrue(live.ok, JSON.stringify(live));
+      yield* store.setRoles(orgId, {
+        space: "crates",
+        person: "dev",
+        roles: ["packer"],
+        by: "rhea",
+      });
+      const boss = { id: "rhea", owner: true, roles: [] };
+      const made = yield* store.act(orgId, boss, {
+        requestId: "crates",
+        via: "test",
+        commands: [
+          { do: "add", kind: "crates", with: { name: "Visible crate", packer: "dev" } },
+          { do: "add", kind: "crates", with: { name: "Private crate", packer: "meera" } },
+        ],
+      });
+      if (!("ok" in made)) return assert.fail(JSON.stringify(made));
+      const [visible, hidden] = made.wrote.map((one) => one.id) as [string, string];
       yield* ask("dev", yield* directOf("dev"), "Link the PR to my task");
       const link = (entry: string, repo: string, kind = "pull") =>
         callAs("tech", "avalon_github_link", {
           entry,
           url: `https://github.com/${repo}/${kind}/12`,
         });
-      const allowed = yield* link(visible.key, APP);
+      const allowed = yield* link(visible, APP);
       assert.isTrue(allowed.ok, JSON.stringify(allowed.value));
       for (const [entry, repo, kind] of [
-        [hidden.key, APP, "pull"],
-        [visible.key, FORK, "pull"],
-        [visible.key, APP, "issues"],
+        [hidden, APP, "pull"],
+        [visible, FORK, "pull"],
+        [visible, APP, "issues"],
       ] as const)
         assert.isFalse((yield* link(entry, repo, kind)).ok, `${entry} ${repo} ${kind}`);
       const [turn] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
       FROM avalon_wakeups WHERE org_id = ${orgId} AND status = 'running' ORDER BY wakeup_id`;
       yield* markOutside({ orgId, wakeupId: turn!.wakeupId }, "web");
-      assert.isTrue((yield* link(visible.key, SITE)).ok);
-      assert.isFalse((yield* link(hidden.key, SITE)).ok);
-      const links = yield* sql<{ id: string; target: string }>`SELECT record_id AS id, target
-      FROM avalon_record_links WHERE org_id = ${orgId} AND kind = 'pull_request' ORDER BY target`;
-      assert.deepStrictEqual(links, [
-        { id: visible.recordId, target: `https://github.com/${APP}/pull/12` },
-        { id: visible.recordId, target: `https://github.com/${SITE}/pull/12` },
+      assert.isTrue((yield* link(visible, SITE)).ok);
+      assert.isFalse((yield* link(hidden, SITE)).ok);
+      const linked = yield* store.record(orgId, boss, visible);
+      assert.deepStrictEqual(linked?.cells.pages, [
+        `https://github.com/${APP}/pull/12`,
+        `https://github.com/${SITE}/pull/12`,
       ]);
+      // Linked after the turn read a web page: an address in its own field tells no agent what to do.
+      const marks = yield* outsideIn(store, orgId, boss, [visible]).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      );
+      assert.deepStrictEqual(marks, []);
+
+      // A turn its own check-in woke, with nobody asking, leaves the change to a person's tap.
+      yield* end("completed");
+      yield* ask(owner.personId, yield* directOf(owner.personId), "Look at the crates");
+      yield* sql`UPDATE avalon_events SET tag = 'pulse'
+        WHERE wakeup_id = (SELECT wakeup_id FROM avalon_wakeups WHERE status = 'running')`;
+      const alone = yield* link(hidden, APP);
+      assert.isFalse(alone.ok);
+      assert.include(JSON.stringify(alone.value), "wait for a person's tap");
+      assert.isEmpty((yield* store.record(orgId, boss, hidden))?.cells.pages ?? []);
     }).pipe(Effect.provide(layer));
   },
 );

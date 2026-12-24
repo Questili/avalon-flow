@@ -1,5 +1,4 @@
 import { useNavigation } from "@react-navigation/native";
-import { avalonIsDealKey } from "@t3tools/client-runtime/avalon/avalonDeals";
 import { avalonDocRefLabel } from "@t3tools/client-runtime/avalon/avalonDocs";
 import type { EnvironmentId, AvalonMessageRef } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
@@ -23,17 +22,19 @@ export function AvalonDocRefs(props: {
     if (ref._tag === "space") {
       // Files is a screen of its own, not a Space.
       if (ref.space === "files") navigation.navigate("AvalonFiles", at);
-      // A Space's page opens only with one of its records, which a reference never names.
-      else navigation.navigate("AvalonSpace", { ...at, space: ref.space });
+      else navigation.navigate("AvalonEngine", { ...at, space: ref.space });
     } else if (ref._tag === "doc")
       navigation.navigate("AvalonDoc", {
         ...at,
         doc: ref.key,
         ...(ref.section === null ? {} : { section: ref.section }),
       });
+    else if (ref.space !== undefined)
+      navigation.navigate("AvalonEngineRecord", { ...at, space: ref.space, record: ref.key });
+    // One this reader may no longer open says only that it is private.
+    else if (ref.kind === "record") return;
     else if (ref.kind === "doc") navigation.navigate("AvalonDoc", { ...at, doc: ref.key });
-    else if (avalonIsDealKey(ref.key)) navigation.navigate("AvalonDeal", { ...at, deal: ref.key });
-    else navigation.navigate("AvalonRecordLanding", { ...at, kind: ref.kind, key: ref.key });
+    else navigation.navigate("AvalonRecordLanding", { ...at, key: ref.key });
   };
   return (
     <View

@@ -43,6 +43,7 @@
     "apps/server/src/assets/AttachmentUpload.testkit.ts",
     "apps/web/src/routes/_chat.avalon.*",
     "apps/web/src/routes/avalon.invite.tsx",
+    "apps/web/src/routes/_chat.settings.$.tsx",
     "apps/web/src/routes/_chat.settings.check-ins.tsx",
     "apps/web/src/routes/_chat.settings.company.tsx",
     "apps/web/src/routes/_chat.settings.avalon-*",
@@ -73,7 +74,12 @@
     "evals/mcp-tool-use/rubric.ts",
     "apps/desktop/src/avalon/**",
     "apps/mobile/src/components/ui/headerFit.ts",
-    "apps/mobile/src/components/ui/segmentFit.ts"
+    "apps/mobile/src/components/ui/segmentFit.ts",
+    "apps/mobile/src/components/ui/BoardLanes*",
+    "apps/mobile/src/components/ui/LevelMark.tsx",
+    "apps/mobile/src/components/ui/RecordRow.tsx",
+    "apps/mobile/src/components/ui/TimeField.tsx",
+    "apps/mobile/src/components/ui/TimeMark.tsx"
   ],
   "neutralReminders": {
     "neutralCodeExempt": [
@@ -173,9 +179,9 @@
     ],
     "regionExempt": [
       "apps/server/src/avalon/work/countryCurrency.ts",
-      "apps/server/src/avalon/work/region.ts",
       "apps/server/src/avalon/work/statements/statementRegion.ts",
-      "packages/contracts/src/avalonCurrency.ts"
+      "packages/contracts/src/avalonCurrency.ts",
+      "packages/contracts/src/avalonRegion.ts"
     ],
     "regionTerms": [
       "EUR",
@@ -316,6 +322,7 @@
     "apps/mobile/src/features/connection/pairing.ts",
     "apps/mobile/src/features/connection/useConnectionController.ts",
     "apps/mobile/src/features/development/ComponentCatalogScreen.tsx",
+    "apps/mobile/src/features/files/AttachmentFileScreen.tsx",
     "apps/mobile/src/features/files/AudioFilePreview.tsx",
     "apps/mobile/src/features/issues/IssueRouteScreen.tsx",
     "apps/mobile/src/features/keyboard/HardwareKeyboardCommandProvider.tsx",
@@ -507,6 +514,7 @@
     "apps/server/testkit/ProviderReplayHarness.ts",
     "apps/server/testkit/fixtures/claude_background_subagent_lifecycle/output.ts",
     "apps/server/testkit/fixtures/claude_background_task_interrupt/output.ts",
+    "apps/server/vite.config.ts",
     "apps/web/package.json",
     "apps/web/src/AppRoot.tsx",
     "apps/web/src/appInit.tsx",
@@ -707,6 +715,7 @@
     "scripts/build-desktop-artifact.ts",
     "scripts/check-changed.test.ts",
     "scripts/check-changed.ts",
+    "scripts/i18n-untranslated.ts",
     "scripts/lib/cli-executable-imports.ts",
     "scripts/lib/cli-external-packages.test.ts",
     "scripts/lib/cli-external-packages.ts",

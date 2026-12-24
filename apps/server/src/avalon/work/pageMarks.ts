@@ -21,7 +21,9 @@ type Marked = {
   readonly sensitive?: true | undefined;
   readonly sensitiveFields?: ReadonlyArray<string> | undefined;
 };
+
 type Bare<R> = Omit<R, "sensitive" | "sensitiveFields">;
+
 type Marks = {
   sensitiveRows?: "all" | ReadonlyArray<string>;
   sensitiveFields?: ReadonlyArray<string> | Record<string, ReadonlyArray<string>>;

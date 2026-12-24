@@ -7,14 +7,9 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import * as AvalonRecords from "../work/AvalonRecords.ts";
-import { dayIn } from "../work/money.ts";
-import { endOfDay, ownerZone, unsetOwnerZone } from "../work/recordRows.ts";
 import * as OwnerTimeZone from "./ownerTimeZone.ts";
 import * as Routines from "./routines.ts";
 import * as TriggerStore from "./AvalonTriggerStore.ts";
@@ -83,7 +78,8 @@ it.effect("the owner's time zone reschedules the company's triggers; only he set
     const memberId = AvalonPersonId.make("member-a");
     yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at) VALUES (${memberId}, ${orgA}, 'member', 'Member', '2026-11-07T00:00:00.000Z')`;
     const member = [{ _tag: "person", orgId: orgA, personId: memberId }] as const;
-    const input = { orgId: orgA, timeZone: "Asia/Kolkata" };
+    const zone = { orgId: orgA, timeZone: "Asia/Kolkata" };
+    const input = { ...zone, chosen: true as const };
 
     assert.deepEqual(yield* zones.get(owner, input), { orgId: orgA, timeZone: "UTC" });
     assert.include(yield* zones.set(member, input).pipe(Effect.flip), { reason: "not_allowed" });
@@ -94,8 +90,8 @@ it.effect("the owner's time zone reschedules the company's triggers; only he set
     );
     assert.equal((yield* store.get(orgA, dream))?.timeZone, "UTC");
 
-    assert.deepEqual(yield* zones.set(owner, input), input);
-    assert.deepEqual(yield* zones.get(owner, input), input);
+    assert.deepEqual(yield* zones.set(owner, input), zone);
+    assert.deepEqual(yield* zones.get(owner, input), zone);
     // 03:00 in Kolkata: today's slot has passed there.
     assert.equal((yield* store.get(orgA, dream))?.nextRunAt, "2026-11-09T21:30:00.000Z");
     const [row] = yield* sql<{
@@ -107,6 +103,29 @@ it.effect("the owner's time zone reschedules the company's triggers; only he set
       quiet_hours_json: '{"from":"21:00","to":"08:00"}',
     });
   }).pipe(Effect.provide(OwnerTimeZone.layer.pipe(Layer.provideMerge(fixture())))),
+);
+
+it.effect(
+  "a device's own report never moves a company that has a zone; a person's choice does",
+  () =>
+    Effect.gen(function* () {
+      yield* seed();
+      const zones = yield* OwnerTimeZone.AvalonOwnerTimeZone;
+      yield* zones.attach(yield* Routines.AvalonRoutines);
+      const owner = [
+        { _tag: "person", orgId: orgA, personId: AvalonPersonId.make("owner-a") },
+      ] as const;
+      const at = (timeZone: string) => ({ orgId: orgA, timeZone });
+      // None stored: the first device to open the app gives it.
+      assert.deepEqual(yield* zones.set(owner, at("America/New_York")), at("America/New_York"));
+      // The owner lands in London, or another owner opens the app in India.
+      for (const zone of ["Europe/London", "Asia/Kolkata"])
+        assert.deepEqual(yield* zones.set(owner, at(zone)), at("America/New_York"));
+      assert.deepEqual(
+        yield* zones.set(owner, { ...at("America/Chicago"), chosen: true }),
+        at("America/Chicago"),
+      );
+    }).pipe(Effect.provide(OwnerTimeZone.layer.pipe(Layer.provideMerge(fixture())))),
 );
 
 it.effect("an invalid saved company zone reads as unset and the owner can replace it", () =>
@@ -134,61 +153,6 @@ it.effect("an invalid saved company zone reads as unset and the owner can replac
       [{ time_zone: "Asia/Kolkata", quiet_hours_json: '{"from":"22:00","to":"07:00"}' }],
     );
   }).pipe(Effect.provide(OwnerTimeZone.layer.pipe(Layer.provideMerge(fixture())))),
-);
-
-// Play-test (Nov 2026): the owner's device set the company's zone to its own, and every all-day
-// day read one later for everyone.
-it.effect(
-  "a new company zone keeps each all-day day, the first one after the host's too; a time stays, a failure keeps the old zone, open Work hears",
-  () =>
-    Effect.gen(function* () {
-      yield* seed();
-      const routines = yield* Routines.AvalonRoutines;
-      const records = yield* AvalonRecords.AvalonRecords;
-      const sql = yield* SqlClient.SqlClient;
-      yield* TestClock.setTime(Date.parse("2026-11-20T12:00:00.000Z"));
-      const me = { _tag: "person", personId: AvalonPersonId.make("owner-a") } as const;
-      const writer = { actor: me, via: "owner", askedBy: me.personId } as const;
-      // None set yet: the host's zone stood in, and its days are the ones people saw.
-      const host = unsetOwnerZone();
-      const { row: due } = yield* records.create(orgA, writer, {
-        originKey: "due",
-        title: "Invented: send the plan",
-        owner: me,
-        dueAt: endOfDay("2026-11-27", host),
-        dueAllDay: true,
-      });
-      const timed = Date.parse("2026-11-27T09:30:00.000Z");
-      const { row: call } = yield* records.create(orgA, writer, {
-        originKey: "call",
-        title: "Invented: call Meera",
-        owner: me,
-        dueAt: timed,
-      });
-      const work = yield* Stream.toQueue(records.changes(orgA), { capacity: "unbounded" });
-      const first = yield* Queue.take(work);
-      const read = Effect.gen(function* () {
-        const zone = yield* ownerZone(orgA);
-        const at = (yield* records.get(orgA, due.key))!.dueAt!;
-        // Its day, and late only once that day is over where the company now is.
-        return [
-          dayIn(at, zone),
-          at === endOfDay("2026-11-27", zone),
-          (yield* records.get(orgA, call.key))!.dueAt,
-        ];
-      });
-      for (const zone of ["Asia/Kolkata", "America/Bogota", "Pacific/Auckland"]) {
-        yield* routines.setTimeZone(orgA, zone);
-        assert.deepStrictEqual(yield* read, ["2026-11-27", true, timed], zone);
-      }
-      assert.isAbove((yield* Queue.take(work)).seq, first.seq);
-      // A re-anchor that fails takes the zone change with it: the zone and the days agree.
-      yield* sql`CREATE TRIGGER refuse_due BEFORE UPDATE OF due_at ON avalon_records
-        BEGIN SELECT RAISE(ABORT, 'refused'); END`;
-      yield* Effect.flip(routines.setTimeZone(orgA, "Asia/Tokyo"));
-      assert.strictEqual(yield* ownerZone(orgA), "Pacific/Auckland");
-      assert.deepStrictEqual(yield* read, ["2026-11-27", true, timed]);
-    }).pipe(Effect.provide(fixture())),
 );
 
 it.effect("a change to the company's quiet hours updates settings without re-holding posts", () =>

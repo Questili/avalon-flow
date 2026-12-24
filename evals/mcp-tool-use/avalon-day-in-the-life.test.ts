@@ -75,14 +75,12 @@ describe("Day-in-the-Life real-DB multi-turn eval suite (offline dry-run)", () =
     }).pipe(Effect.provide(offlineEnv)),
   );
 
-  it.effect(
-    "(g) coding agent key (tasks reach) can list_people, add_link, and solo-task send_message",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* runScenarioCodingAgentKey({ mode: "dry-run" });
-        assert.strictEqual(result.id, "coding-agent-key-tasks-reach");
-        assert.isTrue(result.pass, JSON.stringify(result.checks));
-      }).pipe(Effect.provide(offlineEnv)),
+  it.effect("(g) a coding agent key lists people, puts a link on a task and tells the team", () =>
+    Effect.gen(function* () {
+      const result = yield* runScenarioCodingAgentKey({ mode: "dry-run" });
+      assert.strictEqual(result.id, "coding-agent-key");
+      assert.isTrue(result.pass, JSON.stringify(result.checks));
+    }).pipe(Effect.provide(offlineEnv)),
   );
 
   it.effect("runDayInTheLife executes all 7 scenarios cleanly", () =>

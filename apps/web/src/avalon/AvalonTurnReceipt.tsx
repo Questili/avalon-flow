@@ -6,7 +6,6 @@ import {
   avalonTurnReceiptOpen,
   AVALON_TURN_RECEIPT_LABEL,
   avalonTurnReceiptRows,
-  avalonTurnReceiptTarget,
   type AvalonTurnReceiptRow,
 } from "@t3tools/client-runtime/avalon/avalonTurnReceipt";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -24,7 +23,7 @@ import { Button } from "../components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover";
 import { useAtomCommand } from "../state/use-atom-command";
 import { avalonClient } from "./avalonClient";
-import { avalonRecordPlace } from "./avalonPlaces";
+import { avalonChatRecordPlace } from "./avalonPlaces";
 import { AVALON_TOUCH_HIT } from "./avalonTouchHit";
 
 /** "Changed W-25 and W-26" under an agent's reply; a click lists each change with its Undo. */
@@ -99,19 +98,22 @@ function AvalonTurnReceiptList(props: {
   return (
     <ul aria-label={AVALON_TURN_RECEIPT_LABEL} className="flex flex-col">
       {rows.map((row) => {
-        const place = avalonRecordPlace(avalonTurnReceiptTarget(row, props.links));
+        const place = avalonChatRecordPlace(row);
+        const name = (
+          <span className="truncate text-foreground">{row.title.trim() || row.key}</span>
+        );
         const undone = row.undo === "undone";
         return (
           <li key={row.id} className="flex items-start gap-2 py-1.5">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <Link
                 to={place.to}
-                params={{ environmentId, orgId: props.orgId }}
+                params={{ environmentId, orgId: props.orgId, ...place.params }}
                 search={place.search}
                 onClick={props.onOpenEntry}
                 className="flex min-w-0 items-baseline gap-1.5 rounded-sm text-sm outline-none ring-ring hover:underline focus-visible:ring-2 focus-visible:ring-inset"
               >
-                <span className="truncate text-foreground">{row.title.trim() || row.key}</span>
+                {name}
               </Link>
               <span className="text-xs text-muted-foreground">
                 {undone ? `${row.what} · ${AVALON_AGENT_CHANGES.undone}` : row.what}
@@ -129,7 +131,7 @@ function AvalonTurnReceiptList(props: {
                   variant="outline"
                   disabled={busy !== null || !props.connected}
                   aria-busy={busy === row.id}
-                  aria-label={`${AVALON_AGENT_CHANGES.undo} ${row.key}: ${row.what}`}
+                  aria-label={`${AVALON_AGENT_CHANGES.undo} ${row.title.trim() || row.key}: ${row.what}`}
                   onClick={() => void run(row)}
                 >
                   {busy === row.id ? AVALON_AGENT_CHANGES.undoing : AVALON_AGENT_CHANGES.undo}

@@ -2,6 +2,7 @@ import { assert, describe } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { keepRecord } from "../access/studio.testkit.ts";
 import { people } from "./docSeed.testkit.ts";
 import { flowTest, seedFlow } from "./docFlows.testkit.ts";
 import {
@@ -104,7 +105,7 @@ describe("a client's folder into Money is wider, by the server's own comparison"
         const sql = yield* SqlClient.SqlClient;
         yield* files.syncDocs(orgId);
         const [client] = yield* sql<{ id: string }>`SELECT file_id AS id FROM avalon_files
-        WHERE org_id = ${orgId} AND role = 'client:c1'`;
+        WHERE org_id = ${orgId} AND role = 'client:clients:1'`;
         const [money] = yield* sql<{ id: string }>`SELECT file_id AS id FROM avalon_files
         WHERE org_id = ${orgId} AND role = 'money'`;
         const tap = { _tag: "person" as const, personId: rhea, ownTap: true };
@@ -116,7 +117,7 @@ describe("a client's folder into Money is wider, by the server's own comparison"
           gains: [],
         });
         // Marked sensitive, Tara (Money, no client) is shut out of it now and would gain in Money.
-        yield* sql`UPDATE avalon_records SET sensitive = 1 WHERE org_id = ${orgId} AND record_id = 'c1'`;
+        yield* keepRecord(orgId, "clients:1");
         assert.deepStrictEqual(shown(yield* files.move(orgId, tap, [visit.id], money!.id)), {
           _tag: "wider",
           gains: [{ personId: people.teammate, name: "Tara" }],
@@ -144,10 +145,10 @@ describe("one person's own mail", () => {
         yield* files.syncDocs(orgId);
         // D-15 was saved from Meera's own mailbox; here it is the owner's own.
         yield* sql`UPDATE avalon_doc_versions SET file_json = json_set(file_json, '$.source.privateTo', ${rhea})
-        WHERE org_id = ${orgId} AND record_id = (SELECT record_id FROM avalon_records
+        WHERE org_id = ${orgId} AND record_id = (SELECT record_id FROM avalon_docs
           WHERE org_id = ${orgId} AND key = 'D-15')`;
         const [mail] = yield* sql<{ id: string }>`SELECT f.file_id AS id FROM avalon_files f
-        JOIN avalon_records r ON r.org_id = f.org_id AND r.record_id = f.record_id
+        JOIN avalon_docs r ON r.org_id = f.org_id AND r.record_id = f.record_id
         WHERE f.org_id = ${orgId} AND r.key = 'D-15'`;
         const [company] = yield* sql<{ id: string }>`SELECT file_id AS id FROM avalon_files
         WHERE org_id = ${orgId} AND role = 'company'`;

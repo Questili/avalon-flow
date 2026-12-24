@@ -2,10 +2,10 @@ import { cutText, plural } from "../text.ts";
 import { pauseMailRulesFor } from "../arrivals/ruleLifecycle.ts";
 import {
   AvalonCardAsker,
+  AvalonChatError,
   AvalonChatId,
   type AvalonChoiceOutcome,
   AvalonEventId,
-  AvalonMessageId,
   type AvalonOrgId,
   AvalonPersonId,
   AvalonWidgetId,
@@ -20,26 +20,36 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { tell, tellOwners } from "../bell/bell.ts";
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
-import { sharedChatOf } from "../triggers/deferralOrigin.ts";
-
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { DAY_MS } from "../durations.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
-import { noticeHolder } from "../pulse/holderNotice.ts";
+import { systemWho, whoFor } from "../spaceEngine/service/chatRefs.ts";
+import { kindCountLabel } from "../spaceEngine/service/words.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import { EVERYONE } from "../spaceEngine/store/held.ts";
+import type { C } from "../spaceEngine/lang.ts";
+import { heldRecords } from "../spaceEngine/many/held.ts";
+import { commandsOf, unitFor, type Picked } from "../spaceEngine/many/units.ts";
+import { ScopedMemoryStore } from "../storage/ScopedMemoryStore.ts";
+import { sharedChatOf } from "../triggers/deferralOrigin.ts";
+import { scheduleState } from "../triggers/scheduleLive.ts";
 import type { LeaverPlan } from "../widgets/cardPlans.ts";
-import { handOverLeaver, LEAVER_OWNERS_ONLY, type LeaverHeld, leaverHeld } from "../work/deals.ts";
 import { isOwnerLevelSql } from "./AvalonAccess.ts";
 import * as Handovers from "./AvalonHandovers.ts";
-import { scheduleState } from "../triggers/scheduleLive.ts";
-import { ScopedMemoryStore } from "../storage/ScopedMemoryStore.ts";
 
 /*
- * When someone who looked after clients leaves: one card for the owner level, in the owner's chat
- * with the Chief of staff, with "Give them to…" one person or "Leave them as they are". The owner
- * or any co-owner answers it once. Everything said here is Avalon's own words, never an agent's.
+ * When someone who holds open records in any Space leaves: one card for the owner level, in the
+ * owner's chat with the Chief of staff, with "Give them to…" one person or "Leave them as they
+ * are". The owner or any co-owner answers it once. Everything said here is Avalon Flow's own words.
  */
+
+const LEAVER_OWNERS_ONLY = new AvalonChatError({
+  reason: "not_allowed",
+  message: "Only an owner can hand over what someone who left looked after.",
+});
 
 /** One option per person who could take them, and Leave: a choice card holds eight. */
 const RECEIVERS_SHOWN = 7;
@@ -48,21 +58,101 @@ const LEAVE = "Leave them as they are";
 /** The longest a host ask may live (`AvalonAsks.open`); one that runs out comes back (`leaverCardsAgain`). */
 const ASK_LIFE_MS = 30 * DAY_MS;
 
-/** "4 open deals, 7 prospects, 2 clients and 5 follow-ups": only the kinds there are. */
-const heldText = (held: LeaverHeld) => {
-  const parts = [
-    held.deals > 0 ? plural(held.deals, "open deal", "open deals") : null,
-    held.prospects > 0 ? plural(held.prospects, "prospect", "prospects") : null,
-    held.clients > 0 ? plural(held.clients, "client", "clients") : null,
-    held.followUps > 0 ? plural(held.followUps, "follow-up", "follow-ups") : null,
-    held.promises > 0 ? plural(held.promises, "promise", "promises") : null,
-  ].filter((part) => part !== null);
+type KindHeld = {
+  readonly space: string;
+  readonly kind: string;
+  readonly label: string;
+  readonly count: number;
+};
+
+/** "4 deals, 2 clients and 5 tasks": only the kinds there are, named from each Space's `words`. */
+const heldText = (held: ReadonlyArray<KindHeld>) => {
+  const parts = held.filter((one) => one.count > 0).map((one) => one.label);
   return parts.length < 2
     ? (parts[0] ?? "nothing open")
     : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 };
-const recordCount = (held: LeaverHeld) =>
-  held.deals + held.prospects + held.clients + held.followUps + held.promises;
+const recordCount = (held: ReadonlyArray<KindHeld>) =>
+  held.reduce((sum, one) => sum + one.count, 0);
+
+const summarizeHeld = (
+  c: C,
+  records: ReadonlyArray<Pick<Picked, "kind">>,
+): ReadonlyArray<KindHeld> => {
+  const counts = new Map<string, { space: string; kind: string; count: number }>();
+  for (const rec of records) {
+    const { space } = c.kinds[rec.kind]!;
+    const entry = counts.get(rec.kind) ?? { space, kind: rec.kind, count: 0 };
+    entry.count += 1;
+    counts.set(rec.kind, entry);
+  }
+  return [...counts.values()]
+    .toSorted((a, b) => a.space.localeCompare(b.space) || a.kind.localeCompare(b.kind))
+    .map((entry) => ({
+      ...entry,
+      label: kindCountLabel(c, entry.kind, entry.count),
+    }));
+};
+
+/** Every unfinished record in a running Space that this person looks after. */
+const findLeaverRecords = Effect.fn("AvalonLeaver.findRecords")(function* (
+  orgId: AvalonOrgId,
+  personId: string,
+) {
+  const company = yield* (yield* spaceStore()).company(orgId);
+  const records = yield* heldRecords(orgId, systemWho(), company, personId);
+  return {
+    company,
+    records: records.filter((one) => !company.paused.has(company.c.kinds[one.kind]!.space)),
+  };
+});
+
+/** Hands over every unfinished record held by `from` across every live Space to `to`. */
+export const handOverLeaverSpaces = Effect.fn("AvalonLeaver.handOverSpaces")(function* (input: {
+  readonly orgId: AvalonOrgId;
+  readonly by: AvalonPersonId;
+  readonly from: AvalonPersonId;
+  readonly to: AvalonPersonId;
+}) {
+  const store = yield* spaceStore();
+  const { company, records } = yield* findLeaverRecords(input.orgId, input.from);
+  if (records.length === 0) {
+    return { moved: [], given: [], givenIds: [], left: [] };
+  }
+  const actor = yield* whoFor(input.orgId, input.by);
+  const units = records.map((one) => unitFor(one, { _tag: "give", to: input.to }, input.from));
+  // A record that a rule of its Space keeps stays, and the rest go together.
+  const { goes } = yield* store.sift(input.orgId, actor, { units });
+  const batch =
+    goes.length === 0
+      ? undefined
+      : yield* store.act(input.orgId, actor, {
+          requestId: `leaver-handover:${input.from}:${input.to}:${yield* Clock.currentTimeMillis}`,
+          via: "leaver",
+          commands: commandsOf(units, goes),
+        });
+  const succeeded = batch && "ok" in batch ? goes.map((at) => records[at]!) : [];
+
+  const toWho = yield* whoFor(input.orgId, input.to);
+  const open = yield* store.titles(
+    input.orgId,
+    toWho,
+    succeeded.map((one) => one.id),
+  );
+  return {
+    moved: summarizeHeld(company.c, succeeded),
+    given: summarizeHeld(
+      company.c,
+      succeeded.filter((one) => open.has(one.id)),
+    ),
+    givenIds: [...open.keys()],
+    /** What a rule of its Space kept in the leaver's name. */
+    left: summarizeHeld(
+      company.c,
+      records.filter((one) => !succeeded.includes(one)),
+    ),
+  };
+});
 
 /** The card's button and the line under it, for each answer. */
 export const leaverShown = (plan: Pick<LeaverPlan, "personName" | "to">) =>
@@ -77,7 +167,7 @@ export const leaverShown = (plan: Pick<LeaverPlan, "personName" | "to">) =>
       };
 
 /**
- * In the removal's transaction: when `gone` looked after anything a hand-over moves, one card for
+ * In the removal's transaction: when `gone` looked after anything in any live Space, one card for
  * the owner level. A card that can't be posted is logged and never fails the removal. `expired`
  * counts this removal's asks that ran out, so the card offered again has a key of its own.
  */
@@ -88,19 +178,26 @@ export const leaverCards = Effect.fn("AvalonLeaver.cards")(function* (input: {
   readonly expired?: number;
 }) {
   const { orgId, gone, removedAt } = input;
-  const held = yield* leaverHeld(orgId, gone.personId);
+  const { company, records } = yield* findLeaverRecords(orgId, gone.personId);
+  const held = summarizeHeld(company.c, records);
   if (recordCount(held) === 0) return;
   const sql = yield* SqlClient.SqlClient;
   const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
   if (lead === undefined) return;
-  // Whoever could hold them, the one who already looks after the most first.
+  const spaces = [...new Set(records.map((one) => company.c.kinds[one.kind]!.space))];
+  // Active teammates who can hold them: owner-level or holding a role in one of those Spaces.
   const receivers = yield* sql<{ personId: string; name: string }>`SELECT p.person_id AS
       "personId", p.display_name AS name FROM avalon_people p
     WHERE p.org_id = ${orgId} AND p.removed_at IS NULL AND p.person_id != ${gone.personId}
-      AND (${sql.literal(isOwnerLevelSql("p"))} OR p.sees_clients = 1)
-    ORDER BY (SELECT COUNT(*) FROM avalon_records r WHERE r.org_id = p.org_id
-        AND r.owner_kind = 'person' AND r.owner_id = p.person_id AND r.state = 'open'
-        AND r.register_id IN ('clients', 'deals')) DESC, p.display_name, p.person_id`;
+      AND (${sql.literal(isOwnerLevelSql("p"))}
+        OR EXISTS (SELECT 1 FROM avalon_engine_roles r
+          WHERE r.org_id = p.org_id AND r.person IN (p.person_id, ${EVERYONE})
+            AND r.space IN ${sql.in(spaces)}))
+    ORDER BY (SELECT COUNT(DISTINCT r.space) FROM avalon_engine_roles r
+        WHERE r.org_id = p.org_id AND r.person IN (p.person_id, ${EVERYONE})
+          AND r.space IN ${sql.in(spaces)}) DESC,
+      CASE WHEN ${sql.literal(isOwnerLevelSql("p"))} THEN 0 ELSE 1 END,
+      p.display_name, p.person_id`;
   const shown = receivers.slice(0, RECEIVERS_SHOWN);
   const plans = [...shown.map((one) => ({ personId: one.personId, name: one.name })), null].map(
     (to) =>
@@ -122,8 +219,6 @@ export const leaverCards = Effect.fn("AvalonLeaver.cards")(function* (input: {
         ]
       : []),
   ].join(" ");
-  // One card for the owner level, in the owner's chat with the lead: the owner or any co-owner
-  // answers it. Avalon asks it itself, so it wakes no agent; coming back moots it by the name.
   yield* (yield* AvalonChatService)
     .openHostAsk({
       source: "host",
@@ -214,7 +309,6 @@ export const leaverBack = Effect.fn("AvalonLeaver.back")(function* (
   chat: BackChat,
 ) {
   const name = gone.displayName;
-  // Its ask ends as no longer needed; a card from before asks closes saying they came back.
   yield* chat.mootAsks({
     orgId,
     reason: {
@@ -237,8 +331,8 @@ export const leaverBack = Effect.fn("AvalonLeaver.back")(function* (
 
 /**
  * A tap on the card, in the tap's transaction: the owner level only, and only while that removal
- * stands. Give moves it all (`handOverLeaver`) and tells whoever takes it once; Leave changes
- * nothing. Either closes every other copy with what was chosen.
+ * stands. Give moves every open record across every Space and tells whoever takes them once; Leave
+ * changes nothing. Either closes every other copy with what was chosen.
  */
 export const runLeaver = Effect.fn("AvalonLeaver.run")(function* (
   tap: {
@@ -275,7 +369,8 @@ export const runLeaver = Effect.fn("AvalonLeaver.run")(function* (
     return yield* settle(back, back);
   }
   if (plan.to === null) {
-    const held = yield* leaverHeld(orgId, AvalonPersonId.make(plan.personId));
+    const { company, records } = yield* findLeaverRecords(orgId, plan.personId);
+    const held = summarizeHeld(company.c, records);
     const text =
       recordCount(held) === 0
         ? `Nothing open is left in ${gone}'s name.`
@@ -286,7 +381,12 @@ export const runLeaver = Effect.fn("AvalonLeaver.run")(function* (
     );
   }
   const to = AvalonPersonId.make(plan.to.personId);
-  const { moved: held, given } = yield* handOverLeaver({
+  const {
+    moved: held,
+    given,
+    givenIds,
+    left,
+  } = yield* handOverLeaverSpaces({
     orgId,
     by: tap.personId,
     from: AvalonPersonId.make(plan.personId),
@@ -295,6 +395,14 @@ export const runLeaver = Effect.fn("AvalonLeaver.run")(function* (
   const [named] = yield* sql<{ name: string }>`SELECT display_name AS name FROM avalon_people
     WHERE org_id = ${orgId} AND person_id = ${to}`;
   const toName = named?.name ?? plan.to.name;
+  const kept =
+    recordCount(left) === 0
+      ? ""
+      : ` ${heldText(left)} couldn't be changed by the rules of their Space, so they stay in ${gone}'s name.`;
+  if (recordCount(held) === 0 && kept !== "") {
+    const none = { title: "Nothing moved", text: kept.trim() };
+    return yield* settle(none, none);
+  }
   if (recordCount(held) === 0) {
     const none = {
       title: "Nothing to give",
@@ -303,27 +411,29 @@ export const runLeaver = Effect.fn("AvalonLeaver.run")(function* (
     return yield* settle(none, none);
   }
   const what = heldText(held);
-  const tell = to !== tap.personId && recordCount(given) > 0;
-  if (tell) {
-    const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
-    if (lead !== undefined)
-      yield* noticeHolder({
-        orgId,
-        personId: to,
-        agentId: lead.agentId,
-        body: `${byName} gave you what ${gone} looked after: ${heldText(given)}. Each one's Activity says so.`,
-        key: `leaver-${plan.personId}-${plan.removedAt}`,
-      });
-  }
+  const told = to !== tap.personId && recordCount(given) > 0;
+  if (told)
+    yield* tell({
+      orgId,
+      personId: to,
+      news: [
+        {
+          id: `leaver-${plan.personId}-${plan.removedAt}`,
+          title: `From ${gone}`,
+          line: `${byName} gave you ${heldText(given)}`,
+          records: givenIds,
+        },
+      ],
+    });
   const title = cutText(`Given to ${toName}`, 120);
-  const after = " To move one on, change who looks after it on its page.";
+  const after = `${kept} To move one on, change who looks after it on its page.`;
   return yield* settle(
     {
       title,
       text:
         to === tap.personId
           ? `You now look after ${what} that ${gone} looked after.${after}`
-          : `${toName} now looks after ${what} that ${gone} looked after${tell ? ", and was told" : ""}.${after}`,
+          : `${toName} now looks after ${what} that ${gone} looked after${told ? ", and was told" : ""}.${after}`,
     },
     {
       title,
@@ -352,7 +462,6 @@ export const leaverChatOwn = Effect.fn("AvalonLeaver.chatOwn")(function* (input:
   const memoryStore = yield* Effect.serviceOption(ScopedMemoryStore);
   if (Option.isSome(memoryStore)) {
     yield* memoryStore.value.deleteScope(orgId, privateScope);
-    // Memory saved private to them (`private_to`) goes too, with every version that held it.
     const store = memoryStore.value;
     const admitted = new Set([AVALON_SCOPE_COMPANY]);
     const theirs = new RegExp(`^private_to: ["']?${RegExp.escape(gone.personId)}["']?$`, "m");
@@ -380,8 +489,6 @@ export const leaverChatOwn = Effect.fn("AvalonLeaver.chatOwn")(function* (input:
     yield* sql`DELETE FROM avalon_memory_slots WHERE org_id = ${orgId} AND scope_id = ${privateScope}`;
   }
   const at = DateTime.formatIso(DateTime.makeUnsafe(removedAt));
-  // Open cards, and a stopped deferral's closed card still offering Start again, which can't
-  // run for someone who has left.
   const cards = yield* sql<{ widgetId: string }>`SELECT widget_id AS "widgetId" FROM avalon_widgets
     WHERE org_id = ${orgId}
       AND ((closed_at IS NULL AND type IN ('reminder', 'scheduled_task', 'deferral'))
@@ -434,8 +541,6 @@ export const leaverChatOwn = Effect.fn("AvalonLeaver.chatOwn")(function* (input:
   }
   const mailRules = yield* pauseMailRulesFor(orgId, { kind: "left", id: gone.personId }, removedAt);
   if (paused.length === 0 && mailRules.length === 0) return;
-  const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
-  if (lead === undefined) return;
   if (mailRules.length > 0) {
     const mailboxes = yield* sql<{ label: string }>`SELECT DISTINCT label FROM avalon_connections
       WHERE org_id = ${orgId} AND connection_id IN ${sql.in(mailRules.map((row) => row.connectionId))}
@@ -445,49 +550,23 @@ export const leaverChatOwn = Effect.fn("AvalonLeaver.chatOwn")(function* (input:
       labels.length < 2
         ? (labels[0] ?? "a mailbox")
         : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
-    const message = yield* repo.insertMessage({
+    yield* tellOwners({
       orgId,
-      chatId: lead.ownerChatId,
-      audience: "owner",
-      messageId: AvalonMessageId.make(`${STORED_ID.leaverMailRules}${gone.personId}:${removedAt}`),
-      author: { _tag: "system" },
-      kind: "system",
-      body:
-        mailRules.length === 1
-          ? `${gone.displayName} left, so the mail rule ${gone.displayName} set up on ${on} is paused. Resume or remove it from its mailbox in Settings → Connections.`
-          : `${gone.displayName} left, so ${mailRules.length} mail rules ${gone.displayName} set up on ${on} are paused. Resume or remove each from its mailbox in Settings → Connections.`,
-      intent: null,
-      mentions: [],
-      replyTo: null,
-      widgetId: null,
-      floorRunId: null,
-      status: "posted",
-      sentBy: null,
-      clientMessageId: null,
-      createdAt: at,
-      editedAt: null,
+      news: {
+        id: `${STORED_ID.leaverMailRules}${gone.personId}:${removedAt}`,
+        title: `${gone.displayName} left`,
+        line: `${plural(mailRules.length, "mail rule", "mail rules")} they set up on ${on} ${mailRules.length === 1 ? "is" : "are"} paused`,
+        to: { _tag: "settings" },
+      },
     });
-    yield* sql.afterCommit(hub.publish({ type: "message.posted", orgId, message }));
   }
-  if (paused.length === 0) return;
-  const message = yield* repo.insertMessage({
-    orgId,
-    chatId: lead.ownerChatId,
-    audience: "owner",
-    messageId: AvalonMessageId.make(`${STORED_ID.leaverRoutines}${gone.personId}:${removedAt}`),
-    author: { _tag: "system" },
-    kind: "system",
-    body: `${gone.displayName} left, so ${plural(paused.length, "routine", "routines")} they set up ${paused.length === 1 ? "is" : "are"} paused: ${paused.join(", ")}. Resume or delete each from its card.`,
-    intent: null,
-    mentions: [],
-    replyTo: null,
-    widgetId: null,
-    floorRunId: null,
-    status: "posted",
-    sentBy: null,
-    clientMessageId: null,
-    createdAt: at,
-    editedAt: null,
-  });
-  yield* sql.afterCommit(hub.publish({ type: "message.posted", orgId, message }));
+  if (paused.length > 0)
+    yield* tellOwners({
+      orgId,
+      news: {
+        id: `${STORED_ID.leaverRoutines}${gone.personId}:${removedAt}`,
+        title: `${gone.displayName} left`,
+        line: `${plural(paused.length, "routine", "routines")} they set up ${paused.length === 1 ? "is" : "are"} paused: ${paused.join(", ")}`,
+      },
+    });
 });

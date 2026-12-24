@@ -21,8 +21,7 @@ import {
   formatAvalonWhen,
   avalonWhenParts,
 } from "@t3tools/contracts";
-import { looksLikeRecordReference } from "../shell/sections.ts";
-import * as Context from "effect/Context";
+
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -30,6 +29,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
+import { extractSpaceRecordIds } from "../spaceEngine/service/chatRefs.ts";
 import type { TextClock } from "../work/companyProfile.ts";
 import * as Repository from "../chat/AvalonChatRepository.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
@@ -192,13 +192,6 @@ export function nextMondayDue(now: number, timeZone: string): string {
   });
   return DateTime.formatIsoOffset(monday);
 }
-
-// With no switch supplied, automatic starts fail closed. A person's [Start now] doesn't read this.
-export const AvalonDeferralStopSwitch = Context.Reference<{
-  readonly isStopped: (orgId: AvalonOrgId) => Effect.Effect<boolean>;
-}>("t3/avalon/triggers/deferrals/AvalonDeferralStopSwitch", {
-  defaultValue: () => ({ isStopped: () => Effect.succeed(true) }),
-});
 
 /** The lead level work may start at by itself; an owner-level person's own [Start now] needs none. */
 export const startsAtLevel = (level: string) => level === "L2" || level === "L3";
@@ -497,11 +490,12 @@ export const hex = (value: string) =>
 export function deferralRecordReferences(title: string, links: ReadonlyArray<string> = []) {
   const mentioned =
     title.match(
-      /(?<![\w/-])(?:[A-Z][A-Z0-9]{0,7}-[1-9]\d{0,8}|[A-Z0-9-]+(?:\/[A-Z0-9-]+)+)(?![\w/-])/gi,
+      /(?<![\w/-])(?:[A-Z][A-Z0-9]{0,7}-[1-9]\d{0,8}|[a-z][a-z0-9_]*:[1-9]\d*|[A-Z0-9-]+(?:\/[A-Z0-9-]+)+)(?![\w/-])/gi,
     ) ?? [];
   return new Set([
-    ...links.map((value) => value.trim()).filter((value) => looksLikeRecordReference(value, true)),
-    ...mentioned.filter((value) => looksLikeRecordReference(value)),
+    ...links.map((value) => value.trim()).filter((value) => /^[^\s:]+(?::[1-9]\d*)?$/.test(value)),
+    ...mentioned,
+    ...extractSpaceRecordIds(title),
   ]);
 }
 

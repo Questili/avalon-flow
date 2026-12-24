@@ -14,7 +14,7 @@ import {
   createAvalonRpcCommand,
   type AvalonPermission,
 } from "./avalonAccess.ts";
-import { avalonBankSenderAddressSegments } from "./avalonBankSenders.ts";
+import { avalonSenderAddressSegments } from "./avalonSenderAddress.ts";
 import { avalonFold } from "./avalonFold.ts";
 import type { avalonGuardedRead } from "./avalonClient.ts";
 import { createAvalonRefreshTriggers } from "./avalonRefresh.ts";
@@ -234,7 +234,7 @@ function formatSenderDate(at: number, now: number, words: AvalonBillSenderWords)
 
 export interface AvalonBillSenderRowView {
   readonly address: string;
-  readonly addressSegments: ReturnType<typeof avalonBankSenderAddressSegments>;
+  readonly addressSegments: ReturnType<typeof avalonSenderAddressSegments>;
   readonly state: AvalonBillSenderState;
   readonly seenLine: string | null;
   readonly askedLine: string | null;
@@ -275,7 +275,7 @@ export function avalonBillSenderRowView(
   }
   return {
     address: row.address,
-    addressSegments: avalonBankSenderAddressSegments(row.address),
+    addressSegments: avalonSenderAddressSegments(row.address),
     state: row.state,
     seenLine:
       row.seenCount > 0

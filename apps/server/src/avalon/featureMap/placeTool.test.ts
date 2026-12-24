@@ -55,16 +55,12 @@ describe("avalon_place", () => {
 
   it.each([
     ["make a new agent", "agent-create", "New › New agent"],
-    ["get rid of the Sales section", "sections-settings", "Settings › Sections"],
     ["change my name", "profile", "Settings › Profile"],
     [
       "turn on github reviews",
       "github-review-settings",
       "Settings › Connections › GitHub › Repos Avalon Flow watches",
     ],
-    ["remove a section", "sections-settings", "Settings › Sections"],
-    ["rename a section", "sections-settings", "Settings › Sections"],
-    ["turn off the Money section", "sections-settings", "Settings › Sections"],
     ["set the country", "company", "Settings › Company details"],
     ["change the country", "company", "Settings › Company details"],
     [
@@ -72,29 +68,14 @@ describe("avalon_place", () => {
       "connection-service-add",
       "Settings › Connections › Other services › Add service",
     ],
-    ["add bills", "bills-add", "Money › Add › Scan bills"],
-    [
-      "change who can see a list",
-      "list-settings",
-      "Lists › a list › List settings › The team works on this list",
-    ],
-    [
-      "turn a check-in off",
-      "check-ins",
-      "Settings › Check-ins. Use the check-in's Turn off switch.",
-    ],
-    [
-      "pause the afternoon check-in",
-      "check-ins",
-      "Settings › Check-ins. Use the check-in's Turn off switch.",
-    ],
-    [
-      "change the check-in",
-      "check-ins",
-      "Settings › Check-ins. Open the check-in to edit it; its switch is Turn off.",
-    ],
-    ["add a check-in", "check-ins", "Settings › Check-ins › Add check-in"],
-    ["create a check-in", "check-ins", "Settings › Check-ins › Add check-in"],
+    ["add bills", "bills-add", "a chat › Attach files"],
+    ["where are our invoices", "space-open", "Spaces"],
+    ["add a client", "space-open", "Spaces"],
+    ["turn a check-in off", "check-ins", "Scheduled › the check-in › Pause"],
+    ["pause the afternoon check-in", "check-ins", "Scheduled › the check-in › Pause"],
+    ["change the check-in", "check-ins", "Scheduled › the check-in › Edit"],
+    ["add a check-in", "check-ins", "Scheduled › Add check-in"],
+    ["create a check-in", "check-ins", "Scheduled › Add check-in"],
     ["set the daily limit", "daily-limit", "Settings › Company details › Daily limit"],
   ])("points %s to the actual control", (about, id, say) => {
     const { matches, note } = findPlaces(about, "owner");
@@ -146,10 +127,12 @@ describe("avalon_place", () => {
   });
 
   it.each([
-    ["hand a task back", "task-hand-back"],
-    ["watched numbers", "watched-numbers"],
-  ])("does not point to a place the owner cannot reach (%s)", (about, id) => {
-    expect(findPlaces(about, "owner").matches.map((match) => match.id)).not.toContain(id);
+    "hand a task back",
+    "watched numbers",
+    "turn off the Money section",
+    "where are our exchange rates?",
+  ])("names no screen from before Spaces (%s)", (about) => {
+    expect(findPlaces(about, "owner").matches).toEqual([]);
   });
 
   it("does not speak generic paths as directions", () => {
@@ -280,7 +263,6 @@ describe("avalon_place", () => {
       "remove a teammate from the billing list",
       "remove a teammate and export my data",
       "delete the company",
-      "delete an agent",
     ])("does not offer an unrelated route for %s", (ask) => {
       expect(findPlaces(ask, role)).toEqual(noPlace);
     });
@@ -348,18 +330,7 @@ describe("avalon_place", () => {
       else existing.push(place);
     }
   }
-  const LEGACY_GENERIC_PATHS = new Set([
-    "",
-    "Chats",
-    "a chat",
-    "a client",
-    "a task",
-    "a list",
-    "a doc",
-    "a folder",
-    "a file",
-    "a project",
-  ]);
+  const LEGACY_GENERIC_PATHS = new Set(["", "Chats", "a chat", "a doc", "a folder", "a file"]);
   const legacyMatchIds = (about: string, role: "owner" | "co_owner" | "lead" | "member") => {
     if (
       /\bdismiss(?:ed|ing)?\b/i.test(about) ||
@@ -382,10 +353,9 @@ describe("avalon_place", () => {
   };
 
   it("preserves every phrasing that matched on main across the YAML and existing test table", () => {
-    const yamlPhrases = AVALON_PLACES.flatMap((place) => [
-      place.name,
-      ...("synonyms" in place ? place.synonyms : []),
-    ]);
+    const yamlPhrases = AVALON_PLACES.filter(
+      ({ name }) => findPlaces(name, "owner").matches.length > 0,
+    ).flatMap((place) => [place.name, ...("synonyms" in place ? place.synonyms : [])]);
     const existingPhrases = [
       "connect a mailbox",
       "connect my email",
@@ -395,17 +365,12 @@ describe("avalon_place", () => {
       "add a person",
       "invite someone",
       "make a new agent",
-      "get rid of the Sales section",
       "change my name",
       "turn on github reviews",
-      "remove a section",
-      "rename a section",
-      "turn off the Money section",
       "set the country",
       "change the country",
       "connect stripe",
       "add bills",
-      "change who can see a list",
       "turn a check-in off",
       "pause the afternoon check-in",
       "change the check-in",
@@ -515,12 +480,6 @@ describe("avalon_place", () => {
     ],
     ["where are our standing rules?", "standing-rules", "Settings › Standing rules"],
     [
-      "where are the bank alert addresses?",
-      "bank-alert-addresses",
-      "Settings › Connections › What agents do with company mail",
-    ],
-    ["where are our exchange rates?", "rates", "Money"],
-    [
       "where are our billing senders?",
       "billing-senders",
       "Settings › Connections › What agents do with company mail",
@@ -540,16 +499,8 @@ describe("avalon_place", () => {
     ["how do I delete a doc?", "doc-delete", "Files › View"],
     ["where are a doc's versions?", "doc-history", "Files › a doc › History"],
     ["where is the recovery code?", "recovery-code", "Settings › Profile › Your devices"],
-    [
-      "a space restore please",
-      "space-archive",
-      "Spaces › Archived › the Space › Restore space (under Team layout for a team Space, for owners and co-owners)",
-    ],
-    [
-      "check-in edit",
-      "check-ins",
-      "Settings › Check-ins. Open the check-in to edit it; its switch is Turn off.",
-    ],
+    ["a space restore please", "space-archive", "Spaces › Archived › the Space › Bring it back"],
+    ["check-in edit", "check-ins", "Scheduled › the check-in › Edit"],
     ["remove my coding agent keys", "coding-agent-keys", "Profile › Coding agent keys"],
     ["daily limit set", "daily-limit", "Settings › Company details › Daily limit"],
     [
@@ -632,7 +583,10 @@ describe("avalon_place", () => {
       const reach = AVALON_PLACES.find((place) => place.id === id)!.roles[role];
       return reach === "both" || reach === "web";
     };
-    expect(placeAnswer("put our logo on our invoices", "member")).toEqual(noPlace);
+    // Company details is the owner level's; a member is shown only the Spaces the invoices are in.
+    expect(placeAnswer("put our logo on our invoices", "member")).toMatchObject({
+      near: [{ id: "space-open" }],
+    });
     for (const about of [
       "put our logo on our invoices",
       "stop notifications at night, quiet hours",
@@ -664,6 +618,11 @@ describe("avalon_place", () => {
     },
   );
 
+  it("lists managing an agent first near a longer ask to pause one", () => {
+    const answer = placeAnswer("pause an agent (Books) until Friday", "owner");
+    expect("near" in answer ? answer.near[0]?.id : undefined).toBe("agent-manage");
+  });
+
   it("never lists managing an agent near a lead's or member's ask", () => {
     for (const about of [
       "retire the sales agent",
@@ -686,7 +645,6 @@ describe("avalon_place", () => {
     ["remove a teammate and export my data", ["company-export"], []],
     ["change my password", [], []],
     ["delete the company", [], []],
-    ["delete an agent", [], []],
     ["the weather", [], []],
     ["delete my account", [], []],
     ["export to Tally", [], []],
@@ -708,9 +666,8 @@ describe("avalon_place", () => {
   });
 
   it.each([
-    ["how do I add a client", "client-form"],
+    ["how do I add a client", "space-open"],
     ["delete a reminder", "scheduled"],
-    ["statement password", "statement-passwords"],
   ])("still lists a near place an ask plainly names (%s)", (about, id) => {
     expect(firstPlace(about, "owner")).toBe(id);
   });
@@ -826,4 +783,21 @@ describe("avalon_place", () => {
     expect(placeQueryText({})).toBeUndefined();
     expect(placeQueryText({ query: "   " })).toBeUndefined();
   });
+});
+
+it("answers who can read a chat and where data goes, and still finds what only sounds like it", () => {
+  const note = (about: string) => {
+    const said = placeAnswer(about, "member");
+    return "matches" in said && said.matches.length === 0 ? said.note : undefined;
+  };
+  for (const about of [
+    "who can read this chat",
+    "is what I write private",
+    "can owners see my messages",
+  ])
+    expect(note(about)).toContain("Nobody else can open a person's chat with an agent");
+  for (const about of ["where does our data go", "where our data is stored, privacy, backup"])
+    expect(note(about)).toContain("sends nobody usage data");
+  for (const about of ["download all our data", "Message someone", "Who can message"])
+    expect(note(about) ?? "").not.toContain("Nobody else can open");
 });

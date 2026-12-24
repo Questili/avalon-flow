@@ -1,7 +1,6 @@
 import { STORED_ID } from "./avalonStoredIds.ts";
 import * as Schema from "effect/Schema";
 
-import { type AuthEnvironmentScope } from "./auth.ts";
 import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { avalonEntityId } from "./avalonSchemas.ts";
 import {
@@ -290,12 +289,3 @@ export class AvalonApprovalError extends Schema.TaggedError<AvalonApprovalError>
     message: Schema.String,
   },
 ) {}
-
-export const AVALON_APPROVAL_WS_METHODS = {} as const;
-
-export const AvalonApprovalRpcs = [] as const;
-
-export const AVALON_APPROVAL_RPC_SCOPES = {} as const satisfies Record<
-  (typeof AVALON_APPROVAL_WS_METHODS)[keyof typeof AVALON_APPROVAL_WS_METHODS],
-  AuthEnvironmentScope
->;

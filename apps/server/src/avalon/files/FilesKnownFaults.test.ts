@@ -68,7 +68,7 @@ it.effect("reports a file whose stored bytes are missing", () =>
 it.effect("moves a doc's file when its Docs home changes, its bytes read from Docs", () =>
   Effect.gen(function* () {
     const { files, sql, textOf, roleOf } = yield* liveBrief;
-    yield* sql`UPDATE avalon_records SET fields_json = '{"home":"unfiled"}'
+    yield* sql`UPDATE avalon_docs SET fields_json = '{"home":"unfiled"}'
       WHERE org_id = ${orgId} AND record_id = 'brief'`;
     yield* files.syncDoc(orgId, "brief");
     const [row] = yield* sql<{ id: string; parent: string }>`SELECT file_id AS id,

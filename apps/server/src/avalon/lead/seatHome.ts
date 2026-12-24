@@ -2,32 +2,20 @@ import type { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as AvalonShell from "../shell/AvalonShell.ts";
-import { sectionOfTool } from "../shell/sections.ts";
 import { seatOf } from "./characterDefaults.ts";
 import { isEngineeringDomain } from "./t3Tools.ts";
 
 /**
- * Money and pipeline tools an engineering or social lead leaves to the seat they belong to, once
+ * Money tools an engineering or social lead leaves to the seat they belong to, once
  * the company has a lead in it; with none, every lead keeps them.
  */
 const SEAT_HOME: Readonly<Record<string, string>> = {
-  statement_read: "finance",
-  statement_rows: "finance",
   bills_add: "finance",
   bills_list: "finance",
   bill_set: "finance",
   bill_recut: "finance",
   bill_cut: "finance",
   bill_read: "finance",
-  money_query: "finance",
-  money_in_check: "finance",
-  money_summary: "finance",
-  payment_record: "finance",
-  budget_set: "finance",
-  avalon_receipt: "finance",
-  pipeline_read: "growth",
-  deal_stages: "growth",
 };
 const LEAVES_TO_HOME: ReadonlySet<string> = new Set(["engineering", "social"]);
 
@@ -44,13 +32,11 @@ export const leftToHome = (
 };
 
 /**
- * Whether a lead's own owner-only thread lists `name`, as `visibleOnAvalonEndpoint` decides it: its
- * section on, and not a tool its seat leaves to another lead.
+ * Whether a lead's own owner-only thread lists `name`, as `visibleOnAvalonEndpoint` decides it: not a
+ * tool its seat leaves to another lead.
  */
 export const leadListsTool = Effect.fn("AvalonSeatHome.leadListsTool")(
   function* (orgId: AvalonOrgId, agentId: AvalonAgentId, name: string) {
-    const section = sectionOfTool(name);
-    if (section !== null && !(yield* AvalonShell.sectionOnFor(orgId, section))) return false;
     if (seatHomeOf(name) === undefined) return true;
     const sql = yield* SqlClient.SqlClient;
     const leads = yield* sql<{ domain: string; own: number }>`SELECT l.domain,

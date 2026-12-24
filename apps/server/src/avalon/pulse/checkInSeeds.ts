@@ -13,6 +13,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import * as AvalonSchedules from "../triggers/avalonSchedules.ts";
+import { workingDays } from "../work/companyProfile.ts";
 
 const WEEKDAYS = [1, 2, 3, 4, 5];
 const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
@@ -47,6 +48,14 @@ const CHECK_IN_SEEDS = [
     what: "Evening summary: tell the owner what got done today, what moved and what is still open and carries to tomorrow.",
   },
 ] as const;
+
+/** Where Avalon puts a default on: its Monday to Friday is the company's working week, its Monday that week's first day. */
+const daysOf = (seed: (typeof CHECK_IN_SEEDS)[number], work: ReadonlyArray<number>) =>
+  seed.slug === "weekly"
+    ? [work.find((day) => !work.includes((day + 6) % 7)) ?? 1]
+    : seed.days === WEEKDAYS
+      ? work
+      : seed.days;
 
 /** The seeded check-ins a person sets in Settings as their briefs, by `checkin-<slug>`. */
 export const BRIEF_SLUGS = ["morning", "afternoon", "evening"] as const;
@@ -125,6 +134,32 @@ const daysAt = (
 };
 
 /**
+ * The zone a schedule's own words name with its time ("at 15:00 Berlin"), where that time is the
+ * one it was saved at: said in Berlin, and stored turned to UTC while no zone could be named.
+ */
+const zoneInWords = (words: string, said: { at: string; zone: string }, savedAt: number) => {
+  const times = [...words.matchAll(/\b([01]?\d|2[0-3]):([0-5]\d)\b/g)].map(
+    ([, hours, minutes]) => `${hours!.padStart(2, "0")}:${minutes}`,
+  );
+  if (times.length === 0) return undefined;
+  const text = words.toLowerCase();
+  const found = Intl.supportedValuesOf("timeZone").flatMap((zone) => {
+    const city = zone.split("/").at(-1)!.replaceAll("_", " ").toLowerCase();
+    if (
+      !text
+        .split(city)
+        .slice(1)
+        .some((after) => !/^\p{L}/u.test(after))
+    )
+      return [];
+    return times
+      .filter((at) => onHostClock(at, [], zone, said.zone, savedAt).at === said.at)
+      .map((at) => ({ at, zone }));
+  });
+  return found.length === 1 ? found[0] : undefined;
+};
+
+/**
  * Keeps each check-in its person hasn't moved at its time in their zone (`anchorZone`) now, across
  * a clock change or a move. One moved in chat or on T3's screen stays put: a default's days must
  * be as Avalon put them, for this host and zone or by its own host time; a Settings one's, as Avalon
@@ -137,6 +172,7 @@ export const followOwnerZone = Effect.fn("AvalonPulse.followOwnerZone")(function
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
   const host = AvalonSchedules.hostTimeZone();
+  const work = yield* workingDays(orgId);
   for (const seed of CHECK_IN_SEEDS) {
     const row = yield* AvalonSchedules.readSchedule(sql, orgId, `checkin-${seed.slug}`);
     if (row === undefined || row.deletedAt !== null || row.sourceEvent !== seedSource(orgId))
@@ -146,12 +182,14 @@ export const followOwnerZone = Effect.fn("AvalonPulse.followOwnerZone")(function
     if (task === undefined || row.looseAt === null) continue;
     const current = AvalonSchedules.everyOf(task, row.looseAt);
     if (current === undefined || current.at !== row.looseAt) continue;
-    const seeded = [seed.days, EARLIER_DAYS[seed.slug] ?? seed.days].flatMap((days) => [
-      onHostClock(seed.at, days, zone, host, now).days.join(),
-      ...daysAt(seed.at, days, current.at, offsetMinutes(host, now)),
-    ]);
+    const seeded = [seed.days, EARLIER_DAYS[seed.slug] ?? seed.days, daysOf(seed, work)].flatMap(
+      (days) => [
+        onHostClock(seed.at, days, zone, host, now).days.join(),
+        ...daysAt(seed.at, days, current.at, offsetMinutes(host, now)),
+      ],
+    );
     if (!seeded.includes(current.days.join())) continue;
-    const every = onHostClock(seed.at, seed.days, zone, host, now);
+    const every = onHostClock(seed.at, daysOf(seed, work), zone, host, now);
     if (every.at === current.at && every.days.join() === current.days.join()) continue;
     yield* schedules.save({
       orgId,
@@ -180,8 +218,17 @@ export const followOwnerZone = Effect.fn("AvalonPulse.followOwnerZone")(function
     const current = task === undefined ? undefined : AvalonSchedules.everyOf(task, row.looseAt);
     if (task === undefined || current === undefined) continue;
     if (current.at !== owner.host.at || current.days.join() !== owner.host.days.join()) continue;
-    const zone = yield* AvalonSchedules.anchorZone(orgId, row);
-    const every = onHostClock(owner.at, owner.days, zone, host, now);
+    const words =
+      owner.named !== true && owner.zone === "UTC"
+        ? zoneInWords(`${task.title} ${task.prompt}`, { at: owner.at, zone: "UTC" }, row.createdAt)
+        : undefined;
+    const named = words !== undefined || owner.named === true;
+    const zone = words?.zone ?? (yield* AvalonSchedules.scheduleZone(orgId, row));
+    const own =
+      words === undefined
+        ? { at: owner.at, days: owner.days }
+        : onHostClock(owner.at, owner.days, "UTC", zone, row.createdAt);
+    const every = onHostClock(own.at, own.days, zone, host, now);
     if (
       every.at === current.at &&
       every.days.join() === current.days.join() &&
@@ -199,7 +246,7 @@ export const followOwnerZone = Effect.fn("AvalonPulse.followOwnerZone")(function
       title: task.title,
       prompt: task.prompt,
       every,
-      ownerTime: { at: owner.at, days: owner.days, zone },
+      ownerTime: { ...own, zone, ...(named ? { named } : {}) },
       around: AvalonSchedules.isAround(task, row.looseAt),
       checkIn: row.checkIn === 1,
       keepWording: true,
@@ -227,6 +274,7 @@ export const seedCheckIns = Effect.fn("AvalonPulse.seedCheckIns")(function* (
   if (owner === undefined) return false;
   const now = yield* Clock.currentTimeMillis;
   const zone = yield* AvalonSchedules.anchorZone(orgId, { agentId: chief.agentId });
+  const work = yield* workingDays(orgId);
   for (const seed of CHECK_IN_SEEDS) {
     const scheduleId = AvalonMemoryItemId.make(`checkin-${seed.slug}`);
     if ((yield* AvalonSchedules.readSchedule(sql, orgId, scheduleId)) !== undefined) continue;
@@ -241,7 +289,7 @@ export const seedCheckIns = Effect.fn("AvalonPulse.seedCheckIns")(function* (
       saidBy: owner.personId,
       title: seed.title,
       prompt: seed.what,
-      every: onHostClock(seed.at, seed.days, zone, AvalonSchedules.hostTimeZone(), now),
+      every: onHostClock(seed.at, daysOf(seed, work), zone, AvalonSchedules.hostTimeZone(), now),
       around: true,
       checkIn: true,
       now,

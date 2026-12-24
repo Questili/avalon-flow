@@ -1,13 +1,12 @@
 import {
   AVALON_TASK_STATE_WORDS,
-  formatAvalonWhen,
   type AvalonChatId,
   type AvalonChatMember,
   type AvalonChatPin,
-  type AvalonGoal,
+  type AvalonChatTaskRef,
   type AvalonOrgId,
-  type AvalonRecordKey,
 } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 
@@ -16,7 +15,7 @@ import { avalonChatListRows } from "./avalonChatListRows.ts";
 import { avalonCount } from "./avalonCount.ts";
 import type { AvalonInboxView } from "./avalonInboxModel.ts";
 import type { AvalonAvatarView, AvalonDirectory } from "./avalonScreenState.ts";
-import { avalonWorkDueDays, avalonWorkDueZone, type AvalonWorkNames } from "./avalonWork.ts";
+import { avalonWorkDueDays, type AvalonWorkNames } from "./avalonWork.ts";
 
 export type AvalonPinZones = Pick<AvalonWorkNames, "zone" | "readerZone">;
 
@@ -24,10 +23,8 @@ export interface AvalonPinView {
   readonly title: string;
   readonly line: string | null;
   readonly tone: "normal" | "late" | "muted";
-  readonly opens: {
-    readonly kind: "task" | "project" | "goal";
-    readonly key: AvalonRecordKey;
-  } | null;
+  /** The record it opens, in its Space. */
+  readonly opens: { readonly key: string; readonly space: string } | null;
 }
 
 export interface AvalonPinItem {
@@ -58,13 +55,17 @@ export interface AvalonPinnableChat {
 export const AVALON_PINS_COPY = {
   stripLabel: "Pinned in this chat",
   sheetTitle: "Pinned in this chat",
-  pinToChat: "Pin to a chat",
-  unpinFromChat: "Unpin from chat",
+  pinToChat: msg("Pin to a chat"),
+  pinDetail: msg("Everyone in the chat sees it at the top."),
+  pin: msg("Pin"),
+  unpin: msg("Unpin"),
+  pinIn: (chat: string) => msg`Pin to ${{ chat }}`,
+  unpinFrom: (chat: string) => msg`Unpin from ${{ chat }}`,
   moreCount: (rest: number) => `+${rest}`,
   largeCount: (count: number) => `${count} pinned`,
-  noChats: "No chats you can pin to.",
-  loadingChats: "Loading chats…",
-  pinnedTo: (chatTitle: string) => `Pinned to ${chatTitle}.`,
+  noChats: msg("No chats you can pin to."),
+  loadingChats: msg("Loading chats…"),
+  loadFailed: msg("Couldn't load your chats"),
   pinFailed: "Couldn't pin that.",
   unpinFailed: "Couldn't unpin that.",
   unpinLabel: (title: string) => `Unpin ${title} from chat`,
@@ -72,20 +73,15 @@ export const AVALON_PINS_COPY = {
     count === 1 ? "Show pinned item" : `Show all ${count} pinned items`,
 } as const;
 
+/** The step a record is on, in its Space's words; null for one that has no steps and isn't done. */
+export const avalonRecordStep = ({ stage, state }: Pick<AvalonChatTaskRef, "stage" | "state">) =>
+  stage ?? (stage === null && state === "open" ? null : AVALON_TASK_STATE_WORDS[state]);
+
 const daysText = (days: number) => avalonCount(days, "day");
 const lateText = (days: number) => `${daysText(days)} late`;
 
 const taskDue = (days: number) =>
   days === 0 ? "Due today" : days === 1 ? "Due tomorrow" : `Due in ${daysText(days)}`;
-const projectDue = (days: number) =>
-  days === 0 ? "ends today" : days === 1 ? "ends tomorrow" : `ends in ${daysText(days)}`;
-
-const weekday = (at: string, zone: string | null) =>
-  formatAvalonWhen(DateTime.toEpochMillis(DateTime.makeUnsafe(at)), "weekdayShort", {
-    zone: zone ?? undefined,
-  });
-
-const figures = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
 
 export const avalonPinView = (
   pin: AvalonChatPin,
@@ -97,55 +93,15 @@ export const avalonPinView = (
   if (pin._tag === "hidden")
     return { title: "A pin you can't open", line: null, tone: "muted", opens: null };
 
-  const title = pin._tag === "project" ? pin.name : pin.title;
-  const opens = { kind: pin._tag, key: pin.key };
+  const { title } = pin;
+  const step = avalonRecordStep(pin);
+  const opens = { key: pin.key, space: pin.space };
   if (pin.state === "done" || pin.state === "dropped")
-    return { title, line: AVALON_TASK_STATE_WORDS[pin.state], tone: "muted", opens };
-
-  if (pin._tag === "goal") {
-    const unit =
-      pin.unit ?? { clients_won: "clients", tasks_done: "tasks", manual: "" }[pin.measure];
-    const count = `${figures.format(pin.current)} of ${figures.format(pin.target)}`;
-    const progress = unit.length === 0 ? count : `${count} ${unit}`;
-    return {
-      title,
-      line: pin.behind ? `${progress} · behind` : progress,
-      tone: pin.behind ? "late" : "normal",
-      opens,
-    };
-  }
-  if (pin._tag === "project") {
-    const days = avalonWorkDueDays(
-      { dueAt: pin.targetAt, dueAllDay: pin.targetAllDay },
-      names,
-      now,
-    );
-    const parts = [`${pin.done} of ${pin.total} done`];
-    if (pin.late > 0) parts.push(`${pin.late} late`);
-    if (days !== null) parts.push(days < 0 ? lateText(-days) : projectDue(days));
-    return {
-      title,
-      line: parts.join(" · "),
-      tone: pin.late > 0 || (days !== null && days < 0) ? "late" : "normal",
-      opens,
-    };
-  }
-
+    return { title, line: step, tone: "muted", opens };
   const days = avalonWorkDueDays(pin, names, now);
-  const parts = [];
-  if (pin.steps !== undefined) parts.push(`${pin.steps.done} of ${pin.steps.total} steps`);
-  if (days !== null) {
-    const due =
-      days < 0
-        ? lateText(-days)
-        : pin.steps !== undefined && pin.dueAt !== null && days >= 2 && days <= 7
-          ? `Due ${weekday(pin.dueAt, avalonWorkDueZone(pin.dueAllDay, names))}`
-          : taskDue(days);
-    parts.push(parts.length === 0 ? due : due.replace(/^Due/, "due"));
-  }
   return {
     title,
-    line: parts.length === 0 ? AVALON_TASK_STATE_WORDS[pin.state] : parts.join(" · "),
+    line: days === null ? step : days < 0 ? lateText(-days) : taskDue(days),
     tone: pin.late || (days !== null && days < 0) ? "late" : "normal",
     opens,
   };
@@ -179,10 +135,6 @@ export function avalonChatMayWritePins(
   );
 }
 
-/** Money goals can't be pinned in a chat; non-Money goals can. */
-export const avalonGoalPinnable = (goal: Pick<AvalonGoal, "measure" | "currency">): boolean =>
-  goal.measure !== "revenue_received" && goal.currency === undefined;
-
 /** Shapes a chat's pinned list into the strip and popover/sheet model shared by web and phone. */
 export function avalonPinStrip(
   pins: ReadonlyArray<AvalonChatPin>,
@@ -190,18 +142,13 @@ export function avalonPinStrip(
   options: {
     readonly canUnpin: boolean;
     readonly writable: boolean;
-    /** Goals live inside Money on web and phone; without Money a pinned goal is a glance only. */
-    readonly hasMoney?: boolean;
   },
 ): AvalonPinStrip {
-  const canOpenGoal = options.hasMoney !== false;
   const items: Array<AvalonPinItem> = [];
   for (let index = 0; index < pins.length; index += 1) {
     const pin = pins[index];
-    const rawView = views[index];
-    if (pin === undefined || rawView === undefined) continue;
-    const view =
-      !canOpenGoal && rawView.opens?.kind === "goal" ? { ...rawView, opens: null } : rawView;
+    const view = views[index];
+    if (pin === undefined || view === undefined) continue;
     items.push({
       pin,
       view,

@@ -111,6 +111,17 @@ const Outcome = Schema.Union([
     pages: Schema.optional(Pages),
   }),
   Schema.TaggedStruct("pages", { pages: Pages, facts: Schema.Struct(factFields) }),
+  Schema.TaggedStruct("sheet", {
+    rows: Schema.Array(Schema.Array(Schema.String)).check(Schema.isMaxLength(20_000)),
+    sheet: Schema.NullOr(Short),
+    sheets: Schema.Array(Short).check(Schema.isMaxLength(500)),
+    tabs: Schema.Array(
+      Schema.Struct({
+        name: Short,
+        rows: Schema.Array(Schema.Array(Schema.String)).check(Schema.isMaxLength(40)),
+      }),
+    ).check(Schema.isMaxLength(500)),
+  }),
   Schema.TaggedStruct("needs_password", {}),
   Schema.TaggedStruct("wrong_password", {}),
   Schema.TaggedStruct("scanned", { pages: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
@@ -166,6 +177,7 @@ export const runReader = Effect.fn("AvalonStatements.runReader")(
     home: string,
     password?: Redacted.Redacted<string>,
     limits: ReaderLimits = READER_LIMITS,
+    sheet?: string,
   ) {
     const executable = yield* HostProcess.ExecutablePath;
     const isExecutable = yield* HostProcess.IsExecutable;
@@ -181,6 +193,7 @@ export const runReader = Effect.fn("AvalonStatements.runReader")(
       ...(isExecutable ? [] : [entry]),
       "__avalon-statement",
       `--home=${home}`,
+      ...(sheet === undefined ? [] : [`--sheet=${encodeURIComponent(sheet)}`]),
       ...(limits.precheck === false ? ["--no-precheck"] : []),
     ];
     const scoped =
@@ -274,4 +287,5 @@ export const readIsolated = (
   home: string,
   password?: Redacted.Redacted<string>,
   limits: ReaderLimits = READER_LIMITS,
-) => Effect.map(runReader(bytes, home, password, limits), (run) => run.outcome);
+  sheet?: string,
+) => Effect.map(runReader(bytes, home, password, limits, sheet), (run) => run.outcome);

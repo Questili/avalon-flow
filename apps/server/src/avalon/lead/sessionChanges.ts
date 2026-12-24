@@ -6,13 +6,15 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
-import type * as Statement from "effect/sql/Statement";
+import { docSensitiveNow } from "../docs/docRules.ts";
 import { Memory } from "../memory/Memory.ts";
 import { accessSql } from "../people/AvalonAccess.ts";
-import { sha256Hex } from "../shortHash.ts";
 import { turnChat } from "./Audience.ts";
-import { parseChanges, sensitiveNow } from "../work/recordRows.ts";
-import { PRESETS } from "../work/registers.ts";
+import { latestSpaceChangeSeq } from "../spaceEngine/brief/index.ts";
+import { countSpaceChanges, recentChanges } from "../spaceEngine/history/recent.ts";
+import { ensureNotesSchema } from "../spaceEngine/notes/store.ts";
+import { EVERYTHING } from "../spaceEngine/waits/query.ts";
+import { parseChanges } from "../work/recordRows.ts";
 import {
   changeNoteLine,
   chatClock,
@@ -26,7 +28,6 @@ import { cappedText, encoded } from "./quote.ts";
 // A write stamped before the cursor can commit after it.
 const CHANGE_TIME_MARGIN_MS = 5_000;
 const CHANGE_ROWS_LIMIT = SESSION_CHANGES_CAP * 4 + 1;
-const OVERFLOW_GROUPS_LIMIT = 256;
 
 class SessionChangesNotOwnerChat extends Schema.TaggedError<SessionChangesNotOwnerChat>()(
   "SessionChangesNotOwnerChat",
@@ -42,9 +43,6 @@ class SessionChangesSourceFailed extends Schema.TaggedError<SessionChangesSource
 ) {}
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-const decodeListIds = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.Array(Schema.String)),
-);
 
 const isSessionChangesSourceFailed = Schema.is(SessionChangesSourceFailed);
 
@@ -63,6 +61,7 @@ const source = <A, E, R>(name: string, read: Effect.Effect<A, E, R>) =>
 
 export interface Cursor {
   readonly changeSeq: number;
+  readonly spaceSeq: number;
   readonly at: number;
   readonly memoryHead: string | null;
   readonly chatSeq: number;
@@ -79,7 +78,6 @@ export interface OverflowGroup {
   readonly list: string;
   readonly who: string;
   readonly count: number;
-  readonly via?: "import";
   readonly source?: "memory" | "chat" | "pulse" | "definition";
 }
 
@@ -93,8 +91,9 @@ export const readCursor = Effect.fn("AvalonSessionChanges.cursor")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const at = yield* Clock.currentTimeMillis;
-  const [row] = yield* sql<{ changeSeq: number }>`SELECT
-    COALESCE(MAX(seq), 0) AS "changeSeq" FROM avalon_record_changes WHERE org_id = ${orgId}`;
+  const spaceSeq = yield* latestSpaceChangeSeq(orgId);
+  const [docs] = yield* sql<{ seq: number | null }>`SELECT MAX(seq) AS seq FROM avalon_doc_changes
+    WHERE org_id = ${orgId}`;
   const chatVersions = yield* sql<Cursor["chatVersions"][number]>`
     SELECT c.chat_id AS id, c.last_seq AS seq, c.change_seq AS "changeSeq" FROM avalon_chats c
     WHERE c.org_id = ${orgId} AND (c.chat_id = ${chatId} OR EXISTS (
@@ -108,7 +107,8 @@ export const readCursor = Effect.fn("AvalonSessionChanges.cursor")(function* (
     });
   const chat = chatVersions.find(({ id }) => id === chatId);
   return {
-    changeSeq: row?.changeSeq ?? 0,
+    changeSeq: docs?.seq ?? 0,
+    spaceSeq,
     at,
     memoryHead,
     chatId,
@@ -166,14 +166,12 @@ interface Input {
   readonly to: Cursor;
   readonly now: number;
   readonly zone: string;
-  readonly workChanges?: ReadonlyMap<string, ReadonlySet<number>>;
 }
 
 interface Line {
   readonly at: number;
   readonly list: string;
   readonly who: string;
-  readonly via?: "import";
   readonly source?: OverflowGroup["source"];
   readonly text?: string | undefined;
   readonly count?: number;
@@ -185,25 +183,6 @@ interface Speaker {
   readonly person: string | null;
   readonly access: string | null;
   readonly agent: string | null;
-}
-
-interface Entry extends Speaker {
-  readonly key: string;
-  readonly title: string;
-  readonly list: string;
-  readonly at: number;
-  readonly sensitive: number;
-  readonly outside: number;
-  readonly coding: number;
-}
-
-interface RecordChange extends Entry {
-  readonly rank: number;
-  readonly seq: number;
-  readonly kind: string;
-  readonly fields: string;
-  readonly via: string;
-  readonly chat: string | null;
 }
 
 const speakerColumns = (sql: SqlClient.SqlClient) => sql`
@@ -229,239 +208,170 @@ const whoOf = (row: Speaker, agentId: AvalonAgentId, via?: string, chat?: string
 
 const outsideWords = (subject: string, when: string, coding: boolean) =>
   `${subject}: changed from outside content${coding ? " (a coding agent)" : ""}, ${when}; its words aren't shown here`;
-const importUndoneWords = (list: string, who: string, when: string) =>
-  `${list}: import undone by ${who}, ${when}`;
 const editedChatWords = (title: string, count: number) =>
   `${title}: ${count} message${count === 1 ? "" : "s"} edited or withdrawn`;
-const contactWords = (activity: string) =>
-  activity === "logged" ? "contact logged" : "contact removed";
 const sensitiveWords = (subject: string, when: string, who: string) =>
   `${subject}: changed by ${who}, ${when}; a sensitive entry, not shown here`;
 
-const entryLine = (
-  row: Entry,
-  input: Input,
-  words: () => string,
-  via?: string,
-  chat?: string | null,
-): Line => {
-  const who = whoOf(row, input.agentId, via, chat);
-  const imported = via === "import";
-  const by = imported ? `${who} (import)` : who;
-  const when = chatClock(row.at, input.now, input.zone);
-  const list = cappedText(row.list, 120);
-  const subject = `${row.key} (${list})`;
-  return {
-    at: row.at,
-    list,
-    who: row.outside === 1 ? "outside content" : who,
-    ...(imported && row.outside !== 1 ? { via: "import" as const } : {}),
-    text:
-      row.outside === 1
-        ? outsideWords(subject, when, row.coding === 1)
-        : row.sensitive === 1
-          ? sensitiveWords(subject, when, by)
-          : `${row.key} ${encoded(cappedText(row.title, 160))} (${list}): ${words()} by ${by}, ${when}`,
+const fieldWords = (field: string, from: string | null, to: string | null) =>
+  field === "body" || field === "notes"
+    ? `${field} edited`
+    : field === "version"
+      ? `edited, version ${from ?? "none"} → ${to ?? "cleared"}`
+      : `${cappedText(field, 80)} → ${to === null ? "cleared" : encoded(cappedText(to, 160))}`;
+
+/** What changed in Spaces since, but for what this session's own turns did. */
+const spaceChanges = Effect.fn("AvalonSessionChanges.spaces")(function* (input: Input) {
+  const stretch = {
+    orgId: input.orgId,
+    after: input.from.spaceSeq,
+    upTo: input.to.spaceSeq,
+    except: input.sessionWakeupIds,
   };
-};
-
-const recordWords = (row: RecordChange) => {
-  if (row.kind === "created") return "created";
-  const fields = parseChanges(row.fields);
-  if (fields.some(({ field, to }) => field === "state" && to === "dropped")) return "deleted";
-  const words = fields.map(({ field, from, to }) => {
-    if (field === "notes" || field === "body" || field === "description" || field === "summary")
-      return `${field} edited`;
-    if (field === "version") return `edited, version ${from ?? "none"} → ${to ?? "cleared"}`;
-    if (field === "payment") return `payment ${to ?? "cleared"}`;
-    return `${cappedText(field, 80)} → ${to == null ? "cleared" : encoded(cappedText(to, 160))}`;
+  const { items } = yield* recentChanges({
+    ...stretch,
+    who: EVERYTHING,
+    limit: CHANGE_ROWS_LIMIT,
   });
-  return words.length > 0 ? words.join(", ") : row.kind;
-};
+  const lines = items.toReversed().map(({ entry, spaceName, outside }): Line => {
+    const when = chatClock(entry.at, input.now, input.zone);
+    const who =
+      entry.who === null
+        ? "Avalon Flow"
+        : entry.who.id === input.agentId
+          ? "you, in another chat"
+          : `${cappedText(entry.who.name, 120)}${entry.via?.kind === "agent" ? " (agent)" : ""}`;
+    const list = cappedText(spaceName, 120);
+    const title = encoded(cappedText(entry.record.title, 160));
+    const words =
+      entry.changes.length === 0
+        ? entry.op === "add"
+          ? "created"
+          : entry.op === "reverse"
+            ? "reversed"
+            : "changed"
+        : entry.changes
+            .map((one) =>
+              one.long ? `${one.label} edited` : fieldWords(one.label, one.from, one.to),
+            )
+            .join(", ");
+    return {
+      at: entry.at,
+      list,
+      who: outside ? "outside content" : who,
+      text: outside
+        ? outsideWords(`${entry.record.id} (${list})`, when, false)
+        : `${entry.record.id} ${title} (${list}): ${entry.op === "add" ? "created" : words} by ${who}, ${when}`,
+    };
+  });
+  const rest = (yield* countSpaceChanges(stretch)) - items.length;
+  return rest <= 0
+    ? lines
+    : [
+        { at: lines[0]?.at ?? input.to.at, list: "Spaces", who: "various authors", count: rest },
+        ...lines,
+      ];
+});
 
-const titleSource = (sql: SqlClient.SqlClient, condition: Statement.Statement<unknown>) => sql`
-  COALESCE((SELECT ${condition} FROM avalon_record_changes tc
-    LEFT JOIN avalon_event_outside os ON os.org_id = tc.org_id
-      AND os.event_id = 'record-change:' || tc.record_id || ':' || tc.seq
-    WHERE tc.org_id = r.org_id AND tc.record_id = r.record_id
-      AND (tc.kind = 'created' OR EXISTS (SELECT 1 FROM json_each(tc.fields_json)
-        WHERE json_extract(value, '$.field') = 'title'))
-    ORDER BY tc.seq DESC LIMIT 1), 0)`;
-
-const recordChanges = Effect.fn("AvalonSessionChanges.records")(function* (input: Input) {
+const docChanges = Effect.fn("AvalonSessionChanges.docs")(function* (input: Input) {
   const sql = yield* SqlClient.SqlClient;
   const { orgId, agentId, from, to, sessionWakeupIds } = input;
   const own =
     sessionWakeupIds.length === 0
       ? sql`0`
-      : sql`
-    (c.actor_kind = 'agent' AND c.actor_id IS ${agentId} AND c.wakeup_id IS NOT NULL
-      AND c.wakeup_id IN ${sql.in(sessionWakeupIds)})`;
-  const shownByWork = Array.from(input.workChanges ?? [], ([key, seqs]) =>
-    Array.from(seqs, (seq) => ({ key, seq })),
-  ).flat();
-  const shownJson = yield* encodeJson(shownByWork);
-  const changes = sql`
-    SELECT c.org_id, c.record_id, c.seq, c.at, c.kind, c.fields_json, c.via, c.chat_id,
-      c.actor_kind, c.actor_id, c.coding_agent_key,
-      ROW_NUMBER() OVER (PARTITION BY c.record_id ORDER BY c.seq DESC) AS rank
-    FROM avalon_record_changes c JOIN avalon_records r USING (org_id, record_id)
-    WHERE c.org_id = ${orgId} AND c.seq > ${from.changeSeq} AND c.seq <= ${to.changeSeq}
-      AND NOT ${own}
-      AND NOT EXISTS (SELECT 1 FROM json_each(${shownJson}) w
-        WHERE json_extract(w.value, '$.seq') = c.seq AND json_extract(w.value, '$.key') = r.key)
-  `;
-  const joins = sql`
-    JOIN avalon_records r USING (org_id, record_id)
-    JOIN avalon_registers l USING (org_id, register_id)
+      : sql`(c.actor_kind = 'agent' AND c.actor_id IS ${agentId} AND c.wakeup_id IS NOT NULL
+          AND c.wakeup_id IN ${sql.in(sessionWakeupIds)})`;
+  const rows = yield* sql<
+    Speaker & {
+      key: string;
+      title: string;
+      at: number;
+      kind: string;
+      fields: string;
+      via: string;
+      chat: string | null;
+      sensitive: number;
+      coding: number;
+      outside: number;
+      total: number;
+    }
+  >`SELECT r.key, r.title, c.at, c.kind, c.fields_json AS fields, c.via, h.title AS chat,
+      c.actor_kind AS "actorKind", c.actor_id AS "actorId", ${speakerColumns(sql)},
+      ${docSensitiveNow(sql)} AS sensitive, c.coding_agent_key IS NOT NULL AS coding,
+      EXISTS (SELECT 1 FROM avalon_doc_changes d LEFT JOIN avalon_event_outside o ON o.org_id = d.org_id
+          AND o.event_id = 'record-change:' || d.record_id || ':' || d.seq
+        WHERE d.org_id = c.org_id AND d.record_id = c.record_id AND d.seq <= c.seq
+          AND (d.coding_agent_key IS NOT NULL OR d.via = 'github' OR o.event_id IS NOT NULL)) AS outside,
+      COUNT(*) OVER () AS total
+    FROM avalon_doc_changes c JOIN avalon_docs r USING (org_id, record_id)
     LEFT JOIN avalon_people p ON p.org_id = c.org_id AND c.actor_kind = 'person' AND p.person_id = c.actor_id
     LEFT JOIN avalon_agents a ON a.org_id = c.org_id AND c.actor_kind = 'agent' AND a.agent_id = c.actor_id
     LEFT JOIN avalon_chats h ON h.org_id = c.org_id AND h.chat_id = c.chat_id
-    LEFT JOIN avalon_event_outside o ON o.org_id = c.org_id
-      AND o.event_id = 'record-change:' || c.record_id || ':' || c.seq
-  `;
-  const eventOutside = sql`(c.coding_agent_key IS NOT NULL OR c.via = 'github' OR o.event_id IS NOT NULL)`;
-  const outside = sql`(${eventOutside} OR ${titleSource(sql, sql`tc.coding_agent_key IS NOT NULL OR tc.via = 'github' OR os.event_id IS NOT NULL`)})`;
-  const rows = yield* sql<RecordChange>`WITH changes AS (${changes}),
-    recent AS (SELECT * FROM changes ORDER BY at DESC, seq DESC LIMIT ${CHANGE_ROWS_LIMIT})
-    SELECT r.key, r.title, l.name AS list, c.at, c.seq, c.rank, c.kind, c.fields_json AS fields, c.via,
-      h.title AS chat, c.actor_kind AS "actorKind", c.actor_id AS "actorId", ${speakerColumns(sql)},
-      ${sensitiveNow(sql)} AS sensitive,
-      (c.coding_agent_key IS NOT NULL OR ${titleSource(sql, sql`tc.coding_agent_key IS NOT NULL`)}) AS coding,
-      ${outside} AS outside
-    FROM recent c ${joins} ORDER BY c.at, c.seq`;
-  const lines = rows.map((row) => {
-    const line = entryLine(row, input, () => recordWords(row), row.via, row.chat);
-    return row.rank <= 4 ? line : { ...line, text: undefined };
+    WHERE c.org_id = ${orgId} AND c.seq > ${from.changeSeq} AND c.seq <= ${to.changeSeq} AND NOT ${own}
+    ORDER BY c.seq DESC LIMIT ${CHANGE_ROWS_LIMIT}`;
+  const lines = rows.toReversed().map((row): Line => {
+    const who = whoOf(row, agentId, row.via, row.chat);
+    const when = chatClock(row.at, input.now, input.zone);
+    const words = parseChanges(row.fields).map((one) => fieldWords(one.field, one.from, one.to));
+    return {
+      at: row.at,
+      list: "Docs",
+      who: row.outside === 1 ? "outside content" : who,
+      text:
+        row.outside === 1
+          ? outsideWords(`${row.key} (Docs)`, when, row.coding === 1)
+          : row.sensitive === 1
+            ? sensitiveWords(`${row.key} (Docs)`, when, who)
+            : `${row.key} ${encoded(cappedText(row.title, 160))} (Docs): ${row.kind === "created" || words.length === 0 ? row.kind : words.join(", ")} by ${who}, ${when}`,
+    };
   });
-  const oldest = rows[0];
-  if (rows.length < CHANGE_ROWS_LIMIT || oldest === undefined) return lines;
-  const rest = yield* sql<
-    Speaker & {
-      list: string;
-      via: string;
-      chat: string | null;
-      at: number;
-      outside: number;
-      count: number;
-      total: number;
-    }
-  >`WITH changes AS (${changes})
-    SELECT l.name AS list, CASE WHEN c.via IN ('worker', 'import') THEN c.via ELSE '' END AS via,
-      h.title AS chat, c.actor_kind AS "actorKind", c.actor_id AS "actorId", ${speakerColumns(sql)},
-      ${eventOutside} AS outside, MAX(c.at) AS at, COUNT(*) AS count, SUM(COUNT(*)) OVER () AS total
-    FROM changes c ${joins}
-    WHERE (c.at, c.seq) < (${oldest.at}, ${oldest.seq})
-    GROUP BY list, via, chat, "actorKind", "actorId", outside
-    ORDER BY at DESC, list, "actorId" LIMIT ${OVERFLOW_GROUPS_LIMIT}`;
-  const total = rest[0]?.total ?? 0;
-  const grouped = rest.map((row): Line => ({
-    at: row.at,
-    list: cappedText(row.list, 120),
-    who: row.outside === 1 ? "outside content" : whoOf(row, agentId, row.via, row.chat),
-    ...(row.via === "import" && row.outside !== 1 ? { via: "import" as const } : {}),
-    count: row.count,
-  }));
-  const more = total - rest.reduce((sum, row) => sum + row.count, 0);
-  return [
-    ...grouped,
-    ...(more === 0
-      ? []
-      : [{ at: oldest.at, list: "Work lists", who: "various authors", count: more }]),
-    ...lines,
-  ];
+  return withRemainder(lines, rows, "Docs");
 });
 
-const commentChanges = Effect.fn("AvalonSessionChanges.comments")(function* (input: Input) {
+/** Notes added to or taken off records and docs. Their words stay where they were written. */
+const noteChanges = Effect.fn("AvalonSessionChanges.notes")(function* (input: Input) {
+  yield* ensureNotesSchema();
   const sql = yield* SqlClient.SqlClient;
   const { orgId, agentId, from, to } = input;
   const lower = from.at - CHANGE_TIME_MARGIN_MS;
   const rows = yield* sql<
-    Entry & {
-      activity: string;
-      commentId: string;
-      recordId: string;
-      requestHash: string;
-      wakeupId: AvalonWakeupId | null;
-      total: number;
-    }
-  >`WITH activity AS (
-      SELECT org_id, comment_id, record_id, request_hash, created_at AS at, author_kind, author_id,
-        coding_agent_key, 'comment added' AS activity FROM avalon_record_comments WHERE org_id = ${orgId}
-        AND created_at > ${lower} AND created_at <= ${to.at}
+    Speaker & { on: string; at: number; activity: string; coding: number; total: number }
+  >`WITH notes AS (
+      SELECT i.id AS name, n.author_kind, n.author_id, n.coding_agent_key, n.created_at,
+        n.removed_at, n.removed_by_kind, n.removed_by_id
+      FROM avalon_engine_record_notes n JOIN avalon_engine_ids i ON i.org_id = n.org_id AND i.id = n.record_id
+      WHERE n.org_id = ${orgId}
       UNION ALL
-      SELECT org_id, comment_id, record_id, request_hash, removed_at, removed_by_kind, removed_by_id,
-        coding_agent_key, 'comment removed' FROM avalon_record_comments WHERE org_id = ${orgId}
-        AND removed_at > ${lower} AND removed_at <= ${to.at}
+      SELECT d.key, n.author_kind, n.author_id, n.coding_agent_key, n.created_at,
+        n.removed_at, n.removed_by_kind, n.removed_by_id
+      FROM avalon_doc_comments n JOIN avalon_docs d USING (org_id, record_id) WHERE n.org_id = ${orgId}
+    ), activity AS (
+      SELECT name, created_at AS at, author_kind AS kind, author_id AS id, coding_agent_key,
+        'note added' AS activity FROM notes WHERE created_at > ${lower} AND created_at <= ${to.at}
+      UNION ALL
+      SELECT name, removed_at, removed_by_kind, removed_by_id, coding_agent_key, 'note removed'
+      FROM notes WHERE removed_at > ${lower} AND removed_at <= ${to.at}
     )
-    SELECT r.key, r.title, l.name AS list, c.at, c.activity, c.author_kind AS "actorKind",
-      c.author_id AS "actorId", c.comment_id AS "commentId", r.record_id AS "recordId",
-      c.request_hash AS "requestHash", ${speakerColumns(sql)}, ${sensitiveNow(sql)} AS sensitive,
-      (SELECT w.wakeup_id FROM avalon_wakeups w
-        WHERE c.author_kind = 'agent' AND c.author_id = ${agentId}
-          AND w.org_id = c.org_id AND w.agent_id = c.author_id AND w.started_at <= c.at
-          AND (w.ended_at IS NULL OR w.ended_at >= c.at)
-        ORDER BY w.started_at DESC, w.wakeup_id DESC LIMIT 1) AS "wakeupId",
-      (c.coding_agent_key IS NOT NULL OR ${titleSource(sql, sql`tc.coding_agent_key IS NOT NULL`)}) AS coding,
-      (c.coding_agent_key IS NOT NULL
-        OR ${titleSource(sql, sql`tc.coding_agent_key IS NOT NULL OR tc.via = 'github' OR os.event_id IS NOT NULL`)}) AS outside,
-      COUNT(*) OVER () AS total
-    FROM activity c JOIN avalon_records r USING (org_id, record_id)
-    JOIN avalon_registers l USING (org_id, register_id)
-    LEFT JOIN avalon_people p ON p.org_id = c.org_id AND c.author_kind = 'person' AND p.person_id = c.author_id
-    LEFT JOIN avalon_agents a ON a.org_id = c.org_id AND c.author_kind = 'agent' AND a.agent_id = c.author_id
-    ORDER BY c.at DESC, c.comment_id DESC, c.activity DESC LIMIT ${CHANGE_ROWS_LIMIT}`;
-  const lines: Line[] = [];
-  const titles = new Map<AvalonWakeupId, string | null>();
-  for (const row of rows.toReversed()) {
-    let chat: string | null | undefined;
-    if (row.actorKind === "agent" && row.actorId === agentId) {
-      chat = null;
-      // Historical comment id format from avalon_record_comments.
-      if (
-        row.wakeupId !== null &&
-        row.commentId ===
-          `cmt_${sha256Hex([orgId, row.recordId, "agent", agentId, `${row.wakeupId}:${row.requestHash}`].join("\n")).slice(0, 24)}`
-      ) {
-        if (!titles.has(row.wakeupId)) {
-          const origin = yield* turnChat({ orgId, agentId, wakeupId: row.wakeupId });
-          const [room] = yield* sql<{ title: string | null }>`SELECT title FROM avalon_chats
-            WHERE org_id = ${orgId} AND chat_id = ${origin?.chatId ?? null} LIMIT 1`;
-          titles.set(row.wakeupId, room?.title ?? null);
-        }
-        chat = titles.get(row.wakeupId) ?? null;
-      }
-    }
-    lines.push(entryLine(row, input, () => row.activity, undefined, chat));
-  }
-  return withRemainder(lines, rows, "Comments");
-});
-
-const numberChanges = Effect.fn("AvalonSessionChanges.numbers")(function* (input: Input) {
-  const sql = yield* SqlClient.SqlClient;
-  const { orgId, from, to } = input;
-  const rows = yield* sql<Entry & { value: string; total: number }>`
-    SELECT r.key, r.title, l.name AS list, n.created_at AS at, n.value,
-      CASE WHEN n.person_id IS NULL THEN 'agent' ELSE 'person' END AS "actorKind",
-      COALESCE(n.person_id, n.agent_id) AS "actorId",
-      COALESCE(p.display_name, n.recorder_name) AS person, ${sql.literal(accessSql("p"))} AS access,
-      COALESCE(a.display_name, n.recorder_name) AS agent, ${sensitiveNow(sql)} AS sensitive,
-      ${titleSource(sql, sql`tc.coding_agent_key IS NOT NULL`)} AS coding,
-      ${titleSource(sql, sql`tc.coding_agent_key IS NOT NULL OR tc.via = 'github' OR os.event_id IS NOT NULL`)} AS outside,
-      COUNT(*) OVER () AS total
-    FROM avalon_number_values n JOIN avalon_records r USING (org_id, record_id)
-    JOIN avalon_registers l USING (org_id, register_id)
-    LEFT JOIN avalon_people p ON p.org_id = n.org_id AND p.person_id = n.person_id
-    LEFT JOIN avalon_agents a ON a.org_id = n.org_id AND a.agent_id = n.agent_id
-    WHERE n.org_id = ${orgId} AND n.created_at > ${from.at - CHANGE_TIME_MARGIN_MS} AND n.created_at <= ${to.at}
-    ORDER BY n.created_at DESC, n.record_id DESC, n.as_of DESC, n.seq DESC LIMIT ${CHANGE_ROWS_LIMIT}`;
-  return withRemainder(
-    rows
-      .toReversed()
-      .map((row) => entryLine(row, input, () => `${cappedText(row.value, 160)} recorded`)),
-    rows,
-    "Numbers",
-  );
+    SELECT c.name AS "on", c.at, c.activity, c.kind AS "actorKind", c.id AS "actorId",
+      ${speakerColumns(sql)}, c.coding_agent_key IS NOT NULL AS coding, COUNT(*) OVER () AS total
+    FROM activity c
+    LEFT JOIN avalon_people p ON p.org_id = ${orgId} AND c.kind = 'person' AND p.person_id = c.id
+    LEFT JOIN avalon_agents a ON a.org_id = ${orgId} AND c.kind = 'agent' AND a.agent_id = c.id
+    ORDER BY c.at DESC, c.name, c.activity LIMIT ${CHANGE_ROWS_LIMIT}`;
+  const lines = rows.toReversed().map((row): Line => {
+    const who = whoOf(row, agentId);
+    const when = chatClock(row.at, input.now, input.zone);
+    return {
+      at: row.at,
+      list: "Notes",
+      who: row.coding === 1 ? "outside content" : who,
+      text:
+        row.coding === 1
+          ? outsideWords(row.on, when, true)
+          : `${row.on}: ${row.activity} by ${who}, ${when}`,
+    };
+  });
+  return withRemainder(lines, rows, "Notes");
 });
 
 const withRemainder = (
@@ -474,89 +384,6 @@ const withRemainder = (
     lines.unshift({ at: row.at, list, who: "various authors", count: row.total - rows.length });
   return lines;
 };
-
-const contactChanges = Effect.fn("AvalonSessionChanges.contacts")(function* (input: Input) {
-  const sql = yield* SqlClient.SqlClient;
-  const { orgId, from, to } = input;
-  const lower = from.at - CHANGE_TIME_MARGIN_MS;
-  const rows = yield* sql<Entry & { activity: string; total: number }>`WITH activity AS (
-      SELECT org_id, touch_id, party_id, created_at AS at, logged_by_kind AS actor_kind,
-        logged_by_id AS actor_id, 'logged' AS activity FROM avalon_client_touches
-      WHERE org_id = ${orgId} AND created_at > ${lower} AND created_at <= ${to.at}
-      UNION ALL
-      SELECT org_id, touch_id, party_id, removed_at, NULL, NULL, 'removed'
-      FROM avalon_client_touches WHERE org_id = ${orgId}
-        AND removed_at > ${lower} AND removed_at <= ${to.at}
-    )
-    SELECT r.key, r.title, l.name AS list, t.at, t.activity, t.actor_kind AS "actorKind",
-      t.actor_id AS "actorId", ${speakerColumns(sql)}, ${sensitiveNow(sql)} AS sensitive,
-      ${titleSource(sql, sql`tc.coding_agent_key IS NOT NULL`)} AS coding,
-      ${titleSource(sql, sql`tc.coding_agent_key IS NOT NULL OR tc.via = 'github' OR os.event_id IS NOT NULL`)} AS outside,
-      COUNT(*) OVER () AS total
-    FROM activity t JOIN avalon_records r ON r.org_id = t.org_id AND r.record_id = t.party_id
-    JOIN avalon_registers l ON l.org_id = r.org_id AND l.register_id = r.register_id
-    LEFT JOIN avalon_people p ON p.org_id = t.org_id AND t.actor_kind = 'person' AND p.person_id = t.actor_id
-    LEFT JOIN avalon_agents a ON a.org_id = t.org_id AND t.actor_kind = 'agent' AND a.agent_id = t.actor_id
-    ORDER BY t.at DESC, t.touch_id DESC, t.activity DESC LIMIT ${CHANGE_ROWS_LIMIT}`;
-  return withRemainder(
-    rows.toReversed().map((row) => entryLine(row, input, () => contactWords(row.activity))),
-    rows,
-    "Clients",
-  );
-});
-
-const importUndos = Effect.fn("AvalonSessionChanges.imports")(function* (input: Input) {
-  const sql = yield* SqlClient.SqlClient;
-  const { orgId, from, to } = input;
-  const rows = yield* sql<
-    Speaker & { at: number; lists: string; appliedLists: string | null; total: number }
-  >`
-    SELECT u.finished_at AS at, u.lists_json AS lists, 'person' AS "actorKind",
-      u.person_id AS "actorId", p.display_name AS person, ${sql.literal(accessSql("p"))} AS access,
-      NULL AS agent,
-      (SELECT i.lists_json FROM avalon_import_runs i WHERE i.org_id = u.org_id
-        AND i.batch = u.batch AND i.action = 'apply' AND i.seq < u.seq
-        ORDER BY i.seq DESC LIMIT 1) AS "appliedLists",
-      COUNT(*) OVER () AS total
-    FROM avalon_import_runs u LEFT JOIN avalon_people p ON p.org_id = u.org_id AND p.person_id = u.person_id
-    WHERE u.org_id = ${orgId} AND u.action = 'undo'
-      AND u.finished_at > ${from.at - CHANGE_TIME_MARGIN_MS} AND u.finished_at <= ${to.at}
-    ORDER BY u.finished_at DESC, u.seq DESC LIMIT ${CHANGE_ROWS_LIMIT}`;
-  const decoded = yield* Effect.forEach(rows, (row) =>
-    Effect.gen(function* () {
-      const undone = yield* decodeListIds(row.lists);
-      const applied = yield* decodeListIds(row.appliedLists ?? "[]");
-      return { ...row, ids: [...new Set([...undone, ...applied])] };
-    }),
-  );
-  const names = new Map(Object.entries(PRESETS).map(([id, preset]) => [id, preset.name]));
-  const keys = [...new Set(decoded.flatMap((row) => row.ids))];
-  if (keys.length > 0) {
-    const encodedKeys = yield* encodeJson(keys);
-    const registers = yield* sql<{ id: string; name: string }>`
-      SELECT register_id AS id, name FROM avalon_registers
-      WHERE org_id = ${orgId} AND register_id IN (SELECT value FROM json_each(${encodedKeys}))
-      ORDER BY register_id LIMIT ${keys.length}`;
-    for (const row of registers) names.set(row.id, row.name);
-  }
-  return withRemainder(
-    decoded.toReversed().map((row): Line => {
-      const who = whoOf(row, input.agentId);
-      const list = cappedText(
-        row.ids.map((id) => names.get(id) ?? id).join(", ") || "Work lists",
-        120,
-      );
-      return {
-        at: row.at,
-        list,
-        who,
-        text: importUndoneWords(list, who, chatClock(row.at, input.now, input.zone)),
-      };
-    }),
-    rows,
-    "Imports",
-  );
-});
 
 const memoryChanges = Effect.fn("AvalonSessionChanges.memory")(function* (input: Input) {
   const { orgId, agentId, from, to } = input;
@@ -620,7 +447,7 @@ const memoryChanges = Effect.fn("AvalonSessionChanges.memory")(function* (input:
   return lines;
 });
 
-const overflowKey = ({ source, list, who, via }: Line) => JSON.stringify([source, list, who, via]);
+const overflowKey = ({ source, list, who }: Line) => JSON.stringify([source, list, who]);
 
 const chatChanges = Effect.fn("AvalonSessionChanges.chats")(function* (input: Input) {
   const sql = yield* SqlClient.SqlClient;
@@ -781,46 +608,39 @@ const definitionChanges = (before: SessionDefinitions, after: SessionDefinitions
   if (before.zone !== after.zone)
     notes.push({ subject: { kind: "zone" }, change: "changed", was: before.zone, is: after.zone });
 
-  for (const kind of ["list", "budget", "recipe"] as const) {
-    if (kind === "budget" && !after.moneyOn) continue;
-    const previous = new Map(before[`${kind}s`].map((row) => [row.key, row]));
-    const current = new Map(after[`${kind}s`].map((row) => [row.key, row]));
-    for (const [key, row] of current) {
-      const prior = previous.get(key);
-      const subject = { kind, name: row.name } as const;
-      // A list that goes off-screen is not a withdrawal. An archived list is still a stored row.
-      if ("archivedAt" in row && typeof row.archivedAt === "number") {
-        if (prior !== undefined && "archivedAt" in prior && prior.archivedAt === null)
-          notes.push({ subject, at: row.archivedAt, change: "withdrawn", was: prior.value });
-        continue;
-      }
-      const stamp =
-        prior === undefined || prior.revision !== row.revision || prior.at !== row.at
-          ? {
-              ...(row.at === undefined ? {} : { at: row.at }),
-              ...(row.who === undefined ? {} : { who: row.who }),
-            }
-          : {};
-      if (prior === undefined || ("archivedAt" in prior && prior.archivedAt !== null))
-        notes.push({ subject, ...stamp, change: "added", is: row.value });
-      else if (
-        prior.value !== row.value ||
-        prior.name !== row.name ||
-        prior.revision !== row.revision
-      ) {
-        const value = (one: typeof row) => {
-          if (prior.name !== row.name) return `${one.name}; ${one.value}`;
-          if (prior.value !== row.value || one.revision === undefined) return one.value;
-          return `${one.value}; revision ${String(one.revision).slice(0, 12)}`;
-        };
-        notes.push({ subject, ...stamp, change: "changed", was: value(prior), is: value(row) });
-      }
+  const previous = new Map(before.recipes.map((row) => [row.key, row]));
+  const current = new Map(after.recipes.map((row) => [row.key, row]));
+  for (const [key, row] of current) {
+    const prior = previous.get(key);
+    const subject = { kind: "recipe", name: row.name } as const;
+    const stamp =
+      prior === undefined || prior.revision !== row.revision || prior.at !== row.at
+        ? {
+            ...(row.at === undefined ? {} : { at: row.at }),
+            ...(row.who === undefined ? {} : { who: row.who }),
+          }
+        : {};
+    if (prior === undefined) notes.push({ subject, ...stamp, change: "added", is: row.value });
+    else if (
+      prior.value !== row.value ||
+      prior.name !== row.name ||
+      prior.revision !== row.revision
+    ) {
+      const value = (one: typeof row) => {
+        if (prior.name !== row.name) return `${one.name}; ${one.value}`;
+        if (prior.value !== row.value || one.revision === undefined) return one.value;
+        return `${one.value}; revision ${String(one.revision).slice(0, 12)}`;
+      };
+      notes.push({ subject, ...stamp, change: "changed", was: value(prior), is: value(row) });
     }
-    if (kind !== "list")
-      for (const [key, row] of previous)
-        if (!current.has(key))
-          notes.push({ subject: { kind, name: row.name }, change: "withdrawn", was: row.value });
   }
+  for (const [key, row] of previous)
+    if (!current.has(key))
+      notes.push({
+        subject: { kind: "recipe", name: row.name },
+        change: "withdrawn",
+        was: row.value,
+      });
   return notes;
 };
 
@@ -849,11 +669,9 @@ export const sessionChanges = Effect.fn("AvalonSessionChanges.since")(function* 
       ? []
       : definitionChanges(input.definitions.before, input.definitions.after);
   const ordinary = [
-    ...(yield* source("records", recordChanges(input))),
-    ...(yield* source("comments", commentChanges(input))),
-    ...(yield* source("numbers", numberChanges(input))),
-    ...(yield* source("imports", importUndos(input))),
-    ...(yield* source("contacts", contactChanges(input))),
+    ...(yield* source("spaces", spaceChanges(input))),
+    ...(yield* source("docs", docChanges(input))),
+    ...(yield* source("notes", noteChanges(input))),
     ...(yield* source("memory", memoryChanges(input))),
     ...(yield* source("chats", chatChanges(input))),
     ...(yield* source("pulse", pulseChanges(input))),
@@ -872,13 +690,12 @@ export const sessionChanges = Effect.fn("AvalonSessionChanges.since")(function* 
   const overflow = new Map<string, OverflowGroup>();
   for (const line of lines) {
     if (kept.has(line)) continue;
-    const { list, who, via, source } = line;
+    const { list, who, source } = line;
     const key = overflowKey(line);
     overflow.set(key, {
       list,
-      who: via === "import" ? `${who} (import, ${chatClock(line.at, input.now, input.zone)})` : who,
+      who,
       count: (overflow.get(key)?.count ?? 0) + (line.count ?? 1),
-      ...(via === undefined ? {} : { via }),
       ...(source === undefined ? {} : { source }),
     });
   }

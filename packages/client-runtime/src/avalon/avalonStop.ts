@@ -122,7 +122,7 @@ export type AvalonStopRowView =
     });
 
 interface AvalonStopRowBase {
-  /** One or two short lines: the state, then who stopped it and when. */
+  /** The state, then who stopped it and when; none while agents simply work. */
   readonly lines: ReadonlyArray<string>;
   readonly reason: string | null;
   /** Null for someone who may not stop or resume. */
@@ -166,7 +166,7 @@ export function avalonStopRow(input: {
   if (!state.paused)
     return {
       _tag: "running",
-      lines: [input.everyAgentPaused === true ? AVALON_AGENTS_PAGE.paused : AVALON_STOP.running],
+      lines: input.everyAgentPaused === true ? [AVALON_AGENTS_PAGE.paused] : [],
       reason: null,
       action: canAct
         ? {

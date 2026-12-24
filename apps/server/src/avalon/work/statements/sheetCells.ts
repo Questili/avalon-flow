@@ -1,0 +1,63 @@
+import * as DateTime from "effect/DateTime";
+
+import { DAY_MS } from "../../durations.ts";
+
+/** What a spreadsheet shows for a stored number: a day, a time, a percentage, or the number itself. */
+
+// Formats every spreadsheet knows by number and never writes down (ECMA-376, 18.8.30).
+const BUILT_IN: Readonly<Record<number, string>> = {
+  9: "0%",
+  10: "0.00%",
+  18: "h:mm",
+  19: "h:mm:ss",
+  20: "h:mm",
+  21: "h:mm:ss",
+  22: "d/m/y h:mm",
+  45: "mm:ss",
+  46: "h:mm:ss",
+  47: "mm:ss",
+};
+const isBuiltInDay = (id: number) =>
+  (id >= 14 && id <= 17) || (id >= 27 && id <= 36) || (id >= 50 && id <= 58);
+
+export const formatCode = (id: number, own: ReadonlyMap<number, string>) =>
+  own.get(id) ?? (isBuiltInDay(id) ? "d/m/y" : (BUILT_IN[id] ?? ""));
+
+export const shownNumber = (value: number, code: string, from1904: boolean) => {
+  // Only the first part is for a number above nothing; words, colours and escapes aren't codes.
+  const bare = code
+    .split(";")[0]!
+    .replace(/"[^"]*"|\[[^\]]*\]|\\.|_.|\*./g, "")
+    .toLowerCase();
+  // A sheet keeps fifteen digits: 1234.0999999999999 is 1234.1 typed.
+  const tidy = (number: number) => String(Number(number.toPrecision(15)));
+  if (bare.includes("%")) return `${tidy(value * 100)}%`;
+  if (/^general$/.test(bare) || !/[dyhs]/.test(bare)) return tidy(value);
+  const day = /[dy]/.test(bare);
+  // 1900 counts a 29 February that never was, so its days are right from 1 March 1900.
+  const serial = from1904 ? value + 1_462 : value;
+  if (value < 0 || (day && serial < 61) || serial > 2_958_465) return tidy(value);
+  const at = DateTime.formatIso(
+    DateTime.makeUnsafe(Math.round(serial * 86_400) * 1_000 - 25_569 * DAY_MS),
+  );
+  const time = at.slice(11, 16);
+  if (!day) return time;
+  const date = at.slice(0, 10);
+  return /[hs]/.test(bare) && time !== "00:00" ? `${date} ${time}` : date;
+};
+
+/**
+ * A sheet's rows without its empty ones and its empty columns. Lines above the column names stay, so
+ * whoever reads the table can say they were left out. In a narrow sheet a title fills one cell of two.
+ */
+export const sheetRows = (lines: ReadonlyArray<ReadonlyArray<string>>) => {
+  const rows = lines.filter((line) => line.some((cell) => cell !== ""));
+  const filled = (row: ReadonlyArray<string>) => row.filter((cell) => cell !== "").length;
+  const widest = rows.reduce((most, row) => Math.max(most, filled(row)), 0);
+  const table = widest === 2 ? rows.slice(rows.findIndex((row) => filled(row) === 2)) : rows;
+  const width = table.reduce((most, row) => Math.max(most, row.length), 0);
+  const columns = Array.from({ length: width }, (_, at) => at).filter((at) =>
+    table.some((row) => (row[at] ?? "") !== ""),
+  );
+  return table.map((row) => columns.map((at) => row[at] ?? ""));
+};

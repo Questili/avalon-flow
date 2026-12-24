@@ -15,12 +15,11 @@ import { AvalonMonth } from "./avalonChart.ts";
 import {
   avalonEntityId,
   AVALON_PAGE_CAP,
-  AvalonNextPageCursor,
   AvalonPageInputFields,
-  AvalonRequestId,
   AvalonWorkPageFields,
 } from "./avalonSchemas.ts";
 import {
+  AvalonRecordName,
   AvalonAgentId,
   AvalonAttachment,
   AvalonChat,
@@ -40,7 +39,6 @@ import {
   AvalonDay,
   AvalonFieldValue,
   AvalonFileRef,
-  AvalonListFieldKey,
   AvalonListId,
   AvalonMoney,
   AvalonMoneyTotals,
@@ -121,7 +119,8 @@ export type AvalonPartyKind = typeof AvalonPartyKind.Type;
 /** Another entry, as it is now, to open it by key. */
 export const AvalonRecordRef = Schema.Struct({
   recordId: AvalonRecordId,
-  key: AvalonRecordKey,
+  /** A doc's key, or the id of a Space's record. */
+  key: AvalonRecordName,
   title: AvalonTrimmedText,
 });
 export type AvalonRecordRef = typeof AvalonRecordRef.Type;
@@ -157,14 +156,14 @@ export const AvalonRecordCan = Schema.Struct({
   /** Mark it private; take the mark off. */
   mark: Schema.Boolean,
   unmark: Schema.Boolean,
-  /** Share it with the whole team or take that back (`avalon.work.share`). */
+  /** Share it with the whole team or take that back. */
   share: Schema.Boolean,
   /** Keep or decline an agent's suggestion. */
   confirm: Schema.Boolean,
   /** Set how a task repeats, or turn it off; absent from older hosts. */
   repeat: Schema.optional(Schema.Boolean),
   undoPromise: Schema.optional(Schema.Literal(true)),
-  /** Add or remove its web links (`avalon.work.linkAdd`); absent from older hosts. */
+  /** Add or remove its web links; absent from older hosts. */
   links: Schema.optional(Schema.Boolean),
 });
 export type AvalonRecordCan = typeof AvalonRecordCan.Type;
@@ -185,9 +184,9 @@ export const AvalonPromiseFrom = Schema.Struct({
 export type AvalonPromiseFrom = typeof AvalonPromiseFrom.Type;
 
 /** A step's words: one checklist line under a task. */
-export const AVALON_WORK_STEP_MAX = 200;
+const AVALON_WORK_STEP_MAX = 200;
 /** How many steps a task holds. */
-export const AVALON_WORK_STEPS_MAX = 30;
+const AVALON_WORK_STEPS_MAX = 30;
 export const AvalonWorkStepTitle = AvalonTrimmedText.check(
   Schema.isMaxLength(AVALON_WORK_STEP_MAX),
 );
@@ -203,10 +202,6 @@ export type AvalonWorkStepCount = typeof AvalonWorkStepCount.Type;
 
 /** How many people and agents may be on a task besides its holder. */
 export const AVALON_WORK_ALSO_ON_MAX = 10;
-/** Who else is on a task: never its holder, each once. The holder still answers for it. */
-export const AvalonWorkAlsoOn = Schema.Array(AvalonWorkPrincipal).check(
-  Schema.isMaxLength(AVALON_WORK_ALSO_ON_MAX),
-);
 
 /** Who is in (or would be in) a task's discussion chat. */
 export const AvalonTaskDiscussionMember = Schema.Struct({
@@ -236,7 +231,7 @@ export const AvalonTaskDiscussion = Schema.Struct({
       codingAgent: Schema.optional(Schema.String),
     }),
   ),
-  /** Active chat members (or task people before open). Sent on task detail (`avalon.work.get`), omitted on list rows. */
+  /** Active chat members (or task people before open). Sent on task detail, omitted on list rows. */
   members: Schema.optional(Schema.Array(AvalonTaskDiscussionMember)),
 });
 export type AvalonTaskDiscussion = typeof AvalonTaskDiscussion.Type;
@@ -277,7 +272,7 @@ export const AvalonRecord = Schema.Struct({
   repo: Schema.optional(AvalonRepoName),
   /** True when its project or client is labelled sensitive, whatever its own label says. */
   sensitiveInherited: Schema.optional(Schema.Literal(true)),
-  /** The owner shared it with the team (`avalon.work.share`). */
+  /** The owner shared it with the team. */
   shared: Schema.optional(Schema.Literal(true)),
   // Defined lists, such as expenses (slice 5); absent on Work and the light CRM.
   /** The defined list it is in. */
@@ -433,17 +428,8 @@ export const AVALON_TAKEN_DEFAULT_FIELD = `${STORED_ID.prefix}default`;
  * which stopped the task waiting on them: the question's id in `to`.
  */
 export const AVALON_DISMISSED_FIELD = `${STORED_ID.prefix}dismissed`;
-/**
- * The field a change carries when the person a task waited on said on Avalon's card that what it
- * waited on is done, which put it back to open: the card's id in `to`.
- */
-export const AVALON_WAITED_DONE_FIELD = `${STORED_ID.prefix}waited`;
-/** The field a hand-over carries for someone who left the team: `person:<id>` in `from`. */
-export const AVALON_LEFT_FIELD = `${STORED_ID.prefix}left`;
 /** The field a deal's hand-over carries for each next step that went with it: the step's key in `to`. */
 export const AVALON_DEAL_STEP_FIELD = `${STORED_ID.prefix}step`;
-
-export const AVALON_RECORD_COMMENT_MAX = 4_000;
 /**
  * A note on an entry from anyone who sees it, a person or an agent. It never changes the entry.
  * A removed one keeps its place with no words or files.
@@ -849,32 +835,6 @@ export const AvalonWorkListResult = Schema.Struct({
 });
 export type AvalonWorkListResult = typeof AvalonWorkListResult.Type;
 
-/** The reader asks whoever holds a task they asked for where it stands: once a day per task. */
-export const AvalonWorkNudgeInput = Schema.Struct({ orgId: AvalonOrgId, key: AvalonRecordKey });
-export type AvalonWorkNudgeInput = typeof AvalonWorkNudgeInput.Type;
-export const AvalonWorkNudgeResult = Schema.Struct({
-  key: AvalonRecordKey,
-  nudgedAt: IsoDateTime,
-  /** It had already gone today; nothing more was sent. */
-  already: Schema.Boolean,
-});
-export type AvalonWorkNudgeResult = typeof AvalonWorkNudgeResult.Type;
-
-/** By key, or by record id as a `record` link names it. */
-export const AvalonWorkGetInput = Schema.Union([
-  Schema.Struct({
-    orgId: AvalonOrgId,
-    key: AvalonRecordKey,
-    changesBeforeSeq: Schema.optional(NonNegativeInt),
-  }),
-  Schema.Struct({
-    orgId: AvalonOrgId,
-    recordId: AvalonRecordId,
-    changesBeforeSeq: Schema.optional(NonNegativeInt),
-  }),
-]);
-export type AvalonWorkGetInput = typeof AvalonWorkGetInput.Type;
-
 export const AvalonWorkLookedInput = Schema.Struct({
   orgId: AvalonOrgId,
   recordId: AvalonRecordId,
@@ -905,271 +865,6 @@ const AvalonProjectCounts = {
   health: Schema.NullOr(AvalonProjectHealth),
 };
 
-/** Counts for the pinned row and the Work screen's people and leads section; under 2 KB. */
-const AvalonWorkCounts = {
-  open: NonNegativeInt,
-  doing: NonNegativeInt,
-  waiting: NonNegativeInt,
-  late: NonNegativeInt,
-  dueThisWeek: NonNegativeInt,
-};
-export const AvalonWorkSummaryInput = Schema.Struct({ orgId: AvalonOrgId });
-export type AvalonWorkSummaryInput = typeof AvalonWorkSummaryInput.Type;
-export const AvalonWorkSummary = Schema.Struct({
-  ...AvalonWorkCounts,
-  /** Done or dropped, ever. */
-  closed: Schema.optional(NonNegativeInt),
-  /** Every owner with an open entry, most open first. */
-  owners: Schema.Array(Schema.Struct({ owner: AvalonWorkPrincipal, ...AvalonWorkCounts })),
-  /** Active clients and vendors with open entries, most open first, at most 20. */
-  parties: Schema.optional(
-    Schema.Array(Schema.Struct({ party: AvalonRecordRef, ...AvalonPartyCounts })),
-  ),
-  /** Active projects, late first, then at risk, then soonest target, at most 20. */
-  projects: Schema.optional(
-    Schema.Array(Schema.Struct({ project: AvalonRecordRef, ...AvalonProjectCounts })),
-  ),
-  seq: NonNegativeInt,
-  asOf: IsoDateTime,
-});
-export type AvalonWorkSummary = typeof AvalonWorkSummary.Type;
-
-/**
- * Live updates without lists on the socket: the latest change number now, then again after each
- * change. A client with a list, entry or count open refetches it, debounced. Numbers are the
- * viewer's own: a teammate's count only changes to tasks they could see, so compare a number only
- * with others from the same session (summary, list, entry and these events share one count).
- */
-export const AvalonWorkSubscribeInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  /**
-   * Send each change as the entry itself, as this viewer's `avalon.work.list` shows it (`upsert`,
-   * `removed`), and the counts that moved (`counts`), in place of `changed`. An older host ignores it.
-   */
-  acceptRows: Schema.optional(Schema.Boolean),
-  /** With `acceptRows`: the `seq` of the last `counts` or `synchronized` held, to resume after it. */
-  afterSeq: Schema.optional(NonNegativeInt),
-  /** That number was a teammate's own (its event said `team`), not the company's. */
-  afterTeam: Schema.optional(Schema.Boolean),
-});
-export type AvalonWorkSubscribeInput = typeof AvalonWorkSubscribeInput.Type;
-const AvalonWorkOwnerCounts = Schema.Struct({ owner: AvalonWorkPrincipal, ...AvalonWorkCounts });
-export const AvalonWorkEvent = Schema.Union([
-  Schema.TaggedStruct("changed", {
-    seq: NonNegativeInt,
-    /** The entry that changed; absent on the first event, which is only the latest number. */
-    key: Schema.optional(AvalonRecordKey),
-    /** The entry's list, so a client reads again only what that list can change. */
-    list: Schema.optional(AvalonListId),
-  }),
-  // `acceptRows` only, numbered as `changed` is: a teammate's numbers count only what they see.
-  /** The entry as the viewer's list read shows it now; `fresh` when they could not see it before. */
-  Schema.TaggedStruct("upsert", {
-    seq: NonNegativeInt,
-    list: AvalonListId,
-    record: AvalonRecordCompact,
-    fresh: Schema.optional(Schema.Literal(true)),
-  }),
-  /** An entry the viewer held is gone from their sight; never sent for one they never saw. */
-  Schema.TaggedStruct("removed", {
-    seq: NonNegativeInt,
-    key: AvalonRecordKey,
-    list: Schema.optional(AvalonListId),
-  }),
-  /**
-   * The counts as `avalon.work.summary` answers them at `seq`: the totals always, and of the rest only
-   * what moved since the last `counts` (`avalonApplyWorkCounts`), all of it with `whole`.
-   */
-  Schema.TaggedStruct("counts", {
-    seq: NonNegativeInt,
-    /** `seq` is the viewer's own number, a teammate's; absent for the company's. */
-    team: Schema.optional(Schema.Literal(true)),
-    asOf: IsoDateTime,
-    ...AvalonWorkCounts,
-    closed: Schema.optional(NonNegativeInt),
-    whole: Schema.optional(Schema.Literal(true)),
-    owners: Schema.optional(Schema.Array(AvalonWorkOwnerCounts)),
-    ownersGone: Schema.optional(Schema.Array(AvalonWorkPrincipal)),
-    parties: AvalonWorkSummary.fields.parties,
-    projects: AvalonWorkSummary.fields.projects,
-  }),
-  /** Everything up to `seq` was sent and the counts held are current: the cursor to resume from. */
-  Schema.TaggedStruct("synchronized", {
-    seq: NonNegativeInt,
-    team: Schema.optional(Schema.Literal(true)),
-  }),
-  /**
-   * The gap can't be replayed, or what this viewer may see changed shape: drop every held row and
-   * read again. `seq` starts a new numbering, and may be lower than the last.
-   */
-  Schema.TaggedStruct("snapshot-required", {
-    seq: NonNegativeInt,
-    team: Schema.optional(Schema.Literal(true)),
-  }),
-]);
-export type AvalonWorkEvent = typeof AvalonWorkEvent.Type;
-
-/** The owner's "New": a short form. Long text belongs in chat. */
-export const AvalonWorkCreateInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  /** A milestone in its project or a team list entry. Default is a Work entry. */
-  list: Schema.optional(AvalonListId),
-  fields: Schema.optional(
-    Schema.Record(AvalonListFieldKey, Schema.NullOr(AvalonFieldValue)).check(
-      Schema.isMaxProperties(20),
-    ),
-  ),
-  title: AvalonTrimmedText.check(Schema.isMaxLength(280)),
-  /** Defaults to the owner. A lead given work this way is woken to do it. */
-  owner: Schema.optional(AvalonWorkPrincipal),
-  dueAt: Schema.optional(IsoDateTime),
-  dueAllDay: Schema.optional(Schema.Boolean),
-  notes: Schema.optional(AvalonText.check(Schema.isMaxLength(4_000))),
-  category: Schema.optional(AvalonRecordCategory),
-  /** A client's or vendor's key: makes it an obligation between us and them. */
-  party: Schema.optional(AvalonRecordKey),
-  /** A project's key. With no `party`, the entry takes the project's client. */
-  project: Schema.optional(AvalonRecordKey),
-  /** `theirs` when the client owes it and the owner is whoever chases. Default `ours`. */
-  side: Schema.optional(AvalonRecordSide),
-  repo: Schema.optional(AvalonRepoName),
-  /** A task that comes back: when it closes, the next one is made from its due date. */
-  repeat: Schema.optional(AvalonRepeatRule),
-  /** A deal's key: the entry sits on that deal, and takes its client when `party` is absent. */
-  deal: Schema.optional(AvalonRecordKey),
-  /** Where a promise was made, in the person's own words ("At the site visit"). */
-  from: Schema.optional(AvalonTrimmedText),
-  /** A task's steps, in order, none ticked. */
-  steps: Schema.optional(
-    Schema.Array(AvalonWorkStepTitle).check(Schema.isMaxLength(AVALON_WORK_STEPS_MAX)),
-  ),
-  urgent: Schema.optional(Schema.Boolean),
-  /** A task's people and agents besides its holder. */
-  alsoOn: Schema.optional(AvalonWorkAlsoOn),
-  /** A retry with the same id returns the same entry. */
-  clientRequestId: AvalonRequestId,
-});
-export type AvalonWorkCreateInput = typeof AvalonWorkCreateInput.Type;
-
-/**
- * The owner gives an open entry to a lead or a person; given to a lead, it is an instruction to do
- * it. `null` takes it back: every entry has one owner, so it returns to the owner. A lead that
- * loses an open entry is told, in a turn only the owner reads.
- */
-export const AvalonWorkAssignInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  key: AvalonRecordKey,
-  to: Schema.NullOr(AvalonWorkPrincipal),
-  /** The revision the owner saw; a different current one is refused as a conflict. */
-  rev: Schema.optional(NonNegativeInt),
-});
-export type AvalonWorkAssignInput = typeof AvalonWorkAssignInput.Type;
-
-/**
- * The owner's edit: only the fields given change, each logged. A stale `rev` is a conflict unless
- * the entry already holds every value given, so a retry succeeds. Closing an entry a lead holds
- * tells that lead to stop; reopening one gives it back to the lead to do.
- */
-export const AvalonWorkUpdateInput = Schema.Struct({
-  mistaken: Schema.optional(Schema.Literal(true)),
-  /** Changing an existing link requires naming the one being replaced. */
-  milestoneLink: Schema.optional(
-    Schema.Struct({ from: Schema.NullOr(AvalonRecordKey), to: Schema.NullOr(AvalonRecordKey) }),
-  ),
-  orgId: AvalonOrgId,
-  key: AvalonRecordKey,
-  rev: NonNegativeInt,
-  title: Schema.optional(AvalonTrimmedText.check(Schema.isMaxLength(280))),
-  notes: Schema.optional(AvalonText.check(Schema.isMaxLength(4_000))),
-  /** `null` clears it. A `YYYY-MM-DD` day with `dueAllDay` is that day in the owner's zone. */
-  dueAt: Schema.optional(Schema.NullOr(IsoDateTime)),
-  dueAllDay: Schema.optional(Schema.Boolean),
-  state: Schema.optional(AvalonRecordState),
-  /** Who it waits on, while `waiting`; ignored in any other state. */
-  waitingOn: Schema.optional(Schema.NullOr(AvalonWorkPrincipal)),
-  category: Schema.optional(Schema.NullOr(AvalonRecordCategory)),
-  /** Keys; `null` clears. A new project with no `party` given brings the project's client. */
-  party: Schema.optional(Schema.NullOr(AvalonRecordKey)),
-  project: Schema.optional(Schema.NullOr(AvalonRecordKey)),
-  side: Schema.optional(AvalonRecordSide),
-  repo: Schema.optional(Schema.NullOr(AvalonRepoName)),
-  /** The entry's own label; only the owner lowers one. */
-  sensitive: Schema.optional(Schema.Boolean),
-  /** Lists with money and dates. `null` clears; the currency is the amount's own. */
-  amount: Schema.optional(Schema.NullOr(AvalonSignedMoney)),
-  /**
-   * A form that can ask sends false: an amount far above its list is refused with the error's
-   * `farAbove` for the person to confirm, and true saves it. Left out, nothing is asked.
-   */
-  amountConfirmed: Schema.optional(Schema.Boolean),
-  dateAt: Schema.optional(Schema.NullOr(IsoDateTime)),
-  dateAllDay: Schema.optional(Schema.Boolean),
-  repeat: Schema.optional(Schema.NullOr(AvalonRepeatRule)),
-  /** A task's whole checklist, in order; `[]` takes every step off. */
-  steps: Schema.optional(AvalonWorkSteps),
-  /** Marks a task urgent, or takes the mark off. */
-  urgent: Schema.optional(Schema.Boolean),
-  /** A task's whole list of people and agents besides its holder; `[]` takes everyone off. */
-  alsoOn: Schema.optional(AvalonWorkAlsoOn),
-  // Defined lists only.
-  /** One of the list's own categories; `null` clears it. */
-  listCategory: Schema.optional(Schema.NullOr(AvalonTrimmedText.check(Schema.isMaxLength(60)))),
-  /**
-   * The list's own fields by key, as stored and as its definition types them: text, a choice, a
-   * `YYYY-MM-DD` day, `person:<id>` or `agent:<id>`, a client's or project's record id, an amount,
-   * or the ids of files from `avalon.work.files`. `null` clears one. Checked as an agent's are.
-   */
-  fields: Schema.optional(
-    Schema.Record(AvalonListFieldKey, Schema.NullOr(AvalonFieldValue)).check(
-      Schema.isMaxProperties(20),
-    ),
-  ),
-});
-export type AvalonWorkUpdateInput = typeof AvalonWorkUpdateInput.Type;
-
-/**
- * Ticks one of a task's steps, or unticks it, by whoever may change the task. `title` is the step's
- * words as the screen showed them: steps changed since are a conflict. Ticked already, a retry
- * changes nothing; no revision is needed, so two people ticking two steps both land.
- */
-export const AvalonWorkTickStepInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  key: AvalonRecordKey,
-  index: NonNegativeInt,
-  title: AvalonWorkStepTitle,
-  done: Schema.Boolean,
-});
-export type AvalonWorkTickStepInput = typeof AvalonWorkTickStepInput.Type;
-
-/**
- * The owner shares tasks with the team (`shared: true`) or takes them back. Every task that
- * existed before teammates could read Work is the owner's alone until he shares it.
- */
-export const AvalonWorkShareInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  keys: Schema.Array(AvalonRecordKey).check(Schema.isMinLength(1), Schema.isMaxLength(100)),
-  shared: Schema.Boolean,
-});
-export type AvalonWorkShareInput = typeof AvalonWorkShareInput.Type;
-export const AvalonWorkShareResult = Schema.Struct({ records: Schema.Array(AvalonRecord) });
-export type AvalonWorkShareResult = typeof AvalonWorkShareResult.Type;
-
-/**
- * Whoever holds an open task gives it back to whoever gave it to them, an agent or a person, with
- * an optional word on why. The agent that gave it is woken to give it to someone else.
- */
-export const AvalonWorkHandBackInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  key: AvalonRecordKey,
-  note: Schema.optional(AvalonTrimmedText.check(Schema.isMaxLength(280))),
-});
-export type AvalonWorkHandBackInput = typeof AvalonWorkHandBackInput.Type;
-export const AvalonWorkHandBackResult = Schema.Struct({
-  key: AvalonRecordKey,
-  to: AvalonWorkPrincipal,
-});
-export type AvalonWorkHandBackResult = typeof AvalonWorkHandBackResult.Type;
-
 /** Older clients only understand task groups and the solo picker. */
 export const AvalonWorkDiscussInput = Schema.Struct({
   /** Non-Work register discussion, distinct from task or invoice routing. */
@@ -1177,7 +872,7 @@ export const AvalonWorkDiscussInput = Schema.Struct({
   /** Open a separate Finance group, never a task chat or the direct Finance chat. */
   invoice: Schema.optional(Schema.Literal(true)),
   orgId: AvalonOrgId,
-  key: AvalonRecordKey,
+  key: AvalonRecordName,
   /** Opt into direct chats for pairs. A pick is nested so old hosts never treat it as an invite. */
   direct: Schema.optional(Schema.Struct({ personId: Schema.optional(AvalonPersonId) })),
   /** Older clients opening a task group with someone already able to see the task. */
@@ -1202,68 +897,11 @@ export const AvalonWorkDiscussResult = Schema.Union([
 ]);
 export type AvalonWorkDiscussResult = typeof AvalonWorkDiscussResult.Type;
 
-const AVALON_RECORD_URL_MAX = 2_000;
-/** "Add a link" on an entry: a web page, kept as a `url` link that relates to it. */
-export const AvalonWorkLinkAddInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  key: AvalonRecordKey,
-  url: TrimmedNonEmptyString.check(Schema.isMaxLength(AVALON_RECORD_URL_MAX)),
-  /** What the link reads as; the address itself when absent. */
-  name: Schema.optional(AvalonText.check(Schema.isMaxLength(200))),
-});
-export type AvalonWorkLinkAddInput = typeof AvalonWorkLinkAddInput.Type;
-/** Takes a `url` link off an entry; one already gone answers as removed. */
-export const AvalonWorkLinkRemoveInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  key: AvalonRecordKey,
-  url: TrimmedNonEmptyString.check(Schema.isMaxLength(AVALON_RECORD_URL_MAX)),
-});
-export type AvalonWorkLinkRemoveInput = typeof AvalonWorkLinkRemoveInput.Type;
-/** Sets a project's note for every task; empty words clear it. */
-export const AvalonProjectNoteInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  key: AvalonRecordKey,
-  clientRequestId: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
-  body: AvalonText.check(Schema.isMaxLength(AVALON_RECORD_COMMENT_MAX)),
-});
-export type AvalonProjectNoteInput = typeof AvalonProjectNoteInput.Type;
-export const AvalonProjectNoteResult = Schema.Struct({ note: Schema.NullOr(AvalonProjectNote) });
-export type AvalonProjectNoteResult = typeof AvalonProjectNoteResult.Type;
-
-/**
- * Every open task `from` holds goes to `to`, each recorded as one reassignment, and each person
- * told once. `keys` limits it to those (Undo gives back exactly what moved); `dryRun` only counts.
- * Anyone for their own tasks; the owner level for anyone's, an agent's included.
- */
-export const AvalonWorkHandOverInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  from: AvalonWorkPrincipal,
-  to: AvalonWorkPrincipal,
-  keys: Schema.optional(Schema.Array(AvalonRecordKey).check(Schema.isMaxLength(500))),
-  dryRun: Schema.optional(Schema.Boolean),
-});
-export type AvalonWorkHandOverInput = typeof AvalonWorkHandOverInput.Type;
-export const AvalonWorkHandOverResult = Schema.Struct({
-  /** What moved, or with `dryRun` what would. */
-  keys: Schema.Array(AvalonRecordKey),
-  /** Tasks that stayed: the write refused them for this caller. */
-  kept: NonNegativeInt,
-});
-export type AvalonWorkHandOverResult = typeof AvalonWorkHandOverResult.Type;
-
-/** Keep a lead's suggested entry (`confirm`), or decline it, which drops it. */
-export const AvalonWorkConfirmInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  key: AvalonRecordKey,
-  rev: NonNegativeInt,
-});
-export type AvalonWorkConfirmInput = typeof AvalonWorkConfirmInput.Type;
-
 // The light CRM. A client page and a project page each come whole from one call: no joins or
 // arithmetic on the client. Everything is computed on read from entries and their change logs.
 
 /** India's 15-character GST number. */
-export const AVALON_GSTIN_PATTERN = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const AVALON_GSTIN_PATTERN = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 export const AvalonGstin = Schema.String.check(Schema.isPattern(AVALON_GSTIN_PATTERN));
 /** GST state codes, as the first two digits of a GSTIN, and their states. */
 export const AVALON_GST_STATES: Readonly<Record<string, string>> = {
@@ -1313,22 +951,14 @@ export const AVALON_SENSITIVE_FIELDS = {
 } as const;
 const SensitiveFields = Schema.Array(TrimmedNonEmptyString);
 const Name = AvalonTrimmedText.check(Schema.isMaxLength(200));
-const Notes = AvalonText.check(Schema.isMaxLength(4_000));
-const ShortText = AvalonTrimmedText.check(Schema.isMaxLength(200));
 /** How many emails, and how many phones, one contact takes. */
 export const AVALON_CONTACT_DETAILS_MAX = 8;
 export const AVALON_CONTACT_EMAIL_ERROR = "Enter an email like name@example.com.";
 export const avalonEmailOk = (email: string) => /^[^\s<>@,;"]+@[^\s<>@,;"]+$/.test(email);
-/** Every one, main first, trimmed with blanks and repeats dropped; it wins over `email` or `phone`. */
-const ContactDetails = Schema.Array(AvalonText.check(Schema.isMaxLength(200))).check(
-  Schema.isMaxLength(50),
-);
 /** Every one, main first; read `email` or `phone` from an older host that sends none. */
 const ContactDetailsRead = Schema.Array(AvalonTrimmedText).pipe(
   Schema.withDecodingDefaultKey(Effect.succeed([])),
 );
-const Address = AvalonTrimmedText.check(Schema.isMaxLength(500));
-const PlaceOfSupply = AvalonTrimmedText.check(Schema.isMaxLength(60));
 /** Where a client or prospect came from, in the company's own words. */
 const Source = AvalonTrimmedText.check(Schema.isMaxLength(120));
 /** A client's own words for it, the company's to choose. */
@@ -1338,11 +968,6 @@ export const AVALON_TAGS_MAX = 20;
 const Tags = Schema.Array(AvalonPartyTag).check(Schema.isMaxLength(AVALON_TAGS_MAX));
 /** A `source` naming a campaign: `campaign:<its project's key>`. */
 export const AVALON_CAMPAIGN_SOURCE = "campaign:";
-/** By key, or by record id as a `party` or `project` ref names it. */
-const AvalonRecordLookup = Schema.Union([
-  Schema.Struct({ orgId: AvalonOrgId, key: AvalonRecordKey }),
-  Schema.Struct({ orgId: AvalonOrgId, recordId: AvalonRecordId }),
-]);
 
 /** One row of the clients directory and the Work screen's clients section. */
 export const AvalonPartyRow = Schema.Struct({
@@ -1530,19 +1155,12 @@ export const AvalonWorkHistoryItem = Schema.Struct({
 });
 export type AvalonWorkHistoryItem = typeof AvalonWorkHistoryItem.Type;
 
-/** At most `AVALON_RECORDS_PAGE_CAP` of a longer set, with the full count. */
-const Capped = <S extends Schema.Top>(item: S) =>
-  Schema.Struct({ records: Schema.Array(item), total: NonNegativeInt });
-
 /** Who a blocked entry waits on: a person or lead, or the client when nobody on our side is named. */
 export const AvalonBlockedOn = Schema.Union([
   ...AvalonWorkPrincipal.members,
   Schema.TaggedStruct("party", AvalonRecordRef.fields),
 ]);
 export type AvalonBlockedOn = typeof AvalonBlockedOn.Type;
-
-export const AvalonPartyPageInput = AvalonRecordLookup;
-export type AvalonPartyPageInput = typeof AvalonPartyPageInput.Type;
 /** What someone logged by hand or a lead was told of. */
 export const AvalonTouchKind = Schema.Literals(["call", "meeting", "email", "message", "other"]);
 export type AvalonTouchKind = typeof AvalonTouchKind.Type;
@@ -1567,70 +1185,6 @@ export const AvalonClientTouch = Schema.Struct({
   number: Schema.optional(TrimmedNonEmptyString),
 });
 export type AvalonClientTouch = typeof AvalonClientTouch.Type;
-
-/**
- * What the reader may do on a client page, decided by the checks its writes run. `edit`: name,
- * notes, came from, tags, prospect or client, and contacts. `owner`: terms, tax, who looks after
- * it, its billing contact, Keep private and closing it. Absent from hosts before prospects: the owner level does all.
- */
-export const AvalonPartyCan = Schema.Struct({
-  edit: Schema.Boolean,
-  log: Schema.Boolean,
-  owner: Schema.Boolean,
-  /** Adding and editing its contacts, which looking after an open deal there also gives; absent, as `edit`. */
-  contacts: Schema.optional(Schema.Boolean),
-});
-export type AvalonPartyCan = typeof AvalonPartyCan.Type;
-
-/** The client page. `weOwe` is soonest due first; `theyOwe` is overdue first, then soonest. */
-export const AvalonPartyPage = Schema.Struct({
-  credit: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({ key: AvalonRecordKey, amount: AvalonMoney, receivedOn: AvalonDay }),
-    ),
-  ),
-  party: AvalonPartyDetail,
-  /** Active first, then by name. */
-  contacts: Schema.Array(AvalonContact),
-  /** How many contacts this reader sees; sent only when that is more than `contacts` holds. */
-  contactsTotal: Schema.optional(NonNegativeInt),
-  /** Open first, then by target date. */
-  projects: Schema.Array(AvalonProjectRow),
-  /** How many projects this reader sees; sent only when that is more than `projects` holds. */
-  projectsTotal: Schema.optional(NonNegativeInt),
-  weOwe: Capped(AvalonRecord),
-  theyOwe: Capped(AvalonRecord),
-  /** Newest first, a few; absent from hosts before contact logs. */
-  touches: Schema.optional(Schema.Array(AvalonClientTouch)),
-  /** How many contacts this reader's log holds; sent only when that is more than `touches` holds. */
-  touchesTotal: Schema.optional(NonNegativeInt),
-  /** Recent visible invoices, quotes and payments, outside the personal contact log. */
-  recentActivity: Schema.optional(Schema.Array(AvalonClientTouch)),
-  can: Schema.optional(AvalonPartyCan),
-  /**
-   * The soonest renewal among its open projects the reader sees, with the last day to give notice
-   * (`renewsOn` less the project's `noticeDays`); `soon` within the renewal heads-up days.
-   */
-  contract: Schema.optional(
-    Schema.Struct({
-      project: AvalonRecordKey,
-      renewsOn: AvalonDay,
-      noticeBy: Schema.optional(AvalonDay),
-      soon: Schema.optional(Schema.Literal(true)),
-    }),
-  ),
-  /**
-   * To the owner level while it isn't private: who sees it now and wouldn't once kept private,
-   * by name. Absent otherwise and from older hosts.
-   */
-  privateHides: Schema.optional(Schema.Array(Schema.String)),
-  seq: NonNegativeInt,
-  asOf: IsoDateTime,
-});
-export type AvalonPartyPage = typeof AvalonPartyPage.Type;
-
-export const AvalonProjectPageInput = AvalonRecordLookup;
-export type AvalonProjectPageInput = typeof AvalonProjectPageInput.Type;
 /** A milestone with its tasks' progress. `atRisk`: due within a week with late or later work. */
 export const AvalonMilestone = Schema.Struct({
   ...AvalonRecordRef.fields,
@@ -1692,7 +1246,6 @@ export const AvalonCampaignResults = Schema.Struct({
 });
 export type AvalonCampaignResults = typeof AvalonCampaignResults.Type;
 
-/** The project page. Its full entry list is `avalon.work.list` with `project`. */
 export const AvalonProjectPage = Schema.Struct({
   project: AvalonProjectDetail,
   counts: Schema.Struct({
@@ -1759,408 +1312,18 @@ export const AvalonProjectPage = Schema.Struct({
   asOf: IsoDateTime,
 });
 export type AvalonProjectPage = typeof AvalonProjectPage.Type;
-
-/** A client's or project's history, newest first, a page at a time. */
-export const AvalonWorkHistoryInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  key: AvalonRecordKey,
-  ...AvalonPageInputFields,
-});
-export type AvalonWorkHistoryInput = typeof AvalonWorkHistoryInput.Type;
-export const AvalonWorkHistory = Schema.Struct({
-  items: Schema.Array(AvalonWorkHistoryItem),
-  nextCursor: AvalonNextPageCursor,
-  seq: NonNegativeInt,
-});
-export type AvalonWorkHistory = typeof AvalonWorkHistory.Type;
-
-/** The clients directory, by name. Active only unless `active: false` asks for the closed. */
-export const AvalonPartiesInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  /** `client` lists clients alone, without prospects. */
-  kind: Schema.optional(AvalonPartyKind),
-  /** Only prospects. */
-  prospect: Schema.optional(Schema.Literal(true)),
-  /** Leaves prospects out, as Clients does by default; a host before it lists them too. */
-  withoutProspects: Schema.optional(Schema.Literal(true)),
-  /** Only those this person or agent looks after. */
-  owner: Schema.optional(AvalonWorkPrincipal),
-  active: Schema.optional(Schema.Boolean),
-  /** Case-insensitive match on the name. */
-  text: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
-  /** Only those that came from here: the stored `source`, such as `campaign:P-3`. */
-  source: Schema.optional(Source),
-  /** Only those carrying this tag, themselves or on one of their contacts. */
-  tag: Schema.optional(AvalonPartyTag),
-  ...AvalonPageInputFields,
-});
-export type AvalonPartiesInput = typeof AvalonPartiesInput.Type;
-export const AvalonPartiesResult = Schema.Struct({
-  parties: Schema.Array(AvalonPartyRow),
-  ...AvalonWorkPageFields,
-});
-export type AvalonPartiesResult = typeof AvalonPartiesResult.Type;
-
-/** Projects, soonest target first. Open only unless `state` says otherwise. */
-export const AvalonProjectsInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  forTask: Schema.optional(Schema.Literal(true)),
-  party: Schema.optional(AvalonRecordKey),
-  state: Schema.optional(AvalonProjectState),
-  text: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
-  /** Only the projects this person leads or is on. */
-  person: Schema.optional(AvalonPersonId),
-  /** Only campaigns. */
-  campaign: Schema.optional(Schema.Literal(true)),
-  ...AvalonPageInputFields,
-});
-export type AvalonProjectsInput = typeof AvalonProjectsInput.Type;
-export const AvalonProjectsResult = Schema.Struct({
-  projects: Schema.Array(AvalonProjectRow),
-  ...AvalonWorkPageFields,
-});
-export type AvalonProjectsResult = typeof AvalonProjectsResult.Type;
-
-/** The first person to reach there, saved with it as a contact or neither is. */
-export const AvalonPartyFirstContact = Schema.Struct({
-  name: Name,
-  role: Schema.optional(ShortText),
-  email: Schema.optional(ShortText),
-  phone: Schema.optional(ShortText),
-  emails: Schema.optional(ContactDetails),
-  phones: Schema.optional(ContactDetails),
-});
-export type AvalonPartyFirstContact = typeof AvalonPartyFirstContact.Type;
-/** A shared client name needs confirmation against the key in the duplicate warning. */
-export const AvalonPartyCreateInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  name: Name,
-  nickname: Schema.optional(Name),
-  distinctFrom: Schema.optional(AvalonRecordKey),
-  kind: Schema.optional(AvalonPartyKind),
-  /** A prospect: a client we haven't sold to yet. */
-  prospect: Schema.optional(Schema.Boolean),
-  source: Schema.optional(Source),
-  tags: Schema.optional(Tags),
-  /** Defaults to the owner. Looking after a client is not an instruction to a lead. */
-  owner: Schema.optional(AvalonWorkPrincipal),
-  notes: Schema.optional(Notes),
-  terms: Schema.optional(Notes),
-  address: Schema.optional(Address),
-  gstin: Schema.optional(AvalonGstin),
-  accountsForTax: Schema.optional(Schema.Boolean),
-  taxNumber: Schema.optional(Schema.NullOr(AvalonTrimmedText.check(Schema.isMaxLength(100)))),
-  /** A state from `AVALON_GST_STATES`, or a country for an export. */
-  placeOfSupply: Schema.optional(PlaceOfSupply),
-  /** Labels everything pointing at it sensitive too. */
-  sensitive: Schema.optional(Schema.Boolean),
-  contact: Schema.optional(AvalonPartyFirstContact),
-  clientRequestId: AvalonRequestId,
-});
-export type AvalonPartyCreateInput = typeof AvalonPartyCreateInput.Type;
-/**
- * Only the fields given change, each logged. `active: false` closes it, which is refused while
- * open entries or projects point at it; `active: true` reopens it. Nothing is ever deleted.
- */
-export const AvalonPartyUpdateInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  key: AvalonRecordKey,
-  rev: NonNegativeInt,
-  name: Schema.optional(Name),
-  nickname: Schema.optional(Schema.NullOr(Name)),
-  distinctFrom: Schema.optional(AvalonRecordKey),
-  kind: Schema.optional(AvalonPartyKind),
-  /** `true` makes a client a prospect, `false` a prospect a client; both are logged. */
-  prospect: Schema.optional(Schema.Boolean),
-  /** `null` clears. */
-  source: Schema.optional(Schema.NullOr(Source)),
-  /** The whole list; empty clears it. */
-  tags: Schema.optional(Tags),
-  owner: Schema.optional(AvalonWorkPrincipal),
-  notes: Schema.optional(Notes),
-  /** `null` clears. */
-  terms: Schema.optional(Schema.NullOr(Notes)),
-  /** `null` clears. */
-  address: Schema.optional(Schema.NullOr(Address)),
-  /** `null` clears these two. */
-  gstin: Schema.optional(Schema.NullOr(AvalonGstin)),
-  accountsForTax: Schema.optional(Schema.Boolean),
-  taxNumber: Schema.optional(Schema.NullOr(AvalonTrimmedText.check(Schema.isMaxLength(100)))),
-  placeOfSupply: Schema.optional(Schema.NullOr(PlaceOfSupply)),
-  sensitive: Schema.optional(Schema.Boolean),
-  active: Schema.optional(Schema.Boolean),
-});
-export type AvalonPartyUpdateInput = typeof AvalonPartyUpdateInput.Type;
-
-export const AvalonContactCreateInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  /** The client's or vendor's key. */
-  party: AvalonRecordKey,
-  name: Name,
-  role: Schema.optional(ShortText),
-  email: Schema.optional(ShortText),
-  phone: Schema.optional(ShortText),
-  emails: Schema.optional(ContactDetails),
-  phones: Schema.optional(ContactDetails),
-  tags: Schema.optional(Tags),
-  /** Makes them the client's billing contact, in place of any other. Owner level only. */
-  billing: Schema.optional(Schema.Boolean),
-  notes: Schema.optional(Notes),
-  sensitive: Schema.optional(Schema.Boolean),
-  clientRequestId: AvalonRequestId,
-});
-export type AvalonContactCreateInput = typeof AvalonContactCreateInput.Type;
-export const AvalonTouchLogInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  party: AvalonRecordKey,
-  kind: AvalonTouchKind,
-  /** When it happened; now if left out. */
-  at: Schema.optional(IsoDateTime),
-  note: Schema.optional(Notes),
-  /** The follow-up it leaves: a task we owe them, held by whoever logs it, made in the same step. */
-  next: Schema.optional(
-    Schema.Struct({
-      title: AvalonTrimmedText.check(Schema.isMaxLength(280)),
-      dueAt: Schema.optional(IsoDateTime),
-      dueAllDay: Schema.optional(Schema.Boolean),
-    }),
-  ),
-  clientRequestId: AvalonRequestId,
-});
-export type AvalonTouchLogInput = typeof AvalonTouchLogInput.Type;
-export const AvalonTouchRemoveInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  touchId: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
-});
-export type AvalonTouchRemoveInput = typeof AvalonTouchRemoveInput.Type;
-export const AvalonTouchRemoveResult = Schema.Struct({ removed: Schema.Boolean });
-export type AvalonTouchRemoveResult = typeof AvalonTouchRemoveResult.Type;
-export const AvalonContactUpdateInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  key: AvalonRecordKey,
-  rev: NonNegativeInt,
-  /** Moves the contact to another client. */
-  party: Schema.optional(AvalonRecordKey),
-  name: Schema.optional(Name),
-  /** `null` clears these three. */
-  role: Schema.optional(Schema.NullOr(ShortText)),
-  email: Schema.optional(Schema.NullOr(ShortText)),
-  phone: Schema.optional(Schema.NullOr(ShortText)),
-  /** The whole list, main first; empty clears it. */
-  emails: Schema.optional(ContactDetails),
-  phones: Schema.optional(ContactDetails),
-  /** The whole list; empty clears it. */
-  tags: Schema.optional(Tags),
-  /** `true` makes them the client's billing contact in place of any other; `false` clears it. Owner level only. */
-  billing: Schema.optional(Schema.Boolean),
-  notes: Schema.optional(Notes),
-  sensitive: Schema.optional(Schema.Boolean),
-  active: Schema.optional(Schema.Boolean),
-});
-export type AvalonContactUpdateInput = typeof AvalonContactUpdateInput.Type;
-
-export const AvalonNoticeDays = Schema.Int.check(
-  Schema.isGreaterThanOrEqualTo(1),
-  Schema.isLessThanOrEqualTo(730),
-);
-export const AvalonProjectCreateInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  name: Name,
-  party: Schema.optional(AvalonRecordKey),
-  /** Who leads it; defaults to the owner. Leading a project is not an instruction to a lead. */
-  owner: Schema.optional(AvalonWorkPrincipal),
-  /** A `YYYY-MM-DD` day with `targetAllDay` is that day in the owner's zone. */
-  targetAt: Schema.optional(IsoDateTime),
-  targetAllDay: Schema.optional(Schema.Boolean),
-  repos: Schema.optional(Schema.Array(AvalonRepoName).check(Schema.isMaxLength(20))),
-  billing: Schema.optional(Schema.NullOr(AvalonProjectBilling)),
-  ...HourlyTerms,
-  /** `null` clears. */
-  value: Schema.optional(Schema.NullOr(AvalonMoney)),
-  startsOn: Schema.optional(Schema.NullOr(AvalonDay)),
-  renewsOn: Schema.optional(Schema.NullOr(AvalonDay)),
-  /** Days of notice before `renewsOn`, 1 to 730; `null` clears. */
-  noticeDays: Schema.optional(Schema.NullOr(AvalonNoticeDays)),
-  members: Schema.optional(Schema.Array(AvalonWorkPrincipal).check(Schema.isMaxLength(50))),
-  /** A campaign, with the tag its audience carries. */
-  campaign: Schema.optional(Schema.Boolean),
-  audience: Schema.optional(Schema.NullOr(AvalonPartyTag)),
-  notes: Schema.optional(Notes),
-  sensitive: Schema.optional(Schema.Boolean),
-  clientRequestId: AvalonRequestId,
-});
-export type AvalonProjectCreateInput = typeof AvalonProjectCreateInput.Type;
-/** Done or dropped is refused while open entries point at it; `open` reopens it. */
-export const AvalonProjectUpdateInput = Schema.Struct({
-  /** Confirm this remaining amount only if the host still calculates the same balance. */
-  confirmHourly: Schema.optional(AvalonMoney),
-  orgId: AvalonOrgId,
-  key: AvalonRecordKey,
-  rev: NonNegativeInt,
-  name: Schema.optional(Name),
-  /** `null` clears. Its entries keep the client they have. */
-  party: Schema.optional(Schema.NullOr(AvalonRecordKey)),
-  owner: Schema.optional(AvalonWorkPrincipal),
-  targetAt: Schema.optional(Schema.NullOr(IsoDateTime)),
-  targetAllDay: Schema.optional(Schema.Boolean),
-  repos: Schema.optional(Schema.Array(AvalonRepoName).check(Schema.isMaxLength(20))),
-  billing: Schema.optional(Schema.NullOr(AvalonProjectBilling)),
-  ...HourlyTerms,
-  /** `null` clears. */
-  value: Schema.optional(Schema.NullOr(AvalonMoney)),
-  startsOn: Schema.optional(Schema.NullOr(AvalonDay)),
-  renewsOn: Schema.optional(Schema.NullOr(AvalonDay)),
-  /** Days of notice before `renewsOn`, 1 to 730; `null` clears. */
-  noticeDays: Schema.optional(Schema.NullOr(AvalonNoticeDays)),
-  members: Schema.optional(Schema.Array(AvalonWorkPrincipal).check(Schema.isMaxLength(50))),
-  /** `false` makes a campaign an ordinary project again; its audience stays for when it returns. */
-  campaign: Schema.optional(Schema.Boolean),
-  /** `null` clears. */
-  audience: Schema.optional(Schema.NullOr(AvalonPartyTag)),
-  notes: Schema.optional(Notes),
-  sensitive: Schema.optional(Schema.Boolean),
-  state: Schema.optional(AvalonProjectState),
-});
-export type AvalonProjectUpdateInput = typeof AvalonProjectUpdateInput.Type;
-/** Puts people and agents on a project or takes them off: its owner, a co-owner or its lead. */
-export const AvalonProjectPeopleInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  key: AvalonRecordKey,
-  add: Schema.optional(Schema.Array(AvalonWorkPrincipal).check(Schema.isMaxLength(50))),
-  remove: Schema.optional(Schema.Array(AvalonWorkPrincipal).check(Schema.isMaxLength(50))),
-});
-export type AvalonProjectPeopleInput = typeof AvalonProjectPeopleInput.Type;
-export const AvalonProjectPeopleResult = Schema.Struct({
-  key: AvalonRecordKey,
-  rev: NonNegativeInt,
-  members: Schema.Array(AvalonWorkPrincipal),
-});
-export type AvalonProjectPeopleResult = typeof AvalonProjectPeopleResult.Type;
-
-const ChatPromiseState = Schema.Literals(["open", "done", "dropped", "mistake"]);
-export const AvalonChatPromise = Schema.Struct({
-  chatId: AvalonChatId,
-  messageId: AvalonMessageId,
-  index: NonNegativeInt,
-  title: AvalonTrimmedText.check(Schema.isMaxLength(280)),
-  state: ChatPromiseState,
-  rev: NonNegativeInt,
-});
-export type AvalonChatPromise = typeof AvalonChatPromise.Type;
-export const AVALON_CHAT_PROMISE_BATCH = 32;
-export const AvalonChatPromisesInput = Schema.Struct({
-  additional: Schema.optional(
-    Schema.Array(AvalonMessageId).check(Schema.isMaxLength(AVALON_CHAT_PROMISE_BATCH - 1)),
-  ),
-  orgId: AvalonOrgId,
-  messageId: Schema.optional(AvalonMessageId),
-  result: Schema.Literals(["open", "both", "done", "dropped", "mistake"]),
-  before: Schema.optional(NonNegativeInt),
-});
-export type AvalonChatPromisesInput = typeof AvalonChatPromisesInput.Type;
-const ChatPromisePage = {
-  promises: Schema.Array(AvalonChatPromise),
-  next: Schema.optional(NonNegativeInt),
-};
-export const AvalonChatPromisesResult = Schema.Struct({
-  ...ChatPromisePage,
-  additional: Schema.optional(Schema.Array(Schema.Struct(ChatPromisePage))),
-});
-export const AvalonChangeChatPromiseInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  messageId: AvalonMessageId,
-  index: NonNegativeInt,
-  rev: NonNegativeInt,
-  title: AvalonChatPromise.fields.title,
-  state: ChatPromiseState,
-});
-export type AvalonChangeChatPromiseInput = typeof AvalonChangeChatPromiseInput.Type;
-export const AVALON_WORK_WS_METHODS = {
-  chatPromises: "avalon.work.chatPromises",
-  changeChatPromise: "avalon.work.changeChatPromise",
-  summary: "avalon.work.summary",
-  list: "avalon.work.list",
-  get: "avalon.work.get",
+const AVALON_WORK_WS_METHODS = {
   looked: "avalon.work.looked",
-  subscribe: "avalon.work.subscribe",
-  create: "avalon.work.create",
-  assign: "avalon.work.assign",
-  handBack: "avalon.work.handBack",
-  nudge: "avalon.work.nudge",
-  handOver: "avalon.work.handOver",
-  update: "avalon.work.update",
-  tickStep: "avalon.work.tickStep",
-  confirm: "avalon.work.confirm",
-  decline: "avalon.work.decline",
-  share: "avalon.work.share",
-  parties: "avalon.work.parties",
-  party: "avalon.work.party",
-  projects: "avalon.work.projects",
-  project: "avalon.work.project",
-  history: "avalon.work.history",
-  createParty: "avalon.work.createParty",
-  updateParty: "avalon.work.updateParty",
-  createContact: "avalon.work.createContact",
-  updateContact: "avalon.work.updateContact",
-  createProject: "avalon.work.createProject",
-  updateProject: "avalon.work.updateProject",
-  projectPeople: "avalon.work.projectPeople",
-  logTouch: "avalon.work.logTouch",
-  removeTouch: "avalon.work.removeTouch",
   discuss: "avalon.work.discuss",
-  linkAdd: "avalon.work.linkAdd",
-  linkRemove: "avalon.work.linkRemove",
-  projectNote: "avalon.work.projectNote",
 } as const;
 
 const error = Schema.Union([AvalonChatError, EnvironmentAuthorizationError]);
 // Tasks reach a teammate's session too, and the server shows them only their view of them
 // (`teamView.ts`); clients, projects, confirming and sharing are the owner's.
 export const AvalonWorkRpcs = [
-  Rpc.make(AVALON_WORK_WS_METHODS.summary, {
-    payload: AvalonWorkSummaryInput,
-    success: AvalonWorkSummary,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.list, {
-    payload: AvalonWorkListInput,
-    success: AvalonWorkListResult,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.get, {
-    payload: AvalonWorkGetInput,
-    success: AvalonRecordDetail,
-    error,
-  }),
   Rpc.make(AVALON_WORK_WS_METHODS.looked, {
     payload: AvalonWorkLookedInput,
     success: Schema.Struct({}),
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.subscribe, {
-    payload: AvalonWorkSubscribeInput,
-    success: AvalonWorkEvent,
-    error,
-    stream: true,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.create, {
-    payload: AvalonWorkCreateInput,
-    success: AvalonRecordDetail,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.assign, {
-    payload: AvalonWorkAssignInput,
-    success: AvalonRecordDetail,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.handBack, {
-    payload: AvalonWorkHandBackInput,
-    success: AvalonWorkHandBackResult,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.nudge, {
-    payload: AvalonWorkNudgeInput,
-    success: AvalonWorkNudgeResult,
     error,
   }),
   Rpc.make(AVALON_WORK_WS_METHODS.discuss, {
@@ -2168,172 +1331,9 @@ export const AvalonWorkRpcs = [
     success: AvalonWorkDiscussResult,
     error,
   }),
-  Rpc.make(AVALON_WORK_WS_METHODS.linkAdd, {
-    payload: AvalonWorkLinkAddInput,
-    success: AvalonRecordDetail,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.linkRemove, {
-    payload: AvalonWorkLinkRemoveInput,
-    success: AvalonRecordDetail,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.projectNote, {
-    payload: AvalonProjectNoteInput,
-    success: AvalonProjectNoteResult,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.handOver, {
-    payload: AvalonWorkHandOverInput,
-    success: AvalonWorkHandOverResult,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.update, {
-    payload: AvalonWorkUpdateInput,
-    success: AvalonRecordDetail,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.chatPromises, {
-    payload: AvalonChatPromisesInput,
-    success: AvalonChatPromisesResult,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.changeChatPromise, {
-    payload: AvalonChangeChatPromiseInput,
-    success: Schema.Void,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.tickStep, {
-    payload: AvalonWorkTickStepInput,
-    success: AvalonRecordDetail,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.confirm, {
-    payload: AvalonWorkConfirmInput,
-    success: AvalonRecordDetail,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.share, {
-    payload: AvalonWorkShareInput,
-    success: AvalonWorkShareResult,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.decline, {
-    payload: AvalonWorkConfirmInput,
-    success: AvalonRecordDetail,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.parties, {
-    payload: AvalonPartiesInput,
-    success: AvalonPartiesResult,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.party, {
-    payload: AvalonPartyPageInput,
-    success: AvalonPartyPage,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.projects, {
-    payload: AvalonProjectsInput,
-    success: AvalonProjectsResult,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.project, {
-    payload: AvalonProjectPageInput,
-    success: AvalonProjectPage,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.history, {
-    payload: AvalonWorkHistoryInput,
-    success: AvalonWorkHistory,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.createParty, {
-    payload: AvalonPartyCreateInput,
-    success: AvalonPartyDetail,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.updateParty, {
-    payload: AvalonPartyUpdateInput,
-    success: AvalonPartyDetail,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.createContact, {
-    payload: AvalonContactCreateInput,
-    success: AvalonContact,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.updateContact, {
-    payload: AvalonContactUpdateInput,
-    success: AvalonContact,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.createProject, {
-    payload: AvalonProjectCreateInput,
-    success: AvalonProjectDetail,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.updateProject, {
-    payload: AvalonProjectUpdateInput,
-    success: AvalonProjectDetail,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.projectPeople, {
-    payload: AvalonProjectPeopleInput,
-    success: AvalonProjectPeopleResult,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.logTouch, {
-    payload: AvalonTouchLogInput,
-    success: AvalonClientTouch,
-    error,
-  }),
-  Rpc.make(AVALON_WORK_WS_METHODS.removeTouch, {
-    payload: AvalonTouchRemoveInput,
-    success: AvalonTouchRemoveResult,
-    error,
-  }),
 ] as const;
 
 export const AVALON_WORK_RPC_SCOPES = {
-  // A teammate's session reaches tasks; the service shows them their view and changes only theirs.
-  [AVALON_WORK_WS_METHODS.summary]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.list]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.get]: AuthAvalonChatScope,
   [AVALON_WORK_WS_METHODS.looked]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.subscribe]: AuthAvalonChatScope,
-  // Giving a lead work wakes it as a message to it does: a teammate's runs as theirs, within
-  // their daily turns, in their own chat with it (`AvalonRecords.teammateWake`).
-  [AVALON_WORK_WS_METHODS.create]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.assign]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.handBack]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.nudge]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.handOver]: AuthAvalonChatScope,
   [AVALON_WORK_WS_METHODS.discuss]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.linkAdd]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.linkRemove]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.projectNote]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.update]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.chatPromises]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.changeChatPromise]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.tickStep]: AuthAvalonChatScope,
-  // Keeping a lead's suggestion makes it the owner's word; only he does that, or shares.
-  [AVALON_WORK_WS_METHODS.confirm]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.decline]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.share]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.parties]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.party]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.projects]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.project]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.history]: AuthAvalonChatScope,
-  // Writes like the entry edits beside them; none of these starts agent work.
-  [AVALON_WORK_WS_METHODS.createParty]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.updateParty]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.createContact]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.updateContact]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.createProject]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.updateProject]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.projectPeople]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.logTouch]: AuthAvalonChatScope,
-  [AVALON_WORK_WS_METHODS.removeTouch]: AuthAvalonChatScope,
 } as const;

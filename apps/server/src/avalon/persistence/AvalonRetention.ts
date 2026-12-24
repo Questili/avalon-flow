@@ -6,8 +6,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { backgroundLoopsEnabled } from "../backgroundLoops.ts";
 import { DAY_MS, WEEK_MS } from "../durations.ts";
+import { pruneBell } from "../bell/bell.ts";
 import { prunePushSent } from "../push/AvalonPushTopics.ts";
-import { pruneHeldAlerts } from "../work/statements/bankSenderRows.ts";
 
 /** How long history stays after its wake-up ended, and how much one pass deletes. */
 const KEEP = Duration.days(90);
@@ -54,7 +54,16 @@ export const prune = Effect.fn("AvalonRetention.prune")(function* () {
       ORDER BY id LIMIT ${BATCH}) RETURNING 1`;
     if (gone.length < BATCH) break;
   }
-  yield* pruneHeldAlerts(now);
+  // What a tap, an agent's turn, a key or an undo was answered. The rest are kept: an import is read
+  // again to be undone, and what came from mail, a bill or a feed may come again at any time.
+  for (let batch = 0; batch < BATCHES; batch++) {
+    const gone = yield* sql`DELETE FROM avalon_engine_requests WHERE (org_id, request_id) IN (
+      SELECT org_id, request_id FROM avalon_engine_requests WHERE at < ${before}
+        AND substr(request_id, 1, instr(request_id, ',')) IN ('["rpc",', '["turn",', '["key",', '["undo",')
+      ORDER BY at LIMIT ${BATCH}) RETURNING 1`;
+    if (gone.length < BATCH) break;
+  }
+  yield* pruneBell(before);
   // What pushes told each person of keeps 7 days (`push/AvalonPushTopics.ts`).
   yield* prunePushSent(yield* Clock.currentTimeMillis);
   // The scheduled prune spans every org; the age index keeps each write batch small.

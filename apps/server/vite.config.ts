@@ -10,6 +10,7 @@ import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version.ts";
 import rootPackageJson from "../../package.json" with { type: "json" };
 import packageJson from "./package.json" with { type: "json" };
+import { spaceEnginePlugins } from "./src/avalon/spaceEngine/bundle.ts";
 import { WeightedShardSequencer } from "./src/testUtils/weightedShardSequencer.ts";
 
 // NSIS install time tracks file count, not bytes.
@@ -114,6 +115,7 @@ export default mergeConfig(
             };
           },
         },
+        ...spaceEnginePlugins({ needsStarters: !packBootstrap }),
         {
           // The web client beside the bundle already ships these engines.
           name: "t3code:office-engines",

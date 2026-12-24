@@ -567,8 +567,6 @@ export interface MailProvider {
     tool: string,
     args: Readonly<Record<string, unknown>>,
     now: number,
-    /** Senders whose threads it leaves out, as if absent (`quietBankSenderAddresses`). */
-    hidden?: ReadonlySet<string>,
   ) => Call<McpSchema.CallToolResult>;
   /** `floor`: only messages the vendor received after it count (`AvalonConnectionRows.ownUntil`). */
   readonly activity: (

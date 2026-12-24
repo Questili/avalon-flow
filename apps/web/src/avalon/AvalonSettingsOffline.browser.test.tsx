@@ -1,4 +1,3 @@
-import { mSource } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { expectAvalonScreenAccessible } from "./avalonA11y.testkit";
@@ -23,12 +22,6 @@ vi.mock(import("./useAvalonOwnerLevel"), async (importOriginal) => ({
   ...(await importOriginal()),
   useAvalonOwnerLevel: () => true,
   useAvalonPlaceReach: () => null,
-  useAvalonSeesClients: () => true,
-}));
-
-vi.mock(import("./useAvalonShell"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  useAvalonSectionOn: () => true,
 }));
 
 vi.mock(import("./avalonClient"), async (importOriginal) => {
@@ -50,8 +43,6 @@ vi.mock("./settings/AvalonRulesPage", () => ({
   AvalonRulesPage: () => <textarea aria-label="Standing rules" />,
 }));
 
-import { AVALON_SECTIONS_PAGE } from "@t3tools/client-runtime/avalon/avalonShell";
-
 import { render } from "../../test/render";
 import { SidebarProvider } from "../components/ui/sidebar";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
@@ -71,16 +62,6 @@ describe("Avalon's Settings while its host is offline", () => {
     await expect.element(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
     await expect.element(rules).toHaveValue("Invented rule: mine.");
     expectAvalonScreenAccessible();
-  });
-
-  it("shows a page that once looked its host up itself, not a blank one", async () => {
-    await using _screen = await render(
-      <SidebarProvider>
-        <AvalonSettingsModalHost />
-      </SidebarProvider>,
-      { router: "/avalon?settings=sections" },
-    );
-    await expect.element(page.getByText(mSource(AVALON_SECTIONS_PAGE.intro))).toBeVisible();
   });
 });
 

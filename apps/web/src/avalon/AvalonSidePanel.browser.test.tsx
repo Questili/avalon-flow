@@ -7,11 +7,17 @@ const where = vi.hoisted(() => ({ opensIn: "side" as AvalonChatOpensIn }));
 vi.mock(import("./useAvalonChatOpensIn"), () => ({
   useAvalonChatOpensIn: () => where.opensIn,
 }));
-// A task's own sheet reads the host; here its key stands for it.
-vi.mock(import("./AvalonWorkItemSheet"), () => ({
-  AvalonWorkItemSheet: ((props: { readonly itemKey: string; readonly onClose: () => void }) => (
-    <p>Task {props.itemKey}</p>
-  )) as never,
+// Opening a made file asks the host for it; here it is a page named for its key.
+vi.mock(import("./AvalonFilePreview"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  openAvalonDoc: async (target, key, _elsewhere, onFile) =>
+    onFile?.({
+      environmentId: target.environmentId,
+      attachmentId: `invented-${key}`,
+      name: `${key}.pdf`,
+      mimeType: "application/pdf",
+      sizeBytes: 10,
+    }),
 }));
 // The previewer reads the file from the host; here its name stands for it.
 vi.mock(import("../components/files/AttachmentFilePreview"), () => ({
@@ -74,12 +80,12 @@ function FakeChat() {
           <p key={line}>Line {line} of the Finance chat.</p>
         ))}
         <a
-          href="/avalon/tasks?task=W-3"
+          href="/avalon/files?doc=D-3"
           onClick={(event: MouseEvent) =>
-            open({ kind: "task", key: "W-3" }, "Patient onboarding copy", event)
+            open({ kind: "doc", key: "D-3" }, "Patient onboarding copy", event)
           }
         >
-          W-3
+          D-3
         </a>
       </div>
       <textarea aria-label="Message Finance" data-avalon-composer="" />
@@ -102,7 +108,7 @@ describe("a person who keeps what a chat opens in the main view", () => {
   const at = (screen: { readonly router: AnyRouter | undefined }) => screen.router!.state.location;
 
   it.each([1440, 390])(
-    "at %i wide, opens a task in the chat's place and Back returns to the same scroll and draft",
+    "at %i wide, opens a made file in the chat's place and Back returns to the same scroll and draft",
     async (width) => {
       where.opensIn = "main";
       await page.viewport(width, 900);
@@ -114,8 +120,8 @@ describe("a person who keeps what a chat opens in the main view", () => {
       const scrolled = feed.scrollTop;
       expect(scrolled).toBeGreaterThan(0);
 
-      await page.getByRole("link", { name: "W-3" }).click();
-      await expect.element(page.getByText("Task W-3")).toBeVisible();
+      await page.getByRole("link", { name: "D-3" }).click();
+      await expect.element(page.getByText("Previewing D-3.pdf")).toBeVisible();
       const view = document.querySelector<HTMLElement>("[data-avalon-main-view]")!;
       const chatBox = feed.getBoundingClientRect();
       const viewBox = view.getBoundingClientRect();
@@ -131,10 +137,10 @@ describe("a person who keeps what a chat opens in the main view", () => {
       const back = page.getByRole("button", { name: "Back to the chat" });
       await expect.element(back).toHaveFocus();
 
-      expect(at(screen).searchStr).toBe("?opened=record%3AW-3");
+      expect(at(screen).searchStr).toBe("?opened=file%3Ainvented-D-3");
 
       await back.click();
-      await expect.element(page.getByText("Task W-3")).not.toBeInTheDocument();
+      await expect.element(page.getByText("Previewing D-3.pdf")).not.toBeInTheDocument();
       expect(feed.closest("[inert]")).toBeNull();
       // It was the step Back undoes, so Back here leaves no step that reopens it.
       expect(at(screen).searchStr).toBe("");
@@ -152,13 +158,13 @@ describe("a person who keeps what a chat opens in the main view", () => {
     const feed = page.getByTestId("feed").element() as HTMLElement;
     const box = page.getByRole("textbox", { name: "Message Finance" });
     await userEvent.fill(box, "Draft about the onboarding copy");
-    await page.getByRole("link", { name: "W-3" }).click();
-    await expect.element(page.getByText("Task W-3")).toBeVisible();
+    await page.getByRole("link", { name: "D-3" }).click();
+    await expect.element(page.getByText("Previewing D-3.pdf")).toBeVisible();
     // Where the person left it: clicking the link scrolled the feed to it.
     const scrolled = feed.scrollTop;
     expect(scrolled).toBeGreaterThan(0);
     await act(() => screen.router!.history.back());
-    await expect.element(page.getByText("Task W-3")).not.toBeInTheDocument();
+    await expect.element(page.getByText("Previewing D-3.pdf")).not.toBeInTheDocument();
     expect(at(screen).pathname).toBe(FINANCE);
     expect(feed.closest("[inert]")).toBeNull();
     expect(feed.scrollTop).toBe(scrolled);
@@ -166,7 +172,7 @@ describe("a person who keeps what a chat opens in the main view", () => {
     await expect.element(box).toHaveFocus();
 
     await act(() => screen.router!.history.forward());
-    await expect.element(page.getByText("Task W-3")).toBeVisible();
+    await expect.element(page.getByText("Previewing D-3.pdf")).toBeVisible();
     expect(feed.closest("[inert]")).not.toBeNull();
     await expect.element(page.getByRole("button", { name: "Back to the chat" })).toBeVisible();
   });
@@ -176,34 +182,34 @@ describe("a person who keeps what a chat opens in the main view", () => {
     where.opensIn = "main";
     {
       await using screen = await openedChat();
-      await page.getByRole("link", { name: "W-3" }).click();
-      await expect.element(page.getByText("Task W-3")).toBeVisible();
+      await page.getByRole("link", { name: "D-3" }).click();
+      await expect.element(page.getByText("Previewing D-3.pdf")).toBeVisible();
       // The sidebar's link to another chat, as it navigates.
       await act(() => screen.router!.history.push("/avalon/env-a/lumen-main/chat-van-crew"));
-      await expect.element(page.getByText("Task W-3")).not.toBeInTheDocument();
+      await expect.element(page.getByText("Previewing D-3.pdf")).not.toBeInTheDocument();
       expect(document.querySelector("[data-avalon-main-view]")).toBeNull();
       expect(page.getByTestId("feed").element().closest("[inert]")).toBeNull();
     }
     where.opensIn = "side";
     await using screen = await openedChat();
-    await page.getByRole("link", { name: "W-3" }).click();
+    await page.getByRole("link", { name: "D-3" }).click();
     await act(() => screen.router!.history.push("/avalon/env-a/lumen-main/chat-van-crew"));
-    await expect.element(page.getByText("Task W-3")).toBeVisible();
+    await expect.element(page.getByText("Previewing D-3.pdf")).toBeVisible();
     expect(page.getByTestId("feed").element().closest("[inert]")).toBeNull();
-    await page.getByRole("button", { name: "Close Patient onboarding copy" }).click();
+    await page.getByRole("button", { name: "Close D-3.pdf" }).click();
   });
 
   it("keeps the side panel beside the chat by default", async () => {
     where.opensIn = "side";
     await page.viewport(1440, 900);
     await using _screen = await render(chat());
-    await page.getByRole("link", { name: "W-3" }).click();
-    await expect.element(page.getByText("Task W-3")).toBeVisible();
+    await page.getByRole("link", { name: "D-3" }).click();
+    await expect.element(page.getByText("Previewing D-3.pdf")).toBeVisible();
     expect(document.querySelector("[data-avalon-main-view]")).toBeNull();
     expect(page.getByTestId("feed").element().closest("[inert]")).toBeNull();
     await expect
       .element(page.getByRole("button", { name: "Back to the chat" }))
       .not.toBeInTheDocument();
-    await page.getByRole("button", { name: "Close Patient onboarding copy" }).click();
+    await page.getByRole("button", { name: "Close D-3.pdf" }).click();
   });
 });

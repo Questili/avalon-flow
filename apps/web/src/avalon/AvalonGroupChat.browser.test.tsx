@@ -350,6 +350,7 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
 
 import "~/index.css";
 import { render } from "../../test/render";
+import { SidebarProvider } from "../components/ui/sidebar";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { AvalonChatView } from "./AvalonChatView";
 import { avalonNowMs } from "@t3tools/client-runtime/avalon/avalonNow";
@@ -373,7 +374,9 @@ function setup(ownerLevel = true) {
 const screen = (chatId: string) =>
   render(
     <AppAtomRegistryProvider>
-      <AvalonChatView environmentId={EnvironmentId.make("env-1")} orgId="org-1" chatId={chatId} />
+      <SidebarProvider>
+        <AvalonChatView environmentId={EnvironmentId.make("env-1")} orgId="org-1" chatId={chatId} />
+      </SidebarProvider>
     </AppAtomRegistryProvider>,
   );
 

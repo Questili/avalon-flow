@@ -27,7 +27,6 @@ import {
 } from "../questions/AvalonAsks.testkit.ts";
 import { prepare } from "../widgets/actionCatalogue.ts";
 import { run } from "../widgets/cardActions.ts";
-import { AvalonRecords } from "../work/AvalonRecords.ts";
 import { AvalonConnections } from "./ConnectionsService.ts";
 
 const decode = Schema.decodeUnknownSync(AvalonChoiceCardState);
@@ -111,14 +110,13 @@ const connections = Layer.unwrap(
 const seeded = Effect.fn("test.seedConfirm")(function* () {
   const env = yield* seed();
   const chat = yield* AvalonChatService;
-  const records = yield* AvalonRecords;
   const stub = yield* Layer.build(connections);
   const services =
     yield* Effect.context<Exclude<Effect.Services<ReturnType<typeof run>>, AvalonConnections>>();
   yield* chat.attachChoiceAnswers((input) =>
     input.plan === undefined
       ? Effect.undefined
-      : run(input, input.plan, { records, chat }).pipe(
+      : run(input, input.plan, { chat }).pipe(
           Effect.provideContext(stub),
           Effect.provide(services),
         ),
@@ -234,7 +232,6 @@ it.effect(
       const base = { to: "Rhea", question: "Send Juniper the invoice?" };
       const named = { name: "mail.send", input: { connectionAskId: "ask_juniper" } };
       for (const input of [
-        { ...base, answers: [{ label: "Send", run: "mail.send" }, { label: "Not now" }] },
         { ...base, answers: [{ label: "Send", action: named }, { label: "Not now" }] },
         { ...base, answers: [{ label: "Send" }, { label: "Not now" }], action: named },
       ])

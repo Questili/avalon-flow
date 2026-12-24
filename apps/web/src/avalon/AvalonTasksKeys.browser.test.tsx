@@ -191,24 +191,30 @@ describe("MCP keys on your own profile", () => {
 
     await userEvent.click(page.getByRole("button", { name: "Make a key" }));
     const reach = page.getByRole("radiogroup", { name: "What can it do?" });
-    await expect.element(reach.getByRole("radio", { name: /Tasks only/ })).toBeChecked();
+    await expect.element(reach.getByRole("radio", { name: /Spaces only/ })).toBeChecked();
     await userEvent.type(page.getByLabelText("What is it for?"), "Build box");
     await userEvent.keyboard("{Tab}{ArrowDown}");
     await expect.element(reach.getByRole("radio", { name: /Everything you can do/ })).toBeChecked();
-    // The host has the last word: an older one ignores the choice and makes a full key.
-    host.answers = "tasks";
+    // The host has the last word: it sets the reach shown on the made panel.
+    host.answers = "spaces";
     await userEvent.click(page.getByRole("button", { name: "Make key" }));
     expect(host.sent).toEqual(["everything"]);
     const dialog = page.getByRole("dialog");
-    await expect.element(dialog.getByText("Tasks only", { exact: true })).toBeVisible();
+    await expect.element(dialog.getByText("Spaces only", { exact: true })).toBeVisible();
     await expect
-      .element(dialog.getByText("including your tasks on private projects", { exact: false }))
+      .element(
+        dialog.getByText("read and change records in the Spaces you can open", { exact: false }),
+      )
       .toBeVisible();
     await expect
-      .element(dialog.getByText("even if you can't open that project", { exact: false }))
+      .element(
+        dialog.getByText("Records and fields hidden from you stay hidden everywhere", {
+          exact: false,
+        }),
+      )
       .toBeVisible();
     await userEvent.click(dialog.getByRole("button", { name: "Done" }));
-    await expect.element(page.getByText("Tasks only · Made", { exact: false })).toBeVisible();
+    await expect.element(page.getByText("Spaces only · Made", { exact: false })).toBeVisible();
   });
 
   it("shows a teammate's keys without an address or setup lines, and nothing when they have none", async () => {

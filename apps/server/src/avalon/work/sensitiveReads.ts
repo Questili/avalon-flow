@@ -1,13 +1,11 @@
-import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-
-import { sensitiveNow } from "./recordRows.ts";
+import { AvalonChatError, type AvalonOrgId } from "@t3tools/contracts";
 
 /** Built-in lists and the money templates; `files/agentSave.test.ts` checks it against both. */
-export const BUILT_IN_LISTS: ReadonlySet<string> = new Set([
+const BUILT_IN_LISTS: ReadonlySet<string> = new Set([
   "work",
   "clients",
   "contacts",
@@ -23,6 +21,7 @@ export const BUILT_IN_LISTS: ReadonlySet<string> = new Set([
 ]);
 
 export type SensitiveMark = { readonly orgId: AvalonOrgId; readonly wakeupId: string };
+
 /** Set while a read tool runs on a reader (`mcp/readTools.ts`), which writes these after it. */
 export const heldSensitiveMarks = Context.Reference<Array<SensitiveMark> | undefined>(
   "t3/avalon/work/sensitiveReads/heldSensitiveMarks",
@@ -59,26 +58,9 @@ export const turnSensitive = Effect.fn("AvalonSensitiveReads.turnSensitive")(fun
 
 /** A refusal that quotes something sensitive, so the tool marks the turn as a result would. */
 export class SensitiveRefusal extends AvalonChatError {}
+
 // oxlint-disable-next-line effecttsgo/instance-of-schema -- the subclass, not the schema, marks it.
 export const isSensitiveRefusal = (error: unknown) => error instanceof SensitiveRefusal;
-
-/** The same for a prompt that shows these entries, when any of them is sensitive now. */
-export const entriesShown = Effect.fn("AvalonSensitiveReads.entriesShown")(function* (input: {
-  readonly orgId: AvalonOrgId;
-  readonly wakeupId: string;
-  readonly recordIds: ReadonlyArray<string>;
-  readonly keys: ReadonlyArray<string>;
-}) {
-  if (input.recordIds.length === 0 && input.keys.length === 0) return;
-  const sql = yield* SqlClient.SqlClient;
-  const named = [
-    ...(input.recordIds.length === 0 ? [] : [sql`r.record_id IN ${sql.in(input.recordIds)}`]),
-    ...(input.keys.length === 0 ? [] : [sql`r.key IN ${sql.in(input.keys)}`]),
-  ];
-  const found = yield* sql`SELECT 1 FROM avalon_records r
-    WHERE r.org_id = ${input.orgId} AND ${sql.or(named)} AND ${sensitiveNow(sql)} LIMIT 1`;
-  if (found.length > 0) yield* sensitiveShown(input);
-});
 
 /**
  * The same for a prompt that shows what an earlier turn wrote, such as a reminder or a scheduled

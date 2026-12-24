@@ -11,8 +11,8 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
-import * as Docs from "../work/docs.ts";
-import type { Writer } from "../work/AvalonRecords.ts";
+import * as Docs from "../docs/docs.ts";
+import type { Writer } from "../docs/writer.ts";
 import { type CharacterMoney, defaultCharacterFor, shippedLines } from "./characterDefaults.ts";
 import { companyMoney } from "../work/companyProfile.ts";
 
@@ -87,6 +87,14 @@ export const characterForTurn = (character: Character, ownerOnly: boolean) => {
   return ownVoice === "" ? voice : `${voice}\n\n${OWN_WORDS}\n${ownVoice}`;
 };
 
+/** The owner's part alone, as this turn may carry it; an agent with no part of Avalon's has none. */
+export const ownersWords = (character: Character, ownerOnly: boolean) =>
+  character.avalon === undefined
+    ? ""
+    : ownerOnly
+      ? character.body.trim()
+      : parseCharacter(character.body).voice;
+
 const LINE_CAP = 160;
 /** What every other agent is told about this one: the owner's line, else Avalon's. */
 export const colleagueLine = (character: Pick<Character, "name" | "avalon" | "body">) => {
@@ -159,8 +167,8 @@ const system: Writer = { actor: { _tag: "system" }, via: "import" };
 export const seedCharacters = Effect.fn("AvalonCharacters.seed")(function* (orgId: AvalonOrgId) {
   const sql = yield* SqlClient.SqlClient;
   const have = new Set(
-    (yield* sql<{ originKey: string }>`SELECT origin_key AS "originKey" FROM avalon_records
-        WHERE org_id = ${orgId} AND register_id = 'docs' AND origin_key LIKE ${`${ORIGIN}%`}
+    (yield* sql<{ originKey: string }>`SELECT origin_key AS "originKey" FROM avalon_docs
+        WHERE org_id = ${orgId} AND origin_key LIKE ${`${ORIGIN}%`}
         ORDER BY origin_key`).map((row) => row.originKey),
   );
   let made = 0;
@@ -219,7 +227,7 @@ const stored = (orgId: AvalonOrgId, agentId?: string) =>
     SqlClient.SqlClient,
     (sql) => sql<Stored>`SELECT l.agent_id AS "agentId", l.name, l.domain, r.key, v.body, v.version
     FROM avalon_leads l JOIN avalon_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
-    JOIN avalon_records r ON r.org_id = l.org_id AND r.register_id = 'docs'
+    JOIN avalon_docs r ON r.org_id = l.org_id
       AND r.origin_key = ${ORIGIN} || l.agent_id AND r.state <> 'dropped'
     JOIN avalon_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
       AND v.version = (SELECT MAX(w.version) FROM avalon_doc_versions w

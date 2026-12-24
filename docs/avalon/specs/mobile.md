@@ -4,7 +4,7 @@ Status: draft, 7 Nov 2026. Covers DESIGN.md sections 5, 7 and 8 for the phase 1 
 
 ## Goal
 
-The owner opens Avalon Flow on the phone and sees one chat list, with **Waiting on you** as the only highlighted thing. They message their lead in a direct chat. The lead's messages carry native cards: a task card that opens the T3 thread doing the work, and a deferral card with its buttons. The same buttons appear on the notification and the lock screen.
+The owner opens Avalon Flow on the phone and sees one chat list, and **Home** behind the bell with what needs them and what is new. They message their lead in a direct chat. The lead's messages carry native cards: a task card that opens the T3 thread doing the work, and a deferral card with its buttons. The same buttons appear on the notification and the lock screen.
 
 Out of scope for phase 1: groups and the floor manager (phase 2), generated HTML widgets (phase 2), live widgets, Live Activities and the home screen agenda widget (phase 3), the space switcher (phase 5). Phone-signed approvals are retired; historical cards remain read-only.
 
@@ -69,7 +69,7 @@ All Avalon Flow code lives in `apps/mobile/src/features/chats/`. It reaches upst
 | Route                | Linking path                                 | Preset                                     | Screen                                           |
 | -------------------- | -------------------------------------------- | ------------------------------------------ | ------------------------------------------------ |
 | `AvalonChats`        | `avalon`                                     | `pageRoute({ title: "Avalon Flow" })`      | Chat list                                        |
-| `AvalonWaiting`      | `avalon/waiting`                             | `pageRoute({ title: "Waiting on you" })`   | Waiting on you                                   |
+| `AvalonWaiting`      | `avalon/waiting`                             | `pageRoute()`                              | Home                                             |
 | `AvalonMemory`       | `avalon/:environmentId/:orgId/memory`        | `pageRoute({ title: "Memory" })`           | What the leads remember, owner only              |
 | `AvalonChat`         | `avalon/:environmentId/:orgId/chats/:chatId` | `pageRoute({ duoMinimize: "onScrollUp" })` | Direct chat                                      |
 | `AvalonCompanyChats` | `avalon/:environmentId/:orgId/chats`         | `pageRoute`                                | The named company's Chats for old approval links |
@@ -112,7 +112,7 @@ export const avalonClient = {
     tag: AVALON_CHAT_WS_METHODS.orgsList,
     staleTimeMs: 60_000,
   }),
-  // Chat list plus Waiting on you, as one snapshot-then-deltas stream.
+  // Chat list plus what needs the person, as one snapshot-then-deltas stream.
   inbox: createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
     label: "avalon:inbox",
     tag: AVALON_CHAT_WS_METHODS.chatsSubscribe,
@@ -186,19 +186,18 @@ export const AvalonPushData = Schema.Struct({
 
 Every screen handles the same seven states. Each state's copy is fixed below.
 
-| State                   | Chat list                                                                           | Direct chat                                                                                         | Waiting on you                                                         |
-| ----------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Loading (no cache)      | 6 skeleton rows                                                                     | `LoadingStrip` at the top, no bubbles                                                               | 3 skeleton cards                                                       |
-| Loaded, cached, offline | Rows plus a `Notice`: "Offline. Last updated 9:41."                                 | Same notice; composer still accepts text, which is queued                                           | Same notice; buttons disabled with "Reconnect to answer"               |
-| Empty                   | `EmptyState`: "No chats yet" / "Chats with your agents show up here."               | "Say hello to <agent>. It reads every message here." for a direct chat; "No messages yet" otherwise | "Nothing is waiting on you." (plain variant)                           |
-| No Avalon Flow host     | `AVALON_DEAD_END.noHost`, the words web uses too, with its action                   | Same                                                                                                | Same                                                                   |
-| Error                   | `ErrorBanner` with the RPC message and Retry (`refresh()`)                          | Same, above the list                                                                                | Same                                                                   |
-| Not authorized          | `AVALON_DEAD_END.unauthorized`, the words web uses too                              | Same                                                                                                | Same                                                                   |
-| Many items              | `LegendList` with `recycleItems`; chats sorted by waiting first, then `last.sentAt` | Paged history: 50 per page, "Load earlier" at top, list anchored to the end                         | Sorted by `dueAt`, then `createdAt`; org label once there are two orgs |
+| State                   | Chat list                                                                           | Direct chat                                                                                                                                          | Home                                                                   |
+| ----------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Loading (no cache)      | 6 skeleton rows                                                                     | `LoadingStrip` at the top, no bubbles                                                                                                                | 3 skeleton cards                                                       |
+| Loaded, cached, offline | Rows plus a `Notice`: "Offline. Last updated 9:41."                                 | Same notice; composer still accepts text, which is queued                                                                                            | Same notice; buttons disabled with "Reconnect to answer"               |
+| Empty                   | `EmptyState`: "No chats yet" / "Chats with your agents show up here."               | "Say hello to <agent>. It reads every message here." with an agent; "Say hello to get started" alone between two people; "No messages yet" otherwise | "Nothing needs you" (plain variant)                                    |
+| No Avalon Flow host     | `AVALON_DEAD_END.noHost`, the words web uses too, with its action                   | Same                                                                                                                                                 | Same                                                                   |
+| Error                   | `ErrorBanner` with the RPC message and Retry (`refresh()`)                          | Same, above the list                                                                                                                                 | Same                                                                   |
+| Not authorized          | `AVALON_DEAD_END.unauthorized`, the words web uses too                              | Same                                                                                                                                                 | Same                                                                   |
+| Many items              | `LegendList` with `recycleItems`; chats sorted by waiting first, then `last.sentAt` | Paged history: 50 per page, "Load earlier" at top, list anchored to the end                                                                          | Sorted by `dueAt`, then `createdAt`; org label once there are two orgs |
 
 **Chat list (`AvalonChatsScreen`, new).** Matches the mockup.
 
-- **Waiting on you** sits at the top as one full-width banner: `bg-primary`, `text-primary-foreground`, radius `MOBILE_SHAPE.group`. It names up to two kinds of item, oldest first, then the rest ("2 questions · 1 more"), and shows a count. Waiting items have no title in the contract yet; naming items ("Confirm this reminder") needs that field from lane A. A tap opens `AvalonWaiting`. With nothing waiting, the banner is not rendered; nothing else in the list is ever highlighted (DESIGN 8.1).
 - Each row shows the avatar, title, time (`RelativeTime`), a one-line preview prefixed with the author ("Lead: Payments test fixed"), and an unread count badge.
 - **Avatars** (DESIGN 8.7): a person is the picture they chose, else their initials (`avalonInitials`) on a colour their id picks (`avalonInitialsTone`); an agent or a group is a static [blobatar](https://github.com/Alain00/blobatar) seeded by its id (`avatar.seed`), so a rename keeps the face and web draws the same one. A shared `AvalonAvatar` component draws all three. An agent's face moves only on an open chat (`avalonLiveFaces`): the bar of a direct chat, and the working line, two at most.
 - The footer row reads "Ask anything. It goes to the right team." In phase 1 it opens the direct chat with the lead. The router arrives in phase 3.
@@ -213,7 +212,7 @@ Every screen handles the same seven states. Each state's copy is fixed below.
 - **Outbox keying.** The outbox is keyed by environment and chat, not by person. That holds while an org has one person per device. Once orgs have more than one person, key entries by person too, so one person's unsent messages never go out under another's session.
 - New messages arrive on the stream, live or in a reconnect backlog. While the reader is at the end, the list follows; otherwise a "New messages" pill counts others' messages past the latest one the reader has had on screen.
 
-**Waiting on you (`AvalonWaitingScreen`, new).** A list of the same native cards the chat shows, each with its buttons. Each card links to its message in the chat: "Open in chat" scrolls to it.
+**Home (`AvalonWaitingScreen`), behind the bell on Chats, titled Notifications.** What needs the person, as the same native cards the chat shows, each with its buttons; under it what Avalon Flow told them. The bell counts what needs them; news alone is a dot, and opening it reads it. Each card links to its message in the chat: "Open in chat" scrolls to it.
 
 ### Native cards (`features/chats/widgets/`, new)
 
@@ -287,7 +286,6 @@ and “Approvals were removed from Avalon Flow.” It has no action buttons or s
 ### Accessibility
 
 - Every row and card is one accessibility element with a full label. A row reads "Tech lead, agent. Payments test fixed, PR 212 ready. 9:30. 3 unread." The shape of an avatar is not the only signal: the label says "agent", "person" or "group".
-- The Waiting on you banner has `accessibilityRole="button"` and the label "Waiting on you, 3 items: 2 questions and 1 more".
 - Card buttons are at least 44 pt tall. Destructive buttons say what they do ("Cancel deferral" in the accessibility label).
 - A historical approval card reads as an ordinary heading and status line.
 - Text uses `AppText` with `textRole`, so Dynamic Type applies. Rows grow instead of truncating at the accessibility sizes, and previews may wrap to 2 lines.
@@ -301,7 +299,7 @@ New, all under `apps/mobile/src/features/chats/` unless noted:
 - `routes.tsx`: Avalon Flow's root-stack screens, including `AvalonCompanyChats` for old notifications.
 - `apps/mobile/src/lib/avalonOnlyStackNavigator.ts`: wraps `createWorkspaceStackNavigator` (`withAvalon`) to register `AVALON_SCREENS`, swap `Home` to `AppHomeScreen`, and filter `AVALON_ONLY` routes.
 - `AvalonHomeScreen.tsx`, `AvalonChatsScreen.tsx`, `AvalonChatScreen.tsx`, `AvalonWaitingScreen.tsx`
-- `components/AvalonAvatar.tsx`, `AvalonChatRow.tsx`, `AvalonWaitingBanner.tsx`, `AvalonMessageBubble.tsx`, `AvalonFoldLine.tsx`, `AvalonComposer.tsx`, `AvalonScreenState.tsx` (the state table as one component)
+- `components/AvalonAvatar.tsx`, `AvalonChatRow.tsx`, `AvalonMessageBubble.tsx`, `AvalonFoldLine.tsx`, `AvalonComposer.tsx`, `AvalonScreenState.tsx` (the state table as one component)
 - `widgets/AvalonWidgetView.tsx`, `AvalonTaskCard.tsx`, `AvalonDeferralCard.tsx`, `avalonCardPresentation.ts` (pure copy and format functions, unit-tested)
 - `state/avalonClient.ts`, `state/avalonStreams.ts`, `state/avalonCache.ts`, `state/useAvalonHost.ts`, `state/avalonOutbox.ts`, `state/avalonInboxModel.ts` (sorting, merge of deltas, unit-tested)
 - `notifications/installAvalonNotifications.ts`, `notifications/avalonPushPayload.ts`, `notifications/avalonCategories.ts`
@@ -359,7 +357,7 @@ From the root, run `vp run check apps/mobile`, `vp test run apps/mobile/src/feat
 ## Design corrections
 
 1. **No expo-router.** Navigation is React Navigation 7 static config in `Stack.tsx`. "Route map" in AVALON.md means its `screens` object.
-2. **"Chats" is taken on iOS.** `WORKSPACE_TAB_LABELS` already labels T3's thread tab "Chats". Avalon Flow can't rename it ("never rename in source"), so Avalon Flow's entry is labelled "Avalon Flow", with "Waiting on you" when it has items.
+2. **"Chats" is taken on iOS.** `WORKSPACE_TAB_LABELS` already labels T3's thread tab "Chats". Avalon Flow can't rename it ("never rename in source"), so Avalon Flow's entry is labelled "Avalon Flow".
 3. **An Avalon Flow tab is not a one-line hook.** It touches seven upstream files (listed above). Phase 1 uses a Home list row and root routes instead.
 4. **Notification buttons can't ride T3's relay.**
    - Pushes are built by T3's hosted relay from thread-shaped `RelayAgentActivityState`. There are no categories.
@@ -379,5 +377,4 @@ From the root, run `vp run check apps/mobile`, `vp test run apps/mobile/src/feat
 
 - Which Apple Developer team signs the Avalon Flow build, and who creates its APNs key? Android phones go through FCM (`apps/server/src/avalon/push/Fcm.ts`), with `AVALON_FCM_SERVICE_ACCOUNT_FILE` (ops/avalon/host/README.md, Phone notifications).
 - Is "Avalon Flow" the right label for the entry row, or should it carry the lead's name?
-- Should the Waiting on you banner also show on T3's Home list when the Avalon Flow row is scrolled away (for example, as a pinned header)?
 - Does phase 1 need folded agent talk, given there is one agent in a direct chat?

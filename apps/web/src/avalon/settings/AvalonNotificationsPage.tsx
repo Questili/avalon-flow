@@ -39,7 +39,7 @@ export function AvalonSettingsNotifications(props: AvalonSettingsTarget) {
   return (
     // This device's own setting: the app-wide scope, which the Avalon modal doesn't otherwise hold.
     <SettingsScopeProvider search={{}} onChange={() => {}}>
-      <AvalonSettingsPage purpose={AVALON_MESSAGE_ALERTS.purpose}>
+      <AvalonSettingsPage>
         <MessageAlerts />
         <AvalonQuietHoursSetting {...props} />
         <AvalonChatsSettleSetting {...props} />

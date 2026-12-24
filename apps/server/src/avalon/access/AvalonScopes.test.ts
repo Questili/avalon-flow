@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 
 import { scopesLayer, seedCompany, type PersonSeed } from "./AvalonScopes.testkit.ts";
 import * as Scopes from "./AvalonScopes.ts";
+import { editRecord, holdRoles } from "./studio.testkit.ts";
 
 // Invented company: Odile owns it, Casper co-owns, Fenn has Money, Sana has Clients, Tove leads
 // the Harbor project, Ravi is on it, Bram has no place, and Gale's access was removed.
@@ -26,7 +27,7 @@ const PEOPLE: ReadonlyArray<PersonSeed> = [
   { id: "tove", access: "member" },
   { id: "ravi", access: "member" },
   { id: "bram", access: "member" },
-  { id: "gale", access: "member", removed: true, money: true },
+  { id: "gale", access: "member", money: true },
 ];
 const FINANCE = avalonDeptScopeId("finance");
 const SALES = avalonDeptScopeId("sales");
@@ -35,13 +36,13 @@ const DOCS = avalonDeptScopeId("docs");
 const company = (tag: string) =>
   Effect.gen(function* () {
     const world = yield* seedCompany(tag, PEOPLE);
-    yield* world.addRecord({
-      id: "harbor",
-      list: "projects",
-      owner: "tove",
-      fields: { members: [`person:${world.person("ravi")}`, `person:${world.person("gale")}`] },
+    yield* world.addHome("harbor", "projects", {
+      lead: world.person("tove"),
+      crew: [world.person("ravi"), world.person("gale")],
     });
+    yield* world.leave("gale");
     yield* world.scopes.syncMemberships(world.orgId);
+    yield* world.scopes.openWithRecord(world.orgId, world.record("harbor"));
     const harbor = avalonProjectScopeId(world.record("harbor"));
     const own = (id: string) => avalonPrivateScopeId(world.person(id));
     const scopesOf = (id: string) =>
@@ -162,8 +163,7 @@ it.effect("follows a change of level, place, project and access on the next sync
     yield* w.sql`UPDATE avalon_people SET sees_money = 0 WHERE person_id = ${w.person("fenn")}`;
     yield* w.sql`UPDATE avalon_people SET access = 'member' WHERE person_id = ${w.person("casper")}`;
     yield* w.sql`UPDATE avalon_people SET removed_at = 1 WHERE person_id = ${w.person("ravi")}`;
-    yield* w.sql`UPDATE avalon_records SET owner_id = ${w.person("bram")}
-      WHERE record_id = ${w.record("harbor")}`;
+    yield* editRecord(w.orgId, w.record("harbor"), { lead: w.person("bram") });
     // A person let into a scope by hand stays through a sync, but never past their removal,
     // into the owners, or into someone else's own scope.
     const grant = (scope: AvalonScopeId, id: string) =>
@@ -219,9 +219,7 @@ it.effect("a grant keeps the role it was given through a promotion and back", ()
       );
     const level = (id: string, access: string) =>
       w.sql`UPDATE avalon_people SET access = ${access} WHERE person_id = ${w.person(id)}`;
-    const leads = (id: string) =>
-      w.sql`UPDATE avalon_records SET owner_id = ${w.person(id)}
-        WHERE record_id = ${w.record("harbor")}`;
+    const leads = (id: string) => editRecord(w.orgId, w.record("harbor"), { lead: w.person(id) });
     yield* grant(FINANCE, "sana");
     yield* grant(w.harbor, "bram");
     yield* w.scopes.syncMemberships(w.orgId);
@@ -285,13 +283,13 @@ it.effect("a grant keeps the role it was given through a promotion and back", ()
 it.effect("the rule answers yes or no, never unknown, and seeks rows by their scope", () =>
   Effect.gen(function* () {
     const w = yield* company("rule");
-    yield* w.addRecord({ id: "handbook", list: "docs", scope: AVALON_SCOPE_COMPANY });
-    yield* w.addRecord({ id: "unscoped", list: "docs" });
+    yield* w.addDoc({ id: "handbook", scope: AVALON_SCOPE_COMPANY });
+    yield* w.addDoc({ id: "unscoped" });
     const answers = (people: ReadonlyArray<string>) =>
       w.sql<{ id: string; yes: number | null; no: number | null }>`SELECT r.record_id AS id,
           ${Scopes.inViewerScopesSql(w.sql, w.orgId, people.map(w.person), w.sql`r.scope_id`)} AS yes,
           NOT ${Scopes.inViewerScopesSql(w.sql, w.orgId, people.map(w.person), w.sql`r.scope_id`)} AS no
-        FROM avalon_records r WHERE r.org_id = ${w.orgId}
+        FROM avalon_docs r WHERE r.org_id = ${w.orgId}
           AND r.record_id IN ${w.sql.in([w.record("handbook"), w.record("unscoped")])}
         ORDER BY r.record_id`;
     const shut = { yes: 0, no: 1 };
@@ -307,7 +305,7 @@ it.effect("the rule answers yes or no, never unknown, and seeks rows by their sc
         { id: w.record("unscoped"), ...shut },
       ]);
     const plan = yield* w.sql<{ detail: string }>`EXPLAIN QUERY PLAN
-      SELECT r.record_id FROM avalon_records r INDEXED BY idx_avalon_records_scope
+      SELECT r.record_id FROM avalon_docs r INDEXED BY idx_avalon_docs_scope
       WHERE r.org_id = ${w.orgId}
         AND ${Scopes.inViewerScopesSql(w.sql, w.orgId, [w.person("bram")], w.sql`r.scope_id`)}`;
     assert.isTrue(
@@ -320,32 +318,26 @@ it.effect("the rule answers yes or no, never unknown, and seeks rows by their sc
 it.effect("each of the five kinds is read only by the people in it", () =>
   Effect.gen(function* () {
     const w = yield* company("kinds");
-    yield* w.addRecord({ id: "fenn-note", list: "docs", scope: w.own("fenn") });
-    yield* w.addRecord({ id: "odile-note", list: "docs", scope: w.own("odile") });
-    yield* w.addRecord({ id: "payroll", list: "docs", scope: AVALON_SCOPE_OWNERS });
+    yield* w.addDoc({ id: "fenn-note", scope: w.own("fenn") });
+    yield* w.addDoc({ id: "odile-note", scope: w.own("odile") });
+    yield* w.addDoc({ id: "payroll", scope: AVALON_SCOPE_OWNERS });
     // Both filed under the Harbor project: being on the project opens neither.
-    yield* w.addRecord({ id: "invoice", list: "invoices", project: "harbor", scope: FINANCE });
-    yield* w.addRecord({
-      id: "terms",
-      list: "docs",
-      project: "harbor",
-      scope: AVALON_SCOPE_OWNERS,
-    });
-    yield* w.addRecord({ id: "lead", list: "clients", scope: SALES });
-    yield* w.addRecord({ id: "task", list: "work", project: "harbor", scope: w.harbor });
-    yield* w.addRecord({ id: "handbook", list: "docs", scope: AVALON_SCOPE_COMPANY });
-    yield* w.addRecord({ id: "unscoped", list: "docs" });
-    yield* w.addRecord({ id: "gale-note", list: "docs", scope: w.own("gale") });
-    yield* w.sql`UPDATE avalon_records SET scope_id = ${w.harbor} WHERE record_id = ${w.record("harbor")}`;
+    yield* w.addDoc({ id: "invoice", project: "harbor", scope: FINANCE });
+    yield* w.addDoc({ id: "terms", project: "harbor", scope: AVALON_SCOPE_OWNERS });
+    yield* w.addDoc({ id: "lead", scope: SALES });
+    yield* w.addDoc({ id: "task", project: "harbor", scope: w.harbor });
+    yield* w.addDoc({ id: "handbook", scope: AVALON_SCOPE_COMPANY });
+    yield* w.addDoc({ id: "unscoped" });
+    yield* w.addDoc({ id: "gale-note", scope: w.own("gale") });
 
-    const ownerLevel = ["handbook", "harbor", "invoice", "lead", "payroll", "task", "terms"];
+    const ownerLevel = ["handbook", "invoice", "lead", "payroll", "task", "terms"];
     // Even the owner reads no one else's own scope; a co-owner not the owner's.
     assert.deepStrictEqual(yield* w.readBy(["odile"]), [...ownerLevel, "odile-note"].toSorted());
     assert.deepStrictEqual(yield* w.readBy(["casper"]), ownerLevel);
     assert.deepStrictEqual(yield* w.readBy(["fenn"]), ["fenn-note", "handbook", "invoice"]);
     assert.deepStrictEqual(yield* w.readBy(["sana"]), ["handbook", "lead"]);
-    assert.deepStrictEqual(yield* w.readBy(["tove"]), ["handbook", "harbor", "task"]);
-    assert.deepStrictEqual(yield* w.readBy(["ravi"]), ["handbook", "harbor", "task"]);
+    assert.deepStrictEqual(yield* w.readBy(["tove"]), ["handbook", "task"]);
+    assert.deepStrictEqual(yield* w.readBy(["ravi"]), ["handbook", "task"]);
     assert.deepStrictEqual(yield* w.readBy(["bram"]), ["handbook"]);
     // Removed, unknown and nobody at all read nothing; nothing reads a row with no scope.
     assert.deepStrictEqual(yield* w.readBy(["gale"]), []);
@@ -357,11 +349,11 @@ it.effect("each of the five kinds is read only by the people in it", () =>
 it.effect("several people read only what every one of them reads", () =>
   Effect.gen(function* () {
     const w = yield* company("turn");
-    yield* w.addRecord({ id: "invoice", list: "invoices", scope: FINANCE });
-    yield* w.addRecord({ id: "task", list: "work", scope: w.harbor });
-    yield* w.addRecord({ id: "handbook", list: "docs", scope: AVALON_SCOPE_COMPANY });
-    yield* w.addRecord({ id: "payroll", list: "docs", scope: AVALON_SCOPE_OWNERS });
-    yield* w.addRecord({ id: "fenn-note", list: "docs", scope: w.own("fenn") });
+    yield* w.addDoc({ id: "invoice", scope: FINANCE });
+    yield* w.addDoc({ id: "task", scope: w.harbor });
+    yield* w.addDoc({ id: "handbook", scope: AVALON_SCOPE_COMPANY });
+    yield* w.addDoc({ id: "payroll", scope: AVALON_SCOPE_OWNERS });
+    yield* w.addDoc({ id: "fenn-note", scope: w.own("fenn") });
     const turn = (people: ReadonlyArray<string>, chatScopeId?: AvalonScopeId) =>
       w.scopes
         .effectiveTurnScopes(w.orgId, { people: people.map(w.person), chatScopeId })
@@ -403,7 +395,7 @@ it.effect("several people read only what every one of them reads", () =>
         w.scopes.transferScope(
           w.orgId,
           { _tag: "person", personId: w.person("ravi"), ownTap: true },
-          { table: "avalon_records", entityId: w.record("task"), nextScopeId: w.harbor },
+          { table: "avalon_docs", entityId: w.record("task"), nextScopeId: w.harbor },
         ),
       ),
       { reason: "not_found", message: "No such item." },
@@ -428,69 +420,34 @@ it.effect("several people read only what every one of them reads", () =>
 it.effect("names a scope for what exists, never wider than who reads it today", () =>
   Effect.gen(function* () {
     const w = yield* company("backfill");
-    const add = w.addRecord;
-    yield* add({ id: "acme", list: "clients" });
-    yield* add({ id: "secret-co", list: "clients", sensitive: true, markedBy: "odile" });
-    yield* add({ id: "vault", list: "projects", sensitive: true, markedBy: "odile" });
-    yield* add({ id: "deal", list: "deals", client: "acme" });
-    // Money: the bank is the owners'; an invoice is Finance's once shared, in a project or not.
-    yield* add({ id: "bank-row", list: "bank_transactions", shared: true });
-    yield* add({
-      id: "invoice",
-      list: "invoices",
-      sensitive: true,
-      project: "harbor",
-      shared: true,
-    });
-    yield* add({ id: "invoice-held", list: "invoices", sensitive: true, project: "harbor" });
-    yield* add({
-      id: "invoice-marked",
-      list: "invoices",
-      sensitive: true,
-      markedBy: "odile",
-      shared: true,
-    });
-    yield* add({
-      id: "invoice-secret",
-      list: "invoices",
-      sensitive: true,
-      client: "secret-co",
-      shared: true,
-    });
-    yield* add({ id: "quote", list: "docs", category: "quote", project: "harbor", shared: true });
-    // Tasks and docs.
-    yield* add({ id: "task", list: "work", project: "harbor" });
-    yield* add({
-      id: "task-marked",
-      list: "work",
-      project: "harbor",
-      sensitive: true,
-      markedBy: "tove",
-    });
-    yield* add({ id: "task-shared", list: "work", shared: true });
-    yield* add({ id: "task-own", list: "work", owner: "bram" });
-    yield* add({ id: "task-orphan", list: "work", project: "long-gone", shared: true });
-    yield* add({ id: "brief", list: "docs", project: "harbor" });
-    yield* add({ id: "brief-vault", list: "docs", project: "vault", shared: true });
-    yield* add({ id: "handbook", list: "docs", fields: { home: "company" } });
+    const add = w.addDoc;
+    yield* w.addHome("acme", "clients", { account: w.person("sana") });
+    yield* w.addHome("vault", "projects");
+    yield* w.addHome("task", "tasks", { holder: w.person("bram"), project: w.record("harbor") });
+    yield* add({ id: "quote", category: "quote", project: "harbor", shared: true });
+    yield* add({ id: "brief", project: "harbor" });
+    yield* add({ id: "brief-client", project: "harbor", client: "acme" });
+    yield* add({ id: "brief-marked", project: "harbor", sensitive: true, markedBy: "tove" });
+    yield* add({ id: "brief-vault", project: "vault", shared: true });
+    yield* add({ id: "handbook", fields: { home: "company" } });
     yield* w.addVersion("handbook", 1);
-    yield* add({ id: "brief-money", list: "docs", project: "harbor" });
+    yield* add({ id: "brief-money", project: "harbor" });
     yield* w.addVersion("brief-money", 1);
     yield* w.addVersion("brief", 1);
     // Shared with the team, and still not the company's: deleted for good from Files, a client
     // that is gone, a file Avalon kept no facts of.
-    yield* add({ id: "purged", list: "docs", shared: true });
+    yield* add({ id: "purged", shared: true });
     yield* w.addPurge("purged");
-    yield* add({ id: "orphan-doc", list: "docs", client: "long-gone", shared: true });
-    yield* add({ id: "unread-file", list: "docs", shared: true });
+    yield* add({ id: "orphan-doc", client: "long-gone", shared: true });
+    yield* add({ id: "unread-file", shared: true });
     yield* w.addVersion("unread-file", 1, "shared", null);
     // A doc with a newer version than the one its file holds.
-    yield* add({ id: "notes", list: "docs", shared: true });
+    yield* add({ id: "notes", shared: true });
     yield* w.addVersion("notes", 1);
     yield* w.addVersion("notes", 2);
     // Pictures: the company's only when shared and the latest version was made where others read.
     const picture = (id: string, shared: boolean, fields = {}) =>
-      add({ id, list: "docs", shared, fields, origin: `picture:${w.record(id)}` });
+      add({ id, shared, fields, origin: `picture:${w.record(id)}` });
     yield* picture("pic-open", true);
     yield* w.addVersion("pic-open", 1, "shared");
     yield* picture("pic-kept", true);
@@ -498,23 +455,19 @@ it.effect("names a scope for what exists, never wider than who reads it today", 
     yield* w.addVersion("pic-kept", 2, "owner_only");
     yield* picture("pic-unshared", false, { home: "company" });
     yield* w.addVersion("pic-unshared", 1, "shared");
-    // Numbers: one Avalon works out with no target stays the owners', shared or not.
-    yield* add({ id: "goal", list: "goals", shared: true, fields: { target: 5 } });
-    yield* add({ id: "goal-plain", list: "goals", shared: true });
-    yield* add({ id: "goal-computed", list: "goals", shared: true, fields: { spec: { sum: [] } } });
-    yield* add({ id: "draft", list: "docs", fields: { draftFor: w.person("bram") } });
-    yield* add({ id: "client-doc", list: "docs", client: "acme" });
-    yield* add({ id: "loose", list: "docs" });
-    yield* add({ id: "owner-turn", list: "docs" });
+    yield* add({ id: "draft", fields: { draftFor: w.person("bram") } });
+    yield* add({ id: "client-doc", client: "acme" });
+    yield* add({ id: "loose" });
+    yield* add({ id: "owner-turn" });
     yield* w.addOwnerOnlyVersion("owner-turn");
     // Mail: a person's own is theirs alone; the company's, and one from two mailboxes, the owners'.
-    yield* add({ id: "sana-mail", list: "docs", shared: true });
+    yield* add({ id: "sana-mail", shared: true });
     yield* w.addMailVersion("sana-mail", 1, "sana");
-    yield* add({ id: "gale-mail", list: "docs" });
+    yield* add({ id: "gale-mail" });
     yield* w.addMailVersion("gale-mail", 1, "gale");
-    yield* add({ id: "company-mail", list: "docs", shared: true });
+    yield* add({ id: "company-mail", shared: true });
     yield* w.addMailVersion("company-mail", 1, null);
-    yield* add({ id: "mixed-mail", list: "docs", shared: true });
+    yield* add({ id: "mixed-mail", shared: true });
     yield* w.addMailVersion("mixed-mail", 1, "sana");
     yield* w.addMailVersion("mixed-mail", 2, "fenn");
 
@@ -623,51 +576,35 @@ it.effect("names a scope for what exists, never wider than who reads it today", 
         kind: "team_group",
         people: PEOPLE.map((one) => one.id),
       }),
-      room: yield* w.addChat({
-        id: "room",
-        kind: "team_group",
-        people: ["odile"],
-        teamId: "team-room",
-      }),
       task: yield* w.addChat({
         id: "task-chat",
         kind: "team_group",
         people: ["tove"],
         task: "task",
       }),
-      taskMarked: yield* w.addChat({
-        id: "task-marked-chat",
+      taskGone: yield* w.addChat({
+        id: "task-gone-chat",
         kind: "team_group",
         people: ["tove"],
-        task: "task-marked",
+        task: "long-gone",
       }),
     };
 
     // One the backfill must leave alone: it already has a scope.
-    yield* add({ id: "placed", list: "docs", shared: true, scope: w.own("bram") });
+    yield* add({ id: "placed", shared: true, scope: w.own("bram") });
 
+    // As a host start does it: a scope for each record something is filed under, then the rest.
+    yield* w.scopes.syncMemberships(w.orgId);
     const first = yield* w.scopes.backfillEntityScopes(w.orgId);
-    assert.deepStrictEqual(first, { records: 38, files: 23, chats: 7 });
+    assert.deepStrictEqual(first, { docs: 22, files: 23, chats: 6 });
 
-    const record = (id: string) => w.scopeOf("avalon_records", w.record(id));
+    const at = (id: string) => avalonProjectScopeId(w.record(id));
     const expected: Record<string, AvalonScopeId> = {
-      harbor: w.harbor,
-      acme: SALES,
-      "secret-co": AVALON_SCOPE_OWNERS,
-      vault: AVALON_SCOPE_OWNERS,
-      deal: SALES,
-      "bank-row": AVALON_SCOPE_OWNERS,
-      invoice: FINANCE,
-      "invoice-held": AVALON_SCOPE_OWNERS,
-      "invoice-marked": AVALON_SCOPE_OWNERS,
-      "invoice-secret": AVALON_SCOPE_OWNERS,
       quote: FINANCE,
-      task: w.harbor,
-      "task-marked": AVALON_SCOPE_OWNERS,
-      "task-shared": AVALON_SCOPE_COMPANY,
-      "task-own": AVALON_SCOPE_OWNERS,
-      "task-orphan": AVALON_SCOPE_COMPANY,
       brief: w.harbor,
+      "brief-client": w.harbor,
+      "brief-marked": AVALON_SCOPE_OWNERS,
+      // Its Space lets nobody below the owner level open the project.
       "brief-vault": AVALON_SCOPE_OWNERS,
       // Filed under From mail and under Money: read only where its place in Files is.
       handbook: AVALON_SCOPE_OWNERS,
@@ -680,11 +617,8 @@ it.effect("names a scope for what exists, never wider than who reads it today", 
       "pic-open": AVALON_SCOPE_COMPANY,
       "pic-kept": AVALON_SCOPE_OWNERS,
       "pic-unshared": AVALON_SCOPE_OWNERS,
-      goal: FINANCE,
-      "goal-plain": FINANCE,
-      "goal-computed": AVALON_SCOPE_OWNERS,
       draft: AVALON_SCOPE_OWNERS,
-      "client-doc": SALES,
+      "client-doc": at("acme"),
       loose: AVALON_SCOPE_OWNERS,
       "owner-turn": AVALON_SCOPE_OWNERS,
       "sana-mail": w.own("sana"),
@@ -694,7 +628,7 @@ it.effect("names a scope for what exists, never wider than who reads it today", 
       placed: w.own("bram"),
     };
     for (const [id, scope] of Object.entries(expected))
-      assert.strictEqual(yield* record(id), scope, id);
+      assert.strictEqual(yield* w.scopeOf("avalon_docs", w.record(id)), scope, id);
 
     const file = (id: string) => w.scopeOf("avalon_files", id);
     assert.strictEqual(yield* file(root), AVALON_SCOPE_COMPANY);
@@ -705,7 +639,7 @@ it.effect("names a scope for what exists, never wider than who reads it today", 
     assert.strictEqual(yield* file(files.mailed), AVALON_SCOPE_OWNERS);
     assert.strictEqual(yield* file(harborFolder), w.harbor);
     assert.strictEqual(yield* file(files.plan), w.harbor);
-    assert.strictEqual(yield* file(files.vaulted), AVALON_SCOPE_OWNERS);
+    assert.strictEqual(yield* file(files.vaulted), at("vault"));
     assert.strictEqual(yield* file(files.hidden), AVALON_SCOPE_OWNERS);
     assert.strictEqual(yield* file(files.trashed), AVALON_SCOPE_OWNERS);
     assert.strictEqual(yield* file(orphan), AVALON_SCOPE_OWNERS);
@@ -723,40 +657,22 @@ it.effect("names a scope for what exists, never wider than who reads it today", 
     assert.strictEqual(yield* chat(chats.shared), AVALON_SCOPE_OWNERS);
     assert.strictEqual(yield* chat(chats.empty), AVALON_SCOPE_OWNERS);
     assert.strictEqual(yield* chat(chats.group), AVALON_SCOPE_OWNERS);
-    assert.strictEqual(yield* chat(chats.room), AVALON_SCOPE_OWNERS);
-    assert.strictEqual(yield* chat(chats.task), w.harbor);
-    assert.strictEqual(yield* chat(chats.taskMarked), AVALON_SCOPE_OWNERS);
+    assert.strictEqual(yield* chat(chats.task), at("task"));
+    assert.strictEqual(yield* chat(chats.taskGone), AVALON_SCOPE_OWNERS);
 
     // What that means for people: Tove leads Harbor and reads none of its money or labels.
-    yield* w.scopes.syncMemberships(w.orgId);
     assert.deepStrictEqual(yield* w.readBy(["tove"]), [
       "brief",
-      "harbor",
+      "brief-client",
       "notes",
       "pic-open",
-      "task",
-      "task-orphan",
-      "task-shared",
     ]);
-    assert.deepStrictEqual(yield* w.readBy(["fenn"]), [
-      "goal",
-      "goal-plain",
-      "invoice",
-      "notes",
-      "pic-open",
-      "quote",
-      "task-orphan",
-      "task-shared",
-    ]);
+    assert.deepStrictEqual(yield* w.readBy(["fenn"]), ["notes", "pic-open", "quote"]);
     assert.deepStrictEqual(yield* w.readBy(["sana"]), [
-      "acme",
       "client-doc",
-      "deal",
       "notes",
       "pic-open",
       "sana-mail",
-      "task-orphan",
-      "task-shared",
     ]);
     // Nobody is in the scope of someone removed, the owner included.
     assert.isFalse(
@@ -764,14 +680,14 @@ it.effect("names a scope for what exists, never wider than who reads it today", 
     );
 
     // Again: nothing left to name, and nothing renamed.
-    const snapshot = w.sql`SELECT 'r' AS t, record_id AS id, scope_id FROM avalon_records
+    const snapshot = w.sql`SELECT 'd' AS t, record_id AS id, scope_id FROM avalon_docs
         WHERE org_id = ${w.orgId}
       UNION ALL SELECT 'f', file_id, scope_id FROM avalon_files WHERE org_id = ${w.orgId}
       UNION ALL SELECT 'c', chat_id, scope_id FROM avalon_chats WHERE org_id = ${w.orgId}
       ORDER BY 1, 2`;
     const before = yield* snapshot;
     assert.deepStrictEqual(yield* w.scopes.backfillEntityScopes(w.orgId), {
-      records: 0,
+      docs: 0,
       files: 0,
       chats: 0,
     });
@@ -780,26 +696,25 @@ it.effect("names a scope for what exists, never wider than who reads it today", 
   }).pipe(Effect.provide(scopesLayer)),
 );
 
-it.effect("names every row of a list longer than one page", () =>
+it.effect("names every doc of a list longer than one page", () =>
   Effect.gen(function* () {
     const w = yield* company("pages");
     yield* w.sql`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1100)
-      INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
+      INSERT INTO avalon_docs (org_id, record_id, key, title, owner_kind, owner_id,
         team_shared, created_by_kind, origin_key, created_at, updated_at)
-      SELECT ${w.orgId}, 'pages-t' || i, 'work', 'PG-' || i, 'Task', 'person',
+      SELECT ${w.orgId}, 'pages-t' || i, 'PG-' || i, 'Note', 'person',
         ${w.person("bram")}, i % 2, 'system', 'seed:pages:' || i, 1, 1 FROM n`;
     assert.deepStrictEqual(yield* w.scopes.backfillEntityScopes(w.orgId), {
-      records: 1101,
+      docs: 1100,
       files: 0,
       chats: 0,
     });
     assert.deepStrictEqual(
-      yield* w.sql`SELECT scope_id AS scope, COUNT(*) AS rows FROM avalon_records
+      yield* w.sql`SELECT scope_id AS scope, COUNT(*) AS rows FROM avalon_docs
         WHERE org_id = ${w.orgId} GROUP BY scope_id ORDER BY scope_id`,
       [
         { scope: AVALON_SCOPE_COMPANY, rows: 550 },
         { scope: AVALON_SCOPE_OWNERS, rows: 550 },
-        { scope: w.harbor, rows: 1 },
       ],
     );
   }).pipe(Effect.provide(scopesLayer)),
@@ -822,15 +737,15 @@ it.effect("moving to another scope takes sight, authority, and a person's tap to
       nextScopeId: AvalonScopeId,
     ) =>
       w.scopes.transferScope(w.orgId, actor, {
-        table: "avalon_records",
+        table: "avalon_docs",
         entityId: w.record(id),
         nextScopeId,
       });
-    const scope = (id: string) => w.scopeOf("avalon_records", w.record(id));
-    yield* w.addRecord({ id: "task", list: "work", scope: w.harbor });
-    yield* w.addRecord({ id: "fenn-note", list: "docs", scope: w.own("fenn") });
-    yield* w.addRecord({ id: "handbook", list: "docs", scope: AVALON_SCOPE_COMPANY });
-    yield* w.addRecord({ id: "unscoped", list: "docs" });
+    const scope = (id: string) => w.scopeOf("avalon_docs", w.record(id));
+    yield* w.addDoc({ id: "task", scope: w.harbor });
+    yield* w.addDoc({ id: "fenn-note", scope: w.own("fenn") });
+    yield* w.addDoc({ id: "handbook", scope: AVALON_SCOPE_COMPANY });
+    yield* w.addDoc({ id: "unscoped" });
 
     // An agent never widens, whoever is behind its turn.
     for (const actor of [agent("odile"), agent("odile", "casper")])
@@ -1016,12 +931,12 @@ it.effect(
             as === "agent"
               ? { _tag: "agent", agentId: lead, people: [w.person(id)] }
               : { _tag: "person", personId: w.person(id), ownTap: as === "tap" },
-            { table: "avalon_records", entityId: w.record(entry), nextScopeId },
+            { table: "avalon_docs", entityId: w.record(entry), nextScopeId },
           );
       const move = mover(solo);
-      yield* solo.addRecord({ id: "diary", list: "docs", scope: own });
-      yield* solo.addRecord({ id: "payroll", list: "docs", scope: AVALON_SCOPE_OWNERS });
-      yield* solo.addRecord({ id: "guide", list: "docs", scope: DOCS });
+      yield* solo.addDoc({ id: "diary", scope: own });
+      yield* solo.addDoc({ id: "payroll", scope: AVALON_SCOPE_OWNERS });
+      yield* solo.addDoc({ id: "guide", scope: DOCS });
       for (const [entry, to] of [
         ["diary", AVALON_SCOPE_COMPANY],
         ["diary", AVALON_SCOPE_OWNERS],
@@ -1036,7 +951,7 @@ it.effect(
         );
         assert.deepStrictEqual(yield* refusal(move("no-tap", "odile", entry, to)), widening("tap"));
       }
-      assert.strictEqual(yield* solo.scopeOf("avalon_records", solo.record("diary")), own);
+      assert.strictEqual(yield* solo.scopeOf("avalon_docs", solo.record("diary")), own);
       // Up to the owners from a department lets nobody new in however people change: no tap.
       assert.deepStrictEqual(yield* move("agent", "odile", "guide", AVALON_SCOPE_OWNERS), {
         previousScopeId: DOCS,
@@ -1062,7 +977,7 @@ it.effect(
       ]);
       yield* small.scopes.syncMemberships(small.orgId);
       const smallMove = mover(small);
-      yield* small.addRecord({ id: "invoice", list: "invoices", scope: FINANCE });
+      yield* small.addDoc({ id: "invoice", scope: FINANCE });
       assert.deepStrictEqual(
         yield* refusal(smallMove("agent", "odile", "invoice", AVALON_SCOPE_COMPANY)),
         widening("agent"),
@@ -1076,7 +991,7 @@ it.effect(
           yield* refusal(smallMove(as, "fenn", "invoice", AVALON_SCOPE_COMPANY)),
           noAuthority,
         );
-      assert.strictEqual(yield* small.scopeOf("avalon_records", small.record("invoice")), FINANCE);
+      assert.strictEqual(yield* small.scopeOf("avalon_docs", small.record("invoice")), FINANCE);
       assert.strictEqual(
         (yield* smallMove("tap", "odile", "invoice", AVALON_SCOPE_COMPANY)).widened,
         true,
@@ -1100,18 +1015,18 @@ it.effect("nothing shared becomes one person's, and where it would go tells noth
       nextScopeId: AvalonScopeId,
     ) =>
       w.scopes.transferScope(w.orgId, actor, {
-        table: "avalon_records",
+        table: "avalon_docs",
         entityId: w.record(id),
         nextScopeId,
       });
-    const scope = (id: string) => w.scopeOf("avalon_records", w.record(id));
-    yield* w.addRecord({ id: "handbook", list: "docs", scope: AVALON_SCOPE_COMPANY });
-    yield* w.addRecord({ id: "task", list: "work", scope: w.harbor });
-    yield* w.addRecord({ id: "ledger", list: "docs", scope: FINANCE });
-    yield* w.addRecord({ id: "payroll", list: "docs", scope: AVALON_SCOPE_OWNERS });
+    const scope = (id: string) => w.scopeOf("avalon_docs", w.record(id));
+    yield* w.addDoc({ id: "handbook", scope: AVALON_SCOPE_COMPANY });
+    yield* w.addDoc({ id: "task", scope: w.harbor });
+    yield* w.addDoc({ id: "ledger", scope: FINANCE });
+    yield* w.addDoc({ id: "payroll", scope: AVALON_SCOPE_OWNERS });
     // Gale left with something of her own: her scope is there and nobody is in it. So is a
     // department nobody was put in.
-    yield* w.addRecord({ id: "gale-note", list: "docs" });
+    yield* w.addDoc({ id: "gale-note" });
     yield* w.addMailVersion("gale-note", 1, "gale");
     yield* w.scopes.backfillEntityScopes(w.orgId);
     assert.strictEqual(yield* scope("gale-note"), w.own("gale"));
@@ -1152,7 +1067,7 @@ it.effect("nothing shared becomes one person's, and where it would go tells noth
         assert.deepStrictEqual(yield* refusal(move(actor, "handbook", to)), noAuthority);
     // Whoever runs the scope it is in moves it only to where they are themselves: a scope they
     // aren't in answers exactly as one that doesn't exist, the owners' included.
-    yield* w.addRecord({ id: "bram-note", list: "docs", scope: w.own("bram") });
+    yield* w.addDoc({ id: "bram-note", scope: w.own("bram") });
     for (const to of [FINANCE, SALES, AVALON_SCOPE_OWNERS, empty, nowhere])
       assert.deepStrictEqual(yield* refusal(move(tap("bram"), "bram-note", to)), missing);
     for (const entry of ["handbook", "task", "payroll"])
@@ -1184,11 +1099,11 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const w = yield* company("backfill-edge");
-      yield* w.addRecord({ id: "acme", list: "clients" });
+      yield* w.addHome("acme", "clients");
 
       // 1. Owner personal-mailbox attachment created during an owner_only turn stays private to
       // that owner rather than widening to co-owners.
-      yield* w.addRecord({ id: "odile-mail", list: "docs" });
+      yield* w.addDoc({ id: "odile-mail" });
       yield* w.addVersion(
         "odile-mail",
         1,
@@ -1198,35 +1113,31 @@ it.effect(
 
       // 1b. Member personal-mailbox attachment later edited in an owner_only turn (non-mail
       // version) closes to owners so the member cannot read the owner-only edit.
-      yield* w.addRecord({ id: "sana-mail-owner-edit", list: "docs" });
+      yield* w.addDoc({ id: "sana-mail-owner-edit" });
       yield* w.addMailVersion("sana-mail-owner-edit", 1, "sana");
       yield* w.addVersion("sana-mail-owner-edit", 2, "owner_only");
 
       // 2. Unfiled docs whose project no longer exists fail closed to owners even when shared,
       // linked to a live client, a picture, or a money doc.
-      yield* w.addRecord({
+      yield* w.addDoc({
         id: "orphan-proj-shared",
-        list: "docs",
         project: "deleted-project",
         shared: true,
       });
-      yield* w.addRecord({
+      yield* w.addDoc({
         id: "orphan-proj-client",
-        list: "docs",
         project: "deleted-project",
         client: "acme",
       });
-      yield* w.addRecord({
+      yield* w.addDoc({
         id: "orphan-proj-pic",
-        list: "docs",
         project: "deleted-project",
         shared: true,
         origin: `picture:${w.record("orphan-proj-pic")}`,
       });
       yield* w.addVersion("orphan-proj-pic", 1, "shared");
-      yield* w.addRecord({
+      yield* w.addDoc({
         id: "orphan-proj-quote",
-        list: "docs",
         category: "quote",
         project: "deleted-project",
         shared: true,
@@ -1234,7 +1145,7 @@ it.effect(
 
       // 3. A doc that already has a scope before backfill is not narrowed when an unscoped file
       // mirror under an owners-only folder is later backfilled.
-      yield* w.addRecord({ id: "transferred", list: "docs", scope: AVALON_SCOPE_COMPANY });
+      yield* w.addDoc({ id: "transferred", scope: AVALON_SCOPE_COMPANY });
       yield* w.addVersion("transferred", 1);
       const root = yield* w.addFile({ id: "root" });
       const mailFolder = yield* w.addFile({
@@ -1245,33 +1156,30 @@ it.effect(
       });
 
       const first = yield* w.scopes.backfillEntityScopes(w.orgId);
-      assert.deepStrictEqual(first, { records: 8, files: 2, chats: 0 });
+      assert.deepStrictEqual(first, { docs: 6, files: 2, chats: 0 });
+      assert.strictEqual(yield* w.scopeOf("avalon_docs", w.record("odile-mail")), w.own("odile"));
       assert.strictEqual(
-        yield* w.scopeOf("avalon_records", w.record("odile-mail")),
-        w.own("odile"),
-      );
-      assert.strictEqual(
-        yield* w.scopeOf("avalon_records", w.record("sana-mail-owner-edit")),
+        yield* w.scopeOf("avalon_docs", w.record("sana-mail-owner-edit")),
         AVALON_SCOPE_OWNERS,
       );
       assert.strictEqual(
-        yield* w.scopeOf("avalon_records", w.record("orphan-proj-shared")),
+        yield* w.scopeOf("avalon_docs", w.record("orphan-proj-shared")),
         AVALON_SCOPE_OWNERS,
       );
       assert.strictEqual(
-        yield* w.scopeOf("avalon_records", w.record("orphan-proj-client")),
+        yield* w.scopeOf("avalon_docs", w.record("orphan-proj-client")),
         AVALON_SCOPE_OWNERS,
       );
       assert.strictEqual(
-        yield* w.scopeOf("avalon_records", w.record("orphan-proj-pic")),
+        yield* w.scopeOf("avalon_docs", w.record("orphan-proj-pic")),
         AVALON_SCOPE_OWNERS,
       );
       assert.strictEqual(
-        yield* w.scopeOf("avalon_records", w.record("orphan-proj-quote")),
+        yield* w.scopeOf("avalon_docs", w.record("orphan-proj-quote")),
         AVALON_SCOPE_OWNERS,
       );
       assert.strictEqual(
-        yield* w.scopeOf("avalon_records", w.record("transferred")),
+        yield* w.scopeOf("avalon_docs", w.record("transferred")),
         AVALON_SCOPE_COMPANY,
       );
 
@@ -1291,121 +1199,120 @@ it.effect(
         docVersion: 1,
       });
       const second = yield* w.scopes.backfillEntityScopes(w.orgId);
-      assert.deepStrictEqual(second, { records: 0, files: 1, chats: 0 });
+      assert.deepStrictEqual(second, { docs: 0, files: 1, chats: 0 });
       assert.strictEqual(yield* w.scopeOf("avalon_files", mirror), AVALON_SCOPE_OWNERS);
       assert.strictEqual(
-        yield* w.scopeOf("avalon_records", w.record("transferred")),
+        yield* w.scopeOf("avalon_docs", w.record("transferred")),
         AVALON_SCOPE_COMPANY,
       );
     }).pipe(Effect.provide(scopesLayer)),
 );
 
-it.effect(
-  "an entry follows what it is, a chat its people and its task, and a turn everyone its chats let in",
-  () =>
-    Effect.gen(function* () {
-      const w = yield* company("live");
-      const { orgId, scopes } = w;
-      const entry = (id: string) => w.scopeOf("avalon_records", w.record(id));
-      const chat = (id: string) => w.scopeOf("avalon_chats", id);
-      const follow = (...ids: ReadonlyArray<string>) =>
-        scopes.followRecordFacts(orgId, ids.map(w.record));
-      const set = (
-        id: string,
-        to: { shared?: boolean; project?: string | null; label?: boolean },
-      ) =>
-        w.sql`UPDATE avalon_records SET
-            team_shared = COALESCE(${to.shared === undefined ? null : to.shared ? 1 : 0}, team_shared),
-            project_id = ${to.project === undefined ? w.sql`project_id` : to.project === null ? null : w.record(to.project)},
-            sensitive = COALESCE(${to.label === undefined ? null : to.label ? 1 : 0}, sensitive)
-          WHERE org_id = ${orgId} AND record_id = ${w.record(id)}`;
+it.effect("a doc and a task's chat open and close with the record they are filed under", () =>
+  Effect.gen(function* () {
+    const w = yield* company("follow");
+    yield* w.addHome("acme", "clients", { account: w.person("sana") });
+    yield* w.addHome("task", "tasks", { holder: w.person("bram"), project: w.record("harbor") });
+    yield* w.addDoc({ id: "brief", project: "harbor" });
+    yield* w.addDoc({ id: "terms", client: "acme" });
+    yield* w.scopes.followDocFacts(w.orgId, [w.record("brief"), w.record("terms")]);
+    const talk = yield* w.addChat({ id: "talk", kind: "team_group", people: [], task: "task" });
+    yield* w.scopes.followChatFacts(w.orgId, talk);
+    const reads = Effect.fn(function* () {
+      const out: Record<string, ReadonlyArray<string>> = {};
+      for (const id of ["sana", "tove", "ravi", "bram"]) {
+        const [chat] = yield* w.sql`SELECT 1 FROM avalon_chats c WHERE c.chat_id = ${talk}
+          AND ${Scopes.inViewerScopesSql(w.sql, w.orgId, [w.person(id)], w.sql`c.scope_id`)}`;
+        out[id] = [...(yield* w.readBy([id])), ...(chat === undefined ? [] : ["talk"])];
+      }
+      return out;
+    });
+    assert.deepStrictEqual(yield* reads(), {
+      sana: ["terms"],
+      tove: ["brief", "talk"],
+      ravi: ["brief"],
+      bram: ["talk"],
+    });
+    // Each change to a record moves who reads what is under it, in the same write.
+    yield* editRecord(w.orgId, w.record("acme"), { account: w.person("ravi") });
+    yield* editRecord(w.orgId, w.record("task"), { holder: w.person("sana") });
+    assert.deepStrictEqual(yield* reads(), {
+      sana: ["talk"],
+      tove: ["brief", "talk"],
+      ravi: ["brief", "terms"],
+      bram: [],
+    });
+    // So does a role given up in the Space.
+    yield* holdRoles(w.orgId, w.person("tove"), []);
+    assert.deepStrictEqual((yield* reads()).tove, []);
+    assert.deepStrictEqual((yield* reads()).ravi, ["brief", "terms"]);
+    // A rule that reads a record further away: the next pass, as `followSpaces` runs it.
+    yield* holdRoles(w.orgId, w.person("tove"), ["crew"]);
+    yield* editRecord(w.orgId, w.record("harbor"), { lead: w.person("bram"), crew: [] });
+    yield* w.scopes.followRecords(w.orgId);
+    assert.deepStrictEqual(yield* reads(), {
+      sana: ["talk"],
+      tove: [],
+      ravi: ["terms"],
+      bram: ["brief", "talk"],
+    });
+  }).pipe(Effect.provide(scopesLayer)),
+);
 
-      // Named by what it is when made: kept to its holder is the owners', shared the company's,
-      // a project's task shared with the team the company's too.
-      yield* w.addRecord({ id: "task", list: "work", owner: "bram" });
-      yield* w.addRecord({ id: "plan", list: "work", project: "harbor", shared: true });
-      yield* follow("task", "plan");
-      assert.deepStrictEqual(
-        [yield* entry("task"), yield* entry("plan")],
-        [AVALON_SCOPE_OWNERS, AVALON_SCOPE_COMPANY],
-      );
-      // And again as that changes: shared, filed under a project, labelled.
-      yield* set("task", { shared: true });
-      yield* follow("task");
-      assert.strictEqual(yield* entry("task"), AVALON_SCOPE_COMPANY);
-      yield* set("task", { shared: false, project: "harbor" });
-      yield* follow("task");
-      assert.strictEqual(yield* entry("task"), w.harbor);
-      yield* set("task", { label: true });
-      yield* follow("task");
-      assert.strictEqual(yield* entry("task"), AVALON_SCOPE_OWNERS);
-      // A whole list at once, for a change that is no entry's own write.
-      yield* set("task", { label: false });
-      yield* scopes.followListFacts(orgId, ["work"]);
-      assert.strictEqual(yield* entry("task"), w.harbor);
-
-      // A task's discussion is where the task is, and goes where it goes.
-      const talk = yield* w.addChat({
-        id: "talk",
-        kind: "team_group",
-        people: ["bram"],
-        task: "plan",
+it.effect("a chat follows its people, and a turn everyone its chats let in", () =>
+  Effect.gen(function* () {
+    const w = yield* company("live");
+    const { orgId, scopes } = w;
+    const chat = (id: string) => w.scopeOf("avalon_chats", id);
+    // One person's chat with an agent is theirs alone until a second person is in it.
+    const dm = yield* w.addChat({ id: "dm", kind: "direct", people: ["bram"] });
+    yield* scopes.followChatFacts(orgId, dm);
+    assert.strictEqual(yield* chat(dm), w.own("bram"));
+    const join = (chatId: string, id: string) =>
+      Effect.gen(function* () {
+        const before = yield* scopes.chatFactScope(orgId, chatId);
+        yield* w.sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind,
+            person_id, role, joined_at)
+          VALUES (${`${chatId}:${id}`}, ${orgId}, ${chatId}, 'person', ${w.person(id)}, 'member',
+            '2027-01-15T00:00:00.000Z')`;
+        yield* scopes.followChatFacts(orgId, chatId, before);
       });
-      yield* scopes.followChatFacts(orgId, talk);
-      assert.strictEqual(yield* chat(talk), AVALON_SCOPE_COMPANY);
-      yield* set("plan", { shared: false });
-      yield* follow("plan");
-      assert.deepStrictEqual([yield* entry("plan"), yield* chat(talk)], [w.harbor, w.harbor]);
+    yield* join(dm, "sana");
+    assert.strictEqual(yield* chat(dm), AVALON_SCOPE_OWNERS);
 
-      // One person's chat with an agent is theirs alone until a second person is in it.
-      const dm = yield* w.addChat({ id: "dm", kind: "direct", people: ["bram"] });
-      yield* scopes.followChatFacts(orgId, dm);
-      assert.strictEqual(yield* chat(dm), w.own("bram"));
-      const join = (chatId: string, id: string) =>
-        Effect.gen(function* () {
-          const before = yield* scopes.chatFactScope(orgId, chatId);
-          yield* w.sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind,
-              person_id, role, joined_at)
-            VALUES (${`${chatId}:${id}`}, ${orgId}, ${chatId}, 'person', ${w.person(id)}, 'member',
-              '2027-01-15T00:00:00.000Z')`;
-          yield* scopes.followChatFacts(orgId, chatId, before);
-        });
-      yield* join(dm, "sana");
-      assert.strictEqual(yield* chat(dm), AVALON_SCOPE_OWNERS);
+    // A group a person moved stays where they put it when someone joins: its people never
+    // decided where it was.
+    const crew = yield* w.addChat({ id: "crew", kind: "team_group", people: ["tove", "ravi"] });
+    yield* scopes.followChatFacts(orgId, crew);
+    assert.strictEqual(yield* chat(crew), AVALON_SCOPE_OWNERS);
+    yield* scopes.transferScope(
+      orgId,
+      { _tag: "person", personId: w.person("odile"), ownTap: true },
+      { table: "avalon_chats", entityId: crew, nextScopeId: w.harbor },
+    );
+    yield* join(crew, "bram");
+    assert.strictEqual(yield* chat(crew), w.harbor);
 
-      // A group a person moved stays where they put it when someone joins: its people never
-      // decided where it was.
-      const crew = yield* w.addChat({ id: "crew", kind: "team_group", people: ["tove", "ravi"] });
-      yield* scopes.followChatFacts(orgId, crew);
-      assert.strictEqual(yield* chat(crew), AVALON_SCOPE_OWNERS);
-      yield* scopes.transferScope(
-        orgId,
-        { _tag: "person", personId: w.person("odile"), ownTap: true },
-        { table: "avalon_chats", entityId: crew, nextScopeId: w.harbor },
-      );
-      yield* join(crew, "bram");
-      assert.strictEqual(yield* chat(crew), w.harbor);
-
-      // A turn reads by everyone its chats let in. In the project's discussion that is the
-      // project's lead and people too, so only what the whole company shares is left for Bram's
-      // turn there; someone removed is no reader. A chat only the owners read adds no one.
-      const reach = (chatIds: ReadonlyArray<string>) =>
-        scopes
-          .turnReach(orgId, { people: [w.person("bram")], chatIds })
-          .pipe(
-            Effect.map((turn) => ({ scopes: [...turn.scopes].toSorted(), readers: turn.readers })),
-          );
-      assert.deepStrictEqual(yield* reach([]), {
-        scopes: sorted([AVALON_SCOPE_COMPANY, w.own("bram")]),
-        readers: [],
-      });
-      assert.deepStrictEqual(yield* reach([talk]), {
-        scopes: [AVALON_SCOPE_COMPANY],
-        readers: [w.person("ravi"), w.person("tove")],
-      });
-      assert.deepStrictEqual(yield* reach([dm]), { scopes: [AVALON_SCOPE_COMPANY], readers: [] });
-      // One with no scope yet adds no one and takes nothing away.
-      const unnamed = yield* w.addChat({ id: "unnamed", kind: "team_group", people: ["bram"] });
-      assert.deepStrictEqual(yield* reach([unnamed]), yield* reach([]));
-    }).pipe(Effect.provide(scopesLayer)),
+    // A turn reads by everyone its chats let in. In a chat moved to the project that is the
+    // project's lead and people too, so only what the whole company shares is left for Bram's
+    // turn there; someone removed is no reader. A chat only the owners read adds no one.
+    const reach = (chatIds: ReadonlyArray<string>) =>
+      scopes
+        .turnReach(orgId, { people: [w.person("bram")], chatIds })
+        .pipe(
+          Effect.map((turn) => ({ scopes: [...turn.scopes].toSorted(), readers: turn.readers })),
+        );
+    assert.deepStrictEqual(yield* reach([]), {
+      scopes: sorted([AVALON_SCOPE_COMPANY, w.own("bram")]),
+      readers: [],
+    });
+    assert.deepStrictEqual(yield* reach([crew]), {
+      scopes: [AVALON_SCOPE_COMPANY],
+      readers: [w.person("ravi"), w.person("tove")],
+    });
+    assert.deepStrictEqual(yield* reach([dm]), { scopes: [AVALON_SCOPE_COMPANY], readers: [] });
+    // One with no scope yet adds no one and takes nothing away.
+    const unnamed = yield* w.addChat({ id: "unnamed", kind: "team_group", people: ["bram"] });
+    assert.deepStrictEqual(yield* reach([unnamed]), yield* reach([]));
+  }).pipe(Effect.provide(scopesLayer)),
 );

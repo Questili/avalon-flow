@@ -75,46 +75,14 @@ describe("notification landings", () => {
 
   it.each([
     { _tag: "chat", chatId: "chat_dm", messageId: "m_1" },
-    {
-      _tag: "record",
-      recordKind: "task",
-      key: "W-1",
-      fallback: { chatId: "chat_dm", messageId: "m_1" },
-    },
-    { _tag: "record", recordKind: "deal", key: "D-1" },
-    {
-      _tag: "set",
-      title: "Work updates",
-      records: [
-        { recordKind: "task", key: "W-1" },
-        { recordKind: "project", key: "P-1" },
-      ],
-    },
-    { _tag: "device", personId: "person_01", deviceId: "session_01" },
-    { _tag: "notice", chatId: "chat_dm", messageId: "m_1" },
-  ])("round-trips a $_tag landing and preserves the old route", (landing) => {
+    { _tag: "bell" },
+    { _tag: "bell", to: { _tag: "record", key: "tasks:1", kind: "record", space: "tasks" } },
+    { _tag: "bell", to: { _tag: "device", personId: "person_01", deviceId: "session_01" } },
+  ])("round-trips %j and preserves the old route", (landing) => {
     const data = { ...oldData, landing };
     expect(roundTrip(decode(data))).toEqual(data);
     expect(decodeOld(data)).toEqual(oldData);
     expect(decode(oldData)).toEqual(oldData);
-  });
-
-  it("bounds the number of records in a set", () => {
-    const landing = {
-      _tag: "set",
-      title: "Tasks",
-      records: Array.from({ length: 50 }, (_, index) => ({
-        recordKind: "task",
-        key: `W-${index + 1}`,
-      })),
-    };
-    expect(decode({ ...oldData, landing })).toMatchObject({ landing });
-    expect(() =>
-      decode({
-        ...oldData,
-        landing: { ...landing, records: [...landing.records, { recordKind: "task", key: "W-51" }] },
-      }),
-    ).toThrow();
   });
 });
 

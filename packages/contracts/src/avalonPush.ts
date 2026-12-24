@@ -6,17 +6,16 @@ import {
   EnvironmentAuthorizationError,
   type AuthEnvironmentScope,
 } from "./auth.ts";
-import { AuthSessionId, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { AvalonActionId } from "./avalonApprovals.ts";
+import { AvalonBellTarget } from "./avalonBell.ts";
 import {
   AvalonChatId,
   AvalonChoiceOption,
   AvalonMessageId,
   AvalonOrgId,
-  AvalonPersonId,
   AvalonTrimmedText,
   AvalonWidgetId,
-  type AvalonMessageLink,
 } from "./avalonChat.ts";
 import { AvalonRecordKey } from "./avalonWork.ts";
 
@@ -82,71 +81,22 @@ export const AvalonPushSubject = Schema.Union([
 ]);
 export type AvalonPushSubject = typeof AvalonPushSubject.Type;
 
-const landingRecord = {
-  recordKind: Schema.Literals(["task", "client", "project", "doc", "deal", "entry"]),
-  key: AvalonRecordKey,
-};
-
-const noticeAnchor = { chatId: AvalonChatId, messageId: AvalonMessageId };
-
-/** The destination a tap opens. If it is absent, clients use the existing
- * subject and deep link behavior.
- */
+/** What a tap opens; without it, the subject or `deepLink`. */
 export const AvalonPushLanding = Schema.Union([
   Schema.TaggedStruct("chat", {
     chatId: AvalonChatId,
     messageId: Schema.optional(AvalonMessageId),
   }),
-  Schema.TaggedStruct("record", {
-    ...landingRecord,
-    // The source a client can open if the record or comment is no longer readable.
-    fallback: Schema.optional(Schema.Struct(noticeAnchor)),
-  }),
-  Schema.TaggedStruct("set", {
-    records: Schema.Array(Schema.Struct(landingRecord)).check(
-      Schema.isMinLength(1),
-      Schema.isMaxLength(50),
-    ),
-    title: AvalonTrimmedText,
-  }),
-  Schema.TaggedStruct("device", { personId: AvalonPersonId, deviceId: AuthSessionId }),
-  Schema.TaggedStruct("notice", noticeAnchor),
+  // What the bell told: that one thing, or the bell when it was several.
+  Schema.TaggedStruct("bell", { to: Schema.optional(AvalonBellTarget) }),
 ]);
 export type AvalonPushLanding = typeof AvalonPushLanding.Type;
-
-/** The linked session named by Avalon's own device warning, in its original chat. */
-export function avalonDeviceNoticeSession(messageId: AvalonMessageId, chatId: AvalonChatId) {
-  const prefix = "device-linked:";
-  const suffix = `:${chatId}`;
-  if (!messageId.startsWith(prefix) || !messageId.endsWith(suffix)) return undefined;
-  const sessionId = messageId.slice(prefix.length, -suffix.length);
-  return isSessionId(sessionId) ? sessionId : undefined;
-}
-
-const isSessionId = Schema.is(AuthSessionId);
-
-/**
- * What a message is about for the reader its `links` were worked out for: its card, else the one
- * entry it names. Null when it names none or several. The push and the web's notice both use it.
- */
-export function avalonMessageSubject(message: {
-  readonly messageId: AvalonMessageId;
-  readonly widgetId: AvalonWidgetId | null;
-  readonly links?: ReadonlyArray<AvalonMessageLink> | undefined;
-}): AvalonPushSubject | null {
-  if (message.widgetId !== null) return { _tag: "message", messageId: message.messageId };
-  const records = new Map<string, AvalonPushSubject>();
-  for (const { to } of message.links ?? [])
-    if (to._tag === "record") records.set(to.key, { _tag: "record", key: to.key, kind: to.kind });
-  const [only, ...more] = records.values();
-  return only !== undefined && more.length === 0 ? only : null;
-}
 
 /**
  * The one stable thing a push is about, which a newer push about it replaces and which is
  * withdrawn once it no longer needs the person: `c:` a chat's messages, `w:` a card, `q:` an open
- * question, `a:` an approval, `r:` a task, `f:` Avalon's notice of several, `b:` task news held
- * through quiet hours, `t:` a trouble on Avalon's computer, `u:` nothing else (never replaced). Ids only.
+ * question, `a:` an approval, `b:` what the bell told at once, `t:` a trouble on Avalon's computer,
+ * `u:` nothing else (never replaced). Ids only.
  */
 export const AvalonPushTopic = Schema.String.check(
   Schema.makeFilter((value: string) => /^[a-z]:\S{1,200}$/.test(value), {

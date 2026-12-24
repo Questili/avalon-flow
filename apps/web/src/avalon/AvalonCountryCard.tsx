@@ -65,6 +65,10 @@ export function AvalonCountryCard(props: {
       );
   };
 
+  const save = (chosen: string | null) => {
+    if (chosen !== null) void send({ _tag: "country", country: chosen });
+  };
+
   const receipt = avalonCountryReceipt(country, m);
   if (receipt !== null)
     return <AvalonReceiptLine {...receipt} accessibilityLabel={country.accessibilityLabel} />;
@@ -97,7 +101,7 @@ export function AvalonCountryCard(props: {
                   size="xs"
                   variant="outline"
                   disabled={pending !== null}
-                  onClick={() => setTyped(offer.country)}
+                  onClick={() => save(avalonCountryCodeOf(offer.country))}
                 >
                   {offer.label}
                 </Button>
@@ -114,7 +118,7 @@ export function AvalonCountryCard(props: {
               size="sm"
               aria-busy={pending === "country"}
               disabled={code === null || pending !== null}
-              onClick={() => code !== null && void send({ _tag: "country", country: code })}
+              onClick={() => save(code)}
             >
               {AVALON_COUNTRY_ASK.save}
             </Button>

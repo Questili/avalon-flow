@@ -1,7 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 
 import {
-  dmarcPassedFor,
   htmlToText,
   messageBody,
   senderCheck,
@@ -141,7 +140,6 @@ describe("MailText", () => {
   ])("does not vouch for Gmail with %s in one header", (_name, results) => {
     const auth = [`mx.google.com; ${results}`];
     expect(senderVerdict(auth, domain)).toBe("failed");
-    expect(dmarcPassedFor(auth, domain)).toBe(false);
   });
 
   it.each([
@@ -209,8 +207,6 @@ describe("MailText", () => {
   ])("reads Microsoft sender evidence with %s", (_name, results, verdict) => {
     const auth = { receiver: "microsoft" as const, results };
     expect(senderVerdict(auth, domain)).toBe(verdict);
-    expect(dmarcPassedFor(auth, domain)).toBe(verdict === "passed");
-    expect(dmarcPassedFor(auth, `other.${domain}`)).toBe(false);
   });
 
   it.each([

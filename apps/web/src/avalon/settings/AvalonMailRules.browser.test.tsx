@@ -12,7 +12,6 @@ const { MAILBOX, RULE, host } = vi.hoisted(() => ({
   RULE: "rule_9b1c4e7a2d5f8c3b6e9a1d4f7c2b5e8a3d6f9c1b4e7a2d5f8c3b6e9a1d4f7c2b",
   host: {
     limitsOn: true,
-    viewer: "owner" as "owner" | "co_owner",
     paused: false,
     leads: [{ agentId: "agt_finance", name: "Finance" }] as Array<Record<string, unknown>>,
     resumed: [] as Array<string>,
@@ -49,14 +48,6 @@ vi.mock("@t3tools/client-runtime/avalon/react/avalonMailRulesHooks", async (impo
 });
 
 // Only who is looking is set here; the lines are the shared ones.
-vi.mock("@t3tools/client-runtime/avalon/react/avalonLimitsOffHooks", async () => {
-  const { avalonLimitsOffLines } = await import("@t3tools/client-runtime/avalon/avalonLimitsOff");
-  return {
-    makeAvalonLimitsOffHooks: () => ({
-      useAvalonLimitsOffLines: () => avalonLimitsOffLines(host.viewer),
-    }),
-  };
-});
 
 vi.mock(import("../avalonClient"), async (importOriginal) => {
   const real = await importOriginal();
@@ -128,19 +119,15 @@ vi.mock(import("../avalonClient"), async (importOriginal) => {
   };
 });
 
-const OFF = "Limits are switched off on Avalon Flow's computer.";
-const WHERE = "To turn them on, set AVALON_AGENT_WORK_LIMITS=true where Avalon Flow is installed.";
 const RUN_NOW_ON = "Runs it once on the newest mail it matches, even past its monthly limit.";
 const RUN_NOW_OFF = "Runs it once on the newest mail it matches.";
 
 function setup(
   limitsOn: boolean,
-  viewer: "owner" | "co_owner" = "owner",
   paused = false,
   leads: Array<Record<string, unknown>> = [{ agentId: "agt_finance", name: "Finance" }],
 ) {
   host.limitsOn = limitsOn;
-  host.viewer = viewer;
   host.paused = paused;
   host.leads = leads;
   host.resumed = [];
@@ -162,28 +149,20 @@ const screen = () => (
 
 /** The page once its rule has loaded, as a person reads it. */
 async function shown() {
-  await expect.element(page.getByText("What the lead is asked to do")).toBeVisible();
+  await expect.element(page.getByText("What the agent is asked to do")).toBeVisible();
   return document.body.innerText;
 }
 
 describe("Settings → Connections → a mail rule's page", () => {
-  it("while the host switches limits off, says so where the limit was, keeps the count and claims no limit", async () => {
+  it("while the host switches limits off, says nothing of a limit", async () => {
     setup(false);
     await using _screen = await render(screen());
     const text = await shown();
-    expect(text).toContain(`Monthly limit\n12 this month\n${OFF}\n${WHERE}`);
+    expect(text).not.toContain("Monthly limit");
     expect(text).toContain(`Run now\n${RUN_NOW_OFF}\n`);
     expect(text).not.toContain(RUN_NOW_ON);
     expect(text).not.toContain("Runs at most");
     expect(page.getByRole("button", { name: "Change limit" }).elements()).toHaveLength(0);
-  });
-
-  it("tells both owners where limits are switched on", async () => {
-    setup(false, "co_owner");
-    await using _screen = await render(screen());
-    const text = await shown();
-    expect(text).toContain(OFF);
-    expect(text).toContain(WHERE);
   });
 
   it("with limits on, shows the limit, offers to change it, and Run now says it goes past it", async () => {
@@ -192,12 +171,11 @@ describe("Settings → Connections → a mail rule's page", () => {
     const text = await shown();
     expect(text).toContain("Runs at most 30 times a month · 12 this month");
     expect(text).toContain(`Run now\n${RUN_NOW_ON}\n`);
-    expect(text).not.toContain(OFF);
     await expect.element(page.getByRole("button", { name: "Change limit" })).toBeVisible();
   });
 
   it("resumes a paused rule on one tap while its own lead is still active", async () => {
-    setup(true, "owner", true);
+    setup(true, true);
     await using _screen = await render(screen());
     await shown();
     await page.getByRole("button", { name: "Resume", exact: true }).click();
@@ -206,7 +184,7 @@ describe("Settings → Connections → a mail rule's page", () => {
   });
 
   it("asks which lead before resuming a rule whose lead retired", async () => {
-    setup(true, "owner", true, [
+    setup(true, true, [
       { agentId: "agt_finance", name: "Finance", retired: true },
       { agentId: "agt_ops", name: "Ops" },
     ]);

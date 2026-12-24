@@ -1,95 +1,74 @@
-import {
-  CommonActions,
-  type StaticScreenProps,
-  useNavigation,
-  useRoute,
-} from "@react-navigation/native";
-import {
-  avalonRecordSpace,
-  avalonRecordSpaceReached,
-  type AvalonSpaceRowRecordKind,
-} from "@t3tools/client-runtime/avalon/avalonSpaceRowOpen";
-import type { AvalonRecordKey } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
+import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { makeAvalonRecordLanding } from "@t3tools/client-runtime/avalon/engine/landing";
+import { useGT } from "gt-react-native";
 import { useEffect } from "react";
 
-import { AvalonClientScreen } from "./AvalonClientScreen";
-import { AvalonDealScreen } from "./AvalonDealScreen";
-import { AvalonProjectScreen } from "./AvalonProjectScreen";
-import { AvalonWorkItemScreen } from "./AvalonWorkItemScreen";
-import { keyParam, targetOf } from "./AvalonWorkFormScreens";
-import { useAvalonSeesClients } from "./state/avalonChatOnly";
-import { avalonSpaceUnder } from "./state/avalonLinkStack";
-import { useAvalonSectionOn } from "./state/useAvalonShell";
-import { useAvalonSpaceDirectory } from "./state/useAvalonSpaces";
+import { EmptyState } from "../../components/ui/EmptyState";
+import { connectionAtomRuntime } from "../../connection/runtime";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { NO_LINK, targetOf } from "./components/AvalonFormShell";
+import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
+import { AvalonWorkFrame, AvalonWorkLoading } from "./components/AvalonWorkPieces";
 import type { AvalonWorkTarget } from "./state/useAvalonWork";
 
-type Params = {
+const landing = makeAvalonRecordLanding(connectionAtomRuntime);
+
+export type AvalonRecordLandingParams = {
   readonly environmentId: string;
   readonly orgId: string;
-  readonly kind: string;
+  /** A record's id, its number, or the key it had before Spaces. */
   readonly key: string;
 };
 
-const KINDS: ReadonlyArray<string> = ["task", "entry", "client", "project", "deal"];
-const isKind = (kind: string): kind is AvalonSpaceRowRecordKind => KINDS.includes(kind);
-
-/**
- * A record a notification opens: its own screen, as a Space's row opens it, with the Space that
- * owns it now put under it once the host says this person has that Space. Without one, the
- * record opens as it did before Spaces.
- */
-export function AvalonRecordLandingScreen({ route }: StaticScreenProps<Params>) {
-  const { kind, key, environmentId, orgId } = route.params;
-  const target = targetOf({ environmentId, orgId });
-  const record = keyParam(key);
-  const at = { environmentId, orgId };
+/** A link that names a record but not its Space: finds the record, then becomes its page. */
+export function AvalonRecordLandingScreen({ route }: StaticScreenProps<AvalonRecordLandingParams>) {
+  const gt = useGT();
+  const navigation = useNavigation();
+  const target = targetOf(route.params);
   return (
-    <>
-      {target !== null && record !== null && isKind(kind) ? (
-        <SpaceUnder target={target} kind={kind} record={record} />
-      ) : null}
-      {kind === "client" ? (
-        <AvalonClientScreen route={{ params: { ...at, party: key } }} />
-      ) : kind === "project" ? (
-        <AvalonProjectScreen route={{ params: { ...at, project: key } }} />
-      ) : kind === "deal" ? (
-        <AvalonDealScreen route={{ params: { ...at, deal: key } }} />
+    <AvalonWorkFrame title={gt`Record`} onBack={() => navigation.goBack()}>
+      {target === null || route.params.key.trim() === "" ? (
+        NO_LINK
       ) : (
-        <AvalonWorkItemScreen route={{ params: { ...at, task: key } }} />
+        <Landing target={target} name={route.params.key} />
       )}
-    </>
+    </AvalonWorkFrame>
   );
 }
 
-function SpaceUnder(props: {
-  readonly target: AvalonWorkTarget;
-  readonly kind: AvalonSpaceRowRecordKind;
-  readonly record: AvalonRecordKey;
-}) {
-  const { target } = props;
+function Landing({ target, name }: { readonly target: AvalonWorkTarget; readonly name: string }) {
+  const gt = useGT();
   const navigation = useNavigation();
-  const routeKey = useRoute().key;
-  const spaces = useAvalonSpaceDirectory(target);
-  const seesClients = useAvalonSeesClients(target.environmentId);
-  const clientsOff = !useAvalonSectionOn(target.environmentId, "clients");
-  const wanted = avalonRecordSpace(props.kind, props.record, clientsOff);
-  const space =
-    wanted === null
-      ? null
-      : (avalonRecordSpaceReached({ space: wanted }, spaces, seesClients) ?? null);
-  const under = space?.space ?? null;
   const { environmentId, orgId } = target;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the navigation stack lives outside React; the Space goes under the record once the host has said this person has it
+  const atom = landing({ environmentId, input: { orgId, key: name } });
+  const result = useAtomValue(atom);
+  const found = result._tag === "Success" ? result.value.found : null;
+  const { space, id } = found ?? {};
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the navigation stack lives outside React; the page takes this one's place once the host says where the record is
   useEffect(() => {
-    if (under === null) return;
-    const state = navigation.getState();
-    if (state === undefined) return;
-    const routes = avalonSpaceUnder(state.routes, routeKey, {
-      name: "AvalonSpace",
-      params: { environmentId, orgId, space: under },
-    });
-    if (routes === null) return;
-    navigation.dispatch(CommonActions.reset({ ...state, index: state.index + 1, routes }));
-  }, [navigation, routeKey, under, environmentId, orgId]);
-  return null;
+    if (space === undefined || id === undefined) return;
+    navigation.dispatch(
+      StackActions.replace("AvalonEngineRecord", { environmentId, orgId, space, record: id }),
+    );
+  }, [navigation, environmentId, orgId, space, id]);
+  if (result._tag === "Failure")
+    return (
+      <AvalonLoadFailed
+        title={gt`Couldn't open this record`}
+        cause={result.cause}
+        onRetry={() => appAtomRegistry.refresh(atom)}
+      />
+    );
+  if (result._tag !== "Success" || found !== null)
+    return <AvalonWorkLoading label={gt`Opening the record`} />;
+  return (
+    <EmptyState
+      variant="plain"
+      title={gt`This record isn't here`}
+      detail={gt`It may have been removed, or it isn't shared with you.`}
+      actionLabel={gt`See all Spaces`}
+      onAction={() => navigation.dispatch(StackActions.replace("AvalonAllSpaces", target))}
+    />
+  );
 }

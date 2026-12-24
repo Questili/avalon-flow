@@ -7,7 +7,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Docs from "./docs.ts";
+import * as Docs from "../docs/docs.ts";
 
 /** The default playbooks: short, plain and meant to be changed. Avalon writes them once per company. */
 export const PLAYBOOK_SEEDS = [
@@ -211,8 +211,6 @@ Whoever looks after a deal decides the next step. Prices, discounts and terms ar
 ] as const;
 
 const SEED_ORIGIN = STORED_ID.playbookSeed;
-/** Winning customers, which holds `deal_quiet_days` until the company moves it. */
-export const WINNING_CUSTOMERS_ORIGIN = `${SEED_ORIGIN}winning-customers`;
 
 /**
  * Whether an agent in this area works by this playbook, for its page: the owner's own playbooks and
@@ -234,10 +232,8 @@ export const seedPlaybooks = Effect.fn("AvalonPlaybooks.seed")(function* (
   owner: AvalonPersonId,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const made = yield* sql<{
-    originKey: string;
-  }>`SELECT origin_key AS "originKey" FROM avalon_records
-    WHERE org_id = ${orgId} AND register_id = 'docs' AND origin_key LIKE ${`${SEED_ORIGIN}%`}
+  const made = yield* sql<{ originKey: string }>`SELECT origin_key AS "originKey" FROM avalon_docs
+    WHERE org_id = ${orgId} AND origin_key LIKE ${`${SEED_ORIGIN}%`}
     ORDER BY origin_key`;
   const have = new Set(made.map((row) => row.originKey));
   let count = 0;

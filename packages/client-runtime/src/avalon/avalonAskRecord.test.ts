@@ -4,29 +4,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   avalonAskAgents,
-  avalonAskPendingRef,
-  avalonAskRecordDraft,
   avalonAskRecordRef,
-  avalonAskSpaceRef,
   avalonReachableMainAgent,
 } from "./avalonAskRecord.ts";
 import { avalonDocRefInput, avalonDocRefLabel } from "./avalonDocs.ts";
 import { avalonPendingRefAbout } from "./avalonPendingRef.ts";
-
-describe("avalonAskRecordDraft", () => {
-  it.each([
-    ["a project", { key: "P-3", title: "Website relaunch" }],
-    ["a record with no name", { key: "P-4", title: "  " }],
-    [
-      "an issued invoice",
-      { key: "INV-1", title: "Retainer, Orbit Dental Care", number: "INV/26-27/004" },
-    ],
-    ["a draft invoice", { key: "INV-2", title: "Retainer" }],
-    ["an issued quote", { key: "Q-3", title: "", number: "2026-17" }],
-  ])("never injects mail-derived titles into body text for %s", (_name, record) => {
-    expect(avalonAskRecordDraft(record)).toBe("");
-  });
-});
 
 describe("avalonAskRecordRef & avalonAskSpaceRef", () => {
   it("builds structured record refs with inferred kinds and display labels", () => {
@@ -65,20 +47,6 @@ describe("avalonAskRecordRef & avalonAskSpaceRef", () => {
 
     const project = avalonAskRecordRef({ key: "P-3", title: "Website relaunch" });
     expect(project).toMatchObject({ _tag: "record", key: "P-3", kind: "project" });
-  });
-
-  it("builds structured space refs and pending composer attachments", () => {
-    const space = avalonAskSpaceRef({ space: "sales", page: "pipeline", title: "Sales" });
-    expect(space).toEqual({
-      _tag: "space",
-      space: "sales",
-      page: "pipeline",
-      title: "Sales",
-    });
-    expect(avalonDocRefLabel(space)).toBe("Sales");
-    expect(mSource(avalonPendingRefAbout(avalonDocRefLabel(space)))).toBe("About: Sales");
-    expect(avalonDocRefInput(space)).toEqual({ _tag: "space", space: "sales", page: "pipeline" });
-    expect(avalonAskPendingRef(space)).toEqual({ ref: space, intent: "ask" });
   });
 });
 

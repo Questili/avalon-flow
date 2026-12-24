@@ -3,7 +3,7 @@ import { makeContextRegistry, type AssembledEntry } from "../../runtime/ContextR
 import { chatAndQuestionsProviders } from "./chatAndQuestions.ts";
 import { companyAndWorkProviders } from "./companyAndWork.ts";
 import { memoryAndRulesProviders } from "./memoryAndRules.ts";
-import { pulseAndMoneyProviders } from "./pulseAndMoney.ts";
+import { pulseProviders } from "./pulse.ts";
 import { seatAndHeaderProviders } from "./seatAndHeader.ts";
 import {
   LEAD_CONTEXT_SCOPES,
@@ -29,7 +29,7 @@ export const LEAD_CONTEXT_PROVIDERS: ReadonlyArray<LeadContextProvider> = [
   ...chatAndQuestionsProviders,
   taskContext,
   ...companyAndWorkProviders,
-  ...pulseAndMoneyProviders,
+  ...pulseProviders,
 ].map((provider) => ({ ...provider, required: true }));
 
 export const makeLeadContextRegistry = (
@@ -53,12 +53,8 @@ export const scopesForLeadTurn = (input: {
 
 export const entriesToPromptParts = (
   entries: ReadonlyArray<AssembledEntry<LeadPartMeta>>,
-): {
-  readonly parts: ReadonlyArray<PromptPart>;
-  readonly workChanges: ReadonlyMap<string, ReadonlySet<number>> | undefined;
-} => {
+): ReadonlyArray<PromptPart> => {
   const parts: Array<PromptPart> = [];
-  let workChanges: ReadonlyMap<string, ReadonlySet<number>> | undefined;
   for (const entry of entries) {
     const meta = entry.meta;
     if (meta === undefined) continue;
@@ -67,7 +63,6 @@ export const entriesToPromptParts = (
     } else if (meta.kind === "legacyHeader") {
       parts.push({ place: "legacyHeader", shared: true, lines: meta.lines });
     } else {
-      if (meta.workChanges !== undefined) workChanges = meta.workChanges;
       parts.push(
         entry.truncated
           ? {
@@ -79,5 +74,5 @@ export const entriesToPromptParts = (
       );
     }
   }
-  return { parts, workChanges };
+  return parts;
 };

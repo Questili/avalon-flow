@@ -14,7 +14,6 @@ import {
   type EnvironmentId,
   type AvalonEmbed,
   type AvalonUiRef,
-  type AvalonUiSubscribeInput,
   type AvalonMessageLink,
 } from "@t3tools/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
@@ -28,7 +27,7 @@ import { AvalonMarkdown } from "./AvalonMarkdown";
 import { cn } from "../lib/utils";
 import { AvalonEmbedView } from "./AvalonEmbedView";
 import { openAvalonProfile } from "./avalonProfileState";
-import { avalonRecordPlace } from "./avalonPlaces";
+import { avalonChatRecordPlace } from "./avalonPlaces";
 import { useAvalonChatOpen } from "./AvalonSidePanel";
 import { openAvalonSettings } from "./avalonSettingsAddress";
 import { avalonProfileRequestAtom } from "./avalonTeamForm";
@@ -40,8 +39,12 @@ interface Where {
 }
 
 /** A name in a message, as an in-app link to what it names; its hover says the entry's state. */
-function AvalonInAppLink(
-  props: Where & { readonly link: AvalonMessageLink; readonly label: string },
+export function AvalonInAppLink(
+  props: Where & {
+    readonly link: AvalonMessageLink;
+    readonly label: string;
+    readonly className?: string;
+  },
 ) {
   const { link, label } = props;
   const params = { environmentId: props.environmentId, orgId: props.orgId };
@@ -92,13 +95,14 @@ function AvalonInAppLink(
         </button>
       );
     case "record": {
-      const place = avalonRecordPlace(to);
+      const place = avalonChatRecordPlace(to);
       return (
         <Link
           to={place.to}
-          params={params}
+          params={{ ...params, ...place.params }}
           search={place.search}
           title={title}
+          className={props.className}
           onClick={(event) => open(to, label, event)}
         >
           {label}
@@ -143,8 +147,6 @@ interface PageText extends Where {
   readonly body: string;
   readonly embeds: ReadonlyArray<AvalonEmbed> | undefined;
   readonly ui?: readonly AvalonUiRef[] | undefined;
-  readonly uiTarget?: Pick<AvalonUiSubscribeInput, "chatId" | "messageId"> | undefined;
-  readonly onUiReply?: ((text: string) => void) | undefined;
 }
 
 /** A stretch of a page: its words with their links, and each figure in its place. */
@@ -163,8 +165,6 @@ function AvalonPageText(props: PageText & { readonly markdown: string }) {
           environmentId={props.environmentId}
           orgId={AvalonOrgId.make(props.orgId)}
           embed={piece.embed}
-          uiTarget={props.uiTarget}
-          onUiReply={props.onUiReply}
         />
       </div>
     ),

@@ -238,6 +238,7 @@ is_avalon "$snapshot" ||
     --exclude='./server-owner.sqlite*' --exclude='./usage-scan-cache*' \
     --exclude='./avalon-backup-status.json*' --exclude=./outside-media-cache \
     --exclude='./statev2.sqlite.failed-*' \
+    --exclude='./statev2.sqlite.after-move-*' \
     -cf - . || [ $? -eq 1 ]
 } | tar -C "$STAGE/$NAME/userdata" -xpf -
 # So the links below can be taken out, and the copy itself later.

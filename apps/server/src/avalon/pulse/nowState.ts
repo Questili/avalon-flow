@@ -1,21 +1,25 @@
 import {
   formatAvalonWhen,
   AVALON_TEXT_LOCALE,
-  AvalonRecordKey,
   type AvalonOrgId,
   type AvalonPersonId,
   type AvalonRecordId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { oneLine } from "../text.ts";
+import { markShown } from "../spaceEngine/build/outside.ts";
+import {
+  isRowDone,
+  recordTitle,
+  resolveRecordForViewer,
+  whoFor,
+} from "../spaceEngine/service/chatRefs.ts";
+import { stageLabels } from "../spaceEngine/service/shapes.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { githubRef, readGithubLinkSets } from "../triggers/deferralGithub.ts";
-import { selectRecords, sensitiveNow, type RecordRow } from "../work/recordRows.ts";
-import { sensitiveShown } from "../work/sensitiveReads.ts";
-import { AVALON_OWNER_LEVEL, seenBy } from "../work/teamView.ts";
 
 const CONNECTION_LIMIT = 30;
 const connectionStates = {
@@ -33,9 +37,6 @@ export interface NowState {
 export const RoutineHasNowState = Context.Reference("t3/avalon/pulse/nowState/RoutineHasNowState", {
   defaultValue: () => false,
 });
-
-const recordKey = Schema.is(AvalonRecordKey);
-const encodeKeys = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(AvalonRecordKey)));
 
 export const readNowState = Effect.fn("AvalonNowState.read")(function* (input: {
   readonly orgId: AvalonOrgId;
@@ -68,30 +69,33 @@ export const readNowState = Effect.fn("AvalonNowState.read")(function* (input: {
   const more = (connections[0]?.total ?? 0) - connections.length;
   if (more > 0) lines.push(`and ${more} more connections`);
 
-  const keys = [...new Set(input.links.filter(recordKey))];
-  const records =
-    keys.length === 0
-      ? []
-      : yield* sql<Pick<RecordRow, "key" | "title" | "state"> & { sensitiveNow: number }>`
-          SELECT key, title, state, "sensitiveNow"
-          FROM (${selectRecords(sql, sql`, ${sensitiveNow(sql)} AS "sensitiveNow"`)}
-            WHERE r.org_id = ${orgId}
-              AND r.key IN (SELECT value FROM json_each(${yield* encodeKeys(keys)}))
-              AND ${seenBy(sql, AVALON_OWNER_LEVEL)})
-          ORDER BY key`;
-  if (input.wakeupId !== undefined && records.some((record) => record.sensitiveNow === 1))
-    yield* sensitiveShown({ orgId, wakeupId: input.wakeupId });
-  const pulseRecords = input.pulseRecords ?? [];
-  const pulls =
-    pulseRecords.length === 0
-      ? []
-      : yield* sql<{ link: string }>`SELECT DISTINCT l.target AS link
-          FROM avalon_records r JOIN avalon_record_links l ON l.org_id = r.org_id AND l.record_id = r.record_id
-          WHERE r.org_id = ${orgId} AND l.kind = 'pull_request'
-            AND r.record_id IN ${sql.in(pulseRecords)} AND ${seenBy(sql, AVALON_OWNER_LEVEL)}
-          ORDER BY link`;
+  const store = yield* spaceStore();
+  const company = yield* store.company(orgId);
+  const who = yield* whoFor(orgId, owner);
+  const records: Array<string> = [];
+  const shown: Array<string> = [];
+  for (const link of new Set(input.links)) {
+    const record = githubRef(link)
+      ? undefined
+      : yield* resolveRecordForViewer(orgId, who, link, company);
+    if (record === undefined) continue;
+    const { cKind, row } = record;
+    const stage = stageLabels(cKind).find((one) => one.id === row.stage)?.label;
+    const state = stage ?? (isRowDone(cKind, row) ? "done" : "open");
+    shown.push(row.id);
+    records.push(`${row.id} ${oneLine(recordTitle(cKind, row))}: ${state}`);
+  }
+  if (input.wakeupId !== undefined)
+    yield* markShown({ orgId, wakeupId: input.wakeupId }, store, who, shown);
+  const pulls: Array<string> = [];
+  for (const id of input.pulseRecords ?? []) {
+    const row = yield* store.record(orgId, who, id);
+    for (const cell of Object.values(row?.cells ?? {}))
+      for (const value of Array.isArray(cell) ? cell : [cell])
+        if (typeof value === "string" && githubRef(value) !== undefined) pulls.push(value);
+  }
   const refs = new Map<string, { link: string; name: string }>();
-  for (const link of [...input.links, ...pulls.map((pull) => pull.link)]) {
+  for (const link of [...input.links, ...pulls]) {
     const ref = githubRef(link);
     if (ref === undefined) continue;
     const name = `${ref.repo}#${ref.number}`;
@@ -115,7 +119,7 @@ export const readNowState = Effect.fn("AvalonNowState.read")(function* (input: {
       lines.push(`${name}${author}: ${state.state}${assigned}`);
     }
   }
-  for (const { key, title, state } of records) lines.push(`${key} ${oneLine(title)}: ${state}`);
+  lines.push(...records);
   return {
     at: formatAvalonWhen(input.at, "dayTime", { zone: input.zone, locale: AVALON_TEXT_LOCALE }),
     lines,

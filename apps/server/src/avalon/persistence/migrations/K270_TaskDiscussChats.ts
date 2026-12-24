@@ -432,7 +432,7 @@ const migrateCommentsIntoChat = Effect.fn("K270_TaskDiscussChats.migrateTask")(f
   }
 });
 
-export const migrateTaskCommentsToChats = Effect.fn("K270_TaskDiscussChats.migrate")(function* () {
+const migrateTaskCommentsToChats = Effect.fn("K270_TaskDiscussChats.migrate")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const chatColumns = yield* sql<{ name: string }>`PRAGMA table_info(avalon_chats)`;
   if (!chatColumns.some(({ name }) => name === "task_record_id"))

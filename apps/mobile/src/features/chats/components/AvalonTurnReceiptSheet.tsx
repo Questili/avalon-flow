@@ -5,7 +5,6 @@ import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers"
 import {
   AVALON_TURN_RECEIPT_LABEL,
   avalonTurnReceiptRows,
-  avalonTurnReceiptTarget,
   type AvalonTurnReceiptRow,
 } from "@t3tools/client-runtime/avalon/avalonTurnReceipt";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -75,18 +74,15 @@ export function AvalonTurnReceiptSheet(props: {
               >
                 <RowPressable
                   accessibilityRole="button"
-                  accessibilityLabel={`${row.key}, ${row.title}, ${what}`}
+                  accessibilityLabel={`${row.title}, ${what}`}
                   onPress={() => {
                     onClose();
-                    openTarget(avalonTurnReceiptTarget(row, message.links));
+                    openTarget({ _tag: "record", key: row.key, kind: row.kind, space: row.space });
                   }}
                   className="bg-grouped-card"
                 >
                   <View className="min-w-0 gap-1 px-4 py-3">
                     <View className="min-w-0 flex-row gap-2">
-                      <Text textRole="body" className="text-foreground-muted">
-                        {row.key}
-                      </Text>
                       <Text
                         textRole="body"
                         numberOfLines={1}
@@ -108,7 +104,7 @@ export function AvalonTurnReceiptSheet(props: {
                       label={
                         busy === row.id ? AVALON_AGENT_CHANGES.undoing : AVALON_AGENT_CHANGES.undo
                       }
-                      accessibilityLabel={`${AVALON_AGENT_CHANGES.undo} ${row.key}: ${row.what}`}
+                      accessibilityLabel={`${AVALON_AGENT_CHANGES.undo} ${row.title}: ${row.what}`}
                       loading={busy === row.id}
                       disabled={busy !== null || !props.connected}
                       onPress={() => void run(row)}

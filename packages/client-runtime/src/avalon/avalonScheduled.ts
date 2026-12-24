@@ -15,7 +15,7 @@ import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { avalonFailure } from "./avalonAnswers.ts";
-import { avalonCheckInDays, avalonCheckInTime } from "./avalonCheckIns.ts";
+import { avalonCheckInDays, avalonCheckInName, avalonCheckInTime } from "./avalonCheckIns.ts";
 import { avalonClockText, avalonZoneLabel, avalonZoneName } from "./avalonTimeZone.ts";
 import {
   scheduledAllowance,
@@ -48,13 +48,13 @@ export const AVALON_SCHEDULED = {
   runs: msg("Last runs"),
   noRuns: msg("No runs yet."),
   pause: msg("Pause"),
-  resume: msg("Resume"),
+  resume: msg("Start"),
   runNow: msg("Run now"),
   edit: msg("Edit"),
   delete: msg("Delete"),
   save: msg("Save"),
   paused: msg("Paused"),
-  resumed: msg("Resumed"),
+  resumed: msg("Started"),
   running: msg("It runs in a moment"),
   starting: msg("Starting"),
   runInProgress: msg("Working"),
@@ -202,6 +202,10 @@ export function avalonScheduledSorted(items: ReadonlyArray<AvalonScheduledRow>) 
     );
   return { upcoming, finished };
 }
+
+/** The item's name, a seeded check-in's as Your check-ins says it. */
+export const avalonScheduledName = (row: Pick<AvalonScheduledRow, "id" | "title">): string =>
+  avalonCheckInName({ scheduleId: avalonScheduledCheckInId(row.id) ?? "", title: row.title });
 
 /** "Weekdays at 09:30", "Every 2 h", "Once": how often, in the item's own clock. */
 export function avalonScheduledRepeat(
@@ -376,6 +380,9 @@ export function avalonScheduledWithCheckIn(
   if (checkIn === null || detail.item.completed) return detail;
   return {
     ...detail,
-    item: { ...detail.item, can: { ...detail.item.can, pause: checkIn.on, resume: !checkIn.on } },
+    item: {
+      ...detail.item,
+      can: { ...detail.item.can, pause: checkIn.on, resume: !checkIn.on, runNow: checkIn.on },
+    },
   };
 }

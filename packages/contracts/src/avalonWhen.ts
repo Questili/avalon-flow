@@ -77,6 +77,43 @@ export const formatAvalonWhen = (
   options: AvalonWhenOptions = {},
 ) => avalonWhenFormat(style, options).format(at);
 
+/** A wall-clock moment's time as its reader writes it: "3:46 PM" for `2026-12-22T15:46`. */
+export const avalonTimeName = (moment: string, locale?: string) => {
+  const at = Date.parse(`2000-01-01T${moment.slice(11, 16)}Z`);
+  return Number.isNaN(at)
+    ? moment.slice(11, 16)
+    : formatAvalonWhen(at, "time", { zone: "UTC", locale });
+};
+
+/** "22 Dec 2026", or "22 Dec 2026 09:30" for `2026-12-22T09:30`: what a record named by its day is called. */
+export const avalonDayName = (day: string, locale: string = AVALON_TEXT_LOCALE) => {
+  const at = Date.parse(`${day.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(at)) return day;
+  const name = formatAvalonWhen(at, "dateYear", { zone: "UTC", locale });
+  return day.length > 10 ? `${name} ${avalonTimeName(day, locale)}` : name;
+};
+
+/** A day's parts in no order: "Dec 22, 2026 3:46 PM" and "22 Dec 2026 15:46" come out the same. */
+const dayParts = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/(\d{1,2}):(\d\d)(?:\s*([ap])\.?m\.?)?/gu, (_, hour, minute, half) => {
+      const h = half === undefined ? Number(hour) : (Number(hour) % 12) + (half === "p" ? 12 : 0);
+      return `t${h}m${Number(minute)}`;
+    })
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((part) => part !== "")
+    .map((part) =>
+      /^\d+$/.test(part) ? String(Number(part)) : /\d/.test(part) ? part : part.slice(0, 3),
+    );
+
+/** Whether a text ends with this day as the host named it, in whichever English it wrote it. */
+export const avalonEndsWithDay = (text: string, day: string) => {
+  const own = dayParts(avalonDayName(day));
+  const last = dayParts(text).slice(-own.length);
+  return last.sort().join() === own.sort().join();
+};
+
 const PARTS = new Map<string, Intl.DateTimeFormat>();
 /** An instant's calendar fields in `zone`, as numbers, for working out days and hours. */
 export const avalonWhenParts = (at: number | Date, zone: string) => {
@@ -111,18 +148,4 @@ export const avalonWhenParts = (at: number | Date, zone: string) => {
     /** `2026-11-17`. */
     isoDay: `${parts.year}-${parts.month}-${parts.day}`,
   };
-};
-
-const HOUR_MS = 3_600_000;
-/**
- * How long something has been late or quiet, from `from` to `to`, read after a verb: "for 5 hours"
- * under 48 hours, "for 12 days" under 60 days, else "since 1 Jan 1999" in the reader's zone.
- */
-export const formatAvalonLate = (from: number, to: number, options: AvalonWhenOptions = {}) => {
-  const hours = Math.floor((to - from) / HOUR_MS);
-  if (hours < 1) return "for under an hour";
-  if (hours < 48) return hours === 1 ? "for 1 hour" : `for ${hours} hours`;
-  const days = Math.floor(hours / 24);
-  if (days < 60) return `for ${days} days`;
-  return `since ${formatAvalonWhen(from, "dateYear", options)}`;
 };

@@ -1,5 +1,4 @@
-import { avalonChatAgreementCandidate } from "@t3tools/client-runtime/avalon/react/avalonAgreementHooks";
-import { AvalonChatPromises } from "./AvalonChatPromises";
+import { avalonImportFileName } from "@t3tools/client-runtime/avalon/engine/importFile";
 import { getMessages, msg, useLocale, useMessages } from "gt-react-native";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonReplyButtons } from "@t3tools/client-runtime/avalon/avalonReplyButtons";
@@ -12,7 +11,6 @@ import {
   avalonReadsEarlierAtTop,
   type AvalonChatRow,
 } from "@t3tools/client-runtime/avalon/avalonChatScreen";
-import { avalonIsDealKey } from "@t3tools/client-runtime/avalon/avalonDeals";
 import { AVALON_PEOPLE_CHAT } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
 import { avalonAwayLine } from "@t3tools/client-runtime/avalon/avalonAway";
 import { avalonAccessEndedCopy } from "@t3tools/client-runtime/avalon/avalonJoin";
@@ -80,7 +78,6 @@ import {
 import {
   AppState,
   Platform,
-  Pressable,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -99,7 +96,6 @@ import Animated, { useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBar } from "../../components/ui/AppBar";
-import { SymbolView } from "../../components/ui/AppSymbol";
 import { Button } from "../../components/ui/Button";
 import { AvalonScrollToEndButton } from "./components/AvalonScrollToEndButton";
 import * as Dialog from "../../components/ui/Dialog";
@@ -132,7 +128,8 @@ import {
   type AvalonComposerHandle,
 } from "./components/AvalonComposer";
 import { AvalonEmptyChat } from "./components/AvalonEmptyChat";
-import { AvalonFilesUndoToast as AvalonUndoToast } from "./components/AvalonFilesUndoToast";
+import { AvalonEmptyChatSpace } from "./components/AvalonEmptyChatSpace";
+import { AvalonUndoToast } from "./components/AvalonUndoToast";
 import { AvalonFeedReveal } from "./components/avalonFeedReveal";
 import { AvalonOutsideMediaPlaceContext } from "./components/avalonOutsidePlace";
 import { askForAvalonNotifications } from "./notifications/installAvalonNotifications";
@@ -184,6 +181,7 @@ import {
   type AvalonNewLineHold,
   type AvalonPaging,
   AVALON_CHAT_COPY,
+  avalonEmptyChat,
 } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { avalonMessageOutsideMedia } from "@t3tools/client-runtime/avalon/avalonOutsideMedia";
 import { avalonMessageCopyText } from "@t3tools/client-runtime/avalon/avalonMessagePage";
@@ -253,6 +251,7 @@ import {
   type AvalonChatFeedRead,
 } from "@t3tools/client-runtime/avalon/react/useAvalonChatSession";
 import { useAvalonChatStops } from "@t3tools/client-runtime/avalon/react/useAvalonChatStops";
+import { useAvalonSlowRefresh } from "@t3tools/client-runtime/avalon/react/useAvalonSlowRefresh";
 import { makeAvalonChatReactionHooks } from "@t3tools/client-runtime/avalon/react/useAvalonChatReactions";
 import {
   useAvalonChatWorkTrail,
@@ -267,6 +266,7 @@ import { avalonWaiting } from "./state/avalonWaiting";
 import { avalonWaitingWatcher } from "./state/avalonWaitingWatcher";
 import { type AvalonWaitingChat } from "@t3tools/client-runtime/avalon/avalonWaiting";
 import { useAvalonWaiting } from "@t3tools/client-runtime/avalon/react/avalonWaitingHooks";
+import { useEngineMayImport } from "./engine/importCalls";
 import { AvalonChatPinsStrip, useAvalonChatPins } from "./components/AvalonChatPins";
 import { AvalonChatRecordPin } from "./components/AvalonChatRecordPin";
 import { AvalonChatTaskPinLive } from "./components/AvalonChatTaskPin";
@@ -515,9 +515,6 @@ function AvalonLiveChat(props: {
             ? null
             : ownedAgentId !== null
               ? {
-                  // Uncut: the phone's intro cuts a long charter itself.
-                  charter: screen.lead?.charter ?? null,
-                  setsUp: screen.setsUp,
                   open: () =>
                     navigation.navigate("AvalonLead", {
                       environmentId,
@@ -527,8 +524,6 @@ function AvalonLiveChat(props: {
                 }
               : contact !== null
                 ? {
-                    charter: null,
-                    setsUp: false,
                     open: () =>
                       navigation.navigate("AvalonLead", {
                         environmentId,
@@ -803,9 +798,6 @@ function AvalonChatPage(props: {
   readonly ownsLead?: boolean;
   /** This direct chat's lead, for its details and the owner's intro; null otherwise. */
   readonly lead?: {
-    readonly charter: string | null;
-    /** The viewer's own Chief of staff, whose intro may name the company's answer. */
-    readonly setsUp: boolean;
     readonly open: () => void;
   } | null;
   /** What the owner of someone else's lead wrote for the people let message it. */
@@ -898,8 +890,6 @@ function AvalonChatPage(props: {
             environmentId={state.environmentId}
             chatId={props.chatId}
             agentName={props.agentName}
-            charter={lead?.charter ?? null}
-            setsUp={lead?.setsUp === true}
             chat={state.chat}
             connected={state.connected}
             offline={state.offline}
@@ -1132,8 +1122,6 @@ function AvalonChatFeed(props: {
   readonly chatId: AvalonChatId;
   readonly agentName: string | null;
   /** What the viewer made their lead for, shown on the first-run intro. */
-  readonly charter: string | null;
-  readonly setsUp: boolean;
   readonly chat: AvalonSynced<AvalonChatState>;
   readonly connected: boolean;
   /** Known unreachable, not just still on its first connection attempt. */
@@ -1439,8 +1427,7 @@ function AvalonChatFeed(props: {
   const openingLine = useRef(false);
   // The message a row opened, tinted a moment once it has loaded so the eye lands on it.
   const [markDone, setMarkDone] = useState<string | null>(null);
-  const [jumpedMessageId, setJumpedMessageId] = useState<string | null>(null);
-  const [jumpBannerDismissed, setJumpBannerDismissed] = useState<string | null>(null);
+  const [missingDismissed, setMissingDismissed] = useState<string | null>(null);
   // LegendList grows an empty list to its frame, under both insets, which hid the intro under the
   // composer; the visible height ends it above the composer instead.
   const emptyMinHeight =
@@ -1490,12 +1477,14 @@ function AvalonChatFeed(props: {
     setFollow(next);
   };
   const reconnect = useAvalonReconnect(props.environmentId);
+  const slow = useAvalonSlowRefresh(props.connected && !props.chat.live);
   const notice = avalonStaleNotice(
     {
       connected: props.connected,
       offline: props.offline,
       live: props.chat.live,
       savedAt: props.chat.savedAt,
+      slow,
     },
     reconnect.status,
     (date) => offlineTime.format(date),
@@ -1660,10 +1649,7 @@ function AvalonChatFeed(props: {
     (viewabilityConfig) => ({ viewabilityConfig, onViewableItemsChanged: markSeen }),
   );
 
-  const activeJump = jumpedMessageId ?? (landOn !== null && landIndex >= 0 ? landOn : null);
   const jumpToEnd = () => {
-    setJumpedMessageId(null);
-    if (activeJump !== null) setJumpBannerDismissed(activeJump);
     transition({ type: "jump-to-end" });
     pinToEnd(!reduceMotion);
   };
@@ -1682,8 +1668,6 @@ function AvalonChatFeed(props: {
           [row.first, ...row.tasks].some((one) => one.message.messageId === messageId)),
     );
     if (index < 0) return navigation.setParams({ message: messageId });
-    setJumpedMessageId(messageId);
-    setJumpBannerDismissed(null);
     leftEndByHand();
     void listRef.current?.scrollToIndex({ index, animated: !reduceMotion, viewPosition });
   };
@@ -1753,8 +1737,6 @@ function AvalonChatFeed(props: {
   };
   const { themeAppearance } = useAppearancePreferences();
   const showScrollToEnd = !followsEnd && rows.length > 0;
-  const showJumpBanner =
-    activeJump !== null && !followsEnd && rows.length > 0 && jumpBannerDismissed !== activeJump;
   // What floats over the feed's end, so its last lines can still scroll clear of it. The work
   // trail and the queue sit in the composer's own measured space, so only the pill floats.
   const endCoverage = unseen > 0 ? NEW_MESSAGES_PILL_COVERAGE : 0;
@@ -1764,6 +1746,7 @@ function AvalonChatFeed(props: {
     endRoom.current = leavingRoom;
   }, [leavingRoom, endRoom]);
 
+  const openTarget = useAvalonOpenTarget(props.environmentId, props.orgId);
   const onLinkPress = (href: string) => {
     const url = avalonLinkToOpen(href);
     if (url !== null) void openLink(url);
@@ -1827,7 +1810,6 @@ function AvalonChatFeed(props: {
               ? () => composerRef.current?.reply(avalonReplyTarget(message, authorOf(item)))
               : null
           }
-          onUiReply={canReply ? (text) => void composerRef.current?.restore(text) : undefined}
           onJumpToStart={() => jumpToMessage(message.messageId, 0)}
           onOpenReceipt={() => setReceiptFor(message.messageId)}
           onLinkPress={onLinkPress}
@@ -1854,15 +1836,6 @@ function AvalonChatFeed(props: {
                 },
               })}
         />
-        {avalonChatAgreementCandidate(message, props.viewer.personId) ? (
-          <AvalonChatPromises
-            key={message.messageId}
-            environmentId={props.environmentId}
-            orgId={message.orgId}
-            result="open"
-            messageId={message.messageId}
-          />
-        ) : null}
       </>
     );
   };
@@ -1908,14 +1881,7 @@ function AvalonChatFeed(props: {
                     });
                   }
             }
-            onOpen={(open) => {
-              const target = { environmentId: props.environmentId, orgId: props.orgId };
-              if (open.kind === "project")
-                navigation.navigate("AvalonProject", { ...target, project: open.key });
-              else if (avalonIsDealKey(open.key))
-                navigation.navigate("AvalonDeal", { ...target, deal: open.key });
-              else navigation.navigate("AvalonWorkItem", { ...target, task: open.key });
-            }}
+            onOpen={openTarget}
           />
         );
       }
@@ -2060,10 +2026,7 @@ function AvalonChatFeed(props: {
     showIntro && props.agentName !== null ? (
       <AvalonIntro
         environmentId={props.environmentId}
-        orgId={AvalonOrgId.make(props.orgId)}
         agentName={props.agentName}
-        charter={props.charter}
-        setsUp={props.setsUp}
         onSend={sendSample}
         onStart={startSample}
       />
@@ -2120,39 +2083,23 @@ function AvalonChatFeed(props: {
     );
 
   const missingBar =
-    !feed.landMissing || jumpBannerDismissed === landOn ? null : (
+    !feed.landMissing || missingDismissed === landOn ? null : (
       <View className="px-4 pb-3">
-        <AvalonMessageMissing onDismiss={() => setJumpBannerDismissed(landOn)} />
+        <AvalonMessageMissing onDismiss={() => setMissingDismissed(landOn)} />
       </View>
     );
 
+  const emptyWords =
+    props.retired === null
+      ? avalonEmptyChat({
+          direct: props.direct !== false,
+          agentName: props.agentName,
+          about: props.about ?? null,
+        })
+      : avalonRetiredEmptyChat(props.retired.name);
   // Inside the list, so the first send keeps the same tree and the composer keeps the keyboard.
-  const retiredEmpty = props.retired === null ? null : avalonRetiredEmptyChat(props.retired.name);
-  const empty = feed.empty ? (
-    <View className="p-4">
-      {intro ?? (
-        <AvalonEmptyChat
-          title={
-            retiredEmpty !== null
-              ? retiredEmpty.title
-              : props.agentName !== null
-                ? AVALON_CHAT_COPY.sayHello(props.agentName)
-                : props.direct
-                  ? // Until this phone learns the agent's name.
-                    "Say hello to get started"
-                  : AVALON_CHAT_COPY.none
-          }
-          detail={
-            retiredEmpty !== null
-              ? retiredEmpty.detail
-              : props.agentName === null && !props.direct
-                ? AVALON_CHAT_COPY.empty
-                : (props.about ?? AVALON_CHAT_COPY.emptyDirect)
-          }
-        />
-      )}
-    </View>
-  ) : null;
+  const emptyIntro = feed.empty && intro !== null ? <View className="p-4">{intro}</View> : null;
+  const emptyLayout = { justifyContent: intro === null ? "flex-end" : "center" } as const;
 
   const actionsRow =
     actionsFor === null
@@ -2214,9 +2161,9 @@ function AvalonChatFeed(props: {
           paddingBottom: 4,
           ...(emptyMinHeight === null
             ? feed.empty
-              ? { flexGrow: 1, justifyContent: "center" }
+              ? { flexGrow: 1, ...emptyLayout }
               : {}
-            : { minHeight: emptyMinHeight, ...(feed.empty ? { justifyContent: "center" } : {}) }),
+            : { minHeight: emptyMinHeight, ...(feed.empty ? emptyLayout : {}) }),
         }}
         onLayout={(event) => setListHeight(event.nativeEvent.layout.height)}
         data={rows}
@@ -2307,7 +2254,7 @@ function AvalonChatFeed(props: {
         // text) only scrolls clear of the composer from here.
         ListFooterComponent={
           <View style={{ paddingBottom: endCoverage }}>
-            {empty}
+            {emptyIntro}
             <AvalonPresenceLines
               environmentId={props.environmentId}
               presence={props.presence}
@@ -2322,6 +2269,17 @@ function AvalonChatFeed(props: {
           </View>
         }
       />
+      {!feed.empty || intro !== null || listHeight === 0 ? null : (
+        <AvalonEmptyChatSpace
+          height={listHeight}
+          top={barOverlap}
+          composerHeight={composerHeight}
+          keyboardOffset={keyboardOffset}
+          followsKeyboard={!keyboardSuspect}
+        >
+          <AvalonEmptyChat {...emptyWords} />
+        </AvalonEmptyChatSpace>
+      )}
       <KeyboardStickyView
         enabled={!keyboardSuspect}
         pointerEvents="box-none"
@@ -2333,48 +2291,10 @@ function AvalonChatFeed(props: {
           <View pointerEvents="none" className={AVALON_FOOT_BACKDROP} />
           <AvalonScrollToEndButton
             colorScheme={themeAppearance}
-            showScrollToEnd={showScrollToEnd && !showJumpBanner}
-            unseen={showJumpBanner ? 0 : unseen}
+            showScrollToEnd={showScrollToEnd}
+            unseen={unseen}
             onScrollToEnd={jumpToEnd}
           />
-          {showJumpBanner ? (
-            <View className="items-center px-4 pb-2">
-              <View className="flex-row items-center rounded-full border border-border bg-glass-fallback pl-3.5 pr-1 shadow-sm">
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={reactorWords(msg("Viewing earlier message · Back to latest"))}
-                  onPress={jumpToEnd}
-                  className="min-h-11 flex-row items-center gap-1.5 py-1.5 pr-2 active:opacity-70"
-                >
-                  <AppText textRole="caption" className="font-t3-medium text-foreground-muted">
-                    {reactorWords(msg("Viewing earlier message"))}
-                  </AppText>
-                  <AppText textRole="caption" className="text-foreground-muted">
-                    ·
-                  </AppText>
-                  <AppText textRole="caption" className="font-t3-semibold text-primary-text">
-                    {reactorWords(msg("Back to latest"))}
-                  </AppText>
-                  <SymbolView
-                    name={{ ios: "chevron.down", android: "keyboard_arrow_down" }}
-                    size={12}
-                    tintColorClassName="accent-primary"
-                  />
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={reactorWords(msg("Dismiss"))}
-                  onPress={() => {
-                    setJumpBannerDismissed(activeJump);
-                    setJumpedMessageId(null);
-                  }}
-                  className="h-11 w-11 items-center justify-center rounded-full active:opacity-70"
-                >
-                  <SymbolView name="xmark" size={12} tintColorClassName="accent-icon-muted" />
-                </Pressable>
-              </View>
-            </View>
-          ) : null}
           {noticeBar}
           {missingBar}
           <AvalonAnswerWaiting environmentId={props.environmentId} chatId={props.chatId} />
@@ -2386,7 +2306,7 @@ function AvalonChatFeed(props: {
             </View>
           )}
           {props.pausedLine}
-          {props.connected && props.chat.live && trail.steps.length > 0 ? (
+          {props.connected && props.chat.live && trail.saysMore ? (
             <View className="pb-2">
               <AvalonWorkTrail
                 environmentId={props.environmentId}
@@ -2477,6 +2397,8 @@ function AvalonFeedMessageActions(props: {
 }) {
   const { message } = props;
   const openTarget = useAvalonOpenTarget(props.environmentId, message.orgId);
+  const navigation = useNavigation();
+  const canImport = useEngineMayImport(props.environmentId);
   const { chips, onReact } = props.reacting;
   // Its words are the message's: each outside picture in them follows that message's decision.
   return (
@@ -2491,6 +2413,27 @@ function AvalonFeedMessageActions(props: {
         {...(props.onReply === undefined ? {} : { onReply: props.onReply })}
         opens={avalonReplyButtons(message)}
         onOpen={openTarget}
+        imports={
+          !canImport || message.status !== "posted"
+            ? []
+            : (message.attachments ?? []).flatMap((file) => {
+                const name = avalonImportFileName(file);
+                if (name === null) return [];
+                const params = {
+                  environmentId: String(props.environmentId),
+                  orgId: String(message.orgId),
+                  name,
+                  file: { from: "chat", id: file.id, type: file.mimeType },
+                } as const;
+                return [
+                  {
+                    id: file.id,
+                    name: file.name,
+                    onPress: () => navigation.navigate("AvalonEngineImportTo", params),
+                  },
+                ];
+              })
+        }
         onClose={props.onClose}
       />
     </AvalonOutsideMediaPlaceContext>

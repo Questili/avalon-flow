@@ -52,13 +52,11 @@ import { fileStore, makeFakeMail } from "../../connections/FakeMail.ts";
 import * as Avalon from "../../layer.ts";
 import * as AvalonMcp from "../../mcp/layer.ts";
 import { registerToolkit } from "../../mcp/registerToolkit.ts";
-import { AvalonSalesToolkit } from "../../sales/mcp.ts";
+import { AvalonWebPageToolkit } from "../mcp/webPageTool.ts";
 import { webPage } from "../../sales/read.ts";
 import { AvalonWebPages } from "../../sales/webPage.ts";
-import { AvalonBillToolkit } from "../../work/mcp/billTools.ts";
-import { handlers as billHandlers } from "../../work/mcp/billHandlers.ts";
-import { handlers as workHandlers } from "../../work/mcp/handlers.ts";
-import { AvalonWorkToolkit } from "../../work/mcp/tools.ts";
+import { AvalonBillToolkit } from "../../bills/mcp/billTools.ts";
+import { handlers as billHandlers } from "../../bills/mcp/billHandlers.ts";
 import * as Handoff from "../Handoff.ts";
 import { LeadMemory } from "../LeadMemory.ts";
 import { snapshotSource } from "../OutsideContent.ts";
@@ -92,7 +90,7 @@ export const journeyLayer = Avalon.layer.pipe(
   Layer.provideMerge(settings()),
 );
 
-const webTools = Toolkit.make(AvalonSalesToolkit.tools.web_page);
+const webTools = Toolkit.make(AvalonWebPageToolkit.tools.web_page);
 const webHandlers = McpToolAccess.toLayer(webTools, {
   web_page: McpToolAccess.reads((input) =>
     McpInvocationContext.pipe(
@@ -133,10 +131,6 @@ const registrations = Layer.mergeAll(
     leadHandlers,
   ),
   selected(Toolkit.make(AvalonBillToolkit.tools.bills_add), billHandlers),
-  selected(
-    Toolkit.make(AvalonWorkToolkit.tools.money_propose, AvalonWorkToolkit.tools.records_query),
-    workHandlers,
-  ),
   selected(
     Toolkit.make(
       OrchestratorToolkit.tools.delegate_task,

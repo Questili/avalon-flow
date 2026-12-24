@@ -18,7 +18,8 @@ import type { SqlError } from "effect/sql/SqlError";
 import { resolveAttachmentPathById } from "../../attachmentStore.ts";
 import { collectBlobGarbage } from "../storage/BlobRefs.ts";
 import { BlobStore } from "../storage/BlobStore.ts";
-import { CHARACTER_ORIGIN } from "../work/docs.ts";
+import { docHomeGone } from "../docs/docRules.ts";
+import { CHARACTER_ORIGIN } from "../docs/docs.ts";
 import { iso } from "../work/recordRows.ts";
 import { type FilesCore, moneyRole, ownersRole } from "./core.ts";
 import {
@@ -30,6 +31,10 @@ import {
   roleRecord,
   type Row,
 } from "./visibility.ts";
+import { linksFrom } from "../access/recordLinks.ts";
+import { recordsOpen } from "../docs/homes.ts";
+import { AVALON_OWNER_LEVEL } from "../work/teamView.ts";
+import { adoptFiles } from "../spaceEngine/files/adopt.ts";
 import { checkName, fileNameOf } from "./names.ts";
 
 /**
@@ -42,6 +47,8 @@ import { checkName, fileNameOf } from "./names.ts";
 /** The design's stat sweep. */
 const SWEEP_EVERY = Duration.minutes(10);
 const decodeDocFile = Schema.decodeUnknownOption(Schema.fromJsonString(AvalonDocFile));
+
+const asJson = (value: unknown) => JSON.stringify(value);
 
 export const withUpkeep = (core: FilesCore) => {
   const {
@@ -83,23 +90,30 @@ export const withUpkeep = (core: FilesCore) => {
     }
     const record = roleRecord(role);
     if (record !== undefined) {
-      const [entry] = yield* sql<{
-        key: string;
-        title: string;
-        partyId: string | null;
-      }>`SELECT r.key, r.title, r.party_id AS "partyId"
-        FROM avalon_records r
-        WHERE r.org_id = ${orgId} AND r.record_id = ${record}`;
-      if (entry === undefined) return yield* folderFor(orgId, "unfiled");
-      const parent = role.startsWith("task:")
-        ? yield* folderFor(orgId, "unfiled")
-        : role.startsWith("project:") && entry.partyId !== null
-          ? yield* folderFor(orgId, `client:${entry.partyId}`)
-          : yield* folderFor(orgId, "clients");
-      const name = role.startsWith("task:") ? `${entry.key} ${entry.title}` : entry.title;
-      // Who sees the task sees its folder (`gateRecordSeen`); a label of Avalon's own would lock
-      // out the holder who marked it sensitive.
-      return yield* ensureFolder(orgId, role, name, parent, null);
+      const title = (yield* recordsOpen(orgId, AVALON_OWNER_LEVEL, [record]).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      )).get(record);
+      if (title === undefined) return yield* folderFor(orgId, "unfiled");
+      // A project's folder goes in that of a record it links to which docs are filed under too.
+      const links = role.startsWith("project:")
+        ? yield* linksFrom(orgId, [record]).pipe(Effect.provideService(SqlClient.SqlClient, sql))
+        : [];
+      const [above] = yield* sql<{ id: string }>`SELECT l.value AS id
+        FROM json_each(${asJson(links.map((link) => link.to))}) l
+        WHERE EXISTS (SELECT 1 FROM avalon_docs d WHERE d.org_id = ${orgId} AND d.party_id = l.value)
+          OR EXISTS (SELECT 1 FROM avalon_files n WHERE n.org_id = ${orgId}
+            AND n.role = 'client:' || l.value) ORDER BY l.key LIMIT 1`;
+      const parent = yield* folderFor(
+        orgId,
+        above !== undefined
+          ? `client:${above.id}`
+          : role.startsWith("task:")
+            ? "unfiled"
+            : "clients",
+      );
+      // Its Space says who opens it (`fileChainOpen`); a mark of Avalon's own would lock out people
+      // the Space lets in.
+      return yield* ensureFolder(orgId, role, title === "" ? record : title, parent, null);
     }
     const month = /^(money\.(?:invoices|quotes|bills)):(\d{4}-\d{2})$/.exec(role);
     if (month !== null) {
@@ -138,14 +152,11 @@ export const withUpkeep = (core: FilesCore) => {
         v.version, v.body_kind AS "bodyKind", v.body, v.file_json AS "fileJson",
         v.created_at AS "versionAt", v.actor_kind AS "actorKind", v.actor_id AS "actorId",
         v.wakeup_id AS "wakeupId", v.outside_source AS "outsideSource",
-        (r.party_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM avalon_records gx
-          WHERE gx.org_id = r.org_id AND gx.record_id = r.party_id))
-        OR (r.project_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM avalon_records gx
-          WHERE gx.org_id = r.org_id AND gx.record_id = r.project_id)) AS gone
-      FROM avalon_records r JOIN avalon_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
+        ${docHomeGone(sql)} AS gone
+      FROM avalon_docs r JOIN avalon_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
         AND v.version = (SELECT MAX(lv.version) FROM avalon_doc_versions lv
           WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
-      WHERE r.org_id = ${orgId} AND r.record_id = ${recordId} AND r.register_id = 'docs'`;
+      WHERE r.org_id = ${orgId} AND r.record_id = ${recordId}`;
   /**
    * Files files what Docs accepted, on Avalon's authority, recorded as its writer's change.
    * "An outside-read turn is read only" is Files' rule for its own changes: Docs' tool policy
@@ -373,8 +384,8 @@ export const withUpkeep = (core: FilesCore) => {
   /** Every doc whose file is behind it (missing, an older version, the wrong Trash state), after `after`. */
   const docsBehind = (orgId: AvalonOrgId, after: Cursor | undefined) =>
     sql<{ recordId: string; createdAt: unknown }>`SELECT r.record_id AS "recordId",
-        r.created_at AS "createdAt" FROM avalon_records r
-      WHERE r.org_id = ${orgId} AND r.register_id = 'docs'
+        r.created_at AS "createdAt" FROM avalon_docs r
+      WHERE r.org_id = ${orgId}
         AND ${after === undefined ? sql`1 = 1` : sql`(r.created_at, r.record_id) > (${after.at as string}, ${after.id})`}
         AND substr(r.origin_key, 1, ${CHARACTER_ORIGIN.length}) <> ${CHARACTER_ORIGIN}
         AND EXISTS (SELECT 1 FROM avalon_doc_versions v WHERE v.org_id = r.org_id AND v.record_id = r.record_id)
@@ -419,12 +430,9 @@ export const withUpkeep = (core: FilesCore) => {
         r.project_id AS "projectId", json_extract(r.fields_json, '$.home') AS home, r.category,
         r.origin_key AS "originKey", v.version, v.body_kind AS "bodyKind", '' AS body,
         v.file_json AS "fileJson", v.created_at AS "versionAt", v.actor_kind AS "actorKind",
-        v.actor_id AS "actorId", v.wakeup_id AS "wakeupId", v.outside_source AS "outsideSource", (r.party_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM avalon_records gx
-          WHERE gx.org_id = r.org_id AND gx.record_id = r.party_id))
-        OR (r.project_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM avalon_records gx
-          WHERE gx.org_id = r.org_id AND gx.record_id = r.project_id)) AS gone
+        v.actor_id AS "actorId", v.wakeup_id AS "wakeupId", v.outside_source AS "outsideSource", ${docHomeGone(sql)} AS gone
       FROM avalon_files f
-      JOIN avalon_records r ON r.org_id = f.org_id AND r.record_id = f.record_id
+      JOIN avalon_docs r ON r.org_id = f.org_id AND r.record_id = f.record_id
       JOIN avalon_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
         AND v.version = (SELECT MAX(lv.version) FROM avalon_doc_versions lv
           WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
@@ -526,7 +534,11 @@ export const withUpkeep = (core: FilesCore) => {
     }
     for (const recordId of yield* docsMisplaced(orgId))
       if (!(yield* synced(orgId, recordId))) failed += 1;
-    return failed + (yield* syncBills(orgId));
+    failed += yield* syncBills(orgId);
+    return (
+      failed +
+      (yield* adoptFiles(core.own, orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
+    );
   });
   /**
    * The sweep, every ten minutes: Trash past its 30 days, docs and bills not yet filed, blobs no

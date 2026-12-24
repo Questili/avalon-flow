@@ -126,7 +126,7 @@ function AvalonMemoryBody({
   const list = Option.getOrNull(AsyncResult.value(result));
   if (list === null)
     return (
-      <AvalonSettingsPage purpose={AVALON_MEMORY_SETTINGS.purpose}>
+      <AvalonSettingsPage>
         <AvalonSettingsSection title={AVALON_MEMORY_SETTINGS.remembered}>
           {AsyncResult.isFailure(result) ? (
             <AvalonSettingsLoadFailed onRetry={() => appAtomRegistry.refresh(listAtom)}>
@@ -151,7 +151,7 @@ function AvalonMemoryBody({
   const open = groups.flatMap((group) => group.items).find((item) => item.itemId === opened);
   const itemsProblem = changed === "items" ? edits.problem : null;
   return (
-    <AvalonSettingsPage purpose={AVALON_MEMORY_SETTINGS.purpose}>
+    <AvalonSettingsPage>
       {team === null ? null : (
         <AvalonSettingsSection problem={changed === "team" ? edits.problem : null}>
           <AvalonSettingsRow

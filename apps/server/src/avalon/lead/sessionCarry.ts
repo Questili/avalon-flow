@@ -193,6 +193,7 @@ const CarryStamp = Schema.Struct({
 });
 const CapturedCursor = Schema.Struct({
   changeSeq: Schema.Finite,
+  spaceSeq: Schema.Finite,
   at: Schema.Finite,
   memoryHead: Schema.NonEmptyString,
   chatSeq: Schema.Finite,

@@ -1,5 +1,4 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { makeAvalonLimitsOffHooks } from "@t3tools/client-runtime/avalon/react/avalonLimitsOffHooks";
 import { useMessages } from "gt-react-native";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { avalonRuleMailboxes } from "@t3tools/client-runtime/avalon/avalonConnections";
@@ -77,8 +76,6 @@ import {
   AvalonConnectionsMissing,
   type AvalonConnectionsParams,
 } from "./avalonConnectionTarget";
-
-const { useAvalonLimitsOffLines } = makeAvalonLimitsOffHooks(avalonHookApp);
 
 type Target = { readonly environmentId: EnvironmentId; readonly orgId: AvalonOrgId };
 export type AvalonMailRuleParams = AvalonConnectionsParams & {
@@ -475,14 +472,19 @@ function MailRuleRequestEditor(
   useAvalonAskBeforeDiscard(typed);
   const cancel = () => {
     if (!typed) return props.onClose(null);
-    Dialog.alert(AVALON_FORM_DISCARD.title, undefined, [
-      { text: AVALON_FORM_DISCARD.keep, style: "cancel" },
-      {
-        text: AVALON_FORM_DISCARD.discard,
-        style: "destructive",
-        onPress: () => props.onClose(null),
-      },
-    ]);
+    Dialog.alert(
+      AVALON_FORM_DISCARD.title,
+      undefined,
+      [
+        { text: AVALON_FORM_DISCARD.keep, style: "cancel" },
+        {
+          text: AVALON_FORM_DISCARD.discard,
+          style: "destructive",
+          onPress: () => props.onClose(null),
+        },
+      ],
+      { cancelable: true },
+    );
   };
   return (
     <>
@@ -597,7 +599,6 @@ function RulePage(props: {
         : listed
       : listed;
   const limitsOn = block._tag !== "ready" || block.limitsOn;
-  const offLines = useAvalonLimitsOffLines(environmentId, useMessages());
   const actions = rule === null ? null : avalonMailRuleActions(rule, can, limitsOn);
   const historyAtom = avalonClient.mailRuleHistory({ environmentId, input: { orgId, ruleId } });
   const history = useAtomValue(
@@ -663,7 +664,7 @@ function RulePage(props: {
     leads,
     mailbox,
     now,
-    limitsOff: limitsOn ? undefined : offLines,
+    limitsOn,
     resolve: m,
   });
   const active = leads.filter((lead) => lead.retired === undefined);

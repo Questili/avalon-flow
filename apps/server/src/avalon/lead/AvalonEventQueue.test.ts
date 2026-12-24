@@ -18,7 +18,6 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
@@ -30,8 +29,7 @@ import { endOfDay } from "../work/recordRows.ts";
 import * as AvalonWhy from "../agentReasons/AvalonWhy.ts";
 import { holdLine } from "../triggers/quietHold.ts";
 import { PHASE_LABELS } from "../reply/classify.ts";
-import { AvalonPresence, queueLabel } from "../reply/AvalonPresence.ts";
-import { showQueuedLine } from "./queueForMessage.ts";
+import { queueLabel } from "../reply/AvalonPresence.ts";
 import * as AvalonEventQueue from "./AvalonEventQueue.ts";
 
 const decodeEvent = Schema.decodeUnknownEffect(AvalonEvent);
@@ -186,15 +184,16 @@ const holdCheckIn = Effect.fn("test.holdCheckIn")(function* (page: {
   yield* queue.enqueue(
     yield* decodeEvent({
       ...pulse,
-      eventId: "prepare",
-      dedupeKey: "prepare",
-      factKeys: ["quote_unanswered:one:last=1"],
+      eventId: "told",
+      dedupeKey: "told",
+      factKeys: ["late:tasks:1"],
+      chatId: "chat-other",
     }),
   );
   yield* TestClock.adjust("20 seconds");
   assert.deepStrictEqual(
     (yield* Effect.scoped(queue.claim(input("busy")))).map((entry) => entry.eventId),
-    ["prepare"],
+    ["told"],
   );
   yield* sql`UPDATE avalon_wakeups SET run_id = 'run' WHERE wakeup_id = 'busy'`;
 });
@@ -704,29 +703,6 @@ describe("AvalonEventQueue", () => {
     }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
   );
 
-  it.effect.each([false, true])("prepare-batch limits enabled = %s", (limited) =>
-    Effect.gen(function* () {
-      yield* seed();
-      const queue = yield* AvalonEventQueue.AvalonEventQueue;
-      for (let i = 0; i < 11; i++)
-        yield* queue.enqueue(
-          yield* decodeEvent({
-            _tag: "pulse",
-            orgId: "a",
-            agentId: "lead-a",
-            receivedAt: DateTime.formatIso(DateTime.makeUnsafe(0)),
-            provenance: { _tag: "system" },
-            eventId: `prepare-${i}`,
-            dedupeKey: `prepare:${i}`,
-            factKeys: [`quote_unanswered:${i}`],
-          }),
-        );
-      yield* TestClock.adjust("20 seconds");
-      const claimed = yield* Effect.scoped(queue.claim(input("prepared")));
-      assert.lengthOf(claimed, limited ? 10 : 11);
-    }).pipe(withWorkLimitsForTest(limited), Effect.provide(layer)),
-  );
-
   it.effect("holds pause and partial budget deferrals without consuming provider attempts", () =>
     Effect.gen(function* () {
       yield* seed();
@@ -851,6 +827,30 @@ describe("AvalonEventQueue", () => {
           "owner-more",
           "owner-again",
         ]);
+        yield* finish("again");
+        // Due in the same second as other news, a reminder still runs apart from it: beside words
+        // from outside it would wait for a tap instead of reaching the person it is for.
+        yield* queue.enqueue(yield* event("news"));
+        yield* queue.enqueue(
+          yield* decodeEvent({
+            _tag: "deferral.due",
+            eventId: "reminder",
+            orgId: "a",
+            agentId: "lead-a",
+            receivedAt: DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis)),
+            dedupeKey: "reminder",
+            provenance: { _tag: "system" },
+            subject: { type: "deferral", itemId: "reminder", phase: "due" },
+            lateByMs: 0,
+          }),
+        );
+        yield* TestClock.adjust("20 seconds");
+        const turns: Array<ReadonlyArray<string>> = [];
+        for (const wake of ["one", "two"]) {
+          turns.push(ids(yield* Effect.scoped(queue.claim(input(wake)))));
+          yield* finish(wake);
+        }
+        assert.sameDeepMembers(turns, [["news"], ["reminder"]]);
       }).pipe(Effect.provide(layer)),
   );
 
@@ -972,9 +972,10 @@ describe("AvalonEventQueue", () => {
       yield* queue.enqueue(
         yield* decodeEvent({
           ...pulse,
-          eventId: "prepare",
-          dedupeKey: "prepare",
-          factKeys: ["quote_unanswered:one:last=1"],
+          eventId: "told",
+          dedupeKey: "told",
+          factKeys: ["late:tasks:1"],
+          chatId: "chat-other",
         }),
       );
       yield* TestClock.adjust(MINUTE);
@@ -983,7 +984,7 @@ describe("AvalonEventQueue", () => {
       yield* TestClock.adjust("2 seconds");
       assert.deepStrictEqual(yield* claim("early"), ["rhea-first"]);
       yield* finish("early");
-      assert.deepStrictEqual(yield* claim("busy"), ["prepare"]);
+      assert.deepStrictEqual(yield* claim("busy"), ["told"]);
       yield* sql`UPDATE avalon_wakeups SET run_id = 'run' WHERE wakeup_id = 'busy'`;
 
       if (kind === "cap") {
@@ -1236,7 +1237,7 @@ describe("AvalonEventQueue", () => {
             wakeupId: AvalonWakeupId.make("page"),
             status: "completed",
           });
-          assert.deepStrictEqual(yield* ids("rest"), ["prepare"]);
+          assert.deepStrictEqual(yield* ids("rest"), ["told"]);
           yield* restarted.finish({
             orgId,
             wakeupId: AvalonWakeupId.make("rest"),
@@ -1248,7 +1249,7 @@ describe("AvalonEventQueue", () => {
           [
             { event_id: "ask", state: "done", wakeup_id: "again" },
             { event_id: "checkin", state: "done", wakeup_id: "page" },
-            { event_id: "prepare", state: "done", wakeup_id: "rest" },
+            { event_id: "told", state: "done", wakeup_id: "rest" },
           ],
         );
       }).pipe(Effect.provide(layer)),
@@ -1392,73 +1393,6 @@ describe("AvalonEventQueue", () => {
           [{ state: "done", attempts: 2 }],
         );
       }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect(
-    "a head start runs alone: never beside a message or a check-in, ten facts at a time",
-    () =>
-      Effect.gen(function* () {
-        yield* seed();
-        const queue = yield* AvalonEventQueue.AvalonEventQueue;
-        const sql = yield* SqlClient.SqlClient;
-        const ids = (events: ReadonlyArray<{ readonly eventId: string }>) =>
-          events.map((entry) => entry.eventId);
-        const pulse = (id: string, extra: Record<string, unknown>) =>
-          Effect.gen(function* () {
-            return yield* decodeEvent({
-              _tag: "pulse",
-              eventId: id,
-              orgId: "a",
-              agentId: "lead-a",
-              receivedAt: DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis)),
-              dedupeKey: id,
-              provenance: { _tag: "system" },
-              factKeys: [],
-              ...extra,
-            });
-          });
-        const quotes = Array.from({ length: 12 }, (_, n) => `quote-${String(n).padStart(2, "0")}`);
-        for (const id of quotes)
-          yield* queue.enqueue(yield* pulse(id, { factKeys: [`quote_unanswered:${id}:last=1`] }));
-        yield* queue.enqueue(
-          yield* pulse("noon", {
-            checkIn: { scheduleId: "checkin-noon", title: "Noon", what: "Look.", slot: "s" },
-          }),
-        );
-        yield* queue.enqueue(
-          yield* stored("owner-ask", "chat-lead-a").pipe(
-            Effect.andThen(event("owner-ask", "chat.message")),
-          ),
-        );
-        yield* TestClock.adjust("2 seconds");
-        // The owner's message and the check-in share his chat; no head start joins them.
-        assert.deepStrictEqual(ids(yield* Effect.scoped(queue.claim(input("ask")))), [
-          "owner-ask",
-          "noon",
-        ]);
-        yield* finish("ask");
-        yield* TestClock.adjust("20 seconds");
-        const prep = input("prep");
-        assert.deepStrictEqual(ids(yield* Effect.scoped(queue.claim(prep))), quotes.slice(0, 10));
-        // A message while it runs waits for a turn of its own.
-        yield* sql`UPDATE avalon_wakeups SET run_id = 'run' WHERE wakeup_id = 'prep'`;
-        yield* queue.enqueue(
-          yield* stored("owner-again", "chat-lead-a").pipe(
-            Effect.andThen(event("owner-again", "chat.message")),
-          ),
-        );
-        assert.deepStrictEqual(yield* queue.steer(prep), []);
-        yield* finish("prep");
-        yield* TestClock.adjust("20 seconds");
-        assert.deepStrictEqual(ids(yield* Effect.scoped(queue.claim(input("again")))), [
-          "owner-again",
-        ]);
-        yield* finish("again");
-        assert.deepStrictEqual(
-          ids(yield* Effect.scoped(queue.claim(input("rest")))),
-          quotes.slice(10),
-        );
-      }).pipe(withWorkLimitsForTest(true), Effect.provide(layer)),
   );
 
   it.effect(
@@ -2580,125 +2514,193 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect.each([
-  ["a teammate's direct chat runs beside the owner's", "owner-dm", "mate-dm", "", true],
-  ["two teammates' direct chats run together", "mate-dm", "mate2-dm", "", true],
-  ["a co-owner's direct chat waits for the owner's", "owner-dm", "co-dm", "", false],
-  ["a group waits for the owner's direct chat", "owner-dm", "chat-lead-a", "", false],
-  ["two direct chats one teammate reads wait in turn", "mate-dm", "mate2-dm", "reads-both", false],
-  ["a teammate behind an older group message waits", "owner-dm", "mate-dm", "older-group", false],
-  [
-    "a scheduled run in the owner's chat runs alone",
-    "owner-dm",
-    "mate-dm",
-    "background-running",
-    false,
-  ],
-  [
-    "the owner's background work waits for a teammate",
-    "mate-dm",
-    "owner-dm",
-    "background-next",
-    false,
-  ],
-  ["a message another lead passed on waits", "owner-dm", "mate-dm", "passed-on", false],
-  ["a second message in the same chat waits for its turn", "mate-dm", "mate-dm", "", false],
-] as const)("with two turns allowed, %s", ([, running, next, twist, overlaps]) =>
+/** Direct chats of the owner and three teammates, a group, and a home chat for background work. */
+const crowd = Effect.gen(function* () {
+  yield* seed();
+  const queue = yield* AvalonEventQueue.AvalonEventQueue;
+  const sql = yield* SqlClient.SqlClient;
+  const author = {
+    "owner-dm": "person-lead-a",
+    "mate-dm": "mate",
+    "mate2-dm": "mate2",
+    "co-dm": "co",
+    "chat-lead-a": "mate",
+  } as const;
+  yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+    VALUES ('mate', 'a', 'mate', 'Mate', '2026-11-07T00:00:00.000Z', 'member'),
+      ('mate2', 'a', 'mate2', 'Mate Two', '2026-11-07T00:00:00.000Z', 'member'),
+      ('co', 'a', 'co', 'Co', '2026-11-07T00:00:00.000Z', 'co_owner')`;
+  for (const chat of ["owner-dm", "mate-dm", "mate2-dm", "co-dm", "home"] as const)
+    yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+      VALUES (${chat}, 'a', 'direct', ${`${chat}:lead-a`}, 0, '2026-11-07T00:00:00.000Z')`;
+  yield* sql`UPDATE avalon_leads SET owner_chat_id = 'home' WHERE agent_id = 'lead-a'`;
+  const ask = Effect.fnUntraced(function* (id: string, chat: keyof typeof author) {
+    yield* stored(id, chat, author[chat]);
+    const [member] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
+      FROM avalon_chat_members WHERE chat_id = ${chat} AND person_id = ${author[chat]}`;
+    const asked = {
+      ...(yield* event(id, "chat.message")),
+      chatId: AvalonChatId.make(chat),
+      provenance: {
+        _tag: "human" as const,
+        personId: AvalonPersonId.make(author[chat]),
+        memberId: AvalonMemberId.make(member!.memberId),
+      },
+    };
+    yield* queue.enqueue(asked);
+  });
+  const label = (chat: string) =>
+    queueLabel(AvalonOrgId.make("a"), AvalonAgentId.make("lead-a"), AvalonChatId.make(chat));
+  const claimed = sql<{
+    chat: string;
+    events: string;
+  }>`SELECT reply_chat_id AS chat, event_ids AS events
+    FROM avalon_wakeups WHERE status = 'running' ORDER BY reply_chat_id`;
+  return { queue, sql, ask, label, claimed };
+});
+
+it.effect("answers three people, a group and a check-in at once, each in a turn of its own", () =>
   Effect.gen(function* () {
-    yield* seed();
-    const queue = yield* AvalonEventQueue.AvalonEventQueue;
-    const sql = yield* SqlClient.SqlClient;
-    // The later release drops the old one-turn-per-agent index (K034).
-    yield* sql`DROP INDEX IF EXISTS idx_avalon_wakeups_running_lead`;
-    yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
-        VALUES ('mate', 'a', 'mate', 'Mate', '2026-11-07T00:00:00.000Z', 'member'),
-          ('mate2', 'a', 'mate2', 'Mate Two', '2026-11-07T00:00:00.000Z', 'member'),
-          ('co', 'a', 'co', 'Co', '2026-11-07T00:00:00.000Z', 'co_owner')`;
-    const author: Record<string, string> = {
-      "owner-dm": "person-lead-a",
-      "mate-dm": "mate",
-      "mate2-dm": "mate2",
-      "co-dm": "co",
-      "chat-lead-a": "mate",
-    };
-    for (const chat of ["owner-dm", "mate-dm", "mate2-dm", "co-dm"])
-      yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
-          VALUES (${chat}, 'a', 'direct', ${`${author[chat]}:lead-a`}, 0, '2026-11-07T00:00:00.000Z')`;
-    if (twist === "reads-both") yield* stored("mate-in-mate2-dm", "mate2-dm", "mate");
-    const message = (id: string, chatId: string) =>
-      Effect.gen(function* () {
-        const personId = author[chatId]!;
-        yield* stored(id, chatId, personId);
-        const [member] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
-            FROM avalon_chat_members WHERE chat_id = ${chatId} AND person_id = ${personId}`;
-        return {
-          ...(yield* event(id, "chat.message")),
-          chatId: AvalonChatId.make(chatId),
-          provenance: {
-            _tag: "human" as const,
-            personId: AvalonPersonId.make(personId),
-            memberId: AvalonMemberId.make(member!.memberId),
-          },
-        };
-      });
-    // Background work (a scheduled run) answers the owner's chat.
+    const { queue, ask, label, claimed } = yield* crowd;
+    // The background work came first, and takes nobody's place.
+    yield* queue.enqueue(yield* event("check-in", "routine"));
+    for (const chat of ["owner-dm", "mate-dm", "mate2-dm", "chat-lead-a"] as const)
+      yield* ask(`${chat}-1`, chat);
+    yield* TestClock.adjust("20 seconds");
+    for (const chat of ["owner-dm", "mate-dm", "mate2-dm", "chat-lead-a"])
+      assert.strictEqual(yield* label(chat), PHASE_LABELS.preparing);
+    for (const turn of ["one", "two", "three", "four", "five"])
+      assert.lengthOf(yield* queue.claim(input(turn)), 1);
+    const running = [
+      { chat: "chat-lead-a", events: '["chat-lead-a-1"]' },
+      { chat: "home", events: '["check-in"]' },
+      { chat: "mate-dm", events: '["mate-dm-1"]' },
+      { chat: "mate2-dm", events: '["mate2-dm-1"]' },
+      { chat: "owner-dm", events: '["owner-dm-1"]' },
+    ];
+    assert.deepStrictEqual(yield* claimed, running);
+    // A chat with a turn going gets no second one, and a fifth person waits, told so.
+    yield* ask("owner-dm-2", "owner-dm");
+    yield* ask("co-dm-1", "co-dm");
+    assert.strictEqual(yield* label("co-dm"), PHASE_LABELS.queued);
+    const next = yield* queue.claim(input("six")).pipe(Effect.forkChild);
+    yield* TestClock.adjust("20 seconds");
+    assert.isUndefined(next.pollUnsafe());
+    assert.deepStrictEqual(yield* claimed, running);
+    // The check-in ending frees nobody's place; a person's turn ending does.
+    const [background] = (yield* (yield* SqlClient.SqlClient)<{ id: string }>`SELECT wakeup_id AS id
+      FROM avalon_wakeups WHERE reply_chat_id = 'home'`).map(({ id }) => id);
+    yield* finish(background!);
+    yield* TestClock.adjust("6 seconds");
+    assert.isUndefined(next.pollUnsafe());
+    const [mate] = (yield* (yield* SqlClient.SqlClient)<{ id: string }>`SELECT wakeup_id AS id
+      FROM avalon_wakeups WHERE reply_chat_id = 'mate-dm'`).map(({ id }) => id);
+    yield* finish(mate!);
+    assert.deepStrictEqual(
+      (yield* Fiber.join(next)).map(({ eventId }) => eventId),
+      ["co-dm-1"],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("background work steps aside once for someone who writes in its chat", () =>
+  Effect.gen(function* () {
+    const { queue, sql, ask, claimed } = yield* crowd;
     yield* sql`UPDATE avalon_leads SET owner_chat_id = 'owner-dm' WHERE agent_id = 'lead-a'`;
-    yield* queue.enqueue(
-      twist === "background-running"
-        ? yield* event("first", "routine")
-        : yield* message("first", running),
-    );
+    const wake = (id: string) => ({
+      orgId: AvalonOrgId.make("a"),
+      wakeupId: AvalonWakeupId.make(id),
+    });
+    yield* queue.enqueue(yield* event("check-in", "routine"));
+    // On its own, so it can't join the message's turn.
+    yield* sql`UPDATE avalon_events SET json = json_set(json, '$._retryAlone', 1)`;
     yield* TestClock.adjust("20 seconds");
-    yield* Effect.scoped(queue.claim(input("running")));
-    if (twist === "older-group") yield* queue.enqueue(yield* message("group", "chat-lead-a"));
-    yield* TestClock.adjust("1 second");
-    const asked = yield* message("next", next);
-    const passedOn = {
-      ...asked,
-      origin: { agentId: AvalonAgentId.make("lead-b"), chatId: AvalonChatId.make("chat-lead-b") },
-    };
-    yield* queue.enqueue(
-      twist === "background-next"
-        ? yield* event("next", "routine")
-        : twist === "passed-on"
-          ? passedOn
-          : asked,
-    );
+    yield* queue.claim(input("quiet"));
+    assert.isFalse(yield* AvalonEventQueue.giveWay(wake("quiet")));
+    yield* ask("mate-1", "mate-dm");
+    assert.isFalse(yield* AvalonEventQueue.giveWay(wake("quiet")));
+    yield* ask("owner-1", "owner-dm");
+    assert.isTrue(yield* AvalonEventQueue.giveWay(wake("quiet")));
+    yield* finish("quiet");
     yield* TestClock.adjust("20 seconds");
-    const agentId = AvalonAgentId.make("lead-a");
-    // The waiting chat's line says whether it waits on the running turn, as the claim decides,
-    // both as computed and as the line a new message shows.
-    const label = overlaps ? PHASE_LABELS.preparing : PHASE_LABELS.queued;
-    assert.strictEqual(
-      yield* queueLabel(AvalonOrgId.make("a"), agentId, AvalonChatId.make(next)),
-      label,
+    yield* queue.claim(input("a"));
+    yield* queue.claim(input("b"));
+    assert.deepStrictEqual(yield* claimed, [
+      { chat: "mate-dm", events: '["mate-1"]' },
+      { chat: "owner-dm", events: '["owner-1"]' },
+    ]);
+    // Its turn after theirs is its last word: it is never put back twice.
+    for (const turn of ["a", "b"]) yield* finish(turn);
+    yield* TestClock.adjust("20 seconds");
+    assert.deepStrictEqual(
+      (yield* queue.claim(input("again"))).map(({ eventId }) => eventId),
+      ["check-in"],
     );
-    const shown: Array<[string, string]> = [];
-    const presence = yield* AvalonPresence.pipe(
-      Effect.provide(
-        Layer.mock(AvalonPresence)({
-          queued: (_orgId, chatId, _agentId, line) => Effect.sync(() => shown.push([chatId, line])),
-          lines: () => [],
-        }),
-      ),
-    );
-    yield* showQueuedLine(
-      Option.some(presence),
-      AvalonOrgId.make("a"),
-      AvalonChatId.make(next),
-      agentId,
-    );
-    assert.deepStrictEqual(shown, [[next, label]]);
-    // A turn that can't run beside the other waits for it.
-    const second = yield* queue.claim(input("second")).pipe(Effect.forkChild);
-    yield* TestClock.adjust("1 second");
-    assert.strictEqual(second.pollUnsafe() !== undefined, overlaps);
-    assert.strictEqual(
-      (yield* sql`SELECT 1 FROM avalon_wakeups WHERE status = 'running'`).length,
-      overlaps ? 2 : 1,
-    );
-    yield* Fiber.interrupt(second);
-  }).pipe(Effect.provide(layer), Effect.provideService(AvalonEventQueue.AvalonTurnOverlap, 2)),
+    yield* ask("owner-2", "owner-dm");
+    assert.isFalse(yield* AvalonEventQueue.giveWay(wake("again")));
+  }).pipe(Effect.provide(layer)),
+);
+
+/** What a turn left behind, as each writer stores it, and whether running it again would repeat it. */
+it.effect.each([
+  ["a change on a service", { mark: "change", status: "ok" }, true],
+  ["a change with no answer yet", { mark: "change", status: "error" }, true],
+  ["a change that was refused", { mark: "change", status: "refused" }, false],
+  ["a read on a service", { mark: "read", status: "ok" }, false],
+  ["a worker", { child: "worker" }, true],
+  ["a research helper", { child: "helper" }, false],
+  ["a record in a Space", { saved: true }, true],
+  ["a comment on GitHub", { command: "cd repo && gh pr comment 4 --body Done" }, true],
+  ["a push", { command: "git -C repo push origin fix" }, true],
+  ["GitHub reads", { command: "gh pr view 4; gh api repos/a/b/pulls; git log" }, false],
+] as const)(
+  "background work that left %s behind is run again: only if it repeats nothing",
+  ([, left, acted]) =>
+    Effect.gen(function* () {
+      const { queue, sql, ask } = yield* crowd;
+      yield* sql`UPDATE avalon_leads SET owner_chat_id = 'owner-dm' WHERE agent_id = 'lead-a'`;
+      yield* queue.enqueue(yield* event("rule", "routine"));
+      yield* sql`UPDATE avalon_events SET json = json_set(json, '$._retryAlone', 1)`;
+      yield* TestClock.adjust("20 seconds");
+      yield* queue.claim(input("quiet"));
+      yield* sql`UPDATE avalon_wakeups SET thread_id = 'thread', run_id = 'run' WHERE wakeup_id = 'quiet'`;
+      if ("mark" in left)
+        yield* sql`INSERT INTO avalon_operations (org_id, op_id, at, operation, mark, actor_kind, via, status)
+        VALUES ('a', 'op', 0, 'mcp:c/book', ${left.mark}, 'agent', 'turn:quiet', ${left.status})`;
+      if ("child" in left) {
+        yield* sql`INSERT INTO orchestration_v2_projection_subagents (subagent_id, thread_id, run_id,
+          parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json)
+        VALUES ('task', 'thread', 'run', 'node', 'test', ${left.child}, 'app_owned', 'running', '', '{}')`;
+        yield* sql`INSERT INTO avalon_helper_batches (org_id, wakeup_id, agent_id, started_at, deadline_at)
+        VALUES ('a', 'quiet', 'lead-a', 0, 0)`;
+        yield* sql`INSERT INTO avalon_helpers (org_id, wakeup_id, ordinal, title, brief, child_thread_id)
+        VALUES ('a', 'quiet', 1, '', '', 'helper')`;
+      }
+      if ("saved" in left)
+        yield* sql`INSERT INTO avalon_engine_companies (org_id) VALUES ('a')`.pipe(
+          Effect.andThen(sql`INSERT INTO avalon_engine_changes (org_id, at, by_id, via, op, definition)
+        VALUES ('a', 0, 'person-lead-a', 'turn:quiet', 'roles', 1)`),
+        );
+      if ("command" in left)
+        yield* sql`INSERT INTO orchestration_v2_projection_turn_items (turn_item_id, thread_id, run_id,
+          ordinal, type, status, updated_at, payload_json)
+        VALUES ('item', 'thread', 'run', 1, 'command_execution', 'running', '',
+          json_object('input', ${left.command}))`;
+      yield* ask("owner-1", "owner-dm");
+      const wake = { orgId: AvalonOrgId.make("a"), wakeupId: AvalonWakeupId.make("quiet") };
+      assert.strictEqual(yield* AvalonEventQueue.giveWay(wake), !acted);
+      // Whether it steps aside or fails, the message that waited is answered next.
+      const ended = yield* queue.finish({ ...wake, status: "failed" });
+      assert.strictEqual(ended.stranded, acted ? 1 : 0);
+      assert.deepStrictEqual(yield* sql`SELECT state FROM avalon_events WHERE event_id = 'rule'`, [
+        { state: acted ? "failed" : "queued" },
+      ]);
+      yield* TestClock.adjust("20 seconds");
+      assert.deepStrictEqual(
+        (yield* queue.claim(input("next"))).map(({ eventId }) => eventId),
+        ["owner-1"],
+      );
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("keeps one turn per agent while overlap is off", () =>
@@ -2706,7 +2708,6 @@ it.effect("keeps one turn per agent while overlap is off", () =>
     yield* seed();
     const queue = yield* AvalonEventQueue.AvalonEventQueue;
     const sql = yield* SqlClient.SqlClient;
-    yield* sql`DROP INDEX IF EXISTS idx_avalon_wakeups_running_lead`;
     yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
       VALUES ('mate', 'a', 'mate', 'Mate', '2026-11-07T00:00:00.000Z', 'member')`;
     for (const [chat, person] of [
@@ -2752,7 +2753,7 @@ it.effect("keeps one turn per agent while overlap is off", () =>
       (yield* Fiber.join(second)).map(({ eventId }) => eventId),
       ["mate-dm-ask"],
     );
-  }).pipe(Effect.provide(layer)),
+  }).pipe(Effect.provide(layer), Effect.provideService(AvalonEventQueue.AvalonTurnOverlap, 1)),
 );
 
 // Two turns of one agent run at once. Each takes in only what its own person writes next, and a
@@ -2764,7 +2765,6 @@ it.effect(
       yield* seed();
       const queue = yield* AvalonEventQueue.AvalonEventQueue;
       const sql = yield* SqlClient.SqlClient;
-      yield* sql`DROP INDEX IF EXISTS idx_avalon_wakeups_running_lead`;
       yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
       VALUES ('mate', 'a', 'mate', 'Mate', '2026-11-07T00:00:00.000Z', 'member')`;
       const person = { "owner-dm": "person-lead-a", "mate-dm": "mate" } as const;
@@ -2821,7 +2821,7 @@ it.effect(
       // The teammate's next turn starts again beside the owner's, from the same messages.
       yield* TestClock.adjust("20 seconds");
       assert.deepStrictEqual(ids(yield* queue.claim(input("mate-again"))), ["mate-1", "mate-2"]);
-    }).pipe(Effect.provide(layer), Effect.provideService(AvalonEventQueue.AvalonTurnOverlap, 2)),
+    }).pipe(Effect.provide(layer)),
 );
 
 // The claim alone decides; the budget is asked only beside another turn, with whose limit pays.
@@ -2832,7 +2832,6 @@ it.effect.each([true, false])(
       yield* seed();
       const queue = yield* AvalonEventQueue.AvalonEventQueue;
       const sql = yield* SqlClient.SqlClient;
-      yield* sql`DROP INDEX IF EXISTS idx_avalon_wakeups_running_lead`;
       yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
       VALUES ('mate', 'a', 'mate', 'Mate', '2026-11-07T00:00:00.000Z', 'member')`;
       for (const [chat, person] of [
@@ -2866,7 +2865,7 @@ it.effect.each([true, false])(
       assert.strictEqual(second.pollUnsafe() !== undefined, allowed);
       assert.deepStrictEqual(asked, ["teammate"]);
       yield* Fiber.interrupt(second);
-    }).pipe(Effect.provide(layer), Effect.provideService(AvalonEventQueue.AvalonTurnOverlap, 2)),
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("beside a running turn, a teammate who owns the agent asks with a teammate's limit", () =>
@@ -2874,7 +2873,6 @@ it.effect("beside a running turn, a teammate who owns the agent asks with a team
     yield* seed();
     const queue = yield* AvalonEventQueue.AvalonEventQueue;
     const sql = yield* SqlClient.SqlClient;
-    yield* sql`DROP INDEX IF EXISTS idx_avalon_wakeups_running_lead`;
     yield* sql`UPDATE avalon_people SET access = 'owner' WHERE person_id = 'person-lead-a'`;
     yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
       VALUES ('mate', 'a', 'mate', 'Mate', '2026-11-07T00:00:00.000Z', 'member')`;
@@ -2908,86 +2906,40 @@ it.effect("beside a running turn, a teammate who owns the agent asks with a team
     yield* TestClock.adjust("1 second");
     assert.isDefined(second.pollUnsafe());
     assert.deepStrictEqual(asked, ["teammate"]);
-  }).pipe(Effect.provide(layer), Effect.provideService(AvalonEventQueue.AvalonTurnOverlap, 2)),
+  }).pipe(Effect.provide(layer)),
 );
 
-// Main's one-turn rule, copied from `leadThreadBusy` before overlap existed: the agent waits while
-// its last thread has a queued or active run or an unfinished provider turn.
-const MAIN_LEAD_BUSY = `SELECT l.thread_id AS "threadId" FROM avalon_leads l
-  WHERE l.org_id = 'a' AND l.agent_id = 'lead-a' AND l.thread_id IS NOT NULL
-    AND (EXISTS (SELECT 1 FROM orchestration_v2_projection_runs r
-        WHERE r.thread_id = l.thread_id AND r.status IN ('queued', 'preparing', 'starting', 'running', 'waiting'))
-      OR EXISTS (SELECT 1 FROM orchestration_v2_projection_provider_turns t
-        WHERE t.thread_id = l.thread_id AND t.completed_at IS NULL))
-    AND NOT EXISTS (SELECT 1 FROM avalon_events f WHERE f.org_id = l.org_id
-      AND f.agent_id = l.agent_id AND f.tag = 'task.finished'
-      AND f.state = 'queued' AND json_extract(f.json, '$.threadId') = l.thread_id)`;
-
 it.effect.each([
-  ["another chat's unfinished provider turn", "thread-owner", ["thread-owner"], "mate-dm", false],
-  [
-    "a not-yet-due message while the owner's chat is busy",
-    "thread-mate",
-    ["thread-owner"],
-    "mate-dm",
-    true,
-  ],
-  ["a busy last thread with nothing due yet", "thread-owner", ["thread-owner"], "mate-dm", true],
-  ["an idle agent", "thread-owner", [], "mate-dm", false],
-  ["a message in the busy chat itself", "thread-owner", ["thread-owner"], "owner-dm", false],
-] as const)(
-  "at one turn per agent, decides busy as main did with %s",
-  ([, last, unfinished, chat, notYetDue]) =>
-    Effect.gen(function* () {
-      yield* seed();
-      const queue = yield* AvalonEventQueue.AvalonEventQueue;
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
-        VALUES ('mate', 'a', 'mate', 'Mate', '2026-11-07T00:00:00.000Z', 'member')`;
-      const author = { "owner-dm": "person-lead-a", "mate-dm": "mate" } as const;
-      for (const [dm, person] of Object.entries(author)) {
-        yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
-          VALUES (${dm}, 'a', 'direct', ${`${person}:lead-a`}, 0, '2026-11-07T00:00:00.000Z')`;
-        yield* sql`INSERT INTO avalon_agent_threads (thread_id, org_id, agent_id, started_at, chat_id)
-          VALUES (${dm === "owner-dm" ? "thread-owner" : "thread-mate"}, 'a', 'lead-a', 0, ${dm})`;
-      }
-      yield* sql`UPDATE avalon_leads SET thread_id = ${last}, owner_chat_id = 'owner-dm' WHERE agent_id = 'lead-a'`;
-      for (const thread of unfinished)
-        yield* sql`INSERT INTO orchestration_v2_projection_provider_turns (provider_turn_id, thread_id,
-            provider_thread_id, node_id, ordinal, status, started_at, payload_json)
-          VALUES (${`turn-${thread}`}, ${thread}, ${`provider-${thread}`}, 'node', 1, 'running',
-            '2026-11-07T00:00:00.000Z', '{}')`;
-      const personId = author[chat];
-      yield* stored("ask", chat, personId);
-      const [member] = yield* sql<{ memberId: string }>`SELECT member_id AS "memberId"
-        FROM avalon_chat_members WHERE chat_id = ${chat} AND person_id = ${personId}`;
-      const message = {
-        ...(yield* event("ask", "chat.message")),
-        chatId: AvalonChatId.make(chat),
-        provenance: {
-          _tag: "human" as const,
-          personId: AvalonPersonId.make(personId),
-          memberId: AvalonMemberId.make(member!.memberId),
-        },
-      };
-      yield* queue.enqueue(message);
-      if (notYetDue) yield* sql`UPDATE avalon_events SET not_before = ${10 * ONE_MINUTE}`;
-      yield* TestClock.adjust("20 seconds");
-      const [main] = yield* sql.unsafe<{ threadId: string }>(MAIN_LEAD_BUSY);
-      const orgId = AvalonOrgId.make("a");
-      assert.strictEqual(
-        (yield* queue.readyLeads(orgId)).some(({ agentId }) => agentId === "lead-a"),
-        main === undefined,
-      );
-      // A due message's claim refuses exactly when main's busy rule does.
-      if (!notYetDue) {
-        const claimed = yield* Effect.result(Effect.scoped(queue.claim(input("next"))));
-        assert.strictEqual(
-          Result.isFailure(claimed) && claimed.failure._tag === "AvalonEventQueueBusy",
-          main !== undefined,
-        );
-      }
-    }).pipe(Effect.provide(layer)),
+  ["owner-dm", "its own thread", "running", true],
+  ["mate-dm", "another chat's thread", "running", false],
+  // A crash after its run was stopped: T3 closes the session at the next start, never the turn.
+  ["owner-dm", "its own thread", "stopped", false],
+] as const)("a message in %s with a turn left on %s (%s) waits: %s", ([chat, , session, waits]) =>
+  Effect.gen(function* () {
+    const { queue, sql, ask, label } = yield* crowd;
+    yield* sql`INSERT INTO avalon_agent_threads (thread_id, org_id, agent_id, started_at, chat_id)
+      VALUES ('thread-owner', 'a', 'lead-a', 0, 'owner-dm')`;
+    // The last thread launched is the busy one: another chat's turn doesn't wait for it.
+    yield* sql`UPDATE avalon_leads SET thread_id = 'thread-owner' WHERE agent_id = 'lead-a'`;
+    yield* sql`INSERT INTO orchestration_v2_projection_provider_turns (provider_turn_id, thread_id,
+        provider_thread_id, node_id, ordinal, status, started_at, payload_json)
+      VALUES ('turn', 'thread-owner', 'provider', 'node', 1, 'running', '2026-11-07T00:00:00.000Z', '{}')`;
+    yield* sql`INSERT INTO orchestration_v2_projection_provider_threads (provider_thread_id, thread_id,
+        provider, provider_session_id, status, updated_at, payload_json)
+      VALUES ('provider', 'thread-owner', 'test', 'session', 'idle', '2026-11-07T00:00:00.000Z', '{}')`;
+    yield* sql`INSERT INTO orchestration_v2_projection_provider_sessions (provider_session_id, provider,
+        status, updated_at, payload_json)
+      VALUES ('session', 'test', ${session}, '2026-11-07T00:00:00.000Z', '{}')`;
+    yield* ask("ask", chat);
+    yield* TestClock.adjust("20 seconds");
+    assert.strictEqual(yield* label(chat), waits ? PHASE_LABELS.queued : PHASE_LABELS.preparing);
+    assert.lengthOf(yield* queue.readyLeads(AvalonOrgId.make("a")), waits ? 0 : 1);
+    const claimed = yield* Effect.result(queue.claim(input("next")));
+    assert.strictEqual(
+      Result.isFailure(claimed) && claimed.failure._tag === "AvalonEventQueueBusy",
+      waits,
+    );
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect.each([false, true])(

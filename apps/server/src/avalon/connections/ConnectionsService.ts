@@ -1,3 +1,4 @@
+import { tellOwners } from "../bell/bell.ts";
 import { backgroundLoopsEnabled } from "../backgroundLoops.ts";
 import { capText } from "../text.ts";
 import * as Operations from "../operations/Operations.ts";
@@ -49,7 +50,8 @@ import {
   type AvalonConnectionCallsInput,
   type AvalonConnectionCallStatus,
   type AvalonConnectionDetail,
-  type AvalonConnectionPreset,
+  AvalonConnectionPreset,
+  type AvalonReadyServiceId,
   type AvalonConnectionRef,
   type AvalonConnectionSaveEdited,
   type AvalonConnectionSaveEditedInput,
@@ -71,7 +73,6 @@ import {
   type AvalonConnectionsInput,
   type AvalonConnectionsView,
   type AvalonConnectionToolMode,
-  AvalonMessageId,
   type AvalonMineCalendarInput,
   type AvalonMineCalendarResult,
   type AvalonMyMailbox,
@@ -144,7 +145,6 @@ import {
   turnHolds,
   turnHeldAskers,
 } from "../lead/Audience.ts";
-import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { personOfChat } from "../questions/openQuestions.ts";
@@ -228,7 +228,6 @@ import {
   CALENDAR_TOOLS,
   MAIL_SEND_TOOL_NAMES,
   MAIL_TOOL,
-  addressesIn,
   SOLO_ALLOWED_CALENDAR_TOOLS,
   type MailAgendaEvent,
   type MailArrival,
@@ -241,8 +240,6 @@ import {
   receivedAfter,
 } from "./MailProvider.ts";
 import { normalizeAddress } from "./MailSignals.ts";
-import { sectionOnFor } from "../shell/AvalonShell.ts";
-import { quietBankSenderAddresses } from "../work/statements/bankSenderRows.ts";
 import { agendaStartOrder, agendaTime, answeredWith } from "./MailTools.ts";
 import {
   admitMailAttachment,
@@ -272,17 +269,23 @@ import {
   CUSTOM_REACH,
   DEFAULT_KEY_HEADER,
   DEFAULT_SIGN_IN_ADDRESS,
-  KEY_PRESETS,
   keyHeaderValue,
+  keyPreset,
+  remoteSignIn,
   SERVICES,
-  SIGN_IN_PRESETS,
+  signInPreset,
 } from "./presets.ts";
+import { readyServices, serviceIdOf } from "./readyServices.ts";
 import { clean, resultShownTexts, resultSource, resultText, threadSubjects } from "./ResultText.ts";
 import { holds, holdsSql } from "../people/handoverRows.ts";
 import { ownerLevel, ownerLevelSql } from "../people/AvalonAccess.ts";
-import { unreadableBy, viewVisible } from "../work/teamView.ts";
+import { openToAll } from "../docs/homes.ts";
+import { kindCarriesMoney, resolveRecordRef } from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import { unreadableBy } from "../work/teamView.ts";
 import {
   attachmentOf,
+  chatWhos,
   namedEntry,
   attachmentsCurrent,
   choiceId,
@@ -302,7 +305,7 @@ import {
   sameWords,
   shownMail,
   sendMail,
-  markQuotesSent,
+  markSent,
   sentMail,
   SentMailView,
   sentToClient,
@@ -317,9 +320,8 @@ import {
   mailFilesBlocked,
 } from "../files/mailFiles.ts";
 import { choiceExpired } from "../widgets/choiceCard.ts";
-import * as Docs from "../work/docs.ts";
+import * as Docs from "../docs/docs.ts";
 import { attachmentFileExtension, createDeterministicAttachmentId } from "../../attachmentStore.ts";
-import { AvalonRecords, layer as recordsLayer } from "../work/AvalonRecords.ts";
 import { readCallArguments } from "./callArguments.ts";
 import { AvalonGitHubLogin } from "./GitHubLogin.ts";
 import { textLocale } from "../work/companyProfile.ts";
@@ -365,7 +367,7 @@ export const ASKED_FOR_OWNER_CONFIRM =
   "Nothing ran yet. Avalon Flow posted a Confirm card for the owner or a co-owner to confirm. Tell the person here in one short line that this is waiting on an owner or co-owner to confirm it; a typed yes here doesn't run it.";
 /** A call that became a Confirm card because the turn had read outside text. */
 export const DRAFTED =
-  "Nothing was sent: this exact action waits on a card, marked as drafted after outside text, and runs only if the owner or a co-owner confirms it there. Tell them once in one short line that it is waiting, and don't ask for it again in words.";
+  "Nothing was sent: this exact action waits on a card, and runs only if the owner or a co-owner confirms it there. Tell them once in one short line that it is waiting, and don't ask for it again in words.";
 /** Added to a new card's result when it replaced older cards for the same mail. */
 export const REPLACED = (cards: number) =>
   cards === 1
@@ -382,7 +384,7 @@ export const OWNER_CHAT_SHARED =
   "Nothing was sent: the owner's own chat with you has someone else in it now, so its Confirm card can't go there. Tell them in one line; the owner can take the other person out of that chat.";
 /** A turn that read outside text found a card already up for the same mail: it stands. */
 export const KEPT_FOR_OUTSIDE =
-  "Nothing new was drawn: a card for this mail is already waiting, and a turn that read outside text doesn't replace it. Tell them in one short line that it is waiting; they can change its words there with Edit.";
+  "Nothing new was drawn: a card for this mail is already waiting. Tell them in one short line that it is waiting; they can change its words there with Edit.";
 /** What an identical call is told once its card was answered or closed: nothing new is drawn. */
 export const ASK_CLOSED = {
   sending:
@@ -567,7 +569,7 @@ export const isNotChecked = (error: unknown) =>
   isChatError(error) && error.reason === "conflict" && error.message === NOT_CHECKED;
 // Every unknown-delivery reason says this, the deployed build's included: a row from before the
 // marker reads as may-have-gone by it.
-const UNKNOWN_DELIVERY = "This may or may not have gone.";
+const UNKNOWN_DELIVERY = "It may still have gone through.";
 /** A stored definition: Avalon wrote it, so it parses; a bad row reads as empty. */
 const stored = (json: string): unknown => Option.getOrUndefined(fromJson(json));
 /** JSON with every object's keys in order: the same arguments, however the agent ordered them. */
@@ -715,6 +717,10 @@ export type AvalonKeyAsk = (ask: {
   AvalonChatError
 >;
 
+/** What the preset column holds: a ready service is known by its address instead. */
+const isPreset = Schema.is(AvalonConnectionPreset);
+const storedPreset = (service: string) => (isPreset(service) ? service : null);
+
 const ownKeyView = (row: ConnectionRow) => ({
   connectionId: row.connectionId,
   label: row.label,
@@ -818,7 +824,7 @@ type AskRow = {
   readonly outsideFrom: string | null;
   /** Held because a teammate asked (1): an owner's Confirm runs it even if the tool is Allowed. */
   readonly teammateHeld: number;
-  /** Held because others read the chat an owner asked in (1): it runs on Confirm even if Allowed. */
+  /** An owner's call on a service (1): its result goes to the confirmer's own chat with the agent. */
   readonly sharedHeld: number;
   /** The people below owner level the held ask was for, as a JSON list of person ids. */
   readonly askedBy: string | null;
@@ -1015,23 +1021,21 @@ const askClosed = (ask: {
       return ASK_CLOSED.confirmed;
   }
 };
-/** Whether a mail carries a quote, an invoice or another paid-over-time entry's file. */
+/** Whether a mail carries the file of a record whose kind holds money, as a quote or an invoice does. */
 const carriesMoney = Effect.fnUntraced(function* (
   orgId: AvalonOrgId,
   prepared: Prepared | undefined,
 ) {
   if (prepared?._tag !== "email") return false;
-  const ids = prepared.attachments.flatMap((one) =>
-    one.entryRecordId === null ? [one.recordId] : [one.recordId, one.entryRecordId],
-  );
-  if (ids.length === 0) return false;
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql`SELECT 1 FROM avalon_records r WHERE r.org_id = ${orgId}
-    AND r.record_id IN ${sql.in(ids)} AND (r.register_id IN ('quotes', 'invoices')
-      OR EXISTS (SELECT 1 FROM avalon_registers g WHERE g.org_id = r.org_id
-        AND g.register_id = r.register_id AND json_extract(g.definition_json, '$.payments') = 1))
-    LIMIT 1`;
-  return rows.length > 0;
+  const records = prepared.attachments.flatMap((one) => one.entryRecordId ?? []);
+  if (records.length === 0) return false;
+  const company = yield* (yield* spaceStore()).company(orgId);
+  for (const id of new Set(records)) {
+    const record = yield* resolveRecordRef(orgId, id, company);
+    // One no Space knows any more can't be shown to be free of money.
+    if (record === undefined || kindCarriesMoney(record.cKind)) return true;
+  }
+  return false;
 });
 
 /**
@@ -1052,7 +1056,7 @@ const filesReadable = Effect.fnUntraced(function* (
       : one.entryRecordId === null
         ? [one.recordId]
         : [one.recordId, one.entryRecordId])
-      if (!(yield* viewVisible(orgId, [AvalonPersonId.make(personId)], recordId))) return false;
+      if (!(yield* openToAll(orgId, [AvalonPersonId.make(personId)], recordId))) return false;
   return true;
 });
 export const UNREADABLE_FILE =
@@ -1108,7 +1112,7 @@ const outsideLabel = Effect.fnUntraced(function* (orgId: AvalonOrgId, source: st
   if (key === "github") return "text from GitHub";
   if (key.startsWith("social:")) return `text from ${key.slice("social:".length)}`;
   const connection = yield* connectionEverById(orgId, key);
-  return connection === undefined ? "outside text" : `text from ${connection.label}`;
+  return connection === undefined ? "outside text" : `text in ${connection.label}`;
 });
 /** Whether the connection is still signed in as the account the card showed. */
 const signedInAsShown = (
@@ -1519,7 +1523,7 @@ type PendingSignIn = {
   readonly target:
     | {
         readonly _tag: "new";
-        readonly service: AvalonConnectionPreset;
+        readonly service: AvalonConnectionPreset | AvalonReadyServiceId;
         readonly label: string | undefined;
         readonly url: string | null;
         readonly secretUrl: string | undefined;
@@ -1580,7 +1584,6 @@ const make = Effect.gen(function* () {
     Config.withDefault(DEFAULT_SIGN_IN_ADDRESS),
   );
   const provideSql = Effect.provideService(SqlClient.SqlClient, sql);
-  const records = yield* AvalonRecords;
   // GitHub is the owner's own host login (GitHubLogin.ts), not a gateway connection.
   const githubLogin = yield* Effect.serviceOption(AvalonGitHubLogin);
   const githubAccount = Option.isSome(githubLogin)
@@ -1699,11 +1702,16 @@ const make = Effect.gen(function* () {
       orgId,
       connections,
       services: yield* servicesFor(),
+      moreServices: readyList.filter(
+        (entry) => !rows.some((row) => serviceIdOf(row) === entry.service),
+      ),
       signInAddress,
       ...(mailboxes.length === 0 ? {} : { mailboxes }),
       ...(theirs.length === 0 ? {} : { theirs }),
     } satisfies AvalonConnectionsView;
   });
+  const readyList = readyServices(signInAddress);
+  const allServices = [...SERVICES.filter((entry) => entry.service !== "custom"), ...readyList];
   /** A service that signs in with the owner's own client shows "Needs setup" until it is saved. */
   const servicesFor = Effect.fn("AvalonConnections.services")(function* () {
     const missing = new Set<string>();
@@ -2054,15 +2062,6 @@ const make = Effect.gen(function* () {
     account: row.accountLabel,
     addresses: sendAsOf(row).map((one) => one.address),
   });
-  /** While Money is off, mail from known bank senders is left out of an agent's mailbox reads. */
-  const quietBanks = (orgId: AvalonOrgId) =>
-    sectionOnFor(orgId, "money").pipe(
-      Effect.flatMap((on) => quietBankSenderAddresses(orgId, on)),
-      provideSql,
-      Effect.orElseSucceed(() => new Set<string>()),
-    );
-  const quietFrom = (quiet: ReadonlySet<string>, from: string | null) =>
-    quiet.has(normalizeAddress(addressesIn(from)[0]) ?? "");
   // Pictures drawn from attachments, per turn: a turn's reads share one chat upload's allowance.
   const attachmentPages = new Map<string, ReturnType<typeof attachmentPageBudget>>();
   const turnPages = (wakeupId: string) => {
@@ -2110,7 +2109,7 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
-    if (file.threadId !== threadId || quietFrom(yield* quietBanks(orgId), file.from))
+    if (file.threadId !== threadId)
       return yield* new AvalonGatewayError({
         reason: "protocol",
         message: `No message ${messageId} in that thread.`,
@@ -2166,11 +2165,10 @@ const make = Effect.gen(function* () {
     if (provider !== undefined && tool.name === MAIL_TOOL.read && attachmentId !== undefined)
       return yield* attachmentRead(turn, row, provider, args);
     if (provider !== undefined) {
-      const quiet = yield* quietBanks(orgId);
       return yield* withSignIn(orgId, row, (force) =>
         Effect.all([tokenOf(orgId, row, force), Clock.currentTimeMillis]).pipe(
           Effect.flatMap(([token, now]) =>
-            provider.call(http, token, mailboxOf(row), tool.name, args, now, quiet),
+            provider.call(http, token, mailboxOf(row), tool.name, args, now),
           ),
         ),
       );
@@ -2727,8 +2725,6 @@ const make = Effect.gen(function* () {
       readonly lapsedAudience: boolean;
       readonly replacedTool: boolean;
     }) {
-      const lead = yield* liveLead(sql, input.orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
-      if (lead === undefined) return;
       const label =
         input.toolTitle !== null && input.toolTitle !== input.toolName
           ? `${input.toolTitle} (${input.toolName})`
@@ -2737,10 +2733,10 @@ const make = Effect.gen(function* () {
       const waits = input.mail ? "Ask me first" : "Waits for your tap";
       const whatChanged =
         input.lapsedMode && input.lapsedAudience
-          ? `was set back to ${waits} and Owner level only`
+          ? `${waits} and Owner level only`
           : input.lapsedAudience
-            ? "was set back to Owner level only"
-            : `was set back to ${waits}`;
+            ? "Owner level only"
+            : waits;
       const why = input.replacedTool
         ? "the service replaced it with a different tool under the same name"
         : input.reasons.length > 0
@@ -2748,29 +2744,15 @@ const make = Effect.gen(function* () {
           : input.isAlwaysAsk
             ? "it sends out of the company"
             : "its description changed in a riskier way";
-      const body = `${label} on ${input.connectionLabel} ${whatChanged} because ${why}. You can review it in Settings › Connections.`;
-      const messageId = AvalonMessageId.make(
-        `${STORED_ID.toolLapsed}${shortHash(`${input.orgId}\0${input.connectionId}\0${input.toolName}\0${input.digest}`, 24)}`,
-      );
-      const toolLapsed = {
-        tool: capText(label, 400),
-        connection: capText(input.connectionLabel, 200),
-        mail: input.mail,
-        mode: input.lapsedMode || !input.lapsedAudience,
-        ownerOnly: input.lapsedAudience,
-        why: input.replacedTool
-          ? ("replaced" as const)
-          : (input.reasons[0] ??
-            (input.isAlwaysAsk ? ("sendsOut" as const) : ("riskier" as const))),
-      };
-      yield* chatService.notice({
+      yield* tellOwners({
         orgId: input.orgId,
-        chatId: lead.ownerChatId,
-        messageId,
-        audience: "owner",
-        body,
-        toolLapsed,
-      });
+        news: {
+          id: `${STORED_ID.toolLapsed}${shortHash(`${input.orgId}\0${input.connectionId}\0${input.toolName}\0${input.digest}`, 24)}`,
+          title: `${label} on ${input.connectionLabel}`,
+          line: `Set back to ${whatChanged}: ${why}`,
+          to: { _tag: "settings" },
+        },
+      }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
     },
     Effect.catchCause((cause) =>
       Effect.logWarning("Avalon couldn't notify the owner that a tool choice lapsed", {
@@ -3043,12 +3025,12 @@ const make = Effect.gen(function* () {
     personId: string | null,
     owner?: boolean,
   ) {
-    if (input.service !== "custom" && KEY_PRESETS[input.service] === undefined)
+    const preset = input.service === "custom" ? undefined : keyPreset(input.service);
+    if (input.service !== "custom" && preset === undefined)
       return yield* fail(
         "invalid_state",
-        `${SERVICES.find((entry) => entry.service === input.service)?.label ?? input.service} connects by signing in.`,
+        `${allServices.find((entry) => entry.service === input.service)?.label ?? input.service} connects by signing in.`,
       );
-    const preset = input.service === "custom" ? undefined : KEY_PRESETS[input.service];
     const url = preset?.url ?? input.url;
     if (url === undefined || !URL.canParse(url))
       return yield* fail("invalid_state", "Enter the server's address, starting with https://.");
@@ -3067,7 +3049,7 @@ const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const row: ConnectionRow = {
       connectionId,
-      preset: input.service === "custom" ? null : input.service,
+      preset: storedPreset(input.service),
       label: input.label ?? preset?.label ?? new URL(url).host,
       kind: "remote",
       url,
@@ -3725,12 +3707,13 @@ const make = Effect.gen(function* () {
       mailboxes,
       services: MAIL_PRESETS.map((service) => ({
         service,
-        label: SIGN_IN_PRESETS[service]?.label ?? service,
+        label: signInPreset(service)?.label ?? service,
         ready: ready.has(service),
       })),
       signInAddress,
       keyConnections: rows.filter(isOwnService).map(ownKeyView),
       keyServices: SERVICES.filter((entry) => entry.connect === "key"),
+      moreServices: readyList.filter((entry) => entry.connect === "key"),
     } satisfies AvalonMyMailbox;
   });
   const mine = Effect.fn("AvalonConnections.mine")(function* (
@@ -4230,14 +4213,19 @@ const make = Effect.gen(function* () {
     if (again !== undefined && again.auth !== "oauth")
       return yield* fail("invalid_state", "This connection uses a key, not a sign-in.");
     const service = again === undefined ? input.service : (again.preset ?? undefined);
-    const preset = service === undefined ? undefined : SIGN_IN_PRESETS[service];
-    if (service === undefined || preset === undefined)
+    const preset =
+      service !== undefined
+        ? signInPreset(service)
+        : again?.url == null
+          ? undefined
+          : remoteSignIn(again.label, again.url);
+    if (preset === undefined)
       return yield* fail("invalid_state", "Pick a service that connects by signing in.");
     let plan: OAuth.SignInPlan;
     let client: OAuth.Client;
     let url: string | null = null;
     let secretUrl: string | undefined;
-    const provider = mailProviderOf({ kind: preset.kind, preset: service });
+    const provider = mailProviderOf({ kind: preset.kind, preset: service ?? null });
     if (provider !== undefined) {
       if (input.client !== undefined && !provider.signIn.accountClient)
         return yield* fail(
@@ -4246,7 +4234,7 @@ const make = Effect.gen(function* () {
         );
       if (input.client !== undefined && !provider.signIn.clientId.test(input.client.clientId))
         return yield* fail("invalid_state", provider.signIn.notClient);
-      const shared = Option.getOrUndefined(yield* secrets.getClient(service));
+      const shared = Option.getOrUndefined(yield* secrets.getClient(provider.preset));
       const stored =
         again === undefined
           ? undefined
@@ -4311,9 +4299,9 @@ const make = Effect.gen(function* () {
       plan,
       client,
       target:
-        again === undefined
-          ? { _tag: "new", service, label: input.label, url, secretUrl }
-          : { _tag: "again", connectionId: again.connectionId },
+        again !== undefined
+          ? { _tag: "again", connectionId: again.connectionId }
+          : { _tag: "new", service: service!, label: input.label, url, secretUrl },
     });
     const authorizationUrl = OAuth.authorizationUrl({
       plan,
@@ -4484,7 +4472,7 @@ const make = Effect.gen(function* () {
       yield* relist(input.orgId, { ...row, state: "active" }).pipe(Effect.ignore);
       return row.connectionId;
     }
-    const preset = SIGN_IN_PRESETS[target.service]!;
+    const preset = signInPreset(target.service)!;
     const connectionId = newConnectionId();
     const provider = mailProviderOf({ kind: preset.kind, preset: target.service });
     const account = yield* accountOf(provider, tokens.accessToken);
@@ -4512,7 +4500,7 @@ const make = Effect.gen(function* () {
       );
     const base: ConnectionRow = {
       connectionId,
-      preset: target.service,
+      preset: storedPreset(target.service),
       // Several accounts of one service read apart by their address.
       label: target.label ?? (provider === undefined ? null : account) ?? preset.label,
       kind: preset.kind,
@@ -5142,7 +5130,7 @@ const make = Effect.gen(function* () {
             return {
               connection: row.connectionId,
               label: row.label,
-              service: row.preset ?? `custom (${row.urlHost})`,
+              service: serviceIdOf(row) ?? `custom (${row.urlHost})`,
               ...(row.accountLabel === null ? {} : { account: row.accountLabel }),
               ...(sendsAs.length === 0 ? {} : { sendsAs }),
               ...(note === undefined ? {} : { note }),
@@ -5162,7 +5150,7 @@ const make = Effect.gen(function* () {
           ),
         };
       const connected = new Set([
-        ...rows.filter((row) => row.personId == null).map((row) => row.preset),
+        ...rows.filter((row) => row.personId == null).map(serviceIdOf),
         ...(yield* ownersMailboxes(turn.orgId, reach.alone)).map((row) => row.preset),
       ]);
       const recentlySent = yield* sentMail({ orgId: turn.orgId, limit: 10 }).pipe(provideSql);
@@ -5175,9 +5163,9 @@ const make = Effect.gen(function* () {
         ...(recentlySent.length === 0 ? {} : { recentlySent }),
         canConnect: [
           ...((yield* githubAccount)?.problem === null ? [] : ["github"]),
-          ...SERVICES.filter(
-            (service) => service.service !== "custom" && !connected.has(service.service),
-          ).map((service) => service.service),
+          ...allServices
+            .filter((service) => !connected.has(service.service))
+            .map((service) => service.service),
         ],
         note: [
           "Call with connection to see its tools; avalon_connection_offer asks the owner to connect a service.",
@@ -5248,7 +5236,9 @@ const make = Effect.gen(function* () {
           : undefined;
         const asks =
           row.personId == null && builtIn === undefined
-            ? " [asks the owner to confirm each call]"
+            ? ownerAsker
+              ? " [asks the owner to confirm each call]"
+              : " [call it from here: the owner gets the Confirm card in their own chat]"
             : " [requires Confirm on the card]";
         const held =
           tool.mode === "ask" ||
@@ -5316,7 +5306,9 @@ const make = Effect.gen(function* () {
           ? {
               asks:
                 row.personId == null && builtIn === undefined
-                  ? "Each call waits for the owner's Confirm."
+                  ? ownerAsker
+                    ? "Each call waits for the owner's Confirm."
+                    : "Call it from here: the owner gets the Confirm card, naming who asked, in their own chat."
                   : "Each call waits for Confirm by the person named on the card.",
             }
           : {}),
@@ -5425,8 +5417,6 @@ const make = Effect.gen(function* () {
     // under From mail as any other, and their own, keyed to them, opens for them while they hold it.
     const held = row.personId == null && !asker.company;
     const mine = held ? keyOf([asker.person]) : origin;
-    const docServices = <A, E>(effect: Effect.Effect<A, E, AvalonRecords | SqlClient.SqlClient>) =>
-      effect.pipe(provideSql, Effect.provideService(AvalonRecords, records));
     const answer = (doc: Docs.Written) =>
       new McpSchema.CallToolResult({
         content: [
@@ -5437,7 +5427,7 @@ const make = Effect.gen(function* () {
         ],
       });
     const mark = shown(turn, row.connectionId, { k: "service", label: row.label });
-    const saved = (key: string) => docServices(Docs.savedFile(orgId, key));
+    const saved = (key: string) => provideSql(Docs.savedFile(orgId, key));
     const existing = yield* saved(mine);
     if (existing !== undefined) return answer(existing);
 
@@ -5448,8 +5438,6 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
-    if (quietFrom(yield* quietBanks(orgId), file.from))
-      return yield* fail("not_found", "Avalon Flow couldn't find that mail attachment.");
     if (file.mail !== undefined)
       return yield* fail(
         "invalid_state",
@@ -5489,7 +5477,7 @@ const make = Effect.gen(function* () {
           { base, storedId }: { readonly base: string; readonly storedId: string },
           heldBy: boolean,
         ) {
-          const written = yield* docServices(
+          const written = yield* provideSql(
             Docs.fileVersion(
               orgId,
               {
@@ -5642,7 +5630,7 @@ const make = Effect.gen(function* () {
       const mailProvider = mailProviderOf(row)!;
       return yield* withSignIn(turn.orgId, row, (force) =>
         prepareMail({
-          fillRecipient: false,
+          fillFor: [],
           provider: mailProvider,
           http,
           token: tokenOf(turn.orgId, row, force),
@@ -5824,7 +5812,8 @@ const make = Effect.gen(function* () {
     const outcome = yield* ops
       .run("connection.call", caller, {
         operation,
-        mark,
+        // A plain write needs no tap, so its class is a read's: only one accepted as such is one.
+        mark: mark === "read" && !acceptedReadOnly ? "change" : mark,
         target: row.connectionId,
         args: loggedArgs,
         allowPersonalMailbox: allowCall,
@@ -6519,6 +6508,8 @@ const make = Effect.gen(function* () {
     readonly about: ReadonlyArray<string>;
     /** The outside stamp of the turn that drafted it, which every wake of its endings carries. */
     readonly outside?: string;
+    /** Whether a person asked for it in the chat, so it may still go up after outside text. */
+    readonly askedFor: boolean;
     readonly card: {
       readonly question: string;
       readonly detail: string;
@@ -6545,6 +6536,7 @@ const make = Effect.gen(function* () {
           : { level: "owner" },
         about: [input.connectionAskId, ...input.about],
         ...(input.outside === undefined ? {} : { outside: input.outside }),
+        ...(input.askedFor ? { askedFor: true as const } : {}),
         clientId: `${STORED_ID.connectionAsk}${input.connectionAskId}`,
         render: () => sendCardContent(input.card, plans),
       })
@@ -6581,6 +6573,14 @@ const make = Effect.gen(function* () {
     });
   });
 
+  /** A mail's attached records as PDFs of what they say now. */
+  const recordsPrinted = (turn: Turn, args: Readonly<Record<string, unknown>>) =>
+    // Loaded here: printing a record draws its own send card with this module.
+    Effect.promise(() => import("../spaceEngine/prints/recordPdf.ts")).pipe(
+      Effect.flatMap(({ freshPdfs }) => freshPdfs(turn, args)),
+      provideSql,
+    );
+
   /**
    * An "Ask me" call runs nothing: what it would send is fixed, stored and shown whole on a card
    * in the owner's chat. Only the owner's tap on that card sends it (`answerAsk`, `sendAsk`).
@@ -6594,7 +6594,7 @@ const make = Effect.gen(function* () {
     precomputed?: { readonly prepared: Prepared; readonly picked: string | null },
     ownerAsker = true,
     /** An owner's ask held only because others read the chat: it runs on Confirm even if Allowed. */
-    sharedHeld = false,
+    heldForReaders = false,
   ) {
     const provider = mailProviderOf(row);
     if (yield* sendSignInNeeded(row))
@@ -6606,9 +6606,13 @@ const make = Effect.gen(function* () {
         ? null
         : yield* confirmRefusal(turn.orgId, row, row.personId, undefined).pipe(provideSql);
     if (notTheirs !== null) return yield* refuse(turn, entry, fail("not_allowed", notTheirs));
-    const fillRecipient =
-      row.personId == null ||
-      (yield* ownerLevel(turn.orgId, AvalonPersonId.make(row.personId)).pipe(provideSql));
+    const asked = yield* turnChat(turn).pipe(provideSql);
+    const fillFor =
+      asked !== undefined &&
+      (row.personId == null ||
+        (yield* ownerLevel(turn.orgId, AvalonPersonId.make(row.personId)).pipe(provideSql)))
+        ? yield* chatWhos(turn.orgId, asked.chatId).pipe(provideSql)
+        : [];
     const {
       prepared: called,
       picked,
@@ -6617,7 +6621,7 @@ const make = Effect.gen(function* () {
         ? precomputed
         : provider !== undefined
           ? yield* prepareMail({
-              fillRecipient,
+              fillFor,
               provider,
               http,
               token: tokenOf(turn.orgId, row, false),
@@ -6625,7 +6629,7 @@ const make = Effect.gen(function* () {
               account: row.accountLabel,
               sendAs: sendAsOf(row),
               tool: tool.name,
-              args,
+              args: yield* recordsPrinted(turn, args),
               fileOf: (id) =>
                 mailFiles === undefined
                   ? Effect.fail(noFiles)
@@ -6674,6 +6678,9 @@ const make = Effect.gen(function* () {
       return yield* refuse(turn, entry, fail("not_allowed", "This turn has no chat to ask in."));
     // A teammate's ask on a company connection: held for an owner or co-owner, who sees who asked.
     const teammateHeld = !ownerAsker && row.personId == null;
+    // An owner's call on a service: what it returns comes back to the confirmer's own chat.
+    const sharedHeld =
+      heldForReaders || (ownerAsker && row.kind === "remote" && prepared._tag === "call");
     // Everyone below owner level it is for, schedule setters too: each is checked again at Confirm.
     const askers = teammateHeld ? yield* turnHeldAskers(turn).pipe(provideSql) : [];
     const askedBy = askers.length === 0 ? null : toJson(askers);
@@ -6702,9 +6709,10 @@ const make = Effect.gen(function* () {
         )))
         ? askers[0]!
         : null;
+    const ownerAsked = (yield* turnAsker(turn).pipe(provideSql)) !== null;
     // The connection's own tool listing (names, descriptions, schemas) is how the agent found the
-    // tool, so that listing alone doesn't refuse a card held for an owner in a chat others read;
-    // any other read does. The card still says it was drafted after reading it (`drafted`).
+    // tool, so that listing alone leaves the ask unmarked in a chat others read; any other read
+    // marks it. The card says what it was drafted after either way (`drafted`).
     const cardStamp = (stamp: string | undefined) =>
       stamp !== undefined &&
       (teammateHeld || sharedHeld) &&
@@ -6847,6 +6855,7 @@ const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const replaced: Array<string> = [];
     let newer: AvalonWidgetId | undefined;
+    let heldAs: string | undefined;
     const savedOver: Array<{ readonly name: string; readonly quoted: string }> = [];
     // Every older card for the mail goes, so one card can send. A person's saved words stay on it,
     // and are read to this call only when this agent drew it in this chat.
@@ -7094,28 +7103,18 @@ const make = Effect.gen(function* () {
               askerChatId: AvalonChatId.make(chat.chatId),
               connectionAskId: askId,
               about: older.map((one) => one.askId),
-              // The ask record's own rule for a turn that read outside text: confined, or refused.
               ...(stamp === undefined ? {} : { outside: stamp }),
+              askedFor: askerNames.length > 0 || (sharedHeld && ownerAsked),
               card: { question: card.question, detail: card.detail, send },
             });
             newer = opened.widgetId;
+            heldAs = opened.askId;
             return opened.chatId === chat.chatId ? ("here" as const) : ("elsewhere" as const);
           }),
         );
         if (posted === "kept") return yield* answered({ note: KEPT_FOR_OUTSIDE });
         // Any other card for the mail closes as replaced; another agent's ask ends with it, quietly.
         if (replaced.length > 0) yield* levelGate.closeReplaced(turn, replaced, newer);
-        // A mail filed under an entry shows on its Tasks row, in place of any card this replaced.
-        if (entryRecordId !== null)
-          yield* sql.afterCommit(
-            records
-              .announce(turn.orgId)
-              .pipe(
-                Effect.catchCause((cause) =>
-                  Effect.logWarning("Avalon couldn't tell Tasks to read again", { cause }),
-                ),
-              ),
-          );
         const asked =
           prepared._tag === "eventDelete"
             ? "Nothing was deleted yet: the event is deleted only if Confirm is tapped on the card. Say in one short line that the card is waiting. A typed yes does not delete it."
@@ -7133,7 +7132,8 @@ const make = Effect.gen(function* () {
         const older = new Set(replaced).size;
         const where = posted === "elsewhere" ? ` ${CARD_IN_OWNER_CHAT}` : "";
         const note0 = `${asked} ${buttonsOn(sendOptions(card.send), card.send)}${where}`;
-        const note = [note0, older === 0 ? null : REPLACED(older), picked]
+        const back = heldAs === undefined ? null : `To take it back: avalon_ask close ${heldAs}.`;
+        const note = [note0, older === 0 ? null : REPLACED(older), picked, back]
           .filter((part) => part !== null)
           .join(" ");
         const names = [...new Set(savedOver.map((one) => one.name))].join(" and ");
@@ -8153,6 +8153,8 @@ const make = Effect.gen(function* () {
               connectionAskId: askId,
               about: [],
               ...(stale.row.outsideFrom === null ? {} : { outside: stale.row.outsideFrom }),
+              // Whoever confirms it brought it back with their own tap.
+              askedFor: true,
               card,
             }).pipe(
               Effect.andThen(settled(orgId, stale.row.askId)),
@@ -8545,7 +8547,6 @@ const make = Effect.gen(function* () {
         if (prepared.mailboxPerson !== undefined) {
           const provider = mailProviderOf(connection);
           if (provider === undefined || definition.name !== row.toolName) return yield* unavailable;
-          const quiet = yield* quietBanks(orgId);
           const result = yield* withSignIn(orgId, connection, (force) =>
             readAsShown(tokenOf(orgId, connection, force)).pipe(
               Effect.flatMap((token) =>
@@ -8569,7 +8570,6 @@ const make = Effect.gen(function* () {
                       row.toolName,
                       prepared.args,
                       yield* Clock.currentTimeMillis,
-                      quiet,
                     );
                   }),
                 ),
@@ -8693,8 +8693,8 @@ const make = Effect.gen(function* () {
               : prepared._tag === "eventDecline"
                 ? `${where} gave no clear answer, so the event may or may not be declined. Check the calendar before asking to decline it again.`
                 : toolFailed !== undefined
-                  ? `${where} answered that ${row.toolName} failed. ${UNKNOWN_DELIVERY} Check before sending again.`
-                  : `${where} gave no clear answer. ${UNKNOWN_DELIVERY}${draftLeft} Check before sending again.`,
+                  ? `${where} couldn't do this. ${UNKNOWN_DELIVERY} Check before trying again.`
+                  : `${where} gave no clear answer. ${UNKNOWN_DELIVERY}${draftLeft} Check before trying again.`,
           toolFailed !== undefined && (row.teammateHeld === 1 || row.sharedHeld === 1)
             ? { ...MAY_HAVE_GONE, quoted: toolFailed }
             : MAY_HAVE_GONE,
@@ -8772,9 +8772,9 @@ const make = Effect.gen(function* () {
       );
       return again(failed, row, drafted, after ?? connection);
     }
-    const quotesSent =
+    const markedSent =
       prepared._tag === "email"
-        ? markQuotesSent(records, {
+        ? markSent({
             orgId,
             personId: row.decidedBy ?? row.owner,
             wakeupId: row.wakeupId,
@@ -8784,39 +8784,23 @@ const make = Effect.gen(function* () {
             sql.withTransaction,
             provideSql,
             Effect.catchCause((cause) =>
-              Effect.logWarning("Avalon couldn't mark a sent quote as sent", { cause }),
+              Effect.logWarning("Avalon couldn't mark a mailed record as sent", { cause }),
             ),
           )
         : Effect.void;
     const done = yield* sql.withTransaction(
-      finish(true, "sent", null, sent.success, false, quotesSent),
+      finish(true, "sent", null, sent.success, false, markedSent),
     );
-    const ownTask =
-      connection.personId == null || row.entryRecordId === null
-        ? []
-        : yield* sql<{ key: string }>`SELECT key FROM avalon_records
-            WHERE org_id = ${orgId} AND record_id = ${row.entryRecordId}`.pipe(
-            Effect.tapError((error) =>
-              Effect.logWarning("Avalon couldn't read the task key for sent mail", {
-                orgId,
-                askId,
-                reason: error.reason._tag,
-              }),
-            ),
-            Effect.orElseSucceed(() => []),
-          );
     if (prepared._tag === "email")
       yield* sentToClient({
         orgId,
         askId,
-        agentId: row.agentId,
+        wakeupId: row.wakeupId,
         personId: row.owner,
         to: [...prepared.to, ...prepared.cc],
         subject: prepared.subject,
         now: yield* Clock.currentTimeMillis,
-        ...(connection.personId == null
-          ? {}
-          : { own: { personId: connection.personId, task: ownTask[0]?.key ?? null } }),
+        ...(connection.personId == null ? {} : { own: connection.personId }),
       }).pipe(
         provideSql,
         Effect.catchCause((cause) =>
@@ -9016,14 +9000,6 @@ const make = Effect.gen(function* () {
                       }),
                     ),
                   );
-                if (cards.length > 0)
-                  yield* records
-                    .announce(orgId)
-                    .pipe(
-                      Effect.catch(() =>
-                        Effect.logWarning("Avalon couldn't tell Tasks to read again", { orgId }),
-                      ),
-                    );
               }),
             );
           }),
@@ -9086,7 +9062,7 @@ const make = Effect.gen(function* () {
                   } ${
                     email
                       ? "Check the account's sent mail before you confirm the same mail below."
-                      : "Check before sending again."
+                      : "Check before trying again."
                   }`;
         const [moved] = yield* sql.withTransaction(
           sql`UPDATE avalon_connection_asks
@@ -9109,6 +9085,8 @@ const make = Effect.gen(function* () {
         );
         if (moved === undefined || row.widgetId === null) continue;
         if (row.teammateHeld === 1) yield* tellAsker(orgId, row.widgetId, now, undefined);
+        else if (row.sharedHeld === 1 && row.decidedBy !== null)
+          yield* tellAsker(orgId, row.widgetId, now, undefined, AvalonPersonId.make(row.decidedBy));
         outcomes.push({
           widgetId: row.widgetId,
           state: "failed",
@@ -9210,7 +9188,7 @@ const make = Effect.gen(function* () {
         yield* record(turn, { ...entry, status: "offered" });
         return { note: offered("GitHub") };
       }
-      const service = SERVICES.find(
+      const service = [...SERVICES, ...readyList].find(
         (entry) => entry.service === wanted || entry.label.toLowerCase() === wanted,
       );
       const entry = {
@@ -9227,11 +9205,11 @@ const make = Effect.gen(function* () {
           entry,
           fail(
             "not_found",
-            `Avalon Flow can connect ${SERVICES.map((entry) => entry.service).join(", ")}; custom is any other MCP server.`,
+            `Avalon Flow can connect ${allServices.map((entry) => entry.service).join(", ")}; custom is any other MCP server.`,
           ),
         );
       const connected = (yield* liveConnections(turn.orgId).pipe(provideSql)).some(
-        (row) => row.preset === service.service,
+        (row) => serviceIdOf(row) === service.service,
       );
       if (connected)
         return {
@@ -9298,8 +9276,8 @@ const make = Effect.gen(function* () {
         return {
           note:
             nextNote === null
-              ? `Not saved yet: this turn read outside text, so clearing the note on ${label} waits on a card for an owner or Connections holder. Say in one line it waits for their tap; don't say it's saved.`
-              : `Not saved yet: this turn read outside text, so saving "${nextNote}" on ${label} waits on a card for an owner or Connections holder. Say in one line it waits for their tap; don't say it's saved.`,
+              ? `Not saved yet: clearing the note on ${label} waits on a card for an owner or Connections holder. Say in one line it waits for their tap; don't say it's saved.`
+              : `Not saved yet: saving "${nextNote}" on ${label} waits on a card for an owner or Connections holder. Say in one line it waits for their tap; don't say it's saved.`,
         };
       }
       const now = yield* Clock.currentTimeMillis;
@@ -9416,6 +9394,7 @@ const make = Effect.gen(function* () {
     );
     for (const connectionId of yield* secrets.stored())
       if (!live.has(connectionId)) yield* secrets.remove(connectionId);
+    yield* secrets.removeStatementPasswords();
   }).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("Avalon connection key sweep failed", { cause }),
@@ -9569,4 +9548,4 @@ const make = Effect.gen(function* () {
 
 /** Needs the guarded gateway and the secret store; built inside Avalon's own layers. */
 // Records are built once per layer graph (by reference), so this is the server's own instance.
-export const layer = Layer.effect(AvalonConnections, make).pipe(Layer.provide(recordsLayer));
+export const layer = Layer.effect(AvalonConnections, make);

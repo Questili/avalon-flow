@@ -49,6 +49,7 @@ export const AVALON_BILLS = {
   theRest: "Kept, dropped or still reading",
   batchTitle: (addedAt: string, now: Date) =>
     `Bills added on ${avalonBillDay(addedAt, now)}, ${timeOfDay.format(new Date(addedAt))}`,
+  toLookAt: (bills: number) => (bills === 1 ? "1 bill to look at" : `${bills} bills to look at`),
   newest: (addedAt: string, now: Date) => `Newest on ${avalonBillDay(addedAt, now)}`,
   state: {
     reading: "Reading…",
@@ -74,19 +75,15 @@ export const AVALON_BILLS = {
     number: "Bill number",
   },
   action: {
-    keep: "Keep",
-    edit: "Edit",
-    drop: "Drop",
     addAnyway: "Add anyway",
     dismiss: "Dismiss",
-    byHand: "Enter by hand",
     readAgain: "Read again",
     fix: "Fix and keep",
   },
   /** A bill not read cleanly, its read filled in for the person to finish and keep. */
   fix: {
     title: "Fix and keep",
-    hint: "What Avalon Flow read is filled in. Fill in what's missing, and it's kept as an expense.",
+    hint: "What Avalon Flow read is filled in. Fill in what's missing, and it's kept.",
     currency: "Currency",
     needed: "Needed",
     /** Each needed figure as the "Still needed" line names it. */
@@ -117,7 +114,7 @@ export const AVALON_BILLS = {
   noBatch: "That batch isn't here.",
   gone: {
     title: "These bills aren't here any more",
-    detail: "Open Money to see the bills added since.",
+    detail: "A bill that was kept is in its Space.",
   },
   onlyOwner: {
     title: "Bills are for the owners",
@@ -189,13 +186,9 @@ export const avalonBillAsFile = (file: { readonly name: string; readonly mimeTyp
 // One bill on the review list
 
 export type AvalonBillAction =
-  | "keep"
-  | "edit"
-  | "drop"
   | "addAnyway"
   | "dismiss"
   | "openDuplicate"
-  | "byHand"
   | "readAgain"
   | "fix"
   | "openExpense";
@@ -228,7 +221,7 @@ export interface AvalonBillRowView {
   readonly currencyNote: string | null;
   readonly problem: string | null;
   readonly actions: ReadonlyArray<AvalonBillAction>;
-  /** The expense made for it, which Keep, Edit, Drop and its link act on. */
+  /** The record made for it, which its link opens. */
   readonly expense: { readonly key: AvalonRecordKey; readonly rev: number } | null;
   readonly duplicateOf: AvalonRecordKey | null;
   /** Why "Keep all" left it, in the host's words, until the list reads again. */
@@ -300,19 +293,17 @@ function avalonBillFields(
 function actionsOf(row: AvalonBillRow): ReadonlyArray<AvalonBillAction> {
   switch (row.state) {
     case "read":
-      return row.expense === undefined ? [] : ["keep", "edit", "drop"];
+      // Not kept yet: its figures are looked over, then kept. Keep all leaves some to this.
+      return ["fix", "dismiss"];
     case "duplicate":
       return row.duplicateOf === undefined
         ? ["addAnyway", "dismiss"]
         : ["addAnyway", "dismiss", "openDuplicate"];
-    case "unreadable": {
-      // Anything read is finished in place; a blank read is entered by hand.
-      const first = avalonBillReadAny(row.read) ? "fix" : "byHand";
+    case "unreadable":
       // A clean read in question, or a photo Avalon can't read, reads the same again.
       return row.readClean === true || row.wrongKind === true
-        ? [first, "dismiss"]
-        : [first, "readAgain", "dismiss"];
-    }
+        ? ["fix", "dismiss"]
+        : ["fix", "readAgain", "dismiss"];
     case "kept":
     case "dropped":
       return row.expense === undefined ? [] : ["openExpense"];
@@ -320,11 +311,6 @@ function actionsOf(row: AvalonBillRow): ReadonlyArray<AvalonBillAction> {
       return [];
   }
 }
-
-const avalonBillReadAny = (read: AvalonBillRead) =>
-  [read.vendor, read.date, read.amount, read.tax, read.category, read.number].some(
-    (value) => blank(value) !== null,
-  );
 
 // The host's own words for a bill whose date alone was left blank, alone or before the agent's.
 const DATE_ONLY = /^Couldn't read: date(?:\.|$)/;
@@ -609,8 +595,6 @@ export const avalonBillsCanKeepAll = (
   (rows === undefined ||
     rows.some((row) => row.state === "read" && row.mail?.unconfirmed !== true));
 
-const ALL_BATCHES = { text: "" };
-
 /**
  * Every batch, newest first, on Work's pager: Earlier reads the host's next page. The host sends
  * no total or change number for batches, so `changes` stands in for the number and the rows held
@@ -622,18 +606,12 @@ export function createAvalonBillBatchesList(options: {
   ) => Promise<AtomCommandResult<AvalonBillsListResult, unknown>>;
   /** Rises whenever the batches may have changed. */
   readonly changes: () => number;
-  readonly onChange: (
-    state: AvalonPagedListState<typeof ALL_BATCHES, AvalonBillBatchSummary>,
-  ) => void;
-  readonly schedule: (run: () => void, ms: number) => () => void;
+  readonly onChange: (state: AvalonPagedListState<AvalonBillBatchSummary>) => void;
 }) {
-  return createAvalonPagedList<typeof ALL_BATCHES, AvalonBillBatchSummary>({
-    initial: ALL_BATCHES,
-    sameFilter: () => true,
+  return createAvalonPagedList<AvalonBillBatchSummary>({
     idOf: (batch) => batch.batchId,
     onChange: options.onChange,
-    schedule: options.schedule,
-    read: async (_filter, page) => {
+    read: async (page) => {
       const seq = options.changes();
       return mapPage(
         await options.read(page.cursor === undefined ? undefined : Number(page.cursor)),
@@ -646,36 +624,6 @@ export function createAvalonBillBatchesList(options: {
       );
     },
   });
-}
-
-/**
- * Expenses' quiet way to bills added in bulk: before the first batch, the empty page for who may
- * scan and nothing for anyone else; one batch opens straight; several open their list, newest first.
- */
-export function avalonBillsEntry(
-  batches: ReadonlyArray<AvalonBillBatchSummary>,
-  now: Date,
-  canScan = false,
-) {
-  const [newest] = batches;
-  if (newest === undefined)
-    return canScan
-      ? { batchId: null, label: AVALON_BILLS.scanned, detail: AVALON_BILLS.none.title }
-      : null;
-  if (batches.length === 1)
-    return {
-      batchId: newest.batchId,
-      label: AVALON_BILLS.batchTitle(newest.addedAt, now),
-      detail: avalonBillBatchSentence(newest.states, newest.bills),
-    };
-  const toKeep = batches.reduce((sum, batch) => sum + batch.states.read, 0);
-  return {
-    batchId: null,
-    label: AVALON_BILLS.scanned,
-    detail: [AVALON_BILLS.newest(newest.addedAt, now), toKeep === 0 ? null : `${toKeep} to keep`]
-      .filter((part) => part !== null)
-      .join(" · "),
-  };
 }
 
 /** After Keep all: how many were kept, and each skipped bill's reason by its file. */
@@ -843,31 +791,6 @@ export function avalonBillReader<
     live[0] ??
     null
   );
-}
-
-/**
- * "Enter by hand" on a bill Avalon couldn't read: the new-expense form with the bill's file as its
- * receipt and what was read in its fields. An amount goes in only in the company's own currency,
- * which the form takes it in; a category only when it is one of the list's.
- */
-export function avalonBillExpenseStart(
-  row: Pick<AvalonBillRow, "read" | "file">,
-  home: string,
-  categories: ReadonlyArray<string>,
-) {
-  const { read } = row;
-  const category = categories.find(
-    (one) => one.toLowerCase() === read.category?.trim().toLowerCase(),
-  );
-  const amount = blank(read.amount);
-  const vendor = blank(read.vendor);
-  return {
-    receipt: row.file.attachmentId,
-    ...(vendor === null ? {} : { title: vendor, vendor }),
-    ...(blank(read.date) === null ? {} : { paidOn: blank(read.date) ?? "" }),
-    ...(amount === null ? {} : { amount, currency: read.currency ?? home }),
-    ...(category === undefined ? {} : { category }),
-  };
 }
 
 // Fix and keep: a bill not read cleanly, finished by the person

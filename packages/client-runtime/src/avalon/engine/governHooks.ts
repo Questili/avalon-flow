@@ -1,0 +1,398 @@
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import type {
+  AvalonEngineArchived,
+  AvalonEngineFeed,
+  AvalonEngineFeedItemInput,
+  AvalonEngineFeedPlan,
+  AvalonEngineFeedTurnInput,
+  AvalonEngineNote,
+  AvalonEnginePeople,
+  AvalonEngineRoleChange,
+  AvalonEngineTrigger,
+  AvalonEngineVersion,
+} from "@t3tools/contracts";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { useState } from "react";
+
+import type { AtomCommandResult } from "../../state/runtime.ts";
+import { makeAvalonLiveHooks, type AvalonHookApp } from "../react/avalonHookApp.ts";
+import { avalonListSend } from "../avalonLists.ts";
+import { runAvalonCommand } from "../avalonRunCommand.ts";
+import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
+import { avalonWorkReadState } from "../avalonWorkForms.ts";
+import { avalonNotesJoined, makeAvalonEngineGovernClient } from "./governClient.ts";
+import type { AvalonEngineHears } from "./live.ts";
+import { avalonRolesRead } from "./rolePeople.ts";
+
+type Read<A> = Atom.Atom<AsyncResult.AsyncResult<A, unknown>>;
+interface SpaceVersions {
+  readonly name: string;
+  readonly versions: ReadonlyArray<AvalonEngineVersion>;
+}
+interface SpaceFeeds {
+  readonly feeds: ReadonlyArray<AvalonEngineFeed>;
+  readonly senders: ReadonlyArray<string>;
+}
+interface NotesPage {
+  readonly notes: ReadonlyArray<AvalonEngineNote>;
+  readonly next?: number | undefined;
+}
+interface OlderNotes extends NotesPage {
+  readonly key: string;
+}
+
+/**
+ * Running a Space, for its owners: who holds which role, its versions, and putting it away. The
+ * host refuses anyone else, which each read says as `refused`. Call once per app, with the client
+ * of `makeAvalonEngineHooks`, so both hear one change stream.
+ */
+export function makeAvalonEngineGovernHooks<R, ER>(
+  app: AvalonHookApp<R, ER>,
+  engine: AvalonEngineHears,
+) {
+  const client = makeAvalonEngineGovernClient(app.runtime, engine);
+  const { useAvalonLiveScope } = makeAvalonLiveHooks(app);
+
+  /** Sends one change at a time; `problem` is what the host said when it refused. */
+  function useSending(environmentId: AvalonScreenTarget["environmentId"]) {
+    const [busy, setBusy] = useState(false);
+    const [problem, setProblem] = useState<string | null>(null);
+    const run = async <A>(
+      send: () => Promise<AtomCommandResult<A, unknown>>,
+    ): Promise<A | null> => {
+      setBusy(true);
+      setProblem(null);
+      try {
+        const result = await avalonListSend({
+          online: () => app.avalonHostConnected(environmentId),
+          send,
+        });
+        if (result.ok) return result.value;
+        setProblem(result.problem);
+        return null;
+      } finally {
+        setBusy(false);
+      }
+    };
+    return { busy, problem, clear: () => setProblem(null), run };
+  }
+
+  /** Gives and takes roles, all or none. The host refuses if a role has changed since `read`. */
+  function useSettingRoles(target: AvalonScreenTarget, refresh: () => void) {
+    const { environmentId, orgId } = target;
+    const { run, ...sending } = useSending(environmentId);
+    const may = useAtomValue(client.engineSetRoles.permissionAtom(environmentId));
+    return {
+      may,
+      ...sending,
+      setRoles: async (
+        read: AvalonEnginePeople,
+        [first, ...rest]: ReadonlyArray<AvalonEngineRoleChange>,
+      ) => {
+        if (first === undefined) return true;
+        const done = await run(() =>
+          runAvalonCommand(app.registry, client.engineSetRoles, {
+            environmentId,
+            input: {
+              orgId,
+              read: avalonRolesRead(read),
+              changes: [first, ...rest],
+            },
+          }),
+        );
+        refresh();
+        return done !== null;
+      },
+    };
+  }
+
+  /** Who can open a Space, in the host's own words for each role, and giving or taking one. */
+  function useAvalonEnginePeople(
+    target: AvalonScreenTarget,
+    space: string,
+    beside?: ReadonlyArray<string>,
+  ) {
+    const { environmentId, orgId } = target;
+    const { viewer, atom: waiting } = useAvalonLiveScope(target);
+    const atom: Read<AvalonEnginePeople> =
+      viewer === null
+        ? waiting
+        : client.enginePeople({
+            environmentId,
+            input: { orgId, space, viewer, ...(beside === undefined ? {} : { beside }) },
+          });
+    const people = avalonWorkReadState(useAtomValue(atom));
+    const refresh = useAtomRefresh(atom);
+    return { people, refresh, ...useSettingRoles(target, refresh) };
+  }
+
+  /** The Spaces one teammate can open, by role, and giving or taking one from their own page. */
+  function useAvalonEnginePersonSpaces(target: AvalonScreenTarget, person: string) {
+    const { environmentId, orgId } = target;
+    const { viewer, atom: waiting } = useAvalonLiveScope(target);
+    const atom: Read<{ readonly spaces: ReadonlyArray<AvalonEnginePeople> }> =
+      viewer === null
+        ? waiting
+        : client.enginePersonSpaces({ environmentId, input: { orgId, person, viewer } });
+    const spaces = avalonWorkReadState(useAtomValue(atom));
+    const refresh = useAtomRefresh(atom);
+    return { spaces, refresh, ...useSettingRoles(target, refresh) };
+  }
+
+  /**
+   * Every version, newest first. `goBack` only makes a draft, which `useAvalonEngineDraft` then checks
+   * and publishes; its `problems` name the records that version couldn't hold.
+   */
+  function useAvalonEngineVersions(target: AvalonScreenTarget, space: string) {
+    const { environmentId, orgId } = target;
+    const { viewer, atom: waiting } = useAvalonLiveScope(target);
+    const atom: Read<SpaceVersions> =
+      viewer === null
+        ? waiting
+        : client.engineVersions({ environmentId, input: { orgId, space, viewer } });
+    const versions = avalonWorkReadState(useAtomValue(atom));
+    const { run, ...sending } = useSending(environmentId);
+    const may = useAtomValue(client.engineGoBack.permissionAtom(environmentId));
+    return {
+      versions,
+      refresh: useAtomRefresh(atom),
+      may,
+      ...sending,
+      /** `overDraft` only once the owner agreed to lose the draft that is there. */
+      goBack: (version: number, overDraft = false) =>
+        run(() =>
+          runAvalonCommand(app.registry, client.engineGoBack, {
+            environmentId,
+            input: { orgId, space, version, ...(overDraft ? { overDraft } : {}) },
+          }),
+        ),
+    };
+  }
+
+  /** What was done to a Space itself, newest first. */
+  function useAvalonEngineNotes(target: AvalonScreenTarget, space: string) {
+    const { environmentId, orgId } = target;
+    const { viewer, atom: waiting } = useAvalonLiveScope(target);
+    const atom: Read<NotesPage> =
+      viewer === null
+        ? waiting
+        : client.engineNotes({ environmentId, input: { orgId, space, viewer } });
+    const read = avalonWorkReadState(useAtomValue(atom));
+    const [older, setOlder] = useState<OlderNotes | null>(null);
+    const { run, ...sending } = useSending(environmentId);
+    const key = JSON.stringify([environmentId, orgId, viewer, space]);
+    const more = older?.key === key ? older : null;
+    const held = read._tag === "ready" ? read.value : null;
+    const next = more === null ? held?.next : more.next;
+    return {
+      read,
+      refresh: useAtomRefresh(atom),
+      notes: held === null ? [] : avalonNotesJoined(held.notes, more?.notes ?? []),
+      ...sending,
+      more:
+        next === undefined
+          ? null
+          : async () => {
+              const page = await run(() =>
+                runAvalonCommand(app.registry, client.engineOlderNotes, {
+                  environmentId,
+                  input: { orgId, space, before: next },
+                }),
+              );
+              if (page === null) return;
+              // The newest page moves on as things happen, so what it showed is kept too.
+              const notes = [...(more?.notes ?? held?.notes ?? []), ...page.notes];
+              setOlder({ key, notes, ...(page.next === undefined ? {} : { next: page.next }) });
+            },
+    };
+  }
+
+  /** Keeps a Space inside another, or takes it out. The answer says where it was, to undo it. */
+  function useAvalonEnginePlace(target: AvalonScreenTarget) {
+    const { environmentId, orgId } = target;
+    const may = useAtomValue(client.enginePlace.permissionAtom(environmentId));
+    return {
+      may,
+      place: (space: string, into: string | null, at?: number) =>
+        avalonListSend({
+          online: () => app.avalonHostConnected(environmentId),
+          send: () =>
+            runAvalonCommand(app.registry, client.enginePlace, {
+              environmentId,
+              input: { orgId, space, into, ...(at === undefined ? {} : { at }) },
+            }),
+        }),
+    };
+  }
+
+  /** What a Space does by itself, switching one on or off, and what each has done. */
+  function useAvalonEngineAutomations(target: AvalonScreenTarget, space: string) {
+    const { environmentId, orgId } = target;
+    const { viewer, atom: waiting } = useAvalonLiveScope(target);
+    const atom: Read<{ readonly triggers: ReadonlyArray<AvalonEngineTrigger> }> =
+      viewer === null
+        ? waiting
+        : client.engineAutomations({ environmentId, input: { orgId, space, viewer } });
+    const automations = avalonWorkReadState(useAtomValue(atom));
+    const refresh = useAtomRefresh(atom);
+    const { run, ...sending } = useSending(environmentId);
+    const may = useAtomValue(client.engineAutomationPause.permissionAtom(environmentId));
+    return {
+      automations,
+      refresh,
+      may,
+      ...sending,
+      /** On, it acts as whoever switched it on. */
+      switchTo: async (triggerId: string, on: boolean) => {
+        const done = await run(() =>
+          runAvalonCommand(app.registry, client.engineAutomationPause, {
+            environmentId,
+            input: { orgId, triggerId, paused: !on },
+          }),
+        );
+        refresh();
+        return done !== null;
+      },
+      remove: async (triggerId: string) => {
+        const done = await run(() =>
+          runAvalonCommand(app.registry, client.engineAutomationRemove, {
+            environmentId,
+            input: { orgId, triggerId },
+          }),
+        );
+        refresh();
+        return done !== null;
+      },
+      /** Newest first; `before` is the last page's `next`. */
+      runs: (triggerId: string, before?: number) =>
+        run(() =>
+          runAvalonCommand(app.registry, client.engineAutomationRuns, {
+            environmentId,
+            input: { orgId, triggerId, ...(before === undefined ? {} : { before }) },
+          }),
+        ),
+    };
+  }
+
+  /** The Spaces put away, putting one away, pausing one, and bringing one back. */
+  function useAvalonEngineArchive(target: AvalonScreenTarget) {
+    const { environmentId, orgId } = target;
+    const { viewer, atom: waiting } = useAvalonLiveScope(target);
+    const atom: Read<{ readonly spaces: ReadonlyArray<AvalonEngineArchived> }> =
+      viewer === null
+        ? waiting
+        : client.engineArchived({ environmentId, input: { orgId, viewer } });
+    const archived = avalonWorkReadState(useAtomValue(atom));
+    const refresh = useAtomRefresh(atom);
+    const { run, ...sending } = useSending(environmentId);
+    const may = useAtomValue(client.engineArchive.permissionAtom(environmentId));
+    return {
+      archived,
+      refresh,
+      may,
+      ...sending,
+      archive: async (space: string) => {
+        const done = await run(() =>
+          runAvalonCommand(app.registry, client.engineArchive, {
+            environmentId,
+            input: { orgId, space },
+          }),
+        );
+        refresh();
+        return done;
+      },
+      pause: (space: string, paused: boolean) =>
+        run(() =>
+          runAvalonCommand(app.registry, client.enginePause, {
+            environmentId,
+            input: { orgId, space, paused },
+          }),
+        ),
+      /** `live` when it is open again; `draft` when it has to be checked and published first. */
+      bringBack: async (space: string, overDraft = false) => {
+        const done = await run(() =>
+          runAvalonCommand(app.registry, client.engineBringBack, {
+            environmentId,
+            input: { orgId, space, ...(overDraft ? { overDraft } : {}) },
+          }),
+        );
+        refresh();
+        return done;
+      },
+    };
+  }
+
+  /** Mail that becomes records of a Space: what is set up, trying a plan, and the mail it took. */
+  function useAvalonEngineFeeds(target: AvalonScreenTarget, space: string) {
+    const { environmentId, orgId } = target;
+    const { viewer, atom: waiting } = useAvalonLiveScope(target);
+    const atom: Read<SpaceFeeds> =
+      viewer === null
+        ? waiting
+        : client.engineFeeds({ environmentId, input: { orgId, space, viewer } });
+    const feeds = avalonWorkReadState(useAtomValue(atom));
+    const refresh = useAtomRefresh(atom);
+    const { run, ...sending } = useSending(environmentId);
+    const may = useAtomValue(client.engineFeedTurn.permissionAtom(environmentId));
+    const send = { environmentId };
+    return {
+      feeds,
+      refresh,
+      may,
+      ...sending,
+      tryOut: (plan: AvalonEngineFeedPlan) =>
+        run(() =>
+          runAvalonCommand(app.registry, client.engineFeedTry, { ...send, input: { orgId, plan } }),
+        ),
+      save: async (plan: AvalonEngineFeedPlan, feedId?: string) => {
+        const saved = await run(() =>
+          runAvalonCommand(app.registry, client.engineFeedSave, {
+            ...send,
+            input: { orgId, plan, ...(feedId === undefined ? {} : { feedId }) },
+          }),
+        );
+        refresh();
+        return saved;
+      },
+      /** `mark` names the plan the owner was looking at: the host refuses if it has changed. */
+      turn: async (change: Omit<AvalonEngineFeedTurnInput, "orgId">) => {
+        const turned = await run(() =>
+          runAvalonCommand(app.registry, client.engineFeedTurn, {
+            ...send,
+            input: { orgId, ...change },
+          }),
+        );
+        refresh();
+        return turned;
+      },
+      items: (feedId: string, before?: string) =>
+        run(() =>
+          runAvalonCommand(app.registry, client.engineFeedItems, {
+            ...send,
+            input: { orgId, feedId, ...(before === undefined ? {} : { before }) },
+          }),
+        ),
+      item: async (change: Omit<AvalonEngineFeedItemInput, "orgId">) => {
+        const done = await run(() =>
+          runAvalonCommand(app.registry, client.engineFeedItem, {
+            ...send,
+            input: { orgId, ...change },
+          }),
+        );
+        refresh();
+        return done;
+      },
+    };
+  }
+
+  return {
+    useAvalonEnginePeople,
+    useAvalonEnginePersonSpaces,
+    useAvalonEngineVersions,
+    useAvalonEngineNotes,
+    useAvalonEngineArchive,
+    useAvalonEngineFeeds,
+    useAvalonEnginePlace,
+    useAvalonEngineAutomations,
+  };
+}

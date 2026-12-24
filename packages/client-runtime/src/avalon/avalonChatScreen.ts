@@ -1,5 +1,4 @@
 // oxlint-disable effecttsgo/global-date -- A chat's first view cuts at the reader's local midnight.
-import { avalonIsChiefOfStaff } from "./avalonSetUp.ts";
 import {
   avalonComputerNoticeId,
   type AvalonChatId,
@@ -51,19 +50,11 @@ const NO_RETIRED_AGENTS: ReadonlySet<string> = new Set();
 export const AVALON_SCROLL_TO_END_LABEL = "Scroll to end";
 
 /** A lead's charter as the empty chat's opening lines: whole when short, else cut at a word. */
-function avalonIntroCharter(charter: string): string | null {
-  const text = charter.trim();
-  if (text === "") return null;
-  if (text.length <= 240) return text;
-  const cut = text.slice(0, 240);
-  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), 120)).replace(/[\s.,;:]+$/, "")}…`;
-}
-
 /**
  * What a chat's screen reads besides the chat and the inbox: a direct chat's leads (the owner's
  * list, retired ones too, where they may restore), and a group's members. `orgId` is the chat's.
  */
-/** How long the message a Waiting on you row opened stays tinted. */
+/** How long the message a row on Home opened stays tinted. */
 export const AVALON_LAND_MARK_MS = 1_600;
 
 export function avalonChatReads(input: {
@@ -145,9 +136,6 @@ export function avalonChatScreen(input: {
     lead,
     contact,
     /** The lead's charter, which the empty chat's intro opens with. */
-    charter: lead === null ? null : avalonIntroCharter(lead.charter),
-    /** The viewer's own Chief of staff: its intro says what it does with What we sell's answer. */
-    setsUp: lead !== null && avalonIsChiefOfStaff(lead.domain),
     /** What the owner of someone else's lead wrote for the people it talks to. */
     about: contact === null || contact.intro.trim() === "" ? null : contact.intro,
     activeAgents: leads === null ? 0 : avalonAgentGroups(leads.leads).active.length,

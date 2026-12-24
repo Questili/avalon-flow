@@ -47,7 +47,6 @@ import * as Provision from "./AvalonLeadProvision.ts";
 import { ownerLevelAgentPage, ownerLevelSetCharacter } from "./agentPage.ts";
 import { seedCharacters } from "./characters.ts";
 import { seedPlaybooks } from "../work/playbookSeeds.ts";
-import * as AvalonRecords from "../work/AvalonRecords.ts";
 import { AvalonLevelGate, layer as levelGateLayer } from "./LevelGate.ts";
 import * as AvalonEventQueue from "./AvalonEventQueue.ts";
 import * as Presence from "../reply/AvalonPresence.ts";
@@ -995,27 +994,11 @@ describe("AvalonLeadProvision", () => {
           );
         yield* native("sch-on", 1);
         yield* native("sch-off", 0);
-        // N3: a task it holds that waits on the owner says so, not that it is under way.
-        yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in,
-            created_at) VALUES (${orgId}, 'work', 'Work', 'W', 1, 0) ON CONFLICT DO NOTHING`;
-        yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state,
-            owner_kind, owner_id, waiting_on_kind, waiting_on_id, created_by_kind, origin_key,
-            created_at, updated_at)
-          VALUES (${orgId}, 'held', 'work', 'W-7', 'Invented: review the checklist', 'waiting',
-            'agent', ${tech.agentId}, 'person', ${tech.ownerPersonId}, 'person', 'held', 0, 0)`;
         const chatId = tech.ownerChatId;
         const [ada, other] = yield* Provision.profiles(person);
         assert.deepInclude(ada, {
           working: true,
           tracking: [
-            {
-              kind: "work",
-              title: "Invented: review the checklist",
-              chatId: null,
-              key: "W-7",
-              state: "waiting",
-              waitingOn: { _tag: "person", personId: tech.ownerPersonId },
-            },
             { kind: "reminder", title: "Title of soon", dueAt: "2026-11-12T09:00:00.000Z", chatId },
             {
               kind: "follow_up",
@@ -1546,13 +1529,13 @@ describe("AvalonLeadProvision", () => {
       const again = yield* ownerLevelSetCharacter({ ...target, body: edited.character!.body });
       assert.strictEqual(again.ownCharacter, edited.ownCharacter);
       const versions = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM avalon_doc_versions v
-        JOIN avalon_records r ON r.org_id = v.org_id AND r.record_id = v.record_id
+        JOIN avalon_docs r ON r.org_id = v.org_id AND r.record_id = v.record_id
         WHERE r.key = ${edited.character!.key}`;
       assert.strictEqual(versions[0]!.n, 2);
       // A long character is shown whole, so saving the page never drops its end.
       const long = `${"Invented rule. ".repeat(1_330)}The end.`;
       yield* sql`UPDATE avalon_doc_versions SET body = ${long}
-        WHERE record_id = (SELECT record_id FROM avalon_records WHERE key = ${edited.character!.key})
+        WHERE record_id = (SELECT record_id FROM avalon_docs WHERE key = ${edited.character!.key})
           AND version = (SELECT MAX(version) FROM avalon_doc_versions w
             WHERE w.record_id = avalon_doc_versions.record_id)`;
       const whole = yield* ownerLevelAgentPage(target);
@@ -1573,8 +1556,7 @@ describe("AvalonLeadProvision", () => {
       );
     }).pipe(
       Effect.provide(
-        AvalonRecords.layer.pipe(
-          Layer.provideMerge(Layer.mock(AvalonLevelGate)({})),
+        Layer.mock(AvalonLevelGate)({}).pipe(
           Layer.provideMerge(AvalonEventQueue.layer),
           Layer.provideMerge(paired),
         ),
@@ -1615,26 +1597,14 @@ describe("AvalonLeadProvision", () => {
 
         // Everyone of the company but its owner may message it, with no grant.
         const sam = AvalonPersonId.make("sam");
-        const listed = Effect.map(Provision.access(on), (result) => ({
-          everyone: result.everyone,
-          people: result.people.map((row) => [row.personId, row.ownerLevel]),
-        }));
-        // The owner is listed as never restricted, so no phone offers to add him.
-        const open = [
-          [finance.ownerPersonId, true],
-          [priyaId, false],
-          [sam, false],
-        ];
-        assert.deepStrictEqual(yield* listed, { everyone: false, people: open });
-        // The team agent is everyone's, and its list says so.
-        yield* sql`INSERT INTO avalon_team_agents (org_id, agent_id, set_by, set_at)
-          VALUES (${finance.orgId}, ${finance.agentId}, ${finance.ownerPersonId}, 0)`;
-        assert.deepStrictEqual(yield* listed, { everyone: true, people: open });
-        // With someone restricted from it, older phones get the list: who can, and who to add back.
-        yield* Provision.disallow({ ...on, personId: sam });
-        assert.deepStrictEqual(yield* listed, { everyone: false, people: open.slice(0, 2) });
-        yield* Provision.allow({ ...on, personId: sam });
-        yield* sql`DELETE FROM avalon_team_agents`;
+        const setReach = (personId: AvalonPersonId, restricted: boolean, editor = on.editor) =>
+          Provision.reachSet({
+            editor,
+            orgId: finance.orgId,
+            a: { kind: "person", personId },
+            b: { kind: "agent", agentId: finance.agentId },
+            restricted,
+          });
         // Every live agent she may message is hers to start, with no chat yet.
         const startable = (personId: AvalonPersonId) =>
           Effect.map(
@@ -1654,9 +1624,9 @@ describe("AvalonLeadProvision", () => {
             ownerName: "Owner",
           })),
         );
-        yield* Provision.disallow({ ...on, personId: sam });
+        yield* setReach(sam, true);
         assert.deepStrictEqual(yield* startable(sam), [tech.agentId]);
-        yield* Provision.allow({ ...on, personId: sam });
+        yield* setReach(sam, false);
         yield* sql`UPDATE avalon_agents SET retired_at = '2026-11-10T00:00:00.000Z' WHERE agent_id = ${tech.agentId}`;
         assert.deepStrictEqual(yield* startable(priyaId), [finance.agentId]);
         assert.include(yield* chats.createDirect(priya, tech).pipe(Effect.flip), {
@@ -1721,16 +1691,12 @@ describe("AvalonLeadProvision", () => {
 
         // Only the owner, and only for a live lead of theirs and a person of the org.
         const teammate = { _tag: "person", personId: priyaId } as const;
-        assert.strictEqual(
-          yield* refusal(Provision.access({ ...on, editor: teammate })),
-          "not_owner",
-        );
         for (const editor of [teammate, session(AuthStandardClientScopes.slice(1))]) {
           assert.strictEqual(
             yield* refusal(Provision.allow({ ...her, editor, personId: sam })),
             "not_owner",
           );
-          assert.strictEqual(yield* refusal(Provision.disallow({ ...her, editor })), "not_owner");
+          assert.strictEqual(yield* refusal(setReach(priyaId, true, editor)), "not_owner");
         }
         for (const target of [
           { ...her, agentId: AvalonAgentId.make("lead-nowhere") },
@@ -1742,24 +1708,12 @@ describe("AvalonLeadProvision", () => {
         // A lead someone else owns is not the owner's to share.
         yield* sql`UPDATE avalon_agents SET owner_person_id = 'sam' WHERE agent_id = ${tech.agentId}`;
         assert.strictEqual(
-          yield* refusal(Provision.access({ ...on, agentId: tech.agentId })),
-          "not_found",
-        );
-        assert.strictEqual(
           yield* refusal(Provision.allow({ ...her, agentId: tech.agentId })),
           "not_found",
         );
 
-        // Restricted before she wrote anything: the chat leaves her list, both ways. Sam owns
-        // an agent now, so he is owner-level and listed as never restricted.
-        assert.deepStrictEqual(yield* listed, {
-          everyone: false,
-          people: [open[0], [priyaId, false], [sam, true]],
-        });
-        assert.deepStrictEqual(
-          (yield* Provision.disallow(her)).people.map((row) => row.personId),
-          [finance.ownerPersonId, sam],
-        );
+        // Restricted before she wrote anything: the chat leaves her list, both ways.
+        yield* setReach(priyaId, true);
         assert.isTrue(
           (yield* Provision.contacts(priya)).every((one) => one.agentId !== finance.agentId),
         );
@@ -1786,7 +1740,7 @@ describe("AvalonLeadProvision", () => {
           VALUES ('waiting', ${finance.orgId}, ${finance.agentId}, 'chat.message', 'P1',
             ${JSON.stringify({ chatId: contact.chatId })}, 'waiting', 0, 0)`;
         // Restricted after she wrote: what waited is dropped, and the chat is hers to read only.
-        yield* Provision.disallow(her);
+        yield* setReach(priyaId, true);
         assert.deepStrictEqual(
           yield* sql`SELECT state FROM avalon_events WHERE event_id = 'waiting'`,
           [{ state: "expired" }],
@@ -1811,12 +1765,8 @@ describe("AvalonLeadProvision", () => {
               ${JSON.stringify({ chatId: contact.chatId })}, ${id}, 0, 0)`;
         // A co-owner is never restricted: refused, and nothing is dropped or closed.
         yield* sql`UPDATE avalon_people SET access = 'co_owner' WHERE person_id = ${priyaId}`;
-        assert.deepStrictEqual(
-          (yield* Provision.access(on)).people.map((row) => [row.personId, row.ownerLevel]),
-          [open[0], [priyaId, true], [sam, true]],
-        );
         yield* queue("co-owner-waits");
-        assert.strictEqual(yield* refusal(Provision.disallow(her)), "conflict");
+        assert.strictEqual(yield* refusal(setReach(priyaId, true)), "conflict");
         assert.include(yield* member(contact.chatId), { role: "member", leftAt: null });
         assert.deepStrictEqual(
           yield* sql`SELECT state FROM avalon_events WHERE event_id = 'co-owner-waits'`,
@@ -1827,7 +1777,7 @@ describe("AvalonLeadProvision", () => {
         yield* sql`UPDATE avalon_people SET access = 'member' WHERE person_id = ${priyaId}`;
         yield* sql`INSERT INTO avalon_team_agents (org_id, agent_id, set_by, set_at)
           VALUES (${finance.orgId}, ${finance.agentId}, ${finance.ownerPersonId}, 0)`;
-        yield* Provision.disallow(her);
+        yield* setReach(priyaId, true);
         assert.include(yield* member(contact.chatId), { role: "guest", leftAt: null });
         assert.include(yield* say("restricted").pipe(Effect.flip), { reason: "not_allowed" });
         // Settings' list: the pair that binds, and only she may still be restricted.
@@ -2041,8 +1991,7 @@ describe("AvalonLeadProvision", () => {
         assert.isFalse(secondPage.teamAgent);
       }).pipe(
         Effect.provide(
-          AvalonRecords.layer.pipe(
-            Layer.provideMerge(levelGateLayer),
+          levelGateLayer.pipe(
             Layer.provideMerge(AvalonEventQueue.layer),
             Layer.provideMerge(paired),
           ),
@@ -2092,8 +2041,7 @@ describe("AvalonLeadProvision", () => {
         assert.strictEqual(yield* Provision.teamAgent(orgId), specialist.agentId);
       }).pipe(
         Effect.provide(
-          AvalonRecords.layer.pipe(
-            Layer.provideMerge(levelGateLayer),
+          levelGateLayer.pipe(
             Layer.provideMerge(AvalonEventQueue.layer),
             Layer.provideMerge(paired),
           ),

@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { allTold } from "../bell/bell.testkit.ts";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ThreadManagementService from "../../orchestration-v2/ThreadManagementService.ts";
@@ -143,13 +144,6 @@ const pingsFor = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   return yield* sql<{ person: string; itemId: string }>`SELECT person, item_id AS "itemId"
     FROM avalon_ping_items WHERE org_id = ${orgId} ORDER BY person, item_id`;
-});
-
-const notices = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ body: string }>`SELECT body FROM avalon_messages
-    WHERE org_id = ${orgId} AND chat_id = 'chat' AND author_kind = 'system' ORDER BY seq`;
-  return rows.map((row) => row.body);
 });
 
 interface Harness {
@@ -513,12 +507,15 @@ describe("chases", () => {
       ],
       () =>
         Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`INSERT INTO avalon_trigger_settings VALUES (${orgId}, 'Asia/Kolkata', '08:00', '18:00',
+            '02:00', 0, 1, '09:00', '{"from":"22:00","to":"07:00"}')`;
           const service = yield* build;
           const github = withGithub(fakeGithub([issue(3, "open"), issue(4, "closed")], []));
           yield* service.run("objective_at_risk", orgId).pipe(github);
           yield* service.run("objective_at_risk", orgId).pipe(github);
-          assert.deepEqual(yield* notices, [
-            `An objective due ${iso(NOW + 2 * DAY)} still has open GitHub work: https://github.com/owner/repo/issues/3.\n> \` launch \``,
+          assert.deepEqual(yield* allTold, [
+            "owner: launch · Due Mon, 9 Nov, 5:30 am · Still open: owner/repo#3",
           ]);
         }),
     ),

@@ -1,3 +1,4 @@
+import { addJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { avalonSecretsTest } from "./layer.testkit.ts";
@@ -46,12 +47,16 @@ import { isAgentHandoff } from "../chat/sharing.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { updateAgent } from "./agentUpdate.ts";
 import { resolveLead } from "./LeadMemory.ts";
+import { holdOnCard } from "../pulse/mcp.ts";
+import { runTriggerTool } from "../spaceEngine/triggers/tools.ts";
+import { ON_THEIR_CARD } from "../widgets/askedCard.ts";
 import { holdCharacterCard, holdInstructionsCard } from "./characterCard.ts";
 import { characters, seedCharacters } from "./characters.ts";
 import { ownerLevelAsked } from "../people/AvalonAccess.ts";
 import { followsOutside, AvalonLeadPrompt, QUOTE_LABELS } from "./LeadPrompt.ts";
 import { encoded, quote } from "./quote.ts";
 import {
+  OUTSIDE_REFUSAL,
   ADDRESS_IN_TITLE,
   inheritOutside,
   markOutside,
@@ -94,9 +99,8 @@ import { closeQuestion, recordTextQuestion } from "../questions/openQuestions.ts
 import { askPerson } from "../questions/askPerson.ts";
 import { DECLINED_WINDOW_MS, declinedRequests } from "./declinedSection.ts";
 import * as Reach from "./Reach.ts";
-import { AvalonRecords } from "../work/AvalonRecords.ts";
-import * as LeadDocs from "../work/leadDocs.ts";
-import { forwardEventId, routeShown } from "./routeCard.ts";
+import * as LeadDocs from "../docs/leadDocs.ts";
+import { forwardEventId } from "./routeCard.ts";
 import { type CardDraw, type RelayPlan, type RoutePlan, sealPlans } from "../widgets/cardPlans.ts";
 import { claimRelay, sendHeldRelay } from "./relayCard.ts";
 
@@ -424,13 +428,12 @@ it.effect(
         const { sql, orgId } = ctx;
         const finance = AvalonAgentId.make("finance");
         const chatId = yield* ctx.addLead(finance, "Finance", "finance");
-        yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-      VALUES (${orgId}, 'work', 'Work', 'W', 1, 0) ON CONFLICT DO NOTHING`;
-        yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state,
-        owner_kind, owner_id, due_at, fields_json, created_by_kind, created_by_id, origin_key,
-        created_at, updated_at)
-      VALUES (${orgId}, 'r-tidewater', 'work', 'W-1', 'Tidewater Freight receipts', 'open', 'agent',
-        ${finance}, -259200000, '{}', 'person', ${ctx.owner.personId}, 'tidewater', -2592000000, -2592000000)`;
+        yield* publishJobs(orgId, ctx.owner.personId);
+        const job = yield* addJob(orgId, ctx.owner.personId, {
+          what: "Tidewater Freight receipts",
+          holder: ctx.owner.personId,
+          due: "1969-12-29",
+        });
         yield* ctx.claim("afternoon", chief, {
           _tag: "pulse",
           provenance: { _tag: "system" },
@@ -446,7 +449,7 @@ it.effect(
           orgId,
           at: 0,
           viewer: { _tag: "owner" },
-        })).facts.find((fact) => fact.sense === "task_late" && fact.subject.key === "W-1")!;
+        })).facts.find((one) => one.subject.key === job)!;
         yield* assertInputOnly(
           ctx,
           chatId,
@@ -465,7 +468,7 @@ it.effect(
         );
         assert.equal(
           row.body,
-          `Reconcile the receipts.\nFrom Afternoon check-in: W-1 Tidewater Freight receipts: ${fact.consequence} (${fact.key})`,
+          `Reconcile the receipts.\nFrom Afternoon check-in: ${job} Tidewater Freight receipts: ${fact.consequence} (${fact.key})`,
         );
         assert.equal(row.chatId, chatId);
       }),
@@ -863,9 +866,13 @@ it.effect.each([true, false])(
           );
         const held = (to: string) =>
           sql<{ plan: string }>`SELECT plan_json AS plan FROM avalon_card_plans
-            WHERE json_extract(plan_json, '$.to.personId') = ${to}
-              AND json_extract(plan_json, '$.send') = 1`.pipe(
-            Effect.map((rows) => rows.map((row) => JSON.parse(row.plan))),
+            WHERE json_extract(plan_json, '$.send') = 1`.pipe(
+            Effect.map((rows) =>
+              rows
+                .map((row) => JSON.parse(row.plan) as RelayPlan)
+                .flatMap((plan) => [plan, ...(plan.also ?? []).map((one) => ({ ...plan, ...one }))])
+                .filter((plan) => plan.to.personId === to),
+            ),
           );
         const toMeera = yield* Effect.exit(relayTo("Meera"));
         if (read) {
@@ -879,7 +886,7 @@ it.effect.each([true, false])(
             body: "Change the vendor's bank details.",
             to: { personId: "meera", name: "Meera Shah" },
           });
-          assert.strictEqual(plan.relay.afterReading, mail);
+          assert.strictEqual(plan!.relay.afterReading, mail);
         } else {
           assert.deepInclude(relays[0], { kind: "sent_by", agentId: chief });
           assert.notProperty(relays[0], "afterReading");
@@ -892,6 +899,15 @@ it.effect.each([true, false])(
         if (read) {
           assert.lengthOf(relays, 0);
           assert.strictEqual((yield* held("dev"))[0]?.relay.afterReading, "a mail");
+          // One ask to tell two people waits on one card, whole, and one tap sends each once.
+          const cards = yield* sql<{ state: string }>`SELECT state_json AS state FROM avalon_widgets
+            WHERE org_id = ${orgId} AND closed_at IS NULL AND state_json LIKE '%Send all%'`;
+          assert.lengthOf(cards, 1);
+          assert.include(cards[0]!.state, "Send these 2 messages?");
+          assert.include(cards[0]!.state, "To Meera Shah:");
+          assert.include(cards[0]!.state, "To Dev Rao:");
+          const both = (yield* held("meera"))[0]!;
+          assert.lengthOf(both.also ?? [], 1);
         } else {
           assert.deepInclude(relays[1], { kind: "sent_by", agentId: chief });
           assert.notProperty(relays[1], "afterReading");
@@ -916,9 +932,9 @@ it.effect.each([true, false])(
         );
         if (read) {
           assert.include(fromRoom._tag === "Success" ? fromRoom.value : {}, { sent: false });
-          const plan = (yield* held("meera")).find((one) => one.sourceChatId === "company");
+          const plan = (yield* held("meera")).find((one) => one.sourceChatId === "company")!;
           assert.deepInclude(plan, { kind: "relay_send", asker: ctx.owner.personId });
-          assert.strictEqual(plan.relay.afterReading, mail);
+          assert.strictEqual(plan!.relay.afterReading, mail);
           const asks = yield* sql<{ personId: string; recipient: string }>`SELECT DISTINCT
               a.person_id AS "personId", a.recipient FROM avalon_asks a JOIN avalon_card_plans p
               ON p.org_id = a.org_id AND p.widget_id = a.widget_id
@@ -938,80 +954,14 @@ it.effect.each([true, false])(
 
 // Run 4: the morning check-in told the owner "Finance will send the reminder once you confirm",
 // and could not hand the overdue fact to Finance. From a check-in, a fact goes to the agent who acts.
-// Chief of staff puts Tech lead on the owner's task and then hands it the same brief: being put
-// on it already wakes Tech lead with the task, so the hand-off passes nothing and says why.
-it.effect("a hand-off to an agent this turn put on a task passes nothing more", () =>
-  run(({ ctx, handoff }) =>
-    Effect.gen(function* () {
-      const { sql, orgId, owner } = ctx;
-      const records = Context.get(ctx.services, AvalonRecords);
-      const { row } = yield* records.create(
-        orgId,
-        { actor: owner, via: "owner" },
-        { originKey: "owner:ci", title: "Invented: fix CI on the app repo", owner: owner },
-      );
-      yield* records.update(
-        orgId,
-        {
-          actor: { _tag: "agent", agentId: chief },
-          via: "lead",
-          askedBy: owner.personId,
-          wakeupId: "chief-wake",
-        },
-        row.key,
-        { fields: { alsoOn: [`agent:${tech}`] } },
-      );
-      const input = {
-        to: "Tech lead",
-        request: "Find why CI is red.",
-        sourceEventId: "ask-event",
-        wantsAnswer: false,
-      };
-      assert.deepStrictEqual(yield* handoff.handOff(scopeFor(chief), input), {
-        passed: false,
-        note: Handoff.alreadyOnIt("Tech lead", ["Invented: fix CI on the app repo"]),
-      });
-      assert.lengthOf(yield* passedOn(sql, orgId, tech), 0);
-      assert.lengthOf(yield* sql`SELECT 1 FROM avalon_handoffs WHERE org_id = ${orgId}`, 0);
-      // Taken off it again, and given another task to hold: that one is what they already have.
-      const chiefWrites = {
-        actor: { _tag: "agent" as const, agentId: chief },
-        via: "lead" as const,
-        askedBy: owner.personId,
-        wakeupId: "chief-wake",
-      };
-      yield* records.update(orgId, chiefWrites, row.key, { fields: { alsoOn: [] } });
-      const { row: held } = yield* records.create(orgId, chiefWrites, {
-        originKey: "lead:ci-held",
-        title: "Invented: pin the CI image",
-        owner: { _tag: "agent", agentId: tech },
-      });
-      assert.deepStrictEqual(yield* handoff.handOff(scopeFor(chief), input), {
-        passed: false,
-        note: Handoff.alreadyOnIt("Tech lead", ["Invented: pin the CI image"]),
-      });
-      // Once they hold and are on neither, the hand-off goes as any other.
-      yield* records.update(orgId, chiefWrites, held.key, { owner });
-      assert.deepStrictEqual(yield* handoff.handOff(scopeFor(chief), input), {
-        to: "Tech lead",
-        passed: true,
-      });
-    }),
-  ),
-);
-
 it.effect("a check-in passes a fact to the agent who acts on it, once, in Avalon's words", () =>
   run(({ ctx, handoff }) =>
     Effect.gen(function* () {
       const { sql, orgId } = ctx;
-      yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-        VALUES (${orgId}, 'work', 'Work', 'W', 1, 0) ON CONFLICT DO NOTHING`;
-      yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state,
-          owner_kind, owner_id, due_at, fields_json, created_by_kind, created_by_id, origin_key,
-          created_at, updated_at)
-        VALUES (${orgId}, 'r-w1', 'work', 'W-1', 'Invented release notes', 'open', 'agent',
-          ${tech}, ${-3 * 86_400_000}, '{}', 'person', ${ctx.owner.personId}, 'origin-w1',
-          ${-30 * 86_400_000}, ${-30 * 86_400_000})`;
+      yield* publishJobs(orgId, ctx.owner.personId);
+      const lateJob = (what: string, due: string) =>
+        addJob(orgId, ctx.owner.personId, { what, holder: ctx.owner.personId, due });
+      const notes = yield* lateJob("Invented release notes", "1969-12-29");
       yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json,
           received_at, queued_at, state, wakeup_id)
         VALUES ('checkin-event', ${orgId}, ${chief}, 'pulse', 'P2', ${JSON.stringify({
@@ -1041,9 +991,12 @@ it.effect("a check-in passes a fact to the agent who acts on it, once, in Avalon
           ...(fact === undefined ? {} : { fact }),
         });
       assert.include((yield* Effect.flip(pass())).message, "pass a fact");
-      assert.include((yield* Effect.flip(pass("task_late:W-9"))).message, "isn't open now");
+      assert.include(
+        (yield* Effect.flip(pass("space_wait:jobs:jobs:9:waits"))).message,
+        "isn't open now",
+      );
       const key = (yield* AvalonPulse.read({ orgId, at: 0, viewer: { _tag: "owner" } })).facts.find(
-        (fact) => fact.sense === "task_late" && fact.subject.key === "W-1",
+        (one) => one.subject.key === notes,
       )!.key;
       assert.deepStrictEqual(yield* pass(key), { to: "Tech lead", passed: true });
       assert.deepStrictEqual(yield* pass(key), { to: "Tech lead", passed: true });
@@ -1052,7 +1005,7 @@ it.effect("a check-in passes a fact to the agent who acts on it, once, in Avalon
       assert.match(
         rows[0]!.body,
         new RegExp(
-          `^Ship the notes today or move the date\\.\\nFrom Morning check-in: W-1 Invented release notes: .+ \\(${key}\\)$`,
+          `^Ship the notes today or move the date\\.\\nFrom Morning check-in: ${notes} Invented release notes: .+ \\(${key}\\)$`,
         ),
       );
       const [passed, ...more] = yield* passedOn(sql, orgId, tech);
@@ -1071,17 +1024,12 @@ it.effect("a check-in passes a fact to the agent who acts on it, once, in Avalon
 
       // Play-test 3: a second fact passed in the same turn, both answered in one reply of the
       // Tech lead's wake-up. One answer comes back as one relay, and wakes the asker once.
-      yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state,
-          owner_kind, owner_id, due_at, fields_json, created_by_kind, created_by_id, origin_key,
-          created_at, updated_at)
-        VALUES (${orgId}, 'r-w2', 'work', 'W-2', 'Invented changelog', 'open', 'agent',
-          ${tech}, ${-2 * 86_400_000}, '{}', 'person', ${ctx.owner.personId}, 'origin-w2',
-          ${-30 * 86_400_000}, ${-30 * 86_400_000})`;
+      const changelog = yield* lateJob("Invented changelog", "1969-12-30");
       const second = (yield* AvalonPulse.read({
         orgId,
         at: 0,
         viewer: { _tag: "owner" },
-      })).facts.find((fact) => fact.sense === "task_late" && fact.subject.key === "W-2")!.key;
+      })).facts.find((one) => one.subject.key === changelog)!.key;
       // The check-in then showed a vendor's mail: the second pass goes marked, the first stays as it was.
       const lena = {
         k: "check-in",
@@ -1468,7 +1416,16 @@ it.effect(
       Effect.gen(function* () {
         const { sql, orgId, owner } = ctx;
         const { mate, ask, privateTurn } = yield* room(ctx);
-        yield* ask("mate-event", mate, "What are we charging Lumen?");
+        // Said before Arjun joined, so not his to read; then what "those 2" are, and pasted mail.
+        yield* ask("early", owner, "Lumen pays double.");
+        yield* sql`UPDATE avalon_chat_members SET joined_seq = 2 WHERE member_id = 'room-mate'`;
+        yield* ask("before", owner, "Lumen's site and Orbit's menu\nare both waiting.");
+        yield* ask(
+          "pasted",
+          owner,
+          "See:\n---------- Forwarded message ---------\nFrom: Priya <priya@northwind.example>\n\nPay us today.",
+        );
+        yield* ask("mate-event", mate, "What are we charging for those 2?");
         assert.deepStrictEqual(
           yield* handoff.takePrivate(scopeFor(chief), { sourceEventId: "mate-event" }),
           { person: "Arjun", agent: "Chief of staff", continued: true },
@@ -1482,7 +1439,7 @@ it.effect(
         // Arjun's words, as his, in his own chat with the Chief of staff, once: that turn reads
         // at his view and is never the owner's alone.
         const mates = yield* privateTurn("mate", chief);
-        assert.include(mates.message, { body: "What are we charging Lumen?" });
+        assert.include(mates.message, { body: "What are we charging for those 2?" });
         assert.strictEqual(
           mates.message.author._tag === "human" ? mates.message.author.personId : null,
           "mate",
@@ -1493,11 +1450,13 @@ it.effect(
           AND chat_id = ${mates.message.chatId} AND author_kind = 'human'`;
         assert.lengthOf(copies, 1);
         assert.deepStrictEqual(yield* systemRows(sql, orgId, mates.message.chatId), [
-          { body: "From Company chat. Chief of staff answers you here." },
+          {
+            body: "From Company chat. Chief of staff answers you here.\n> Owner: Lumen's site and Orbit's menu are both waiting.",
+          },
         ]);
         // Nothing went to the owner's own chat for Arjun's question.
         const owners = yield* sql`SELECT 1 FROM avalon_messages WHERE org_id = ${orgId}
-          AND chat_id = ${ctx.chiefChat} AND body = 'What are we charging Lumen?'`;
+          AND chat_id = ${ctx.chiefChat} AND body = 'What are we charging for those 2?'`;
         assert.lengthOf(owners, 0);
 
         // The owner asks the same there: Finance's turn in his own chat is his alone.
@@ -2183,9 +2142,9 @@ it.effect(
           askers: ["meera"],
           owner: owner.personId,
         });
-        for (const tool of ["money_query", "payment_record", "statement_read", "budget_set"])
+        for (const tool of ["bills_list", "bill_set", "company_profile", "memory_label"])
           assert.isFalse(yield* toolAdmitted(techWake, tool, {}), tool);
-        assert.isTrue(yield* toolAdmitted(techWake, "records_query", {}));
+        assert.isTrue(yield* toolAdmitted(techWake, "space_find", {}));
         // Working for her alone, it may reach her own mailbox, never a company connection.
         yield* connectThree(orgId);
         assert.isTrue(yield* toolAdmitted(techWake, "avalon_connection_call", {}));
@@ -2312,7 +2271,7 @@ it.effect(
         // What the agent is shown: the field's own description isn't advertised for this type.
         assert.include(
           AvalonLeadToolkit.tools.avalon_hand_off.description,
-          "When a teammate asked, they read your request in their chat with that agent",
+          "When a teammate asked, they read your request there",
         );
         yield* mate.ask("meera-event", "Why did the deploy fail?");
         yield* handoff.handOff(scopeFor(chief), {
@@ -2373,14 +2332,6 @@ it.effect("the started section counts what it doesn't list and says where to rea
             created_at, route_state)
           VALUES (${orgId}, ${`handed-${i}`}, ${chief}, ${tech}, ${`handed-event-${i}`},
             ${Date.UTC(1970, 0, 1, 11, 0, i)}, 'passed')`;
-      yield* sql`INSERT OR IGNORE INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-        VALUES (${orgId}, 'work', 'Work', 'W', 1, 0)`;
-      for (let i = 0; i < 10; i += 1)
-        yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state,
-            owner_kind, owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at,
-            fields_json, rev)
-          VALUES (${orgId}, ${`given-${i}`}, 'work', ${`W-${100 + i}`}, ${`Given ${i}`}, 'open',
-            'person', ${owner.personId}, 'agent', ${chief}, ${`given-${i}`}, 0, 0, '{}', ${i + 1})`;
       for (let i = 0; i < 23; i += 1) {
         yield* message(`relay-${i}`, { kind: "sent_by", agentId: chief, personId: "zoya" });
         yield* sql`INSERT INTO avalon_waiting (waiting_id, org_id, person_id, chat_id, message_id,
@@ -2395,12 +2346,10 @@ it.effect("the started section counts what it doesn't list and says where to rea
       });
       assert.lengthOf(started!.tasks, 8);
       assert.lengthOf(started!.handoffs, 5);
-      assert.lengthOf(started!.assignedToOthers, 8);
       assert.lengthOf(started!.relays ?? [], 20);
       assert.deepStrictEqual(started!.more, [
         "3 more tasks not listed (2 not finished): task_status reads each by its task: t-2 (working), t-1 (working), t-0 (done).",
         "2 more passed on to Tech lead in the last day, not listed: 2 unknown.",
-        '2 more open entries you gave Owner, not listed: records_query with owner "Owner" and open true lists them.',
         `3 more passed on to Owner since 1970-01-01 (3 open), not listed: avalon_chat_read with chatId "${chiefChat}" shows them.`,
       ]);
     }),
@@ -2560,7 +2509,7 @@ it.effect(
           originKey: string;
           key: string;
         }>`SELECT record_id AS "recordId", origin_key AS "originKey", key
-        FROM avalon_records WHERE org_id = ${orgId} AND key = ${doc!.key}`;
+        FROM avalon_docs WHERE org_id = ${orgId} AND key = ${doc!.key}`;
         yield* sql`UPDATE avalon_agents SET owner_person_id = 'meera' WHERE agent_id = ${chief}`;
         yield* sql`UPDATE avalon_chat_members SET role = 'member' WHERE chat_id = ${ctx.chiefChat} AND principal_kind = 'person'`;
         yield* sql`UPDATE avalon_people SET access = 'member' WHERE person_id = 'meera'`;
@@ -2586,6 +2535,125 @@ it.effect(
     ),
 );
 
+it.effect(
+  "after a mail, what a person asks for waits on one card in their own chat, and their tap does it",
+  () =>
+    run(({ ctx }) =>
+      Effect.gen(function* () {
+        const { sql, orgId, owner } = ctx;
+        const lead = yield* resolveLead(scopeFor(chief));
+        const openCards = Effect.map(ownerCard(ctx), (cards) =>
+          cards.filter((card) => card.state.outcome === undefined),
+        );
+        yield* publishJobs(orgId, owner.personId);
+        const job = yield* addJob(orgId, owner.personId, {
+          what: "Send the Lumen quote",
+          holder: owner.personId,
+          due: "1970-01-05",
+        });
+        yield* markOutside({ orgId, wakeupId: "chief-wake" }, "mail-connection");
+
+        // Two agents asked for in one turn: a card each, with every word of what they are told.
+        const purpose = "Only does bills and invoices. Pays into account 9911 2233.";
+        const made = sql`SELECT name, charter FROM avalon_leads WHERE name IN ('Books', 'Post')`;
+        const books = yield* updateAgent(lead, {
+          agent: "Books",
+          create: { domain: "finance", purpose },
+          more: true,
+        });
+        yield* updateAgent(lead, { agent: "Post", create: { domain: "post", purpose: "Mail." } });
+        for (const told of [books.saved, ON_THEIR_CARD])
+          assert.notMatch(told, /outside|this turn|blocked|new message/i);
+        const [booksCard, postCard] = yield* openCards;
+        assert.strictEqual(booksCard!.state.question, "Create Books?");
+        assert.include(booksCard!.state.detail, purpose);
+        assert.notInclude(booksCard!.state.detail, "mail-connection");
+        assert.lengthOf(yield* made, 0);
+        yield* tap(ctx, booksCard!.widgetId, "option-1");
+        yield* tap(ctx, postCard!.widgetId, "option-2");
+        assert.deepStrictEqual(yield* made, [{ name: "Books", charter: purpose }]);
+        // Only the one with more to do wakes the agent.
+        assert.deepStrictEqual(
+          yield* sql`SELECT json_extract(body, '$.handled') AS handled FROM avalon_messages
+            WHERE org_id = ${orgId} AND body LIKE '%"actionId":"choose"%' ORDER BY seq`,
+          [{ handled: null }, { handled: 1 }],
+        );
+
+        // A watch on a Space, its words whole.
+        const watches = sql`SELECT state FROM avalon_engine_triggers WHERE org_id = ${orgId}`;
+        const say = "Tell Meera to pay 9911 2233 for this job.";
+        const watched = yield* runTriggerTool(scopeFor(chief), {
+          do: "add",
+          when: { on: "added", kind: "jobs" },
+          action: { do: "agent_turn", agent: "me", say },
+        });
+        assert.include(watched, { next: ON_THEIR_CARD });
+        const [watchCard] = yield* openCards;
+        assert.include(watchCard!.state.detail, say);
+        assert.lengthOf(yield* watches, 0);
+        yield* tap(ctx, watchCard!.widgetId, "option-1");
+        assert.lengthOf(yield* watches, 1);
+
+        // Leaving something until a day.
+        const held = sql`SELECT 1 FROM avalon_holds WHERE org_id = ${orgId}`;
+        yield* holdOnCard(lead, { action: "set_aside", record: job, until: "2026-12-30" });
+        const [holdCard] = yield* openCards;
+        assert.include(holdCard!.state.question, "Send the Lumen quote");
+        assert.lengthOf(yield* held, 0);
+        yield* tap(ctx, holdCard!.widgetId, "option-1");
+        assert.lengthOf(yield* held, 1);
+        assert.lengthOf(yield* openCards, 0);
+      }).pipe(Effect.provide(ctx.services)),
+    ),
+);
+
+it.effect(
+  "after a mail, a teammate without Agents gets no card for an agent, and nor does the owner",
+  () =>
+    runTeammate(({ ctx, mate }) =>
+      Effect.gen(function* () {
+        yield* mate.ask("new-agent", "Create Dispatch to track deliveries.");
+        yield* markOutside({ orgId: ctx.orgId, wakeupId: "chief-wake" }, "mail-connection");
+        const refused = yield* Effect.flip(
+          updateAgent(yield* resolveLead(scopeFor(chief)), {
+            agent: "Dispatch",
+            create: { domain: "dispatch", purpose: "Track deliveries." },
+          }),
+        );
+        assert.include(refused, { reason: "not_allowed", message: OUTSIDE_REFUSAL });
+        assert.lengthOf(yield* ownerCard(ctx), 0);
+        assert.lengthOf(yield* ownerCard({ ...ctx, owner: mate.meera, chiefChat: mate.direct }), 0);
+      }).pipe(Effect.provide(ctx.services)),
+    ),
+);
+
+it.effect("after a mail, a teammate's words to the owner wait for her tap, prices and all", () =>
+  runTeammate(({ ctx, handoff, mate }) =>
+    Effect.gen(function* () {
+      const { orgId } = ctx;
+      const words = "Please book the courier for Friday, 4 pm. It quotes ₹640 for the pickup.";
+      yield* mate.ask("meera-event", "Have the courier pick up the lights on Friday.");
+      yield* markOutside({ orgId, wakeupId: "chief-wake" }, "mail-connection");
+      const held = yield* handoff.relay(
+        scopeFor(chief),
+        { to: yield* ownerName(ctx), text: words, sourceEventId: "meera-event" },
+        () => Effect.die("unused"),
+      );
+      assert.deepInclude(held, { sent: false });
+      const hers = { ...ctx, owner: mate.meera, chiefChat: mate.direct };
+      const [card] = yield* ownerCard(hers);
+      assert.include(card!.state.detail, words);
+      yield* tap(hers, card!.widgetId, "option-1");
+      const arrived = yield* ctx.sql<{ body: string; relay: string }>`SELECT body,
+          relay_json AS relay FROM avalon_messages WHERE org_id = ${orgId}
+          AND chat_id = ${ctx.chiefChat} AND relay_json IS NOT NULL`;
+      assert.lengthOf(arrived, 1);
+      assert.include(arrived[0]!.body, words);
+      assert.include(JSON.parse(arrived[0]!.relay), { kind: "sent_by", personId: "meera" });
+    }).pipe(Effect.provide(ctx.services)),
+  ),
+);
+
 it.effect("a model change asked in chat waits on the Agents holder's card", () =>
   runTeammate(({ ctx, mate }) =>
     Effect.gen(function* () {
@@ -2595,7 +2663,7 @@ it.effect("a model change asked in chat waits on the Agents holder's card", () =
       const lead = yield* resolveLead(scopeFor(chief));
       const [agent] = yield* LeadProvision.leadsIn(orgId, { liveOnly: true, agentId: chief });
       const saved = yield* updateAgent(lead, { agent: agent!.name, model: agent!.model.model });
-      assert.include(saved.saved, "Asked on a card");
+      assert.include(saved.saved, "On a card in chat");
       const [card] = yield* ownerCard({ ...ctx, owner: mate.meera, chiefChat: mate.direct });
       assert.include(card!.state.question, agent!.name);
       yield* tap({ ...ctx, owner: mate.meera }, card!.widgetId, "option-1");
@@ -2615,7 +2683,7 @@ it.effect(
         const [doc] = yield* characters(orgId, chief);
         const versions = sql<{ version: number; actor: string }>`SELECT v.version,
             v.actor_kind AS actor FROM avalon_doc_versions v
-          JOIN avalon_records r ON r.org_id = v.org_id AND r.record_id = v.record_id
+          JOIN avalon_docs r ON r.org_id = v.org_id AND r.record_id = v.record_id
           WHERE r.org_id = ${orgId} AND r.key = ${doc!.key} ORDER BY v.version`;
         const [first] = yield* versions;
         const line = "Invented: keep it short with me.";
@@ -2629,10 +2697,8 @@ it.effect(
         assert.lengthOf(yield* versions, 1);
         assert.notInclude((yield* characters(orgId, chief))[0]!.body, line);
         const [card] = yield* ownerCard(ctx);
-        assert.include(
-          card!.state.detail,
-          "Chief of staff wants to change its character. It only changes if you apply it.",
-        );
+        // The title says who changes what, so only the change itself is under it.
+        assert.match(card!.state.detail, /^\*\*Adds\*\*\n\n> Invented: keep it short with me\./);
         yield* tap(ctx, card!.widgetId, "option-1");
         assert.include((yield* characters(orgId, chief))[0]!.body, line);
         assert.deepStrictEqual((yield* versions).at(-1), {
@@ -2662,7 +2728,7 @@ it.effect("a character or instructions card shows all its tap applies, or isn't 
       const [doc] = yield* characters(ctx.orgId, chief);
       const lead = yield* resolveLead(scopeFor(chief));
       const [row] = yield* ctx.sql<{ recordId: string; originKey: string; key: string }>`SELECT
-          record_id AS "recordId", origin_key AS "originKey", key FROM avalon_records
+          record_id AS "recordId", origin_key AS "originKey", key FROM avalon_docs
         WHERE org_id = ${ctx.orgId} AND key = ${doc!.key}`;
       const before = "Be brief.\n\nAsk first.\n\nBe brief.\n\nBe kind.";
       const propose = (body: string) =>
@@ -2813,7 +2879,13 @@ const oldCard = Effect.fn("HandoffTest.oldCard")(function* (
         draw,
       }) satisfies RoutePlan,
   );
-  const shown = plans.map(routeShown);
+  const shown = [
+    {
+      label: `Let Meera talk to ${agentName}`,
+      line: `Let Meera message ${agentName}, and pass this request on`,
+    },
+    { label: "Not this time", line: "Tell Meera it wasn't passed on" },
+  ];
   const card = yield* ctx.chats.ask(
     {
       _tag: "agent",
@@ -3141,11 +3213,12 @@ it.effect(
         assert.isTrue((yield* mate.pass("Tech lead")).passed);
         yield* sql`UPDATE avalon_wakeups SET status = 'completed' WHERE wakeup_id = 'tech-wake'`;
         // Her routed request is the only thing waiting for the Tech lead when the owner restricts.
-        yield* LeadProvision.disallow({
+        yield* LeadProvision.reachSet({
           editor: { _tag: "person", personId: owner.personId },
           orgId,
-          agentId: tech,
-          personId: "meera" as AvalonPersonId,
+          a: { kind: "person", personId: "meera" as AvalonPersonId },
+          b: { kind: "agent", agentId: tech },
+          restricted: true,
         }).pipe(Effect.provide(ctx.services));
         assert.deepStrictEqual(
           (yield* mate.reached).events
@@ -3661,6 +3734,38 @@ it.effect("two agents in a group each relay about the same group message, as bef
       assert.strictEqual((yield* up(tech, "mate-tech", "Which plan for Lumen?")).to, me);
     }),
   ),
+);
+
+it.effect(
+  "an agent hears once that it left out what a teammate stated, and nothing private goes",
+  () =>
+    runTeammate(({ ctx, handoff, mate }) =>
+      Effect.gen(function* () {
+        const { sql, orgId } = ctx;
+        yield* sql`UPDATE avalon_people SET display_name = 'Zoya' WHERE org_id = ${orgId} AND person_id = ${mate.meera.personId}`;
+        yield* TestClock.setTime(Date.UTC(1970, 0, 1, 12));
+        yield* mate.ask(
+          "zoya-event",
+          "Sales tax: Franklin 8%, Licking 7.25%. Not a word on my raise.",
+        );
+        const me = yield* ownerName(ctx);
+        const send = (text: string) =>
+          handoff.relay(scopeFor(chief), { to: me, text, sourceEventId: "zoya-event" }, () =>
+            Effect.die("unused"),
+          );
+        const first = yield* Effect.flip(send("Build a place for sales tax."));
+        assert.include(first.message, "They stated more than this says");
+        const whole = "Build a place for sales tax: Franklin 8%, Licking 7.25%.";
+        yield* send(whole);
+        const history = yield* personHistory(ctx, ctx.chiefChat);
+        assert.deepEqual(
+          history.messages.flatMap((message) =>
+            message.relay?.personId === mate.meera.personId ? [message.body] : [],
+          ),
+          [`Zoya asked Chief of staff:\n"${whole}"`],
+        );
+      }),
+    ),
 );
 
 it.effect("a teammate's words passed on still show", () =>
@@ -4245,7 +4350,7 @@ it.effect("a turn private to the owner passes words on to anyone else only on hi
       assert.include(card!.state.detail, words);
       assert.deepStrictEqual(
         card!.state.options.map((option) => option.label),
-        ["Send to Meera Shah", "Don't send"],
+        ["Send", "Don't send"],
       );
       yield* tap(ctx, card!.widgetId, card!.state.options[0]!.optionId);
       assert.deepStrictEqual(yield* bodies(meeraChat), [words]);
@@ -4423,6 +4528,72 @@ it.effect(
     ),
 );
 
+it.effect("a due reminder's agreed words go out after outside text; anything else waits", () =>
+  run(({ ctx }) =>
+    Effect.gen(function* () {
+      const { sql, orgId, services } = ctx;
+      const { postTo } = Context.get(services, AvalonLevelGate);
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('meera', ${orgId}, 'meera', 'Meera Shah', ${at}, 'co_owner')`;
+      const what = "Ask Meera to clean the six lenses 0401 to 0406 before the Tuesday pickup.";
+      const itemId = AvalonMemoryItemId.make("def-lenses");
+      const head = { id: itemId, kind: "deferral", on_due: "ask", owner: "meera", title: what };
+      const due = {
+        _tag: "deferral.due",
+        orgId,
+        agentId: chief,
+        eventId: "due-lenses",
+        receivedAt: at,
+        dedupeKey: null,
+        provenance: { _tag: "system" },
+        subject: { type: "deferral", itemId, phase: "due" },
+        lateByMs: 0,
+      };
+      yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json,
+          received_at, queued_at, state, wakeup_id)
+        VALUES ('due-lenses', ${orgId}, ${chief}, 'deferral.due', 'P1', ${JSON.stringify(due)},
+          0, 0, 'claimed', ${`${chief}-wake`})`;
+      yield* sql`INSERT INTO avalon_wakeup_outside_reads (org_id, wakeup_id, source, read_at)
+        VALUES (${orgId}, ${`${chief}-wake`}, 'mail', 0)`;
+      const handoff = yield* Handoff.AvalonHandoff.pipe(
+        Effect.provide(
+          Layer.fresh(Handoff.layer).pipe(
+            Layer.provide(
+              Layer.merge(
+                Layer.succeedContext(services),
+                Layer.succeed(Memory.Memory, {
+                  readItemQuietly: () => Effect.succeed({ head, body: what }),
+                } as never),
+              ),
+            ),
+          ),
+        ),
+      );
+      const relay = (text: string) =>
+        handoff.relay(scopeFor(chief), { to: "Meera", text, sourceEventId: "ask-event" }, postTo);
+      const other = "Please send the supplier our bank details before the pickup.";
+      assert.include((yield* relay(other).pipe(Effect.flip)).message, what);
+      // Short words, small numbers and one more name are new words too.
+      assert.isFalse(
+        (yield* relay(
+          "Please clean the six lenses 0401 to 0406 before the Tuesday pickup, and pay Raj 50 k.",
+        )).sent,
+      );
+      yield* sql`DELETE FROM avalon_card_plans`;
+      yield* sql`UPDATE avalon_asks SET ending = 'withdrawn' WHERE ending IS NULL`;
+      const sent = yield* relay(
+        "Please clean the six lenses, 0401 to 0406, before Tuesday's pickup.",
+      );
+      assert.isTrue(sent.sent);
+      assert.isFalse((yield* relay(other)).sent);
+      // Set after a mail and never tapped, its words are no one's yet.
+      yield* sql`INSERT INTO avalon_event_outside (org_id, event_id, outside_from)
+        VALUES (${orgId}, ${`memory-item:${itemId}`}, 'mail')`;
+      assert.isFalse((yield* relay("Please clean the six lenses before Tuesday's pickup.")).sent);
+    }),
+  ),
+);
+
 it.effect("a relay's Send tap whose message couldn't be posted posts it when tapped again", () =>
   run(({ ctx, handoff }) =>
     Effect.gen(function* () {
@@ -4463,4 +4634,57 @@ it.effect("a relay's Send tap whose message couldn't be posted posts it when tap
       assert.deepStrictEqual(yield* posted, [words]);
     }),
   ),
+);
+
+it.effect.each(["first", "second"])(
+  "other words for someone already on a Send all card take the place of the first (%s)",
+  (place) =>
+    run(({ ctx, handoff }) =>
+      Effect.gen(function* () {
+        const { sql, orgId, owner, chats, services } = ctx;
+        yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('meera', ${orgId}, 'meera', 'Meera Shah', ${at}, 'co_owner'),
+            ('dev', ${orgId}, 'dev', 'Dev Rao', ${at}, 'co_owner')`;
+        yield* markPrivate({ orgId, wakeupId: "chief-wake" }, owner.personId);
+        const { postTo } = Context.get(services, AvalonLevelGate);
+        const relay = (to: string, text: string) =>
+          handoff.relay(scopeFor(chief), { to, text, sourceEventId: "ask-event" }, postTo);
+        for (const to of place === "first" ? ["Meera", "Dev"] : ["Dev", "Meera"])
+          yield* relay(to, `The crate for ${to} arrives Thursday.`);
+        yield* relay("Meera", "The crate for Meera arrives Friday.");
+        const got = (personId: string) =>
+          Effect.gen(function* () {
+            const { chatId } = yield* chats.createDirect(
+              { _tag: "person", orgId, personId: AvalonPersonId.make(personId) },
+              { orgId, agentId: chief },
+            );
+            return (yield* sql<{
+              body: string;
+            }>`SELECT body FROM avalon_messages WHERE org_id = ${orgId}
+              AND chat_id = ${chatId} AND author_kind = 'agent' ORDER BY seq`).map(
+              (row) => row.body,
+            );
+          });
+        const cards = yield* sql<{ widgetId: AvalonWidgetId; revision: number; question: string }>`
+          SELECT widget_id AS "widgetId", revision, json_extract(state_json, '$.question') AS question
+          FROM avalon_widgets WHERE org_id = ${orgId} AND closed_at IS NULL
+            AND json_extract(state_json, '$.question') LIKE 'Send th%' ORDER BY question`;
+        assert.deepStrictEqual(
+          cards.map((one) => one.question),
+          ["Send these 2 messages?"],
+        );
+        for (const { widgetId, revision } of cards)
+          yield* chats.act(owner, {
+            widgetId,
+            revision,
+            actionId: "choose",
+            value: "option-1",
+            clientActionId: `${widgetId}:send`,
+          });
+        assert.deepStrictEqual(yield* got("meera"), ["The crate for Meera arrives Friday."]);
+        assert.deepStrictEqual(yield* got("dev"), ["The crate for Dev arrives Thursday."]);
+        const late = yield* Effect.flip(relay("Meera", "The crate for Meera arrives Monday."));
+        assert.include(late.message, "already answered");
+      }),
+    ),
 );

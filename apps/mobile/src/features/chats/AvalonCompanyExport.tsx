@@ -5,7 +5,6 @@ import {
 import { useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 
-import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { Notice } from "../../components/ui/Notice";
@@ -36,20 +35,16 @@ export function AvalonCompanyExportSection(props: AvalonWorkTarget) {
   };
 
   return (
-    <ListSection title={AVALON_COMPANY.export.title} footer={AVALON_COMPANY_SETTINGS.exportDetail}>
+    <ListSection
+      title={AVALON_COMPANY.export.title}
+      footer={`${AVALON_COMPANY_SETTINGS.exportDetail} ${m(AVALON_COMPANY.export.leaves)}`}
+    >
       <ListActionRow
         icon="tray.and.arrow.down"
         label={AVALON_COMPANY_SETTINGS.exportRow}
         {...(preparing ? { description: AVALON_COMPANY.export.preparing } : {})}
         loading={preparing}
-        onPress={() =>
-          Dialog.confirm({
-            title: AVALON_COMPANY_SETTINGS.exportRow,
-            message: `${m(AVALON_COMPANY.export.detail)}\n\n${m(AVALON_COMPANY.export.leaves)}`,
-            confirmText: AVALON_COMPANY.export.share,
-            onConfirm: () => void download(),
-          })
-        }
+        onPress={() => void download()}
       />
       {problem === null ? null : <Notice message={problem} tone="danger" />}
     </ListSection>

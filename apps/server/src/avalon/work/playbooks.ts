@@ -128,8 +128,8 @@ type PlaybookRow = {
 const livePlaybooks = (sql: SqlClient.SqlClient, orgId: AvalonOrgId) =>
   sql<PlaybookRow>`SELECT r.record_id AS "recordId", r.key, r.title, r.party_id AS "partyId",
       r.sensitive, v.body
-    FROM avalon_records r JOIN avalon_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
-    WHERE r.org_id = ${orgId} AND r.register_id = 'docs' AND r.category = 'playbook'
+    FROM avalon_docs r JOIN avalon_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
+    WHERE r.org_id = ${orgId} AND r.category = 'playbook'
       AND r.state <> 'dropped' AND v.body_kind = 'markdown'
       AND v.version = (SELECT MAX(w.version) FROM avalon_doc_versions w
         WHERE w.org_id = r.org_id AND w.record_id = r.record_id)
@@ -187,9 +187,7 @@ export const playbookThreshold = Effect.fn("AvalonPlaybooks.threshold")(function
  * `playbookThreshold` for many keys and clients over one read of the playbooks, for a sweep that
  * asks once per client or project.
  */
-export const playbookThresholds = Effect.fn("AvalonPlaybooks.thresholds")(function* (
-  orgId: AvalonOrgId,
-) {
+const playbookThresholds = Effect.fn("AvalonPlaybooks.thresholds")(function* (orgId: AvalonOrgId) {
   const sql = yield* SqlClient.SqlClient;
   return thresholdsOf(yield* livePlaybooks(sql, orgId));
 });
@@ -269,4 +267,4 @@ export const playbookIndex = Effect.fn("AvalonPlaybooks.index")(function* (orgId
 });
 
 export const playbooksNotListed = (more: number) =>
-  `${more} more ${more === 1 ? "playbook" : "playbooks"} not listed: docs_search with kinds ["docs"] finds one by what it covers.`;
+  `${more} more ${more === 1 ? "playbook" : "playbooks"} not listed: docs_search finds one by what it covers.`;

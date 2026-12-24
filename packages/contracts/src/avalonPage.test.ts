@@ -1,7 +1,7 @@
 import { STORED_ID } from "./avalonStoredIds.ts";
 import { expect, it } from "@effect/vitest";
 import {
-  AVALON_MONEY_SECTION,
+  AVALON_SPACES_SECTION,
   avalonAsPage,
   avalonPageGist,
   avalonPageShape,
@@ -25,27 +25,27 @@ it("removes top-level figures but leaves an example inside a longer fence", () =
 
 it.each([
   [
-    "into its own Money section, however it is headed",
-    "## Needs you\n- A card waits.\n\nCash:\n- Nothing new.\n\n## Coming up\n- A call.",
-    "## Needs you\n- A card waits.\n\nCash:\n- Nothing new.\n- Avalon Flow's line.\n\n## Coming up\n- A call.",
+    "into its own section, however it is headed",
+    "## Needs you\n- A card waits.\n\n## Figures\n- Nothing new.\n\n## Coming up\n- A call.",
+    "## Needs you\n- A card waits.\n\n## Figures\n- Nothing new.\n- Avalon Flow's line.\n\n## Coming up\n- A call.",
   ],
   [
     "as a section after Needs you when it has none",
     "## Needs you\n- A card waits.\n\n## Clients\n- Quiet.",
-    "## Needs you\n- A card waits.\n\n## Money\n\n- Avalon Flow's line.\n\n## Clients\n- Quiet.",
+    "## Needs you\n- A card waits.\n\n## From your Spaces\n\n- Avalon Flow's line.\n\n## Clients\n- Quiet.",
   ],
   [
     "first when it has neither, after its greeting",
     "Good morning, Rhea.\n\n## Clients\n- Quiet.",
-    "Good morning, Rhea.\n\n## Money\n\n- Avalon Flow's line.\n\n## Clients\n- Quiet.",
+    "Good morning, Rhea.\n\n## From your Spaces\n\n- Avalon Flow's line.\n\n## Clients\n- Quiet.",
   ],
   [
     "never into a heading inside a code block",
-    "## Needs you\n- A card waits.\n\n```md\n## Money\n```",
-    "## Needs you\n- A card waits.\n\n```md\n## Money\n```\n\n## Money\n\n- Avalon Flow's line.",
+    "## Needs you\n- A card waits.\n\n```md\n## From your Spaces\n```",
+    "## Needs you\n- A card waits.\n\n```md\n## From your Spaces\n```\n\n## From your Spaces\n\n- Avalon Flow's line.",
   ],
 ])("puts Avalon's own lines in a page %s", (_, page, placed) => {
-  expect(avalonPageWithLines(page, AVALON_MONEY_SECTION, ["Avalon Flow's line."])).toBe(placed);
+  expect(avalonPageWithLines(page, AVALON_SPACES_SECTION, ["Avalon Flow's line."])).toBe(placed);
 });
 
 it.each([

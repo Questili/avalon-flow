@@ -15,7 +15,6 @@ import { queueCheckIn } from "../../pulse/checkIn.ts";
 import { fromConnections, noOutside } from "../../pulse/outside.ts";
 import { NOTHING_TO_REPORT } from "../../scheduled/runs.ts";
 import { textLocale } from "../../work/companyProfile.ts";
-import { alertsOnMail } from "../../work/statements/alertMail.ts";
 
 /** On its person's clock (`anchorZone`), as they read the card. */
 const clockTime = (ms: number, zone: string, locale: string) =>
@@ -28,7 +27,7 @@ export const makeCheckIn = Effect.fn("AvalonHandler.makeCheckIn")(function* () {
   const connections = yield* Effect.serviceOption(AvalonConnections);
   const outsideSource = Option.isNone(connections)
     ? noOutside
-    : fromConnections(connections.value, sql, yield* alertsOnMail(connections.value));
+    : fromConnections(connections.value, sql);
 
   return Effect.fn("AvalonHandler.prepareCheckIn")(function* (
     orgId: AvalonOrgId,

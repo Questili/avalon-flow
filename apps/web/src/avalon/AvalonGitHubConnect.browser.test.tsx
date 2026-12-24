@@ -184,7 +184,7 @@ describe("how fast Avalon hears from GitHub", () => {
   it("lets an owner tell Avalon to set the webhook of an App it didn't make", async () => {
     setup(null);
     await using _screen = await render(offered(), { router: false }); // No links inside Avalon.
-    await expect.element(page.getByText(/Avalon Flow didn't make this GitHub App/)).toBeVisible();
+    await expect.element(page.getByText(/^GitHub can tell Avalon Flow the moment/)).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Let Avalon Flow set it up" }));
     await vi.waitFor(() => expect(host.allows).toEqual([{ orgId: target.orgId }]));
   });
@@ -192,7 +192,7 @@ describe("how fast Avalon hears from GitHub", () => {
   it("shows the offer without its button to someone the host doesn't let", async () => {
     setup(null, false);
     await using _screen = await render(offered(), { router: false }); // No links inside Avalon.
-    await expect.element(page.getByText(/Avalon Flow didn't make this GitHub App/)).toBeVisible();
+    await expect.element(page.getByText(/^GitHub can tell Avalon Flow the moment/)).toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "Let Avalon Flow set it up" }))
       .not.toBeInTheDocument();

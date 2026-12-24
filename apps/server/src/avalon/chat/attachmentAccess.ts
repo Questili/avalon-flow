@@ -17,6 +17,7 @@ import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../../auth/SessionStore.ts";
 import { logoFile } from "../gendocs/brand.ts";
 import { AvalonServer } from "../AvalonServer.ts";
+import { SpaceNotes } from "../spaceEngine/notes/SpaceNotes.ts";
 import { readProfile } from "../work/companyProfile.ts";
 import { AVALON_ATTACHMENT_ID_PREFIX } from "./attachmentIds.ts";
 import { AvalonChatService } from "./AvalonChatServiceKey.ts";
@@ -77,10 +78,14 @@ export const authorizeAttachmentRead = Effect.fn("Avalon.authorizeAttachmentRead
                 )
               : undefined;
           const fileId = source ?? attachmentId;
-          return yield* Context.get(avalon.value, AvalonChatService).attachmentReadable(
-            people,
-            fileId,
-          );
+          if (
+            yield* Context.get(avalon.value, AvalonChatService).attachmentReadable(people, fileId)
+          )
+            return true;
+          const spaceNotes = Context.getOption(avalon.value, SpaceNotes);
+          return Option.isSome(spaceNotes)
+            ? yield* spaceNotes.value.attachmentReadable(people, fileId)
+            : false;
         }),
       ),
       // A failed lookup is refused like a stranger: reading is denied by default.

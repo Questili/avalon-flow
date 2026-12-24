@@ -1,29 +1,9 @@
 import { useMessages } from "gt-react";
 import { AVALON_RETRY, avalonFailure } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import {
-  AVALON_WORK_PRIVATE,
-  avalonWorkStaleNotice,
-} from "@t3tools/client-runtime/avalon/avalonWork";
-import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
-import type {
-  AvalonHealthView,
-  AvalonWorkTimelineLine,
-} from "@t3tools/client-runtime/avalon/avalonWorkClients";
-import type { AvalonWorkFormProblem } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import { AVALON_WORK_FORM_COPY } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import type { EnvironmentId, AvalonRecordKey } from "@t3tools/contracts";
-import {
-  ChevronDownIcon,
-  ChevronRightIcon,
-  ChevronUpIcon,
-  ListFilterIcon,
-  LockIcon,
-  XIcon,
-} from "lucide-react";
-import { useState } from "react";
+import { AVALON_WORK_PRIVATE } from "@t3tools/client-runtime/avalon/avalonWork";
+import { LockIcon } from "lucide-react";
 
-import { Alert, AlertAction, AlertDescription } from "../components/ui/alert";
-import { Badge } from "../components/ui/badge";
+import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import {
   Empty,
@@ -32,134 +12,12 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "../components/ui/empty";
-import {
-  Menu,
-  MenuGroup,
-  MenuGroupLabel,
-  MenuItemLabel,
-  MenuPopup,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuSeparator,
-  MenuSub,
-  MenuSubPopup,
-  MenuSubTrigger,
-  MenuTrigger,
-} from "../components/ui/menu";
 import { Skeleton } from "../components/ui/skeleton";
 import { cn } from "../lib/utils";
-import { AVALON_TOUCH_HIT } from "./avalonTouchHit";
 import { AVALON_GATE_FAILED, type AvalonGate } from "@t3tools/client-runtime/avalon/avalonAccess";
 import { AVALON_OFFLINE_PAGE } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { retryAvalonAccess } from "./avalonClient";
-import { useAvalonHost, useAvalonHostAt } from "./useAvalonHost";
-
-/**
- * A titled block of a task, client or project, with an optional action beside the title. With
- * `fold` it is one line, its title and summary, that opens to the block; the action shows open.
- */
-export function AvalonWorkSection(props: {
-  readonly title: string;
-  readonly action?: React.ReactNode;
-  /** One line instead; `onOpen` makes the line open a page rather than unfold the block. */
-  readonly fold?: {
-    readonly summary: string | null;
-    readonly onOpen?: () => void;
-    readonly open?: boolean;
-    readonly onOpenChange?: (open: boolean) => void;
-  };
-  readonly children: React.ReactNode;
-}) {
-  const [localOpen, setLocalOpen] = useState(false);
-  const open = props.fold?.open ?? localOpen;
-  const setOpen = props.fold?.onOpenChange ?? setLocalOpen;
-  if (props.fold === undefined)
-    return (
-      <section className="flex flex-col gap-2">
-        <div className="flex min-h-6 flex-wrap items-center justify-between gap-x-2 gap-y-1">
-          <h3 className="text-xs font-medium whitespace-nowrap text-muted-foreground">
-            {props.title}
-          </h3>
-          {props.action}
-        </div>
-        {props.children}
-      </section>
-    );
-  return (
-    <section className="flex flex-col gap-2">
-      <div className="flex min-h-8 items-center justify-between gap-2">
-        <button
-          type="button"
-          aria-expanded={props.fold.onOpen === undefined ? open : undefined}
-          onClick={props.fold.onOpen ?? (() => setOpen(!open))}
-          className={`${AVALON_TOUCH_HIT} flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset`}
-        >
-          <span className="max-w-[calc(100%-2rem)] shrink-0 text-sm text-foreground">
-            {props.title}
-          </span>
-          {props.fold.summary === null ? null : (
-            <span className="min-w-0 truncate text-sm text-muted-foreground">
-              {props.fold.summary}
-            </span>
-          )}
-          {props.fold.onOpen !== undefined ? (
-            <ChevronRightIcon
-              aria-hidden
-              className="ms-auto size-4 shrink-0 text-muted-foreground"
-            />
-          ) : open ? (
-            <ChevronUpIcon aria-hidden className="ms-auto size-4 shrink-0 text-muted-foreground" />
-          ) : (
-            <ChevronDownIcon
-              aria-hidden
-              className="ms-auto size-4 shrink-0 text-muted-foreground"
-            />
-          )}
-        </button>
-        {open ? props.action : null}
-      </div>
-      {open ? props.children : null}
-    </section>
-  );
-}
-
-/** The line over rows older than the host's, as `avalonWorkStaleNotice` words it. */
-export function AvalonWorkStaleLine(props: {
-  readonly environmentId: EnvironmentId;
-  readonly onRetry?: () => void;
-  /** When the rows shown were last read, said while offline. */
-  readonly readAt?: number | null;
-}) {
-  const m = useMessages();
-  const notice = avalonWorkStaleNotice(
-    avalonHostLink(useAvalonHostAt(props.environmentId)),
-    props.readAt ?? null,
-  );
-  if (notice === null) return null;
-  if (notice.tone === "unanswered")
-    return (
-      <Alert variant="warning" role="status">
-        <AlertDescription>{notice.message}</AlertDescription>
-        {props.onRetry === undefined ? null : (
-          <AlertAction>
-            <Button size="xs" variant="outline" onClick={props.onRetry}>
-              {m(AVALON_RETRY)}
-            </Button>
-          </AlertAction>
-        )}
-      </Alert>
-    );
-  return (
-    <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
-      {notice.message}
-      {notice.retry && props.onRetry !== undefined ? (
-        <Button size="xs" variant="outline" onClick={props.onRetry}>
-          {m(AVALON_RETRY)}
-        </Button>
-      ) : null}
-    </p>
-  );
-}
+import { useAvalonHost } from "./useAvalonHost";
 
 /** A small lock beside whatever only the owner sees. */
 export function AvalonWorkPrivateMark() {
@@ -171,27 +29,17 @@ export function AvalonWorkPrivateMark() {
   );
 }
 
-const HEALTH_VARIANT = { good: "success", warning: "warning", bad: "error" } as const;
-
-export function AvalonWorkHealthBadge(props: { readonly health: AvalonHealthView }) {
-  return (
-    <Badge size="sm" variant={HEALTH_VARIANT[props.health.tone]}>
-      {props.health.label}
-    </Badge>
-  );
-}
-
 /** A screen-wide word about why there is nothing to show, with one thing to do about it. */
 export function AvalonWorkNotice(props: {
   readonly title: string;
-  readonly detail: string;
+  readonly detail?: string;
   readonly action?: React.ReactNode;
 }) {
   return (
     <Empty size="compact">
       <EmptyHeader>
         <EmptyTitle>{props.title}</EmptyTitle>
-        <EmptyDescription>{props.detail}</EmptyDescription>
+        {props.detail === undefined ? null : <EmptyDescription>{props.detail}</EmptyDescription>}
       </EmptyHeader>
       {props.action === undefined ? null : <EmptyContent>{props.action}</EmptyContent>}
     </Empty>
@@ -284,179 +132,6 @@ export function AvalonWorkRowSkeletons() {
           </div>
         </div>
       ))}
-    </div>
-  );
-}
-
-/** Who did what and when, newest first. A line about a task opens it. */
-export function AvalonWorkTimeline(props: {
-  readonly lines: ReadonlyArray<AvalonWorkTimelineLine>;
-  readonly onOpenTask: (key: AvalonRecordKey) => void;
-}) {
-  return (
-    <ol className="flex flex-col gap-1.5">
-      {props.lines.map((line) => {
-        const { task } = line;
-        return (
-          <li key={line.key} className="flex gap-3 text-sm">
-            <span className="w-14 shrink-0 text-xs leading-5 text-muted-foreground tabular-nums">
-              {line.when}
-            </span>
-            <span className="min-w-0 flex-1 text-foreground">
-              {line.text}
-              {line.about === null ? null : task === null ? (
-                <span className="text-muted-foreground"> · {line.about}</span>
-              ) : (
-                <>
-                  <span className="text-muted-foreground"> · </span>
-                  <button
-                    type="button"
-                    onClick={() => props.onOpenTask(task)}
-                    className="rounded-sm text-muted-foreground underline-offset-2 outline-none ring-ring hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-inset"
-                  >
-                    {line.about}
-                  </button>
-                </>
-              )}
-            </span>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-/** Why a change didn't go through, with the way on where there is one. */
-export function AvalonWorkProblem(props: {
-  readonly problem: AvalonWorkFormProblem;
-  /** Opens the one that already has this name. */
-  readonly onOpenExisting?: (key: AvalonRecordKey) => void;
-}) {
-  const { problem, onOpenExisting } = props;
-  return (
-    <Alert variant={problem.kind === "failed" || problem.kind === "invalid" ? "error" : "warning"}>
-      <AlertDescription>{problem.text}</AlertDescription>
-      {problem.kind === "duplicate" && onOpenExisting !== undefined ? (
-        <AlertAction>
-          <Button size="xs" variant="outline" onClick={() => onOpenExisting(problem.existing)}>
-            {AVALON_WORK_FORM_COPY.openExisting}
-          </Button>
-        </AlertAction>
-      ) : null}
-    </Alert>
-  );
-}
-
-/** One way a place's list narrows: a short set inline, a long one (people, clients) one level in. */
-export interface AvalonFilterGroup {
-  readonly label: string;
-  readonly value: string;
-  readonly options: ReadonlyArray<{
-    readonly value: string;
-    readonly label: string;
-    readonly detail?: string | null;
-  }>;
-  readonly onChange: (value: string) => void;
-  readonly long?: boolean;
-  /** Said once under the choices, such as the fixed order inside each group. */
-  readonly note?: string;
-}
-
-/** A place's one Filter control, and what it is narrowed to as one chip that clears it. */
-export function AvalonFilter(props: {
-  readonly groups: ReadonlyArray<AvalonFilterGroup>;
-  readonly chip: string | null;
-  readonly onClear: () => void;
-  /** A grouping other than the default, as its own chip that puts the default back. */
-  readonly grouped?: { readonly label: string; readonly onClear: () => void } | null;
-  /** Under the choices: how many it shows, and Reset. */
-  readonly footer?: React.ReactNode;
-}) {
-  const groups = props.groups.filter((group) => group.options.length > 1);
-  if (groups.length === 0) return null;
-  const radio = (group: AvalonFilterGroup) => (
-    <MenuRadioGroup value={group.value} onValueChange={(value) => group.onChange(String(value))}>
-      {group.options.map((option) => (
-        // A pick is the whole job: the menu closes on it, over the rows it just narrowed.
-        <MenuRadioItem key={option.value} value={option.value} closeOnClick title={option.label}>
-          <span className="flex min-w-0 items-center justify-between gap-4">
-            <span className="max-w-72 truncate">{option.label}</span>
-            {option.detail == null ? null : (
-              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                {option.detail}
-              </span>
-            )}
-          </span>
-        </MenuRadioItem>
-      ))}
-    </MenuRadioGroup>
-  );
-  return (
-    <div className="flex min-w-0 items-center gap-2">
-      <Menu>
-        <MenuTrigger render={<Button size="sm" variant="outline" />}>
-          <ListFilterIcon aria-hidden />
-          Filter
-        </MenuTrigger>
-        <MenuPopup align="start" side="bottom">
-          {groups.map((group, index) => (
-            <MenuGroup key={group.label}>
-              {index === 0 ? null : <MenuSeparator />}
-              {group.long ? (
-                <MenuSub>
-                  <MenuSubTrigger>
-                    <MenuItemLabel>{group.label}</MenuItemLabel>
-                    <span className="ms-auto max-w-32 truncate text-xs text-muted-foreground">
-                      {group.options.find((option) => option.value === group.value)?.label}
-                    </span>
-                  </MenuSubTrigger>
-                  <MenuSubPopup>{radio(group)}</MenuSubPopup>
-                </MenuSub>
-              ) : (
-                <>
-                  <MenuGroupLabel>{group.label}</MenuGroupLabel>
-                  {radio(group)}
-                  {group.note === undefined ? null : (
-                    <p className="max-w-64 px-2 py-1.5 text-xs text-muted-foreground">
-                      {group.note}
-                    </p>
-                  )}
-                </>
-              )}
-            </MenuGroup>
-          ))}
-          {props.footer == null ? null : (
-            <>
-              <MenuSeparator />
-              {props.footer}
-            </>
-          )}
-        </MenuPopup>
-      </Menu>
-      {props.grouped == null ? null : (
-        <Button
-          size="xs"
-          variant="secondary"
-          aria-label={`${props.grouped.label}. Clear grouping`}
-          onClick={props.grouped.onClear}
-          className="min-w-0 shrink"
-        >
-          <span className="truncate">{props.grouped.label}</span>
-          <XIcon aria-hidden />
-        </Button>
-      )}
-      {props.chip === null ? null : (
-        <Button
-          size="xs"
-          variant="secondary"
-          aria-label={`Filtered to ${props.chip}. Clear filter`}
-          onClick={props.onClear}
-          className="min-w-0 shrink"
-        >
-          <span className="truncate">{props.chip}</span>
-          <XIcon aria-hidden />
-        </Button>
-      )}
     </div>
   );
 }

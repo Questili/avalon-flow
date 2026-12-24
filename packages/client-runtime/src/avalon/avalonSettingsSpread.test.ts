@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  avalonSettingDiffers,
-  avalonSettingSetAll,
-  avalonSettingSpread,
-} from "./avalonSettingsSpread.ts";
+import { avalonSettingSetAll, avalonSettingSpread } from "./avalonSettingsSpread.ts";
 
 describe("avalonSettingSpread", () => {
   it.each([
@@ -26,15 +22,6 @@ describe("avalonSettingSpread", () => {
       (a, b) => a.join() === b.join(),
     );
     expect(spread.kind).toBe("same");
-  });
-});
-
-describe("avalonSettingDiffers", () => {
-  it("names only the thing that differs from the rest", () => {
-    const spread = avalonSettingSpread(["ask", "ask", "off"]);
-    expect(avalonSettingDiffers("off", spread)).toBe(true);
-    expect(avalonSettingDiffers("ask", spread)).toBe(false);
-    expect(avalonSettingDiffers("off", avalonSettingSpread(["off", "off"]))).toBe(false);
   });
 });
 

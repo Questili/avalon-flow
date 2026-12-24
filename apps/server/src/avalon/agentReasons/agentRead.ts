@@ -83,10 +83,6 @@ const BANK_WORDS: Readonly<Record<string, readonly [why: string, fix: string | n
   sender: ["It didn't come from an approved bank alert address.", null],
   unparsed: ["It came from the bank but couldn't be read as one payment.", null],
   duplicate: ["That payment was already recorded from another mail or statement.", null],
-  held: [
-    "It waits for someone to confirm the address is the bank's.",
-    "Answer the card that asks about this bank address.",
-  ],
   other_account: ["It is for an account Avalon Flow doesn't keep.", null],
 };
 const BILL_WORDS: Readonly<Record<string, string>> = {

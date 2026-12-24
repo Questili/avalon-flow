@@ -1,3 +1,4 @@
+import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { AvalonAttachmentImage } from "./AvalonAttachmentImage";
 import { AVALON_FOLD_MESSAGE, avalonFoldStart } from "@t3tools/client-runtime/avalon/avalonFold";
 import { AvalonFoldText } from "./AvalonFold";
@@ -11,6 +12,7 @@ import {
   type AvalonReactionEmoji,
   type AvalonWidget,
   avalonWhenFormat,
+  type AvalonMessageLinkTarget,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
@@ -50,12 +52,10 @@ import {
   avalonFoldedWords,
   avalonMessageLabel,
   avalonMessageLinks,
-  avalonNoteParts,
   avalonPlainText,
   avalonViaCodingAgentBadge,
   avalonWithdrawnLine,
   type AvalonFeedRow,
-  type AvalonNoticeOpen,
   AVALON_CHAT_COPY,
 } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import {
@@ -109,6 +109,7 @@ import {
   avalonStreamLayout,
   type AvalonMessageLayout,
 } from "@t3tools/client-runtime/avalon/avalonMessagePage";
+import { avalonNoticeParts } from "@t3tools/client-runtime/avalon/avalonNotice";
 import { AVALON_VISUAL_CARD_TYPE } from "@t3tools/shared/avalonVisual";
 import { AgentMessageFoldHeader, MessageAttachmentList } from "../../threads/ThreadFeed";
 import { attachmentImageGallery } from "../../threads/messageImageGallery";
@@ -511,7 +512,6 @@ function AvalonMessageBubbleRow(props: {
   readonly replyQuote?: AvalonQuoted | null;
   /** Fills the composer's reply with this message; a swipe left does it. Null where it can't. */
   readonly onReply?: (() => void) | null;
-  readonly onUiReply?: ((text: string) => void) | undefined;
   /** A long brief was folded back: the feed brings its top into view. */
   readonly onJumpToStart?: () => void;
 }) {
@@ -619,7 +619,6 @@ function AvalonMessageBubbleRow(props: {
     props.group === undefined ? (
       <AvalonWidgetView
         widget={props.widget}
-        onUiReply={props.onUiReply}
         environmentId={props.environmentId}
         viewerPersonId={props.viewerPersonId}
         onOpenLink={props.onLinkPress}
@@ -666,8 +665,6 @@ function AvalonMessageBubbleRow(props: {
           links={message.links}
           embeds={message.embeds}
           ui={message.ui}
-          uiTarget={{ chatId: message.chatId, messageId: message.messageId }}
-          onUiReply={props.onUiReply}
           where={{ environmentId: props.environmentId, orgId: message.orgId }}
           textStyle={props.markdownStyle}
           onLinkPress={props.onLinkPress}
@@ -1117,8 +1114,8 @@ export function AvalonSystemLine(props: {
   readonly row: SystemRow;
   readonly onRetry: (() => void) | null;
   readonly retryDisabled: boolean;
-  /** Opens the task or project the line names, when it names one. */
-  readonly onOpen: (open: AvalonNoticeOpen) => void;
+  /** Opens what the line names. */
+  readonly onOpen: (to: AvalonMessageLinkTarget) => void;
   /** Opens a web address in the line, as one in an agent's message opens. */
   readonly onLinkPress: (href: string) => void;
   /** Opens Agents, for the notice that no agent is running. */
@@ -1130,7 +1127,7 @@ export function AvalonSystemLine(props: {
     readonly direct: boolean | undefined;
   };
 }) {
-  const { open, title } = props.row;
+  const { title } = props.row;
   const resolve = useMessages();
   const [asking, setAsking] = useState(false);
   if (props.onRetry === null && avalonIsRawDiagnosticNoise(props.row.message.body)) return null;
@@ -1158,17 +1155,22 @@ export function AvalonSystemLine(props: {
       </View>
     );
   const text = avalonSystemLineText(props.row, resolve);
-  const parts = avalonNoteParts(text);
-  const inline =
-    open !== null && askId === undefined && parts[0]?.text === text && parts[0].href === null;
+  const { whole, parts } = avalonNoticeParts(text, props.row.message.links);
+  const inline = whole !== null && askId === undefined;
   const lineText = (
     <Text
       textRole="caption"
       className={cn("text-center text-foreground-muted", inline && "underline")}
     >
       {parts.map((part, index) => {
-        const { href } = part;
-        return href === null ? (
+        const { href, link } = part;
+        const open =
+          href !== null
+            ? () => props.onLinkPress(href)
+            : link !== null && !inline
+              ? () => props.onOpen(link.to)
+              : null;
+        return open === null ? (
           part.text
         ) : (
           <Text
@@ -1176,7 +1178,7 @@ export function AvalonSystemLine(props: {
             key={index}
             accessibilityRole="link"
             className="underline"
-            onPress={() => props.onLinkPress(href)}
+            onPress={open}
           >
             {part.text}
           </Text>
@@ -1189,9 +1191,8 @@ export function AvalonSystemLine(props: {
       {inline ? (
         <Pressable
           accessibilityRole="link"
-          accessibilityHint={open.label}
           className="min-h-11 justify-center active:opacity-70"
-          onPress={() => props.onOpen(open)}
+          onPress={() => props.onOpen(whole.to)}
         >
           {lineText}
         </Pressable>
@@ -1201,13 +1202,6 @@ export function AvalonSystemLine(props: {
         <Pressable accessibilityRole="button" onPress={() => setAsking(true)}>
           {lineText}
         </Pressable>
-      )}
-      {open === null || inline ? null : (
-        <Chip
-          label={open.label}
-          icon={open.kind === "project" ? "folder.fill" : "checkmark.circle"}
-          onPress={() => props.onOpen(open)}
-        />
       )}
       {props.onRetry === null ? null : (
         <Chip
@@ -1476,14 +1470,16 @@ export function AvalonPendingBubble(props: {
     if (ok) AccessibilityInfo.announceForAccessibility(m(AVALON_OUTBOX_STATUS.copied));
     else Dialog.alert(gt`Couldn't copy the text.`);
   };
-  const remove = () =>
+  const remove = () => {
+    if (edit !== null && refs.length === 0) return props.onDiscard(true);
     Dialog.confirm({
-      title: gt`Delete this message?`,
-      message: failed ? gt`It was never sent.` : gt`It hasn't been sent yet.`,
+      title: m(AVALON_SCREEN_COPY.deleteThisMessage),
+      message: failed ? m(AVALON_SCREEN_COPY.itWasNeverSent) : gt`It hasn't been sent yet.`,
       confirmText: gt`Delete`,
       destructive: true,
-      onConfirm: () => props.onDiscard(edit !== null && refs.length === 0),
+      onConfirm: () => props.onDiscard(false),
     });
+  };
   const actions = [
     ...(edit === null ? [] : [{ id: "edit", title: gt`Edit` }]),
     ...(hasBody && (editable || queued)

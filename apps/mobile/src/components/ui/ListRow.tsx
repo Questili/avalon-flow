@@ -12,6 +12,8 @@ export function ListRow(
     readonly tone?: "default" | "danger";
     /** Marks the row as the chosen option while it still navigates. */
     readonly selected?: boolean;
+    /** What a screen reader says for `description`, when that is more than is drawn. */
+    readonly spokenDescription?: string;
   },
 ) {
   const rippleStyle = useResolveClassNames("bg-subtle-strong");
@@ -20,7 +22,7 @@ export function ListRow(
       accessibilityRole="button"
       accessibilityLabel={[
         props.label,
-        props.description,
+        props.spokenDescription ?? props.description,
         props.detail === undefined ? undefined : `${props.detail}${props.detailEnd ?? ""}`,
       ]
         .filter(Boolean)

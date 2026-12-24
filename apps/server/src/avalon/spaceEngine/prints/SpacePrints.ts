@@ -1,0 +1,640 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- unique send-card ids without extra services.
+import * as NodeCrypto from "node:crypto";
+import {
+  AvalonAgentId,
+  AvalonChatError,
+  AvalonChatId,
+  type AvalonEnginePrintInput,
+  type AvalonEnginePrintMailInput,
+  type AvalonEnginePrintMailResult,
+  type AvalonEnginePrintResult,
+  type AvalonMailAddress,
+  type AvalonOrgId,
+  AvalonPersonId,
+  type AvalonSendCard,
+  AvalonWidgetId,
+  AVALON_NO_CURRENCY,
+  STORED_ID,
+} from "@t3tools/contracts";
+import { stableStringify } from "@t3tools/shared/relaySigning";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { ServerConfig } from "../../../config.ts";
+import type { PersonIdentity } from "../../chat/AvalonIdentity.ts";
+import { AvalonChatService } from "../../chat/AvalonChatServiceKey.ts";
+import { sendOptions } from "../../connections/ConnectionsService.ts";
+import { mailKey } from "../../connections/mailKey.ts";
+import { MAIL_TOOL, type MailProvider } from "../../connections/MailProvider.ts";
+import { mailProviderOf } from "../../connections/mailProviders.ts";
+import {
+  choiceId,
+  fromOf,
+  oversize,
+  PreparedJson,
+  sendCard,
+  type Attachment,
+  type FromChoice,
+  type Prepared,
+} from "../../connections/Sending.ts";
+import { AvalonFiles } from "../../files/AvalonFiles.ts";
+import { logoFile } from "../../gendocs/brand.ts";
+import { AvalonDocRenderer } from "../../gendocs/render.ts";
+import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
+import { AvalonAsks } from "../../questions/AvalonAsks.ts";
+import { sha256Hex } from "../../shortHash.ts";
+import { companyName, readProfile, textLocale } from "../../work/companyProfile.ts";
+import { ownerZone } from "../../work/recordRows.ts";
+import * as SpaceFiles from "../files/SpaceFiles.ts";
+import { factsOfProfile } from "../service/companyFacts.ts";
+import { outlinesFor } from "../service/compose.ts";
+import { rightsOf } from "../service/rights.ts";
+import { mentioned } from "../service/shapes.ts";
+import { type SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
+import { settledAs } from "../settled.ts";
+import type { ListAnswer, RawRow, Who } from "../types.ts";
+import { guessedLists } from "./guess.ts";
+import { buildPrintDocument, saidLists, type PrintListRows } from "./layout.ts";
+import { PRINT_TEMPLATE } from "./template.ts";
+import { printOptionsOf, printsOf } from "./words.ts";
+
+type People = ReadonlyArray<PersonIdentity>;
+type Answer<A> = Effect.Effect<A, AvalonChatError>;
+
+export type StoredPrint = {
+  /** The page printed, by its name in the definition. */
+  readonly variant: string;
+  readonly name: string;
+  readonly title: string;
+  /** Of all the page says, so a page that would read the same is known as the same. */
+  readonly saysHash: string;
+  readonly attachmentId: string;
+  readonly mimeType: string;
+  readonly bytes: number;
+  readonly sha256: string;
+  readonly pages: number | null;
+};
+
+export class SpacePrints extends Context.Service<
+  SpacePrints,
+  {
+    readonly print: (
+      people: People,
+      input: AvalonEnginePrintInput,
+    ) => Answer<AvalonEnginePrintResult>;
+    readonly mail: (
+      people: People,
+      input: AvalonEnginePrintMailInput,
+    ) => Answer<AvalonEnginePrintMailResult>;
+    /** The same PDF `print` gives this person, stored to be filed. */
+    readonly stored: (people: People, input: AvalonEnginePrintInput) => Answer<StoredPrint>;
+  }
+>()("t3/avalon/spaceEngine/prints/SpacePrints") {}
+
+const encodePrepared = Schema.encodeEffect(PreparedJson);
+const decodeSendAs = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Array(
+      Schema.Struct({
+        address: Schema.String,
+        name: Schema.NullOr(Schema.String),
+        isDefault: Schema.Boolean,
+      }),
+    ),
+  ),
+);
+
+const notTheirs = new AvalonChatError({ reason: "not_found", message: "You can't open this." });
+const ownersOnly = new AvalonChatError({
+  reason: "not_allowed",
+  message: "Only an owner can attach a printed record to an outgoing mail.",
+});
+const UNAVAILABLE = "Avalon Flow couldn't prepare this PDF right now. Try again.";
+const unavailable = new AvalonChatError({ reason: "unavailable", message: UNAVAILABLE });
+const invalid = (message: string) => new AvalonChatError({ reason: "invalid_state", message });
+
+const settled = settledAs("Space prints failed", UNAVAILABLE);
+
+/** Past this a PDF is no way to read a list. */
+const MOST_ROWS = 2_000;
+const EMAIL_RE = /^[^\s@<>]+@[^\s@<>.]+(?:\.[^\s@<>.]+)+$/;
+
+type MailConnectionRow = {
+  readonly connectionId: string;
+  readonly kind: string;
+  readonly preset: string | null;
+  readonly label: string;
+  readonly accountLabel: string | null;
+  readonly signInGen: number;
+  readonly sendAsJson: string | null;
+  readonly pinDigest: string;
+};
+
+const make = Effect.gen(function* () {
+  const engine = yield* SpaceEngine;
+  const spaceFiles = yield* SpaceFiles.SpaceFiles;
+  const renderer = yield* AvalonDocRenderer;
+  const fs = yield* FileSystem.FileSystem;
+  const config = yield* ServerConfig;
+  const sql = yield* SqlClient.SqlClient;
+  const files = yield* Effect.serviceOption(AvalonFiles);
+  const asks = yield* Effect.serviceOption(AvalonAsks);
+  const chats = yield* Effect.serviceOption(AvalonChatService);
+  const withSql = Effect.provideService(SqlClient.SqlClient, sql);
+  const withEnv = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(ServerConfig, config),
+      withSql,
+    );
+
+  const activeMailConnections = Effect.fn("SpacePrints.mailConnections")(function* (
+    orgId: AvalonOrgId,
+  ) {
+    const rows = yield* sql<MailConnectionRow>`SELECT c.connection_id AS "connectionId",
+        c.kind, c.preset, c.label, c.account_label AS "accountLabel", c.sign_in_gen AS "signInGen",
+        c.send_as_json AS "sendAsJson", t.pin_digest AS "pinDigest"
+      FROM avalon_connections c
+      JOIN avalon_connection_tools t
+        ON t.org_id = c.org_id AND t.connection_id = c.connection_id
+        AND t.tool_name = ${MAIL_TOOL.send} AND t.removed_at IS NULL
+        AND t.mode IN ('ask', 'read')
+      WHERE c.org_id = ${orgId} AND c.removed_at IS NULL AND c.paused_at IS NULL
+        AND c.person_id IS NULL AND c.kind = 'builtin' AND c.state = 'active'
+      ORDER BY c.created_at, c.connection_id`;
+    return rows.flatMap((row) => {
+      const provider = mailProviderOf(row);
+      return provider === undefined ? [] : [{ row, provider }];
+    });
+  });
+
+  /** The document of one record as this person may read it. */
+  const documentFor = Effect.fn("SpacePrints.document")(function* (
+    asker: SpaceAsker,
+    who: Who,
+    input: AvalonEnginePrintInput,
+  ) {
+    const company = yield* asker.store.company(asker.org);
+    const outlines = outlinesFor(company);
+    const row = yield* asker.store.record(asker.org, who, input.record);
+    if (row === undefined) return yield* notTheirs;
+    const outline = outlines.find((one) => one.space === input.space);
+    if (outline === undefined || !outline.kinds.includes(row.kind)) return yield* notTheirs;
+    const kind = company.c.kinds[row.kind];
+    if (kind === undefined) return yield* notTheirs;
+    const rights = rightsOf(company.c, who);
+    const options = printOptionsOf(kind, rights);
+    const variant =
+      input.variant === undefined ? options[0] : options.find((one) => one.id === input.variant);
+    if (variant === undefined) {
+      const kept = [...printsOf(kind.d, kind.name).keys()];
+      return yield* invalid(
+        kept.length === 0
+          ? "This kind isn't set up to print."
+          : input.variant === undefined || kept.includes(input.variant)
+            ? "This page holds things you can't open, so only someone who can may print it."
+            : `No print layout "${input.variant}" exists here.${options.length === 0 ? "" : ` There is: ${options.map((one) => one.id).join(", ")}.`}`,
+      );
+    }
+
+    const print = printsOf(kind.d, kind.name).get(variant.id);
+    const specs =
+      print === undefined
+        ? guessedLists(company.c, outlines, rights, kind.name)
+        : saidLists(company.c, kind, print);
+    const lists: Array<PrintListRows> = [];
+    const allRows: Array<RawRow> = [row];
+    for (const spec of specs) {
+      const rows: Array<RawRow> = [];
+      let totalValue: ListAnswer["total"];
+      let cursor: string | undefined;
+      do {
+        const listed = yield* asker.store.list(asker.org, who, {
+          kind: spec.kind,
+          ...(spec.listId === undefined ? {} : { list: spec.listId }),
+          ...(spec.sort === undefined ? {} : { sort: spec.sort }),
+          ...(cursor === undefined ? {} : { cursor }),
+          linked: { field: spec.linkField, to: row.id },
+          size: 200,
+        });
+        if (listed === undefined) break;
+        rows.push(...listed.rows);
+        totalValue = listed.total;
+        cursor = listed.next;
+        if (rows.length > MOST_ROWS)
+          return yield* invalid(
+            `A page takes up to ${MOST_ROWS} rows, and this has more. Nothing was printed.`,
+          );
+      } while (cursor !== undefined);
+      allRows.push(...rows);
+      lists.push({ ...spec, rows, ...(totalValue === undefined ? {} : { totalValue }) });
+    }
+
+    // Read openable linked records to show addressee contact details & prefill email when permitted.
+    const linkedRows = new Map<string, RawRow>();
+    for (const field of Object.values(kind.fields)) {
+      if (field.ty.t !== "link" || !rights.reads(kind.name, field.name)) continue;
+      const targetId = row.cells[field.name];
+      if (typeof targetId !== "string" || linkedRows.has(targetId)) continue;
+      const target = yield* asker.store.record(asker.org, who, targetId);
+      if (target !== undefined) {
+        linkedRows.set(targetId, target);
+        allRows.push(target);
+      }
+    }
+
+    const { records, people: personIds, files: held } = mentioned(company.c, allRows);
+    const titles = yield* asker.store.titles(asker.org, who, [...records]);
+    const peopleMap = yield* asker.people([...personIds]);
+    const lookup = {
+      titles,
+      people: peopleMap,
+      files: yield* asker.store.files(asker.org, [...held]),
+      home: asker.home ?? AVALON_NO_CURRENCY,
+      locale: yield* textLocale(input.orgId),
+    };
+
+    const profile = yield* readProfile(input.orgId);
+    const orgName = (yield* companyName(input.orgId)) ?? "Company";
+    const { locale } = lookup;
+    const zone = yield* ownerZone(input.orgId);
+    const logo = profile.logo === null ? null : yield* logoFile(profile.logo);
+    const logoFileName = logo === null ? null : `logo.${logo.extension}`;
+
+    const built = buildPrintDocument({
+      c: company.c,
+      outlines,
+      rights,
+      row,
+      variant,
+      lists,
+      linkedRows,
+      lookup,
+      company: {
+        name: orgName,
+        profile,
+        details: factsOfProfile(profile),
+        logoFileName,
+      },
+      today: asker.today,
+      locale,
+      zone,
+    });
+
+    return {
+      company,
+      row,
+      kind,
+      variant,
+      built,
+      logo,
+      logoFileName,
+      locale,
+      zone,
+      country: profile.country,
+    };
+  });
+
+  /**
+   * Saves an owner's PDF into the record's field that asks for this print. Anyone else's may lack
+   * something, and even saying which do would tell them there is more.
+   */
+  const keep = Effect.fn("SpacePrints.keep")(function* (
+    asker: SpaceAsker,
+    input: AvalonEnginePrintInput,
+    { company, row, kind, variant, built }: Effect.Success<ReturnType<typeof documentFor>>,
+    pdf: { readonly bytes: Uint8Array },
+  ) {
+    const field = Object.values(kind.fields).find((one) => one.d.print === variant.id);
+    if (field === undefined || !rightsOf(company.c, asker.who).mayWith(row, "edit")) return;
+    if (!asker.who.owner) return false;
+    return yield* spaceFiles.keepPrint(asker, company, {
+      id: row.id,
+      field: field.name,
+      name: built.fileName,
+      bytes: pdf.bytes,
+    });
+  });
+
+  const renderFor = Effect.fn("SpacePrints.render")(function* (
+    people: People,
+    input: AvalonEnginePrintInput,
+  ) {
+    const asker = yield* engine.asker(people, input.orgId);
+    const sheet = yield* documentFor(asker, asker.who, input);
+    const { built, logo, logoFileName, locale, zone, variant } = sheet;
+    const rendered = yield* renderer.sheet({
+      template: PRINT_TEMPLATE,
+      data: built.data,
+      files: logo === null ? [] : [{ name: logoFileName!, bytes: logo.bytes }],
+      day: asker.today,
+      country: sheet.country,
+    });
+    if (rendered._tag !== "made")
+      return yield* new AvalonChatError({
+        reason: "unavailable",
+        message: `Avalon Flow couldn't build the PDF: ${rendered.reason}`,
+      });
+    const pdf = rendered.files.find((one) => one.mimeType === "application/pdf");
+    if (pdf === undefined) return yield* unavailable;
+    const saved = yield* keep(asker, input, sheet, pdf).pipe(
+      Effect.catchCause((cause) =>
+        Effect.as(Effect.logWarning("A print wasn't saved on its record", { cause }), false),
+      ),
+    );
+
+    const mailConnections = asker.who.owner ? yield* activeMailConnections(input.orgId) : [];
+    const canSend =
+      asker.who.owner &&
+      Option.isSome(files) &&
+      Option.isSome(asks) &&
+      Option.isSome(chats) &&
+      mailConnections.length > 0;
+
+    return {
+      asker,
+      variant: variant.id,
+      built,
+      saysHash: sha256Hex(
+        stableStringify({
+          name: built.fileName,
+          data: built.data,
+          logo: logo === null ? null : sha256Hex(logo.bytes),
+        }),
+      ),
+      pdf,
+      saved,
+      page: rendered.page,
+      locale,
+      zone,
+      mailConnections,
+      canSend,
+    };
+  });
+
+  const print: SpacePrints["Service"]["print"] = Effect.fn("SpacePrints.print")(
+    function* (people, input) {
+      const { built, pdf, saved, page, canSend } = yield* renderFor(people, input);
+      return {
+        name: built.fileName,
+        title: built.data.heading,
+        mimeType: "application/pdf" as const,
+        bytes: pdf.bytes.length,
+        pages: pdf.pages,
+        sha256: pdf.sha256,
+        pdfBase64: Buffer.from(pdf.bytes).toString("base64"),
+        ...(page === undefined
+          ? {}
+          : { previewBase64: Buffer.from(page.bytes).toString("base64") }),
+        ...(saved === undefined ? {} : { saved }),
+        mail: { ...built.mail, canSend },
+      };
+    },
+    settled,
+    withEnv,
+  );
+
+  const stored: SpacePrints["Service"]["stored"] = Effect.fn("SpacePrints.stored")(
+    function* (people, input) {
+      const { variant, built, saysHash, pdf } = yield* renderFor(people, input);
+      return {
+        variant,
+        name: built.fileName,
+        title: built.mail.subject,
+        saysHash,
+        attachmentId: yield* renderer.store(input.orgId, `print-${saysHash.slice(0, 32)}`, pdf),
+        mimeType: pdf.mimeType,
+        bytes: pdf.bytes.length,
+        sha256: pdf.sha256,
+        pages: pdf.pages,
+      };
+    },
+    settled,
+    withEnv,
+  );
+
+  const sendPlans = Effect.fnUntraced(function* (
+    orgId: AvalonOrgId,
+    connectionAskId: string,
+    send: AvalonSendCard,
+  ) {
+    const catalogue = yield* Effect.promise(() => import("../../widgets/actionCatalogue.ts"));
+    const host = { by: "host", orgId } as const;
+    const [yes, no] = sendOptions(send);
+    const buttons = [
+      ["mail.send", yes.label],
+      ["mail.cancel", no.label],
+    ] as const;
+    return yield* Effect.forEach(buttons, ([name, label]) =>
+      catalogue.prepare(name, { connectionAskId }, host).pipe(
+        withSql,
+        Effect.map((one) => ({ plan: one.plan, label, line: one.line })),
+      ),
+    );
+  });
+
+  const mail: SpacePrints["Service"]["mail"] = Effect.fn("SpacePrints.mail")(
+    function* (people, input) {
+      // Check owner access and basic mail inputs before rendering the PDF so non-owners cannot
+      // trigger renders or probe record existence through printMail.
+      const caller = yield* engine.asker(people, input.orgId);
+      if (!caller.who.owner) return yield* ownersOnly;
+      if (Option.isNone(files) || Option.isNone(asks) || Option.isNone(chats))
+        return yield* invalid("Email sending isn't set up on this host.");
+
+      const to = input.to.map((one) => one.trim()).filter((one) => one !== "");
+      const cc = (input.cc ?? []).map((one) => one.trim()).filter((one) => one !== "");
+      const subject = input.subject.trim();
+      if (to.length === 0 || to.some((addr) => !EMAIL_RE.test(addr)))
+        return yield* invalid("Enter a valid recipient email address.");
+      if (cc.some((addr) => !EMAIL_RE.test(addr)))
+        return yield* invalid("One of the Cc email addresses isn't valid.");
+      if (subject === "") return yield* invalid("Add a subject line.");
+
+      const { asker, built, pdf, locale, zone, mailConnections } = yield* renderFor(people, {
+        orgId: input.orgId,
+        space: input.space,
+        record: input.record,
+        ...(input.variant === undefined ? {} : { variant: input.variant }),
+      });
+
+      const chosen = mailConnections[0];
+      if (chosen === undefined)
+        return yield* invalid(
+          "No active company mail account is connected. Connect one in Settings › Connections first.",
+        );
+      const lead = yield* liveLead(sql, input.orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
+      if (lead === undefined)
+        return yield* invalid("No active assistant chat is ready to show the send card.");
+
+      const { row: conn, provider } = chosen;
+      const sendAsOf = (r: MailConnectionRow): ReadonlyArray<AvalonMailAddress> =>
+        r.sendAsJson === null ? [] : Option.getOrElse(decodeSendAs(r.sendAsJson), () => []);
+      const from = fromOf(conn.accountLabel, sendAsOf(conn), null) ?? null;
+      const choices: Array<FromChoice> = mailConnections.flatMap(({ row: c, provider: p }) => {
+        const list = sendAsOf(c);
+        const items =
+          list.length > 0
+            ? list
+            : c.accountLabel === null
+              ? []
+              : [{ address: c.accountLabel, name: null, isDefault: true }];
+        return items.map((item) => ({
+          id: choiceId(c.connectionId, item.address),
+          address: item.address,
+          name: item.name,
+          account: c.accountLabel ?? c.label,
+          service: p.mailService,
+        }));
+      });
+
+      // Keep the printed PDF in an owners-only folder in Files so it never leaks to non-owners,
+      // and so ConnectionsService verifies its bytes and sha256 on Confirm.
+      const filesService = files.value;
+      const root = yield* filesService.own.rootOf(input.orgId);
+      const fileId = yield* Effect.acquireUseRelease(
+        fs.makeTempFile({ prefix: "avalon-space-print-", suffix: ".pdf" }),
+        (tempPath) =>
+          Effect.gen(function* () {
+            yield* fs.writeFile(tempPath, pdf.bytes);
+            return yield* filesService.own.lockedChange(
+              Effect.gen(function* () {
+                const folderId = yield* filesService.own.ensureFolder(
+                  input.orgId,
+                  "space_prints",
+                  "Prints",
+                  root.fileId,
+                  "owners",
+                );
+                const content = yield* filesService.own.keepStoreFile(input.orgId, tempPath);
+                const chain = yield* filesService.own.chainOf(input.orgId, folderId);
+                return yield* filesService.own.addFile(
+                  input.orgId,
+                  {
+                    _tag: "person",
+                    personId: AvalonPersonId.make(asker.person.personId),
+                    ownTap: true,
+                  },
+                  filesService.own.newBatch(),
+                  chain,
+                  built.fileName,
+                  content,
+                  { mimeType: "application/pdf", audience: "owners" },
+                );
+              }),
+            );
+          }),
+        (tempPath) => fs.remove(tempPath, { force: true }).pipe(Effect.ignore),
+      );
+
+      const labelParts = [
+        built.data.serial ? `${built.data.heading} ${built.data.serial}` : built.data.heading,
+        (built.data.totals.findLast((one) => one.big) ?? built.data.totals.at(-1))?.value,
+      ].filter((one): one is string => one !== undefined && one !== "");
+
+      const attachment: Attachment = {
+        key: fileId,
+        recordId: fileId,
+        version: 0,
+        attachmentId: "",
+        sha256: pdf.sha256,
+        name: built.fileName,
+        mimeType: "application/pdf",
+        bytes: pdf.bytes.length,
+        label: labelParts.length > 0 ? labelParts.join(" · ") : null,
+        entryRecordId: null,
+        fileId,
+      };
+
+      const prepared: Extract<Prepared, { _tag: "email" }> = {
+        _tag: "email",
+        from,
+        to,
+        cc,
+        subject,
+        body: input.body,
+        threadId: null,
+        inReplyTo: null,
+        references: null,
+        attachments: [attachment],
+      };
+
+      const tooBig = oversize(provider as MailProvider, prepared);
+      if (tooBig !== undefined) return yield* invalid(tooBig);
+
+      const card = sendCard({
+        clock: { zone, locale },
+        service: conn.label,
+        mail: provider,
+        account: conn.accountLabel,
+        tool: MAIL_TOOL.send,
+        prepared,
+        choices,
+      });
+
+      const askId = `sp_${NodeCrypto.randomUUID().replaceAll("-", "").slice(0, 24)}`;
+      const payload = yield* encodePrepared(prepared);
+      const now = yield* Clock.currentTimeMillis;
+      const chatId = AvalonChatId.make(lead.ownerChatId);
+      const agentId = AvalonAgentId.make(lead.agentId);
+
+      const posted = yield* sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`INSERT INTO avalon_connection_asks (org_id, ask_id, connection_id, tool_name,
+              pin_digest, payload_json, agent_id, wakeup_id, chat_id, entry_record_id, proposed_at,
+              account, sign_in_gen, outside_from, teammate_held, shared_held, asked_by, mail_key)
+            VALUES (${input.orgId}, ${askId}, ${conn.connectionId}, ${MAIL_TOOL.send},
+              ${conn.pinDigest}, ${payload}, ${lead.agentId}, ${`print:${askId}`}, ${chatId}, NULL,
+              ${now}, ${conn.accountLabel}, ${conn.signInGen}, NULL, 0, 0, NULL,
+              ${mailKey(prepared.subject)})`;
+          const plans = yield* sendPlans(input.orgId, askId, card.send);
+          const opened = yield* asks.value
+            .open({
+              source: "host",
+              orgId: input.orgId,
+              agentId,
+              askerChatId: chatId,
+              to: { level: "owner" },
+              about: [askId],
+              clientId: `${STORED_ID.connectionAsk}${askId}`,
+              render: () => ({
+                question: card.question,
+                detail: card.detail,
+                options: sendOptions(card.send),
+                plans,
+                extras: { send: card.send },
+              }),
+            })
+            .pipe(Effect.provideService(AvalonChatService, chats.value));
+          const [row] = yield* sql<{ widgetId: AvalonWidgetId; chatId: AvalonChatId }>`SELECT
+              widget_id AS "widgetId", chat_id AS "chatId"
+            FROM avalon_asks WHERE org_id = ${input.orgId} AND ask_id = ${opened.askId}`;
+          if (row === undefined) return yield* unavailable;
+          yield* sql`UPDATE avalon_connection_asks SET widget_id = ${row.widgetId}
+            WHERE org_id = ${input.orgId} AND ask_id = ${askId} AND widget_id IS NULL`;
+          return row;
+        }),
+      );
+
+      return {
+        chatId: posted.chatId,
+        widgetId: posted.widgetId,
+        fileName: built.fileName,
+        service: provider.mailService,
+        from: from?.address ?? conn.accountLabel,
+      };
+    },
+    settled,
+    withEnv,
+  );
+
+  return SpacePrints.of({ print, stored, mail });
+});
+
+export const layer = Layer.effect(SpacePrints, make).pipe(Layer.provide(SpaceFiles.layer));

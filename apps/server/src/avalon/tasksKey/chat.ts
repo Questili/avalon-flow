@@ -9,10 +9,10 @@ import {
   AVALON_MESSAGE_BODY_MAX_LENGTH,
   AVALON_TASKS_KEY_LABEL_MAX_LENGTH,
   type AvalonAttachment,
-  AvalonChatId,
+  type AvalonChatId,
   type AvalonMessage,
   AvalonMessageId,
-  type AvalonRecordKey,
+  type AvalonPersonId,
   type AvalonTasksKeyReach,
   type AvalonChatSummary,
   type AvalonChatHistoryResult,
@@ -21,37 +21,31 @@ import {
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
-import * as Option from "effect/Option";
-import * as Stream from "effect/Stream";
-import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 
 import { AvalonAttachmentStore } from "../chat/AvalonAttachmentStore.ts";
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
-import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { keySentClientId } from "../chat/keySent.ts";
 import { CATCH_UP_WINDOW, wakeEvent } from "../lead/ChatWake.ts";
 import { codingAgentSource, stampEvent } from "../lead/OutsideContent.ts";
-import { sha256Hex } from "../shortHash.ts";
-import { connectionReaches } from "../work/codingAgent.ts";
-import { AvalonRecords, requestHashOf } from "../work/AvalonRecords.ts";
-import { personSeesRecord } from "../work/recordSight.ts";
-import { workFailure } from "../work/recordRows.ts";
-import { ensureTaskChatForKey } from "../work/taskDiscuss.ts";
 import { openWaiting } from "../open/AvalonOpen.ts";
-
+import * as Operations from "../operations/Operations.ts";
+import { plainQuestion } from "../questions/dismissed.ts";
+import { sha256Hex } from "../shortHash.ts";
+import { CodingAgentTap } from "../work/keyCall.ts";
+import { workFailure } from "../work/recordRows.ts";
 import { MATERIAL } from "../you/projection.ts";
 import { cardText } from "./cardText.ts";
+import { keyed, payloadHash, personOf, requestIdOf } from "./keyed.ts";
 import { offsetOf, pageAt } from "./paging.ts";
 import { whoNamed } from "./people.ts";
-import { plansOf } from "../widgets/cardPlans.ts";
-import * as Operations from "../operations/Operations.ts";
-import { CodingAgentTap } from "../work/keyCall.ts";
-import { asPerson, keyed, requestIdOf } from "./tasks.ts";
 import type { LiveTasksKey, TasksKeyHolder } from "./TasksKeys.ts";
 
 const decodeChoice = Schema.decodeUnknownEffect(AvalonChoiceCardState);
@@ -59,12 +53,6 @@ const notAnAgent = new AvalonChatError({
   reason: "invalid_state",
   message:
     "ask_agent asks one of Avalon Flow's agents. To reach a person, use send_message in a chat you are in.",
-});
-
-const personOf = (holder: TasksKeyHolder): PersonIdentity => ({
-  _tag: "person",
-  orgId: holder.orgId,
-  personId: holder.personId,
 });
 
 export const KEY_TEAM_MESSAGE_MAX_LENGTH = AVALON_MESSAGE_BODY_MAX_LENGTH;
@@ -78,10 +66,9 @@ const keyLabel = Effect.fn("AvalonTasksKeyChat.keyLabel")(function* (holder: Tas
 });
 
 /**
- * The person's words to one of Avalon's agents, in their own direct chat with it, carrying structured
- * coding-agent provenance. It starts the agent's turn as their message would, but answers nothing
- * (`replies: false`), and the stamp that tells the turn where the words came from commits with the
- * message.
+ * The person's words to one of Avalon Flow's agents, in their own direct chat with it, carrying
+ * structured coding-agent provenance. It starts the agent's turn as their message would, answers
+ * nothing (`replies: false`), and stamps the turn in the same transaction.
  */
 export const askAgent = Effect.fn("AvalonTasksKeyChat.ask")(function* (
   holder: TasksKeyHolder,
@@ -109,7 +96,7 @@ export const askAgent = Effect.fn("AvalonTasksKeyChat.ask")(function* (
   const clientMessageId =
     askRequest === null
       ? keySentClientId(holder.sessionId, SecureRandom.uuidV4Unsafe())
-      : keySentClientId(holder.sessionId, requestHashOf(askRequest).slice(0, 40));
+      : keySentClientId(holder.sessionId, payloadHash(askRequest).slice(0, 40));
   return yield* keyed(holder, () =>
     Effect.gen(function* () {
       const chat = yield* chats.createDirect(me, { orgId: holder.orgId, agentId: who.agentId });
@@ -193,9 +180,7 @@ export const chatName = Effect.fn("AvalonTasksKeyChat.chatName")(function* (
   return "Chat";
 });
 
-export const chatSnapshot = Effect.fn("AvalonTasksKeyChat.snapshot")(function* (
-  holder: TasksKeyHolder,
-) {
+const chatSnapshot = Effect.fn("AvalonTasksKeyChat.snapshot")(function* (holder: TasksKeyHolder) {
   const chats = yield* AvalonChatService;
   const head = yield* Stream.runHead(chats.subscribeChats([personOf(holder)], {}));
   if (Option.isNone(head) || head.value._tag !== "snapshot") return yield* notFound;
@@ -271,58 +256,22 @@ const projectMessage = Effect.fn("AvalonTasksKeyChat.projectMessage")(function* 
 export const chatHistory = Effect.fn("AvalonTasksKeyChat.history")(function* (
   holder: TasksKeyHolder & { readonly reach?: AvalonTasksKeyReach | undefined },
   input: {
-    readonly chat?: AvalonChatId | undefined;
-    readonly task?: AvalonRecordKey | undefined;
+    readonly chat: AvalonChatId;
     readonly cursor?: string | undefined;
     readonly limit?: number | undefined;
   },
 ) {
-  if ((input.chat === undefined) === (input.task === undefined)) {
-    return yield* new AvalonChatError({
-      reason: "invalid_state",
-      message: "Pass either chat or task, not both (and not neither).",
-    });
-  }
-  if (holder.reach === "tasks" && input.chat !== undefined) return yield* notFound;
+  if (holder.reach === "spaces") return yield* notFound;
   const beforeSeq =
     input.cursor === undefined ? Number.MAX_SAFE_INTEGER : yield* offsetOf(input.cursor);
   const service = yield* AvalonChatService;
-  const repo = yield* AvalonChatRepository;
-  const records = yield* AvalonRecords;
   return yield* keyed(holder, () =>
     Effect.gen(function* () {
-      let chatId = input.chat;
-      if (input.task !== undefined) {
-        const key = input.task;
-        const { connection } = asPerson(holder);
-        const row = yield* records.get(holder.orgId, key);
-        if (
-          row === undefined ||
-          row.registerId !== "work" ||
-          !(yield* personSeesRecord(holder.orgId, holder.personId, row.recordId).pipe(
-            workFailure,
-          )) ||
-          !(yield* connectionReaches(connection, row.recordId).pipe(workFailure))
-        )
-          return yield* notFound;
-        const found = yield* repo
-          .getChatByTask({ orgId: holder.orgId, taskRecordId: row.recordId })
-          .pipe(workFailure);
-        if (Option.isNone(found)) {
-          return { messages: [], more: false, next: null, material: MATERIAL };
-        }
-        chatId = found.value.chatId;
-      }
-      const page = yield* service.history(
-        personOf(holder),
-        {
-          chatId: chatId!,
-          beforeSeq,
-          limit: input.limit ?? 10,
-        },
-        undefined,
-        input.task === undefined ? undefined : { allowTaskViewer: true },
-      );
+      const page = yield* service.history(personOf(holder), {
+        chatId: input.chat,
+        beforeSeq,
+        limit: input.limit ?? 10,
+      });
       const messages = yield* Effect.forEach(page.messages.toReversed(), (m) =>
         projectMessage(holder, m, page.widgets),
       );
@@ -497,20 +446,13 @@ export type KeySendFileInput = {
 export const sendMessage = Effect.fn("AvalonTasksKeyChat.send")(function* (
   holder: TasksKeyHolder & { readonly reach?: AvalonTasksKeyReach | undefined },
   input: {
-    readonly chat?: AvalonChatId | undefined;
-    readonly task?: AvalonRecordKey | undefined;
+    readonly chat: AvalonChatId;
     readonly text?: string | undefined;
     readonly files?: ReadonlyArray<KeySendFileInput> | undefined;
     readonly requestId?: string | undefined;
   },
 ) {
-  if ((input.chat === undefined) === (input.task === undefined)) {
-    return yield* new AvalonChatError({
-      reason: "invalid_state",
-      message: "Pass either chat or task, not both (and not neither).",
-    });
-  }
-  if (holder.reach === "tasks" && input.chat !== undefined) return yield* notFound;
+  if (holder.reach === "spaces") return yield* notFound;
   const text = input.text?.trim() ?? "";
   const files = input.files ?? [];
   if (text.length === 0 && files.length === 0) {
@@ -521,33 +463,10 @@ export const sendMessage = Effect.fn("AvalonTasksKeyChat.send")(function* (
   }
   const service = yield* AvalonChatService;
   const repo = yield* AvalonChatRepository;
-  const records = yield* AvalonRecords;
   const storeOpt = yield* Effect.serviceOption(AvalonAttachmentStore);
   const label = yield* keyLabel(holder);
   const me = personOf(holder);
-
-  // Resolve target chat: existing chat id, or lazily create/open the task's discussion chat.
-  let targetChatId: AvalonChatId;
-  if (input.task !== undefined) {
-    const key = input.task;
-    const { connection, people } = asPerson(holder);
-    const row = yield* keyed(holder, () =>
-      Effect.gen(function* () {
-        const found = yield* records.get(holder.orgId, key);
-        if (
-          found === undefined ||
-          found.registerId !== "work" ||
-          !(yield* connectionReaches(connection, found.recordId).pipe(workFailure))
-        )
-          return yield* notFound;
-        return found;
-      }),
-    );
-    const chat = yield* ensureTaskChatForKey(people, holder.orgId, row.key);
-    targetChatId = chat.chatId;
-  } else {
-    targetChatId = input.chat!;
-  }
+  const targetChatId = input.chat;
 
   const decodedFiles: Array<{
     readonly name: string;
@@ -577,8 +496,8 @@ export const sendMessage = Effect.fn("AvalonTasksKeyChat.send")(function* (
       ? null
       : {
           clientRequestId: "",
-          kind: input.task !== undefined ? "task-chat" : "chat",
-          target: input.task ?? targetChatId,
+          kind: "chat",
+          target: targetChatId,
           requestId: input.requestId,
           text,
           files: decodedFiles.map((f) => `${f.name}:${f.mimeType}:${f.hash}`),
@@ -586,7 +505,7 @@ export const sendMessage = Effect.fn("AvalonTasksKeyChat.send")(function* (
   const clientMessageId =
     sendRequest === null
       ? keySentClientId(holder.sessionId, SecureRandom.uuidV4Unsafe())
-      : keySentClientId(holder.sessionId, requestHashOf(sendRequest).slice(0, 40));
+      : keySentClientId(holder.sessionId, payloadHash(sendRequest).slice(0, 40));
 
   const sendResult = (message: AvalonMessage) => {
     const attached = (message.attachments ?? []).map((f) => ({
@@ -603,8 +522,7 @@ export const sendMessage = Effect.fn("AvalonTasksKeyChat.send")(function* (
     };
   };
 
-  // If a retry with an explicit requestId already committed, return it without re-uploading or
-  // ever risking deletion of committed attachments on a downstream error.
+  // If a retry with an explicit requestId already committed, return it without re-uploading.
   if (input.requestId !== undefined) {
     const member = yield* repo
       .activeMember({ orgId: holder.orgId, chatId: targetChatId, principal: me })
@@ -682,9 +600,11 @@ const refused = new AvalonChatError({
   message: "This key can't answer that card. Open Needs You in Avalon Flow.",
 });
 
-// Inspect the stored card, not an action supplied by the key. Company details have no sealed plan.
-const answerable = Effect.fn("AvalonTasksKeyChat.answerable")(function* (widget: AvalonWidget) {
-  if (widget.type !== "choice" || widget.closedAt !== null) return refused;
+// Inspect the stored card, not an action supplied by the key: only a plain question passes.
+const answerable = Effect.fn("AvalonTasksKeyChat.answerable")(function* (
+  widget: AvalonWidget,
+  personId: AvalonPersonId,
+) {
   const sql = yield* SqlClient.SqlClient;
   const [profile] = yield* sql`SELECT 1 FROM avalon_profile_changes
     WHERE org_id = ${widget.orgId} AND widget_id = ${widget.widgetId}`;
@@ -694,16 +614,7 @@ const answerable = Effect.fn("AvalonTasksKeyChat.answerable")(function* (widget:
       message:
         "Changing company details is a tap in Avalon Flow, under Settings → Company details.",
     });
-  const plans = yield* plansOf(widget.orgId, widget.widgetId);
-  return [...plans.values()].some(
-    (plan) =>
-      plan.kind === "handover" ||
-      plan.kind === "mail_read" ||
-      plan.kind === "let_talk" ||
-      plan.kind === "leaver",
-  )
-    ? refused
-    : (true as const);
+  return (yield* plainQuestion(widget, personId)) === "plain" ? (true as const) : refused;
 });
 
 export const answerCard = Effect.fn("AvalonTasksKeyChat.answerCard")(function* (
@@ -721,7 +632,7 @@ export const answerCard = Effect.fn("AvalonTasksKeyChat.answerCard")(function* (
     Effect.gen(function* () {
       const found = yield* repo.getWidget({ orgId: holder.orgId, widgetId: input.card });
       if (Option.isNone(found)) return yield* refused;
-      const allowed = yield* answerable(found.value);
+      const allowed = yield* answerable(found.value, holder.personId);
       if (allowed !== true) return yield* allowed;
       const card = yield* decodeChoice(found.value.state);
       const blocks = decodeAvalonAskBlocks(card.blocks);
@@ -815,7 +726,7 @@ export const listCards = Effect.fn("AvalonTasksKeyChat.listCards")(function* (
           const card = cardText(widget);
           const chat = byChat.get(item.chatId);
           return {
-            ...(holder.answerCards && (yield* answerable(widget)) === true
+            ...(holder.answerCards && (yield* answerable(widget, holder.personId)) === true
               ? { card: widget.widgetId, revision: widget.revision }
               : {}),
             chat: item.chatId,

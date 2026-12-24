@@ -89,7 +89,7 @@ import { recordOutsideLabels } from "../memory/sensitivity.ts";
 import * as BlobStore from "../storage/BlobStore.ts";
 import * as ScopedMarkdownMemory from "../storage/ScopedMarkdownMemory.ts";
 import * as ScopedMemoryStore from "../storage/ScopedMemoryStore.ts";
-import { AvalonSalesToolkit } from "../sales/mcp.ts";
+import { AvalonWebPageToolkit } from "../lead/mcp/webPageTool.ts";
 import { webPage } from "../sales/read.ts";
 import { AvalonWebPages } from "../sales/webPage.ts";
 import { recordingSchedules } from "../triggers/avalonSchedules.testkit.ts";
@@ -100,10 +100,8 @@ import { AvalonBudget } from "../lead/AvalonBudget.ts";
 import * as LeadMemory from "../lead/LeadMemory.ts";
 import { handlers as leadHandlers } from "../lead/mcp/handlers.ts";
 import { AvalonLeadToolkit } from "../lead/mcp/tools.ts";
-import { handlers as docHandlers } from "../work/mcp/docHandlers.ts";
-import { AvalonDocsToolkit } from "../work/mcp/docTools.ts";
-import { handlers as workHandlers } from "../work/mcp/handlers.ts";
-import { AvalonWorkToolkit } from "../work/mcp/tools.ts";
+import { handlers as docHandlers } from "../docs/mcp/docHandlers.ts";
+import { AvalonDocsToolkit } from "../docs/mcp/docTools.ts";
 import { acpFake } from "../lead/turn/providers/acp.testkit.ts";
 import { AvalonSessions } from "../lead/turn/session.ts";
 import { started } from "../questions/AvalonAsks.testkit.ts";
@@ -153,7 +151,7 @@ export const adversarialBaseLayer = Avalon.layer.pipe(
   Layer.provideMerge(settings()),
 );
 
-const webTools = Toolkit.make(AvalonSalesToolkit.tools.web_page);
+const webTools = Toolkit.make(AvalonWebPageToolkit.tools.web_page);
 const webHandlers = McpToolAccess.toLayer(webTools, {
   web_page: McpToolAccess.reads((input) =>
     McpInvocationContext.pipe(
@@ -191,7 +189,6 @@ const registrations = Layer.mergeAll(
     ),
     leadHandlers,
   ),
-  selected(Toolkit.make(AvalonWorkToolkit.tools.project_note), workHandlers),
   selected(
     Toolkit.make(AvalonDocsToolkit.tools.doc_create, AvalonDocsToolkit.tools.doc_read),
     docHandlers,

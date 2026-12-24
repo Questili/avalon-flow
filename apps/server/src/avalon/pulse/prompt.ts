@@ -15,31 +15,29 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { sentMail, type SentMail } from "../connections/Sending.ts";
 import { DAY_MS } from "../durations.ts";
 import { cappedText, encoded } from "../lead/quote.ts";
-import { markLabelledRecordsShown, standingTitle } from "../lead/OutsideContent.ts";
+import { standingTitle } from "../lead/OutsideContent.ts";
 import { tracked } from "../lead/tracked.ts";
 import { ownerLevelSql } from "../people/AvalonAccess.ts";
 import { dayIn, timeIn } from "../work/money.ts";
-import { ownerZone, recordName } from "../work/recordRows.ts";
+import { ownerZone } from "../work/recordRows.ts";
 import { declineLine, givenDeclines } from "./declines.ts";
 import { leadNamer } from "../work/toolNames.ts";
-import { clientHistory } from "./clientHistory.ts";
-import { headStarts } from "./headStart.ts";
 import { covers, endedHolds } from "./holds.ts";
-import * as AvalonShell from "../shell/AvalonShell.ts";
+import { markShown, outsideIn } from "../spaceEngine/build/outside.ts";
+import { whoFor } from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import * as AvalonPulse from "./AvalonPulse.ts";
 import * as AvalonSchedules from "../triggers/avalonSchedules.ts";
 import { inOwnerTime } from "./checkInSeeds.ts";
 import { teamHoursNow } from "./nudge.ts";
 import { readNowState, RoutineHasNowState } from "./nowState.ts";
 import { lateReminders } from "./told.ts";
-import { LOOKED_AFTER_SENSES } from "./senses/deals.ts";
 import { scheduleState } from "../triggers/scheduleLive.ts";
 
 export const PULSE_RULE =
-  "What needs attention, as Avalon Flow computed it from its own records just now. Nobody asked for these facts, so each one you raise arrives one tap from done: do what you may do alone and say it in a line; draft what leaves the company (a mail_send to its writeTo by avalon_connection_call, its document attached, from an account in mailFrom) so its card waits on the owner; or put one card with the real answers (money_propose for money, else avalon_ask). When the head start can't be made, ask whoever has what is missing yourself with avalon_ask to them, such as the teammate who looks after the client; only when no one does, say once what is missing. Never ask whether to start. Leave a fact that needs nothing or is already in hand. teamHours says, per person, whether they are inside their own working hours now: go by it, never by the team's or your own reckoning.";
+  "What needs attention, as Avalon Flow computed it from its own records just now. Nobody asked for these facts, so each one you raise arrives one tap from done: do what you may do alone and say it in a line; draft what leaves the company (a mail_send by avalon_connection_call) so its card waits on the owner; or put one card with the real answers (avalon_ask). When something is missing, ask whoever has it yourself with avalon_ask to them; only when no one does, say once what is missing. Never ask whether to start. Leave a fact that needs nothing or is already in hand. teamHours says, per person, whether they are inside their own working hours now: go by it, never by the team's or your own reckoning.";
 export const CHECK_IN_PULSE_RULE =
   "Tell the owner each fact below once. When a fact's setAsideEnded says it had been set aside, say so in a few words right after the sentence that names it, with whose word it was (\"you had it set aside until today\"), as that is why it went quiet; then what is open about it. What they were told and hasn't changed is left out: don't recall it.";
 /** After a pulse event's quote whose outside lines hold mail (`outsideText`). */
@@ -83,11 +81,10 @@ export const EVENING_RULE =
   " " +
   CHECK_IN_NOW_RULE;
 const SECTION_CAP = 30;
-const MAILED_SENSES = new Set<AvalonPulseFact["sense"]>(["invoice_overdue", "quote_unanswered"]);
 const CHECK_IN_CAP = 200;
 
 /**
- * The owner's open pulse facts for a prompt, grouped by project, the ones that woke this turn first.
+ * The owner's open pulse facts for a prompt, the ones that woke this turn first.
  * `undefined` when nothing needs attention and nothing woke it.
  */
 export const buildPulseSection = Effect.fn("AvalonLeadPrompt.pulse")(function* (input: {
@@ -101,14 +98,12 @@ export const buildPulseSection = Effect.fn("AvalonLeadPrompt.pulse")(function* (
   readonly checkIn?: ReadonlySet<string> | undefined;
   /** The check-in events, so a fact first told since its hold ended says it was set aside. */
   readonly checkInEvents?: ReadonlyArray<string> | undefined;
-  /** The own mailboxes this turn may use, its person's alone (`turnMailboxes`). */
-  readonly ownAccounts?: ReadonlyArray<{ readonly connection: string; readonly account: string }>;
+  /** The turn that is shown these, marked for any outside words in them. */
+  readonly wakeupId?: string | undefined;
 }) {
   const tell = input.checkIn;
   const checkIn = tell !== undefined;
-  const shell = yield* AvalonShell.getForDisplay(input.orgId);
   const read = yield* AvalonPulse.read({
-    shell,
     orgId: input.orgId,
     at: input.now,
     viewer: { _tag: "owner" },
@@ -117,15 +112,17 @@ export const buildPulseSection = Effect.fn("AvalonLeadPrompt.pulse")(function* (
   });
   const all =
     tell === undefined ? read : { ...read, facts: read.facts.filter((fact) => tell.has(fact.key)) };
-  const wokeFor = input.wokeFor.filter(
-    (key) => !AvalonPulse.quiet({ sense: key.split(":")[0] ?? "" }, shell),
-  );
-  const woke = new Set(wokeFor);
+  const woke = new Set(input.wokeFor);
   const open = new Set(all.facts.map((fact) => fact.key));
-  const gone = wokeFor.filter((key) => !open.has(key));
-  const setAside =
-    tell === undefined ? [] : (yield* givenDeclines(input.orgId, input.now, tell)).map(declineLine);
+  const gone = input.wokeFor.filter((key) => !open.has(key));
   const sql = yield* SqlClient.SqlClient;
+  const [agent] = yield* sql<{ owner: string }>`SELECT owner_person_id AS owner FROM avalon_agents
+    WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId}`;
+  const reader = AvalonPersonId.make(input.personId ?? agent?.owner ?? "");
+  const setAside =
+    tell === undefined
+      ? []
+      : (yield* givenDeclines(input.orgId, reader, input.now, tell)).map(declineLine);
   const [checkInOwner] =
     checkIn && !(yield* RoutineHasNowState)
       ? yield* sql<{ id: string }>`SELECT a.owner_person_id AS id FROM avalon_agents a
@@ -154,34 +151,15 @@ export const buildPulseSection = Effect.fn("AvalonLeadPrompt.pulse")(function* (
           pulseRecords: [...new Set(shown.flatMap((fact) => fact.subject.recordId ?? []))],
         });
   if (quiet && now?.lines.length === 0) return undefined;
-  // An overdue invoice or unanswered quote comes with the mail it went in, to reply in that thread.
-  const mailed = new Map<string, SentMail>();
-  for (const fact of shown)
-    if (MAILED_SENSES.has(fact.sense) && fact.subject.recordId !== undefined) {
-      const [sent] = yield* sentMail({
-        orgId: input.orgId,
-        recordIds: [fact.subject.recordId],
-        limit: 1,
-      });
-      if (sent !== undefined) mailed.set(fact.key, sent);
-    }
   const name = yield* leadNamer(input.orgId, input.agentId);
   // "owner" is the role, not a person: whoever holds owner-level access acts.
-  const who = (actor: AvalonPulseActor | NonNullable<AvalonPulseFact["handled"]>["by"]) =>
-    actor._tag === "owner" ? "the owner" : name(actor);
-  // A client gone quiet or cold comes with what we did for them, so a suggestion has substance.
-  const histories = new Map<string, Effect.Success<ReturnType<typeof clientHistory>>>();
-  for (const fact of shown)
-    if (
-      (fact.sense === "client_cold" || fact.sense === "client_quiet") &&
-      fact.subject.recordId !== undefined &&
-      !histories.has(fact.subject.recordId)
-    )
-      histories.set(
-        fact.subject.recordId,
-        yield* clientHistory(input.orgId, fact.subject.recordId, input.now),
-      );
-  const starts = yield* headStarts(input.orgId, shown, input.ownAccounts ?? []);
+  const actor = (one: AvalonPulseActor) => {
+    if (one._tag === "owner") return "the owner";
+    if (one._tag !== "people") return name(one);
+    // Any one of them ends it. Someone who may not know who they are reads only that.
+    const people = one.personIds.map((personId) => name({ _tag: "person", personId }));
+    return people.length === 0 ? "whoever is asked" : people.join(" or ");
+  };
   const ended = checkIn
     ? yield* asideEnded(input.orgId, input.agentId, input.now, shown, input.checkInEvents ?? [])
     : new Map<string, string>();
@@ -191,85 +169,38 @@ export const buildPulseSection = Effect.fn("AvalonLeadPrompt.pulse")(function* (
     shown,
     zone,
   );
-  const afterOutside = yield* markLabelledRecordsShown(
-    { orgId: input.orgId, agentId: input.agentId },
-    {
-      recordIds: shown.flatMap((fact) =>
-        fact.subject.recordId === undefined ? [] : [fact.subject.recordId],
-      ),
-      keys: shown.flatMap((fact) => [
-        ...(fact.scope.projectKey === undefined ? [] : [fact.scope.projectKey]),
-        ...(fact.measure?.from._tag === "playbook" ? [fact.measure.from.key] : []),
-      ]),
-    },
-  );
-  const titleOf = (title: string, ...ids: ReadonlyArray<string | undefined>) =>
-    standingTitle(
-      title,
-      ids.some((id) => id !== undefined && afterOutside.has(id)),
-    );
-  const row = (fact: AvalonPulseFact) => ({
-    key: fact.key,
-    about:
-      fact.subject.key === fact.subject.title
-        ? titleOf(fact.subject.title, fact.subject.recordId, fact.subject.key)
-        : `${recordName(fact.subject.key, fact.subject.number)} ${titleOf(fact.subject.title, fact.subject.recordId, fact.subject.key)}`,
-    ...(fact.scope.billTo === undefined ? {} : { billTo: fact.scope.billTo }),
-    consequence: [fact.consequence, reminders.get(fact.key)].filter(Boolean).join(" "),
-    // A renewal's heads-up only mentions it; who drafts it acts from the draft day.
-    ...(fact.stage === "heads_up" ? {} : { acts: who(fact.actor) }),
-    ...(LOOKED_AFTER_SENSES.has(fact.sense) ? { heading: "Clients" } : {}),
-    ...(fact.measure?.from._tag === "playbook"
-      ? {
-          playbook: `${titleOf(fact.measure.from.title, fact.measure.from.key)} (${fact.measure.from.key})`,
-        }
-      : {}),
-    ...(fact.measure === undefined
-      ? {}
-      : { rule: `${fact.measure.threshold} ${fact.measure.unit} (now ${fact.measure.value})` }),
-    ...(mailed.has(fact.key)
-      ? {
-          sentIn: (({ at, connection, account, from, to, subject, threadId }) => ({
-            at: timeIn(Date.parse(at), zone),
-            connection,
-            account,
-            from,
-            to,
-            subject,
-            threadId,
-          }))(mailed.get(fact.key)!),
-        }
-      : MAILED_SENSES.has(fact.sense)
-        ? { sentIn: "no mail with it on record" }
-        : {}),
-    ...starts.byFact.get(fact.key),
-    ...(ended.has(fact.key) ? { setAsideEnded: ended.get(fact.key) } : {}),
-    ...(fact.sensitive ? { sensitive: true } : {}),
-    ...(woke.has(fact.key) ? { wokeYou: true } : {}),
-    ...(fact.subject.recordId !== undefined && histories.has(fact.subject.recordId)
-      ? { history: histories.get(fact.subject.recordId) }
-      : {}),
-  });
-  const groups = new Map<string, Array<ReturnType<typeof row>>>();
-  for (const fact of shown) {
-    const project =
-      fact.scope.projectKey === undefined
-        ? "No project"
-        : `${titleOf(fact.scope.projectTitle ?? "", fact.scope.projectKey)} (${fact.scope.projectKey})`.trim();
-    groups.set(project, [...(groups.get(project) ?? []), row(fact)]);
-  }
+  const store = yield* spaceStore();
+  const who = yield* whoFor(input.orgId, reader);
+  const recordIds = [...new Set(shown.flatMap((fact) => fact.subject.recordId ?? []))];
+  if (input.wakeupId !== undefined)
+    yield* markShown({ orgId: input.orgId, wakeupId: input.wakeupId }, store, who, recordIds);
+  const afterOutside = new Set<string>();
+  for (const id of recordIds)
+    if ((yield* outsideIn(store, input.orgId, who, [id])).length > 0) afterOutside.add(id);
+  const row = (fact: AvalonPulseFact) => {
+    const { key, title, recordId } = fact.subject;
+    const titled = standingTitle(title, recordId !== undefined && afterOutside.has(recordId));
+    return {
+      key: fact.key,
+      about: key === title ? titled : `${key} ${titled}`,
+      consequence: [fact.consequence, reminders.get(fact.key)].filter(Boolean).join(" "),
+      acts: actor(fact.actor),
+      ...(ended.has(fact.key) ? { setAsideEnded: ended.get(fact.key) } : {}),
+      ...(fact.sensitive ? { sensitive: true } : {}),
+      ...(woke.has(fact.key) ? { wokeYou: true } : {}),
+    };
+  };
   const team = yield* teamHoursNow(input.orgId, input.now);
   return {
     ...(now === undefined ? {} : { now }),
     asOf: timeIn(DateTime.toEpochMillis(all.asOf), zone),
     total: checkIn ? all.facts.length : all.total,
     ...(team.length === 0 ? {} : { teamHours: team }),
-    ...(starts.mail === undefined ? {} : { mailFrom: starts.mail }),
     ...(!checkIn && all.total > shown.length
       ? { shown: shown.length, more: "pulse_read has the rest" }
       : {}),
     ...(setAside.length === 0 ? {} : { setAside }),
-    byProject: [...groups].map(([project, facts]) => ({ project, facts })),
+    facts: shown.map(row),
     ...(gone.length === 0 ? {} : { wokeForButHandledOrNoLongerTrue: gone }),
   };
 });
@@ -381,14 +312,17 @@ export const checkInIndex = Effect.fn("AvalonLeadPrompt.checkIns")(function* (
     switch (schedule.type) {
       case "fixed_time": {
         const hostDays = schedule.weekdays?.length ? schedule.weekdays : [0, 1, 2, 3, 4, 5, 6];
+        const named = AvalonSchedules.namedZone(row.ownerTime);
         const every = inOwnerTime(
           { at: row.looseAt ?? schedule.timeOfDay, days: hostDays },
           row.ownerTime,
-          zone,
+          named ?? zone,
           now,
           host,
         );
-        lines.push(`${label}: ${everyTime(every, row.looseAt !== null)}${paused}`);
+        lines.push(
+          `${label}: ${everyTime(every, row.looseAt !== null)}${named === undefined ? "" : ` (${named})`}${paused}`,
+        );
         break;
       }
       case "interval": {

@@ -2,6 +2,7 @@ import { avalonDraftOpeningLine } from "@t3tools/contracts";
 
 /** A draft up to this long travels whole on its cards; a longer one as its opening and version. */
 export const DRAFT_TEXT_MAX = 1800;
+
 /** A long draft's opening, as its cards carry it: at most this many characters. */
 export const OPENING_MAX = 1000;
 
@@ -13,6 +14,7 @@ export const isLongDraft = (text: string, card?: { readonly whole?: unknown }) =
   text.trim().length > DRAFT_TEXT_MAX || card?.whole !== undefined;
 
 const SENTENCE_END = /[.!?。！？](?=["'”’)\]]*(\s|$))|[。！？]|\n\s*\n/g;
+
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 /**

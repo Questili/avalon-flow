@@ -1,4 +1,3 @@
-import { SpaceLink } from "./SpacePicker";
 import { avalonSpaceCell } from "@t3tools/client-runtime/avalon/avalonSpaceBlocks";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 
@@ -6,6 +5,7 @@ import type { AvalonSpaceRow } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
+import { AVALON_TASK_LEAD_TONE } from "../AvalonTaskRowParts";
 import {
   amountColumn,
   bandsShown,
@@ -25,9 +25,10 @@ import { Amount, FieldValue, isNumeric, NoValue } from "./values";
  */
 export function ListTable(
   props: Drawn & {
-    readonly inline?: boolean;
     /** A row's own controls, in a last column that never opens the row. */
     readonly rowEnd?: ((row: AvalonSpaceRow) => ReactNode) | undefined;
+    /** Before a row's name: the box that chooses it. */
+    readonly rowStart?: ((row: AvalonSpaceRow) => ReactNode) | undefined;
   },
 ) {
   const { block, kit, groups } = props;
@@ -38,28 +39,20 @@ export function ListTable(
     ...(amount === undefined ? [] : [amount]),
   ];
   const numeric = (name: string) => isNumeric(fieldOf(props, name));
-  const all = groups.flatMap((group) => group.rows);
-  const total =
-    props.totalText !== undefined
-      ? props.totalText
-      : block.total === undefined
-        ? null
-        : props.sum(all);
+  const total = props.totalText;
   const firstShown = groups.findIndex((group) => group.rows.length > 0);
   const banded = block.groupBy !== undefined && bandsShown(groups);
   const cellFold = (name: string, index: number) =>
     index === 0
-      ? amount === undefined
-        ? "max-sm:order-1 max-sm:basis-full"
-        : "max-sm:order-1 max-sm:basis-[60%]"
+      ? "max-sm:order-1 max-sm:flex-1 max-sm:basis-0"
       : name === amount
-        ? "max-sm:order-2 max-sm:basis-[calc(40%-0.75rem)]"
-        : "max-sm:order-3 max-sm:min-w-0 max-sm:flex-1 max-sm:basis-0 max-sm:text-xs";
+        ? "max-sm:order-1 max-sm:flex-none"
+        : "max-sm:order-3 max-sm:max-w-full max-sm:flex-none max-sm:text-xs";
   return (
     // Clipped, not hidden, so the column heads can stick to the page as it scrolls.
-    <SpaceSurface className={props.inline ? "overflow-x-auto" : "overflow-clip"}>
-      <table className={cn("w-full text-sm", !props.inline && "max-sm:block")}>
-        <thead className={cn("text-xs text-muted-foreground", !props.inline && "max-sm:sr-only")}>
+    <SpaceSurface className="overflow-clip">
+      <table className="w-full text-sm max-sm:block">
+        <thead className="text-xs text-muted-foreground max-sm:sr-only">
           <tr>
             {columns.map((name) => (
               <th
@@ -91,7 +84,7 @@ export function ListTable(
         </thead>
         {groups.map((group, at) =>
           group.rows.length === 0 ? null : (
-            <tbody key={group.value ?? ""} className={props.inline ? undefined : "max-sm:block"}>
+            <tbody key={group.value ?? ""} className="max-sm:block">
               {!banded ? null : (
                 <tr
                   className={cn(
@@ -112,7 +105,7 @@ export function ListTable(
                         {props.groupCount?.(group.value) ?? group.rows.length}
                       </span>
                       <Amount
-                        text={props.groupSum?.(group.value) ?? props.sum(group.rows) ?? ""}
+                        text={props.groupSum?.(group.value) ?? ""}
                         className="ms-auto font-semibold text-foreground"
                       />
                     </span>
@@ -121,6 +114,7 @@ export function ListTable(
               )}
               {group.rows.map((row) => {
                 const open = props.opener(row);
+                const said = props.slots?.said?.(row) ?? null;
                 return (
                   <tr
                     key={row.key}
@@ -128,8 +122,7 @@ export function ListTable(
                     aria-current={kit.openKey === row.key ? true : undefined}
                     className={cn(
                       "group/row border-t",
-                      !props.inline &&
-                        "max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-1 max-sm:px-4 max-sm:py-2.5",
+                      "max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:px-4 max-sm:py-2.5 max-sm:before:order-2 max-sm:before:basis-full max-sm:before:content-['']",
                       SPACE_HAIRLINE,
                       open !== undefined && cn("cursor-pointer", SPACE_ROW_STATES),
                     )}
@@ -140,9 +133,7 @@ export function ListTable(
                       const empty =
                         index > 0 && avalonSpaceCell(name, field, row, kit.text) === null;
                       const value =
-                        index === 0 || empty ? null : field?.kind === "link" && field.to ? (
-                          <SpaceLink kit={kit} field={field} value={row.values[name]} />
-                        ) : (
+                        index === 0 || empty ? null : (
                           <FieldValue
                             kit={kit}
                             field={field}
@@ -156,27 +147,44 @@ export function ListTable(
                           key={name}
                           className={cn(
                             "h-11 px-4",
-                            !props.inline &&
-                              "max-sm:h-auto max-sm:max-w-none max-sm:min-w-0 max-sm:p-0",
+                            "max-sm:h-auto max-sm:max-w-none max-sm:min-w-0 max-sm:p-0",
                             index === 0 ? "min-w-48" : "max-w-72",
+                            empty && "max-sm:hidden",
                             index === 0 ? "text-foreground" : "text-muted-foreground",
                             numeric(name) && "text-end",
-                            !props.inline && cellFold(name, index),
+                            cellFold(name, index),
                           )}
                         >
-                          {index === 0 ? (
+                          {index === 0 && props.rowStart !== undefined ? (
+                            <span className="flex min-w-0 items-center gap-3">
+                              {props.rowStart(row)}
+                              <span className="line-clamp-2 font-medium wrap-anywhere">
+                                {nameOf(props, row)}
+                              </span>
+                            </span>
+                          ) : index === 0 ? (
                             open === undefined ? (
                               <span className="line-clamp-2 font-medium">{nameOf(props, row)}</span>
                             ) : (
                               <button
                                 type="button"
-                                className="line-clamp-2 max-w-full text-start font-medium outline-none focus-visible:underline"
+                                className="line-clamp-2 max-w-full text-start font-medium wrap-anywhere outline-none focus-visible:underline"
                                 onClick={(event) => {
                                   event.stopPropagation();
                                   open();
                                 }}
                               >
                                 {nameOf(props, row)}
+                                {said === null ? null : (
+                                  <span
+                                    className={cn(
+                                      "ms-2 text-xs font-medium",
+                                      AVALON_TASK_LEAD_TONE[said.tone],
+                                    )}
+                                  >
+                                    {said.text}
+                                  </span>
+                                )}
                               </button>
                             )
                           ) : (
@@ -186,11 +194,10 @@ export function ListTable(
                                 numeric(name) && "justify-end",
                               )}
                             >
-                              {value ?? (
-                                <span className={props.inline ? undefined : "max-sm:hidden"}>
-                                  <NoValue label={kit.m(AVALON_SPACE_COPY.none)} />
-                                </span>
+                              {name === amount || !numeric(name) ? null : (
+                                <span className="me-1 sm:hidden">{field?.label ?? name}</span>
                               )}
+                              {value ?? <NoValue label={kit.m(AVALON_SPACE_COPY.none)} />}
                             </span>
                           )}
                         </td>
@@ -198,7 +205,10 @@ export function ListTable(
                     })}
                     {props.rowEnd === undefined ? null : (
                       <td
-                        className="h-11 w-0 px-2 text-end whitespace-nowrap"
+                        className={cn(
+                          "h-11 w-0 px-2 text-end whitespace-nowrap",
+                          "max-sm:order-1 max-sm:h-auto max-sm:w-auto max-sm:p-0",
+                        )}
                         onClick={(event) => event.stopPropagation()}
                       >
                         {props.rowEnd(row)}
@@ -221,13 +231,14 @@ export function ListTable(
               <th
                 scope="row"
                 colSpan={columns.length - 1}
-                className="h-11 px-4 text-start font-semibold text-foreground max-sm:flex-1 max-sm:p-0"
+                className="h-11 px-4 text-start font-semibold text-foreground max-sm:h-auto max-sm:flex-1 max-sm:px-0 max-sm:py-3"
               >
                 {kit.m(AVALON_SPACE_COPY.total)}
               </th>
-              <td className="h-11 px-4 text-end max-sm:p-0">
+              <td className="h-11 px-4 text-end max-sm:h-auto max-sm:p-0">
                 <Amount text={total} className="font-semibold text-foreground" />
               </td>
+              {props.rowEnd === undefined ? null : <td className="max-sm:hidden" />}
             </tr>
           </tfoot>
         )}

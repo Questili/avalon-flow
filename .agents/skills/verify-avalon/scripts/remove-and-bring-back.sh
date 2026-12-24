@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# Removing Arjun changes his access only: his task stays his, shows under Needs you as held by
-# someone whose access was removed, no agent starts on it, and its history says who removed him.
+# Removing Arjun changes his access only: his task stays his and no agent starts on it.
 # His browser then says his access ended instead of asking to pair, and Zoya's chat with him leaves
 # her list; opened, it keeps its history with "That person is no longer on the team." where she'd
 # type, the host refuses her a new message there, and her Message someone doesn't offer him.
-# A new link from Meera brings him back as the same person: his level, his chat with its
-# history, and his task, and Zoya's chat with him is listed again and takes her words again.
+# A new link from Meera brings him back as the same person: his level, his roles in the Spaces he
+# worked in, his chat with its history and his task. Zoya's chat with him takes her words again.
 # What an agent asked him closes with him, its card saying so, and that agent is told once that
 # its ask ended, while his task stays his and starts no one. Adding
 # "Arjun Rao" again offers to bring him back instead of making a second person, and yes is the link.
@@ -26,6 +25,8 @@ bring_back_on_exit() {
   kv as arjun web open "/avalon/invite#$secret" >/dev/null 2>&1 || true
   for _ in $(seq 1 60); do is_in && break; sleep 1; done
   rm -f "$SESSION"
+  role arjun tasks team true
+  role arjun projects team true
   is_in || echo "FAIL $SCRIPT: Arjun's browser didn't take the link back; later scripts will miss him" >&2
 }
 trap bring_back_on_exit EXIT
@@ -33,9 +34,9 @@ TITLE="Proof b$RUN: label the clinic photo folders"
 SAID="Proof s$RUN: I'll start on the photo folders tomorrow."
 # His browser signs in now, while he is in; after removal it may not sign him back in.
 kv as arjun web open chat:chief >/dev/null
-made="$(kv tool chief record_create "{\"records\":[{\"title\":\"$TITLE\",\"owner\":\"Arjun Rao\"}]}" --as-turn-of owner --raw)"
-task="$(grep -o 'W-[0-9]*' <<<"$made" | head -1)"
-[[ -n "$task" ]] || fail "couldn't give Arjun a task: $made"
+task="$(added owner tasks "{\"what\":\"$TITLE\",\"owner\":\"$ARJUN\"}")"
+held_by() { record owner tasks "$task" | jq -r '[.blocks[] | select(._tag == "record")][0].row.cells.owner.who[0].name'; }
+[[ "$(held_by)" == "Arjun Rao" ]] || fail "couldn't give Arjun a task"
 kv tool chief pulse_read '{}' --as-turn-of arjun --say "$SAID" >/dev/null
 ASK="Proof q$RUN: shall I file the clinic photos under 2026?"
 asked="$(kv tool chief avalon_ask "{\"question\":\"$ASK\",\"answers\":[{\"label\":\"File them\"},{\"label\":\"Leave them\"}]}" \
@@ -44,6 +45,9 @@ expect_in "$asked" "avalon_ask: ok" "Chief of staff couldn't ask Arjun: $asked"
 [[ "$(q "select coalesce(ending, 'open') from avalon_asks where question = '$ASK'")" == open ]] ||
   fail "Chief of staff's question to Arjun isn't open"
 access="$(q "select access from avalon_people where person_id = '$ARJUN'")"
+roles_of() { rows "select space, role from avalon_engine_roles where person = '$ARJUN' order by space, role"; }
+roles="$(roles_of)"
+[[ -n "$roles" ]] || fail "Arjun has no role to lose"
 pair="$(kv as zoya rpc avalon.chats.withPerson "{\"personId\":\"$ARJUN\"}" |
   node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).chatId))')"
 kv as zoya rpc avalon.messages.send "{\"chatId\":\"$pair\",\"clientMessageId\":\"gone-$RUN\",\"body\":\"Proof g$RUN: see you Monday\"}" >/dev/null
@@ -69,18 +73,18 @@ for _ in $(seq 1 20); do
 done
 [[ "$(q "select coalesce(removed_at, 'in') from avalon_people where person_id = '$ARJUN'")" != in ]] ||
   fail "Remove access on the web didn't remove Arjun"
-[[ "$(q "select owner_kind || ':' || owner_id || ':' || state from avalon_records where key = '$task'")" == "person:$ARJUN:open" ]] ||
+[[ "$(held_by)" == "Arjun Rao" && "$(record owner tasks "$task" | jq -r .about.row.stage)" == open ]] ||
   fail "$task left Arjun when his access was removed"
-expect_in "$(q "select c.fields_json from avalon_record_changes c join avalon_records r on r.record_id = c.record_id where r.key = '$task' order by c.seq desc limit 1")" \
-  "accessRemoved" "$task's history doesn't say his access was removed"
+# Nobody picks up what he held by itself: one card asks the owners who takes it.
+HELD_BY="$(q "select state_json from avalon_widgets where closed_at is null and state_json like '%Arjun Rao left the team and looked after%' order by rowid desc limit 1")"
+expect_in "$HELD_BY" "Who takes them?" "no card asks the owners who takes what Arjun looked after"
+expect_in "$HELD_BY" "Leave them as they are" "the card can't leave them in his name"
 [[ "$(q "select ending from avalon_asks where question = '$ASK'")" == moot ]] ||
   fail "the question to Arjun stayed open after he was removed"
 expect_in "$(q "select w.state_json from avalon_widgets w join avalon_asks k on k.widget_id = w.widget_id where k.question = '$ASK'")" \
   "The person no longer has access." "the question's card doesn't say it closed"
 [[ "$(q "select count(*) from avalon_waiting where person_id = '$ARJUN' and resolved_at is null")" == 0 ]] ||
   fail "something still waits on Arjun after he was removed"
-needs="$(kv as owner rpc avalon.pulse.read '{"acceptSenses":["holder_removed"]}')"
-expect_in "$needs" "whose access was removed" "Needs you doesn't show $task held by someone removed"
 sleep 5
 # The asking agent hears its ask ended (an ended ask tells its asker); nothing starts on him or
 # his task. Other agents' own timed work (an overdue invoice's pulse) may still run meanwhile.
@@ -90,6 +94,7 @@ AID="$(q "select ask_id from avalon_asks where question = '$ASK'")"
 [[ "$(q "select count(*) from avalon_events where rowid > $events and dedupe_key <> 'ask:$AID:moot' and (json like '%$task%' or json like '%$ARJUN%')")" == 0 ]] ||
   fail "an agent started work on $task or for Arjun when he was removed"
 
+[[ -z "$(roles_of)" ]] || fail "Arjun kept roles in Spaces after his access ended: $(roles_of)"
 expect_not_in "$(zoya_list)" "$ROW" "Zoya's chat with Arjun stayed listed after his access ended"
 GONE="That person is no longer on the team."
 kv as zoya web open "$pair" >/dev/null
@@ -136,7 +141,9 @@ done
 rm -f "$SESSION"
 kv as arjun web open chat:chief >/dev/null
 kv as arjun web wait "$SAID" >/dev/null || fail "Arjun's chat came back without its history"
-kv as arjun web open tasks >/dev/null
+# Leaving took his roles; a link an owner made gives back the ones he had, no more.
+[[ "$(roles_of)" == "$roles" ]] || fail "Arjun came back with other roles: had $roles, has $(roles_of)"
+kv as arjun web open engine/tasks >/dev/null
 kv as arjun web wait "$TITLE" >/dev/null || fail "Arjun's task isn't his after he came back"
 expect_in "$(zoya_list)" "$ROW" "Zoya's chat with Arjun didn't come back when he did"
 kv as zoya web open "$pair" >/dev/null
@@ -144,4 +151,4 @@ kv as zoya web wait "Proof g$RUN: see you Monday" >/dev/null || fail "Zoya's cha
 expect_in "$(kv as zoya web snapshot)" 'textbox "Message Arjun Rao"' \
   "Zoya's chat with Arjun didn't take her words again when he came back"
 [[ "$(q "select count(*) from avalon_people")" == "$people" ]] || fail "bringing Arjun back made a second person"
-pass "removing Arjun from his page in web Settings kept $task his, under Needs you, with no agent started on it, and closed Chief of staff's question to him, telling it once; his browser said his access ended and Zoya's chat with him left her list, read-only and refused, and her Message someone left him out; adding Arjun Rao again offered to bring him back, and that link brought back his level, chat history and task, and that chat"
+pass "removing Arjun from his page in web Settings kept $task his, with no agent started on it, and closed Chief of staff's question to him, telling it once; his browser said his access ended and Zoya's chat with him left her list, read-only and refused, and her Message someone left him out; adding Arjun Rao again offered to bring him back, and that link brought back his level, chat history and task, and that chat"

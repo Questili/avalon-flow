@@ -213,4 +213,25 @@ describe("avalonGroupCardRows", () => {
     expect(again).toHaveLength(1);
     expect(again[0]).toBe(first.grouped[0]);
   });
+
+  it("drops a receipt that only repeats the card over it", () => {
+    const wake = { sourceWakeupId: "wake" };
+    const doc = { ...message("doc"), ...wake } as AvalonMessage;
+    const kinds = (keys: ReadonlyArray<string>) => {
+      const turnChanges = { count: keys.length, more: 0, items: keys.map((key) => ({ key })) };
+      const words = { ...message(null, { body: "Wrote it." }), ...wake, turnChanges };
+      const feed = buildAvalonFeedRows(
+        [doc, words as unknown as AvalonMessage],
+        viewer,
+        new Date(AT),
+      );
+      const rows = avalonGroupCardRows(
+        feed,
+        new Map([["doc", widget("doc", "doc", { key: "D-1" })]]),
+      );
+      return rows.map((row) => row.type).filter((type) => type !== "day");
+    };
+    expect(kinds(["D-1", "D-1"])).toEqual(["message", "message"]);
+    expect(kinds(["D-1", "D-2"])).toEqual(["message", "message", "footer"]);
+  });
 });

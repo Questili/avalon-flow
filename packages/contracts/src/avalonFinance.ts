@@ -7,12 +7,6 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import { EnvironmentAuthorizationError, AuthAvalonChatScope } from "./auth.ts";
 import { IsoDateTime, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import {
-  AvalonNextPageCursor,
-  AvalonPageCursor,
-  AvalonPageInputFields,
-  AvalonRequestId,
-} from "./avalonSchemas.ts";
-import {
   AvalonAttachment,
   AvalonChatError,
   AvalonLabelText,
@@ -24,21 +18,14 @@ import { AVALON_DEFAULT_HOME_CURRENCY } from "./avalonCurrency.ts";
 import {
   AvalonCurrency,
   AvalonDay,
-  AvalonFileRef,
   AvalonListFieldKey,
   AvalonListId,
   AvalonMoney,
   AvalonMoneyAbout,
   AvalonMoneyTotals,
 } from "./avalonMoney.ts";
-import {
-  AvalonGstin,
-  AvalonRecord,
-  AvalonRecordDetail,
-  AvalonRecordKey,
-  AvalonRecordRef,
-  AvalonRecordState,
-} from "./avalonWork.ts";
+import { TimeOfDay } from "./avalonTime.ts";
+import { AvalonGstin, AvalonRecord, AvalonRecordRef, AvalonRecordState } from "./avalonWork.ts";
 
 /**
  * Lists as configuration and the money they hold: list definitions, the cross-list dates view,
@@ -272,110 +259,6 @@ export const AvalonListDefinition = Schema.Struct({
 });
 export type AvalonListDefinition = typeof AvalonListDefinition.Type;
 
-/** Internal bookkeeping fields on built-in lists; never shown to people as list columns or details. */
-const AVALON_BUILT_IN_INTERNAL_FIELDS: Readonly<Record<string, ReadonlySet<string>>> = {
-  work: new Set(["reason", "untold", "fromDoc", "fromSection", "fromHash"]),
-  contacts: new Set(["emails", "phones"]),
-  goals: new Set(["direction", "above", "below", "every", "spec", "source"]),
-  docs: new Set(["home"]),
-};
-
-const AVALON_BUILT_IN_FIELD_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  work: {
-    milestone: "Milestone",
-    size: "Size",
-    attendees: "Attendees",
-    where: "Where",
-    from: "Where it was promised",
-    alsoOn: "With",
-    promisedTo: "Promised to",
-  },
-  projects: {
-    repos: "Repos",
-    billing: "Billing",
-    value: "Value",
-    billableHours: "Billable hours",
-    hourlyRate: "Hourly rate",
-    hourlyCap: "Project cap",
-    agreedTotal: "Agreed total",
-    startsOn: "Starts",
-    renewsOn: "Renews on",
-    noticeDays: "Notice days",
-    members: "People",
-    audience: "Audience",
-  },
-  clients: {
-    terms: "Terms",
-    address: "Billing address",
-    gstin: "Tax number",
-    accountsForTax: "Accounts for the tax themselves",
-    placeOfSupply: "Place of supply",
-    source: "Came from",
-    tags: "Tags",
-    nickname: "Nickname",
-  },
-  contacts: {
-    role: "Role",
-    email: "Email",
-    phone: "Phone",
-    tags: "Tags",
-    billing: "Gets invoices",
-  },
-  goals: {
-    measure: "Measures",
-    target: "Target",
-    current: "Now at",
-    unit: "Counts",
-    startsOn: "From",
-  },
-  deals: {
-    stage: "Stage",
-    value: "Value",
-    source: "Came from",
-    lostReason: "Lost reason",
-    concerns: "Concerns",
-  },
-};
-
-export const avalonBuiltInInternalField = (list: string | undefined, key: string): boolean =>
-  list !== undefined && AVALON_BUILT_IN_INTERNAL_FIELDS[list]?.has(key) === true;
-
-export const avalonBuiltInFieldLabel = (
-  list: string | undefined,
-  field: Pick<AvalonListField, "key" | "label">,
-): string =>
-  list !== undefined && field.label === field.key
-    ? (AVALON_BUILT_IN_FIELD_LABELS[list]?.[field.key] ?? field.label)
-    : field.label;
-
-const AVALON_LIST_TITLE_LABELS: Readonly<Record<string, string>> = {
-  work: "Task",
-  clients: "Client",
-  contacts: "Contact",
-  projects: "Project",
-  milestones: "Milestone",
-  goals: "Goal",
-  deals: "Deal",
-  docs: "Doc",
-  invoices: "Invoice",
-  expenses: "Expense",
-  receipts: "Receipt",
-  quotes: "Quote",
-  dates: "Date",
-  credit_notes: "Credit note",
-};
-
-/** Singular heading for a list's first column, falling back to "Entry" when none is known. */
-export const avalonListTitleLabel = (
-  def: Pick<AvalonListDefinition, "list" | "noun" | "bankRegister">,
-): string => {
-  const noun = def.noun?.trim();
-  if (noun !== undefined && noun !== "" && !(def.list === "work" && noun.toLowerCase() === "entry"))
-    return noun[0]!.toUpperCase() + noun.slice(1);
-  if (def.bankRegister === true) return "Bank transaction";
-  return AVALON_LIST_TITLE_LABELS[def.list] ?? "Entry";
-};
-
 const DEBIT = /^(debit|dr|out|withdrawal|paid|spent|money out)/i;
 const CREDIT = /^(credit|cr|in|deposit|received|money in)/i;
 /** Which way a bank row's money went, from its `direction` field in the list's own words. */
@@ -383,21 +266,6 @@ export const avalonBankDirection = (said: unknown) => {
   const text = typeof said === "string" ? said : "";
   return DEBIT.test(text) ? ("debit" as const) : CREDIT.test(text) ? ("credit" as const) : null;
 };
-
-export const AvalonListsInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  /** Also the archived ones. */
-  archived: Schema.optional(Schema.Boolean),
-  /** The later field types and features this caller can read. */
-  accept: Schema.optional(Schema.Array(Schema.String)),
-});
-export type AvalonListsInput = typeof AvalonListsInput.Type;
-export const AvalonListsResult = Schema.Struct({
-  lists: Schema.Array(AvalonListDefinition),
-  /** This host takes a name to bill on an invoice or quote; an older host sends nothing. */
-  billToByName: Schema.optional(Schema.Boolean),
-});
-export type AvalonListsResult = typeof AvalonListsResult.Type;
 
 /** Company-made lists that keep money or bank rows and are never opened to the team. */
 export const AVALON_LISTS_NEVER_TEAM = [
@@ -409,85 +277,6 @@ export const AVALON_LISTS_NEVER_TEAM = [
   "bank_transactions",
   "credit_notes",
 ] as const;
-
-/**
- * The owner's changes to a defined list, which never delete: archiving hides it and refuses new
- * entries, a retired field keeps its values. Each has its way back. Built-in lists are refused.
- */
-export const AvalonListUpdateInput = Schema.Struct({
-  ...AvalonRegisterFeatures,
-  rollups: AvalonListDefinition.fields.rollups,
-  orgId: AvalonOrgId,
-  list: AvalonListId,
-  rev: NonNegativeInt,
-  name: Schema.optional(Label),
-  /** What the list calls the states it uses; only the ones given change. */
-  stateLabels: Schema.optional(AvalonStateLabels),
-  /** By category as stored; only the ones given change, and `null` shows it as stored again. */
-  categoryLabels: Schema.optional(
-    Schema.Record(Schema.String, Schema.NullOr(Label)).check(Schema.isMaxProperties(30)),
-  ),
-  /**
-   * Whether entries are paid over time. Needs a list with amounts; turning it off is refused
-   * while an entry has a payment that counts, and Invoices always are.
-   */
-  payments: Schema.optional(Schema.Boolean),
-  archived: Schema.optional(Schema.Boolean),
-  team: Schema.optional(Schema.Boolean),
-  retireFields: Schema.optional(Schema.Array(AvalonListFieldKey).check(Schema.isMaxLength(30))),
-  restoreFields: Schema.optional(Schema.Array(AvalonListFieldKey).check(Schema.isMaxLength(30))),
-  /** Sets how it numbers what it issues from now on; numbers already issued stay. */
-  numbering: Schema.optional(AvalonNumberingRule),
-  /** The date Avalon reminds on: a date field's key, or "date" for each entry's own date. Null stops it; the due day needs none. */
-  remindOn: Schema.optional(Schema.NullOr(AvalonListFieldKey)),
-  /** The one number check on every entry; null stops it. */
-  check: Schema.optional(Schema.NullOr(AvalonListCheck)),
-  /** As on `avalon.work.lists`: the result carries remindOn and check only when this names them. */
-  accept: AvalonListsInput.fields.accept,
-});
-export type AvalonListUpdateInput = typeof AvalonListUpdateInput.Type;
-
-/** Field types a person picks for a new list; a link field needs a target the form doesn't ask. */
-export const AvalonListNewFieldType = Schema.Literals([
-  "text",
-  "number",
-  "date",
-  "yesno",
-  "choice",
-  "person",
-  "money",
-  "file",
-]);
-export type AvalonListNewFieldType = typeof AvalonListNewFieldType.Type;
-
-/**
- * A new list from the owner level's own tap, named and fielded as `list_define` names them. The
- * tap is the agreement, so no proposal card is posted. The host refuses a taken name or prefix
- * and Avalon Flow's own lists.
- */
-export const AvalonListDefineInput = Schema.Struct({
-  ...AvalonRegisterFeatures,
-  visibility: AvalonListDefinition.fields.visibility,
-  rollups: AvalonListDefinition.fields.rollups,
-  orgId: AvalonOrgId,
-  name: Label,
-  fields: Schema.Array(
-    Schema.Struct({
-      label: Label,
-      type: Schema.Union([AvalonListNewFieldType, Schema.Literal("link")]),
-      link: AvalonListField.fields.link,
-      linkList: Schema.optional(AvalonListId),
-      contact: AvalonListField.fields.contact,
-      choices: Schema.optional(Schema.Array(Label).check(Schema.isMaxLength(30))),
-    }),
-  ).check(Schema.isMaxLength(20)),
-  categories: Schema.optional(Schema.Array(Label).check(Schema.isMaxLength(30))),
-  amount: Schema.optional(Schema.Boolean),
-  currency: Schema.optional(AvalonCurrency),
-  team: Schema.optional(Schema.Boolean),
-  accept: AvalonListsInput.fields.accept,
-});
-export type AvalonListDefineInput = typeof AvalonListDefineInput.Type;
 
 /** One entry on a day: its due date or its own date. An entry with both is on the list twice. */
 export const AvalonDateRow = Schema.Struct({
@@ -506,28 +295,6 @@ export const AvalonDateRow = Schema.Struct({
 export type AvalonDateRow = typeof AvalonDateRow.Type;
 /** Only a due day can be late; an entry's own day, such as an invoice's issue day, never is. */
 export const avalonDateRowLate = (row: AvalonDateRow) => row.kind === "due" && row.record.late;
-
-/** Everything with a date in `[from, to)`, across lists, soonest first. A calendar or agenda. */
-export const AvalonDatesInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  from: IsoDateTime,
-  to: IsoDateTime,
-  lists: Schema.optional(Schema.Array(AvalonListId).check(Schema.isMaxLength(20))),
-  /** Neither done nor dropped. */
-  open: Schema.optional(Schema.Boolean),
-  cursor: Schema.optional(AvalonPageCursor),
-  limit: Schema.optional(
-    Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(200)),
-  ),
-});
-export type AvalonDatesInput = typeof AvalonDatesInput.Type;
-export const AvalonDatesResult = Schema.Struct({
-  rows: Schema.Array(AvalonDateRow),
-  total: NonNegativeInt,
-  nextCursor: AvalonNextPageCursor,
-  asOf: IsoDateTime,
-});
-export type AvalonDatesResult = typeof AvalonDatesResult.Type;
 
 const AvalonSpent = Schema.Struct({
   total: AvalonMoneyTotals,
@@ -626,167 +393,6 @@ export const AvalonMoneySummary = Schema.Struct({
   ),
 });
 export type AvalonMoneySummary = typeof AvalonMoneySummary.Type;
-export const AvalonMoneySummaryInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  /** `false` answers `upcoming` empty, `upcomingTotal` still counted: for screens that draw only the count. */
-  upcomingRows: Schema.optional(Schema.Boolean),
-  /** One client's page: what is owed is that client's alone, and none to a teammate without Money. */
-  party: Schema.optional(AvalonRecordKey),
-  /** Every owing client in `owed.byClient`, not the first 20 and a count of the rest. */
-  allClients: Schema.optional(Schema.Boolean),
-});
-export type AvalonMoneySummaryInput = typeof AvalonMoneySummaryInput.Type;
-
-/**
- * Money paid against an invoice, or an entry of any list paid over time. Paying it in full marks
- * it paid; it never overpays.
- */
-export const AvalonPaymentInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  key: AvalonRecordKey,
-  /** In the entry's own currency. */
-  amount: AvalonMoney,
-  paidOn: AvalonDay,
-  note: Schema.optional(Schema.String.check(Schema.isMaxLength(500))),
-  /** Tax the client deducted at source (TDS), recorded with the cash; an amount of 0 is TDS alone. */
-  tds: Schema.optional(AvalonMoney),
-  /** What the form showed as still owed; refused as a conflict when that has moved. */
-  owed: Schema.optional(AvalonMoney),
-  /** A retry with the same id records nothing more. */
-  clientRequestId: AvalonRequestId,
-});
-export type AvalonPaymentInput = typeof AvalonPaymentInput.Type;
-/** Takes a payment back; a paid entry it leaves short is owed again. */
-export const AvalonPaymentVoidInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  key: AvalonRecordKey,
-  paymentId: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
-});
-export type AvalonPaymentVoidInput = typeof AvalonPaymentVoidInput.Type;
-
-/**
- * A receipt: money received, numbered in its own series. Against an invoice's payment, or an
- * advance received before any invoice, later set against one (`invoice` then names it).
- */
-export const AvalonReceipt = Schema.Struct({
-  key: AvalonRecordKey,
-  number: Schema.NullOr(TrimmedNonEmptyString),
-  state: AvalonRecordState,
-  receivedOn: Schema.NullOr(AvalonDay),
-  amount: Schema.NullOr(AvalonMoney),
-  receivedFrom: Schema.NullOr(AvalonRecordRef),
-  towards: Schema.NullOr(Schema.String),
-  mode: Schema.NullOr(Schema.String),
-  reference: Schema.NullOr(Schema.String),
-  invoice: Schema.NullOr(AvalonRecordKey),
-  /** The issued number of `invoice` (INV/26-27/001), null while it has none. */
-  invoiceNumber: Schema.NullOr(Schema.String),
-  paymentId: Schema.NullOr(TrimmedNonEmptyString),
-  /** True when it was received before it was set against an invoice. */
-  advance: Schema.Boolean,
-  document: Schema.NullOr(Schema.Struct({ key: AvalonRecordKey, title: AvalonTrimmedText })),
-});
-export type AvalonReceipt = typeof AvalonReceipt.Type;
-export const AvalonReceiptsInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  /** Newest first; default 100. */
-  limit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
-});
-export type AvalonReceiptsInput = typeof AvalonReceiptsInput.Type;
-export const AvalonReceiptsResult = Schema.Struct({ receipts: Schema.Array(AvalonReceipt) });
-export type AvalonReceiptsResult = typeof AvalonReceiptsResult.Type;
-/**
- * Makes a receipt, numbered and with its PDF: for a payment recorded on an invoice (a number the
- * old system gave it, in its note, is kept), or for a receipts entry such as an advance. With
- * `against`, an advance is set against that invoice as a payment. Retries return the same receipt.
- */
-export const AvalonMakeReceiptInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  paymentId: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(120))),
-  key: Schema.optional(AvalonRecordKey),
-  /** Money received before any invoice: a new receipt from the client, towards some work. */
-  advance: Schema.optional(
-    Schema.Struct({
-      client: Schema.optional(AvalonRecordKey),
-      amount: AvalonMoney,
-      receivedOn: AvalonDay,
-    }),
-  ),
-  against: Schema.optional(AvalonRecordKey),
-  towards: Schema.optional(AvalonTrimmedText.check(Schema.isMaxLength(300))),
-  mode: Schema.optional(AvalonTrimmedText.check(Schema.isMaxLength(40))),
-  reference: Schema.optional(AvalonTrimmedText.check(Schema.isMaxLength(120))),
-  /** A retry with the same id returns the same receipt. */
-  clientRequestId: AvalonRequestId,
-});
-export type AvalonMakeReceiptInput = typeof AvalonMakeReceiptInput.Type;
-export const AvalonMakeReceiptResult = Schema.Struct({
-  receipt: AvalonReceipt,
-  /** Why its PDF couldn't be made; the receipt and its number stand either way. */
-  problems: Schema.Array(Schema.String),
-});
-export type AvalonMakeReceiptResult = typeof AvalonMakeReceiptResult.Type;
-
-/** A file the owner can keep on an entry: one on a message in a chat the owner is in. */
-export const AvalonWorkFile = Schema.Struct({ ...AvalonFileRef.fields, sentAt: IsoDateTime });
-export type AvalonWorkFile = typeof AvalonWorkFile.Type;
-/** Files in the owner's chats, newest first, for attaching one to an entry. */
-export const AvalonWorkFilesInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  /** Case-insensitive match on the file's name. */
-  text: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
-  ...AvalonPageInputFields,
-});
-export type AvalonWorkFilesInput = typeof AvalonWorkFilesInput.Type;
-export const AvalonWorkFilesResult = Schema.Struct({
-  files: Schema.Array(AvalonWorkFile),
-  nextCursor: AvalonNextPageCursor,
-});
-export type AvalonWorkFilesResult = typeof AvalonWorkFilesResult.Type;
-/**
- * Issues an entry of a numbered list: the server gives it the next number in its series, in
- * one transaction, and marks it issued. Issuing an issued entry returns the number it has.
- */
-export const AvalonIssueInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  key: AvalonRecordKey,
-  /** The number the person selected in the issue dialog; refuse if it is no longer available. */
-  confirmedNumber: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(16))),
-});
-export type AvalonIssueInput = typeof AvalonIssueInput.Type;
-/**
- * Voids an entry: kept, with its number if it had one, so the series stays complete. `unvoid`
- * takes it back: owed again, or paid if its payments cover it. A void receipt stays void.
- */
-export const AvalonVoidInput = Schema.Struct({ orgId: AvalonOrgId, key: AvalonRecordKey });
-export type AvalonVoidInput = typeof AvalonVoidInput.Type;
-export const AvalonIssueResult = Schema.Struct({
-  key: AvalonRecordKey,
-  /** `null` for a voided draft, which never had one. */
-  number: Schema.NullOr(TrimmedNonEmptyString),
-  state: AvalonRecordState,
-  /** True when this call issued it; false when it already had its number. */
-  issued: Schema.Boolean,
-  /** Its documents, made again in place with the number when this call issued it. */
-  documents: Schema.Array(
-    Schema.Struct({ key: AvalonRecordKey, title: AvalonTrimmedText, version: Schema.Number }),
-  ),
-  /** Why a document couldn't be made again; the number stands either way. */
-  problems: Schema.Array(Schema.String),
-  /** Said plainly when its number follows entries dated after it, as a backdated one's does. */
-  notice: Schema.optional(Schema.String),
-});
-export type AvalonIssueResult = typeof AvalonIssueResult.Type;
-/** The number Issue would give the entry now; another issue first may take it. */
-export const AvalonNextNumberResult = Schema.Struct({
-  /** `null` when it has one already or its list doesn't number its entries. */
-  number: Schema.NullOr(TrimmedNonEmptyString),
-  /** The number the configured rule would give, when it doesn't continue the printed series. */
-  warning: Schema.optional(
-    Schema.Struct({ configuredNumber: TrimmedNonEmptyString, lastNumber: TrimmedNonEmptyString }),
-  ),
-});
-export type AvalonNextNumberResult = typeof AvalonNextNumberResult.Type;
 
 const ProfileText = Schema.NullOr(AvalonTrimmedText.check(Schema.isMaxLength(500)));
 export const AvalonCompanyBank = Schema.Struct({
@@ -796,6 +402,12 @@ export const AvalonCompanyBank = Schema.Struct({
   bankName: ProfileText,
   branch: ProfileText,
   upi: Schema.NullOr(Schema.String.check(Schema.isPattern(/^[\w.-]{2,256}@[A-Za-z]{2,64}$/))),
+  /** The bank's code outside India, as its region calls it: a sort code, a routing number. */
+  code: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isPattern(/^[0-9A-Z]{3,20}$/)))),
+  /** SWIFT or BIC, for money from abroad. */
+  swift: Schema.optional(
+    Schema.NullOr(Schema.String.check(Schema.isPattern(/^[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?$/))),
+  ),
 });
 export type AvalonCompanyBank = typeof AvalonCompanyBank.Type;
 /** Logo files a recipe may show: drawn as sent, never re-encoded. */
@@ -869,8 +481,40 @@ export const AvalonCompanyTax = Schema.Struct({
   pricesInclude: Schema.NullOr(Schema.Boolean),
 });
 export type AvalonCompanyTax = typeof AvalonCompanyTax.Type;
+/** A tax number outside India, spaces out: "DE123456789", "GB123456789", "123456789RT0001". */
+export const AvalonTaxNumber = Schema.String.check(Schema.isPattern(/^[0-9A-Z./-]{3,40}$/));
+/** A second tax on the same price as the first, with a number of its own: Québec's QST beside GST. */
+export const AvalonSecondTax = Schema.Struct({
+  name: AvalonCompanyTax.fields.name,
+  rate: AvalonCompanyTax.fields.rate,
+  number: Schema.NullOr(AvalonTaxNumber),
+});
+export type AvalonSecondTax = typeof AvalonSecondTax.Type;
 /** A SAC or HSN code as GST writes it: 4 to 8 digits. */
 export const AvalonSacCode = Schema.String.check(Schema.isPattern(/^\d{4,8}$/));
+/** The days of a week the company doesn't work; 0 is Sunday. At least one is left to work. */
+export const AvalonDaysOff = Schema.Array(
+  Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 6 })),
+).check(Schema.isMaxLength(6), Schema.isUnique());
+export const AvalonOpenHours = Schema.Struct({ from: TimeOfDay, to: TimeOfDay }).check(
+  Schema.makeFilter(
+    (hours: { readonly from: string; readonly to: string }) => hours.from < hours.to,
+  ),
+);
+export type AvalonOpenHours = typeof AvalonOpenHours.Type;
+export const AVALON_MOST_HOLIDAYS = 500;
+export const AvalonHoliday = Schema.Struct({
+  day: AvalonDay,
+  name: AvalonTrimmedText.check(Schema.isMaxLength(80)),
+});
+export type AvalonHoliday = typeof AvalonHoliday.Type;
+export const AvalonHolidays = Schema.Array(AvalonHoliday).check(
+  Schema.isMaxLength(AVALON_MOST_HOLIDAYS),
+  Schema.makeFilter(
+    (all: ReadonlyArray<AvalonHoliday>) => new Set(all.map(({ day }) => day)).size === all.length,
+    { expected: "each day once" },
+  ),
+);
 const AvalonCompanyProfileFields = {
   legalName: ProfileText,
   tradeName: ProfileText,
@@ -917,11 +561,19 @@ const AvalonCompanyProfileFields = {
   financialYearStartMonth: Schema.optional(AvalonMonthNumber),
   /** Null charges no tax; India's GST is worked out by the invoice recipe instead. */
   tax: Schema.optional(Schema.NullOr(AvalonCompanyTax)),
+  secondTax: Schema.optional(Schema.NullOr(AvalonSecondTax)),
+  /** The company's number for its tax outside India; India's is `gstin`. */
+  taxNumber: Schema.optional(Schema.NullOr(AvalonTaxNumber)),
   /**
    * False when an owner said the company is not registered for its country's tax: its documents
    * charge none and print no client's tax number. Absent or null when not said.
    */
   taxRegistered: Schema.optional(Schema.NullOr(Schema.Literal(false))),
+  /** Stored once an owner says; read, it is otherwise what is usual in the company's country. */
+  daysOff: Schema.optional(AvalonDaysOff),
+  holidays: Schema.optional(AvalonHolidays),
+  /** When it opens and shuts on the days it works. Nine to five until an owner says. */
+  openHours: Schema.optional(AvalonOpenHours),
 };
 export const AvalonCompanyProfileData = Schema.Struct(AvalonCompanyProfileFields);
 export type AvalonCompanyProfileData = typeof AvalonCompanyProfileData.Type;
@@ -966,9 +618,9 @@ export const AVALON_EXPORT_TOO_LARGE =
 export const AVALON_EXPORT_ROUTE = "/api/avalon/export";
 /** What that zip holds and leaves out: the zip's README and the user guide say it in these words. */
 export const AVALON_EXPORT_HOLDS =
-  "The ZIP includes clients, contacts, projects, lists, entries, payments, comments, contact history, current docs and their files. It includes teammates, roles, access and who is on each project. You also get the chats, attachments, files and folders you can open. Company memory comes in full, with the standing rules and social posts. It also holds who each task is with and how it repeats, every change to entries, earlier doc versions and the last number in each numbering series, the Spaces you can open, schedules and check-ins, agents and their characters, company settings, and which services are connected. Import restores clients, contacts, projects and entries. Keep the other files for reference.";
+  "The ZIP includes the Spaces you can open: every list as a spreadsheet, how each Space is set up, notes on records with their files, and every change to a record. It includes current docs, earlier doc versions, and the files and folders you can open. You also get teammates, their roles and access, the chats and attachments you can open, and company memory with the standing rules. It also holds schedules and check-ins, agents and their characters, company settings, and which services are connected.";
 export const AVALON_EXPORT_LEAVES =
-  "It is not a full backup. Passwords, keys, sign-ins, devices, recovery codes and full bank details stay out, and so do archived chats, other people's private chats, private memory, personal mailboxes, other people's own layouts and bars, and the Trash. See README.txt for details.";
+  "It is not a full backup. Passwords, keys, sign-ins, devices, recovery codes and the company's full bank details stay out, and so do records in archived Spaces, archived chats, other people's private chats, private memory, personal mailboxes and the Trash.";
 export const AvalonExportLinkInput = Schema.Struct({ orgId: AvalonOrgId });
 export type AvalonExportLinkInput = typeof AvalonExportLinkInput.Type;
 /** A relative link, good for minutes and for the session that asked for it. */
@@ -999,6 +651,8 @@ export const AvalonCompanyProfileSetInput = Schema.Struct({
       bankName: Schema.optional(AvalonCompanyBank.fields.bankName),
       branch: Schema.optional(AvalonCompanyBank.fields.branch),
       upi: Schema.optional(AvalonCompanyBank.fields.upi),
+      code: AvalonCompanyBank.fields.code,
+      swift: AvalonCompanyBank.fields.swift,
     }),
   ),
   /** A fresh upload of the caller's own, which the host checks and keeps as the logo; null clears it. */
@@ -1019,20 +673,17 @@ export const AvalonCompanyProfileSetInput = Schema.Struct({
   country: Schema.optional(Schema.NullOr(AvalonCountryCode)),
   financialYearStartMonth: Schema.optional(AvalonMonthNumber),
   tax: Schema.optional(Schema.NullOr(AvalonCompanyTax)),
+  secondTax: AvalonCompanyProfileFields.secondTax,
+  taxNumber: AvalonCompanyProfileFields.taxNumber,
   /** False says the company is not registered for its tax, and clears its tax number; null unsays it. */
   taxRegistered: Schema.optional(Schema.NullOr(Schema.Literal(false))),
+  /** A new country brings its own days off unless they are sent with it. */
+  daysOff: AvalonCompanyProfileFields.daysOff,
+  /** Replaces the whole list. */
+  holidays: AvalonCompanyProfileFields.holidays,
+  openHours: AvalonCompanyProfileFields.openHours,
 });
 export type AvalonCompanyProfileSetInput = typeof AvalonCompanyProfileSetInput.Type;
-
-export const AvalonDraftCreditNoteInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  invoice: AvalonRecordKey,
-  amount: AvalonMoney,
-  reason: TrimmedNonEmptyString,
-  originKey: TrimmedNonEmptyString,
-});
-export type AvalonDraftCreditNoteInput = typeof AvalonDraftCreditNoteInput.Type;
-const CreditKey = Schema.Struct({ key: AvalonRecordKey });
 
 export const AvalonCountryCardState = Schema.Struct({
   company: Schema.String,
@@ -1065,90 +716,18 @@ export const AvalonAnswerCountryCardInput = Schema.Struct({
 export type AvalonAnswerCountryCardInput = typeof AvalonAnswerCountryCardInput.Type;
 
 const AVALON_FINANCE_WS_METHODS = {
-  undoCreditPayment: "avalon.work.undoCreditPayment",
-  unapplyCredit: "avalon.work.unapplyCredit",
-  draftCreditNote: "avalon.work.draftCreditNote",
-  lists: "avalon.work.lists",
-  updateList: "avalon.work.updateList",
-  defineList: "avalon.work.defineList",
-  dates: "avalon.work.dates",
-  money: "avalon.work.money",
-  recordPayment: "avalon.work.recordPayment",
-  voidPayment: "avalon.work.voidPayment",
-  files: "avalon.work.files",
   companyProfile: "avalon.work.companyProfile",
   setCompanyProfile: "avalon.work.setCompanyProfile",
   answerCountryCard: "avalon.work.answerCountryCard",
-  issue: "avalon.work.issue",
-  nextNumber: "avalon.work.nextNumber",
-  void: "avalon.work.void",
-  unvoid: "avalon.work.unvoid",
-  receipts: "avalon.work.receipts",
-  makeReceipt: "avalon.work.makeReceipt",
   exportLink: "avalon.work.exportLink",
 } as const;
 
 const error = Schema.Union([AvalonChatError, EnvironmentAuthorizationError]);
 // Owner only, on the server; a chat-only session is refused before any handler runs.
 export const AvalonFinanceRpcs = [
-  Rpc.make(AVALON_FINANCE_WS_METHODS.undoCreditPayment, {
-    payload: AvalonIssueInput,
-    success: CreditKey,
-    error,
-  }),
-  Rpc.make(AVALON_FINANCE_WS_METHODS.unapplyCredit, {
-    payload: AvalonIssueInput,
-    success: CreditKey,
-    error,
-  }),
-  Rpc.make(AVALON_FINANCE_WS_METHODS.draftCreditNote, {
-    payload: AvalonDraftCreditNoteInput,
-    success: CreditKey,
-    error,
-  }),
   Rpc.make(AVALON_FINANCE_WS_METHODS.exportLink, {
     payload: AvalonExportLinkInput,
     success: AvalonExportLink,
-    error,
-  }),
-  Rpc.make(AVALON_FINANCE_WS_METHODS.lists, {
-    payload: AvalonListsInput,
-    success: AvalonListsResult,
-    error,
-  }),
-  Rpc.make(AVALON_FINANCE_WS_METHODS.updateList, {
-    payload: AvalonListUpdateInput,
-    success: AvalonListDefinition,
-    error,
-  }),
-  Rpc.make(AVALON_FINANCE_WS_METHODS.defineList, {
-    payload: AvalonListDefineInput,
-    success: AvalonListDefinition,
-    error,
-  }),
-  Rpc.make(AVALON_FINANCE_WS_METHODS.dates, {
-    payload: AvalonDatesInput,
-    success: AvalonDatesResult,
-    error,
-  }),
-  Rpc.make(AVALON_FINANCE_WS_METHODS.money, {
-    payload: AvalonMoneySummaryInput,
-    success: AvalonMoneySummary,
-    error,
-  }),
-  Rpc.make(AVALON_FINANCE_WS_METHODS.recordPayment, {
-    payload: AvalonPaymentInput,
-    success: AvalonRecordDetail,
-    error,
-  }),
-  Rpc.make(AVALON_FINANCE_WS_METHODS.voidPayment, {
-    payload: AvalonPaymentVoidInput,
-    success: AvalonRecordDetail,
-    error,
-  }),
-  Rpc.make(AVALON_FINANCE_WS_METHODS.files, {
-    payload: AvalonWorkFilesInput,
-    success: AvalonWorkFilesResult,
     error,
   }),
   Rpc.make(AVALON_FINANCE_WS_METHODS.companyProfile, {
@@ -1166,63 +745,13 @@ export const AvalonFinanceRpcs = [
     success: AvalonCompanyProfile,
     error,
   }),
-  Rpc.make(AVALON_FINANCE_WS_METHODS.issue, {
-    payload: AvalonIssueInput,
-    success: AvalonIssueResult,
-    error,
-  }),
-  Rpc.make(AVALON_FINANCE_WS_METHODS.nextNumber, {
-    payload: AvalonIssueInput,
-    success: AvalonNextNumberResult,
-    error,
-  }),
-  Rpc.make(AVALON_FINANCE_WS_METHODS.void, {
-    payload: AvalonVoidInput,
-    success: AvalonIssueResult,
-    error,
-  }),
-  Rpc.make(AVALON_FINANCE_WS_METHODS.unvoid, {
-    payload: AvalonVoidInput,
-    success: AvalonIssueResult,
-    error,
-  }),
-  Rpc.make(AVALON_FINANCE_WS_METHODS.receipts, {
-    payload: AvalonReceiptsInput,
-    success: AvalonReceiptsResult,
-    error,
-  }),
-  Rpc.make(AVALON_FINANCE_WS_METHODS.makeReceipt, {
-    payload: AvalonMakeReceiptInput,
-    success: AvalonMakeReceiptResult,
-    error,
-  }),
 ] as const;
 
 export const AVALON_FINANCE_RPC_SCOPES = {
-  [AVALON_FINANCE_WS_METHODS.undoCreditPayment]: AuthAvalonChatScope,
-  [AVALON_FINANCE_WS_METHODS.unapplyCredit]: AuthAvalonChatScope,
-  [AVALON_FINANCE_WS_METHODS.draftCreditNote]: AuthAvalonChatScope,
-  [AVALON_FINANCE_WS_METHODS.lists]: AuthAvalonChatScope,
-  // What a list is, like what a lead is for, is an owner setting.
-  [AVALON_FINANCE_WS_METHODS.updateList]: AuthAvalonChatScope,
-  [AVALON_FINANCE_WS_METHODS.defineList]: AuthAvalonChatScope,
-  [AVALON_FINANCE_WS_METHODS.dates]: AuthAvalonChatScope,
-  [AVALON_FINANCE_WS_METHODS.money]: AuthAvalonChatScope,
-  [AVALON_FINANCE_WS_METHODS.recordPayment]: AuthAvalonChatScope,
-  [AVALON_FINANCE_WS_METHODS.voidPayment]: AuthAvalonChatScope,
-  [AVALON_FINANCE_WS_METHODS.files]: AuthAvalonChatScope,
   // Bank details: read and written only where owner settings are.
   [AVALON_FINANCE_WS_METHODS.companyProfile]: AuthAvalonChatScope,
   [AVALON_FINANCE_WS_METHODS.setCompanyProfile]: AuthAvalonChatScope,
   [AVALON_FINANCE_WS_METHODS.answerCountryCard]: AuthAvalonChatScope,
-  // A number is an entry change, like a payment; nothing leaves the host.
-  [AVALON_FINANCE_WS_METHODS.issue]: AuthAvalonChatScope,
-  [AVALON_FINANCE_WS_METHODS.nextNumber]: AuthAvalonChatScope,
-  [AVALON_FINANCE_WS_METHODS.void]: AuthAvalonChatScope,
-  [AVALON_FINANCE_WS_METHODS.unvoid]: AuthAvalonChatScope,
-  [AVALON_FINANCE_WS_METHODS.receipts]: AuthAvalonChatScope,
-  // A receipt is an entry with a number, like issuing one.
-  [AVALON_FINANCE_WS_METHODS.makeReceipt]: AuthAvalonChatScope,
   // Everything the company keeps, to the owner alone; the zip comes over HTTP, not the socket.
   [AVALON_FINANCE_WS_METHODS.exportLink]: AuthAvalonChatScope,
 } as const;

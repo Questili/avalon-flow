@@ -10,7 +10,6 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
-import { avalonPlainText } from "./avalonChatFeed.ts";
 import { avalonPresenceLine } from "./avalonLive.ts";
 
 /** Where a row in "Working now" leads: the chat's end, a card in it, or another chat. */
@@ -85,7 +84,6 @@ export function avalonChatWorkingItems(input: {
   const agents = input.presence.flatMap((presence): ReadonlyArray<AvalonWorkingItem> => {
     if (presence.state === "seen") return [];
     const label = presence.label?.trim() || null;
-    const update = newestUpdate(input.messages, presence.wakeupId);
     const shown =
       presence.state === "stalled"
         ? { state: avalonPresenceLine(presence, input.now)?.text ?? "No output", held: true }
@@ -96,7 +94,7 @@ export function avalonChatWorkingItems(input: {
         kind: "agent",
         agentId: presence.agentId,
         name: name(presence.agentId),
-        doing: update ?? (presence.state === "stalled" ? null : label),
+        doing: presence.state === "stalled" ? null : label,
         ...shown,
         since: presence.startedAt,
         wakeupId: presence.wakeupId,
@@ -148,19 +146,6 @@ export function avalonChatWorkingItems(input: {
     ];
   });
   return [...agents, ...handoffs, ...workers];
-}
-
-// The line's label is the host's fixed words; the turn's own progress update says more.
-function newestUpdate(messages: ReadonlyArray<AvalonMessage>, wakeupId: AvalonWakeupId | null) {
-  if (wakeupId === null) return null;
-  const update = messages.findLast(
-    (message) =>
-      message.progress === true &&
-      message.sourceWakeupId === wakeupId &&
-      message.status === "posted" &&
-      message.body.trim() !== "",
-  );
-  return update === undefined ? null : avalonPlainText(update.body) || null;
 }
 
 /** Changes when a hand-off may have started or ended, so the screen reads `avalon.chat.working` again. */

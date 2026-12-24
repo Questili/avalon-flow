@@ -1,15 +1,14 @@
+import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import {
   avalonBodyMarkdown,
   avalonChangedAfterReading,
   avalonChangedMark,
   avalonIsRawDiagnosticNoise,
   avalonMessageLabel,
-  avalonNoteParts,
   avalonViaCodingAgentBadge,
   avalonWithdrawnLine,
   avalonPlainText,
   type AvalonFeedRow,
-  type AvalonNoticeOpen,
   AVALON_CHAT_COPY,
 } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { avalonMessageSummary } from "@t3tools/client-runtime/avalon/avalonAttachments";
@@ -27,6 +26,7 @@ import {
   avalonStreamLayout,
   type AvalonMessageLayout,
 } from "@t3tools/client-runtime/avalon/avalonMessagePage";
+import { avalonNoticeParts } from "@t3tools/client-runtime/avalon/avalonNotice";
 import {
   AVALON_UNSENT_OUTSIDE_MEDIA,
   avalonMessageOutsideMedia,
@@ -63,9 +63,9 @@ import {
   AvalonOrgId,
   type EnvironmentId,
   type AvalonMessage,
+  type AvalonMessageLink,
   type AvalonMessageRef,
   AvalonPersonId,
-  AvalonRecordKey,
   type AvalonReactionEmoji,
   type AvalonWidget,
   avalonWhenFormat,
@@ -79,6 +79,7 @@ import { ArrowRightIcon, FileTextIcon, ReplyIcon, SmilePlusIcon, TerminalIcon } 
 import { useEffect, useState, type ReactNode } from "react";
 
 import { AvalonMarkdown } from "./AvalonMarkdown";
+import { AvalonConfirm } from "./AvalonConfirm";
 import { AvalonFoldText } from "./AvalonFold";
 import { AVALON_FOLD_MESSAGE } from "@t3tools/client-runtime/avalon/avalonFold";
 import { AvalonOutsideMediaPlaceContext } from "./AvalonOutsideMedia";
@@ -91,9 +92,9 @@ import { AvalonCardGroup } from "./AvalonCardGroup";
 import { avalonClient } from "./avalonClient";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { AvalonMessageAttachments } from "./AvalonMessageAttachments";
-import { AvalonLinkedMarkdown, AvalonMessagePage } from "./AvalonMessagePage";
-import { AVALON_PLACE_PATH, AVALON_SPACE_PATH, avalonRecordPlace } from "./avalonPlaces";
-import { useAvalonChatOpen } from "./AvalonSidePanel";
+import { AvalonInAppLink, AvalonLinkedMarkdown, AvalonMessagePage } from "./AvalonMessagePage";
+import { AVALON_ENGINE_PATH, AVALON_FILES_PATH } from "./avalonPlaceSearch";
+import { avalonChatRecordPlace } from "./avalonPlaces";
 import { AvalonTurnReceipt } from "./AvalonTurnReceipt";
 
 type MessageRow = Extract<AvalonFeedRow, { readonly type: "message" }>;
@@ -208,32 +209,22 @@ function AvalonDocRefs(props: {
     <div className="flex max-w-[85%] flex-wrap gap-1">
       {props.refs.map((ref) => {
         const label = avalonDocRefLabel(ref, m);
-        const openLabel = gt`Open ${{ label }}`;
-        // Files is a place of its own, not a Space.
-        if (ref._tag === "space" && ref.space !== "files")
-          return (
-            <Link
-              key={`space:${ref.space}:${ref.page ?? ""}`}
-              to={AVALON_SPACE_PATH}
-              params={{ ...params, space: ref.space }}
-              aria-label={openLabel}
-              className={link}
-            >
-              <AvalonDocRefMark label={label} />
-            </Link>
-          );
         const [key, place] =
-          ref._tag === "space"
-            ? [`space:${ref.space}:${ref.page ?? ""}`, { to: AVALON_PLACE_PATH.files, search: {} }]
-            : ref._tag === "record"
+          ref._tag === "record"
+            ? [`record:${ref.key}`, avalonChatRecordPlace(ref)]
+            : ref._tag === "space"
               ? [
-                  `record:${ref.key}`,
-                  avalonRecordPlace({ kind: ref.kind, key: AvalonRecordKey.make(ref.key) }),
+                  `space:${ref.space}:${ref.page ?? ""}`,
+                  // Files is a place of its own, not a Space.
+                  ref.space === "files"
+                    ? { to: AVALON_FILES_PATH, params: {}, search: {} }
+                    : { to: AVALON_ENGINE_PATH, params: { space: ref.space }, search: {} },
                 ]
               : [
                   `${ref.key}:${ref.section ?? ""}`,
                   {
-                    to: AVALON_PLACE_PATH.files,
+                    to: AVALON_FILES_PATH,
+                    params: {},
                     search: {
                       doc: ref.key,
                       ...(ref.section === null ? {} : { section: ref.section }),
@@ -244,9 +235,9 @@ function AvalonDocRefs(props: {
           <Link
             key={key}
             to={place.to}
-            params={params}
+            params={{ ...params, ...place.params }}
             search={place.search}
-            aria-label={openLabel}
+            aria-label={gt`Open ${{ label }}`}
             className={link}
           >
             <AvalonDocRefMark label={label} />
@@ -293,7 +284,6 @@ export function AvalonMessageRow(props: {
   readonly onReply?: (() => void) | null;
   /** A long brief was folded back: the feed brings its top into view. */
   readonly onJumpToStart?: () => void;
-  readonly onUiReply?: ((text: string) => void) | undefined;
 }) {
   const { row, onReact } = props;
   const m = useMessages();
@@ -350,7 +340,6 @@ export function AvalonMessageRow(props: {
     props.group === undefined ? (
       <AvalonCard
         widget={props.widget}
-        onUiReply={props.onUiReply}
         environmentId={props.environmentId}
         orgId={props.orgId}
         viewerPersonId={props.viewerPersonId}
@@ -423,6 +412,7 @@ export function AvalonMessageRow(props: {
           >
             <AvalonMessageAttachments
               environmentId={props.environmentId}
+              orgId={props.orgId}
               attachments={attachments}
               previewKey={props.previewKey}
               clientMessageId={message.clientMessageId}
@@ -443,8 +433,6 @@ export function AvalonMessageRow(props: {
                 links={message.links}
                 embeds={message.embeds}
                 ui={message.ui}
-                uiTarget={{ chatId: message.chatId, messageId: message.messageId }}
-                onUiReply={props.onUiReply}
                 label={label}
                 head={avalonPageHead(message, props.firstName ?? null)}
                 foot={hasCard ? card : null}
@@ -510,7 +498,7 @@ export function AvalonMessageRow(props: {
           ) : null}
         </div>
         {inPlace.kind === "card" && !deleted ? (
-          <div className="min-w-0 w-full">
+          <div className="min-w-0 w-full pe-8 sm:pe-7">
             <AvalonAskInPlaceCard
               askId={inPlace.askId}
               ended={message.askRef?.ended?.ending ?? null}
@@ -525,7 +513,10 @@ export function AvalonMessageRow(props: {
         {hasCard && !onPage ? (
           <div className="flex w-full items-start gap-1">
             <div className="min-w-0 flex-1">{card}</div>
-            {canReact && !hasBubble ? <AvalonReactMenu mine={mine} onReact={onReact} /> : null}
+            {/* Kept without the menu too, so cards one under another share one width. */}
+            <div className="w-7 shrink-0 sm:w-6">
+              {canReact && !hasBubble ? <AvalonReactMenu mine={mine} onReact={onReact} /> : null}
+            </div>
           </div>
         ) : null}
         {row.footerInFeed === true ? null : (
@@ -802,30 +793,8 @@ function AvalonWithdrawnRow(props: {
   );
 }
 
-type Assignment = {
-  readonly target: AvalonNoticeOpen;
-  readonly environmentId: EnvironmentId;
-  readonly orgId: string;
-};
-
-function AvalonAssignmentLink(props: Assignment & { readonly children: string }) {
-  const { target, environmentId, orgId } = props;
-  const place = avalonRecordPlace(target);
-  const open = useAvalonChatOpen(props);
-  return (
-    <Link
-      to={place.to}
-      params={{ environmentId, orgId }}
-      search={place.search}
-      preload={false}
-      title={target.label}
-      onClick={(event) => open(target, target.key, event)}
-      className="rounded-sm px-1.5 py-2 text-center text-xs wrap-anywhere text-muted-foreground underline underline-offset-2 outline-none ring-ring hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset pointer-coarse:min-h-11"
-    >
-      {props.children}
-    </Link>
-  );
-}
+const NOTICE_LINK =
+  "rounded-sm underline underline-offset-2 outline-none ring-ring hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset";
 
 /** A line from Avalon itself, such as a reply that failed: muted, centred, never a bubble. */
 export function AvalonSystemRow(props: {
@@ -836,10 +805,14 @@ export function AvalonSystemRow(props: {
   readonly onOpenAgents?: (() => void) | null;
   readonly onRetry: (() => void) | null;
   readonly retryDisabled: boolean;
-  readonly open?: Assignment | null;
+  /** Where the line is, and what it names that this reader may open. */
+  readonly names?: {
+    readonly environmentId: EnvironmentId;
+    readonly orgId: string;
+    readonly links: ReadonlyArray<AvalonMessageLink> | undefined;
+  };
 }) {
   const m = useMessages();
-  const open = props.open ?? null;
   const title = props.title ?? null;
   const onOpenAgents = props.onOpenAgents ?? null;
   if (title === null && props.onRetry === null && avalonIsRawDiagnosticNoise(props.body))
@@ -860,14 +833,30 @@ export function AvalonSystemRow(props: {
         </div>
       </div>
     );
-  const parts = avalonNoteParts(props.body);
-  const inline = open !== null && parts[0]?.text === props.body && parts[0].href === null;
+  const { names } = props;
+  const { whole, parts } = avalonNoticeParts(props.body, names?.links);
   return (
     <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-center gap-2 px-4 py-1">
-      {inline ? null : (
+      {whole !== null && names !== undefined ? (
+        <AvalonInAppLink
+          {...names}
+          link={whole}
+          label={props.body}
+          className={`${NOTICE_LINK} px-1.5 py-2 text-center text-xs wrap-anywhere text-muted-foreground pointer-coarse:min-h-11`}
+        />
+      ) : (
         <p className="text-center text-xs text-muted-foreground">
           {parts.map((part, index) =>
-            part.href === null ? (
+            part.link !== null && names !== undefined ? (
+              <AvalonInAppLink
+                {...names}
+                // oxlint-disable-next-line react/no-array-index-key -- a note's parts never move
+                key={index}
+                link={part.link}
+                label={part.text}
+                className={NOTICE_LINK}
+              />
+            ) : part.href === null ? (
               part.text
             ) : (
               <a
@@ -876,18 +865,13 @@ export function AvalonSystemRow(props: {
                 href={part.href}
                 target="_blank"
                 rel="noreferrer noopener"
-                className="underline underline-offset-2 hover:text-foreground"
+                className={NOTICE_LINK}
               >
                 {part.text}
               </a>
             ),
           )}
         </p>
-      )}
-      {open === null ? null : (
-        <AvalonAssignmentLink {...open}>
-          {inline ? props.body : open.target.label}
-        </AvalonAssignmentLink>
       )}
       {props.onRetry === null ? null : (
         <Button size="sm" variant="outline" disabled={props.retryDisabled} onClick={props.onRetry}>
@@ -921,6 +905,7 @@ export function AvalonRelayRow(props: {
       <div className="max-w-full">
         <AvalonMessageAttachments
           environmentId={props.environmentId}
+          orgId={props.orgId}
           attachments={attachments}
           previewKey={props.previewKey}
           own={false}
@@ -1081,11 +1066,13 @@ export function AvalonPendingRow(props: {
   readonly continues: boolean;
   /** Puts the body back in the composer and drops the refused send. */
   readonly onEdit: () => void;
-  readonly onDiscard: () => void;
+  /** `canUndo` when its words are all it had, so Undo can put them back. */
+  readonly onDiscard: (canUndo: boolean) => void;
   /** The message this send answers, quoted over it. */
   readonly replyQuote?: AvalonQuoted | null;
 }) {
   const { entry } = props;
+  const gt = useGT();
   const m = useMessages();
   const failed = entry.state === "failed";
   const [now, setNow] = useState(() => Date.now());
@@ -1102,6 +1089,8 @@ export function AvalonPendingRow(props: {
   const attachments = entry.attachments ?? [];
   const hasBody = entry.body.trim().length > 0;
   const label = avalonSentences([`You: ${avalonPlainText(avalonMessageSummary(entry))}`, status]);
+  const canUndo = hasBody && attachments.length === 0 && (entry.refs ?? []).length === 0;
+  const [asking, setAsking] = useState(false);
   return (
     <div className={cn(ROW, rowSpacing(props.continues), "items-end")}>
       {props.replyQuote == null ? null : <AvalonReplyQuote quote={props.replyQuote} own />}
@@ -1113,6 +1102,7 @@ export function AvalonPendingRow(props: {
         >
           <AvalonMessageAttachments
             environmentId={props.environmentId}
+            orgId={props.orgId}
             attachments={attachments}
             previewKey={props.previewKey}
             clientMessageId={entry.clientMessageId}
@@ -1174,9 +1164,27 @@ export function AvalonPendingRow(props: {
                 Edit
               </Button>
             ) : null}
-            <Button size="micro" variant="ghost-destructive" onClick={props.onDiscard}>
+            <Button
+              size="micro"
+              variant="ghost-destructive"
+              onClick={() => (canUndo ? props.onDiscard(true) : setAsking(true))}
+            >
               Delete
             </Button>
+            <AvalonConfirm
+              ask={
+                asking
+                  ? {
+                      title: m(AVALON_SCREEN_COPY.deleteThisMessage),
+                      detail: m(AVALON_SCREEN_COPY.itWasNeverSent),
+                      action: gt`Delete`,
+                      destructive: true,
+                    }
+                  : null
+              }
+              onConfirm={() => props.onDiscard(false)}
+              onClose={() => setAsking(false)}
+            />
           </>
         ) : null}
       </div>

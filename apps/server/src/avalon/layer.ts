@@ -6,6 +6,8 @@ import * as AvalonPeopleHttp from "./people/http.ts";
 import * as AvalonRecoveryHttp from "./auth/recoveryHttp.ts";
 import * as AvalonExportHttp from "./work/exportHttp.ts";
 import * as AvalonFilesHttp from "./files/http.ts";
+import * as Spaces from "./spaceEngine/layer.ts";
+import { followPublishCards } from "./spaceEngine/build/chatCard.ts";
 import * as AvalonOutsideMediaHttp from "./media/http.ts";
 import * as AvalonOutsideMedia from "./media/AvalonOutsideMedia.ts";
 import * as AvalonVisualFonts from "./visualFonts.ts";
@@ -34,13 +36,10 @@ import * as Option from "effect/Option";
 import * as AvalonChat from "./chat/layer.ts";
 import * as AvalonAttachmentStore from "./chat/AvalonAttachmentStore.ts";
 import * as AvalonPush from "./push/layer.ts";
-import * as AvalonPushDispatch from "./push/AvalonPushDispatch.ts";
 import * as AvalonHostCare from "./host/AvalonHostCare.ts";
 import * as LevelControl from "./levels/LevelControl.ts";
 import * as MemoryChanges from "./memory/MemoryChanges.ts";
-import * as AvalonImport from "./work/AvalonImport.ts";
-import * as Bills from "./work/bills.ts";
-import * as AvalonRecords from "./work/AvalonRecords.ts";
+import * as Bills from "./bills/bills.ts";
 import * as ReferenceRates from "./work/referenceRates.ts";
 import { AvalonChatHub } from "./chat/AvalonChatHub.ts";
 import { AvalonChatService } from "./chat/AvalonChatServiceKey.ts";
@@ -48,17 +47,16 @@ import * as FileSystem from "effect/FileSystem";
 import { ServerConfig } from "../config.ts";
 import {
   answerChoice,
+  choiceAhead,
   dismissChoice,
   refusedChoice,
   resumeInterruptedSends,
 } from "./work/cardAnswers.ts";
 import { requireRefreshObserver } from "./chat/AvalonRefreshHub.ts";
 import { AvalonIdentity, AvalonNewCompanyCountryUnset } from "./chat/AvalonIdentity.ts";
-import { indexStoredSteps } from "./work/searchIndex.ts";
 import { seedPlaybooks } from "./work/playbookSeeds.ts";
 import { seedCharacters, splitCharacters } from "./lead/characters.ts";
-import { closeSubject } from "./open/closeSubject.ts";
-import { closeSavedFacts } from "./work/unconfirmedFacts.ts";
+import { followDone } from "./open/followDone.ts";
 
 import { AvalonServer, type Services } from "./AvalonServer.ts";
 export { AvalonServer } from "./AvalonServer.ts";
@@ -95,9 +93,8 @@ import * as EgressGuard from "./connections/EgressGuard.ts";
 import * as DevClock from "./DevClock.ts";
 import * as McpGateway from "./connections/McpGateway.ts";
 
+import { followSpaces } from "./access/followSpaces.ts";
 import { nameOrgScopes } from "./access/AvalonScopes.ts";
-import * as AvalonNumbers from "./numbers/AvalonNumbers.ts";
-import * as AvalonShell from "./shell/AvalonShell.ts";
 import * as AvalonFiles from "./files/AvalonFiles.ts";
 import * as AvalonScopes from "./access/AvalonScopes.ts";
 import * as BlobStore from "./storage/BlobStore.ts";
@@ -128,13 +125,6 @@ const enabled = Layer.effect(
     const services = yield* Effect.context<Services | AvalonSessionContext | AvalonCacheSessions>();
     yield* requireRefreshObserver(services);
     const chat = yield* AvalonChatService;
-    yield* (yield* AvalonRecords.AvalonRecords).attachClosing({
-      subject: (subject) => closeSubject(subject, chat).pipe(Effect.provide(services)),
-      mootAsks: ({ orgId, key, state }) =>
-        chat.mootAsks({ orgId, reason: { kind: "record", key, state } }).pipe(Effect.asVoid),
-      savedFacts: (orgId, recordId, fields) =>
-        closeSavedFacts(orgId, recordId, fields).pipe(Effect.provide(services)),
-    });
     const { owner } = yield* AvalonIdentity;
     yield* HostPolicy.check();
     yield* checkPublicUrl();
@@ -146,9 +136,36 @@ const enabled = Layer.effect(
         Effect.logWarning("Avalon could not name access scopes", Cause.pretty(cause)),
       ),
     );
-    yield* indexStoredSteps(owner.orgId).pipe(
+    yield* followSpaces(owner.orgId).pipe(
       Effect.provide(services),
-      Effect.catch((error) => Effect.logWarning("Avalon could not index saved task steps", error)),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Avalon stopped following who opens records", Cause.pretty(cause)),
+      ),
+      Effect.forkIn(yield* Effect.scope),
+    );
+    yield* followDone(owner.orgId, chat).pipe(
+      Effect.provide(services),
+      Effect.catchCause((cause) =>
+        Effect.logWarning(
+          "Avalon stopped closing cards about finished records",
+          Cause.pretty(cause),
+        ),
+      ),
+      Effect.forkIn(yield* Effect.scope),
+    );
+    yield* Bills.followRecords(owner.orgId).pipe(
+      Effect.provide(services),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Avalon stopped matching bills to records", Cause.pretty(cause)),
+      ),
+      Effect.forkIn(yield* Effect.scope),
+    );
+    yield* followPublishCards(owner.orgId, chat).pipe(
+      Effect.provide(services),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Avalon stopped closing old publish cards", Cause.pretty(cause)),
+      ),
+      Effect.forkIn(yield* Effect.scope),
     );
     // A failed seed leaves Avalon running; the next start tries the missing ones again.
     yield* seedPlaybooks(owner.orgId, owner.personId).pipe(
@@ -181,11 +198,6 @@ const enabled = Layer.effect(
     const avalonFiles = yield* AvalonFiles.AvalonFiles;
     yield* (yield* Connections.AvalonConnections).attachFiles(avalonFiles);
     yield* avalonFiles.keepSwept(owner.orgId).pipe(Effect.provide(services), Effect.forkIn(scope));
-    // What pushes told of a task is withdrawn once it is done, dropped or handed on.
-    yield* AvalonPushDispatch.settleTasks(
-      owner.orgId,
-      (yield* AvalonRecords.AvalonRecords).changes(owner.orgId),
-    );
     const files = yield* Effect.context<FileSystem.FileSystem | ServerConfig>();
     yield* chat.attachMailRuleTap((input) => mailRuleTap(input).pipe(Effect.provide(services)));
     // Receipt and statement cards' answers carry out their work here, in the tap's transaction.
@@ -199,6 +211,14 @@ const enabled = Layer.effect(
           ),
         ),
       (input) => dismissChoice(input).pipe(Effect.provide(services)),
+      (input) =>
+        choiceAhead(input).pipe(
+          Effect.provide(services),
+          // The tap itself tries again, and says what is wrong.
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Avalon couldn't ready a card's answer", Cause.pretty(cause)),
+          ),
+        ),
     );
     yield* resumeInterruptedSends(owner.orgId, yield* Clock.currentTimeMillis).pipe(
       Effect.provide(services),
@@ -238,7 +258,6 @@ const enabled = Layer.effect(
       AvalonRefusedModels.layer,
       LevelControl.layer,
       MemoryChanges.layer,
-      AvalonImport.layer,
       Render.layer.pipe(
         Layer.provideMerge(Workspace.layer),
         Layer.provideMerge(
@@ -291,12 +310,12 @@ const enabled = Layer.effect(
         ),
       ),
     ).pipe(
-      Layer.merge(AvalonShell.layer),
+      Layer.merge(Spaces.layer),
       Layer.merge(AvalonOutsideMedia.layer),
       Layer.merge(fenceLayer),
       Layer.merge(ScopedMemoryStore.liveLayer),
       Layer.merge(Operations.layer),
-      // A person's sealed proposals (`avalon.ui.propose`), run only on their own Confirm.
+      // A person's sealed proposals, run only on their own Confirm.
       Layer.merge(
         ActionGateway.layer.pipe(
           Layer.provide(Operations.layer),
@@ -310,11 +329,11 @@ const enabled = Layer.effect(
       ),
       Layer.merge(AvalonFiles.layer.pipe(Layer.provideMerge(storage))),
       Layer.merge(AvalonScheduled.layer),
-      Layer.merge(AvalonNumbers.layer),
       Layer.merge(OwnerNotices.layer),
       Layer.merge(ReferenceRates.layer.pipe(Layer.provide(EgressGuard.layer))),
       Layer.provideMerge(AvalonChat.layerWithWork),
       (core) => Bills.previewLayer.pipe(Layer.provideMerge(core)),
+      (core) => Spaces.chatLayer.pipe(Layer.provideMerge(core)),
       (core) => MailRules.layer.pipe(Layer.provideMerge(core)),
       (core) => AvalonWhy.layer.pipe(Layer.provideMerge(core)),
     ),

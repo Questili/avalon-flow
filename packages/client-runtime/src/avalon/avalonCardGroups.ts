@@ -1,7 +1,7 @@
-import { AvalonTaskCardState, type AvalonWidget } from "@t3tools/contracts";
+import { AvalonTaskCardState, type AvalonMessage, type AvalonWidget } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
-import type { AvalonFeedRow } from "./avalonChatFeed.ts";
+import { deferredFooter, type AvalonFeedRow } from "./avalonChatFeed.ts";
 import { avalonChoiceCardView } from "./avalonChoicePresentation.ts";
 
 type MessageRow = Extract<AvalonFeedRow, { readonly type: "message" }>;
@@ -82,8 +82,21 @@ function groupRow(question: MessageRow | null, tasks: ReadonlyArray<MessageRow>)
   return row;
 }
 
+const isKeyed = Schema.is(Schema.Struct({ key: Schema.String }));
+
+/** The turn changed one thing and the card over its receipt is that thing's. */
+function cardSaysChange(
+  { turnChanges }: AvalonMessage,
+  card: AvalonFeedRow | undefined,
+  widgets: ReadonlyMap<string, AvalonWidget>,
+) {
+  if (!turnChanges?.items.length || turnChanges.more > 0 || card?.type !== "message") return false;
+  const state = widgets.get(card.message.widgetId ?? "")?.state;
+  return isKeyed(state) && turnChanges.items.every((item) => item.key === state.key);
+}
+
 /**
- * Feed rows with cards that belong together drawn as one. An answered question followed only by
+ * Feed rows with cards that belong together drawn as one, and no receipt under a card that says it. An answered question followed only by
  * task cards from the same agent becomes one card; so do consecutive task cards, and a lone task
  * card is a group of one. `reacted` names messages with reactions: one of those never joins a
  * group it would not lead, so its reactions stay in sight. Unchanged groups keep their identity.
@@ -95,10 +108,19 @@ export function avalonGroupCardRows(
 ): ReadonlyArray<AvalonFeedRow | AvalonCardGroupRow> {
   const out: Array<AvalonFeedRow | AvalonCardGroupRow> = [];
   for (let index = 0; index < rows.length;) {
+    const row = rows[index]!;
+    if (row.type === "footer" && cardSaysChange(row.message, rows[index - 1], widgets)) {
+      index += 1;
+      continue;
+    }
     const lead = agentCard(rows[index]!, widgets, false);
     const question = lead !== null && answeredQuestion(lead.widget) ? lead.row : null;
     if (lead === null || (question === null && !isTask(lead.widget))) {
-      out.push(rows[index]!);
+      out.push(
+        row.type === "message" && cardSaysChange(row.message, row, widgets)
+          ? deferredFooter(row).body
+          : row,
+      );
       index += 1;
       continue;
     }

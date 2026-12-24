@@ -9,14 +9,15 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  AVALON_GROUP_PEOPLE_NOTE,
   avalonApplyMention,
+  avalonGroupAddWords,
+  avalonGroupAutoName,
+  avalonGroupChoices,
+  avalonGroupChoicesFound,
   avalonGroupClears,
   avalonGroupDeletes,
-  avalonGroupFilterItems,
   avalonGroupManaged,
   avalonGroupProblem,
-  avalonGroupPromoteCoordinator,
   avalonGroupMemberViews,
   avalonGroupNameCheck,
   avalonMentionCandidates,
@@ -325,13 +326,6 @@ describe("avalonGroupManaged", () => {
   });
 });
 
-describe("AVALON_GROUP_PEOPLE_NOTE", () => {
-  it("reads true for a co-owner as well as the owner", () => {
-    expect(AVALON_GROUP_PEOPLE_NOTE).not.toMatch(/only you/i);
-    expect(AVALON_GROUP_PEOPLE_NOTE).toMatch(/an owner can have an agent start work/);
-  });
-});
-
 describe("avalonSystemLineText", () => {
   it("says who now manages the group in the reader's words, and any other line as stored", () => {
     const said: Array<string> = [];
@@ -373,74 +367,119 @@ describe("avalonSystemLineText", () => {
     expect(line("access")).toBe("Finance asked the owners to confirm an access change.");
     expect(line("action")).toBe("Finance asked the owners to confirm an action.");
   });
-
-  it("names a lapsed tool's setting as Settings › Connections shows it, in the reader's words", () => {
-    const lapsed = (toolLapsed: Record<string, unknown>) =>
-      avalonSystemLineText({
-        message: {
-          toolLapsed: {
-            tool: "list_orders",
-            connection: "Shop",
-            mail: false,
-            mode: true,
-            ownerOnly: false,
-            why: "sendsMail",
-            ...toolLapsed,
-          },
-        } as never,
-        text: "stored English",
-      });
-    expect(lapsed({})).toBe(
-      "list_orders on Shop was set back to Waits for your tap. Its updated description now says it sends mail. You can review it in Settings\u00a0›\u00a0Connections.",
-    );
-    expect(lapsed({ mail: true, ownerOnly: true, why: "sendsMoney" })).toBe(
-      "list_orders on Shop was set back to Ask me first and Owner level only. Its updated description now says it sends money. You can review it in Settings\u00a0›\u00a0Connections.",
-    );
-    expect(lapsed({ mode: false, ownerOnly: true, why: "replaced" })).toBe(
-      "list_orders on Shop was set back to Owner level only. The service replaced it with a different tool under the same name. You can review it in Settings\u00a0›\u00a0Connections.",
-    );
-    const said: Array<string> = [];
-    avalonSystemLineText(
-      {
-        message: {
-          toolLapsed: {
-            tool: "t",
-            connection: "c",
-            mail: false,
-            mode: true,
-            ownerOnly: false,
-            why: "riskier",
-          },
-        } as never,
-        text: "x",
-      },
-      ((message: unknown) => {
-        said.push(String(message));
-        return "·";
-      }) as never,
-    );
-    // Every sentence goes through the reader's language; none is the stored English.
-    expect(said.length).toBeGreaterThanOrEqual(4);
-  });
 });
 
-describe("avalonGroupPromoteCoordinator and avalonGroupFilterItems", () => {
-  it("promotes a selected agent to index 0 without duplicating it", () => {
-    const a = AvalonAgentId.make("a");
-    const b = AvalonAgentId.make("b");
-    const c = AvalonAgentId.make("c");
-    expect(avalonGroupPromoteCoordinator([a, b, c], c)).toEqual([c, a, b]);
-    expect(avalonGroupPromoteCoordinator([a, b], a)).toEqual([a, b]);
+describe("the group form's one list", () => {
+  const person = (id: string, displayName: string, handle = id) => ({
+    personId: AvalonPersonId.make(id),
+    displayName,
+    handle,
+  });
+  const agent = (id: string, name: string, domain: string) => ({
+    agentId: AvalonAgentId.make(id),
+    name,
+    domain,
+  });
+  const directory = {
+    people: [
+      person("rhea", "Rhea Kapoor"),
+      person("zoya", "Zoya Sheikh"),
+      person("dev", "Dev Malhotra", "dev-m"),
+      person("dev2", "Dev Malhotra", "dev-two"),
+      person("anu", "Anu Bose"),
+      person("gone", "Gone Person"),
+      person("kept", "Kept Apart"),
+    ],
+    joined: ["rhea", "zoya", "dev", "dev2", "kept"].map((id) => AvalonPersonId.make(id)),
+    apart: [AvalonPersonId.make("kept")],
+  };
+  const list = (group: unknown = null) =>
+    avalonGroupChoices({
+      leads: {
+        leads: [
+          agent("fin", "Finance", "finance"),
+          agent("maya", "Maya", "growth"),
+          { ...agent("old", "Old agent", "ops"), retired: { at: "2026-01-01" } },
+        ],
+        messageable: [],
+      } as never,
+      people: directory as never,
+      invited: [AvalonPersonId.make("anu")],
+      me: new Set(["rhea"]),
+      group: group as never,
+    });
+  const rows = (group?: unknown) => list(group).map((one) => [one.name, one.line, one.waiting]);
+
+  it("lists teammates and agents together, tells namesakes apart, and keeps who hasn't joined last", () => {
+    expect(rows()).toEqual([
+      ["Dev Malhotra", "@dev-m", false],
+      ["Dev Malhotra", "@dev-two", false],
+      ["Finance", "Agent", false],
+      ["Maya", "Agent", false],
+      ["Zoya Sheikh", null, false],
+      ["Anu Bose", "Invited, hasn't joined yet", true],
+    ]);
   });
 
-  it("filters group picker candidates across name and secondary fields", () => {
-    const items = [
-      { name: "Finance", domain: "Accounting" },
-      { name: "Growth", domain: "Marketing" },
+  it("leaves out who is in the group, and offers an invoice's chat only its readers", () => {
+    const members = [
+      { leftAt: null, principal: { _tag: "agent", agentId: "fin" } },
+      { leftAt: "2026-01-01", principal: { _tag: "person", personId: "zoya" } },
+      { leftAt: null, principal: { _tag: "person", personId: "dev" } },
     ];
-    expect(avalonGroupFilterItems(items, "market", (one) => [one.name, one.domain])).toEqual([
-      items[1],
+    expect(rows({ members }).map(([name]) => name)).toEqual([
+      "Dev Malhotra",
+      "Maya",
+      "Zoya Sheikh",
+      "Anu Bose",
     ]);
-    expect(avalonGroupFilterItems(items, "  ", (one) => [one.name])).toEqual(items);
+    expect(rows({ members, invoiceReaders: ["zoya", "dev"] }).map(([name]) => name)).toEqual([
+      "Zoya Sheikh",
+    ]);
+  });
+
+  it("finds by name, handle, an agent's area, and the word agent", () => {
+    const found = (query: string) => avalonGroupChoicesFound(list(), query).map((one) => one.name);
+    expect(found("  ")).toHaveLength(6);
+    expect(found("sheikh zo")).toEqual(["Zoya Sheikh"]);
+    expect(found("dev-two")).toEqual(["Dev Malhotra"]);
+    expect(found("growth")).toEqual(["Maya"]);
+    expect(found("AGENT")).toEqual(["Finance", "Maya"]);
+    expect(found("nobody")).toEqual([]);
+  });
+
+  it("names a group after who is in it, within the host's limit", () => {
+    const pick = (...names: Array<string>) =>
+      names.map((name) => list().find((one) => one.name === name)!);
+    expect(avalonGroupAutoName([], "Rhea Kapoor")).toBe("");
+    expect(avalonGroupAutoName(pick("Zoya Sheikh", "Finance"), "Rhea Kapoor")).toBe(
+      "Zoya, Finance, Rhea",
+    );
+    // A first name two share says nobody; a title isn't a first name.
+    expect(avalonGroupAutoName(pick("Dev Malhotra"), "Dev Rao")).toBe("Dev Malhotra, Dev Rao");
+    expect(avalonGroupAutoName(pick("Finance"), "Dr. Rao")).toBe("Finance, Dr. Rao");
+    const many = Array.from({ length: 30 }, (_, at) => ({
+      ...pick("Zoya Sheikh")[0]!,
+      name: `Member${at} Lastname`,
+    }));
+    const long = avalonGroupAutoName(many, "Rhea Kapoor");
+    expect(long).toBe("Member0, Member1, Member2, Member3, Member4, Member5 +25");
+    const one = avalonGroupAutoName([{ ...many[0]!, name: "x".repeat(80) }], "Rhea");
+    expect(avalonGroupNameCheck(one)).toEqual({ ok: true, title: `${"x".repeat(50)}… +1` });
+  });
+
+  it("says one consequence of adding: the task's where there is one", () => {
+    const words = (group: unknown) => avalonGroupAddWords(group as never);
+    expect(words({ chat: {} })).toMatchObject({
+      title: "Add to group",
+      line: "They see only messages sent after they join.",
+    });
+    expect(words({ chat: { task: { title: "Order form" } } }).line).toBe(
+      "Anyone you add is put on Order form too.",
+    );
+    expect(words({ chat: {}, invoiceReaders: [] })).toMatchObject({
+      title: "Invite invoice readers",
+      empty: "No other invoice readers to invite.",
+    });
   });
 });

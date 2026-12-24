@@ -21,20 +21,20 @@ const SERVER_NAME = "avalon-flow";
 export const AVALON_TASKS_KEY_STAND_IN = "YOUR_KEY";
 /** @public Reach labels for the profile's key picker and key rows. */
 export const AVALON_TASKS_KEY_REACH_LABELS = {
-  tasks: "Tasks only",
+  spaces: "Spaces only",
   everything: "Everything you can do",
 } as const satisfies Record<AvalonTasksKeyReach, string>;
 /** The picker's order and its one line under each choice. */
 export const AVALON_TASKS_KEY_REACHES = [
   {
-    reach: "tasks",
-    label: AVALON_TASKS_KEY_REACH_LABELS.tasks,
-    hint: "Read and change your tasks. Nothing else.",
+    reach: "spaces",
+    label: AVALON_TASKS_KEY_REACH_LABELS.spaces,
+    hint: "Read and work with records in Spaces you can open. No chats, agents, or building.",
   },
   {
     reach: "everything",
     label: AVALON_TASKS_KEY_REACH_LABELS.everything,
-    hint: "Clients, money, documents, memory and messages to your agents, as you.",
+    hint: "Your Spaces, chats, cards, and agents, plus Space drafts if you are an owner.",
   },
 ] as const satisfies ReadonlyArray<{
   readonly reach: AvalonTasksKeyReach;
@@ -65,7 +65,7 @@ export const AVALON_TASKS_KEYS_COPY = {
   labelHint: "A short name, such as the computer or tool, so you know which key is which.",
   labelMissing: "Give the key a short name.",
   reachTitle: "What can it do?",
-  answerCards: msg("Let this agent confirm or dismiss cards for me"),
+  answerCards: msg("Let this agent answer questions for me"),
   reachFixed: "You can't change this later. To change it, make a new key.",
   create: "Make key",
   makeFailed: "Couldn't make the key.",
@@ -77,11 +77,11 @@ export const AVALON_TASKS_KEYS_COPY = {
   done: "Done",
   madeTitle: (label: string) => `Key made: ${label}`,
   once: "Copy it now. Avalon Flow won't show this key again. If you lose it, remove it and make another.",
-  can: "Your connected AI app can work on tasks as you do in Work, including your tasks on private projects. It can also read the projects, clients and docs you can see in Avalon Flow, money if you have Money, and, for owners, team memory.",
-  tasksCan:
-    "Your connected AI app can work on tasks as you do in Work, including your tasks on private projects. A task shows its project's key even if you can't open that project. This key can't open projects or reach your clients, money, docs, memory, people's details or agents.",
+  can: "Your connected AI app acts as you across the Spaces you can open, your chats, and your agents. Owners can also draft and check Spaces.",
+  spacesCan:
+    "Your connected AI app can read and change records in the Spaces you can open, with exactly your access. It cannot open chats, message agents, or draft Spaces.",
   cannot:
-    "A task shows its project's key even if you can't open that project. Other entries marked private, or under a private client or project, stay out of every key.",
+    "Records and fields hidden from you stay hidden everywhere, including counts and search. Publishing Spaces, role changes, and secret approvals always stay in Avalon Flow.",
   keyLabel: "Key",
   addressLabel: "Address",
   setupTitle: "Connect your coding agent",
@@ -95,13 +95,12 @@ export const AVALON_TASKS_KEYS_COPY = {
   setupHow: "How to set it up",
   setupDetail: "The MCP server address and setup steps for your AI app",
   addressMissing: "Address unknown",
-  foldedTitle: "Coding agent keys",
   foldedDetail:
     "Connect Avalon Flow to Claude, ChatGPT, Cursor, Codex, or any AI app that supports MCP.",
   show: "Show",
   standIn: `Each line has ${AVALON_TASKS_KEY_STAND_IN} where your key goes. Avalon Flow shows a key only once, when it is made.`,
   check:
-    "To check it worked, ask your connected AI app to list your Avalon Flow tasks. This key's row then says when it was last used.",
+    "To check it worked, ask your connected AI app to list your Spaces in Avalon Flow. This key's row then says when it was last used.",
 } as const;
 
 /** One key as a row: its label and one line of when it was made, when it ends and when last used. */
@@ -132,7 +131,7 @@ export function avalonTasksKeyRows(
     sessionId: key.sessionId,
     label: key.label,
     line: [
-      ...(key.answerCards ? [resolve(msg("can answer cards"))] : []),
+      ...(key.answerCards ? [resolve(msg("can answer questions"))] : []),
       `Made ${formatAvalonTime(new Date(key.createdAt), now)}`,
       expiresText(new Date(key.expiresAt), now),
       key.lastUsedAt === null
@@ -161,12 +160,12 @@ export function avalonTasksKeyRemoveCopy(label: string, holder: string | null) {
   const whose = holder === null ? "your" : `${holder}'s`;
   return {
     title: `Remove "${label}"?`,
-    detail: `The connected AI app using this coding agent key stops reaching ${whose} tasks on its next call. A removed key can't be brought back; ${holder === null ? "make a new one" : `${holder} can make a new one`} to connect again.`,
+    detail: `The connected AI app using this coding agent key stops reaching ${whose} Spaces and chats on its next call. A removed key can't be brought back; ${holder === null ? "make a new one" : `${holder} can make a new one`} to connect again.`,
     confirm: "Remove key",
   };
 }
 
-/** Where a coding agent reaches the tasks: the host's public origin, else this client's, plus the path. */
+/** Where a coding agent reaches Avalon Flow: the host's public origin, else this client's, plus the path. */
 function avalonTasksKeyAddress(origin: string): string {
   return new URL(AVALON_TASKS_KEY_PATH, origin).toString();
 }
@@ -281,8 +280,8 @@ export function avalonTasksKeyMade(made: {
     reach: AVALON_TASKS_KEY_REACH_LABELS[reach],
     lines: [
       AVALON_TASKS_KEYS_COPY.once,
-      ...(reach === "tasks"
-        ? [AVALON_TASKS_KEYS_COPY.tasksCan]
+      ...(reach === "spaces"
+        ? [AVALON_TASKS_KEYS_COPY.spacesCan, AVALON_TASKS_KEYS_COPY.cannot]
         : [AVALON_TASKS_KEYS_COPY.can, AVALON_TASKS_KEYS_COPY.cannot]),
       `${expiresText(new Date(made.key.expiresAt), new Date(made.key.createdAt))}. Make a new key then to keep going.`,
     ],
