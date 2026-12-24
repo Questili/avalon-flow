@@ -249,7 +249,7 @@ function Page(
           ).look;
     }),
   };
-  const tabs = useAvalonPageTabs(look, props.landed ?? null);
+  const tabs = useAvalonPageTabs(look, page.seq, props.landed ?? null);
   const clock = avalonWhenParts(now, zone ?? "UTC");
   const two = (value: number) => String(value).padStart(2, "0");
   const unused = draft === undefined ? avalonUnused(page, context) : null;
