@@ -12,6 +12,7 @@ import {
   type AvalonMailActs,
   type AvalonMailField,
   type AvalonMailHow,
+  type AvalonMailRead,
   type AvalonMailPlan,
   avalonMailCame,
 } from "@t3tools/client-runtime/avalon/engine/mailPlan";
@@ -19,7 +20,6 @@ import type {
   AvalonEngineCard,
   AvalonEngineFeed,
   AvalonEngineFeedPart,
-  AvalonEngineFeedRead,
   AvalonEngineFeedSample,
 } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react-native";
@@ -296,7 +296,7 @@ function Fields(props: {
           onRead={(next) => mail.read(field.name, next)}
         />
       ))}
-      {mail.gone.map(({ field }) => (
+      {mail.gone.map((field) => (
         <ListActionRow
           key={field}
           icon="xmark"
@@ -394,19 +394,16 @@ function CurrencyRow(props: {
   );
 }
 
-interface ReadProps<R extends AvalonEngineFeedRead | null> {
+interface ReadProps<R extends AvalonMailRead | null> {
   readonly field: AvalonMailField;
   readonly read: R;
   readonly disabled: boolean;
-  readonly onRead: (read: AvalonEngineFeedRead | null) => void;
+  readonly onRead: (read: AvalonMailRead | null) => void;
 }
-type ReadOf<Tag extends AvalonEngineFeedRead["_tag"]> = Extract<
-  AvalonEngineFeedRead,
-  { readonly _tag: Tag }
->;
+type ReadOf<Tag extends AvalonMailRead["_tag"]> = Extract<AvalonMailRead, { readonly _tag: Tag }>;
 
-/** One field: left empty, always the same, a part of the mail, or a value picked by its words. */
-function FieldRead(props: ReadProps<AvalonEngineFeedRead | null>) {
+/** One field: read by meaning, a part of the mail, a value picked by its words, always the same, or empty. */
+function FieldRead(props: ReadProps<AvalonMailRead | null>) {
   const { field, read, disabled, onRead } = props;
   const gt = useGT();
   const m = useMessages();
@@ -414,6 +411,7 @@ function FieldRead(props: ReadProps<AvalonEngineFeedRead | null>) {
   const how: AvalonMailHow = read?._tag ?? "none";
   const hows: Record<AvalonMailHow, string> = {
     none: gt`Leave empty`,
+    meaning: m(AVALON_ENGINE_MAIL_COPY.byMeaning),
     from: m(AVALON_ENGINE_MAIL_COPY.readFromTheMail),
     words: m(AVALON_ENGINE_MAIL_COPY.chooseByWords),
     always: m(AVALON_ENGINE_MAIL_COPY.alwaysTheSame),
@@ -433,7 +431,7 @@ function FieldRead(props: ReadProps<AvalonEngineFeedRead | null>) {
           if (found !== undefined) onRead(avalonMailReadOf(found));
         }}
       />
-      {read === null ? null : (
+      {read === null || read._tag === "meaning" ? null : (
         <View className="pl-4">
           {read._tag === "always" ? (
             <Meaning

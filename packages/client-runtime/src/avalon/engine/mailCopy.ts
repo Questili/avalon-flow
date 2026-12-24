@@ -25,6 +25,7 @@ export const AVALON_ENGINE_MAIL_COPY = {
   turnOnTried: msg(
     "Each new mail becomes a record on its own, with your rights. One that doesn't read cleanly, or looks like a record already there, waits for you.",
   ),
+  byMeaning: msg({ context: "how a field is read from a mail" })`By meaning`,
   readFromTheMail: msg("Read from the mail"),
   chooseByWords: msg("Choose by words in the mail"),
   alwaysTheSame: msg("Always the same"),
@@ -36,7 +37,7 @@ export const AVALON_ENGINE_MAIL_COPY = {
   looksLike: (title: string) =>
     msg`It looks like “${{ title }}”, which is already there. It would wait for you.`,
   intro: msg(
-    "Mail from a sender you choose can become records here on its own. You say where each field comes from and see it done on real mail first.",
+    "Mail from a sender you choose can become records here on its own. You see it done on real mail first.",
   ),
   noSenderYet: msg("No sender yet."),
   addASender: msg("Add a sender"),

@@ -8,6 +8,7 @@ import type * as HttpClient from "effect/http/HttpClient";
 
 import type { ServerConfig } from "../../config.ts";
 import type { AvalonMailDigester } from "../arrivals/mailDigest.ts";
+import type { MailReader } from "../spaceEngine/feeds/readMeaning.ts";
 import type { AvalonConnections } from "./ConnectionsService.ts";
 import * as EgressGuard from "./EgressGuard.ts";
 import * as Marking from "./marking.ts";
@@ -21,6 +22,8 @@ export interface AvalonDevFakesShape {
   readonly decisionModel?: Layer.Layer<Marking.AvalonDecisionModel, never, Needs> | undefined;
   /** Absent: the host's own small model writes the hourly mail digest. */
   readonly mailDigester?: AvalonMailDigester["Service"] | undefined;
+  /** Absent: the host's own small model reads a Space's mail by meaning. */
+  readonly mailReader?: MailReader | undefined;
   readonly connect: (owner: {
     readonly orgId: AvalonOrgId;
     readonly personId: AvalonPersonId;

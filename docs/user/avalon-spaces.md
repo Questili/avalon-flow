@@ -176,9 +176,12 @@ An owner runs a Space from its **⋯**, on the web or a phone. On a phone, **Peo
   draft that is checked, and waits for you to publish it. If you take out a step that has records,
   you pick where they go. A step you add counts like the one before it in every total and rule: ask
   an agent if it should count some other way.
-- **From mail** turns mail from a sender you choose into records. You say where each field
-  comes from and try it on that sender's newest mail before you turn it on. A mail that doesn't read
-  cleanly waits for you to look.
+- **From mail** turns mail from a sender you choose into records, such as your bank's alerts into
+  Bank. Its fields are read by meaning, in any language, or you say which words stand around one.
+  You see it done on that sender's newest mail before you turn it on. An offer or a failed payment is
+  passed over; **Read it again** under **Show its mail** brings one back. A mail that doesn't read
+  cleanly waits for you to look, and nothing is recorded that the mail doesn't print. Or ask your Chief of staff ("put my bank's mails in Bank"): it tries them,
+  then shows you a card to turn it on.
 
 ## Who sees what
 
