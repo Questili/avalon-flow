@@ -37,6 +37,9 @@ export function AvalonReceiptLine(props: {
   const { mark, className } = MARKS[props.tone];
   const opens = props.children !== undefined && props.children !== null;
   const summary = props.summary == null || props.summary === props.status ? null : props.summary;
+  // The tick and the arrow are shapes: only the words are read out.
+  const spoken =
+    props.accessibilityLabel ?? (summary ? `${props.status} · ${summary}` : props.status);
   const line = (
     <>
       <Text
@@ -81,7 +84,7 @@ export function AvalonReceiptLine(props: {
         {opens ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={props.accessibilityLabel}
+            accessibilityLabel={spoken}
             accessibilityState={{ expanded }}
             onPress={() => setExpanded(!expanded)}
             className={cn(PILL, "active:opacity-70")}
@@ -89,7 +92,7 @@ export function AvalonReceiptLine(props: {
             {line}
           </Pressable>
         ) : (
-          <View accessible accessibilityLabel={props.accessibilityLabel} className={PILL}>
+          <View accessible accessibilityLabel={spoken} className={PILL}>
             {line}
           </View>
         )}
