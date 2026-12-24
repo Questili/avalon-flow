@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 import { BaseSequencer, type TestSpecification } from "vite-plus/test/node";
 
 import avalonShardWeights from "./avalonShardWeights.json" with { type: "json" };
+import { leavesOutTheMove } from "../avalon/spaceEngine/movein/skipTest.testkit.ts";
 import shardWeights from "./shardWeights.json" with { type: "json" };
 
 // Use the recorded median for new files.
@@ -19,11 +20,13 @@ const recordedSeconds: Readonly<Record<string, number>> = {
 export class WeightedShardSequencer extends BaseSequencer {
   override async shard(files: TestSpecification[]) {
     const { index, count } = this.ctx.config.shard ?? { index: 1, count: 1 };
+    const leftOut = leavesOutTheMove(this.ctx.config.root);
     const weighted = files
       .map((spec) => {
         const key = NodePath.relative(this.ctx.config.root, spec.moduleId).replaceAll("\\", "/");
         return { spec, key, seconds: recordedSeconds[key] ?? UNRECORDED_FILE_SECONDS };
       })
+      .filter(({ key }) => !leftOut(key))
       .toSorted((a, b) => b.seconds - a.seconds || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 
     const loads = Array.from({ length: count }, () => 0);
