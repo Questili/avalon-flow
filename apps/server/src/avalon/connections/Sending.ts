@@ -3,6 +3,7 @@ import { sha256Hex } from "../shortHash.ts";
 import * as NodeCrypto from "node:crypto";
 
 import {
+  AVALON_NO_ADDRESS_REFUSAL,
   type AvalonChatError,
   AvalonDocFile,
   AvalonFileId,
@@ -1175,7 +1176,7 @@ export const editedMail = (
   const to = typed(edit.to);
   const cc = typed(edit.cc);
   const subject = edit.subject.trim();
-  if (to.length === 0) return "Add at least one address in To.";
+  if (to.length === 0) return AVALON_NO_ADDRESS_REFUSAL;
   const bad = checkTyped(to, mail.to, "To") ?? checkTyped(cc, mail.cc, "Cc");
   if (bad !== undefined) return bad;
   if (subject === "") return "Add a subject.";
