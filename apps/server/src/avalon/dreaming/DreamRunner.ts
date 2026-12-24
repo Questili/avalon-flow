@@ -54,7 +54,7 @@ import * as SecretScan from "../memory/secretScan.ts";
 import { AvalonIssuedTokens } from "../mcp/AvalonIssuedTokens.ts";
 import * as AvalonTriggerInbox from "../triggers/AvalonTriggerInbox.ts";
 import * as AvalonTriggerStore from "../triggers/AvalonTriggerStore.ts";
-import { classify, fingerprint, storedLabels } from "../memory/sensitivity.ts";
+import { classify, storedLabels, visibility } from "../memory/sensitivity.ts";
 import { checkDream, DreamJson, HELD_BACK_STUB } from "./checkDream.ts";
 import { keepLabels } from "./labels.ts";
 import * as DreamSession from "./DreamSession.ts";
@@ -624,7 +624,7 @@ const make = Effect.gen(function* () {
       const parsed = yield* parseFrontMatter(orgId, file, text).pipe(Effect.option);
       if (parsed._tag === "None") continue;
       const { frontMatter: head, body } = parsed.value;
-      if (labels.shared.get(head.id) === fingerprint({ head, body })) shared.add(file);
+      if (visibility({ head, body }, labels) === "team") shared.add(file);
     }
     const collected = yield* collectMaterial({
       orgId,
