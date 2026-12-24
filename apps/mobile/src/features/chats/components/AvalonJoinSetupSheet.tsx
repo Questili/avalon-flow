@@ -28,6 +28,7 @@ import { pickAvalonPicture } from "../state/avalonPicture";
 import { AvalonAvatar } from "./AvalonAvatar";
 import { AvalonScrollView } from "./AvalonScrollView";
 import { AvalonWorkFieldBox } from "./AvalonWorkPieces";
+import { AVALON_SHEET_TYPING } from "./avalonSheetTyping";
 
 /**
  * First-join setup sheet: a newly joined teammate confirms their name and adds a photo; an owner
@@ -109,9 +110,8 @@ export function AvalonJoinSetupSheet(props: {
       dismissDisabled={busy !== null}
     >
       <AvalonScrollView
-        automaticallyAdjustKeyboardInsets
+        {...AVALON_SHEET_TYPING}
         contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           paddingHorizontal: 16,
           paddingTop: 12,

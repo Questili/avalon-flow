@@ -28,6 +28,7 @@ import { AvalonCountryPicker } from "../components/AvalonCountryPicker";
 import { AvalonReceiptLine } from "../components/AvalonReceiptLine";
 import { avalonClient } from "../state/avalonClient";
 import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
+import { AVALON_SHEET_TYPING } from "../components/avalonSheetTyping";
 
 /** Asks an owner which country the company is in; the first answer closes every copy. */
 export const AvalonCountryCard = memo(function AvalonCountryCard(props: {
@@ -148,7 +149,7 @@ export const AvalonCountryCard = memo(function AvalonCountryCard(props: {
         <Sheet title={AVALON_COUNTRY_ASK.country} onClose={() => setPicking(false)}>
           <ScrollView
             contentInsetAdjustmentBehavior="automatic"
-            keyboardShouldPersistTaps="handled"
+            {...AVALON_SHEET_TYPING}
             contentContainerClassName="px-4 pt-2"
             contentContainerStyle={{ paddingBottom: 40 + bottomInset }}
           >

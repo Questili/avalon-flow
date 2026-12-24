@@ -296,7 +296,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       sandboxes.set(key, existing);
       return existing;
     }
-    const home = sampleMoney(asker.home);
+    const home = sampleMoney(asker.home, details?.country ?? undefined);
     const today = asker.today ?? DateTime.formatIsoDateUtc(yield* DateTime.now);
     const shown = cachedStarters.defs.has(draft.space)
       ? { ...def, examples: [sampleStory(today)] }

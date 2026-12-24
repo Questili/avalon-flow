@@ -43,6 +43,7 @@ import { environmentSession } from "../../../state/session";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { avalonClient } from "../state/avalonClient";
 import { AvalonScrollView } from "./AvalonScrollView";
+import { AVALON_SHEET_TYPING } from "./avalonSheetTyping";
 
 interface AvalonTasksKeysTarget {
   readonly environmentId: EnvironmentId;
@@ -324,7 +325,7 @@ function AvalonTasksKeyMakeSheet(props: {
     >
       <AvalonScrollView
         className="flex-1"
-        keyboardShouldPersistTaps="handled"
+        {...AVALON_SHEET_TYPING}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 16 }}
       >

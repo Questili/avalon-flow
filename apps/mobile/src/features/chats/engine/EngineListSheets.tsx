@@ -16,6 +16,7 @@ import { SheetScrollView } from "../../../components/ui/SheetScrollView";
 import { AvalonDayField } from "../components/AvalonDayField";
 import { AvalonWorkTextField } from "../components/AvalonWorkPieces";
 import { AvalonWorkToggleRow } from "../components/AvalonWorkToggleRow";
+import { AVALON_SHEET_TYPING } from "../components/avalonSheetTyping";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import type { EngineListState } from "./EngineLists";
 import {
@@ -28,13 +29,6 @@ import {
 import { EngineRecordPick, type EnginePickedRecord } from "./EngineRecordPick";
 
 const SHEET_CONTENT = { paddingHorizontal: 16, paddingTop: 16, gap: 20 } as const;
-
-/** On iOS a sheet's button loses its first tap to the closing keyboard with "handled". */
-const TYPING = {
-  keyboardShouldPersistTaps: "always",
-  keyboardDismissMode: "on-drag",
-  automaticallyAdjustKeyboardInsets: true,
-} as const;
 
 /** Keeps how a list looks now under a name, or renames a view already kept. */
 export function EngineViewSheet(props: {
@@ -65,7 +59,7 @@ export function EngineViewSheet(props: {
       dismissDisabled={state.saving}
       onClose={close}
     >
-      <SheetScrollView contentContainerStyle={SHEET_CONTENT} {...TYPING}>
+      <SheetScrollView contentContainerStyle={SHEET_CONTENT} {...AVALON_SHEET_TYPING}>
         {state.saveProblem === null ? null : <Notice tone="danger" message={state.saveProblem} />}
         <ListSection>
           <AvalonWorkTextField
@@ -117,7 +111,7 @@ export function EngineLinkFilterSheet(props: {
   const ids = (engineFilterOf(state.query, column.name)?.is ?? []).filter((id) => id !== null);
   return (
     <Sheet title={column.label} onClose={props.onClose}>
-      <SheetScrollView contentContainerStyle={SHEET_CONTENT} {...TYPING}>
+      <SheetScrollView contentContainerStyle={SHEET_CONTENT} {...AVALON_SHEET_TYPING}>
         <EngineRecordPick
           target={props.target}
           space={props.space}
@@ -188,7 +182,7 @@ export function EngineFilterSheet(props: {
       }
       onClose={props.onClose}
     >
-      <SheetScrollView contentContainerStyle={SHEET_CONTENT} {...TYPING}>
+      <SheetScrollView contentContainerStyle={SHEET_CONTENT} {...AVALON_SHEET_TYPING}>
         <ListSection>
           {type._tag === "date" ? (
             <>
