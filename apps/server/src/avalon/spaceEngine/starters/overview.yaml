@@ -40,6 +40,12 @@ screens:
       show: [number, what, client, due_on, owed]
       sort: due_on
       total: owed
+    recent_in:
+      words: Payments in
+      list: payments
+      show: [invoice, paid_on, how, amount]
+      sort: -paid_on
+      total: amount
     to_pay:
       words: Bills to pay
       list: expenses
@@ -56,6 +62,19 @@ screens:
       show: [what, vendor, category, due, to_pay]
       sort: pay_on
       total: to_pay
+    renewing:
+      words: Renewing, 30 days
+      list: subscriptions
+      where: "renewing = 'yes'"
+      show: [what, cycle, renews, amount]
+      sort: renews
+      total: amount
+    recent_out:
+      words: Payments out
+      list: money_out
+      show: [expense, paid_on, how, amount]
+      sort: -paid_on
+      total: amount
     partners:
       words: To pay back
       list: expenses
@@ -108,17 +127,3 @@ screens:
       by: funded_by
       sort: -bought
       total: owed_back
-  payments:
-    words: Payments
-    recent_in:
-      words: Payments in
-      list: payments
-      show: [invoice, paid_on, how, amount]
-      sort: -paid_on
-      total: amount
-    recent_out:
-      words: Payments out
-      list: money_out
-      show: [expense, paid_on, how, amount]
-      sort: -paid_on
-      total: amount

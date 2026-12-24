@@ -595,7 +595,7 @@ figures:
   open_now: { is: "count(enquiries where stage = 'open')", words: Open }
   not_closed: { is: "count(enquiries where stage not in ('won', 'gone'))", words: Open }
   won: "count(enquiries where stage = 'won')"
-  gone: "count(enquiries where stage = 'gone')"
+  gone: { is: "count(enquiries where stage = 'gone')", words: Won }
   by_phone: "count(enquiries where how = 'phone')"
   by_web: "count(enquiries where how = 'web')"
   by_walk_in: "count(enquiries where how = 'walk_in')"

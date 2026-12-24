@@ -20,7 +20,7 @@ const retiredIn = (def: Def): ReadonlyArray<ProblemLine> =>
         found.push(
           problem(
             `${at}.instead_of`,
-            "Lists of one kind on a screen are tabs in one place by themselves. Clear this.",
+            "The lists of a screen are tabs in one row by themselves. Clear this.",
           ),
         );
       if (strange[0] !== undefined)

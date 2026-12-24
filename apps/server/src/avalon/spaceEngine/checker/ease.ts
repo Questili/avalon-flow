@@ -34,8 +34,10 @@ export type Ease = {
   readonly hard: ReadonlyArray<EaseLine>;
 };
 
-/** Phone screens above the last thing on a page. */
+/** Phone screens above the last thing on a record's page, the one page that keeps its lists apart. */
 const MOST_SCREENS = 3.5;
+/** Tabs in one row: a phone shows three, and the rest wait under More. */
+const MOST_TABS = 8;
 /** The part of a list's rows that may read like another, and how many rows it takes to judge. */
 const [MOST_ALIKE, ROWS_TO_JUDGE] = [0.2, 4];
 /** Answers a form can't be saved without, and fields it shows at once. */
@@ -99,7 +101,7 @@ const marksOf = (row: AvalonRowLook) =>
   ].join("/");
 
 /** A finding before it is told: the same `rule` at the same place is the same finding. */
-type Found = EaseLine & { readonly rule: string; readonly blocks: boolean; readonly size?: number };
+type Found = EaseLine & { readonly rule: string; readonly blocks: boolean };
 type Tell = (found: Found) => void;
 
 /** What one page shows one reader, with a lot on it. */
@@ -109,15 +111,16 @@ function measurePage(space: EaseDrawing, tell: Tell, screen: string, role: strin
   if (page === undefined) return;
   const { look, view } = page;
   const forRole = who.owner ? "" : ` for ${role}`;
-  const last = lastOn(look);
-  if (last.at > MOST_SCREENS)
-    tell({
-      rule: "reach",
-      at: `screens.${screen}`,
-      say: `On a phone "${last.name}" begins ${last.at.toFixed(1)} screens down${forRole}, after ${last.before} others. Move some to a screen of their own: it is a page beside this one.`,
-      blocks: true,
-      size: last.at,
-    });
+  for (const one of avalonPageTabs(look)) {
+    const tabs = one._tag === "tabs" ? one.lists.length + one.charts.length : 0;
+    if (tabs > MOST_TABS)
+      tell({
+        rule: "tabs",
+        at: `screens.${screen}`,
+        say: `${tabs} lists and charts share one row of tabs${forRole}, and a phone shows three of them. Put those people open every day first, and move some to a screen of their own.`,
+        blocks: false,
+      });
+  }
 
   for (const list of listsOf(look)) {
     const { rows } = list;
@@ -218,7 +221,6 @@ function measureForm(tell: Tell, { kind, label, asks }: AvalonEngineDoable) {
       at: `kinds.${kind}.fields`,
       say: `"${label}" can't be saved without ${needed.length} answers. Keep need: true for what is known when one is added, and let a later move ask for the rest.`,
       blocks: false,
-      size: needed.length,
     });
   else if (shown.length > MOST_ASKED)
     tell({
@@ -226,7 +228,6 @@ function measureForm(tell: Tell, { kind, label, asks }: AvalonEngineDoable) {
       at: `kinds.${kind}.asks`,
       say: `"${label}" shows ${shown.length} fields at once. Name the 3 to 6 that matter first.`,
       blocks: false,
-      size: shown.length,
     });
   for (const word of twice(asks.map((one) => one.label)))
     tell({
@@ -300,6 +301,14 @@ function measureRecords(space: EaseDrawing, tell: Tell) {
       const page = space.page(some, who, { record: row.id });
       if (page === undefined) continue;
       const at = `kinds.${row.kind}`;
+      const last = lastOn(page.look);
+      if (last.at > MOST_SCREENS)
+        tell({
+          rule: "reach",
+          at,
+          say: `On a phone, "${last.name}" begins ${last.at.toFixed(1)} screens down its page, after ${last.before} others. Link fewer kinds to it, or show fewer fields and lists on its screen.`,
+          blocks: false,
+        });
       const can = page.view.about?.can ?? [];
       const fields = page.look.blocks.flatMap((one) =>
         one._tag === "record" ? [...one.fields, ...one.folded] : [],
@@ -441,8 +450,7 @@ function measure(sources: ReadonlyArray<Source>, space: string): ReadonlyArray<F
     if (part === "kinds" && c.kinds[kind]?.space !== space) return;
     const key = `${one.at} ${one.rule}`;
     const had = found.get(key);
-    if (had === undefined || (one.size ?? 0) > (had.size ?? 0) || (one.blocks && !had.blocks))
-      found.set(key, one);
+    if (had === undefined || (one.blocks && !had.blocks)) found.set(key, one);
   };
   for (const screen of drawing.homes)
     for (const [role, who] of [["owner", drawing.owner] as const, ...drawing.people])
@@ -457,7 +465,7 @@ function measure(sources: ReadonlyArray<Source>, space: string): ReadonlyArray<F
 
 /**
  * Every Space here that isn't live as it is. `before` is what is live now: a fault that is already
- * there stops nobody from changing something else, unless the change makes it worse.
+ * there stops nobody from changing something else.
  */
 export function easeOf(sources: ReadonlyArray<Source>, before: ReadonlyArray<Source> = []): Ease {
   const block: Array<EaseLine> = [];
@@ -466,16 +474,13 @@ export function easeOf(sources: ReadonlyArray<Source>, before: ReadonlyArray<Sou
     const live = before.find((one) => one.space === space);
     if (live?.body === body) continue;
     const found = measure(sources, space);
-    const had = new Map(
+    const had = new Set(
       live === undefined || !found.some((one) => one.blocks)
         ? []
-        : measure(before, space).map((one) => [`${one.at} ${one.rule}`, one.size ?? 0]),
+        : measure(before, space).map((one) => `${one.at} ${one.rule}`),
     );
-    for (const { at, blocks, rule, say, size = 0 } of found) {
-      const was = had.get(`${at} ${rule}`);
-      const isWorse = was === undefined || size > was;
-      (blocks && isWorse ? block : hard).push({ at: `${space}: ${at}`, say });
-    }
+    for (const { at, blocks, rule, say } of found)
+      (blocks && !had.has(`${at} ${rule}`) ? block : hard).push({ at: `${space}: ${at}`, say });
   }
   return { block, hard };
 }

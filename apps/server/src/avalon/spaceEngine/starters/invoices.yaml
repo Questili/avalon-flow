@@ -1165,10 +1165,6 @@ screens:
         show: [number, what, client, stage, valid_until, total],
         sort: -dated,
       }
-    months: { words: Received by month, figures: ["received by month"], as: bars }
-  others:
-    words: Advances and credit notes
-    do: { buttons: [add advances] }
     credit_notes:
       { words: Credit notes, list: credit_notes, show: [number, invoice, reason, amount, stage] }
     advances:
@@ -1186,6 +1182,7 @@ screens:
         show: [number, dated, stage, paid, in_advance],
         sort: -dated,
       }
+    months: { words: Received by month, figures: ["received by month"], as: bars }
   invoice:
     of: invoices
     top:

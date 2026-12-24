@@ -39,24 +39,6 @@ const drawn = (one: Source) => {
   };
 };
 
-/** A Space with this many lists of as many kinds on its page, with a dozen records in each. */
-const wide = (lists: number) => {
-  const names = Array.from({ length: lists }, (_, at) => `kind_${String.fromCharCode(97 + at)}`);
-  return source(`space: wide
-name: Wide
-kinds:
-${names.map((name) => `  ${name}: {title: what, fields: {what: {type: text, need: true}, day: {type: date}}}`).join("\n")}
-screens:
-  home:
-${names.map((name) => `    ${name}: {list: ${name}, show: [what, day]}`).join("\n")}
-examples:
-  - say: One of each.
-    today: 2026-12-22
-    steps:
-${names.map((name) => `      - {add: ${name}, with: {what: ${name}, day: 2026-12-22}}`).join("\n")}
-`);
-};
-
 describe("a Space that is right and hard to use", () => {
   it.each([
     ["alike", ["screens.home.open", "screens.home.arrived"], []],
@@ -67,8 +49,8 @@ describe("a Space that is right and hard to use", () => {
     ["badge", [], ["kinds.permits.waits"]],
     ["bigform", [], ["kinds.repairs.fields"]],
     ["firstday", [], ["screens.home"]],
+    ["nine", [], ["screens.home"]],
     // The engine lays these out well whatever they say.
-    ["nine", [], []],
     ["unmarked", [], []],
     ["longpage", [], []],
     // Nothing drawn says that a list can never fill for one role.
@@ -91,22 +73,20 @@ describe("a Space that is right and hard to use", () => {
     });
   });
 
-  it("stops a live one from changing only where it gets worse", () => {
-    const renamed = (one: Source) => ({
-      ...one,
-      body: one.body.replace(/^name: .*/m, "name: New"),
-    });
-    const twins = easeOf([renamed(hard("twins"))], [hard("twins")]);
-    expect(twins.block).toEqual([]);
-    expect(twins.hard).toHaveLength(3);
-    expect(easeOf([hard("twins")], [hard("twins")])).toEqual({ block: [], hard: [] });
-
-    expect(easeOf([wide(6)]).block).toEqual([]);
-    expect(easeOf([renamed(wide(12))], [wide(12)]).block).toEqual([]);
-    const [longer, ...more] = easeOf([wide(13)], [wide(12)]).block;
-    expect(more).toEqual([]);
-    expect(longer).toMatchObject({ at: "wide: screens.home" });
-    expect(longer!.say).toMatch(/begins \d\.\d screens down, after 12 others/);
+  it("stops a live one from changing only by what the change makes worse", () => {
+    const live = hard("twins");
+    const changed = (from: string, to: string) => ({ ...live, body: live.body.replace(from, to) });
+    const renamed = easeOf([changed("name: Leave", "name: Time off")], [live]);
+    expect(renamed.block).toEqual([]);
+    expect(renamed.hard).toHaveLength(3);
+    expect(easeOf([live], [live])).toEqual({ block: [], hard: [] });
+    const worse = easeOf([changed("refuse: {", "refuse: { words: Edit leave,")], [live]);
+    expect(worse.block).toEqual([
+      {
+        at: "twins: kinds.leaves.moves",
+        say: 'Two buttons on its page read "Edit leave". Give each its own `words`.',
+      },
+    ]);
   });
 
   it("finds nothing to refuse in the ready-made Spaces", () => {

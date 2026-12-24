@@ -156,7 +156,7 @@ Top-level
       top: {figures: [paid in this_month, paid by month, paid by method]} # at most six
       do: {buttons: [add orders]} # include add <kind> for starting kinds
       open: {list: orders, where: "stage = 'open'", show: [name, due], as: [rows, board, calendar], by: stage, on: due, sort: due, total: amount} # as: only these three
-      all: {list: orders, show: [name, stage], sort: -placed_on} # lists of one kind on a screen are tabs in one place, the first one open: every step needs a tab that holds it. A role must be shown all its where reads; "-" newest or largest first
+      all: {list: orders, show: [name, stage], sort: -placed_on} # a screen's lists are tabs in one row, the first one open and the only one shown: put what people open most first, and give every step a tab that holds it. A role must be shown all its where reads; "-" newest or largest first
     order:
       of: orders # a record's own screen
       info: {record: [name, client, owed, status, due], lead: [owed, status]} # lead: up to 3, shown large
