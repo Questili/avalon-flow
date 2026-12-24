@@ -62,8 +62,11 @@ export function useAvalonPageTabs(
   const places = avalonPageTabs(look).filter((one) => one._tag === "tabs");
   const listOf = ({ id, lists, open }: AvalonTabsLook) =>
     lists.find((one) => one.id === picked[id]) ?? lists.find((one) => one.id === open) ?? lists[0]!;
-  const counts: Counts = Object.fromEntries(
-    places.flatMap(({ lists }) => lists.map((one) => [one.id, one.count])),
+  const counts: Readonly<Record<string, Counts>> = Object.fromEntries(
+    places.map(({ id, lists }) => [
+      id,
+      Object.fromEntries(lists.map((one) => [one.id, one.count])),
+    ]),
   );
   const [read, setRead] = useState({ seq, counts, before: counts });
   const { before } = read.seq === seq ? read : { before: read.counts };
@@ -72,7 +75,7 @@ export function useAvalonPageTabs(
   const turned = places.flatMap((tabs): ReadonlyArray<readonly [string, string]> => {
     const at = listOf(tabs);
     if (isNew) {
-      const holds = avalonLandedList(tabs.lists, at, landed, before);
+      const holds = avalonLandedList(tabs.lists, at, landed, before[tabs.id] ?? {});
       return holds === undefined ? [] : [[tabs.id, holds.id]];
     }
     const holds = [at, ...tabs.lists].find((one) => one.count > 0);

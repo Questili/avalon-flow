@@ -208,7 +208,7 @@ export interface AvalonSendView {
   readonly fromChoices: ReadonlyArray<AvalonSendFromChoice>;
   readonly attachments: ReadonlyArray<{
     readonly name: string;
-    readonly bytes: number;
+    readonly sha256: string | null;
     readonly detail: string;
   }>;
   /** An attached invoice says nothing about how to pay: what is missing and where to add it. */
@@ -603,7 +603,7 @@ function avalonSendView(
     })),
     attachments: send.attachments.map((file) => ({
       name: file.name,
-      bytes: file.bytes,
+      sha256: file.sha256 ?? null,
       detail: [file.label, formatAttachmentSize(file.bytes, undefined, undefined)]
         .filter((part) => part !== null)
         .join(" · "),

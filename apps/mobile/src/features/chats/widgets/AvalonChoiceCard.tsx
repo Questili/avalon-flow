@@ -457,7 +457,7 @@ function SendDetail(props: {
         <SendMessage body={null} quoted={send.quoted} />
       ) : null}
       {send.attachments.map((file) => {
-        const paper = props.papers.find((one) => one.name === file.name);
+        const paper = props.papers.find((one) => one.sha256 === file.sha256);
         const words = (
           <>
             <Text textRole="footnote" className="font-t3-medium text-foreground">

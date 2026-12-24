@@ -2015,7 +2015,7 @@ function AvalonSendDetail(props: {
       {send.attachments.length === 0 ? null : (
         <ul className="flex flex-col gap-1">
           {send.attachments.map((file) => {
-            const paper = props.papers.find((one) => one.name === file.name);
+            const paper = props.papers.find((one) => one.sha256 === file.sha256);
             return (
               <li key={file.name} className="flex items-start gap-2 text-xs">
                 <FileTextIcon

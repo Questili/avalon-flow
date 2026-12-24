@@ -198,7 +198,7 @@ export function avalonMailedPapers(
       ({ message: one, file }) =>
         one.author._tag === "agent" &&
         one.author.agentId === author.agentId &&
-        attached.some(({ name, bytes }) => name === file.name && bytes === file.bytes),
+        attached.some(({ sha256 }) => sha256 === file.sha256),
     );
     if (mine.length === 0) continue;
     for (const one of mine) inside.set(one.message.messageId, message.messageId);

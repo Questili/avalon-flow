@@ -740,6 +740,8 @@ export const AvalonSendCard = Schema.Struct({
       /** "Invoice INV/26-27/004 · ₹1,18,000.00", read by the server from the record. */
       label: Schema.NullOr(AvalonText.check(Schema.isMaxLength(200))),
       bytes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+      /** What it holds, so a client opens the very file that goes. Absent on older cards. */
+      sha256: Schema.optionalKey(Schema.String),
       /** An invoice's, drawn while the company had no bank account or UPI id to be paid to. */
       bankMissing: Schema.optionalKey(Schema.Literal(true)),
     }),
