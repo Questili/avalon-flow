@@ -183,7 +183,7 @@ export function EngineField(props: {
         nextDay === "" && day !== "" ? "" : nextTime === "" ? nextDay : `${nextDay}T${nextTime}`,
       );
     input = (
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,--spacing(28)),1fr))] gap-2">
         <EngineDayField
           control={control}
           today={props.today}
