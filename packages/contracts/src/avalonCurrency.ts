@@ -214,6 +214,29 @@ const PLAIN_MARK = /^(?:US\$|円|\p{L}+[$¥])$/u;
 /** The currency a mark or word says, where the amount would else be in `fallback`. */
 export const avalonMarkedCurrency = (code: string, said: string, fallback: string): string =>
   !PLAIN_MARK.test(said.trim()) && SHARED[code]?.has(fallback) === true ? fallback : code;
+let marks: Map<string, Set<string>> | undefined;
+const plainMark = (mark: string) => {
+  const bare = mark.replace(/\.$/u, "");
+  return bare.length > 1 ? bare.toLowerCase() : bare;
+};
+/** Every currency written with a mark in its own country, by locale data: "$" and "kr" are many. */
+export const avalonWrittenWith = (mark: string): ReadonlySet<string> | undefined => {
+  if (marks === undefined) {
+    marks = new Map();
+    for (const currency of AVALON_CURRENCY_CODES) {
+      const symbol = new Intl.NumberFormat("en", {
+        style: "currency",
+        currency,
+        currencyDisplay: "narrowSymbol",
+      })
+        .formatToParts(1)
+        .find((one) => one.type === "currency")?.value;
+      if (symbol !== undefined)
+        marks.set(plainMark(symbol), (marks.get(plainMark(symbol)) ?? new Set()).add(currency));
+    }
+  }
+  return marks.get(plainMark(mark));
+};
 const MULTIPLIERS: ReadonlyArray<readonly [RegExp, bigint]> = [
   [/\b(?:crores?|cr)\b/giu, 10_000_000n],
   [/\b(?:lakhs?|lacs?|lakh)\b/giu, 100_000n],

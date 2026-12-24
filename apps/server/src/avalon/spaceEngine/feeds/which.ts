@@ -145,7 +145,9 @@ export const recordsCalled = Effect.fn("SpaceFeeds.recordsCalled")(function* (
       .filter(({ name }) => alike.has(fold(name)))
       .map(({ id }) => id),
   );
-  for (const { name, ty } of Object.values(c.kinds[kind]?.fields ?? {})) {
+  // A word many records may hold, such as a town, names none of them. A number or an address does.
+  const texts = /[\p{N}@]/u.test(words) ? Object.values(c.kinds[kind]?.fields ?? {}) : [];
+  for (const { name, ty } of texts) {
     if (ty.t !== "text" && ty.t !== "texts") continue;
     const page = yield* asker.store.list(asker.org, asker.who, {
       kind,
@@ -178,9 +180,16 @@ export const typedFacts = Effect.fn("SpaceFeeds.typedFacts")(function* (
   const row = "ok" in tried ? tried.would?.[0] : undefined;
   if (row === undefined) return [];
   const lookup = yield* lookupFor(store, orgId, who, c, [row]);
-  return Object.values(kind.fields).flatMap(({ name, d, ty }) => {
+  return Object.values(kind.fields).flatMap(({ name, d, ty, start }) => {
     const value = row.cells[name];
-    if (name === except || value == null || !(name in command.with) || !TYPED.has(ty.t)) return [];
+    if (
+      name === except ||
+      start?.op === "now" ||
+      value == null ||
+      !(name in command.with) ||
+      !TYPED.has(ty.t)
+    )
+      return [];
     return [`${wordLabel(name, d)}: ${formatValue(lookup, row, name, value)}`];
   });
 });

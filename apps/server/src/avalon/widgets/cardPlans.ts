@@ -661,7 +661,9 @@ export const CardPlan = Schema.Union([
         do: Schema.Literal("take_mail"),
         plan: AvalonEngineFeedPlan,
         /** How that mail was read when the card was made. */
-        over: Schema.NullOr(Schema.Struct({ feedId: Schema.String, mark: Schema.String })),
+        over: Schema.NullOr(
+          Schema.Struct({ feedId: Schema.String, mark: Schema.String, state: Schema.String }),
+        ),
       }),
     ]),
   }),

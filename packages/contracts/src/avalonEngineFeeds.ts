@@ -117,10 +117,13 @@ export const AvalonEngineFeedTry = Schema.Struct({
   samples: Schema.Array(AvalonEngineFeedSample),
   /** What is wrong with the plan itself, whatever mail comes. */
   problems: Schema.Array(AvalonEngineFeedProblem),
+  /** Names the plan that was tried, with the order of days below when that was learned from its mail. */
   mark: Schema.String,
+  dateFormat: Schema.optional(AvalonImportDateFormat),
 });
 export type AvalonEngineFeedTry = typeof AvalonEngineFeedTry.Type;
 
+const FeedDo = Schema.Literals(["again", "add", "skip"]);
 export const AvalonEngineFeedItem = Schema.Struct({
   itemId: Id,
   subject: Schema.String,
@@ -129,6 +132,8 @@ export const AvalonEngineFeedItem = Schema.Struct({
   why: Schema.NullOr(Schema.String),
   record: Schema.NullOr(Id),
   same: Schema.Array(Schema.Struct({ id: Id, title: Schema.String })),
+  /** What an owner can do about it now. A host from before this leaves it out. */
+  can: Schema.optional(Schema.Array(FeedDo)),
 });
 export type AvalonEngineFeedItem = typeof AvalonEngineFeedItem.Type;
 
@@ -163,7 +168,7 @@ export const AvalonEngineFeedItemInput = Schema.Struct({
   feedId: Id,
   itemId: Id,
   /** `add`: the person looked at what held it back and wants the record anyway. */
-  do: Schema.Literals(["again", "add", "skip"]),
+  do: FeedDo,
 });
 export type AvalonEngineFeedItemInput = typeof AvalonEngineFeedItemInput.Type;
 

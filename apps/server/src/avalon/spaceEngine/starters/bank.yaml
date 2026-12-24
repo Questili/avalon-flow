@@ -29,11 +29,11 @@ kinds:
     values:
       # The bank's own figure, from the newer of the two. Never worked out from what came in and went out.
       # A file that is missing, sent out of order or sent twice doesn't move it.
-      balance: "if(by_mail = 'yes', last(bank_alerts.balance on at where not blank(balance)), if(blank(last_confirmed), opening, last(statements.closing on ends where stage = 'confirmed')))"
+      balance: "if(by_mail = 'yes', last(bank_alerts.balance on came where not blank(balance)), if(blank(last_confirmed), opening, last(statements.closing on ends where stage = 'confirmed')))"
       as_of: { is: "if(by_mail = 'yes', last_mailed, last_confirmed)", words: Balance from }
       waiting: "count(statements where stage = 'to_check')"
       last_confirmed: "latest(statements.ends where stage = 'confirmed')"
-      last_mailed: "latest(bank_alerts.at where not blank(balance))"
+      last_mailed: "last(bank_alerts.at on came where not blank(balance))"
       # A statement closes at the end of its last day, so it goes before mail of that same day.
       by_mail: "if(blank(last_mailed), 'no', if(blank(last_confirmed), 'yes', if(last_mailed > last_confirmed, 'yes', 'no')))"
       stale: "if(blank(as_of), 'yes', if(days(as_of, today) > 7, 'yes', 'no'))"
@@ -119,7 +119,10 @@ kinds:
       who: { words: Who to or from, type: text }
       reference: { words: Reference, type: text }
       balance: { words: Available balance, type: money, signed: true }
-    same: [account, at, direction, amount, reference, balance]
+      # Which mail is the newest: many print a day and no time.
+      came: { words: Received, type: date, time: true, need: true, start: now }
+    # The same balance again later in the day is news, so when it came tells two apart.
+    same: [account, at, direction, amount, reference, balance, came]
     values:
       on_statement: "if(blank(account.last_confirmed), 'no', if(at <= account.last_confirmed, 'yes', 'no'))"
     rules:
@@ -538,7 +541,7 @@ examples:
       - { expect: { acc.last_confirmed: 2026-12-15, acc.stale: "no" } }
       - { day: 2026-12-23 }
       - { expect: { acc.stale: "yes" } }
-  - say: The balance is the bank's own figure from whichever is newer, its last mail that prints one or the last confirmed statement. The payment it mailed about counts once, as a line on the statement.
+  - say: The balance is the bank's own figure from whichever is newer, its last mail that prints one or the last confirmed statement. An earlier mail read late doesn't move it. The payment it mailed about counts once, as a line on the statement.
     today: 2026-12-20
     me: rhea
     steps:
@@ -559,6 +562,7 @@ examples:
               who: Orbit Stores,
               reference: "300412345678",
               balance: 450,
+              came: "2026-12-14T10:33",
             },
         }
       - {
@@ -600,20 +604,32 @@ examples:
               lines_to_explain: 2,
             },
         }
-      - { add: bank_alerts, with: { account: acc, at: "2026-12-18T15:00", balance: 480 } }
-      - { expect: { acc.balance: 500, acc.by_mail: "no" } }
+      - {
+          add: bank_alerts,
+          as: last_day,
+          with: { account: acc, at: "2026-12-18T15:00", balance: 480, came: "2026-12-18T15:01" },
+        }
+      - { expect: { acc.balance: 500, acc.by_mail: "no", last_day.on_statement: "yes" } }
       - {
           add: bank_alerts,
           as: came,
           with: { account: acc, at: "2026-12-19T09:10", direction: in, amount: 70 },
         }
       - { expect: { acc.balance: 500, acc.by_mail: "no", came.on_statement: "no" } }
-      - { add: bank_alerts, as: daily, with: { account: acc, at: 2026-12-19, balance: 570 } }
+      - {
+          add: bank_alerts,
+          as: daily,
+          with: { account: acc, at: 2026-12-19, balance: 570, came: "2026-12-19T21:00" },
+        }
+      - {
+          add: bank_alerts,
+          with: { account: acc, at: "2026-12-19T08:00", balance: 560, came: "2026-12-19T08:01" },
+        }
       - {
           expect: { acc.balance: 570, acc.as_of: 2026-12-19, acc.by_mail: "yes", in_the_bank: 570 },
         }
       - { reverse: daily }
-      - { expect: { acc.balance: 500, acc.by_mail: "no" } }
+      - { expect: { acc.balance: 560, acc.by_mail: "yes" } }
       - { day: 2026-12-27 }
       - { expect: { acc.stale: "yes" } }
       - { add: bank_alerts, with: { account: acc, at: 2026-12-26, balance: 600 } }

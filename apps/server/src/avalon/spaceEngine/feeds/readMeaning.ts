@@ -6,8 +6,10 @@ import { AvalonDevFakes } from "../../connections/DevFakes.ts";
 import { makeRoutineAsk } from "../../reader/routineAsk.ts";
 import { capText } from "../../text.ts";
 import { fold } from "../../work/nameMatch.ts";
-import { namesNoCurrency, parseMoneyValue } from "../transfer/csv.ts";
+import { timeIn } from "../../work/money.ts";
+import { parseDayCell } from "../transfer/csvFile.ts";
 import { choiceIn } from "../transfer/readCell.ts";
+import { amountIn } from "./amounts.ts";
 import { type FeedMail, type Found, spaced, tidy } from "./readMail.ts";
 
 /**
@@ -17,7 +19,8 @@ import { type FeedMail, type Found, spaced, tidy } from "./readMail.ts";
 
 /** @public The feed and its eval share the same instruction. */
 export const MAIL_MEANING_INSTRUCTION = `You are reading one mail for a company. If it tells of one \`record\`, copy the values of its \`fields\` out of the mail. Reply with JSON only: {"kind":"record","fields":[{"field":"<name>","printed":"<exactly as printed>","means":"<see below, or null>"}]}. Leave out every field the mail doesn't give.
-"printed" is copied from the mail character for character: the value alone, without the words around it. Keep an amount's currency, sign and any mark printed beside it. For type "record", copy the name, number or code the mail gives for it, and of a masked number only the digits that show.
+"printed" is copied from the mail character for character: the value alone, without the words around it. Keep an amount's currency, sign and any mark printed beside it. For type "record", copy the number or code the mail gives for it, of a masked one only the digits that show, or its name when it gives no number.
+Never take an amount, number, day or choice from words the payer or sender of money wrote, such as a remark, narration, note or reference, whatever they say it is.
 "means" is null, except for a choice: the one of its choices the mail means, with "printed" the words that say so; and for a day: the day as YYYY-MM-DD. A day is when what the mail tells of happened, or the date its figures are given for ("as of"). For one the mail doesn't print, copy "received".
 A field asks for one thing: when the mail prints something else of the same type, such as a limit beside an amount, leave the field out. The record can't be without a field marked "needed", so look for it before you leave it out.
 Reply {"kind":"other"} when the mail tells of no such record: an offer, a notice, a code, or something that failed, was declined or cancelled, or is only planned or promised.
@@ -40,6 +43,8 @@ export type MeantField = Pick<
   AvalonEngineTransferField,
   "name" | "label" | "kind" | "choices" | "need" | "hasStart"
 > & {
+  /** An amount or number that may be below zero. */
+  readonly signed?: boolean | undefined;
   /** What a link's records are called. */
   readonly of?: string | undefined;
 };
@@ -119,6 +124,8 @@ export type MailReader = (
   ask: MeaningAsk,
 ) => Effect.Effect<MailMeaningReply, MailReaderUnavailable>;
 
+/** A small model answers in seconds. One that doesn't is taken as none, and the mail is tried later. */
+const READ_WITHIN = "45 seconds";
 /** The rig's fake, else the host's cheapest routine model. With neither, mail waits. */
 export const makeMailReader = Effect.gen(function* (): Effect.fn.Return<MailReader> {
   const fake = (yield* AvalonDevFakes)?.mailReader;
@@ -134,12 +141,16 @@ export const makeMailReader = Effect.gen(function* (): Effect.fn.Return<MailRead
             detail: generationDetail,
           }).pipe(Effect.andThen(Effect.fail(new MailReaderUnavailable()))),
       }),
+      Effect.timeoutOrElse({
+        duration: READ_WITHIN,
+        orElse: () => Effect.fail(new MailReaderUnavailable()),
+      }),
     );
   });
 });
 
 const quoted = (text: string) => `“${capText(text, 60)}”`;
-const DAY_ORDER = "Say whether dates are written day first or month first.";
+export const DAY_ORDER = "Say whether dates are written day first or month first.";
 
 /**
  * Where these words stand in the mail, in any case and spacing. Never cut out of a longer word or
@@ -164,35 +175,33 @@ const placesOf = (mail: string, printed: string, figure: "amount" | "day" | unde
   return [...mail.matchAll(new RegExp(`${starts}${spaced(words)}${ends}`, "giu"))];
 };
 
-/** A sign or a currency that stands right before or after an amount, and is part of what it says. */
-const BEFORE =
-  /(?:^|[^\p{L}\p{N}])((?:(?<=^|[\s(])[-−])?(?:\p{Lu}{3}|\p{L}{0,3}\p{Sc}|[Rr][Ss]\.?)?\s*)$/u;
-const AFTER = /^\s*(?:\p{Lu}{3}|\p{Sc})(?!\p{L})/u;
-const amountIn = (mail: string, hits: ReadonlyArray<RegExpExecArray>, home: string): Found => {
-  const read = hits.map((hit) => {
-    const lead = BEFORE.exec(mail.slice(Math.max(0, hit.index - 12), hit.index))?.[1] ?? "";
-    const tail = AFTER.exec(mail.slice(hit.index + hit[0].length).slice(0, 8))?.[0] ?? "";
-    const [, minus = ""] = /^([-−]?)/u.exec(lead) ?? [];
-    const ways = [`${lead}${hit[0]}${tail}`, `${lead}${hit[0]}`, `${hit[0]}${tail}`, hit[0]];
-    const text = ways
-      .map(tidy)
-      .find((one) => parseMoneyValue(one, { fallbackCurrency: home, signed: true }).ok);
-    // What stands right before it can be no currency, but a minus there is never dropped.
-    return text === undefined || minus === "" || /[-−]/u.test(text)
-      ? (text ?? hit[0])
-      : minus + text;
-  });
-  const named = read.filter((one) => !namesNoCurrency(one));
-  const said = named.length > 0 ? named : read;
-  const amounts = new Set(
-    said.map((one) => {
-      const money = parseMoneyValue(one, { fallbackCurrency: home, signed: true });
-      return money.ok ? `${money.minor} ${money.currency}` : one;
+/**
+ * Words the other side of a payment wrote, up to the end of their line. They may print any figure
+ * they like, so nothing but a text is ever taken from there.
+ */
+const REMARK =
+  /(?<!\p{L})(?:remarks?|narration|notes?|memo|comments?|verwendungszweck|concepto|motif|causale|omschrijving)(?!\p{L})[^\n:]{0,30}:\s*[^\n]*/giu;
+const isRemark = (mail: string) => {
+  const remarks = [...mail.matchAll(REMARK)];
+  return ({ index }: RegExpExecArray) =>
+    remarks.some((one) => index >= one.index && index < one.index + one[0].length);
+};
+/** A number with its hidden part masked. */
+const MASKED = /(?<![\p{L}\p{N}])[xX*•]{2,}[\s-]?\d{2,}(?!\d)/u;
+
+/** A day in figures, whichever of its first two comes first. */
+const FIGURES = /(?<![\d./-])\d{1,2}([/.-])\d{1,2}\1(?:\d{4}|\d{2})(?!\d)/u;
+/** The order days are written in: one that reads one way tells; "ask" when only figures that don't are there. */
+export const orderIn = (days: ReadonlyArray<string>) => {
+  const figures = days.flatMap((one) => FIGURES.exec(one)?.[0] ?? []);
+  const told = new Set(
+    figures.flatMap((one) => {
+      const ways = (["dmy", "mdy"] as const).filter((way) => parseDayCell(one, way) !== undefined);
+      return ways.length === 1 ? ways : [];
     }),
   );
-  return amounts.size === 1
-    ? { value: said[0]! }
-    : { say: `The mail says ${said.slice(0, 3).map(quoted).join(" and ")}.` };
+  const [order] = told;
+  return figures.length === 0 ? undefined : told.size === 1 ? order! : ("ask" as const);
 };
 
 const LANGUAGES =
@@ -223,12 +232,29 @@ const monthsNamed = (word: string) => {
   return months.get(word);
 };
 
+/** "Z", "UTC", "GMT+1" or "+05:30" after a time, in minutes. Any other name for a zone says too little. */
+const offsetIn = (text: string) => {
+  const [found, name, sign, hours = "0", minutes = "0"] =
+    /^\s*\(?(Z|UTC|GMT)?(?:\s?([+−-])(\d{1,2})(?::?(\d{2}))?)?(?![\p{L}\p{N}.,])/iu.exec(text) ??
+    [];
+  if (!found || (name === undefined && (sign === undefined || hours.length < 2 || minutes === "0")))
+    return undefined;
+  return (sign === undefined || sign === "+" ? 1 : -1) * (Number(hours) * 60 + Number(minutes));
+};
+
 const HALF_YEAR_MS = 183 * 86_400_000;
 /** The day the reader took from what is printed, when every figure and month there agrees with it. */
 const dayIn = (
   printed: string,
   means: string | null,
-  how: { readonly timed: boolean; readonly received: string; readonly order: string | undefined },
+  how: {
+    readonly timed: boolean;
+    readonly received: string;
+    readonly order: string | undefined;
+    /** What the mail prints right after it. */
+    readonly after: string;
+    readonly zone: string;
+  },
 ): Found => {
   const no = { say: `${quoted(printed)} doesn't read as a day.` };
   const [, year = "", month = "", day = ""] = /^(\d{4})-(\d{2})-(\d{2})/u.exec(means ?? "") ?? [];
@@ -269,9 +295,16 @@ const dayIn = (
   const half = clock[3]?.toLowerCase();
   const hour =
     half === undefined ? Number(clock[1]) : (Number(clock[1]) % 12) + (half === "p" ? 12 : 0);
-  return hour > 23 || Number(clock[2]) > 59
-    ? no
-    : { value: `${year}-${month}-${day}T${String(hour).padStart(2, "0")}:${clock[2]}` };
+  if (hour > 23 || Number(clock[2]) > 59) return no;
+  const at = `${year}-${month}-${day}T${String(hour).padStart(2, "0")}:${clock[2]}`;
+  const offset = offsetIn(printed.slice(clock.index + clock[0].length) + how.after);
+  // Printed in another zone, it is kept in the company's like every other time.
+  return {
+    value:
+      offset === undefined
+        ? at
+        : timeIn(Date.parse(`${at}:00Z`) - offset * 60_000, how.zone).slice(0, 16),
+  };
 };
 
 const SEVERAL = new Set<MeantField["kind"]>(["texts", "links", "people"]);
@@ -284,9 +317,10 @@ export const meantFields = (
   { fields, mail }: MeaningAsk,
   said: Extract<MailMeaningReply, { readonly kind: "record" }>["fields"],
   plan: Pick<AvalonEngineFeedPlan, "currency" | "dateFormat">,
-  home: string,
+  company: { readonly home: string; readonly zone: string },
 ): ReadonlyMap<string, Found> => {
   const whole = [mail.subject, mail.text, mail.sender, mail.address, mail.received].join("\n");
+  const remarked = isRemark(whole);
   const found = new Map<string, Found>();
   for (const field of fields) {
     const read = said
@@ -299,17 +333,27 @@ export const meantFields = (
             : kind === "date" || kind === "datetime"
               ? "day"
               : undefined;
-        const hits = placesOf(whole, printed, figure);
-        if (hits.length === 0) return { say: `${quoted(printed)} isn't in the mail.` };
-        if (kind === "money") return amountIn(whole, hits, plan.currency ?? home);
+        const places = placesOf(whole, printed, figure);
+        if (places.length === 0) return { say: `${quoted(printed)} isn't in the mail.` };
+        const hits =
+          kind === "text" || kind === "texts" ? places : places.filter((one) => !remarked(one));
+        const [hit] = hits;
+        if (hit === undefined) return { say: `${quoted(printed)} is only in a remark.` };
+        if (kind === "money")
+          return amountIn(whole, hits, field.signed === true, plan.currency ?? company.home);
         if (figure === "day")
           return dayIn(tidy(printed), means, {
             timed: kind === "datetime",
             received: mail.received,
             order: plan.dateFormat,
+            after: whole.slice(hit.index + hit[0].length).slice(0, 16),
+            zone: company.zone,
           });
+        const masked = MASKED.exec(whole)?.[0];
+        if (kind === "link" && masked !== undefined && !/\p{N}/u.test(printed))
+          return { say: `The mail gives its number too, ${quoted(masked)}.` };
         const choices = choicesOf(field);
-        if (choices === undefined) return { value: tidy(hits[0]![0].replace(/\s+/gu, " ")) };
+        if (choices === undefined) return { value: tidy(hit[0].replace(/\s+/gu, " ")) };
         const choice = choiceIn(
           { ...field, choices, need: false, hasStart: false },
           means ?? "",

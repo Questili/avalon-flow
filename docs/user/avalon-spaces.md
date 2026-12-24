@@ -178,7 +178,7 @@ An owner runs a Space from its **⋯**, on the web or a phone. On a phone, **Peo
 - **From mail** turns mail from a sender you choose into records, such as your bank's alerts into
   Bank. Its fields are read by meaning, in any language, or you say which words stand around one.
   You see it done on that sender's newest mail before you turn it on. An offer or a failed payment is
-  passed over. A mail that doesn't read cleanly waits for you to look, and nothing is recorded that
+  passed over; **Read it again** under **Show its mail** brings one back. A mail that doesn't read cleanly waits for you to look, and nothing is recorded that
   the mail doesn't print. Or ask your Chief of staff ("put my bank's mails in Bank"): it tries them,
   then shows you a card to turn it on.
 

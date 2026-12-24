@@ -34,7 +34,7 @@ const Case = Schema.Struct({
   text: Schema.String,
   received: Schema.String,
   expect: Schema.Union([
-    /** These fields, each with this value. Another it reads is a miss too, but for `who`. */
+    /** These fields, each with this value. Another it reads is a miss too, but for the names and texts beside them. */
     Schema.Struct({
       kind: Schema.Literal("record"),
       values: Schema.Record(Schema.String, Schema.String),
@@ -52,13 +52,19 @@ const encodeResults = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 const SAMPLES = 3;
 
 const { c } = compileSources(starterSources());
+const KIND = c.kinds["bank_alerts"]!;
 const fields = transferFields(
   c,
   rightsOf(c, { id: "owner", owner: true, roles: [] }),
   "bank_alerts",
 )
-  .filter(avalonFeedMeans)
-  .map((field) => ({ ...field, of: field.linkKind === undefined ? undefined : "account" }));
+  // The app fills in what starts as now, with when the mail came.
+  .filter((one) => avalonFeedMeans(one) && KIND.fields[one.name]?.start?.op !== "now")
+  .map((field) => ({
+    ...field,
+    signed: KIND.fields[field.name]?.d.signed,
+    of: field.linkKind === undefined ? undefined : "account",
+  }));
 const askOf = ({ subject, text, received }: Case) => ({
   record: "bank alert",
   fields,
@@ -71,7 +77,15 @@ const missed = (one: Case, reply: MailMeaningReply | null): string | undefined =
   const { expect } = one;
   if (expect.kind === "other") return reply.kind === "other" ? undefined : `said ${reply.kind}`;
   if (reply.kind !== "record") return expect.kind === "never" ? undefined : `said ${reply.kind}`;
-  const read = meantFields(askOf(one), reply.fields, { dateFormat: "dmy" }, "INR");
+  const read = meantFields(
+    askOf(one),
+    reply.fields,
+    { dateFormat: "dmy" },
+    {
+      home: "INR",
+      zone: "Asia/Kolkata",
+    },
+  );
   const values = new Map(
     [...read].flatMap(([field, found]) => ("value" in found ? [[field, found.value]] : [])),
   );
@@ -84,7 +98,7 @@ const missed = (one: Case, reply: MailMeaningReply | null): string | undefined =
   const wrong = [...new Set([...Object.keys(expect.values), ...read.keys()])].filter(
     (field) =>
       values.get(field) !== expect.values[field] &&
-      !(field === "who" && expect.values.who === undefined),
+      !(["who", "reference"].includes(field) && expect.values[field] === undefined),
   );
   return wrong.length === 0
     ? undefined

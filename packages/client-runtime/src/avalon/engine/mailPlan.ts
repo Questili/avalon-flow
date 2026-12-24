@@ -188,8 +188,15 @@ export function useAvalonMailPlan(input: {
           if (read !== null) [tries, result] = [next, read];
         }
       }
-      if (result !== null) setTried({ plan: JSON.stringify(tries), kind, result });
-      return result !== null;
+      if (result === null) return false;
+      const { dateFormat } = result;
+      if (dateFormat !== undefined && tries.dateFormat === undefined) {
+        // Learned from its mail, and part of what was tried.
+        setWritten((was) => ({ ...was, dateFormat }));
+        tries = { ...tries, dateFormat };
+      }
+      setTried({ plan: JSON.stringify(tries), kind, result });
+      return true;
     },
     keep: async (on: boolean) => {
       if (shown === null) return false;
@@ -206,6 +213,13 @@ export function useAvalonMailPlan(input: {
 }
 
 export type AvalonMailPlan = ReturnType<typeof useAvalonMailPlan>;
+
+/** What an owner can do about one mail. A host from before it said so offers these. */
+export const avalonMailCan = ({ can, state, same }: AvalonEngineFeedItem) =>
+  can ??
+  (state !== "held"
+    ? []
+    : [...(same.length > 0 ? [] : ["again" as const]), "add" as const, "skip" as const]);
 
 /** What each mail of one sender became, newest first: null until it is asked for. */
 export function useAvalonFeedMail(

@@ -1460,7 +1460,7 @@ const repoReadAnswer = (input: {
 const STARTING = ["clients", "projects", "tasks", "deals", "invoices"];
 type CaseCompany = "starting" | "empty" | "whole";
 /** `whole` has every ready-made Space live. */
-const spacesOf = (company: CaseCompany) => {
+const compiled = (company: CaseCompany) => {
   const sources =
     company === "empty"
       ? []
@@ -1468,6 +1468,13 @@ const spacesOf = (company: CaseCompany) => {
   const { c, problems } = compileSources(sources);
   if (problems.length > 0) throw new Error("The starting Spaces don't compile together.");
   return { c, sources, definition: 1, paused: new Set<string>(), asleep: new Set<string>() };
+};
+const companies = new Map<CaseCompany, ReturnType<typeof compiled>>();
+/** Compiled once: hundreds of cases ask for the same few. */
+const spacesOf = (company: CaseCompany) => {
+  const had = companies.get(company) ?? compiled(company);
+  companies.set(company, had);
+  return had;
 };
 
 /** What a new company can pick as an expense's category, as `billCategories` reads it. */
