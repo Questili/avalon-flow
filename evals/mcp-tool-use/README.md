@@ -39,7 +39,7 @@ Check that the case builds with `--dry-run --case <id>`. Then run it on the text
 
 ## Mail read by meaning
 
-`avalon-mail-meaning.ts` runs the instruction a Space's mail is read with (`spaceEngine/feeds/readMeaning.ts`) on a real small model, over the ready-made Bank's own fields, and holds each answer to the mail as the feed does. Its cases are in `avalon-mail-meaning-cases.ndjson`: movements and balances in several languages, offers and failed payments to pass over, mails that tell their reader what to report, and payments whose payer wrote a balance.
+`avalon-mail-meaning.ts` runs the instruction a Space's mail is read with (`spaceEngine/feeds/readMeaning.ts`) on a real small model, over the ready-made Bank's own fields, and holds each answer to the mail as the feed does. Its cases are in `avalon-mail-meaning-cases.ndjson`: movements and balances in several languages, offers and failed payments to pass over, mails that tell their reader what to report, and payments whose payer wrote a balance. Those with `own` are what someone paid themselves, read from their own mailbox into the ready-made Spending (`feeds/ownCharges.ts`): receipts, card alerts, refunds, and mails that tell of no purchase. `--only own` runs just those.
 
 ```sh
 node mcp-tool-use/avalon-mail-meaning.ts --dry-run
