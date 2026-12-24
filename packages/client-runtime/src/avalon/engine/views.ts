@@ -239,6 +239,7 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       (!plain ||
         pages > 1 ||
         (later && opened) ||
+        (base.stopped !== undefined && attempt > 0) ||
         (currentView === "board" && base.groups === undefined && boardBy !== undefined));
 
     const persistChoice = (choice: AvalonEngineViewChoice) => {
@@ -442,7 +443,13 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
 
     const answered = answer?.key === fullKey ? answer : null;
     const newest = needsServerQuery ? (answered?.block ?? (plain && !later ? base : null)) : base;
-    const failed = needsServerQuery && failure?.key === fullKey ? failure : null;
+    const failed = needsServerQuery
+      ? failure?.key === fullKey
+        ? failure
+        : null
+      : base.stopped === undefined
+        ? null
+        : { problem: base.stopped, retry: true };
     const block = newest ?? answer?.block ?? base;
     const settled =
       held !== null && held.key === fullKey && held.saves === saves && newest !== null
@@ -633,7 +640,9 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
               setPages((answered?.pages ?? 1) + 1);
             },
       hold: () => {
-        if ((held?.key !== fullKey || held.saves !== saves) && newest !== null)
+        // One whose read was stopped has no rows to keep in place.
+        if (newest === null || newest.stopped !== undefined) return;
+        if (held?.key !== fullKey || held.saves !== saves)
           setHeld({ key: fullKey, saves, rows: newest.rows });
       },
       showNew: () => setHeld(null),

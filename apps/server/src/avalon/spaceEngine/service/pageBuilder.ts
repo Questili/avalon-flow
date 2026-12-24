@@ -9,6 +9,7 @@ import {
 import * as Effect from "effect/Effect";
 import { addDate, nextMonth, topAggs } from "../engine.ts";
 import { walk, type Node } from "../lang.ts";
+import { isStopped, STOPPED } from "../settled.ts";
 import { CurrentReadSession } from "../store/readSession.ts";
 import type { ListAnswer, ListAsk, Raw, RawRow } from "../types.ts";
 import { type SpaceOutline } from "./compose.ts";
@@ -98,6 +99,7 @@ const readList = Effect.fnUntraced(function* (
   spec: ListSpec,
   about: RawRow | undefined,
   changes: Changes = {},
+  inPage = true,
 ) {
   const kind = room.c.kinds[spec.kind]!;
   const reads = readsIn(room, spec.kind);
@@ -130,7 +132,8 @@ const readList = Effect.fnUntraced(function* (
     if (wanted.some((id) => !open.has(id))) return;
   }
   const group = changes.group ?? (views.includes("board") && !spec.later ? by : undefined);
-  const answer: ListAnswer | undefined = yield* room.store.list(room.org, room.who, {
+  let stopped = false;
+  const read = room.store.list(room.org, room.who, {
     kind: spec.kind,
     ...(spec.list === undefined ? {} : { list: spec.list.id }),
     ...(spec.linked === undefined ? {} : { linked: spec.linked }),
@@ -141,8 +144,15 @@ const readList = Effect.fnUntraced(function* (
     ...(changes.cursor === undefined ? {} : { cursor: changes.cursor }),
     size: spec.later ? 0 : spec.size,
   } satisfies ListAsk);
+  // The rest of the page is drawn around a list that took too long, which says so itself.
+  const answer: ListAnswer | undefined = yield* inPage
+    ? Effect.catchIf(read, isStopped, () => {
+        stopped = true;
+        return Effect.succeed({ rows: [], count: 0 });
+      })
+    : read;
   if (answer === undefined) return;
-  return listBlock(room, spec, about, { show, views, by, on, group }, answer);
+  return listBlock(room, spec, about, { show, views, by, on, group, stopped }, answer);
 });
 
 /** The kind a figure counts or adds up. */
@@ -194,12 +204,21 @@ const readFigure = Effect.fnUntraced(function* (room: Room, space: string, writt
   const figure = room.c.figures[key];
   if (figure === undefined || !room.rights.figure(key)) return;
   const span = how === "in" ? PERIODS[period]?.(room.today) : undefined;
-  const answer = yield* room.store.figure(room.org, room.who, {
-    name: key,
-    ...span,
-    ...(how === "by" && period ? { by: period } : {}),
-  });
+  const answer = yield* room.store
+    .figure(room.org, room.who, {
+      name: key,
+      ...span,
+      ...(how === "by" && period ? { by: period } : {}),
+    })
+    .pipe(Effect.catchIf(isStopped, () => Effect.succeed("stopped" as const)));
   if (answer === undefined) return;
+  if (answer === "stopped")
+    return {
+      name: written,
+      label: figureLabel(room.c, key),
+      type: { _tag: "text" },
+      value: STOPPED,
+    } satisfies AvalonEngineFigure;
   const partly = room.rights.leavesOut(key);
   // Nothing they may add up: an empty total would read as the company having none.
   if (partly && (answer.value === null || Object.keys(Object(answer.value)).length === 0)) return;
@@ -347,13 +366,14 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     const later = input.oneTab === true && filled.has(placeOf(spec));
     const read = yield* readList(room, later ? { ...spec, later } : spec, about);
     reads.set(spec, read);
-    if (read !== undefined && read.count > 0) filled.add(placeOf(spec));
+    if (read !== undefined && (read.count > 0 || read.stopped)) filled.add(placeOf(spec));
   }
   for (const spec of [...specs, ...linked]) {
     const read = reads.has(spec) ? reads.get(spec) : yield* readList(room, spec, about);
     // A list the engine added says nothing while it is empty.
-    if (read === undefined || (spec.auto === true && read.count === 0)) continue;
-    seen ||= read.count > 0;
+    if (read === undefined || (spec.auto === true && read.count === 0 && !read.stopped)) continue;
+    // One that took too long may hold records, so the page isn't told as empty.
+    seen ||= read.count > 0 || read.stopped;
     const past = spec.list !== undefined && isPast(room.c, spec.list);
     const rank = waits(spec) ? RANK.waiting : past ? RANK.past : RANK.list;
     blocks.push({ rank, rows: read.rows, grouped: read.grouped, draw: read.draw });
@@ -398,7 +418,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
       if (seen) break;
       const spec = pickSpec(room, kind);
       const read = spec && (yield* readList(room, { ...spec, size: 1 }, undefined));
-      seen = read !== undefined && read.count > 0;
+      seen = read !== undefined && (read.count > 0 || read.stopped);
     }
 
   if (about === undefined) {
@@ -502,7 +522,7 @@ export const drawList = Effect.fn("SpacePages.drawList")(function* (
   const room = yield* begin(drawing);
   const spec = yield* listSpec(room, input);
   if (spec === undefined) return;
-  const read = yield* readList(room, spec.spec, spec.about, input);
+  const read = yield* readList(room, spec.spec, spec.about, input, false);
   if (read === undefined) return;
   const drawn = read.draw(yield* readLookup(room, read.rows, [read.grouped]));
   if (!input.block.startsWith(PICK) || drawn?._tag !== "list") return drawn;

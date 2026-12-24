@@ -1,4 +1,5 @@
 import { AVALON_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
+import { GO_ON } from "@t3tools/shared/nodeSqliteClient";
 
 import { isListed } from "./asleep.ts";
 import { companyDetailValue, type CompanyDetails } from "./companyDetails.ts";
@@ -1634,6 +1635,8 @@ export class Query {
     const row: Place = { ...src.place, outer: at };
     const on = readsOn && n.on ? this.expr(n.on, row, { lens }) : undefined;
     const conditions = joined([
+      // Worked out for each row it stands on, which is what makes a read long: a place to stop.
+      at !== undefined && at.a !== "" && `${GO_ON}(${at.a}.rid)`,
       ...(sifted
         ? sifted.rest.map((part) => this.#holds(part, row, { lens }, many))
         : restWhere.map((part) => this.expr(part, row, { lens }))),

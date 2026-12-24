@@ -12,6 +12,7 @@ import type { Company, RawRow } from "../types.ts";
 import { toRow, type Row } from "./answers.ts";
 import { namesOf, readCatalog } from "./catalog.ts";
 import { filesNamed } from "./held.ts";
+import { withinLimit } from "./readTurns.ts";
 import { titlesOf } from "./titles.ts";
 
 export type ViewerOf = Pick<Drawing, "org" | "who" | "today" | "now" | "home" | "people">;
@@ -41,7 +42,7 @@ export const openViewer = Effect.fn("SpaceStore.openViewer")(function* (
 
   const query = () => new Query(c, names, who, now, codes, facts);
   const run = <A extends object>(asked: Statement) =>
-    sql.unsafe<A>(asked.text, asked.values as ReadonlyArray<unknown>);
+    withinLimit(sql, sql.unsafe<A>(asked.text, asked.values as ReadonlyArray<unknown>));
   const opens = (kind: string) =>
     c.kinds[kind] !== undefined && catalog.has(kind) && rights.opens(kind);
 

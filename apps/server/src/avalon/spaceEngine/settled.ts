@@ -5,17 +5,25 @@ import * as Schema from "effect/Schema";
 
 export const isChatError = Schema.is(AvalonChatError);
 const SQLITE_FULL = 13;
+export const SQLITE_INTERRUPT = 9;
 
-/** A full disk, under whatever wrapped what SQLite or the file system said. */
-const isDiskFull = (error: unknown): boolean => {
+/** What SQLite or the file system said, under whatever wrapped it. */
+const saidUnder = (error: unknown, is: (at: { readonly [key: string]: unknown }) => boolean) => {
   const seen = new Set<unknown>();
   for (let at = error; Predicate.isObject(at) && !seen.has(at); at = at.cause) {
     seen.add(at);
-    if (typeof at.errcode === "number" && (at.errcode & 0xff) === SQLITE_FULL) return true;
-    if (at.code === "ENOSPC") return true;
+    if (is(at)) return true;
   }
   return false;
 };
+const saysCode = (at: { readonly [key: string]: unknown }, code: number) =>
+  typeof at.errcode === "number" && (at.errcode & 0xff) === code;
+const isDiskFull = (error: unknown) =>
+  saidUnder(error, (at) => saysCode(at, SQLITE_FULL) || at.code === "ENOSPC");
+/** Stopped at its limit (`store/readTurns.ts`), so whoever waited is told, and nobody else waits. */
+export const isStopped = (error: unknown) =>
+  saidUnder(error, (at) => saysCode(at, SQLITE_INTERRUPT));
+export const STOPPED = "This took too long to load.";
 const FULL = new AvalonChatError({
   reason: "limit",
   message:
@@ -26,6 +34,7 @@ const FULL = new AvalonChatError({
 export const sayOf = (error: unknown, otherwise: string) => {
   if (isChatError(error)) return error;
   if (isDiskFull(error)) return FULL;
+  if (isStopped(error)) return new AvalonChatError({ reason: "unavailable", message: STOPPED });
   return new AvalonChatError({ reason: "unavailable", message: otherwise });
 };
 export const NOT_LOADED = "This didn't load. Try again.";

@@ -21,6 +21,7 @@ export const sessionAudience = Effect.fn("AvalonSessionAudience.read")(
     const sql = yield* SqlClient.SqlClient;
     return yield* withReadSession(
       sql,
+      orgId,
       Effect.gen(function* () {
         const [chat] = yield* sql`SELECT kind, team_id, direct_key, task_record_id, shared_from_seq,
     cleared_seq, cleared_change_seq, ${historyFloor(sql, orgId, chatId)} AS floor

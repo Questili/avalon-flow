@@ -272,6 +272,8 @@ export const AvalonEngineListBlock = Schema.TaggedStruct("list", {
   insteadOf: Schema.optional(BlockId),
   /** It stands behind another tab, so only its count was read: ask for its rows when it is opened. */
   later: Schema.optional(Schema.Literal(true)),
+  /** Reading it took too long and was stopped: what to say in its place. It may well hold records. */
+  stopped: Schema.optional(Words),
 });
 export type AvalonEngineListBlock = typeof AvalonEngineListBlock.Type;
 export const AvalonEngineBlockView = Schema.Union([

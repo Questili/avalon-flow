@@ -1152,14 +1152,18 @@ export function avalonPageTabs(
   });
 }
 
+/** One whose read was stopped may hold records, and says so instead of stepping aside. */
+export const avalonListHolds = (list: AvalonListLook) =>
+  list.count > 0 || list.block.stopped !== undefined;
+
 /** A page's empty lists step aside while another list on it holds something. */
 export function avalonPageHolds(
   blocks: ReadonlyArray<AvalonBlockLook | AvalonTabsLook>,
 ): ReadonlyArray<AvalonBlockLook | AvalonTabsLook> {
   const holds = (block: AvalonBlockLook | AvalonTabsLook) =>
     block._tag === "list"
-      ? block.count > 0
-      : block._tag === "tabs" && block.lists.some((one) => one.count > 0);
+      ? avalonListHolds(block)
+      : block._tag === "tabs" && block.lists.some(avalonListHolds);
   return blocks.some(holds)
     ? blocks.filter((one) => (one._tag !== "list" && one._tag !== "tabs") || holds(one))
     : blocks;

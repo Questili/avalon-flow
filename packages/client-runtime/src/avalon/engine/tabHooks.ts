@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { avalonPageTabs, avalonTabActs } from "./spaceLook.ts";
+import { avalonListHolds, avalonPageTabs, avalonTabActs } from "./spaceLook.ts";
 import type {
   AvalonActionsLook,
   AvalonListLook,
@@ -44,7 +44,7 @@ export function useAvalonPageTabs(
       const holds = [at, ...tabs.lists].find((one) => one.block.kind === landed.kind);
       return holds === undefined ? [] : [[tabs.id, holds.id]];
     }
-    const holds = [at, ...tabs.lists].find((one) => one.count > 0);
+    const holds = [at, ...tabs.lists].find(avalonListHolds);
     return picked[tabs.id] !== undefined || holds === undefined ? [] : [[tabs.id, holds.id]];
   });
   if (landed?.at !== seen) setSeen(landed?.at);

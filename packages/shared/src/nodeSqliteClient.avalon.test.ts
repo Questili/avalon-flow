@@ -1,15 +1,18 @@
 import * as NodeSqlite from "node:sqlite";
+import * as NodeWorkerThreads from "node:worker_threads";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, it } from "@effect/vitest";
+import { assert, it, vi } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 import * as SqliteClient from "./nodeSqliteClient.ts";
 
 const makeTempDatabase = Effect.gen(function* () {
@@ -118,5 +121,54 @@ it.effect("the writer looks after its own WAL again once the checkpoint worker i
         ),
       ),
     );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+// SQLite can't be interrupted, and ending its worker waits for the statement too. A read nobody
+// waits for any more must still let go: at its next question, or else by leaving its worker behind.
+it.effect.each([
+  { asks: true, workers: 1 },
+  { asks: false, workers: 2 },
+])("a stopped read never holds up the next one (asks=$asks)", ({ asks, workers }) =>
+  Effect.gen(function* () {
+    const { filename } = yield* makeTempDatabase;
+    const begun = yield* Deferred.make<void>();
+    const readers = new Set<unknown>();
+    const { emit } = NodeWorkerThreads.Worker.prototype;
+    yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        vi.spyOn(NodeWorkerThreads.Worker.prototype, "emit").mockImplementation(function (
+          this: NodeWorkerThreads.Worker,
+          name,
+          ...rest
+        ) {
+          const [said] = rest as ReadonlyArray<{ type?: string; more?: boolean }>;
+          if (name === "message" && said?.type === "ready") readers.add(this);
+          if (name === "message" && said?.more) Deferred.doneUnsafe(begun, Effect.void);
+          return Reflect.apply(emit, this, [name, ...rest]);
+        }),
+      ),
+      (spy) => Effect.sync(() => spy.mockRestore()),
+    );
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      // Its first rows arrive, so SQLite is inside the long part when it is stopped.
+      const long = asks
+        ? `SELECT SUM((SELECT COUNT(*) FROM many b WHERE avalon_go_on(a.n) AND b.n > a.n)) FROM many a`
+        : `SELECT SUM(a.n * b.n) FROM many a, many b WHERE b.n <= 1000`;
+      const slow = yield* sql
+        .unsafe(
+          `WITH RECURSIVE many(n) AS MATERIALIZED (SELECT 1 UNION ALL SELECT n + 1 FROM many WHERE n < 40000)
+           SELECT n FROM many WHERE n <= 16385 UNION ALL ${long}`,
+        )
+        .pipe(SqliteClient.readOnly, Effect.forkChild({ startImmediately: true }));
+      yield* Deferred.await(begun);
+      const stopping = yield* Effect.forkChild(Fiber.interrupt(slow), { startImmediately: true });
+      if (!asks) yield* TestClock.adjust("250 millis");
+      yield* Fiber.join(stopping);
+      const quick = yield* sql`SELECT value FROM counters`.pipe(SqliteClient.readOnly);
+      assert.deepEqual(quick, [{ value: 0 }]);
+      assert.equal(readers.size, workers);
+    }).pipe(Effect.provide(SqliteClient.layer({ filename, readerWorker: true })));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
