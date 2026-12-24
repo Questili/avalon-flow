@@ -636,6 +636,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
                       ? state.against
                       : before.sources,
                 depth: "full",
+                back: state.draft.back !== undefined,
               },
               asker.orgId,
             )
