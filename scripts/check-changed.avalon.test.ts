@@ -303,7 +303,7 @@ it("re-checks invariants cleanly when a combined TLC pass stops on a temporal pr
 it("runs no model on a change to covered code, and still asks to re-confirm it", () => {
   const cardAnswers = "apps/server/src/avalon/work/cardAnswers.ts";
   assert.deepStrictEqual(modelsFor([cardAnswers]), []);
-  assert.deepStrictEqual(modelsToReconfirm([cardAnswers]), ["send", "questions"]);
+  assert.deepStrictEqual(modelsToReconfirm([cardAnswers]), ["send", "questions", "ask"]);
 });
 
 it("asks to re-confirm a model whose covered code changed without it", () => {

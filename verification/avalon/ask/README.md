@@ -35,6 +35,19 @@ One card a person answers (`AvalonAsks`), what its button runs, and what the age
 2. A turn that read outside text replaces only the asks it can see, its own chat's, so two cards about one record can be open at once. That is tested behaviour and narrower than `OneRecord`'s words; the model's asks do not read outside text.
 3. `PromisedDefaultHonoured` and `TakeDefault` describe code that is gone: `settleDue` takes no default and no question makes such a promise now. The rule holds in the model and says nothing about the product. A host updated from a version that did make them would not take one. Drop the rule, or keep the promise: the owner's call.
 
-**Covers.** `questions/AvalonAsks.ts` (the ask record and its life), `questions/openQuestions.ts` (its settle path), `questions/dismissed.ts`, `questions/answerFromWords.ts`, `widgets/cardPlans.ts` (sealed plans), `widgets/actionCatalogue.ts` and `widgets/cardActions.ts` (the checks and runs), `work/cardAnswers.ts` (the tap's entry), `lead/cardTapDeliveries.ts`, and, for a confirmed mail's settle and telling, `connections/ConnectionsService.ts` (`sendAsk`, `interruptedSends`), all under `apps/server/src/avalon`. A duplicate bill's Keep new is `answerDuplicate` in `bills/bills.ts`, read but not listed in `MODEL_COVERS`, since most of that file is not about asks.
+**Covers**
+
+- `apps/server/src/avalon/questions/AvalonAsks.ts` (the ask record and its life)
+- `apps/server/src/avalon/questions/openQuestions.ts` (its settle path)
+- `apps/server/src/avalon/questions/dismissed.ts` (a dismissal the asker reads later)
+- `apps/server/src/avalon/questions/answerFromWords.ts` (words written to an ask)
+- `apps/server/src/avalon/widgets/cardPlans.ts` (sealed plans)
+- `apps/server/src/avalon/widgets/actionCatalogue.ts` (each entry's check)
+- `apps/server/src/avalon/widgets/cardActions.ts` (the runs)
+- `apps/server/src/avalon/work/cardAnswers.ts` (the tap's entry)
+- `apps/server/src/avalon/lead/cardTapDeliveries.ts` (a tap that waits on the agent)
+- `apps/server/src/avalon/connections/ConnectionsService.ts` (`sendAsk` and `interruptedSends`: a confirmed mail's settle and telling)
+
+A duplicate bill's Keep new is `answerDuplicate` in `bills/bills.ts`: read, but not listed, since most of that file is not about asks.
 
 Confirmed on 2026-12-25 against `4e7143e3ba8` with the send fix of `fix/avalon-models-true-again`, by reading every covered file against every action.
