@@ -16,7 +16,6 @@ import { timeIn } from "../../work/money.ts";
 import { kindOfId } from "../engine.ts";
 import { ANY, asksWho, canLeaveAllOut, type C, type CKind, type Node, type Wait } from "../lang.ts";
 import { addDate } from "../reader.ts";
-import { mayAnswer } from "../roleNeeds.ts";
 import { heldIn, withAlso } from "../roles.ts";
 import { companyFacts } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
@@ -30,6 +29,7 @@ import { holding } from "../store/held.ts";
 import { onceInSession, withReadSession } from "../store/readSession.ts";
 import { peopleNames } from "../store/titles.ts";
 import type { Company, SpaceStore, Who } from "../types.ts";
+import { mayAnswer } from "./answers.ts";
 
 /** The company's own truth, for deciding whether something is so. Never for words a person reads. */
 export const EVERYTHING: Who = { id: "", owner: true, roles: [] };
@@ -94,13 +94,12 @@ const readRoom = Effect.fn("SpaceWaits.room")(function* (orgId: string, store: S
     facts: yield* companyFacts(orgId),
     holding: [...roles],
     owners,
-    /** People no record of this kind can wait on: they left, or their roles let them only look at it. */
-    shutOut: (kind: string): ReadonlySet<string> =>
-      new Set(
-        people.flatMap(({ id }) =>
-          owners.has(id) || mayAnswer(company.c, roles.get(id) ?? [], kind) ? [] : [id],
-        ),
-      ),
+    /** Someone no record of this kind at this stage can wait on: they left, or may only look at it. */
+    isShutOut: (person: string, kind: string, stage?: string | null) =>
+      here.has(person)
+        ? !owners.has(person) && !mayAnswer(company.c, roles.get(person) ?? [], kind, stage)
+        : people.some((one) => one.id === person),
+    everyone: people.map((one) => one.id),
   };
 });
 const roomFor = (orgId: string, store: SpaceStore) =>
@@ -216,6 +215,11 @@ const run = <Row extends object>(statement: Statement) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) =>
     sql.unsafe<Row>(statement.text, statement.values as ReadonlyArray<unknown>),
   );
+/** Which stage a record is at, for a kind that has them. */
+const stageNode = (kind: CKind): Node | undefined =>
+  kind.stages.length === 0
+    ? undefined
+    : { op: "stage", kind: kind.name, ty: { t: "choice", of: kind.stages } };
 const idOf = (a: string) => `(SELECT id FROM avalon_engine_ids WHERE rid = ${a}.rid)`;
 
 /** One `waits` rule over one kind, as `visibleWaits` in `view.ts` works it out for one record. */
@@ -362,45 +366,59 @@ const rowsOver = Effect.fn("SpaceWaits.rows")(function* (
   const none = { rows: [] as ReadonlyArray<WaitRow>, mayHaveDay: false };
   if (asked !== undefined && ids!.length === 0) return none;
   const isAsked = wait.while !== undefined && asked !== undefined && asksWho(room.c, wait.while);
-  const shutOut = room.shutOut(kind.name);
-  // What they can't answer is asked of the owners, and not of them as well.
-  if (wait.who !== undefined && on !== undefined && shutOut.has(on)) return none;
+  const stage = stageNode(kind);
+  // What someone can't answer at its stage is asked of the owners, and not of them as well.
+  const fallen =
+    on !== undefined && room.owners.has(on)
+      ? room.everyone.filter((one) =>
+          (stage === undefined ? [undefined] : kind.stages).some((at) =>
+            room.isShutOut(one, kind.name, at),
+          ),
+        )
+      : [];
   const src = waitingOver(
     room,
     who,
     moment,
     kind,
     wait,
-    [input.title, ...(input.about ?? [])],
+    [input.title, stage, ...(input.about ?? [])],
     ids,
     isAsked,
-    on === undefined ? undefined : [on, ...(room.owners.has(on) ? shutOut : [])],
+    on === undefined ? undefined : [on, ...fallen],
   );
   if (src === undefined) return none;
   const by = src.maybe(wait.until);
   const rows = yield* run<
-    Omit<WaitRow, "holders" | "about"> & { readonly holder: string | null; readonly about: string }
+    Omit<WaitRow, "holders" | "about"> & {
+      readonly holder: string | null;
+      readonly stage: string | null;
+      readonly about: string;
+    }
   >(
     src.select(
-      `${idOf(src.a)} AS id, ${src.holder ?? "NULL"} AS holder, ${by} AS due, ${src.words(input.title)} AS title, json_array(${(input.about ?? []).map(src.words).join(", ")}) AS about`,
+      `${idOf(src.a)} AS id, ${src.holder ?? "NULL"} AS holder, ${src.words(stage)} AS stage, ${by} AS due, ${src.words(input.title)} AS title, json_array(${(input.about ?? []).map(src.words).join(", ")}) AS about`,
       [...src.open, dueBy !== undefined && `substr(${by}, 1, 10) <= ${src.q.bind(dueBy)}`],
     ),
   );
   return {
-    rows: rows.map(({ holder, due, about, ...row }): WaitRow => {
+    rows: rows.flatMap(({ holder, stage: at, due, about, ...row }): ReadonlyArray<WaitRow> => {
       const all =
         holder === null
           ? (asked?.get(row.id) ?? [])
-          : shutOut.has(holder)
+          : room.isShutOut(holder, kind.name, at)
             ? [...room.owners]
             : [holder];
-      return {
-        ...row,
-        due: due === "" ? null : due,
-        about: decodeAbout(about),
-        // Who holds a role is for owners to know.
-        holders: asked === undefined || who.owner ? all : all.filter((one) => one === who.id),
-      };
+      if (holder !== null && on !== undefined && !all.includes(on)) return [];
+      return [
+        {
+          ...row,
+          due: due === "" ? null : due,
+          about: decodeAbout(about),
+          // Who holds a role is for owners to know.
+          holders: asked === undefined || who.owner ? all : all.filter((one) => one === who.id),
+        },
+      ];
     }),
     // Someone who can't read the day still has it waiting on them.
     mayHaveDay: by !== "NULL",
@@ -751,14 +769,18 @@ export const readWaitHolders = Effect.fn("SpaceWaits.holders")(function* (
             for (const [id, some] of asked) for (const holder of some) add(holder, id);
             continue;
           }
-          const src = waitingOver(room, EVERYTHING, moment, kind, wait, []);
+          const stage = stageNode(kind);
+          const src = waitingOver(room, EVERYTHING, moment, kind, wait, [stage]);
           if (src === undefined) continue;
-          const rows = yield* run<{ id: string; holder: string }>(
-            src.select(`${idOf(src.a)} AS id, ${src.holder} AS holder`, src.open),
+          const rows = yield* run<{ id: string; holder: string; stage: string | null }>(
+            src.select(
+              `${idOf(src.a)} AS id, ${src.holder} AS holder, ${src.words(stage)} AS stage`,
+              src.open,
+            ),
           );
-          const shutOut = room.shutOut(kind.name);
-          for (const { id, holder } of rows)
-            for (const one of shutOut.has(holder) ? room.owners : [holder]) add(one, id);
+          for (const { id, holder, stage: at } of rows)
+            for (const one of room.isShutOut(holder, kind.name, at) ? room.owners : [holder])
+              add(one, id);
         }
       return holders;
     }),

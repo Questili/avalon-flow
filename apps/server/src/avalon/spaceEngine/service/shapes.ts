@@ -860,17 +860,16 @@ const finishes = (c: C, kind: CKind, stage: string) =>
   stageOnly(c, kind, kind.done) &&
   atStage(c, kind, kind.done, stage) === true;
 
-/** The stages a list's records can be at. */
-const heldAt = (c: C, { kind: name, where }: CList) => {
-  const kind = c.kinds[name]!;
-  if (where === undefined) return kind.stages;
-  return kind.stages.filter((stage) => atStage(c, kind, where, stage) !== false);
-};
+/** Whether the stage alone makes this test fail, whatever else a record says. */
+export const barredAt = (c: C, kind: CKind, node: Node, stage: string): boolean =>
+  node.op === "and" || node.op === "or"
+    ? [node.a, node.b][node.op === "and" ? "some" : "every"]((one) => barredAt(c, kind, one, stage))
+    : stageOnly(c, kind, node) && atStage(c, kind, node, stage) === false;
 /** True when every stage this list can hold is a finished one, so it is history. */
 export const isPast = (c: C, list: CList) => {
   const kind = c.kinds[list.kind]!;
   if (list.where === undefined || kind.stages.length === 0) return false;
-  const held = heldAt(c, list);
+  const held = kind.stages.filter((stage) => atStage(c, kind, list.where!, stage) !== false);
   return held.length > 0 && held.every((stage) => finishes(c, kind, stage));
 };
 /**
@@ -880,8 +879,12 @@ export const isPast = (c: C, list: CList) => {
 export const mixesStages = (c: C, list: CList) => {
   const kind = c.kinds[list.kind]!;
   if (list.show.includes("stage")) return false;
+  const { where } = list;
+  const held = kind.stages.filter(
+    (stage) => where === undefined || atStage(c, kind, where, stage) !== false,
+  );
   const [done, open] = [true, false].map((is) =>
-    heldAt(c, list).filter((stage) => finishes(c, kind, stage) === is),
+    held.filter((stage) => finishes(c, kind, stage) === is),
   );
   if (done!.length < 2 && open!.length < 2) return false;
   // A choice worked out from the stage, such as "Overdue", stands for it. A yes or no doesn't.
