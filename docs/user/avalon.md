@@ -12,7 +12,7 @@ coding agent you set up then can't connect, add it again from Settings. On GitHu
 A [Space](./avalon-spaces.md) holds what your company keeps track of, such as jobs, orders or bills.
 On your phone, tap **All Spaces** (the grid at the top of Notifications, behind the bell on Chats) to open any Space you can see, and
 **Being built** drafts for owners. Pin up to three there to keep them in the bottom bar, after
-**Home**, **Chats** and **Files**. Until you choose, the bar has the two with the most waiting on you.
+**Home**, **Chats** and **Files**. Until you choose, the bar has the two with the most waiting on you or the most of your own open work.
 
 To search on your phone, pull down at the top of Chats and type. It finds conversations; tap
 **Search everywhere** under them to look in every Space, doc and chat you can open. In Files, open
@@ -492,7 +492,7 @@ doesn't override an **Owners only** mark. Only the person who saved mail from th
 can see it, even if someone else is an owner.
 
 Owners can turn **Owners only** on or off from a file or folder's item menu
-(except on docs, Trash or items Avalon Flow keeps to owners itself). Turning it off asks you to
+(except on Trash or items Avalon Flow keeps to owners itself). Turning it off asks you to
 confirm before opening the item to more people. A teammate's own draft has **Who reads** on it.
 
 A page someone uploaded is shown as its text, never run; a picture or video shows as itself, as it
