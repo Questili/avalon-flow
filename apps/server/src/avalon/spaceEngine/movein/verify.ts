@@ -38,6 +38,7 @@ import {
   spacesNow,
   totalsNow,
 } from "./readRest.ts";
+import { compareFiles, type TodaysFiles } from "./files.ts";
 import { compareSight } from "./sight.ts";
 import type { OldHistory } from "./history.ts";
 import { keptDiffers, type Repointed } from "./keep.ts";
@@ -148,6 +149,7 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   readonly opened: ReadonlyMap<string, Opened>;
   readonly today: TodaysFigures;
   readonly powers: TodaysPowers;
+  readonly files: TodaysFiles;
   /** What the app's own rows named before any was pointed elsewhere. */
   readonly names: Effect.Success<ReturnType<typeof readNames>>;
 }) {
@@ -285,7 +287,8 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
     opened,
     roles: given,
   });
-  say(SIGHT, sight.checked, sight.leaks);
+  const files = yield* compareFiles(orgId, members, input.files);
+  say(SIGHT, sight.checked + files.checked, [...sight.leaks, ...files.leaks]);
   const missed = new Set(
     input.leftOut.flatMap((one) => (one.topic === "sees_less" ? one.names : [])),
   );
@@ -450,6 +453,6 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
     differences: compared?.differences ?? [],
     mismatches,
     totals: money.totals,
-    seen: [...(shown?.named ?? []), ...next.asks],
+    seen: [...files.less, ...(shown?.named ?? []), ...next.asks],
   } satisfies VerificationReport;
 });

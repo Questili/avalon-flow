@@ -83,6 +83,14 @@ export const describeTransfer = (result: TransferResult, dbPath: string): string
       lines.push(`  ${item.what}: ${item.count}. ${say(item)}`);
       const { names } = item;
       if (COUNTED.has(item.topic)) folded = true;
+      // Somebody may lose every project's folder, and must not crowd out the next person's.
+      else if (item.topic === "files_less")
+        for (const [person, theirs] of Map.groupBy(names, (name) => name.split(":")[0]!)) {
+          lines.push(...theirs.slice(0, FEW).map((name) => `    ${name}`));
+          if (theirs.length <= FEW) continue;
+          folded = true;
+          lines.push(`    ${person}: files in ${theirs.length - FEW} more folders`);
+        }
       else if (inFull(item) || names.length <= FEW)
         lines.push(...names.map((name) => `    ${name}`));
       else {

@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
-import { fileChainOpen } from "../../../files/fileSight.ts";
+import { fileChainOpen as marksOpen } from "../../../files/fileSight.ts";
 import {
   type AvalonAgentId,
   AvalonChatError,
@@ -399,6 +399,27 @@ const legacyPersonSees = (
   OR (r.register_id NOT IN ${sql.in(NOT_LISTS)} AND NOT ${bankRow(sql)}
     AND ${teamListRow(sql, personId)})) END), 0)`;
 
+/** `role` of folder `n` without a given-up suffix (`client:<record>~<file>`). */
+const ROLE_OF = `substr(n.role, 1, instr(n.role || '~', '~') - 1)`;
+/**
+ * File `s` as its folders opened it before the Spaces: nothing above it marked, and every client's,
+ * project's or task's folder above it open to this person. A task's goes by who sees the task; a
+ * client's or project's is open to everyone unless it, its client or its project's client is
+ * labelled. Asked only of what isn't in Trash.
+ */
+export const fileChainOpen = (
+  sql: SqlClient.SqlClient,
+  personId: AvalonPersonId | Statement.Fragment,
+) =>
+  sql`(${marksOpen(sql, personId, "marks")} AND NOT EXISTS (SELECT 1 FROM avalon_files n
+    WHERE n.org_id = s.org_id
+      AND n.file_id IN (SELECT value FROM json_each(s.chain_json) UNION ALL SELECT s.file_id)
+      AND (n.role LIKE 'client:%' OR n.role LIKE 'project:%' OR n.role LIKE 'task:%')
+      AND NOT EXISTS (SELECT 1 FROM avalon_records r WHERE r.org_id = s.org_id
+        AND r.record_id = ${sql.literal(`substr(${ROLE_OF}, instr(n.role, ':') + 1)`)}
+        AND CASE WHEN r.register_id = 'work' THEN ${recordSeesNotDoc(sql, personId)}
+          ELSE NOT ${sensitiveNow(sql)} END)))`;
+
 /** The live folder that holds `role` (`files/core.ts` `roleRow`), or NULL. */
 const roleFolder = (sql: SqlClient.SqlClient, role: Statement.Fragment) =>
   sql`(SELECT rf.file_id FROM avalon_files rf WHERE rf.org_id = r.org_id AND rf.role = ${role}
@@ -521,7 +542,7 @@ const placeOpen = (sql: SqlClient.SqlClient, personId: AvalonPersonId | Statemen
  * The one rule for a doc, the same in Files and everywhere a doc is read: its place in Files open
  * and the doc itself not kept from this person. "Can see Docs" no longer decides anything.
  */
-const docOpen = (
+export const docOpen = (
   sql: SqlClient.SqlClient,
   personId: AvalonPersonId | Statement.Fragment,
   keptImages?: ReadonlyArray<string>,
