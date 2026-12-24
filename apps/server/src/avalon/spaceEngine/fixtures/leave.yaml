@@ -1,0 +1,302 @@
+space: leave
+name: Leave
+icon: calendar
+kinds:
+  allowances:
+    title: person
+    words: { one: Allowance, many: Allowances }
+    fields:
+      person: { type: person, need: true }
+      days: { type: number, places: 1, need: true, unit: days, start: "20" }
+    unique: [person]
+    values:
+      taken: { is: "sum(requests.days_off where stage = 'approved')", unit: days }
+      left: { is: "days - taken", unit: days }
+  requests:
+    title: [person, type]
+    words: { one: Request, many: Requests }
+    fields:
+      person: { type: person, need: true, start: me }
+      allowance: { type: link, to: allowances, need: true }
+      type: { type: choice, of: [holiday, sick, unpaid], start: "'holiday'", need: true }
+      starts: { type: date, need: true, until: ends }
+      ends: { type: date, need: true }
+      reason: { type: text, long: true }
+      note: { type: text }
+    stages: { asked: {}, approved: {}, refused: {}, cancelled: {} }
+    moves:
+      approve:
+        {
+          from: [asked],
+          to: approved,
+          only_if: { say: "You can't approve your own leave.", is: "person != me" },
+        }
+      refuse:
+        {
+          from: [asked],
+          to: refused,
+          asks: [note],
+          only_if: { say: "You can't refuse your own leave.", is: "person != me" },
+        }
+      cancel: { from: [asked, approved], to: cancelled }
+    values:
+      days_off: { is: "if(type = 'holiday', workdays(starts, ends), 0)", unit: days }
+    rules:
+      order: { say: "The last day can't be before the first.", is: "ends >= starts" }
+    done: "stage != 'asked'"
+    waits: { on: manager, while: "stage = 'asked' and person != me", say: Approve or refuse }
+figures:
+  to_approve: "count(requests where stage = 'asked')"
+roles:
+  staff:
+    allowances: { see: "person = me", do: [] }
+    requests: { see: "person = me", do: [add, cancel] }
+  manager:
+    allowances: { see: all, do: [add, edit] }
+    requests: { see: all, do: [add, approve, refuse] }
+screens:
+  home:
+    now: { figures: [to_approve] }
+    do: { buttons: [add requests, add allowances] }
+    requests:
+      {
+        list: requests,
+        show: [person, type, starts, ends, days_off, stage],
+        as: [rows, calendar],
+        on: starts,
+        sort: -starts,
+      }
+    allowances: { list: allowances, show: [person, days, taken, left] }
+examples:
+  - say: Zoya has 20 days and takes a week. Arjun's request is refused, and nobody approves their own.
+    today: 2026-12-22
+    me: maya
+    company: { days_off: [sat, sun], holidays: [] }
+    steps:
+      - { add: allowances, as: zoya_days, with: { person: zoya, days: 20 } }
+      - { add: allowances, as: arjun_days, with: { person: arjun, days: 20 } }
+      - { add: allowances, as: maya_days, with: { person: maya, days: 20 } }
+      - {
+          add: requests,
+          as: week,
+          with:
+            {
+              person: zoya,
+              allowance: zoya_days,
+              type: holiday,
+              starts: 2026-12-28,
+              ends: 2027-01-01,
+            },
+        }
+      - {
+          expect:
+            {
+              week.days_off: 5,
+              week.done: false,
+              to_approve: 1,
+              zoya_days.taken: 0,
+              zoya_days.left: 20,
+            },
+        }
+      - { move: week, by: approve }
+      - { expect: { week.done: true, to_approve: 0, zoya_days.taken: 5, zoya_days.left: 15 } }
+      - {
+          add: requests,
+          as: flu,
+          with:
+            {
+              person: arjun,
+              allowance: arjun_days,
+              type: sick,
+              starts: 2026-12-21,
+              ends: 2026-12-22,
+            },
+        }
+      - { expect: { flu.days_off: 0 } }
+      - { move: flu, by: refuse, with: { note: Please send a note first } }
+      - { expect: { flu.done: true } }
+      - {
+          add: requests,
+          as: mine,
+          with:
+            {
+              person: maya,
+              allowance: maya_days,
+              type: holiday,
+              starts: 2026-12-30,
+              ends: 2026-12-30,
+            },
+        }
+      - { refuse: { move: mine, by: approve }, because: only_if }
+      - { refuse: { move: mine, by: refuse, with: { note: no } }, because: only_if }
+      - {
+          refuse:
+            {
+              add: requests,
+              with:
+                {
+                  person: zoya,
+                  allowance: zoya_days,
+                  type: holiday,
+                  starts: 2027-01-05,
+                  ends: 2027-01-04,
+                },
+            },
+          because: order,
+        }
+      - {
+          add: requests,
+          as: asks,
+          with:
+            {
+              person: arjun,
+              allowance: arjun_days,
+              type: holiday,
+              starts: 2027-01-11,
+              ends: 2027-01-12,
+            },
+        }
+      - { move: asks, by: cancel }
+      - { expect: { asks.done: true } }
+  - say: "Settles figures.leave__to_approve"
+    today: 2026-12-22
+    company: { holidays: [2027-01-01] }
+    steps:
+      - { add: allowances, as: allowances_1, with: { person: ana } }
+      - {
+          add: requests,
+          as: requests_1,
+          with:
+            {
+              allowance: allowances_1,
+              person: ana,
+              type: holiday,
+              starts: 2026-12-22,
+              ends: 2026-12-22,
+            },
+        }
+      - { move: requests_1, by: refuse, with: { note: "requests note 2" } }
+      - { expect: { to_approve: 0 } }
+  - say: "Settles figures.leave__to_approve"
+    today: 2026-12-22
+    company: { holidays: [2027-01-01] }
+    steps:
+      - { add: allowances, as: allowances_1, with: { person: ana } }
+      - {
+          add: requests,
+          as: requests_1,
+          with:
+            {
+              allowance: allowances_1,
+              person: ana,
+              type: holiday,
+              starts: 2026-12-22,
+              ends: 2026-12-22,
+            },
+        }
+      - { move: requests_1, by: cancel }
+      - { expect: { to_approve: 0 } }
+  - say: "Settles kinds.allowances.values.taken"
+    today: 2026-12-22
+    company: { holidays: [2027-01-01] }
+    steps:
+      - { add: allowances, as: allowances_1, with: { person: ana } }
+      - {
+          add: requests,
+          as: requests_1,
+          with:
+            {
+              allowance: allowances_1,
+              person: ana,
+              type: holiday,
+              starts: 2026-12-22,
+              ends: 2026-12-22,
+            },
+        }
+      - { move: requests_1, by: refuse, with: { note: "requests note 2" } }
+      - { expect: { allowances_1.taken: 0 } }
+  - say: "Settles kinds.allowances.values.taken"
+    today: 2026-12-22
+    company: { holidays: [2027-01-01] }
+    steps:
+      - { add: allowances, as: allowances_1, with: { person: ana } }
+      - {
+          add: requests,
+          as: requests_1,
+          with:
+            {
+              allowance: allowances_1,
+              person: ana,
+              type: holiday,
+              starts: 2026-12-22,
+              ends: 2026-12-22,
+            },
+        }
+      - { move: requests_1, by: cancel }
+      - { expect: { allowances_1.taken: 0 } }
+  - say: "Settles kinds.requests.values.days_off"
+    today: 2026-12-22
+    company: { holidays: [2027-01-01] }
+    steps:
+      - { add: allowances, as: allowances_1, with: { person: ana } }
+      - {
+          add: requests,
+          as: requests_1,
+          with:
+            {
+              allowance: allowances_1,
+              person: ana,
+              type: holiday,
+              starts: 2026-12-22,
+              ends: 2026-12-22,
+            },
+        }
+      - {
+          add: requests,
+          as: requests_2,
+          with:
+            {
+              allowance: allowances_1,
+              person: ana,
+              type: holiday,
+              starts: 2026-12-22,
+              ends: 2027-01-01,
+            },
+        }
+      - { expect: { requests_2.days_off: 8 } }
+  - say: "Settles kinds.requests.values.days_off"
+    today: 2026-12-22
+    company: { holidays: [2027-01-01] }
+    steps:
+      - { add: allowances, as: allowances_1, with: { person: ana } }
+      - {
+          add: requests,
+          as: requests_1,
+          with:
+            {
+              allowance: allowances_1,
+              person: ana,
+              type: holiday,
+              starts: 2026-12-22,
+              ends: 2026-12-22,
+            },
+        }
+      - {
+          add: requests,
+          as: requests_2,
+          with:
+            {
+              allowance: allowances_1,
+              person: ana,
+              type: unpaid,
+              starts: 2026-12-22,
+              ends: 2026-12-22,
+            },
+        }
+      - { expect: { requests_2.days_off: 0 } }
+  - say: "Settles kinds.allowances.unique"
+    today: 2026-12-22
+    company: { holidays: [2027-01-01] }
+    steps:
+      - { add: allowances, as: allowances_1, with: { person: ana } }
+      - { refuse: { add: allowances, with: { person: ana } }, because: unique }

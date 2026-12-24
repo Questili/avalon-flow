@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
-import { playInto } from "../build/played.ts";
+import { peopleIn, playInto } from "../build/played.ts";
 import { alsoIn, type Def } from "../lang.ts";
 import { heldIn, offeredIn } from "../roles.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
@@ -16,9 +16,38 @@ import type { Source, Who } from "../types.ts";
 const ORG = "check";
 /** Records of one kind whose own page is drawn. */
 const RECORDS = 3;
+/** People tried for each role, to find one who has records there. */
+const PEOPLE = 12;
 const fault = (what: string, cause: Cause.Cause<unknown>) =>
   `${what} can't be shown. This is a fault in the app, not in the Space. ${Cause.pretty(cause).split("\n    at ")[0]!.slice(0, 300)}`;
 const send = Schema.encodeEffect(AvalonEnginePageView);
+
+type Draw = (
+  who: Who,
+  ask: { readonly screen?: string; readonly record?: string },
+) => Exit.Exit<AvalonEnginePageView | undefined, unknown>;
+const rowsIn = (draw: Draw, who: Who, screens: ReadonlyArray<string>) =>
+  (screens.length > 0 ? screens.map((screen) => ({ screen })) : [{}])
+    .map((ask) => draw(who, ask))
+    .reduce((sum, page) => {
+      const blocks = Exit.isSuccess(page) ? (page.value?.blocks ?? []) : [];
+      return sum + blocks.reduce((n, one) => n + (one._tag === "list" ? one.count : 0), 0);
+    }, 0);
+
+/** Someone in the examples holding just this role: whoever has the most to see on its first pages. */
+const holderOf = (
+  draw: Draw,
+  def: Def,
+  role: string,
+  people: ReadonlyArray<string>,
+  screens: ReadonlyArray<string>,
+): Who => {
+  const roles = [role, ...alsoIn(def, role)].map((one) => heldIn(def.space, one));
+  return people
+    .map((id): Who => ({ id, owner: false, roles }))
+    .map((who) => ({ who, rows: rowsIn(draw, who, screens) }))
+    .reduce((best, one) => (one.rows > best.rows ? one : best)).who;
+};
 
 export function undrawn(
   sources: ReadonlyArray<Source>,
@@ -37,25 +66,35 @@ export function undrawn(
       found.push({ at: `${def.space}: examples`, say: fault("Its examples", played.cause) });
       continue;
     }
-    const person = example.me ?? "owner";
+    const { c } = Effect.runSync(store.company(ORG));
+    const draw: Draw = (who, ask) =>
+      Effect.runSyncExit(
+        drawPage(
+          {
+            store,
+            org: ORG,
+            who,
+            today: day,
+            home,
+            people: (ids) => Effect.succeed(new Map(ids.map((id) => [id, id] as const))),
+          },
+          { space: def.space, ...ask },
+        ),
+      );
+    const screens = Object.entries(def.screens ?? {}).flatMap(([name, one]) =>
+      one?.of === undefined ? [name] : [],
+    );
+    const named = peopleIn(def, c).slice(0, PEOPLE);
+    const everyone = named.length > 0 ? named : ["owner"];
     const people: ReadonlyArray<readonly [string, Who]> = [
-      ["an owner", { id: person, owner: true, roles: [] }],
+      ["an owner", { id: everyone[0]!, owner: true, roles: [] }],
       ...offeredIn(def).map(
-        (role) =>
-          [
-            role,
-            {
-              id: person,
-              owner: false,
-              roles: [role, ...alsoIn(def, role)].map((one) => heldIn(def.space, one)),
-            },
-          ] as const,
+        (role) => [role, holderOf(draw, def, role, everyone, screens)] as const,
       ),
     ];
-    const screens = Object.entries(def.screens ?? {}).filter(([, one]) => one?.of === undefined);
     const pages = [
       ...(screens.length > 0
-        ? screens.map(([screen]) => ({ at: `screens.${screen}`, ask: { screen } }))
+        ? screens.map((screen) => ({ at: `screens.${screen}`, ask: { screen } }))
         : [{ at: "its first page", ask: {} }]),
       ...Object.keys(def.kinds ?? {}).flatMap((kind) =>
         Array.from({ length: RECORDS }, (_, i) => ({
@@ -68,20 +107,11 @@ export function undrawn(
     for (const { at, ask } of pages)
       for (const [name, who] of people) {
         if (failed.has(at)) break;
-        const drawing = {
-          store,
-          org: ORG,
-          who,
-          today: day,
-          home,
-          people: (ids: ReadonlyArray<string>) =>
-            Effect.succeed(new Map(ids.map((id) => [id, id] as const))),
-        };
-        const drawn = Effect.runSyncExit(
-          drawPage(drawing, { space: def.space, ...ask }).pipe(
-            Effect.flatMap((page) => (page === undefined ? Effect.void : send(page))),
-          ),
-        );
+        const page = draw(who, ask);
+        const drawn =
+          Exit.isSuccess(page) && page.value !== undefined
+            ? Effect.runSyncExit(send(page.value))
+            : page;
         if (Exit.isFailure(drawn)) {
           failed.add(at);
           found.push({

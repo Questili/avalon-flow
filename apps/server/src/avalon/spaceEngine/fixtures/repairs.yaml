@@ -1,0 +1,308 @@
+space: repairs
+name: Repairs
+icon: box
+kinds:
+  customers:
+    title: name
+    words: { one: Customer, many: Customers }
+    fields:
+      name: { type: text, need: true }
+      phone: { type: text, as: phone, need: true }
+      email: { type: text, as: email }
+  jobs:
+    title: device
+    words: { one: Job, many: Jobs }
+    fields:
+      device: { type: text, need: true }
+      customer: { type: link, to: customers, need: true }
+      fault: { type: text, long: true, need: true }
+      technician: { type: person }
+      promised: { type: date, need: true }
+      quote: { type: money }
+      deposit: { type: money }
+      parts_cost: { type: money }
+      photos: { type: file, many: true }
+    stages:
+      {
+        received: {},
+        in_repair: {},
+        waiting_parts: {},
+        ready: {},
+        collected: { locks: true },
+        cancelled: { locks: true },
+      }
+    moves:
+      start: { from: [received, waiting_parts], to: in_repair, asks: [technician] }
+      wait_parts: { from: [in_repair], to: waiting_parts }
+      finish: { from: [in_repair], to: ready, asks: [quote] }
+      collect: { from: [ready], to: collected }
+      cancel: { from: [received, in_repair, waiting_parts, ready], to: cancelled }
+    values:
+      balance: "if(blank(quote), 0, quote) - if(blank(deposit), 0, deposit)"
+      late:
+        {
+          is: "if(stage in ('received', 'in_repair', 'waiting_parts') and promised < today, 'yes', 'no')",
+          late: true,
+        }
+    done: "stage in ('collected', 'cancelled')"
+    waits:
+      {
+        on: technician,
+        by: promised,
+        while: "stage in ('in_repair', 'waiting_parts')",
+        say: Finish the repair,
+      }
+figures:
+  open_jobs: "count(jobs where stage in ('received', 'in_repair', 'waiting_parts'))"
+  ready_jobs: "count(jobs where stage = 'ready')"
+  late_jobs: { is: "count(jobs where late = 'yes')", late: true }
+roles:
+  front_desk:
+    customers: { see: all, do: [add, edit] }
+    jobs: { see: all, do: [add, edit, collect, cancel] }
+  technician:
+    customers: { see: all, show: [name] }
+    jobs:
+      {
+        see: "technician = me or stage = 'received'",
+        show: [device, customer, fault, technician, promised, parts_cost, photos, stage, late],
+        do: [edit, start, wait_parts],
+      }
+screens:
+  home:
+    now: { figures: [open_jobs, ready_jobs, late_jobs] }
+    do: { buttons: [add jobs, add customers] }
+    jobs:
+      {
+        list: jobs,
+        where: "stage in ('received', 'in_repair', 'waiting_parts', 'ready')",
+        show: [device, customer, stage, technician, promised, balance],
+        as: [board, rows],
+        by: stage,
+        sort: promised,
+      }
+  customers:
+    all: { list: customers, show: [name, phone, email] }
+  job:
+    of: jobs
+    info:
+      {
+        record:
+          [
+            device,
+            customer,
+            fault,
+            technician,
+            promised,
+            quote,
+            deposit,
+            balance,
+            parts_cost,
+            photos,
+            stage,
+            late,
+          ],
+      }
+    do: { buttons: [start, wait_parts, finish, collect, cancel] }
+examples:
+  - say: Three phones come in. One is late, one is waiting for parts, one is collected and paid.
+    today: 2026-12-22
+    me: ravi
+    steps:
+      - { add: customers, as: asha, with: { name: Asha Rao, phone: "9845012345" } }
+      - { add: customers, as: ben, with: { name: Ben Cole, phone: "9845054321" } }
+      - {
+          add: jobs,
+          as: iphone,
+          with:
+            {
+              device: iPhone 13,
+              customer: asha,
+              fault: Screen cracked,
+              promised: 2026-12-21,
+              deposit: 1000,
+            },
+        }
+      - {
+          add: jobs,
+          as: pixel,
+          with: { device: Pixel 8, customer: ben, fault: Battery drains, promised: 2026-12-24 },
+        }
+      - {
+          add: jobs,
+          as: galaxy,
+          with: { device: Galaxy S22, customer: ben, fault: No sound, promised: 2026-12-22 },
+        }
+      - {
+          expect:
+            {
+              iphone.late: "yes",
+              pixel.late: "no",
+              galaxy.late: "no",
+              open_jobs: 3,
+              late_jobs: 1,
+              ready_jobs: 0,
+              iphone.balance: -1000,
+              iphone.done: false,
+            },
+        }
+      - { move: pixel, by: start, with: { technician: ravi } }
+      - { expect: { pixel.done: false } }
+      - { move: pixel, by: wait_parts }
+      - { expect: { pixel.done: false, open_jobs: 3 } }
+      - { move: galaxy, by: start, with: { technician: zoya } }
+      - { move: galaxy, by: finish, with: { quote: 3500 } }
+      - { expect: { galaxy.balance: 3500, galaxy.done: false, open_jobs: 2, ready_jobs: 1 } }
+      - { move: galaxy, by: collect }
+      - { expect: { galaxy.done: true, ready_jobs: 0 } }
+      - {
+          add: jobs,
+          as: old,
+          with: { device: Old Nokia, customer: asha, fault: Dead, promised: 2026-12-20 },
+        }
+      - { move: old, by: cancel }
+      - { expect: { old.done: true, old.late: "no", open_jobs: 2, late_jobs: 1 } }
+  - say: "Settles figures.repairs__open_jobs"
+    today: 2026-12-22
+    steps:
+      - { add: customers, as: customers_1, with: { name: "customers name 1", phone: "55500001" } }
+      - {
+          add: jobs,
+          as: jobs_1,
+          with:
+            {
+              customer: customers_1,
+              device: "jobs device 1",
+              fault: "jobs fault 1",
+              technician: ana,
+              promised: 2026-12-22,
+              quote: 100,
+              deposit: 100,
+            },
+        }
+      - { move: jobs_1, by: start, with: { technician: ana } }
+      - { expect: { open_jobs: 1 } }
+  - say: "Settles figures.repairs__ready_jobs"
+    today: 2026-12-22
+    steps:
+      - { add: customers, as: customers_1, with: { name: "customers name 1", phone: "55500001" } }
+      - {
+          add: jobs,
+          as: jobs_1,
+          with:
+            {
+              customer: customers_1,
+              device: "jobs device 1",
+              fault: "jobs fault 1",
+              technician: ana,
+              promised: 2026-12-22,
+              quote: 100,
+              deposit: 100,
+            },
+        }
+      - { move: jobs_1, by: start, with: { technician: ana } }
+      - { expect: { ready_jobs: 0 } }
+  - say: "Settles figures.repairs__ready_jobs"
+    today: 2026-12-22
+    steps:
+      - { add: customers, as: customers_1, with: { name: "customers name 1", phone: "55500001" } }
+      - {
+          add: jobs,
+          as: jobs_1,
+          with:
+            {
+              customer: customers_1,
+              device: "jobs device 1",
+              fault: "jobs fault 1",
+              technician: ana,
+              promised: 2026-12-22,
+              quote: 100,
+              deposit: 100,
+            },
+        }
+      - { move: jobs_1, by: cancel }
+      - { expect: { ready_jobs: 0 } }
+  - say: "Settles kinds.jobs.values.late"
+    today: 2026-12-23
+    steps:
+      - { add: customers, as: customers_1, with: { name: "customers name 1", phone: "55500001" } }
+      - {
+          add: jobs,
+          as: jobs_1,
+          with:
+            {
+              customer: customers_1,
+              device: "jobs device 1",
+              fault: "jobs fault 1",
+              technician: ana,
+              promised: 2026-12-22,
+              quote: 100,
+              deposit: 100,
+            },
+        }
+      - { move: jobs_1, by: start, with: { technician: ana } }
+      - { expect: { jobs_1.late: "yes" } }
+  - say: "Settles kinds.jobs.values.late"
+    today: 2026-12-23
+    steps:
+      - { add: customers, as: customers_1, with: { name: "customers name 1", phone: "55500001" } }
+      - {
+          add: jobs,
+          as: jobs_1,
+          with:
+            {
+              customer: customers_1,
+              device: "jobs device 1",
+              fault: "jobs fault 1",
+              technician: ana,
+              promised: 2026-12-22,
+              quote: 100,
+              deposit: 100,
+            },
+        }
+      - { move: jobs_1, by: start, with: { technician: ana } }
+      - { move: jobs_1, by: wait_parts }
+      - { expect: { jobs_1.late: "yes" } }
+  - say: "Settles kinds.jobs.values.late"
+    today: 2026-12-23
+    steps:
+      - { add: customers, as: customers_1, with: { name: "customers name 1", phone: "55500001" } }
+      - {
+          add: jobs,
+          as: jobs_1,
+          with:
+            {
+              customer: customers_1,
+              device: "jobs device 1",
+              fault: "jobs fault 1",
+              technician: ana,
+              promised: 2026-12-22,
+              quote: 100,
+              deposit: 100,
+            },
+        }
+      - { move: jobs_1, by: start, with: { technician: ana } }
+      - { move: jobs_1, by: finish, with: { quote: 100 } }
+      - { expect: { jobs_1.late: "no" } }
+  - say: "Settles kinds.jobs.values.late"
+    today: 2026-12-23
+    steps:
+      - { add: customers, as: customers_1, with: { name: "customers name 1", phone: "55500001" } }
+      - {
+          add: jobs,
+          as: jobs_1,
+          with:
+            {
+              customer: customers_1,
+              device: "jobs device 1",
+              fault: "jobs fault 1",
+              technician: ana,
+              promised: 2026-12-22,
+              quote: 100,
+              deposit: 100,
+            },
+        }
+      - { move: jobs_1, by: start, with: { technician: ana } }
+      - { move: jobs_1, by: finish, with: { quote: 100 } }
+      - { move: jobs_1, by: collect }
+      - { expect: { jobs_1.late: "no" } }

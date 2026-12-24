@@ -829,12 +829,12 @@ const plainRecord = (id: string, kind: string, stage: string): Rec => ({
   changed: "2000-01-01T00:00",
   since: "2000-01-01T00:00",
 });
-const stageOnly = (c: C, kind: CKind, node: Node) =>
+export const stageOnly = (c: C, kind: CKind, node: Node) =>
   allReads(c, node, kind.name).every((read) => read.name === "stage" && read.steps.length === 0);
-const atStage = (c: C, kind: CKind, node: Node, stage: string) => {
+export const atStage = (c: C, kind: CKind, node: Node, stage: string) => {
   return run(cx(c, empty(c, "2000-01-01")), node, plainRecord(`${kind.name}:0`, kind.name, stage));
 };
-const finishes = (c: C, kind: CKind, stage: string) =>
+export const finishes = (c: C, kind: CKind, stage: string) =>
   kind.done !== undefined &&
   stageOnly(c, kind, kind.done) &&
   atStage(c, kind, kind.done, stage) === true;

@@ -505,6 +505,8 @@ export const AvalonEngineCheckReport = Schema.Struct({
   problems: Schema.Array(AvalonEngineProblemLine),
   notices: Schema.Array(Schema.String),
   unchecked: Schema.Array(Schema.String),
+  /** What people would find hard in it, for whoever builds it. Nothing here stops it going live. */
+  hard: Schema.optional(Schema.Array(Schema.Struct({ at: Schema.String, say: Schema.String }))),
   states: NonNegativeInt,
   ms: NonNegativeInt,
   engine: Schema.String,

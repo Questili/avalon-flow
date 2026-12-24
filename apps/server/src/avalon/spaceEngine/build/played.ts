@@ -41,6 +41,30 @@ const givenOf = (
 export const stepsIn = (step: Record<string, unknown>): ReadonlyArray<Record<string, unknown>> =>
   Array.isArray(step.together) ? step.together.map(treeOf) : [step];
 
+/** Everyone the examples name, in the order they come up: who tells one, and whoever its records name. */
+export const peopleIn = (def: Def, c: C): ReadonlyArray<string> => {
+  const seen = new Set<string>();
+  const add = (raw: unknown) => {
+    const id = typeof raw === "string" ? raw.trim() : "";
+    if (id && !id.startsWith("$")) seen.add(id);
+  };
+  for (const example of def.examples ?? []) {
+    add(example.me);
+    const kinds = new Map<string, string>();
+    for (const step of example.steps.flatMap(stepsIn)) {
+      const kind = String(
+        step.add ?? kinds.get(String(step.edit ?? step.move ?? step.reverse ?? "")) ?? "",
+      );
+      if (step.add !== undefined && typeof step.as === "string") kinds.set(step.as, kind);
+      for (const [name, value] of Object.entries(treeOf(step.with))) {
+        const type = c.kinds[kind]?.fields[name]?.ty.t;
+        if (type === "person" || type === "people") for (const one of [value].flat()) add(one);
+      }
+    }
+  }
+  return [...seen];
+};
+
 /** Fills a store with the records a definition's own examples make. What an example refuses is skipped. */
 export const playInto = Effect.fn("SpaceBuild.play")(function* (
   store: SpaceStore,

@@ -530,6 +530,9 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         })),
         notices: step.report.notices.map(plain),
         unchecked: step.report.unchecked.map(plain),
+        ...(step.report.hard && {
+          hard: step.report.hard.map(({ at, say }) => ({ at: plain(at), say: plain(say) })),
+        }),
       },
     };
   };

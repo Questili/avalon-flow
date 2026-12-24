@@ -1,3 +1,6 @@
+// oxlint-disable effecttsgo/node-builtin-import -- the hurried Spaces are files beside this one.
+import * as NodeFS from "node:fs";
+
 import type { AvalonEngineCheckProgress } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
@@ -137,6 +140,42 @@ function isCaught(by: Catcher, good: Def, planted: Def, live: boolean): boolean 
     check(planted, { limits, ...before }).found.some((f) => f.law === by),
   );
 }
+
+/** Two Spaces that pass every rule, written in a hurry: people were stuck in both. */
+const inYaml = (name: string) => ({
+  space: name,
+  version: 1,
+  body: NodeFS.readFileSync(new URL(`../fixtures/${name}.yaml`, import.meta.url), "utf8"),
+});
+const HARD: ReadonlyArray<readonly [string, ReadonlyArray<readonly [string, RegExp]>]> = [
+  [
+    "repairs",
+    [
+      ["kinds.jobs.moves", /"Finish".*front_desk or technician.*\(finish\)/],
+      ["kinds.jobs.waits", /At "In repair" or "Waiting parts", jobs wait on technician/],
+    ],
+  ],
+  [
+    "leave",
+    [
+      ["roles.staff.requests", /staff can add requests and never correct one/],
+      ["roles.manager.requests", /manager can add requests/],
+      ["figures.to_approve", /"To approve" also counts what its reader is never asked/],
+    ],
+  ],
+];
+
+describe("what people would find hard", () => {
+  it.each(HARD)("is told of %s, which passes all the same", (name, hard) => {
+    const ask: CheckAsk = { sources: [inYaml(name)], before: [], depth: "full" };
+    const report = fullCheck(ask);
+    expect(report).toMatchObject({ result: "passed", problems: [] });
+    expect(report.hard?.map((one) => one.at)).toEqual(hard.map(([at]) => `${name}: ${at}`));
+    for (const [at, [, say]] of hard.entries()) expect(report.hard?.[at]?.say).toMatch(say);
+    // Nothing is said of a Space that isn't being changed.
+    expect(fullCheck({ ...ask, before: ask.sources }).hard).toBeUndefined();
+  });
+});
 
 describe("a planted mistake", () => {
   const all = Object.entries(PLANTS).flatMap(([name, plants]) =>

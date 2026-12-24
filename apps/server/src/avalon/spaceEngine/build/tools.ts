@@ -209,6 +209,7 @@ export const SpaceCheckResult = Schema.Struct({
   problems: Schema.optional(Schema.Array(AvalonEngineProblemLine)),
   notices: Schema.optional(Schema.Array(Schema.String)),
   unchecked: Schema.optional(Schema.Array(Schema.String)),
+  hard: Schema.optional(Schema.Array(Schema.Struct({ at: Schema.String, say: Schema.String }))),
   next: Schema.String,
 });
 
@@ -1000,9 +1001,10 @@ const checked = ({
   problems,
   notices,
   unchecked,
+  hard = [],
 }: Pick<
   AvalonEngineCheckReport,
-  "result" | "problems" | "notices" | "unchecked"
+  "result" | "problems" | "notices" | "unchecked" | "hard"
 >): typeof SpaceCheckResult.Type => {
   const told = notices.filter((line) => !TELLS_NOTHING_TO_DO.test(line));
   const left = unchecked.filter((line) => !TELLS_NOTHING_TO_DO.test(line));
@@ -1011,9 +1013,12 @@ const checked = ({
     ...(problems.length ? { problems: problems.map(enrichCheckProblem) } : {}),
     ...(told.length ? { notices: told } : {}),
     ...(result === "unfinished" && left.length ? { unchecked: left } : {}),
+    ...(hard.length ? { hard } : {}),
     next:
       result === "passed"
-        ? "Run space_publish_ask next."
+        ? hard.length > 0
+          ? "It works, but people will find what is under hard difficult. Fix each line that isn't what they asked for in one space_draft call and run space_check again. Once only those are left, run space_publish_ask."
+          : "Run space_publish_ask next."
         : result === "failed"
           ? "Fix every problem and add the suggested examples (check their expected answers) in one space_draft call, then run space_check again."
           : unchecked.some((one) => /ran out of time/i.test(one))

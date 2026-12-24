@@ -10,6 +10,7 @@ import { MOST_LINES, type Step } from "./protocol.ts";
 import { readCompany, type Read } from "./read.ts";
 import { inOrder, narrowed, search } from "./search.ts";
 import { touchedBy, type Touched } from "./touched.ts";
+import { walked, type Hard } from "./walk.ts";
 
 type Line = CheckReport["problems"][number];
 
@@ -69,6 +70,7 @@ export function checkOnce(
   const problems: Line[] = [];
   const notices: string[] = [];
   const unchecked: string[] = [];
+  const hard: Hard[] = [];
   let states = 0;
   let finished = true;
   const known = ask.depth === "full" ? ofThisSearch(opts.known) : [];
@@ -91,6 +93,7 @@ export function checkOnce(
           : []),
       ]),
     ],
+    ...(hard.length ? { hard: hard.slice(0, MOST_LINES) } : {}),
     states,
     ms: Math.round(performance.now() - started),
     engine: ENGINE_ID,
@@ -170,6 +173,10 @@ export function checkOnce(
   unchecked.push(...found.unchecked);
   step("Drawing the pages the examples lead to");
   for (const { at, say } of undrawn(sources, [defs].flat())) add(at, say);
+  const isChanged = ({ space, body }: (typeof sources)[number]) =>
+    !before.some((one) => one.space === space && one.body === body);
+  const changed = new Set(sources.filter(isChanged).map((one) => one.space));
+  for (const def of [defs].flat()) if (changed.has(def.space)) hard.push(...walked(c, def));
   notices.push(CANNOT_KNOW);
   done = of;
   const whole = report();

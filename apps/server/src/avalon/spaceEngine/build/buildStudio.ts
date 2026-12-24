@@ -26,14 +26,14 @@ import { drawList, drawPage, drawRows } from "../service/pageBuilder.ts";
 import { toldOf } from "../service/told.ts";
 import { STARTER_WORDS, starterSources, type STARTERS } from "../starters/starters.ts";
 import type { Cmd, Source, SpaceStore, Who } from "../types.ts";
-import { readBody, treeOf } from "./body.ts";
+import { readBody } from "./body.ts";
 import { noDraft, type Asker, type SpaceBuild } from "./build.ts";
 import { cardLines, sideOf, type Naming, type Side } from "./card.ts";
 import { namedHolders, type Holder } from "./peopleWords.ts";
 import { markOf, type DraftStore, type SpaceDraft } from "./drafts.ts";
 import type { CompanyPerson } from "./govern.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
-import { playInto, stepsIn } from "./played.ts";
+import { peopleIn, playInto } from "./played.ts";
 import { roleSays } from "./roleWords.ts";
 import { together } from "./together.ts";
 import { defsOf, neededDrafts, readWhole } from "./whole.ts";
@@ -99,34 +99,8 @@ type ViewerSlot = { readonly id: string; readonly name: string; count: number };
 const extractSamplePeople = (
   def: Def,
   c: C,
-): ReadonlyArray<{ readonly id: string; readonly name: string }> => {
-  const seen = new Map<string, string>();
-  const add = (raw: unknown) => {
-    if (typeof raw !== "string") return;
-    const id = raw.trim();
-    if (!id || id.startsWith("$") || seen.has(id)) return;
-    seen.set(id, capital(id.replaceAll("_", " ")));
-  };
-  for (const example of def.examples ?? []) {
-    add(example.me);
-    const kinds = new Map<string, string>();
-    for (const whole of example.steps) {
-      for (const step of stepsIn(whole)) {
-        const named = String(step.edit ?? step.move ?? step.reverse ?? "");
-        const kind = String(step.add ?? kinds.get(named) ?? "");
-        if (step.add !== undefined && typeof step.as === "string") kinds.set(step.as, kind);
-        const fields = c.kinds[kind]?.fields;
-        if (!fields) continue;
-        for (const [name, value] of Object.entries(treeOf(step.with))) {
-          const ty = fields[name]?.ty;
-          if (ty?.t === "person") add(value);
-          else if (ty?.t === "people" && Array.isArray(value)) for (const one of value) add(one);
-        }
-      }
-    }
-  }
-  return [...seen].map(([id, name]) => ({ id, name }));
-};
+): ReadonlyArray<{ readonly id: string; readonly name: string }> =>
+  peopleIn(def, c).map((id) => ({ id, name: capital(id.replaceAll("_", " ")) }));
 
 const pickSamplePerson = (
   def: Def,
