@@ -129,6 +129,14 @@ const MEMBER = [
   // what their folders' audiences don't give them reads as not found (`files/AvalonFiles.test.ts`).
   // A definition's own roles decide what each person reads and does there.
   "avalon.engine.act",
+  // Theirs is what they paid themselves, from their own mailbox: `SpaceFeeds` refuses them the
+  // company's, and everyone anyone else's (`feeds/ownCharges.test.ts`).
+  "avalon.engine.feedItem",
+  "avalon.engine.feedItems",
+  "avalon.engine.feedSave",
+  "avalon.engine.feedTry",
+  "avalon.engine.feedTurn",
+  "avalon.engine.feeds",
   "avalon.engine.history",
   "avalon.engine.list",
   "avalon.engine.live",

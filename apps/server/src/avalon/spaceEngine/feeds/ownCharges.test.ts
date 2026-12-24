@@ -479,7 +479,25 @@ describe("whose mail it is", () => {
       }
       assert.lengthOf((yield* feeds.list([zoya], { ...space, own: true })).feeds, 1);
       // A teammate still runs none of the company's.
-      assert.strictEqual((yield* Effect.flip(feeds.list([zoya], space))).reason, "not_allowed");
+      const ofCompany = yield* feeds.save([rhea], { orgId, plan: feed.plan });
+      const company = { orgId, feedId: ofCompany.feedId };
+      for (const tried of [
+        feeds.list([zoya], space),
+        feeds.tryOut([zoya], { orgId, plan: feed.plan }),
+        feeds.save([zoya], { orgId, plan: feed.plan }),
+        feeds.save([zoya], { ...company, plan: feed.plan }),
+        feeds.items([zoya], company),
+        feeds.item([zoya], { ...company, itemId: "any", do: "add" }),
+        feeds.turn([zoya], { ...company, to: "on", mark: ofCompany.mark }),
+      ])
+        assert.strictEqual(
+          (yield* Effect.flip(tried as Effect.Effect<object, AvalonChatError>)).reason,
+          "not_allowed",
+        );
+      // Nor does saying it is their own make the company's one theirs.
+      const asOwn = feeds.save([zoya], { ...company, plan: feed.plan, own: true });
+      assert.strictEqual((yield* Effect.flip(asOwn)).reason, "not_allowed");
+      yield* feeds.turn([rhea], { ...company, to: "removed", mark: ofCompany.mark });
 
       // An agent's card turns it on for the person whose mailbox it is, and for no one else.
       yield* feeds.turn([zoya], { orgId, feedId, to: "removed", mark });
