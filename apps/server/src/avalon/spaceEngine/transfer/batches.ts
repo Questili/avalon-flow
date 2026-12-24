@@ -262,12 +262,9 @@ export const listTransferRuns = Effect.fn("SpaceTransfer.runs")(function* (
 
 /** An owner's Undo may have left what the one who imported it can't open, so they get no number of it. */
 const undoneTo = (asker: SpaceAsker, { by, removed, left, unseen }: Undone) => {
-  if (asker.who.owner) return { removed, left };
-  if (by !== asker.person.personId)
-    return { removed: 0, left: 0, ...(left > 0 ? { stayed: SOME_STAY } : {}) };
-  return unseen === undefined
-    ? { removed, left }
-    : { removed: 0, left: left - unseen, stayed: SOME_STAY };
+  const mine = by === asker.person.personId;
+  if (asker.who.owner || (unseen === undefined && (mine || left === 0))) return { removed, left };
+  return { removed: 0, left: mine ? left - (unseen ?? 0) : 0, stayed: SOME_STAY };
 };
 
 /** The last imports this person made that something is left of, newest first. */
