@@ -112,11 +112,13 @@ export const onPersonJoined = Effect.fn("AvalonChatSharing.onPersonJoined")(func
   // Already replied to by a turn this join aborted: answered, so done, never requeued or told.
   yield* sql`UPDATE avalon_events AS e SET state = 'done'
     WHERE ${asked} AND ${heldByAborted} AND e.replied_at IS NOT NULL`;
-  // Waiting, failed, or held unanswered by such a turn: no fresh turn answers them where others read.
-  const expired = yield* sql<{ agentId: AvalonAgentId; eventId: string }>`
-    UPDATE avalon_events AS e SET state = 'expired'
-    WHERE ${asked} AND (e.state IN ('queued', 'failed') OR (${heldByAborted}))
+  // Waiting, failed, or held unanswered by such a turn: no fresh turn answers them where others
+  // read. Whoever asked was told when theirs failed, so only the rest are told now.
+  const expire = (which: Statement.Fragment) => sql<{ agentId: AvalonAgentId; eventId: string }>`
+    UPDATE avalon_events AS e SET state = 'expired' WHERE ${asked} AND ${which}
     RETURNING agent_id AS "agentId", event_id AS "eventId"`;
+  const failed = yield* expire(sql`e.state = 'failed'`);
+  const cutOff = yield* expire(sql`(e.state = 'queued' OR (${heldByAborted}))`);
   // When show-earlier kept the history floor unchanged, messages at or above the floor stay
   // readable by the newcomer: abort old turns built for the old audience and requeue unanswered
   // events so fresh turns answer for the new audience without dropping them or posting a notice.
@@ -136,9 +138,9 @@ export const onPersonJoined = Effect.fn("AvalonChatSharing.onPersonJoined")(func
   return {
     turns,
     threads,
-    expired,
+    expired: [...failed, ...cutOff],
     moved,
-    stopped: yield* stoppedLines(sql, input.orgId, expired),
+    stopped: yield* stoppedLines(sql, input.orgId, cutOff),
   };
 });
 
