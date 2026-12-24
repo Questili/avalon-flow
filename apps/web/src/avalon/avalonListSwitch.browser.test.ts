@@ -8,11 +8,14 @@ import {
   STORED_ID,
 } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
-import { AtomRegistry } from "effect/reactivity";
+import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { environmentCatalog } from "../connection/catalog";
 import { registerCommands } from "../shortcuts/dispatcher";
+import { environmentPresentations } from "../state/presentation";
 import { primaryServerKeybindingsAtom } from "../state/server";
+import { avalonClient } from "./avalonClient";
 import { avalonEngineShownAtom } from "./engine/avalonEngineHooks";
 import {
   EMPTY_ENGINE_NAV_PREFS,
@@ -423,5 +426,53 @@ describe("startAvalonListTracking", () => {
     expect(overAvalon.avalonListShownAt("/settings/devices")).toBe("avalon");
     stack.defer(overAvalon.startAvalonListTracking(fakeRouter("/projects/p-1").router, registry));
     expect((await reload(2)).avalonListShownAt("/settings/devices")).toBe("threads");
+  });
+
+  it("acts in the company the page shows, not the browser's usual one", () => {
+    const usual = EnvironmentId.make("host-one");
+    const shown = EnvironmentId.make("host-two");
+    const orgs = AsyncResult.success({
+      orgs: [],
+      me: [{ orgId: AVALON_TARGET.orgId, personId: "p-owner" }],
+    } as never);
+    const connection = { connection: { phase: "connected", error: null } };
+    using stack = new DisposableStack();
+    const registry = stack.adopt(
+      AtomRegistry.make({
+        initialValues: [
+          [environmentCatalog.catalogValueAtom, { isReady: true, entries: new Map() } as never],
+          [
+            environmentPresentations.presentationsAtom,
+            new Map([usual, shown].map((id) => [id, connection])) as never,
+          ],
+          ...[usual, shown].map(
+            (environmentId) =>
+              [avalonClient.orgs({ environmentId, input: {} }), orgs] as [
+                Atom.Atom<unknown>,
+                unknown,
+              ],
+          ),
+          ...[usual, shown].map(
+            (environmentId) =>
+              [
+                avalonEngineShownAtom({ ...AVALON_TARGET, environmentId }),
+                { spaces: [], drafts: [] },
+              ] as [Atom.Atom<unknown>, unknown],
+          ),
+          [primaryServerKeybindingsAtom, keybindings],
+        ],
+      }),
+      (made) => made.dispose(),
+    );
+    const { router, navigate } = fakeRouter(`/avalon/${shown}/org/engine/tasks`);
+    stack.defer(startAvalonListTracking(router, registry));
+    stack.defer(registerAvalonListCommands(router, registry));
+
+    digit(2);
+
+    expect(navigate).toHaveBeenLastCalledWith({
+      to: "/avalon/$environmentId/$orgId/files",
+      params: { environmentId: shown, orgId: AVALON_TARGET.orgId },
+    });
   });
 });

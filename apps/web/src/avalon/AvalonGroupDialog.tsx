@@ -59,7 +59,9 @@ const reveal = (pick: HTMLElement | null) => pick?.scrollIntoView({ block: "near
 export function AvalonGroupDialogHost() {
   const target = useAtomValue(avalonGroupFormAtom);
   if (target === null) return null;
-  return <AvalonGroupDialog key={target.chatId ?? "new"} target={target} />;
+  return (
+    <AvalonGroupDialog key={`${target.environmentId}:${target.chatId ?? "new"}`} target={target} />
+  );
 }
 
 function ChoiceRow(props: {

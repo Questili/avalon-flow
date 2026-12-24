@@ -1,7 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
 import { AVALON_HOST_STATUS_COPY } from "@t3tools/client-runtime/avalon/avalonHostStatus";
 import { useAvalonComputerAttention } from "@t3tools/client-runtime/avalon/react/useAvalonComputerAttention";
-import { Navigate, Outlet, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
+import {
+  Navigate,
+  Outlet,
+  useNavigate,
+  useParams,
+  useRouter,
+  useSearch,
+} from "@tanstack/react-router";
 import { useMessages } from "gt-react";
 
 import { Button } from "../components/ui/button";
@@ -41,7 +48,7 @@ import {
   AVALON_SETTINGS_TITLE,
   AvalonSettingsModalHost,
 } from "./settings/AvalonSettingsModalFrame";
-import { useAvalonHost } from "./useAvalonHost";
+import { avalonHostKeptTarget, useAvalonHost } from "./useAvalonHost";
 import type { AvalonWorkTarget } from "./useAvalonWork";
 
 const AvalonAgentPageHost = avalonLazy(() =>
@@ -180,7 +187,13 @@ const narrowSettings = (
 
 /** `/avalon`: Home, with a new company's first steps over what needs the person. */
 export function AvalonHome() {
-  const target = avalonNewLeadTarget(useAvalonHost());
+  const host = useAvalonHost();
+  const named = useParams({ strict: false }).environmentId;
+  const shown = avalonHostKeptTarget(host)?.environmentId;
+  const target = avalonNewLeadTarget(host);
+  // Home became another company's: the address stops naming the first, which closes its agent's page.
+  if (named !== undefined && shown !== undefined && named !== shown)
+    return <Navigate to="/avalon" search={({ agent: _closed, ...rest }) => rest} replace />;
   return target === null ? (
     <AvalonHomePage actions={narrowSettings} />
   ) : (
