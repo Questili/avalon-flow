@@ -437,7 +437,7 @@ it.effect(
         ],
       );
       assert.deepStrictEqual(result.offered[0]?.message.content, turn);
-      assert.strictEqual(result.copiedFrom, "clean");
+      assert.strictEqual(result.copiedFrom, "native", "the copy's own totals, not the parent's");
     }).pipe(Effect.provide(claudeForkFixture)),
 );
 
