@@ -305,6 +305,17 @@ it.effect(
         yield* writer.restore(orgA, { itemId: newer });
         expect(yield* given()).toEqual(before);
 
+        // One an agent marked no longer true stays, so it isn't saved again from an old chat.
+        yield* writer.stage(orgA, "w-3", {
+          path: "claims/clm-2.md",
+          content: claimMd({ id: "clm-2", title: "Newer claim" }).replace(
+            "invalid_at: null",
+            'invalid_at: "2026-12-01T10:00:00.000Z"',
+          ),
+        });
+        yield* writer.commitWakeup(orgA, "w-3", "completed");
+        expect((yield* given()).read).toEqual([true, true]);
+
         // Record decision
         expect(
           yield* writer.recordDecision(orgA, {

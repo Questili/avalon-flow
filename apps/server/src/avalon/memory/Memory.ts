@@ -40,12 +40,12 @@ import {
   outsideIndexRef,
 } from "./buildIndex.ts";
 import {
-  forgottenAmong,
   memoryDateMillis as dateMillis,
   openBy,
   parseFrontMatter,
   reviewOverdueBy,
 } from "./frontMatter.ts";
+import { forgottenAmong } from "./forgotten.ts";
 import {
   discoverLegacyGitBranches,
   readLegacyGitCommitFiles,
@@ -904,11 +904,30 @@ const make = Effect.gen(function* () {
     return yield* io(orgId, "readScope", store.readScope(orgId, scopeId, admitted));
   });
 
+  const forgottenIn = <Head extends MemoryItemHead>(
+    orgId: AvalonOrgId,
+    heads: ReadonlyArray<Head>,
+  ) =>
+    forgottenAmong(orgId, heads).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(toPersistenceSqlError("Memory.forgotten")),
+      Effect.mapError(fail(orgId, "forgotten")),
+    );
+  /** Every item's head but what a person forgot, for an index agents read. */
+  const indexed = (orgId: AvalonOrgId, items: ReadonlyArray<MemoryCache.MemoryItem>) => {
+    const heads = items.map(({ head }) => head);
+    return forgottenIn(orgId, heads).pipe(
+      Effect.map((gone) => heads.filter((head) => !gone.has(head))),
+    );
+  };
+
   const parseItems = Effect.fn("Memory.parseItems")(function* (
     orgId: AvalonOrgId,
     files: ReadonlyMap<string, string>,
     view?: LeadView,
     everyone = false,
+    /** Files forgotten in the company's own copy, whatever this view's copy says. */
+    hidden: ReadonlySet<string> = new Set(),
   ) {
     const items: Array<MemoryCache.MemoryItem> = [];
     const seen = new Set<string>();
@@ -964,14 +983,15 @@ const make = Effect.gen(function* () {
       items.push({ head, body: parsed.success.body });
     }
     if (view === undefined) return { items, duplicateIds, forgotten: [] };
-    const gone = forgottenAmong(
+    const gone = yield* forgottenIn(
+      orgId,
       items.map(({ head }) => head),
-      yield* Clock.currentTimeMillis,
     );
+    const isGone = ({ head }: MemoryCache.MemoryItem) => gone.has(head) || hidden.has(head.path);
     return {
-      items: items.filter(({ head }) => !gone.has(head)),
+      items: items.filter((item) => !isGone(item)),
       duplicateIds,
-      forgotten: items.flatMap(({ head }) => (gone.has(head) ? [head.path] : [])),
+      forgotten: items.flatMap((item) => (isGone(item) ? [item.head.path] : [])),
     };
   });
 
@@ -980,6 +1000,7 @@ const make = Effect.gen(function* () {
     branch: string,
     slots: ReadonlyMap<string, ScopedMemoryStore.MemorySlotContent>,
     view?: LeadView,
+    hidden?: ReadonlySet<string>,
   ) {
     const files = new Map<string, string>();
     const sha256s = new Map<string, string>();
@@ -987,7 +1008,7 @@ const make = Effect.gen(function* () {
       files.set(file, entry.content);
       sha256s.set(file, entry.sha256);
     }
-    const { items, duplicateIds, forgotten } = yield* parseItems(orgId, files, view);
+    const { items, duplicateIds, forgotten } = yield* parseItems(orgId, files, view, false, hidden);
     const head = computeScopeHead(slots);
     const snapshot: Snapshot = {
       forgotten,
@@ -1036,7 +1057,10 @@ const make = Effect.gen(function* () {
     const key = snapshotKey(orgId, branch);
     const scopeId = scopeForBranch(branch, mainBranch);
     const baseSlots = new Map(yield* readScopeFiles(orgId, AVALON_SCOPE_COMPANY));
+    let hidden: ReadonlySet<string> | undefined;
     if (scopeId !== AVALON_SCOPE_COMPANY) {
+      const company = new Map([...baseSlots].map(([file, entry]) => [file, entry.content]));
+      hidden = new Set((yield* parseItems(orgId, company, view)).forgotten);
       const overlay = yield* readScopeFiles(orgId, scopeId);
       for (const [file, entry] of overlay) baseSlots.set(file, entry);
     }
@@ -1046,7 +1070,7 @@ const make = Effect.gen(function* () {
     if (!force && view === undefined && cached !== undefined && cached.head === head) {
       return cached;
     }
-    const snapshot = yield* buildSnapshotFromSlots(orgId, branch, baseSlots, view);
+    const snapshot = yield* buildSnapshotFromSlots(orgId, branch, baseSlots, view, hidden);
     rememberHeadSlots(orgId, branch, head, baseSlots);
     // Anchor in-memory combined-head tracking on first read so prepareWakeup heads chain cleanly
     // across main and shadow writes without mutating persisted avalon_memory_heads (which undo checks).
@@ -1223,12 +1247,10 @@ const make = Effect.gen(function* () {
     );
     const ownerTimeZone = yield* cache.ownerTimeZone(orgId);
     const bodies = new Map(snapshot.items.map(({ head, body }) => [head.path, body]));
-    const heads = (yield* withRuns(
-      orgId,
-      snapshot.items.map(({ head }) => head),
-    ).pipe(
+    const known = yield* indexed(orgId, snapshot.items);
+    const heads = (yield* withRuns(orgId, known).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
-      Effect.orElseSucceed(() => snapshot.items.map(({ head }) => head)),
+      Effect.orElseSucceed(() => known),
     )).map((head) => {
       const body = bodies.get(head.path);
       return body === undefined ? head : { ...head, body };
@@ -1378,12 +1400,10 @@ const make = Effect.gen(function* () {
     if (snapshot.index === undefined || indexIsStale(snapshot.index, now)) {
       const reads = yield* cache.lastReads(orgId).pipe(Effect.orElseSucceed(() => ({})));
       const bodies = new Map(snapshot.items.map(({ head, body }) => [head.path, body]));
-      const heads = (yield* withRuns(
-        orgId,
-        snapshot.items.map(({ head }) => head),
-      ).pipe(
+      const known = yield* indexed(orgId, snapshot.items);
+      const heads = (yield* withRuns(orgId, known).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.orElseSucceed(() => snapshot.items.map(({ head }) => head)),
+        Effect.orElseSucceed(() => known),
       )).map((head) => {
         const body = bodies.get(head.path);
         return body === undefined ? head : { ...head, body };
@@ -1556,9 +1576,9 @@ const make = Effect.gen(function* () {
             }
             snapshot = yield* buildSnapshotFromSlots(orgId, matchedBranch, baseSlots);
           }
-          const gone = forgottenAmong(
+          const gone = yield* forgottenIn(
+            orgId,
             snapshot.items.map(({ head }) => head),
-            yield* Clock.currentTimeMillis,
           );
           const headsByPath = new Map(
             snapshot.items.flatMap(({ head }) =>
@@ -1659,7 +1679,8 @@ const make = Effect.gen(function* () {
             const bodies = new Map(known.map(({ head, body }) => [head.path, body]));
             const runsChanged = items.some((head, at) => head !== heads[at]);
             // An index kept from before still lists what was forgotten since.
-            const isStale = [...gone].some((file) => snapshot.index?.includes(`(${file})`));
+            const kept = snapshot.index ?? snapshot.files.get("INDEX.md") ?? "";
+            const isStale = [...gone].some((file) => kept.includes(`(${file})`));
             const index =
               runsChanged || isStale
                 ? buildIndex(
@@ -1673,7 +1694,7 @@ const make = Effect.gen(function* () {
                     yield* Clock.currentTimeMillis,
                     yield* cache.ownerTimeZone(orgId),
                   )
-                : (snapshot.index ?? snapshot.files.get("INDEX.md") ?? "");
+                : kept;
             // Owner standing rules stay strictly separate from agent-writable pinned memory slots.
             const rules = standing.files.get("rules.md") ?? "";
             return {

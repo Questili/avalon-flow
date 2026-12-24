@@ -43,26 +43,6 @@ type Standing = Pick<MemoryItemFrontMatter, "status" | "invalid_at" | "supersede
 /** Still in hand by `now`: not done, cancelled or replaced, and still true. */
 export const openBy = (head: Standing, now: number) =>
   head.status === "open" && head.superseded_by === null && !endedBy(head, now);
-/**
- * What no agent is given: an item a person forgot, or ended with nothing in its place, and every
- * older version it had replaced. One replaced by an item that still stands is history, and stays.
- */
-export const forgottenAmong = <Head extends Standing & { readonly id: string }>(
-  heads: ReadonlyArray<Head>,
-  now: number,
-): ReadonlySet<Head> => {
-  const gone = new Set(heads.filter((head) => head.superseded_by === null && endedBy(head, now)));
-  if (gone.size === 0) return gone;
-  const byId = Map.groupBy(heads, (head) => head.id);
-  for (let size = 0; size !== gone.size;) {
-    size = gone.size;
-    for (const head of heads) {
-      const next = head.superseded_by === null ? undefined : byId.get(head.superseded_by);
-      if (next?.every((one) => gone.has(one))) gone.add(head);
-    }
-  }
-  return gone;
-};
 /** Past its review date and still open: a closed item has nothing left to review. */
 export const reviewOverdueBy = (
   head: Standing & Pick<MemoryItemFrontMatter, "review_by">,

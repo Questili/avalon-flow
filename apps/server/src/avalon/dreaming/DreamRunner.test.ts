@@ -863,6 +863,10 @@ it.live("a dream never reads a forgotten item, nor saves it anew from where it w
         const fs = yield* FileSystem.FileSystem;
         let given = "";
         yield* ownerSays("another-msg");
+        yield* (yield* Writer.MemoryWriter).retire(orgId, {
+          itemId: AvalonMemoryItemId.make("clm-gone"),
+          by: "owner",
+        });
         hooks.extracted = (workspace) =>
           Effect.gen(function* () {
             for (const file of ["claims/gone.md", "INDEX.md", ".avalon-dream/material.json"])
@@ -881,7 +885,6 @@ it.live("a dream never reads a forgotten item, nor saves it anew from where it w
         said_by: "owner",
         title: "INVENTED-FORGOTTEN-412",
         source: ownerRef.replace("owner-msg", "another-msg"),
-        invalid_at: timestamp,
       }),
     },
   ),

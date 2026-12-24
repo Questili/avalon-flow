@@ -38,7 +38,8 @@ import {
   isAllowedMemoryPath as isCheckoutPath,
   isMemoryItemPath as isItemPath,
 } from "../storage/ScopedMarkdownMemory.ts";
-import { forgottenAmong, parseFrontMatter } from "../memory/frontMatter.ts";
+import { forgottenAmong } from "../memory/forgotten.ts";
+import { parseFrontMatter } from "../memory/frontMatter.ts";
 import {
   MEMORY_WRITE_FAILURE_WORDS,
   memoryWriteFailure,
@@ -541,9 +542,11 @@ const make = Effect.gen(function* () {
     for (const [file, text] of stored) {
       if (!isItemPath(file)) continue;
       const parsed = yield* parseFrontMatter(orgId, file, text).pipe(Effect.option);
-      if (parsed._tag === "Some") itemHeads.push(parsed.value.frontMatter);
+      if (parsed._tag === "Some") itemHeads.push({ ...parsed.value.frontMatter, path: file });
     }
-    const gone = forgottenAmong(itemHeads, yield* Clock.currentTimeMillis);
+    const gone = yield* forgottenAmong(orgId, itemHeads).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
     const forgotten = new Set(gone.values().map((head) => head.id));
     /** The messages they came from: read again, the night would save the same fact anew. */
     const forgottenSources = new Set(gone.values().map((head) => head.source));

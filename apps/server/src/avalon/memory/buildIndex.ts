@@ -1,13 +1,7 @@
 import type { MemoryItemHead } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
-import {
-  endedBy,
-  forgottenAmong,
-  memoryDateMillis,
-  openBy,
-  reviewOverdueBy,
-} from "./frontMatter.ts";
+import { endedBy, memoryDateMillis, openBy, reviewOverdueBy } from "./frontMatter.ts";
 import type { SharedItem } from "./sensitivity.ts";
 import { WEEK_MS } from "../durations.ts";
 import { shortHash } from "../shortHash.ts";
@@ -132,9 +126,7 @@ export function buildIndex(
     if (overdue) return 2;
     return 3;
   };
-  const gone = forgottenAmong(items, now);
   const entries = items
-    .filter((item) => !gone.has(item))
     .map((item) => ({
       item,
       due: dateOrder(item.due),
