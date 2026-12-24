@@ -567,7 +567,7 @@ describe("SpaceMany", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("leaves a removed record gone once its Space has no such step or choice", () =>
+  it.effect("leaves a removed record gone while its Space has no place for it", () =>
     Effect.gen(function* () {
       yield* seed;
       const store = yield* SpaceRecords.SpaceRecords;
@@ -600,6 +600,28 @@ describe("SpaceMany", () => {
         (yield* rowsOf("jobs")).map(({ id }) => id),
         [kept!.id],
       );
+
+      // Nor does one come back into a Space that was put away since, where nobody would find it.
+      const [tool] = yield* act("rhea", [{ do: "add", kind: "tools", with: { name: "Saw" } }]);
+      const { applied: away } = yield* change("rhea", some([tool!.id]), { _tag: "remove" });
+      const { sources, definition: over } = yield* store.company(orgId);
+      const put = (did: "asleep" | "woken", at: number) =>
+        store.publish(orgId, {
+          sources,
+          over: at,
+          checkId: did,
+          by: "rhea",
+          notes: [
+            did === "asleep"
+              ? { did, space: "shed", put: true as const }
+              : { did, space: "shed", said: [] },
+          ],
+        });
+      assert.isTrue((yield* put("asleep", over)).ok);
+      assert.strictEqual((yield* undo("rhea", away.batch)).changes, 0);
+      assert.isTrue((yield* put("woken", over + 1)).ok);
+      assert.strictEqual((yield* undo("rhea", away.batch)).changes, 1);
+      assert.strictEqual((yield* rowsOf("tools")).length, 1);
     }).pipe(Effect.provide(testLayer)),
   );
 

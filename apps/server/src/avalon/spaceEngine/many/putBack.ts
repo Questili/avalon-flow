@@ -1,5 +1,6 @@
 // putBack(): the other way from takeBack(). Which removed records can be here again, and why each of
 // the others stays gone. Pure and in memory.
+import { isListed } from "../asleep.ts";
 import { affected, closedBy, find, lockedBy, sharesNumber } from "../engine.ts";
 import type { C, CKind } from "../lang.ts";
 import { cx, momentOf, placesOf, type Rec, type State } from "../reader.ts";
@@ -45,7 +46,8 @@ export function putBack(
   for (const { id, rev } of asked) {
     const rec = find(state, id);
     if (rec === undefined || !rec.undone) continue;
-    if (!sees(rec)) hidden += 1;
+    // Its Space was put away meanwhile: told it is back, nobody would find it.
+    if (!isListed(c, rec.kind) || !sees(rec)) hidden += 1;
     else if (rec.rev !== rev) stayed.set(id, "changed");
     else if (c.kinds[rec.kind]!.d.posted || !may(rec)) stayed.set(id, "not allowed");
     else coming.set(id, rec);
