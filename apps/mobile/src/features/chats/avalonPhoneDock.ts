@@ -1,10 +1,9 @@
+import { avalonMoved } from "@t3tools/client-runtime/avalon/engine/adjustEdit";
 import {
-  avalonPlaceCount,
   avalonPlaceOf,
   avalonSpacePlaces,
   type AvalonSpacePlace,
 } from "@t3tools/client-runtime/avalon/engine/places";
-import { avalonAttentionBadge } from "@t3tools/client-runtime/avalon/avalonAttention";
 import type { AvalonEngineCard, AvalonEngineIcon } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
@@ -21,6 +20,9 @@ export type AvalonPhoneDockIcons = Readonly<Record<string, AvalonEngineIcon>>;
 
 /** Maximum Spaces pinned on the phone dock so native bars stay within 5 tabs. */
 export const AVALON_PHONE_DOCK_MAX_SPACES = 3;
+
+/** On every bar, in their default order. */
+const ALWAYS_TABS: readonly AvalonPhoneDockTab[] = ["chats", "files"];
 
 const SPACE_ID_PATTERN = /^[a-z][a-z0-9_]{0,59}$/;
 
@@ -56,48 +58,45 @@ export interface AvalonPhoneDockLayout<Card extends AvalonPhoneSpaceCard = Avalo
   readonly unpinnedSpaces: readonly AvalonSpacePlace<Card>[];
 }
 
+const isSpaceTab = (tab: string) => avalonPhoneSpaceId(tab) !== null;
+
 /**
- * Builds the phone dock: Chats, Files, then up to three of the person's chosen Spaces.
- * Without a saved choice, the first three of `start` stand in; any Space the host no longer lists
- * leaves the dock at once. A chosen Space that went inside another shows as the one that
- * holds it, and as itself again when it comes out.
+ * Builds the phone dock in the person's own order. Without one it is Chats, Files, then the first
+ * three of `start`. Chats and Files are always on it; a Space the host no longer lists leaves at
+ * once, and one that went inside another shows as the one that holds it until it comes out.
  */
 export function avalonPhoneDockLayout<Card extends AvalonPhoneSpaceCard>(input: {
   readonly spaces: readonly Card[];
-  /** Null follows the default order; an empty array pins no Spaces. */
+  /** Null follows the default order. */
   readonly chosen: readonly string[] | null;
-  /** The default order, from `avalonBarOrder`. */
+  /** The default order of Spaces, from `avalonBarOrder`. */
   readonly start: readonly string[];
-  readonly files?: boolean;
 }): AvalonPhoneDockLayout<Card> {
   const cards = new Map<string, Card>();
   for (const card of input.spaces) {
     if (isAvalonPhoneSpaceId(card.space) && !cards.has(card.space)) cards.set(card.space, card);
   }
   const available = avalonSpacePlaces([...cards.values()]);
-  const pinnedSpaces: string[] = [];
-  for (const id of input.chosen ?? input.start) {
-    if (pinnedSpaces.length >= AVALON_PHONE_DOCK_MAX_SPACES) break;
-    const place = avalonPlaceOf(available, id);
-    if (place !== undefined && !pinnedSpaces.includes(place.space)) {
-      pinnedSpaces.push(place.space);
-    }
-  }
-  const pinnedSet = new Set(pinnedSpaces);
-  const tabs: AvalonPhoneDockTab[] = [
-    "chats",
-    ...(input.files === false ? [] : (["files"] as const)),
-    ...pinnedSpaces.map(avalonPhoneSpaceTab),
-  ];
+  const tabs: AvalonPhoneDockTab[] = [];
   const titles: Record<string, string> = {};
   const icons: Record<string, AvalonEngineIcon> = {};
-  for (const id of pinnedSpaces) {
-    const place = avalonPlaceOf(available, id);
-    if (place === undefined) continue;
-    titles[avalonPhoneSpaceTab(id)] = place.name;
-    if (place.icon !== undefined) icons[avalonPhoneSpaceTab(id)] = place.icon;
+  const pinnedSpaces: string[] = [];
+  const wanted = input.chosen ?? [...ALWAYS_TABS, ...input.start.map(avalonPhoneSpaceTab)];
+  for (const raw of [...wanted, ...ALWAYS_TABS]) {
+    if (!isAvalonPhoneDockTab(raw)) continue;
+    const tab = avalonPhoneTabNow(raw, available);
+    if (tabs.includes(tab)) continue;
+    const space = avalonPhoneSpaceId(tab);
+    if (space !== null) {
+      const place = avalonPlaceOf(available, space);
+      if (place === undefined || pinnedSpaces.length >= AVALON_PHONE_DOCK_MAX_SPACES) continue;
+      pinnedSpaces.push(space);
+      titles[tab] = place.name;
+      if (place.icon !== undefined) icons[tab] = place.icon;
+    }
+    tabs.push(tab);
   }
-  const unpinnedSpaces = available.filter((card) => !pinnedSet.has(card.space));
+  const unpinnedSpaces = available.filter((card) => !pinnedSpaces.includes(card.space));
   return { tabs, titles, icons, pinnedSpaces, places: available, unpinnedSpaces };
 }
 
@@ -114,54 +113,42 @@ export function avalonPhoneTabNow(
 export type AvalonPhoneDockAction =
   | { readonly kind: "toggle"; readonly space: string }
   | { readonly kind: "replace"; readonly replace: string; readonly add: string }
-  | { readonly kind: "move"; readonly space: string; readonly delta: -1 | 1 }
+  | { readonly kind: "move"; readonly from: number; readonly to: number }
   | { readonly kind: "reset" };
 
 export type AvalonPhoneDockMutation =
-  | { readonly kind: "save"; readonly chosen: readonly string[] | null }
-  | { readonly kind: "full"; readonly current: readonly string[] }
+  | { readonly kind: "save"; readonly chosen: readonly AvalonPhoneDockTab[] | null }
+  | { readonly kind: "full" }
   | { readonly kind: "noop" };
 
-/** Computes the next personal Space pin list for the phone dock. */
+/** The person's next bar, from the tabs on it now. */
 export function avalonPhoneDockMutate(input: {
   readonly spaces: readonly { readonly space: string }[];
-  readonly currentPinned: readonly string[];
+  readonly tabs: readonly AvalonPhoneDockTab[];
   readonly action: AvalonPhoneDockAction;
 }): AvalonPhoneDockMutation {
-  const liveIds = new Set(input.spaces.map((card) => card.space));
-  const current = input.currentPinned
-    .filter((id) => liveIds.has(id))
-    .slice(0, AVALON_PHONE_DOCK_MAX_SPACES);
-  const { action } = input;
-  if (action.kind === "reset") {
-    return { kind: "save", chosen: null };
-  }
-  if (action.kind === "toggle") {
-    if (!liveIds.has(action.space)) return { kind: "noop" };
-    if (current.includes(action.space)) {
-      return { kind: "save", chosen: current.filter((id) => id !== action.space) };
+  const { action, tabs } = input;
+  const live = (space: string) => input.spaces.some((card) => card.space === space);
+  switch (action.kind) {
+    case "reset":
+      return { kind: "save", chosen: null };
+    case "toggle": {
+      const tab = avalonPhoneSpaceTab(action.space);
+      if (tabs.includes(tab)) return { kind: "save", chosen: tabs.filter((one) => one !== tab) };
+      if (!live(action.space)) return { kind: "noop" };
+      if (tabs.filter(isSpaceTab).length >= AVALON_PHONE_DOCK_MAX_SPACES) return { kind: "full" };
+      return { kind: "save", chosen: [...tabs, tab] };
     }
-    if (current.length >= AVALON_PHONE_DOCK_MAX_SPACES) {
-      return { kind: "full", current };
+    case "replace": {
+      const [old, added] = [avalonPhoneSpaceTab(action.replace), avalonPhoneSpaceTab(action.add)];
+      if (!live(action.add) || tabs.includes(added) || !tabs.includes(old)) return { kind: "noop" };
+      return { kind: "save", chosen: tabs.map((one) => (one === old ? added : one)) };
     }
-    return { kind: "save", chosen: [...current, action.space] };
+    case "move": {
+      const moved = avalonMoved(tabs, action.from, action.to);
+      return moved === tabs ? { kind: "noop" } : { kind: "save", chosen: moved };
+    }
   }
-  if (action.kind === "replace") {
-    if (!liveIds.has(action.add) || current.includes(action.add)) return { kind: "noop" };
-    const at = current.indexOf(action.replace);
-    if (at < 0) return { kind: "noop" };
-    const next = [...current];
-    next[at] = action.add;
-    return { kind: "save", chosen: next };
-  }
-  const at = current.indexOf(action.space);
-  const to = at + action.delta;
-  if (at < 0 || to < 0 || to >= current.length) return { kind: "noop" };
-  const next = [...current];
-  const [moved] = next.splice(at, 1);
-  if (moved === undefined) return { kind: "noop" };
-  next.splice(to, 0, moved);
-  return { kind: "save", chosen: next };
 }
 
 /** Keeps a pending full-bar replacement prompt open only while the choice is still valid. */
@@ -176,26 +163,17 @@ export function avalonPhoneDockActiveReplace<T extends { readonly space: string 
   return input.spaces.some((card) => card.space === input.target?.space) ? input.target : null;
 }
 
-/** Badges on the phone dock: unread messages on Chats, and what waits anywhere in each Space's tab. */
-export function avalonPhoneDockBadges(input: {
-  readonly unread: string | null;
-  readonly spaceCounts?: Readonly<Record<string, number>>;
-  readonly places?: readonly AvalonSpacePlace<AvalonPhoneSpaceCard>[];
-}): Partial<Readonly<Record<AvalonPhoneDockTab, string>>> {
-  const next: Partial<Record<AvalonPhoneDockTab, string>> = {};
-  if (input.unread !== null && input.unread !== "") next.chats = input.unread;
-  for (const place of input.places ?? []) {
-    const badge = avalonAttentionBadge(avalonPlaceCount(place, input.spaceCounts ?? {}));
-    if (badge !== null) next[avalonPhoneSpaceTab(place.space)] = badge;
-  }
-  return next;
-}
-
-export const AvalonPhoneDockPrefSchema = Schema.Struct({
-  v: Schema.Literal(1),
-  chosen: Schema.NullOr(Schema.Array(Schema.String)),
-});
+/** Version 1 held only the chosen Spaces, which stood after Chats and Files. */
+export const AvalonPhoneDockPrefSchema = Schema.Union([
+  Schema.Struct({ v: Schema.Literal(1), chosen: Schema.NullOr(Schema.Array(Schema.String)) }),
+  Schema.Struct({ v: Schema.Literal(2), tabs: Schema.NullOr(Schema.Array(Schema.String)) }),
+]);
 export type AvalonPhoneDockPref = typeof AvalonPhoneDockPrefSchema.Type;
+
+export function avalonPhoneDockChosen(pref: AvalonPhoneDockPref): readonly string[] | null {
+  if (pref.v === 2) return pref.tabs;
+  return pref.chosen === null ? null : [...ALWAYS_TABS, ...pref.chosen.map(avalonPhoneSpaceTab)];
+}
 
 export const AvalonPhoneCachedDockSchema = Schema.Struct({
   v: Schema.Literal(1),
@@ -263,8 +241,6 @@ export function avalonPhoneCachedDockKey(
   });
 }
 
-const DEFAULT_COLD_TABS: readonly AvalonPhoneDockTab[] = ["chats", "files"];
-
 /**
  * Resolves the phone dock to draw right now: the live engine dock once answered, otherwise the
  * cached dynamic dock (never legacy built-ins), or Chats and Files on a fresh install.
@@ -279,5 +255,5 @@ export function avalonPhoneColdOpenDock(input: {
   if (input.cached !== null && input.cached.tabs.length > 0) {
     return { ...input.cached, known: false };
   }
-  return { tabs: DEFAULT_COLD_TABS, titles: {}, icons: {}, known: false };
+  return { tabs: ALWAYS_TABS, titles: {}, icons: {}, known: false };
 }

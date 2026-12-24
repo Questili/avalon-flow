@@ -29,7 +29,22 @@ export function EngineWaitsList(props: {
   return (
     <ListSection>
       {props.rows.map((row) =>
-        row._tag === "rest" ? (
+        row._tag === "alike" ? (
+          <ListRow
+            key={row.key}
+            leading={
+              <SymbolView
+                name="chevron.down"
+                size={20}
+                tintColorClassName="accent-icon-muted"
+                type="monochrome"
+              />
+            }
+            label={row.title}
+            description={row.detail}
+            onPress={() => props.onUnfold(row.key)}
+          />
+        ) : row._tag === "rest" ? (
           <ListRow
             key={row.key}
             leading={

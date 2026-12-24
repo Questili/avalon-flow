@@ -640,8 +640,8 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
               setPages((answered?.pages ?? 1) + 1);
             },
       hold: () => {
-        // One whose read was stopped has no rows to keep in place.
-        if (newest === null || newest.stopped !== undefined) return;
+        // One with no rows, or behind a tab not opened yet, has nothing to keep in place.
+        if (newest === null || newest.rows.length === 0) return;
         if (held?.key !== fullKey || held.saves !== saves)
           setHeld({ key: fullKey, saves, rows: newest.rows });
       },

@@ -52,7 +52,7 @@ export const avalonPlaceOf = <C extends Card>(
   places.find((place) => place.space === space || place.spaces.some((one) => one.space === space));
 
 /** What waits on this person anywhere in the place. */
-export const avalonPlaceCount = (
+const avalonPlaceCount = (
   place: Pick<AvalonSpacePlace<Card>, "spaces">,
   counts: Readonly<Record<string, number>>,
 ) => place.spaces.reduce((sum, card) => sum + (counts[card.space] ?? 0), 0);
@@ -99,7 +99,6 @@ export interface AvalonPlaceTab {
   /** Null for a holder's own first page: the app calls it Overview. */
   readonly label: string | null;
   readonly current: boolean;
-  readonly count: number;
 }
 
 /**
@@ -109,11 +108,9 @@ export interface AvalonPlaceTab {
 export function avalonPlaceTabs(
   place: AvalonSpacePlace,
   at: { readonly space: string; readonly screen?: string | undefined },
-  counts: Readonly<Record<string, number>> = {},
 ): ReadonlyArray<AvalonPlaceTab> {
   const held = place.spaces.some((card) => card.inside !== undefined);
   const tabs = place.spaces.flatMap((card): ReadonlyArray<AvalonPlaceTab> => {
-    const count = counts[card.space] ?? 0;
     if (card.inside !== undefined)
       return [
         {
@@ -121,7 +118,6 @@ export function avalonPlaceTabs(
           space: card.space,
           label: card.name,
           current: card.space === at.space,
-          count,
         },
       ];
     const [first] = card.screens;
@@ -132,7 +128,6 @@ export function avalonPlaceTabs(
       label:
         held && id === first?.id && label === card.name && card.kinds.length === 0 ? null : label,
       current: card.space === at.space && id === (at.screen ?? first?.id),
-      count: id === first?.id ? count : 0,
     }));
   });
   return held || tabs.length > 1 ? tabs : [];

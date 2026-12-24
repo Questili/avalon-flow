@@ -23,6 +23,7 @@ import { changeKey, outsideIn } from "../build/outside.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { starterSources } from "../starters/starters.ts";
+import { peopleNames } from "../store/titles.ts";
 import { UNDO_WINDOW_MS } from "./describe.ts";
 
 const orgId = AvalonOrgId.make("org");
@@ -496,6 +497,20 @@ describe("SpaceHistory", () => {
       });
       assert.strictEqual(yield* back(true), "Some changes stay.");
       assert.isUndefined(yield* back(false));
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("names an agent however its id was kept", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      assert.deepStrictEqual(
+        [...(yield* peopleNames(orgId, ["rhea", "chief", "agent:chief", "agent:gone"]))],
+        [
+          ["rhea", "Rhea"],
+          ["chief", "Chief of Staff"],
+          ["agent:chief", "Chief of Staff"],
+        ],
+      );
     }).pipe(Effect.provide(layer)),
   );
 

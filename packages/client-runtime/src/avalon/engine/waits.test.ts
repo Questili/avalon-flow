@@ -110,11 +110,12 @@ describe("client-runtime engine waits helpers", () => {
     });
     const first = readWith([a], { spaceWaits: 3, spaces: { clinic: 2, tasks: 1 } });
     expect(avalonOpenSpaceWaits(first)).toEqual([a]);
-    expect(avalonOpenSpaceWaitCount(first)).toBe(3);
+    // The number is the rows Home shows for what was sent, not what is counted elsewhere.
+    expect(avalonOpenSpaceWaitCount(first)).toBe(1);
     expect(avalonOpenSpaceCounts(first)).toEqual({ clinic: 2, tasks: 1 });
     expect(avalonOpenSpaceWaitsSummary(first)).toEqual({
       items: [a],
-      total: 3,
+      total: 1,
       bySpace: { clinic: 2, tasks: 1 },
       batches: [],
     });
@@ -134,19 +135,35 @@ it("folds a long run of the same request, so what comes after it is still in sig
   const fees = Array.from({ length: 9 }, (_, i) => item({ recordId: `dues:${i}`, kind: "dues" }));
   const one = item({ recordId: "problems:1", kind: "problems", space: "support" });
   const rows = avalonSpaceWaitRows([...fees, one], new Set(), {});
-  expect(rows.map((row) => (row._tag === "rest" ? row.count : row.item.recordId))).toEqual([
-    "dues:0",
-    "dues:1",
-    "dues:2",
-    6,
-    "problems:1",
-  ]);
+  expect(
+    rows.map((row) =>
+      row._tag === "rest" ? row.count : row._tag === "wait" ? row.item.recordId : row.title,
+    ),
+  ).toEqual(["dues:0", "dues:1", "dues:2", 6, "problems:1"]);
   const rest = rows.find((row) => row._tag === "rest")!;
   expect(avalonSpaceWaitRows([...fees, one], new Set([rest.key]), {})).toHaveLength(10);
   expect(avalonSpaceWaitRows(fees.slice(0, 5), new Set(), {})).toHaveLength(5);
   // More wait there than were sent: no number is better than a wrong one.
   const cut = avalonSpaceWaitRows([...fees, one], new Set(), { [fees[0]!.space]: 240 });
   expect(cut.find((row) => row._tag === "rest")?.count).toBeNull();
+});
+
+it("shows many alike without a day of their own as one row, and counts what Home shows", () => {
+  const { by: _by, ...undated } = item({ late: false, say: "Pay them back", wait: "back" });
+  const owed = Array.from({ length: 55 }, (_, i) => ({ ...undated, recordId: `expenses:${i}` }));
+  const all = [...owed, item({ recordId: "tasks:1", space: "tasks" })];
+  const rows = avalonSpaceWaitRows(all, new Set(), {});
+  expect(rows.map((row) => row._tag)).toEqual(["alike", "wait"]);
+  expect(rows[0]).toMatchObject({ title: "Pay them back", detail: "55 · Clinic" });
+  expect(avalonOpenSpaceWaitCount(readWith(all))).toBe(rows.length);
+  expect(avalonSpaceWaitRows(all, new Set([rows[0]!.key]), {})).toHaveLength(56);
+  // One of them has a day: it stands by itself, and the rest are still there.
+  const mixed = [{ ...item(), ...undated, by: "2026-11-20", recordId: "expenses:late" }, ...owed];
+  expect(avalonSpaceWaitRows(mixed, new Set(), {}).map((row) => row._tag)).toEqual([
+    "wait",
+    "alike",
+  ]);
+  expect(avalonSpaceWaitRows(mixed.slice(0, 4), new Set(), {})).toHaveLength(4);
 });
 
 it("starts the bar with what waits most, a place counting what it holds, and never moves a held one", () => {

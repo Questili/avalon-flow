@@ -7,7 +7,12 @@ import type {
   AvalonRowLook,
   AvalonTabsLook,
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
-import { avalonListHolds, avalonPageTabs } from "@t3tools/client-runtime/avalon/engine/spaceLook";
+import {
+  avalonGlance,
+  avalonListHolds,
+  avalonPageGlance,
+  avalonPageTabs,
+} from "@t3tools/client-runtime/avalon/engine/spaceLook";
 import {
   isAvalonCurrency,
   type AvalonChartSpec,
@@ -67,7 +72,13 @@ export type EngineItem =
       readonly first: boolean;
       readonly last: boolean;
     }
-  | { readonly kind: "foot"; readonly id: string; readonly list: AvalonListLook };
+  | {
+      readonly kind: "foot";
+      readonly id: string;
+      readonly list: AvalonListLook;
+      /** It shows only its first rows, with more already here. */
+      readonly cut: boolean;
+    };
 
 const DAY = 10;
 /** A gap shorter than this between two entries isn't worth offering. */
@@ -191,10 +202,13 @@ export function enginePageItems(
     readonly searching?: boolean;
     /** Whether filters are on in this list, by its id. */
     readonly narrowed?: (list: string) => boolean;
+    /** Lists shown whole, by id: the others start with their first rows where several share the page. */
+    readonly whole?: ReadonlySet<string>;
   } = {},
 ): ReadonlyArray<EngineItem> {
   const { picked = {}, searching = false } = reader;
   const places = avalonPageTabs(look);
+  const glance = avalonPageGlance(look, places);
   const record = look.blocks.some((block) => block._tag === "record");
   const alone =
     !record && places.filter((one) => one._tag === "list" || one._tag === "tabs").length === 1;
@@ -206,14 +220,17 @@ export function enginePageItems(
   const begins: AvalonEngineDoable[] = [];
   const blocks = places.flatMap((place): ReadonlyArray<EngineItem> => {
     const tabs = place._tag === "tabs" ? place : null;
-    const block =
+    const full =
       place._tag === "tabs"
         ? (place.lists.find((one) => one.id === picked[place.id]) ??
           place.lists.find((one) => one.id === place.open) ??
           place.lists[0]!)
         : place;
-    if (block._tag !== "list")
-      return [{ kind: "block", id: block.id, at: look.blocks.indexOf(block) }];
+    if (full._tag !== "list")
+      return [{ kind: "block", id: full.id, at: look.blocks.indexOf(full) }];
+    const rows = reader.whole?.has(full.id) === true ? undefined : glance.get(place.id);
+    const cut = rows === undefined ? null : avalonGlance(full, rows);
+    const block = cut ?? full;
     if (searching && (tabs?.lists ?? [block]).every((one) => one.count === 0)) return [];
     // The page's own buttons already hold most adds; one only this list offers sits under it.
     const add =
@@ -250,7 +267,8 @@ export function enginePageItems(
         items.push(...rowItems(block, lane.rows, key));
       }
     else items.push(...rowItems(block, block.rows, ""));
-    if (block.next !== null) items.push({ kind: "foot", id: `${block.id}/foot`, list: block });
+    if (cut !== null || block.next !== null)
+      items.push({ kind: "foot", id: `${block.id}/foot`, list: block, cut: cut !== null });
     const end = items.at(-1);
     if (add !== null && block.rows.length > 0) {
       const joins = end?.kind === "row";

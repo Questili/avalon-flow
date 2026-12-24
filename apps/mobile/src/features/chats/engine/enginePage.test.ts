@@ -23,6 +23,7 @@ it("puts every record of every sample page on the phone once, under keys of its 
       look,
       { day: (day) => day, undated: "No date" },
       `${AVALON_ENGINE_SAMPLE_TODAY}T11:30`,
+      { whole: new Set(page.blocks.map((block) => block.id)) },
     );
     const drawn = items.flatMap((item) =>
       item.kind === "row"
@@ -63,6 +64,43 @@ it("shows one of the lists that share a place, with every one of them a tap away
   expect(lists()).toContainEqual([mine.id, both]);
   expect(lists().flat()).not.toContain(team.id);
   expect(lists({ [mine.id]: team.id })).toContainEqual([team.id, both]);
+});
+
+it("starts each of several lists short, and one that is the whole page in full", () => {
+  const page = Object.values(AVALON_ENGINE_SAMPLES).find(
+    (one) =>
+      one.about === undefined &&
+      one.blocks.some((block) => block._tag === "list" && block.rows.length > 0),
+  )!;
+  const mine = page.blocks.find((block) => block._tag === "list" && block.rows.length > 0)!;
+  if (mine._tag !== "list") throw new Error("no list");
+  const { groups: _groups, by: _by, on: _on, views: _views, ...plain } = mine;
+  const list = {
+    ...plain,
+    views: ["rows" as const],
+    count: 30,
+    rows: Array.from({ length: 30 }, (_, at) => ({ ...mine.rows[0]!, id: `r${at}` })),
+  };
+  const shown = (blocks: typeof page.blocks, whole?: ReadonlySet<string>) =>
+    enginePageItems(
+      spaceLook(
+        { ...page, blocks },
+        { now: Date.parse(`${AVALON_ENGINE_SAMPLE_TODAY}T06:00:00Z`), locale: "en", m: mSource },
+      ),
+      { day: (day) => day, undated: "No date" },
+      `${AVALON_ENGINE_SAMPLE_TODAY}T11:30`,
+      whole === undefined ? {} : { whole },
+    );
+  const count = (items: ReturnType<typeof shown>, id: string) =>
+    items.filter((item) => item.kind === "row" && item.list.id === id).length;
+  const other = { ...list, id: "home.other", label: "Other" };
+
+  expect(count(shown([list]), list.id)).toBe(30);
+  const both = shown([list, other]);
+  expect(count(both, list.id)).toBeLessThan(10);
+  expect(count(both, other.id)).toBeLessThan(10);
+  expect(both.filter((item) => item.kind === "foot" && item.cut)).toHaveLength(2);
+  expect(count(shown([list, other], new Set([list.id])), list.id)).toBe(30);
 });
 
 it("keeps a list whose read was stopped on a page where another holds something", () => {

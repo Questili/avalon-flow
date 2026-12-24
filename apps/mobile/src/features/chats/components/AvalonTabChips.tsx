@@ -1,5 +1,3 @@
-import { avalonAttentionBadge } from "@t3tools/client-runtime/avalon/avalonAttention";
-import { useGT } from "gt-react-native";
 import { useRef } from "react";
 import { type LayoutRectangle, ScrollView, type ScrollViewInstance, View } from "react-native";
 
@@ -12,8 +10,6 @@ export interface AvalonTabChip {
   readonly id: string;
   readonly label: string;
   readonly selected: boolean;
-  /** What waits on this person there. */
-  readonly count?: number;
   readonly onPress?: () => void;
 }
 
@@ -22,7 +18,6 @@ export function AvalonTabChips(props: {
   readonly label: string;
   readonly tabs: ReadonlyArray<AvalonTabChip>;
 }) {
-  const gt = useGT();
   const row = useRef<ScrollViewInstance>(null);
   const sizes = useRef({ shown: 0, all: 0, chips: new Map<string, LayoutRectangle>() });
   const moved = useRef(false);
@@ -60,35 +55,29 @@ export function AvalonTabChips(props: {
           start();
         }}
       >
-        {props.tabs.map((tab) => {
-          const count = avalonAttentionBadge(tab.count ?? 0);
-          return (
-            <View
-              key={tab.id}
-              onLayout={({ nativeEvent: { layout } }) => {
-                sizes.current.chips.set(tab.id, layout);
-                if (tab.id === chosen) start();
-              }}
-            >
-              <Chip
-                label={count === null ? tab.label : `${tab.label} ${count}`}
-                {...(count === null
-                  ? {}
-                  : { accessibilityLabel: gt`${{ tab: tab.label }}, ${{ count }} waiting on you` })}
-                selected={tab.selected}
-                whole
-                {...(tab.onPress === undefined
-                  ? {}
-                  : {
-                      onPress: () => {
-                        reveal(tab.id, true);
-                        tab.onPress?.();
-                      },
-                    })}
-              />
-            </View>
-          );
-        })}
+        {props.tabs.map((tab) => (
+          <View
+            key={tab.id}
+            onLayout={({ nativeEvent: { layout } }) => {
+              sizes.current.chips.set(tab.id, layout);
+              if (tab.id === chosen) start();
+            }}
+          >
+            <Chip
+              label={tab.label}
+              selected={tab.selected}
+              whole
+              {...(tab.onPress === undefined
+                ? {}
+                : {
+                    onPress: () => {
+                      reveal(tab.id, true);
+                      tab.onPress?.();
+                    },
+                  })}
+            />
+          </View>
+        ))}
       </ScrollView>
     </View>
   );

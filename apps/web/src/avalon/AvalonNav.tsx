@@ -1,8 +1,6 @@
 import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { useAtomValue } from "@effect/atom-react";
-import { avalonAttentionBadge } from "@t3tools/client-runtime/avalon/avalonAttention";
 import {
-  avalonPlaceCount,
   avalonSpacePlaces,
   type AvalonSpacePlace,
 } from "@t3tools/client-runtime/avalon/engine/places";
@@ -46,7 +44,6 @@ import { AvalonEngineSpaceMenu, AvalonEngineSpacesArrangeMenu } from "./AvalonEn
 import { orderEngineSpaces, useAvalonEngineNavPrefs } from "./avalonEngineNavPrefs";
 import { useAvalonNewSpaceAsk } from "./avalonNavSpaces";
 import { useAvalonHomeMark } from "./useAvalonHomeMark";
-import { useAvalonOpenSpaceWaits } from "./useAvalonSidebarAttention";
 import { avalonHostKeptTarget, useAvalonHost } from "./useAvalonHost";
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 import { avalonScheduled } from "./useAvalonScheduled";
@@ -89,7 +86,6 @@ function AvalonNavList(props: AvalonWorkTarget) {
   const gt = useGT();
   const m = useMessages();
   const mark = useAvalonHomeMark(props);
-  const spaceWaits = useAvalonOpenSpaceWaits(props);
   const pathname = useLocation({ select: (location) => location.pathname });
   const { isMobile, setOpenMobile } = useSidebar();
   const engine = useAtomValue(avalonEngineShownAtom(props));
@@ -169,9 +165,6 @@ function AvalonNavList(props: AvalonWorkTarget) {
   ): AvalonNavRow => {
     const paused = space.paused === true;
     const opens = space.opens ?? space.space;
-    const waits = avalonAttentionBadge(
-      avalonPlaceCount({ spaces: space.spaces ?? [] }, spaceWaits.bySpace),
-    );
     const isHidden = options.hidden === true;
     const index = options.index ?? -1;
     const canMoveUp = !isHidden && index > 0;
@@ -202,15 +195,6 @@ function AvalonNavList(props: AvalonWorkTarget) {
             quiet: true,
           }
         : {}),
-      ...(waits === null
-        ? {}
-        : {
-            badge: {
-              text: waits,
-              label: gt`${{ count: waits }} waiting on you`,
-              urgent: true,
-            },
-          }),
       ...(options.index === undefined && !isHidden
         ? {}
         : {

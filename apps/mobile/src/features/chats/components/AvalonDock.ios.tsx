@@ -1,5 +1,13 @@
+import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import { requireNativeView } from "expo";
-import { View, type NativeSyntheticEvent, type ViewProps } from "react-native";
+import * as Haptics from "expo-haptics";
+import { useEffect, useRef } from "react";
+import {
+  View,
+  type GestureResponderEvent,
+  type NativeSyntheticEvent,
+  type ViewProps,
+} from "react-native";
 
 import { useControlTheme } from "../../../components/ui/useControlTheme";
 import { useFloatingWorkspaceTabs } from "../../layout/workspace/useSystemWorkspaceTabBar";
@@ -31,6 +39,9 @@ const NativeSidebarTabBar = requireNativeView<
   }
 >("T3NativeControls", "SidebarTabBar");
 
+const HOLD_MS = 450;
+const HOLD_SLOP = 10;
+
 /**
  * The workspace's floating dock, over the foot of the tab: always T3's native bar, so its glass
  * stays whatever a person pins. Avalon names the symbol of each place the bar has no icon for.
@@ -39,8 +50,32 @@ export function AvalonDock<Tab extends string = AvalonPhoneDockTab>(props: Avalo
   const m = useMessages();
   const compact = useFloatingWorkspaceTabs();
   const titles = avalonDockNativeTitles(props.titles, m);
+  const hold = useRef<{ readonly x: number; readonly y: number; readonly drop: () => void }>(null);
+  const drop = () => hold.current?.drop();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a hold ends with the bar it is on
+  useEffect(() => () => hold.current?.drop(), []);
+  const press = ({ nativeEvent: { pageX: x, pageY: y } }: GestureResponderEvent) => {
+    drop();
+    const { onHold } = props;
+    if (onHold === undefined) return;
+    const cancel = scheduleAvalonBounded({ delayMs: HOLD_MS, maxRuns: 1 }, () => {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      onHold();
+    });
+    hold.current = { x, y, drop: cancel };
+  };
+  /** A resting finger still moves a little; one that slides is choosing a tab. */
+  const move = ({ nativeEvent: { pageX, pageY } }: GestureResponderEvent) => {
+    const at = hold.current;
+    if (at !== null && Math.hypot(pageX - at.x, pageY - at.y) > HOLD_SLOP) at.drop();
+  };
   return (
     <View
+      // UITabBar's own gestures beat a gesture handler's, so a hold is timed from the touch.
+      onTouchStart={press}
+      onTouchMove={move}
+      onTouchEnd={drop}
+      onTouchCancel={drop}
       pointerEvents="box-none"
       style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 128 }}
     >
