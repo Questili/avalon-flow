@@ -274,6 +274,7 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
       ? parseMentions(
           body,
           mentionCandidatesOf(yield* mentionableOn(one, company, input.recordId)),
+          AvalonMemberId.make(one.person.personId),
         ).map(String)
       : [];
 

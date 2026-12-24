@@ -1,9 +1,11 @@
 import type { AvalonChatMembersResult } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import type { AvalonMentionTarget } from "./avalonGroups.ts";
 import {
   avalonMentionMarkdown,
   avalonMentionNames,
+  avalonMentionUnclear,
   type AvalonMentionName,
 } from "./avalonMentions.ts";
 
@@ -92,6 +94,23 @@ describe("avalonMentionMarkdown", () => {
 
   it("does not double a mention the writer already made bold", () => {
     expect(avalonMentionMarkdown("**@Finance** now", names, all)).toBe("**@Finance** now");
+  });
+});
+
+describe("avalonMentionUnclear", () => {
+  const target = (key: string, name: string) =>
+    ({ key, name, insert: name }) as AvalonMentionTarget;
+  const targets = [
+    target("lee", "Sam Lee"),
+    target("patel", "Sam Patel"),
+    target("rhea", "Rhea K"),
+  ];
+
+  it("says who a typed name could be only when it fits several", () => {
+    expect(avalonMentionUnclear("ok @sam can you?", targets)).toBe(
+      "@sam could be: Sam Lee, Sam Patel. Use the full name.",
+    );
+    expect(avalonMentionUnclear("@Sam Lee and @Rhea, can you?", targets)).toBeNull();
   });
 });
 

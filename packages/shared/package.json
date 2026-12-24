@@ -222,6 +222,7 @@
     "./avalonDocCopyText": "./src/avalonDocCopyText.ts",
     "./avalonJoinLink": "./src/avalonJoinLink.ts",
     "./avalonShownText": "./src/avalonShownText.ts",
+    "./avalonMentions": "./src/avalonMentions.ts",
     "./avalonProduct": "./src/avalonProduct.ts",
     "./avalonGrant": "./src/avalonGrant.ts",
     "./attachmentKind": "./src/attachmentKind.ts"

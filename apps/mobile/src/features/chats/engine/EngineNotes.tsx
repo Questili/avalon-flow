@@ -16,6 +16,7 @@ import {
   avalonMentionSharedText,
   type AvalonMentionTarget,
 } from "@t3tools/client-runtime/avalon/avalonGroups";
+import { avalonMentionUnclear } from "@t3tools/client-runtime/avalon/avalonMentions";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -129,6 +130,8 @@ export function EngineNotes(props: {
 
   const targets = avalonNoteMentionTargets(notes.mentionable, names.me ?? null);
   const mention = avalonMentionQuery(body, body.length, targets);
+
+  const unclear = mention === null ? avalonMentionUnclear(body, targets, m) : null;
 
   const pickMention = (picked: AvalonMentionTarget) => {
     if (mention === null) return;
@@ -296,6 +299,15 @@ export function EngineNotes(props: {
               disabled={busy}
               multiline
             />
+            {unclear === null ? null : (
+              <Text
+                textRole="caption"
+                accessibilityLiveRegion="polite"
+                className="text-foreground-muted"
+              >
+                {unclear}
+              </Text>
+            )}
             {mention !== null && mention.matches.length > 0 ? (
               <View className="flex-row flex-wrap gap-2">
                 {mention.matches.map((targetItem) => (

@@ -79,6 +79,7 @@ import {
   useComposerDraft,
 } from "../../../state/use-composer-drafts";
 import type { AvalonMentionTarget } from "@t3tools/client-runtime/avalon/avalonGroups";
+import { avalonMentionUnclear } from "@t3tools/client-runtime/avalon/avalonMentions";
 import {
   avalonDocAskPlaceholder,
   avalonDocSuggestStarter,
@@ -375,6 +376,10 @@ export function AvalonComposer({
     states: uploadStates,
   });
   const mention = selection.start === selection.end ? shared.mention.query : null;
+  const unclear =
+    mention === null
+      ? avalonMentionUnclear(draft.text, props.mentionable ?? NO_MENTIONS, messages)
+      : null;
   const length = draft.text.trim().length;
   // Stop sits beside Send while anything here can be stopped, whatever is typed.
   const stopTargets = shared.stop;
@@ -569,6 +574,15 @@ export function AvalonComposer({
           className="px-1 text-danger-foreground"
         >
           {hint}
+        </Text>
+      )}
+      {unclear === null ? null : (
+        <Text
+          textRole="caption"
+          accessibilityLiveRegion="polite"
+          className="px-1 text-foreground-muted"
+        >
+          {unclear}
         </Text>
       )}
       {mention === null || showsDictation ? null : (

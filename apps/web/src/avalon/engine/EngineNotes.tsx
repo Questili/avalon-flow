@@ -16,6 +16,7 @@ import {
   avalonMentionSharedText,
   type AvalonMentionTarget,
 } from "@t3tools/client-runtime/avalon/avalonGroups";
+import { avalonMentionUnclear } from "@t3tools/client-runtime/avalon/avalonMentions";
 import {
   formatAvalonWhen,
   AVALON_ENGINE_NOTE_BODY_MAX,
@@ -62,6 +63,7 @@ import {
   avalonPreviewKey,
   useAvalonComposerAttachments,
 } from "../AvalonComposerAttachments";
+import { AvalonMentionUnclear } from "../AvalonComposerNotice";
 import { AvalonConfirm } from "../AvalonConfirm";
 import { avalonHookApp } from "../avalonHookApp";
 import { AvalonMessageAttachments } from "../AvalonMessageAttachments";
@@ -111,6 +113,7 @@ export function EngineNotes(props: {
 
   const targets = avalonNoteMentionTargets(notes.mentionable, host.me || null);
   const mention = dismissedMention === body ? null : avalonMentionQuery(body, caret, targets);
+  const unclear = mention === null ? avalonMentionUnclear(body, targets, m) : null;
   const activeMention =
     mention === null || mention.matches.length === 0
       ? 0
@@ -322,6 +325,7 @@ export function EngineNotes(props: {
                 </div>
               )}
 
+              <AvalonMentionUnclear text={unclear} />
               <ComposerSurface.Shell>
                 <ComposerSurface.Host>
                   <div

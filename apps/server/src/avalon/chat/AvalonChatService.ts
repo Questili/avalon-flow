@@ -3355,7 +3355,13 @@ const make = Effect.gen(function* () {
       Option.isSome(existing) && existing.value.body === request.body
         ? existing.value.mentions
         : identity._tag === "person" && chat.kind !== "direct"
-          ? yield* mentionsInChat(sql, identity.orgId, request.chatId, request.body).pipe(
+          ? yield* mentionsInChat(
+              sql,
+              identity.orgId,
+              request.chatId,
+              request.body,
+              member.memberId,
+            ).pipe(
               Effect.mapError((error) =>
                 SqlError.isSqlError(error)
                   ? toPersistenceSqlError("AvalonChatService.mentions")(error)
