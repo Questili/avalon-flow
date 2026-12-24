@@ -38,7 +38,6 @@ export type AdjustDeps = {
       readonly body: string;
       readonly rev?: number;
       readonly adjust?: AdjustPlan;
-      readonly typed?: ReadonlyArray<string>;
     },
   ) => Effect.Effect<DraftState, AvalonChatError | SqlError>;
   readonly viewDraft: (state: DraftState) => AvalonEngineDraftView;
@@ -216,7 +215,6 @@ export const makeSpaceAdjust = (deps: AdjustDeps) => {
           body: rewrite.body,
           rev: existingDraft?.rev ?? 0,
           ...(plan === undefined ? {} : { adjust: plan }),
-          typed: rewrite.summary,
         });
 
         return {

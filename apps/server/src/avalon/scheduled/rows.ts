@@ -128,7 +128,9 @@ export const activeCheckIns = (sql: SqlClient.SqlClient, orgId: AvalonOrgId) =>
   sql<{ readonly itemId: string; readonly runState: "starting" | "running" }>`
     SELECT s.schedule_id AS "itemId",
       CASE WHEN MAX(e.state = 'claimed') THEN 'running' ELSE 'starting' END AS "runState"
-    FROM avalon_schedules s JOIN avalon_events e ON e.org_id = s.org_id AND e.agent_id = s.agent_id
+    FROM avalon_schedules s
+    -- Read every few seconds: CROSS JOIN starts at the schedules, not at the company's every event.
+    CROSS JOIN avalon_events e ON e.org_id = s.org_id AND e.agent_id = s.agent_id
       AND e.state IN ('queued', 'claimed') AND e.tag = 'pulse'
       AND CASE WHEN json_valid(e.json) THEN json_extract(e.json, '$.checkIn.scheduleId') END = s.schedule_id
     WHERE s.org_id = ${orgId} AND s.check_in = 1 AND s.deleted_at IS NULL

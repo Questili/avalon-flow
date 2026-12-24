@@ -177,9 +177,7 @@ const KIND: { keys: Record<string, Shape> } = {
     currency: "text",
     follows: { either: ["text", "names"], say: "a link, or a list of them" },
     fields: { map: FIELD },
-    stages: {
-      map: { keys: { locks: "flag", like: "text", words: WORDS, always: ONLY_IF, closes: CLOSES } },
-    },
+    stages: { map: { keys: { locks: "flag", words: WORDS, always: ONLY_IF, closes: CLOSES } } },
     moves: { map: MOVE },
     asks: "names",
     tick: "text",

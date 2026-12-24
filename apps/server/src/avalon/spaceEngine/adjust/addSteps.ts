@@ -21,8 +21,8 @@ const moveLabel = (move: MoveNode, doc: Document) =>
 
 /**
  * Joins new steps to the ones around them without letting anyone skip a step. A new step leads
- * where the one before it leads, and counts as that one until someone says otherwise. It is reached
- * from that one, and from any other that can already go back to it and on to everything it leads to.
+ * where the one before it leads. It is reached from that one, and from any other that can already
+ * go back to it and on to everything it leads to.
  */
 export function joinSteps(input: {
   readonly doc: Document;
@@ -103,7 +103,7 @@ export function joinSteps(input: {
     ];
     const from = listed(reachedFrom.map((id) => `“${labels.get(id) ?? id}”`));
     summary.push(
-      `Adds step “${step.label}”, ${first ? `where new ${many} start` : `reached from ${from}`}.${names.length > 0 ? ` From it: ${listed(names)}.` : ""} It counts like “${beside.label}”.`,
+      `Adds step “${step.label}”, ${first ? `where new ${many} start` : `reached from ${from}`}.${names.length > 0 ? ` From it: ${listed(names)}.` : ""}`,
     );
 
     const working = new Set(outOf.map((move) => move.id));
@@ -126,21 +126,28 @@ export function joinSteps(input: {
         `${listed([...new Set(may)].map(roleWord))} can move ${many} ${entry === undefined ? "on from" : "to"} “${step.label}”.`,
       );
 
-    // New records start at a first step, so the stories take each of theirs on from it.
     const stories = doc.getIn(["examples"], true);
-    if (start !== undefined && isSeq(stories))
-      for (const story of stories.items) {
-        const told = isMap(story) ? story.get("steps", true) : undefined;
-        if (!isSeq(told)) continue;
+    if (!isSeq(stories)) continue;
+    const each = stories.items.flatMap((story) => {
+      const told = isMap(story) ? story.get("steps", true) : undefined;
+      return isSeq(told) ? [told] : [];
+    });
+    if (start !== undefined) {
+      let said = false;
+      for (const told of each)
         told.items = told.items.flatMap((item) => [
           item,
-          ...addedHere(item, kind).map((name) =>
-            doc.createNode({ move: name, by: start }, { flow: true }),
-          ),
+          ...addedHere(item, kind).flatMap((name) => {
+            const expect = said ? [] : [{ expect: { [`${name}.done`]: false } }];
+            said = true;
+            return [...expect, { move: name, by: start }].map((one) =>
+              doc.createNode(one, { flow: true }),
+            );
+          }),
         ]);
-      }
-    const likeOf = (id: string) => doc.getIn(["kinds", kind, "stages", id, "like"]);
-    doc.setIn(["kinds", kind, "stages", step.id, "like"], likeOf(beside.id) ?? beside.id);
+    } else if (entry !== undefined)
+      for (const told of each)
+        if (visit(doc, told.items, { kind, moves, step, entry, starts: steps[0]!.id })) break;
   }
   return { summary, problems };
 }
@@ -152,3 +159,57 @@ const addedHere = (item: unknown, kind: string): ReadonlyArray<string> => {
   if (isSeq(together)) return together.items.flatMap((one) => addedHere(one, kind));
   return String(item.get("add") ?? "") === kind && item.has("as") ? [String(item.get("as"))] : [];
 };
+
+/** Sends one record of a story through the new step, where the rest of the story still holds. */
+function visit(
+  doc: Document,
+  items: Array<unknown>,
+  at: {
+    readonly kind: string;
+    readonly moves: YAMLMap;
+    readonly step: Step;
+    readonly entry: string;
+    readonly starts: string;
+  },
+): boolean {
+  const moves = new Map(movesIn(at.moves).map((move) => [move.id, move]));
+  const entry = moves.get(at.entry)!;
+  const stages = new Map<string, string>();
+  for (const [index, item] of items.entries()) {
+    const here = addedHere(item, at.kind).map((name) => [name, at.starts] as const);
+    if (isMap(item) && item.has("move")) {
+      const to = moves.get(String(item.get("by") ?? ""))?.to;
+      const name = String(item.get("move"));
+      if (to !== undefined && stages.has(name)) here.push([name, to]);
+    }
+    for (const [name, stage] of here) {
+      stages.set(name, stage);
+      if (!entry.from.includes(stage)) continue;
+      const after = items.slice(index + 1);
+      const said = after.findIndex((one) => !(isMap(one) && one.has("expect")));
+      const expects = said === -1 ? after.length : said;
+      const rest = after.slice(expects);
+      const next = rest.findIndex((one) => isMap(one) && String(one.get("move") ?? "") === name);
+      const until = next === -1 ? rest : rest.slice(0, next);
+      const told = (one: unknown) => JSON.stringify(isMap(one) ? one.toJS(doc) : one) ?? "";
+      if (until.some((one) => told(one).includes(`"${name}.stage"`))) continue;
+      const by = next === -1 ? undefined : String((rest[next] as YAMLMap).get("by") ?? "");
+      if (by !== undefined && !moves.get(by)?.from.includes(at.step.id)) continue;
+      const last = expects === 0 ? undefined : after[expects - 1];
+      const expect = isMap(last)
+        ? (last.toJS(doc) as { expect: Record<string, unknown> }).expect
+        : {};
+      items.splice(
+        index + 1 + expects,
+        0,
+        doc.createNode({ move: name, by: at.entry }, { flow: true }),
+        doc.createNode(
+          { expect: { [`${name}.done`]: false, ...expect, [`${name}.stage`]: at.step.id } },
+          { flow: true },
+        ),
+      );
+      return true;
+    }
+  }
+  return false;
+}

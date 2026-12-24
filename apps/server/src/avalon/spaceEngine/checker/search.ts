@@ -24,7 +24,6 @@ type Asked = {
   readonly live: Read | undefined;
   readonly touched: Touched | undefined;
   readonly depth: CheckAsk["depth"];
-  readonly byHand: boolean;
   /** Places the comparison with the live version named already. */
   readonly told: ReadonlySet<string>;
   readonly add: (at: string, say: string, steps?: ReadonlyArray<string>) => void;
@@ -57,7 +56,6 @@ export function search({
   live,
   touched,
   depth: how,
-  byHand,
   told,
   add,
   step,
@@ -77,20 +75,18 @@ export function search({
     if (f.law === "version" && told.has(now.place(f.at))) continue;
     add(f.at, f.why, f.steps);
   }
-  if (!byHand) {
-    step("Breaking the definition on purpose to see if the examples notice");
-    const seen = [
-      ...looked.reached.slice(0, depth.early),
-      ...sample(looked.reached.slice(depth.early), depth.spread),
-    ];
-    const open = unnoticed(defs, seen, looked.refused, {
-      liveOnly: looked.liveOnly,
-      ...(touched
-        ? { asksAbout: (at: string) => touched.places.has(at.split(".").slice(0, 2).join(".")) }
-        : {}),
-    });
-    for (const x of open.found) add(x.at, x.say, x.steps);
-  }
+  step("Breaking the definition on purpose to see if the examples notice");
+  const seen = [
+    ...looked.reached.slice(0, depth.early),
+    ...sample(looked.reached.slice(depth.early), depth.spread),
+  ];
+  const open = unnoticed(defs, seen, looked.refused, {
+    liveOnly: looked.liveOnly,
+    ...(touched
+      ? { asksAbout: (at: string) => touched.places.has(at.split(".").slice(0, 2).join(".")) }
+      : {}),
+  });
+  for (const x of open.found) add(x.at, x.say, x.steps);
 
   step("Comparing the database's answers with the checker's");
   const compared = parity(
