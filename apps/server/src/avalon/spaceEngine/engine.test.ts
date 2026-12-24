@@ -1787,12 +1787,36 @@ roles: { rep: { deals: { see: "${see}", show: all } } }
     expect(
       company(ranked(`      above: "count(deals where score > this.place)"`)).kinds.deals,
     ).toBeDefined();
-    // Who may see each one is asked again as they are ranked.
-    expect(said(ranked("", "place < 4"))).toContain("so does deals.place");
-    expect(company(ranked("", "score < 4")).kinds.deals).toBeDefined();
+    // A figure is worked out once, whatever is done with its sums.
+    expect(company(`${ranked("")}figures: { half: "round(sum(deals.place) / 2)" }`)).toBeDefined();
+  });
+  it("refuses a rule on who sees that goes through a whole list, where all it opens are gone through", () => {
+    const seen = (see: string, more = "", place = "score") => `space: ranked
+name: Ranked
+kinds:
+  vips: { title: name, fields: { name: { type: text }, score: { type: number } } }
+  deals:
+    title: name
+    fields: { name: { type: text }, score: { type: number }, day: { type: date } }
+    values: { place: "${place}" }
+roles: { rep: { deals: { see: "${see}", show: all } } }
+${more}`;
+    const above = (kind: string) => `count(${kind} where score > this.score)`;
+    const inside = `count(deals where ${above("deals")} < 9)`;
+    const list = `screens: { main: { all: { list: deals, where: "${above("deals")} < 9" } } }`;
+    const slow = "Together that takes too long";
+    for (const see of ["place < 4", `${above("vips")} < 4`])
+      expect(said(seen(see, "", above("deals")))).toContain(slow);
+    for (const more of [`figures: { best: "${inside}" }`, list]) {
+      expect(said(seen(`${above("vips")} < 4`, more))).toContain(slow);
+      expect(company(seen("score < 4", more)).kinds.deals).toBeDefined();
+    }
+    // Going through them once is no more than their list does.
+    const once = `figures: { since: "count(deals on day from earliest(deals.day) to today)" }`;
+    expect(company(seen(`${above("vips")} < 4`, once)).kinds.deals).toBeDefined();
   });
   it("refuses sums of sums of sums past what the database plans in time", () => {
-    const chain = (n: number) => `space: chain
+    const chain = (n: number, sums = (of: string) => `sum(${of})`) => `space: chain
 name: Chain
 kinds:
 ${Array.from(
@@ -1800,11 +1824,14 @@ ${Array.from(
   (_, i) => `  k${i}:
     title: name
     fields: { name: { type: text }, n: { type: number }${i + 1 < n ? `, up: { type: link, to: k${i + 1} }` : ""} }
-    values: { v: "${i === 0 ? "n" : `sum(k${i - 1}.v)`}" }`,
+    values: { v: "${i === 0 ? "n" : sums(`k${i - 1}.v`)}" }`,
 ).join("\n")}
 `;
     expect(company(chain(9)).kinds.k8).toBeDefined();
     expect(said(chain(10))).toContain("adds up something else");
+    const twice = (of: string) => `sum(${of}) + sum(${of})`;
+    expect(company(chain(7, twice)).kinds.k6).toBeDefined();
+    expect(said(chain(8, twice))).toContain("adds up something else");
   });
   it("reads a formula of divisions inside divisions once, and refuses values stacked too high", () => {
     const things = (values: string[]) => `space: grown

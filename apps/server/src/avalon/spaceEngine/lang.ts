@@ -608,8 +608,12 @@ const MOST_PLACES = 10;
 const MOST_STEPS = 20_000;
 /** The most steps waiting inside one another. The database refuses at 1,000 of its own. */
 const MOST_DEEP = 200;
-/** The most sums standing on one another: past ten the database takes seconds to plan a list. */
-const MOST_SUMS = 8;
+/**
+ * Each sum another stands on makes a list take the database about sixteen times as long, however few
+ * records there are, and so again for each time it is named. This is eight on one another.
+ */
+const A_SUM = 16;
+const MOST_SUMS = A_SUM ** 8;
 /** What a wait is on when it is the owners themselves, whom no definition names. */
 export const OWNERS = "owners";
 /** What `to` says when a link may point at anything. */
@@ -849,20 +853,24 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     };
     const sizeOf = (n: Node) =>
       n.op === "value" ? sizes.get(kinds[n.kind]!.values[n.name]!)! : undefined;
-    /** How many sums stand on one another. */
-    const sumsIn = (n: Node): number =>
-      sizeOf(n)?.sums ?? (n.op === "agg" ? 1 : 0) + Math.max(0, ...inside(n).map(sumsIn));
+    /** What its sums, and those they stand on, cost to work out. */
+    const sumsIn = (n: Node): number => {
+      const named = sizeOf(n);
+      if (named) return named.sums;
+      const within = inside(n).reduce((all, m) => all + sumsIn(m), 0);
+      return n.op === "agg" ? A_SUM * Math.max(1, within) : within;
+    };
     /** How many of those go through a whole kind again for each record of the one outside it. */
     const acrossIn = (n: Node, each = true): number => {
       if (n.op === "this") return 0;
       if (n.op !== "agg")
-        return sizeOf(n)?.across ?? Math.max(0, ...inside(n).map((m) => acrossIn(m)));
+        return sizeOf(n)?.across ?? Math.max(0, ...inside(n).map((m) => acrossIn(m, each)));
       const parts = [n.item, n.on, n.where, n.by, n.each].flatMap((m) => m ?? []);
       // What it reads through `this.` is worked out once for all it goes through.
       const outer = [n.from, n.to, ...parts.flatMap(throughThis)].flatMap((m) => m ?? []);
       return Math.max(
         (each && n.link === undefined ? 1 : 0) + Math.max(0, ...parts.map((m) => acrossIn(m))),
-        ...outer.map((m) => acrossIn(m)),
+        ...outer.map((m) => acrossIn(m, each)),
       );
     };
     const sums = sumsIn(node);
@@ -875,7 +883,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     if (sums > MOST_SUMS)
       throw new Problem(
         place,
-        `This adds up what adds up something else, more than ${MOST_SUMS} times over. Work it out in fewer.`,
+        "This adds up what adds up something else, too many times over. Work it out in fewer, and name each of them once.",
       );
     const deep = count(node);
     if (deep > MOST_DEEP)
@@ -1571,26 +1579,25 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
   };
   const test = (src: string, place: string, kind: string, outer?: string) =>
     want(formula(src, place, kind, false, outer), "bool", { place, stack: [] }, "`where`");
-  /** The kinds a formula goes through whole, for each record it is asked of. */
-  const allThrough = (node: Node, out = new Set<string>(), seen = new Set<Val>()) => {
-    walk(node, (n) => {
-      if (n.op === "agg" && n.link === undefined) out.add(n.kind);
-      const named = n.op === "value" ? kinds[n.kind]!.values[n.name] : undefined;
-      if (named === undefined || seen.has(named)) return;
+  /** The kinds a formula goes through whole for each record. A figure is asked once, so not for its own. */
+  const allThrough = (
+    node: Node,
+    each = true,
+    out = new Set<string>(),
+    seen = new Set<Val>(),
+  ): ReadonlySet<string> => {
+    if (node.op === "agg" && node.link === undefined && each) out.add(node.kind);
+    const named = node.op === "value" ? kinds[node.kind]!.values[node.name] : undefined;
+    if (named !== undefined && !seen.has(named)) {
       seen.add(named);
-      allThrough(named.node, out, seen);
-    });
+      allThrough(named.node, true, out, seen);
+    }
+    for (const m of inside(node)) {
+      const isOnce = node.op !== "agg" || m === node.from || m === node.to;
+      allThrough(m, isOnce ? each : true, out, seen);
+    }
     return out;
   };
-  /** Which value goes through each kind whole, when one does. */
-  const wentThrough = () =>
-    new Map(
-      Object.values(kinds).flatMap((kind) =>
-        Object.values(kind.values).flatMap(({ name, node }) =>
-          [...allThrough(node)].map((one) => [one, `${kind.name}.${name}`] as const),
-        ),
-      ),
-    );
   /** The records a step makes one for each of. */
   const eachOf = (made: MakesDef, target: CKind, from: string, mp: string): Makes["each"] => {
     if (made.each === undefined) {
@@ -2353,6 +2360,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       };
     });
   const roles: C["roles"] = named();
+  const sees: Array<{ kind: string; place: string; node: Node }> = [];
   for (const [r, grants] of Object.entries(def.roles ?? {})) {
     roles[r] = named();
     for (const [k, given] of Object.entries(grants)) {
@@ -2402,13 +2410,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             g.see === "all"
               ? undefined
               : want(formula(g.see, p + ".see", k), "bool", { place: p, stack: [] }, "`see`");
-          // Who may see each one is asked again for every one a sum goes through.
-          const ranks = see && allThrough(see).has(k) ? wentThrough().get(k) : undefined;
-          if (ranks !== undefined)
-            throw new Problem(
-              `${p}.see`,
-              `This goes through all ${k} for each of them, and so does ${ranks}. Together that takes too long. Decide who sees one by its own fields or by what it links to.`,
-            );
+          if (see) sees.push({ kind: k, place: `${p}.see`, node: see });
           roles[r]![k] = [
             ...(roles[r]![k] ?? []),
             {
@@ -2643,6 +2645,28 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     };
     guard(() => round(k, []));
   }
+  // Who may see each record is asked again for every one a sum goes through.
+  const wide = sees.filter((see) => allThrough(see.node).size > 0);
+  if (wide.length > 0) {
+    const through = new Map<string, string>();
+    const goes = (place: string, node: Node, each = true) => {
+      for (const kind of allThrough(node, each)) through.set(kind, place);
+    };
+    for (const [name, { node }] of Object.entries(figures)) goes(`figures.${name}`, node, false);
+    for (const { id, where } of lists) if (where) goes(`screens.${id}.where`, where);
+    for (const kind of Object.values(kinds))
+      for (const { name, node } of Object.values(kind.values)) goes(`${kind.name}.${name}`, node);
+    for (const { kind, place } of wide) {
+      const by = through.get(kind);
+      if (by !== undefined)
+        problems.push(
+          new Problem(
+            place,
+            `This goes through a whole list for each of ${kind}, and ${by} goes through all ${kind} for each record. Together that takes too long. Decide who sees one by its own fields or by what it links to.`,
+          ),
+        );
+    }
+  }
   const automations = defs.flatMap((d) =>
     uses.has(d?.space)
       ? readAutomations(
@@ -2762,10 +2786,10 @@ export function asksWho(c: Pick<C, "kinds">, n: Node): boolean {
   return (named !== undefined && asksWho(c, named)) || inside(n).some((m) => asksWho(c, m));
 }
 
-/** The formulas directly inside this one. */
 /** What a sum's own parts read on the record it stands on. A sum further in has its own. */
 const throughThis = (n: Node): Node[] =>
   n.op === "this" ? [n.x] : n.op === "agg" ? [] : inside(n).flatMap(throughThis);
+/** The formulas directly inside this one. */
 export const inside = (n: Node): Node[] => {
   switch (n.op) {
     case "via":

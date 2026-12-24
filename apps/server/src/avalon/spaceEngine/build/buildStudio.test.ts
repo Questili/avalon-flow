@@ -223,7 +223,9 @@ examples:
 it.effect("says when a draft's examples take too much working out, and goes on answering", () =>
   Effect.gen(function* () {
     const { build, studio } = makeStudio();
-    // Each new record is counted against every other, for each of them, three times over.
+    // Each is counted against every other in thirty ways.
+    const ways = Array.from({ length: 30 }, (_, at) => `way${at}`);
+    const unlike = Array.from({ length: 30 }, () => "name != this.name").join(" and ");
     const deep = `space: deep
 name: Deep
 kinds:
@@ -232,9 +234,8 @@ kinds:
     fields:
       name: {type: text, need: true}
     values:
-      others: "count(items where count(items where count(items where name != this.name) > 1) > 1)"
-    rules:
-      few: {is: "others < 1000", say: Too many.}
+${ways.map((way) => `      ${way}: "count(items where ${unlike})"`).join("\n")}
+      others: "${ways.join(" + ")}"
 roles:
   staff:
     items: {see: all, show: all, do: [add]}
