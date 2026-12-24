@@ -10,6 +10,7 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/readyMade";
 import { AuthProvidersManageScope, type AvalonEngineStarter } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
+import { use, useRef, type ComponentRef } from "react";
 import { Platform, View } from "react-native";
 import { useResolveClassNames } from "uniwind";
 
@@ -27,7 +28,7 @@ import { useAvalonAgentModelOptions } from "../AvalonAgentModelRow";
 import { avalonHaptics } from "../avalonHaptics";
 import { AvalonLoadFailed } from "./AvalonLoadFailed";
 import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "./AvalonSkeletons";
-import { AvalonWorkTextField } from "./AvalonWorkPieces";
+import { AvalonWorkAboveKeyboard, AvalonWorkTextField } from "./AvalonWorkPieces";
 import { retryAvalonAccess } from "../state/avalonClient";
 import { readAvalonIsHome } from "../state/avalonHome";
 import { avalonHomeTabAtom } from "../state/avalonHomeTab";
@@ -211,6 +212,12 @@ function SomethingElse({ target }: { readonly target: AvalonWorkTarget }) {
   const canSignIn = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const stuck =
     tellChief === null && !checking && modelOptions.length === 0 && (!canSignIn || !owner);
+  const block = useRef<ComponentRef<typeof View>>(null);
+  const aboveKeyboard = use(AvalonWorkAboveKeyboard);
+  // The button comes up with the field, not only the field.
+  const lift = () => {
+    if (block.current !== null) aboveKeyboard?.(block.current);
+  };
   const submit = () => {
     if (tellChief !== null) return void ask.send();
     ask.wait();
@@ -221,18 +228,20 @@ function SomethingElse({ target }: { readonly target: AvalonWorkTarget }) {
     if (modelOptions.length === 0) navigation.navigate("SettingsProviderAccounts");
   };
   return (
-    <View className="gap-3">
+    <View ref={block} collapsable={false} className="gap-3">
       <ListSection
         title={m(COPY.other)}
         {...(stuck ? { footer: m(avalonLeadNoModel(false).detail) } : {})}
       >
-        <AvalonWorkTextField
-          label={m(AVALON_ENGINE_PAGE_COPY.newSpaceAsk)}
-          value={ask.words}
-          multiline
-          disabled={ask.busy || stuck}
-          onChangeText={ask.setWords}
-        />
+        <AvalonWorkAboveKeyboard value={lift}>
+          <AvalonWorkTextField
+            label={m(AVALON_ENGINE_PAGE_COPY.newSpaceAsk)}
+            value={ask.words}
+            multiline
+            disabled={ask.busy || stuck}
+            onChangeText={ask.setWords}
+          />
+        </AvalonWorkAboveKeyboard>
       </ListSection>
       {ask.problem === null ? null : <Notice tone="danger" message={ask.problem} />}
       <Button
