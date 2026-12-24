@@ -112,7 +112,7 @@ import { useAvalonDoc } from "./state/useAvalonDocs";
 import { useAvalonWorkLink } from "./state/avalonWorkLink";
 import { avalonHostConnected } from "./state/useAvalonHost";
 import { useAvalonRetry } from "./state/useAvalonReconnect";
-import { useAvalonInbox } from "./state/useAvalonInbox";
+import { useAvalonInboxOf } from "./state/useAvalonInbox";
 import {
   useAvalonPinnedDocLook,
   useAvalonRecordLooked,
@@ -394,7 +394,7 @@ function AvalonDocBody(
   const { party, project } = doc;
   const target = { environmentId, orgId };
   const { names } = useAvalonWorkDirectory(target, true);
-  const inbox = useAvalonInbox();
+  const inbox = useAvalonInboxOf(environmentId);
   const now = new Date(useNowMinuteMs());
   const visible = useAvalonScreenVisible();
   const isLatestView =
