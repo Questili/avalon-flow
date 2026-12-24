@@ -1248,7 +1248,7 @@ describe("an ask card", () => {
     await using screen = await render(
       <AvalonAskWordsBox
         label="Your answer"
-        value={" ".repeat(1_000_001)}
+        value={`x${" ".repeat(1_000_000)}`}
         sending={false}
         onChange={() => {}}
         onCancel={() => {}}

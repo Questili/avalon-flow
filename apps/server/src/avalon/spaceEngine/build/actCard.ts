@@ -40,7 +40,7 @@ import { fromChat, resolveSpaceFiles } from "./agentFiles.ts";
 import { treeOf } from "./body.ts";
 import { SpaceBuildHost } from "./build.ts";
 import { currencyOf } from "./records.ts";
-import { capital, didWord, listed, manyOf, moveWord, oneOf, typeOf } from "./words.ts";
+import { addWord, capital, didWord, listed, manyOf, moveWord, oneOf, typeOf } from "./words.ts";
 
 const invalid = (message: string) => new AvalonChatError({ reason: "invalid_state", message });
 const notAllowed = (message: string) => new AvalonChatError({ reason: "not_allowed", message });
@@ -575,6 +575,10 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     readonly did: string | undefined;
     readonly noun: string;
     readonly title: string;
+    /** What a record known by its day alone is for: "Laptop, ₹94,000". */
+    readonly about: string;
+    /** The kind's own words for adding one, "mark paid", where they can be said as done. */
+    readonly add: { readonly verbs: string; readonly did: string } | undefined;
   }> = [];
   for (const [at, one] of groups.entries()) {
     const held = c.kinds[one.kind]!;
@@ -655,11 +659,31 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     const verbs = capital(listed(one.verbs));
     const noun = oneOf(c.def, one.kind);
     const did = one.verbs.map(didWord);
+    const names = Object.keys(held.fields);
+    const filled = (type: "link" | "money", among: ReadonlyArray<string>) =>
+      among.find((name) => typeOf(c, one.kind, name)?.t === type && !isBlank(cells[name]));
+    const about =
+      title === ""
+        ? [
+            filled("link", names),
+            filled("money", leadAmounts(c, one.kind)) ?? filled("money", names),
+          ]
+            .flatMap((name) => (name === undefined ? [] : [value(name, cells[name])]))
+            .join(", ")
+        : "";
+    const add =
+      before === undefined && one.verbs.length === 1 ? addWord(c.def, one.kind) : undefined;
+    const added = add === undefined ? undefined : didWord(add);
     said.push({
       verbs,
       did: did.every((word) => word !== undefined) ? capital(listed(did)) : undefined,
       noun,
       title,
+      about,
+      add:
+        add === undefined || added === undefined
+          ? undefined
+          : { verbs: capital(add), did: capital(added) },
     });
     doings.push({ verbs, kind: one.kind, title, removes: one.reversed, lines });
     const dated = Object.keys(held.fields).find(
@@ -712,12 +736,14 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
   }));
   const spaces = governingSpaces(company, kindsOf({ commands, revs }));
 
-  const naming = (verbs: string, { noun, title }: (typeof said)[number]) =>
-    title ? `${withNoun(verbs, noun)} “${title}”` : withNoun(verbs, noun);
-  const summary = said.map((one) => naming(one.verbs, one));
-  const summaryDid = said.map((one) =>
-    one.did === undefined ? `Done: ${naming(one.verbs, one)}` : naming(one.did, one),
-  );
+  const naming = (doing: string, { title, about }: (typeof said)[number]) =>
+    title ? `${doing} “${title}”` : about ? `${doing}: ${about}` : doing;
+  const asks = (one: (typeof said)[number]) => one.add?.verbs ?? withNoun(one.verbs, one.noun);
+  const summary = said.map((one) => naming(asks(one), one));
+  const summaryDid = said.map((one) => {
+    const did = one.add?.did ?? (one.did === undefined ? undefined : withNoun(one.did, one.noun));
+    return did === undefined ? `Done: ${naming(asks(one), one)}` : naming(did, one);
+  });
   const [first, ...others] = said;
   const parts = groups.slice(1);
   const partKinds = new Set(parts.map((one) => one.kind));
@@ -742,7 +768,7 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
         : `${did}${sections[0]!.heading.slice(verbs.length)}`;
   }
   if (first !== undefined && (others.length === 0 || addsParts)) {
-    button = say(withNoun(first.verbs, first.noun), 40);
+    button = say(asks(first), 40);
     const count = parts.length === 1 ? oneOf(c.def, partKind!) : manyOf(c.def, partKind ?? "");
     const withParts = addsParts
       ? ` with ${parts.length} ${partKinds.size === 1 ? count : "parts"}`

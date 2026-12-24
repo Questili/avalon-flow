@@ -930,14 +930,14 @@ function AvalonChatFeed(props: {
   for (const row of rows) {
     if (row.type === "message") messageRows.set(row.message.messageId, row);
     else if (row.type === "cards")
-      for (const one of [row.first, ...row.tasks]) messageRows.set(one.message.messageId, one);
+      for (const one of [row.first, ...row.cards]) messageRows.set(one.message.messageId, one);
   }
   const jumpToMessage = (messageId: string, viewPosition: number) => {
     const index = rows.findIndex(
       (row) =>
         (row.type === "message" && row.message.messageId === messageId) ||
         (row.type === "cards" &&
-          [row.first, ...row.tasks].some((one) => one.message.messageId === messageId)),
+          [row.first, ...row.cards].some((one) => one.message.messageId === messageId)),
     );
     if (index < 0) return;
     transition({ type: "navigated", seq: reading.current.latestSeq });
@@ -1040,9 +1040,10 @@ function AvalonChatFeed(props: {
                   group.question?.message.widgetId == null
                     ? undefined
                     : widgets.get(group.question.message.widgetId),
-                tasks: group.tasks.map((task) =>
-                  task.message.widgetId === null ? undefined : widgets.get(task.message.widgetId),
+                cards: group.cards.map((card) =>
+                  card.message.widgetId === null ? undefined : widgets.get(card.message.widgetId),
                 ),
+                papers: feed.papers,
               },
             })}
       />

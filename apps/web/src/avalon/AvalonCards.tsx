@@ -38,6 +38,7 @@ import {
   avalonChoiceCardTaps,
   avalonChoiceAccessibilityLabel,
   avalonChoiceAnswered,
+  avalonSettledRepeats,
   avalonChoiceDecidedLine,
   avalonChoiceInlineView,
   avalonChoiceInlineDirty,
@@ -1403,14 +1404,16 @@ function AvalonChoiceCard(props: {
           {ended !== null || answered !== null || phase !== "open" ? (
             <>
               {phase === "open" ? <CardNotice notice={status?.notice} /> : null}
-              <p className="whitespace-pre-wrap text-xs font-medium wrap-anywhere text-muted-foreground">
-                {ended?.outcome ??
-                  answered?.text ??
-                  dismissed?.text ??
-                  (phase === "expired"
-                    ? avalonChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs))
-                    : null)}
-              </p>
+              {avalonSettledRepeats(choice, ended?.outcome ?? answered?.text ?? null) ? null : (
+                <p className="whitespace-pre-wrap text-xs font-medium wrap-anywhere text-muted-foreground">
+                  {ended?.outcome ??
+                    answered?.text ??
+                    dismissed?.text ??
+                    (phase === "expired"
+                      ? avalonChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs))
+                      : null)}
+                </p>
+              )}
               {phase === "open" || props.closedAt === null ? null : (
                 <time className="text-xs text-muted-foreground" dateTime={props.closedAt}>
                   {formatAvalonWhen(new Date(props.closedAt), "dayTime")}

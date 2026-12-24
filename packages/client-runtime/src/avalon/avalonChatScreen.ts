@@ -350,7 +350,7 @@ function avalonChatRowSeq(row: AvalonChatRow): number {
       return Math.max(
         row.first.message.seq,
         row.question?.message.seq ?? 0,
-        ...row.tasks.map((task) => task.message.seq),
+        ...row.cards.map((card) => card.message.seq),
       );
     case "day":
     case "draft":
@@ -459,7 +459,7 @@ export function avalonChatFeedRows(input: AvalonChatFeedInput) {
           row.type === "message"
             ? row.message.messageId === landOn
             : row.type === "cards" &&
-              [row.question, ...row.tasks].some((card) => card?.message.messageId === landOn),
+              [row.question, ...row.cards].some((card) => card?.message.messageId === landOn),
         );
   const openRow: AvalonChatOpenRow | null =
     landOn !== null
