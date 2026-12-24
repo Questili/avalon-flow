@@ -85,7 +85,7 @@ import * as DocumentText from "../../provider/DocumentText.ts";
 import * as Bills from "../bills/bills.ts";
 import { readSince } from "../bills/billMail/billCatchUp.ts";
 import * as BillSenders from "../bills/billMail/billSenders.ts";
-import { makeGapCollector } from "../spaceEngine/feeds/collectMail.ts";
+import { makeGapCollector, makeQuietMailboxes } from "../spaceEngine/feeds/collectMail.ts";
 import { ensureFeedTables } from "../spaceEngine/feeds/schema.ts";
 import { readBillMail } from "../bills/billMail/billMailReads.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
@@ -5147,9 +5147,35 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
               VALUES (${orgId}, ${id}, 'bank', ${inkspot}, '{}', 'paused', ${since}, 'rhea', 0, 0)`;
           yield* feed("before", NOW);
           yield* feed("after", (yield* Clock.currentTimeMillis) + 1);
-          const collect = yield* makeGapCollector(yield* AvalonConnections);
-          yield* collect(yield* Clock.currentTimeMillis);
-          yield* collect(yield* Clock.currentTimeMillis);
+          const connections = yield* AvalonConnections;
+          let asked = 0;
+          const collect = yield* makeGapCollector(
+            {
+              billSearch: (...ask) => {
+                asked += 1;
+                return connections.billSearch(...ask);
+              },
+            },
+            makeQuietMailboxes(),
+          );
+          // Asked too often, the mailbox is left alone for as long as it says, and ten minutes at least.
+          fake.failWith(to, 429);
+          const since = yield* Clock.currentTimeMillis;
+          assert.deepStrictEqual(yield* connections.billSearch(orgId, box, inkspot, since), {
+            _tag: "throttled",
+            waitMs: 30_000,
+          });
+          const slowed = yield* Effect.flip(connections.billMessage(orgId, box, mail.id));
+          assert.match(slowed.message, /\((?:HTTP )?429\)/);
+          for (let tick = 0; tick < 5; tick += 1) {
+            yield* collect(orgId);
+            yield* TestClock.adjust("1 minute");
+          }
+          assert.strictEqual(asked, 1);
+          fake.failWith(to, null);
+          yield* TestClock.adjust("5 minutes");
+          yield* collect(orgId);
+          yield* collect(orgId);
           assert.deepStrictEqual(
             yield* sql`SELECT feed_id AS feed, message_ref AS mail, state
               FROM avalon_engine_feed_items`,

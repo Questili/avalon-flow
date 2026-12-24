@@ -204,15 +204,19 @@ and tap its card.
 - **Counted once:** a receipt and the card alert for the same amount at the same shop make one expense.
   If it may be another payment, such as one in another currency, or somebody already added it by hand,
   it waits for you to look. Say **Same payment** once for a shop's receipt and your card's alert, and
-  the next such pair is settled without asking, as long as each amount is close to the last one. **Add
-  it anyway** takes that back.
+  the next such pair is settled without asking when the two come within three days of each other and
+  each amount is close to one of the last few. A yes to the shop then holds for both of its names.
+  Another purchase there in those days for about the same amount can be taken for the same payment: the
+  mail list shows what was settled, and **Add it anyway** adds it and asks again next time.
 - **Changed your mind:** **Take it out** removes an expense a mail added, and **No, never** beside it
   leaves that shop out from then on. **Yes, always** brings the shop back.
 
 Only mail from the senders you add is read. Others see the expense, never the mail, and nobody else,
 owners included, can add a sender for you, see your senders or answer for you. While the mailbox is
 signed out or paused its mail waits, and it stops if you disconnect the mailbox. **Remove** deletes what
-was kept of a sender's mail and what you said of its shops, and so does leaving the company; expenses already added stay. A teammate needs the **Team** role in Spending.
+was kept of a sender's mail and what you said of its shops, and so does leaving the company; expenses already added stay. A teammate needs the **Team** role in
+Spending. Without it nothing is read, and after 30 days with no way into the Space the senders and what
+was kept of their mail are deleted. With the role back sooner, turn them on again.
 
 ## Who sees what
 

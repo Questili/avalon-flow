@@ -63,6 +63,9 @@ export const AVALON_ENGINE_MAIL_COPY = {
   /** Under each sender of one's own, in place of what its mail becomes. */
   asksOnce: msg("You are asked once about each new shop."),
   onlyWithSubject: (subject: string) => msg`Only mail with “${{ subject }}” in its subject.`,
+  ownRemoveDetail: msg(
+    "Its mail is no longer read. Its mail list and your answers about its shops are deleted. What was added stays.",
+  ),
   takeOutAsk: msg("Take this out of the Space?"),
   takeOutDetail: msg(
     "Its record is removed for everyone. This mail can't add it again, but you can add it by hand.",

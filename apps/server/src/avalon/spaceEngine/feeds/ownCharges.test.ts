@@ -1,249 +1,38 @@
 // Loaded first: the chat and trigger modules import each other.
 import "../../chat/AvalonChatService.ts";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import type {
-  AvalonChatError,
-  AvalonEngineFeedItemInput,
-  AvalonOrgId,
-  AvalonPersonId,
-} from "@t3tools/contracts";
+import type { AvalonChatError } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as References from "effect/References";
 import * as TestClock from "effect/testing/TestClock";
 
-import { ServerSettingsService } from "../../../serverSettings.ts";
-import { TextGeneration } from "../../../textGeneration/TextGeneration.ts";
 import { allTold } from "../../bell/bell.testkit.ts";
-import { AvalonConnections } from "../../connections/ConnectionsService.ts";
-import type { MailMessage } from "../../connections/MailProvider.ts";
 import * as Asks from "../../questions/AvalonAsks.testkit.ts";
-import { everyRow, systemWho } from "../service/chatRefs.ts";
 import { outsideIn } from "../build/outside.ts";
 import { formatHistory } from "../build/records.ts";
+import { systemWho } from "../service/chatRefs.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
-import { spaceStore } from "../service/SpaceRecords.ts";
+import { writeAs } from "../tasks.testkit.ts";
 import { readMySpaceWaits } from "../waits/query.ts";
-import { publishStarters, writeAs } from "../tasks.testkit.ts";
-import * as SpaceViews from "../views/SpaceViews.ts";
-import { mayBeOneShop, shopKey } from "./ownCharges.ts";
-import type { MailMeaningReply } from "./readMeaning.ts";
 import { takeMailFromCard } from "./mailCard.ts";
+import { mayBeOneShop, shopKey } from "./ownCharges.ts";
+import {
+  boxes,
+  CARD,
+  layer,
+  paid,
+  type Person,
+  RECEIPTS,
+  seen,
+  setUp,
+  TODAY,
+  world,
+} from "./ownCharges.testkit.ts";
 import * as SpaceFeeds from "./SpaceFeeds.ts";
 
 const { orgId, rhea, meera, zoya } = Asks;
-const TODAY = Date.parse("2026-12-15T09:00:00.000Z");
-const MINUTE = 60_000;
-const RECEIPTS = "receipts@figma.example";
-const CARD = "alerts@larkcard.example";
-
-/** Each mailbox: whose it is, and what is in it. A read by anyone else fails as the real one does. */
-type Held = { readonly mail: MailMessage; readonly at: number; readonly address: string };
-const boxes = new Map<
-  string,
-  { readonly person: string | null; readonly held: Map<string, Held> }
->();
-const says = new Map<string, MailMeaningReply>();
-let searched: Array<string> = [];
-let prompts: Array<string> = [];
-/** How many mails the mail service lists at once. */
-let pageSize = 75;
-/** Runs before the model answers, to line several readings up. */
-let whileReading: Effect.Effect<unknown> = Effect.void;
-
-const boxOf = (id: string, own: string | undefined) => {
-  const box = boxes.get(id);
-  return box !== undefined && (box.person ?? undefined) === own
-    ? Effect.succeed(box)
-    : Effect.fail("not found" as const);
-};
-const mailboxes = Layer.succeed(AvalonConnections, {
-  billSearch: (
-    _org: AvalonOrgId,
-    id: string,
-    address: string,
-    since: number,
-    page?: string,
-    _through?: number,
-    own?: AvalonPersonId,
-  ) =>
-    Effect.map(boxOf(id, own), ({ held }) => {
-      searched.push(`${id}:${address}`);
-      const found = [...held].flatMap(([messageId, one]) =>
-        one.address === address && one.at >= since
-          ? [{ connectionId: id, messageId, threadId: messageId, receivedAt: one.at }]
-          : [],
-      );
-      const from = Number(page ?? 0);
-      return {
-        messages: found.slice(from, from + pageSize),
-        nextPage: from + pageSize < found.length ? String(from + pageSize) : null,
-        through: 0,
-      };
-    }),
-  billMessage: (_org: AvalonOrgId, id: string, messageId: string, own?: AvalonPersonId) =>
-    Effect.map(boxOf(id, own), ({ held }) => held.get(messageId)?.mail ?? null),
-} as unknown as AvalonConnections["Service"]);
-const reader = Layer.succeed(TextGeneration, {
-  generateStructuredText: ({ prompt }: { readonly prompt: string }) => {
-    prompts.push(prompt);
-    const { mail } = JSON.parse(prompt.slice(prompt.indexOf("(JSON data):\n") + 13)) as {
-      readonly mail: { readonly subject: string };
-    };
-    return Effect.as(whileReading, says.get(mail.subject) ?? { kind: "other" });
-  },
-} as unknown as TextGeneration["Service"]);
-const layer = SpaceFeeds.layer.pipe(
-  Layer.provideMerge(SpaceViews.layer),
-  Layer.provideMerge(SpaceEngine.layer),
-  Layer.provideMerge(mailboxes),
-  Layer.provideMerge(Asks.layer),
-  Layer.provideMerge(reader),
-  Layer.provideMerge(ServerSettingsService.layerTest()),
-  Layer.provideMerge(NodeServices.layer),
-);
-
-type Printed = string | readonly [printed: string, means: string];
-const reply = (fields: Readonly<Record<string, Printed>>): MailMeaningReply => ({
-  kind: "record",
-  fields: Object.entries(fields).map(([field, one]) => ({
-    field,
-    printed: typeof one === "string" ? one : one[0],
-    means: typeof one === "string" ? null : one[1],
-  })),
-});
-const paid = (word: string) => [word, "Paid"] as const;
-
-type Person = typeof rhea;
-const setUp = Effect.gen(function* () {
-  boxes.clear();
-  says.clear();
-  searched = [];
-  prompts = [];
-  pageSize = 75;
-  whileReading = Effect.void;
-  const { sql } = yield* Asks.seed();
-  yield* publishStarters(orgId, rhea.personId);
-  yield* TestClock.setTime(TODAY);
-  const box = Effect.fnUntraced(function* (id: string, who: Person | null) {
-    boxes.set(id, { person: who?.personId ?? null, held: new Map() });
-    yield* sql`INSERT INTO avalon_connections (org_id, connection_id, preset, label, kind, url_host,
-        auth, reach, state, created_at, updated_at, person_id)
-      VALUES (${orgId}, ${id}, 'google', ${id}, 'builtin', 'gmail.googleapis.com', 'oauth',
-        'closed', 'active', 1, 1, ${who?.personId ?? null})`;
-  });
-  yield* box("box-company", null);
-  yield* box("box-rhea", rhea);
-  yield* box("box-zoya", zoya);
-  const store = yield* spaceStore();
-  const role = (roles: ReadonlyArray<string>) =>
-    store.setRoles(orgId, { space: "spending", person: zoya.personId, roles, by: rhea.personId });
-  yield* role(["team"]);
-  const feeds = yield* SpaceFeeds.SpaceFeeds;
-  let now = TODAY;
-  const on = Effect.fnUntraced(function* (who: Person, address: string, currency?: string) {
-    const plan = {
-      space: "spending",
-      kind: "expenses",
-      address,
-      fields: [],
-      meant: [],
-      ...(currency === undefined ? {} : { currency }),
-    };
-    const tried = yield* feeds.tryOut([who], { orgId, plan, own: true });
-    assert.deepStrictEqual(tried.problems, []);
-    const saved = yield* feeds.save([who], { orgId, plan, own: true });
-    return yield* feeds.turn([who], {
-      orgId,
-      feedId: saved.feedId,
-      to: "on",
-      mark: tried.mark,
-    });
-  });
-  /** A mail now, its subject naming it, and what the model says of it. */
-  const mail = (
-    id: string,
-    address: string,
-    subject: string,
-    text: string,
-    fields?: Readonly<Record<string, Printed>>,
-  ) => {
-    if (fields !== undefined) says.set(subject, reply(fields));
-    const domain = address.split("@")[1]!;
-    const { held } = boxes.get(id)!;
-    held.set(subject, {
-      at: now,
-      address,
-      mail: {
-        messageId: `<${id}-${held.size}@${domain}>`,
-        threadId: subject,
-        from: `Sender <${address}>`,
-        fromAddress: address,
-        to: [],
-        replyTo: [],
-        toLine: null,
-        ccLine: null,
-        deliveredTo: [],
-        date: null,
-        subject,
-        preview: "",
-        unread: true,
-        references: null,
-        authResults: [
-          `mx.google.com; dkim=pass header.i=@${domain}; spf=pass smtp.mailfrom=${domain}; dmarc=pass header.from=${domain}`,
-        ],
-        body: { text, attachments: [] },
-      },
-    });
-  };
-  /** So much later, the mailboxes are asked again. */
-  const later = (days = 0) =>
-    Effect.gen(function* () {
-      now += days * 24 * 60 * MINUTE + 11 * MINUTE;
-      yield* TestClock.setTime(now);
-      yield* feeds.tick();
-    });
-  const itemsOf = (who: Person, feedId: string) =>
-    Effect.map(feeds.items([who], { orgId, feedId }), ({ items }) => items);
-  const item = (who: Person, feedId: string, subject: string) =>
-    Effect.map(itemsOf(who, feedId), (all) => all.find((one) => one.subject === subject)!);
-  return {
-    sql,
-    store,
-    role,
-    feeds,
-    on,
-    mail,
-    later,
-    itemsOf,
-    item,
-    choose: Effect.fnUntraced(function* (
-      who: Person,
-      feedId: string,
-      subject: string,
-      what: AvalonEngineFeedItemInput["do"],
-    ) {
-      const { itemId } = yield* item(who, feedId, subject);
-      return yield* feeds.item([who], { orgId, feedId, itemId, do: what });
-    }),
-    expenses: Effect.map(everyRow(orgId, systemWho(), { kind: "expenses" }), (rows) =>
-      rows
-        .toSorted((a, b) => Number(a.id.split(":")[1]) - Number(b.id.split(":")[1]))
-        .map(({ id, currency, cells }) => ({
-          id,
-          currency,
-          amount: cells.amount,
-          vendor: cells.vendor,
-          bought: cells.bought,
-          funded_by: cells.funded_by,
-          payback: cells.payback,
-          status: cells.status,
-        })),
-    ),
-  };
-});
 const RECEIPT =
   "Thanks for your payment. Figma, Inc. Professional plan. Amount paid $15.00 on December 15, 2026.";
 const receipt = {
@@ -512,92 +301,171 @@ describe("what a person paid themselves, from their own mail", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("settles a receipt and its alert in two currencies once they said both are one", () =>
-    Effect.gen(function* () {
-      const { on, mail, later, item, choose, expenses, feeds, sql } = yield* setUp;
-      const receipts = yield* on(rhea, RECEIPTS, "USD");
-      const card = (yield* on(rhea, CARD)).feedId;
-      const receiptOf = (subject: string, amount: string, vendor = "Figma, Inc.") =>
+  /** What a shop bills in dollars and the card in rupees, each its own way of naming the shop. */
+  const twoCurrencies = Effect.gen(function* () {
+    const kit = yield* setUp;
+    const { mail } = kit;
+    return {
+      ...kit,
+      receiptOf: (subject: string, amount: string, vendor = "Figma, Inc.") =>
         mail("box-rhea", RECEIPTS, subject, `${vendor} You paid ${amount}`, {
           vendor,
           amount,
           WAY: paid("You paid"),
-        });
-      const alertOf = (subject: string, amount: string, vendor = "FIGMA* 4417") =>
-        mail("box-rhea", CARD, subject, `${amount} spent at ${vendor}`, {
+        }),
+      alertOf: (subject: string, amount: string, vendor = "FIGMA* 4417", from = CARD) =>
+        mail("box-rhea", from, subject, `${amount} spent at ${vendor}`, {
           vendor,
           amount,
           WAY: paid("spent"),
-        });
-      receiptOf("December", "$20.00");
-      yield* later();
-      yield* choose(rhea, receipts.feedId, "December", "always");
-      alertOf("December alert", "INR 1,700.00");
-      yield* later(1);
-      assert.include(yield* item(rhea, card, "December alert"), { state: "held" });
-      const said = yield* choose(rhea, card, "December alert", "skip");
-      assert.include(said.why ?? "", "same payment");
-      assert.deepStrictEqual(said.can, ["add"]);
+        }),
+    };
+  });
 
-      // From then on nobody is asked, whichever of the two comes first.
-      yield* later(30);
-      receiptOf("January", "$20.00");
-      yield* later();
-      alertOf("January alert", "INR 1,790.00", "FIGMA* 9020");
-      yield* later();
-      const january = yield* item(rhea, card, "January alert");
-      assert.include(january, { state: "skipped" }, january.why ?? "");
-      assert.lengthOf(january.same, 1);
-      yield* later(30);
-      alertOf("February alert", "INR 1,900.00");
-      yield* later(1);
-      yield* choose(rhea, card, "February alert", "always");
-      assert.strictEqual((yield* item(rhea, card, "February alert")).state, "made");
-      receiptOf("February", "$22.00");
-      yield* later(1);
-      const february = yield* item(rhea, receipts.feedId, "February");
-      assert.include(february, { state: "skipped" }, february.why ?? "");
-      assert.lengthOf(yield* expenses, 3);
+  it.effect.each([true, false])(
+    "asks once about a receipt and its alert in two currencies, receipt first: %s",
+    (isReceiptFirst) =>
+      Effect.gen(function* () {
+        const { on, later, item, choose, expenses, feeds, sql, receiptOf, alertOf } =
+          yield* twoCurrencies;
+        // They are read in the order they were set up.
+        const early = isReceiptFirst ? undefined : yield* on(rhea, CARD);
+        const receipts = yield* on(rhea, RECEIPTS, "USD");
+        const card = (early ?? (yield* on(rhea, CARD))).feedId;
+        receiptOf("December", "$20.00");
+        yield* later();
+        yield* choose(rhea, receipts.feedId, "December", "always");
+        alertOf("December alert", "INR 1,700.00");
+        yield* later(1);
+        assert.include(yield* item(rhea, card, "December alert"), { state: "held" });
+        const said = yield* choose(rhea, card, "December alert", "skip");
+        assert.include(said.why ?? "", "same payment");
+        assert.deepStrictEqual(said.can, ["add"]);
 
-      // Near the last one in each currency by itself, one of each, and that shop alone.
-      yield* later(30);
-      receiptOf("March", "$22.00");
-      yield* later();
-      alertOf("March alert", "INR 2,300.00");
-      yield* later();
-      assert.include(yield* item(rhea, card, "March alert"), { state: "held" });
-      yield* later(30);
-      receiptOf("April", "$22.00");
-      yield* later();
-      alertOf("April alert", "INR 1,900.00");
-      yield* later();
-      assert.include(yield* item(rhea, card, "April alert"), { state: "skipped" });
-      alertOf("April, another", "INR 1,900.00");
-      yield* later();
-      assert.include(yield* item(rhea, card, "April, another"), { state: "held" });
-      receiptOf("Orbit", "$22.00", "Orbit");
-      yield* later();
-      yield* choose(rhea, receipts.feedId, "Orbit", "always");
-      alertOf("Orbit alert", "INR 1,900.00", "ORBIT 12");
-      yield* later();
-      assert.include(yield* item(rhea, card, "Orbit alert"), { state: "held" });
+        // From then on nobody is asked, also not about the shop as the card names it.
+        for (const [month, dollars, rupees] of [
+          ["January", "$20.00", "INR 1,790.00"],
+          ["February", "$22.00", "INR 1,900.00"],
+        ] as const) {
+          yield* later(30);
+          receiptOf(month, dollars);
+          alertOf(`${month} alert`, rupees, "FIGMA* 9020");
+          yield* later();
+          const both = [
+            yield* item(rhea, receipts.feedId, month),
+            yield* item(rhea, card, `${month} alert`),
+          ];
+          assert.deepStrictEqual(
+            both.map((one) => one.state),
+            isReceiptFirst ? ["made", "skipped"] : ["skipped", "made"],
+            both.map((one) => one.why).join(" "),
+          );
+        }
+        assert.lengthOf(yield* expenses, 3);
 
-      // Added after all, it is a payment of its own, and the next one is asked about.
-      const before = (yield* expenses).length;
-      yield* choose(rhea, card, "April alert", "add");
-      assert.lengthOf(yield* expenses, before + 1);
-      yield* later(30);
-      receiptOf("May", "$22.00");
+        // Near a last one in each currency by itself, and that shop alone.
+        yield* later(30);
+        receiptOf("March", "$22.00");
+        yield* later();
+        alertOf("March alert", "INR 2,300.00");
+        yield* later();
+        assert.include(yield* item(rhea, card, "March alert"), { state: "held" });
+        receiptOf("Orbit", "$22.00", "Orbit");
+        yield* later();
+        yield* choose(rhea, receipts.feedId, "Orbit", "always");
+        alertOf("Orbit alert", "INR 1,900.00", "ORBIT 12");
+        yield* later();
+        assert.include(yield* item(rhea, card, "Orbit alert"), { state: "held" });
+
+        // Added after all, it is a payment of its own, and the next one is asked about.
+        yield* later(30);
+        receiptOf("April", "$22.00");
+        yield* later();
+        alertOf("April alert", "INR 1,900.00");
+        yield* later();
+        assert.include(yield* item(rhea, card, "April alert"), { state: "skipped" });
+        const before = (yield* expenses).length;
+        yield* choose(rhea, card, "April alert", "add");
+        assert.lengthOf(yield* expenses, before + 1);
+        yield* later(30);
+        receiptOf("May", "$22.00");
+        yield* later();
+        alertOf("May alert", "INR 1,900.00");
+        yield* later();
+        assert.include(yield* item(rhea, card, "May alert"), { state: "held" });
+        // Said again, it is kept again, until either sender is taken away.
+        yield* choose(rhea, card, "May alert", "skip");
+        assert.lengthOf(yield* sql`SELECT * FROM avalon_engine_own_same`, 1);
+        const { feedId, mark } = receipts;
+        yield* feeds.turn([rhea], { orgId, feedId, to: "removed", mark });
+        assert.deepStrictEqual(yield* sql`SELECT * FROM avalon_engine_own_same`, []);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("keeps two plans at one shop apart, and settles one mail to a record, not two", () =>
+    Effect.gen(function* () {
+      const { on, later, item, choose, expenses, receiptOf, alertOf } = yield* twoCurrencies;
+      const receipts = (yield* on(rhea, RECEIPTS, "USD")).feedId;
+      const card = (yield* on(rhea, CARD)).feedId;
+      const other = (yield* on(rhea, "alerts@fernbank.example")).feedId;
+      for (const [n, dollars, rupees, week] of [
+        [1, "$20.00", "INR 1,700.00", 0],
+        [2, "$50.00", "INR 4,200.00", 7],
+        [3, "$20.00", "INR 1,720.00", 23],
+        [4, "$50.00", "INR 4,150.00", 7],
+        [5, "$20.00", "INR 1,690.00", 23],
+        [6, "$50.00", "INR 4,300.00", 7],
+      ] as const) {
+        yield* later(week);
+        receiptOf(`Plan ${n}`, dollars);
+        yield* later();
+        if (n === 1) yield* choose(rhea, receipts, "Plan 1", "always");
+        alertOf(`Alert ${n}`, rupees);
+        yield* later();
+        const told = yield* item(rhea, card, `Alert ${n}`);
+        assert.strictEqual(told.state, n <= 2 ? "held" : "skipped", `${n}: ${told.why}`);
+        if (n <= 2) yield* choose(rhea, card, `Alert ${n}`, "skip");
+      }
+      assert.lengthOf(yield* expenses, 6);
+
+      // Both cards are known to pay this shop. One receipt then stands for one of them.
+      yield* later(20);
+      receiptOf("Pair", "$20.00");
       yield* later();
-      alertOf("May alert", "INR 1,900.00");
+      alertOf("Pair, other card", "INR 1,700.00", "FIGMA 1", "alerts@fernbank.example");
       yield* later();
-      assert.include(yield* item(rhea, card, "May alert"), { state: "held" });
-      // Said again, it is kept again, until either sender is taken away.
-      yield* choose(rhea, card, "May alert", "skip");
-      assert.lengthOf(yield* sql`SELECT * FROM avalon_engine_own_pairs`, 1);
-      const { feedId, mark } = receipts;
-      yield* feeds.turn([rhea], { orgId, feedId, to: "removed", mark });
-      assert.deepStrictEqual(yield* sql`SELECT * FROM avalon_engine_own_pairs`, []);
+      yield* choose(rhea, other, "Pair, other card", "skip");
+      yield* later(20);
+      receiptOf("One", "$20.00");
+      yield* later();
+      alertOf("First card", "INR 1,700.00");
+      alertOf("Second card", "INR 1,700.00", "FIGMA 1", "alerts@fernbank.example");
+      yield* later();
+      assert.include(yield* item(rhea, card, "First card"), { state: "skipped" });
+      assert.include(yield* item(rhea, other, "Second card"), { state: "held" });
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("looks again before adding anyway, as the payment may be there by now", () =>
+    Effect.gen(function* () {
+      const { on, later, item, choose, expenses, receiptOf, alertOf } = yield* twoCurrencies;
+      const receipts = (yield* on(rhea, RECEIPTS, "USD")).feedId;
+      const card = (yield* on(rhea, CARD)).feedId;
+      receiptOf("Seat one", "$20.00");
+      yield* later();
+      yield* choose(rhea, receipts, "Seat one", "always");
+      receiptOf("Seat two", "$20.00");
+      alertOf("Alert two", "INR 1,700.00");
+      yield* later();
+      // Both look like the first seat. The receipt is added, and the alert is that same payment.
+      assert.lengthOf((yield* item(rhea, card, "Alert two")).same, 1);
+      yield* choose(rhea, receipts, "Seat two", "add");
+      const again = yield* choose(rhea, card, "Alert two", "add");
+      assert.include(again, { state: "held" });
+      assert.lengthOf(again.same, 2);
+      assert.lengthOf(yield* expenses, 2);
+      // Said a second time, with both in sight, it is another.
+      assert.include(yield* choose(rhea, card, "Alert two", "add"), { state: "made" });
     }).pipe(Effect.provide(layer)),
   );
 });
@@ -615,7 +483,7 @@ describe("nothing is lost, doubled or stuck", () => {
         (all) => all.feeds[0]!,
       );
       for (const shut of [sql`state = 'needs_sign_in'`, sql`paused_at = 1`]) {
-        const subject = `While shut ${searched.length}`;
+        const subject = `While shut ${seen.searched.length}`;
         yield* sql`UPDATE avalon_connections SET ${shut} WHERE connection_id = 'box-rhea'`;
         yield* later(1);
         mail("box-rhea", RECEIPTS, subject, "Figma. You paid $15.00", figma("$15.00"));
@@ -628,11 +496,61 @@ describe("nothing is lost, doubled or stuck", () => {
         assert.isDefined(yield* item(rhea, feedId, subject));
         assert.isNull((yield* now).why);
       }
-      pageSize = 1;
+      // An older build stopped it with an owner's reason: it goes on where that was put right.
+      yield* sql`UPDATE avalon_engine_feeds SET state = 'paused',
+        why = 'The person who turned it on is no longer an owner.'`;
+      yield* Layer.build(Layer.fresh(SpaceFeeds.layer));
+      assert.include(yield* now, { state: "on", why: null });
+      world.pageSize = 1;
       const before = (yield* itemsOf(rhea, feedId)).length;
       for (let n = 0; n < 25; n += 1) mail("box-rhea", RECEIPTS, `Many ${n}`, "News", undefined);
       for (let pass = 0; pass < 4; pass += 1) yield* later();
       assert.lengthOf(yield* itemsOf(rhea, feedId), before + 25);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("starts a broken listing again, and leaves a mailbox alone that asks for it", () =>
+    Effect.gen(function* () {
+      const { on, mail, later, itemsOf } = yield* setUp;
+      const { feedId } = yield* on(rhea, RECEIPTS, "USD");
+      const news = (subject: string) => mail("box-rhea", RECEIPTS, subject, "News", undefined);
+      const read = Effect.map(itemsOf(rhea, feedId), (all) => all.length);
+      world.pageSize = 1;
+      for (const subject of ["One", "Two", "Three"]) news(subject);
+      // The second page fails for hours, while more comes.
+      world.listing = ({ page }) => (page === "1" ? "fails" : undefined);
+      yield* later();
+      yield* later();
+      assert.strictEqual(yield* read, 1);
+      yield* later(1);
+      news("Four");
+      yield* later(1);
+      world.listing = () => undefined;
+      yield* later();
+      assert.strictEqual(yield* read, 4);
+      // It is whole again: what comes next is found without the earlier ones.
+      yield* later(3);
+      news("Five");
+      yield* later();
+      assert.strictEqual(yield* read, 5);
+
+      // Asked too often, it goes on from the page it was at, when it may.
+      for (const subject of ["Six", "Seven"]) news(subject);
+      const pages: Array<string | undefined> = [];
+      let slow = true;
+      world.listing = ({ page }) => {
+        pages.push(page);
+        return page === "1" && slow ? { waitMs: 45 * 60_000 } : undefined;
+      };
+      yield* later();
+      const calls = pages.length;
+      assert.strictEqual(pages.at(-1), "1");
+      for (let tick = 0; tick < 4; tick += 1) yield* later();
+      assert.lengthOf(pages, calls);
+      slow = false;
+      yield* later();
+      assert.strictEqual(pages[calls], "1");
+      assert.strictEqual(yield* read, 7);
     }).pipe(Effect.provide(layer)),
   );
 
@@ -647,7 +565,7 @@ describe("nothing is lost, doubled or stuck", () => {
       // Both are read before either goes on.
       const both = yield* Deferred.make<void>();
       let reading = 0;
-      whileReading = Effect.suspend(() => {
+      world.whileReading = Effect.suspend(() => {
         reading += 1;
         return reading === 2 ? Deferred.succeed(both, undefined) : Deferred.await(both);
       });
@@ -697,7 +615,7 @@ describe("nothing is lost, doubled or stuck", () => {
       });
       yield* later();
       yield* sql`UPDATE avalon_engine_feed_reads SET n = 200`;
-      const asked = prompts.length;
+      const asked = seen.prompts.length;
       for (const [subject, what] of [
         ["Receipt", "always"],
         ["Receipt", "once"],
@@ -707,7 +625,7 @@ describe("nothing is lost, doubled or stuck", () => {
         const refused = yield* Effect.flip(choose(rhea, feedId, subject, what));
         assert.include(refused.message, "read today", `${subject} ${what}`);
       }
-      assert.lengthOf(prompts, asked);
+      assert.lengthOf(seen.prompts, asked);
       assert.lengthOf(yield* expenses, 0);
       // A no needs nobody to read anything.
       yield* choose(rhea, feedId, "Receipt", "never");
@@ -731,8 +649,8 @@ describe("whose mail it is", () => {
       const one = forged.get("Forged")!;
       forged.set("Forged", { ...one, mail: { ...one.mail, authResults: [] } });
       yield* later();
-      assert.deepStrictEqual([...new Set(searched)], [`box-zoya:${RECEIPTS}`]);
-      assert.isFalse(prompts.some((prompt) => /results|482913|company's own/.test(prompt)));
+      assert.deepStrictEqual([...new Set(seen.searched)], [`box-zoya:${RECEIPTS}`]);
+      assert.isFalse(seen.prompts.some((prompt) => /results|482913|company's own/.test(prompt)));
       const mails = yield* itemsOf(zoya, feedId);
       assert.lengthOf(mails, 3);
       assert.deepStrictEqual(mails.map((each) => each.state).toSorted(), [
@@ -833,11 +751,11 @@ describe("whose mail it is", () => {
       yield* feeds.turn([zoya], { orgId, feedId, to: "on", mark: (yield* mine).mark });
       yield* sql`UPDATE avalon_connections SET removed_at = ${TODAY}
         WHERE connection_id = 'box-zoya'`;
-      searched = [];
+      seen.searched = [];
       yield* later(1);
       assert.include(yield* mine, { state: "paused" });
       assert.include((yield* mine).why!, "isn't connected");
-      assert.deepStrictEqual(searched, []);
+      assert.deepStrictEqual(seen.searched, []);
 
       // A sender taken away leaves nothing of its mail, nor what was said of its shops.
       yield* feeds.turn([zoya], { orgId, feedId, to: "removed", mark: (yield* mine).mark });
@@ -853,9 +771,20 @@ describe("whose mail it is", () => {
       });
       yield* later(1);
       yield* choose(zoya, again, "Later", "never");
-      // Nor does it stay behind a door they can't open any more.
+      // A role that is given back finds everything as it was, only paused. Without one for long, or
+      // with the feed paused by hand before, what was kept of their mail goes.
       yield* role([]);
       yield* later(1);
+      yield* later(5);
+      yield* role(["team"]);
+      yield* later(1);
+      assert.include(yield* mine, { state: "paused" });
+      assert.lengthOf(yield* itemsOf(zoya, again), 1);
+      yield* role([]);
+      yield* later(20);
+      yield* later(29);
+      assert.lengthOf(yield* sql`SELECT * FROM avalon_engine_feeds`, 1);
+      yield* later(2);
       assert.deepStrictEqual(yield* sql`SELECT * FROM avalon_engine_feeds`, []);
       yield* role(["team"]);
       yield* on(zoya, RECEIPTS, "USD");

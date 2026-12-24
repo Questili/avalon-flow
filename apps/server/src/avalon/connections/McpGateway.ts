@@ -127,6 +127,15 @@ export const tryAgain = (retryAfter: string | undefined) => {
     : `try again after ${DateTime.formatIso(at)}`;
 };
 
+/** How long a service asks to be left alone, from its Retry-After: seconds, or a moment. */
+export const retryAfterMs = (retryAfter: string | undefined, now: number) => {
+  const said = retryAfter?.trim();
+  if (said === undefined || said === "") return undefined;
+  if (/^\d+$/.test(said)) return Number(said) * 1_000;
+  const at = Option.getOrUndefined(DateTime.make(said));
+  return at === undefined ? undefined : Math.max(0, DateTime.toEpochMillis(at) - now);
+};
+
 const optionalSaid = (said: string | undefined) => (said === undefined ? {} : { said });
 
 /** The server's own words in a JSON-RPC error: its message, and a message in its data. */

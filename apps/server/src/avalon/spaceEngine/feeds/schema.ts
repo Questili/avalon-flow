@@ -84,6 +84,7 @@ export const ensureFeedTables = Effect.fn("SpaceFeeds.ensureTables")(function* (
   for (const [table, column, type] of [
     ["avalon_engine_feeds", "person_id", "TEXT"],
     ["avalon_engine_feeds", "read_to", "INTEGER"],
+    ["avalon_engine_feeds", "lost_at", "INTEGER"],
     ["avalon_engine_feed_items", "shop", "TEXT"],
     ["avalon_engine_feed_items", "minor", "INTEGER"],
     ["avalon_engine_feed_items", "currency", "TEXT"],
@@ -108,8 +109,8 @@ export const ensureFeedTables = Effect.fn("SpaceFeeds.ensureTables")(function* (
     said_at INTEGER NOT NULL,
     PRIMARY KEY (org_id, person_id, shop)
   ) STRICT, WITHOUT ROWID`;
-  // Two senders a person said tell of one payment at a shop, and what each said it was last time.
-  yield* sql`CREATE TABLE IF NOT EXISTS avalon_engine_own_pairs (
+  // Two senders a person said tell of one payment at a shop, and the last few amounts each said.
+  yield* sql`CREATE TABLE IF NOT EXISTS avalon_engine_own_same (
     org_id TEXT NOT NULL,
     person_id TEXT NOT NULL,
     feed_id TEXT NOT NULL,
@@ -120,7 +121,9 @@ export const ensureFeedTables = Effect.fn("SpaceFeeds.ensureTables")(function* (
     other_shop TEXT NOT NULL,
     other_minor INTEGER NOT NULL,
     other_currency TEXT NOT NULL,
-    PRIMARY KEY (org_id, person_id, feed_id, shop, other_feed, other_shop)
+    said_at INTEGER NOT NULL,
+    PRIMARY KEY (org_id, person_id, feed_id, shop, other_feed, other_shop, minor, currency,
+      other_minor, other_currency)
   ) STRICT, WITHOUT ROWID`;
   // How many times a day a model was asked for a rule, however each ended.
   yield* sql`CREATE TABLE IF NOT EXISTS avalon_engine_feed_reads (

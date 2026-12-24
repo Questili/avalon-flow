@@ -209,7 +209,12 @@ import {
 } from "./turnMailbox.ts";
 import { callPrivacy, markPrivate } from "./privateTurn.ts";
 import { CONNECTION_LIMITS } from "./limits.ts";
-import { AvalonGatewayError, AvalonMcpGateway, type GatewayTarget } from "./McpGateway.ts";
+import {
+  AvalonGatewayError,
+  AvalonMcpGateway,
+  type GatewayTarget,
+  retryAfterMs,
+} from "./McpGateway.ts";
 import {
   againAfter,
   CALL_MS,
@@ -462,7 +467,8 @@ export interface BillSearchMessage {
 }
 
 type BillSearchPage =
-  | { readonly _tag: "throttled" }
+  /** Asked too often. `waitMs`: how long it asks to be left alone, when it says. */
+  | { readonly _tag: "throttled"; readonly waitMs?: number | undefined }
   | {
       readonly messages: ReadonlyArray<BillSearchMessage>;
       readonly nextPage: string | null;
@@ -4825,8 +4831,13 @@ const make = Effect.gen(function* () {
         return { messages, nextPage, through };
       }),
       Effect.catchIf(
-        (error) => isGatewayError(error) && (answeredWith(error, 429) || answeredWith(error, 503)),
-        () => Effect.succeed({ _tag: "throttled" } as const),
+        (error): error is AvalonGatewayError =>
+          isGatewayError(error) && (answeredWith(error, 429) || answeredWith(error, 503)),
+        (error) =>
+          Effect.map(Clock.currentTimeMillis, (now) => ({
+            _tag: "throttled" as const,
+            waitMs: retryAfterMs(error.retryAfter, now),
+          })),
       ),
     );
   }, settle);
