@@ -1170,8 +1170,7 @@ it.live(
             AND item_id IN ('marked-claim', 'status-claim') AND shared_content IS NOT NULL`,
           [{ item_id: "status-claim" }],
         );
-        // Not the owner's word: written from a routine, "the team can know it" is only a
-        // suggestion the owner is asked about, and the team doesn't know it meanwhile.
+        // Not the owner's word: written from a routine, it stays his alone.
         yield* service.write(scope, {
           ...noted("routine-claim", "Invented routine finding"),
           quote: undefined,
@@ -1293,15 +1292,10 @@ it.live(
             note: Lead.AWAITING_OWNER,
           },
         );
-        assert.deepStrictEqual(
-          yield* sql`SELECT item_id, shared_content IS NULL AS unshared,
-              suggested_content IS NOT NULL AS suggested
-            FROM avalon_memory_labels WHERE org_id = ${orgId}
-              AND item_id IN ('private-item', 'spare-item') ORDER BY item_id`,
-          [
-            { item_id: "private-item", unshared: 1, suggested: 1 },
-            { item_id: "spare-item", unshared: 1, suggested: 1 },
-          ],
+        assert.lengthOf(
+          yield* sql`SELECT 1 FROM avalon_memory_labels WHERE org_id = ${orgId}
+              AND item_id IN ('private-item', 'spare-item') AND shared_content IS NOT NULL`,
+          0,
         );
         // Keeping something back needs no such message, and holds before the turn commits.
         yield* service.label(scope, {
@@ -1979,7 +1973,7 @@ it.live(
         yield* sql`UPDATE avalon_events SET state = 'claimed', wakeup_id = 'team-wakeup' WHERE event_id = 'member-event'`;
         yield* sql`UPDATE avalon_chat_members SET left_at = NULL WHERE member_id = 'fixture-member-membership'`;
         // The owner kept one back in the turn above; what he said the team could know in chat,
-        // and the routine's suggestion, wait for his yes in Memory.
+        // and what the routine saved, stay his until he shares them in Memory.
         assert.deepStrictEqual(yield* claims, [
           "a-item-2",
           "invented-claim",
@@ -1996,7 +1990,7 @@ it.live(
               yield* memory.readItemQuietly(orgId, AvalonMemoryItemId.make(id)),
               yield* storedLabels(orgId),
             ),
-            "suggested",
+            "only_owner",
           );
         const said = {
           ...input,

@@ -23,6 +23,7 @@ import { AvalonChatsView } from "./AvalonChatsScreen";
 import { AvalonMemoryEntryRow } from "./AvalonMemoryScreen";
 import { AvalonLeadProfileView } from "./AvalonLeadScreen";
 import type { AvalonInboxState } from "@t3tools/client-runtime/avalon/avalonInboxModel";
+import { AVALON_MEMORY_ENTRY_SUMMARY } from "@t3tools/client-runtime/avalon/avalonMemoryScreen";
 import type {
   AvalonDirectory,
   AvalonInboxScreenState,
@@ -291,7 +292,7 @@ export function AvalonChatsCatalog() {
           memory={
             <>
               <AvalonMemoryEntryRow
-                summary="3 things are waiting for your yes"
+                summary={AVALON_MEMORY_ENTRY_SUMMARY}
                 onPress={() => setNote("Opens Memory")}
               />
             </>

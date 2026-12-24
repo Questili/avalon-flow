@@ -150,11 +150,6 @@ export interface StoredLabels {
   readonly shared: ReadonlyMap<string, string>;
   /** The nightly pass's one look at an item its file had no label for (`classify`). */
   readonly classified: ReadonlyMap<string, boolean>;
-  /**
-   * Open suggestions that the team could know an item, for the owner to confirm: the content
-   * suggested, null when only an earlier version recorded none.
-   */
-  readonly suggested: ReadonlyMap<string, string | null>;
   /** Team memory is on (`teamMemoryOn`): without it no shared turn reads anything (`reaches`). */
   readonly teamMemory: boolean;
 }
@@ -225,42 +220,10 @@ export const reaches = (audience: TurnAudience, item: Shown, labels: StoredLabel
     (item.head.invalid_at ?? null) === null &&
     (item.head.superseded_by ?? null) === null);
 
-export type Visibility = "only_owner" | "team" | "suggested";
-/** What the owner sees: the team knows it, it was suggested for the team, or it is theirs alone. */
-export const visibility = (item: Shown, labels: StoredLabels): Visibility => {
-  if (teamCanKnow(item, labels)) return "team";
-  const suggestion = labels.suggested.get(item.head.id);
-  return suggestion !== undefined &&
-    !labels.held.has(item.head.id) &&
-    item.head.sensitive !== true &&
-    suggestion === fingerprint(item)
-    ? "suggested"
-    : "only_owner";
-};
-
-/**
- * Binds each suggestion that recorded no content (an earlier version's) to the words `items`
- * hold now, the first time the owner is shown them; it is suggested, and confirmable, only as
- * those words from then on. Returns the labels as stored after.
- */
-export const bindSuggestions = Effect.fn("AvalonSensitivity.bindSuggestions")(function* (
-  orgId: AvalonOrgId,
-  items: ReadonlyArray<Shown>,
-  labels: StoredLabels,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const counts = new Map<string, number>();
-  for (const { head } of items) counts.set(head.id, (counts.get(head.id) ?? 0) + 1);
-  let bound = false;
-  for (const item of items) {
-    if (labels.suggested.get(item.head.id) !== null || counts.get(item.head.id) !== 1) continue;
-    yield* sql`UPDATE avalon_memory_labels SET suggested_content = ${fingerprint(item)}
-      WHERE org_id = ${orgId} AND item_id = ${item.head.id}
-        AND suggested_content IS NULL AND suggested_at IS NOT NULL`;
-    bound = true;
-  }
-  return bound ? yield* storedLabels(orgId) : labels;
-});
+export type Visibility = "only_owner" | "team";
+/** What the owner sees: the team knows it, or it is theirs alone. */
+export const visibility = (item: Shown, labels: StoredLabels): Visibility =>
+  teamCanKnow(item, labels) ? "team" : "only_owner";
 
 export const storedLabels = Effect.fn("AvalonSensitivity.storedLabels")(function* (
   orgId: AvalonOrgId,
@@ -272,12 +235,9 @@ export const storedLabels = Effect.fn("AvalonSensitivity.storedLabels")(function
     classified: number | null;
     sharedContent: string | null;
     sharedHow: string | null;
-    suggestedContent: string | null;
-    suggestedAt: number | null;
   }>`
     SELECT item_id AS "itemId", held_at AS "heldAt", classified,
-      shared_content AS "sharedContent", shared_how AS "sharedHow",
-      suggested_content AS "suggestedContent", suggested_at AS "suggestedAt"
+      shared_content AS "sharedContent", shared_how AS "sharedHow"
     FROM avalon_memory_labels WHERE org_id = ${orgId} ORDER BY item_id`;
   return {
     held: new Set(rows.filter((row) => row.heldAt !== null).map((row) => row.itemId)),
@@ -291,11 +251,6 @@ export const storedLabels = Effect.fn("AvalonSensitivity.storedLabels")(function
     classified: new Map(
       rows.flatMap((row) =>
         row.classified === null ? [] : [[row.itemId, row.classified === 1] as const],
-      ),
-    ),
-    suggested: new Map(
-      rows.flatMap((row) =>
-        row.suggestedAt === null ? [] : [[row.itemId, row.suggestedContent] as const],
       ),
     ),
     teamMemory: yield* teamMemoryOn(orgId),
@@ -328,7 +283,7 @@ export const hold = Effect.fn("AvalonSensitivity.hold")(function* (
 
 /**
  * The team may know `content` of the item, from here until anyone changes it. Callers settle
- * `how` from stored rows (`Sharing`). Ends any hold and any open suggestion.
+ * `how` from stored rows (`Sharing`). Ends any hold.
  */
 export const authorise = Effect.fn("AvalonSensitivity.authorise")(function* (
   orgId: AvalonOrgId,
@@ -342,13 +297,12 @@ export const authorise = Effect.fn("AvalonSensitivity.authorise")(function* (
     VALUES (${orgId}, ${itemId}, ${content}, ${how}, ${now})
     ON CONFLICT (org_id, item_id) DO UPDATE SET held_at = NULL,
       shared_content = excluded.shared_content, shared_how = excluded.shared_how,
-      shared_at = excluded.shared_at, suggested_content = NULL, suggested_at = NULL`;
+      shared_at = excluded.shared_at`;
   yield* (yield* AvalonRefreshObserver).touch(orgId, "memory");
 });
 
 /**
- * The item is no longer true: whatever let the team know it, and any open suggestion, ends with
- * it, so no later write or re-creation of the id is team-readable without a new owner decision.
+ * The item is no longer true: whatever let the team know it ends with it, so no later write or re-creation of the id is team-readable without a new owner decision.
  */
 export const retireLabels = Effect.fn("AvalonSensitivity.retireLabels")(function* (
   orgId: AvalonOrgId,
@@ -358,10 +312,9 @@ export const retireLabels = Effect.fn("AvalonSensitivity.retireLabels")(function
   if (itemIds.length === 0) return;
   const uniqueIds = [...new Set(itemIds)];
   yield* sql`UPDATE avalon_memory_labels SET shared_content = NULL, shared_how = NULL,
-      shared_at = NULL, suggested_content = NULL, suggested_at = NULL
+      shared_at = NULL
     WHERE org_id = ${orgId} AND item_id IN ${sql.in(uniqueIds)}
-      AND (shared_content IS NOT NULL OR shared_how IS NOT NULL OR shared_at IS NOT NULL
-        OR suggested_content IS NOT NULL OR suggested_at IS NOT NULL)`;
+      AND (shared_content IS NOT NULL OR shared_how IS NOT NULL OR shared_at IS NOT NULL)`;
   for (const itemId of uniqueIds) yield* clearLabelledItemReads(orgId, "memory", itemId);
   yield* (yield* AvalonRefreshObserver).touch(orgId, "memory");
 });
@@ -430,55 +383,21 @@ export const backfillOutsideLabels = Effect.fn("AvalonSensitivity.backfillOutsid
 );
 
 /**
- * Something other than the owner said the team could know `content`: the owner is asked, and
- * until they confirm it stays theirs alone. Nothing to ask when the team already knows it.
- */
-export const suggest = Effect.fn("AvalonSensitivity.suggest")(function* (
-  orgId: AvalonOrgId,
-  itemId: string,
-  content: string,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const now = yield* Clock.currentTimeMillis;
-  yield* sql.withTransaction(
-    Effect.gen(function* () {
-      const [current] = yield* sql<{
-        shared: string | null;
-        how: string | null;
-        suggested: string | null;
-      }>`
-        SELECT shared_content AS shared, shared_how AS how, suggested_content AS suggested
-        FROM avalon_memory_labels WHERE org_id = ${orgId} AND item_id = ${itemId} ORDER BY item_id`;
-      // Only a grant that is honoured makes asking pointless; any other is as good as none.
-      const granted =
-        current?.shared === content && current.how !== null && honoured.has(current.how);
-      if (granted || current?.suggested === content) return;
-      yield* sql`INSERT INTO avalon_memory_labels (org_id, item_id, suggested_content, suggested_at)
-        VALUES (${orgId}, ${itemId}, ${content}, ${now})
-        ON CONFLICT (org_id, item_id) DO UPDATE SET
-          suggested_content = excluded.suggested_content, suggested_at = excluded.suggested_at`;
-      yield* (yield* AvalonRefreshObserver).touch(orgId, "memory");
-    }),
-  );
-});
-
-/**
  * Records the nightly pass's look at items no file labelled, once per item: a later pass never
- * changes one. "The team can know it" is only ever a suggestion, of the content it read.
+ * changes one. It lets the team know nothing: only the owner does.
  */
 export const classify = Effect.fn("AvalonSensitivity.classify")(function* (
   orgId: AvalonOrgId,
-  labels: ReadonlyMap<string, { readonly sensitive: boolean; readonly content: string }>,
+  labels: ReadonlyMap<string, boolean>,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  for (const [itemId, { sensitive, content }] of labels) {
+  for (const [itemId, sensitive] of labels) {
     const inserted = yield* sql`INSERT INTO avalon_memory_labels (org_id, item_id, classified)
       VALUES (${orgId}, ${itemId}, ${sensitive ? 1 : 0})
       ON CONFLICT (org_id, item_id) DO UPDATE SET classified = excluded.classified
         WHERE avalon_memory_labels.classified IS NULL
       RETURNING item_id`;
     if (inserted.length > 0) yield* (yield* AvalonRefreshObserver).touch(orgId, "memory");
-    if (inserted.length > 0 && !sensitive) yield* suggest(orgId, itemId, content);
   }
 });
 

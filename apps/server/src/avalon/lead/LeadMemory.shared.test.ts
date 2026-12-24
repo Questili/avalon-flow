@@ -596,37 +596,27 @@ it.effect("concurrent shared memory writes succeed without a daily write or byte
 );
 
 // Review of 8c8ee76d04: commit time can't tell when this host adopted a rewording, so the owner's
-// "the team can know it" in chat now only asks; his yes on the Memory screen decides.
-it.effect(
-  "the owner's word in chat only suggests letting the team know, at the words read now",
-  () =>
-    Effect.gen(function* () {
-      yield* setup;
-      const sql = yield* SqlClient.SqlClient;
-      const note: MemoryItem = { head: head("owner-note", { sensitive: true }), body };
-      state.items = [note];
-      assert.deepStrictEqual(
-        yield* (yield* Lead.LeadMemory).label(scopeOf(leads.o), {
-          itemIds: [AvalonMemoryItemId.make("owner-note")],
-          sensitive: false,
-          sourceEventId: "owner-said",
-        }),
-        { itemIds: [AvalonMemoryItemId.make("owner-note")], note: Lead.AWAITING_OWNER },
-      );
-      assert.deepStrictEqual(
-        yield* sql`SELECT item_id, shared_content, suggested_content,
-          suggested_at IS NOT NULL AS suggested
-        FROM avalon_memory_labels WHERE org_id = ${orgId}`,
-        [
-          {
-            item_id: "owner-note",
-            shared_content: null,
-            suggested_content: fingerprint(note),
-            suggested: 1,
-          },
-        ],
-      );
-    }).pipe(Effect.provide(layer)),
+// "the team can know it" in chat shares nothing; the Memory screen does.
+it.effect("the owner's word in chat shares nothing, and says where he can", () =>
+  Effect.gen(function* () {
+    yield* setup;
+    const sql = yield* SqlClient.SqlClient;
+    const note: MemoryItem = { head: head("owner-note", { sensitive: true }), body };
+    state.items = [note];
+    assert.deepStrictEqual(
+      yield* (yield* Lead.LeadMemory).label(scopeOf(leads.o), {
+        itemIds: [AvalonMemoryItemId.make("owner-note")],
+        sensitive: false,
+        sourceEventId: "owner-said",
+      }),
+      { itemIds: [AvalonMemoryItemId.make("owner-note")], note: Lead.AWAITING_OWNER },
+    );
+    assert.lengthOf(
+      yield* sql`SELECT 1 FROM avalon_memory_labels
+        WHERE org_id = ${orgId} AND shared_content IS NOT NULL`,
+      0,
+    );
+  }).pipe(Effect.provide(layer)),
 );
 
 // Review of e1460657a0: only a typed staging failure gave the place back.

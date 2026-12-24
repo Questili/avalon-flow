@@ -38,7 +38,7 @@ import { makeAvalonHandlers } from "../rpcHandlers.ts";
 import * as Docs from "../docs/docs.ts";
 import * as OwnerDocs from "../docs/ownerDocs.ts";
 import { AvalonMemoryChanges, type AvalonMemoryUndo } from "./MemoryChanges.ts";
-import { authorise, fingerprint, suggest } from "./sensitivity.ts";
+import { authorise, fingerprint } from "./sensitivity.ts";
 
 const session = {
   sessionId: AuthSessionId.make("owner-session"),
@@ -393,7 +393,6 @@ it.effect("only the owner sees what the leads remember and chooses who may know 
       head("later", { sensitive: false }),
       // Its file says the team can know it; nothing stored says so.
       head("claimed", { sensitive: false }),
-      // Suggested by an earlier version, which recorded no words.
       head("migrated", { sensitive: false }),
     ].map((item) => ({ head: item, body }));
     const relabelled: Array<{ itemId: string; sensitive: boolean; person: string }> = [];
@@ -430,7 +429,6 @@ it.effect("only the owner sees what the leads remember and chooses who may know 
     // What stored rows say: the owner let the team know `team`, a teammate said `said`.
     yield* authorise(orgId, "team", words("team"), "owner_setting");
     yield* authorise(orgId, "said", words("said"), "teammate");
-    yield* suggest(orgId, "hinted", words("hinted"));
     const member = [{ _tag: "person" as const, orgId, personId: AvalonPersonId.make("priya") }];
     const letKnow = (id: string) => ({
       orgId,
@@ -463,16 +461,6 @@ it.effect("only the owner sees what the leads remember and chooses who may know 
     assert.include(yield* memory.setVisibility(member, flip).pipe(Effect.flip), {
       reason: "not_allowed",
     });
-    assert.include(
-      yield* memory
-        .confirmSuggestions(member, {
-          orgId,
-          itemIds: [AvalonMemoryItemId.make("hinted")],
-          versions: { hinted: words("hinted") },
-        })
-        .pipe(Effect.flip),
-      { reason: "not_allowed" },
-    );
     const forgotten = { orgId, itemId: AvalonMemoryItemId.make("later") };
     assert.include(yield* memory.forget(member, forgotten).pipe(Effect.flip), {
       reason: "not_allowed",
@@ -521,7 +509,7 @@ it.effect("only the owner sees what the leads remember and chooses who may know 
       terms: "only_owner",
       legacy: "only_owner",
       said: "team",
-      hinted: "suggested",
+      hinted: "only_owner",
       later: "only_owner",
       claimed: "only_owner",
       migrated: "only_owner",
@@ -553,81 +541,19 @@ it.effect("only the owner sees what the leads remember and chooses who may know 
       "Invented summary.",
     );
 
-    // Confirming everything the owner was shown takes nothing suggested after it.
-    const waiting = (yield* memory.list([owner], { orgId })).items.filter(
-      (item) => item.visibility === "suggested",
-    );
-    yield* suggest(orgId, "later", words("later"));
-    const confirmed = yield* memory.confirmSuggestions([owner], {
-      orgId,
-      itemIds: waiting.map((item) => item.itemId),
-      versions: Object.fromEntries(waiting.map((item) => [item.itemId, String(item.version)])),
-    });
-    assert.deepStrictEqual(
-      confirmed.items.map((item) => [item.itemId, item.visibility]),
-      [["hinted", "team"]],
-    );
-    assert.strictEqual((yield* shown()).later, "suggested");
-    // Review of e1460657a0: a yes by id without the listed version confirmed whatever it said.
-    const unseen = yield* memory.confirmSuggestions([owner], {
-      orgId,
-      itemIds: [AvalonMemoryItemId.make("later")],
-      versions: {},
-    });
-    assert.deepStrictEqual(unseen.items, []);
-    assert.strictEqual((yield* shown()).later, "suggested");
-    // By id, only what is still suggested: a file's say-so is not a suggestion.
-    const byId = yield* memory.confirmSuggestions([owner], {
-      orgId,
-      itemIds: [AvalonMemoryItemId.make("later"), AvalonMemoryItemId.make("claimed")],
-      versions: { later: words("later"), claimed: words("claimed") },
-    });
-    assert.deepStrictEqual(
-      byId.items.map((item) => item.itemId),
-      ["later"],
-    );
-    assert.strictEqual((yield* shown()).claimed, "only_owner");
-
-    // Review of 9de4e8d197: a suggestion with no words confirmed whatever the item said by then.
-    yield* sql`INSERT INTO avalon_memory_labels (org_id, item_id, suggested_at)
-      VALUES (${orgId}, 'migrated', 1)`;
+    // Reworded since the owner was shown it: his yes was not to these words.
     const migrated = AvalonMemoryItemId.make("migrated");
-    const confirm = (versions: Record<string, string> = {}) =>
-      memory
-        .confirmSuggestions([owner], { orgId, itemIds: [migrated], versions })
-        .pipe(Effect.map(({ items }) => items.map((item) => item.itemId)));
-    // Not confirmable unseen: it binds to the words the owner is first shown.
-    assert.deepStrictEqual(yield* confirm(), []);
-    const migratedRow = (yield* memory.list([owner], { orgId })).items.find(
-      (item) => item.itemId === "migrated",
-    );
-    assert.deepStrictEqual(
-      [migratedRow?.visibility, migratedRow?.version],
-      ["suggested", words("migrated")],
-    );
-    // Reworded outside the server since: neither confirmation lets the team know the new words.
+    const seen = words("migrated");
     items = items.map((item) =>
       item.head.id === "migrated" ? { ...item, body: "Invented reworded body.\n" } : item,
     );
-    assert.deepStrictEqual(yield* confirm(), []);
-    assert.deepStrictEqual(yield* confirm({ migrated: String(migratedRow?.version) }), []);
     assert.include(
       yield* memory
-        .setVisibility([owner], {
-          orgId,
-          itemId: migrated,
-          onlyOwner: false,
-          version: String(migratedRow?.version),
-        })
+        .setVisibility([owner], { orgId, itemId: migrated, onlyOwner: false, version: seen })
         .pipe(Effect.flip),
       { reason: "conflict" },
     );
     assert.strictEqual((yield* shown()).migrated, "only_owner");
-    assert.lengthOf(
-      yield* sql`SELECT 1 FROM avalon_memory_labels WHERE org_id = ${orgId} AND item_id = 'migrated'
-        AND suggested_at IS NOT NULL AND shared_content IS NULL`,
-      1,
-    );
 
     // "Only you" holds from the tap, even if the file's label lands later.
     const keep = yield* memory.setVisibility([owner], {
@@ -642,12 +568,9 @@ it.effect("only the owner sees what the leads remember and chooses who may know 
     const share = yield* memory.setVisibility([owner], letKnow("team"));
     assert.strictEqual(share.item.visibility, "team");
     assert.lengthOf(yield* held, 0);
-    // The owner's own choice lets the team know even what no one suggested.
     const terms = yield* memory.setVisibility([owner], flip);
     assert.strictEqual(terms.item.visibility, "team");
     assert.deepStrictEqual(relabelled, [
-      { itemId: "hinted", sensitive: false, person: owner.personId },
-      { itemId: "later", sensitive: false, person: owner.personId },
       { itemId: "team", sensitive: true, person: owner.personId },
       { itemId: "team", sensitive: false, person: owner.personId },
       { itemId: "terms", sensitive: false, person: owner.personId },
@@ -722,8 +645,6 @@ it.effect("a search while memory can't be read fails as unavailable, never as no
   }).pipe(Effect.scoped, Effect.provide(root)),
 );
 
-// Review of 69b673e063: a dream suggested X while X was only on its branch; the owner listed Y
-// alone; the branch merged, and the old listing's yes-to-all let the team know X, never shown.
 it.effect(
   "the owner's list says who said each item and when, quoting only what he can still read",
   () =>
@@ -848,75 +769,6 @@ it.effect(
         reason: "not_allowed",
       });
     }).pipe(Effect.scoped, Effect.provide(root)),
-);
-
-it.effect("a yes takes only the items and words the owner was shown", () =>
-  Effect.gen(function* () {
-    const avalon = yield* Avalon.AvalonServer;
-    const services = Option.getOrThrow(avalon.services);
-    yield* pairSession(session.sessionId);
-    const [owner] = yield* Context.get(services, AvalonIdentity).resolve(session);
-    assert.isDefined(owner);
-    const { orgId } = owner;
-    const item = (id: string) => ({
-      head: decodeHead({
-        id,
-        orgId,
-        path: `claims/${id}.md`,
-        kind: "claim",
-        title: `Invented ${id}`,
-        status: "open",
-        due: null,
-        recorded_at: "2026-11-01T00:00:00.000Z",
-        valid_from: "2026-11-01T00:00:00.000Z",
-        invalid_at: null,
-        superseded_by: null,
-        review_by: null,
-        source: "fixture",
-        said_by: "fixture",
-        trust: "owner",
-        links: [],
-        sensitive: false,
-      }),
-      body: "Invented body.\n",
-    });
-    // X is on the dream's review branch only; Y is on the default branch.
-    let items = [item("y")];
-    const memory = Context.get(services, AvalonMemoryChanges);
-    yield* memory.attachWriter({
-      undo: () => Effect.die("Unused"),
-      retire: () => Effect.die("Unused"),
-      restore: () => Effect.die("Unused"),
-      recordDecision: () => Effect.die("Unused"),
-      items: () => Effect.succeed(items),
-      relabel: (_org, input) =>
-        Effect.succeed({ head: items.find((each) => each.head.id === input.itemId)!.head }),
-    });
-    yield* suggest(orgId, "x", fingerprint(item("x")));
-    yield* suggest(orgId, "y", fingerprint(item("y")));
-    const listing = yield* memory.list([owner], { orgId });
-    assert.deepStrictEqual(
-      listing.items.map((each) => [each.itemId, each.visibility]),
-      [["y", "suggested"]],
-    );
-    // The branch merges: X is current, and suggested as these very words.
-    items = [...items, item("x")];
-    const shown = listing.items.filter((each) => each.visibility === "suggested");
-    const confirmed = yield* memory.confirmSuggestions([owner], {
-      orgId,
-      itemIds: shown.map((each) => each.itemId),
-      versions: Object.fromEntries(shown.map((each) => [each.itemId, String(each.version)])),
-    });
-    assert.deepStrictEqual(
-      confirmed.items.map((each) => each.itemId),
-      ["y"],
-    );
-    const after = yield* memory.list([owner], { orgId });
-    assert.deepStrictEqual(
-      Object.fromEntries(after.items.map((each) => [each.itemId, each.visibility])),
-      { y: "team", x: "suggested" },
-    );
-  }).pipe(Effect.scoped, Effect.provide(root)),
 );
 
 it.effect("the Memory page's read says how many items the last landed night left out", () =>

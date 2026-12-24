@@ -276,13 +276,6 @@ function AvalonChatsForHost({
                 personId={myPersonId}
               />
             ) : null}
-            {newLeadAt === null || !(AVALON_ONLY || docked) ? null : (
-              <AvalonMemoryEntry
-                environmentId={newLeadAt.environmentId}
-                orgId={newLeadAt.orgId}
-                waitingOnly
-              />
-            )}
             {
               // Where Avalon is the whole app, or a dock is drawn under the list, these are
               // Settings pages and tabs, and the list is chats.

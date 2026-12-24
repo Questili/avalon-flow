@@ -54,7 +54,7 @@ import * as SecretScan from "../memory/secretScan.ts";
 import { AvalonIssuedTokens } from "../mcp/AvalonIssuedTokens.ts";
 import * as AvalonTriggerInbox from "../triggers/AvalonTriggerInbox.ts";
 import * as AvalonTriggerStore from "../triggers/AvalonTriggerStore.ts";
-import { classify, storedLabels, suggest } from "../memory/sensitivity.ts";
+import { classify, fingerprint, storedLabels } from "../memory/sensitivity.ts";
 import { checkDream, DreamJson, HELD_BACK_STUB } from "./checkDream.ts";
 import { keepLabels } from "./labels.ts";
 import * as DreamSession from "./DreamSession.ts";
@@ -133,7 +133,13 @@ const leftOutLine = (leftOut: ReadonlyArray<string>) =>
   leftOut.length === 0 ? null : capText(leftOut.join("\n"), 4000);
 const zoned = (ms: number, timeZone: string) => DateTime.makeZonedUnsafe(ms, { timeZone });
 
-const extractPrompt = (input: { orgId: string; head: string; full: boolean; guide: string }) =>
+const extractPrompt = (input: {
+  readonly orgId: string;
+  readonly head: string;
+  readonly full: boolean;
+  readonly guide: string;
+  readonly shared: ReadonlyArray<string>;
+}) =>
   `You are Avalon Flow's nightly dream for organization ${input.orgId}. Your working directory is a scratch copy of the memory repository at main ${input.head}. Older material and items that say "Avalon" mean Avalon Flow, which was called Avalon until December 2026; leave their wording as it is.
 
 Read ${scratch}/material.json. It lists every original since the last good dream${input.full ? ", plus every current item" : ""}. ${input.guide} Cite entries by their "ref".
@@ -143,7 +149,7 @@ Read ${scratch}/material.json. It lists every original since the last good dream
 1c. Entries of kind edit show what a person changed in an agent's draft, before and after. When more than one shows the same kind of change to a draft's wording, not its facts, write it once, in one person item under people/, as that person's preference for drafts, with one of those entries as its source and its said_by and trust, and all of them in dream.json. It is kept as theirs, so it says only what the edits show and in how many, without names or details from them. Cite an edit entry for nothing else but a fact the person typed: its "changed" lists their words ("now") in place of the draft's ("was"). Write each fact the person typed (a rate, a date, a name) in one item with the entry's said_by and trust and quote = one whole "now", with that quote as the entire body. The rest of a draft is not a fact yet: no other item, a relationship one included, cites the edit.
 2. Edit only item files and journal/. Never delete a file. Never edit rules.md or INDEX.md. Do not run git.
 3. A new item, or one whose source changes, takes source = the material ref, and said_by and trust = that entry's saidBy and trust. When that entry is a chat message a person wrote, include quote = their exact words from it that say it; without a matching quote, it is saved as the dream's own note (trust agent). Never change an item's quote.
-4. An item with trust owner or member holds what a person said: leave it exactly as it is, and never supersede, close or move it. You may write your own item that cites it, as your own conclusion: source = its material ref, trust agent (external if that item's is), and no quote. The same goes for any item you make from another item, a reminder included.
+4. An item with trust owner or member holds what a person said: leave it exactly as it is, and never supersede, close or move it.${input.shared.length === 0 ? "" : ` The same goes for these, which the team already knows as they read: ${input.shared.join(", ")}.`} You may write your own item that cites it, as your own conclusion: source = its material ref, trust agent (external if that item's is), and no quote. The same goes for any item you make from another item, a reminder included.
 5. Give every item you create or change, and every material entry marked "unlabelled", a front-matter line "sensitive: true" or "sensitive: false". true is for the owner alone: access (credentials, where they are kept, who holds them, how to get in); money and commercial terms (what a client is charged, what people or suppliers are paid, discounts, margins, bank and billing details); an arrangement with a client or partner the team isn't meant to know, such as a client lending the company their subscription; and anything the owner asked to keep private. false is ordinary company knowledge the team can know, such as project status. When unsure, true. Never change true to false, never remove the line, and an item you merge others into is true if any of them was. Leave shared_by and shared_from alone, and never edit an item that has shared_from.
 6. Write ${scratch}/dream.json:
 {"changes":[{"path":"...","sources":["ref"]}],"merges":[{"into":"id","from":["id"],"sources":["ref"]}],"supersessions":[{"id":"...","invalid_at":"...","superseded_by":"id","sources":["ref"]}],"contradictions":[{"items":["id"],"summary":"...","sources":["ref"]}]}
@@ -611,6 +617,15 @@ const make = Effect.gen(function* () {
         }),
     );
     const labels = yield* storedLabels(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+    // Reworded, a note would stop reaching the team, and nothing asks the owner again.
+    const shared = new Set<string>();
+    for (const [file, text] of stored) {
+      if (labels.shared.size === 0 || outsidePaths.has(file) || !isItemPath(file)) continue;
+      const parsed = yield* parseFrontMatter(orgId, file, text).pipe(Effect.option);
+      if (parsed._tag === "None") continue;
+      const { frontMatter: head, body } = parsed.value;
+      if (labels.shared.get(head.id) === fingerprint({ head, body })) shared.add(file);
+    }
     const collected = yield* collectMaterial({
       orgId,
       from: claimed.from,
@@ -665,7 +680,7 @@ const make = Effect.gen(function* () {
       const extracted = yield* turn(
         "extract",
         claimed.model,
-        extractPrompt({ orgId, head: base.head, full, guide }),
+        extractPrompt({ orgId, head: base.head, full, guide, shared: [...shared] }),
       );
       if (extracted === "paused") return failed([pausedFailure]);
       if (extracted !== "completed") return failed([`The dream session ${extracted}`]);
@@ -693,8 +708,9 @@ const make = Effect.gen(function* () {
         material: material.entries,
         requireResolutions: true,
         heldBack,
+        shared,
       });
-      const { changes, classified, suggested } = yield* keepLabels({
+      const { changes, classified } = yield* keepLabels({
         orgId,
         base: stored,
         tree: checked.committed,
@@ -751,12 +767,8 @@ const make = Effect.gen(function* () {
         });
       // A pause during the checks or the push fails the dream, and settling deletes its branch.
       if (yield* paused) return failed([pausedFailure]);
-      // Who may know each item is kept before it lands. What it would let the team know is only
-      // suggested: a reworded item stops reaching the team once it lands, until the owner confirms.
-      yield* Effect.gen(function* () {
-        yield* classify(orgId, classified);
-        for (const [itemId, content] of suggested) yield* suggest(orgId, itemId, content);
-      }).pipe(
+      // Who may know each item is kept before it lands.
+      yield* classify(orgId, classified).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.provideService(AvalonRefreshObserver, refresh),
       );

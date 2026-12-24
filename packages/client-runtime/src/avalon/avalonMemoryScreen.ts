@@ -3,10 +3,7 @@ import { avalonNow } from "./avalonNow.ts";
 import { avalonFailureText } from "./avalonAnswers.ts";
 import { avalonMidSentence, avalonWorkName } from "./avalonWork.ts";
 import {
-  AVALON_MEMORY_CONFIRM_MAX,
   AvalonChatError,
-  type AvalonMemoryConfirmSuggestionsInput,
-  type AvalonMemoryConfirmSuggestionsResult,
   type AvalonMemoryForgetInput,
   type AvalonMemoryForgetResult,
   type AvalonMemoryItemId,
@@ -57,36 +54,26 @@ export const AVALON_MEMORY_TEAM_SWITCH = {
   // Names the action, not the section, which shows only once something is in it.
   on: "Agents use only what you let the team know. The rest stays with you.",
   off: "On, agents can use what you let the team know when they work with teammates.",
-  /** The team's group while the switch is off. */
-  offHint: "Teammates' chats don't use these until team memory is on.",
   failed: "Couldn't change team memory.",
 };
 const SHARE = "Let the team know";
 const KEEP = "Keep to myself";
 /** A list this short is skimmed faster than it is searched. */
 const SEARCH_FROM = 9;
-/** Non-suggested sections start compact at this many items until the person expands them. */
+/** Sections start compact at this many items until the person expands them. */
 export const AVALON_MEMORY_SECTION_PREVIEW_COUNT = 5;
 
 const SECTIONS: ReadonlyArray<{
   readonly state: AvalonMemoryVisibility;
   readonly title: string;
-  readonly hint: string;
 }> = [
-  {
-    state: "suggested",
-    title: "Waiting for your yes",
-    hint: "Your agents think the team could know these. Until you say yes, only you can.",
-  },
   {
     state: "team",
     title: "The team can know",
-    hint: "Your agents can use these when they work with teammates.",
   },
   {
     state: "only_owner",
     title: "Only you",
-    hint: "Your agents use these only when they work with you.",
   },
 ];
 
@@ -306,7 +293,6 @@ export type AvalonMemoryRow =
       readonly key: string;
       readonly state: AvalonMemoryVisibility;
       readonly title: string;
-      readonly hint: string;
       readonly count: number;
     }
   | { readonly type: "item"; readonly key: string; readonly item: AvalonMemoryItemView };
@@ -322,9 +308,9 @@ export type AvalonMemoryCompactRow =
     };
 
 /**
- * Compacts flat memory rows so long lists don't become a wall of text: "Waiting for your yes"
- * always shows every item, while other sections cap at `AVALON_MEMORY_SECTION_PREVIEW_COUNT` until
- * expanded or searched, and collapsed sections hide their items behind their heading.
+ * Compacts flat memory rows so long lists don't become a wall of text: sections cap at
+ * `AVALON_MEMORY_SECTION_PREVIEW_COUNT` until expanded or searched, and collapsed sections hide
+ * their items behind their heading.
  */
 export function avalonMemoryCompactRows(
   rows: ReadonlyArray<AvalonMemoryRow>,
@@ -343,7 +329,6 @@ export function avalonMemoryCompactRows(
   const flushMore = () => {
     if (
       sectionState !== null &&
-      sectionState !== "suggested" &&
       !options.searching &&
       !options.collapsed.has(sectionState) &&
       !options.expandedAll.has(sectionState) &&
@@ -367,7 +352,7 @@ export function avalonMemoryCompactRows(
       out.push(row);
       continue;
     }
-    if (sectionState !== null && sectionState !== "suggested" && !options.searching) {
+    if (sectionState !== null && !options.searching) {
       if (options.collapsed.has(sectionState)) continue;
       if (!options.expandedAll.has(sectionState) && sectionShown >= limit) continue;
     }
@@ -378,12 +363,6 @@ export function avalonMemoryCompactRows(
   return out;
 }
 
-export interface AvalonMemoryConfirmAll {
-  readonly label: string;
-  readonly itemIds: ReadonlyArray<AvalonMemoryItemId>;
-  readonly requests: ReadonlyArray<AvalonMemoryConfirmRequest>;
-}
-
 export interface AvalonMemoryView {
   /** Section headings and items in one flat list, so a long memory can be virtualised. */
   readonly rows: ReadonlyArray<AvalonMemoryRow>;
@@ -392,11 +371,7 @@ export interface AvalonMemoryView {
   readonly searchable: boolean;
   /** Set when a search leaves nothing: "Nothing matches “pricing”." */
   readonly noMatch: string | null;
-  /** One tap for every suggestion on screen; null when fewer than two wait. */
-  readonly confirmAll: AvalonMemoryConfirmAll | null;
 }
-
-type AvalonMemoryConfirmRequest = Omit<AvalonMemoryConfirmSuggestionsInput, "orgId">;
 
 const actionsFor = (item: AvalonMemoryListItem, state: AvalonMemoryVisibility) => {
   const share = {
@@ -409,7 +384,7 @@ const actionsFor = (item: AvalonMemoryListItem, state: AvalonMemoryVisibility) =
     label: KEEP,
     accessibilityLabel: `${KEEP}: ${item.title}`,
   };
-  return state === "suggested" ? [share, keep] : state === "team" ? [keep] : [share];
+  return [state === "team" ? keep : share];
 };
 
 const matches = (
@@ -431,32 +406,6 @@ const matches = (
   return words.every((word) => text.includes(word));
 };
 
-/**
- * Yes to the suggestions on screen: each named with the version the owner was shown, so the host
- * confirms only those words, and nothing that arrived since.
- */
-function confirmRequests(
-  list: AvalonMemoryListResult,
-  shown: ReadonlyArray<AvalonMemoryItemId>,
-): ReadonlyArray<AvalonMemoryConfirmRequest> {
-  const versionOf = new Map(
-    list.items
-      .filter((item) => item.visibility === "suggested")
-      .map((item) => [item.itemId, item.version]),
-  );
-  const requests = [];
-  for (let start = 0; start < shown.length; start += AVALON_MEMORY_CONFIRM_MAX) {
-    const itemIds = shown.slice(start, start + AVALON_MEMORY_CONFIRM_MAX);
-    const versions: Record<string, string> = {};
-    for (const itemId of itemIds) {
-      const version = versionOf.get(itemId);
-      if (version !== undefined) versions[itemId] = version;
-    }
-    requests.push({ itemIds, versions });
-  }
-  return requests;
-}
-
 export function avalonMemoryView(
   list: AvalonMemoryListResult,
   edits: AvalonMemoryEdits,
@@ -476,7 +425,6 @@ export function avalonMemoryView(
   const found =
     words.length === 0 ? items : items.filter(({ item, origin }) => matches(item, origin, words));
   const rows: Array<AvalonMemoryRow> = [];
-  const teamOff = avalonTeamMemoryView(list, edits)?.on === false;
   for (const section of SECTIONS) {
     const inSection = found.filter(({ state }) => state === section.state);
     if (inSection.length === 0) continue;
@@ -484,8 +432,6 @@ export function avalonMemoryView(
       type: "section",
       key: `section:${section.state}`,
       ...section,
-      // Kept here, the screen says what a teammate's turn really gets.
-      hint: section.state === "team" && teamOff ? AVALON_MEMORY_TEAM_SWITCH.offHint : section.hint,
       count: inSection.length,
     });
     for (const { item, state, origin } of inSection) {
@@ -514,40 +460,16 @@ export function avalonMemoryView(
       });
     }
   }
-  // A suggestion mid-tap is already going one way; "all" takes the ones still waiting.
-  const waiting = found
-    .filter(({ item, state }) => state === "suggested" && !edits.pending.has(item.itemId))
-    .map(({ item }) => item.itemId);
   return {
     rows,
     total: items.length,
     searchable: items.length >= SEARCH_FROM || words.length > 0,
     noMatch: rows.length === 0 && words.length > 0 ? `Nothing matches “${search.trim()}”.` : null,
-    // One suggestion has its own yes beside it.
-    confirmAll:
-      waiting.length < 2
-        ? null
-        : {
-            label: `${SHARE} ${words.length > 0 ? "these" : "all"} ${waiting.length}`,
-            itemIds: waiting,
-            requests: confirmRequests(list, waiting),
-          },
   };
 }
 
-/** How many suggestions wait for the owner's yes; 0 before the list is read. */
-export const avalonMemoryWaitingCount = (list: AvalonMemoryListResult | null): number =>
-  list?.items.filter((item) => item.visibility === "suggested").length ?? 0;
-
-/** The second line of the way in, which is where the owner sees that suggestions wait. */
-export function avalonMemoryEntrySummary(list: AvalonMemoryListResult | null): string {
-  const waiting = avalonMemoryWaitingCount(list);
-  return waiting === 0
-    ? "What your agents remember"
-    : waiting === 1
-      ? "1 thing is waiting for your yes"
-      : `${waiting} things are waiting for your yes`;
-}
+/** The second line of the way in. */
+export const AVALON_MEMORY_ENTRY_SUMMARY = "What your agents remember";
 
 type Sent<A> = Promise<AtomCommandResult<A, unknown>>;
 
@@ -560,9 +482,6 @@ export function createAvalonMemoryActions(options: {
   readonly setVisibility: (
     input: AvalonMemorySetVisibilityInput,
   ) => Sent<AvalonMemorySetVisibilityResult>;
-  readonly confirmSuggestions: (
-    input: AvalonMemoryConfirmSuggestionsInput,
-  ) => Sent<AvalonMemoryConfirmSuggestionsResult>;
   readonly forget: (input: AvalonMemoryForgetInput) => Sent<AvalonMemoryForgetResult>;
   readonly setTeamMemory: (
     input: AvalonMemorySetTeamMemoryInput,
@@ -613,17 +532,6 @@ export function createAvalonMemoryActions(options: {
           ? { answered: [result.value.item] }
           : { failed: squashAtomCommandFailure(result) };
       }),
-    /** Yes to every suggestion on screen. */
-    confirmAll: (list: AvalonMemoryListResult, all: AvalonMemoryConfirmAll) =>
-      run(list, all.itemIds, "team", async () => {
-        const answered: Array<AvalonMemoryListItem> = [];
-        for (const request of all.requests) {
-          const result = await options.confirmSuggestions({ orgId, ...request });
-          if (!AsyncResult.isSuccess(result)) return { failed: squashAtomCommandFailure(result) };
-          answered.push(...result.value.items);
-        }
-        return { answered };
-      }),
     /** Gone from the list at once; back, with the reason, if the host refuses. */
     forget: (list: AvalonMemoryListResult, itemId: AvalonMemoryItemId) =>
       run(list, [itemId], "forgotten", async () => {
@@ -664,13 +572,11 @@ export const AVALON_MEMORY_SETTINGS = {
   open: "Open memory",
   /** Who may know one memory, said on its own page. */
   whoKnows: (state: AvalonMemoryVisibility, teamOff: boolean) =>
-    state === "suggested"
-      ? `Your agents think the team could know this. Until you say yes, only you can. ${SHARE} moves it to team memory.`
-      : state === "only_owner"
-        ? `Your agents use this only when they work with you. ${SHARE} moves it from Only you to team memory.`
-        : teamOff
-          ? "The team can know this, once team memory is on for their chats."
-          : "Your agents can use this when they work with teammates.",
+    state === "only_owner"
+      ? `Your agents use this only when they work with you. ${SHARE} moves it from Only you to team memory.`
+      : teamOff
+        ? "The team can know this, once team memory is on for their chats."
+        : "Your agents can use this when they work with teammates.",
 } as const;
 
 /** What the agents remember, for the owner, and the dead end for everyone else. */

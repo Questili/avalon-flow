@@ -69,6 +69,8 @@ export const checkDream = Effect.fn("DreamRunner.check")(function* (input: {
   readonly requireResolutions: boolean;
   /** Stored paths held back from this dream (content-free stub or stripped journal in `base`). */
   readonly heldBack?: ReadonlySet<string>;
+  /** Stored paths the team knows, each as its owner shared it. */
+  readonly shared?: ReadonlySet<string>;
 }) {
   const failures: Array<string> = [];
   const changes = new Map<string, string>();
@@ -113,6 +115,11 @@ export const checkDream = Effect.fn("DreamRunner.check")(function* (input: {
     }
     if (isHeldBack(path)) {
       dropped.set(path, "held back from this dream");
+      changes.delete(path);
+      continue;
+    }
+    if (input.shared?.has(path) === true) {
+      dropped.set(path, "kept as it was shared with the team");
       changes.delete(path);
       continue;
     }
