@@ -40,9 +40,14 @@ const marksIn = (c: C, node: Node, met = true): Test => {
     case "value":
       return marksIn(c, c.kinds[node.kind]!.values[node.name]!.node, met);
     case "cmp":
+    case "in":
       return isYesNo(node.a.ty) && !asksWho(c, node) ? node : met;
+    case "field":
+    case "via":
+    case "if":
+      return asksWho(c, node) ? met : node;
     default:
-      return isYesNo(node.ty) && !asksWho(c, node) && node.op !== "blank" ? node : met;
+      return met;
   }
 };
 
