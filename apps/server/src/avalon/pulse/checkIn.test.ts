@@ -1640,7 +1640,13 @@ describe("pulse check-ins", () => {
       assert.include(yield* slot("checkin-one", SLOT), { _tag: "queued", facts: 1 });
       yield* job("Invented flyer", MONDAY - DAY);
       assert.include(yield* slot("checkin-two", SLOT + HOUR), { _tag: "queued", facts: 2 });
-      assert.lengthOf(yield* pulseEvents, 1);
+      const sql = yield* SqlClient.SqlClient;
+      const states = yield* sql<{ state: string }>`SELECT state FROM avalon_events
+        WHERE org_id = ${orgId} AND tag = 'pulse' ORDER BY queued_at`;
+      assert.deepStrictEqual(
+        states.map((row) => row.state),
+        ["expired", "queued"],
+      );
     }).pipe(Effect.provide(layer)),
   );
 
