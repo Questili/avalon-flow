@@ -542,6 +542,7 @@ describe("what a person paid themselves, from their own mail", () => {
       // From then on nobody is asked, whichever of the two comes first.
       yield* later(30);
       receiptOf("January", "$20.00");
+      yield* later();
       alertOf("January alert", "INR 1,790.00", "FIGMA* 9020");
       yield* later();
       const january = yield* item(rhea, card, "January alert");
@@ -561,11 +562,13 @@ describe("what a person paid themselves, from their own mail", () => {
       // Near the last one in each currency by itself, one of each, and that shop alone.
       yield* later(30);
       receiptOf("March", "$22.00");
+      yield* later();
       alertOf("March alert", "INR 2,300.00");
       yield* later();
       assert.include(yield* item(rhea, card, "March alert"), { state: "held" });
       yield* later(30);
       receiptOf("April", "$22.00");
+      yield* later();
       alertOf("April alert", "INR 1,900.00");
       yield* later();
       assert.include(yield* item(rhea, card, "April alert"), { state: "skipped" });
@@ -585,6 +588,7 @@ describe("what a person paid themselves, from their own mail", () => {
       assert.lengthOf(yield* expenses, before + 1);
       yield* later(30);
       receiptOf("May", "$22.00");
+      yield* later();
       alertOf("May alert", "INR 1,900.00");
       yield* later();
       assert.include(yield* item(rhea, card, "May alert"), { state: "held" });
