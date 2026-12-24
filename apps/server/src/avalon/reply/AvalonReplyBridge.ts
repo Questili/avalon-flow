@@ -3218,6 +3218,7 @@ const make = Effect.gen(function* () {
     readonly lane: Lane;
     readonly outcome: FailedOutcome;
     readonly cause?: AvalonTroubleCause;
+    readonly ownerHears?: boolean;
   }) {
     const { orgId, wakeupId, cause } = input;
     const rows = yield* sql<{
@@ -3249,7 +3250,8 @@ const make = Effect.gen(function* () {
     const provide = Effect.provideService(SqlClient.SqlClient, sql);
     const zone = yield* ownerZone(orgId).pipe(provide);
     const locale = yield* textLocale(orgId).pipe(provide);
-    const silent = cause !== undefined && (yield* troubleOpen(orgId, cause));
+    const silent =
+      input.ownerHears === true || (cause !== undefined && (yield* troubleOpen(orgId, cause)));
     for (const row of failed) {
       const messageId = AvalonMessageId.make(`${STORED_ID.missedCheckin}${row.eventId}`);
       yield* sql.withTransaction(

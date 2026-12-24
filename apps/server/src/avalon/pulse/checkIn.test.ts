@@ -33,6 +33,7 @@ import { markOutside, snapshotSource, storedStamp } from "../lead/OutsideContent
 import { runAvalonMigrations } from "../persistence/AvalonMigrations.ts";
 import { coveredToday, looseOffsetMs, queueCheckIn } from "./checkIn.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
+import { openDeclines } from "./declines.ts";
 import { PulseHandleInput, runHandle } from "./mcp.ts";
 import { buildPulseSection, checkInIndex } from "./prompt.ts";
 import { toldBy, untold } from "./told.ts";
@@ -471,6 +472,10 @@ it.effect("a check-in lists a standing decline once, with whose word it was", ()
       "jobs:1 Freight mock-up: Zoya turned down a nudge about it, so no more nudges to Zoya about it until it changes or Zoya brings it up.",
     ]);
     assert.isTrue(first?.facts.some(({ about }) => about.includes("Freight mock-up")));
+    const open = (at: number) => openDeclines({ orgId, personId: owner, at, replacing: [] });
+    assert.lengthOf(yield* open(SLOT), 0);
+    // A check-in the host slept past its day told nobody.
+    assert.lengthOf(yield* open(SLOT + DAY), 1);
     yield* checkIn(SLOT + DAY);
     assert.isUndefined((yield* section(SLOT + DAY))?.setAside);
     yield* finishJob(orgId, owner, id);
@@ -1550,7 +1555,13 @@ describe("pulse check-ins", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect.each(["posted", "said nothing", "relayed elsewhere", "never ran"] as const)(
+  it.effect.each([
+    "posted",
+    "said nothing",
+    "relayed elsewhere",
+    "never ran",
+    "held, then stopped",
+  ] as const)(
     "a check-in that ended without settling still tells its left line once, and its unsaid fact next (%s)",
     (ending) =>
       Effect.gen(function* () {
@@ -1568,7 +1579,12 @@ describe("pulse check-ins", () => {
           VALUES ('w-left', ${orgId}, ${chief}, 'test', ${SLOT}, 'interrupted', '[]', 'owner_only')`;
         // One the host slept through past its day never gets a turn at all.
         if (ending === "never ran") yield* TestClock.setTime(SLOT + DAY);
-        else
+        else if (ending === "held, then stopped") {
+          yield* sql`UPDATE avalon_events SET json = json_set(json, '$._heldFrom', 'w-left')
+            WHERE org_id = ${orgId} AND state = 'queued'`;
+          const queue = yield* AvalonEventQueue.AvalonEventQueue;
+          assert.strictEqual(yield* queue.dropHeld(orgId, AvalonWakeupId.make("w-left")), 1);
+        } else
           yield* sql`UPDATE avalon_events SET state = 'done', wakeup_id = 'w-left'
             WHERE org_id = ${orgId} AND state = 'queued'`;
         // A relay to someone else is no telling in the check-in's own chat.
@@ -1601,6 +1617,63 @@ describe("pulse check-ins", () => {
         const { facts } = yield* AvalonPulse.read({ orgId, at, viewer: { _tag: "owner" } });
         assert.lengthOf(yield* untold({ orgId, personId: owner, facts, at, zone: "UTC" }), 1);
       }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a check-in that takes a waiting one's place tells what that one would have", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* TestClock.setTime(SLOT);
+      const slot = (scheduleId: string, at: number) =>
+        queueCheckIn({
+          orgId,
+          agentId: chief,
+          scheduleId: AvalonMemoryItemId.make(scheduleId),
+          title: "Check-in",
+          what: "Check-in.",
+          dueAt: at,
+          looseAt: null,
+          zone: "UTC",
+          at,
+          outside: nothingOutside,
+        });
+      yield* job("Invented site copy", MONDAY - DAY);
+      assert.include(yield* slot("checkin-one", SLOT), { _tag: "queued", facts: 1 });
+      yield* job("Invented flyer", MONDAY - DAY);
+      assert.include(yield* slot("checkin-two", SLOT + HOUR), { _tag: "queued", facts: 2 });
+      assert.lengthOf(yield* pulseEvents, 1);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("what a second agent's check-in told, the first one's next check-in leaves out", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const of = (agentId: AvalonAgentId, at: number) =>
+        TestClock.setTime(at).pipe(
+          Effect.andThen(
+            queueCheckIn({
+              orgId,
+              agentId,
+              scheduleId: AvalonMemoryItemId.make(`checkin-${agentId}`),
+              title: "Afternoon check-in",
+              what: "Afternoon check-in.",
+              dueAt: at,
+              looseAt: "15:30",
+              zone: "UTC",
+              at,
+              outside: nothingOutside,
+            }),
+          ),
+        );
+      yield* job("Invented site copy", MONDAY - DAY);
+      assert.include(yield* of(chief, SLOT), { _tag: "queued", facts: 1 });
+      // The host sleeps through the first one, so the second takes its fact and tells it.
+      const second = yield* of(finance, SLOT + DAY);
+      assert.include(second, { _tag: "queued", facts: 1 });
+      yield* sql`UPDATE avalon_events SET state = 'done'
+        WHERE org_id = ${orgId} AND agent_id = ${finance} AND tag = 'pulse'`;
+      assert.strictEqual((yield* of(chief, SLOT + DAY + HOUR))._tag, "nothing_new");
+    }).pipe(Effect.provide(layer)),
   );
 
   it.effect("a stopped check-in whose interrupt fails keeps its left line", () =>

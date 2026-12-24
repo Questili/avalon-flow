@@ -4935,6 +4935,7 @@ it.effect.each([
     name: "a run that showed something first",
     outcome: "partway" as const,
     cause: "signin" as const,
+    ownerHears: true,
     said: "Afternoon check-in from 3:12 pm (Wed 25 Nov) stopped partway because Ada's AI account is signed out. Nothing was lost: the next check-in covers it.",
   },
 ])("a check-in that fails for good says once which one didn't run ($name)", (row) =>
@@ -5008,6 +5009,7 @@ it.effect.each([
         wakeupId: id,
         lane,
         outcome: row.outcome ?? "gave_up",
+        ownerHears: row.ownerHears === true,
         ...(row.timedOut === true ? {} : { cause: row.cause ?? "unreachable" }),
       });
     if (row.skip === true) {
@@ -5036,6 +5038,11 @@ it.effect.each([
       SELECT org_id, ${second}, agent_id, model, started_at + 1, 'failed', event_ids
       FROM avalon_wakeups WHERE wakeup_id = ${wakeupId}`;
     yield* fail(second);
+    // It rings only when no notice of the cause rang, or is about to.
+    const [line] = yield* sql<{ silent: number }>`SELECT silent FROM avalon_messages
+      WHERE chat_id = ${direct.chatId} AND author_kind = 'system' ORDER BY seq DESC LIMIT 1`;
+    if (row.quiet !== true)
+      assert.strictEqual(line?.silent, row.ownerHears === true || row.trouble === true ? 1 : 0);
     // Quiet hours mute alerts only; the failed-check-in notice posts immediately.
     if (row.quiet === true) assert.strictEqual(yield* deliverHeld(owner.orgId, chats), 0);
     assert.deepStrictEqual((yield* said).slice(before), [{ body: row.said }]);
