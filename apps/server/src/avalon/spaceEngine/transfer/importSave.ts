@@ -9,6 +9,7 @@ import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import { countryBeforeAmounts } from "../service/companyFacts.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
+import { toldOf } from "../service/told.ts";
 import { quietLate } from "../waits/quiet.ts";
 import { addedSince, besideIn, lastImport, readBatch, rememberBatch } from "./batches.ts";
 import { type ImportInput, planImport } from "./importPlan.ts";
@@ -51,7 +52,7 @@ export const readyImport = Effect.fn("SpaceTransfer.ready")(function* (
         ...besideIn(before.added, before.beside),
         skipped: before.skipped,
         seq: before.seq,
-        ids: before.records.map((one) => one.id),
+        ids: toldOf(before.records).map((one) => one.id),
         repeat: true,
       },
     };
@@ -110,15 +111,16 @@ export const saveImport = Effect.fn("SpaceTransfer.save")(function* (
     }),
   );
   if (upload !== undefined) yield* releaseImportFile(upload);
+  const wrote = toldOf(done.wrote);
   return {
     batch,
     space: check.space,
     kind: check.kind,
     kindLabel,
-    ...besideIn(done.wrote.length, check.beside),
+    ...besideIn(wrote.length, check.beside),
     skipped: check.skippedCount,
     seq: done.seq,
-    ids: done.wrote.map((one) => one.id),
+    ids: wrote.map((one) => one.id),
     repeat: false,
   };
 });

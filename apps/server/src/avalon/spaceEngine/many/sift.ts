@@ -4,6 +4,7 @@ import { decide, decideInTurns, find, kindOfId, type Taken } from "../engine.ts"
 import type { C } from "../lang.ts";
 import type { Rec, State } from "../reader.ts";
 import { eyes, fieldFor } from "../sight.ts";
+import { unseenOf } from "../service/told.ts";
 import type { Turns } from "../turns.ts";
 import type { Cmd, Refusal, SiftedOutcome, Who } from "../types.ts";
 
@@ -192,21 +193,23 @@ export function* siftFor(
   readonly unseenBy: (theirs: State, reader: Who) => Turns<number>;
 }> {
   const { goes, same, stays, state: after, wrote } = yield* sift(c, state, who, units, turned);
+  const asked = goes.flatMap((at) => units[at]!);
+  const unseen = unseenOf(c, who, asked, state, after, wrote);
   const outcome: Omit<SiftedOutcome, "unseen"> = {
     goes,
     same,
     stays,
-    wrote: wrote.map(({ id, kind }) => ({ id, kind, made: find(state, id) === undefined })),
+    wrote: wrote.map(({ id, kind }) => ({
+      id,
+      kind,
+      made: find(state, id) === undefined,
+      ...(unseen.has(id) ? { unseen: true } : {}),
+    })),
   };
   /** `theirs` holds what deciding what `reader` opens takes, which `state` may not. */
   const unseenBy = function* (theirs: State, reader: Who): Turns<number> {
     if (reader.owner || goes.length === 0) return 0;
-    const answer = yield* decideInTurns(
-      c,
-      theirs,
-      who,
-      goes.flatMap((at) => units[at]!),
-    );
+    const answer = yield* decideInTurns(c, theirs, who, asked);
     const then = "ok" in answer ? answer.state : after;
     const { see } = eyes(c, then, reader);
     return goes.filter((at) => {

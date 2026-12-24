@@ -48,6 +48,7 @@ import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import type { Cmd, SpaceStore } from "../types.ts";
 import { withReadSession } from "../store/readSession.ts";
+import { toldOf } from "./told.ts";
 import { peopleNames } from "../store/titles.ts";
 import { beaten } from "../history/beaten.ts";
 import { overtaken } from "../history/overtaken.ts";
@@ -377,7 +378,7 @@ const make = Effect.gen(function* () {
           if (over === undefined || over.fields.length > 0) break;
           outcome = yield* attempt([{ ...edit, rev: over.rev }]);
         }
-      if ("ok" in outcome) return { _tag: "done", seq: outcome.seq, wrote: outcome.wrote };
+      if ("ok" in outcome) return { _tag: "done", seq: outcome.seq, wrote: toldOf(outcome.wrote) };
       if ("ask" in outcome)
         return { _tag: "same", step: outcome.step, like: yield* drawRows(one, outcome.ask) };
       if (outcome.rule === "paused") {

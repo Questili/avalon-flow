@@ -12,6 +12,7 @@ import { outlinesFor } from "../service/compose.ts";
 import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
+import { toldOf } from "../service/told.ts";
 import { kindWords } from "../service/words.ts";
 import type { AddedRecord, Stayed, Written } from "../types.ts";
 
@@ -124,10 +125,10 @@ export const rememberBatch = Effect.fn("SpaceTransfer.remember")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const at = yield* Clock.currentTimeMillis;
-  const added: Added = { ...about, by: asker.person.personId, added: wrote.length };
+  const added: Added = { ...about, by: asker.person.personId, added: toldOf(wrote).length };
   yield* sql`INSERT INTO avalon_engine_requests (org_id, request_id, asked, seq, wrote, at)
     VALUES (${asker.orgId}, ${ADDED + batch}, ${json(added)}, ${seq},
-      ${json(wrote.map(({ id, rev }) => ({ id, rev })))}, ${at})`;
+      ${json(wrote.map(({ id, rev, unseen }) => ({ id, rev, unseen })))}, ${at})`;
 });
 
 export const readBatch = Effect.fn("SpaceTransfer.batch")(function* (
@@ -289,7 +290,8 @@ const undoable = Effect.fn("SpaceTransfer.undoable")(function* (asker: SpaceAske
   const paused = isPausedFor(company, asker.who, batch.kind);
   if (paused !== undefined)
     return yield* invalid(`${paused} is paused, so this can't be undone right now.`);
-  return { batch, kind };
+  const records = asker.who.owner ? batch.records : toldOf(batch.records);
+  return { batch: { ...batch, records }, kind };
 });
 
 const keptOf = Effect.fnUntraced(function* (
@@ -399,7 +401,7 @@ export const undoTransferBatch = Effect.fn("SpaceTransfer.undo")(function* (
       const left = took.stayed.length + took.hidden;
       const undone: Undone = {
         by: asker.person.personId,
-        removed: batch.added - left,
+        removed: batch.records.length - left,
         left,
       };
       const at = yield* Clock.currentTimeMillis;

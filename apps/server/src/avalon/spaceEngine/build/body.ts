@@ -99,6 +99,16 @@ function readText(space: string, body: string): ReadBody {
   return { def: { kinds: {}, ...def } as unknown as Def, problems: [] };
 }
 
+/** The kinds a text names, whatever else is still wrong with it. */
+export const kindsNamed = (body: string): ReadonlyArray<string> => {
+  try {
+    const doc = parseDocument(short(body));
+    return doc.errors.length > 0 ? [] : Object.keys(treeOf(treeOf(doc.toJS()).kinds));
+  } catch {
+    return [];
+  }
+};
+
 export type BodyPatch = {
   readonly set?: Readonly<Record<string, unknown>>;
   readonly clear?: ReadonlyArray<string>;

@@ -43,6 +43,7 @@ import { withHeldRoles } from "../roles.ts";
 import { rowTogether } from "../service/together.ts";
 import { numbersNext, wouldSave } from "../service/wouldSave.ts";
 import { ownTitle } from "../service/shapes.ts";
+import { unseenOf } from "../service/told.ts";
 import { takeBack as takenBack } from "../takeBack.ts";
 import { inTurns } from "../turns.ts";
 import { GOING, fromSql, Query, type After, type Names, type Statement } from "../sql.ts";
@@ -175,6 +176,8 @@ const fromCursor = (cursor: string, asked: string): After | undefined => {
   }
 };
 
+const GONE = "You're no longer in this company.";
+
 export type StoreOptions = {
   /** The moment it is for this company, on its own clock: `2026-12-22T10:05`. */
   readonly moment: (org: string) => Effect.Effect<string>;
@@ -193,6 +196,11 @@ export type StoreOptions = {
     org: string,
     ids: ReadonlyArray<string>,
   ) => Effect.Effect<ReadonlySet<string>, SqlError>;
+  /** Whether this person is in the company now, and an owner. Undefined for the app itself. */
+  readonly personNow?: (
+    org: string,
+    id: string,
+  ) => Effect.Effect<{ readonly here: boolean; readonly owner: boolean } | undefined, SqlError>;
 };
 
 export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options: StoreOptions) {
@@ -811,13 +819,29 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         }),
       ),
     );
+  /**
+   * What is left, inside the transaction that writes, of the rights somebody asked with: a role can go
+   * while a long import is worked out. Never more than they asked with. Undefined once they left.
+   */
+  const stillMay = Effect.fn("SpaceStore.stillMay")(function* (org: string, who: Who, c: C) {
+    const now = yield* options.personNow?.(org, who.id) ?? Effect.undefined;
+    if (now === undefined) return who;
+    if (!now.here) return undefined;
+    if (who.owner && now.owner) return who;
+    const held = yield* provide(rolesOf(org, who.id, c));
+    if (who.owner) return { id: who.id, owner: false, roles: held };
+    const roles = who.roles.filter((role) => held.includes(role));
+    return roles.length === who.roles.length ? who : { ...who, roles };
+  });
   // `withTransaction` takes the write lock before anything is read, so nothing moves underneath.
-  const act: SpaceStore["act"] = (org, who, ask) =>
+  const act: SpaceStore["act"] = (org, asker, ask) =>
     // A try saves nothing, so it keeps nobody else from writing.
     (ask.dry ? NodeSqliteClient.readOnly : identity)(
       sql.withTransaction(
         Effect.gen(function* () {
           const live = yield* liveOf(org);
+          const who = ask.dry ? asker : yield* stillMay(org, asker, live.c);
+          if (who === undefined) return { no: GONE, rule: "role", step: 0 } satisfies Outcome;
           const asked = fingerprint([who.id, ask.commands, ...(ask.numbers ? [ask.numbers] : [])]);
           const key = requestKey(who.id, ask.via, ask.requestId);
           const [before] = ask.dry
@@ -870,6 +894,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           const changed = answer.wrote.filter(
             (rec) => loader.recs.get(rec.id)?.rec.rev !== rec.rev,
           );
+          const unseen = unseenOf(live.c, who, ask.commands, state, answer.state, changed);
           const wrote = changed.map((rec): Written => {
             const as = named.get(rec.id);
             return {
@@ -877,6 +902,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
               kind: rec.kind,
               rev: rec.rev,
               ...(as === undefined ? {} : { as }),
+              ...(unseen.has(rec.id) ? { unseen: true } : {}),
             };
           });
           if (ask.dry) {
@@ -962,12 +988,14 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
   const returning = (
     put: typeof takenBack,
     org: string,
-    who: Who,
+    asker: Who,
     ask: Parameters<SpaceStore["takeBack"]>[2],
   ) =>
     sql.withTransaction(
       Effect.gen(function* () {
         const live = yield* liveOf(org);
+        const who = ask.dry ? asker : yield* stillMay(org, asker, live.c);
+        if (who === undefined) return { no: GONE };
         const ids = ask.records.map((one) => one.id);
         for (const kind of new Set(ids.map(kindOfId)))
           if (knows(live.c, who, kind) && live.paused.has(live.c.kinds[kind]!.space))
@@ -1005,10 +1033,12 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
   const takeBack: SpaceStore["takeBack"] = (org, who, ask) => returning(takenBack, org, who, ask);
   const putBack: SpaceStore["putBack"] = (org, who, ask) => returning(broughtBack, org, who, ask);
 
-  const keepPrint: SpaceStore["keepPrint"] = (org, who, { via, ...ask }) =>
+  const keepPrint: SpaceStore["keepPrint"] = (org, asker, { via, ...ask }) =>
     sql.withTransaction(
       Effect.gen(function* () {
         const live = yield* liveOf(org);
+        const who = yield* stillMay(org, asker, live.c);
+        if (who === undefined) return false;
         if (live.paused.has(live.c.kinds[kindOf(ask.id)]?.space ?? "")) return false;
         const loader = new Loader(sql, org, live.c, live.catalog, who);
         yield* Effect.gen(() =>

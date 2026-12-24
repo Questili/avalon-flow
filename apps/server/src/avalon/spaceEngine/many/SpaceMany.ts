@@ -267,8 +267,9 @@ const make = Effect.gen(function* () {
         asker.who,
         stays.flatMap((group) => group.records.map((one) => one.id)),
       );
+      const wrote = sifted.wrote.filter((one) => !one.unseen);
       const made = Map.groupBy(
-        sifted.wrote.filter((one) => one.made),
+        wrote.filter((one) => one.made),
         (one) => one.kind,
       );
       return {
@@ -288,7 +289,7 @@ const make = Effect.gen(function* () {
         what: countedKinds(c, going),
         undo: yield* undoOf(asker, input.change, planned),
         notices: [
-          ...(input.change._tag === "remove" && sifted.wrote.length > going.length
+          ...(input.change._tag === "remove" && wrote.length > going.length
             ? ["What belongs to them goes with them."]
             : []),
           ...[...made].map(

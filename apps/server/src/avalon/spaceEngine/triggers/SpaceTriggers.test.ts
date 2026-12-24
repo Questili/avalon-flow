@@ -654,8 +654,8 @@ describe("SpaceTriggers", () => {
 
         // Maker demoted: a trigger has its maker's access, so theirs stop and say why.
         yield* sql`UPDATE avalon_people SET access = 'member' WHERE org_id = ${orgId} AND person_id = ${rhea}`;
-        // Write as an external owner-level action (directly using owner=true who) to test maker's reduced sight.
-        yield* writeLoan(rhea, true, [
+        // The app itself adds one, to test the maker's reduced sight.
+        yield* writeLoan(AvalonPersonId.make("app"), true, [
           { do: "add", kind: "loans", with: { item: "After demotion", private: "yes" } },
         ]);
         yield* triggers.tickOrg(orgId);

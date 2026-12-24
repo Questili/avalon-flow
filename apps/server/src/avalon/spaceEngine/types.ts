@@ -66,6 +66,8 @@ export type Written = {
   readonly kind: string;
   readonly rev: number;
   readonly as?: string;
+  /** It came of what was asked, and whoever asked can't open it: never told to them. */
+  readonly unseen?: true;
 };
 /** Values asked for beside the fields, by kind. */
 export type Shown = Readonly<Record<string, ReadonlyArray<string>>>;
@@ -84,7 +86,12 @@ export type Outcome =
   | Refusal;
 
 /** A record as some request left it when it added it. */
-export type AddedRecord = { readonly id: string; readonly rev: number };
+export type AddedRecord = {
+  readonly id: string;
+  readonly rev: number;
+  /** As on `Written`. */
+  readonly unseen?: true;
+};
 /** A record that stays when others are taken back, and why. */
 export type Stayed = {
   readonly id: string;
@@ -103,6 +110,8 @@ export type SiftedOutcome = {
     readonly id: string;
     readonly kind: string;
     readonly made: boolean;
+    /** As on `Written`. */
+    readonly unseen?: true;
   }>;
   /** Of those that go, how many `reader` couldn't open afterwards. */
   readonly unseen: number;

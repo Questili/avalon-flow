@@ -58,7 +58,7 @@ export const rememberMany = Effect.fn("SpaceMany.remember")(function* (
   const done: Done = { ...about, by: asker.person.personId };
   yield* sql`INSERT INTO avalon_engine_requests (org_id, request_id, asked, seq, wrote, at)
     VALUES (${asker.orgId}, ${DONE + batch}, ${json(done)}, ${seq},
-      ${json(wrote.map(({ id, rev }) => ({ id, rev })))}, ${at})`;
+      ${json(wrote.map(({ id, rev, unseen }) => ({ id, rev, unseen })))}, ${at})`;
 });
 
 export const readMany = Effect.fn("SpaceMany.read")(function* (asker: SpaceAsker, batch: string) {
@@ -225,10 +225,10 @@ const wayBack = Effect.fn("SpaceMany.wayBack")(function* (
           madeFrom.set(from, [...(madeFrom.get(from) ?? []), { do: "reverse", id: change.id }]);
       }
   }
-  for (const { id, rev } of done.records) {
+  for (const { id, rev, unseen } of done.records) {
     const change = changes.get(id);
     const row = held.get(id)?.row;
-    if (change?.op === "add") continue;
+    if (change?.op === "add" || (row === undefined && unseen)) continue;
     const one = pickedOf(id);
     if (change === undefined || row === undefined)
       stays.push({ one, no: stay("You can't open it any more.") });

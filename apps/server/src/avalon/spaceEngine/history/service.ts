@@ -21,6 +21,7 @@ import { loadSightRecords, stateFromLoader } from "../live/sight.ts";
 import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
+import { toldOf } from "../service/told.ts";
 import { readCatalog } from "../store/catalog.ts";
 import { openViewer, type Held, type Viewer } from "../store/viewer.ts";
 import { seenChanges, underOf, type SeenChange } from "./changes.ts";
@@ -41,6 +42,7 @@ const WrittenJson = Schema.fromJsonString(
       id: Schema.String,
       kind: Schema.String,
       rev: Schema.Number,
+      unseen: Schema.optionalKey(Schema.Literal(true)),
     }),
   ),
 );
@@ -345,7 +347,7 @@ export const makeSpaceHistory = () => {
     return {
       _tag: "undone",
       seq: prior.seq,
-      wrote,
+      wrote: toldOf(wrote),
       say: "Undid last change.",
     } satisfies AvalonEngineUndoResult;
   });
@@ -411,7 +413,7 @@ export const makeSpaceHistory = () => {
         return {
           _tag: "undone",
           seq: outcome.seq,
-          wrote: outcome.wrote.map(({ id, kind, rev }) => ({ id, kind, rev })),
+          wrote: toldOf(outcome.wrote).map(({ id, kind, rev }) => ({ id, kind, rev })),
           say: plan.say,
           ...(stays.length === 0 ? {} : { stays: yield* staysWords(viewer, stays) }),
         } satisfies AvalonEngineUndoResult;

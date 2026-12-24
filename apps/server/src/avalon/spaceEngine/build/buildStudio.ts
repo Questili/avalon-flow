@@ -23,6 +23,7 @@ import { iconPart } from "../service/icons.ts";
 import { makeMemoryStore, TRIED } from "../service/memoryStore.ts";
 import type { Drawing } from "../service/lists.ts";
 import { drawList, drawPage, drawRows } from "../service/pageBuilder.ts";
+import { toldOf } from "../service/told.ts";
 import { STARTER_WORDS, starterSources, type STARTERS } from "../starters/starters.ts";
 import type { Cmd, Source, SpaceStore, Who } from "../types.ts";
 import { readBody, treeOf } from "./body.ts";
@@ -642,7 +643,11 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     const drawing = drawingFor(asker, sandbox, who, peopleMap);
     if ("ok" in outcome) {
       sandbox.dirty = true;
-      const done: AvalonEngineActResult = { _tag: "done", seq: outcome.seq, wrote: outcome.wrote };
+      const done: AvalonEngineActResult = {
+        _tag: "done",
+        seq: outcome.seq,
+        wrote: toldOf(outcome.wrote),
+      };
       return done;
     }
     if ("ask" in outcome) {

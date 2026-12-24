@@ -206,6 +206,8 @@ const runUndo = Effect.fn("SpaceEngineTools.importUndo")(function* (
   const odd = also.find((id) => !isIdHere(c, id));
   if (odd !== undefined) return yield* invalid(`"${odd}" isn't a record's id here.`);
   const { gone, changed, kept, hidden, ...from } = yield* previewUndo(asker, batches, also);
+  // Whoever wrote the names of what stays may have been outside the company.
+  yield* markShown(lead, asker.store, asker.who, [...kept.map((one) => one.id), ...from.links]);
   const stays = [
     ...kept.slice(0, STAYS_SAID).map((one) => `Stays: ${one.title}. ${one.reason}`),
     ...(kept.length > STAYS_SAID ? [`${kept.length - STAYS_SAID} more stay.`] : []),

@@ -32,6 +32,7 @@ import { rightsOf } from "../service/rights.ts";
 import { amountMarks, type AmountMarks } from "../service/ownAmounts.ts";
 import { ownTitle, UNNAMED_FILE } from "../service/shapes.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
+import { toldOf } from "../service/told.ts";
 import { peopleNames } from "../store/titles.ts";
 import { labelOf as wordLabel, optionLabel, partLabel } from "../service/words.ts";
 import type { Cmd, Raw, RawRow, SpaceStore, Who } from "../types.ts";
@@ -1035,7 +1036,7 @@ export const runActPlan = Effect.fn("SpaceActCard.run")(function* (
           tapped: true,
         });
   if ("ok" in outcome) {
-    const count = outcome.wrote.length;
+    const count = toldOf(outcome.wrote).length;
     // A card posted before its plan said this has only the words it asked with.
     const did = plan.did ?? { title: `Done: ${plan.button}`, text: plan.line };
     return {

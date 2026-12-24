@@ -59,6 +59,7 @@ import type {
   Written,
 } from "../types.ts";
 import { rowTogether } from "./together.ts";
+import { unseenOf } from "./told.ts";
 import { wouldSave } from "./wouldSave.ts";
 
 type Moved = {
@@ -576,9 +577,17 @@ export const makeMemoryStore = (options: {
         }
         const names = new Map(Object.entries(answer.names).map(([as, id]) => [id, as]));
         const changed = answer.wrote.filter((rec) => find(room.state, rec.id)?.rev !== rec.rev);
+        const { c } = room.company;
+        const unseen = unseenOf(c, who, ask.commands, room.state, answer.state, changed);
         const wrote: Array<Written> = changed.map(({ id, kind, rev }) => {
           const as = names.get(id);
-          return { id, kind, rev, ...(as === undefined ? {} : { as }) };
+          return {
+            id,
+            kind,
+            rev,
+            ...(as === undefined ? {} : { as }),
+            ...(unseen.has(id) ? { unseen: true } : {}),
+          };
         });
         const outcome: Outcome = { ok: true, seq: room.seq + 1, wrote, repeat: false };
         if (ask.dry)

@@ -46,6 +46,7 @@ import { holdersOf, outlinesFor } from "../service/compose.ts";
 import { rightsOf, type Rights } from "../service/rights.ts";
 import { isWholeFigure, opensAll } from "../sight.ts";
 import { rightsTogether, storeTogether } from "../service/together.ts";
+import { toldOf } from "../service/told.ts";
 import { givenTo } from "../service/unseen.ts";
 import { triggerMaker } from "../triggers/wake.ts";
 import type { SpaceActFile } from "../../widgets/cardPlans.ts";
@@ -61,7 +62,7 @@ import type {
 } from "../types.ts";
 import { filesGiven, fromChat, resolveSpaceFiles } from "./agentFiles.ts";
 import { type AskedBuild, beyondAsked } from "./askedBuild.ts";
-import { type BodyPatch, definitionRead, patchBody, readBody, treeOf } from "./body.ts";
+import { type BodyPatch, definitionRead, kindsNamed, patchBody, readBody, treeOf } from "./body.ts";
 import { SpaceBuildHost, type Asker, type SpaceBuild } from "./build.ts";
 import { cardText } from "./can.ts";
 import { peopleIn } from "./layer.ts";
@@ -836,19 +837,24 @@ export const draftSpace = Effect.fn("SpaceEngineTools.draftSpace")(function* (
     return yield* invalid(
       `Send either body or set/clear, never both. Example: {"space": "${space}", "body": "..."} or {"space": "${space}", "set": {"kinds.x.fields.note": {"type": "text"}}}.`,
     );
+  const company = yield* build.store.company(asker.orgId);
+  const from =
+    (yield* build.drafts(asker)).find((one) => one.space === space) ??
+    company.sources.find((one) => one.space === space);
+  const known = new Set([
+    ...(from === undefined ? [] : kindsNamed(from.body)),
+    ...(input.keep ?? []),
+  ]);
+  const added = kindsNamed(body ?? patchBody(from?.body ?? "", input as BodyPatch).body).filter(
+    (kind) => !known.has(kind),
+  );
+  const copies =
+    added.length === 0 ? [] : readyMade(company).filter((one) => added.includes(one.space));
+  if (copies.length > 0)
+    return yield* invalid(
+      `Nothing was saved. ${capital(listedNames(copies.map((one) => one.space)))} ${copies.length === 1 ? "comes" : "come"} ready-made and other Spaces build on ${copies.length === 1 ? "it" : "them"}: ${copies.map((one) => starterWords(one.space)).join(" ")} Start from ${copies.length === 1 ? "it" : "the one they are asking for"}, space_draft({"space": "${copies.at(-1)!.space}", "ready": true}), add what is missing with set, and link to it from anything else you make. Only if theirs really are something else, send this again with "keep": ${toJson(copies.map((one) => one.space))}.`,
+    );
   if (body !== undefined) {
-    const own = defsOf([{ space, version: 1, body }]).get(space);
-    const kinds = Object.keys(own?.kinds ?? {}).filter((kind) => !input.keep?.includes(kind));
-    const copies =
-      kinds.length === 0 || (yield* build.drafts(asker)).some((one) => one.space === space)
-        ? []
-        : readyMade(yield* build.store.company(asker.orgId)).filter((one) =>
-            kinds.includes(one.space),
-          );
-    if (copies.length > 0)
-      return yield* invalid(
-        `Nothing was saved. ${capital(listedNames(copies.map((one) => one.space)))} ${copies.length === 1 ? "comes" : "come"} ready-made and other Spaces build on ${copies.length === 1 ? "it" : "them"}: ${copies.map((one) => starterWords(one.space)).join(" ")} Start from ${copies.length === 1 ? "it" : "the one they are asking for"}, space_draft({"space": "${copies.at(-1)!.space}", "ready": true}), add what is missing with set, and link to it from anything else you make. Only if theirs really are something else, send this again with "keep": ${toJson(copies.map((one) => one.space))}.`,
-      );
     const state = yield* build.save(asker, {
       space,
       body,
@@ -1504,8 +1510,9 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
     let saved = yield* act({ requestId, via: call.via, commands });
     let again = 0;
     while ("ok" in saved && saved.repeat && mayRunAgain) {
-      const now = yield* Effect.forEach(saved.wrote, ({ id }) => store.record(orgId, who, id));
-      if (saved.wrote.every(({ rev }, at) => now[at]?.rev === rev)) break;
+      const wrote = toldOf(saved.wrote);
+      const now = yield* Effect.forEach(wrote, ({ id }) => store.record(orgId, who, id));
+      if (wrote.every(({ rev }, at) => now[at]?.rev === rev)) break;
       again += 1;
       saved = yield* act({ requestId: `${requestId}:${again}`, via: call.via, commands });
     }

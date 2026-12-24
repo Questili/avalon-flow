@@ -8,6 +8,7 @@ import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
 import { liveScopes } from "../../access/liveScopes.ts";
 import { linksFrom } from "../../access/recordLinks.ts";
 import { readable, viewerOf } from "../../files/visibility.ts";
+import { isOwnerLevelSql } from "../../people/AvalonAccess.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
@@ -71,7 +72,21 @@ const make = Effect.gen(function* () {
       WHERE org_id = ${org} AND retired_at IS NULL AND agent_id IN ${sql.in(ids)}`.pipe(
       Effect.map((rows) => new Set(rows.map((row) => row.id))),
     );
-  const store = yield* makeSqlSpaceStore({ moment, home, company, filesOpen, peopleHere });
+  // A person's row stays when they leave, so an id without one is the app's own.
+  const personNow = (org: string, id: string) =>
+    sql<{ here: number; owner: number }>`SELECT p.removed_at IS NULL AS here,
+        ${sql.literal(isOwnerLevelSql("p"))} AS owner
+      FROM avalon_people p WHERE p.org_id = ${org} AND p.person_id = ${id}`.pipe(
+      Effect.map(([row]) => row && { here: row.here === 1, owner: row.owner === 1 }),
+    );
+  const store = yield* makeSqlSpaceStore({
+    moment,
+    home,
+    company,
+    filesOpen,
+    peopleHere,
+    personNow,
+  });
   // Docs, folders and task chats open to whoever opens the record they are filed under, so who
   // that is changes in the record's own transaction. `followSpaces` keeps the rest: a new
   // definition, and rules that read further than one link.
