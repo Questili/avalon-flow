@@ -37,7 +37,7 @@ import { engineIcon } from "../engineIcon";
 import { useAvalonEngineStarterAdd, useAvalonEngineStarters } from "./avalonEngineBuildHooks";
 
 /** Goes to a Space, or to the draft of one. */
-export function useOpenEngineSpace({ environmentId, orgId }: AvalonWorkTarget) {
+function useOpenEngineSpace({ environmentId, orgId }: AvalonWorkTarget) {
   const navigate = useNavigate();
   return (space: string, draft = false) =>
     void navigate({

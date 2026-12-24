@@ -122,7 +122,15 @@ it.effect("guards cookie invites and identifies the device that redeems a bearer
       assert.equal(app.status, 200);
       return yield* Effect.promise(() => app.json());
     });
-    const makeInvite = people.createInvite(ownerSession, { orgId, displayName: "New teammate" });
+    // The owner's own browser, as signed in: its session says whose invite it is.
+    const browser = yield* (yield* SessionStore).issue({
+      subject: ownerSession.subject,
+      method: ownerSession.method,
+      scopes: ownerSession.scopes,
+    });
+    yield* pairSession(browser.sessionId);
+    const signedIn = { ...ownerSession, sessionId: browser.sessionId };
+    const makeInvite = people.createInvite(signedIn, { orgId, displayName: "New teammate" });
     const before = yield* makeInvite;
     const firstPage = yield* page;
     yield* setProfile(

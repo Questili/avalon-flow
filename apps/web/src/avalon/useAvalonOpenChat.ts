@@ -98,6 +98,14 @@ export function useAvalonOpenAgentChat() {
   };
 }
 
+/** The outbox loads on use: whatever opens a chat need not carry it. */
+async function queueWords(environmentId: EnvironmentId, chatId: AvalonChatId, body: string) {
+  const { avalonOutbox, deliverAvalonOutbox } = await import("./avalonOutbox");
+  const queued = await avalonOutbox.enqueue({ environmentId, chatId, body });
+  void deliverAvalonOutbox();
+  return queued._tag === "queued";
+}
+
 /** Sends these words to an agent and opens the chat they are in; the problem when it can't. */
 export function useAvalonTellAgent() {
   const openChat = useAvalonOpenChat();
@@ -113,11 +121,9 @@ export function useAvalonTellAgent() {
     });
     if (result._tag !== "Success") return avalonAgentChatProblem(squashAtomCommandFailure(result));
     const { chatId } = result.value;
-    const { avalonOutbox, deliverAvalonOutbox } = await import("./avalonOutbox");
-    const queued = await avalonOutbox.enqueue({ environmentId, chatId, body: words });
+    const isQueued = await queueWords(environmentId, chatId, words);
     // Not kept to send: the words go in the box, so they are still there to send by hand.
-    openChat(environmentId, orgId, chatId, queued._tag === "queued" ? undefined : words);
-    void deliverAvalonOutbox();
+    openChat(environmentId, orgId, chatId, isQueued ? undefined : words);
     return null;
   };
 }
