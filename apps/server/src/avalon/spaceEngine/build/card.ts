@@ -669,9 +669,12 @@ export function cardLines(input: {
   /** Spaces it moves in or takes out. */
   readonly places?: ReadonlyArray<string>;
   readonly numbers?: Numbers;
+  /** How many saved views go by something that is gone. Never whose, or which. */
+  readonly lostViews?: number;
   readonly naming: Naming;
 }): { readonly lines: ReadonlyArray<string>; readonly brief: ReadonlyArray<string> } {
   const { before, after, held, gives = [], people = [], acts = [], places = [] } = input;
+  const { lostViews = 0 } = input;
   const isNew: IsNew = (kind) => {
     const home = after.c.kinds[kind]?.space;
     return home !== undefined && !before.spaces.has(home);
@@ -708,6 +711,15 @@ export function cardLines(input: {
     })),
     ...must(works.less),
     ...stops.gone,
+    ...must(
+      lostViews === 0
+        ? []
+        : [
+            lostViews === 1
+              ? "1 saved view uses something this removes, so it goes too."
+              : `${lostViews} saved views use something this removes, so they go too.`,
+          ],
+    ),
     ...must(lookOf(after, input.look)),
     ...adds.adds(said),
     ...hides,

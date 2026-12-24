@@ -26,6 +26,7 @@ import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import type { CheckAsk, Cmd } from "../types.ts";
 import { planFor, sealPlans } from "../../widgets/cardPlans.ts";
+import { keptViews } from "../views/lostViews.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
 import { starterSources } from "../starters/starters.ts";
 import * as Tools from "./tools.ts";
@@ -275,6 +276,7 @@ const setup = (
       },
       engine: ENGINE_ID,
       people: (org) => peopleIn(org).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+      views: (org) => keptViews(org).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
       checks: makeJoinedChecks(scope),
       check: (ask) => {
         checks += 1;
@@ -984,6 +986,35 @@ roles:
     roles: {see: all, do: [add, edit]}
     candidates: {see: all, do: [add, edit, hire]}
 `;
+
+it.effect("a publish card counts the saved views it breaks, and says no more of them", () =>
+  Effect.gen(function* () {
+    const { sql, build, runCheck, publishBody } = yield* setup(passCheck);
+    const body = HIRING.concat("screens:\n  home:\n    all: {list: candidates, show: [name]}\n");
+    yield* publishBody("hiring", body);
+    const keep = (id: string, owner: string, spec: string) =>
+      sql`INSERT INTO avalon_engine_saved_views (org_id, view_id, space, screen, block, owner_id,
+          shared, name, spec, updated_at)
+        VALUES (${orgId}, ${id}, 'hiring', 'home', 'home.all', ${owner}, 0,
+          'Private words', ${spec}, 0)`;
+    yield* keep("sorted", "dev", '{"sort":{"name":"notes","down":true}}');
+    yield* keep("other", "dev", '{"sort":{"name":"name","down":true}}');
+    yield* sql`UPDATE avalon_people SET removed_at = ${at} WHERE person_id = 'meera'`;
+    yield* keep("left", "meera", '{"filters":[{"name":"notes","contains":"x"}]}');
+    yield* build.draftSave(rhea, {
+      space: "hiring",
+      body: body.replace("      notes: {type: text}\n", ""),
+    });
+    yield* runCheck("hiring");
+    const { card } = yield* build.askToPublish(rhea, "hiring");
+    const { lines } = card;
+    assert.include(lines, "1 saved view uses something this removes, so it goes too.");
+    assert.notInclude(lines.join(" "), "Private words");
+    yield* keep("filtered", "dev", '{"filters":[{"name":"notes","contains":"x"}]}');
+    const again = yield* build.askToPublish(rhea, "hiring");
+    assert.include(again.brief, "2 saved views use something this removes, so they go too.");
+  }).pipe(Effect.provide(layer)),
+);
 
 it.effect("one owner's tap publishes a Space and gives its roles, together or not at all", () =>
   Effect.gen(function* () {

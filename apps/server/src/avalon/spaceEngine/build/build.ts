@@ -40,6 +40,7 @@ import type {
 import { patchBody, problem, readBody, treeOf, type BodyPatch, type ProblemLine } from "./body.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
 import { itselfBriefly, itselfSays, named, needsOf, whoOpens } from "./can.ts";
+import { type KeptView, lostViews } from "../views/lostViews.ts";
 import { cardLines, sideOf, type NeedsLook } from "./card.ts";
 import { namedHolders } from "./peopleWords.ts";
 import {
@@ -109,6 +110,8 @@ export type BuildDeps = {
   /** Changes whenever the engine or the checker does. */
   readonly engine: string;
   readonly opened?: TellOpened;
+  /** The saved views people have, to count those a change breaks. */
+  readonly views?: (orgId: string) => Effect.Effect<ReadonlyArray<KeptView>, SqlError>;
   /** Hears a check of this draft that is already running, or starts it. */
   readonly checks?: ReturnType<typeof makeJoinedChecks>;
 };
@@ -812,13 +815,12 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         ),
     );
     const unshared = fresh.filter((space) => space !== draft.space || given.length === 0);
+    // Compiled as the new side is, whose roles go by the names their author gave them.
+    const before = asMet(was, unmet(company, state.against), company.details);
     const { lines, brief } = cardLines({
-      // Compiled as the new side is, whose roles go by the names their author gave them.
-      before: sideOf(
-        asMet(was, unmet(company, state.against), company.details),
-        awakeSources(company),
-      ),
+      before: sideOf(before, awakeSources(company)),
       after: sideOf(c, awake),
+      lostViews: lostViews(before, c, yield* deps.views?.(asker.orgId) ?? Effect.succeed([])),
       numbers: new Map(numbers),
       look: yield* needsLook(state, c, { id: asker.personId, owner: true, roles: [] }),
       held: holders,
