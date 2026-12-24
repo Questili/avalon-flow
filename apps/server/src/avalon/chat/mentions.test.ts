@@ -35,6 +35,18 @@ describe("parseMentions", () => {
     ]);
   });
 
+  it("ignores double backticks and addresses without https, and reads marks and İ as letters", () => {
+    const team = [
+      { memberId: m("maya"), name: "Maya" },
+      { memberId: m("ram"), name: "राम" },
+    ];
+    expect(parseMentions("``@Maya`` and ``a ` @Maya``", team)).toEqual([]);
+    expect(parseMentions("instagram.com/@maya or x.com/a/@maya", team)).toEqual([]);
+    expect(parseMentions("@रामा आई", team)).toEqual([]);
+    expect(parseMentions("@राम आया", team)).toEqual([m("ram")]);
+    expect(parseMentions("İİ @Maya, ok? and/or @Maya", team)).toEqual([m("maya")]);
+  });
+
   it("takes the first words of a name when they fit one member besides the writer", () => {
     const team = [
       { memberId: m("rhea"), name: "Rhea Kapoor" },

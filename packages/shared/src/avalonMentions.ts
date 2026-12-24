@@ -10,15 +10,19 @@ export interface AvalonMentionSpan<Id extends string = string> {
   readonly memberIds: ReadonlyArray<Id>;
 }
 
-const WORD_CHAR = /[\p{L}\p{N}_]/u;
+const WORD_CHAR = /[\p{L}\p{M}\p{N}_]/u;
 /** What may not follow part of a name: `@rhea-marie`, `@rhea.com`, `@types/node`. */
-const RUNS_ON = /^(?:[\p{L}\p{N}_]|[-./@][\p{L}\p{N}_])/u;
+const RUNS_ON = /^(?:[\p{L}\p{M}\p{N}_]|[-./@][\p{L}\p{N}_])/u;
 const FENCED = /^\s{0,3}(```|~~~)[^\n]*\n[\s\S]*?(?:^\s{0,3}\1[^\n]*$|(?![\s\S]))/gm;
-const INLINE_CODE = /`[^`\n]*`/g;
+const INLINE_CODE = /(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)/g;
 const MARKDOWN_LINK = /!?\[[^\]\n]*\]\([^)\n]*\)/g;
 const BARE_URL = /<?https?:\/\/[^\s<>()]+>?/g;
+/** The start of a web address written without `https://`, up to an `@` in it. */
+const WEB_PATH = /[\p{L}\p{N}]\.\p{L}{2,}\/\S*$/u;
 const QUOTED = /^[ \t]{0,3}>[^\n]*$/gm;
 const blank = (match: string) => " ".repeat(match.length);
+/** Lower case at the same length: `İ` alone would grow and shift every place after it. */
+const lowered = (text: string) => text.replaceAll("İ", "i").toLowerCase();
 
 /** The text a link may sit in: no code, no link someone already wrote, no web address. */
 export const linkableText = (body: string) =>
@@ -32,7 +36,7 @@ export const linkableText = (body: string) =>
 const beginsAt = (text: string, at: number, name: string) => {
   let end = at;
   let words = 0;
-  for (const word of name.trim().toLowerCase().split(/\s+/)) {
+  for (const word of lowered(name.trim()).split(/\s+/)) {
     const from = words === 0 ? at : end + (/^[ \t]+/.exec(text.slice(end))?.[0].length ?? 0);
     if (word === "" || (words > 0 && from === end) || !text.startsWith(word, from)) break;
     if (RUNS_ON.test(text.slice(from + word.length, from + word.length + 3))) break;
@@ -58,10 +62,10 @@ export function avalonMentionsIn<Id extends string>(
 } {
   if (!body.includes("@") || names.length === 0) return { spans: [], unclear: [] };
   const text = linkableText(body).replace(QUOTED, blank);
-  const lower = text.toLowerCase();
+  const lower = lowered(text);
   const byName = new Map<string, Array<Id>>();
   for (const { memberId, name } of names) {
-    const key = name.trim().toLowerCase();
+    const key = lowered(name.trim());
     if (key === "") continue;
     const group = byName.get(key);
     if (group === undefined) byName.set(key, [memberId]);
@@ -73,6 +77,7 @@ export function avalonMentionsIn<Id extends string>(
   const spans: Array<AvalonMentionSpan<Id>> = [];
   const free = (at: number, end: number) =>
     (at === 0 || !WORD_CHAR.test(text[at - 1]!)) &&
+    !WEB_PATH.test(text.slice(Math.max(0, at - 200), at)) &&
     spans.every((span) => end <= span.at || at >= span.end);
   for (const [name, memberIds] of groups) {
     const needle = `@${name}`;
