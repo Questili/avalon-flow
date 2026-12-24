@@ -1644,6 +1644,40 @@ it.effect.each([
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a join says nothing more about a message whose failure the chat was already told", () =>
+  Effect.gen(function* () {
+    const { sql, groups, queue, owner, orgId, tech, priya, sam, say, events, wake } = yield* seed;
+    const { chatId } = yield* groups.create([owner], {
+      orgId,
+      title: "Planning",
+      agentIds: [tech],
+      personIds: [sam.personId],
+    });
+    yield* say(sam, chatId, "Invented-sam-failed-ask");
+    const failed = yield* wake(tech);
+    yield* sql`INSERT INTO avalon_lead_tool_calls (org_id, wakeup_id, call_key, request_hash)
+      VALUES (${orgId}, ${failed.wakeupId}, 'item:task-1', 'fixture-hash')`;
+    const ended = yield* queue.finish({ orgId, wakeupId: failed.wakeupId, status: "failed" });
+    assert.strictEqual(ended.stranded, 1);
+    yield* groups.addMember([owner], {
+      chatId,
+      principal: { _tag: "person", personId: priya.personId },
+    });
+    // Its Retry would answer where the newcomer reads, so it still ends.
+    assert.deepStrictEqual(
+      (yield* events).map((row) => row.state),
+      ["expired"],
+    );
+    assert.deepStrictEqual(
+      yield* sql`SELECT m.body FROM avalon_messages m
+        JOIN avalon_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
+        WHERE m.org_id = ${orgId} AND c.direct_key = ${`${sam.personId}:${tech}`}
+          AND m.author_kind = 'system'`,
+      [],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "someone removed from the company after the lead replied to them, while it still works, leaves that ask answered",
   () =>
