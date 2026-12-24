@@ -6,14 +6,14 @@ const ofDay = (value: Value | undefined, day: number): Value | undefined =>
   typeof value === "object" && !Array.isArray(value) ? value[String(day)] : undefined;
 const DAY = 12;
 
-export const title =
-  "Your loose morning check-in, a fact it tells once, and a post that waits until its reader is free";
+export const title = "Your loose morning check-in, a fact it tells once, and a line left for it";
 
 export const guide =
-  "Your check-in is set “around 9:00”: it may come any time from 8:55 to 9:20, the same minute however often Avalon Flow works it out. Each box is where today's check-in stands; each arrow is something that happens: time passes, Avalon Flow's host sleeps or wakes, its clock is set forward or back, you move the check-in to 9:10, and a fact about a member's overdue task is held (“I've got it”) or clears. A fact is told once, and again only when it changed. An omitted fact can be offered at the next check-in. Something nobody asked for that comes in your quiet hours, a message passed on to you included, waits for them to end; one for a member waits, on her own clock, through her quiet hours and outside her working hours. The model covers two days, one outage, one clock change and one move. Red boxes are where a rule below breaks.";
+  "Your check-in is set “around 9:00”: it may come any time from 8:55 to 9:20, the same minute however often Avalon Flow works it out. Each box is where today's check-in stands; each arrow is something that happens: time passes, Avalon Flow's host sleeps or wakes, its clock is set forward or back, you move the check-in to 9:10, and a fact about a member's overdue task is taken in hand (“I've got it”), clears or comes back. A fact is told once, and again only when it changed; while someone has it in hand no check-in tells it. While you haven't read the last check-in, the next one waits. A line someone leaves for your check-in is told there, or posts by itself a day later. A message nobody asked for posts at once, and in its reader's quiet hours it makes no sound. The model covers two days, one outage, one clock change and one move. Red boxes are where a rule below breaks.";
 
 /** The chart is drawn on one day without clock changes; the rules are checked on the full bound. */
 export const chartConstants = { Days: "1", MaxJumps: "0" };
+export const bounds = { wide: { Days: "3", MaxJumps: "2" } };
 
 export const rules: Record<string, string> = {
   OncePerDay: "A day's check-in comes at most once, across restarts and clock changes.",
@@ -25,14 +25,19 @@ export const rules: Record<string, string> = {
   FiresWhenUp:
     "If Avalon Flow is running at any time in the window, that day's check-in happens, even when the host woke too late for T3's scheduler.",
   FactNeverAbsent:
-    "A fact you haven't been told as it stands now, even one someone has in hand, is offered to that day's check-in.",
+    "An open fact you haven't been told, or a line left for your check-in, is given to that day's check-in, also when an earlier check-in had it and never ran. Only a check-in you haven't read yet holds it back.",
+  InHandWaits: "While someone has a fact in hand, no check-in tells it.",
+  WaitsUntilRead: "No check-in comes while you haven't read the last one.",
   HandleKeepsTask: "Holding a fact (“I've got it”) never hides the member's task from them.",
-  OmissionsReleased: "A fact the check-in left out can be offered again.",
+  OmissionsReleased:
+    "A fact the check-in left out can be offered again, also when its turn was stopped or cut off.",
   ToldOnce: "A fact that hasn't changed is told at most once.",
   HeldDeliveredOnce:
     "A post left for your next check-in (or an existing held post) reaches you exactly once.",
   HeldNeverLost:
     "A held post is never lost, even when Avalon Flow restarts or a check-in says nothing.",
+  HeldComesWhenDue:
+    "A line whose day has passed posts as soon as Avalon Flow runs, unless a check-in that can still go has it.",
   QuietIsSilent:
     "Quiet hours silence alerts on each person's own clock while messages still post to chat right away.",
 };
@@ -98,19 +103,42 @@ export const variants = [
     what: "a check-in that posted nothing still closes the line left for it",
   },
   {
-    name: "held-left-out",
+    name: "held-offered",
+    breaks: "InHandWaits",
+    what: "a fact someone has in hand still counts as news",
+  },
+  {
+    name: "crowd-unread",
+    breaks: "WaitsUntilRead",
+    what: "a check-in comes whether or not you read the last one",
+  },
+  {
+    name: "replace-drops-fact",
     breaks: "FactNeverAbsent",
-    what: "a fact someone holds doesn't count, so the check-in says “nothing new” (the code before this change)",
+    what: "a check-in that takes a waiting one's place leaves out the fact that one was given",
+  },
+  {
+    name: "replace-drops-line",
+    breaks: "FactNeverAbsent",
+    what: "a check-in that takes a waiting one's place leaves out the line that one took (the code before this change)",
+  },
+  {
+    name: "dead-keeps-line",
+    breaks: "HeldComesWhenDue",
+    what: "a check-in that can't go any more still holds the line it took (the code before this change)",
+  },
+  {
+    name: "cut-keeps-fact",
+    breaks: "OmissionsReleased",
+    what: "a fact given to a check-in that was stopped or cut off counts as told (the code before this change)",
   },
 ];
 
 export const state = (vars: Vars) => {
   const base = checkInState(vars);
-  if (vars["held"] !== true) return base;
-  if (vars["left"] === true) return `${base}; a line waits for your check-in`;
-  return vars["to"] === "member"
-    ? `${base}; a post waits for the member to start`
-    : `${base}; a post waits for morning`;
+  if (vars["held"] === true && vars["left"] === true)
+    return `${base}; a line waits for your check-in`;
+  return base;
 };
 
 const checkInState = (vars: Vars) => {
@@ -121,8 +149,9 @@ const checkInState = (vars: Vars) => {
   if (Number.isNaN(woke)) return "The day is over";
   if (woke > 1) return `${name}Check-in came twice`;
   if (woke === 1) return `${name}Check-in came`;
-  if (ofDay(vars["skipped"], day) === true) return `${name}Skipped as “nothing new”, fact untold`;
-  if (Number(ofDay(vars["queued"], day)) !== 0) return `${name}Check-in on its way`;
+  const queued = Number(ofDay(vars["queued"], day));
+  if (queued > 90) return `${name}Its check-in never went; a later one took its place`;
+  if (queued !== 0) return `${name}Check-in on its way`;
   if (ofDay(vars["ran"], day) === true) return `${name}Nothing to check in about`;
   if (day < Number(vars["firstDay"])) return `${name}Waiting for the next scheduled day`;
   const into = clock % DAY;
@@ -158,31 +187,36 @@ export const step = (action: string, from: Vars, to: Vars) => {
     case "CatchUp":
       return "Avalon Flow notices today's check-in never ran and sends it now";
     case "AgentWakes": {
-      const day = [0, 1].find((d) => ofDay(from["woke"], d) !== ofDay(to["woke"], d));
-      const result = day === undefined ? undefined : ofDay(to["told"], day);
-      return Array.isArray(result) && result[1] === true
-        ? "The agent checks in and leaves the fact out"
-        : "The agent checks in with the fact";
+      const cut = to["cut"];
+      const stopped = Array.isArray(cut) && cut.length > 0 ? ", and is cut off" : "";
+      if (to["tells"] !== from["tells"]) return `The agent checks in with the fact${stopped}`;
+      const said = Array.isArray(cut) && cut.length > 0 ? cut[0] === true : to["unread"] === true;
+      return said
+        ? `The agent checks in without the fact${stopped}`
+        : `The agent's check-in posts nothing${stopped}`;
     }
+    case "Settle":
+      return "Avalon Flow sorts out what the cut-off check-in told";
+    case "Reads":
+      return "You read the check-in";
     case "OwnerMoves":
       return "You move it to around 9:10";
     case "SeedFollows":
       return "Avalon Flow follows your time zone";
     case "FactHeld":
       return "Someone says “I've got it” about the fact";
+    case "FactBack":
+      return "The fact is open again";
     case "FactClears":
       return "The fact clears";
     case "QuietPost":
       return to["to"] === "member"
-        ? "Something nobody asked for comes for a member outside her hours"
+        ? "Something nobody asked for comes in a member's quiet hours"
         : "Something nobody asked for comes in your quiet hours";
     case "Leave":
       return "Someone leaves a line for your next check-in";
     case "Deliver":
-      if (from["left"] === true) return "No check-in took the line by the next day: it lands";
-      return from["to"] === "member"
-        ? "Her working hours start and the held post lands"
-        : "Your quiet hours end and the held post lands";
+      return "No check-in told the line by the next day: it lands";
     default:
       return action;
   }

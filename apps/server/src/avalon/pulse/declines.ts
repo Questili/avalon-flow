@@ -19,6 +19,7 @@ import { EVERYTHING, readSpaceWaits } from "../spaceEngine/waits/query.ts";
 import { timeIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { holdId, wordMessages, type WordTurn } from "./holds.ts";
+import { checkInOver } from "./leftForCheckIn.ts";
 
 const PREFIX = "declined:";
 const encodeKeys = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
@@ -307,7 +308,7 @@ export const openDeclines = Effect.fn("AvalonDeclines.open")(function* (input: {
     FROM avalon_pulse_told t JOIN avalon_events e ON e.org_id = t.org_id AND e.event_id = t.event_id
     WHERE t.org_id = ${input.orgId} AND t.person_id = ${input.personId}
       AND t.fact_key IN (SELECT value FROM json_each(${keys}))
-      AND e.state IN ('queued', 'claimed', 'done')
+      AND e.state IN ('queued', 'claimed', 'done') AND NOT ${checkInOver(sql, input.at)}
       ${input.replacing.length === 0 ? sql`` : sql`AND e.event_id NOT IN ${sql.in(input.replacing)}`}
     ORDER BY t.fact_key`;
   const keysTaken = new Set(reserved.map(({ key }) => key));

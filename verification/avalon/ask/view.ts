@@ -8,7 +8,7 @@ const ofA = (value: Value | undefined, a: number): Value | undefined =>
 export const title = "One ask: a card one person answers, and what its button runs";
 
 export const guide =
-  "Finance asks Meera (a co-owner), or the owner level (Rhea or Meera, whoever taps first), from the team chat while in quiet hours, and may ask Meera, Rhea (the owner), Zoya (a member) or the owner level again from their own chat. An ask may carry a protected button (a payment correction) or an ordinary one (mark a task done), each sealed when the card is made. Meera taps from her phone or laptop, someone else may try, Meera may reply in words from an old phone, the record may change underneath, the owner may demote or remove someone, the bank credit for the same money may arrive, the agent may retry its call or withdraw, the ask may run out of time, and Avalon Flow may restart. Red boxes are where a rule below breaks.";
+  "Finance asks Meera (a co-owner), or the owner level (Rhea or Meera, whoever taps first), from the team chat while in quiet hours, and may ask Meera, Rhea (the owner), Zoya (a member) or the owner level again from their own chat; Avalon Flow may ask the owner level for itself. An ask may carry a protected button (which of two bills to keep, or a company mail to send) or an ordinary one (a change to a Space), each sealed when the card is made. Meera taps from her phone or laptop, someone else may try, Meera may dismiss the card or reply in words from an old phone, the record may change underneath and the card be redrawn, the owner may demote or remove someone or hand them the books, the same bill may arrive again, the agent may retry its call or withdraw, the ask may run out of time, and Avalon Flow may restart. Red boxes are where a rule below breaks.";
 
 export const rules: Record<string, string> = {
   OneRecord:
@@ -16,9 +16,9 @@ export const rules: Record<string, string> = {
   AtMostOneRun:
     "A protected action runs at most once per ask, whatever the order of taps from two devices, another person's tap, expiry, withdrawal, replacement, a restart or the record changing.",
   ExactlyOneOutcome:
-    "The agent that asked is told exactly one ending (answered, withdrawn, replaced, expired or no longer needed), even if Avalon Flow restarts between the ending and the telling, and no other agent is told instead.",
+    "The agent that asked is told exactly one ending (answered, withdrawn, replaced, expired or no longer needed; for a mail, once it went or failed), even if Avalon Flow restarts between the ending and the telling, and no other agent is told instead. A dismissal wakes no agent, and a card Avalon Flow asks for itself tells none.",
   WhoMayAnswer:
-    "A personal ask is answered only by its own person, and a protected one only if that person is the owner or a co-owner at the tap; an ask addressed to the owner level is answered by whoever is the owner or a co-owner at the tap, and records who that was; always by a person's own tap, checked against the roles as they are then; nobody who may not answer an ask ever reads its content.",
+    "A personal ask is answered only by its own person, and a protected one only if that person is the owner or a co-owner at the tap; an ask addressed to the owner level is answered by whoever is the owner or a co-owner at the tap, or was handed that part of the work (the books, for a bill), and records who that was; always by a person's own tap, checked against the roles as they are then; nobody who may not answer an ask ever reads its content.",
   StaleRunsNothing:
     "A button whose record changed since the card was made runs nothing: the tap is refused and the card says so.",
   NoAutoForMoneyOrMail:
@@ -28,10 +28,13 @@ export const rules: Record<string, string> = {
   ToldLaterOnce:
     "The card is posted at once, even in quiet hours; only the notification waits, it rings at most once, and a restart doesn't lose it.",
   CorrectionOnce:
-    "The same money is recorded at most once across a correction, a take-back and the bank credit.",
+    "The same bill is recorded at most once when a newer copy takes its place, when it is dropped by hand and when it arrives again.",
+  DismissedStaysQuiet:
+    "What a person dismissed, the same agent doesn't ask them again for seven days.",
   AlwaysEnds:
-    "Every open ask ends: answered, withdrawn, replaced, no longer needed, or expired seven days after its due day, however Avalon Flow restarts.",
-  OutcomeArrives: "Every ending reaches the agent that asked, however Avalon Flow restarts.",
+    "Every open ask ends: answered, dismissed, withdrawn, replaced, no longer needed, or expired seven days after its due day, however Avalon Flow restarts.",
+  OutcomeArrives:
+    "Every ending but a dismissal reaches the agent that asked, however Avalon Flow restarts.",
   PromisedDefaultHonoured:
     "A default the old questions already promised is still taken (or the question answered) after this change.",
 };
@@ -175,12 +178,37 @@ export const variants = [
   {
     name: "record-then-take-back",
     breaks: "CorrectionOnce",
-    what: "a correction records the new payment, then takes the old one back in a later step",
+    what: "Keep new records the new bill, then drops the old one in a later step",
   },
   {
-    name: "bank-ignores-corrects",
+    name: "match-first-bill-only",
     breaks: "CorrectionOnce",
-    what: "the bank credit looks for the original payment row and misses the correction that replaced it",
+    what: "a bill that arrives again is compared with the one recorded first and misses the copy that replaced it",
+  },
+  {
+    name: "settle-then-tell",
+    breaks: "ExactlyOneOutcome",
+    what: "a confirmed send settles in one step and its agent is told in the next, which a restart loses (found in ConnectionsService.ts for a send that failed)",
+  },
+  {
+    name: "own-card-wakes",
+    breaks: "ExactlyOneOutcome",
+    what: "a card Avalon Flow asked for itself wakes an agent that never asked",
+  },
+  {
+    name: "holder-decides-all",
+    breaks: "WhoMayAnswer",
+    what: "someone handed the books may also confirm a company mail",
+  },
+  {
+    name: "tap-old-revision",
+    breaks: "StaleRunsNothing",
+    what: "a tap on a card as it was before it was redrawn runs what the card holds now",
+  },
+  {
+    name: "reask-after-dismiss",
+    breaks: "DismissedStaysQuiet",
+    what: "the agent may ask the same person the same thing right after they dismissed it",
   },
   {
     name: "timer-in-memory",
@@ -208,14 +236,16 @@ const WHO: Record<string, string> = {
 const ENDING: Record<string, string> = {
   open: "open",
   answered: "answered",
+  dismissed: "dismissed",
   withdrawn: "withdrawn",
   replaced: "replaced",
   expired: "expired",
   moot: "no longer needed",
 };
 const BUTTON: Record<string, string> = {
-  prot: " with a protected button",
-  ord: " with a task button",
+  prot: " with a which-bill button",
+  mail: " to send a mail",
+  ord: " with a Space button",
   old: " (an old question with a promised default)",
   none: "",
 };
@@ -224,28 +254,41 @@ const one = (vars: Vars, a: number) => {
   const st = String(ofA(vars["st"], a) ?? "none");
   if (st === "none") return null;
   // A closed ask whose ending the agent has taken keeps only its ending (Forget in the spec).
-  if (ofA(vars["obDone"], a) === true) return `ask ${a} ${ENDING[st] ?? st}, agent told`;
+  if (ofA(vars["obDone"], a) === true)
+    return `ask ${a} ${ENDING[st] ?? st}${ofA(vars["asker"], a) === "avalon" ? "" : ", agent told"}`;
   const who = WHO[String(ofA(vars["person"], a))] ?? "someone";
   const button = BUTTON[String(ofA(vars["act"], a))] ?? "";
   const runs = Number(ofA(vars["runs"], a) ?? 0);
   const told = Number(ofA(vars["told"], a) ?? 0);
   const held = ofA(vars["ring"], a) === "held";
   return `ask ${a} to ${who}${button} ${ENDING[st] ?? st}${runs > 0 ? `, ran ${runs}×` : ""}${
-    held ? ", ring held" : ""
-  }${told > 0 ? `, agent told${told > 1 ? ` ${told}×` : ""}` : ""}`;
+    ofA(vars["sending"], a) === true ? ", sending" : ""
+  }${held ? ", ring held" : ""}${told > 0 ? `, agent told${told > 1 ? ` ${told}×` : ""}` : ""}`;
 };
 
 export const state = (vars: Vars) => {
   const parts = [1, 2, 3].map((a) => one(vars, a)).filter((part) => part !== null);
   return `Day ${String(vars["clock"])}${vars["up"] === true ? "" : ", Avalon Flow stopped"}: ${
     parts.length === 0 ? "nothing asked" : parts.join("; ")
-  }; ${Number(vars["live"])} payment row(s) live`;
+  }; ${Number(vars["live"])} bill record(s) live`;
 };
 
 export const step = (action: string, _from: Vars, _to: Vars) => {
   switch (action) {
     case "Ask":
-      return "Finance asks";
+      return "A card is asked";
+    case "Dismiss":
+      return "The person dismisses the card";
+    case "Revise":
+      return "The card is redrawn with the record as it is now";
+    case "TapOld":
+      return "Someone taps the card as it was before";
+    case "Settle":
+      return "The confirmed mail went, or failed";
+    case "TellLater":
+      return "The agent is told of the send";
+    case "Drop":
+      return "Avalon Flow's own card is done with";
     case "Retry":
       return "Finance's call is retried";
     case "ReplaceLater":
@@ -281,13 +324,13 @@ export const step = (action: string, _from: Vars, _to: Vars) => {
     case "Ring":
       return "Morning: the held notification rings";
     case "TakeBackLater":
-      return "The old payment is taken back";
+      return "The old bill is dropped";
     case "SetRole":
-      return "Rhea changes someone's role or removes them";
+      return "Rhea changes someone's role, hands them the books or removes them";
     case "EditRecord":
       return "The record changes underneath";
-    case "BankCredit":
-      return "The bank credit for the same money is confirmed";
+    case "BillAgain":
+      return "The same bill arrives again";
     case "Tick":
       return "A day passes";
     case "Stop":

@@ -646,6 +646,8 @@ export class AvalonReplyBridge extends Context.Service<
       readonly cause?: AvalonTroubleCause;
       /** The owner was told of the cause in a chat only they read. */
       readonly told?: boolean;
+      /** The owner's own notice for the cause follows and rings, so this line stays silent. */
+      readonly ownerHears?: boolean;
     }) => Effect.Effect<void>;
     /**
      * The wake-up was aborted for its audience: its line goes and its drafts end without the
@@ -3085,6 +3087,7 @@ const make = Effect.gen(function* () {
       readonly outcome: FailedOutcome;
       readonly cause?: AvalonTroubleCause;
       readonly told?: boolean;
+      readonly ownerHears?: boolean;
     }) {
       if (input.lane.bills === true) return;
       if (
@@ -3132,7 +3135,9 @@ const make = Effect.gen(function* () {
       }
       // Avalon is still trying, or the owner's notice for this cause already rang: shown, not pushed.
       const quiet =
-        retrying || (input.cause !== undefined && (yield* troubleOpen(orgId, input.cause)));
+        retrying ||
+        input.ownerHears === true ||
+        (input.cause !== undefined && (yield* troubleOpen(orgId, input.cause)));
       const messageId =
         subject === undefined || input.outcome === "stopped"
           ? AvalonMessageId.make(`${notice.prefix}:${wakeupId}`)
@@ -3213,6 +3218,7 @@ const make = Effect.gen(function* () {
     readonly lane: Lane;
     readonly outcome: FailedOutcome;
     readonly cause?: AvalonTroubleCause;
+    readonly ownerHears?: boolean;
   }) {
     const { orgId, wakeupId, cause } = input;
     const rows = yield* sql<{
@@ -3244,7 +3250,8 @@ const make = Effect.gen(function* () {
     const provide = Effect.provideService(SqlClient.SqlClient, sql);
     const zone = yield* ownerZone(orgId).pipe(provide);
     const locale = yield* textLocale(orgId).pipe(provide);
-    const silent = cause !== undefined && (yield* troubleOpen(orgId, cause));
+    const silent =
+      input.ownerHears === true || (cause !== undefined && (yield* troubleOpen(orgId, cause)));
     for (const row of failed) {
       const messageId = AvalonMessageId.make(`${STORED_ID.missedCheckin}${row.eventId}`);
       yield* sql.withTransaction(

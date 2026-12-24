@@ -32,12 +32,24 @@ export const leftKind = (wakeupId: string, hash: string) =>
   `${relayPrefix(wakeupId)}checkin-${hash}`;
 const LEFT_KIND = `${STORED_ID.relay}*:checkin-*`;
 
-/** Whether an `avalon_held_posts` row is reserved by a check-in that is queued, running or ran. */
-export const reservedByCheckIn = (sql: SqlClient.SqlClient) =>
+/** Whether the queued check-in event `e` is old news by `now`: no turn takes it any more. */
+export const checkInOver = (sql: SqlClient.SqlClient, now: number) =>
+  sql`(e.state = 'queued' AND COALESCE(json_extract(e.json, '$._checkInPause.overAt') <= ${now}, 0))`;
+
+/**
+ * Whether an `avalon_held_posts` row is reserved by a check-in that ran, is running or can still
+ * go, other than those `replacing` names, whose place the one asking takes.
+ */
+export const reservedByCheckIn = (
+  sql: SqlClient.SqlClient,
+  now: number,
+  replacing: ReadonlyArray<string> = [],
+) =>
   sql`EXISTS (SELECT 1 FROM avalon_pulse_told t JOIN avalon_events e
     ON e.org_id = t.org_id AND e.event_id = t.event_id
     WHERE t.org_id = avalon_held_posts.org_id AND t.fact_key = ${LEFT} || avalon_held_posts.hold_id
-      AND e.state IN ('queued', 'claimed', 'done'))`;
+      AND e.state IN ('queued', 'claimed', 'done') AND NOT ${checkInOver(sql, now)}
+      ${replacing.length === 0 ? sql`` : sql`AND e.event_id NOT IN ${sql.in(replacing)}`})`;
 
 /**
  * The next run of a check-in that is on and reaches `personId` (an agent owner's company
@@ -71,19 +83,22 @@ export const nextCheckIn = Effect.fn("AvalonLeftForCheckIn.next")(function* (
 /**
  * The lines any agent left for `personId` that no check-in has taken yet. A check-in in a chat
  * someone else is in takes only the lines left in that chat: another agent's direct chat with the
- * person stays private to them.
+ * person stays private to them. One that takes the place of waiting check-ins (`replacing`) takes
+ * their lines too.
  */
 export const leftOpen = Effect.fn("AvalonLeftForCheckIn.open")(function* (
   orgId: AvalonOrgId,
   personId: AvalonPersonId,
   into: { readonly chatId: string; readonly shared: boolean },
+  replacing?: ReadonlyArray<string>,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const now = yield* Clock.currentTimeMillis;
   const rows = yield* sql<{ holdId: string }>`SELECT hold_id AS "holdId" FROM avalon_held_posts
     WHERE org_id = ${orgId} AND person_id = ${personId}
       AND delivered_at IS NULL AND (kind GLOB ${LEFT_KIND} OR kind GLOB ${`${STORED_ID.send}*`})
       AND (${into.shared ? 0 : 1} = 1 OR chat_id = ${into.chatId})
-      AND NOT ${reservedByCheckIn(sql)}
+      AND NOT ${reservedByCheckIn(sql, now, replacing)}
     ORDER BY held_at, rowid`;
   return rows.map((row) => row.holdId);
 });
@@ -125,7 +140,7 @@ export const leftGiven = Effect.fn("AvalonLeftForCheckIn.given")(function* (
     LEFT JOIN avalon_leads l ON l.org_id = h.org_id AND l.agent_id = h.agent_id
       AND h.agent_id IS NOT e.agent_id
     LEFT JOIN avalon_people p ON p.org_id = h.org_id AND p.person_id = h.person_id
-    WHERE t.org_id = ${orgId} AND t.event_id IN ${sql.in(eventIds)}
+    WHERE t.org_id = ${orgId} AND t.event_id IN ${sql.in(eventIds)} AND h.delivered_at IS NULL
     GROUP BY h.hold_id ORDER BY h.held_at, h.hold_id`;
   if (rows.length === 0) return [];
   const company = yield* ownerZone(orgId);

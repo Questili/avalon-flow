@@ -237,29 +237,35 @@ it.effect.each([
     );
   }).pipe(Effect.provide(fixture())),
 );
-it.effect(
-  "a failed pulse event releases its fact until three events for that signature failed",
-  () =>
-    Effect.gen(function* () {
-      yield* seed();
-      const sql = yield* SqlClient.SqlClient;
-      const personId = "owner-a";
-      const invoice = fact({});
-      const input = { orgId, personId, at: MONDAY, zone: "UTC", facts: [invoice] };
-      for (const no of [1, 2, 3]) {
-        const eventId = `invented-pulse-${no}`;
-        yield* sql`INSERT INTO avalon_events (org_id, event_id, agent_id, tag, priority, json,
+it.effect("a check-in that never went, or failed under three times, releases its fact", () =>
+  Effect.gen(function* () {
+    yield* seed();
+    const sql = yield* SqlClient.SqlClient;
+    const personId = "owner-a";
+    const invoice = fact({});
+    const input = { orgId, personId, at: MONDAY, zone: "UTC", facts: [invoice] };
+    for (const no of [1, 2, 3]) {
+      const eventId = `invented-pulse-${no}`;
+      yield* sql`INSERT INTO avalon_events (org_id, event_id, agent_id, tag, priority, json,
           received_at, queued_at, state)
         VALUES (${orgId}, ${eventId}, 'lead-a', 'pulse', 'P2', '{}', ${MONDAY}, ${MONDAY}, 'queued')`;
-        yield* markTold({ ...input, eventId });
-        assert.isEmpty(yield* untold({ ...input, anyState: true }));
-        yield* sql`UPDATE avalon_events SET state = 'failed' WHERE org_id = ${orgId} AND event_id = ${eventId}`;
-        const fresh = no < 3 ? [invoice] : [];
-        assert.deepStrictEqual(yield* untold({ ...input, anyState: true }), fresh);
-        assert.deepStrictEqual(yield* untold(input), fresh);
-      }
-      assert.lengthOf(yield* untold({ ...input, facts: [overdue(8)] }), 1);
-    }).pipe(Effect.provide(fixture())),
+      yield* markTold({ ...input, eventId });
+      assert.isEmpty(yield* untold({ ...input, anyState: true }));
+      yield* sql`UPDATE avalon_events SET state = 'failed' WHERE org_id = ${orgId} AND event_id = ${eventId}`;
+      const fresh = no < 3 ? [invoice] : [];
+      assert.deepStrictEqual(yield* untold({ ...input, anyState: true }), fresh);
+      assert.deepStrictEqual(yield* untold(input), fresh);
+    }
+    assert.lengthOf(yield* untold({ ...input, facts: [overdue(8)] }), 1);
+    const waiting = { ...input, facts: [overdue(8)] };
+    yield* sql`INSERT INTO avalon_events (org_id, event_id, agent_id, tag, priority, json,
+          received_at, queued_at, state)
+        VALUES (${orgId}, 'invented-waiting', 'lead-a', 'pulse', 'P2',
+          ${`{"_checkInPause":{"overAt":${MONDAY + DAY}}}`}, ${MONDAY}, ${MONDAY}, 'queued')`;
+    yield* markTold({ ...waiting, eventId: "invented-waiting" });
+    assert.isEmpty(yield* untold({ ...waiting, at: MONDAY + DAY - 1 }));
+    assert.lengthOf(yield* untold({ ...waiting, at: MONDAY + DAY }), 1);
+  }).pipe(Effect.provide(fixture())),
 );
 
 // Another agent's check-in skips what the woken agent raised; what it never named comes back.

@@ -6,13 +6,14 @@ import type {
   AvalonPulseFact,
   AvalonWakeupId,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { dayIn } from "../work/money.ts";
 import { isDeclineKey } from "./declines.ts";
-import { isLeftKey, LEFT, settleLeft } from "./leftForCheckIn.ts";
+import { checkInOver, isLeftKey, LEFT, settleLeft } from "./leftForCheckIn.ts";
 import { HOUR_MS, DAY_MS } from "../durations.ts";
 
 const MAX_FAILED_ATTEMPTS = 3;
@@ -102,7 +103,10 @@ export const reservedByFailures = Effect.fn("AvalonPulse.reservedByFailures")(fu
  */
 const countedSig = (at: number, zone: string) => `counted:${dayIn(at, zone)}`;
 
-/** Pending and delivered events reserve their signature. Three terminal failures reserve it too. */
+/**
+ * Delivered events, and pending ones that can still go, reserve their signature. Three terminal
+ * failures reserve it too.
+ */
 export const untold = Effect.fn("AvalonPulse.untold")(function* (input: {
   readonly orgId: AvalonOrgId;
   readonly personId: string;
@@ -112,9 +116,12 @@ export const untold = Effect.fn("AvalonPulse.untold")(function* (input: {
   readonly anyState?: boolean | undefined;
   /** A pending or failed event does not stand in for a quiet delivery marker. */
   readonly deliveredOnly?: true;
+  /** Waiting events the one asking takes the place of: what only they reserve is untold. */
+  readonly replacing?: ReadonlyArray<string>;
 }) {
   if (input.facts.length === 0) return [];
   const sql = yield* SqlClient.SqlClient;
+  const replacing = input.replacing ?? [];
   const told = new Map<string, Set<string>>();
   const heardLate = new Set<string>();
   const delivered = sql`(e.state = 'done' OR (e.event_id IS NULL
@@ -124,7 +131,7 @@ export const untold = Effect.fn("AvalonPulse.untold")(function* (input: {
     : input.anyState
       ? sql`(e.state IS NULL OR e.state != 'failed')`
       : sql`(t.event_id LIKE ${`${SHELL_QUIET_EVENT_PREFIX}%`}
-          OR e.state IN ('queued', 'claimed', 'done'))`;
+          OR (e.state IN ('queued', 'claimed', 'done') AND NOT ${checkInOver(sql, input.at)}))`;
   const keys = input.facts.map((fact) => fact.key);
   const countedToday = countedSig(input.at, input.zone);
   for (let start = 0; start < keys.length; start += 500) {
@@ -137,6 +144,7 @@ export const untold = Effect.fn("AvalonPulse.untold")(function* (input: {
         FROM avalon_pulse_told t LEFT JOIN avalon_events e ON e.org_id = t.org_id AND e.event_id = t.event_id
         WHERE t.org_id = ${input.orgId} AND t.person_id = ${input.personId}
           AND t.fact_key IN ${sql.in(keys.slice(start, start + 500))}
+          ${replacing.length === 0 ? sql`` : sql`AND t.event_id NOT IN ${sql.in(replacing)}`}
       ) WHERE counted OR (${input.deliveredOnly !== true} AND failures >= ${MAX_FAILED_ATTEMPTS})
       ORDER BY key, told_at DESC, seq DESC`;
     for (const row of rows) {
@@ -412,15 +420,56 @@ export const settleCheckInTold = Effect.fn("AvalonPulse.settleCheckInTold")(func
 });
 
 /**
- * Left lines a check-in reserved but never settled: its turn ended without settling (a restart
- * after it posted, a stopped turn). Once that turn has truly ended, as settling would: told if it
- * said something in its chat, else given back for the sweep or the next check-in.
+ * What a check-in reserved but never settled: its turn ended without settling (a restart after it
+ * posted, a stopped turn). Once that turn has truly ended, as settling would: told if it said so in
+ * its chat, else given back for the sweep or the next check-in.
  */
 export const settleStranded = Effect.fn("AvalonPulse.settleStranded")(function* (
   orgId: AvalonOrgId,
   now: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const cut = yield* sql<{ wakeupId: AvalonWakeupId; chatId: AvalonChatId }>`SELECT DISTINCT
+      w.wakeup_id AS "wakeupId", COALESCE(w.reply_chat_id, l.owner_chat_id) AS "chatId"
+    FROM avalon_wakeups w
+      -- Swept every minute: CROSS JOIN and the + start at the week's turns, not at every event or turn.
+      CROSS JOIN avalon_events e ON e.org_id = w.org_id AND e.wakeup_id = w.wakeup_id
+      JOIN avalon_leads l ON l.org_id = w.org_id AND l.agent_id = w.agent_id
+    WHERE w.org_id = ${orgId} AND w.status NOT IN ('running', 'completed')
+      AND w.started_at > ${now - 7 * DAY_MS} AND e.tag = 'pulse' AND e.state = 'done'
+      AND json_extract(e.json, '$.checkIn') IS NOT NULL AND json_extract(e.json, '$._settled') IS NULL
+    ORDER BY +w.wakeup_id`;
+  for (const turn of cut)
+    yield* Effect.gen(function* () {
+      // AvalonPulse imports this file.
+      const { read } = yield* Effect.promise(() => import("./AvalonPulse.ts"));
+      yield* settleCheckInTold({
+        orgId,
+        ...turn,
+        completed: true,
+        readFacts: (factKeys) =>
+          read({
+            orgId,
+            at: now,
+            viewer: { _tag: "owner" },
+            includeHandled: true,
+            factKeys,
+            limit: 200,
+          }).pipe(Effect.map(({ facts }) => facts)),
+      });
+      yield* sql`UPDATE avalon_events SET json = json_set(json, '$._settled', 1)
+        WHERE org_id = ${orgId} AND wakeup_id = ${turn.wakeupId} AND tag = 'pulse' AND state = 'done'`;
+    }).pipe(
+      // One turn that can't be read now is tried again; the lines after it still go out.
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.interrupt
+          : Effect.logWarning("Avalon couldn't settle a check-in that was cut off", {
+              wakeupId: turn.wakeupId,
+              cause,
+            }),
+      ),
+    );
   // A stop marks its events done before the interrupt, which can fail and give the turn back.
   const ended = sql`e.state = 'done' AND NOT EXISTS (SELECT 1 FROM avalon_wakeups w
     WHERE w.org_id = e.org_id AND w.wakeup_id = e.wakeup_id AND w.status = 'running')`;

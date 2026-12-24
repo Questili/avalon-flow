@@ -2749,6 +2749,45 @@ describe("WakeupRunner", () => {
         );
       }).pipe(provideDeterministicTestRuntime),
   );
+  it.effect("a failure whose line a shutdown cut off is still told after the restart", () =>
+    Effect.gen(function* () {
+      const outcomes: Array<string> = [];
+      const telling = yield* Deferred.make<void>();
+      const bridge = Layer.mock(AvalonReplyBridge)({
+        lane: () =>
+          Effect.succeedSome({
+            chatId: AvalonChatId.make("owner-chat"),
+            mode: "reply",
+            owed: true,
+            voice: "text",
+            leadName: "Lead",
+          }),
+        preparing: () => Effect.void,
+        begin: () => Effect.void,
+        complete: () => Effect.void,
+        end: () => Effect.void,
+        failed: (input) =>
+          Effect.gen(function* () {
+            if (yield* Deferred.succeed(telling, undefined)) return yield* Effect.never;
+            outcomes.push(input.outcome);
+          }),
+      });
+      yield* Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        yield* (yield* AvalonEventQueue.AvalonEventQueue).enqueue(laneMessage("asked"));
+        yield* sql`UPDATE avalon_events SET attempts = 3 WHERE org_id = ${orgId}`;
+        const cutOff = yield* run();
+        yield* Deferred.await(telling);
+        yield* Fiber.interrupt(cutOff);
+        assert.deepStrictEqual(yield* sql`SELECT state, attempts FROM avalon_events`, [
+          { state: "queued", attempts: 3 },
+        ]);
+        yield* Fiber.join(yield* run());
+        assert.deepStrictEqual(outcomes, ["gave_up"]);
+      }).pipe(Effect.provide(harness({ failed: true }).pipe(Layer.provide(bridge))));
+    }).pipe(provideDeterministicTestRuntime),
+  );
   it.effect.each([["removed from the catalog"], ["still listed after a refusal"]] as const)(
     "starts on the company default when a model is %s",
     ([reason]) =>
@@ -3270,7 +3309,7 @@ describe("WakeupRunner", () => {
           db = sql;
           yield* (yield* AvalonEventQueue.AvalonEventQueue).enqueue(laneMessage("asked"));
           yield* Fiber.join(yield* run());
-          assert.deepStrictEqual(told, ["clean", "notice space 1", "line partway"]);
+          assert.deepStrictEqual(told, ["clean", "line partway", "notice space 1"]);
           assert.deepStrictEqual(yield* sql`SELECT state FROM avalon_events`, [
             { state: "failed" },
           ]);
