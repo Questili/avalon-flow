@@ -9,6 +9,7 @@ import {
   AuthStandardClientScopes,
   AVALON_INVITE_APP_ROUTE,
   AVALON_INVITE_BROWSER_ACCEPT_ROUTE,
+  AVALON_INVITE_LOOK_ROUTE,
   STORED_ID,
 } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -44,58 +45,64 @@ function visitInvite(credential: string) {
 }
 
 // Control the host replies without intercepting the route's module imports.
-function inviteHost(options?: { readonly session?: () => Response | Promise<Response> }) {
+function inviteHost(options?: {
+  readonly session?: () => Response | Promise<Response>;
+  readonly look?: () => Response;
+}) {
   const accept = Promise.withResolvers<Response>();
-  const app = Promise.withResolvers<Response>();
   const fetch = window.fetch.bind(window);
   const sessionReply = options?.session ?? (() => Response.json({ authenticated: false }));
   const requests = vi.spyOn(window, "fetch").mockImplementation((input, init) => {
     if (input === SESSION_STATE_ROUTE) return Promise.resolve(sessionReply());
     if (input === AVALON_INVITE_BROWSER_ACCEPT_ROUTE) return accept.promise;
-    if (input === AVALON_INVITE_APP_ROUTE) return app.promise;
+    if (input === AVALON_INVITE_APP_ROUTE)
+      return Promise.resolve(Response.json({ appScheme: "kin", companyName: "North Mill" }));
+    if (String(input).endsWith(AVALON_INVITE_LOOK_ROUTE))
+      return Promise.resolve(options?.look?.() ?? new Response(null, { status: 404 }));
     return fetch(input, init);
   });
   return {
     requests,
     accept,
-    app,
     [Symbol.dispose]() {
       requests.mockRestore();
       accept.resolve(new Response(null, { status: 400 }));
-      app.resolve(Response.json({ appScheme: null }));
     },
   };
 }
 
 describe("the invite page", () => {
-  it("says it is joining while the join is under way, then shows how it went", async () => {
-    using _link = visitInvite("first");
-    using host = inviteHost();
-    const router = inviteRouter();
-    // The test mounts its own router to exercise the real invite route.
-    await using screen = await render(<RouterProvider router={router} />, { router: false });
-
-    host.app.resolve(Response.json({ appScheme: "kin", companyName: "North Mill" }));
-    await expect.element(screen.getByText("North Mill")).toBeVisible();
-    await expect.element(screen.getByText("Joining your team…")).toBeVisible();
-
-    host.accept.resolve(new Response(null, { status: 400 }));
-    await expect.element(screen.getByText("This invite link no longer works")).toBeVisible();
-    expect(screen.getByText("Joining your team…").elements()).toHaveLength(0);
-    expectAvalonScreenAccessible();
-  });
-
-  it("shows the waiting line when mounted the way the app starts, after the router's first load", async () => {
-    using _link = visitInvite("first-load");
-    using host = inviteHost();
+  it("says whose invite it is and spends nothing until Join is pressed", async () => {
+    using _link = visitInvite("org.invite.secret");
+    using host = inviteHost({
+      look: () => Response.json({ companyName: "North Mill", inviterName: "Rhea Kapoor" }),
+    });
     const router = inviteRouter();
     // As main.tsx does: nothing is drawn until the first load settles.
     await router.load();
+    // The test mounts its own router to exercise the real invite route.
     await using screen = await render(<RouterProvider router={router} />, { router: false });
 
-    await expect.element(screen.getByText("Joining your team…")).toBeVisible();
+    await expect.element(screen.getByRole("heading", { name: "Join North Mill" })).toBeVisible();
+    await expect.element(screen.getByText("Rhea Kapoor invited you.")).toBeVisible();
+    await expect.element(screen.getByText(window.location.host)).not.toBeVisible();
+    expectAvalonScreenAccessible();
+    const asked = host.requests.mock.calls.map(
+      ([url, init]) => `${String(url)} ${init?.body ?? ""}`,
+    );
+    expect(asked.some((one) => one.includes("secret"))).toBe(false);
+    expect(asked.some((one) => one.startsWith(AVALON_INVITE_BROWSER_ACCEPT_ROUTE))).toBe(false);
 
+    await screen.getByRole("button", { name: "Join" }).click();
     host.accept.resolve(new Response(null, { status: 400 }));
+    await expect.element(screen.getByText("This invite link no longer works")).toBeVisible();
+  });
+
+  it("says a used link is used before anyone presses anything", async () => {
+    using _link = visitInvite("org.invite.secret");
+    using _host = inviteHost({ look: () => new Response(null, { status: 400 }) });
+    const router = inviteRouter();
+    await using screen = await render(<RouterProvider router={router} />, { router: false });
     await expect.element(screen.getByText("This invite link no longer works")).toBeVisible();
   });
 
@@ -193,6 +200,7 @@ describe("the invite page", () => {
     const router = inviteRouter();
     await using screen = await render(<RouterProvider router={router} />, { router: false });
 
+    await screen.getByRole("button", { name: "Join" }).click();
     host.accept.resolve(new Response(null, { status: 409 }));
     await expect.element(screen.getByText("You're already in")).toBeVisible();
     await expect
@@ -207,19 +215,20 @@ describe("the invite page", () => {
     const router = inviteRouter();
     await using screen = await render(<RouterProvider router={router} />, { router: false });
 
+    await screen.getByRole("button", { name: "Join" }).click();
     host.accept.resolve(new Response(null, { status: 409 }));
     await expect.element(screen.getByRole("main").getByText("You're already in")).toBeVisible();
   });
 
-  it("names the company before spending the invite", async () => {
+  it("names the company before spending the invite, and offers a phone its app", async () => {
     using _link = visitInvite("company");
     using _phone = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("iPhone");
     using host = inviteHost();
     const router = inviteRouter();
     await using screen = await render(<RouterProvider router={router} />, { router: false });
-    host.app.resolve(Response.json({ appScheme: "kin", companyName: "North Mill" }));
-    await expect.element(screen.getByText("Join your team")).toBeVisible();
-    await expect.element(screen.getByText("North Mill")).toBeVisible();
+    // An older host is only asked for the company.
+    await expect.element(screen.getByRole("heading", { name: "Join North Mill" })).toBeVisible();
+    await expect.element(screen.getByText("Open in the app")).toBeVisible();
     // Before anyone signs in: Avalon Flow's own privacy policy and terms, never T3 Code's.
     await expect
       .element(screen.getByRole("link", { name: "Privacy policy" }))
@@ -232,32 +241,14 @@ describe("the invite page", () => {
     );
   });
 
-  it("on a phone, says only one moment while it asks the host about the app, and joins nothing", async () => {
-    using _link = visitInvite("phone");
-    using _phone = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("iPhone");
-    using host = inviteHost();
-    const router = inviteRouter();
-    await using screen = await render(<RouterProvider router={router} />, { router: false });
-
-    await expect.element(screen.getByText("One moment.")).toBeVisible();
-    expect(screen.getByText("Joining your team…").elements()).toHaveLength(0);
-
-    host.app.resolve(Response.json({ appScheme: null }));
-    await expect.element(screen.getByText("Join your team")).toBeVisible();
-    expect(host.requests.mock.calls.map(([url]) => url)).not.toContain(
-      AVALON_INVITE_BROWSER_ACCEPT_ROUTE,
-    );
-  });
-
-  it("says it is joining in the browser's language to a visitor who never chose one", async () => {
+  it("speaks the browser's language to a visitor who never chose one", async () => {
     using _link = visitInvite("first-visit");
     using _languages = vi.spyOn(navigator, "languages", "get").mockReturnValue(["de-DE"]);
     using host = inviteHost();
     const router = inviteRouter();
     await using screen = await render(<RouterProvider router={router} />, { router: false });
 
-    await expect.element(screen.getByText("Du trittst deinem Team bei…")).toBeVisible();
-    expect(screen.getByText("Joining your team…").elements()).toHaveLength(0);
+    await screen.getByRole("button", { name: "Beitreten" }).click();
     host.accept.resolve(new Response(null, { status: 400 }));
     await expect
       .element(

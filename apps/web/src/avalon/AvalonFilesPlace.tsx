@@ -23,6 +23,7 @@ import {
 import { AvalonBackToChat } from "./AvalonBackToChat";
 import { useAvalonChatOpensIn } from "./useAvalonChatOpensIn";
 import { useAvalonWorkDirectory } from "./useAvalonWork";
+import { useAvalonPageTitle } from "./avalonPageTitle";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -114,6 +115,7 @@ export function AvalonFilesPlace(props: {
 
   // A doc on a narrow window is the whole page, under its own header with its own way back.
   const docAlone = open !== null && "doc" in open && !beside;
+  useAvalonPageTitle(docAlone ? null : title);
   return (
     <>
       {docAlone ? null : (

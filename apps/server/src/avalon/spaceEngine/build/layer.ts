@@ -180,6 +180,9 @@ export const layer = Layer.effectContext(
       starterUse: Effect.fn("SpaceBuilding.starterUse")(
         (asker: SpaceAsker, input: Input<"starterUse">) => studio.starterUse(askerOf(asker), input),
       ),
+      starterAdd: Effect.fn("SpaceBuilding.starterAdd")(
+        (asker: SpaceAsker, input: Input<"starterAdd">) => studio.starterAdd(askerOf(asker), input),
+      ),
       studio: Effect.fn("SpaceBuilding.studio")((asker: SpaceAsker, input: Input<"studio">) =>
         studio.studio(askerOf(asker), input),
       ),

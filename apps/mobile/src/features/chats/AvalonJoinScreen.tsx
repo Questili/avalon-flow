@@ -19,9 +19,16 @@ import {
   avalonJoinStandingCopy,
   avalonJoinSwitchCopy,
 } from "@t3tools/client-runtime/avalon/avalonDevice";
+import {
+  AVALON_INVITE_LOOK_COPY,
+  lookAtAvalonInvite,
+  type AvalonInviteSeen,
+} from "@t3tools/client-runtime/avalon/avalonInviteLook";
+import { AVALON_JOIN_LINK_SPENT } from "@t3tools/client-runtime/avalon/avalonInviteOnboarding";
 import { useCameraPermissions } from "expo-camera";
+import { fetch as expoFetch } from "expo/fetch";
 import { useGT, useMessages } from "gt-react-native";
-import { useRef, useState, type ComponentRef } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ComponentRef } from "react";
 import { Linking, TextInput, View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -35,8 +42,11 @@ import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { rootNavigationRef } from "../../lib/rootNavigation";
+import { pairEnvironment } from "../../state/use-remote-environment-registry";
 import { PairingScanCard } from "../connection/ConnectionsNewRouteScreen";
-import { AVALON_JOIN_TEAM } from "./avalonOnlyCopy";
+import { buildPairingUrl } from "../connection/pairing";
+import { avalonJoinTyped } from "./avalonJoinTyped";
+import { AVALON_JOIN_FIELD, AVALON_JOIN_TEAM } from "./avalonOnlyCopy";
 import { AVALON_RECOVERY_COPY } from "@t3tools/client-runtime/avalon/avalonRecovery";
 import { avalonHaptics } from "./avalonHaptics";
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -50,7 +60,7 @@ import { useAvalonHostChooser } from "./state/useAvalonHost";
 
 export type AvalonJoinParams = { readonly link?: string };
 
-/** Where a teammate turns the link they were sent into their chats: pasted, scanned or opened. */
+/** Where what someone was sent gets them in: an invite, a pairing link or a code. */
 export function AvalonJoinScreen({ route }: StaticScreenProps<AvalonJoinParams | undefined>) {
   const value = route.params?.link;
   const link = typeof value === "string" ? value.trim() : "";
@@ -68,11 +78,13 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
   const navigation = useNavigation();
   const m = useMessages();
   const gt = useGT();
-  const linkLabel = gt`Paste invitation link`;
   const [text, setText] = useState(props.openedLink);
+  /** Where a code is for, asked only once one was given alone. */
+  const [address, setAddress] = useState<string | null>(null);
+  const addressField = useRef<ComponentRef<typeof TextInput>>(null);
   const [joining, setJoining] = useState(false);
   const { signingOut } = props;
-  // An opened link fills the form and shows its host; nothing is sent until Join is pressed.
+  // An opened link shows whose it is; its secret is sent only once Join is pressed.
   const [arrived] = useState(() => avalonJoinArrived(props.openedLink, readAvalonJoinStanding));
   const [problem, setProblem] = useState<string | null>(arrived.problem);
   const [found, setStanding] = useState<Standing | null>(signingOut ? null : arrived.standing);
@@ -85,6 +97,8 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
   const focused = useIsFocused();
   const [scanning, setScanning] = useState(false);
   const target = avalonJoinTarget(text);
+  /** They asked for the field again, to put another link in it. */
+  const [retyping, setRetyping] = useState(false);
 
   const chooseHost = useAvalonHostChooser();
   const openChats = (environmentId: EnvironmentId) => {
@@ -126,12 +140,39 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
     );
   };
 
-  const join = (value: string) => {
+  const joinInvite = (link: string) => {
     if (joining || signingOut) return;
-    const pressed = avalonJoinPressed(value, readAvalonJoinStanding);
+    const pressed = avalonJoinPressed(link, readAvalonJoinStanding);
     if (pressed._tag === "problem") setProblem(pressed.problem);
     else if (pressed._tag === "known") setStanding(pressed.standing);
     else void redeem(pressed.target);
+  };
+  const pair = async (pairingUrl: string) => {
+    setProblem(null);
+    setJoining(true);
+    const outcome = await pairEnvironment(pairingUrl);
+    setJoining(false);
+    // A null error means the pairing already said why in its own dialog.
+    if (!outcome.ok) return setProblem(outcome.error);
+    avalonHaptics.success();
+    if (rootNavigationRef.canGoBack()) rootNavigationRef.dispatch(StackActions.popToTop());
+  };
+  const submit = () => {
+    if (joining || signingOut) return;
+    const typed = avalonJoinTyped(text);
+    switch (typed._tag) {
+      case "invite":
+        return joinInvite(typed.link);
+      case "pairing":
+        return void pair(buildPairingUrl(typed.host, typed.code));
+      case "recovery":
+        return navigation.dispatch(StackActions.replace("AvalonRecover", { code: typed.code }));
+      case "problem":
+        return setProblem(typed.problem);
+      case "code":
+        if (address === null) return setAddress("");
+        if (address.trim() !== "") return void pair(buildPairingUrl(address, typed.code));
+    }
   };
 
   const startScanning = async () => {
@@ -141,7 +182,7 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
     if (permission.canAskAgain) return;
     Dialog.alert(
       gt`Camera access needed`,
-      gt`Allow camera access in Settings or paste your invitation link.`,
+      gt`Allow camera access in Settings, or paste what you were sent.`,
       [
         { text: gt`Cancel`, style: "cancel" },
         { text: gt`Open Settings`, onPress: () => void Linking.openSettings() },
@@ -156,25 +197,16 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
     setScanning(false);
     setText(data);
     const scanned = avalonJoinArrived(data, readAvalonJoinStanding);
-    setProblem(scanned.problem);
+    const typed = avalonJoinTyped(data);
+    setProblem(typed._tag === "problem" ? typed.problem : null);
     if (!signingOut) setStanding(scanned.standing);
   };
 
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
-        title={m(AVALON_JOIN_TEAM)}
+        title={target === null ? m(AVALON_JOIN_TEAM) : ""}
         onBack={() => navigation.goBack()}
-        confirm={
-          standing === null
-            ? {
-                label: gt`Join`,
-                onPress: () => join(text),
-                loading: joining || signingOut,
-                disabled: joining || signingOut || text.trim() === "",
-              }
-            : undefined
-        }
       />
       <ScreenContent surface="screen">
         <AvalonScrollView
@@ -224,11 +256,6 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
             />
           ) : (
             <>
-              <Text textRole="body" className="px-2 text-foreground-muted">
-                {joining || signingOut
-                  ? gt`Joining your team…`
-                  : gt`Your invitation works only once.`}
-              </Text>
               {problem === null ? null : <ErrorBanner message={m(problem)} />}
               {/* A used or expired link dead-ended; a new one goes in the same field. */}
               {avalonJoinNeedsNewLink(problem) && !joining ? (
@@ -240,55 +267,160 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
                     onPress={() => {
                       setText("");
                       setProblem(null);
+                      setRetyping(true);
                       linkField.current?.focus();
                     }}
                   />
                 </View>
               ) : null}
-              <View className="gap-2">
-                <ListSection>
-                  <AvalonWorkFieldBox label={linkLabel} input={linkField}>
-                    <TextInput
-                      ref={linkField}
-                      accessibilityLabel={linkLabel}
-                      value={text}
-                      editable={!joining}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      keyboardType="url"
-                      returnKeyType="join"
-                      onChangeText={(value) => {
-                        setText(value);
-                        setProblem(null);
-                      }}
-                      onSubmitEditing={() => join(text)}
-                      textAlignVertical="center"
-                      className="min-h-8 font-sans text-base text-foreground"
-                    />
-                  </AvalonWorkFieldBox>
-                </ListSection>
-                {target === null ? null : (
-                  <Text textRole="footnote" className="px-4 text-foreground-muted">
-                    {gt`This joins Avalon Flow at ${{ address: target.address }}.`}
-                  </Text>
-                )}
-              </View>
-              <PairingScanCard
-                caption={gt`Team invitation QR code`}
-                cameraActive={scanning && cameraPermission?.granted === true && focused}
-                onScan={onScan}
-                onScanPress={() => void startScanning()}
-              />
-              <Button
-                tone="text"
-                fullWidth
-                label={m(AVALON_RECOVERY_COPY.entry)}
-                onPress={() => navigation.dispatch(StackActions.replace("AvalonRecover"))}
-              />
+              {target !== null && avalonJoinNeedsNewLink(problem) ? null : target !== null ? (
+                <AvalonInvite
+                  key={target.link}
+                  target={target}
+                  busy={joining || signingOut}
+                  onJoin={() => joinInvite(target.link)}
+                  onSpent={() => setProblem(AVALON_JOIN_LINK_SPENT)}
+                />
+              ) : (
+                <>
+                  <ListSection>
+                    <AvalonWorkFieldBox label={m(AVALON_JOIN_FIELD)} input={linkField}>
+                      <TextInput
+                        ref={linkField}
+                        accessibilityLabel={m(AVALON_JOIN_FIELD)}
+                        value={text}
+                        editable={!joining}
+                        autoFocus={retyping}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        keyboardType="url"
+                        returnKeyType="join"
+                        onChangeText={(value) => {
+                          setText(value);
+                          setAddress(null);
+                          setProblem(null);
+                        }}
+                        onSubmitEditing={submit}
+                        textAlignVertical="center"
+                        className="min-h-8 font-sans text-base text-foreground"
+                      />
+                    </AvalonWorkFieldBox>
+                    {address === null ? null : (
+                      <AvalonWorkFieldBox
+                        label={m(AVALON_RECOVERY_COPY.address)}
+                        input={addressField}
+                      >
+                        <TextInput
+                          ref={addressField}
+                          accessibilityLabel={m(AVALON_RECOVERY_COPY.address)}
+                          value={address}
+                          editable={!joining}
+                          autoFocus
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                          keyboardType="url"
+                          returnKeyType="join"
+                          onChangeText={(value) => {
+                            setAddress(value);
+                            setProblem(null);
+                          }}
+                          onSubmitEditing={submit}
+                          textAlignVertical="center"
+                          className="min-h-8 font-sans text-base text-foreground"
+                        />
+                      </AvalonWorkFieldBox>
+                    )}
+                  </ListSection>
+                  <Button
+                    fullWidth
+                    tone="primary"
+                    label={m(AVALON_INVITE_LOOK_COPY.action)}
+                    loading={joining || signingOut}
+                    disabled={joining || signingOut || text.trim() === "" || address?.trim() === ""}
+                    onPress={submit}
+                  />
+                  <PairingScanCard
+                    caption={gt`Invite or pairing QR code`}
+                    cameraActive={scanning && cameraPermission?.granted === true && focused}
+                    onScan={onScan}
+                    onScanPress={() => void startScanning()}
+                  />
+                </>
+              )}
             </>
           )}
         </AvalonScrollView>
       </ScreenContent>
+    </View>
+  );
+}
+
+/** An invite before it is taken: whose company, who sent it, and one button. */
+function AvalonInvite(props: {
+  readonly target: AvalonJoinTarget;
+  readonly busy: boolean;
+  readonly onJoin: () => void;
+  /** The host says the link can't be taken any more. */
+  readonly onSpent: () => void;
+}) {
+  const { link, address } = props.target;
+  const m = useMessages();
+  const [seen, setSeen] = useState<Exclude<AvalonInviteSeen, { _tag: "spent" }> | null>(null);
+  const [details, setDetails] = useState(false);
+  const onSpent = useEffectEvent(props.onSpent);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host whose invite an opened link is
+  useEffect(() => {
+    let current = true;
+    void lookAtAvalonInvite(link, (url, init) =>
+      expoFetch(String(url), init as Parameters<typeof expoFetch>[1]),
+    ).then((found) => {
+      if (!current) return;
+      if (found._tag === "spent") onSpent();
+      else setSeen(found);
+    });
+    return () => {
+      current = false;
+    };
+  }, [link]);
+  if (seen === null)
+    return (
+      <View className="items-center py-12">
+        <AppActivityIndicator />
+      </View>
+    );
+  const { company, inviter } = seen._tag === "seen" ? seen : { company: null, inviter: null };
+  return (
+    <View className="gap-6 px-2 pt-6">
+      <View className="gap-1.5">
+        <Text textRole="title" accessibilityRole="header" className="font-t3-bold text-foreground">
+          {m(AVALON_INVITE_LOOK_COPY.join(company))}
+        </Text>
+        {inviter === null ? null : (
+          <Text textRole="body" className="text-foreground-muted">
+            {m(AVALON_INVITE_LOOK_COPY.invitedBy(inviter))}
+          </Text>
+        )}
+      </View>
+      <Button
+        fullWidth
+        tone="primary"
+        label={m(AVALON_INVITE_LOOK_COPY.action)}
+        loading={props.busy}
+        disabled={props.busy}
+        onPress={props.onJoin}
+      />
+      {details ? (
+        <Text selectable textRole="footnote" className="text-center text-foreground-muted">
+          {address}
+        </Text>
+      ) : (
+        <Button
+          tone="text"
+          size="compact"
+          label={m(AVALON_INVITE_LOOK_COPY.details)}
+          onPress={() => setDetails(true)}
+        />
+      )}
     </View>
   );
 }

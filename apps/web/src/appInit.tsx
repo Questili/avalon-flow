@@ -29,6 +29,7 @@ import { startAgentOpenedPreviews } from "./components/preview/agentOpenedPrevie
 import { startMainAppLocationTracking } from "./components/sidebar/mainAppLocation";
 import { registerAvalonListCommands, startAvalonListTracking } from "./avalon/avalonListSwitch";
 import { AVALON_WEB_ONLY } from "./avalon/avalonWebOnly";
+import { avalonPageTitleAtom } from "./avalon/avalonPageTitle";
 import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "./branding";
 import { resolveServerBackedAppDisplayName, resolveWindowTitle } from "./branding.logic";
 import { isElectron } from "./env";
@@ -188,7 +189,7 @@ function startDocumentTitle(router: AppRouter): void {
           appAtomRegistry.get(primaryServerConfigAtom)?.environment.serverVersion ?? null,
       }),
       projectTitle: project ? (scratchProjectDefaultLabel(project, m) ?? project.title) : null,
-      threadTitle: thread?.title ?? null,
+      threadTitle: thread?.title ?? appAtomRegistry.get(avalonPageTitleAtom),
       ...(getClientSettings().screenReaderWindowTitle && {
         screenReader: {
           threadStatus: thread === null ? null : resolveWindowTitleThreadStatus(thread, m),
@@ -229,6 +230,7 @@ function startDocumentTitle(router: AppRouter): void {
   watchOpenThread();
   appAtomRegistry.subscribe(primaryServerConfigAtom, write, { immediate: true });
   appAtomRegistry.subscribe(environmentProjects.projectsAtom, write);
+  appAtomRegistry.subscribe(avalonPageTitleAtom, write);
   subscribeClientSettings(write);
   subscribeClientSettingsHydration(write);
   onLocaleChange(write);

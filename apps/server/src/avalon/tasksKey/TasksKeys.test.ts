@@ -893,6 +893,7 @@ const RAW_ROUTES: Record<string, string> = Object.fromEntries(
       ],
       [["GET /api/avalon/visual-lib/*", "GET /api/assets/avalon-fonts/*"], "public files, no data"],
       [["GET /api/avalon/invites/app"], "public: names the app's link scheme, nothing else"],
+      [["POST /api/avalon/invites/look"], "an open invite's digest: names the company and inviter"],
       [
         ["POST /avalon/invites/accept", "POST /kin/invites/accept", "POST /api/kin/invites/accept"],
         "an invite's one-time secret; the browser one also checks the origin",

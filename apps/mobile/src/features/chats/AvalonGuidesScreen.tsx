@@ -31,7 +31,6 @@ import { environmentSession } from "../../state/session";
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonGetHelp } from "./AvalonGetHelp";
 import { avalonGuideTeamRoute } from "./avalonGuideRoutes";
-import { AvalonOwnerSetupChecklist } from "./AvalonOnboardingCard";
 import { useAvalonOwnerLevel } from "./state/avalonChatOnly";
 import { avalonClient } from "./state/avalonClient";
 import { useAvalonInbox } from "./state/useAvalonInbox";
@@ -159,10 +158,6 @@ export function AvalonGuidesScreen({ route }: StaticScreenProps<AvalonGuidesPara
               );
             })}
           </ScrollView>
-
-          {topic.id === "getting-started" && ownerLevel && target !== null ? (
-            <AvalonOwnerSetupChecklist environmentId={target.environmentId} orgId={target.orgId} />
-          ) : null}
 
           <View className="gap-3 rounded-2xl border border-border-subtle bg-grouped-card p-4">
             <View className="gap-1">

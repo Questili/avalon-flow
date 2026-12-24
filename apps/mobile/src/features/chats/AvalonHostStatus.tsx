@@ -170,25 +170,18 @@ export function AvalonHostStatus(props: {
           >
             <View accessible accessibilityLabel={row.accessibilityLabel} className="gap-1.5">
               <View className="flex-row items-baseline justify-between gap-2">
-                <Text textRole="body" className="font-t3-medium text-foreground">
+                <Text textRole="body" className="shrink font-t3-medium text-foreground">
                   {row.title}
                 </Text>
-                <View className="flex-row shrink-0 items-baseline gap-1">
-                  <Text
-                    textRole="caption"
-                    className={cn(
-                      "font-t3-medium",
-                      row.state === "failing"
-                        ? "text-danger-foreground"
-                        : "text-warning-foreground",
-                    )}
-                  >
-                    {row.stateLabel}
-                  </Text>
-                  <Text textRole="caption" className="text-foreground-muted">
-                    {`· ${row.when}`}
-                  </Text>
-                </View>
+                <Text
+                  textRole="caption"
+                  className={cn(
+                    "shrink-0 font-t3-medium",
+                    row.state === "failing" ? "text-danger-foreground" : "text-warning-foreground",
+                  )}
+                >
+                  {row.stateLabel}
+                </Text>
               </View>
               <Text textRole="body" className="text-foreground">
                 {row.sentence}
@@ -199,6 +192,9 @@ export function AvalonHostStatus(props: {
               {row.control === "mark_handled" && ownerLevel ? (
                 <Text className="text-sm text-foreground-muted">{m(COPY.markHandledHint)}</Text>
               ) : null}
+              <Text textRole="caption" className="text-foreground-muted">
+                {row.when}
+              </Text>
             </View>
             {lineFor(row) === null ? null : <DoneLine done={lineFor(row)!} />}
             {row.control === null ? null : <View className="pt-2">{control(row)}</View>}

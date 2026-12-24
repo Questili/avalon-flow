@@ -27,9 +27,29 @@ const REVIEW_SPECIFIC =
   "Be specific: file and line, what goes wrong, and the fix. A clean PR gets a short review that says so; don't pad it.";
 const PARTIAL =
   'If any of the diff stayed unread, still post the review of what you read: the review and your line open by saying it is partial and what you didn\'t read; never "nothing blocking" then.';
+/** Whether the prompt shows the diff to its end: a cut one closes with Avalon's own note (`promptDiff`). */
+const showsWhole = ({ pull }: AvalonGithubTrigger) =>
+  pull?.diff !== undefined && !pull.diff.slice(pull.diff.lastIndexOf("\n") + 1).startsWith("…[");
 /** Where a server-read diff stops, the turn reads on with `avalon_github_diff` (`reviewAsk.ts`). */
-const READ_ON =
-  "Where the diff below stops, read the rest with avalon_github_diff before you post.";
+const readOn = (trigger: AvalonGithubTrigger) =>
+  showsWhole(trigger)
+    ? "It is all there, so don't read it again."
+    : "Where the diff below stops, read the rest with avalon_github_diff before you post.";
+const partial = (trigger: AvalonGithubTrigger) => (showsWhole(trigger) ? "" : PARTIAL);
+
+/** The calls a review turn always makes, spelled out: looking a tool up costs a whole step. */
+const CALLS = (repo: string, trigger: AvalonGithubTrigger, chatOnly = false) =>
+  `Make these through tool_call without looking them up first. ${
+    trigger.pull?.diff === undefined
+      ? "avalon_github_diff: {} for the start, then from as its answer names it. "
+      : showsWhole(trigger)
+        ? ""
+        : `avalon_github_diff: {"from":30000}, from as the diff names it. `
+  }${
+    chatOnly
+      ? ""
+      : `avalon_github_review: {"repo":"${repo}","number":${trigger.number},"event":"COMMENT","body":"…","comments":[{"path":"…","line":1,"body":"…"}]}, comments only for findings on a line. `
+  }avalon_github_read, only when a finding depends on code the diff doesn't show: {"repo":"${repo}","ref":"pull/${trigger.number}","path":"…","line":1}, or "search" in place of path and line.`;
 
 /** An asked review's closing line: its send goes to the asker's chat (`replyLane.ts`). */
 const ASKED_REPLY =
@@ -45,6 +65,7 @@ const OWNERS_OWN = (trigger: AvalonGithubTrigger) =>
 
 /** A re-review after new commits: what changed since the head Avalon reviewed, or the whole diff. */
 const AGAIN = (
+  repo: string,
   trigger: AvalonGithubTrigger,
   again: { readonly from: string; readonly whole: boolean },
 ) => [
@@ -53,11 +74,12 @@ const AGAIN = (
       ? `Avalon Flow can't show the changes since ${short(again.from)} on their own, so the whole diff at ${short(trigger.pull?.headSha)} is below: review it again.`
       : `What changed since ${short(again.from)} is below: review that.`
   }`,
-  READ_ON,
+  readOn(trigger),
   REVIEW_BAR,
   REVIEW_SPECIFIC,
-  PARTIAL,
+  partial(trigger),
   `Post once, on this pull request, with avalon_github_review: event COMMENT${trigger.inside ? ", or REQUEST_CHANGES to block" : ""}. Avalon Flow posts it against ${short(trigger.pull?.headSha)}.`,
+  CALLS(repo, trigger),
 ];
 
 const NO_SHELL =
@@ -65,7 +87,7 @@ const NO_SHELL =
 
 const reviewDiff = (trigger: AvalonGithubTrigger) =>
   trigger.pull?.diff !== undefined
-    ? `Its diff is below. ${READ_ON}`
+    ? `Its diff is below. ${readOn(trigger)}`
     : trigger.pull?.headSha === undefined
       ? "Avalon Flow couldn't read its diff, so there is nothing to review: post nothing."
       : "Avalon Flow couldn't show its diff here. Read it with avalon_github_diff before you post.";
@@ -84,11 +106,11 @@ const REVIEW = (
       : `Someone in the company asked in Avalon Flow for a review of this pull request at ${atHead(trigger)}; their name, as data: ${JSON.stringify(askedBy)}. Review that head and post the review on it.`,
   REVIEW_BAR,
   REVIEW_SPECIFIC,
-  PARTIAL,
+  partial(trigger),
   askedBy !== undefined
     ? chatOnly
-      ? `This turn has no shell${trigger.pull?.diff === undefined ? "" : `; that head's diff is below. ${READ_ON}`} Nothing is posted on that repository; do not call avalon_github_review.`
-      : `This turn has no shell${trigger.pull?.diff === undefined ? "" : `; that head's diff is below. ${READ_ON}`} Post once, on this pull request only, with avalon_github_review: event COMMENT, or REQUEST_CHANGES to block.`
+      ? `This turn has no shell${trigger.pull?.diff === undefined ? "" : `; that head's diff is below. ${readOn(trigger)}`} Nothing is posted on that repository; do not call avalon_github_review.`
+      : `This turn has no shell${trigger.pull?.diff === undefined ? "" : `; that head's diff is below. ${readOn(trigger)}`} Post once, on this pull request only, with avalon_github_review: event COMMENT, or REQUEST_CHANGES to block.`
     : hasShell
       ? `Read it with gh (gh pr diff ${trigger.number} --repo ${repo}; check it out and run the tests when that is quick). Post with gh pr review ${trigger.number} --repo ${repo} and --comment or --request-changes; Avalon Flow refuses --approve.`
       : `${reviewDiff(trigger)}${
@@ -96,6 +118,9 @@ const REVIEW = (
             ? ""
             : " Post once on this pull request with avalon_github_review: event COMMENT, or REQUEST_CHANGES to block."
         }`,
+  hasShell || (trigger.pull?.headSha === undefined && trigger.pull?.diff === undefined)
+    ? ""
+    : CALLS(repo, trigger, chatOnly),
   chatOnly ? "" : OWNERS_OWN(trigger),
 ];
 
@@ -181,11 +206,11 @@ const SEAT = (
     trigger.pull?.diff === undefined
       ? "Avalon Flow couldn't read its diff, so there is nothing to review: post nothing."
       : again === undefined
-        ? `Its diff is below. ${READ_ON}`
-        : READ_ON,
+        ? `Its diff is below. ${readOn(trigger)}`
+        : readOn(trigger),
     'Lead with a bug, lost data, a security hole, a broken build or test, or code that does something other than the PR says. Anything else is a nit: mark it "nit", say it once and briefly, or leave it out.',
     REVIEW_SPECIFIC,
-    PARTIAL,
+    partial(trigger),
     privateOnly
       ? `Your tools are avalon_github_diff (if the diff below continues) and avalon_send. Nothing is posted on ${repo}; do not call avalon_github_review.`
       : `Your tools are avalon_github_diff and avalon_github_review: post once, on this pull request, event COMMENT, or REQUEST_CHANGES when something in it blocks; Avalon Flow posts it on GitHub as a comment either way, on head ${head}. The review is public, so write only about this pull request.`,
@@ -282,7 +307,7 @@ export const githubTriggerText = (
       ? `GitHub work for you, started by Avalon Flow on ${repo}. Write as yourself, in your own voice.`
       : `GitHub work for you, started by Avalon Flow on ${repo}. You post on GitHub as Avalon Flow's GitHub App (as the owner where it isn't installed); Avalon Flow signs every post with your name, so write as yourself, in your own voice.`,
     ...(trigger.pull?.reReview !== undefined && askedBy === undefined
-      ? [...AGAIN(trigger, trigger.pull.reReview), OWNERS_OWN(trigger)]
+      ? [...AGAIN(repo, trigger, trigger.pull.reReview), OWNERS_OWN(trigger)]
       : trigger.kind === "review" || trigger.kind === "review_request"
         ? REVIEW(repo, trigger, askedBy, hasShell, privateOnly)
         : trigger.kind === "checks"

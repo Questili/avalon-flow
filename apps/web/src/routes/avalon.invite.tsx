@@ -3,6 +3,10 @@ import {
   avalonJoinSwitchCopy,
 } from "@t3tools/client-runtime/avalon/avalonDevice";
 import {
+  AVALON_INVITE_LOOK_COPY,
+  lookAtAvalonInvite,
+} from "@t3tools/client-runtime/avalon/avalonInviteLook";
+import {
   AVALON_JOIN_LINK_BROKEN,
   avalonBrowserJoinStanding,
   avalonJoinOffersApp,
@@ -80,6 +84,7 @@ async function joinHere(
   return "accepted";
 }
 
+/** Asked again before the link is spent: another tab may have signed in since the page opened. */
 async function checkStandingAndJoin(
   link: string,
   options?: { readonly again?: boolean },
@@ -138,7 +143,10 @@ function inviteLocale(): string | null {
 
 interface InviteStart {
   readonly step: InviteStep;
+  /** Set where the phone app may be installed. */
   readonly app: AvalonInviteAppResult | null;
+  readonly company: string | null;
+  readonly inviter: string | null;
 }
 
 export const Route = createFileRoute("/avalon/invite")({
@@ -146,56 +154,45 @@ export const Route = createFileRoute("/avalon/invite")({
   beforeLoad: async (): Promise<{
     readonly link: string;
     readonly start: Promise<InviteStart>;
-    readonly app: Promise<AvalonInviteAppResult | null>;
     readonly locale: string | null;
   }> => {
     const link = window.location.href;
     const locale = inviteLocale();
     // Loaded before the page draws, so it opens in that language rather than switching from English.
     if (locale !== null) await getTranslationsSnapshot(locale).catch(() => undefined);
-    const app = inviteApp();
-    return { link, app, start: startInvite(link, app), locale };
+    return { link, start: startInvite(link), locale };
   },
   component: AvalonInviteRoute,
 });
 
-async function startInvite(
-  link: string,
-  app: Promise<AvalonInviteAppResult | null>,
-): Promise<InviteStart> {
+/** Opening the page spends nothing: whose invite it is stands here until the person joins. */
+async function startInvite(link: string): Promise<InviteStart> {
   const read = inspectAvalonJoinLink(link, { exact: true });
   if (read._tag !== "Link") {
     // Read exactly, the page's own address is never ambiguous; any other refusal is a damaged link.
-    return { step: read._tag === "Insecure" ? "insecure" : "broken", app: null };
+    const step = read._tag === "Insecure" ? "insecure" : "broken";
+    return { step, app: null, company: null, inviter: null };
   }
-  // The phone app may be installed, and opening the link here would spend it before it got there.
-  if (avalonJoinOffersApp(navigator.userAgent)) {
-    return { step: "choose", app: await app };
-  }
-  return { step: await checkStandingAndJoin(link), app: null };
+  const [standing, seen, app] = await Promise.all([
+    browserStanding(),
+    lookAtAvalonInvite(link, (url, init) => fetch(url, init)),
+    inviteApp(),
+  ]);
+  return {
+    // Someone already in is told that, whether or not the link still works.
+    step: standing !== "new" ? standing : seen._tag === "spent" ? "spent" : "choose",
+    app: avalonJoinOffersApp(navigator.userAgent) ? app : null,
+    company: (seen._tag === "seen" ? seen.company : null) ?? app?.companyName ?? null,
+    inviter: seen._tag === "seen" ? seen.inviter : null,
+  };
 }
-
-function InviteCompany() {
-  const { app } = Route.useRouteContext();
-  const name = use(app)?.companyName;
-  return name ? <span className="wrap-anywhere">{name}</span> : null;
-}
-
-// A slow host description must never delay a browser join.
-const company = (
-  <Suspense fallback={null}>
-    <InviteCompany />
-  </Suspense>
-);
 
 // In the page's language: GT shows the line once that catalog has loaded, never English first.
-// A phone browser hasn't joined yet: it is still finding out whether to offer the app.
 function AvalonInvitePending() {
   return (
     <StandalonePage>
-      {avalonJoinOffersApp(navigator.userAgent) ? null : company}
       <p className="text-sm text-muted-foreground">
-        {avalonJoinOffersApp(navigator.userAgent) ? <T>One moment.</T> : <T>Joining your team…</T>}
+        <T>One moment.</T>
       </p>
     </StandalonePage>
   );
@@ -220,6 +217,7 @@ function AvalonInviteView() {
   const context = Route.useRouteContext();
   const start = use(context.start);
   const m = useMessages();
+  const { app, company, inviter } = start;
   const [step, setStep] = useState(start.step);
   const [joining, setJoining] = useState(false);
   const [triedApp, setTriedApp] = useState(false);
@@ -340,25 +338,16 @@ function AvalonInviteView() {
       ) : (
         <>
           <StandalonePageHeader
-            context={company}
-            title={<T>Join your team</T>}
-            description={
-              start.app === null ? (
-                <T>This link works once.</T>
-              ) : (
-                <T>
-                  This link works once. Open it in the app if it's on this phone, or carry on here
-                  in the browser.
-                </T>
-              )
-            }
+            title={m(AVALON_INVITE_LOOK_COPY.join(company))}
+            description={inviter === null ? null : m(AVALON_INVITE_LOOK_COPY.invitedBy(inviter))}
           />
-          <div className="mt-6 flex flex-wrap gap-2">
-            {start.app === null ? null : (
+          <div className="mt-6 flex flex-col gap-2">
+            {app === null ? null : (
               <Button
+                size="lg"
                 render={
                   <a
-                    href={avalonJoinOpenInAppLink(start.app.appScheme, window.location.href)}
+                    href={avalonJoinOpenInAppLink(app.appScheme, window.location.href)}
                     rel="noreferrer"
                     onClick={() => setTriedApp(true)}
                   />
@@ -368,15 +357,17 @@ function AvalonInviteView() {
               </Button>
             )}
             <Button
-              variant="outline"
+              size={app === null ? "lg" : "sm"}
+              variant={app === null ? "default" : "ghost"}
               disabled={joining}
+              aria-busy={joining}
               onClick={async () => {
                 setJoining(true);
                 setStep(await checkStandingAndJoin(window.location.href));
                 setJoining(false);
               }}
             >
-              <T>Continue in the browser</T>
+              {app === null ? m(AVALON_INVITE_LOOK_COPY.action) : <T>Continue in the browser</T>}
             </Button>
           </div>
           {triedApp ? (
@@ -389,6 +380,12 @@ function AvalonInviteView() {
           ) : null}
         </>
       )}
+      {step === "choose" ? (
+        <details className="mt-6 text-xs text-muted-foreground">
+          <summary className="w-fit">{m(AVALON_INVITE_LOOK_COPY.details)}</summary>
+          <p className="mt-1 wrap-anywhere">{window.location.host}</p>
+        </details>
+      ) : null}
       <div className="mt-8">
         <AvalonLegalLinks />
       </div>

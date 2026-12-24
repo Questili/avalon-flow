@@ -1,11 +1,19 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { AvalonHost } from "@t3tools/client-runtime/avalon/avalonHost";
 import { Atom } from "effect/reactivity";
+import { AVALON_READY_MADE_COPY } from "@t3tools/client-runtime/avalon/engine/readyMade";
 import { AVALON_PEOPLE_CHAT } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
 import { useRouter } from "@tanstack/react-router";
-import { MessageSquareIcon, PlusIcon, BotIcon, UserPlusIcon, UsersIcon } from "lucide-react";
+import {
+  LayersIcon,
+  MessageSquareIcon,
+  PlusIcon,
+  BotIcon,
+  UserPlusIcon,
+  UsersIcon,
+} from "lucide-react";
 
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
 
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
@@ -14,12 +22,12 @@ import { SidebarMenuButton } from "../components/ui/sidebar";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { avalonClient } from "./avalonClient";
 import { avalonPeoplePickAtom, openAvalonPeoplePicker } from "./avalonPeoplePickerState";
+import { useAvalonNewSpace } from "./avalonNavSpaces";
 import { avalonGroupFormAtom } from "./avalonGroupForm";
 import { avalonLeadFormAtom, type AvalonLeadFormTarget } from "./avalonLeadForm";
 import { openAvalonSettings } from "./avalonSettingsAddress";
 import { avalonTeamAddRequestAtom } from "./avalonTeamForm";
 import { avalonHostTarget, useAvalonHost } from "./useAvalonHost";
-import { avalonNewChatLabel } from "./avalonNewChatLabel";
 
 /** Where a new lead would go: the Avalon host and the viewer's organization there. */
 export function avalonNewLeadTarget(host: AvalonHost): AvalonLeadFormTarget | null {
@@ -85,16 +93,16 @@ function PermittedNewLeadButton(props: { readonly target: AvalonLeadFormTarget }
   const canAddLead = useAtomValue(avalonClient.leadCreate.permissionAtom(environmentId));
   const canAddGroup = useAtomValue(avalonClient.groupCreate.permissionAtom(environmentId));
   const canAddTeammate = useAtomValue(avalonClient.inviteCreate.permissionAtom(environmentId));
+  const newSpace = useAvalonNewSpace(props.target);
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const m = useMessages();
-  const label = m(
-    avalonNewChatLabel({
-      group: canAddGroup,
-      agent: canAddLead,
-      teammate: canAddTeammate,
-    }),
-  );
+  const gt = useGT();
+  // Only a chat, and the button says so.
+  const label =
+    canAddGroup || canAddLead || canAddTeammate || newSpace !== null
+      ? gt({ context: "menu: create something new" })`New`
+      : AVALON_PEOPLE_CHAT.newChat;
   return (
     <Menu open={open} onOpenChange={setOpen}>
       <MenuTrigger render={<NewChatTrigger label={label} tooltipOff={open} />}>
@@ -105,6 +113,12 @@ function PermittedNewLeadButton(props: { readonly target: AvalonLeadFormTarget }
           <MessageSquareIcon />
           {AVALON_PEOPLE_CHAT.newChat}
         </MenuItem>
+        {newSpace === null ? null : (
+          <MenuItem onClick={newSpace}>
+            <LayersIcon />
+            {m(AVALON_READY_MADE_COPY.newSpace)}
+          </MenuItem>
+        )}
         {canAddGroup ? (
           <MenuItem
             onClick={() => {

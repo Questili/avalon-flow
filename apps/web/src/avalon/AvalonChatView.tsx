@@ -71,6 +71,7 @@ import {
   avalonComputerNoticeId,
   avalonNoticesOnlyChat,
   type EnvironmentId,
+  AvalonOrgId,
   type AvalonAttachment,
   type AvalonChatPinsResult,
   type AvalonMessageId,
@@ -257,6 +258,7 @@ import { avalonPickPhotosAtom } from "@t3tools/client-runtime/avalon/avalonDraft
 import { AVALON_BILLS } from "@t3tools/client-runtime/avalon/avalonBills";
 import { AVALON_CHAT_PHOTO_MAX_EDGE } from "@t3tools/client-runtime/avalon/avalonPhotoFit";
 import { Skeleton } from "../components/ui/skeleton";
+import { useAvalonPageTitle } from "./avalonPageTitle";
 
 const NO_RETIRED_AGENTS: ReadonlySet<string> = new Set();
 const noPinsSupportedAtom = Atom.make(false);
@@ -526,6 +528,7 @@ function AvalonChatHeader(props: {
   const gt = useGT();
   const backLabel = gt`Back to chats`;
   const { isMobile } = useSidebar();
+  useAvalonPageTitle(props.title);
   const subtitle = props.tasks;
   const titleId = useId();
   const face =
@@ -1192,6 +1195,7 @@ function AvalonChatFeed(props: {
     showIntro && screen.agentName !== null ? (
       <AvalonIntro
         environmentId={environmentId}
+        orgId={session.orgKey}
         agentName={screen.agentName}
         onSend={(text) => void sendMessage({ body: text })}
         onStart={(text) => {
@@ -1605,14 +1609,14 @@ function AvalonPresenceLine(props: {
 /** First run in the owner's chat with their lead: a few asks to start with, once it can answer. */
 function AvalonIntro(props: {
   readonly environmentId: EnvironmentId;
+  readonly orgId: AvalonOrgId;
   readonly agentName: string;
   readonly onSend: (text: string) => void;
   readonly onStart: (text: string) => void;
 }) {
   const { checking, offered } = useAvalonAgentModels(props.environmentId);
   const canSignIn = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
-  if (canSignIn && !checking && offered.length === 0)
-    return <AvalonConnectAi environmentId={props.environmentId} agentName={props.agentName} />;
+  if (canSignIn && !checking && offered.length === 0) return <AvalonConnectAi {...props} />;
   return (
     <Empty size="compact">
       <EmptyHeader>

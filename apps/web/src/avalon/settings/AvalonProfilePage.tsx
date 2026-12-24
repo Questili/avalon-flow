@@ -73,13 +73,11 @@ function AvalonLeaveTeam(props: {
   const leave = async () => {
     setBusy(true);
     setFailed(false);
-    // Noted first, so the access-ended page never flashes before "You left this team".
-    if (
-      await leaveThisBrowser(props.environmentId, props.personId, () =>
-        rememberAvalonTeammate("left"),
-      )
-    )
-      return;
+    // Noted before the host is asked: it drops this browser's connection as it answers, and what
+    // shows then would tell someone who just left that they were removed.
+    rememberAvalonTeammate("left");
+    if (await leaveThisBrowser(props.environmentId, props.personId)) return;
+    rememberAvalonTeammate(true);
     setBusy(false);
     setFailed(true);
   };
@@ -126,7 +124,6 @@ function AvalonLeaveTeam(props: {
 async function leaveThisBrowser(
   environmentId: EnvironmentId,
   personId: string | null,
-  beforeEnd?: () => void,
 ): Promise<boolean> {
   try {
     // Nothing waiting sends on the way out, and this person's waiting messages go with the team.
@@ -135,7 +132,6 @@ async function leaveThisBrowser(
     return false;
   }
   announceAvalonSignOut();
-  beforeEnd?.();
   // Signed out: nothing of this session stays in the browser for whoever uses it next.
   await endAvalonSession(environmentId, "sign_out");
   // Replaced, so Back never returns to the signed-out company.

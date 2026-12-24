@@ -1,20 +1,18 @@
-import { AVALON_DRAFT_OWNER } from "@t3tools/client-runtime/avalon/engine/drafts";
 import type { AvalonEngineStarter } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { useState } from "react";
 
-import { Alert, AlertDescription } from "../../../components/ui/alert";
-import { AvalonLoadFailed, AvalonWorkNotice } from "../../AvalonWorkParts";
+import { Button } from "../../../components/ui/button";
+import { AvalonLoadFailed } from "../../AvalonWorkParts";
 import { SpaceSkeleton } from "../../space/SpaceSkeleton";
 import { useNowMinuteMs } from "../../useAvalonClock";
 import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../../useAvalonCompany";
 import type { AvalonWorkTarget } from "../../useAvalonWork";
 import { StillListRead, type EngineHost } from "../engineHost";
 import { EnginePage, type EnginePageState } from "../EnginePage";
-import { DraftRoleBar } from "./DraftRoleBar";
 import { useAvalonEngineStarterPage } from "./avalonEngineBuildHooks";
 
-/** Real rendered preview of a ready-made Space over its own worked examples. */
+/** How a ready-made Space looks in use, over an invented company. */
 export function StarterPreview(props: {
   readonly target: AvalonWorkTarget;
   readonly starter: AvalonEngineStarter;
@@ -22,18 +20,15 @@ export function StarterPreview(props: {
 }) {
   const { target, starter, online } = props;
   const gt = useGT();
-  const [role, setRole] = useState(AVALON_DRAFT_OWNER);
   const [screen, setScreen] = useState<string | undefined>(undefined);
   const [record, setRecord] = useState<string | null>(null);
 
   const home = useAvalonEngineStarterPage(target, {
     space: starter.space,
-    role,
     screen,
   });
   const opened = useAvalonEngineStarterPage(target, {
     space: record === null ? null : starter.space,
-    role,
     record: record ?? undefined,
   });
   const now = useNowMinuteMs();
@@ -76,7 +71,8 @@ export function StarterPreview(props: {
     );
   }
 
-  const ready = home._tag === "ready" ? home.value : null;
+  if (home._tag !== "ready") return null;
+  const { page } = home.value;
   const recordState: EnginePageState | null =
     record === null
       ? null
@@ -90,46 +86,32 @@ export function StarterPreview(props: {
 
   return (
     <div className="flex min-w-0 flex-col gap-3" data-engine-starter-preview={starter.space}>
-      {starter.needs.length > 0 ? (
-        <Alert variant="info">
-          <AlertDescription>
-            {gt`Comes with ${{ names: starter.needs.map((one) => one.name).join(", ") }}.`}
-          </AlertDescription>
-        </Alert>
-      ) : null}
-
-      {ready !== null && ready.roles.length > 0 ? (
-        <DraftRoleBar
-          roles={ready.roles}
-          role={role}
-          onRole={(next) => {
-            setRole(next);
-            setRecord(null);
-          }}
-          screens={ready.page.space.screens}
-          screen={screen ?? ready.page.screen.id}
-          onScreen={(next) => {
-            setScreen(next);
-            setRecord(null);
-          }}
-        />
-      ) : null}
-
-      {ready === null ? (
-        <AvalonWorkNotice
-          title={gt`This role can't open this screen`}
-          detail={gt`Switch back to Owner or another role above to see what this Space includes.`}
-        />
-      ) : (
-        <div className="max-h-[46dvh] min-w-0 overflow-y-auto rounded-xl border border-border bg-background">
-          <EnginePage
-            state={{ _tag: "ready", page: ready.page, readAt: null }}
-            record={recordState}
-            host={host}
-            main={false}
-          />
+      {page.space.screens.length < 2 ? null : (
+        <div className="flex flex-wrap gap-1">
+          {page.space.screens.map((one) => (
+            <Button
+              key={one.id}
+              size="xs"
+              variant={one.id === page.screen.id ? "secondary" : "ghost"}
+              aria-pressed={one.id === page.screen.id}
+              onClick={() => {
+                setScreen(one.id);
+                setRecord(null);
+              }}
+            >
+              {one.label}
+            </Button>
+          ))}
         </div>
       )}
+      <div className="max-h-[46dvh] min-w-0 overflow-y-auto rounded-xl border border-border bg-background">
+        <EnginePage
+          state={{ _tag: "ready", page, readAt: null }}
+          record={recordState}
+          host={host}
+          main={false}
+        />
+      </div>
     </div>
   );
 }
