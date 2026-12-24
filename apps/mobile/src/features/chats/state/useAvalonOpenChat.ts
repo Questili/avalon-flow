@@ -35,6 +35,7 @@ import {
 } from "../../../state/use-composer-drafts";
 import { avalonDraftKey } from "./avalonDraftKey";
 import { avalonClient } from "./avalonClient";
+import { avalonOutbox, deliverAvalonOutbox } from "./avalonOutboxDelivery";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
 
 export type AvalonOpenChatDraft =
@@ -117,6 +118,29 @@ export function useAvalonOpenAgentChat() {
     if (result._tag !== "Success") return avalonAgentChatProblem(squashAtomCommandFailure(result));
     ready?.(result.value.chatId);
     openChat(environmentId, orgId, result.value.chatId, draft);
+    return null;
+  };
+}
+
+/** Sends these words to an agent and opens the chat they are in; the problem when it can't. */
+export function useAvalonTellAgent() {
+  const openChat = useAvalonOpenChat();
+  return async (
+    environmentId: EnvironmentId,
+    orgId: AvalonOrgId,
+    agentId: AvalonAgentId,
+    words: string,
+  ) => {
+    const result = await runAvalonCommand(appAtomRegistry, avalonClient.chatWithAgent, {
+      environmentId,
+      input: { orgId, agentId },
+    });
+    if (result._tag !== "Success") return avalonAgentChatProblem(squashAtomCommandFailure(result));
+    const { chatId } = result.value;
+    const queued = await avalonOutbox.enqueue({ environmentId, chatId, body: words });
+    // Not kept to send: the words go in the box, so they are still there to send by hand.
+    openChat(environmentId, orgId, chatId, queued._tag === "queued" ? undefined : words);
+    void deliverAvalonOutbox();
     return null;
   };
 }

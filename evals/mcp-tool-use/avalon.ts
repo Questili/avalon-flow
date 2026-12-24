@@ -157,8 +157,16 @@ import {
   ONE_ENTRY,
 } from "../../apps/server/src/avalon/lead/approvedDraft.ts";
 import { AvalonConnectionsToolkit } from "../../apps/server/src/avalon/connections/mcp.ts";
-import { diffGoesOn, postedResult } from "../../apps/server/src/avalon/github/GitHubWatch.ts";
-import { DIFF_REFUSAL } from "../../apps/server/src/avalon/github/reviewAsk.ts";
+import {
+  diffGoesOn,
+  diffStarts,
+  postedResult,
+} from "../../apps/server/src/avalon/github/GitHubWatch.ts";
+import {
+  diffFollows,
+  DIFF_NEXT,
+  DIFF_REFUSAL,
+} from "../../apps/server/src/avalon/github/reviewAsk.ts";
 import { filePage, READ_NEXT, READ_REFUSAL } from "../../apps/server/src/avalon/github/repoRead.ts";
 import { RELAY_WAITING } from "../../apps/server/src/avalon/lead/relayCard.ts";
 import { CREATE_WAITING, MODEL_WAITING } from "../../apps/server/src/avalon/lead/agentUpdate.ts";
@@ -984,7 +992,8 @@ const fillGitHubTrigger = (prompt: string, world: McpToolUseCase["setup"]["world
   // `{{DIFF_GOES_ON:<rest>:<from>}}` in a diff is where Avalon's read of it stops (`readDiff`).
   const diff = given.trigger.pull?.diff?.replace(
     /\{\{DIFF_GOES_ON:(\d+):(\d+)\}\}/g,
-    (_, rest: string, from: string) => diffGoesOn(Number(rest), Number(from)),
+    (_, rest: string, from: string) =>
+      diffGoesOn(Number(rest), diffStarts("x".repeat(Number(from) + Number(rest)), Number(from))),
   );
   const filled = { ...given.trigger, text: fillRuleCopies(given.trigger.text) };
   const trigger =
@@ -1551,6 +1560,17 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   diffUnread: () => ({
     $error: { _tag: "AvalonChatError", reason: "not_allowed", message: DIFF_REFUSAL.unread },
   }),
+  // One piece of a long diff, `from` a multiple of the piece size (`reviewAsk.ts` readReviewDiff).
+  diffPiece: (input: { from: number; length: number; diff: string }) => {
+    const [, ...rest] = diffStarts("x".repeat(input.length), input.from);
+    return {
+      diff: input.diff,
+      from: input.from,
+      to: rest[0] ?? input.length,
+      length: input.length,
+      next: rest.length > 0 ? diffFollows(rest) : DIFF_NEXT.end,
+    };
+  },
   // avalon_github_read over a case's invented files, paged and worded by Avalon's code (`repoRead.ts`).
   repoRead: (input: {
     repo: string;

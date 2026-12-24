@@ -404,7 +404,6 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
       const { one, row, company } = yield* openRecord(people, input.orgId, input.recordId);
       const kindDef = company.c.kinds[row.kind];
       const spaceId = kindDef?.space ?? "";
-      const kindWord = kindWords(row.kind, kindDef?.d).one;
       const viewer = yield* openViewer(one, company);
       const title = (yield* viewer.titles([row.id])).get(row.id)?.trim() || row.id;
 
@@ -415,14 +414,14 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
       });
 
       const userMessage = input.message?.trim() ?? "";
-      // Sent as this person's own words, so nothing anyone else wrote may be in it. The agent opens
-      // the record itself, with what this person may see.
-      const about = `this ${kindWord.toLowerCase()} (${row.id})`;
+      // Sent as this person's own words, so nothing anyone else wrote may be in them. The record
+      // goes beside them as a reference: people read its name there, and the agent opens it with
+      // what this person may see.
       yield* chatService.send(one.person, {
         chatId: chat.chatId,
         clientMessageId: input.requestId,
-        body:
-          userMessage === "" ? `Let's talk through ${about}.` : `About ${about}:\n\n${userMessage}`,
+        body: userMessage === "" ? "Let's talk this through." : userMessage,
+        refs: [{ _tag: "record", key: row.id }],
       });
       return {
         chatId: chat.chatId,

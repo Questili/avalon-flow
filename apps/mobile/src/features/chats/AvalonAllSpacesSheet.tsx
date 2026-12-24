@@ -43,8 +43,7 @@ import { readAvalonIsHome } from "./state/avalonHome";
 import { avalonHomeTabAtom } from "./state/avalonHomeTab";
 import { engineIcon } from "./engine/engineIcon";
 import { EngineArchivedSpaces } from "./engine/govern/EngineArchived";
-import { useAvalonEngineOwner } from "./engine/govern/useAvalonEngineGovern";
-import { useEngineAskChief } from "./engine/useEngineBuild";
+import { useEngineMayStart } from "./engine/useEngineBuild";
 import { useAvalonPhoneDock } from "./state/useAvalonPhoneDock";
 import type { AvalonWorkTarget } from "./state/useAvalonWork";
 
@@ -106,8 +105,7 @@ function AvalonAllSpaces({ target }: { readonly target: AvalonWorkTarget }) {
     navigation.dispatch(StackActions.popToTop());
   };
 
-  const chief = useEngineAskChief(target);
-  const mayStart = useAvalonEngineOwner(target.environmentId) || chief !== null;
+  const mayStart = useEngineMayStart(target);
   const openNew = () => {
     navigation.goBack();
     navigation.navigate("AvalonEngineNew", { ...target });

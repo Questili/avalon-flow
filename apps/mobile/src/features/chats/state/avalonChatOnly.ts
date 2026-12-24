@@ -26,8 +26,9 @@ import * as MobileSecureStorage from "../../../persistence/mobile-secure-storage
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { serverEnvironment } from "../../../state/server";
 import { environmentSession } from "../../../state/session";
-import { avalonNewlyEnded } from "../avalonHomeTabs";
+import { avalonEndedByHost, avalonNewlyEnded } from "../avalonHomeTabs";
 import { refreshAvalonAccessMe } from "./avalonClient";
+import { avalonLeavingAtom } from "./avalonLeaving";
 
 const AVALON_CHAT_ONLY_STORAGE_KEY = "kin.chatOnlyEnvironmentIds";
 const RememberedIds = Schema.fromJsonString(Schema.Array(EnvironmentId));
@@ -116,39 +117,31 @@ export function readEnvironmentChatOnly(environmentId: EnvironmentId): boolean {
   return appAtomRegistry.get(environmentChatOnlyAtom(environmentId));
 }
 
-const accessEndedAtom = Atom.make((get) =>
-  get(chatOnlyStateAtom).chatOnly.filter((environmentId) =>
-    avalonAccessEnded(
-      AsyncResult.getOrElse(get(environmentCatalog.stateAtom(environmentId)), () => null),
-    ),
+/**
+ * A teammate's ended access and an owner's signed-out phone alike. A network loss, a host restart
+ * or a token that refreshes never sets `avalonAccessEnded`.
+ */
+const revokedAtom = Atom.make((get) =>
+  avalonEndedByHost(
+    [...get(environmentCatalog.catalogValueAtom).entries.keys()],
+    get(avalonLeavingAtom),
+    (environmentId) =>
+      avalonAccessEnded(
+        AsyncResult.getOrElse(get(environmentCatalog.stateAtom(environmentId)), () => null),
+      ),
   ),
-).pipe(Atom.withLabel("avalon:access-ended"));
+).pipe(Atom.withLabel("avalon:revoked"));
+
+const accessEndedAtom = Atom.make((get) => {
+  const { chatOnly } = get(chatOnlyStateAtom);
+  return get(revokedAtom).filter((environmentId) => chatOnly.includes(environmentId));
+}).pipe(Atom.withLabel("avalon:access-ended"));
 
 /** The saved environments, a teammate's aside, whose host refused this phone's sign-in. */
 const signedOutAtom = Atom.make((get) => {
   const { chatOnly } = get(chatOnlyStateAtom);
-  return [...get(environmentCatalog.catalogValueAtom).entries.keys()].filter(
-    (environmentId) =>
-      !chatOnly.includes(environmentId) &&
-      avalonAccessEnded(
-        AsyncResult.getOrElse(get(environmentCatalog.stateAtom(environmentId)), () => null),
-      ),
-  );
+  return get(revokedAtom).filter((environmentId) => !chatOnly.includes(environmentId));
 }).pipe(Atom.withLabel("avalon:signed-out"));
-
-/**
- * Every saved environment whose host rejected this phone's session itself: a teammate's ended
- * access and an owner's signed-out phone alike. The one signal (`avalonAccessEnded`) is a blocked
- * connection whose failure says `sessionCredentialRejected`; a network loss, a host restart or a
- * token that refreshes never sets it.
- */
-const revokedAtom = Atom.make((get) =>
-  [...get(environmentCatalog.catalogValueAtom).entries.keys()].filter((environmentId) =>
-    avalonAccessEnded(
-      AsyncResult.getOrElse(get(environmentCatalog.stateAtom(environmentId)), () => null),
-    ),
-  ),
-).pipe(Atom.withLabel("avalon:revoked"));
 
 /** The environments whose host ended this phone's session, teammate or owner. */
 export function useAvalonRevoked(): ReadonlyArray<EnvironmentId> {

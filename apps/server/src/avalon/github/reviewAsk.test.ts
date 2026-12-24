@@ -889,9 +889,8 @@ it.effect.each([
       const kept = DIFF_CAP - 1;
       const shown = event!.trigger.pull!.diff!;
       assert.strictEqual(shown.slice(0, kept), diff.slice(0, kept));
-      assert.match(
-        shown.slice(kept),
-        /^\n…\[the diff goes on for \d+ more characters: read them with avalon_github_diff, from 29999\]$/,
+      const starts = [...shown.slice(kept).matchAll(/\{"from":(\d+)\}/g)].map(([, at]) =>
+        Number(at),
       );
       yield* runReview(event!.eventId);
       // The base branch moves on mid-review: every piece still reads the same comparison.
@@ -904,10 +903,13 @@ it.effect.each([
         last = piece.value;
         const text = String(last.diff);
         assert.notMatch(text, /[\uD800-\uDBFF]$/);
+        assert.strictEqual(starts[pieces.length - 1] ?? from, from);
         pieces.push(text);
         if (Number(last.to) >= Number(last.length)) break;
       }
       assert.strictEqual(last.next, end);
+      // The prompt named every piece there was, up to six.
+      assert.strictEqual(starts.length, Math.min(6, pieces.length - 1));
       const whole = pieces.join("");
       assert.isTrue(diff.startsWith(whole));
       if (end === DIFF_NEXT.end) assert.strictEqual(whole, diff);

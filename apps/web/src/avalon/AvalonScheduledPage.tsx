@@ -92,6 +92,7 @@ import { useAvalonChatOpensIn } from "./useAvalonChatOpensIn";
 import { useNowMinuteMs } from "./useAvalonClock";
 import { avalonScheduled } from "./useAvalonScheduled";
 import type { AvalonWorkTarget } from "./useAvalonWork";
+import { useAvalonPageTitle } from "./avalonPageTitle";
 
 const ROW =
   "flex w-full min-w-0 items-start gap-3 rounded-md px-2 py-2.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset";
@@ -135,6 +136,7 @@ export function AvalonScheduledPage(
   const { upcoming, finished } = avalonScheduledSorted(listed?.items ?? []);
   const checkIns = useAvalonCheckIns(props);
   const [adding, setAdding] = useState(false);
+  useAvalonPageTitle(m(AVALON_SCHEDULED.title));
 
   const header = (
     <WorkspacePageHeader electron={hasDesktopWindowChrome}>

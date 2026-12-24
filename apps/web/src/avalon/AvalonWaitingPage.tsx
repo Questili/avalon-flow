@@ -87,6 +87,7 @@ import {
 import { useAvalonInboxShown, useAvalonOpenSpaceWaits } from "./useAvalonSidebarAttention";
 import type { AvalonWorkTarget } from "./useAvalonWork";
 import { EngineWaitsSection } from "./engine/EngineWaitsSection";
+import { useAvalonPageTitle } from "./avalonPageTitle";
 
 const OFFLINE_COPY = {
   title: AVALON_HOST_OFFLINE,
@@ -515,6 +516,7 @@ function AvalonHomeFrame({
   readonly children: React.ReactNode;
 }) {
   const m = useMessages();
+  useAvalonPageTitle(m(AVALON_HOME.title));
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col", SPACE_CANVAS)} style={SPACE_VARS}>
       <WorkspacePageHeader electron={hasDesktopWindowChrome} className="border-b border-border/70">

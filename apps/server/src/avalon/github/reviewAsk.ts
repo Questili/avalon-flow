@@ -41,6 +41,7 @@ import {
   postedResult,
   sendReview,
   DIFF_CAP,
+  diffStarts,
   readDiff,
   pieceEnd,
   wholeDiff,
@@ -616,6 +617,9 @@ export const DIFF_NEXT = {
   partial:
     "That is as far as Avalon Flow could read: GitHub's answer stopped there, so the rest of the diff stays unread and your review is partial.",
 } as const;
+/** What a piece says when more follows it: the calls left, which may already be under way. */
+export const diffFollows = (starts: ReadonlyArray<number>) =>
+  `More follows, from ${starts.join(", ")}: call for ${starts.length > 1 ? "all you haven't yet, in one step" : "it if you haven't yet"}.`;
 const decodeRange = Schema.decodeUnknownOption(
   Schema.Struct({
     baseRef: Schema.String,
@@ -687,7 +691,7 @@ export const readReviewDiff = Effect.fn("AvalonGitHubReviewAsk.diff")(function* 
     length: text.length,
     next:
       to < text.length
-        ? `More follows: call again with from ${to}.`
+        ? diffFollows(diffStarts(text, to))
         : read.partial
           ? DIFF_NEXT.partial
           : DIFF_NEXT.end,
