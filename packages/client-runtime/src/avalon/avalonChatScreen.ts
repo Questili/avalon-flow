@@ -14,7 +14,11 @@ import {
   avalonRetiredDirectAgentId,
   avalonRetiredGroupAnswerer,
 } from "./avalonAgentRetire.ts";
-import { avalonGroupCardRows, type AvalonCardGroupRow } from "./avalonCardGroups.ts";
+import {
+  avalonGroupCardRows,
+  avalonMailedPapers,
+  type AvalonCardGroupRow,
+} from "./avalonCardGroups.ts";
 import { avalonFeedMessages } from "./avalonCardPresentation.ts";
 import {
   buildAvalonFeedRows,
@@ -290,11 +294,14 @@ export function avalonRecentSince(dayStart: Date): number {
   return since.getTime();
 }
 
+/** A first view holds at least this many messages, so a chat shorter than that shows all of it. */
+const FIRST_VIEW_LEAST = 20;
+
 /**
  * How many of `messages` (oldest first) wait behind "Load earlier activity": those before
  * `since`, or, when none is that recent, before the last day that has any, so a quiet chat never
  * opens empty. The last day is read up to `upTo` (the last seq held at open), so newer messages
- * don't move it. The first unread message (`keepSeq`) always shows.
+ * don't move it, nor the least a first view holds. The first unread message (`keepSeq`) always shows.
  */
 export function avalonRecentHidden(
   messages: ReadonlyArray<Pick<AvalonMessage, "seq" | "createdAt">>,
@@ -302,13 +309,15 @@ export function avalonRecentHidden(
   keepSeq: number | null,
   upTo: number | null = null,
 ): number {
-  const last = messages.findLast((message) => upTo === null || message.seq <= upTo);
+  const lastAt = messages.findLastIndex((message) => upTo === null || message.seq <= upTo);
+  const last = messages[lastAt];
   if (last === undefined) return 0;
   const lastDay = new Date(last.createdAt);
   lastDay.setHours(0, 0, 0, 0);
   const from = Math.min(since, lastDay.getTime());
   let start = messages.findIndex((message) => Date.parse(message.createdAt) >= from);
   if (start < 0) start = messages.length - 1;
+  start = Math.min(start, Math.max(0, lastAt + 1 - FIRST_VIEW_LEAST));
   if (keepSeq !== null) {
     const kept = messages.findIndex((message) => message.seq >= keepSeq);
     if (kept >= 0 && kept < start) start = kept;
@@ -395,8 +404,19 @@ export function avalonChatFeedRows(input: AvalonChatFeedInput) {
         );
   const recentMessages =
     hiddenEarlier === 0 ? visibleMessages : visibleMessages.slice(hiddenEarlier);
+  const reacted = new Set(
+    streamed.reactions.flatMap((reaction) =>
+      reaction.removedAt === null ? [reaction.messageId] : [],
+    ),
+  );
+  const { inside, papers } = avalonMailedPapers(recentMessages, widgets, reacted);
   const feedRows = buildAvalonFeedRows(
-    avalonFeedMessages(recentMessages, widgets),
+    avalonFeedMessages(
+      inside.size === 0
+        ? recentMessages
+        : recentMessages.filter((message) => !inside.has(message.messageId)),
+      widgets,
+    ),
     input.viewer,
     input.dayStart,
     live.drafts,
@@ -412,15 +432,7 @@ export function avalonChatFeedRows(input: AvalonChatFeedInput) {
     : feedRows;
   const lastShownRow = shownRows.at(-1);
   const endsOnOwn = lastShownRow?.type === "message" && lastShownRow.own;
-  const groupedRows = avalonGroupCardRows(
-    shownRows,
-    widgets,
-    new Set(
-      streamed.reactions.flatMap((reaction) =>
-        reaction.removedAt === null ? [reaction.messageId] : [],
-      ),
-    ),
-  );
+  const groupedRows = avalonGroupCardRows(shownRows, widgets, reacted);
   const newLineSeq = avalonNewLineSeq(
     visibleMessages,
     input.newLine ?? null,
@@ -439,7 +451,7 @@ export function avalonChatFeedRows(input: AvalonChatFeedInput) {
             continues: index > 0 || endsOnOwn,
           })),
         ];
-  const { landOn } = input;
+  const landOn = input.landOn === null ? null : (inside.get(input.landOn) ?? input.landOn);
   const landIndex =
     landOn === null
       ? -1
@@ -452,7 +464,12 @@ export function avalonChatFeedRows(input: AvalonChatFeedInput) {
   const openRow: AvalonChatOpenRow | null =
     landOn !== null
       ? landIndex >= 0
-        ? { kind: "land", key: landOn, index: landIndex, viewPosition: LAND_VIEW_POSITION }
+        ? {
+            kind: "land",
+            key: input.landOn ?? landOn,
+            index: landIndex,
+            viewPosition: LAND_VIEW_POSITION,
+          }
         : null
       : newLineIndex >= 0
         ? {
@@ -492,6 +509,8 @@ export function avalonChatFeedRows(input: AvalonChatFeedInput) {
     messages,
     visibleMessages,
     widgets,
+    /** The files a mail card opens itself, by its widget id (`avalonMailedPapers`). */
+    papers,
     /** Outbox entries the stream now carries, for the outbox to forget. */
     echoed,
     pending,

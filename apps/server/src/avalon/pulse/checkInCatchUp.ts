@@ -13,6 +13,7 @@ import { validZone } from "../runtime/NotificationPolicy.ts";
 import { recordSkips, slotsBetween, type SkipReason } from "../host/offlineSkips.ts";
 import * as AvalonSchedules from "../triggers/avalonSchedules.ts";
 import { lastNativeTapAt } from "../triggers/nativeFire.ts";
+import { currentFixedTimeSlot } from "../../scheduledTasks/Schedule.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { companyQuietHours, inHoursAt } from "./nudge.ts";
 import { scheduleState } from "../triggers/scheduleLive.ts";
@@ -146,7 +147,8 @@ const recordPassed = Effect.fn("AvalonPulse.recordPassedSlots")(function* (
 /**
  * Today's check-ins the host was asleep or down for, as the fire their slot would have made,
  * while the owner is in their hours. The fire's id is the slot's, so it is put once. Several due
- * at once for one person come as the latest alone; the rest are recorded as folded into it.
+ * at once for one person come as the latest alone, also when T3's scheduler runs that one itself;
+ * the rest are recorded as folded into it.
  */
 export const missedCheckIns = Effect.fn("AvalonPulse.missedCheckIns")(function* (
   orgId: AvalonOrgId,
@@ -181,16 +183,34 @@ export const missedCheckIns = Effect.fn("AvalonPulse.missedCheckIns")(function* 
   const owners = yield* ownerZone(orgId);
   const quiet = yield* companyQuietHours(orgId);
   const due: Array<{ readonly row: (typeof rows)[number]; readonly opens: number }> = [];
+  /** By person, the latest check-in T3's scheduler runs now or ran by itself. */
+  const own = new Map<string, number>();
+  /** Whose slots the scheduler hasn't looked at since the clock moved: the next pass decides. */
+  const unsettled = new Set<string>();
   for (const row of rows) {
     if (row.timeOfDay === null || row.nextRunAt === null) continue;
     const nextRunAt = Date.parse(row.nextRunAt);
-    if (nextRunAt <= now) continue;
     const nativeLastRun = row.lastRunAt === null ? null : Date.parse(row.lastRunAt);
+    const weekdays =
+      row.weekdays === null ? [] : Option.getOrElse(decodeDays(row.weekdays), () => []);
+    if (row.checkIn === 1) {
+      const slot =
+        nextRunAt > now
+          ? null
+          : currentFixedTimeSlot(
+              { type: "fixed_time", timeOfDay: row.timeOfDay, weekdays },
+              DateTime.makeZonedUnsafe(now, { timeZone: zone }),
+            );
+      const ran = slot === null ? nativeLastRun : DateTime.toEpochMillis(slot);
+      if (nextRunAt <= now && slot === null) unsettled.add(row.personId);
+      if (ran !== null) own.set(row.personId, Math.max(ran, own.get(row.personId) ?? 0));
+    }
+    if (nextRunAt <= now) continue;
     const tapAt = yield* lastNativeTapAt(sql, { ...row, orgId }, nativeLastRun ?? 0, now);
     const task = {
       since: row.since,
       timeOfDay: row.timeOfDay,
-      weekdays: row.weekdays === null ? [] : Option.getOrElse(decodeDays(row.weekdays), () => []),
+      weekdays,
       nextRunAt,
       lastRunAt: tapAt ?? nativeLastRun,
     };
@@ -211,12 +231,15 @@ export const missedCheckIns = Effect.fn("AvalonPulse.missedCheckIns")(function* 
           ORDER BY ref`).map((found) => found.ref),
   );
   const latest = new Map<string, (typeof due)[number]>();
-  for (const one of due) {
-    if (gone.has(ref(one))) continue;
+  const settled = due.filter((one) => !unsettled.has(one.row.personId));
+  for (const one of settled) {
+    if (gone.has(ref(one)) || one.opens < (own.get(one.row.personId) ?? 0)) continue;
     const kept = latest.get(one.row.personId);
     if (kept === undefined || one.opens > kept.opens) latest.set(one.row.personId, one);
   }
-  const folded = due.filter((one) => !gone.has(ref(one)) && latest.get(one.row.personId) !== one);
+  const folded = settled.filter(
+    (one) => !gone.has(ref(one)) && latest.get(one.row.personId) !== one,
+  );
   yield* recordSkips(
     orgId,
     "check_in",

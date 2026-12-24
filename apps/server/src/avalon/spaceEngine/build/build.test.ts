@@ -3378,10 +3378,10 @@ it.effect("the publish card says who can open it, what it does by itself and wha
     assert.isTrue(asked.card.isNew);
     assert.deepStrictEqual(asked.card.lines, ["Only owners can open it until you share it."]);
     assert.deepStrictEqual(asked.card.itself, [
-      "Reminds whoever loans wait on: the day before, on the day and once late.",
+      "Reminds people of their loans the day before, on the day and once late.",
       "Asks Chief when a loan is 3 days late: “Draft a reminder.”",
       "Tells you, whoever is under “Holder” and everyone with the role Team when a loan is added.",
-      "Anything an agent would change or send waits for your tap.",
+      "An agent changes or sends nothing without your tap.",
     ]);
     assert.deepStrictEqual(asked.card.connects, [{ need: "mail", label: "mail", ready: false }]);
     // Connected meanwhile: the same card says so, without being asked for again.
@@ -3397,7 +3397,7 @@ it.effect("the publish card says who can open it, what it does by itself and wha
     assert.deepStrictEqual(next.card.lines, [
       "Now asks Chief when a loan is 5 days late: “Draft a reminder.”",
       "Stops: Tells you, whoever is under “Holder” and everyone with the role Team when a loan is added.",
-      "What it does by itself acts as Ana now. After this it acts as whoever publishes it.",
+      "It now acts by itself as Ana. After this, as whoever publishes it.",
     ]);
     assert.isEmpty(next.card.itself);
     assert.isEmpty(next.card.connects);

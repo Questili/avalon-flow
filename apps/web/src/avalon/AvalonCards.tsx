@@ -141,6 +141,7 @@ import {
   type AvalonPersonId,
   AvalonRecordKey,
   type AvalonSendTry,
+  type AvalonDocFile,
   type AvalonWidget,
   formatAvalonWhen,
 } from "@t3tools/contracts";
@@ -292,6 +293,8 @@ export const AvalonCard = memo(function AvalonCard(props: {
   readonly onTapped?: () => void;
   /** The card sits in a direct chat, where a question for the reader alone needn't say so. */
   readonly direct?: boolean | undefined;
+  /** Files a mail card opens itself (`avalonMailedPapers`). */
+  readonly papers?: ReadonlyArray<AvalonDocFile> | undefined;
 }) {
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
   const ownerLevel = useAvalonOwnerLevelKnown(props.environmentId);
@@ -333,6 +336,7 @@ export const AvalonCard = memo(function AvalonCard(props: {
           onTapped={props.onTapped}
           direct={props.direct}
           chatId={props.widget?.chatId ?? null}
+          papers={props.papers}
         />
       );
     case "country":
@@ -1033,6 +1037,7 @@ function AvalonChoiceCard(props: {
   /** In a direct chat, a card for the reader alone doesn't say whom it is for. */
   readonly direct?: boolean | undefined;
   readonly chatId: AvalonChatId | null;
+  readonly papers?: ReadonlyArray<AvalonDocFile> | undefined;
 }) {
   const { choice, environmentId } = props;
   // A Stop on a card follows the one stopping rule: the group's answer says whether to offer it.
@@ -1344,6 +1349,8 @@ function AvalonChoiceCard(props: {
             ) : choice.send !== null ? (
               <AvalonSendDetail
                 send={choice.send}
+                papers={props.papers ?? []}
+                environmentId={environmentId}
                 edited={edited}
                 editor={
                   shownEdit === null ? null : (
@@ -1904,6 +1911,8 @@ function AddressPieces(props: { readonly value: string }) {
 
 function AvalonSendDetail(props: {
   readonly send: NonNullable<AvalonChoiceCardView["send"]>;
+  readonly papers: ReadonlyArray<AvalonDocFile>;
+  readonly environmentId: EnvironmentId;
   /** "Edited by you" while the words shown are a person's saved edit. */
   readonly edited: string | null;
   readonly editor: ReactNode;
@@ -1915,6 +1924,7 @@ function AvalonSendDetail(props: {
   } | null;
 }) {
   const { send, pickFrom } = props;
+  const here = useAvalonOpenHere();
   const current = send.fromChoices.find((one) => one.current)?.id ?? "";
   const accounts = [...new Set(send.fromChoices.map((one) => one.account))];
   return (
@@ -2004,20 +2014,33 @@ function AvalonSendDetail(props: {
       )}
       {send.attachments.length === 0 ? null : (
         <ul className="flex flex-col gap-1">
-          {send.attachments.map((file) => (
-            <li key={file.name} className="flex items-start gap-2 text-xs">
-              <FileTextIcon
-                aria-hidden
-                className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
-              />
-              <span className="min-w-0">
-                <span className="break-words text-foreground">{file.name}</span>
-                {file.detail === "" ? null : (
-                  <span className="block text-muted-foreground">{file.detail}</span>
-                )}
-              </span>
-            </li>
-          ))}
+          {send.attachments.map((file) => {
+            const paper = props.papers.find((one) => one.name === file.name);
+            return (
+              <li key={file.name} className="flex items-start gap-2 text-xs">
+                <FileTextIcon
+                  aria-hidden
+                  className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
+                />
+                <span className="min-w-0">
+                  {paper === undefined ? (
+                    <span className="break-words text-foreground">{file.name}</span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => here.file(avalonDocPreviewFile(props.environmentId, paper))}
+                      className="rounded-sm text-start break-words text-foreground underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    >
+                      {file.name}
+                    </button>
+                  )}
+                  {file.detail === "" ? null : (
+                    <span className="block text-muted-foreground">{file.detail}</span>
+                  )}
+                </span>
+              </li>
+            );
+          })}
         </ul>
       )}
       {send.noBank === null ? null : (

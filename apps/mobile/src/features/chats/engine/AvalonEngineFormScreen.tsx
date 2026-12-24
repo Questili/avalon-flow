@@ -110,7 +110,8 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
           const row =
             said._tag === "done" ? said.wrote.find((one) => one.kind === added.kind) : undefined;
           if (params.doable.holds !== undefined) made.current = row;
-          else if (row !== undefined) sayAdded(row);
+          else if (row !== undefined && said._tag === "done")
+            sayAdded({ id: row.id, kind: row.kind, seq: said.seq });
         }
         if (said._tag === "done" && into !== undefined)
           give(avalonPickAdded(into.add, said, commands, m));

@@ -1,5 +1,4 @@
 import { avalonSpaceCell } from "@t3tools/client-runtime/avalon/avalonSpaceBlocks";
-import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import type { AvalonSpaceRow } from "@t3tools/contracts";
 import { ChevronRightIcon } from "lucide-react";
 
@@ -7,7 +6,6 @@ import { cn } from "../../lib/utils";
 import { AvalonInitials } from "../AvalonAvatar";
 import { AVALON_TASK_LEAD_TONE } from "../AvalonTaskRowParts";
 import {
-  amountColumn,
   bandsShown,
   fieldOf,
   GroupBand,
@@ -18,7 +16,7 @@ import {
   type Drawn,
 } from "./listParts";
 import { SPACE_HAIRLINE, SPACE_ROW_STATES, SpaceSurface } from "./surfaces";
-import { Amount, ChoiceValue, NoValue } from "./values";
+import { Amount, ChoiceValue } from "./values";
 
 /**
  * Records as Tasks draws its rows: the name, taking the width it needs, with a quiet line under it
@@ -31,7 +29,6 @@ export function ListRows(props: Drawn) {
   const chip = rest.find((name) => fieldOf(props, name)?.kind === "choice");
   const people = rest.filter((name) => fieldOf(props, name)?.kind === "person");
   const said = rest.filter((name) => name !== chip && !people.includes(name));
-  const hasTotal = amountColumn(props) !== undefined;
   const banded = block.groupBy !== undefined && (props.everyBand === true || bandsShown(groups));
   const metaOf = (row: AvalonSpaceRow) => {
     const who = people.flatMap((name) => {
@@ -136,15 +133,12 @@ export function ListRows(props: Drawn) {
                         />
                       </span>
                     )}
-                    {hasTotal ? (
-                      <span className="shrink-0 text-end">
-                        {total === null ? (
-                          <NoValue label={kit.m(AVALON_SPACE_COPY.none)} />
-                        ) : (
-                          <Amount text={total} className="text-sm font-semibold text-foreground" />
-                        )}
-                      </span>
-                    ) : null}
+                    {total === null || total === "" ? null : (
+                      <Amount
+                        text={total}
+                        className="shrink-0 text-end text-sm font-semibold text-foreground"
+                      />
+                    )}
                   </span>
                 );
                 const control = slots?.control?.(row) ?? null;

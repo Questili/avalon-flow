@@ -7,6 +7,7 @@ import {
   AVALON_MANY_NONE,
   avalonHeldLine,
   avalonManyCount,
+  avalonManyLetsGo,
   avalonManyNames,
   avalonManySays,
   avalonManyUndoSaid,
@@ -82,6 +83,7 @@ export function EngineManyBar(props: {
   const m = useMessages();
   const { chosen, total } = props;
   const count = avalonManyCount(chosen, total);
+  const letsGo = avalonManyLetsGo(chosen, total);
   return (
     <>
       <span role="status" className="text-sm font-medium tabular-nums text-foreground">
@@ -90,9 +92,9 @@ export function EngineManyBar(props: {
       <Button
         size="sm"
         variant="ghost"
-        onClick={() => props.onChoose(count === total ? AVALON_MANY_NONE : AVALON_MANY_ALL)}
+        onClick={() => props.onChoose(letsGo ? AVALON_MANY_NONE : AVALON_MANY_ALL)}
       >
-        {m(count === total ? AVALON_MANY_COPY.selectNone : AVALON_MANY_COPY.selectAll(total))}
+        {m(letsGo ? AVALON_MANY_COPY.selectNone : AVALON_MANY_COPY.selectAll(total))}
       </Button>
       <Button size="sm" variant="outline" onClick={props.onClose}>
         {gt`Cancel`}
