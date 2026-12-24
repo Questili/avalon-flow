@@ -4035,9 +4035,10 @@ describe("Round 6: a connection closed to teammates in a chat they read", () => 
     h: Harness,
     widgetId: string,
     stop: string,
+    undoes: "ABORT" | "ROLLBACK" = "ABORT",
   ) {
     yield* h.sql.unsafe(`CREATE TRIGGER invented_stop ${stop}
-      BEGIN SELECT RAISE(ABORT, 'invented stop'); END`);
+      BEGIN SELECT RAISE(${undoes}, 'invented stop'); END`);
     const failures = yield* Queue.unbounded<unknown>();
     const watch = Logger.make(({ logLevel, message }) => {
       if (logLevel === "Warn" || logLevel === "Error") Queue.offerUnsafe(failures, message);
@@ -4085,6 +4086,42 @@ describe("Round 6: a connection closed to teammates in a chat they read", () => 
           assert.include(outcome?.reason ?? "", "restarted while sending");
           assert.isUndefined(outcome?.answer);
           yield* nowhere(h, g, widgetId, askId);
+        }).pipe(
+          Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a teammate's failed call cut off as its settle is told is still told after the restart, once",
+    () =>
+      Effect.gen(function* () {
+        const fakeMcp = yield* makeFakeMcp(
+          TEAMMATE_TOOLS.map((tool) =>
+            tool.name === "refund_payment" ? { ...tool, isError: true } : tool,
+          ),
+        );
+        yield* Effect.gen(function* () {
+          const h = yield* teammateHarness(fakeMcp);
+          yield* h.connections.setToolModes(h.owner, {
+            orgId: h.orgId,
+            connectionId: h.companyId,
+            modes: [{ tool: "refund_payment", mode: "ask", digest: h.pinOf("refund_payment") }],
+          });
+          const asked = yield* h.mateAsks("refund_payment", { amount: 25 });
+          const widgetId = asked.ask!.widgetId!;
+          // As a stop does, it undoes every write not yet committed, not only the telling's.
+          yield* stoppedThenRestarted(
+            h,
+            widgetId,
+            `BEFORE INSERT ON avalon_events
+              WHEN json_extract(NEW.json, '$.dedupeKey') LIKE '%:settled'`,
+            "ROLLBACK",
+          );
+          assert.lengthOf(h.vendorCalls("refund_payment"), 1);
+          const told = yield* h.toldInMateChat(widgetId);
+          assert.lengthOf(told.wakes, 1);
+          assert.include(told.text ?? "", "can't tell whether it ran");
         }).pipe(
           Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
         );

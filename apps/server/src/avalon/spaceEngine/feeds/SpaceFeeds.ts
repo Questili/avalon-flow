@@ -64,7 +64,13 @@ import { transferFields } from "../transfer/columns.ts";
 import { bestTab } from "../transfer/fit.ts";
 import { planImport } from "../transfer/importPlan.ts";
 import type { Cmd, Company } from "../types.ts";
-import { makeGapCollector, makeSenderSearch } from "./collectMail.ts";
+import {
+  ASK_AGAIN_MS,
+  CALL_MS,
+  makeGapCollector,
+  makeQuietMailboxes,
+  makeSenderSearch,
+} from "./collectMail.ts";
 import { type FeedMail, type Found, mailAsTable, readField } from "./readMail.ts";
 import { amountCell, amountsPrinted, currencyNamed, isOtherCurrency } from "./amounts.ts";
 import {
@@ -144,19 +150,24 @@ const DAY_FULL = `${READS_A_DAY} mails from this sender were read today. The res
 const dayOf = (at: number) => Math.floor(at / DAY_MS);
 /** Companies whose mail is read at once, so one that waits on a model holds up no other. */
 const COMPANIES = 8;
+const MAILBOXES = 8;
 const SIGN_IN = "Mail with a sign-in code is never read.";
 const CRASHED = "This mail couldn't be read.";
 const NO_READER = "No model could read it just now.";
 const UNSURE = "The reader couldn't tell what this mail says.";
 type Meant = ReadonlyMap<string, Found>;
 const NOTHING_MEANT: Meant = new Map();
-/** How often a person's own mailbox is asked for mail from a sender they chose, and how far back again. */
-const OWN_EVERY_MS = 10 * MINUTE_MS;
+/** How far back again each search of a person's own mailbox looks. */
 const OWN_OVERLAP_MS = HOUR_MS;
 /** How far back the newest mail to try a plan on may be: past a yearly renewal. */
 const OWN_NEWEST_MS = 400 * DAY_MS;
 const NO_ANSWERS: ReadonlyMap<string, "yes" | "no"> = new Map();
 const TAKEN_OUT = "You took it out.";
+const NOT_OWNER = "The person who turned it on is no longer an owner.";
+/** How long someone may be without access before what was kept of their own mail is deleted. */
+const LOST_MS = 30 * DAY_MS;
+/** A mail service that says it is asked too often. */
+const SLOW_DOWN = /\((?:HTTP )?(?:429|503)\)/u;
 const SIGN_IN_AGAIN =
   "Sign in to your mailbox again, under Settings, Connections. Then its mail is read.";
 const MAILBOX_PAUSED =
@@ -274,13 +285,18 @@ const make = Effect.gen(function* () {
   const readMeaning = yield* makeMailReader;
   const readLines = yield* makeLineReader;
   const mailboxes = Option.getOrElse(connections, () => NO_MAILBOXES);
-  const search = makeSenderSearch(mailboxes);
-  const collectGaps = yield* makeGapCollector(mailboxes);
+  const quiet = makeQuietMailboxes();
+  const search = makeSenderSearch(mailboxes, quiet);
+  const collectGaps = yield* makeGapCollector(mailboxes, quiet);
   const budget = yield* Effect.serviceOption(AvalonBudget);
   yield* ensureFeedTables();
+  // An older build knows only an owner's rules, and stops a teammate's own with their reason.
+  yield* sql`UPDATE avalon_engine_feeds SET state = 'on', why = NULL
+    WHERE person_id IS NOT NULL AND state = 'paused' AND why = ${NOT_OWNER}`;
 
-  /** When each person's own feed is next read. */
+  /** When each person's own feed is next looked at, and how far each of its mailboxes was read. */
   const ownNext = new Map<string, number>();
+  const ownRead = new Map<string, Map<string, number>>();
 
   const owner = Effect.fn("SpaceFeeds.owner")(function* (people: People, orgId: AvalonOrgId) {
     const asker = yield* engine.asker(people, orgId);
@@ -840,6 +856,25 @@ const make = Effect.gen(function* () {
     plan.subject !== undefined && !fold(message.subject).includes(fold(plan.subject));
   const isSignIn = (message: MailMessage) =>
     looksLikeSignInMail(message.subject, message.body?.text ?? message.preview);
+  /**
+   * One mail of a chosen sender, for whoever reads it next: shown, kept or sent to a model. Every
+   * way to one goes through here, so a mail with a sign-in code never gets further.
+   */
+  const openMail = Effect.fn("SpaceFeeds.openMail")(function* (
+    orgId: AvalonOrgId,
+    connectionId: string,
+    messageId: string,
+    person: AvalonPersonId | null,
+  ) {
+    if (Option.isNone(connections)) return yield* unavailable;
+    const message = yield* connections.value.billMessage(
+      orgId,
+      connectionId,
+      messageId,
+      person ?? undefined,
+    );
+    return message !== null && isSignIn(message) ? ("sign-in" as const) : message;
+  });
   const partsOf = (message: MailMessage, receivedAt: number, zone: string): FeedMail => ({
     subject: message.subject,
     text: (message.body?.text ?? message.preview).replace(/\r\n?/gu, "\n"),
@@ -1022,7 +1057,6 @@ const make = Effect.gen(function* () {
       return yield* invalid(
         "Today's limit for AI is nearly used up. Try again once there is room.",
       );
-    const mailboxes = connections.value;
     const isOwn = person !== null;
     const newest = yield* isOwn
       ? newestOwn(orgId, person, plan.address, most)
@@ -1032,13 +1066,8 @@ const make = Effect.gen(function* () {
     const mailsRead = (yield* Effect.forEach(
       newest,
       Effect.fnUntraced(function* ({ connectionId, messageId, receivedAt }) {
-        const message = yield* mailboxes.billMessage(
-          orgId,
-          connectionId,
-          messageId,
-          person ?? undefined,
-        );
-        if (message === null || (isOwn && isSignIn(message))) return [];
+        const message = yield* openMail(orgId, connectionId, messageId, person);
+        if (message === null || message === "sign-in") return [];
         const parts = partsOf(message, receivedAt, zone);
         const isMissed = misses(plan, message);
         const passed = isMissed
@@ -1247,6 +1276,10 @@ const make = Effect.gen(function* () {
           ? sql`MIN(COALESCE(read_to, ${month}), ${month})`
           : sql`COALESCE(read_to, ${now})`;
       ownNext.delete(feed.feedId);
+      if (input.month === true) {
+        ownRead.delete(feed.feedId);
+        search.forget(feed.feedId);
+      }
       yield* sql.withTransaction(
         Effect.gen(function* () {
           yield* sql`UPDATE avalon_engine_feeds SET state = 'on', why = NULL,
@@ -1271,8 +1304,10 @@ const make = Effect.gen(function* () {
   const forget = Effect.fn("SpaceFeeds.forget")(function* (
     orgId: AvalonOrgId,
     person: string,
-    { feedId }: Feed,
+    { feedId }: Pick<Feed, "feedId">,
   ) {
+    ownRead.delete(feedId);
+    search.forget(feedId);
     yield* sql.withTransaction(
       Effect.gen(function* () {
         const shopsOf = (whose: Statement.Fragment) =>
@@ -1289,7 +1324,7 @@ const make = Effect.gen(function* () {
           if (!others.has(shop))
             yield* sql`DELETE FROM avalon_engine_own_shops WHERE org_id = ${orgId}
               AND person_id = ${person} AND shop = ${shop}`;
-        yield* sql`DELETE FROM avalon_engine_own_pairs WHERE org_id = ${orgId}
+        yield* sql`DELETE FROM avalon_engine_own_same WHERE org_id = ${orgId}
           AND (feed_id = ${feedId} OR other_feed = ${feedId})`;
         for (const table of [
           "avalon_engine_feed_items",
@@ -1764,10 +1799,15 @@ const make = Effect.gen(function* () {
     const isOwn = person !== null;
     if (Option.isNone(connections)) return;
     const read = yield* Effect.exit(
-      connections.value.billMessage(orgId, row.connectionId, row.messageRef, person ?? undefined),
+      openMail(orgId, row.connectionId, row.messageRef, person).pipe(Effect.timeout(CALL_MS)),
     );
     if (read._tag === "Failure") {
       if (Cause.hasInterruptsOnly(read.cause)) return yield* Effect.interrupt;
+      const refused = Cause.squash(read.cause);
+      const isSlowed = isChatError(refused) && SLOW_DOWN.test(refused.message);
+      const failedAt = yield* Clock.currentTimeMillis;
+      if (isSlowed) quiet.hold(row.connectionId, failedAt + ASK_AGAIN_MS);
+      else quiet.missed(row.connectionId, failedAt);
       if (
         isOwn &&
         !(yield* personConnections(orgId, person)).some(
@@ -1786,11 +1826,12 @@ const make = Effect.gen(function* () {
       yield* later(orgId, feed, row, "The mailbox couldn't be read.");
       return;
     }
+    quiet.answered(row.connectionId);
     const finish = (result: End) => end(orgId, feed, row, result, anyway);
     const message = read.value;
     if (message === null)
       return yield* finish({ state: "held", why: "This mail is no longer in the mailbox." });
-    if (isOwn && isSignIn(message)) return yield* finish({ state: "skipped", why: SIGN_IN });
+    if (message === "sign-in") return yield* finish({ state: "skipped", why: SIGN_IN });
     yield* sql`UPDATE avalon_engine_feed_items SET subject = ${capText(message.subject, 300)}
       WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND item_id = ${row.itemId}`;
     const unsure = doubt(plan, message);
@@ -1884,6 +1925,26 @@ const make = Effect.gen(function* () {
           const stopped = yield* ownStop(asker, company, feed, person, weighed.commands, said);
           if (stopped !== undefined) return yield* finish(stopped);
         }
+        const charge = isOwn && anyway !== null ? chargeIn(company, weighed.commands) : undefined;
+        if (charge !== undefined && person !== null) {
+          // What they looked at may be old: this very payment can have been added by another mail since.
+          const shown = Option.getOrElse(decodeSame(row.sameJson), (): ReadonlyArray<string> => []);
+          const { like } = yield* sameCharge(
+            orgId,
+            charge.target,
+            { ...charge, person, feedId: feed.feedId },
+            openTo(asker),
+            false,
+          );
+          if (like.some((id) => !shown.includes(id)))
+            return yield* finish({
+              state: "held",
+              why: "Another record like it was added since. Look again.",
+              same: like,
+              shop: charge.shop,
+              money: charge,
+            });
+        }
         const act = (notSameAs: ReadonlyArray<string>) =>
           asker.store.act(asker.org, asker.who, {
             requestId: `feed:${feed.feedId}:${row.itemId}`,
@@ -1939,21 +2000,13 @@ const make = Effect.gen(function* () {
       return undefined;
     }
     if (feed.person === null && !asker.who.owner) {
-      yield* stop(orgId, feed, "The person who turned it on is no longer an owner.");
+      yield* stop(orgId, feed, NOT_OWNER);
       return undefined;
     }
     const company = yield* asker.store.company(asker.org);
     const [problem] = problemsOf(asker, company, feed.plan, feed.person).problems;
     if (problem !== undefined) {
       yield* stop(orgId, feed, problem.say);
-      // With no way into the Space there is none to this either.
-      const held = company.c.kinds[feed.plan.kind];
-      if (
-        feed.person !== null &&
-        held !== undefined &&
-        !rightsOf(company.c, asker.who).opens(held.name)
-      )
-        yield* forget(orgId, feed.person, feed);
       return undefined;
     }
     return { asker, company };
@@ -1992,20 +2045,34 @@ const make = Effect.gen(function* () {
       }),
     );
   });
-  /** After a yes for good, what else waited on it is read again. */
+  /** What waited for their word on a shop that has their yes by now is read again. */
+  const wakeAnswered = Effect.fn("SpaceFeeds.wakeAnswered")(function* (
+    orgId: AvalonOrgId,
+    person: string,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    const says = yield* shopsSaid(orgId, person);
+    const held = yield* sql<{ feedId: string; itemId: string; shop: string }>`SELECT
+        i.feed_id AS "feedId", i.item_id AS "itemId", i.shop
+      FROM avalon_engine_feed_items i JOIN avalon_engine_feeds f USING (org_id, feed_id)
+      WHERE i.org_id = ${orgId} AND f.person_id = ${person} AND i.state = 'held'
+        AND i.shop IS NOT NULL AND i.same_json = '[]'`;
+    for (const one of held)
+      if (says.get(shopKey(one.shop)) === "yes")
+        yield* sql`UPDATE avalon_engine_feed_items SET state = 'waiting', why = NULL, shop = NULL,
+            next_at = ${now}
+          WHERE org_id = ${orgId} AND feed_id = ${one.feedId} AND item_id = ${one.itemId}
+            AND state = 'held'`;
+  });
+  /** A yes for good. */
   const againFor = Effect.fn("SpaceFeeds.againFor")(function* (
     orgId: AvalonOrgId,
     feed: Feed,
     shop: string,
   ) {
     if (feed.person === null) return;
-    const now = yield* Clock.currentTimeMillis;
     yield* sayShop(orgId, feed.person, shop, "yes");
-    for (const one of yield* waitingOn(orgId, feed.person, shop))
-      yield* sql`UPDATE avalon_engine_feed_items SET state = 'waiting', why = NULL, shop = NULL,
-          next_at = ${now}
-        WHERE org_id = ${orgId} AND feed_id = ${one.feedId} AND item_id = ${one.itemId}
-          AND state = 'held'`;
+    yield* wakeAnswered(orgId, feed.person);
   });
   /** Takes back the record a mail of theirs made, as they may any they added and nobody touched. */
   const takeOut = Effect.fn("SpaceFeeds.takeOut")(function* (
@@ -2053,6 +2120,7 @@ const make = Effect.gen(function* () {
         const why = `You said it is the same payment.${isKept ? " From now on such a pair is settled without asking. Add it anyway to be asked again." : ""}`;
         const shop = row.shop ?? undefined;
         yield* end(orgId, feed, row, { state: "skipped", why, same, shop }, person);
+        if (isKept) yield* wakeAnswered(orgId, person);
       }),
     );
   });
@@ -2141,55 +2209,52 @@ const make = Effect.gen(function* () {
       ON CONFLICT DO NOTHING`;
   });
 
-  /** A pass that had pages left: when it began, and the mailboxes it is through with. */
-  const ownPass = new Map<string, { readonly from: number; readonly done: Set<string> }>();
   /**
    * New mail from the sender of a person's own feed. Nothing else in their mailbox is listed: the
-   * mail service is asked for that sender alone, and only while the feed is on.
+   * mail service is asked for that sender alone, and only while the feed is on. Each mailbox goes at
+   * its own pace, and the feed remembers how far the one furthest behind was read.
    */
   const collectOwn = Effect.fn("SpaceFeeds.collectOwn")(function* (
     orgId: AvalonOrgId,
     feed: Feed,
     now: number,
   ) {
-    if (feed.person === null || feed.readTo === null || Option.isNone(connections)) return;
-    if (now < (ownNext.get(feed.feedId) ?? 0)) return;
-    ownNext.set(feed.feedId, now + OWN_EVERY_MS);
+    const { feedId, readTo } = feed;
+    if (feed.person === null || readTo === null || Option.isNone(connections)) return;
+    if (now < (ownNext.get(feedId) ?? 0)) return;
+    ownNext.set(feedId, now + ASK_AGAIN_MS);
     if ((yield* ready(orgId, feed)) === undefined) return;
     const person = AvalonPersonId.make(feed.person);
-    const { all } = yield* ownBoxes(orgId, person);
-    const pass = ownPass.get(feed.feedId) ?? { from: now, done: new Set<string>() };
-    const since = feed.readTo - OWN_OVERLAP_MS;
-    let hasMore = false;
-    let isWhole = true;
-    for (const { connectionId, pausedAt, state } of all) {
-      if (pausedAt !== null || state !== "active") isWhole = false;
-      else if (!pass.done.has(connectionId)) {
-        const ask = {
-          feedId: feed.feedId,
-          connectionId,
-          address: feed.plan.address,
-          since,
-          person,
-        };
-        const done = yield* search(orgId, ask, now).pipe(
-          Effect.catchIf(isChatError, () => Effect.undefined),
-        );
-        if (done === true) pass.done.add(connectionId);
-        else isWhole = false;
-        hasMore ||= done === false;
-      }
-    }
-    // A listing with pages left goes on at the next tick, and what came meanwhile is the next pass's.
-    if (hasMore) {
-      ownPass.set(feed.feedId, pass);
-      ownNext.delete(feed.feedId);
-    } else ownPass.delete(feed.feedId);
+    const { all, open } = yield* ownBoxes(orgId, person);
+    const reads = ownRead.get(feedId) ?? new Map<string, number>();
+    ownRead.set(feedId, reads);
+    const keyOf = (connectionId: string) => `${feedId}\0${connectionId}`;
+    yield* Effect.forEach(
+      open,
+      Effect.fnUntraced(function* ({ connectionId }) {
+        const since = (reads.get(connectionId) ?? readTo) - OWN_OVERLAP_MS;
+        const ask = { feedId, connectionId, address: feed.plan.address, since, person };
+        const done = yield* search
+          .step(orgId, keyOf(connectionId), ask)
+          .pipe(Effect.catchIf(isChatError, () => Effect.undefined));
+        if (done !== undefined) reads.set(connectionId, done);
+      }),
+      { concurrency: "unbounded", discard: true },
+    );
+    ownNext.set(
+      feedId,
+      Math.min(
+        now + ASK_AGAIN_MS,
+        ...open.map(({ connectionId }) => search.next(keyOf(connectionId), connectionId)),
+      ),
+    );
     const shut = all.find((one) => one.pausedAt !== null || one.state !== "active");
     const why = shut === undefined ? null : shut.pausedAt === null ? SIGN_IN_AGAIN : MAILBOX_PAUSED;
-    // Until every mailbox was read to its last page, the next pass begins where this one did.
-    yield* sql`UPDATE avalon_engine_feeds SET why = ${why}, read_to = ${isWhole ? pass.from : feed.readTo}
-      WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND state = 'on'`;
+    const behind = Math.min(...all.map((one) => reads.get(one.connectionId) ?? readTo));
+    // Unless its person said meanwhile from when it reads.
+    if (why !== feed.why || behind !== readTo)
+      yield* sql`UPDATE avalon_engine_feeds SET why = ${why}, read_to = ${behind}
+        WHERE org_id = ${orgId} AND feed_id = ${feedId} AND state = 'on' AND read_to = ${readTo}`;
   });
   /** Nothing of someone's own mail is kept once they leave the company. */
   const forgetGone = Effect.fn("SpaceFeeds.forgetGone")(function* () {
@@ -2208,11 +2273,45 @@ const make = Effect.gen(function* () {
           yield* sql`DELETE FROM avalon_engine_feed_reads WHERE ${theirs}`;
           yield* sql`DELETE FROM avalon_engine_feeds WHERE org_id = ${orgId}
             AND person_id = ${person}`;
-          for (const table of ["avalon_engine_own_shops", "avalon_engine_own_pairs"])
+          for (const table of ["avalon_engine_own_shops", "avalon_engine_own_same"])
             yield* sql`DELETE FROM ${sql(table)} WHERE org_id = ${orgId}
               AND person_id = ${person}`;
         }),
       );
+  });
+
+  let lostNext = 0;
+  /**
+   * Someone who can't open the Space any more can't look after this either. A role is often given
+   * back, so nothing is deleted until they were without it for long, whatever the feed's state.
+   */
+  const forgetLost = Effect.fn("SpaceFeeds.forgetLost")(function* (now: number) {
+    if (now < lostNext) return;
+    lostNext = now + HOUR_MS;
+    const feeds = yield* sql<{
+      orgId: AvalonOrgId;
+      feedId: string;
+      person: AvalonPersonId;
+      planJson: string;
+      lostAt: number | null;
+    }>`SELECT org_id AS "orgId", feed_id AS "feedId", person_id AS person, plan_json AS "planJson",
+        lost_at AS "lostAt" FROM avalon_engine_feeds WHERE person_id IS NOT NULL`;
+    for (const { orgId, feedId, person, planJson, lostAt } of feeds) {
+      const found = yield* Effect.exit(
+        Effect.gen(function* () {
+          const asker = yield* engine.asker([{ _tag: "person", orgId, personId: person }], orgId);
+          const { c } = yield* asker.store.company(asker.org);
+          const held = c.kinds[(yield* decodePlan(planJson)).kind];
+          return held !== undefined && rightsOf(c, asker.who).opens(held.name);
+        }),
+      );
+      if (found._tag === "Failure") continue;
+      if (found.value || lostAt === null) {
+        if (found.value !== (lostAt === null))
+          yield* sql`UPDATE avalon_engine_feeds SET lost_at = ${found.value ? null : now}
+            WHERE org_id = ${orgId} AND feed_id = ${feedId}`;
+      } else if (now - lostAt >= LOST_MS) yield* forget(orgId, person, { feedId });
+    }
   });
 
   const pass = Effect.fn("SpaceFeeds.pass")(function* (
@@ -2222,6 +2321,7 @@ const make = Effect.gen(function* () {
   ) {
     const due = yield* sql<StoredItem>`SELECT ${itemColumns} FROM avalon_engine_feed_items
       WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND state = 'waiting' AND next_at <= ${now}
+        AND connection_id NOT IN (SELECT value FROM json_each(${encodeSame(quiet.all(now))}))
       ORDER BY tries, received_at, item_id LIMIT ${feed.plan.meant === undefined ? PASS : MEANT_PASS}`;
     if (due.length === 0) return;
     const can = yield* ready(orgId, feed);
@@ -2241,7 +2341,7 @@ const make = Effect.gen(function* () {
     const before = yield* heldNow;
     let asked = 0;
     for (const row of due) {
-      if (!(yield* stands(orgId, feed, row))) continue;
+      if (quiet.isQuiet(row.connectionId, now) || !(yield* stands(orgId, feed, row))) continue;
       const did = yield* work(can.asker, feed, row, null);
       if (did === "asked") asked += 1;
       // The next mail would find no model either, so all of them wait as long.
@@ -2268,18 +2368,17 @@ const make = Effect.gen(function* () {
 
   const tick = Effect.fn("SpaceFeeds.tick")(
     function* () {
+      const now = yield* Clock.currentTimeMillis;
       yield* forgetGone();
+      yield* forgetLost(now);
       const orgs = yield* sql<{ orgId: string }>`SELECT DISTINCT org_id AS "orgId"
         FROM avalon_engine_feeds WHERE (since IS NOT NULL OR read_to IS NOT NULL)
           AND state <> 'removed' ORDER BY org_id`;
       if (orgs.length === 0) return;
-      const now = yield* Clock.currentTimeMillis;
       yield* collect(now);
-      yield* collectGaps(now);
       const company = Effect.fnUntraced(function* (orgId: AvalonOrgId) {
-        for (const feed of yield* load(orgId, "live"))
-          yield* collectOwn(orgId, feed, now).pipe(
-            Effect.andThen(pass(orgId, feed, now)),
+        const settle = <E, R>(feed: Feed, run: Effect.Effect<unknown, E, R>) =>
+          run.pipe(
             Effect.catchCause((cause) =>
               Cause.hasInterruptsOnly(cause)
                 ? Effect.interrupt
@@ -2290,6 +2389,18 @@ const make = Effect.gen(function* () {
                   }),
             ),
           );
+        const live = yield* load(orgId, "live");
+        yield* Effect.all(
+          [
+            collectGaps(orgId),
+            Effect.forEach(live, (feed) => settle(feed, collectOwn(orgId, feed, now)), {
+              concurrency: MAILBOXES,
+              discard: true,
+            }),
+          ],
+          { concurrency: 2, discard: true },
+        );
+        for (const feed of live) yield* settle(feed, pass(orgId, feed, now));
       });
       yield* Effect.forEach(orgs, ({ orgId }) => company(AvalonOrgId.make(orgId)), {
         concurrency: COMPANIES,

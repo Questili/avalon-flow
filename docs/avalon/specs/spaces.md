@@ -143,23 +143,31 @@ bills says where it goes: the shop, the amount, who paid and that it is owed bac
   mailbox has no ledger, and none is made for this: the service is searched for the chosen address, so
   no other mail is listed, let alone read.
 - **Their rights.** The Space lets a teammate add only what they could open afterwards, which is what
-  they paid. Losing that right, or the last mailbox, stops the feed; leaving the company deletes the
-  feed, its mail's subjects and the shops they answered for. The records stay.
+  they paid. Losing that right, or the last mailbox, only pauses the feed, as a role is often given
+  back. Leaving the company deletes the feed, its mail's subjects and the shops they answered for, and
+  so do 30 days without a way into the Space, whatever state the feed is in. The records stay.
 - **The record says nothing of how it came.** Its history reads as if the person had added it by hand,
   to an owner and to an owner's agent, since "through mail" would tell them of the feed. Its words
   still carry the mark of a stranger's (`OWN_ROAD`, `outside.ts`).
 - **Counting once asks when it can't be sure.** Amounts in two currencies are never converted to
   compare them. A receipt and its card alert settle by themselves only for the same amount at the same
   shop, one alert for one receipt; anything else that looks alike waits for the person. Their word that
-  a shop's receipt and a card's alert are one payment is kept for that pair of senders, so a
-  subscription billed in another currency than the card's isn't asked about each month: one of each,
-  each amount near the last in its own currency. Adding one after all takes the word back. It is looked
+  a shop's receipt and a card's alert are one payment is kept for that pair of senders with the last few
+  amounts, so a subscription billed in another currency than the card's isn't asked about each month,
+  nor two plans at one shop. The next is settled when it is the only record it can be, no other mail was
+  settled to it, and both amounts are near a kept one, each in its own currency. The shop's two names
+  then share a yes. Another purchase there within three days and 15% that sends no mail of its own is
+  taken for it: accepted, as the mail list shows it. Adding one after all takes the word back. It is looked
   for in the transaction that writes, as two mails of one charge can be answered at once. A record the
   person can't open is not told of, or a mail naming a shop would find out what is there: the charge
   may then be there twice, which an owner sees.
-- **Read to the last page, or not at all.** How far a mailbox was read moves on only once every mailbox
-  of the person was open and read through. A company mailbox that was shut for long leaves a gap in the
-  arrivals ledger, and each sender a Space takes is searched for in it (`feeds/collectMail.ts`).
+- **Read to the last page, or not at all.** How far a mailbox was read moves on only once a listing
+  reached its last page. A page that fails ends the listing and the next begins at the first page, or
+  what came between would be lost. Asked too often, the mailbox is left alone for ten minutes or as long
+  as it says, and the listing goes on from its page. A company mailbox that was shut for long leaves a
+  gap in the arrivals ledger, and each sender a Space takes is searched for in it
+  (`feeds/collectMail.ts`). The ledger notes sign-in mail and such a search doesn't, so every mail is
+  checked for a code where it is opened, before a word of it is kept or sent to a model.
 
 ## What a Space does by itself
 

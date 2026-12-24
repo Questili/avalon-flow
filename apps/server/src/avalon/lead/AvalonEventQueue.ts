@@ -1552,7 +1552,7 @@ const make = Effect.gen(function* () {
           };
         }),
       );
-      if (result.released > 0) yield* notify(input.orgId);
+      if (result.released > 0) yield* sql.afterCommit(notify(input.orgId));
       return result;
     },
     Effect.mapError(toQueuePersistenceError("AvalonEventQueue.release")),
@@ -1706,7 +1706,7 @@ const make = Effect.gen(function* () {
           };
         }),
       );
-      yield* notify(input.orgId);
+      yield* sql.afterCommit(notify(input.orgId));
       return result;
     },
     Effect.mapError(toQueuePersistenceError("AvalonEventQueue.finish")),
@@ -1887,6 +1887,12 @@ const make = Effect.gen(function* () {
             orgId,
             rows.map((row) => row.event_id),
           );
+          // A held check-in told nothing: what it was given to tell is the next one's.
+          if (rows.length > 0)
+            yield* sql`DELETE FROM avalon_pulse_told WHERE org_id = ${orgId} AND event_id IN (
+              SELECT event_id FROM avalon_events WHERE org_id = ${orgId} AND tag = 'pulse'
+                AND event_id IN ${sql.in(rows.map((row) => row.event_id))}
+                AND json_extract(json, '$.checkIn') IS NOT NULL)`;
           return rows.length;
         }),
       );

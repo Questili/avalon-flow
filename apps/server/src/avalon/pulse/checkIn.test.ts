@@ -33,9 +33,10 @@ import { markOutside, snapshotSource, storedStamp } from "../lead/OutsideContent
 import { runAvalonMigrations } from "../persistence/AvalonMigrations.ts";
 import { coveredToday, looseOffsetMs, queueCheckIn } from "./checkIn.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
+import { openDeclines } from "./declines.ts";
 import { PulseHandleInput, runHandle } from "./mcp.ts";
 import { buildPulseSection, checkInIndex } from "./prompt.ts";
-import { toldBy } from "./told.ts";
+import { toldBy, untold } from "./told.ts";
 import { missedCheckIns, missedSlot } from "./checkInCatchUp.ts";
 import * as Left from "./leftForCheckIn.ts";
 import { turnAudience, turnChat } from "../lead/Audience.ts";
@@ -471,6 +472,10 @@ it.effect("a check-in lists a standing decline once, with whose word it was", ()
       "jobs:1 Freight mock-up: Zoya turned down a nudge about it, so no more nudges to Zoya about it until it changes or Zoya brings it up.",
     ]);
     assert.isTrue(first?.facts.some(({ about }) => about.includes("Freight mock-up")));
+    const open = (at: number) => openDeclines({ orgId, personId: owner, at, replacing: [] });
+    assert.lengthOf(yield* open(SLOT), 0);
+    // A check-in the host slept past its day told nobody.
+    assert.lengthOf(yield* open(SLOT + DAY), 1);
     yield* checkIn(SLOT + DAY);
     assert.isUndefined((yield* section(SLOT + DAY))?.setAside);
     yield* finishJob(orgId, owner, id);
@@ -900,6 +905,8 @@ describe("pulse check-ins", () => {
         });
       yield* TestClock.setTime(SLOT);
       const line = mail("m-1", "Zoya", "Invented brief");
+      yield* sql`INSERT INTO avalon_held_posts (hold_id,org_id,chat_id,person_id,kind,body,audience,agent_id,held_at,deliver_at)
+        VALUES ('left',${orgId},'chat-cos',${owner},${Left.leftKind("turn", "test")},'Invented tables expected Wednesday.','chat',${chief},${SLOT - DAY},${SLOT + 2 * DAY})`;
       yield* ask("checkin-afternoon", SLOT, { lines: [line], seen: [] });
       yield* TestClock.setTime(row.at);
       const queue = yield* AvalonEventQueue.AvalonEventQueue;
@@ -923,6 +930,9 @@ describe("pulse check-ins", () => {
         yield* sql`SELECT state FROM avalon_events WHERE tag = 'pulse' ORDER BY received_at`,
         [{ state: "expired" }, { state: "claimed" }],
       );
+      const [next] = yield* sql<{ id: string }>`SELECT event_id AS id FROM avalon_events
+        WHERE tag = 'pulse' AND state = 'claimed'`;
+      assert.lengthOf(yield* Left.leftGiven(orgId, [next!.id]), 1);
     }).pipe(Effect.provide(layer)),
   );
 
@@ -1545,8 +1555,14 @@ describe("pulse check-ins", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect.each(["posted", "said nothing", "relayed elsewhere"] as const)(
-    "a check-in that ended without settling still tells its left line once (%s)",
+  it.effect.each([
+    "posted",
+    "said nothing",
+    "relayed elsewhere",
+    "never ran",
+    "held, then stopped",
+  ] as const)(
+    "a check-in that ended without settling still tells its left line once, and its unsaid fact next (%s)",
     (ending) =>
       Effect.gen(function* () {
         yield* seed;
@@ -1555,16 +1571,25 @@ describe("pulse check-ins", () => {
         const words = "Invented tables expected Wednesday.";
         yield* sql`INSERT INTO avalon_held_posts (hold_id,org_id,chat_id,person_id,kind,body,audience,agent_id,held_at,deliver_at)
           VALUES ('left',${orgId},'chat-cos',${owner},${Left.leftKind("turn", "test")},${words},'chat',${chief},${SLOT - DAY},${SLOT})`;
-        assert.strictEqual((yield* checkIn(SLOT))._tag, "queued");
+        yield* job("Invented site copy", MONDAY - DAY);
+        assert.include(yield* checkIn(SLOT), { _tag: "queued", facts: 1 });
         // Its turn ends before settling: a restart after it posted marks the event done.
         yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, model, started_at, status,
             event_ids, audience)
           VALUES ('w-left', ${orgId}, ${chief}, 'test', ${SLOT}, 'interrupted', '[]', 'owner_only')`;
-        yield* sql`UPDATE avalon_events SET state = 'done', wakeup_id = 'w-left'
-          WHERE org_id = ${orgId} AND state = 'queued'`;
+        // One the host slept through past its day never gets a turn at all.
+        if (ending === "never ran") yield* TestClock.setTime(SLOT + DAY);
+        else if (ending === "held, then stopped") {
+          yield* sql`UPDATE avalon_events SET json = json_set(json, '$._heldFrom', 'w-left')
+            WHERE org_id = ${orgId} AND state = 'queued'`;
+          const queue = yield* AvalonEventQueue.AvalonEventQueue;
+          assert.strictEqual(yield* queue.dropHeld(orgId, AvalonWakeupId.make("w-left")), 1);
+        } else
+          yield* sql`UPDATE avalon_events SET state = 'done', wakeup_id = 'w-left'
+            WHERE org_id = ${orgId} AND state = 'queued'`;
         // A relay to someone else is no telling in the check-in's own chat.
         const where = ending === "relayed elsewhere" ? `chat-${finance}` : "chat-cos";
-        if (ending !== "said nothing")
+        if (ending === "posted" || ending === "relayed elsewhere")
           yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind,
               person_id, agent_id, role, joined_at)
             VALUES ('lead-cos', ${orgId}, ${where}, 'agent', NULL, ${chief}, 'member', ${SLOT})`.pipe(
@@ -1588,7 +1613,73 @@ describe("pulse check-ins", () => {
         const [row] = yield* sql<{ delivered: number | null }>`SELECT delivered_at AS delivered
           FROM avalon_held_posts WHERE hold_id = 'left'`;
         assert.isNotNull(row?.delivered);
+        const at = SLOT + DAY;
+        const { facts } = yield* AvalonPulse.read({ orgId, at, viewer: { _tag: "owner" } });
+        assert.lengthOf(yield* untold({ orgId, personId: owner, facts, at, zone: "UTC" }), 1);
       }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a check-in that takes a waiting one's place tells what that one would have", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* TestClock.setTime(SLOT);
+      const slot = (scheduleId: string, at: number) =>
+        queueCheckIn({
+          orgId,
+          agentId: chief,
+          scheduleId: AvalonMemoryItemId.make(scheduleId),
+          title: "Check-in",
+          what: "Check-in.",
+          dueAt: at,
+          looseAt: null,
+          zone: "UTC",
+          at,
+          outside: nothingOutside,
+        });
+      yield* job("Invented site copy", MONDAY - DAY);
+      assert.include(yield* slot("checkin-one", SLOT), { _tag: "queued", facts: 1 });
+      yield* job("Invented flyer", MONDAY - DAY);
+      assert.include(yield* slot("checkin-two", SLOT + HOUR), { _tag: "queued", facts: 2 });
+      const sql = yield* SqlClient.SqlClient;
+      const states = yield* sql<{ state: string }>`SELECT state FROM avalon_events
+        WHERE org_id = ${orgId} AND tag = 'pulse' ORDER BY queued_at`;
+      assert.deepStrictEqual(
+        states.map((row) => row.state),
+        ["expired", "queued"],
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("what a second agent's check-in told, the first one's next check-in leaves out", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const of = (agentId: AvalonAgentId, at: number) =>
+        TestClock.setTime(at).pipe(
+          Effect.andThen(
+            queueCheckIn({
+              orgId,
+              agentId,
+              scheduleId: AvalonMemoryItemId.make(`checkin-${agentId}`),
+              title: "Afternoon check-in",
+              what: "Afternoon check-in.",
+              dueAt: at,
+              looseAt: "15:30",
+              zone: "UTC",
+              at,
+              outside: nothingOutside,
+            }),
+          ),
+        );
+      yield* job("Invented site copy", MONDAY - DAY);
+      assert.include(yield* of(chief, SLOT), { _tag: "queued", facts: 1 });
+      // The host sleeps through the first one, so the second takes its fact and tells it.
+      const second = yield* of(finance, SLOT + DAY);
+      assert.include(second, { _tag: "queued", facts: 1 });
+      yield* sql`UPDATE avalon_events SET state = 'done'
+        WHERE org_id = ${orgId} AND agent_id = ${finance} AND tag = 'pulse'`;
+      assert.strictEqual((yield* of(chief, SLOT + DAY + HOUR))._tag, "nothing_new");
+    }).pipe(Effect.provide(layer)),
   );
 
   it.effect("a stopped check-in whose interrupt fails keeps its left line", () =>

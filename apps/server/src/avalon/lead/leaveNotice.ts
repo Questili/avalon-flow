@@ -79,7 +79,7 @@ export const leaveForOwner = Effect.fn("AvalonLeaveNotice.forOwner")(function* (
   const about = `${STORED_ID.send}away:${personId}:`;
   const unheard = yield* sql`DELETE FROM avalon_held_posts
     WHERE org_id = ${orgId} AND person_id = ${lead.ownerPersonId} AND delivered_at IS NULL
-      AND substr(kind, 1, ${about.length}) = ${about} AND NOT ${reservedByCheckIn(sql)}
+      AND substr(kind, 1, ${about.length}) = ${about} AND NOT ${reservedByCheckIn(sql, now)}
     RETURNING hold_id`;
   if (ownsAgent(lead, input.by) || (is === undefined && unheard.length > 0)) return;
   yield* holdLine({

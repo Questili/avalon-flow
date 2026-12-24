@@ -3,6 +3,7 @@ import "../../chat/AvalonChatService.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert } from "@effect/vitest";
 import {
+  AvalonChatError,
   type AvalonEngineFeedItemInput,
   type AvalonOrgId,
   type AvalonPersonId,
@@ -38,15 +39,31 @@ export const boxes = new Map<
   { readonly person: string | null; readonly held: Map<string, Held> }
 >();
 const says = new Map<string, MailMeaningReply>();
+export const setSays = (subject: string, fields: Readonly<Record<string, Printed>> | undefined) =>
+  fields === undefined ? says.delete(subject) : says.set(subject, reply(fields));
 /** What the mail service was searched for, and what a model was sent. */
-export const seen = { searched: [] as Array<string>, prompts: [] as Array<string> };
-/** How many mails the mail service lists at once, and what runs before the model answers. */
-export const world = { pageSize: 75, whileReading: Effect.void as Effect.Effect<unknown> };
+export const seen = {
+  searched: [] as Array<string>,
+  opened: [] as Array<string>,
+  prompts: [] as Array<string>,
+};
+/** How the mail service behaves, and what runs before the model answers. */
+const usual = {
+  /** How many mails it lists at once. */
+  pageSize: 75,
+  whileReading: Effect.void as Effect.Effect<unknown>,
+  /** Runs before it answers a listing: a page may fail, or be asked to come back later. */
+  listing: (_ask: { readonly id: string; readonly page: string | undefined }): Listed => undefined,
+  /** The same before it gives one mail. */
+  opening: (_id: string): string | undefined => undefined,
+};
+type Listed = "fails" | { readonly waitMs?: number } | undefined;
+export const world = { ...usual };
 /** What the model says of a statement's lines, or null while there is no model. */
 export const lines = {
   says: null as null | ((text: string) => readonly [who: string, own?: true]),
 };
-
+const chatError = (message: string) => new AvalonChatError({ reason: "unavailable", message });
 const boxOf = (id: string, own: string | undefined) => {
   const box = boxes.get(id);
   return box !== undefined && (box.person ?? undefined) === own
@@ -63,13 +80,20 @@ const mailboxes = Layer.succeed(AvalonConnections, {
     _through?: number,
     own?: AvalonPersonId,
   ) =>
-    Effect.map(boxOf(id, own), ({ held }) => {
+    Effect.gen(function* () {
+      const { held } = yield* boxOf(id, own);
       seen.searched.push(`${id}:${address}`);
-      const found = [...held].flatMap(([messageId, one]) =>
-        one.address === address && one.at >= since
-          ? [{ connectionId: id, messageId, threadId: messageId, receivedAt: one.at }]
-          : [],
-      );
+      const trouble = world.listing({ id, page });
+      if (trouble === "fails") return yield* chatError("The mailbox didn't answer.");
+      if (trouble !== undefined) return { _tag: "throttled" as const, ...trouble };
+      // The newest first, as mail services list them.
+      const found = [...held]
+        .flatMap(([messageId, one]) =>
+          one.address === address && one.at >= since
+            ? [{ connectionId: id, messageId, threadId: messageId, receivedAt: one.at }]
+            : [],
+        )
+        .toSorted((a, b) => b.receivedAt - a.receivedAt);
       const from = Number(page ?? 0);
       const to = from + world.pageSize;
       return {
@@ -79,7 +103,13 @@ const mailboxes = Layer.succeed(AvalonConnections, {
       };
     }),
   billMessage: (_org: AvalonOrgId, id: string, messageId: string, own?: AvalonPersonId) =>
-    Effect.map(boxOf(id, own), ({ held }) => held.get(messageId)?.mail ?? null),
+    Effect.flatMap(boxOf(id, own), ({ held }) => {
+      seen.opened.push(id);
+      const trouble = world.opening(id);
+      return trouble === undefined
+        ? Effect.succeed(held.get(messageId)?.mail ?? null)
+        : Effect.fail(chatError(trouble));
+    }),
 } as unknown as AvalonConnections["Service"]);
 const reader = Layer.succeed(TextGeneration, {
   generateStructuredText: ({ prompt }: { readonly prompt: string }) => {
@@ -134,8 +164,9 @@ export const setUp = Effect.gen(function* () {
   says.clear();
   seen.searched = [];
   seen.prompts = [];
+  seen.opened = [];
   lines.says = null;
-  Object.assign(world, { pageSize: 75, whileReading: Effect.void });
+  Object.assign(world, usual);
   const { sql } = yield* Asks.seed();
   yield* publishStarters(orgId, rhea.personId);
   yield* TestClock.setTime(TODAY);
@@ -169,6 +200,9 @@ export const setUp = Effect.gen(function* () {
       meant: [],
       ...(currency === undefined ? {} : { currency }),
     };
+    // Each is a moment after the last, so they are read in the order they were set up.
+    now += 1;
+    yield* TestClock.setTime(now);
     const tried = yield* feeds.tryOut([who], { orgId, plan, own: true });
     assert.deepStrictEqual(tried.problems, []);
     const saved = yield* feeds.save([who], { orgId, plan, own: true });

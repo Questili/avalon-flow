@@ -292,7 +292,9 @@ function Sender(props: {
   const askRemove = () =>
     void Dialog.confirm({
       title: gt`Remove ${{ address }}?`,
-      message: gt`Its mail stops becoming records, and what still waits is let go. Records already made stay.`,
+      message: acts.own
+        ? m(AVALON_ENGINE_MAIL_COPY.ownRemoveDetail)
+        : gt`Its mail stops becoming records, and what still waits is let go. Records already made stay.`,
       confirmText: gt({ context: "button, takes a sender away" })`Remove`,
       destructive: true,
       onConfirm: () => turn("removed"),

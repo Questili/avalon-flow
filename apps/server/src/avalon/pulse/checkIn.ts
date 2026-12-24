@@ -358,10 +358,6 @@ export const queueCheckIn = Effect.fn("AvalonPulse.checkIn")(function* (input: {
               = ${told.personId}
             AND COALESCE(json_extract(e.json, '$.chatId'), l.owner_chat_id) = ${chat.chatId}
           ORDER BY e.event_id`;
-  const theirs = yield* toldBy(
-    orgId,
-    heldPast.map((row) => row.eventId),
-  );
   const outside = ownerOnlyChat
     ? [
         ...heldPast.flatMap((row) => Option.getOrElse(decodeLines(row.outside), () => [])),
@@ -405,14 +401,13 @@ export const queueCheckIn = Effect.fn("AvalonPulse.checkIn")(function* (input: {
     );
   const notListed =
     byId.size - sent.length + heldPast.reduce((sum, row) => sum + (row.notListed ?? 0), 0);
+  const replacing = heldPast.map(({ eventId }) => eventId);
   const open =
     input.manualId !== undefined
       ? undefined
-      : new Set((yield* untold({ ...told, facts })).map((fact) => fact.key));
-  const tell = facts.filter(
-    (fact) => open === undefined || open.has(fact.key) || theirs.has(fact.key),
-  );
-  const candidates = yield* leftOpen(orgId, told.personId, chat);
+      : new Set((yield* untold({ ...told, facts, replacing })).map((fact) => fact.key));
+  const tell = facts.filter((fact) => open === undefined || open.has(fact.key));
+  const candidates = yield* leftOpen(orgId, told.personId, chat, replacing);
   // What someone already heard is no reason to write again, except in a brief of the whole day.
   const wholeDay =
     input.scheduleId === WEEKLY ||
@@ -427,8 +422,10 @@ export const queueCheckIn = Effect.fn("AvalonPulse.checkIn")(function* (input: {
         ? []
         : (yield* sql<{ holdId: string }>`SELECT hold_id AS "holdId" FROM avalon_held_posts
             WHERE org_id=${orgId} AND hold_id IN ${sql.in(candidates)}
-              AND delivered_at IS NULL AND NOT ${reservedByCheckIn(sql)}`).map((row) => row.holdId);
-    const declines = { ...told, replacing: heldPast.map(({ eventId }) => eventId) };
+              AND delivered_at IS NULL AND NOT ${reservedByCheckIn(sql, at, replacing)}`).map(
+            (row) => row.holdId,
+          );
+    const declines = { ...told, replacing };
     if (
       tell.length === 0 &&
       sent.length === 0 &&

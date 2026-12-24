@@ -159,7 +159,7 @@ import {
 
 const decodeDeferralSnapshot = Schema.decodeUnknownEffect(Schema.fromJsonString(DeferralSnapshot));
 const decodeOnDue = Schema.decodeUnknownEffect(AvalonDeferralCard.fields.onDue);
-import { AvalonReplyBridge } from "../reply/AvalonReplyBridge.ts";
+import { AvalonReplyBridge, type FailedOutcome } from "../reply/AvalonReplyBridge.ts";
 import { isPersonTag, PERSON_TAGS } from "../reply/turnVoice.ts";
 import { setupFailureIn, type SetupFailure } from "../reply/classify.ts";
 import { HOLD_MS, AvalonHostCare } from "../host/AvalonHostCare.ts";
@@ -433,15 +433,80 @@ const make = Effect.gen(function* () {
         cause === "usage_limit" && resetAt !== undefined
           ? Math.max(now + 60_000, Date.parse(resetAt) + 60_000)
           : now + (HOLD_MS[cause] ?? AvalonEventQueue.LAST_RETRY_MS);
-    const finished = yield* queue.finish({
-      orgId: row.orgId,
-      wakeupId: row.wakeupId,
-      status,
-      ...(cause === undefined ? {} : { why: cause }),
-      ...(result === "skipped" ? { ending: "skipped" as const } : {}),
-      ...(holdUntil === undefined ? {} : { holdUntil }),
-      ...(retryInterruptedMessages ? { retryInterruptedMessages } : {}),
-    });
+    const { finished, cardTaps, outcome, tell } = yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const finished = yield* queue.finish({
+          orgId: row.orgId,
+          wakeupId: row.wakeupId,
+          status,
+          ...(cause === undefined ? {} : { why: cause }),
+          ...(result === "skipped" ? { ending: "skipped" as const } : {}),
+          ...(holdUntil === undefined ? {} : { holdUntil }),
+          ...(retryInterruptedMessages ? { retryInterruptedMessages } : {}),
+        });
+        // Quiet only when the turn really went back to wait, untouched: after something visible,
+        // its unanswered events stopped instead, and that is said.
+        if (quiet && (finished.stranded > 0 || finished.replied > 0)) quiet = false;
+        const held = finished.heldEventIds?.length ?? 0;
+        // Avalon holds the turns of a cause it waits out; others tell once their first retry failed too.
+        const tell =
+          Option.isSome(care) &&
+          cause !== undefined &&
+          !quiet &&
+          (finished.stranded > 0 ||
+            (HELD_CAUSES.has(cause)
+              ? held > 0
+              : finished.failedEventIds.length > 0 ||
+                finished.retryInMs > AvalonEventQueue.FIRST_RETRY_MS));
+        const cardTaps = Option.isNone(lane) ? [] : yield* cardTapsOf(row.orgId, claimed);
+        // A tap given back says so itself; one whose turn showed something hears it here.
+        const tapsOnly =
+          cardTaps.length > 0 &&
+          cardTaps.length === claimed.length &&
+          finished.stranded === 0 &&
+          finished.replied === 0;
+        // Something visible already happened, so a silent retry could repeat it; say so instead.
+        // Otherwise the person waiting hears at once that it is retrying, or has stopped. A run
+        // nobody waits on (a check-in, a reminder) retries quietly, but never fails silently.
+        // Every message already replied to: one message, one answer, unless the reply's promise broke.
+        const outcome: FailedOutcome | undefined =
+          quiet || tapsOnly || Option.isNone(lane)
+            ? undefined
+            : finished.stranded > 0 || unanswered
+              ? "partway"
+              : finished.replied > 0 || result === "stopped"
+                ? "replied"
+                : held > 0
+                  ? lane.value.owed
+                    ? "held"
+                    : undefined
+                  : setup !== null
+                    ? setup
+                    : finished.failedEventIds.length > 0
+                      ? "gave_up"
+                      : finished.retried > 0 && lane.value.owed
+                        ? finished.retryInMs >= AvalonEventQueue.LAST_RETRY_MS
+                          ? "retrying_later"
+                          : "retrying"
+                        : undefined;
+        // Nothing runs these again, so the line that says so commits with their end: a restart
+        // between the two would leave whoever asked with silence.
+        if (
+          Option.isSome(bridge) &&
+          Option.isSome(lane) &&
+          (outcome === "partway" || outcome === "gave_up" || outcome === "replied")
+        )
+          yield* bridge.value.failed({
+            orgId: row.orgId,
+            wakeupId: row.wakeupId,
+            lane: lane.value,
+            outcome,
+            ownerHears: tell,
+            ...(cause === undefined ? {} : { cause }),
+          });
+        return { finished, cardTaps, outcome, tell };
+      }),
+    );
     // Its bills left unanswered are told as unread once the turn is over for good.
     if (Option.isSome(chatRepository) && Option.isSome(chatHub) && Option.isSome(billFiles))
       yield* Bills.turnEnded(row.orgId, row.wakeupId).pipe(
@@ -455,24 +520,12 @@ const make = Effect.gen(function* () {
           Effect.logWarning("Avalon couldn't settle a bills turn", { cause }),
         ),
       );
-    // Quiet only when the turn really went back to wait, untouched: after something visible,
-    // its unanswered events stopped instead, and that is said.
-    if (quiet && (finished.stranded > 0 || finished.replied > 0)) quiet = false;
     let told = false;
     if (Option.isSome(care)) {
       if (result === "completed")
         yield* care.value.succeeded(row.orgId, row.agentId, row.startedAt);
       const held = finished.heldEventIds ?? [];
-      // Avalon holds the turns of a cause it waits out; others tell once their first retry failed too.
-      const tell =
-        cause !== undefined &&
-        !quiet &&
-        (finished.stranded > 0 ||
-          (HELD_CAUSES.has(cause)
-            ? held.length > 0
-            : finished.failedEventIds.length > 0 ||
-              finished.retryInMs > AvalonEventQueue.FIRST_RETRY_MS));
-      if (tell)
+      if (tell && cause !== undefined)
         told = yield* care.value.failed({
           orgId: row.orgId,
           agentId: row.agentId,
@@ -490,40 +543,14 @@ const make = Effect.gen(function* () {
       if (owed.length > 0) yield* handoff.value.workDone({ ...row, owed });
     }
     if (Option.isNone(bridge) || Option.isNone(lane)) return;
-    const cardTaps = yield* cardTapsOf(row.orgId, claimed);
     yield* settleCardTaps(row.orgId, cardTaps);
-    // A tap given back says so itself; one whose turn showed something hears it here.
+    // These run again, so the line may follow, once the owner's own notice is out.
     if (
-      cardTaps.length > 0 &&
-      cardTaps.length === claimed.length &&
-      finished.stranded === 0 &&
-      finished.replied === 0
+      outcome !== undefined &&
+      outcome !== "partway" &&
+      outcome !== "gave_up" &&
+      outcome !== "replied"
     )
-      return;
-    // Something visible already happened, so a silent retry could repeat it; say so instead.
-    // Otherwise the person waiting hears at once that it is retrying, or has stopped. A run
-    // nobody waits on (a check-in, a reminder) retries quietly, but never fails silently.
-    // Every message already replied to: one message, one answer, unless the reply's promise broke.
-    const outcome = quiet
-      ? undefined
-      : finished.stranded > 0 || unanswered
-        ? "partway"
-        : finished.replied > 0 || result === "stopped"
-          ? "replied"
-          : (finished.heldEventIds?.length ?? 0) > 0
-            ? lane.value.owed
-              ? "held"
-              : undefined
-            : setup !== null
-              ? setup
-              : finished.failedEventIds.length > 0
-                ? "gave_up"
-                : finished.retried > 0 && lane.value.owed
-                  ? finished.retryInMs >= AvalonEventQueue.LAST_RETRY_MS
-                    ? "retrying_later"
-                    : "retrying"
-                  : undefined;
-    if (outcome !== undefined)
       yield* bridge.value.failed({
         orgId: row.orgId,
         wakeupId: row.wakeupId,
@@ -2122,26 +2149,31 @@ const make = Effect.gen(function* () {
         yield* finishWakeup(row, ending, null, failure);
       } else if (interrupted === "retry") {
         const lane = Option.isSome(bridge) ? yield* bridge.value.lane(row) : Option.none();
-        const released = yield* queue.release({
-          orgId: row.orgId,
-          wakeupId: row.wakeupId,
-          countAttempt: true,
-          attemptLimit: "run",
-          notBefore: yield* Clock.currentTimeMillis,
-        });
-        const cardTaps = yield* cardTapsOf(row.orgId, released.failedEventIds);
+        const cardTaps = yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const released = yield* queue.release({
+              orgId: row.orgId,
+              wakeupId: row.wakeupId,
+              countAttempt: true,
+              attemptLimit: "run",
+              notBefore: yield* Clock.currentTimeMillis,
+            });
+            const cardTaps = yield* cardTapsOf(row.orgId, released.failedEventIds);
+            if (
+              released.failedEventIds.length > cardTaps.length &&
+              Option.isSome(bridge) &&
+              Option.isSome(lane)
+            )
+              yield* bridge.value.failed({
+                orgId: row.orgId,
+                wakeupId: row.wakeupId,
+                lane: lane.value,
+                outcome: "gave_up",
+              });
+            return cardTaps;
+          }),
+        );
         yield* settleCardTaps(row.orgId, cardTaps);
-        if (
-          released.failedEventIds.length > cardTaps.length &&
-          Option.isSome(bridge) &&
-          Option.isSome(lane)
-        )
-          yield* bridge.value.failed({
-            orgId: row.orgId,
-            wakeupId: row.wakeupId,
-            lane: lane.value,
-            outcome: "gave_up",
-          });
       } else if (interrupted) yield* queue.requeueUnfinished(row.orgId, row.wakeupId);
       else yield* finishWakeup(row, "failed", null, failure);
     },
