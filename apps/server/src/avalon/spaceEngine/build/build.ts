@@ -40,6 +40,7 @@ import type {
 import { patchBody, problem, readBody, treeOf, type BodyPatch, type ProblemLine } from "./body.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
 import { itselfBriefly, itselfSays, named, needsOf, whoOpens } from "./can.ts";
+import { stoppedBy, type Watch } from "../triggers/lost.ts";
 import { type KeptView, lostViews } from "../views/lostViews.ts";
 import { cardLines, sideOf, type NeedsLook } from "./card.ts";
 import { namedHolders } from "./peopleWords.ts";
@@ -112,6 +113,8 @@ export type BuildDeps = {
   readonly opened?: TellOpened;
   /** The saved views people have, to count those a change breaks. */
   readonly views?: (orgId: string) => Effect.Effect<ReadonlyArray<KeptView>, SqlError>;
+  /** What owners have switched on themselves, to name what a change stops. */
+  readonly watches?: (orgId: string) => Effect.Effect<ReadonlyArray<Watch>, SqlError>;
   /** Hears a check of this draft that is already running, or starts it. */
   readonly checks?: ReturnType<typeof makeJoinedChecks>;
 };
@@ -820,6 +823,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const { lines, brief } = cardLines({
       before: sideOf(before, awakeSources(company)),
       after: sideOf(c, awake),
+      stops: stoppedBy(before, c, yield* deps.watches?.(asker.orgId) ?? Effect.succeed([])),
       lostViews: lostViews(before, c, yield* deps.views?.(asker.orgId) ?? Effect.succeed([])),
       numbers: new Map(numbers),
       look: yield* needsLook(state, c, { id: asker.personId, owner: true, roles: [] }),

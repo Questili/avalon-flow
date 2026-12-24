@@ -26,6 +26,8 @@ import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import type { CheckAsk, Cmd } from "../types.ts";
 import { planFor, sealPlans } from "../../widgets/cardPlans.ts";
+import { watchesOf } from "../triggers/lost.ts";
+import { ensureTriggerTables } from "../triggers/schema.ts";
 import { keptViews } from "../views/lostViews.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
 import { starterSources } from "../starters/starters.ts";
@@ -245,6 +247,7 @@ const setup = (
     const scope = yield* Scope.make();
     let checks = 0;
     const drafts = yield* sqlDrafts;
+    yield* ensureTriggerTables();
     const race: {
       between?: Effect.Effect<void>;
       publishing?: Effect.Effect<void>;
@@ -277,6 +280,7 @@ const setup = (
       engine: ENGINE_ID,
       people: (org) => peopleIn(org).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
       views: (org) => keptViews(org).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+      watches: (org) => watchesOf(org).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
       checks: makeJoinedChecks(scope),
       check: (ask) => {
         checks += 1;
@@ -986,6 +990,32 @@ roles:
     roles: {see: all, do: [add, edit]}
     candidates: {see: all, do: [add, edit, hire]}
 `;
+
+it.effect("a publish card names the watches a change switches off", () =>
+  Effect.gen(function* () {
+    const { sql, build, runCheck, publishBody } = yield* setup(passCheck);
+    const body = HIRING.concat(
+      "figures: {waiting: \"count(candidates where stage = 'applied')\"}\n",
+    );
+    yield* publishBody("hiring", body);
+    const watch = (id: string, name: string, when: string) =>
+      sql`INSERT INTO avalon_engine_triggers (org_id, trigger_id, space, name, when_json,
+          action_json, made_by, state, cursor_seq, started_at, created_at, updated_at)
+        VALUES (${orgId}, ${id}, 'hiring', ${name}, ${when}, '{}', 'rhea', 'active', 0, 0, 0, 0)`;
+    yield* watch(
+      "a",
+      "Many waiting",
+      '{"_tag":"figure","figure":"waiting","side":"above","threshold":3}',
+    );
+    yield* watch("b", "Somebody new", '{"_tag":"added","kind":"candidates"}');
+    yield* build.draftSave(rhea, { space: "hiring", body: HIRING });
+    yield* runCheck("hiring");
+    const { card, brief } = yield* build.askToPublish(rhea, "hiring");
+    assert.include(card.lines, "Switches off “Many waiting”: what it watches goes.");
+    assert.include(brief, "Switches off 1 automation: what it watches goes.");
+    assert.notInclude(card.lines.join(" "), "Somebody new");
+  }).pipe(Effect.provide(layer)),
+);
 
 it.effect("a publish card counts the saved views it breaks, and says no more of them", () =>
   Effect.gen(function* () {

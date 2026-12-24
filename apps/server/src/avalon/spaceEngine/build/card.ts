@@ -671,10 +671,12 @@ export function cardLines(input: {
   readonly numbers?: Numbers;
   /** How many saved views go by something that is gone. Never whose, or which. */
   readonly lostViews?: number;
+  /** What owners switched on themselves that has nothing left to watch, by name. */
+  readonly stops?: ReadonlyArray<string>;
   readonly naming: Naming;
 }): { readonly lines: ReadonlyArray<string>; readonly brief: ReadonlyArray<string> } {
   const { before, after, held, gives = [], people = [], acts = [], places = [] } = input;
-  const { lostViews = 0 } = input;
+  const { lostViews = 0, stops: watches = [] } = input;
   const isNew: IsNew = (kind) => {
     const home = after.c.kinds[kind]?.space;
     return home !== undefined && !before.spaces.has(home);
@@ -720,6 +722,15 @@ export function cardLines(input: {
               : `${lostViews} saved views use something this removes, so they go too.`,
           ],
     ),
+    ...(watches.length === 0
+      ? []
+      : [
+          {
+            say: `Switches off ${listed(watches.map(quote))}: what ${watches.length === 1 ? "it watches" : "they watch"} goes.`,
+            short: `Switches off ${watches.length === 1 ? "1 automation" : `${watches.length} automations`}: what ${watches.length === 1 ? "it watches" : "they watch"} goes.`,
+            must: true,
+          },
+        ]),
     ...must(lookOf(after, input.look)),
     ...adds.adds(said),
     ...hides,

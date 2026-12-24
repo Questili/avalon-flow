@@ -931,8 +931,9 @@ describe("SpaceTriggers", () => {
         const listed = (yield* triggers.list(as(rhea), { orgId })).triggers;
         const gone = listed.find((one) => one.triggerId === step.triggerId)!;
         assert.strictEqual(gone.state, "paused");
-        assert.include(gone.pausedWhy ?? "", 'has no step "out"');
-        assert.include((yield* toldTo(rhea)).at(-1)!.line, 'has no step "out"');
+        const why = "Equipment Loans no longer has the step “Checked out”, which this watches.";
+        assert.strictEqual(gone.pausedWhy, why);
+        assert.strictEqual((yield* toldTo(rhea)).at(-1)!.line, `Switched off. ${why}`);
         assert.strictEqual(listed.find((one) => one.triggerId === late.triggerId)!.state, "active");
       }).pipe(Effect.provide(baseLayer)),
   );

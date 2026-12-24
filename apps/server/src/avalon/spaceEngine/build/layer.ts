@@ -17,6 +17,7 @@ import { SpaceRecords } from "../service/SpaceRecords.ts";
 import { makersOf } from "../triggers/makers.ts";
 import { readNeeds } from "../triggers/needs.ts";
 import { ensureTriggerTables } from "../triggers/schema.ts";
+import { watchesOf } from "../triggers/lost.ts";
 import { keptViews } from "../views/lostViews.ts";
 import { makeSpaceBuild, SpaceBuildHost, type Asker } from "./build.ts";
 import { makeBuildStudio } from "./buildStudio.ts";
@@ -92,6 +93,7 @@ export const layer = Layer.effectContext(
       people,
       opened,
       views: (orgId) => keptViews(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+      watches: (orgId) => watchesOf(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
       makers,
       powers,
       store,
