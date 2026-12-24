@@ -45,18 +45,30 @@ const isNeverLocked = (k: CKind) =>
  * New kinds whose amounts are added up while anyone who may edit one can still change them, which
  * no example shows is meant. Kinds that are live already aren't asked about: they can't become posted.
  */
-export function unlockedMoney(c: C, live?: C): ReadonlyArray<Said> {
-  const open = summedIn(c).filter(
-    ({ kind }) => !live?.kinds[kind] && isNeverLocked(c.kinds[kind]!),
-  );
+export function unlockedMoney(
+  c: C,
+  live?: C,
+  written?: ReadonlyArray<string>,
+): ReadonlyArray<Said> {
+  const open = summedIn(c).filter(({ kind, amount }) => {
+    const k = c.kinds[kind]!;
+    return (
+      !live?.kinds[kind] &&
+      (!written || written.includes(k.space)) &&
+      isNeverLocked(k) &&
+      // No role may set what the app fills in.
+      !k.fields[amount]!.d.auto
+    );
+  });
   if (!open.length) return [];
   const edited = editedIn(c);
-  const said = new Map<string, Said>();
-  for (const { kind, amount, at } of open)
-    if (!edited.has(`${kind}.${amount}`) && !said.has(kind))
-      said.set(kind, {
-        at: `kinds.${kind}.posted`,
-        say: `${at} adds up ${kind}.${amount}, which can be changed long after it was saved, and what a past month says with it. If this is money that has moved, add \`posted: true\` to ${kind}. If it is meant to change, as a plan is, add an example that edits its ${amount}.`,
-      });
-  return [...said.values()];
+  const left = open.filter(({ kind, amount }) => !edited.has(`${kind}.${amount}`));
+  return [...new Set(left.map(({ kind }) => kind))].map((kind) => {
+    const of = left.filter((one) => one.kind === kind);
+    const names = [...new Set(of.map(({ amount }) => amount))].join(", ");
+    return {
+      at: `kinds.${kind}.posted`,
+      say: `${of[0]!.at} adds up ${kind}.${of[0]!.amount}, which can be changed long after it was saved, and what a past month says with it. If this is money that has moved, add \`posted: true\` to ${kind}. If it is meant to change, as a plan is, add an example that edits its ${names}.`,
+    };
+  });
 }

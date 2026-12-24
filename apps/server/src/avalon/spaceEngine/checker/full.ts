@@ -129,7 +129,7 @@ export function checkOnce(
   if (!c.def.examples?.length)
     add("examples", "There are no examples. Add at least one an owner can agree with.");
 
-  if (!ask.back) for (const { at, say } of unlockedMoney(c, live?.c)) add(at, say);
+  for (const { at, say } of unlockedMoney(c, live?.c, ask.written)) add(at, say);
   if (before.length && !live)
     stopped(
       "The version that is live now can't be read by this engine, so the two were not compared.",

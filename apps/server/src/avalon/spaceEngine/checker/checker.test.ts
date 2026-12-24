@@ -206,7 +206,7 @@ describe("a correct Space", () => {
     expect(asked({}).map(({ place }) => place)).toEqual(["coaching: kinds.fees.posted"]);
     // Neither can be settled: a live kind can't become posted, and an earlier version comes back as it was.
     expect(asked({ before: ask.sources })).toEqual([]);
-    expect(asked({ back: true })).toEqual([]);
+    expect(asked({ written: [] })).toEqual([]);
     const { steps } = plan.examples!.find((one) => one.steps.some((step) => step.as === "fees_1"))!;
     const at = steps.findIndex((step) => step.as === "fees_1");
     steps.splice(
