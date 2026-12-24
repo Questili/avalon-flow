@@ -440,7 +440,7 @@ export const AVALON_PLACES = [
     "name": "Message someone",
     "web": [
       "home",
-      "menu:New chat, group, agent or teammate",
+      "menu:New",
       "dialog:Message someone",
       "chat"
     ],
@@ -1772,7 +1772,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Guides show examples and shortcuts for your role. Owners can reopen the setup checklist here.",
+    "note": "Guides show examples and shortcuts for your role.",
     "form": false
   },
   {
@@ -2256,7 +2256,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "On the phone a used or expired link says so and offers \"I have a new link\", back to the paste field. Chats then opens with one banner, \"Joined as {name}\", with Change name.",
+    "note": "An opened invite names the company and who invited them, and is taken by Join. The phone's one field also takes a pairing link or a code. On the phone a used or expired link says so and offers \"I have a new link\", back to the paste field. Chats then opens with one banner, \"Joined as {name}\", with Change name.",
     "form": false
   }
 ] as const;

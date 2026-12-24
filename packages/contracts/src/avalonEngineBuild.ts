@@ -10,8 +10,10 @@ import {
   AvalonEngineListBlock,
   AvalonEngineListInput,
   AvalonEnginePageView,
+  AvalonEngineProblemLine,
   AvalonEngineRoleLine,
 } from "./avalonEngine.ts";
+import { AvalonCountryCode } from "./avalonFinance.ts";
 import { AvalonEngineIcon } from "./avalonEngineIcon.ts";
 import { AvalonRequestId } from "./avalonSchemas.ts";
 
@@ -34,6 +36,17 @@ export const AvalonEngineStarter = Schema.Struct({
   status: Schema.Literals(["available", "draft", "live", "archived"]),
 });
 export type AvalonEngineStarter = typeof AvalonEngineStarter.Type;
+
+/** What one tap on a ready-made Space came to. Failed, its draft stays with these on it. */
+export const AvalonEngineStarterAdded = Schema.Union([
+  Schema.TaggedStruct("added", { space: Name }),
+  Schema.TaggedStruct("failed", {
+    space: Name,
+    name: Words,
+    problems: Schema.Array(AvalonEngineProblemLine),
+  }),
+]);
+export type AvalonEngineStarterAdded = typeof AvalonEngineStarterAdded.Type;
 
 /** One role a builder can step into while trying a Space with sample records. */
 export const AvalonEngineDraftRole = Schema.Struct({
@@ -91,6 +104,8 @@ export const AvalonEngineBuildRpcs = [
       screen: Schema.optional(Name),
       record: Schema.optional(RecordId),
       role: Schema.optional(RoleId),
+      /** Where the person is: whose money a company without a country of its own is shown. */
+      country: Schema.optional(AvalonCountryCode),
     }),
     success: Schema.Struct({
       page: AvalonEnginePageView,
@@ -104,6 +119,12 @@ export const AvalonEngineBuildRpcs = [
       draftId: Schema.String,
       created: Schema.Array(Name),
     }),
+    error,
+  }),
+  /** Checks and publishes one nobody has changed, by the tap of the owner who asks. */
+  Rpc.make("avalon.engine.build.starterAdd", {
+    payload: Schema.Struct({ orgId: AvalonOrgId, space: Name }),
+    success: AvalonEngineStarterAdded,
     error,
   }),
   Rpc.make("avalon.engine.build.studio", {
@@ -160,6 +181,7 @@ export const AVALON_ENGINE_BUILD_RPC_SCOPES = {
   "avalon.engine.build.starters": AuthAvalonChatScope,
   "avalon.engine.build.starterPage": AuthAvalonChatScope,
   "avalon.engine.build.starterUse": AuthAvalonChatScope,
+  "avalon.engine.build.starterAdd": AuthAvalonChatScope,
   "avalon.engine.build.studio": AuthAvalonChatScope,
   "avalon.engine.build.tryPage": AuthAvalonChatScope,
   "avalon.engine.build.tryList": AuthAvalonChatScope,

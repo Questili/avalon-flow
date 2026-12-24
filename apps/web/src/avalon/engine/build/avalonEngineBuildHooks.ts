@@ -6,7 +6,7 @@ const avalonEngineBuildHooks = makeAvalonEngineBuildHooks(avalonHookApp);
 export const {
   useAvalonEngineStarters,
   useAvalonEngineStarterPage,
-  useAvalonEngineStarterUse,
+  useAvalonEngineStarterAdd,
   useAvalonEngineDraftStudio,
   useAvalonEngineDraftTryPage,
   useAvalonEngineDraftTryList,

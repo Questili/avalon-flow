@@ -9,7 +9,7 @@ Whoever set up your company's computer sends you a link. It makes the device you
 with the owner's access. Open it on the device you use most:
 
 - **In a browser** (on a computer or phone), open the link at your company's URL. Avalon Flow opens.
-- **On a phone,** use the Avalon Flow phone app when provided (tap **Enter pairing code**, then scan the QR code or paste the link), or open the link directly in your phone's browser at your company's URL.
+- **On a phone,** use the Avalon Flow phone app when provided (tap **Join your team**, then scan the QR code or paste the link), or open the link directly in your phone's browser at your company's URL.
 - **In the desktop app,** paste the whole link under **Paste your join link** and choose **Join**.
   Get the app from the [download page](https://app.avalonflow.app/download), which also says how to
   open it the first time.
@@ -24,9 +24,9 @@ Profile**, on the phone under **Advanced** once connected (**Settings → Advanc
 
 ## 2. Sign in an AI account
 
-Your agents need an AI account before they can work. If one is signed in already, your Chief of staff's
-chat is open when you arrive and you can skip this step. If not, choose **Connect AI account**. You can
-also go there yourself under **Settings → Team & agents → AI accounts**.
+Your agents need an AI account before they can work; [Spaces](./avalon-spaces.md) don't. Until you have a
+Space, Home lists the ready-made ones: **Add** puts one to use at once. Choose **Connect AI account** when you
+want your agents. You can also go there yourself under **Settings → Team & agents → AI accounts**.
 
 - **Claude:** choose **Sign in** and open the sign-in page. Sign in at Claude. It shows a one-time code.
   Copy the whole code, including the part after `#`, paste it into **Paste the code** and choose
@@ -41,8 +41,8 @@ When it worked, the provider shows as signed in. You need no terminal for either
 
 On the web or in the desktop app, open **Settings → Profile** and choose **Make a recovery code**.
 Save it somewhere that isn't this device; you see it only once. If you ever lose every device, choose
-**Use a recovery code** on the sign-in page of your team's address, or on the phone app's welcome
-screen, and it signs that device in as you. See [If you lose your devices](./avalon.md#if-you-lose-your-devices).
+**Use a recovery code** on the sign-in page of your team's address, or under **Join your team** in the
+phone app, and it signs that device in as you. See [If you lose your devices](./avalon.md#if-you-lose-your-devices).
 
 ## 4. Your first conversation
 
@@ -63,7 +63,7 @@ for something to happen every week, and it shows under **Scheduled**.
 
 Choose **New → Add teammate**, type their name and choose **Make link**. Avalon Flow doesn't send the
 link for you. Send it yourself; it works once, for a week, and stops working if you sign out of the
-device you made it on. They open it in a browser, tap **Join with link or QR** in the phone app, or paste it
+device you made it on. They open it in a browser, tap **Join your team** in the phone app, or paste it
 into the desktop app.
 
 | Who    | Sees                                                                                                                                                           |

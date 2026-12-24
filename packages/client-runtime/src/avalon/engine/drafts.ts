@@ -102,13 +102,6 @@ const COPY = {
     msg({
       context: "chat box carrying the user's words for a new Space",
     })`I'd like a new Space to keep track of: ${{ clean }}`,
-  newSpaceFor: msg({
-    context: "chat box, the person finishes the sentence",
-  })`I'd like a new Space for `,
-  likeStarter: (name: string) =>
-    msg({
-      context: "chat box, the person finishes the sentence",
-    })`I'd like a Space like ${{ name }}, adjusted so that `,
   changeDraft: (space: string) =>
     msg({
       context: "chat box, the person finishes the sentence",
@@ -240,13 +233,8 @@ export function avalonDraftFixAll(
   return m(more > 0 ? COPY.fixAllMore(space, summary, more) : COPY.fixAll(space, summary));
 }
 
-/** What starts the chat for a new Space: the person's own words, or a sentence for them to finish. */
-export const avalonNewSpaceAsk = (m: M, words: string): string => {
-  const clean = words.trim();
-  return m(clean === "" ? COPY.newSpaceFor : COPY.newSpace(clean));
-};
-/** Starts the chat for a Space like a ready-made one, which the person finishes. */
-export const avalonLikeStarterAsk = (m: M, name: string): string => m(COPY.likeStarter(name));
+/** What asks for a new Space, in the person's own words. */
+export const avalonNewSpaceAsk = (m: M, words: string): string => m(COPY.newSpace(words.trim()));
 /** Starts the chat that changes how a Space works, which the person finishes. */
 export const avalonChangeRulesAsk = (m: M, name: string, draft: boolean): string =>
   m(draft ? COPY.changeDraft(name) : COPY.changeLive(name));

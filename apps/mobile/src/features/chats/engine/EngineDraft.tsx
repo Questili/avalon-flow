@@ -354,7 +354,7 @@ function EnginePublish(props: EngineDraftProps & { readonly card: AvalonEnginePu
         ))}
       </ListSection>
       {card.itself.length === 0 ? null : (
-        <ListSection title={gt`By itself, as you`}>
+        <ListSection title={gt`What it does in your name`}>
           {card.itself.map((line) => (
             <ListRowLayout key={line} label={line} />
           ))}

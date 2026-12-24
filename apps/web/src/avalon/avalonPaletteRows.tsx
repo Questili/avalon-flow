@@ -1,6 +1,6 @@
 import { avalonSpacePlaces } from "@t3tools/client-runtime/avalon/engine/places";
 import { useAtomValue } from "@effect/atom-react";
-import { avalonNewSpaceAsk } from "@t3tools/client-runtime/avalon/engine/drafts";
+import { AVALON_READY_MADE_COPY } from "@t3tools/client-runtime/avalon/engine/readyMade";
 import { avalonChatListRows } from "@t3tools/client-runtime/avalon/avalonChatListRows";
 import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
 import {
@@ -19,15 +19,16 @@ import { useGT, useMessages } from "gt-react";
 import { CalendarClockIcon, FolderIcon, HouseIcon, type LucideIcon, PlusIcon } from "lucide-react";
 
 import { type CommandPaletteActionItem, ITEM_ICON_CLASS } from "../components/CommandPalette.logic";
-import { toastManager } from "../components/ui/toast";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { engineIcon } from "./engine/engineIcon";
 import { avalonEngineShownAtom } from "./engine/avalonEngineHooks";
 import { AvalonAvatar } from "./AvalonAvatar";
 import { avalonClient } from "./avalonClient";
 import { orderEngineSpaces, useAvalonEngineNavPrefs } from "./avalonEngineNavPrefs";
+import { avalonNewSpaceAtom } from "./avalonNavSpaces";
+import { avalonOwnerLevelHereAtom } from "./avalonPlacesAtom";
 import { AvalonWorkStateIcon } from "./AvalonWorkStateIcon";
 import { avalonHostKeptTarget, useAvalonHost } from "./useAvalonHost";
-import { useAvalonOpenAgentChat } from "./useAvalonOpenChat";
 import { avalonScheduled } from "./useAvalonScheduled";
 
 const noEngineAtom: ReturnType<typeof avalonEngineShownAtom> = Atom.make({
@@ -239,36 +240,30 @@ export function useAvalonPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
   return items;
 }
 
-/** Starting a new Space from the command palette when the person has a Chief of staff. */
+const notOwnerAtom = Atom.make(false).pipe(Atom.withLabel("avalon:palette-not-owner"));
+
+/** New Space, from the command palette. */
 export function useAvalonCreateRows(_overAvalon: boolean): ReadonlyArray<CommandPaletteActionItem> {
-  const host = useAvalonHost();
-  const target = avalonHostKeptTarget(host);
-  const gt = useGT();
+  const target = avalonHostKeptTarget(useAvalonHost());
   const m = useMessages();
-  const openAgentChat = useAvalonOpenAgentChat();
+  const owner = useAtomValue(
+    target === null ? notOwnerAtom : avalonOwnerLevelHereAtom(target.environmentId),
+  );
   const leadsRead = useAtomValue(
     target === null
       ? noLeadsAtom
       : avalonClient.leads({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
   );
   const chief = avalonSetUpChief(Option.getOrNull(AsyncResult.value(leadsRead))?.leads ?? []);
-  if (target === null || chief === null) return [];
+  if (target === null || (!owner && chief === null)) return [];
   return [
     {
       kind: "action",
       value: "action:avalon-new-space",
       searchTerms: ["avalon", "new", "add", "create", "space", "build", "track"],
-      title: gt`New Space`,
+      title: m(AVALON_READY_MADE_COPY.newSpace),
       icon: <PlusIcon className={ITEM_ICON_CLASS} />,
-      run: async () => {
-        const problem = await openAgentChat(
-          target.environmentId,
-          target.orgId,
-          chief.agentId,
-          avalonNewSpaceAsk(m, ""),
-        );
-        if (problem !== null) toastManager.add({ type: "error", title: problem });
-      },
+      run: async () => appAtomRegistry.set(avalonNewSpaceAtom, target),
     },
   ];
 }

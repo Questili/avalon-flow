@@ -71,6 +71,7 @@ import {
   avalonComputerNoticeId,
   avalonNoticesOnlyChat,
   type EnvironmentId,
+  AvalonOrgId,
   type AvalonAttachment,
   type AvalonChatPinsResult,
   type AvalonMessageId,
@@ -1192,6 +1193,7 @@ function AvalonChatFeed(props: {
     showIntro && screen.agentName !== null ? (
       <AvalonIntro
         environmentId={environmentId}
+        orgId={session.orgKey}
         agentName={screen.agentName}
         onSend={(text) => void sendMessage({ body: text })}
         onStart={(text) => {
@@ -1605,14 +1607,14 @@ function AvalonPresenceLine(props: {
 /** First run in the owner's chat with their lead: a few asks to start with, once it can answer. */
 function AvalonIntro(props: {
   readonly environmentId: EnvironmentId;
+  readonly orgId: AvalonOrgId;
   readonly agentName: string;
   readonly onSend: (text: string) => void;
   readonly onStart: (text: string) => void;
 }) {
   const { checking, offered } = useAvalonAgentModels(props.environmentId);
   const canSignIn = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
-  if (canSignIn && !checking && offered.length === 0)
-    return <AvalonConnectAi environmentId={props.environmentId} agentName={props.agentName} />;
+  if (canSignIn && !checking && offered.length === 0) return <AvalonConnectAi {...props} />;
   return (
     <Empty size="compact">
       <EmptyHeader>

@@ -13,6 +13,7 @@ const shown = ((message, values) => `«${mSource(message, values)}»`) as M;
 
 it("names Home, Chats and Files in the language on screen, so the native bar never falls back to English", () => {
   expect(avalonDockNativeTitles(undefined, shown)).toEqual({
+    start: "«Home»",
     threads: "«Chats»",
     docs: "«Files»",
   });

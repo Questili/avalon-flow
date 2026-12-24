@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import {
   avalonNeedChanges,
@@ -20,14 +21,19 @@ import {
   type AvalonEnginePeople,
   type AvalonEngineRole,
 } from "@t3tools/contracts";
+import { useRouter } from "@tanstack/react-router";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { ChevronRightIcon, PlusIcon, UsersIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { AvalonAvatar } from "../AvalonAvatar";
+import { avalonClient } from "../avalonClient";
 import { AvalonConfirm } from "../AvalonConfirm";
 import { AvalonPeoplePickerButton } from "../AvalonPeoplePicker";
+import { openAvalonSettings } from "../avalonSettingsAddress";
+import { avalonTeamAddRequestAtom } from "../avalonTeamForm";
 import { SpaceHeading, SpaceSurface } from "../space/surfaces";
 import type { EngineManagePartProps } from "./engineHost";
 import { ManageGap, ManageNotice } from "./engineManageParts";
@@ -65,6 +71,10 @@ export function EngineManagePeople(
     space.space,
   );
   const m = useMessages();
+  const router = useRouter();
+  const mayInvite = useAtomValue(
+    avalonClient.inviteCreate.permissionAtom(props.target.environmentId),
+  );
   const [asking, setAsking] = useState<Asking | null>(null);
   const [needPicks, setNeedPicks] = useState<AvalonNeedPicks>({});
   const ask = (next: Asking) => {
@@ -214,9 +224,23 @@ export function EngineManagePeople(
                     {m(AVALON_ENGINE_MANAGE_COPY.joinersGetIt)}
                   </p>
                 ) : read.team.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">
-                    {m(AVALON_ENGINE_MANAGE_COPY.allOwners)}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                    <p className="text-xs text-muted-foreground">
+                      {m(AVALON_ENGINE_MANAGE_COPY.allOwners)}
+                    </p>
+                    {mayInvite ? (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        onClick={() => {
+                          appAtomRegistry.set(avalonTeamAddRequestAtom, true);
+                          openAvalonSettings(router.history, "team");
+                        }}
+                      >
+                        {m(AVALON_ENGINE_MANAGE_COPY.addTeammate)}
+                      </Button>
+                    ) : null}
+                  </div>
                 ) : (
                   <div className="flex flex-wrap gap-2">
                     <Button

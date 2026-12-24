@@ -6,8 +6,10 @@ import {
   AVALON_INVITE_ACCEPT_ROUTE,
   AVALON_INVITE_APP_ROUTE,
   AVALON_INVITE_BROWSER_ACCEPT_ROUTE,
+  AVALON_INVITE_LOOK_ROUTE,
   AvalonInviteAcceptResult,
 } from "@t3tools/contracts";
+import { avalonInviteLookOf } from "@t3tools/shared/avalonInviteLook";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -120,7 +122,15 @@ it.effect("guards cookie invites and identifies the device that redeems a bearer
       assert.equal(app.status, 200);
       return yield* Effect.promise(() => app.json());
     });
-    const makeInvite = people.createInvite(ownerSession, { orgId, displayName: "New teammate" });
+    // The owner's own browser, as signed in: its session says whose invite it is.
+    const browser = yield* (yield* SessionStore).issue({
+      subject: ownerSession.subject,
+      method: ownerSession.method,
+      scopes: ownerSession.scopes,
+    });
+    yield* pairSession(browser.sessionId);
+    const signedIn = { ...ownerSession, sessionId: browser.sessionId };
+    const makeInvite = people.createInvite(signedIn, { orgId, displayName: "New teammate" });
     const before = yield* makeInvite;
     const firstPage = yield* page;
     yield* setProfile(
@@ -133,6 +143,47 @@ it.effect("guards cookie invites and identifies the device that redeems a bearer
     assert.deepEqual([before.companyName, after.companyName], ["Avalon", "Mill"]);
     assert.deepEqual(firstPage, { appScheme: "kin", companyName: "Avalon" });
     assert.deepEqual(yield* page, { appScheme: "kin", companyName: "Mill" });
+
+    // Whoever holds an invite may see whose it is, and only that. Looking takes nothing.
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE avalon_people SET display_name = 'Rhea Kapoor' WHERE person_id = ${personId}`;
+    const look = (secret: string, change: (digest: string) => string = (digest) => digest) => {
+      const asked = avalonInviteLookOf(`http://localhost/avalon/invite#${secret}`)!.look;
+      return Effect.promise(() =>
+        handler(
+          new Request(`http://avalon.example${AVALON_INVITE_LOOK_ROUTE}`, {
+            method: "POST",
+            headers: json,
+            body: JSON.stringify({ ...asked, digest: change(asked.digest) }),
+          }),
+          routeContext,
+        ),
+      );
+    };
+    for (const _look of ["first", "again"]) {
+      const seen = yield* look(after.secret);
+      assert.deepEqual(yield* Effect.promise(() => seen.json()), {
+        companyName: "Mill",
+        inviterName: "Rhea Kapoor",
+      });
+    }
+    yield* people.accept({ secret: before.secret, label: "Browser" });
+    for (const refused of [
+      yield* look(before.secret),
+      yield* look(after.secret, (digest) =>
+        digest.replace(/^./, (one) => (one === "a" ? "b" : "a")),
+      ),
+    ]) {
+      assert.equal(refused.status, 400);
+      assert.equal(yield* Effect.promise(() => refused.text()), "");
+    }
+
+    // A fault of ours says nothing about the link, which the apps would drop as used.
+    yield* sql`ALTER TABLE avalon_people_invites RENAME TO avalon_people_invites_away`;
+    const broken = yield* look(after.secret);
+    yield* sql`ALTER TABLE avalon_people_invites_away RENAME TO avalon_people_invites`;
+    assert.equal(broken.status, 500);
+    assert.equal(yield* Effect.promise(() => broken.text()), "");
 
     const forged = yield* invite();
     const crossSite = yield* accept(forged, { ...json, origin: "https://elsewhere.example" });

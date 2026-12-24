@@ -1,32 +1,60 @@
 import { useAtomValue } from "@effect/atom-react";
-import { avalonNewSpaceAsk } from "@t3tools/client-runtime/avalon/engine/drafts";
 import { avalonSetUpChief } from "@t3tools/client-runtime/avalon/avalonSetUp";
-import { AsyncResult } from "effect/reactivity";
+import { makeAvalonSpaceAskHooks } from "@t3tools/client-runtime/avalon/react/avalonSpaceAskHooks";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { Option } from "effect";
-import { useMessages } from "gt-react";
 
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { avalonClient } from "./avalonClient";
-import { useAvalonOpenAgentChat } from "./useAvalonOpenChat";
+import { useAvalonOpenAgentChat, useAvalonTellAgent } from "./useAvalonOpenChat";
+import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 import type { AvalonWorkTarget } from "./useAvalonWork";
+
+export const { useAvalonSpaceAsk, useAvalonSpaceAskSends } =
+  makeAvalonSpaceAskHooks(appAtomRegistry);
+
+/** The New Space dialog, and the ready-made one it opens on. */
+export const avalonNewSpaceAtom = Atom.make<(AvalonWorkTarget & { readonly look?: string }) | null>(
+  null,
+).pipe(Atom.keepAlive, Atom.withLabel("avalon:new-space"));
+
+/** The sheet that signs in an AI account. */
+export const avalonAiAccountsAtom = Atom.make<AvalonWorkTarget | null>(null).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("avalon:ai-accounts"),
+);
+
+function useAvalonChief(target: AvalonWorkTarget) {
+  const read = useAtomValue(
+    avalonClient.leads({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
+  );
+  return avalonSetUpChief(Option.getOrNull(AsyncResult.value(read))?.leads ?? []);
+}
 
 /**
  * Opens the person's own chat with their Chief of staff with these words in its box, resolving to
  * the problem when the chat can't open. Null without a Chief of staff.
  */
 export function useAvalonAskChief(target: AvalonWorkTarget) {
-  const read = useAtomValue(
-    avalonClient.leads({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
-  );
-  const chief = avalonSetUpChief(Option.getOrNull(AsyncResult.value(read))?.leads ?? []);
+  const chief = useAvalonChief(target);
   const openAgentChat = useAvalonOpenAgentChat();
   if (chief === null) return null;
   return (words: string) => openAgentChat(target.environmentId, target.orgId, chief.agentId, words);
 }
 
-/** Spaces' +: asks for a new Space, which the person finishes in their own words. */
-export function useAvalonNewSpaceAsk(target: AvalonWorkTarget) {
-  const m = useMessages();
-  const ask = useAvalonAskChief(target);
-  if (ask === null) return null;
-  return () => ask(avalonNewSpaceAsk(m, ""));
+/** The same with the words sent, for ones the person has finished. */
+export function useAvalonTellChief(target: AvalonWorkTarget) {
+  const chief = useAvalonChief(target);
+  const tellAgent = useAvalonTellAgent();
+  if (chief === null) return null;
+  return (words: string) => tellAgent(target.environmentId, target.orgId, chief.agentId, words);
+}
+
+/** Opens New Space; null for someone who can neither add one nor ask for one. */
+export function useAvalonNewSpace(target: AvalonWorkTarget): (() => void) | null {
+  const owner = useAvalonOwnerLevel(target.environmentId);
+  const chief = useAvalonChief(target);
+  if (!owner && chief === null) return null;
+  const { environmentId, orgId } = target;
+  return () => appAtomRegistry.set(avalonNewSpaceAtom, { environmentId, orgId });
 }
