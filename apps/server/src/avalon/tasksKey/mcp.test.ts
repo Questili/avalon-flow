@@ -953,6 +953,11 @@ kinds:
     values:
       hidden: "if(blank(account), 'no', account.private)"
       mine: "if(account.keeper = me, 'yes', 'no')"
+  notes:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
 figures: { all_hours: "sum(jobs.hours)" }
 roles:
   rep:
@@ -986,6 +991,7 @@ it.effect("an owner's key gets nothing kept to owners, and can't change it eithe
         { do: "add", kind: "jobs", as: "a", with: { name: "Sign", account: "$orbit", hours: 2 } },
         { do: "add", kind: "jobs", as: "b", with: { name: "Buyout", account: "$quiet", hours: 5 } },
         { do: "move", id: "$a", by: "close" },
+        { do: "add", kind: "notes", with: { name: "Draft", private: "yes" } },
       ],
     });
     if (!("ok" in seeded)) return yield* Effect.die(JSON.stringify(seeded));
@@ -1011,6 +1017,8 @@ it.effect("an owner's key gets nothing kept to owners, and can't change it eithe
     for (const args of [{ id: id("quiet") }, { id: id("b"), history: true }])
       assert.include((yield* call("space_find", args)).text, "There is no record");
     assert.notInclude((yield* call("space_find", { search: "Quiet" })).text, "Quiet");
+    // No role opens notes, so a mark on one keeps it from nobody and the key works with them all.
+    assert.deepStrictEqual(titles((yield* call("space_find", { kind: "notes" })).body), ["Draft"]);
 
     for (const command of [
       { do: "edit", id: id("quiet"), with: { private: "no" } },

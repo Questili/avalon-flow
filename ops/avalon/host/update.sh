@@ -825,7 +825,7 @@ deploy() {
   fi
   if [ "$moved" -eq 2 ]; then
     LITESTREAM_WAS_ACTIVE=""
-    say "can't read $DB after the move, so nobody can say whether the lists moved. avalon-server is stopped, and the database from before the move is kept: $BACKUP. Find out what holds or broke $DB, then run the same command again."
+    say "can't read $DB, so nobody can say whether the lists moved. avalon-server is stopped, and the database from before the move is kept: $BACKUP. Find out what holds or broke $DB, then run the same command again."
     return 1
   fi
   if [ "$moved" -ne 0 ]; then
