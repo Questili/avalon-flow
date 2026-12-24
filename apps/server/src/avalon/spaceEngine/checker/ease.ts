@@ -120,17 +120,19 @@ function measurePage(space: EaseDrawing, tell: Tell, screen: string, role: strin
     });
 
   for (const list of listsOf(look)) {
-    const { kind, rows } = { kind: list.block.kind, rows: list.rows };
+    const { rows } = list;
+    const { kind } = list.block;
     const at = `screens.${list.id}`;
     const shut = rows.filter((row) => row.title === PRIVATE);
     if (shut.length > 0) {
+      const isAll = shut.length === rows.length;
       const title = c.kinds[kind]!.title.join(" and ");
       tell({
         rule: "nameless",
         at,
-        say: `${shut.length === rows.length ? "Every" : "Some"} row${shut.length === rows.length ? "" : "s"} read “${PRIVATE}”${forRole}: ${title} links to what they can't open. Let them see it, or put something they can read in kinds.${kind}.title.`,
+        say: `${isAll ? "Every row reads" : "Some rows read"} “${PRIVATE}”${forRole}: ${title} links to what they can't open. Let them see it, or put something they can read in kinds.${kind}.title.`,
         // Some may be hidden on purpose. All of them never are.
-        blocks: shut.length === rows.length,
+        blocks: isAll,
       });
       continue;
     }
@@ -434,6 +436,9 @@ function measure(sources: ReadonlyArray<Source>, space: string): ReadonlyArray<F
   const found = new Map<string, Found>();
   // What several roles meet at one place is told once, as an owner meets it where they do.
   const tell: Tell = (one) => {
+    // A page may offer another Space's form, which is that Space's to mend.
+    const [part, kind = ""] = one.at.split(".");
+    if (part === "kinds" && c.kinds[kind]?.space !== space) return;
     const key = `${one.at} ${one.rule}`;
     const had = found.get(key);
     if (had === undefined || (one.size ?? 0) > (had.size ?? 0) || (one.blocks && !had.blocks))
