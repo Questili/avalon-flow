@@ -1,3 +1,4 @@
+import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import { LegendList } from "@legendapp/list/react-native";
 import {
   avalonActEnds,
@@ -780,7 +781,8 @@ function Page(
             <ListSection>
               <ListActionRow
                 tone="accent"
-                label={gt`Show more ${{ list: item.list.label }}`}
+                label={m(AVALON_SPACE_COPY.showMore)}
+                accessibilityLabel={gt`Show more ${{ list: item.list.label }}`}
                 loading={state.loading}
                 onPress={
                   item.cut

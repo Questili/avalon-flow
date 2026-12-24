@@ -1,8 +1,7 @@
 import { requireNativeView } from "expo";
 import * as Haptics from "expo-haptics";
-import { useEffectEvent, useState } from "react";
+import { useRef } from "react";
 import { View, type NativeSyntheticEvent, type ViewProps } from "react-native";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
 
 import { useControlTheme } from "../../../components/ui/useControlTheme";
 import { useFloatingWorkspaceTabs } from "../../layout/workspace/useSystemWorkspaceTabBar";
@@ -34,6 +33,8 @@ const NativeSidebarTabBar = requireNativeView<
   }
 >("T3NativeControls", "SidebarTabBar");
 
+const HOLD_MS = 450;
+
 /**
  * The workspace's floating dock, over the foot of the tab: always T3's native bar, so its glass
  * stays whatever a person pins. Avalon names the symbol of each place the bar has no icon for.
@@ -42,33 +43,35 @@ export function AvalonDock<Tab extends string = AvalonPhoneDockTab>(props: Avalo
   const m = useMessages();
   const compact = useFloatingWorkspaceTabs();
   const titles = avalonDockNativeTitles(props.titles, m);
-  const onHold = useEffectEvent(() => {
-    if (props.onHold === undefined) return;
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    props.onHold();
-  });
-  const [hold] = useState(() =>
-    Gesture.LongPress()
-      .minDuration(450)
-      .runOnJS(true)
-      .onStart(() => onHold()),
-  );
+  const hold = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const drop = () => clearTimeout(hold.current);
+  const press = () => {
+    drop();
+    hold.current = setTimeout(() => {
+      if (props.onHold === undefined) return;
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      props.onHold();
+    }, HOLD_MS);
+  };
   return (
     <View
+      // UITabBar's own gestures beat a gesture handler's, so a hold is timed from the touch.
+      onTouchStart={press}
+      onTouchMove={drop}
+      onTouchEnd={drop}
+      onTouchCancel={drop}
       pointerEvents="box-none"
       style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 128 }}
     >
-      <GestureDetector gesture={hold}>
-        <SidebarTabBar
-          compact={compact}
-          {...(props.badges === undefined ? {} : { badges: props.badges })}
-          titles={titles}
-          symbols={avalonDockNativeSymbols(props.tabs, props.icons)}
-          tabs={props.tabs}
-          selectedTab={props.selectedTab}
-          onSelect={props.onSelect}
-        />
-      </GestureDetector>
+      <SidebarTabBar
+        compact={compact}
+        {...(props.badges === undefined ? {} : { badges: props.badges })}
+        titles={titles}
+        symbols={avalonDockNativeSymbols(props.tabs, props.icons)}
+        tabs={props.tabs}
+        selectedTab={props.selectedTab}
+        onSelect={props.onSelect}
+      />
     </View>
   );
 }
