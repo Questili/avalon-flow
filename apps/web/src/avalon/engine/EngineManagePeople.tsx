@@ -149,7 +149,7 @@ export function EngineManagePeople(
             (who) => avalonRoleNeeds(role, who?.id ?? null).map((need) => ({ who, need })),
           );
           const line = (given: Given) => {
-            const day = formatAvalonWhen(given.at, "date", { zone: props.zone, locale });
+            const day = formatAvalonWhen(given.at, "date", { locale });
             const said = gt`Given by ${{ name: given.by.name }}, ${{ day }}`;
             return given.only === undefined
               ? said

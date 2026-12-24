@@ -41,7 +41,6 @@ export function EngineManageAutomations(props: EngineManagePartProps) {
             <li key={one.triggerId}>
               <Automation
                 one={one}
-                zone={props.zone}
                 blocked={blocked}
                 online={online}
                 onSwitch={(on) => {
@@ -80,7 +79,6 @@ export function EngineManageAutomations(props: EngineManagePartProps) {
 
 function Automation(props: {
   readonly one: AvalonEngineTrigger;
-  readonly zone: string | undefined;
   readonly blocked: boolean;
   readonly online: boolean;
   readonly onSwitch: (on: boolean) => void;
@@ -98,7 +96,7 @@ function Automation(props: {
   const ran =
     one.lastRanAt === null
       ? m(AVALON_ENGINE_MANAGE_COPY.hasntRunYet)
-      : gt`Last ran ${{ when: formatAvalonWhen(one.lastRanAt, "dateTime", { zone: props.zone, locale }) }}`;
+      : gt`Last ran ${{ when: formatAvalonWhen(one.lastRanAt, "dateTime", { locale }) }}`;
   return (
     <SpaceSurface
       className="flex flex-col gap-2 px-4 py-3.5"
@@ -137,12 +135,7 @@ function Automation(props: {
       {one.lastRanAt === null && one.part !== undefined ? null : (
         <div className="flex flex-wrap items-start gap-1">
           {one.lastRanAt === null ? null : (
-            <Runs
-              triggerId={one.triggerId}
-              zone={props.zone}
-              online={props.online}
-              read={props.runs}
-            />
+            <Runs triggerId={one.triggerId} online={props.online} read={props.runs} />
           )}
           {one.part === undefined ? (
             <Button size="xs" variant="ghost" disabled={blocked} onClick={props.onRemove}>
@@ -158,7 +151,6 @@ function Automation(props: {
 /** What one automation has done, read when asked for. */
 function Runs(props: {
   readonly triggerId: string;
-  readonly zone: string | undefined;
   readonly online: boolean;
   readonly read: ReturnType<typeof useAvalonEngineAutomations>["runs"];
 }) {
@@ -202,7 +194,7 @@ function Runs(props: {
           <li key={`${run.at}:${run.fireKey}`} className="text-sm">
             <p className="text-foreground wrap-anywhere">{run.summary}</p>
             <p className="text-xs text-muted-foreground">
-              {formatAvalonWhen(run.at, "dateTime", { zone: props.zone, locale })}
+              {formatAvalonWhen(run.at, "dateTime", { locale })}
             </p>
           </li>
         ))}

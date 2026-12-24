@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AVALON_ENGINE_NOTES_COPY,
   avalonNoteBodyRuns,
+  avalonNoteMentionNames,
   avalonNoteMentionTargets,
   avalonRecordNoteDraftKey,
   makeAvalonEngineNotesHooks,
@@ -16,6 +17,7 @@ import {
   avalonMentionSharedText,
   type AvalonMentionTarget,
 } from "@t3tools/client-runtime/avalon/avalonGroups";
+import { avalonMentionUnclear } from "@t3tools/client-runtime/avalon/avalonMentions";
 import {
   formatAvalonWhen,
   AVALON_ENGINE_NOTE_BODY_MAX,
@@ -62,6 +64,7 @@ import {
   avalonPreviewKey,
   useAvalonComposerAttachments,
 } from "../AvalonComposerAttachments";
+import { AvalonMentionUnclear } from "../AvalonComposerNotice";
 import { AvalonConfirm } from "../AvalonConfirm";
 import { avalonHookApp } from "../avalonHookApp";
 import { AvalonMessageAttachments } from "../AvalonMessageAttachments";
@@ -111,6 +114,10 @@ export function EngineNotes(props: {
 
   const targets = avalonNoteMentionTargets(notes.mentionable, host.me || null);
   const mention = dismissedMention === body ? null : avalonMentionQuery(body, caret, targets);
+  const unclear =
+    mention === null
+      ? avalonMentionUnclear(body, avalonNoteMentionNames(notes.mentionable), host.me || null, m)
+      : null;
   const activeMention =
     mention === null || mention.matches.length === 0
       ? 0
@@ -262,7 +269,6 @@ export function EngineNotes(props: {
                   environmentId={host.target.environmentId}
                   orgId={host.target.orgId}
                   previewKey={previewKey}
-                  zone={host.zone}
                   locale={locale}
                   canRemove={
                     note.canRemove &&
@@ -322,6 +328,7 @@ export function EngineNotes(props: {
                 </div>
               )}
 
+              <AvalonMentionUnclear text={unclear} />
               <ComposerSurface.Shell>
                 <ComposerSurface.Host>
                   <div
@@ -454,7 +461,6 @@ function NoteRow(props: {
   readonly environmentId: EngineHost["target"]["environmentId"];
   readonly orgId: EngineHost["target"]["orgId"];
   readonly previewKey: string;
-  readonly zone: string | undefined;
   readonly locale: string;
   readonly canRemove: boolean;
   readonly onRemove: () => void;
@@ -462,7 +468,6 @@ function NoteRow(props: {
   const { note } = props;
   const m = useMessages();
   const when = formatAvalonWhen(note.createdAt, "dateTime", {
-    zone: props.zone,
     locale: props.locale,
   });
 

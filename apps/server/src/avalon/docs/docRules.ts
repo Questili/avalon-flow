@@ -5,6 +5,7 @@ import type * as Statement from "effect/sql/Statement";
 
 import { isRecord, recordKeptToOwners } from "../access/recordSight.ts";
 import { personReads } from "../chat/sharing.ts";
+import { isOwnerLevelSql } from "../people/AvalonAccess.ts";
 
 /**
  * Pure SQL visibility predicates over `avalon_docs r`, free of imports from `work/teamView.ts` so
@@ -19,15 +20,19 @@ export const DOC_MONEY_KINDS: ReadonlyArray<string> = ["quote", "proposal"];
 
 const stable = (sql: SqlClient.SqlClient, value: string) => sql`(${value} || '')`;
 
-/** Person `personId` has `place` turned on and is still in the company of row `r`. */
-const docPlaceOn = (
+/**
+ * Person `personId` has `place` turned on and is still in the company of row `r`. The one copy of
+ * this check: its own alias is one no caller uses, since a caller's `p.person_id` would otherwise be
+ * read as this query's own and ask whether anyone has the place.
+ */
+export const docPlaceOn = (
   sql: SqlClient.SqlClient,
   personId: AvalonPersonId | Statement.Fragment,
   place: "sees_money" | "sees_clients" | "sees_docs",
 ) =>
-  sql`EXISTS (SELECT 1 FROM avalon_people p WHERE p.org_id = r.org_id
-    AND p.person_id = ${typeof personId === "string" ? stable(sql, personId) : personId}
-    AND p.removed_at IS NULL AND p.${sql.literal(place)} = 1)`;
+  sql`EXISTS (SELECT 1 FROM avalon_people place_p WHERE place_p.org_id = r.org_id
+    AND place_p.person_id = ${typeof personId === "string" ? stable(sql, personId) : personId}
+    AND place_p.removed_at IS NULL AND place_p.${sql.literal(place)} = 1)`;
 
 /** The record doc `r` is filed under: its project, whose people may not open the client, else its client. */
 export const docHome = (sql: SqlClient.SqlClient) => sql`COALESCE(r.project_id, r.party_id)`;
@@ -44,17 +49,35 @@ const docParentLabelled = (sql: SqlClient.SqlClient) =>
 
 export const docInheritedSensitive = (sql: SqlClient.SqlClient) => docParentLabelled(sql);
 
-export const docSensitiveNow = (sql: SqlClient.SqlClient) =>
-  sql`(r.sensitive = 1 OR ${docInheritedSensitive(sql)})`;
-
-/** Doc `r`'s file in Files, or a folder above it, is kept to the owners (`files/visibility.ts`). */
-export const docFilesKeptToOwners = (sql: SqlClient.SqlClient) =>
+/** Doc `r`'s file `kf` in Files, or a folder above it, carries `mark` (on `kn`). */
+const docFileMarked = (sql: SqlClient.SqlClient, mark: Statement.Fragment) =>
   // oxlint-disable-next-line t3code/avalon-file-reads -- a doc's label in Files, which only narrows who reads it.
   sql`EXISTS (SELECT 1 FROM avalon_files kf JOIN avalon_files kn
     ON kn.org_id = kf.org_id AND kn.file_id IN (
       SELECT value FROM json_each(kf.chain_json) UNION ALL SELECT kf.file_id)
-    WHERE kf.org_id = r.org_id AND kf.record_id = r.record_id
-      AND (kn.audience = 'owners' OR kn.owners_only = 1))`;
+    WHERE kf.org_id = r.org_id AND kf.record_id = r.record_id AND ${mark})`;
+
+/** Doc `r`'s file in Files, or a folder above it, is kept to the owners (`files/visibility.ts`). */
+export const docFilesKeptToOwners = (sql: SqlClient.SqlClient) =>
+  docFileMarked(sql, sql`(kn.audience = 'owners' OR kn.owners_only = 1)`);
+
+/**
+ * Doc `r`'s file is closed to everyone below the owners. Avalon's own mark under Money isn't that:
+ * people with Money open it there, so whoever shows a doc to a person asks `docOpen` of it too
+ * (`chat/privateDocs.ts`).
+ */
+export const docFileClosed = (sql: SqlClient.SqlClient) =>
+  docFileMarked(
+    sql,
+    // oxlint-disable-next-line t3code/avalon-file-reads -- which of a doc's marks in Files no one below the owners opens.
+    sql`(kn.audience = 'owners' OR (kn.owners_only = 1 AND (kf.untrusted = 1 OR NOT EXISTS (
+      SELECT 1 FROM avalon_files km WHERE km.org_id = kf.org_id AND km.role = 'money'
+        AND km.file_id IN (SELECT value FROM json_each(kf.chain_json))))))`,
+  );
+
+/** Doc `r` is private now: labelled, filed under what is, or its file closed. */
+export const docSensitiveNow = (sql: SqlClient.SqlClient) =>
+  sql`(r.sensitive = 1 OR ${docInheritedSensitive(sql)} OR ${docFileClosed(sql)})`;
 
 /** What a coding-agent key never carries for a doc `r`. */
 export const docKeyWithheld = (sql: SqlClient.SqlClient) =>
@@ -119,7 +142,7 @@ const docMoneyKind = (sql: SqlClient.SqlClient) =>
       AND mj.entry_record_id IS NOT NULL))`;
 
 /** Doc `r` holds company money: a quote or proposal, an invoice's file, or one made from a record. */
-const docMoneyDoc = (sql: SqlClient.SqlClient) =>
+export const docMoneyDoc = (sql: SqlClient.SqlClient) =>
   sql`(COALESCE(r.category IN ${sql.in(DOC_MONEY_KINDS)}, 0) OR COALESCE(${docMoneyKind(sql)}, 0)
     OR ${docFileVersion(sql, sql`json_valid(fv.file_json) AND json_extract(fv.file_json, '$.number') IS NOT NULL`)})`;
 
@@ -170,10 +193,29 @@ const ownerTurnKept = (sql: SqlClient.SqlClient, personId: AvalonPersonId | Stat
     AND EXISTS (SELECT 1 FROM avalon_doc_versions ov WHERE ov.org_id = r.org_id
       AND ov.record_id = r.record_id AND ov.audience = 'owner_only'))`;
 
+/**
+ * Doc `r` was written in an owner's own chat and filed under no project: the owners' until one of
+ * them shares it (`team_shared`). Not a teammate's draft, nor mail, prices or a picture, which
+ * their own rules keep.
+ */
+export const docFromOwnersChat = (sql: SqlClient.SqlClient) =>
+  sql`(r.project_id IS NULL AND json_extract(r.fields_json, '$.home') IS NOT 'company'
+    AND json_extract(r.fields_json, '$.draftFor') IS NULL
+    AND EXISTS (SELECT 1 FROM avalon_doc_versions ov WHERE ov.org_id = r.org_id
+      AND ov.record_id = r.record_id AND ov.audience = 'owner_only')
+    AND NOT ${docPictureOrigin(sql)} AND NOT ${docMoneyDoc(sql)} AND NOT ${docMailFile(sql)})`;
+
 const othersDraft = (sql: SqlClient.SqlClient, personId: AvalonPersonId | Statement.Fragment) =>
   sql`(json_extract(r.fields_json, '$.draftFor') IS NOT NULL
     AND json_extract(r.fields_json, '$.draftFor') IS NOT ${personId}
     AND r.team_shared = 0 AND json_extract(r.fields_json, '$.home') IS NOT 'company')`;
+
+/** Doc `r` holds a file saved from mail, or one Avalon can't read: its mailbox's, never opened by a switch. */
+const docMailFile = (sql: SqlClient.SqlClient) =>
+  docFileVersion(
+    sql,
+    sql`(NOT json_valid(fv.file_json) OR json_extract(fv.file_json, '$.source.kind') = 'mail')`,
+  );
 
 /** Doc `r` by what it is, whatever its folder. */
 export const docOwnOpen = (
@@ -188,6 +230,26 @@ export const docOwnOpen = (
       AND (NOT ${docMoneyDoc(sql)} OR ${docPlaceOn(sql, personId, "sees_money")})
       AND (r.sensitive = 0 OR COALESCE(r.marked_by_person_id = ${personId}, 0))
   END)`;
+
+/** Doc `r` is the owners' by what it is, whatever its folder: no teammate reads it now. */
+const docKeptByItself = (sql: SqlClient.SqlClient) =>
+  sql`((r.sensitive = 1 OR ${ownerTurnKept(sql, sql`''`)}) AND NOT ${docMailFile(sql)}
+    AND NOT EXISTS (SELECT 1 FROM avalon_people kp WHERE kp.org_id = r.org_id
+      AND kp.removed_at IS NULL AND NOT ${sql.literal(isOwnerLevelSql("kp"))}
+      AND ${docOwnOpen(sql, sql`kp.person_id`)}))`;
+
+/** Which of these docs are the owners' by what they are (`docKeptByItself`). */
+export const docsKeptByThemselves = Effect.fn("AvalonDocs.keptByThemselves")(function* (
+  orgId: AvalonOrgId,
+  recordIds: ReadonlyArray<string>,
+) {
+  if (recordIds.length === 0) return new Set<string>();
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ recordId: string }>`SELECT r.record_id AS "recordId" FROM avalon_docs r
+    WHERE r.org_id = ${orgId} AND r.record_id IN ${sql.in([...recordIds])}
+      AND ${docKeptByItself(sql)}`;
+  return new Set(rows.map((row) => row.recordId));
+});
 
 /** Doc `r` itself at version `pv`, whatever its place. */
 export const docOwnSeen = (sql: SqlClient.SqlClient, personId: AvalonPersonId) =>

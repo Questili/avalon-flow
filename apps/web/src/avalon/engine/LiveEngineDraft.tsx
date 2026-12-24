@@ -291,7 +291,6 @@ export function LiveEngineDraft(
                 busy={publish.busy || read.discarding}
                 online={online}
                 mayPublish={publish.may}
-                zone={zone}
                 problem={publish.problem ?? read.problem}
                 onCheck={handleCheck}
                 onFixOne={

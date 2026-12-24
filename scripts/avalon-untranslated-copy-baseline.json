@@ -141,7 +141,7 @@
   "packages/client-runtime/src/avalon/avalonTap.ts": 2,
   "packages/client-runtime/src/avalon/avalonTasksKeys.ts": 17,
   "packages/client-runtime/src/avalon/avalonTeam.ts": 33,
-  "packages/client-runtime/src/avalon/avalonTemplates.ts": 19,
+  "packages/client-runtime/src/avalon/avalonTemplates.ts": 11,
   "packages/client-runtime/src/avalon/avalonUpdated.ts": 2,
   "packages/client-runtime/src/avalon/avalonWaiting.ts": 2,
   "packages/client-runtime/src/avalon/avalonWork.ts": 21,

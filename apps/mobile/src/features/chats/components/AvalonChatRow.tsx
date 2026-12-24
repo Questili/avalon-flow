@@ -202,10 +202,10 @@ export function AvalonChatRow(props: {
           {props.status === "stalled" ? (
             <AvalonStatusChip tone="warning" label={AVALON_THREAD_GROUP_COPY.stalled} />
           ) : null}
-          {unread ? (
+          {row.mark > 0 ? (
             <View className="min-w-5 items-center rounded-full bg-primary px-1.5 py-0.5">
               <Text textRole="caption" className="font-t3-bold text-primary-foreground">
-                {view.unread}
+                {row.mark}
               </Text>
             </View>
           ) : null}

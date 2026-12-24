@@ -73,7 +73,7 @@ import * as Scheduled from "./AvalonScheduled.ts";
 import { restartFollowUp } from "../triggers/startAgain.ts";
 import { viewerOfPeople } from "../work/teamView.ts";
 import { ALLOWANCE_WAIT, failurePause, markAdmission, recordRun, scheduledGate } from "./runs.ts";
-import { PRIVATE_SCHEDULE_TITLE, scheduledId } from "./rows.ts";
+import { activeCheckIns, PRIVATE_SCHEDULE_TITLE, scheduledId } from "./rows.ts";
 import { LOST_SETUP, privateDirectChat, recordPersonalSetup } from "./personal.ts";
 import { runAvalonMigrations } from "../persistence/AvalonMigrations.ts";
 import { GIVE_UP_MS } from "../handler/stale.ts";
@@ -295,6 +295,13 @@ it.effect("shows a running Settings check-in to company owners", () =>
     assert.include((yield* Effect.flip(request)).message, "already queued");
     yield* sql`UPDATE avalon_events SET state = 'done' WHERE event_id = 'studio-pulse'`;
     assert.isUndefined((yield* service.get(owner, key(id))).item.runState);
+    // Asked every few seconds, so it never reads through the events that are over.
+    const [text, params] = activeCheckIns(sql, orgId).compile();
+    const plan = yield* sql.unsafe<{ detail: string }>(`EXPLAIN QUERY PLAN ${text}`, params);
+    assert.isTrue(
+      plan.some((step) => step.detail.includes("(org_id=? AND agent_id=? AND state=?)")),
+      plan.map((step) => step.detail).join("; "),
+    );
   }).pipe(Effect.provide(layer)),
 );
 

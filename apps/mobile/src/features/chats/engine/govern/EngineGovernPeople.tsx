@@ -68,7 +68,6 @@ const principal = (id: string) => ({ _tag: "person" as const, personId: AvalonPe
 export function EngineGovernPeople(props: {
   readonly target: AvalonWorkTarget;
   readonly spaceName: string;
-  readonly zone: string | null;
   readonly online: boolean;
   readonly state: ReturnType<typeof useAvalonEnginePeople>;
   /** The Spaces inside this one. A role given here is given in each that has it. */
@@ -195,7 +194,6 @@ export function EngineGovernPeople(props: {
               : undefined;
           const line = (given: Given) => {
             const day = formatAvalonWhen(given.at, "date", {
-              zone: props.zone ?? undefined,
               locale: engineLocale(locale),
             });
             const said = gt`Given by ${{ name: given.by.name }}, ${{ day }}`;

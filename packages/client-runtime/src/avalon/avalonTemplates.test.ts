@@ -159,24 +159,17 @@ describe("a doc's private line and its label item", () => {
 
   it("name the teammate whose draft it is in each state: her draft, kept to owners, given back", () => {
     const draftOf = { name: "Zoya Sheikh" };
-    const keep = {
-      sensitive: true,
-      label: "Keep to owners only",
-      title: "Keep this doc to owners only?",
-      detail:
-        "Zoya Sheikh won't be able to read it any more, and will see that you kept it to owners only. Only owners will read it, and agents only in your own chats.",
-    };
+    const keep = { sensitive: true, label: "Keep to owners only" };
     const states = [
       [{ sensitive: true, kindLabel: { reader: draftOf }, draftOf }, keep],
       [
         { sensitive: true, draftOf },
-        {
-          sensitive: false,
-          label: "Let Zoya Sheikh read it again",
-          title: "Let Zoya Sheikh read this doc again?",
-          detail:
-            "Zoya Sheikh will read it again, and it won't be private any more. Agents can't do this; only you can.",
-        },
+        { sensitive: false, label: "Let Zoya Sheikh read it again" },
+      ],
+      // Opening one with prices lets in people with Money, not her.
+      [
+        { sensitive: true, draftOf, priced: true as const },
+        { sensitive: false, label: "Mark as not private" },
       ],
       [{ sensitive: false, draftOf }, keep],
     ] as const;

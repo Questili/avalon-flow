@@ -155,7 +155,6 @@ export function AvalonEngineDraftPage(props: {
           mayPublish={publish.may}
           problem={publish.problem ?? held.problem}
           chief={chief}
-          zone={zone}
           onCheck={check}
           onPublish={(card, why) =>
             void publish.publish(card, why).then((result) => {

@@ -6,6 +6,7 @@ import { IsoDateTime, NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from 
 import { AvalonNextPageCursor, AvalonPageInputFields, AvalonRequestId } from "./avalonSchemas.ts";
 import { AvalonConnectionId } from "./avalonConnections.ts";
 import { AvalonEmbed } from "./avalonEmbed.ts";
+import { AvalonFilePlan, AvalonFilesWider } from "./avalonFiles.ts";
 import { AvalonMemoryItemId, AvalonWorkerId } from "./avalonLead.ts";
 import {
   AvalonAgentId,
@@ -273,8 +274,30 @@ export const AvalonDocDetail = Schema.Struct({
   draftOf: Schema.optional(Schema.Struct({ name: Schema.String })),
   readers: Schema.optional(DocReaders),
   readersCan: Schema.optional(Schema.Array(DocReaders)),
+  /** It holds prices: opened to the team, only people with Money can open it. */
+  priced: Schema.optional(Schema.Literal(true)),
 });
 export type AvalonDocDetail = typeof AvalonDocDetail.Type;
+
+/**
+ * Sent with a change of who can open a doc, which asks before it lets anyone in: `asks` says this
+ * client can show that. The host refuses to open a doc for an old client, which omits it, with an
+ * update message.
+ */
+const opening = {
+  asks: Schema.optional(Schema.Literal(true)),
+  plan: AvalonFilePlan,
+};
+/**
+ * The doc after a change of who can open it. With `wider` nothing changed yet: these people would
+ * gain it, and the same change with its plan goes through. `batchId` is what `avalon.files.undo` takes.
+ */
+export const AvalonDocSight = Schema.Struct({
+  ...AvalonDocDetail.fields,
+  wider: Schema.optional(AvalonFilesWider),
+  batchId: Schema.optional(AvalonTrimmedText),
+});
+export type AvalonDocSight = typeof AvalonDocSight.Type;
 
 /** Most recently changed first. Archived docs only with `archived: true`. */
 export const AvalonDocsListInput = Schema.Struct({
@@ -400,6 +423,7 @@ export const AvalonDocReadersInput = Schema.Struct({
   key: AvalonRecordKey,
   to: DocReaders,
   rev: Schema.optional(NonNegativeInt),
+  ...opening,
 });
 export type AvalonDocReadersInput = typeof AvalonDocReadersInput.Type;
 
@@ -518,6 +542,7 @@ export const AvalonDocLabelInput = Schema.Struct({
   orgId: AvalonOrgId,
   key: AvalonRecordKey,
   sensitive: Schema.Boolean,
+  ...opening,
 });
 export type AvalonDocLabelInput = typeof AvalonDocLabelInput.Type;
 
@@ -772,7 +797,7 @@ export const AvalonDocsRpcs = [
   }),
   Rpc.make(AVALON_DOCS_WS_METHODS.label, {
     payload: AvalonDocLabelInput,
-    success: AvalonDocDetail,
+    success: AvalonDocSight,
     error,
   }),
   Rpc.make(AVALON_DOCS_WS_METHODS.clearRecipeLabel, {
@@ -797,7 +822,7 @@ export const AvalonDocsRpcs = [
   }),
   Rpc.make(AVALON_DOCS_WS_METHODS.readers, {
     payload: AvalonDocReadersInput,
-    success: AvalonDocDetail,
+    success: AvalonDocSight,
     error,
   }),
   Rpc.make(AVALON_DOCS_WS_METHODS.sendUp, {

@@ -20,7 +20,7 @@ import { useAvalonListPull } from "../../components/useAvalonListPull";
 import { avalonHaptics } from "../../avalonHaptics";
 import { retryAvalonAccess } from "../../state/avalonClient";
 import { useAvalonHostAt } from "../../state/useAvalonHost";
-import { useAvalonWorkZone, type AvalonWorkTarget } from "../../state/useAvalonWork";
+import type { AvalonWorkTarget } from "../../state/useAvalonWork";
 import { engineLocale } from "../enginePage";
 import { GovernNotice } from "./EngineGovernParts";
 import {
@@ -61,7 +61,6 @@ function OwnersArchived(props: {
 export function EngineArchivedBody(props: {
   readonly target: AvalonWorkTarget;
   readonly away: AvalonEngineArchived;
-  readonly zone: string | null;
   readonly online: boolean;
   readonly archiveState: ReturnType<typeof useAvalonEngineArchive>;
   readonly onRestored: () => void;
@@ -76,7 +75,6 @@ export function EngineArchivedBody(props: {
   const openDraft = useOpenEngineDraft(target);
   const blocked = governBlocked({ online, may, busy });
   const when = formatAvalonWhen(away.at, "dateYear", {
-    zone: props.zone ?? undefined,
     locale: engineLocale(locale),
   });
 
@@ -193,7 +191,6 @@ function OwnersGone(props: {
   const { target, space } = props;
   const archiveState = useAvalonEngineArchive(target);
   const { archived, refresh } = archiveState;
-  const { zone } = useAvalonWorkZone(target);
   const online = avalonHostLink(useAvalonHostAt(target.environmentId)) === "connected";
   const pull = useAvalonListPull(false, refresh);
 
@@ -241,7 +238,6 @@ function OwnersGone(props: {
       <EngineArchivedBody
         target={target}
         away={view.away}
-        zone={zone}
         online={online}
         archiveState={archiveState}
         onRestored={props.onRestored}

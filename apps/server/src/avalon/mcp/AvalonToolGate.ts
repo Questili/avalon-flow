@@ -35,6 +35,7 @@ import {
 import { toolAdmitted, toolRefusal } from "../lead/SharedTools.ts";
 import { PRIVATE_WRITE, privateRefusal } from "../connections/privateTurn.ts";
 import { COMMENT_REFUSAL, boundIssue } from "../github/boundIssue.ts";
+import { boundReview } from "../github/boundReview.ts";
 import {
   TRIAGE_REFUSAL,
   TRIAGE_THREAD_PREFIX,
@@ -64,6 +65,7 @@ import {
 import { helperModelRefusal, isDevServer, avalonHelperProviders } from "../lead/leadModels.ts";
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+import { asMeant, asMeantForPull } from "./asMeant.ts";
 import * as ReadTools from "./readTools.ts";
 import { isT3Tool, t3CallArguments } from "../lead/t3Calls.ts";
 import {
@@ -319,9 +321,9 @@ const HELPERS_STARTED_REFUSAL =
  * Runs `check` on the calling lead's running turn: no running lead turn admits nothing. The
  * endpoint's auth middleware provides the caller; without it nothing passes.
  */
-const inRunningTurn = <A, B>(
+const inRunningTurn = <A, E, B>(
   name: string,
-  check: (...input: Parameters<Check>) => Effect.Effect<A, never, Services>,
+  check: (...input: Parameters<Check>) => Effect.Effect<A, E, Services>,
   otherwise: B,
 ) =>
   Effect.fn(name)(
@@ -389,17 +391,15 @@ const gate = (
   );
 };
 
-const TEXT_SEARCHES: ReadonlySet<string> = new Set([
-  "docs_search",
-  "avalon_chat_search",
-  "memory_search",
-]);
-/** `query`, the word models reach for, is `text` here: the one name these tools document. */
-const searchWords = McpToolPolicy.toolCallPrepare((name, args) =>
-  Effect.sync(() => {
-    if (!TEXT_SEARCHES.has(name) || args.query === undefined || args.text !== undefined) return;
-    args.text = args.query;
-    delete args.query;
+const PULL_TOOLS: ReadonlySet<string> = new Set(["avalon_github_review", "avalon_github_diff"]);
+const pullInHand = inRunningTurn("AvalonToolGate.pullInHand", boundReview, undefined);
+/** Near-miss names, and the pull request a review turn is for (`asMeant.ts`). */
+const meantArguments = McpToolPolicy.toolCallPrepare(
+  Effect.fnUntraced(function* (name, args) {
+    asMeant(name, args);
+    if (!PULL_TOOLS.has(name)) return;
+    const pull = yield* pullInHand(name, args);
+    if (pull !== undefined) asMeantForPull(name, args, pull);
   }),
 );
 
@@ -845,7 +845,7 @@ export const layer = ReadTools.layer.pipe(
     Layer.mergeAll(
       // First, so innermost: a confined turn's own refusal answers before this one.
       leadCallRefusal(Effect.succeed(outsideWorkGate), recordTool("tool.outside_work")),
-      searchWords,
+      meantArguments,
       leadChildResultMarks,
       callCounts,
       turnEvents,

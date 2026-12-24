@@ -47,6 +47,8 @@ export interface AvalonChatListRow {
   readonly author: string | null;
   readonly preview: string;
   readonly needsYou: boolean;
+  /** The number beside it (`AvalonInboxRow.mark`). */
+  readonly mark: number;
   readonly working: boolean;
   /** Nobody has written here yet. */
   readonly fresh: boolean;
@@ -163,6 +165,7 @@ export function avalonChatListRows(
       preview:
         retired && fresh ? AVALON_RETIRED_LABEL : previewOf(row.chat, view, inbox.waiting, here),
       needsYou: row.fold === "needsYou",
+      mark: row.mark,
       working: workingIn(row.chat, here),
       fresh,
       retired,

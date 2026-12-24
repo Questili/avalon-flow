@@ -159,7 +159,7 @@ export const AvalonMessage = Schema.Struct({
 ```
 
 - **The send input has no author field.** `avalon.messages.send` takes `{ chatId, clientMessageId, body, mentions?, replyTo? }`. Effect Schema drops unknown keys on decode, so an `author` sent by a client never reaches the service.
-- **Mentions:** each mentioned member must still be active in the same org and chat, checked inside the send transaction; mentions of members who have left are refused.
+- **Mentions:** each mentioned member must still be active in the same org and chat, checked inside the send transaction; mentions of members who have left are refused. A name typed by hand counts as one when exactly one member of the chat fits it (`packages/shared/src/avalonMentions.ts`), so every client gets it.
 - **Idempotency:** unique `(chat_id, author_member_id, client_message_id)`. An identical retry returns the first insert; a changed retry (body, mentions, replyTo, or intent) fails `not_allowed`.
 - **Agent posts** come through `AvalonChatService.send`, called by the reply bridge (a lead's plain text; lead spec, "Replies") or the Avalon Flow MCP tool `avalon_chat_post`. The author is built from `AvalonIdentity.resolveAgent`. Agent text grants no authority and the chat never offers a way to make it look human.
 - **System-authored notices:** server-only code templates, not model-authored instructions. Untrusted item text appears only as a single quoted line per item: remove newlines and control characters, strip bidi and zero-width characters, truncate by code point, and quote in a padded inline code span with a backtick fence longer than any backtick run in the text. Never interpolate untrusted text into the template instructions.

@@ -6,7 +6,7 @@ import { avalonFiles } from "./useAvalonFiles";
 import { useAvalonPagedList } from "./useAvalonWork";
 
 export const {
-  useAvalonDocLabelAction,
+  useAvalonDocSight,
   useAvalonWhatWeSellStart,
   useAvalonDoc,
   useAvalonDocHistory,

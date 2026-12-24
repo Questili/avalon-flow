@@ -57,7 +57,7 @@ What becomes of a message to an agent: the turn that answers it, the reply, the 
 - `apps/server/src/avalon/people/AvalonPeople.ts` (`setAccess`)
 - `apps/server/src/avalon/pulse/nudge.ts` (nudges)
 
-Confirmed on 2026-12-25 against `4e7143e3ba8` with the fixes of `fix/avalon-models-true-again`, by reading these files against every action.
+Confirmed on 2026-12-25 against `4e7143e3ba8` with the fixes of `fix/avalon-models-true-again`, by reading these files against every action. Read again at `19305ec7fdb`: a name typed by hand counting as a mention, and a doc's cards refreshing when it is made private, move no reply, line, Stop or delivery step.
 
 ## Provider sessions
 
