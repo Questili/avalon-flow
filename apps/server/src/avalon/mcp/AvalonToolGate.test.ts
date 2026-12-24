@@ -112,7 +112,7 @@ const client = McpSchema.McpServerClient.of({
 });
 
 it.effect(
-  "fills an omitted source with the latest message, resolves old message IDs, and refuses unknown IDs",
+  "fills an omitted source with the latest message and a review's pull request, resolves old message IDs, and refuses unknown IDs",
   () => {
     const threadId = ThreadId.make("lead-thread");
     const orgId = AvalonOrgId.make("org_tidewater_freight");
@@ -128,7 +128,13 @@ it.effect(
         failureMode: "return",
         dependencies: [SqlClient.SqlClient],
       }).annotateMerge(AvalonCompanyToolkit.tools.company_profile.annotations);
-    const Records = Toolkit.make(recordTool("doc_create"), recordTool("doc_edit"));
+    const pull = { repo: "invented-org/app", number: 7 };
+    const Pull = Schema.Struct({ repo: Schema.String, number: Schema.Int });
+    const review = Tool.make("avalon_github_review", {
+      parameters: Schema.Struct({ ...Pull.fields, sourceEventId: TurnEvent }),
+      success: Pull,
+    }).annotateMerge(AvalonCompanyToolkit.tools.company_profile.annotations);
+    const Records = Toolkit.make(recordTool("doc_create"), recordTool("doc_edit"), review);
     const filled = ({ sourceEventId }: { readonly sourceEventId: string }) =>
       sourceOf({ ...agent, wakeupId, startedAt: 0 }, sourceEventId).pipe(
         Effect.catchTags({ SqlError: Effect.die }),
@@ -137,6 +143,9 @@ it.effect(
     const handlers = McpToolAccess.toLayer(Records, {
       doc_create: McpToolAccess.reads(filled),
       doc_edit: McpToolAccess.reads(filled),
+      avalon_github_review: McpToolAccess.reads(({ repo, number }) =>
+        Effect.succeed({ repo, number }),
+      ),
     });
     return Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -171,7 +180,7 @@ it.effect(
           ${receivedAt}, ${receivedAt}, 'claimed', ${wakeupId})`;
       }
 
-      const call = (name: "doc_create" | "doc_edit", args: { sourceEventId?: string }) =>
+      const call = (name: string, args: Record<string, unknown>) =>
         server.callTool({ name, arguments: args }).pipe(
           Effect.provideService(McpSchema.McpServerClient, client),
           Effect.provideService(McpInvocationContext, caller),
@@ -197,6 +206,18 @@ it.effect(
           "sourceEventId must be one of this turn's events. Nothing was written.",
         );
       }
+      const trigger = {
+        kind: "review",
+        inside: false,
+        number: pull.number,
+        key: "review:invented-org/app#7",
+      };
+      yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json,
+        received_at, queued_at, state, wakeup_id)
+        VALUES ('event_review', ${orgId}, ${agentId}, 'github', 'P1',
+          ${JSON.stringify({ repo: pull.repo, trigger })}, 3, 3, 'claimed', ${wakeupId})`;
+      const reviewed = yield* call("avalon_github_review", {});
+      assert.deepStrictEqual(reviewed.structuredContent, pull, "the one this turn reviews");
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
