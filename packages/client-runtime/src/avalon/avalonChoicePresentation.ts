@@ -1727,6 +1727,62 @@ export function avalonReviewStatusSaid(
   return { status, summary: bare ? view.outcome.text : isOutcome ? null : said.question };
 }
 
+/**
+ * How a card ended, where cards that ended alike fold together; null while it is open, and for one
+ * that stays in sight: it failed, was refused, warns, or can still be undone.
+ */
+export function avalonSettledTone(
+  view: AvalonChoiceCardView,
+): "done" | "declined" | "lapsed" | null {
+  if (view.undo !== null || view.outcome?.refused === true || view.send?.answer?.warn === true)
+    return null;
+  // Closed or answered by the host: one that only ran out of time here is still its own.
+  const tone = avalonReviewStatusLine(view, null, new Date(0))?.tone;
+  return tone === "done" || tone === "declined" || tone === "lapsed" ? tone : null;
+}
+
+const SETTLED_RUN_COPY = {
+  done: (count: number) => msg`${{ count }} done`,
+  declined: (count: number) => msg`${{ count }} turned down`,
+  lapsed: (count: number) => msg`${{ count }} closed`,
+} as const;
+
+/** The one line cards answered one after another fold to: how many, then what each was. */
+export function avalonSettledRunLine(
+  widgets: ReadonlyArray<AvalonWidget | undefined>,
+  resolve: M = mSource,
+): {
+  readonly tone: AvalonReviewStatusTone;
+  readonly status: string;
+  readonly summary: string;
+} | null {
+  const views = widgets.flatMap((widget) => {
+    const view = widget === undefined ? null : avalonChoiceCardView(widget);
+    return view === null ? [] : [view];
+  });
+  const tone = views[0] === undefined ? null : avalonSettledTone(views[0]);
+  if (tone === null) return null;
+  const summary = views
+    .map((view) => {
+      const { outcome } = view;
+      const to = view.send?.edit?.to;
+      if (to) return to;
+      if (tone !== "done" || outcome === null || saysOnlyChoice(view)) return view.question;
+      // "Recorded" alone leaves out what was, which its text says.
+      return outcome.title.includes(" ") ? outcome.title : outcome.text;
+    })
+    .map(line)
+    .join(" · ");
+  return { tone, status: resolve(SETTLED_RUN_COPY[tone](views.length)), summary };
+}
+
+/** Whether an ended card's words only say again what its line and its details do. */
+export const avalonSettledRepeats = (view: AvalonChoiceCardView, words: string | null) =>
+  words !== null &&
+  view.outcome !== null &&
+  view.detail !== null &&
+  (words === view.outcome.title || words.startsWith(`${view.outcome.title} (`));
+
 export type AvalonChoiceCardStatus =
   | (AvalonCardStatus & {
       readonly optionId: string;

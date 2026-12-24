@@ -75,9 +75,10 @@ import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { avalonSettledRunLine } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 import { useGT, useMessages } from "gt-react";
 import { ArrowRightIcon, FileTextIcon, ReplyIcon, SmilePlusIcon, TerminalIcon } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 
 import { AvalonMarkdown } from "./AvalonMarkdown";
 import { AvalonConfirm } from "./AvalonConfirm";
@@ -90,6 +91,7 @@ import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "../components/ui
 import { cn } from "../lib/utils";
 import { AvalonCard } from "./AvalonCards";
 import { AvalonCardGroup } from "./AvalonCardGroup";
+import { AvalonSettledRun } from "./AvalonReviewStatusLine";
 import { avalonClient } from "./avalonClient";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { AvalonMessageAttachments } from "./AvalonMessageAttachments";
@@ -275,7 +277,9 @@ export function AvalonMessageRow(props: {
   /** The cards this row leads, drawn as one (`avalonGroupCardRows`); `widget` is the first's. */
   readonly group?: {
     readonly question: AvalonWidget | undefined;
-    readonly tasks: ReadonlyArray<AvalonWidget | undefined>;
+    readonly cards: ReadonlyArray<AvalonWidget | undefined>;
+    /** Each mail card's own files, by its widget id. */
+    readonly papers: ReadonlyMap<string, ReadonlyArray<AvalonDocFile>>;
   };
   /** Every name the host reads `@` against here; who it named (`mentions`) shows in bold. */
   readonly mentionNames?: ReadonlyArray<AvalonMentionName>;
@@ -339,23 +343,41 @@ export function AvalonMessageRow(props: {
   const label = `${avalonMessageLabel(row, formatTime(message.createdAt))}${afterReading === null ? "" : ` ${afterReading}`}`;
   // A page's card is its foot, across the page's width.
   const onPage = hasBubble && layout !== "bubble";
+  const drawCard = (
+    widget: AvalonWidget | undefined,
+    papers: ReadonlyArray<AvalonDocFile> | undefined,
+  ) => (
+    <AvalonCard
+      widget={widget}
+      papers={papers}
+      environmentId={props.environmentId}
+      orgId={props.orgId}
+      viewerPersonId={props.viewerPersonId}
+      heldFor={props.heldFor}
+      readOnly={props.readOnly === true}
+      direct={props.direct}
+    />
+  );
+  const { group } = props;
+  const settled = group === undefined ? null : avalonSettledRunLine(group.cards, m);
   const card =
-    props.group === undefined ? (
-      <AvalonCard
-        widget={props.widget}
-        papers={props.papers}
-        environmentId={props.environmentId}
-        orgId={props.orgId}
-        viewerPersonId={props.viewerPersonId}
-        heldFor={props.heldFor}
-        readOnly={props.readOnly === true}
-        direct={props.direct}
-      />
+    group === undefined ? (
+      drawCard(props.widget, props.papers)
+    ) : settled !== null ? (
+      <AvalonSettledRun line={settled}>
+        {group.cards.map((widget) =>
+          widget === undefined ? null : (
+            <Fragment key={widget.widgetId}>
+              {drawCard(widget, group.papers.get(widget.widgetId))}
+            </Fragment>
+          ),
+        )}
+      </AvalonSettledRun>
     ) : (
       <AvalonCardGroup
         readOnly={props.readOnly === true}
-        question={props.group.question}
-        tasks={props.group.tasks}
+        question={group.question}
+        tasks={group.cards}
         environmentId={props.environmentId}
         viewerPersonId={props.viewerPersonId}
       />

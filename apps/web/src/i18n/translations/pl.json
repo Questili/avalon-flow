@@ -1375,6 +1375,8 @@
   "8dcc303435fdb484": [["count", "plural", { "few": ["Wykonano ", ["count"], " subagenty"], "many": ["Wykonano ", ["count"], " subagentów"], "one": ["Wykonano ", ["count"], " subagenta"], "other": ["Wykonano ", ["count"], " subagentów"] }]],
   "a70213a92747bc79": [["count"], " pracuje"],
   "5cd31e4a180d5252": [["count"], " gotowe"],
+  "d1becbfdee2ce1ea": [["count"], " odrzucono"],
+  "5b9150545c9b238a": [["count"], " zamknięto"],
   "b68af0dcf56ec1c2": [["count"], " nieudanych"],
   "6b5f4968cdc321b8": [["count"], " zatrzymanych"],
   "b0ae5317e8dcfc58": [["count"], " bezczynnych"],

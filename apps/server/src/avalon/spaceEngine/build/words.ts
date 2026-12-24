@@ -21,6 +21,11 @@ const saidOf = (part: unknown, which: string, id: string) => {
   return plain(first) || spaced(id);
 };
 export const manyOf = (def: Def, kind: string) => lower(saidOf(def.kinds[kind], "many", kind));
+/** The words on the button that adds one, "mark paid"; undefined where the kind has none of its own. */
+export const addWord = (def: Def, kind: string) =>
+  treeOf(treeOf(def.kinds[kind]).words).add === undefined
+    ? undefined
+    : lower(saidOf(def.kinds[kind], "add", ""));
 export const oneOf = (def: Def, kind: string) => lower(saidOf(def.kinds[kind], "one", kind));
 export const fieldWord = (def: Def, kind: string, field: string) =>
   lower(saidOf(def.kinds[kind]?.fields?.[field] ?? def.kinds[kind]?.values?.[field], "one", field));

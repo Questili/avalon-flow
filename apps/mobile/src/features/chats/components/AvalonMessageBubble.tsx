@@ -91,6 +91,7 @@ import {
   avalonAuthorAvatar,
   avalonSystemLineText,
 } from "@t3tools/client-runtime/avalon/avalonGroups";
+import { avalonSettledRunLine } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 import { msg, useGT, useMessages, type M } from "gt-react-native";
 import { avalonMessageSummary } from "@t3tools/client-runtime/avalon/avalonAttachments";
 import {
@@ -119,7 +120,7 @@ import { Image as ExpoImage } from "expo-image";
 import { useResolveClassNames } from "uniwind";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { useViewabilityAmount } from "@legendapp/list/react-native";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { avalonFramesInView } from "./avalonFramesInView";
 import { AvalonOutsideMediaPlaceContext } from "./avalonOutsidePlace";
@@ -129,6 +130,7 @@ import { AvalonWidgetView } from "../widgets/AvalonWidgetView";
 import { AVALON_ASK_PHONE_COPY } from "../widgets/AvalonAskBlocks";
 import { AvalonAskSheet } from "./AvalonAskSheet";
 import { AvalonCardGroup } from "../widgets/AvalonCardGroup";
+import { AvalonSettledRun } from "./AvalonReviewStatusLine";
 import { AvalonAvatar } from "./AvalonAvatar";
 import { avalonLines, useAvalonTextGrows } from "./avalonTextGrows";
 import { AvalonDocRefs } from "./AvalonDocRefs";
@@ -507,7 +509,9 @@ function AvalonMessageBubbleRow(props: {
   /** The cards this row leads, drawn as one (`avalonGroupCardRows`); `widget` is the first's. */
   readonly group?: {
     readonly question: AvalonWidget | undefined;
-    readonly tasks: ReadonlyArray<AvalonWidget | undefined>;
+    readonly cards: ReadonlyArray<AvalonWidget | undefined>;
+    /** Each mail card's own files, by its widget id. */
+    readonly papers: ReadonlyMap<string, ReadonlyArray<AvalonDocFile>>;
   };
   /** When it was sent, shown quietly where the time changed since the message above. */
   readonly time?: string | null;
@@ -618,25 +622,43 @@ function AvalonMessageBubbleRow(props: {
             onOpenActions();
           },
         };
+  const drawCard = (
+    widget: AvalonWidget | undefined,
+    papers: ReadonlyArray<AvalonDocFile> | undefined,
+  ) => (
+    <AvalonWidgetView
+      widget={widget}
+      papers={papers}
+      environmentId={props.environmentId}
+      viewerPersonId={props.viewerPersonId}
+      onOpenLink={props.onLinkPress}
+      heldFor={props.heldFor ?? null}
+      readOnly={props.readOnly === true}
+      direct={props.direct}
+      {...(props.agentNames === undefined ? {} : { agentNames: props.agentNames })}
+      {...longPress}
+    />
+  );
+  const { group } = props;
+  const settled = group === undefined ? null : avalonSettledRunLine(group.cards, m);
   const card =
-    props.group === undefined ? (
-      <AvalonWidgetView
-        widget={props.widget}
-        papers={props.papers}
-        environmentId={props.environmentId}
-        viewerPersonId={props.viewerPersonId}
-        onOpenLink={props.onLinkPress}
-        heldFor={props.heldFor ?? null}
-        readOnly={props.readOnly === true}
-        direct={props.direct}
-        {...(props.agentNames === undefined ? {} : { agentNames: props.agentNames })}
-        {...longPress}
-      />
+    group === undefined ? (
+      drawCard(props.widget, props.papers)
+    ) : settled !== null ? (
+      <AvalonSettledRun line={settled}>
+        {group.cards.map((widget) =>
+          widget === undefined ? null : (
+            <Fragment key={widget.widgetId}>
+              {drawCard(widget, group.papers.get(widget.widgetId))}
+            </Fragment>
+          ),
+        )}
+      </AvalonSettledRun>
     ) : (
       <AvalonCardGroup
         readOnly={props.readOnly === true}
-        question={props.group.question}
-        tasks={props.group.tasks}
+        question={group.question}
+        tasks={group.cards}
         environmentId={props.environmentId}
         viewerPersonId={props.viewerPersonId}
         onOpenLink={props.onLinkPress}

@@ -3,6 +3,7 @@ import type { AvalonMessage, AvalonWidget } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonGroupCardRows, avalonMailedPapers } from "./avalonCardGroups.ts";
+import { avalonSettledRunLine } from "./avalonChoicePresentation.ts";
 import {
   buildAvalonFeedRows,
   type AvalonFeedRow,
@@ -129,7 +130,14 @@ function shape(steps: ReadonlyArray<Step>, reacted: ReadonlyArray<number> = []) 
     grouped,
     names: grouped.map((row) =>
       row.type === "cards"
-        ? [row.question === null ? [] : ["Q"], row.tasks.map(() => "T")].flat().join("+")
+        ? [
+            row.question === null ? [] : ["Q"],
+            row.cards.map((card) =>
+              widgets.get(card.message.widgetId!)?.type === "task" ? "T" : "A",
+            ),
+          ]
+            .flat()
+            .join("+")
         : row.type === "message" && row.message.widgetId !== null
           ? "card"
           : "msg",
@@ -171,6 +179,30 @@ describe("avalonGroupCardRows", () => {
       ["card", "msg"],
     ],
     [
+      "cards answered one after another",
+      [{ card: question("a", true) }, { card: question("b", true) }, { card: question("c", true) }],
+      ["A+A+A"],
+    ],
+    [
+      "answered cards up to one still waiting",
+      [
+        { card: question("a", true) },
+        { card: question("b", true) },
+        { card: question("c", false) },
+      ],
+      ["A+A", "card"],
+    ],
+    [
+      "answered cards, the last of which started a task",
+      [
+        { card: question("a", true) },
+        { card: question("b", true) },
+        { card: question("c", true) },
+        { card: task("c") },
+      ],
+      ["A+A", "Q+T"],
+    ],
+    [
       "a message in between",
       [
         { card: question("a", true) },
@@ -202,6 +234,22 @@ describe("avalonGroupCardRows", () => {
     const steps: ReadonlyArray<Step> = [{ card: task("a") }, { card: task("b") }];
     expect(shape(steps, [0]).names).toEqual(["T+T"]);
     expect(shape(steps, [1]).names).toEqual(["T", "T"]);
+  });
+
+  it("says how many cards are done and what each was", () => {
+    const paid = (id: string, title: string) => {
+      const card = question(id, true);
+      return {
+        ...card,
+        state: { ...(card.state as object), outcome: { title, text: `${title}.` } },
+      };
+    };
+    const cards = [paid("a", "Marked paid: Rent, ₹900"), paid("b", "Marked paid: Desk, ₹400")];
+    expect(avalonSettledRunLine(cards as ReadonlyArray<AvalonWidget>)).toEqual({
+      tone: "done",
+      status: "2 done",
+      summary: "Marked paid: Rent, ₹900 · Marked paid: Desk, ₹400",
+    });
   });
 
   it("keeps the group's identity when a task changes state, so only that row redraws", () => {

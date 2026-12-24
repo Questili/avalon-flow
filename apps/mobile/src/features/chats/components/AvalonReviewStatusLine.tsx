@@ -1,12 +1,14 @@
 import {
   avalonReviewStatusLine,
   avalonReviewStatusSaid,
+  type avalonSettledRunLine,
   type AvalonChoiceCardView,
 } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 import { avalonReviewReceiptTone } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
 import type { AvalonPersonId } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import type { ReactNode } from "react";
+import { View } from "react-native";
 
 import { AvalonReceiptLine } from "./AvalonReceiptLine";
 
@@ -42,6 +44,23 @@ export function AvalonReviewStatusLine(props: AvalonReviewStatusLineProps) {
       notice={props.notice}
     >
       {props.children}
+    </AvalonReceiptLine>
+  );
+}
+
+/** Cards answered one after another, as one line that opens to a line for each. */
+export function AvalonSettledRun(props: {
+  readonly line: NonNullable<ReturnType<typeof avalonSettledRunLine>>;
+  readonly children: ReactNode;
+}) {
+  const { tone, status, summary } = props.line;
+  return (
+    <AvalonReceiptLine
+      tone={avalonReviewReceiptTone(tone, false)}
+      status={status}
+      summary={summary}
+    >
+      <View className="gap-1.5">{props.children}</View>
     </AvalonReceiptLine>
   );
 }

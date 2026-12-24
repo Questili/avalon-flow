@@ -7,21 +7,23 @@ import {
 import * as Schema from "effect/Schema";
 
 import { deferredFooter, type AvalonFeedRow } from "./avalonChatFeed.ts";
-import { avalonChoiceCardView } from "./avalonChoicePresentation.ts";
+import { avalonChoiceCardView, avalonSettledTone } from "./avalonChoicePresentation.ts";
 import { avalonDocCardView } from "./avalonDocs.ts";
 
 type MessageRow = Extract<AvalonFeedRow, { readonly type: "message" }>;
 
 /**
- * Cards that read as one: an answered question and the tasks its answer started, or tasks posted
- * one after another. `key` is the first card's row key; `head` is that row's own.
+ * Cards that read as one: an answered question and the tasks its answer started, tasks posted one
+ * after another, or cards answered one after another. `key` is the first card's row key; `head` is
+ * that row's own.
  */
 export interface AvalonCardGroupRow {
   readonly type: "cards";
   readonly key: string;
   readonly first: MessageRow;
   readonly question: MessageRow | null;
-  readonly tasks: ReadonlyArray<MessageRow>;
+  /** The tasks, or the answered cards. */
+  readonly cards: ReadonlyArray<MessageRow>;
 }
 
 const isTaskState = Schema.is(AvalonTaskCardState);
@@ -66,14 +68,14 @@ function answeredQuestion(widget: AvalonWidget) {
 
 const groups = new WeakMap<MessageRow, AvalonCardGroupRow>();
 
-function groupRow(question: MessageRow | null, tasks: ReadonlyArray<MessageRow>) {
-  const first = question ?? tasks[0]!;
+function groupRow(question: MessageRow | null, cards: ReadonlyArray<MessageRow>) {
+  const first = question ?? cards[0]!;
   const held = groups.get(first);
   if (
     held !== undefined &&
     held.question === question &&
-    held.tasks.length === tasks.length &&
-    held.tasks.every((task, index) => task === tasks[index])
+    held.cards.length === cards.length &&
+    held.cards.every((card, index) => card === cards[index])
   )
     return held;
   const row: AvalonCardGroupRow = {
@@ -81,7 +83,7 @@ function groupRow(question: MessageRow | null, tasks: ReadonlyArray<MessageRow>)
     key: `cards:${first.key}`,
     first,
     question,
-    tasks,
+    cards,
   };
   groups.set(first, row);
   return row;
@@ -100,10 +102,38 @@ function cardSaysChange(
   return isKeyed(state) && turnChanges.items.every((item) => item.key === state.key);
 }
 
+/** The cards from `at` on that one agent asked and that ended the same way, one after another. */
+function settledRun(
+  rows: ReadonlyArray<AvalonFeedRow>,
+  at: number,
+  widgets: ReadonlyMap<string, AvalonWidget>,
+  reacted: ReadonlySet<string>,
+): ReadonlyArray<MessageRow> {
+  const run: Array<MessageRow> = [];
+  let tone: ReturnType<typeof avalonSettledTone> = null;
+  for (let index = at; index < rows.length; index += 1) {
+    const card = agentCard(rows[index]!, widgets, run.length > 0);
+    if (card === null) break;
+    const view = avalonChoiceCardView(card.widget);
+    const ended = view === null ? null : avalonSettledTone(view);
+    if (ended === null) break;
+    if (run.length > 0) {
+      const isSame = ended === tone && agentOf(card.row) === agentOf(run[0]!);
+      if (!isSame || reacted.has(card.row.message.messageId)) break;
+    }
+    // One whose answer started a task reads with that task.
+    const next = index + 1 < rows.length ? agentCard(rows[index + 1]!, widgets, true) : null;
+    if (next !== null && isTask(next.widget)) break;
+    tone = ended;
+    run.push(card.row);
+  }
+  return run;
+}
+
 /**
  * Feed rows with cards that belong together drawn as one, and no receipt under a card that says it. An answered question followed only by
  * task cards from the same agent becomes one card; so do consecutive task cards, and a lone task
- * card is a group of one. `reacted` names messages with reactions: one of those never joins a
+ * card is a group of one. Cards answered the same way in a row fold together. `reacted` names messages with reactions: one of those never joins a
  * group it would not lead, so its reactions stay in sight. Unchanged groups keep their identity.
  */
 export function avalonGroupCardRows(
@@ -120,6 +150,12 @@ export function avalonGroupCardRows(
     }
     const lead = agentCard(rows[index]!, widgets, false);
     const question = lead !== null && answeredQuestion(lead.widget) ? lead.row : null;
+    const settled = lead === null ? [] : settledRun(rows, index, widgets, reacted);
+    if (settled.length > 1) {
+      out.push(groupRow(null, settled));
+      index += settled.length;
+      continue;
+    }
     if (lead === null || (question === null && !isTask(lead.widget))) {
       out.push(
         row.type === "message" && cardSaysChange(row.message, row, widgets)

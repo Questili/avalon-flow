@@ -81,6 +81,7 @@ import {
   avalonChoiceCardTaps,
   avalonChoiceAccessibilityLabel,
   avalonChoiceAnswered,
+  avalonSettledRepeats,
   avalonChoiceDecidedLine,
   avalonChoicePhase,
   avalonChoiceUndoneLine,
@@ -1275,14 +1276,16 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
           {ended !== null || answered !== null || phase !== "open" ? (
             <>
               {phase === "open" ? notice : null}
-              <Text textRole="footnote" className="font-t3-medium text-foreground-secondary">
-                {ended?.outcome ??
-                  answered?.text ??
-                  dismissed?.text ??
-                  (phase === "expired"
-                    ? avalonChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs))
-                    : null)}
-              </Text>
+              {avalonSettledRepeats(choice, ended?.outcome ?? answered?.text ?? null) ? null : (
+                <Text textRole="footnote" className="font-t3-medium text-foreground-secondary">
+                  {ended?.outcome ??
+                    answered?.text ??
+                    dismissed?.text ??
+                    (phase === "expired"
+                      ? avalonChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs))
+                      : null)}
+                </Text>
+              )}
               {phase === "open" ? null : (
                 <AuditTime choice={choice} environmentId={environmentId} />
               )}
