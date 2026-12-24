@@ -469,5 +469,6 @@ export const runSqlResolveKey = Effect.fn("SpaceSearch.runSqlResolveKey")(functi
         rev: row.rev,
       };
     }),
+    true,
   );
 });

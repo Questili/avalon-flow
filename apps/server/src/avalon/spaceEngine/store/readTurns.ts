@@ -11,9 +11,11 @@ import { SQLITE_INTERRUPT } from "../settled.ts";
 /**
  * Every company and T3's own chats read through the same four workers, and SQLite can't pause one
  * read for another. So the pages open on one screen hold at most two of them and one company three,
- * whatever its formulas cost: its other screens, and everyone else, find a worker free.
+ * whatever its formulas cost: its other screens, and everyone else, find a worker free. What nobody
+ * waits for, such as an export or an agent's reading, has no time limit, so it holds two together.
  */
 const A_SCREEN = 2;
+const THE_REST = 2;
 const A_COMPANY = 3;
 /** How long one question of a page may take while somebody waits for it. */
 const SCREEN_LIMIT = Duration.seconds(3);
@@ -68,12 +70,14 @@ const taking = <A, E, R>(key: string, most: number, effect: Effect.Effect<A, E, 
 
 /**
  * Waits for the company's turn on a reader. What already has a turn, or a transaction of its own,
- * never waits for another: it would wait for itself.
+ * never waits for another: it would wait for itself. `awaited` is what a person waits for outside a
+ * page, such as a save: it has no limit, yet never stands behind the exports.
  */
 export const inTurn = <A, E, R>(
   sql: SqlClient.SqlClient,
   org: string,
   read: Effect.Effect<A, E, R>,
+  awaited = false,
 ): Effect.Effect<A, E, R> =>
   Effect.withFiber((fiber) => {
     if (
@@ -81,11 +85,12 @@ export const inTurn = <A, E, R>(
       Context.getOrUndefined(fiber.context, sql.transactionService) !== undefined
     )
       return read;
-    const screen = Context.get(fiber.context, OnScreen)?.screen;
+    const page = Context.get(fiber.context, OnScreen);
     const mine = Effect.provideService(read, HasTurn, true);
     const inCompany = taking(org, A_COMPANY, mine);
-    // The screen's own turn first, so those who wait for it hold none of their company's.
-    return screen === undefined ? inCompany : taking(`${org}${screen}`, A_SCREEN, inCompany);
+    // Its own turn first, so those who wait for it hold none of their company's.
+    if (page?.screen !== undefined) return taking(`${org}${page.screen}`, A_SCREEN, inCompany);
+    return page === undefined && !awaited ? taking(`${org}:rest`, THE_REST, inCompany) : inCompany;
   });
 
 /** Reads one unmoving picture of the database on a reader, in the company's turn. */
@@ -93,8 +98,9 @@ export const readInTurn = <A, E, R>(
   sql: SqlClient.SqlClient,
   org: string,
   effect: Effect.Effect<A, E, R>,
+  awaited = false,
 ): Effect.Effect<A, E | SqlError, R> =>
-  inTurn(sql, org, NodeSqliteClient.readOnly(sql.withTransaction(effect)));
+  inTurn(sql, org, NodeSqliteClient.readOnly(sql.withTransaction(effect)), awaited);
 
 const stopped = () =>
   new SqlError({

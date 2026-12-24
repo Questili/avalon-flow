@@ -29,6 +29,7 @@ import { wireBytes } from "../../wireBudget.testkit.ts";
 import { FACTORY, STUDIO } from "../fixtures/firstMonths.ts";
 import { starterSources } from "../starters/starters.ts";
 import { tableOf } from "../store/catalog.ts";
+import { inTurn } from "../store/readTurns.ts";
 import { makeMemoryStore } from "./memoryStore.ts";
 import * as SpaceEngine from "./SpaceEngine.ts";
 import * as SpaceRecords from "./SpaceRecords.ts";
@@ -1361,6 +1362,20 @@ it.effect("a list that takes too long is stopped, and holds up nobody else's", (
     // The pages still waiting are closed: SQLite lets go of them at once.
     yield* Fiber.interruptAll(slow);
     assert.isAbove((yield* open("rhea", orgId, "quiet")).blocks.length, 0);
+  }).pipe(Effect.scoped, Effect.provide(onDisk)),
+);
+
+it.effect("exports and agents' long reads leave their own company's screens and saves a turn", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* seed;
+    const long = yield* Effect.forEach(Array.from({ length: 5 }), () =>
+      Effect.forkChild(inTurn(sql, orgId, Effect.never), { startImmediately: true }),
+    );
+    assert.isAbove((yield* page("rhea", "deals")).blocks.length, 0);
+    yield* act("rhea", [{ do: "add", kind: "clients", with: { name: "Read me" } }]);
+    assert.isTrue(long.every((one) => one.pollUnsafe() === undefined));
+    yield* Fiber.interruptAll(long);
   }).pipe(Effect.scoped, Effect.provide(onDisk)),
 );
 

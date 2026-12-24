@@ -828,6 +828,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         const decided = yield* deciding(org, live, who, commands, numbers);
         return { on, who, commands, numbers, decided };
       }),
+      true,
     );
   /**
    * What is left, inside the transaction that writes, of the rights somebody asked with: a role can go
@@ -990,6 +991,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         const theirs = yield* stateFor(reader, going);
         return { ...sifted.outcome, unseen: yield* inTurns(sifted.unseenBy(theirs, reader)) };
       }),
+      true,
     );
 
   const adds: SpaceStore["adds"] = Effect.fn("SpaceStore.adds")(function* (org, who, id) {

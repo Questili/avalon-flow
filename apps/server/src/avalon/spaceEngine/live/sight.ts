@@ -116,6 +116,7 @@ export const peopleWhoSee = Effect.fn("SpaceLive.peopleWhoSee")(function* (
         sql,
         asker.org,
         sql.unsafe<{ rid: number }>(asked.text, asked.values as ReadonlyArray<unknown>),
+        true,
       );
       if (found.length === 0) continue;
     }

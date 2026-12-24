@@ -266,6 +266,7 @@ const affectsVisibleChildren = Effect.fn("SpaceLive.affectsVisibleChildren")(fun
           sql,
           org,
           sql.unsafe<{ rid: number }>(asked.text, asked.values as ReadonlyArray<unknown>),
+          true,
         )).map((one) => one.rid),
       );
       const loader = yield* loadSightRecords(org, c, catalog, [
@@ -521,6 +522,7 @@ const evaluatePage = Effect.fn("SpaceLive.evaluatePage")(function* (params: {
           sql,
           asker.org,
           sql.unsafe<Row>(asked.text, asked.values as ReadonlyArray<unknown>),
+          true,
         );
         const seesNow = new Map(
           found.map((one) => {
