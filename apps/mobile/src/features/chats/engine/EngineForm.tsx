@@ -100,13 +100,14 @@ export function EngineForm(props: EngineFormProps) {
     sure: engineCurrencyOf(doable, row, draft["currency"]) !== undefined,
     m,
   };
-  const sent = avalonFormCommand(doable, draft, row, typing);
+  const seen = row === undefined || acts.over === null ? row : { ...row, rev: acts.over };
+  const sent = avalonFormCommand(doable, draft, seen, typing);
   const country = useAvalonCountryFirst(props.target);
   const waits = country === null ? null : avalonFormAmount(doable, draft);
   const unseen = useAvalonEngineUnseen(props.target, doable, draft, row?.id);
   const { answer } = acts;
   const refusal =
-    answer?._tag === "refused" ? avalonRefusal(answer, doable, m, props.about?.id) : null;
+    answer?._tag === "refused" ? avalonRefusal(answer, doable, m, props.about?.id, context) : null;
   /** The field it is about says it, so nothing more has to. */
   const named = refusal !== null && refusal.fix.length === 0 ? refusal.field : null;
   const problemOf = (name: string) =>

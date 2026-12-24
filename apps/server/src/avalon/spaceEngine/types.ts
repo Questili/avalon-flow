@@ -180,6 +180,8 @@ export type Change = {
   readonly by: string;
   readonly via: string;
   readonly op: "add" | "edit" | "move" | "reverse";
+  /** The record's own count once this was saved. */
+  readonly rev: number;
   readonly was: Readonly<Record<string, Raw>>;
   readonly became: Readonly<Record<string, Raw>>;
 };

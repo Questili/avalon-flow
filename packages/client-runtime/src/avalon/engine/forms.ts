@@ -16,7 +16,14 @@ import { avalonMoneyDraft } from "../avalonLists.ts";
 import type { AvalonEngineAnswer } from "./act.ts";
 import { AVALON_ENGINE_COPY as COPY } from "./copy.ts";
 import { avalonDraftUploads, avalonFilePart } from "./files.ts";
-import type { AvalonCellPart, AvalonLaneLook, AvalonListLook, AvalonRowLook } from "./lookTypes.ts";
+import type {
+  AvalonCellPart,
+  AvalonLaneLook,
+  AvalonListLook,
+  AvalonLookContext,
+  AvalonRowLook,
+} from "./lookTypes.ts";
+import { avalonCellText } from "./cells.ts";
 
 /**
  * What a person has put in a field: typed text for text, numbers, amounts, days ("2026-12-22"),
@@ -633,18 +640,58 @@ const namedByOther = (row: AvalonEngineRow, rows: ReadonlyArray<AvalonEngineRow>
       ),
   );
 
+/** A long note says enough of itself to be known by. */
+const SHOWN = 160;
+
+/** What someone else saved in the same fields meanwhile, and that a second save writes over it. */
+const overtakenSays = (
+  over: NonNullable<Extract<AvalonEngineActResult, { readonly _tag: "refused" }>["over"]>,
+  doable: AvalonEngineDoable,
+  m: M,
+  look: AvalonLookContext,
+) => {
+  const who = over.by ?? m(COPY.overtakenByYou);
+  const now = doable.asks.flatMap((field) => {
+    if (!(field.name in over.cells)) return [];
+    const text = avalonCellText(field.type, over.cells[field.name], look);
+    const short =
+      text !== null && text.length > SHOWN ? `${text.slice(0, SHOWN).trimEnd()}…` : text;
+    return [{ name: field.name, label: field.label, text: short === null ? null : `“${short}”` }];
+  });
+  const [first] = now;
+  if (first === undefined) return null;
+  if (now.length > 1)
+    return {
+      field: null,
+      say: m(
+        COPY.overtakenMany(
+          who,
+          now.map((one) => `${one.label}: ${one.text ?? m(COPY.none)}`).join("; "),
+        ),
+      ),
+    };
+  return {
+    field: first.name,
+    say: m(first.text === null ? COPY.overtakenBlank(who) : COPY.overtaken(who, first.text)),
+  };
+};
+
 export const avalonRefusal = (
   answer: Extract<AvalonEngineActResult, { readonly _tag: "refused" }>,
   doable?: AvalonEngineDoable,
   m: M = mSource,
   /** The record whose page the form stands on: nobody needs to be sent there. */
   about?: string,
+  look?: AvalonLookContext,
 ): AvalonRefusal => ({
   say: answer.say,
   field:
     doable !== undefined && !doable.asks.some((one) => one.name === answer.field)
       ? null
       : (answer.field ?? null),
+  ...(answer.over === undefined || doable === undefined || look === undefined
+    ? {}
+    : overtakenSays(answer.over, doable, m, look)),
   fix: answer.fix
     .filter((row) => row.id !== about && !namedByOther(row, answer.fix))
     .map((row) => ({ id: row.id, title: row.title.trim() || m(COPY.untitled), row })),

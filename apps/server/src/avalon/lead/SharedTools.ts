@@ -404,6 +404,10 @@ const asksForRef = (args: unknown) =>
 
 export { secretAddressee };
 
+/** What woke this turn was paused, deleted, or is no longer its person's. */
+export const ENDED_REFUSAL =
+  "Nothing was done or saved: what started this turn has since been stopped. End it without a message.";
+
 /** Nothing is refused to the person: their files go in as records, or to an owner with the ask. */
 const TEAMMATE_BILLS =
   "This tool takes an owner's files. Read these yourself: space_find a Space this person may add them to and space_do each, with its file. If there is none, avalon_ask the owner once with every amount and date, and files naming them all. Then say only what you did.";
@@ -411,7 +415,7 @@ const TEAMMATE_BILLS =
 export const toolRefusal = Effect.fn("AvalonSharedTools.refusal")(
   function* (turn: Turn, name: string, args: unknown, confined = false) {
     if (yield* aborted(turn)) return SHARED_REFUSAL;
-    if (!(yield* scheduledRunValid(turn))) return SHARED_REFUSAL;
+    if (!(yield* scheduledRunValid(turn))) return ENDED_REFUSAL;
     if (confined) return undefined;
     const refusal = SHARED_TOOL_ASKERS.has(name) ? SPACE_ASKER_REFUSAL : SHARED_REFUSAL;
     const triage = yield* triageToolAllowed(turn, name);

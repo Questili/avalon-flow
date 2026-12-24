@@ -30,7 +30,7 @@ import {
   readyImport,
   saveImport,
 } from "../transfer/importSave.ts";
-import { asAdded, previewUndo, undoTransferBatch } from "../transfer/batches.ts";
+import { undoBeside, previewUndo, undoTransferBatch } from "../transfer/batches.ts";
 import { resolveSpaceStore } from "./actCard.ts";
 import { type CardFile, isFileAsItWas } from "./importFile.ts";
 
@@ -159,7 +159,14 @@ export const postImportCard = Effect.fn("SpaceImportCard.post")(function* (
   const { fingerprint } = card;
   const own = (yield* isOwnChat(orgId, chatId)) ? card.own : undefined;
   const sealed = "sealed" in card ? card.sealed : undefined;
-  const ask = shortHash(toJson([lead.wakeupId, sealed?.personId ?? "undo", fingerprint]), 24);
+  const same = shortHash(toJson([lead.wakeupId, sealed?.personId ?? "undo", fingerprint]), 24);
+  // A card another one took the place of never opens again: the same thing asked anew is a new card.
+  const [shut] = yield* sql<{ n: number }>`SELECT COUNT(DISTINCT p.widget_id) AS n
+    FROM avalon_card_plans p JOIN avalon_widgets w USING (org_id, chat_id, widget_id)
+    WHERE p.org_id = ${orgId} AND p.chat_id = ${chatId} AND w.closed_at IS NOT NULL
+      AND json_extract(p.plan_json, '$.kind') = 'space_import'
+      AND substr(json_extract(p.plan_json, '$.ask'), 1, ${same.length}) = ${same}`;
+  const ask = shut!.n === 0 ? same : `${same}:${shut!.n}`;
   const older = yield* sealed === undefined
     ? olderUndos(orgId, chatId)
     : olderOf(orgId, chatId, sealed);
@@ -219,10 +226,11 @@ type Tap = {
 /** What taking these back comes to: a tap that would come to anything else does nothing. */
 export const undoPrint = ({
   gone,
+  changed,
   kept,
   hidden,
-}: Pick<Effect.Success<ReturnType<typeof previewUndo>>, "gone" | "kept" | "hidden">) =>
-  shortHash(toJson([gone.toSorted(), kept.map(({ id }) => id).toSorted(), hidden]), 24);
+}: Pick<Effect.Success<ReturnType<typeof previewUndo>>, "gone" | "changed" | "kept" | "hidden">) =>
+  shortHash(toJson([gone.toSorted(), changed, kept.map(({ id }) => id).toSorted(), hidden]), 24);
 
 type Answered = {
   readonly title: string;
@@ -245,14 +253,11 @@ const undoFromCard = Effect.fn("SpaceImportCard.undo")(function* (
   return yield* Effect.gen(function* () {
     if (undoPrint(yield* previewUndo(asker, plan.undo, plan.also)) !== plan.fingerprint)
       return kept("Something here changed after this card. Ask again for one that fits.");
-    const others = yield* store.takeBack(asker.org, asker.who, {
-      via: "import-undo:also",
-      records: asAdded(plan.also ?? []),
-    });
+    const others = yield* undoBeside(asker, plan.undo, plan.also ?? []);
     if ("no" in others) return kept(others.no);
     // What came in later may lean on what came before it, so it goes first.
     const done = yield* Effect.forEach(plan.undo, (batch) =>
-      undoTransferBatch(asker, { orgId, batch }),
+      undoTransferBatch(asker, { orgId, batch }, true),
     );
     const left = done.reduce((all, one) => all + one.left, others.stayed.length + others.hidden);
     const answer: Answered = {

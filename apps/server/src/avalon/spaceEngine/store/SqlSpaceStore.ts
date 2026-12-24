@@ -541,9 +541,10 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           by: string;
           via: string;
           op: Change["op"];
+          rev: number;
           was: string;
           became: string;
-        }>`SELECT seq, at, by_id AS "by", via, op, was, became FROM avalon_engine_changes
+        }>`SELECT seq, at, by_id AS "by", via, op, rev, was, became FROM avalon_engine_changes
           WHERE org_id = ${org} AND rid = ${found.rid} ORDER BY seq`;
         const readable = (text: string) => {
           const out: Record<string, Raw> = {};

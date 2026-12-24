@@ -50,6 +50,7 @@ import type { Cmd, SpaceStore } from "../types.ts";
 import { withReadSession } from "../store/readSession.ts";
 import { peopleNames } from "../store/titles.ts";
 import { beaten } from "../history/beaten.ts";
+import { overtaken } from "../history/overtaken.ts";
 import { makeSpaceHistory } from "../history/service.ts";
 import { countryBeforeAmounts } from "./companyFacts.ts";
 import { isPausedFor, type Drawing } from "./lists.ts";
@@ -352,12 +353,30 @@ const make = Effect.gen(function* () {
       const one = yield* asker(people, input.orgId);
       const commands = input.commands as ReadonlyArray<Cmd>;
       yield* countryBeforeAmounts(one.orgId, (yield* store.company(one.org)).c, commands);
-      const outcome = yield* store.act(one.org, one.who, {
-        requestId: input.requestId,
-        via,
-        commands,
-        ...(newFiles === undefined ? {} : { newFiles }),
-      });
+      const attempt = (now: ReadonlyArray<Cmd>) =>
+        store.act(one.org, one.who, {
+          requestId: input.requestId,
+          via,
+          commands: now,
+          ...(newFiles === undefined ? {} : { newFiles }),
+        });
+      let outcome = yield* attempt(commands);
+      // Two people who changed different fields of one record both keep what they saved.
+      const [edit] = commands;
+      let over: Effect.Success<ReturnType<typeof overtaken>>;
+      if (via === "rpc" && commands.length === 1 && edit?.do === "edit" && edit.rev !== undefined)
+        for (let tries = 0; tries < 3; tries += 1) {
+          if (!("rule" in outcome) || outcome.rule !== "rev") break;
+          over = yield* overtaken({
+            orgId: one.orgId,
+            store,
+            who: one.who,
+            edit,
+            rev: edit.rev,
+          });
+          if (over === undefined || over.fields.length > 0) break;
+          outcome = yield* attempt([{ ...edit, rev: over.rev }]);
+        }
       if ("ok" in outcome) return { _tag: "done", seq: outcome.seq, wrote: outcome.wrote };
       if ("ask" in outcome)
         return { _tag: "same", step: outcome.step, like: yield* drawRows(one, outcome.ask) };
@@ -380,6 +399,15 @@ const make = Effect.gen(function* () {
         step: outcome.step,
         ...(outcome.field === undefined ? {} : { field: outcome.field }),
         fix: yield* drawRows(one, outcome.fix ?? []),
+        ...(over === undefined || over.fields.length === 0 || edit?.do !== "edit"
+          ? {}
+          : {
+              over: {
+                rev: over.rev,
+                by: over.by,
+                cells: (yield* drawRows(one, [edit.id], over.fields))[0]?.cells ?? {},
+              },
+            }),
       };
     },
     settled,

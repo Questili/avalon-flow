@@ -784,7 +784,7 @@ kinds:
     moves:
       take: { from: [new], to: taken, sets: { with: me } }
 roles:
-  helper: { problems: { see: all, show: [${show}], do: [take] } }
+  helper: { problems: { see: all, show: [${show}], do: [take, edit] } }
 `;
     const publish = Effect.fnUntraced(function* (show: string, version: number) {
       const { definition, sources: live } = yield* store.company(orgId);
@@ -829,6 +829,17 @@ roles:
     yield* publish("what", 2);
     for (const rev of [undefined, 1])
       assert.notMatch(JSON.stringify(yield* act("nita", [take(rev)])), /Dev|worked/);
+    yield* publish("what, stage, with", 3);
+    // Two people's edits of one record: different fields both stand, the same one is shown first.
+    const edit = (person: string, rev: number, fields: Record<string, string>) =>
+      act(person, [{ do: "edit", id, rev, with: fields }]);
+    const { rev } = (yield* store.record(orgId, { id: "rhea", owner: true, roles: [] }, id))!;
+    assert.strictEqual((yield* edit("rhea", rev, { what: "No picture" }))._tag, "done");
+    assert.strictEqual((yield* edit("dev", rev, { with: "nita" }))._tag, "done");
+    const beaten = yield* edit("dev", rev, { what: "No sound at all" });
+    const over = beaten._tag === "refused" ? beaten.over : undefined;
+    assert.deepEqual(over, { rev: rev + 2, by: "Rhea", cells: { what: "No picture" } });
+    assert.strictEqual((yield* edit("dev", over!.rev, { what: "No sound" }))._tag, "done");
   }).pipe(Effect.provide(STORES.database)),
 );
 

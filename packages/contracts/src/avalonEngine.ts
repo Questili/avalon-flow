@@ -461,6 +461,17 @@ export const AvalonEngineActResult = Schema.Union([
     step: NonNegativeInt,
     field: Schema.optional(Name),
     fix: Schema.Array(AvalonEngineRow),
+    /**
+     * Fields of an edit someone saved since the record was opened, as they stand now. Sent again
+     * with this `rev`, the edit takes their place. `by` is null for the person's own other device.
+     */
+    over: Schema.optional(
+      Schema.Struct({
+        rev: NonNegativeInt,
+        by: Schema.NullOr(Schema.String),
+        cells: Schema.Record(Name, AvalonEngineCell),
+      }),
+    ),
   }),
 ]);
 export type AvalonEngineActResult = typeof AvalonEngineActResult.Type;

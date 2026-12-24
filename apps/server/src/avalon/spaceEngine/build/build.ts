@@ -75,6 +75,16 @@ export type Asker = {
   readonly today?: string;
 };
 
+/** Puts what a card says now in the place of the one asked with that check. */
+export type Redraw = (
+  was: string,
+  now: {
+    readonly card: AvalonEnginePublishCard;
+    readonly brief: ReadonlyArray<string>;
+    readonly itself: ReadonlyArray<string>;
+  },
+) => Effect.Effect<void>;
+
 export type BuildDeps = {
   readonly store: SpaceStore;
   readonly drafts: DraftStore;
@@ -950,10 +960,15 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
 
   /**
    * Checks a draft with a card on it once more, because something linked to it went live, and puts
-   * its card right: the same card when it still says the same. Nobody has to ask for it.
+   * its card right: the same card when it still says the same, else the one `redraw` puts in its
+   * place. Nobody has to ask for it.
    */
-  const recheck: (orgId: string, space: string) => Effect.Effect<void, AvalonChatError | SqlError> =
-    Effect.fn("SpaceBuild.recheck")(function* (orgId, space) {
+  const recheck: (
+    orgId: string,
+    space: string,
+    redraw?: Redraw,
+  ) => Effect.Effect<void, AvalonChatError | SqlError> = Effect.fn("SpaceBuild.recheck")(
+    function* (orgId, space, redraw) {
       for (let tries = 1; tries <= RECHECKS; tries += 1) {
         const draft = yield* drafts.get(orgId, space);
         const asked = draft?.asked;
@@ -986,20 +1001,29 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         if (passed && !current(state, again.check) && tries < RECHECKS) continue;
         if (passed)
           yield* askToPublish(asker, space, asked.gives).pipe(
+            Effect.tap((now) =>
+              now.card.checkId === asked.checkId
+                ? Effect.void
+                : (redraw?.(asked.checkId, now) ?? Effect.void),
+            ),
             Effect.catchTags({ AvalonChatError: () => Effect.void }),
           );
         const last = yield* drafts.get(orgId, space);
         if (last?.asked === undefined || !waits(yield* stateOf(last), last.asked.checkId)) return;
         if (yield* drafts.save({ ...last, asked: { ...last.asked, lost: true } }, last)) return;
       }
-    });
+    },
+  );
   const rechecking = new Set<string>();
-  const recheckOnce = (orgId: string, space: string) => {
-    const key = JSON.stringify([orgId, space]);
+  const recheckKey = (orgId: string, space: string) => `${orgId}\n${space}`;
+  const recheckOnce = (orgId: string, space: string, redraw?: Redraw) => {
+    const key = recheckKey(orgId, space);
     return Effect.suspend(() => {
       if (rechecking.has(key)) return Effect.void;
       rechecking.add(key);
-      return recheck(orgId, space).pipe(Effect.ensuring(Effect.sync(() => rechecking.delete(key))));
+      return recheck(orgId, space, redraw).pipe(
+        Effect.ensuring(Effect.sync(() => rechecking.delete(key))),
+      );
     });
   };
 
@@ -1227,13 +1251,15 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           if (draft === undefined) return "gone" as const;
           const state = yield* stateOf(draft);
           if (isLive(state.company, draft)) return "live" as const;
+          if (rechecking.has(recheckKey(orgId, draftId))) return "checking" as const;
           if (askedNow(state)?.checkId === checkId) return "open" as const;
           if (waits(state, checkId)) return "waiting" as const;
           return draft.asked?.checkId === checkId ? ("overtaken" as const) : ("stale" as const);
         }),
       ),
     /** For a card that is waiting. A second one asked for meanwhile does nothing. */
-    recheck: (orgId: string, draftId: string) => kept(recheckOnce(orgId, draftId)),
+    recheck: (orgId: string, draftId: string, redraw?: Redraw) =>
+      kept(recheckOnce(orgId, draftId, redraw)),
     /** Drafts whose card waits for another check because the company moved, not the engine. */
     waiting: (orgId: string) =>
       kept(

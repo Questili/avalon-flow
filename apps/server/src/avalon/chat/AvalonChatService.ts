@@ -513,7 +513,8 @@ export type AvalonChatServiceShape = {
     readonly orgId: AvalonOrgId;
     readonly widgetId: AvalonWidgetId;
     readonly expectedRevision: number;
-    readonly state: Pick<AvalonChoiceCardState, "question" | "detail" | "options">;
+    readonly state: Pick<AvalonChoiceCardState, "question" | "detail"> &
+      Partial<Pick<AvalonChoiceCardState, "options">>;
     readonly rebind: (widget: AvalonWidget) => Effect.Effect<void, SqlError.SqlError>;
   }) => Effect.Effect<AvalonWidget, ServiceError>;
   /**

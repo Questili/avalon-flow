@@ -400,6 +400,7 @@ export const makeMemoryStore = (options: {
         by: who.id,
         via,
         op: opOf(was, now),
+        rev: now.rev,
         ...diff(was, now),
       });
     }

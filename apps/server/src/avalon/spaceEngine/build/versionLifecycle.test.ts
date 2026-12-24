@@ -25,7 +25,7 @@ import { fullCheck } from "../checker/full.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import type { CheckAsk, Cmd } from "../types.ts";
-import { sealPlans } from "../../widgets/cardPlans.ts";
+import { planFor, sealPlans } from "../../widgets/cardPlans.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
 import { starterSources } from "../starters/starters.ts";
 import * as Tools from "./tools.ts";
@@ -776,6 +776,7 @@ it.effect("an open publish card closes by itself however its draft moves on or g
           Effect.andThen(Queue.offer(closed, [widgetId, outcome?.text] as const)),
           Effect.orDie,
         ),
+      reviseChoice: () => Effect.die("no card here reads differently"),
     }).pipe(Effect.provideService(SpaceBuildHost, build), Effect.forkChild);
 
     yield* build.draftSave(rhea, { space: "orders", body: `${ORDERS_V1}# Again.\n` });
@@ -1089,6 +1090,59 @@ const invoicesAlone = Effect.gen(function* () {
   yield* tap("invoices", card.checkId);
   return { ...all, askFor, tap, asleep, map, card };
 });
+
+it.effect(
+  "of two cards asked together, the second says what it gives now and still takes a tap",
+  () =>
+    Effect.gen(function* () {
+      const { build, sql } = yield* invoicesAlone;
+      yield* sql`PRAGMA foreign_keys = OFF`;
+      const chatId = AvalonChatId.make("chat");
+      const gives = [{ role: "team", person: null }];
+      const post = Effect.fnUntraced(function* (space: string) {
+        yield* Stream.runDrain(build.check(rhea, space));
+        const { card } = yield* build.askToPublish(rhea, space, gives);
+        yield* sql`INSERT INTO avalon_widgets (widget_id, org_id, chat_id, message_id, widget_class, type,
+          revision, state_json, awaiting_json, updated_at)
+        VALUES (${space}, ${orgId}, ${chatId}, ${space}, 'native', 'choice', 1, '{}', '[]', ${at})`;
+        const plan = { kind: "space_publish" as const, draftId: space, checkId: card.checkId };
+        yield* sealPlans({
+          orgId,
+          chatId,
+          widgetId: AvalonWidgetId.make(space),
+          now: 0,
+          plans: [{ optionId: "option-1", plan }],
+        });
+        return card;
+      });
+      for (const space of ["projects", "tasks"]) yield* build.startReady(rhea, space);
+      const projects = yield* post("projects");
+      const tasks = yield* post("tasks");
+      const redrawn = yield* Queue.unbounded<string | null>();
+      yield* followPublishCards(orgId, {
+        closeReplaced: ({ widgetId }) =>
+          sql`UPDATE avalon_widgets SET closed_at = ${at} WHERE widget_id = ${widgetId}`.pipe(
+            Effect.asVoid,
+            Effect.orDie,
+          ),
+        reviseChoice: ({ widgetId, state, rebind }) => {
+          const widget = { widgetId } as Parameters<typeof rebind>[0];
+          return rebind(widget).pipe(
+            Effect.andThen(Queue.offer(redrawn, state.detail)),
+            Effect.as(widget),
+            Effect.orDie,
+          );
+        },
+      }).pipe(Effect.provideService(SpaceBuildHost, build), Effect.forkChild);
+
+      yield* build.publish(rhea, { draftId: "projects", checkId: projects.checkId });
+      assert.include(yield* Queue.take(redrawn), "projects");
+      const plan = yield* planFor({ orgId, chatId, widgetId: "tasks", optionId: "option-1" });
+      if (plan?.plan?.kind !== "space_publish") throw new Error("no plan");
+      assert.notStrictEqual(plan.plan.checkId, tasks.checkId);
+      assert.strictEqual((yield* build.publish(rhea, plan.plan)).name, "Tasks");
+    }).pipe(Effect.provide(layer)),
+);
 
 it.effect("asking for one Space gives that and what it can't do without; the rest sleeps", () =>
   Effect.gen(function* () {

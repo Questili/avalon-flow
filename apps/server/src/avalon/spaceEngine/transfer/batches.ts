@@ -309,9 +309,42 @@ const keptOf = Effect.fnUntraced(function* (
   }));
 });
 
-/** Records as they were on the day they were added. */
-export const asAdded = (ids: ReadonlyArray<string>): ReadonlyArray<AddedRecord> =>
+/** Records added beside an import, as they were on the day they were added. */
+const asAdded = (ids: ReadonlyArray<string>): ReadonlyArray<AddedRecord> =>
   ids.map((id) => ({ id, rev: 1 }));
+
+/** Takes back what was added beside these imports, before the imports themselves. */
+export const undoBeside = Effect.fn("SpaceTransfer.undoBeside")(function* (
+  asker: SpaceAsker,
+  batches: ReadonlyArray<string>,
+  also: ReadonlyArray<string>,
+) {
+  const all = yield* Effect.forEach(batches, (batch) => undoable(asker, batch));
+  const known = new Set(all.flatMap(({ batch }) => batch.records.map((one) => one.id)));
+  const { records } = yield* withOwnChanges(asker, asAdded(also.filter((id) => !known.has(id))));
+  return yield* asker.store.takeBack(asker.org, asker.who, { via: "import-undo:also", records });
+});
+
+/**
+ * These records with what this person alone changed on them since, which goes too when they take
+ * them back. One someone else touched, or that moved a step, is left as it was added: it stays.
+ */
+const withOwnChanges = Effect.fn("SpaceTransfer.withOwnChanges")(function* (
+  asker: SpaceAsker,
+  records: ReadonlyArray<AddedRecord>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ id: string; rev: number }>`SELECT i.id, MAX(c.rev) AS rev
+    FROM json_each(${json(records)}) a
+    JOIN avalon_engine_ids i ON i.org_id = ${asker.orgId} AND i.id = json_extract(a.value, '$.id')
+    JOIN avalon_engine_changes c ON c.org_id = i.org_id AND c.rid = i.rid
+      AND c.rev > json_extract(a.value, '$.rev')
+    GROUP BY i.id
+    HAVING SUM(c.by_id IS NOT ${asker.person.personId}
+      OR json_type(c.became, '$.stage') IS NOT NULL) = 0`;
+  const own = new Map(rows.map((row) => [row.id, row.rev]));
+  return { own, records: records.map(({ id, rev }) => ({ id, rev: own.get(id) ?? rev })) };
+});
 
 /** What taking these imports back, with records added beside them, would remove and leave now. Changes nothing. */
 export const previewUndo = Effect.fn("SpaceTransfer.previewUndo")(function* (
@@ -320,14 +353,22 @@ export const previewUndo = Effect.fn("SpaceTransfer.previewUndo")(function* (
   also: ReadonlyArray<string> = [],
 ) {
   const all = yield* Effect.forEach(ids, (id) => undoable(asker, id));
+  const added = all.flatMap(({ batch }) => batch.records);
+  const known = new Set(added.map((one) => one.id));
+  const { own, records } = yield* withOwnChanges(asker, [
+    ...asAdded(also.filter((id) => !known.has(id))),
+    ...added,
+  ]);
   const took = yield* asker.store.takeBack(asker.org, asker.who, {
     via: "dry",
-    records: [...asAdded(also), ...all.flatMap(({ batch }) => batch.records)],
+    records,
     dry: true,
   });
   if ("no" in took) return yield* invalid(took.no);
   return {
     gone: took.gone,
+    /** How many of them this person changed since. */
+    changed: took.gone.filter((id) => own.has(id)).length,
     hidden: took.hidden,
     kept: yield* keptOf(asker, took.stayed, "One"),
     links: [...new Set(took.stayed.flatMap((one) => one.from ?? []))],
@@ -343,6 +384,8 @@ export const previewUndo = Effect.fn("SpaceTransfer.previewUndo")(function* (
 export const undoTransferBatch = Effect.fn("SpaceTransfer.undo")(function* (
   asker: SpaceAsker,
   input: AvalonEngineTransferUndoInput,
+  /** They were told that what they changed since goes too. */
+  told = false,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { batch, kind } = yield* undoable(asker, input.batch);
@@ -350,7 +393,7 @@ export const undoTransferBatch = Effect.fn("SpaceTransfer.undo")(function* (
     Effect.gen(function* () {
       const took = yield* asker.store.takeBack(asker.org, asker.who, {
         via: `import-undo:${input.batch}`,
-        records: batch.records,
+        records: told ? (yield* withOwnChanges(asker, batch.records)).records : batch.records,
       });
       if ("no" in took) return yield* invalid(took.no);
       const left = took.stayed.length + took.hidden;

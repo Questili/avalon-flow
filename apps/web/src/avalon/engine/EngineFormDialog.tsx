@@ -31,7 +31,7 @@ import type {
   AvalonEngineFormField,
   AvalonEngineRow,
 } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { ChevronRightIcon, PlusIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -86,6 +86,7 @@ export function EngineFormDialog(props: {
   const { can, row, host, onChoose } = props;
   const gt = useGT();
   const m = useMessages();
+  const locale = useLocale();
   const start = avalonFormStart(can, row);
   const [typed, setTyped] = useState<AvalonEngineDraft>({});
   const told = useAvalonEngineTold(host.target, can, { ...start, ...typed }, row);
@@ -113,14 +114,18 @@ export function EngineFormDialog(props: {
   const again = useRef(false);
   const [count, setCount] = useState(0);
   const rows = can.id === "add" && onChoose === undefined && props.about !== undefined;
-  const made = avalonFormCommand(can, draft, row, { currency: props.currency, m });
+  /** Read and saved over: the record's count when someone else's save was shown here. */
+  const [over, setOver] = useState<number | null>(null);
+  const seen = row === undefined || over === null ? row : { ...row, rev: over };
+  const made = avalonFormCommand(can, draft, seen, { currency: props.currency, m });
   const unseen = useAvalonEngineUnseen(host.target, can, draft, row?.id);
   const problems = tried && !made.ok ? made.problems : {};
   const shown = besideAmount(more ? [...parts.first, ...parts.later] : parts.first);
   const markOf = avalonFormMark(shown, m);
   const fileFields = shown.filter((one) => one.type._tag === "file");
+  const look = { now: host.now, zone: host.zone, locale, m };
   const refusal =
-    answer?._tag === "refused" ? avalonRefusal(answer, can, m, props.about?.id) : null;
+    answer?._tag === "refused" ? avalonRefusal(answer, can, m, props.about?.id, look) : null;
   const same = answer?._tag === "same" ? answer : null;
   /** The field it is about says it, so nothing more has to. */
   const named = refusal !== null && refusal.fix.length === 0 ? refusal.field : null;
@@ -152,7 +157,9 @@ export function EngineFormDialog(props: {
       return requestAnimationFrame(() => focus(begin?.name ?? can.asks[0]?.name ?? ""));
     }
     setAnswer(next);
-    const field = next._tag === "refused" ? avalonRefusal(next, can, m).field : null;
+    if (next._tag === "refused" && next.over !== undefined) setOver(next.over.rev);
+    const field =
+      next._tag === "refused" ? avalonRefusal(next, can, m, undefined, look).field : null;
     // The control was off while it was sent; it takes the keyboard once it is back.
     if (field !== null) requestAnimationFrame(() => focus(field));
   };

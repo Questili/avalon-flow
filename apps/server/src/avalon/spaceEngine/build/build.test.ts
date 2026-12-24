@@ -2788,8 +2788,9 @@ it.effect(
       WHERE event_id = 'ask-event'`;
       yield* sql`UPDATE avalon_chats SET kind = 'team_group', direct_key = NULL WHERE chat_id = 'own-chat'`;
       const find = callOn(on, "space_find", { id: client });
-      // Nobody asked, it is nobody's own chat and no trigger stands behind it.
-      assert.include((yield* find).text, "for one person at a time");
+      // Nobody asked, and no trigger stands behind it.
+      const refused = Effect.map(Effect.exit(find), Exit.isFailure);
+      assert.isTrue(yield* refused);
       yield* sql`INSERT INTO avalon_engine_triggers (org_id, trigger_id, space, name, when_json,
         action_json, made_by, state, started_at, created_at, updated_at)
       VALUES (${orgId}, 't1', 'jobs', 'New job', '{}', '{}', ${rhea}, 'active', 0, 0, 0)`;
@@ -2805,7 +2806,7 @@ it.effect(
       assert.strictEqual((yield* find).json.rows[0].fields.phone, "1");
       assert.isTrue((yield* callOn(on, "space_guide", {})).failed);
       yield* sql`UPDATE avalon_engine_triggers SET state = 'paused' WHERE trigger_id = 't1'`;
-      assert.include((yield* find).text, "for one person at a time");
+      assert.isTrue(yield* refused);
     }).pipe(Effect.provide(layer)),
 );
 
@@ -3666,10 +3667,30 @@ it.effect("an agent brings in a register with one card, and one take-back remove
     const held = yield* callOn(on, "space_import", { undo: 1 });
     assert.include(held.json.card, "Take back 7 invoices, 4 clients and 4 payments?");
     const [beside] = /contacts:[\w-]+/.exec(held.json.say) ?? [];
-    const back = yield* callOn(on, "space_import", { undo: 1, also: [beside] });
+    // What they changed on it themselves goes too.
+    const [due] = (yield* kept.list(orgId, asRhea, {
+      kind: "invoices",
+      filters: [{ name: "number", is: ["NL/26-27/043"] }],
+    } as never))!.rows;
+    for (const did of [
+      yield* kept.act(orgId, asRhea, {
+        requestId: "renamed",
+        via: "rpc",
+        commands: [{ do: "edit", id: client!.id, with: { name: "Renamed" } }],
+      }),
+      yield* kept.act(orgId, asRhea, {
+        requestId: "due",
+        via: "rpc",
+        commands: [{ do: "move", id: due!.id, by: "change_due", with: { due: "2027-01-10" } }],
+      }),
+    ])
+      assert.isTrue("ok" in did, JSON.stringify(did));
+    // Named beside itself, what came in is still what came in; a card asked for again opens again.
+    yield* callOn(on, "space_import", { undo: 1 });
+    const back = yield* callOn(on, "space_import", { undo: 1, also: [beside, client!.id] });
     assert.strictEqual(
       back.json.card,
-      "Take back 7 invoices, 5 clients, 1 contact and 4 payments?\n",
+      "Take back 7 invoices, 5 clients, 1 contact and 4 payments?\nWhat you changed on 2 of them since goes too.",
       back.text,
     );
     assert.deepStrictEqual(yield* tapOn(rhea), {
@@ -3713,7 +3734,8 @@ it.effect("an agent brings in a register with one card, and one take-back remove
     const teen = (yield* kept.list(orgId, asRhea, { kind: "clients" }))!.rows.find(
       (row) => row.cells.name === "Studio Teen",
     )!;
-    const edited = yield* kept.act(orgId, asRhea, {
+    const vera = { ...asRhea, id: "vera" };
+    const edited = yield* kept.act(orgId, vera, {
       requestId: "edited",
       via: "rpc",
       commands: [{ do: "edit", id: teen.id, with: { name: "Studio Teen LLP" } }],
@@ -3722,6 +3744,8 @@ it.effect("an agent brings in a register with one card, and one take-back remove
     const before = yield* count;
     assert.include(yield* tapOn(rhea), { title: "Nothing was taken back", refused: true });
     assert.strictEqual(yield* count, before);
+    const less = yield* callOn(on, "space_import", { undo: 1 });
+    assert.include(less.json.card, "Stays: Studio Teen LLP. Someone changed it since the import.");
   }).pipe(Effect.provide(layer)),
 );
 

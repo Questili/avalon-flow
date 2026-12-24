@@ -38,6 +38,13 @@ export const AVALON_ENGINE_COPY = {
   required: msg("Fill this in."),
   mustFill: msg({ context: "a form field that must be filled in" })`Required`,
   mayLeave: msg({ context: "a form field that may be left empty" })`Optional`,
+  overtaken: (who: string, now: string) =>
+    msg`${{ who }} changed this to ${{ now }} since you opened it. Save again to keep yours.`,
+  overtakenBlank: (who: string) =>
+    msg`${{ who }} cleared this since you opened it. Save again to keep yours.`,
+  overtakenMany: (who: string, now: string) =>
+    msg`${{ who }} changed this since you opened it. It says ${{ now }}. Save again to keep yours.`,
+  overtakenByYou: msg("You, on another device,"),
   onDay: (label: string, day: string) => msg`${{ label }} ${{ day }}`,
   cantOpen: (name: string) => msg`${{ name }} can't open this, so they won't see it.`,
   cantOpenLinked: (name: string, link: string) =>

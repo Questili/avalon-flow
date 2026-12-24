@@ -38,6 +38,8 @@ export function useEngineActs(send: EngineSend) {
   const [doing, setDoing] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [answer, setAnswer] = useState<EngineAnswer | null>(null);
+  /** Read and saved over: the record's count when someone else's save was shown here. */
+  const [over, setOver] = useState<number | null>(null);
   const sending = useRef(false);
 
   /** Whether it was saved. The record in `before` shows that it is being saved. */
@@ -71,11 +73,13 @@ export function useEngineActs(send: EngineSend) {
       return true;
     }
     avalonHaptics.warning();
+    if (out._tag === "refused" && out.over !== undefined) setOver(out.over.rev);
     setAnswer({ ...out, title, commands, uploads: options?.uploads });
     return false;
   };
   return {
     busy,
+    over,
     /** Reads something about a record before anything is done to it, and says why when it can't. */
     look: async (
       id: string,

@@ -149,7 +149,7 @@ const runUndo = Effect.fn("SpaceEngineTools.importUndo")(function* (
     );
   const odd = also.find((id) => !isIdHere(c, id));
   if (odd !== undefined) return yield* invalid(`"${odd}" isn't a record's id here.`);
-  const { gone, kept, hidden, ...from } = yield* previewUndo(asker, batches, also);
+  const { gone, changed, kept, hidden, ...from } = yield* previewUndo(asker, batches, also);
   const stays = [
     ...kept.slice(0, STAYS_SAID).map((one) => `Stays: ${one.title}. ${one.reason}`),
     ...(kept.length > STAYS_SAID ? [`${kept.length - STAYS_SAID} more stay.`] : []),
@@ -166,12 +166,16 @@ const runUndo = Effect.fn("SpaceEngineTools.importUndo")(function* (
     return ids === undefined ? [] : [counted(c, kind, ids.length)];
   });
   const question = `Take back ${listed(kinds)}?`;
-  const detail = [...(files.length === 0 ? [] : [`From ${listed(files)}.`]), ...stays].join("\n");
+  const detail = [
+    ...(files.length === 0 ? [] : [`From ${listed(files)}.`]),
+    ...(changed === 0 ? [] : [`What you changed on ${changed} of them since goes too.`]),
+    ...stays,
+  ].join("\n");
   yield* postImportCard(lead, asker.orgId, {
     question,
     detail,
     button: "Take back",
-    fingerprint: undoPrint({ gone, kept, hidden }),
+    fingerprint: undoPrint({ gone, changed, kept, hidden }),
     more: more === true,
     undo: batches,
     also,

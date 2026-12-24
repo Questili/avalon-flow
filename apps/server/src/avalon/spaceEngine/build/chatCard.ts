@@ -11,6 +11,7 @@ import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -27,7 +28,8 @@ import { isOwnChat } from "../service/ownAmounts.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
 import type { Cmd } from "../types.ts";
 import { prepareActCard, resolveSpaceStore } from "./actCard.ts";
-import { SpaceBuildHost } from "./build.ts";
+import { SpaceBuildHost, type Redraw } from "./build.ts";
+import { cardText } from "./can.ts";
 import type { ManageChange, Proposed } from "./govern.ts";
 import { listed } from "./words.ts";
 
@@ -58,14 +60,20 @@ export const spentCards = Effect.fn("SpacePublishCard.spent")(function* (orgId: 
   return new Set(rows.map((row) => row.checkId));
 });
 
+const questionOf = ({ backTo, isNew, name }: AvalonEnginePublishCard) =>
+  backTo !== undefined
+    ? `Go back to version ${backTo} of ${name}?`
+    : `${isNew ? "Publish" : "Update"} ${name}?`;
+
 /** Puts the publish card in the chat that asked, its button sealed to this draft and this check. */
 export const postCard = Effect.fn("SpacePublishCard.post")(function* (
   lead: Lead,
   orgId: AvalonOrgId,
-  { draftId, checkId, name, backTo, isNew }: AvalonEnginePublishCard,
+  card: AvalonEnginePublishCard,
   detail: string,
   more = false,
 ) {
+  const { draftId, checkId, backTo, isNew } = card;
   const chat = yield* turnChat(lead);
   if (chat === undefined) return;
   const sql = yield* SqlClient.SqlClient;
@@ -78,10 +86,7 @@ export const postCard = Effect.fn("SpacePublishCard.post")(function* (
       chatId,
       spaceDraft: draftId,
       clientMessageId: `space-publish:${lead.wakeupId}:${checkId}`,
-      question:
-        backTo !== undefined
-          ? `Go back to version ${backTo} of ${name}?`
-          : `${isNew ? "Publish" : "Update"} ${name}?`,
+      question: questionOf(card),
       detail,
       options: [
         {
@@ -167,6 +172,61 @@ export const postManageCard = Effect.fn("SpaceManageCard.post")(function* (
   );
 });
 
+type CardChat = Pick<AvalonChatService["Service"], "closeReplaced" | "reviseChoice">;
+
+/** The open cards of one check say what it says now. A tap on the older words is refused. */
+const redrawIn = (orgId: AvalonOrgId, chat: CardChat, sql: SqlClient.SqlClient): Redraw =>
+  Effect.fnUntraced(
+    function* (was, { card, brief, itself }) {
+      const open = yield* sql<{
+        id: string;
+        chatId: string;
+        revision: number;
+        more: number | null;
+      }>`
+      SELECT p.widget_id AS id, p.chat_id AS "chatId", w.revision,
+        json_extract(p.plan_json, '$.more') AS more
+      FROM avalon_card_plans p JOIN avalon_widgets w USING (org_id, chat_id, widget_id)
+      WHERE p.org_id = ${orgId} AND w.closed_at IS NULL
+        AND json_extract(p.plan_json, '$.kind') = 'space_publish'
+        AND json_extract(p.plan_json, '$.checkId') = ${was}`;
+      const now = yield* Clock.currentTimeMillis;
+      for (const { id, chatId, revision, more } of open) {
+        const widgetId = AvalonWidgetId.make(id);
+        const { draftId, checkId } = card;
+        yield* chat.reviseChoice({
+          orgId,
+          widgetId,
+          expectedRevision: revision,
+          state: { question: questionOf(card), detail: cardText(brief, itself, card) },
+          rebind: () =>
+            sealPlans({
+              orgId,
+              chatId: AvalonChatId.make(chatId),
+              widgetId,
+              now,
+              again: true,
+              plans: [
+                {
+                  optionId: "option-1",
+                  plan: {
+                    kind: "space_publish",
+                    draftId,
+                    checkId,
+                    ...(more ? { more: true } : {}),
+                  },
+                },
+              ],
+            }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+        });
+      }
+    },
+    (effect) =>
+      Effect.catchCause(effect, (cause) =>
+        Effect.logWarning("A waiting publish card couldn't be redrawn", Cause.pretty(cause)),
+      ),
+  );
+
 /**
  * Closes every publish card whose tap would now publish nothing: its draft moved on, is live or is
  * gone. One the company moved under is checked `again`, and stays when it still passes.
@@ -187,7 +247,7 @@ const closeUnfitCards = Effect.fn("SpacePublishCard.closeUnfit")(function* (
       AND json_extract(p.plan_json, '$.kind') = 'space_publish'`;
   for (const card of open) {
     const stands = yield* build.cardStands(orgId, card.draftId, card.checkId);
-    if (stands === "open") continue;
+    if (stands === "open" || stands === "checking") continue;
     if (stands === "waiting") {
       yield* again(card.draftId);
       continue;
@@ -214,14 +274,20 @@ const closeUnfitCards = Effect.fn("SpacePublishCard.closeUnfit")(function* (
  */
 export const followPublishCards = Effect.fn("SpacePublishCard.follow")(function* (
   orgId: AvalonOrgId,
-  chat: Pick<AvalonChatService["Service"], "closeReplaced">,
+  chat: CardChat,
 ) {
   const build = yield* SpaceBuildHost;
   if (build === undefined) return;
+  const sql = yield* SqlClient.SqlClient;
+  const redraw = redrawIn(orgId, chat, sql);
   const { seq, definition } = yield* build.store.company(orgId);
   const scope = yield* Effect.scope;
+  // One at a time, or two passes close the same card.
+  const closing = yield* Semaphore.make(1);
   const again = (draftId: string) =>
-    build.recheck(orgId, draftId).pipe(
+    build.recheck(orgId, draftId, redraw).pipe(
+      Effect.andThen(closing.withPermit(closeUnfitCards(orgId, chat, () => Effect.void))),
+      Effect.provideService(SqlClient.SqlClient, sql),
       Effect.catchCause((cause) =>
         Effect.logWarning("A waiting publish card couldn't be checked again", Cause.pretty(cause)),
       ),
@@ -230,7 +296,7 @@ export const followPublishCards = Effect.fn("SpacePublishCard.follow")(function*
     );
   let looked = definition;
   const pass = Effect.gen(function* () {
-    yield* closeUnfitCards(orgId, chat, again);
+    yield* closing.withPermit(closeUnfitCards(orgId, chat, again));
     const company = yield* build.store.company(orgId);
     if (company.definition === looked) return;
     looked = company.definition;
@@ -280,6 +346,12 @@ export const publishFromCard = Effect.fn("SpacePublishCard.publish")(function* (
   if (build === undefined) return yield* offNow;
   const { orgId, personId } = tap;
   const asker = { orgId, personId, owner: yield* ownerLevel(orgId, personId) };
+  const sql = yield* SqlClient.SqlClient;
+  const others = yield* sql`SELECT 1 FROM avalon_card_plans p
+    JOIN avalon_widgets w USING (org_id, chat_id, widget_id)
+    WHERE p.org_id = ${orgId} AND w.closed_at IS NULL
+      AND json_extract(p.plan_json, '$.kind') = 'space_publish'
+      AND json_extract(p.plan_json, '$.draftId') <> ${plan.draftId} LIMIT 1`;
   return yield* build.publish(asker, { draftId: plan.draftId, checkId: plan.checkId }).pipe(
     Effect.map((card) => ({
       title: card.version === 1 ? `${card.name} is live` : `${card.name} is updated`,
@@ -287,9 +359,9 @@ export const publishFromCard = Effect.fn("SpacePublishCard.publish")(function* (
         card.asks === undefined
           ? "It is under Spaces."
           : "Only owners can open it until you share it.",
-      // A new Space opens, or one that asks who gets it. After an update, or while its agent
-      // carries on here, whoever tapped stays in the chat.
-      ...(plan.more === true || (card.version > 1 && card.asks === undefined)
+      // A new Space opens, or one that asks who gets it. After an update, while its agent carries
+      // on here, or with another card to tap, whoever tapped stays in the chat.
+      ...(plan.more === true || (card.asks === undefined && (card.version > 1 || others.length > 0))
         ? {}
         : {
             space: card.space,

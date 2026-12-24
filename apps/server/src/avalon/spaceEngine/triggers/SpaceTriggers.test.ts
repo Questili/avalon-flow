@@ -64,6 +64,7 @@ import { readBell } from "../../bell/bell.ts";
 import * as SpaceTriggers from "./SpaceTriggers.ts";
 import { spaceTriggerHandlers, spaceTriggerTool, TRIGGER_OWNER_REFUSED } from "./tools.ts";
 import { LATE } from "./evaluate.ts";
+import { scheduledRunValid } from "../../scheduled/personalTools.ts";
 import { triggerMaker } from "./wake.ts";
 import { mailboxPerson, readingPerson, workingFor } from "../../connections/turnMailbox.ts";
 import { isTriggerWake, wakeNow } from "./wakeNow.ts";
@@ -970,8 +971,10 @@ describe("SpaceTriggers", () => {
       yield* sql`UPDATE avalon_events SET state = 'claimed', wakeup_id = 'wake-w' WHERE event_id = ${event!.eventId}`;
       const turn = { orgId, agentId: lead, wakeupId: "wake-w" };
       assert.strictEqual(yield* triggerMaker(turn), rhea);
+      assert.isTrue(yield* scheduledRunValid(turn));
       yield* triggers.pause(as(rhea), { orgId, triggerId: trigger.triggerId, paused: true });
       assert.isNull(yield* triggerMaker(turn));
+      assert.isFalse(yield* scheduledRunValid(turn));
       assert.isUndefined(yield* asItRuns(event));
       yield* triggers.pause(as(rhea), { orgId, triggerId: trigger.triggerId, paused: false });
       yield* sql`UPDATE avalon_people SET access = 'member' WHERE person_id = ${rhea}`;
@@ -1454,6 +1457,7 @@ describe("SpaceTriggers", () => {
       yield* sql`UPDATE avalon_events SET state = 'claimed', wakeup_id = 'wake-g' WHERE event_id = ${woken[0]!.eventId}`;
       const turn = { orgId, agentId: lead, wakeupId: "wake-g" };
       assert.strictEqual(yield* triggerMaker(turn), zoya);
+      assert.isTrue(yield* scheduledRunValid(turn));
       // It works in Spaces as her, and what is her own stays closed: nobody asked for that.
       assert.strictEqual(yield* workingFor(turn), zoya);
       assert.isNull(yield* mailboxPerson(turn));

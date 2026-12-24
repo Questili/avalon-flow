@@ -548,6 +548,8 @@ const saysNoMore = (room: Room, outline: SpaceOutline, parts: ReadonlyArray<Aval
 export const drawRows = Effect.fn("SpacePages.drawRows")(function* (
   drawing: Drawing,
   ids: ReadonlyArray<string>,
+  /** These fields instead of the ones a plain list shows. */
+  only?: ReadonlyArray<string>,
 ) {
   const room = yield* begin(drawing);
   const rows: Array<RawRow> = [];
@@ -557,7 +559,9 @@ export const drawRows = Effect.fn("SpacePages.drawRows")(function* (
   }
   const lookup = yield* readLookup(room, rows);
   return rows.map((row) => {
-    const names = plainColumns(room, row.kind).filter((name) => room.rights.reads(row.kind, name));
+    const names = (only ?? plainColumns(room, row.kind)).filter((name) =>
+      room.rights.reads(row.kind, name),
+    );
     return rowView(room, row, names, [], lookup);
   });
 });
