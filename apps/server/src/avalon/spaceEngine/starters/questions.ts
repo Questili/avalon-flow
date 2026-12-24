@@ -29,6 +29,7 @@ export const starterQuestions = (): ReadonlyArray<{
         asks.set(`${namesOf(before) || "nothing"} -> ${namesOf(sources)}`, {
           sources,
           before,
+          was: sources.filter(({ space }) => !before.some((had) => had.space === space)),
           depth: "full",
         });
     }
