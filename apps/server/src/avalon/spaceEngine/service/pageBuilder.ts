@@ -55,6 +55,7 @@ import {
   rowView,
   readLookup,
   type PageInput,
+  onlyChoices,
   openPage,
   pickSpec,
   listSpec,
@@ -482,14 +483,20 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     blocks.flatMap((block) => block.rows),
     blocks.map((block) => block.grouped),
   );
+  const { only, titles } = yield* onlyChoices(room, [
+    ...[...specs, ...linked].map((spec) => spec.kind),
+    ...buttons.flatMap((button) => (button.startsWith("add ") ? [button.slice(4)] : [])),
+  ]);
   // A new record's form names the record its page is about, which no row may point at yet.
-  const lookup =
-    about === undefined
-      ? found
-      : {
-          ...found,
-          titles: new Map([...found.titles, [about.id, titleOf(room.c, about, found)]]),
-        };
+  const lookup = {
+    ...found,
+    only,
+    titles: new Map([
+      ...found.titles,
+      ...titles,
+      ...(about === undefined ? [] : [[about.id, titleOf(room.c, about, found)] as const]),
+    ]),
+  };
   const shownKinds = [
     ...specs.map((spec) => spec.kind),
     ...buttons.filter((button) => button.startsWith("add ")).map((button) => button.slice(4)),

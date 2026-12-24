@@ -39,6 +39,8 @@ export type Lookup = {
   readonly home: string;
   /** How the company writes a day (`localeOf` its country); day before month when left out. */
   readonly locale?: string | undefined;
+  /** By kind, the one record there is to choose where a new one needs a link to it (`onlyChoices`). */
+  readonly only?: ReadonlyMap<string, string> | undefined;
 };
 /** What stands in for a linked record this person can't open. */
 export const PRIVATE = "Private";
@@ -476,13 +478,17 @@ export const addDoable = (
   };
   const asks = fields.map((field) => {
     const here = field === link;
+    // Others that start from what is picked are only filled in when somebody picks it.
+    const tells = fields.some((one) => toldBy(one)?.link === field.name);
+    const only =
+      field.ty.t === "link" && field.d.need && !tells ? asking.lookup.only?.get(field.ty.to) : null;
     const via = toldBy(field)?.link;
     const from = fields.find((one) => one.name === via && one.ty.t === "link")?.name;
     const begins = here
       ? field.ty.t === "links"
         ? [about!.id]
         : about!.id
-      : (startsWith(begin(field), asking) ?? told(begin(field)));
+      : (startsWith(begin(field), asking) ?? told(begin(field)) ?? only ?? null);
     const asked = {
       ...formField(
         asking,
