@@ -6,7 +6,7 @@ import { knownBy, offeredIn } from "../roles.ts";
 import { goesByDay } from "../rounds.ts";
 import { readable } from "../service/words.ts";
 import { automationSays } from "../triggers/say.ts";
-import { listed, manyOf, oneOf, roleWord } from "./words.ts";
+import { either, listed, manyOf, oneOf, roleWord } from "./words.ts";
 
 /** Names a line can hold before it counts the rest. */
 const NAMED = 8;
@@ -178,19 +178,17 @@ export function itselfBriefly(input: {
   const kinds = Object.values(c.kinds).filter((kind) => mine.has(kind.space));
   const automations = c.automations.filter((one) => mine.has(one.space));
   const tells = automations.flatMap(({ when, does }) => ("agent" in does ? [] : [when.on]));
+  const states = [
+    ...(kinds.some(isDated) || tells.includes("late") ? ["due", "late"] : []),
+    ...(kinds.some((kind) => askedOf(c, kind).length) ? ["unanswered"] : []),
+    ...(tells.some((on) => on !== "late" && on !== "figure") ? ["new"] : []),
+  ];
   const topics = [
-    ...(kinds.some(isDated) || tells.includes("late") ? ["what is due and late"] : []),
-    ...(kinds.some((kind) => askedOf(c, kind).length) ? ["what waits for an answer"] : []),
-    ...(tells.some((on) => on !== "late" && on !== "figure") ? ["what is new"] : []),
+    ...(states.length ? [`what is ${either(states)}`] : []),
     ...(tells.includes("figure") ? ["totals to watch"] : []),
   ];
-  const last = topics.at(-1);
   return [
-    ...(last === undefined
-      ? []
-      : [
-          `Reminds people about ${topics.length === 1 ? last : `${topics.slice(0, -1).join(", ")}, and ${last}`}.`,
-        ]),
+    ...(topics.length ? [`Reminds people about ${listed(topics)}.`] : []),
     ...kinds.filter(isRepeated).map((kind) => addsNext(c, kind)),
     ...automations.flatMap((one) =>
       "agent" in one.does ? [automationLine(c, one, home, agent, AGENT_WORDS)] : [],
