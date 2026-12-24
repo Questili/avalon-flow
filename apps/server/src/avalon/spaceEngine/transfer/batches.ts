@@ -252,15 +252,23 @@ export const listTransferRuns = Effect.fn("SpaceTransfer.runs")(function* (
           at: undoneAt,
           by: undone.by,
           byName: nameOf(undone.by),
-          ...(undone.unseen === undefined || asker.who.owner
-            ? { removed: undone.removed, left: undone.left }
-            : { removed: 0, left: undone.left - undone.unseen, stayed: SOME_STAY }),
+          ...undoneTo(asker, undone),
         },
       };
     }),
     ...(rows.length > PAGE && end ? { next: `${end.at}:${end.batch}` } : {}),
   };
 });
+
+/** An owner's Undo may have left what the one who imported it can't open, so they get no number of it. */
+const undoneTo = (asker: SpaceAsker, { by, removed, left, unseen }: Undone) => {
+  if (asker.who.owner) return { removed, left };
+  if (by !== asker.person.personId)
+    return { removed: 0, left: 0, ...(left > 0 ? { stayed: SOME_STAY } : {}) };
+  return unseen === undefined
+    ? { removed, left }
+    : { removed: 0, left: left - unseen, stayed: SOME_STAY };
+};
 
 /** The last imports this person made that something is left of, newest first. */
 export const lastBatches = Effect.fn("SpaceTransfer.last")(function* (

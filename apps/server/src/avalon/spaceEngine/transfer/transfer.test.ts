@@ -624,6 +624,12 @@ describe("SpaceTransfer", () => {
       assert.strictEqual(again.kept[0]?.id, boxes.ids[0]);
       assert.deepInclude(again, { removed: 0, left: 1 });
       assert.notProperty(again, "stayed");
+      // An owner's Undo of it leaves dev no number either.
+      const more = yield* importPaste("dev", "shelf", "boxes", "Code\nB3\nB4");
+      yield* act("rhea", [{ do: "edit", id: more.ids[0]!, with: { keeper: "rhea" } }]);
+      yield* transfer.undo(as("rhea"), { orgId, batch: more.batch });
+      assert.deepStrictEqual(yield* listed("rhea"), { removed: 1, left: 1 });
+      assert.deepStrictEqual(yield* listed("dev"), told);
     }).pipe(Effect.provide(testLayer)),
   );
 
