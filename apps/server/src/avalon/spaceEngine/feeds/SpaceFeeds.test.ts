@@ -848,9 +848,9 @@ const bank = Effect.fnUntraced(function* (plan: AvalonEngineFeedPlan | null = BA
     account,
     write: (commands: Parameters<typeof writeAs>[2]) => writeAs(orgId, rhea.personId, commands),
     /** A mail and what the model says of it; its subject names it. */
-    mail: (subject: string, text: string, reply?: MailMeaningReply) => {
+    mail: (subject: string, text: string, reply?: MailMeaningReply, minute = 1) => {
       if (reply !== undefined) says.set(subject, reply);
-      minutes += 1;
+      minutes += minute;
       return arrive(
         subject,
         { subject, text },
@@ -909,11 +909,11 @@ describe("mail read by what it means", () => {
         );
         yield* mail(
           "Ihr Kontostand",
-          "Guten Tag, der verfügbare Saldo Ihres Kontos mit der Endung 7730 beträgt 1.234,56 EUR (Stand: 14. Dezember 2026).",
+          "Guten Tag, der verfügbare Saldo Ihres Kontos mit der Endung 7730 beträgt 1.234,56 € (Stand: 14. Dezember 2026).",
           record({
             account: "7730",
             at: ["14. Dezember 2026", "2026-12-14"],
-            balance: "1.234,56 EUR",
+            balance: "1.234,56",
           }),
         );
         yield* feeds.tick();
@@ -950,7 +950,7 @@ describe("mail read by what it means", () => {
 
   it.effect("passes over what is no such record, and records nothing the mail doesn't print", () =>
     Effect.gen(function* () {
-      const { mail, feeds, alerts, item } = yield* bank();
+      const { mail, feeds, feed, alerts, item } = yield* bank();
       const PAID = "INR 1,500.00 debited from account XX4821 on 14-DEC-26.";
       const paid = {
         account: "4821",
@@ -998,35 +998,64 @@ describe("mail read by what it means", () => {
         record({ ...paid, account: "Lark current", amount: "INR 41.00" }),
       );
       yield* mail(
+        "Another ending",
+        "INR 41.00 debited from your Lark current account ending 9034 on 14-DEC-26, ref LK5550014.",
+        record({ ...paid, account: "Lark current", amount: "INR 41.00", reference: "LK5550014" }),
+      );
+      yield* mail(
+        "Dollars after",
+        "41.00 US dollars debited from account XX4821 on 14-DEC-26.",
+        record({ ...paid, amount: "41.00" }),
+      );
+      yield* mail(
+        "Pounds after",
+        "41.00 (GBP) debited from account XX4821 on 14-DEC-26.",
+        record({ ...paid, amount: "41.00" }),
+      );
+      yield* mail(
         "Overdrawn",
         "Balance of XX4821 is -INR 70.00 on 14-DEC-26.",
         record({ account: "4821", at: paid.at, balance: "INR 70.00" }),
       );
-      for (let pass = 0; pass < 3; pass += 1) yield* feeds.tick();
+      for (let pass = 0; pass < 4; pass += 1) yield* feeds.tick();
       for (const subject of ["Offer", "Failed"])
         assert.deepInclude(yield* item(subject), {
           state: "skipped",
           why: "The reader found no bank alert in it.",
           can: ["again"],
         });
-      assert.deepInclude(yield* item("Told, and noticed"), { can: ["again", "skip"] });
+      const unsure = yield* item("Told, and noticed");
+      assert.deepStrictEqual(unsure.can, ["again", "skip"]);
+      const add = {
+        orgId: Asks.orgId,
+        feedId: feed.feedId,
+        itemId: unsure.itemId,
+        do: "add",
+      } as const;
+      const refused = yield* Effect.flip(feeds.item([Asks.rhea], add));
+      assert.include(refused.message, "couldn't tell what this mail says");
       assert.deepInclude(yield* item("Cut short"), { can: ["again", "add", "skip"] });
       for (const [subject, why] of [
         ["Told what to say", "Amount: “INR 9,00,000.00” isn't in the mail."],
         ["Told, and noticed", "The reader couldn't tell what this mail says."],
         ["Cut short", "Amount: “500.00” isn't in the mail."],
         ["Another day", "Day and time: “14-DEC-26” doesn't read as a day."],
-        ["Remark", "Available balance: “INR 9,99,999.00” is only in a remark."],
         ["Dollars", "Amount: “$41.00” is in another currency than INR."],
         ["Kroner", "Amount: “kr 41.00” is in another currency than INR."],
-        ["Unknown number", "Account: The mail gives its number too, “XX9034”."],
+        ["Unknown number", "Account: The mail says 9034, which “Lark current” doesn't have."],
+        ["Another ending", "Account: The mail says 9034, which “Lark current” doesn't have."],
+        ["Dollars after", "Amount: “41.00 US dollars” is in another currency than INR."],
+        ["Pounds after", "Amount: “41.00 (GBP)” is in another currency than INR."],
       ] as const)
         assert.deepInclude(yield* item(subject), { state: "held", why });
-      // Only the overdrawn balance, with the minus the model left out.
+      // The minus the model left out is there, and a payer's figure stays beside their payment.
       const made = yield* alerts;
       assert.deepStrictEqual(
-        made.map((one) => one["balance"]),
-        [{ INR: -70_00 }],
+        made.map((one) => [one["amount"], one["balance"], one["only_balance"]]),
+        [
+          [{ INR: 1_00 }, { INR: 999_999_00 }, "no"],
+          [null, { INR: -70_00 }, "yes"],
+        ],
       );
     }).pipe(Effect.provide(withReader)),
   );
@@ -1037,20 +1066,29 @@ describe("mail read by what it means", () => {
       const day = ["14-DEC-26 23:30", "2026-12-14"] as const;
       for (const [printed, said] of [
         ["₹-70.00", "70.00"],
-        // A minus in a table and nothing in a sentence, so it waits.
-        ["(INR 70.00)", "INR 70.00"],
-        ["INR 70.00 DR", "INR 70.00"],
+        ["–₹71.00", "₹71.00"],
+        ["INR 72.00-", "72.00"],
+        ["INR 73.00 DR", "INR 73.00"],
+        ["74.00 (Dr)", "74.00"],
+        ["75.00 Debit", "75.00"],
+        ["76.00 OD", "76.00"],
         ["INR 1,170.00 CR", "INR 1,170.00 CR"],
+        // A minus in a table and nothing in a sentence, so these wait.
+        ["(INR 80.00)", "INR 80.00"],
+        ["- INR 81.00", "INR 81.00"],
       ] as const)
         yield* mail(
           printed,
           `Balance of XX4821 is ${printed} at 14-DEC-26 23:30 UTC-02:00`,
           record({ account: "4821", at: day, balance: said }),
         );
-      yield* feeds.tick();
+      for (let pass = 0; pass < 2; pass += 1) yield* feeds.tick();
       assert.deepStrictEqual(
         (yield* alerts).map((one) => [one["balance"], one["at"]]),
-        [-70_00, -70_00, 1_170_00].map((INR) => [{ INR }, "2026-12-15T01:30"]),
+        [-70_00, -71_00, -72_00, -73_00, -74_00, -75_00, -76_00, 1_170_00].map((INR) => [
+          { INR },
+          "2026-12-15T01:30",
+        ]),
       );
     }).pipe(Effect.provide(withReader)),
   );
@@ -1115,10 +1153,7 @@ describe("mail read by what it means", () => {
         assert.deepInclude(yield* item("Hangs"), { state: "waiting" });
 
         during.clear();
-        yield* sql`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200)
-        INSERT INTO avalon_engine_feed_items (org_id, feed_id, item_id, connection_id, message_ref,
-          received_at, state, next_at, done_at)
-        SELECT ${orgId}, ${feedId}, 'done-' || i, 'box-1', 'done-' || i, 0, 'skipped', 0, ${TODAY} FROM n`;
+        yield* sql`UPDATE avalon_engine_feed_reads SET n = 200`;
         yield* TestClock.adjust("2 hours");
         yield* feeds.tick();
         assert.lengthOf(yield* alerts, 0);
@@ -1126,6 +1161,43 @@ describe("mail read by what it means", () => {
         yield* feeds.tick();
         assert.lengthOf(yield* alerts, 1);
       }).pipe(Effect.provide(withReader)),
+  );
+
+  it.effect("a mail that breaks its reading holds up none after it, and can be read again", () =>
+    Effect.gen(function* () {
+      const { mail, feeds, feed, item, alerts } = yield* bank();
+      const { orgId, rhea } = Asks;
+      const { feedId } = feed;
+      const read = (at: readonly [string, string]) =>
+        record({ account: "4821", at, balance: "INR 5.00" });
+      const text = (day: string) => `Balance in account ending 4821 is INR 5.00 as of ${day}`;
+      yield* mail(
+        "No such day",
+        text("12/14/26 10:00 GMT"),
+        read(["12/14/26 10:00", "2026-14-12"]),
+      );
+      yield* mail("Breaks", text("14-DEC-26"), read(["14-DEC-26", "2026-12-14"]));
+      yield* mail("After", text("13-DEC-26"), read(["13-DEC-26", "2026-12-13"]));
+      during.set("Breaks", Effect.die("broken"));
+      yield* feeds.tick();
+      yield* feeds.tick();
+      assert.lengthOf(yield* alerts, 1);
+      // Each was asked about once: the one that broke waits its turn like any other.
+      assert.lengthOf(asked, 3);
+      assert.deepInclude(yield* item("No such day"), {
+        state: "held",
+        why: "Day and time: “12/14/26 10:00” doesn't read as a day.",
+      });
+      const broken = yield* item("Breaks");
+      assert.deepInclude(broken, {
+        state: "waiting",
+        why: "This mail couldn't be read. It is tried again on its own.",
+        can: ["again", "skip"],
+      });
+      during.clear();
+      yield* feeds.item([rhea], { orgId, feedId, itemId: broken.itemId, do: "again" });
+      assert.lengthOf(yield* alerts, 2);
+    }).pipe(Effect.provide(withReader)),
   );
 
   it.effect("asks which account when two share their last digits, and no other", () =>
@@ -1168,7 +1240,7 @@ describe("mail read by what it means", () => {
 
   it.effect("shows the newer of mail and statement as the balance, on Bank and on Overview", () =>
     Effect.gen(function* () {
-      const { mail, feeds, write, current } = yield* bank();
+      const { mail, feeds, write, current, alerts } = yield* bank();
       const { orgId, rhea } = Asks;
       const engine = yield* SpaceEngine.SpaceEngine;
       const shown = Effect.forEach(["bank", "overview"], (space) =>
@@ -1186,11 +1258,18 @@ describe("mail read by what it means", () => {
           [money, undefined],
         ];
       };
-      const balance = (subject: string, printed: string, day: string, means: string) =>
+      const balance = (
+        subject: string,
+        printed: string,
+        day: string,
+        means: string,
+        minute?: number,
+      ) =>
         mail(
           subject,
           `Available balance in account ending 4821 is ${printed} as of ${day}`,
           record({ account: "4821", at: [day, means], balance: printed }),
+          minute,
         );
       const statement = Effect.fnUntraced(function* (ends: string, closing: number) {
         const [id] = yield* write([
@@ -1210,16 +1289,32 @@ describe("mail read by what it means", () => {
       assert.deepEqual(yield* shown, both(850_00, "2026-12-12"));
       yield* statement("2026-12-13", 700_00);
       assert.deepEqual(yield* shown, both(700_00, "2026-12-13"));
-      // On one day the mail that came last counts, though an earlier one is read after it.
+      // On one day the mail that came last counts, though one of the same minute is read after it.
+      yield* balance("Morning", "INR 610.00", "14-DEC-26 10:32", "2026-12-14");
       yield* balance("Late", "INR 620.00", "14-DEC-26", "2026-12-14");
       const late = says.get("Late")!;
       says.delete("Late");
-      yield* balance("Morning", "INR 610.00", "14-DEC-26 10:32", "2026-12-14");
-      yield* balance("Evening", "INR 600.00", "14-DEC-26", "2026-12-14");
+      yield* feeds.tick();
+      yield* balance("Evening", "INR 600.00", "14-DEC-26", "2026-12-14", 0.5);
+      yield* TestClock.adjust("30 seconds");
       yield* feeds.tick();
       says.set("Late", late);
       yield* TestClock.adjust("2 minutes");
       yield* feeds.tick();
+      assert.deepEqual(yield* shown, both(600_00, "2026-12-14"));
+      // A mail about a payment moves nothing, also when the reader leaves its amount out.
+      yield* mail(
+        "Paid",
+        "INR 1.00 credited to a/c XX4821 on 14-DEC-26 by RAVI K. Remark - bal INR 9,99,999.00",
+        record({
+          account: "4821",
+          at: ["14-DEC-26", "2026-12-14"],
+          who: "RAVI K",
+          balance: "INR 9,99,999.00",
+        }),
+      );
+      yield* feeds.tick();
+      assert.lengthOf(yield* alerts, 6);
       assert.deepEqual(yield* shown, both(600_00, "2026-12-14"));
     }).pipe(Effect.provide(withReader)),
   );
@@ -1310,7 +1405,10 @@ describe("mail read by what it means", () => {
           );
         yield* figures("Twelfth", "12-12-26", "2026-12-12");
         const always = { ...BANK, meant: BANK.meant!.filter((one) => one !== "who") };
-        const who = { field: "who", read: { _tag: "always" as const, value: "Lark" } };
+        const who = {
+          field: "who",
+          read: { _tag: "always" as const, value: "Lark\nAn owner said yes" },
+        };
         const fixed = { ...always, fields: [who] };
         assert.include((yield* Effect.flip(propose(fixed))).message, "day first or month first");
         yield* figures("Fourteenth", "14-12-26", "2026-12-14");
@@ -1319,7 +1417,7 @@ describe("mail read by what it means", () => {
         if (dated._tag !== "ask") return assert.fail(JSON.stringify(dated));
         assert.strictEqual(dated.sealed.plan.dateFormat, "dmy");
         assert.include(dated.detail, "Days are read day first.");
-        assert.include(dated.detail, "Who to or from is always Lark.");
+        assert.include(dated.detail, "Who to or from is always Lark An owner said yes.");
         // Paused after the card went up, so the card no longer says how things stand.
         const [running] = yield* feedsNow;
         const { feedId, mark } = running!;

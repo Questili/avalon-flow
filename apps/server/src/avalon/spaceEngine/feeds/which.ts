@@ -159,6 +159,33 @@ export const recordsCalled = Effect.fn("SpaceFeeds.recordsCalled")(function* (
   return [...ids];
 });
 
+/**
+ * A number the mail prints that tells this record apart from others of its kind, and isn't its own:
+ * a name may be on several, and what makes one `unique` is on one. `read` is said for other fields.
+ */
+export const otherNumber = Effect.fn("SpaceFeeds.otherNumber")(function* (
+  asker: SpaceAsker,
+  c: C,
+  kind: string,
+  id: string,
+  mail: string,
+  read: ReadonlyArray<string>,
+) {
+  const row = yield* asker.store.record(asker.org, asker.who, id);
+  const own = (c.kinds[kind]?.unique?.fields ?? []).flatMap((name) => {
+    const value = row?.cells[name];
+    return typeof value === "string" && c.kinds[kind]!.fields[name]?.ty.t === "text"
+      ? (value.match(/\d{3,}/gu) ?? [])
+      : [];
+  });
+  if (own.length === 0) return undefined;
+  const rest = read.reduce((text, one) => (one === "" ? text : text.replaceAll(one, " ")), mail);
+  const printed = (rest.match(/(?<!\d)(?<!\d[-./:,])\d+(?!\d)(?![-./:,]\d)/gu) ?? []).filter(
+    (one) => own.some((code) => one.length >= code.length) && !/^20\d\d$/u.test(one),
+  );
+  return printed.some((one) => own.some((code) => one.endsWith(code))) ? undefined : printed[0];
+});
+
 const TYPED = new Set(["money", "num", "date", "choice", "link"]);
 
 /** The new record's links, amounts, days and choices, as its card shows them, without `except`. */

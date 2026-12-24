@@ -175,20 +175,6 @@ const placesOf = (mail: string, printed: string, figure: "amount" | "day" | unde
   return [...mail.matchAll(new RegExp(`${starts}${spaced(words)}${ends}`, "giu"))];
 };
 
-/**
- * Words the other side of a payment wrote, up to the end of their line. They may print any figure
- * they like, so nothing but a text is ever taken from there.
- */
-const REMARK =
-  /(?<!\p{L})(?:remarks?|narration|notes?|memo|comments?|verwendungszweck|concepto|motif|causale|omschrijving)(?!\p{L})[^\n:]{0,30}:\s*[^\n]*/giu;
-const isRemark = (mail: string) => {
-  const remarks = [...mail.matchAll(REMARK)];
-  return ({ index }: RegExpExecArray) =>
-    remarks.some((one) => index >= one.index && index < one.index + one[0].length);
-};
-/** A number with its hidden part masked. */
-const MASKED = /(?<![\p{L}\p{N}])[xX*•]{2,}[\s-]?\d{2,}(?!\d)/u;
-
 /** A day in figures, whichever of its first two comes first. */
 const FIGURES = /(?<![\d./-])\d{1,2}([/.-])\d{1,2}\1(?:\d{4}|\d{2})(?!\d)/u;
 /** The order days are written in: one that reads one way tells; "ask" when only figures that don't are there. */
@@ -258,7 +244,7 @@ const dayIn = (
 ): Found => {
   const no = { say: `${quoted(printed)} doesn't read as a day.` };
   const [, year = "", month = "", day = ""] = /^(\d{4})-(\d{2})-(\d{2})/u.exec(means ?? "") ?? [];
-  if (day === "") return no;
+  if (parseDayCell(`${year}-${month}-${day}`, undefined) === undefined) return no;
   const [y, m, d] = [Number(year), Number(month), Number(day)];
   const clock = /(\d{1,2}):(\d{2})(?::\d{2})?\s*(?:([ap])\.?\s?m\b)?/iu.exec(printed);
   const rest = clock === null ? printed : printed.replace(clock[0], " ");
@@ -320,7 +306,6 @@ export const meantFields = (
   company: { readonly home: string; readonly zone: string },
 ): ReadonlyMap<string, Found> => {
   const whole = [mail.subject, mail.text, mail.sender, mail.address, mail.received].join("\n");
-  const remarked = isRemark(whole);
   const found = new Map<string, Found>();
   for (const field of fields) {
     const read = said
@@ -333,12 +318,9 @@ export const meantFields = (
             : kind === "date" || kind === "datetime"
               ? "day"
               : undefined;
-        const places = placesOf(whole, printed, figure);
-        if (places.length === 0) return { say: `${quoted(printed)} isn't in the mail.` };
-        const hits =
-          kind === "text" || kind === "texts" ? places : places.filter((one) => !remarked(one));
+        const hits = placesOf(whole, printed, figure);
         const [hit] = hits;
-        if (hit === undefined) return { say: `${quoted(printed)} is only in a remark.` };
+        if (hit === undefined) return { say: `${quoted(printed)} isn't in the mail.` };
         if (kind === "money")
           return amountIn(whole, hits, field.signed === true, plan.currency ?? company.home);
         if (figure === "day")
@@ -349,9 +331,6 @@ export const meantFields = (
             after: whole.slice(hit.index + hit[0].length).slice(0, 16),
             zone: company.zone,
           });
-        const masked = MASKED.exec(whole)?.[0];
-        if (kind === "link" && masked !== undefined && !/\p{N}/u.test(printed))
-          return { say: `The mail gives its number too, ${quoted(masked)}.` };
         const choices = choicesOf(field);
         if (choices === undefined) return { value: tidy(hit[0].replace(/\s+/gu, " ")) };
         const choice = choiceIn(

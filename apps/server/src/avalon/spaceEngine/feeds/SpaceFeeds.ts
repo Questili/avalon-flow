@@ -40,7 +40,7 @@ import { cappedBackoffMs, DAY_MS, HOUR_MS, MINUTE_MS } from "../../durations.ts"
 import { outsideSource } from "../../lead/OutsideContent.ts";
 import { AvalonBudget } from "../../lead/AvalonBudget.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
-import { capText, cutText } from "../../text.ts";
+import { capText, cutLine, cutText } from "../../text.ts";
 import { sealWhichAdd, type SpaceWhichPlan } from "../../widgets/cardPlans.ts";
 import { homeCurrency, textLocale } from "../../work/companyProfile.ts";
 import { fold } from "../../work/nameMatch.ts";
@@ -74,7 +74,7 @@ import {
   type StoredItem,
 } from "./schema.ts";
 import { readStatementTable } from "./statementTable.ts";
-import { recordsCalled, recordsThatFit, typedFacts } from "./which.ts";
+import { otherNumber, recordsCalled, recordsThatFit, typedFacts } from "./which.ts";
 import { isChatError, settledAs } from "../settled.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
@@ -103,11 +103,13 @@ const unavailable = new AvalonChatError({
   message: "This didn't finish. Try again.",
 });
 const settled = settledAs("Space feed failed");
-/** Mails a rule has read by a model in one day. A sender who writes more waits for the next. */
+/** How often a rule asks a model in one day. A sender who writes more waits for the next. */
 const READS_A_DAY = 200;
+const dayOf = (at: number) => Math.floor(at / DAY_MS);
 /** Companies whose mail is read at once, so one that waits on a model holds up no other. */
 const COMPANIES = 8;
 const SIGN_IN = "Mail with a sign-in code is never read.";
+const CRASHED = "This mail couldn't be read.";
 const NO_READER = "No model could read it just now.";
 const UNSURE = "The reader couldn't tell what this mail says.";
 type Meant = ReadonlyMap<string, Found>;
@@ -406,7 +408,19 @@ const make = Effect.gen(function* () {
       const [first, ...more] = yield* recordsCalled(asker, c, linkKind, written);
       if (first === undefined) continue;
       if (more.length === 0) {
-        links[name] = first;
+        const others = Object.entries(values).flatMap(([field, value]) =>
+          field === name ? [] : [value],
+        );
+        const text = `${mail.subject}\n${mail.text}`;
+        const other = yield* otherNumber(asker, c, linkKind, first, text, others);
+        if (other === undefined) links[name] = first;
+        else {
+          missed.add(name);
+          problems.push({
+            field: name,
+            say: `The mail says ${other}, which “${capText(written, 60)}” doesn't have.`,
+          });
+        }
         continue;
       }
       among = [first, ...more];
@@ -542,7 +556,15 @@ const make = Effect.gen(function* () {
       commands: commands.map((command) => {
         if (command.do !== "add") return command;
         const { notSameAs: _passed, ...bare } = command;
-        return bare;
+        const came = Object.keys(bare.with).filter(
+          (name) => values[name] === mail.received && isWhenItCame(c, plan.kind, name),
+        );
+        return mail.came === undefined
+          ? bare
+          : {
+              ...bare,
+              with: { ...bare.with, ...Object.fromEntries(came.map((name) => [name, mail.came!])) },
+            };
       }),
     };
   });
@@ -691,6 +713,7 @@ const make = Effect.gen(function* () {
       message.from?.split("<", 1)[0]?.trim().replace(/^"|"$/gu, "") || (message.fromAddress ?? ""),
     address: message.fromAddress ?? "",
     received: timeIn(receivedAt, zone).slice(0, 16),
+    came: timeIn(receivedAt, zone).slice(0, 23),
   });
 
   const list = Effect.fn("SpaceFeeds.list")(
@@ -1041,9 +1064,13 @@ const make = Effect.gen(function* () {
         question: cutText(`Turn mail from ${address} into ${words} in ${name}?`, 240),
         detail: [
           `Each new one is added on its own, with the rights of whoever taps. One that doesn't read cleanly waits for an owner.`,
-          ...(plan.subject === undefined ? [] : [`Only with “${plan.subject}” in the subject.`]),
+          ...(plan.subject === undefined
+            ? []
+            : [`Only with “${cutLine(plan.subject, 120)}” in the subject.`]),
           ...plan.fields.flatMap(({ field, read }) =>
-            read._tag === "always" ? [`${labelIn(field)} is always ${read.value}.`] : [],
+            read._tag === "always"
+              ? [`${labelIn(field)} is always ${cutLine(read.value, 80)}.`]
+              : [],
           ),
           ...(plan.currency === undefined
             ? []
@@ -1101,6 +1128,7 @@ const make = Effect.gen(function* () {
   /** What an owner can do about a mail. One the reader couldn't tell gives nothing to add. */
   const canDo = ({ state, why, sameJson }: StoredItem): AvalonEngineFeedItem["can"] => {
     if (state === "skipped") return why === SIGN_IN ? [] : ["again"];
+    if (state === "waiting") return why === null ? ["skip"] : ["again", "skip"];
     if (state !== "held") return [];
     return [
       ...(sameJson === "[]" ? (["again"] as const) : []),
@@ -1226,7 +1254,23 @@ const make = Effect.gen(function* () {
     return still !== undefined && markOf(still.planJson) === feed.mark;
   });
 
-  const work = Effect.fn("SpaceFeeds.work")(function* (
+  /** Tries a mail again on its own, later each time. */
+  const later = Effect.fn("SpaceFeeds.later")(function* (
+    orgId: AvalonOrgId,
+    feed: Feed,
+    row: StoredItem,
+    why: string,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    const nextAt = now + cappedBackoffMs(MINUTE_MS, row.tries, HOUR_MS);
+    yield* sql`UPDATE avalon_engine_feed_items SET state = 'waiting', tries = ${row.tries + 1},
+        why = ${`${why} It is tried again on its own.`}, next_at = ${nextAt}
+      WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND item_id = ${row.itemId}
+        AND state = ${row.state}`;
+    return nextAt;
+  });
+
+  const tryMail = Effect.fn("SpaceFeeds.tryMail")(function* (
     asker: SpaceAsker,
     feed: Feed,
     row: StoredItem,
@@ -1236,21 +1280,13 @@ const make = Effect.gen(function* () {
     const { orgId } = asker;
     const { plan } = feed;
     if (Option.isNone(connections)) return;
-    const now = yield* Clock.currentTimeMillis;
     const read = yield* Effect.exit(
       connections.value.billMessage(orgId, row.connectionId, row.messageRef),
     );
-    const later = Effect.fnUntraced(function* (why: string) {
-      const tries = row.tries + 1;
-      yield* sql`UPDATE avalon_engine_feed_items SET state = 'waiting', tries = ${tries},
-          why = ${`${why} It is tried again on its own.`},
-          next_at = ${now + cappedBackoffMs(MINUTE_MS, tries - 1, HOUR_MS)}
-        WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND item_id = ${row.itemId}
-          AND state = ${row.state}`;
-    });
     if (read._tag === "Failure") {
       if (Cause.hasInterruptsOnly(read.cause)) return yield* Effect.interrupt;
-      return yield* later("The mailbox couldn't be read.");
+      yield* later(orgId, feed, row, "The mailbox couldn't be read.");
+      return;
     }
     const finish = (result: End) => end(orgId, feed, row, result, anyway);
     const message = read.value;
@@ -1286,6 +1322,10 @@ const make = Effect.gen(function* () {
     ]);
     const company = yield* asker.store.company(asker.org);
     const ask = meaningAsk(asker, company, plan, mail);
+    if (ask !== undefined)
+      yield* sql`INSERT INTO avalon_engine_feed_reads (org_id, feed_id, day, n)
+        VALUES (${orgId}, ${feed.feedId}, ${dayOf(yield* Clock.currentTimeMillis)}, 1)
+        ON CONFLICT DO UPDATE SET n = n + 1`;
     const reply =
       ask === undefined
         ? undefined
@@ -1293,10 +1333,7 @@ const make = Effect.gen(function* () {
             Effect.catchTags({ MailReaderUnavailable: () => Effect.succeed("nobody" as const) }),
           );
     if (!(yield* stands(orgId, feed, row))) return;
-    if (reply === "nobody") {
-      yield* later(NO_READER);
-      return "nobody" as const;
-    }
+    if (reply === "nobody") return { again: yield* later(orgId, feed, row, NO_READER) };
     if (reply?.kind === "other" && anyway === null)
       return yield* finish({ state: "skipped", why: noneIn(company, plan) });
     if (reply?.kind === "unsure") return yield* finish({ state: "held", why: UNSURE });
@@ -1350,6 +1387,22 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** A mail that breaks its own reading waits like any other, so those after it are still read. */
+  const work = (...given: Parameters<typeof tryMail>) =>
+    tryMail(...given).pipe(
+      Effect.catchCause((cause) => {
+        const [{ orgId }, feed, row] = given;
+        return Cause.hasInterruptsOnly(cause)
+          ? Effect.interrupt
+          : Effect.logWarning("A Space feed couldn't read a mail", {
+              orgId,
+              feedId: feed.feedId,
+              itemId: row.itemId,
+              cause: Cause.pretty(cause),
+            }).pipe(Effect.andThen(later(orgId, feed, row, CRASHED)), Effect.as(undefined));
+      }),
+    );
+
   /** Who the feed acts for and whether it still can; stops it, with the reason, when it can't. */
   const ready = Effect.fn("SpaceFeeds.ready")(function* (orgId: AvalonOrgId, feed: Feed) {
     if (feed.onBy === null) return undefined;
@@ -1381,7 +1434,8 @@ const make = Effect.gen(function* () {
       const feed = yield* loadOne(input.orgId, input.feedId);
       const row = yield* itemRow(input.orgId, feed.feedId, input.itemId);
       if (row.state === "made") return yield* invalid("This mail already has its record.");
-      if (row.why === SIGN_IN) return yield* invalid(SIGN_IN);
+      if (canDo(row)?.includes(input.do) !== true)
+        return yield* invalid(row.why ?? "This can't be done with this mail now.");
       if (input.do === "skip")
         yield* end(
           input.orgId,
@@ -1430,11 +1484,11 @@ const make = Effect.gen(function* () {
     // The company's AI use: while its limit holds turns, the mail waits too.
     if (Option.isSome(budget) && !(yield* budget.value.admit(orgId, "P2")).allowed)
       return "Today's limit for AI is nearly used up. It is read once there is room.";
-    const [today] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM avalon_engine_feed_items
-      WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND done_at > ${now - DAY_MS}`;
+    const [today] = yield* sql<{ n: number }>`SELECT n FROM avalon_engine_feed_reads
+      WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND day = ${dayOf(now)}`;
     return (today?.n ?? 0) < READS_A_DAY
       ? undefined
-      : `${READS_A_DAY} mails from this sender were read in a day. The rest are read later.`;
+      : `${READS_A_DAY} mails from this sender were read today. The rest are read tomorrow.`;
   });
 
   const pass = Effect.fn("SpaceFeeds.pass")(function* (
@@ -1444,7 +1498,7 @@ const make = Effect.gen(function* () {
   ) {
     const due = yield* sql<StoredItem>`SELECT ${itemColumns} FROM avalon_engine_feed_items
       WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND state = 'waiting' AND next_at <= ${now}
-      ORDER BY received_at, item_id LIMIT ${feed.plan.meant === undefined ? PASS : MEANT_PASS}`;
+      ORDER BY tries, received_at, item_id LIMIT ${feed.plan.meant === undefined ? PASS : MEANT_PASS}`;
     if (due.length === 0) return;
     const can = yield* ready(orgId, feed);
     if (can === undefined || can.company.paused.has(feed.plan.space)) return;
@@ -1464,8 +1518,12 @@ const make = Effect.gen(function* () {
       if (!(yield* stands(orgId, feed, row))) continue;
       const did = yield* work(can.asker, feed, row, null);
       if (did === "asked") asked += 1;
-      // The next mail would find no model either.
-      if (did === "nobody") break;
+      // The next mail would find no model either, so all of them wait as long.
+      if (typeof did === "object") {
+        yield* sql`UPDATE avalon_engine_feed_items SET next_at = MAX(next_at, ${did.again})
+          WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND state = 'waiting'`;
+        break;
+      }
     }
     // Said when there was nothing to look at and now there is, not once a mail, nor beside a question.
     if (before === 0 && (yield* heldNow) > asked) {

@@ -1,6 +1,9 @@
 import type { AvalonEngineFeedPart, AvalonEngineFeedRead } from "@t3tools/contracts";
 
-export type FeedMail = Readonly<Record<AvalonEngineFeedPart, string>>;
+export type FeedMail = Readonly<Record<AvalonEngineFeedPart, string>> & {
+  /** When it came, to the last figure: mails of one minute keep their order. */
+  readonly came?: string;
+};
 export type Found = { readonly value: string } | { readonly say: string };
 
 const quoted = (text: string) => `“${text}”`;

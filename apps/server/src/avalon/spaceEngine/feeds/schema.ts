@@ -75,6 +75,15 @@ export const ensureFeedTables = Effect.fn("SpaceFeeds.ensureTables")(function* (
     PRIMARY KEY (org_id, feed_id, item_id),
     FOREIGN KEY (org_id, feed_id) REFERENCES avalon_engine_feeds(org_id, feed_id)
   ) STRICT, WITHOUT ROWID`;
+  // How many times a day a model was asked for a rule, however each ended.
+  yield* sql`CREATE TABLE IF NOT EXISTS avalon_engine_feed_reads (
+    org_id TEXT NOT NULL,
+    feed_id TEXT NOT NULL,
+    day INTEGER NOT NULL,
+    n INTEGER NOT NULL,
+    PRIMARY KEY (org_id, feed_id, day),
+    FOREIGN KEY (org_id, feed_id) REFERENCES avalon_engine_feeds(org_id, feed_id)
+  ) STRICT, WITHOUT ROWID`;
   yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS avalon_engine_feed_items_mail
     ON avalon_engine_feed_items (org_id, feed_id, mail_key) WHERE mail_key IS NOT NULL`;
   yield* sql`CREATE INDEX IF NOT EXISTS avalon_engine_feed_items_due

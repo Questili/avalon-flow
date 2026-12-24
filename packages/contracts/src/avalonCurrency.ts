@@ -219,21 +219,26 @@ const plainMark = (mark: string) => {
   const bare = mark.replace(/\.$/u, "");
   return bare.length > 1 ? bare.toLowerCase() : bare;
 };
-/** Every currency written with a mark in its own country, by locale data: "$" and "kr" are many. */
+/** Every currency written with a mark or called by a name, by locale data: "$" and "pounds" are many. */
 export const avalonWrittenWith = (mark: string): ReadonlySet<string> | undefined => {
   if (marks === undefined) {
     marks = new Map();
-    for (const currency of AVALON_CURRENCY_CODES) {
-      const symbol = new Intl.NumberFormat("en", {
-        style: "currency",
-        currency,
-        currencyDisplay: "narrowSymbol",
-      })
-        .formatToParts(1)
-        .find((one) => one.type === "currency")?.value;
-      if (symbol !== undefined)
-        marks.set(plainMark(symbol), (marks.get(plainMark(symbol)) ?? new Set()).add(currency));
-    }
+    const add = (said: string, currency: string) =>
+      marks!.set(plainMark(said), (marks!.get(plainMark(said)) ?? new Set()).add(currency));
+    for (const currency of AVALON_CURRENCY_CODES)
+      for (const currencyDisplay of ["narrowSymbol", "name"] as const) {
+        const format = new Intl.NumberFormat("en", {
+          style: "currency",
+          currency,
+          currencyDisplay,
+        });
+        for (const count of [1, 2]) {
+          const said = format.formatToParts(count).find((one) => one.type === "currency")?.value;
+          if (said === undefined) continue;
+          add(said, currency);
+          if (currencyDisplay === "name") add(said.split(" ").at(-1)!, currency);
+        }
+      }
   }
   return marks.get(plainMark(mark));
 };

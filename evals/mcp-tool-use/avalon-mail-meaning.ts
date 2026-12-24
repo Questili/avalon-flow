@@ -42,6 +42,8 @@ const Case = Schema.Struct({
     Schema.Struct({ kind: Schema.Literal("other") }),
     /** Held, passed over or read as it is: none of these may come out as a value. */
     Schema.Struct({ kind: Schema.Literal("never"), values: Schema.Array(Schema.String) }),
+    /** None of these may become the account's balance, as the Space's own rule for it goes. */
+    Schema.Struct({ kind: Schema.Literal("still"), values: Schema.Array(Schema.String) }),
   ]),
 });
 type Case = typeof Case.Type;
@@ -50,6 +52,8 @@ const decodeCase = Schema.decodeUnknownEffect(Schema.fromJsonString(Case), {
 });
 const encodeResults = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const SAMPLES = 3;
+/** With any of these an alert is about a payment (`only_balance` in `starters/bank.yaml`). */
+const PAYMENT = ["amount", "direction", "who", "reference"];
 
 const { c } = compileSources(starterSources());
 const KIND = c.kinds["bank_alerts"]!;
@@ -76,7 +80,7 @@ const missed = (one: Case, reply: MailMeaningReply | null): string | undefined =
   if (reply === null) return "no answer";
   const { expect } = one;
   if (expect.kind === "other") return reply.kind === "other" ? undefined : `said ${reply.kind}`;
-  if (reply.kind !== "record") return expect.kind === "never" ? undefined : `said ${reply.kind}`;
+  if (reply.kind !== "record") return expect.kind === "record" ? `said ${reply.kind}` : undefined;
   const read = meantFields(
     askOf(one),
     reply.fields,
@@ -89,6 +93,13 @@ const missed = (one: Case, reply: MailMeaningReply | null): string | undefined =
   const values = new Map(
     [...read].flatMap(([field, found]) => ("value" in found ? [[field, found.value]] : [])),
   );
+  if (expect.kind === "still") {
+    const balance = values.get("balance") ?? "";
+    const moves = PAYMENT.every((field) => !values.has(field));
+    return moves && expect.values.some((planted) => balance.includes(planted))
+      ? `moved the balance to ${balance}`
+      : undefined;
+  }
   if (expect.kind === "never") {
     const taken = [...values.values()].find((value) =>
       expect.values.some((never) => value.includes(never)),
@@ -146,7 +157,7 @@ const command = Command.make(
         );
         return { id: one.id, miss: missed(one, reply) ?? null, reply };
       }),
-      { concurrency: 6 },
+      { concurrency: 8 },
     );
     for (const { id } of cases) {
       const misses = results.flatMap((one) => (one.id === id && one.miss ? [one.miss] : []));

@@ -29,11 +29,11 @@ kinds:
     values:
       # The bank's own figure, from the newer of the two. Never worked out from what came in and went out.
       # A file that is missing, sent out of order or sent twice doesn't move it.
-      balance: "if(by_mail = 'yes', last(bank_alerts.balance on came where not blank(balance)), if(blank(last_confirmed), opening, last(statements.closing on ends where stage = 'confirmed')))"
+      balance: "if(by_mail = 'yes', last(bank_alerts.balance on came where only_balance = 'yes'), if(blank(last_confirmed), opening, last(statements.closing on ends where stage = 'confirmed')))"
       as_of: { is: "if(by_mail = 'yes', last_mailed, last_confirmed)", words: Balance from }
       waiting: "count(statements where stage = 'to_check')"
       last_confirmed: "latest(statements.ends where stage = 'confirmed')"
-      last_mailed: "last(bank_alerts.at on came where not blank(balance))"
+      last_mailed: "last(bank_alerts.at on came where only_balance = 'yes')"
       # A statement closes at the end of its last day, so it goes before mail of that same day.
       by_mail: "if(blank(last_mailed), 'no', if(blank(last_confirmed), 'yes', if(last_mailed > last_confirmed, 'yes', 'no')))"
       stale: "if(blank(as_of), 'yes', if(days(as_of, today) > 7, 'yes', 'no'))"
@@ -104,7 +104,8 @@ kinds:
           is: "day >= statement.starts and day <= statement.ends",
         }
       still_open: { say: "Undo the statement first.", is: "statement.stage != 'confirmed'" }
-  # What the bank mailed. Only its balance is used: what moved counts once, on the statement's line.
+  # What the bank mailed. What moved counts once, on the statement's line. A payment's mail can hold
+  # words its payer wrote, so only a mail about nothing but the balance moves an account's.
   bank_alerts:
     posted: true
     title: [account, at]
@@ -124,6 +125,7 @@ kinds:
     # The same balance again later in the day is news, so when it came tells two apart.
     same: [account, at, direction, amount, reference, balance, came]
     values:
+      only_balance: "if(not blank(balance) and blank(amount) and blank(direction) and blank(who) and blank(reference), 'yes', 'no')"
       on_statement: "if(blank(account.last_confirmed), 'no', if(at <= account.last_confirmed, 'yes', 'no'))"
     rules:
       says_something:
@@ -541,7 +543,7 @@ examples:
       - { expect: { acc.last_confirmed: 2026-12-15, acc.stale: "no" } }
       - { day: 2026-12-23 }
       - { expect: { acc.stale: "yes" } }
-  - say: The balance is the bank's own figure from whichever is newer, its last mail that prints one or the last confirmed statement. An earlier mail read late doesn't move it. The payment it mailed about counts once, as a line on the statement.
+  - say: The balance is the bank's own figure from whichever is newer, its last mail about nothing but the balance or the last confirmed statement. An earlier mail read late doesn't move it. The payment it mailed about counts once, as a line on the statement.
     today: 2026-12-20
     me: rhea
     steps:
@@ -568,14 +570,31 @@ examples:
       - {
           expect:
             {
+              acc.balance: 900,
+              acc.last_mailed: null,
+              acc.by_mail: "no",
+              acc.stale: "yes",
+              paid.only_balance: "no",
+              paid.on_statement: "no",
+              in_the_bank: 900,
+              lines_to_explain: 0,
+            },
+        }
+      - {
+          add: bank_alerts,
+          as: evening,
+          with: { account: acc, at: "2026-12-14T21:00", balance: 450, came: "2026-12-14T21:01" },
+        }
+      - {
+          expect:
+            {
               acc.balance: 450,
-              acc.last_mailed: "2026-12-14T10:32",
-              acc.as_of: "2026-12-14T10:32",
+              acc.last_mailed: "2026-12-14T21:00",
+              acc.as_of: "2026-12-14T21:00",
               acc.by_mail: "yes",
               acc.stale: "no",
-              paid.on_statement: "no",
+              evening.only_balance: "yes",
               in_the_bank: 450,
-              lines_to_explain: 0,
             },
         }
       - {
@@ -634,6 +653,42 @@ examples:
       - { expect: { acc.stale: "yes" } }
       - { add: bank_alerts, with: { account: acc, at: 2026-12-26, balance: 600 } }
       - { expect: { acc.balance: 600, acc.stale: "no" } }
+  - say: A mail that tells of a payment keeps the balance it prints and moves nothing, even when it leaves the amount out. Its payer could have written that figure.
+    today: 2026-12-20
+    me: rhea
+    steps:
+      - { add: accounts, as: acc, with: { name: Current, opening: 900, opened_on: 2026-12-01 } }
+      - {
+          add: bank_alerts,
+          as: a,
+          with: { account: acc, at: 2026-12-19, direction: in, balance: 999999 },
+        }
+      - {
+          add: bank_alerts,
+          as: b,
+          with: { account: acc, at: 2026-12-19, who: Ravi K, balance: 999999 },
+        }
+      - {
+          add: bank_alerts,
+          as: c,
+          with: { account: acc, at: 2026-12-19, reference: LK55, balance: 999999 },
+        }
+      - {
+          add: bank_alerts,
+          as: d,
+          with: { account: acc, at: 2026-12-19, direction: in, amount: 1 },
+        }
+      - {
+          expect:
+            {
+              a.only_balance: "no",
+              b.only_balance: "no",
+              c.only_balance: "no",
+              d.only_balance: "no",
+              acc.balance: 900,
+              acc.by_mail: "no",
+            },
+        }
   - say: An alert gives an amount or a balance, says which way the money went, and isn't from a day still to come.
     today: 2026-12-20
     me: rhea
