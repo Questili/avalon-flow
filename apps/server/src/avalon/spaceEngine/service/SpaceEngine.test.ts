@@ -769,6 +769,57 @@ it.effect(
     }).pipe(Effect.provide(STORES.database)),
 );
 
+it.effect("names a field that was taken out of a Space, only to someone who was shown it", () =>
+  Effect.gen(function* () {
+    const store = yield* SpaceRecords.SpaceRecords;
+    yield* seed;
+    const publish = Effect.fnUntraced(function* (version: number, fields: string) {
+      const { definition, sources: live } = yield* store.company(orgId);
+      const body = `space: gear
+name: Gear
+kinds:
+  items:
+    title: name
+    fields:
+      name: { type: text, need: true }
+${fields}
+roles:
+  team: { items: { see: all, show: [name${fields.includes("colour") ? ", colour" : ""}], do: [add, edit] } }
+`;
+      const done = yield* store.publish(orgId, {
+        sources: [...live.filter((one) => one.space !== "gear"), { space: "gear", version, body }],
+        over: definition,
+        checkId: "gear",
+        by: "rhea",
+      });
+      assert.isTrue(done.ok, JSON.stringify(done));
+    });
+    const colour = "      colour: { type: text, words: Colour }\n";
+    const cost = "      cost: { type: number, words: What we paid }\n";
+    yield* publish(1, colour + cost);
+    yield* store.setRoles(orgId, { space: "gear", person: "dev", roles: ["team"], by: "rhea" });
+    const { wrote } = (yield* act("dev", [
+      { do: "add", kind: "items", as: "tent", with: { name: "Tent", colour: "red" } },
+    ])) as Extract<AvalonEngineActResult, { readonly _tag: "done" }>;
+    const told = Effect.fnUntraced(function* (person: string, sent: Record<string, string>) {
+      const add = yield* act(person, [
+        { do: "add", kind: "items", with: { name: "Kayak", ...sent } },
+      ]);
+      const edit = yield* act(person, [{ do: "edit", id: wrote[0]!.id, with: sent }]);
+      return [add, edit].map((one) => (one._tag === "refused" ? one.say : one._tag));
+    });
+    const plain = Array(2).fill("You can't change that here.");
+    assert.deepStrictEqual(yield* told("dev", { cost: "5" }), plain);
+    yield* publish(2, "");
+    const gone = Array(2).fill("This Space no longer has “Colour”.");
+    assert.deepStrictEqual(yield* told("dev", { colour: "blue" }), gone);
+    assert.deepStrictEqual(yield* told("rhea", { colour: "blue" }), gone);
+    // Hidden from Dev while it was there, it sounds as it did then, and as one there never was.
+    assert.deepStrictEqual(yield* told("dev", { cost: "5" }), plain);
+    assert.deepStrictEqual(yield* told("dev", { made_up: "5" }), plain);
+  }).pipe(Effect.provide(STORES.database)),
+);
+
 it.effect("says who got to a record first, only to someone who may know it", () =>
   Effect.gen(function* () {
     const store = yield* SpaceRecords.SpaceRecords;

@@ -10,9 +10,11 @@ import { stageLabels } from "../service/shapes.ts";
 import { partLabel, readable } from "../service/words.ts";
 import { peopleNames } from "../store/titles.ts";
 import type { Cmd, Refusal, SpaceStore, Who } from "../types.ts";
+import { goneField } from "./goneField.ts";
 
 /**
- * What to say when somebody else got to a record first: where it is now, who took it there and when,
+ * What to say when somebody else got there first. A field that was taken out of the Space is named.
+ * For a record it is where that is now, who took it there and when,
  * and whom it names since. Only as far as the asker may read it; otherwise the engine's own words.
  */
 export const beaten = Effect.fn("SpaceHistory.beaten")(function* (input: {
@@ -25,6 +27,8 @@ export const beaten = Effect.fn("SpaceHistory.beaten")(function* (input: {
 }) {
   const { orgId, store, who, c, commands, outcome } = input;
   const cmd = commands[outcome.step];
+  const gone = yield* goneField(input);
+  if (gone !== undefined) return `This Space no longer has “${gone}”.`;
   if (!["from", "rev"].includes(outcome.rule) || !cmd || cmd.do === "add") return outcome.no;
   const row = yield* store.record(orgId, who, cmd.id);
   const kind = c.kinds[row?.kind ?? ""];
