@@ -641,8 +641,11 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
               Effect.map(store.versions(asker.orgId, space), (all) => {
                 const isBack = back !== undefined && space === state.draft.space;
                 const found = isBack ? all.find((one) => one.version === back) : all[0];
+                const made = starterSources().find((one) => one.space === space);
                 return found === undefined
-                  ? []
+                  ? made === undefined
+                    ? []
+                    : [made]
                   : [{ space, version: found.version, body: found.body }];
               }),
           );

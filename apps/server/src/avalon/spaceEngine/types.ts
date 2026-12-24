@@ -199,7 +199,10 @@ export type Change = {
 export type CheckAsk = {
   readonly sources: ReadonlyArray<Source>;
   readonly before: ReadonlyArray<Source>;
-  /** Of a Space `before` leaves out, the version that was live once: going back, or out of the archive. */
+  /**
+   * Of a Space `before` leaves out, what it was made from: the version that was live once, going back
+   * or out of the archive, or the ready-made one.
+   */
   readonly was?: ReadonlyArray<Source>;
   readonly depth: "quick" | "full";
 };

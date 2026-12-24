@@ -261,6 +261,8 @@ export type KindDef = {
 export type Grant = {
   see: string;
   show?: string | string[];
+  /** Beside a list of what is shown: what is left out of it on purpose. It changes nothing by itself. */
+  hides?: string[];
   /** Values worked out over every record, not only those this role opens. Shown too. */
   in_full?: string[];
   /** Fields this role is shown and never sets, whatever else it may do. */
@@ -2388,6 +2390,14 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             for (const x of g.show)
               if (!names(k).includes(x))
                 throw new Problem(p + ".show", `${k} has no "${x}".`, near(x, names(k)));
+          for (const x of g.hides ?? [])
+            if (!names(k).includes(x))
+              throw new Problem(p + ".hides", `${k} has no "${x}".`, near(x, names(k)));
+            else if (!Array.isArray(g.show) || g.show.includes(x))
+              throw new Problem(
+                p + ".hides",
+                `This shows "${x}". List what it shows under show, without ${x}.`,
+              );
           const full = g.in_full ?? [];
           for (const x of full)
             if (!ck.values[x])

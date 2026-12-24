@@ -146,7 +146,7 @@ Top-level
     paid: "sum(payments.amount on paid_on where stage = 'paid')" # "on <date>" BEFORE "where"; allows "in 2026-12" and "by month"
   roles: # for people; an agent reads and writes as whoever asked it. Unlisted kinds and fields are hidden; owners see and do all
     staff:
-      orders: {see: "holder = me", show: [name, stage, total], in_full: [stock_left], fixed: [total], do: [add, edit, send]} # see: all, show: all; in_full: a total over every record, also ones they can't open; fixed: shown, never set by this role
+      orders: {see: "holder = me", show: [name, stage, total], in_full: [stock_left], fixed: [total], do: [add, edit, send]} # see: all, show: all; in_full: a total over every record, also ones they can't open; fixed: shown, never set by this role; hides: [cost] beside show: kept from them on purpose. The check refuses a field a show leaves out unsaid
     crew: # a list gives more on some records
       orders: [{see: all, show: [name, stage]}, {see: "holder = me", show: all, do: [edit, send]}]
     boss: {also: [staff], orders: {see: all, do: []}} # holds staff too, which then can't be given alone: if someone needs just that, repeat its lines instead. One role per kind of person
@@ -159,7 +159,7 @@ Top-level
       all: {instead_of: open, list: orders, show: [name, stage], sort: -placed_on} # tab beside open; a role must be shown all its where reads; "-" newest or largest first
     order:
       of: orders # a record's own screen
-      info: {record: [name, client, owed, status, due], lead: [owed, status]} # lead: up to 3, shown large
+      info: {record: [name, client, owed, status, due], lead: [owed, status]} # every field people fill in, or nobody finds it; lead: up to 3, shown large
       do: {buttons: [add payments, send]}
       lines: {list: order_lines, show: [item, qty, amount]}
   automations: # run as the owner who published

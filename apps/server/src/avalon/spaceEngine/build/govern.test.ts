@@ -1011,9 +1011,9 @@ kinds:
       phone: {type: text}
 roles:
   team:
-    freelancers: {see: all, show: [name, trade], do: []}
+    freelancers: {see: all, show: [name, trade], hides: [phone], do: []}
   phones:
-    freelancers: {see: all, show: [name, phone], do: []}
+    freelancers: {see: all, show: [name, phone], hides: [trade], do: []}
   names:
     freelancers: {see: all, show: [name], do: []}
 examples:

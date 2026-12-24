@@ -21,6 +21,8 @@ import { yaml } from "../yaml.ts";
 import { changesBetween } from "./changes.ts";
 import { fullCheck } from "./full.ts";
 import { undrawn } from "./pages.ts";
+import { asTold } from "./stories.ts";
+import { unread } from "./unread.ts";
 import { CASES } from "./proof/cases.ts";
 import { spacesOf } from "./proof/compare.ts";
 import { CHECKER_LIMITS, checkSpaces, type CheckerLimits } from "./process.ts";
@@ -210,6 +212,63 @@ describe("what people would find hard", () => {
       "passed",
     );
   });
+});
+
+describe("a field a change adds", () => {
+  it("is refused where nobody finds it, and where a role that reads the rest isn't shown it", () => {
+    // A newcomer had her agent add this to the ready-made Projects, and no screen showed it.
+    const sources = starterSources();
+    const shipped = sources.find((one) => one.space === "projects")!;
+    const told = (body: string) => {
+      const all = sources.map((one) => (one === shipped ? { ...one, body } : one));
+      const { c, problems } = compileSources(all);
+      expect(problems).toEqual([]);
+      const read = (text: string) => yaml(text) as unknown as Def;
+      return lines(unread(c, read(body), read(shipped.body)));
+    };
+    const field = "      target: { words: Target day, type: date }\n";
+    const more = `${field}      site_contact: { words: Site contact, type: text }\n`;
+    const added = inBody(shipped, field, more);
+    expect(told(shipped.body)).toEqual([]);
+    expect(told(added.body)).toEqual([
+      expect.stringMatching(
+        /^screens\.project\.top\.record .*finds "Site contact".*Add site_contact here/,
+      ),
+      expect.stringMatching(
+        /^roles\.on_projects\.projects team, sales, .* can read projects but not "Site contact"\. Add site_contact to show here, or to hides/,
+      ),
+    ]);
+    const found = inBody(
+      added,
+      "            repos,\n          ],\n        lead:",
+      "            repos,\n            site_contact,\n          ],\n        lead:",
+    );
+    const grant = "            campaign,\n            deal,\n          ],\n";
+    expect(
+      told(inBody(found, grant, grant.replace("deal,", "deal,\n            site_contact,")).body),
+    ).toEqual([]);
+    expect(told(inBody(found, grant, `${grant}        hides: [site_contact],\n`).body)).toEqual([]);
+  });
+
+  it("stops an update to a live Space, which may keep the gaps it had", () => {
+    const live = inBody(untold(inYaml("repairs")), "        hides: [quote, deposit],\n", "");
+    const next = inBody(live, "      quote:", "      shelf: { type: text }\n      quote:");
+    const { result, stops } = checked(next, [live]);
+    expect(result).toBe("failed");
+    expect(stops).toEqual([
+      expect.stringMatching(/screens\.job\.info\.record .*finds "Shelf"/),
+      expect.stringMatching(/roles\.technician\.jobs technician can read jobs but not "Shelf"/),
+    ]);
+  });
+});
+
+it("everyone in a ready-made Space's own examples can do what they do there", () => {
+  const sources = starterSources();
+  const { c } = compileSources(sources);
+  for (const { space, body } of sources)
+    expect(lines(asTold(c, sources, yaml(body) as unknown as Def, "INR").broken), space).toEqual(
+      [],
+    );
 });
 
 describe("a planted mistake", () => {

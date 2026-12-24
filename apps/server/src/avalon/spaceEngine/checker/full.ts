@@ -13,6 +13,7 @@ import { readCompany, type Read } from "./read.ts";
 import { inOrder, narrowed, search } from "./search.ts";
 import { asTold, leansOn } from "./stories.ts";
 import { touchedBy, type Touched } from "./touched.ts";
+import { unread } from "./unread.ts";
 import { walked, type Hard } from "./walk.ts";
 
 type Line = CheckReport["problems"][number];
@@ -177,9 +178,9 @@ export function checkOnce(
   step("Drawing the pages the examples lead to");
   for (const { at, say } of undrawn(sources, [defs].flat())) add(at, say);
   const isChanged = ({ space, body }: (typeof sources)[number]) =>
-    !before.some((one) => one.space === space && one.body === body);
-  const changed = new Set(sources.filter(isChanged).map((one) => one.space));
+    !once.some((one) => one.space === space && one.body === body);
   const once = inOrder([...before, ...(ask.was ?? [])]);
+  const changed = new Set(sources.filter(isChanged).map((one) => one.space));
   const then = once.length === before.length ? live : readCompany(once, []);
   for (const def of [defs].flat()) {
     if (!changed.has(def.space) && !leansOn(def, changed)) continue;
@@ -194,7 +195,9 @@ export function checkOnce(
       if (known.some((one) => one.same === same)) hard.push({ at: `${def.space}: ${at}`, say });
       else add(`${def.space}: ${at}`, say);
     }
-    if (changed.has(def.space)) hard.push(...walked(c, def, taken));
+    if (!changed.has(def.space)) continue;
+    for (const { at, say } of unread(c, def, old)) add(`${def.space}: ${at}`, say);
+    hard.push(...walked(c, def, taken));
   }
   notices.push(CANNOT_KNOW);
   done = of;

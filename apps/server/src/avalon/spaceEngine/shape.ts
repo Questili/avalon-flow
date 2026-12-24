@@ -310,6 +310,7 @@ const GRANT: Shape = {
   keys: {
     see: "formula",
     show: { either: ["text", "names"], say: "`all`, or a list of names" },
+    hides: "names",
     in_full: "names",
     fixed: "names",
     do: "names",

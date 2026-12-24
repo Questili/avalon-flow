@@ -277,6 +277,12 @@ Every rule can hold in a Space nobody can work in. Two parts of the check look a
   ends it, a count of more than its reader can act on. Any of these may be meant, so none stops a Space,
   and no owner is shown them. An example where an `owner` takes the step says that it is meant.
 
+- **A new field has to be found** (`checker/unread.ts`). It is refused when the record's own page lists what
+  it shows and leaves the field out, and when a role that reads the rest of the record isn't shown it.
+  `hides`, beside a role's `show`, says that this is meant. Only fields the change adds are asked about,
+  against the live version or the ready-made Space it was made from: an owner who took one off a page
+  by hand meant it.
+
 A failing example stops a Space only where the change broke it. What is so in the live version already is
 told as `hard`, so a Space from before `people` still takes an urgent fix.
 

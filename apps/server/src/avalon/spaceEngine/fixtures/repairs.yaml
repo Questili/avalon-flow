@@ -66,6 +66,7 @@ roles:
       {
         see: "technician = me or stage = 'received'",
         show: [device, customer, fault, technician, promised, parts_cost, photos, stage, late],
+        hides: [quote, deposit],
         do: [edit, start, wait_parts],
       }
 screens:
