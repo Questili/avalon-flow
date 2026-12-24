@@ -23,6 +23,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
 import { parse } from "yaml";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -1618,6 +1619,243 @@ const STILL_NAMES_OLD_TABLES: Readonly<Record<string, ReadonlyArray<string>>> = 
   "kin/chat/keptFiles.ts": ["kin_record_comment_files", "kin_social_posts"],
 };
 
+/** Shapes a company's old data really had. Each is seeded, moved with no difference, then read back. */
+type Kept = {
+  readonly seed: Effect.Effect<
+    unknown,
+    Effect.Error<typeof seedEveryday>,
+    SqlClient.SqlClient | KinRecords.KinRecords
+  >;
+  readonly there: Effect.Effect<void, SqlError, SqlClient.SqlClient>;
+  readonly says?: (moved: Transferred) => void;
+};
+const byOwner = { actor: person(ownerId), via: "owner" } as const;
+const spent = (title: string, fields: Readonly<Record<string, unknown>>) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const { row } = yield* (yield* KinRecords.KinRecords).create(orgId, byOwner, {
+      list: "expenses",
+      title,
+      owner: person(ownerId),
+      originKey: `kept:${title}`,
+      state: "done",
+      amount: { minor: 387_600, currency: "INR" },
+      dateAt: Date.parse("2026-11-12T18:29:59.999Z"),
+      dateAllDay: true,
+    });
+    yield* sql`UPDATE kin_records SET fields_json = json_patch(fields_json, ${JSON.stringify(fields)})
+      WHERE record_id = ${row.recordId}`;
+    return row;
+  });
+const REALLY_KEPT: Readonly<Record<string, Kept>> = {
+  "an expense in rupees with what its bill said in dollars": {
+    seed: Effect.gen(function* () {
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`UPDATE kin_registers SET definition_json = json_insert(definition_json,
+            '$.fields[#]', json('{"key":"originalAmount","label":"Original amount","type":"money","sensitive":true}'))
+          WHERE register_id = 'expenses'`,
+      );
+      yield* spent("Cloud seats", { originalAmount: { minor: 4530, currency: "USD" } });
+      yield* spent("Stand hire", { originalAmount: { minor: 31_500, currency: "AED" } });
+    }),
+    there: Effect.gen(function* () {
+      const seats = yield* foundIn("expenses", "what", "Cloud seats");
+      assert.include(seats?.cells, { amount: 387_600, original_amount: "USD $45.30" });
+      const stand = yield* foundIn("expenses", "what", "Stand hire");
+      assert.include(stand?.cells, { original_amount: "AED\u00a0315.00" });
+    }),
+  },
+  "one refund a bank's file and the old list both hold, under other words": {
+    // The bank printed noughts for its number, and the app gave the entry a title of its own.
+    seed: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* bankFile("hdfc-aug.csv", {
+        account: "Current 4821",
+        from: "2026-08-01",
+        to: "2026-08-31",
+        opening: 500_000,
+        rows: [
+          ["2026-08-11", "POS 400000******0002 MAPLE ADS", "debit", 1_250],
+          ["2026-08-14", "CRV POS 400000******0002 MAPLE ADS", "credit", 1_250],
+        ],
+      });
+      yield* sql`UPDATE kin_bank_statements SET review_json = json_set(review_json,
+          '$.statement.rows[1].reference', '000000000000')
+        WHERE file_name = 'hdfc-aug.csv'`;
+      yield* sql`UPDATE kin_records SET title = 'Money in on 2026-08-14',
+          fields_json = json_set(fields_json, '$.reference', '000000000000')
+        WHERE title LIKE 'CRV POS%'`;
+      const { statement } = JSON.parse(
+        (yield* sql<{ review: string }>`SELECT review_json AS review FROM kin_bank_statements
+          WHERE file_name = 'hdfc-aug.csv'`)[0]!.review,
+      ) as { readonly statement: Statement };
+      yield* sql`UPDATE kin_records SET origin_key = ${originKeyOf(rowFingerprints(statement, "st_hdfc-aug.csv")[1]!)}
+        WHERE title = 'Money in on 2026-08-14'`;
+    }),
+    says: ({ counts }) => assert.include(counts, { accounts: 2, statements: 2, bank_lines: 4 }),
+    there: Effect.gen(function* () {
+      const line = yield* foundIn("bank_lines", "what", "Money in on 2026-08-14");
+      assert.include(line?.cells, { amount: 1_250, direction: "in", day: "2026-08-14" });
+    }),
+  },
+  "a bank line that names whose money it was": {
+    seed: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* bankFile("hdfc-oct.csv", {
+        account: "Current 4821",
+        from: "2026-10-01",
+        to: "2026-10-31",
+        opening: 500_000,
+        rows: [["2026-10-07", "NEFT KAVERI FOODS", "credit", 4_217_500]],
+      });
+      yield* sql`UPDATE kin_records SET (party_id, project_id) = (SELECT party_id, record_id
+          FROM kin_records WHERE title = 'Kaveri website')
+        WHERE title = 'NEFT KAVERI FOODS' AND register_id = 'bank_transactions'`;
+    }),
+    there: Effect.gen(function* () {
+      const client = yield* foundIn("clients", "name", "Kaveri Foods");
+      const project = yield* foundIn("projects", "name", "Kaveri website");
+      const line = yield* foundIn("bank_lines", "client", client!.id);
+      assert.include(line?.cells, { amount: 4_217_500, project: project!.id });
+    }),
+  },
+  "receipts kept as a list of files, as a bill that is read leaves them": {
+    seed: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE kin_registers SET definition_json = json_set(definition_json, '$.fields',
+          json('[{"key":"papers","label":"Papers","type":"file","sensitive":false}]'))
+        WHERE name = 'Vehicles'`;
+      yield* spent("Team lunch", { receipt: ["kin-chat-lunch"] });
+      yield* spent("Two-page bill", { receipt: ["kin-chat-front", "kin-chat-back"] });
+      yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.papers',
+          json('["kin-chat-lease"]')) WHERE title = 'Delivery van'`;
+    }),
+    there: Effect.gen(function* () {
+      const lunch = yield* foundIn("expenses", "what", "Team lunch");
+      assert.include(lunch?.cells, { receipt: "kin-chat-lunch" });
+      const bill = yield* foundIn("expenses", "what", "Two-page bill");
+      assert.deepInclude(bill?.cells, { receipt_as_written: ["kin-chat-front", "kin-chat-back"] });
+      const van = yield* foundIn("vehicles", "name", "Delivery van");
+      assert.deepInclude(van?.cells, { papers: ["kin-chat-lease"] });
+    }),
+  },
+  "an expense an agent wrote from a mail, and its payment that says nothing": {
+    seed: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const row = yield* spent("Seats, from the mail", { vendor: "Cloudmill" });
+      yield* sql`UPDATE kin_record_changes SET actor_kind = 'agent', actor_id = 'agent-chief'
+        WHERE record_id = ${row.recordId}`;
+      yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+        SELECT org_id, 'record-change:' || record_id || ':' || seq, 'a mail'
+        FROM kin_record_changes WHERE record_id = ${row.recordId}`;
+    }),
+    there: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const expense = yield* foundIn("expenses", "what", "Seats, from the mail");
+      const paid = yield* foundIn("money_out", "expense", expense!.id);
+      assert.include(paid?.cells, { amount: 387_600 });
+      assert.isNull(paid?.cells.note ?? null);
+      const store = yield* makeSqlSpaceStore({ moment: () => Effect.succeed("2026-12-22T12:00") });
+      const owner = { id: ownerId, owner: true, roles: [] };
+      assert.deepStrictEqual(yield* outsideIn(store, orgId, owner, [expense!.id]), ["a mail"]);
+      const marked = yield* sql`SELECT 1 FROM kin_event_outside
+        WHERE event_id GLOB ${`space-change:${paid!.id}:*`}`;
+      assert.deepStrictEqual(marked, []);
+    }),
+  },
+  "a deal whose client an agent suggested and nobody tapped Keep on": {
+    seed: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const suggested = (id: string, list: string, key: string, title: string, more: object = {}) =>
+        sql`INSERT INTO kin_records ${sql.insert({
+          org_id: orgId,
+          record_id: `rec_${id.padEnd(22, "0")}`,
+          register_id: list,
+          key,
+          title,
+          state: "open",
+          owner_kind: "person",
+          owner_id: ownerId,
+          created_by_kind: "agent",
+          created_by_id: "agent-chief",
+          origin_key: `hand:${id}`,
+          created_at: NOW - 9 * DAY,
+          updated_at: NOW - 9 * DAY,
+          confirmed: 0,
+          ...more,
+        })}`;
+      const [maple, stall] = ["rec_maple00000000000000000", "rec_stall00000000000000000"];
+      yield* suggested("maple", "clients", "C-80", "Maple Mills", { category: "prospect" });
+      yield* suggested("stall", "projects", "P-80", "Market stall", { party_id: maple });
+      yield* suggested("booth", "projects", "P-81", "Second booth");
+      yield* suggested("twice", "projects", "P-82", "Stall, again", { state: "dropped" });
+      yield* suggested("rope", "work", "W-80", "Buy rope", {
+        project_id: "rec_booth00000000000000000",
+      });
+      yield* sql`UPDATE kin_records SET party_id = ${maple} WHERE title = 'Kaveri phase 2'`;
+      yield* sql`UPDATE kin_records SET party_id = NULL, project_id = ${stall}
+        WHERE title = 'Private board note'`;
+    }),
+    says: ({ leftOut }) => {
+      const said = (topic: string) => leftOut.find((one) => one.topic === topic)?.names ?? [];
+      assert.deepStrictEqual(said("suggestions_named"), [
+        "Maple Mills (C-80)",
+        "Market stall (P-80)",
+      ]);
+      assert.deepStrictEqual(said("suggestions"), ["Second booth (P-81)"]);
+      assert.deepStrictEqual(said("suggestions_dropped"), ["Stall, again (P-82)"]);
+      assert.deepStrictEqual(said("link_lost"), ["Buy rope (W-80) to Second booth (P-81)"]);
+    },
+    there: Effect.gen(function* () {
+      const client = yield* foundIn("clients", "name", "Maple Mills");
+      assert.include(client?.cells, { prospect: "yes" });
+      const deal = yield* foundIn("deals", "name", "Kaveri phase 2");
+      assert.include(deal?.cells, { client: client!.id });
+      const project = yield* foundIn("projects", "name", "Market stall");
+      assert.include(project?.cells, { client: client!.id });
+    }),
+  },
+  "a team's own list and screen, said in words its people know": {
+    seed: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE kin_registers SET name = 'GRN Queue', definition_json = json_set(
+          definition_json, '$.team', json('true'), '$.teamSince', 1, '$.categories',
+          json('["Stock"]')) WHERE name = 'Vehicles'`;
+      yield* sql`UPDATE kin_records SET category = 'Stock' WHERE title = 'Delivery van'`;
+      const shape = (rev: number, body: string | null) =>
+        sql`INSERT INTO kin_space_shapes (org_id, space_id, person_id, rev, body_json, set_by, via, set_at)
+          VALUES (${orgId}, 'team-grnqueue00001', '', ${rev}, ${body}, ${ownerId}, 'owner', ${NOW})`;
+      yield* shape(1, JSON.stringify({ name: "GRN Desk", version: 1, pages: [] }));
+      yield* shape(2, null);
+      yield* sql`INSERT INTO kin_space_bars (org_id, audience, rev, tabs_json)
+        VALUES (${orgId}, 'person:zoya', 1, '["tasks"]')`;
+      // The app keeps this copy of every bill for itself; only one of these has no bill.
+      const book = (id: string, source: string | null) =>
+        sql`INSERT INTO kin_money_entries (org_id, entry_id, kind, status, title, currency,
+            subtotal_minor, total_minor, source_record_id, created_at, updated_at)
+          VALUES (${orgId}, ${id}, 'expense', 'open', ${id}, 'INR', 100, 100, ${source}, ${NOW}, ${NOW})`;
+      const [bill] = yield* sql<{ id: string }>`SELECT record_id AS id FROM kin_records
+        WHERE register_id = 'expenses' LIMIT 1`;
+      yield* book("Copy of a bill", bill!.id);
+      yield* book("On its own", null);
+    }),
+    says: (moved) => {
+      const said = (topic: string) => moved.leftOut.find((one) => one.topic === topic)?.names ?? [];
+      // Only an owner puts an entry of a team's list in another category today, so nobody loses it.
+      assert.deepStrictEqual(said("changes_less"), []);
+      assert.deepStrictEqual(said("screens"), ["GRN Desk", "The sections Zoya picked for the bar"]);
+      assert.deepStrictEqual(said("ledger_entries"), ["On its own"]);
+      const report = describeTransfer(moved, "/x/statev2.sqlite");
+      assert.include(report, "Spaces of their own now: GRN Queue.");
+      assert.include(report, "  GRN Queue: 1\n");
+    },
+    there: Effect.gen(function* () {
+      const van = yield* foundIn("vehicles", "name", "Delivery van");
+      assert.include(van?.cells, { category: "Stock" });
+    }),
+  },
+};
+
 describe("Space movein one-time transfer", () => {
   it("lets nothing but the move read an old table", () => {
     const server = NodePath.join(import.meta.dirname, "../../..");
@@ -1714,6 +1952,24 @@ describe("Space movein one-time transfer", () => {
             .pipe(Effect.flip);
           assert.include(String(late.cause ?? late), "Work is unavailable");
         }).pipe(at_(dbPath));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect.each(Object.entries(REALLY_KEPT).map(([name, kept]) => ({ name, kept })))(
+    "moves $name",
+    ({ kept }) =>
+      Effect.gen(function* () {
+        const dir = yield* folder;
+        const { dbPath } = yield* seeded(dir);
+        yield* kept.seed.pipe(at_(dbPath));
+        yield* SqlClient.SqlClient.use(() => oldScopesNamed(orgId)).pipe(at_(dbPath));
+        const move = { orgId, by: ownerId, dbPath };
+        const passed = moved(yield* rehearseTransfer(move).pipe(at_(dbPath)));
+        assert.deepStrictEqual(passed.verification.mismatches, []);
+        kept.says?.(passed);
+        const backupPath = NodePath.join(dir, "backup.sqlite");
+        yield* applyTransfer({ ...move, agreed: passed.code, backupPath }).pipe(at_(dbPath));
+        yield* kept.there.pipe(at_(dbPath));
       }).pipe(Effect.scoped),
   );
 
@@ -1925,7 +2181,7 @@ describe("Space movein one-time transfer", () => {
           "Things that said which chat or message they came from, and who asked",
           "Invoices and quotes with an amount and no word about the tax in it",
           "Budgets for every month",
-          "Old changes the history can't put into words",
+          "Kinds of old change the history can't say in full",
           "What someone can change after the move and can't today",
         ],
       );

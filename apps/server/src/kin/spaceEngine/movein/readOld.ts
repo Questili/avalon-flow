@@ -182,8 +182,12 @@ const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
 type Money = { readonly minor: number; readonly currency: string };
 const isMoney = (value: unknown): value is Money =>
   isObject(value) && typeof value.minor === "number" && typeof value.currency === "string";
-const cash = (minor: number, currency: string) =>
-  `${currency} ${formatKinMoney(BigInt(minor), currency, { cents: "always" })}`;
+const cash = (minor: number, currency: string) => {
+  const said = formatKinMoney(BigInt(minor), currency, { cents: "always" });
+  return said.startsWith(currency) || said.startsWith(`-${currency}`)
+    ? said
+    : `${currency} ${said}`;
+};
 const isTexts = (value: unknown): value is ReadonlyArray<string> =>
   Array.isArray(value) && value.every((one) => typeof one === "string");
 const shapes = (
@@ -329,7 +333,18 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (
   const fieldsOf = new Map(
     rows.map((row) => {
       const id = String(row.record_id);
-      const said = json(row.fields_json);
+      const kept = json(row.fields_json);
+      // One file is that file, whether it was kept by itself or as a list of one.
+      const said = isObject(kept)
+        ? Object.fromEntries(
+            Object.entries(kept).map(([key, value]) => [
+              key,
+              /^(receipt|file)$/.test(key) && isTexts(value) && value.length === 1
+                ? value[0]
+                : value,
+            ]),
+          )
+        : kept;
       if (!isObject(said)) {
         wrong.push(`${row.key}: its own fields can't be read`);
         return [id, {} as Readonly<Record<string, unknown>>] as const;
@@ -373,10 +388,23 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (
     row.register_id === "goals"
       ? goalKind(row)
       : (KIND[String(row.register_id)] ?? kindOfList(String(row.register_id)));
+  /** Suggestions that something kept has as its client or project, by itself or through another. */
+  const needed = new Set(
+    (yield* sql<{ id: string }>`WITH RECURSIVE needed (id) AS (
+        SELECT s.record_id FROM kin_records s JOIN kin_records k
+          ON k.org_id = s.org_id AND s.record_id IN (k.party_id, k.project_id)
+          WHERE s.org_id = ${orgId} AND s.confirmed = 0 AND k.confirmed = 1
+        UNION SELECT s.record_id FROM needed n
+          JOIN kin_records k ON k.org_id = ${orgId} AND k.record_id = n.id
+          JOIN kin_records s ON s.org_id = k.org_id AND s.record_id IN (k.party_id, k.project_id)
+          WHERE s.confirmed = 0)
+      SELECT id FROM needed`).map((one) => one.id),
+  );
   /** Whether an entry goes over: a suggestion, a document and one of a list that is gone don't. */
   const goes = (row: Row | undefined): row is Row => {
     if (row === undefined) return false;
-    if (row.confirmed === 0 && row.register_id !== "work") return false;
+    if (row.confirmed === 0 && row.register_id !== "work" && !needed.has(String(row.record_id)))
+      return false;
     return row.register_id === bankId || kindOf(row) !== undefined;
   };
   const docs = new Map(
@@ -408,8 +436,10 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (
     return true;
   };
   for (const row of rows.filter((one): boolean => !goes(one))) {
-    tell(row.confirmed === 0 ? "suggestions" : "list_gone", String(row.record_id));
+    const suggested = row.state === "dropped" ? "suggestions_dropped" : "suggestions";
+    tell(row.confirmed === 0 ? suggested : "list_gone", String(row.record_id));
   }
+  for (const id of needed) tell("suggestions_named", id);
 
   for (const id of tellLater) if (goes(at.get(id))) tell("odd_fields", id);
 
@@ -783,7 +813,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (
             ? `${key} as written`
             : `${(kind === "bank_lines" ? undefined : listed.get(key)?.label) ?? key}, as written`,
           `${key}_as_written`,
-          inWords(value),
+          isTexts(value) ? value : inWords(value),
           `fields.${key}`,
         );
       const known = new Set(Object.values(FACTS).flat());
@@ -2274,6 +2304,10 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (
   const endsIn = (text: string | null) => text?.match(/([0-9]{4})[^0-9]*$/)?.[1] ?? null;
   const reference = (text: string | number | null | undefined) =>
     plain(String(text ?? "")).replace(/^0+/, "");
+  const balanceOf = (row: Row) => {
+    const held = fieldsOf.get(String(row.record_id))?.balance;
+    return isMoney(held) ? held.minor : null;
+  };
   /** Whether an entry of the old list is this line of a file, by what both of them say. */
   const isLine = (row: Row, line: Line, said: Readonly<Record<string, unknown>>, cur: string) => {
     if (Number(row.amount_minor) !== Number(line.amountMinor) || row.date_at === null) return false;
@@ -2284,6 +2318,8 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (
     if (ends !== null && number !== null && ends !== number) return false;
     const [a, b] = [reference(fieldOf(row, "reference")), reference(line.reference)];
     if (a !== "" && b !== "") return a === b;
+    // The same sum on the same day that left the account with the same balance is one line.
+    if (line.balanceMinor != null && balanceOf(row) === line.balanceMinor) return true;
     const [title, words] = [plain(String(row.title)), plain(String(line.description ?? ""))];
     return (
       String(row.origin_key).startsWith("alert:") ||
@@ -2367,11 +2403,9 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (
       const alike = bankEntries.filter(
         (row) => !own.has(String(row.record_id)) && isLine(row, line, said, cur),
       );
-      const balance = (row: Row) => {
-        const held = fieldsOf.get(String(row.record_id))?.balance;
-        return isMoney(held) && held.minor === line.balanceMinor;
-      };
-      const found = alike.find(balance) ?? alike[0];
+      const found =
+        alike.find((row) => line.balanceMinor != null && balanceOf(row) === line.balanceMinor) ??
+        alike[0];
       if (found === undefined) continue;
       entryOf.set(String(line.index), String(found.record_id));
       own.add(String(found.record_id));

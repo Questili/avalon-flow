@@ -28,6 +28,7 @@ import type { OldWorld } from "./readOld.ts";
 import { comparePowers, type TodaysPowers } from "./powers.ts";
 import { movedState, tryNextSteps } from "./nextSteps.ts";
 import { papersNow } from "./papers.ts";
+import { saysWords } from "./marks.ts";
 import { readPast } from "./readPast.ts";
 import {
   countersNow,
@@ -137,7 +138,7 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   readonly tables: ReadonlyArray<OldTable>;
   readonly repointed: Repointed;
   readonly history: OldHistory;
-  /** Records holding words from outside, which agents must go on not trusting. */
+  /** Records made from entries with words from outside, which agents must go on not trusting. */
   readonly marked: ReadonlyArray<string>;
   readonly roles: ReadonlyArray<RoleGiven>;
   readonly foreignKeysBefore: number;
@@ -224,10 +225,14 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   say("Figures", all.length, figures);
 
   const trusted: Array<string> = [];
-  for (const id of input.marked)
+  // Asked of what is stored, so words the move passed over are found here.
+  const wordy = input.marked.filter((id) =>
+    saysWords(c, id.slice(0, id.lastIndexOf(":")), back.there.get(id)?.held ?? {}),
+  );
+  for (const id of wordy)
     if ((yield* outsideIn(store, orgId, owner, [id])).length === 0)
       trusted.push(`${id} holds words from outside and nothing says so any more`);
-  say("Words from outside are still marked", input.marked.length, trusted);
+  say("Words from outside are still marked", wordy.length, trusted);
 
   const [comments] = yield* sql<{ old: number; kept: number; files: number; notes: number }>`SELECT
       (SELECT COUNT(*) FROM kin_record_comments c JOIN kin_engine_moved m

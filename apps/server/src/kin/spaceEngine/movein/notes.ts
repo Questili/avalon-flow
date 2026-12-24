@@ -155,8 +155,9 @@ export const leftBeside = Effect.fn("SpaceMovein.leftBeside")(function* (
   );
   yield* ask(
     "ledger_entries",
-    sql`SELECT entry_id AS id, COALESCE(NULLIF(title, ''), number, kind) AS name
-      FROM kin_money_entries WHERE org_id = ${orgId}`,
+    sql`SELECT e.entry_id AS id, COALESCE(NULLIF(e.title, ''), e.number, e.kind) AS name
+      FROM kin_money_entries e WHERE e.org_id = ${orgId} AND NOT EXISTS (SELECT 1
+        FROM kin_engine_moved m WHERE m.org_id = e.org_id AND m.old_id = e.source_record_id)`,
   );
   yield* ask(
     "recommendations",
@@ -165,10 +166,15 @@ export const leftBeside = Effect.fn("SpaceMovein.leftBeside")(function* (
   );
   yield* ask(
     "screens",
-    sql`SELECT 'shape ' || space_id AS id, 'How ' || space_id || ' was arranged' AS name
-        FROM kin_space_shapes WHERE org_id = ${orgId} GROUP BY space_id
+    sql`WITH named AS (SELECT space_id, COALESCE((SELECT n.body_json ->> '$.name'
+            FROM kin_space_shapes n WHERE n.org_id = s.org_id AND n.space_id = s.space_id
+              AND n.body_json ->> '$.name' <> '' ORDER BY n.set_at DESC, n.rev DESC LIMIT 1),
+          space_id) AS name
+        FROM kin_space_shapes s WHERE org_id = ${orgId} GROUP BY space_id)
+      SELECT 'shape ' || space_id AS id, name FROM named
       UNION ALL SELECT 'editor ' || e.space_id || ' ' || e.person_id,
-          COALESCE(p.display_name, p.handle, 'Someone') || ' could arrange ' || e.space_id
+          COALESCE(p.display_name, p.handle, 'Someone') || ' could arrange '
+            || COALESCE((SELECT name FROM named WHERE space_id = e.space_id), e.space_id)
         FROM kin_space_editors e
         LEFT JOIN kin_people p ON p.org_id = e.org_id AND p.person_id = e.person_id
         WHERE e.org_id = ${orgId}
@@ -176,8 +182,11 @@ export const leftBeside = Effect.fn("SpaceMovein.leftBeside")(function* (
           'The section ' || (j.value ->> '$.id') || ' was switched off'
         FROM kin_company_shell s, json_each(s.shell_json) j
         WHERE s.org_id = ${orgId} AND j.value ->> '$.on' = 0
-      UNION ALL SELECT 'bar ' || audience, 'The bar for ' || audience FROM kin_space_bars
-        WHERE org_id = ${orgId}`,
+      UNION ALL SELECT 'bar ' || b.audience, 'The sections '
+          || COALESCE(p.display_name, p.handle, 'an owner') || ' picked for the bar'
+        FROM kin_space_bars b LEFT JOIN kin_people p ON p.org_id = b.org_id
+          AND b.audience = 'person:' || p.person_id
+        WHERE b.org_id = ${orgId}`,
   );
   return left.all();
 });

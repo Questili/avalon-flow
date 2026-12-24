@@ -876,7 +876,8 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
   const under = (topic: Topic) =>
     new Set(input.leftOut.flatMap((one) => (one.topic === topic ? one.ids : [])));
   const sees = under("sees_less");
-  const behind = under("suggestions");
+  const behind = new Set([...under("suggestions"), ...under("suggestions_dropped")]);
+  const unlinked = under("link_lost");
   /** The lists each person is told they read less of: a figure over one may not be theirs any more. */
   const lessOf = new Set(
     [...sees].map((id) => {
@@ -943,6 +944,13 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
           // A person's own values are held to the counts their sight changes; the owner's to all.
           if (!owner && !COUNTS.has(name)) continue;
           if (differs.get(recordId)?.has(name) === true) continue;
+          // The owner is told of this one: what it named was a suggestion that stays behind.
+          if (
+            (name === "client" || name === "project") &&
+            unlinked.has(recordId) &&
+            [...behind].some((id) => old.answers.get(`${name}s`)?.get(id)?.key === value)
+          )
+            continue;
           same(`${kind}: what each one says`, who, one.key, name, value, becomes[name] ?? NOTHING);
         }
       }

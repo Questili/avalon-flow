@@ -1,5 +1,4 @@
 import {
-  formatKinMoney,
   KIN_CAMPAIGN_SOURCE,
   KIN_SCOPE_COMPANY,
   KinDocumentLine,
@@ -66,6 +65,7 @@ import {
   exact,
   type Given,
   givenBy,
+  moneyWords,
   nameFrom,
   type OwnEntry,
   ownKind,
@@ -330,8 +330,6 @@ const extraSight = (
     : "owners";
 const kindOfId = (id: string) => id.slice(0, id.lastIndexOf(":"));
 const snake = (text: string) => text.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
-const moneyWords = (money: KinMoney) =>
-  `${money.currency} ${formatKinMoney(BigInt(money.minor), money.currency, { cents: "always" })}`;
 const yes = (value: boolean): Raw => (value ? "yes" : "no");
 /** A person by id, an agent as "agent:<id>", as the engine tells them apart. */
 const who = (kind: string | null, id: string | null): string | null =>
@@ -372,6 +370,12 @@ const inWords = (value: unknown): string =>
       : Array.isArray(value)
         ? value.join(", ")
         : moneyWords(value as KinMoney);
+/** Fields that hold one file, which a bill that was read left as a list of one. */
+const ONE_FILE: ReadonlySet<string> = new Set(["receipt", "file"]);
+const onlyOne = (value: unknown): unknown =>
+  Array.isArray(value) && value.length === 1 && typeof value[0] === "string" ? value[0] : value;
+const isTexts = (value: unknown): value is ReadonlyArray<string> =>
+  Array.isArray(value) && value.every((one) => typeof one === "string");
 /** Whether a value is what the app reads under this name: text, a list or an amount. */
 const fits = (register: string, key: string, value: unknown): value is FieldValue => {
   if (!isValue(value)) return false;
@@ -456,7 +460,9 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
   const partsOf = (row: RecordRow) => {
     const known = parted.get(row.recordId);
     if (known !== undefined) return known;
-    const all = Object.entries(Option.getOrElse(decodeObject(row.fieldsJson), () => ({})));
+    const all = Object.entries(Option.getOrElse(decodeObject(row.fieldsJson), () => ({}))).map(
+      ([key, value]) => [key, ONE_FILE.has(key) ? onlyOne(value) : value] as const,
+    );
     const good = ([key, value]: readonly [string, unknown]) =>
       fits(row.registerId === bankRegisterId ? "bank" : row.registerId, key, value);
     const made = {
@@ -701,9 +707,22 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
     takenKinds.add(kind);
     ownRows.set(register, { kind, rows: [] });
   }
+  // Whoever kept a deal kept who it is with, though nobody tapped Keep on the client itself.
+  const keptWith = new Set<string>();
+  const above = (row: RecordRow) => [row.partyId, row.projectId].filter((id) => id !== null);
+  const rowOf = new Map(rows.map((row) => [row.recordId, row]));
+  const naming = rows.filter((row) => row.confirmed === 1);
+  while (naming.length > 0)
+    for (const id of above(naming.pop()!)) {
+      const row = rowOf.get(id);
+      if (row?.confirmed !== 0 || keptWith.has(id)) continue;
+      keptWith.add(id);
+      naming.push(row);
+    }
   for (const row of rows) {
-    if (row.confirmed === 0 && row.registerId !== "work") {
-      leave("suggestions", row);
+    if (keptWith.has(row.recordId)) leave("suggestions_named", row);
+    else if (row.confirmed === 0 && row.registerId !== "work") {
+      leave(row.state === "dropped" ? "suggestions_dropped" : "suggestions", row);
       continue;
     }
     const kind = kindOf(row);
@@ -1274,7 +1293,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
         row,
         `${snake(key)}_as_written`,
         `${lists.get(row.registerId)?.fields.find((one) => one.key === key)?.label ?? key}, as written`,
-        text(inWords(value)),
+        ONE_FILE.has(key) && isTexts(value) ? { is: "files", value } : text(inWords(value)),
       );
     const held = HELD[list]!;
     const spare = (at: Extra, key: string, words: string, given: Given | null) => {
@@ -2160,6 +2179,13 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
       const holder = who(row.ownerKind, row.ownerId);
       if (holder !== null && holder !== who(row.createdByKind, row.createdById))
         more("looks_after", "Looked after by", { is: "person", value: holder });
+      for (const [key, words, recordId] of [
+        ["client", "Client", row.partyId],
+        ["project", "Project", row.projectId],
+      ] as const) {
+        const found = to(recordId, row);
+        if (found !== null) more(key, words, { is: "link", value: found, to: kindOfId(found) });
+      }
       const webs = (linksOn.get(row.recordId) ?? []).flatMap((link) =>
         link.kind === "url" || link.kind === "pull_request" ? [link.target] : [],
       );
@@ -2766,7 +2792,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
         .join(", "),
     });
   }
-  const fitted = fit.finish(out);
+  const fitted = fit.finish(out, home);
   return {
     records: fitted.records,
     leftOut: left.all(),

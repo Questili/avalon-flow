@@ -78,6 +78,8 @@ export type Transferred = {
   readonly spaces: ReadonlyArray<string>;
   /** Spaces made from the company's own lists: only owners can open them at first. */
   readonly ownSpaces: ReadonlyArray<string>;
+  /** What people call each list, by its kind. */
+  readonly called: Readonly<Record<string, string>>;
   readonly counts: Readonly<Record<string, number>>;
   readonly totalRecords: number;
   readonly historyEntries: number;
@@ -430,7 +432,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     revs: history.revs,
   });
   yield* writeHistory({ orgId, definition, catalog, rids, history });
-  const marked = yield* carryMarks(orgId, brought, marks);
+  const marked = yield* carryMarks(orgId, brought, marks, c);
 
   // A statement stays the app's own row under its own id; its record is made from it.
   const statements = new Set(
@@ -535,6 +537,11 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     definition,
     spaces: sources.map((one) => one.space),
     ownSpaces: brought.ownSpaces,
+    called: Object.fromEntries(
+      Object.values(c.kinds).flatMap(({ name, d }) =>
+        d.words?.many === undefined ? [] : [[name, String(d.words.many)]],
+      ),
+    ),
     counts,
     totalRecords: brought.records.length,
     historyEntries: history.entries.length,

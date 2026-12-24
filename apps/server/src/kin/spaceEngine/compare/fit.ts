@@ -3,7 +3,7 @@ import { type Document, parseDocument } from "yaml";
 import type { Def } from "../lang.ts";
 import type { Raw, Source } from "../types.ts";
 import type { Brought } from "./bringOver.ts";
-import { fieldFor, type Given, nameFrom, placesIn, TAKEN } from "./ownLists.ts";
+import { fieldFor, type Given, moneyWords, nameFrom, placesIn, TAKEN } from "./ownLists.ts";
 
 /** Who reads a field made here: whoever opens the record, or its owners alone. */
 type Sight = "owners" | "readers";
@@ -161,11 +161,18 @@ export const openFit = (sources: ReadonlyArray<Source>) => {
     }
   };
 
-  const finish = (records: ReadonlyArray<Brought>) => {
+  const finish = (records: ReadonlyArray<Brought>, homeCurrency: string) => {
+    const currencyOf = new Map(records.map((rec) => [rec.id, rec.currency ?? homeCurrency]));
+    // A field of money is in its record's own currency, so an amount in another one is kept in words.
+    const asKept = (id: string, one: Given): Given =>
+      one.is === "money" && one.value.currency !== currencyOf.get(id)
+        ? { is: "text", value: moneyWords(one.value) }
+        : one;
     const cells = new Map<string, Record<string, Raw>>();
     for (const [kind, all] of extras) {
       const { doc, def } = home(kind);
-      for (const [key, { words: said, sight, given }] of all) {
+      for (const [key, { words: said, sight, given: raw }] of all) {
+        const given = new Map([...raw].map(([id, one]) => [id, asKept(id, one)]));
         const { def: made, read } = fieldFor(said, [...given.values()]);
         // Two links to one kind would leave the starter's own sums unsure which to go by.
         const taken = Object.values(def.kinds![kind]!.fields).some(
