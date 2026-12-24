@@ -1173,6 +1173,43 @@ export function avalonPageHolds(
     : blocks;
 }
 
+/** How many rows each list starts with where several share a page: about a phone's screen of the first. */
+const GLANCE = { first: 8, next: 4 };
+
+/**
+ * How many rows each place's list starts with, by the place. Empty when one list is the whole page:
+ * that one simply scrolls.
+ */
+export function avalonPageGlance(
+  look: AvalonPageLook,
+  places: ReadonlyArray<AvalonBlockLook | AvalonTabsLook>,
+): ReadonlyMap<string, number> {
+  const holding = places.filter(
+    (one) =>
+      (one._tag === "list" && avalonListHolds(one)) ||
+      (one._tag === "tabs" && one.lists.some(avalonListHolds)),
+  );
+  const record = look.blocks.some((one) => one._tag === "record");
+  if (holding.length < 2 && !record) return new Map();
+  return new Map(
+    holding.map((one, at) => [one.id, at === 0 && !record ? GLANCE.first : GLANCE.next]),
+  );
+}
+
+/** The list's first rows, or null when it is short enough to show whole. */
+export function avalonGlance(list: AvalonListLook, rows: number): AvalonListLook | null {
+  // One row more is no longer than the button that would stand for it.
+  if (list.rows.length <= rows + 1 || list.view === "board" || list.view === "calendar")
+    return null;
+  let left = rows;
+  const lanes = list.lanes.flatMap((lane) => {
+    const some = lane.rows.slice(0, left);
+    left -= some.length;
+    return some.length === 0 ? [] : [{ ...lane, rows: some }];
+  });
+  return { ...list, lanes, rows: list.rows.slice(0, rows) };
+}
+
 /** From a page to how it is drawn. One function for every app; it never names a colour or a size. */
 export function spaceLook(page: AvalonEnginePageView, context: AvalonLookContext): AvalonPageLook {
   const about = page.about?.row;

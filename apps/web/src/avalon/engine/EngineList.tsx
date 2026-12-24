@@ -1,9 +1,10 @@
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import { AVALON_ENGINE_SEARCH_MAX } from "@t3tools/client-runtime/avalon/engine/search";
-import type {
-  AvalonLookContext,
-  AvalonRowLook,
+import {
+  avalonGlance,
+  type AvalonLookContext,
+  type AvalonRowLook,
 } from "@t3tools/client-runtime/avalon/engine/spaceLook";
 import { avalonZoneBeside } from "@t3tools/client-runtime/avalon/engine/cells";
 import { avalonExportList } from "@t3tools/client-runtime/avalon/engine/transfer";
@@ -88,11 +89,14 @@ export function EngineList(props: {
   readonly tabs?: EngineTabs | undefined;
   /** The record just added here, which is brought into sight. */
   readonly landed?: string | undefined;
+  /** How many rows it starts with, where several lists share the page. */
+  readonly glance?: number | undefined;
 }) {
   const { state, host, acts, tabs } = props;
   const gt = useGT();
   const m = useMessages();
   const [unfolded, setUnfolded] = useState(false);
+  const [whole, setWhole] = useState(false);
   const [searching, setSearching] = useState(props.state.query.search !== undefined);
   const [linkLabels, setLinkLabels] = useState<Readonly<Record<string, string>>>({});
 
@@ -150,6 +154,12 @@ export function EngineList(props: {
         ?.scrollIntoView({ block: "nearest" });
   }, [landed]);
 
+  const glance =
+    whole || picking || props.glance === undefined ? null : avalonGlance(look, props.glance);
+  // A record just added is never left behind the button.
+  const cut =
+    landed !== undefined && glance?.rows.every((row) => row.id !== landed) ? null : glance;
+
   const folded = look.lanes.filter((lane) => lane.folded && lane.count > 0);
   const lastOpen = look.lanes.findLast((lane) => !lane.folded);
   const blocked = !host.online || !host.may || acts.busy !== null;
@@ -206,7 +216,7 @@ export function EngineList(props: {
   const onType = look.block.columns.find((one) => one.name === on)?.type;
   const isTimed = onType?._tag === "date" && onType.time === true;
   const baseDrawn = engineDrawn({
-    look,
+    look: cut ?? look,
     shape,
     kit: props.kit,
     group,
@@ -557,14 +567,14 @@ export function EngineList(props: {
           onClose={() => setChanging(false)}
         />
       )}
-      {more === null ? null : (
+      {more === null && cut === null ? null : (
         <div className="flex items-center justify-center pt-1">
           <Button
             size="xs"
             variant="outline"
-            disabled={loading || !host.online}
-            aria-busy={loading}
-            onClick={more}
+            disabled={cut === null && (loading || !host.online)}
+            aria-busy={cut === null && loading}
+            onClick={cut === null ? (more ?? undefined) : () => setWhole(true)}
           >
             {m(AVALON_SPACE_COPY.showMore)}
           </Button>

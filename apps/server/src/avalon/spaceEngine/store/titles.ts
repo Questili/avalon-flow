@@ -15,6 +15,9 @@ export type PeopleNames = (
   ids: ReadonlyArray<string>,
 ) => Effect.Effect<ReadonlyMap<string, string>, SqlError>;
 
+/** Records brought over from before Spaces, and their history, write an agent this way. */
+const plainId = (id: string) => (id.startsWith("agent:") ? id.slice("agent:".length) : id);
+
 /** What the people and agents with these ids are called. */
 export const peopleNames = Effect.fn("SpaceStore.peopleNames")(function* (
   org: string,
@@ -22,14 +25,20 @@ export const peopleNames = Effect.fn("SpaceStore.peopleNames")(function* (
 ): Effect.fn.Return<ReadonlyMap<string, string>, SqlError, SqlClient.SqlClient> {
   if (ids.length === 0) return new Map();
   const sql = yield* SqlClient.SqlClient;
-  const asked = encodeIds(ids);
+  const asked = encodeIds(ids.map(plainId));
   const rows = yield* sql<{ id: string; name: string }>`
     SELECT person_id AS id, display_name AS name FROM avalon_people
       WHERE org_id = ${org} AND person_id IN (SELECT value FROM json_each(${asked}))
     UNION ALL
     SELECT agent_id AS id, display_name AS name FROM avalon_agents
       WHERE org_id = ${org} AND agent_id IN (SELECT value FROM json_each(${asked}))`;
-  return new Map(rows.map(({ id, name }) => [id, name]));
+  const names = new Map(rows.map(({ id, name }) => [id, name]));
+  return new Map(
+    ids.flatMap((id) => {
+      const name = names.get(plainId(id));
+      return name === undefined ? [] : [[id, name] as const];
+    }),
+  );
 });
 
 /** Everyone and every agent of a company by name, for a search through what records are called. */
