@@ -1,7 +1,6 @@
 import { AVALON_WORK_COPY } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
-import type { AvalonDocDetail } from "@t3tools/contracts";
 
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import {
   AlertDialog,
@@ -13,8 +12,6 @@ import {
   AlertDialogTitle,
 } from "../components/ui/alert-dialog";
 import { Button } from "../components/ui/button";
-import { useAvalonDocLabelAction } from "./useAvalonDocs";
-import type { AvalonWorkTarget } from "./useAvalonWork";
 
 /** A yes-or-cancel question before a change the owner should mean. */
 export function AvalonConfirm(props: {
@@ -69,31 +66,4 @@ export function AvalonConfirm(props: {
       </AlertDialogPopup>
     </AlertDialog>
   );
-}
-
-/** Raising a doc's private label runs directly; lowering it asks first via AvalonConfirm. */
-export function useAvalonDocLabel(target: AvalonWorkTarget, doc: AvalonDocDetail) {
-  const { action, problem, dismiss, apply } = useAvalonDocLabelAction(target, doc);
-  const [asking, setAsking] = useState(false);
-  return {
-    action,
-    problem,
-    dismiss,
-    ask: () => {
-      if (action === null) return;
-      if (action.sensitive) void apply();
-      else setAsking(true);
-    },
-    dialog: (
-      <AvalonConfirm
-        ask={
-          asking && action !== null && !action.sensitive
-            ? { ...action, action: action.label }
-            : null
-        }
-        onConfirm={() => void apply()}
-        onClose={() => setAsking(false)}
-      />
-    ),
-  };
 }

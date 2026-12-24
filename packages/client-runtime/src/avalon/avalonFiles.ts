@@ -252,6 +252,18 @@ export type AvalonFilesOutcome =
     }
   | { readonly _tag: "refused"; readonly text: string };
 
+/** The host's question before it lets more people in, as every surface asks it. */
+export const avalonFilesWiderOutcome = (
+  wider: AvalonFilesWider,
+  resolve: M = mSource,
+): Extract<AvalonFilesOutcome, { readonly _tag: "wider" }> => ({
+  _tag: "wider",
+  canKeepNarrow: wider.canKeepNarrow !== false,
+  text: avalonFilesWiderText(wider.gains, resolve, wider.priced),
+  gains: wider.gains,
+  planId: wider.planId,
+});
+
 /** `to` is the folder moved or copied into; Undo is offered on every change but Undo itself. */
 export function avalonFilesOutcome(
   kind: AvalonFileChangeKind,
@@ -268,14 +280,7 @@ export function avalonFilesOutcome(
       ),
     };
   const value = answer.value;
-  if (value._tag === "wider")
-    return {
-      _tag: "wider",
-      canKeepNarrow: value.canKeepNarrow !== false,
-      text: avalonFilesWiderText(value.gains, resolve),
-      gains: value.gains,
-      planId: value.planId,
-    };
+  if (value._tag === "wider") return avalonFilesWiderOutcome(value, resolve);
   const folder = to === null ? null : to.name === "" ? resolve(AVALON_FILES.top) : to.name;
   return {
     _tag: "done",
@@ -678,11 +683,18 @@ export function avalonFilesWidenLabel(gains: ReadonlyArray<unknown>, resolve: M 
   return resolve(gains.length === 0 ? AVALON_FILES.widenLater : AVALON_FILES.widen);
 }
 
-/** Who would gain sight of an item moved or copied into a wider folder. */
+/** Who would gain sight of an item, moved or opened; `priced`, for a doc only Money opens. */
 export function avalonFilesWiderText(
   gains: ReadonlyArray<{ readonly name: string }>,
   resolve: M = mSource,
+  priced = false,
 ): string {
+  if (priced)
+    return gains.length === 0
+      ? resolve(
+          msg("It has prices, so only people with Money can open it. Nobody new could right now."),
+        )
+      : `${avalonFilesWiderText(gains, resolve)} ${resolve(msg("It has prices, so only people with Money can."))}`;
   const names = gains.map((gain) => gain.name);
   const count = names.length;
   if (count === 0)

@@ -19,6 +19,7 @@ import {
 
 export {
   docClientMoneySeen,
+  docFileClosed,
   docFileGone,
   docFilesKeptToOwners,
   docFromOwnersChat,

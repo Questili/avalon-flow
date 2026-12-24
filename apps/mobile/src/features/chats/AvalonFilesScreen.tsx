@@ -26,8 +26,6 @@ import {
   avalonFilesRefusal,
   avalonFilesTrail,
   avalonFilesWhere,
-  avalonFilesWidenLabel,
-  avalonFilesWiderTitle,
   type AvalonFileIcon,
   type AvalonFilesOutcome,
 } from "@t3tools/client-runtime/avalon/avalonFiles";
@@ -65,6 +63,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { AvalonUndoToast } from "./components/AvalonUndoToast";
+import { askAvalonWider } from "./state/useAvalonDocOpening";
 import { AvalonFilesPath } from "./components/AvalonFilesPath";
 import { AvalonLoading } from "./components/AvalonScreenState";
 import { AvalonWorkRowSkeletons } from "./components/AvalonSkeletons";
@@ -445,18 +444,7 @@ export function AvalonFilesPage(
   const ownersOnly = async (item: AvalonFileItem, on: boolean, plan?: AvalonFilePlanId) => {
     const outcome = await changes.ownersOnly(item, on, plan);
     if (outcome._tag !== "wider") return report(outcome);
-    Dialog.alert(
-      avalonFilesWiderTitle(outcome.gains, m),
-      outcome.text,
-      [
-        { text: m(AVALON_FILES.cancel), style: "cancel" },
-        {
-          text: avalonFilesWidenLabel(outcome.gains, m),
-          onPress: () => void ownersOnly(item, on, outcome.planId),
-        },
-      ],
-      { cancelable: true },
-    );
+    askAvalonWider(outcome, m, () => void ownersOnly(item, on, outcome.planId));
   };
 
   const undo = async (change: NonNullable<typeof toast>, plan?: AvalonFilePlanId) => {
@@ -469,19 +457,7 @@ export function AvalonFilesPage(
     // Undo puts back what was: it widens or it doesn't happen, nothing to keep narrow. Its
     // toast stays while the question is up, so Cancel leaves Undo where it was.
     if (outcome._tag === "wider")
-      return Dialog.alert(
-        avalonFilesWiderTitle(outcome.gains, m),
-        outcome.text,
-        [
-          { text: m(AVALON_FILES.cancel), style: "cancel", onPress: resume },
-          {
-            text: avalonFilesWidenLabel(outcome.gains, m),
-            onPress: () => void undo(change, outcome.planId),
-          },
-          // Android's Back is Cancel here; without this it does nothing at all.
-        ],
-        { cancelable: true, onDismiss: resume },
-      );
+      return askAvalonWider(outcome, m, () => void undo(change, outcome.planId), resume);
     resume();
     appAtomRegistry.set(avalonFilesDoneAtom, null);
     report(outcome);

@@ -23,7 +23,9 @@ import { rightsOf } from "../spaceEngine/service/rights.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { recordsNamed, systemWho, whoFor } from "../spaceEngine/service/chatRefs.ts";
 import {
+  docFileClosed,
   docFileGone as avalonDocFileGone,
+  docFilesKeptToOwners,
   docOpen,
   docOwnMoneyDraft,
   docSensitiveNow,
@@ -39,7 +41,11 @@ export const PRIVATE_DOC = "a private document";
 const encodeIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodeCard = Schema.decodeUnknownOption(AvalonDocCardState);
 
-/** Which of `keys` are docs of this org that are sensitive now, but a person's own priced draft. */
+/**
+ * Which of `keys` are docs of this org that are private now, but a person's own priced draft. One
+ * under a mark in Files is private too, to a person who can't open it and to a turn others read:
+ * a card never says more than its file would.
+ */
 export const sensitiveDocs = Effect.fn("AvalonPrivateDocs.sensitive")(function* (
   orgId: AvalonOrgId,
   keys: ReadonlyArray<string>,
@@ -49,8 +55,13 @@ export const sensitiveDocs = Effect.fn("AvalonPrivateDocs.sensitive")(function* 
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ key: string }>`SELECT r.key FROM avalon_docs r
     WHERE r.org_id = ${orgId} AND r.key IN ${sql.in([...new Set(keys)])}
-      AND ${docSensitiveNow(sql)}
-      ${personId === undefined ? sql`` : sql`AND NOT ${docOwnMoneyDraft(sql, personId)}`}
+      AND ${
+        personId === undefined
+          ? sql`(${docSensitiveNow(sql)} OR ${docFilesKeptToOwners(sql)})`
+          : sql`((${docSensitiveNow(sql)}
+                OR (${docFilesKeptToOwners(sql)} AND NOT ${docOpen(sql, personId)}))
+              AND (NOT ${docOwnMoneyDraft(sql, personId)} OR ${docFileClosed(sql)}))`
+      }
     ORDER BY r.key`;
   return new Set(rows.map((row) => row.key));
 });

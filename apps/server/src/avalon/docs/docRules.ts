@@ -49,17 +49,35 @@ const docParentLabelled = (sql: SqlClient.SqlClient) =>
 
 export const docInheritedSensitive = (sql: SqlClient.SqlClient) => docParentLabelled(sql);
 
-export const docSensitiveNow = (sql: SqlClient.SqlClient) =>
-  sql`(r.sensitive = 1 OR ${docInheritedSensitive(sql)})`;
-
-/** Doc `r`'s file in Files, or a folder above it, is kept to the owners (`files/visibility.ts`). */
-export const docFilesKeptToOwners = (sql: SqlClient.SqlClient) =>
+/** Doc `r`'s file `kf` in Files, or a folder above it, carries `mark` (on `kn`). */
+const docFileMarked = (sql: SqlClient.SqlClient, mark: Statement.Fragment) =>
   // oxlint-disable-next-line t3code/avalon-file-reads -- a doc's label in Files, which only narrows who reads it.
   sql`EXISTS (SELECT 1 FROM avalon_files kf JOIN avalon_files kn
     ON kn.org_id = kf.org_id AND kn.file_id IN (
       SELECT value FROM json_each(kf.chain_json) UNION ALL SELECT kf.file_id)
-    WHERE kf.org_id = r.org_id AND kf.record_id = r.record_id
-      AND (kn.audience = 'owners' OR kn.owners_only = 1))`;
+    WHERE kf.org_id = r.org_id AND kf.record_id = r.record_id AND ${mark})`;
+
+/** Doc `r`'s file in Files, or a folder above it, is kept to the owners (`files/visibility.ts`). */
+export const docFilesKeptToOwners = (sql: SqlClient.SqlClient) =>
+  docFileMarked(sql, sql`(kn.audience = 'owners' OR kn.owners_only = 1)`);
+
+/**
+ * Doc `r`'s file is closed to everyone below the owners. Avalon's own mark under Money isn't that:
+ * people with Money open it there, so whoever shows a doc to a person asks `docOpen` of it too
+ * (`chat/privateDocs.ts`).
+ */
+export const docFileClosed = (sql: SqlClient.SqlClient) =>
+  docFileMarked(
+    sql,
+    // oxlint-disable-next-line t3code/avalon-file-reads -- which of a doc's marks in Files no one below the owners opens.
+    sql`(kn.audience = 'owners' OR (kn.owners_only = 1 AND (kf.untrusted = 1 OR NOT EXISTS (
+      SELECT 1 FROM avalon_files km WHERE km.org_id = kf.org_id AND km.role = 'money'
+        AND km.file_id IN (SELECT value FROM json_each(kf.chain_json))))))`,
+  );
+
+/** Doc `r` is private now: labelled, filed under what is, or its file closed. */
+export const docSensitiveNow = (sql: SqlClient.SqlClient) =>
+  sql`(r.sensitive = 1 OR ${docInheritedSensitive(sql)} OR ${docFileClosed(sql)})`;
 
 /** What a coding-agent key never carries for a doc `r`. */
 export const docKeyWithheld = (sql: SqlClient.SqlClient) =>

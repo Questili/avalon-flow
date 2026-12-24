@@ -156,7 +156,8 @@ export function avalonNotesVersions(
 
 /**
  * The doc menu's way to raise or lower its private label; none while its client's label holds it.
- * A teammate's draft is named: raising takes it from them, lowering gives it back.
+ * A teammate's draft is named: raising takes it from them, lowering gives it back, unless it has
+ * prices, which only Money opens.
  */
 export function avalonDocLabelAction(doc: {
   readonly sensitive: boolean;
@@ -165,6 +166,7 @@ export function avalonDocLabelAction(doc: {
   readonly draftOf?: AvalonDocDetail["draftOf"];
   readonly readers?: AvalonDocDetail["readers"];
   readonly readersCan?: AvalonDocDetail["readersCan"];
+  readonly priced?: AvalonDocDetail["priced"];
 }) {
   if (doc.sensitiveInherited === true || doc.readers === "draft") return null;
   const reader = doc.kindLabel?.reader;
@@ -178,31 +180,10 @@ export function avalonDocLabelAction(doc: {
   // The teammate it is drafted for: while they read it, under its kind's label or none, or not now.
   const keeps = reader !== undefined && reader.you !== true ? reader.name : doc.draftOf?.name;
   if (keeps !== undefined && (!doc.sensitive || reader !== undefined))
-    return {
-      sensitive: true,
-      label: "Keep to owners only",
-      title: "Keep this doc to owners only?",
-      detail: `${keeps} won't be able to read it any more, and will see that you kept it to owners only. Only owners will read it, and agents only in your own chats.`,
-    };
-  if (keeps !== undefined)
-    return {
-      sensitive: false,
-      label: `Let ${keeps} read it again`,
-      title: `Let ${keeps} read this doc again?`,
-      detail: `${keeps} will read it again, and it won't be private any more. Agents can't do this; only you can.`,
-    };
+    return { sensitive: true, label: "Keep to owners only" };
+  if (keeps !== undefined && doc.priced !== true)
+    return { sensitive: false, label: `Let ${keeps} read it again` };
   return doc.sensitive
-    ? {
-        sensitive: false,
-        label: "Mark as not private",
-        title: "Mark this doc as not private?",
-        detail:
-          "Your team and its agents will be able to read it. Agents can't do this; only you can.",
-      }
-    : {
-        sensitive: true,
-        label: "Mark as private",
-        title: "Mark this doc as private?",
-        detail: "Only owners will be able to read it, and agents only in your own chats.",
-      };
+    ? { sensitive: false, label: "Mark as not private" }
+    : { sensitive: true, label: "Mark as private" };
 }

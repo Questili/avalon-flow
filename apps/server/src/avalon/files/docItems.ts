@@ -11,7 +11,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { docsKeptByThemselves } from "../docs/access.ts";
 import * as Docs from "../docs/docs.ts";
 import { DOC_UNDOABLE } from "./core.ts";
-import { filedByCaller } from "./docFiling.ts";
+import { AvalonDocFiling, filedByCaller } from "./docFiling.ts";
 import { AvalonFiles } from "./AvalonFiles.ts";
 import { checkName } from "./names.ts";
 import { type FilesActor, filingRole, roleRecord, viewerOf, visible } from "./visibility.ts";
@@ -125,18 +125,25 @@ export const label = Effect.fn("AvalonFiles.docs.label")(function* (
   plan?: string,
 ) {
   const files = yield* AvalonFiles;
-  const doc = to === null ? yield* docItem(orgId, actor, [id]) : undefined;
-  if (doc === undefined || !(yield* docsKeptByThemselves(orgId, [doc.recordId])).has(doc.recordId))
-    return yield* files.label(orgId, actor, id, to, plan);
-  const opened = yield* files.openOwnersDoc(
+  const doc = yield* docItem(orgId, actor, [id]);
+  if (
+    doc === undefined ||
+    to === "owners" ||
+    !(yield* docsKeptByThemselves(orgId, [doc.recordId])).has(doc.recordId)
+  ) {
+    const labelled = yield* files.label(orgId, actor, id, to, plan);
+    if (doc !== undefined && labelled._tag === "changed")
+      yield* Docs.refreshCards(orgId, doc.recordId);
+    return labelled;
+  }
+  return yield* (yield* AvalonDocFiling).open(
     orgId,
     actor,
-    id,
-    (personId) => filedByCaller(Docs.openByHand(orgId, personId, { key: doc.key })),
+    doc.recordId,
+    (personId) => Docs.openByHand(orgId, personId, { key: doc.key }),
     plan,
+    { by: "files", ask: "open" },
   );
-  if (opened._tag === "changed") yield* files.syncDoc(orgId, doc.recordId, undefined, true);
-  return opened;
 });
 
 const deleted = (wanted: boolean) =>
@@ -312,16 +319,31 @@ export const undo = Effect.fn("AvalonFiles.docs.undo")(function* (
     fromName: string | null;
     undoneIn: string | null;
     doc: number;
+    opened: number;
   }>`SELECT h.seq, h.file_id AS "fileId", h.op, h.from_parent AS "fromParent",
       h.from_name AS "fromName", h.undone_in AS "undoneIn",
       EXISTS (SELECT 1 FROM avalon_files f WHERE f.org_id = h.org_id AND f.file_id = h.file_id
-        AND f.record_id IS NOT NULL) AS doc
+        AND f.record_id IS NOT NULL) AS doc, h.doc_sight_json IS NOT NULL AS opened
     FROM avalon_file_changes h WHERE h.org_id = ${orgId} AND h.batch_id = ${batchId}
     ORDER BY h.seq`;
+  if (steps.some((one) => one.opened === 1))
+    return yield* files.closeOpenedDoc(orgId, actor, batchId, (personId, recordId, before) =>
+      filedByCaller(Docs.closeByHand(orgId, personId, recordId, before)),
+    );
   // A doc's own change, beside the new bytes and label its file took with it.
   const step = steps.find((one) => DOC_UNDOABLE.has(one.op));
-  if (step === undefined || steps.some((one) => one.doc !== 1 || one.fileId !== step.fileId))
-    return yield* files.undo(orgId, actor, batchId, plan);
+  if (step === undefined || steps.some((one) => one.doc !== 1 || one.fileId !== step.fileId)) {
+    const undone = yield* files.undo(orgId, actor, batchId, plan);
+    // A label taken off or put back changes what the doc's cards show, too.
+    if (undone._tag === "changed")
+      for (const doc of yield* sql<{ recordId: string }>`SELECT DISTINCT f.record_id AS "recordId"
+          FROM avalon_file_changes h JOIN avalon_files f ON f.org_id = h.org_id
+            AND f.file_id = h.file_id
+          WHERE h.org_id = ${orgId} AND h.batch_id = ${batchId} AND h.op = 'label'
+            AND f.record_id IS NOT NULL ORDER BY 1`)
+        yield* Docs.refreshCards(orgId, doc.recordId);
+    return undone;
+  }
   // Said only to someone who sees the doc, as Files' own Undo does.
   yield* files.get(orgId, actor, { id: step.fileId });
   if (steps.some((one) => one.undoneIn !== null)) return yield* invalid("That was undone already.");

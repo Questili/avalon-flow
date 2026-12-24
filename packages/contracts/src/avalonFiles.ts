@@ -219,7 +219,8 @@ const ids = Schema.Array(AvalonFileId).check(Schema.isMinLength(1), Schema.isMax
  */
 export const AvalonFilePlanId = Schema.String.check(Schema.isPattern(/^fp-[0-9a-f-]{36}$/));
 export type AvalonFilePlanId = typeof AvalonFilePlanId.Type;
-const plan = Schema.optional(AvalonFilePlanId);
+export const AvalonFilePlan = Schema.optional(AvalonFilePlanId);
+const plan = AvalonFilePlan;
 export const AvalonFilesMoveInput = Schema.Struct({
   orgId: AvalonOrgId,
   ids,
@@ -261,6 +262,8 @@ export const AvalonFilesWider = Schema.TaggedStruct("wider", {
   /** False when even owners-only would admit someone outside the original audience. */
   canKeepNarrow: Schema.optional(Schema.Boolean),
   gains: Schema.Array(Schema.Struct({ personId: AvalonPersonId, name: AvalonText })),
+  /** It holds prices: whoever its place is open to, only people with Money can open it. */
+  priced: Schema.optional(Schema.Literal(true)),
   /** The plan the person's tap confirms, by this id alone. */
   planId: AvalonFilePlanId,
 });

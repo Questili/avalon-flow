@@ -2,11 +2,13 @@ import { useAtomValue } from "@effect/atom-react";
 import type {
   AvalonDocDetail,
   AvalonDocVersion,
+  AvalonFilePlanId,
   AvalonFilesListResult,
   AvalonRecordKey,
   AvalonSearchKind,
   AvalonWidgetId,
 } from "@t3tools/contracts";
+import { msg, type M } from "gt-i18n";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
@@ -17,11 +19,16 @@ import {
   createAvalonSearch,
   avalonDocState,
   avalonWhatWeSellAgent,
+  type AvalonDocReaders,
   type AvalonSearchState,
 } from "../avalonDocs.ts";
+import {
+  avalonFilesOutcome,
+  avalonFilesWiderOutcome,
+  type AvalonFilesOutcome,
+} from "../avalonFiles.ts";
 import type { AvalonFilesClient } from "../avalonFilesClient.ts";
 import { avalonListSend } from "../avalonLists.ts";
-import { avalonDocLabelAction } from "../avalonTemplates.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import { createAvalonPagedList, mapPage } from "../avalonWorkList.ts";
 import type { AvalonHookApp, AvalonUseOpenChat } from "./avalonHookApp.ts";
@@ -38,6 +45,11 @@ export interface AvalonDocsUses {
 const noList: Atom.Atom<AsyncResult.AsyncResult<AvalonFilesListResult, unknown>> = Atom.make(
   AsyncResult.initial(),
 );
+
+/** What a doc's page asks: who reads it, from the revision shown, or its private label. */
+export type AvalonDocSightChange =
+  | { readonly to: AvalonDocReaders; readonly rev: number }
+  | { readonly sensitive: boolean };
 
 /** One doc, its history, What we sell and search, on one app's client. */
 export function makeAvalonDocsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: AvalonDocsUses) {
@@ -183,50 +195,68 @@ export function makeAvalonDocsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Aval
     return { state, search };
   }
 
-  /** Raising or lowering a doc's private label from its menu, with the result of applying it. */
-  function useAvalonDocLabelAction(target: AvalonScreenTarget, doc: AvalonDocDetail) {
-    const allowed = useAtomValue(avalonClient.docLabel.permissionAtom(target.environmentId));
-    const send = useAtomCommand(avalonClient.docLabel, { reportFailure: false });
-    const [problem, setProblem] = useState<string | null>(null);
-    const action = allowed ? avalonDocLabelAction(doc) : null;
-    const apply = async () => {
-      if (action === null) return;
-      setProblem(null);
-      const sent = await avalonListSend({
-        online: () => avalonHostConnected(target.environmentId),
-        send: () =>
-          send({
-            environmentId: target.environmentId,
-            input: { orgId: target.orgId, key: doc.key, sensitive: action.sensitive },
-          }),
-      });
-      if (!sent.ok) setProblem(sent.problem);
-      else {
+  /**
+   * Who can open a doc, changed from its page: its menu's `label`, or "Who can read this". Letting
+   * anyone in answers with who first, as Files does; `undo` takes the batch it then gives.
+   */
+  function useAvalonDocSight(
+    target: AvalonScreenTarget,
+    doc: Pick<AvalonDocDetail, "key" | "title" | "version" | "latest">,
+    resolve: M,
+  ) {
+    const { environmentId, orgId } = target;
+    const quiet = { reportFailure: false } as const;
+    const canLabel = useAtomValue(avalonClient.docLabel.permissionAtom(environmentId));
+    const sendLabel = useAtomCommand(avalonClient.docLabel, quiet);
+    const sendReaders = useAtomCommand(avalonClient.docReaders, quiet);
+    const sendUndo = useAtomCommand(files.undo, quiet);
+    const refresh = () => {
+      const read = { orgId, key: doc.key };
+      registry.refresh(avalonClient.doc({ environmentId, input: read }));
+      if (doc.version.version !== doc.latest.version)
         registry.refresh(
-          avalonClient.doc({
-            environmentId: target.environmentId,
-            input: { orgId: target.orgId, key: doc.key },
-          }),
+          avalonClient.doc({ environmentId, input: { ...read, version: doc.version.version } }),
         );
-        if (doc.version.version !== doc.latest.version)
-          registry.refresh(
-            avalonClient.doc({
-              environmentId: target.environmentId,
-              input: { orgId: target.orgId, key: doc.key, version: doc.version.version },
-            }),
-          );
-      }
     };
     return {
-      action,
-      problem,
-      dismiss: () => setProblem(null),
-      apply,
+      canLabel,
+      change: async (
+        to: AvalonDocSightChange,
+        plan?: AvalonFilePlanId,
+      ): Promise<AvalonFilesOutcome> => {
+        const asked = {
+          orgId,
+          key: doc.key,
+          asks: true,
+          ...(plan === undefined ? {} : { plan }),
+        } as const;
+        const sent = await avalonListSend({
+          online: () => avalonHostConnected(environmentId),
+          send: () =>
+            "sensitive" in to
+              ? sendLabel({ environmentId, input: { ...asked, ...to } })
+              : sendReaders({ environmentId, input: { ...asked, ...to } }),
+        });
+        if (!sent.ok) return { _tag: "refused", text: sent.problem };
+        if (sent.value.wider !== undefined)
+          return avalonFilesWiderOutcome(sent.value.wider, resolve);
+        refresh();
+        return {
+          _tag: "done",
+          text: resolve(msg`${{ name: doc.title }} is no longer owners only`),
+          batchId: sent.value.batchId ?? null,
+        };
+      },
+      undo: async (batchId: string) => {
+        const answer = await sendUndo({ environmentId, input: { orgId, batchId } });
+        refresh();
+        return avalonFilesOutcome("undo", answer, null, resolve);
+      },
     };
   }
 
   return {
-    useAvalonDocLabelAction,
+    useAvalonDocSight,
     useAvalonWhatWeSell,
     useAvalonWhatWeSellStart,
     useAvalonDoc,

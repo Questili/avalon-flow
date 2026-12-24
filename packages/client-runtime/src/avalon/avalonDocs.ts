@@ -509,11 +509,11 @@ export type AvalonDocReaders = NonNullable<AvalonDocDetail["readers"]>;
 export const AVALON_DOC_READERS = {
   title: "Who can read this",
   change: "Change",
-  failed: "Couldn't change who reads this.",
   labels: {
     draft: "Me and owners (draft)",
     owners: "Owners",
     team: "The team",
+    money: msg("People with Money"),
     teamHome: (home: string) => msg`Everyone who can open ${{ home }}`,
   },
   answer: {
@@ -522,6 +522,7 @@ export const AVALON_DOC_READERS = {
     writerOwnersProject: (project: string) =>
       `You, the owners and the people on ${project} read it.`,
     team: "Everyone on the team reads it.",
+    money: msg("It has prices, so only people with Money read it."),
     teamHome: (home: string) => msg`Everyone who can open ${{ home }} reads it.`,
     onlyOwners: msg("Only owners read it."),
     ownerDraft: (name: string) => `${name}'s draft. Only ${name} and the owners read it.`,
@@ -549,7 +550,7 @@ export function avalonDocReaders(
   doc: Partial<
     Pick<
       AvalonDocDetail,
-      "readers" | "readersCan" | "draftOf" | "project" | "party" | "owner" | "kindLabel"
+      "readers" | "readersCan" | "draftOf" | "project" | "party" | "owner" | "kindLabel" | "priced"
     >
   >,
   names?: Pick<AvalonWorkNames, "me" | "people">,
@@ -575,9 +576,11 @@ export function avalonDocReaders(
   const noWriter = ownerView && doc.draftOf === undefined && doc.kindLabel?.reader === undefined;
   const answer =
     current === "team"
-      ? home === undefined
-        ? AVALON_DOC_READERS.answer.team
-        : resolve(AVALON_DOC_READERS.answer.teamHome(home))
+      ? doc.priced === true
+        ? resolve(AVALON_DOC_READERS.answer.money)
+        : home === undefined
+          ? AVALON_DOC_READERS.answer.team
+          : resolve(AVALON_DOC_READERS.answer.teamHome(home))
       : current === "owners" && noWriter
         ? resolve(AVALON_DOC_READERS.answer.onlyOwners)
         : current === "draft"
@@ -594,9 +597,11 @@ export function avalonDocReaders(
   const choices = DOC_READERS_ORDER.filter((id) => can.includes(id)).map((id) => ({
     id,
     label:
-      id === "team" && home !== undefined
-        ? resolve(AVALON_DOC_READERS.labels.teamHome(home))
-        : AVALON_DOC_READERS.labels[id],
+      id === "team" && doc.priced === true
+        ? resolve(AVALON_DOC_READERS.labels.money)
+        : id === "team" && home !== undefined
+          ? resolve(AVALON_DOC_READERS.labels.teamHome(home))
+          : AVALON_DOC_READERS.labels[id],
   }));
   return { current, answer, choices };
 }

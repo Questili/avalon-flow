@@ -56,7 +56,8 @@ import { downloadPlanAsTextFile } from "../proposedPlan";
 import type { AvalonSinceLookedView } from "@t3tools/client-runtime/avalon/avalonSinceLooked";
 import { AvalonEmbedView } from "./AvalonEmbedView";
 import { AvalonSinceLookedLine } from "./AvalonSinceLookedLine";
-import { useAvalonDocLabel } from "./AvalonConfirm";
+import { useAvalonDocOpening } from "./AvalonWiderDialog";
+import { avalonDocLabelAction } from "@t3tools/client-runtime/avalon/avalonTemplates";
 import { AvalonDocFileCard } from "./AvalonDocFileCard";
 import { useNowMinuteMs } from "./useAvalonClock";
 import type { AvalonWorkDirectory, AvalonWorkTarget } from "./useAvalonWork";
@@ -274,7 +275,8 @@ export function AvalonDocReader(
   const old = doc.version.version !== doc.latest.version;
   const previous = avalonDocPrevious(doc.version);
   const privacy = doc.readers === undefined ? avalonDocPrivacy(doc) : null;
-  const label = useAvalonDocLabel(props, doc);
+  const opening = useAvalonDocOpening(props, doc);
+  const label = opening.canLabel ? avalonDocLabelAction(doc) : null;
   const displayBody = stripDuplicateLeadingH1(doc.body, doc.title);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- finds the heading elements the markdown renderer drew, to jump to them and resolve text selections, again whenever it redraws
@@ -380,10 +382,10 @@ export function AvalonDocReader(
                     <HistoryIcon />
                     {AVALON_DOCS.history}
                   </MenuItem>
-                  {label.action === null ? null : (
-                    <MenuItem onClick={label.ask}>
-                      {label.action.sensitive ? <LockIcon /> : <LockOpenIcon />}
-                      {label.action.label}
+                  {label === null ? null : (
+                    <MenuItem onClick={() => opening.change({ sensitive: label.sensitive })}>
+                      {label.sensitive ? <LockIcon /> : <LockOpenIcon />}
+                      {label.label}
                     </MenuItem>
                   )}
                   {isGeneratedFile ? null : props.onExportPdf === null ? (
@@ -454,12 +456,12 @@ export function AvalonDocReader(
                 onOpen={() => props.onOpenSinceLooked?.()}
               />
             )}
-            {label.dialog}
-            {label.problem === null ? null : (
+            {opening.dialog}
+            {opening.problem === null ? null : (
               <Alert variant="error">
-                <AlertDescription>{label.problem}</AlertDescription>
+                <AlertDescription>{opening.problem}</AlertDescription>
                 <AlertAction>
-                  <Button size="xs" variant="ghost" onClick={label.dismiss}>
+                  <Button size="xs" variant="ghost" onClick={opening.dismiss}>
                     Dismiss
                   </Button>
                 </AlertAction>

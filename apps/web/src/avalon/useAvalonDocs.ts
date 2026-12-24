@@ -27,7 +27,7 @@ import { avalonSchedule, useAvalonPagedList, type AvalonWorkTarget } from "./use
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
 
 export const {
-  useAvalonDocLabelAction,
+  useAvalonDocSight,
   useAvalonWhatWeSell,
   useAvalonWhatWeSellStart,
   useAvalonDoc,

@@ -44,6 +44,7 @@ import { SHARED_TOOLS, sharedToolAllowed } from "../lead/SharedTools.ts";
 import { AvalonMemoryChanges } from "../memory/MemoryChanges.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import * as DocItems from "../files/docItems.ts";
+import { onPage } from "../files/files.testkit.ts";
 import * as AvalonFiles from "../files/AvalonFiles.ts";
 import * as BlobStore from "../storage/BlobStore.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -952,11 +953,9 @@ it.effect(
       yield* scopesNamed(orgId);
       yield* files.syncDocs(orgId);
       assert.isFalse(yield* seen(proposal.key));
-      const lowered = yield* OwnerDocs.label([owner], {
-        orgId,
-        key: proposal.key,
-        sensitive: false,
-      });
+      const lowered = yield* onPage((asked, tap) =>
+        OwnerDocs.label([owner], { orgId, key: proposal.key, sensitive: false, ...asked }, tap),
+      );
       assert.isFalse(lowered.sensitive);
       // Unlabelled it is still company money: theirs to read only with Money.
       assert.isFalse(yield* seen(proposal.key));
@@ -980,7 +979,9 @@ it.effect(
 
       // The owner lowers a label, and a later agent write leaves his call.
       assert.isFalse(
-        (yield* OwnerDocs.label([owner], { orgId, key: quote.key, sensitive: false })).sensitive,
+        (yield* onPage((asked, tap) =>
+          OwnerDocs.label([owner], { orgId, key: quote.key, sensitive: false, ...asked }, tap),
+        )).sensitive,
       );
       yield* LeadDocs.edit(scopeOf(lead), {
         key: quote.key,
@@ -3494,7 +3495,9 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
     assert.isFalse(yield* reads(mate, marked.key));
     // Kept to owners, then given back, the owner's page still names whose draft it is.
     assert.deepStrictEqual(labelled.draftOf, { name: "Mate" });
-    const given = yield* OwnerDocs.label([owner], { orgId, key: marked.key, sensitive: false });
+    const given = yield* onPage((asked, tap) =>
+      OwnerDocs.label([owner], { orgId, key: marked.key, sensitive: false, ...asked }, tap),
+    );
     assert.deepInclude(given, { sensitive: false, draftOf: { name: "Mate" } });
     assert.isTrue(yield* reads(mate, marked.key));
     yield* OwnerDocs.label([owner], { orgId, key: marked.key, sensitive: true });
@@ -3616,7 +3619,7 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
     const outcome = { onFailure: reasonOf, onSuccess: () => "allowed" };
     const readAsZoya = (key: AvalonRecordKey) => OwnerDocs.get([zoya], { orgId, key });
     const setAsZoya = (key: AvalonRecordKey, to: "draft" | "owners" | "team") =>
-      OwnerDocs.setReaders([zoya], { orgId, key, to });
+      onPage((asked, tap) => OwnerDocs.setReaders([zoya], { orgId, key, to, ...asked }, tap));
 
     const pricedPage = yield* readAsZoya(quote.key);
     expect.soft(pricedPage).not.toHaveProperty("readers");
@@ -3702,7 +3705,7 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
     assert.isTrue(yield* reads(meera, key));
     assert.isFalse(yield* reads(arjun, key));
     const set = (who: typeof mate, to: "draft" | "owners" | "team", rev?: number) =>
-      OwnerDocs.setReaders([who], { orgId, key, to, rev });
+      onPage((asked, tap) => OwnerDocs.setReaders([who], { orgId, key, to, rev, ...asked }, tap));
     assert.deepInclude(yield* Effect.flip(set(arjun, "owners")), {
       reason: "not_found",
       message: `No doc ${key}.`,
@@ -3740,7 +3743,8 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
     const team = yield* set(zoya, "team", arjunRead.rev);
     assert.strictEqual(team.readers, "team");
     assert.isTrue(yield* reads(arjun, key));
-    assert.deepStrictEqual(yield* set(zoya, "team", arjunRead.rev), team);
+    const { batchId: _undo, ...opened } = team;
+    assert.deepStrictEqual(yield* set(zoya, "team", arjunRead.rev), opened);
     assert.strictEqual(
       reasonOf(yield* Effect.flip(set(zoya, "owners", arjunRead.rev))),
       "conflict",

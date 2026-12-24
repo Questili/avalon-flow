@@ -65,6 +65,7 @@ import {
   docOpenBelowOwner,
   docsKeptByThemselves,
   docSeenBy,
+  docMoneyDocsOf,
   docTeammateReaders,
 } from "../docs/access.ts";
 import { docFileActions } from "../docs/docs.ts";
@@ -154,6 +155,18 @@ const avalonMarkFixed = (chain: ReadonlyArray<Row>) => {
     !(row.audience === "owners" && chain.some((node) => node.role === "money"))
   );
 };
+const DocSight = Schema.Struct({
+  sensitive: Schema.Number,
+  markedBy: Schema.NullOr(Schema.String),
+  teamShared: Schema.Number,
+  audience: Schema.NullOr(Schema.Literals(["owners", "team"])),
+});
+/** What a doc's own fields and its file's label say of who sees it. */
+export type DocSight = typeof DocSight.Type;
+const OpenedSight = Schema.Struct({ before: DocSight, after: DocSight });
+type OpenedSight = typeof OpenedSight.Type;
+const readSight = Schema.decodeEffect(Schema.fromJsonString(OpenedSight));
+const writeSight = Schema.encodeSync(Schema.fromJsonString(OpenedSight));
 const PRIVATE_MAIL =
   "This came from someone's own mailbox, so even an owners-only copy would show it to others. Let them see it, or cancel.";
 export const OWNERS_ALWAYS =
@@ -717,6 +730,8 @@ export function build(
     readonly afterAudience?: Audience;
     /** A write that brought an earlier version back. */
     readonly broughtBack?: boolean;
+    /** Who could see the doc before an owner opened it, and after. */
+    readonly docSight?: OpenedSight;
   };
   const readReaders = Schema.decodeUnknownOption(
     Schema.fromJsonString(Schema.Array(Schema.String)),
@@ -750,14 +765,15 @@ export function build(
     yield* sql`INSERT INTO avalon_file_changes (org_id, batch_id, file_id, source_key, op, actor_kind,
         actor_id, for_person_id, wakeup_id, chat_id, coding_agent_key, from_parent, from_name,
         to_parent, to_name, before_sha, after_sha, before_audience, after_audience, at,
-        readers_json, brought_back)
+        readers_json, brought_back, doc_sight_json)
       VALUES (${orgId}, ${batchId}, ${change.fileId},
         (SELECT source_key FROM avalon_files WHERE org_id = ${orgId} AND file_id = ${change.fileId}),
         ${change.op}, ${by.kind}, ${by.id},
         ${by.forPerson}, ${by.wakeup}, ${by.chat}, ${by.key}, ${change.fromParent ?? null},
         ${change.fromName ?? null}, ${change.toParent ?? null}, ${change.toName ?? null},
         ${change.beforeSha ?? null}, ${change.afterSha ?? null}, ${change.beforeAudience ?? null},
-        ${change.afterAudience ?? null}, ${at}, ${readers}, ${change.broughtBack === true ? 1 : null})`;
+        ${change.afterAudience ?? null}, ${at}, ${readers}, ${change.broughtBack === true ? 1 : null},
+        ${change.docSight === undefined ? null : writeSight(change.docSight)})`;
     yield* announce(orgId);
   });
   const touched = (orgId: AvalonOrgId, fileId: string, actor: FilesActor, at: number) => {
@@ -3315,6 +3331,11 @@ export function build(
     batchId: string,
     chain: ReadonlyArray<Row>,
     audience: Audience,
+    /** What the change is told as, where the label is not the whole of it. */
+    told: Pick<ChangeRow, "beforeAudience" | "afterAudience" | "docSight"> = {
+      beforeAudience: chain.at(-1)!.audience,
+      afterAudience: audience,
+    },
   ) => {
     const { orgId } = draft;
     const row = chain.at(-1)!;
@@ -3334,8 +3355,7 @@ export function build(
             op: "label",
             fromParent: row.parentId,
             toParent: row.parentId,
-            beforeAudience: row.audience,
-            afterAudience: audience,
+            ...told,
           },
           at,
         );
@@ -3390,17 +3410,31 @@ export function build(
     );
   });
 
+  /** Who doc `recordId` is open to by its own fields, and its file's own label. */
+  const docSightOf = Effect.fn("AvalonFiles.docSightOf")(function* (
+    orgId: AvalonOrgId,
+    recordId: string,
+    fileId: string,
+  ) {
+    const [sight] = yield* sql<DocSight>`SELECT r.sensitive, r.marked_by_person_id AS "markedBy",
+        r.team_shared AS "teamShared", f.audience
+      FROM avalon_docs r JOIN avalon_files f ON f.org_id = r.org_id AND f.file_id = ${fileId}
+      WHERE r.org_id = ${orgId} AND r.record_id = ${recordId}`;
+    return sight === undefined ? yield* notFound : sight;
+  });
   /**
-   * Opens a doc that is the owners' by what it is; `open` is the doc's own change. Who gains by it
+   * Opens a doc to who can open where it is kept; `open` is the doc's own change. Who gains by it
    * can only be read once it is made, so it is tried and taken back unless this tap's plan names
-   * exactly them. Undo keeps its file to the owners.
+   * exactly them. Kept with it is who could see the doc before, which `closeOpenedDoc` puts back.
+   * `how.by` is whose rule lets the person: Files' own, or the doc's, asked in `open`.
    */
   const openOwnersDoc = Effect.fn("AvalonFiles.openOwnersDoc")(function* <E, R>(
     orgId: AvalonOrgId,
     actor: FilesActor,
     id: string,
     open: (personId: AvalonPersonId) => Effect.Effect<unknown, E, R>,
-    plan?: string,
+    plan: string | undefined,
+    how: { readonly by: "files" | "doc"; readonly ask: "open" | "team" | "label" },
   ) {
     const viewer = yield* viewerOf(orgId, actor);
     yield* rootOf(orgId);
@@ -3408,35 +3442,47 @@ export function build(
       Effect.gen(function* () {
         const chain = yield* seen(orgId, viewer, id);
         const row = chain.at(-1)!;
-        yield* guardWiden(orgId, actor, viewer);
-        if (actor._tag !== "person" || !viewer.all || row.recordId === null)
-          return yield* refused(OWNERS_ONLY);
-        if (avalonMarkFixed(chain)) return yield* refused(OWNERS_ALWAYS);
+        if (how.by === "files") yield* guardWiden(orgId, actor, viewer);
+        else if (!isOwnTap(actor)) return yield* refused(ASK_OWNER);
+        if (actor._tag !== "person" || row.recordId === null) return yield* refused(OWNERS_ONLY);
+        const fixed = avalonMarkFixed(chain);
+        if (how.by === "files") {
+          if (!viewer.all) return yield* refused(OWNERS_ONLY);
+          if (fixed) return yield* refused(OWNERS_ALWAYS);
+        }
         const { personId } = actor;
         const recordId = row.recordId;
-        const ask: Ask = { key: askKey("doc", id, "open"), plan };
+        const ask: Ask = { key: askKey("doc", id, how.ask), plan };
         const batchId = newBatch();
         const readers = docTeammateReaders(orgId, recordId).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
         );
+        // Avalon's own mark stays, and so does the label on what came from outside.
+        const audience = fixed || row.untrusted === 1 ? row.audience : null;
         let asked: { readonly gains: ReadonlyArray<string>; readonly seal: string } | undefined;
         const kept = yield* sql
           .withTransaction(
             Effect.gen(function* () {
               const had = new Set(yield* readers);
+              const before = yield* docSightOf(orgId, recordId, id);
               yield* open(personId);
+              const after = { ...(yield* docSightOf(orgId, recordId, id)), audience };
               const draft = draftOf(orgId);
-              planLabel(
-                draft,
-                actor,
-                batchId,
-                [...chain.slice(0, -1), { ...row, audience: "owners" }],
-                null,
-              );
+              planLabel(draft, actor, batchId, chain, audience, {
+                beforeAudience: "owners",
+                afterAudience: audience,
+                docSight: { before, after },
+              });
               yield* run(draft.steps);
               const gains = (yield* readers).filter((one) => !had.has(one));
               const seal = sha256Hex(
-                [recordId, row.docVersion, row.parentId, ...gains.toSorted()].join("\0"),
+                [
+                  recordId,
+                  row.docVersion,
+                  row.parentId,
+                  ...Object.values(before),
+                  ...gains.toSorted(),
+                ].join("\0"),
               );
               if (yield* takePlan(orgId, personId, ask, seal)) return;
               asked = { gains, seal };
@@ -3459,12 +3505,81 @@ export function build(
         }>`SELECT person_id AS "personId", display_name AS name FROM avalon_people
           WHERE org_id = ${orgId} AND person_id IN ${sql.in([...gains, ""])}
           ORDER BY display_name, person_id`;
+        const priced = (yield* docMoneyDocsOf(orgId, [recordId]).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        )).has(recordId);
         return {
           _tag: "wider",
           canKeepNarrow: false,
           gains: people,
+          ...(priced ? { priced: true as const } : {}),
           planId: yield* makePlan(orgId, personId, ask, seal),
         } satisfies AvalonFilesChangeResult;
+      }),
+    );
+  });
+  /**
+   * Undo of `openOwnersDoc`: the doc and its file are again what they were before, by whoever opened
+   * it or could close it. It only narrows, so it asks nobody. `close` is the doc's own change.
+   */
+  const closeOpenedDoc = Effect.fn("AvalonFiles.closeOpenedDoc")(function* <E, R>(
+    orgId: AvalonOrgId,
+    actor: FilesActor,
+    batchId: string,
+    close: (
+      personId: AvalonPersonId,
+      recordId: string,
+      before: DocSight,
+    ) => Effect.Effect<unknown, E, R>,
+  ) {
+    yield* guardChange(orgId, actor);
+    const viewer = yield* viewerOf(orgId, actor);
+    yield* rootOf(orgId);
+    return yield* lockedChange(
+      Effect.gen(function* () {
+        const [step] = yield* sql<{
+          fileId: string;
+          openedBy: string | null;
+          undoneIn: string | null;
+          sight: string;
+        }>`SELECT file_id AS "fileId", CASE WHEN actor_kind = 'person' THEN actor_id END AS "openedBy",
+            undone_in AS "undoneIn", doc_sight_json AS sight FROM avalon_file_changes
+          WHERE org_id = ${orgId} AND batch_id = ${batchId} AND doc_sight_json IS NOT NULL`;
+        if (step === undefined) return yield* notFound;
+        const chain = yield* seen(orgId, viewer, step.fileId);
+        const row = chain.at(-1)!;
+        if (actor._tag !== "person" || row.recordId === null) return yield* refused(OWNERS_ONLY);
+        if (actor.personId !== step.openedBy && !(yield* hasFiles(orgId, actor, viewer)))
+          return yield* refused(OWNERS_ONLY);
+        if (step.undoneIn !== null) return yield* invalid("That was undone already.");
+        const { personId } = actor;
+        const recordId = row.recordId;
+        const undoId = newBatch();
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const { before, after } = yield* readSight(step.sight).pipe(
+              Effect.mapError(() => stale),
+            );
+            const now = yield* docSightOf(orgId, recordId, step.fileId);
+            if (
+              now.sensitive !== after.sensitive ||
+              now.markedBy !== after.markedBy ||
+              now.teamShared !== after.teamShared ||
+              now.audience !== after.audience
+            )
+              return yield* stale;
+            yield* close(personId, recordId, before);
+            const draft = draftOf(orgId);
+            planLabel(draft, actor, undoId, chain, before.audience, {
+              beforeAudience: after.audience,
+              afterAudience: "owners",
+            });
+            yield* run(draft.steps);
+            yield* sql`UPDATE avalon_file_changes SET undone_in = ${undoId}
+              WHERE org_id = ${orgId} AND batch_id = ${batchId}`;
+          }),
+        );
+        return changed(undoId, yield* itemsOf(orgId, viewer, [step.fileId]));
       }),
     );
   });
@@ -4404,32 +4519,6 @@ export function build(
     );
   });
 
-  const clearDocOwnersLabel = Effect.fn("AvalonFiles.clearDocOwnersLabel")(function* (
-    orgId: AvalonOrgId,
-    personId: AvalonPersonId,
-    recordId: string,
-  ) {
-    yield* lockedChange(
-      Effect.gen(function* () {
-        const [row] = yield* rowsBy(sql`f.org_id = ${orgId} AND f.record_id = ${recordId}`);
-        if (row === undefined) return;
-        const chain = yield* chainOf(orgId, row.fileId);
-        const leaf = chain.at(-1);
-        if (
-          leaf === undefined ||
-          trashedIn(chain) ||
-          leaf.audience !== "owners" ||
-          leaf.untrusted === 1 ||
-          avalonMarkFixed(chain)
-        )
-          return;
-        const draft = draftOf(orgId);
-        planLabel(draft, { _tag: "person", personId, ownTap: true }, newBatch(), chain, null);
-        yield* run([...draft.steps, announce(orgId)]);
-      }),
-    );
-  });
-
   return {
     ensureTree,
     list,
@@ -4459,6 +4548,7 @@ export function build(
       plan?: string,
     ) => setOwnAudience(orgId, actor, id, label, "file", plan),
     openOwnersDoc,
+    closeOpenedDoc,
     undo,
     bringBack,
     activity,
@@ -4478,7 +4568,6 @@ export function build(
     saveForAgent,
     check,
     docHasOwnOwnersLabel,
-    clearDocOwnersLabel,
     /** Avalon's own filing, for docs, bills and the backfill (`upkeep.ts`): no viewer, no refusals. */
     own: {
       sql,
