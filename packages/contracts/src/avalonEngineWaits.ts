@@ -24,6 +24,11 @@ export const AvalonEngineWaitItem = Schema.Struct({
   zone: Schema.optional(Schema.String),
   late: Schema.Boolean,
   dueToday: Schema.Boolean,
+  /**
+   * The waiting row of a question an agent has open to this reader about this record alone:
+   * that row stands for both, and says when this one is due.
+   */
+  asked: Schema.optional(Schema.String.check(Schema.isMaxLength(120))),
 });
 export type AvalonEngineWaitItem = typeof AvalonEngineWaitItem.Type;
 

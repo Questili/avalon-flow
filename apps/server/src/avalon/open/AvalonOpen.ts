@@ -119,6 +119,28 @@ export const openWaiting = Effect.fn("AvalonOpen.openWaiting")(function* (
   return waiting.filter((item) => !settled.has(item.waitingId));
 });
 
+/** The one record each question to this person is about, with the question's waiting row. */
+const askedAbout = Effect.fn("AvalonOpen.askedAbout")(function* (
+  orgId: AvalonOrgId,
+  waiting: ReadonlyArray<AvalonWaitingItem>,
+) {
+  const mine = waiting.filter((item) => item.waitsFor === undefined && item.widgetId !== null);
+  const asked = new Map<string, string>();
+  if (mine.length === 0) return asked;
+  const sql = yield* SqlClient.SqlClient;
+  for (let start = 0; start < mine.length; start += CHUNK)
+    for (const row of yield* sql<{ recordId: string; waitingId: string }>`SELECT
+        about.value AS "recordId", w.waiting_id AS "waitingId"
+      FROM avalon_waiting w
+      JOIN avalon_asks a ON a.org_id = w.org_id AND a.widget_id = w.widget_id
+      JOIN json_each(a.about_json) about
+      WHERE w.org_id = ${orgId} AND json_array_length(a.about_json) = 1
+        AND w.waiting_id IN ${sql.in(mine.slice(start, start + CHUNK).map((item) => item.waitingId))}
+      ORDER BY w.created_at, w.waiting_id`)
+      if (!asked.has(row.recordId)) asked.set(row.recordId, row.waitingId);
+  return asked;
+});
+
 type PreloadedOpenSources = {
   readonly basis: SharedPulseBasis;
   readonly pulse: PulseReadResult;
@@ -173,10 +195,20 @@ export const sources = Effect.fn("AvalonOpen.sources")(function* (input: {
   const listed = new Set(
     spaceWaits.items.map((one) => recordOfWait(waitKey({ ...one, id: one.recordId }))),
   );
+  const asked = yield* askedAbout(
+    orgId,
+    waiting.waiting.filter((item) => !waiting.settled.has(item.waitingId)),
+  );
   return {
     facts: facts.filter((fact) => fact.handled === null && !listed.has(recordOfWait(fact.key))),
     ...waiting,
-    spaceWaits,
+    spaceWaits: {
+      ...spaceWaits,
+      items: spaceWaits.items.map((item) => {
+        const by = asked.get(item.recordId);
+        return by === undefined ? item : { ...item, asked: by };
+      }),
+    },
     billBatches: viewer.ownerLevel ? yield* openBatchesFor(orgId, viewer.personId) : [],
     zone,
   };
@@ -215,7 +247,10 @@ export const rowsOf = (from: OpenSources, at: number, cap = ROW_CAP): AvalonOpen
       },
     });
   }
+  // Under the question about it, a record is no row of its own.
+  let under = 0;
   for (const wait of from.spaceWaits.items) {
+    if (wait.asked !== undefined) under += 1;
     const dueMs =
       wait.by === undefined ? Number.MAX_SAFE_INTEGER : fieldDateAt(wait.by, from.zone).at;
     ranked.push({
@@ -253,7 +288,7 @@ export const rowsOf = (from: OpenSources, at: number, cap = ROW_CAP): AvalonOpen
   return {
     asOf: iso(at),
     counts: {
-      needsYou: ranked.length - others,
+      needsYou: ranked.length - others - under,
       waiting,
       // A client that finds this absent asks a call that is gone.
       tasks: 0,

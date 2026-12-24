@@ -3,6 +3,7 @@ import {
   AvalonOrgId,
   avalonOpenApply,
   avalonOpenDiff,
+  type AvalonBellItem,
   type AvalonEngineWaitItem,
   type AvalonOpenRead,
 } from "@t3tools/contracts";
@@ -15,6 +16,8 @@ import { avalonCellText } from "./cells.ts";
 import type { AvalonEngineShown } from "./hooks.ts";
 import { avalonBarOrder, avalonSpacePlaces } from "./places.ts";
 import {
+  avalonAskedDetail,
+  avalonAskedNews,
   avalonOpenSpaceCounts,
   avalonOpenSpaceWaitCount,
   avalonOpenSpaceWaits,
@@ -115,6 +118,7 @@ describe("client-runtime engine waits helpers", () => {
     expect(avalonOpenSpaceCounts(first)).toEqual({ clinic: 2, tasks: 1 });
     expect(avalonOpenSpaceWaitsSummary(first)).toEqual({
       items: [a],
+      asked: new Map(),
       total: 1,
       bySpace: { clinic: 2, tasks: 1 },
       batches: [],
@@ -124,6 +128,21 @@ describe("client-runtime engine waits helpers", () => {
     const diff = avalonOpenDiff(first, second);
     expect(diff).not.toBeNull();
     expect(avalonOpenApply(first, diff!)).toEqual(second);
+
+    // One an open question is about is said on that question's row, not on a second one.
+    const under = { ...b, asked: "w1" };
+    expect(avalonOpenSpaceWaitCount(readWith([a, under]))).toBe(1);
+    expect(avalonOpenSpaceWaitsSummary(readWith([a, under]))).toMatchObject({
+      items: [a],
+      asked: new Map([["w1", under]]),
+      bySpace: { clinic: 1, tasks: 0 },
+    });
+    expect(avalonAskedDetail(under, DateTime.toDate(AS_OF))).toBe("Send deck · Due today");
+    const news = (key: string) =>
+      ({ seq: 1, said: "Rhea gave it to you", to: { _tag: "record", key } }) as AvalonBellItem;
+    const home = avalonAskedNews(new Map([["w1", under]]), [news("tasks:2"), news("tasks:9")]);
+    expect(home.told).toEqual([news("tasks:9")]);
+    expect(home.asked.get("w1")?.say).toBe("Rhea gave it to you");
 
     // Changing only per-Space counts still produces a diff.
     const countsOnly = readWith([a, b], { spaces: { clinic: 1, tasks: 2 } });

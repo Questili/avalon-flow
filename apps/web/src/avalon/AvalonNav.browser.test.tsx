@@ -45,7 +45,13 @@ const fixture = vi.hoisted(() => ({
 
 vi.mock(import("./useAvalonSidebarAttention"), async (importOriginal) => ({
   ...(await importOriginal()),
-  useAvalonOpenSpaceWaits: () => ({ items: [], total: 0, bySpace: fixture.waits, batches: [] }),
+  useAvalonOpenSpaceWaits: () => ({
+    items: [],
+    asked: new Map(),
+    total: 0,
+    bySpace: fixture.waits,
+    batches: [],
+  }),
 }));
 
 vi.mock(import("./engine/avalonEngineHooks"), async (importOriginal) => {

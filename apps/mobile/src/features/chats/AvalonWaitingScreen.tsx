@@ -1,5 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import { avalonOpenSpaceWaitsSummary } from "@t3tools/client-runtime/avalon/engine/waits";
+import {
+  avalonAskedDetail,
+  avalonOpenSpaceWaitsSummary,
+} from "@t3tools/client-runtime/avalon/engine/waits";
 import { avalonChatDirect } from "@t3tools/client-runtime/avalon/avalonAskBlocks";
 import { AVALON_CHAT_COPY } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import {
@@ -435,7 +438,12 @@ export function AvalonWaitingScreen() {
                   ...(item.messageId === null ? {} : { message: item.messageId }),
                 });
               const waitingRows = view.waiting.map((item) => {
-                const row = avalonWaitingRowView(item, ready.inbox.value.chats, agentNames);
+                const row = avalonWaitingRowView(
+                  item,
+                  ready.inbox.value.chats,
+                  agentNames,
+                  avalonAskedDetail(home.asked.get(item.waitingId), new Date(nowMs)),
+                );
                 const ask = row.asking === null ? avalonWaitingAskView(item, nowMs) : null;
                 return { item, row, ask };
               });
@@ -481,10 +489,10 @@ export function AvalonWaitingScreen() {
                           <View className="flex-row items-baseline gap-2">
                             <Text
                               textRole="caption"
-                              numberOfLines={1}
+                              numberOfLines={2}
                               className="min-w-0 flex-1 font-t3-medium text-foreground-muted"
                             >
-                              {row.label} · {row.chatTitle}
+                              {row.about}
                             </Text>
                             <Text
                               textRole="caption"
@@ -522,7 +530,7 @@ export function AvalonWaitingScreen() {
                         {row.opensChat ? (
                           <RowPressable
                             accessibilityRole="button"
-                            accessibilityLabel={`${row.label}, ${row.chatTitle}. ${[row.text, row.excerpt].filter(Boolean).join(" ")}`}
+                            accessibilityLabel={`${row.about}. ${[row.text, row.excerpt].filter(Boolean).join(" ")}`}
                             onPress={() => openChat(item)}
                             className="flex-row items-center gap-3 bg-grouped-card px-4 py-3"
                           >

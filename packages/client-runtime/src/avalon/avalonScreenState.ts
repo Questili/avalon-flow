@@ -665,6 +665,8 @@ export function avalonWaitingRowView(
   item: AvalonWaitingItem,
   chats: ReadonlyArray<AvalonChatSummary>,
   agentNames: ReadonlyMap<string, string>,
+  /** The record it is about, where that waits on the viewer too (`avalonAskedDetail`). */
+  record: string | null = null,
 ): AvalonWaitingRowView {
   const chat = avalonWaitingChat(item, chats);
   const last = chat?.lastMessage ?? null;
@@ -678,7 +680,9 @@ export function avalonWaitingRowView(
     (message === null || message.status === "deleted" || message.body === "" ? null : message.body);
   return {
     title: text ?? (chat === undefined ? label : `Open the chat with ${chatTitle}`),
-    about: text === null && chat === undefined ? chatTitle : `${label} · ${chatTitle}`,
+    about: [text === null && chat === undefined ? [] : [label], chatTitle, record ?? []]
+      .flat()
+      .join(" · "),
     label,
     chatTitle,
     text,

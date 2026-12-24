@@ -12,6 +12,7 @@ import {
   selectAvalonInboxView,
   type AvalonWaitsForGroup,
 } from "@t3tools/client-runtime/avalon/avalonInboxModel";
+import { avalonAskedDetail } from "@t3tools/client-runtime/avalon/engine/waits";
 import {
   avalonDirectory,
   avalonMeIn,
@@ -322,7 +323,12 @@ function AvalonWaitingContent(props: {
               {waiting.length > 0 ? (
                 <ul className="flex flex-col gap-2">
                   {waiting.map((item) => {
-                    const row = avalonWaitingRowView(item, chats, directory.agentNames);
+                    const row = avalonWaitingRowView(
+                      item,
+                      chats,
+                      directory.agentNames,
+                      avalonAskedDetail(home.asked.get(item.waitingId), new Date(nowMs)),
+                    );
                     const hasWaitingAsk =
                       row.asking === null && item.ask !== undefined && item.widgetId !== null;
                     const body = (
