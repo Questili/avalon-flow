@@ -19,11 +19,10 @@ import { liveHolds } from "../pulse/holds.ts";
 import { screenFacts } from "../pulse/people.ts";
 import type { PulseReadResult, SharedPulseBasis } from "../pulse/sharedBasis.ts";
 import { iso, type SensedFact } from "../pulse/senses/shared.ts";
-import { timeIn } from "../work/money.ts";
 import { fieldDateAt } from "../work/recordRows.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { recordOfWait, waitKey } from "../spaceEngine/waits/facts.ts";
-import { readMySpaceWaits } from "../spaceEngine/waits/query.ts";
+import { dueClock, readMySpaceWaits } from "../spaceEngine/waits/query.ts";
 import { clocksOf } from "../spaceEngine/waits/tell.ts";
 
 /**
@@ -159,7 +158,7 @@ export const sources = Effect.fn("AvalonOpen.sources")(function* (input: {
         });
   const facts = screenFacts(pulse.facts, input.acceptSenses);
   const waiting = yield* waitingWithSettled(orgId, viewer.personId, at);
-  // A Space's dates are on the company's clock, here as on its own pages.
+  // A time of day is the company's, and a day alone the reader's own, as their bell says it.
   const clock = yield* clocksOf(orgId, viewer.personId, at);
   const zone = clock.company;
   const store = yield* spaceStore();
@@ -167,8 +166,7 @@ export const sources = Effect.fn("AvalonOpen.sources")(function* (input: {
   const spaceWaits = yield* readMySpaceWaits({
     orgId,
     who,
-    moment: timeIn(at, zone).slice(0, 16),
-    clock,
+    ...dueClock(clock),
     holds,
   });
   // What waits on them has a row of its own, so the pulse's fact about it is not a second one.

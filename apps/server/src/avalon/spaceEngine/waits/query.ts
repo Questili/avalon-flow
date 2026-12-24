@@ -672,6 +672,7 @@ export const readMySpaceWaits = Effect.fn("SpaceWaits.readMine")(function* (inpu
   readonly orgId: string;
   readonly who: Who;
   readonly moment: string;
+  readonly today?: string | undefined;
   readonly clock?: DueClock | undefined;
   readonly holds: ReadonlyArray<Hold>;
 }) {

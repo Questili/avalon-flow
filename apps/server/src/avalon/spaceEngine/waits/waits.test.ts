@@ -878,10 +878,10 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         "Report (Tasks), due today at 5:00 pm Eastern Time: Finish task.",
       ]);
       // Home goes by the same minute.
-      const home = Effect.fn("test.home")(function* (at: string) {
+      const home = Effect.fn("test.home")(function* (at: string, personId = zoya) {
         const { rows } = yield* AvalonOpen.compute({
           orgId,
-          viewer: { personId: zoya, ownerLevel: false },
+          viewer: { personId, ownerLevel: false },
           at: Date.parse(at),
           acceptSenses: [],
         });
@@ -891,6 +891,8 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
       });
       assert.deepStrictEqual(yield* home("2026-12-24T21:59Z"), [[false, true, "America/New_York"]]);
       assert.deepStrictEqual(yield* home("2026-12-24T22:30Z"), [[true, false, "America/New_York"]]);
+      // Still the 23rd in New York: what is due on his own today is on his Home already.
+      assert.deepStrictEqual(yield* home("2026-12-24T04:30Z", dev), [[false, true, undefined]]);
     }).pipe(Effect.provide(makeLayer())),
   );
 
