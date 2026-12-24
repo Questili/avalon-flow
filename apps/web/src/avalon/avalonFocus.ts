@@ -83,8 +83,12 @@ export function avalonHoldPlace(id: string) {
       attributeFilter: ["disabled"],
     });
     const cancel = scheduleAvalonBounded({ delayMs: 3000, maxRuns: 1 }, () => stopHolding());
+    // Someone who presses elsewhere meanwhile has moved on: the keyboard isn't pulled back.
+    const moved = () => stopHolding();
+    document.addEventListener("pointerdown", moved, { capture: true, once: true });
     stopHolding = () => {
       cancel();
+      document.removeEventListener("pointerdown", moved, { capture: true });
       watch.disconnect();
     };
   };

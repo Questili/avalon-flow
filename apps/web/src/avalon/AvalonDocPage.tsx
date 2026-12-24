@@ -121,6 +121,7 @@ import {
   type AvalonWorkDirectory,
   type AvalonWorkTarget,
 } from "./useAvalonWork";
+import { useAvalonPageTitle } from "./avalonPageTitle";
 
 /** Which doc is open and how: read, or compared with another version, with its history beside. */
 export interface AvalonDocWhere {
@@ -168,6 +169,7 @@ export function AvalonDocPage(
     comparing === undefined ? (where.card ?? null) : null,
   );
   const doc = state._tag === "ready" ? state.value : null;
+  useAvalonPageTitle(inPane ? null : (doc?.title ?? null));
   const isGeneratedFile = avalonDocIsGeneratedFile(doc);
   const ownerLevel = useAvalonOwnerLevel(environmentId);
   const mayRestore = useAtomValue(avalonClient.docRestore.permissionAtom(environmentId));

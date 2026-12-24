@@ -44,11 +44,11 @@ Setting up a new company? Start with [Your company's first day](./avalon-first-d
 
 ### Joining a team
 
-Someone who runs the company sends you a join link. Open it in a browser, or in the Avalon Flow phone app:
-tap **Join with link or QR** to paste the link or scan the invitation QR code. In the desktop app, paste it
-under **Paste your join link**. To pair a phone with a
-computer you run instead, tap **Enter pairing code** and use the pairing code from **Settings →
-Advanced → Sharing & access → Authorized clients** on that computer.
+Someone who runs the company sends you a join link. Open it in a browser or in the Avalon Flow phone app: it
+says whose company it is and who invited you, and **Join** takes it. In the phone app you can also tap **Join
+your team** and paste or scan what you were sent. The same field takes a pairing link or code from **Settings →
+Advanced → Sharing & access → Authorized clients** on a computer you run. In the desktop app, paste the link
+under **Paste your join link**.
 
 A join link works once and lasts a week. It also stops working if the device that made it signs out or is
 removed, or if whoever made it leaves the team or stops being an owner. If yours has stopped working,
@@ -103,7 +103,7 @@ sends it to another app): you see it only once. Making a new one stops the old o
 **Remove** deletes it.
 
 On a new device, choose **Use a recovery code**: in a browser, on the sign-in page at your team's
-Avalon Flow address; in the phone app, on the welcome screen or under **Join with link or QR**, where you enter
+Avalon Flow address; in the phone app, under **Join your team**, where you enter
 your team's address too. In the desktop app it's under the join link box, and on app.avalonflow.app
 it's on the screen you see before anything is connected and on the one that says the browser was
 signed out (with your team's address filled in): both ask for your team's address and open its

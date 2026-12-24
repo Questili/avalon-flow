@@ -6,6 +6,7 @@ import { avalonPhoneSpaceId } from "./avalonPhoneDock";
 export type AvalonPhoneTabBody =
   | { readonly _tag: "accessEnded" }
   | { readonly _tag: "finding" }
+  | { readonly _tag: "start" }
   | { readonly _tag: "chats" }
   | { readonly _tag: "files" }
   | { readonly _tag: "engine"; readonly space: string };
@@ -25,6 +26,7 @@ export function avalonPhoneTabBody(input: {
   if (!input.company) {
     return { _tag: input.finding === true && input.tab !== "chats" ? "finding" : "chats" };
   }
+  if (input.tab === "start") return { _tag: "start" };
   if (input.tab === "files") return { _tag: "files" };
   const space = avalonPhoneSpaceId(input.tab);
   if (space !== null) return { _tag: "engine", space };
@@ -46,6 +48,16 @@ export function avalonMountedTabs<Id extends string>(
     ? previous
     : next;
 }
+
+/**
+ * The saved environments whose host refused this phone's session. Signing out here is answered with
+ * that same refusal while the phone still lets the computer go, and nobody else ended that one.
+ */
+export const avalonEndedByHost = <Id extends string>(
+  saved: ReadonlyArray<Id>,
+  leaving: ReadonlyArray<Id>,
+  refused: (id: Id) => boolean,
+): ReadonlyArray<Id> => saved.filter((id) => !leaving.includes(id) && refused(id));
 
 /** The environments in `next` that `previous` didn't hold: access that ended just now. */
 export const avalonNewlyEnded = <Id extends string>(

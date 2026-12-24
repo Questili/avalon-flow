@@ -5,6 +5,7 @@ import type { AvalonHost } from "@t3tools/client-runtime/avalon/avalonHost";
 import { type EnvironmentId } from "@t3tools/contracts";
 
 import {
+  avalonEndedByHost,
   avalonHomeEnded,
   avalonMountedTabs,
   avalonNewlyEnded,
@@ -73,6 +74,13 @@ describe("avalonHomeEnded", () => {
 
   it("treats an owner's signed-out phone like a teammate's ended access", () => {
     expect(avalonHomeEnded(on(a, false), [a], [])).toBe("owner");
+  });
+
+  it("never ends Home for someone signing this phone out themselves", () => {
+    // The host refuses the session it just ended, while the phone still has the computer saved.
+    const revoked = avalonEndedByHost([a, b], [a], () => true);
+    expect(revoked).toEqual([b]);
+    expect(avalonHomeEnded(on(a, false), revoked, revoked)).toBeNull();
   });
 
   it("never ends Home for a session the host did not reject", () => {

@@ -1,17 +1,11 @@
-import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
-import {
-  avalonLikeStarterAsk,
-  avalonNewSpaceAsk,
-} from "@t3tools/client-runtime/avalon/engine/drafts";
+import { useAtomValue } from "@effect/atom-react";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
+import { AVALON_READY_MADE_COPY as COPY } from "@t3tools/client-runtime/avalon/engine/readyMade";
 import type { AvalonEngineStarter } from "@t3tools/contracts";
-import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
-import { ArrowLeftIcon, MessageSquareIcon, SlidersHorizontalIcon } from "lucide-react";
+import { ArrowLeftIcon } from "lucide-react";
 import { useState } from "react";
 
-import { Alert, AlertDescription } from "../../../components/ui/alert";
-import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import {
   Dialog,
@@ -22,343 +16,113 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../../../components/ui/dialog";
-import { Separator } from "../../../components/ui/separator";
-import { Skeleton } from "../../../components/ui/skeleton";
-import { Textarea } from "../../../components/ui/textarea";
-import { cn } from "../../../lib/utils";
-import { retryAvalonAccess } from "../../avalonClient";
-import { useAvalonAskChief } from "../../avalonNavSpaces";
-import { engineIcon } from "../engineIcon";
-import { avalonLazy, AvalonLazy } from "../../AvalonLazy";
-import { AvalonLoadFailed } from "../../AvalonWorkParts";
-import { SpaceSkeleton } from "../../space/SpaceSkeleton";
-import { SPACE_RAISED, SPACE_ROW_STATES, SpaceHeading } from "../../space/surfaces";
+import { appAtomRegistry } from "../../../rpc/atomRegistry";
+import { avalonNewSpaceAtom } from "../../avalonNavSpaces";
 import { useAvalonHostAt } from "../../useAvalonHost";
-import { useAvalonOwnerLevel } from "../../useAvalonOwnerLevel";
 import type { AvalonWorkTarget } from "../../useAvalonWork";
-import { useAvalonEngineStarters, useAvalonEngineStarterUse } from "./avalonEngineBuildHooks";
+import { AddReadyMadeButton, ReadyMadeSpaces, useAddReadyMade } from "./ReadyMadeSpaces";
+import { StarterPreview } from "./StarterPreview";
+import { useAvalonEngineStarters } from "./avalonEngineBuildHooks";
 
-// It draws a whole Space page, which the sidebar this dialog sits in must not load at the start.
-const StarterPreview = avalonLazy(() =>
-  import("./StarterPreview").then((module) => ({ default: module.StarterPreview })),
-);
+const close = () => appAtomRegistry.set(avalonNewSpaceAtom, null);
 
-/** The "+" flow beside Spaces: describe what to track or preview and start a ready-made Space. */
-export function NewSpaceDialog(props: {
-  readonly target: AvalonWorkTarget;
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-  readonly onDone: () => void;
-}) {
-  const { target, open, onOpenChange } = props;
-  const gt = useGT();
+/** New Space, from wherever it is asked for: where one starts, and a look at a ready-made one. */
+export function NewSpaceDialog() {
+  const at = useAtomValue(avalonNewSpaceAtom);
+  if (at === null) return null;
+  // Keyed by the company: one being described never moves to another.
+  return <NewSpace key={at.environmentId} target={at} look={at.look ?? null} />;
+}
+
+function NewSpace(props: { readonly target: AvalonWorkTarget; readonly look: string | null }) {
   const m = useMessages();
-  const navigate = useNavigate();
-  const owner = useAvalonOwnerLevel(target.environmentId);
-  const askChief = useAvalonAskChief(target);
-  const online = avalonHostLink(useAvalonHostAt(target.environmentId)) === "connected";
-
-  const [words, setWords] = useState("");
-  const [sending, setSending] = useState(false);
-  const [sendError, setSendError] = useState<string | null>(null);
-  const [picked, setPicked] = useState<AvalonEngineStarter | null>(null);
-
-  const starters = useAvalonEngineStarters(target, open && owner);
-  // One already in use is in the sidebar; a draft or an archived one is reached from here.
-  const ready =
-    starters._tag === "ready"
-      ? starters.value.starters.filter((one) => one.status !== "live")
+  const { environmentId, orgId } = props.target;
+  const target = { environmentId, orgId };
+  const [look, setLook] = useState(props.look);
+  const starters = useAvalonEngineStarters(target, look !== null);
+  const picked =
+    look !== null && starters._tag === "ready"
+      ? starters.value.starters.find((one) => one.space === look)
       : undefined;
-  const starterUse = useAvalonEngineStarterUse(target);
-
-  const closeAll = () => {
-    setPicked(null);
-    setSendError(null);
-    starterUse.clear();
-    onOpenChange(false);
-  };
-
-  const startChat = async (prompt: string) => {
-    if (askChief === null) return;
-    setSending(true);
-    setSendError(null);
-    const problem = await askChief(prompt);
-    setSending(false);
-    if (problem !== null) {
-      setSendError(problem);
-      return;
-    }
-    setWords("");
-    closeAll();
-    props.onDone();
-  };
-
-  const submitWords = () => void startChat(avalonNewSpaceAsk(m, words));
-
-  const openSpace = (space: string, asDraft: boolean) => {
-    closeAll();
-    props.onDone();
-    void navigate({
-      to: asDraft
-        ? "/avalon/$environmentId/$orgId/engine/$space/draft"
-        : "/avalon/$environmentId/$orgId/engine/$space",
-      params: { environmentId: target.environmentId, orgId: target.orgId, space },
-    });
-  };
-
-  const applyPickedStarter = async (starter: AvalonEngineStarter) => {
-    if (starter.status === "archived") {
-      openSpace(starter.space, false);
-      return;
-    }
-    if (starter.status === "draft") {
-      openSpace(starter.space, true);
-      return;
-    }
-    const created = await starterUse.createDraft(starter.space);
-    if (created === null) return;
-    openSpace(created.draftId, true);
-  };
-
-  const statusBadge = (status: AvalonEngineStarter["status"]) => {
-    switch (status) {
-      case "draft":
-        return <Badge size="sm" variant="info">{gt`Draft`}</Badge>;
-      case "archived":
-        return <Badge size="sm" variant="outline">{gt`Archived`}</Badge>;
-      default:
-        return null;
-    }
-  };
-
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) {
-          setPicked(null);
-          setSendError(null);
-          starterUse.clear();
-        }
-        onOpenChange(next);
-      }}
-    >
+    <Dialog open onOpenChange={(open) => (open ? undefined : close())}>
       <DialogPopup
-        className={picked === null ? "max-w-2xl" : "max-w-4xl"}
+        className={look === null ? "max-w-2xl" : "max-w-4xl"}
         data-avalon-new-space-dialog=""
       >
-        {picked === null ? (
+        {look === null ? (
           <>
             <DialogHeader>
-              <DialogTitle>{m(AVALON_ENGINE_PAGE_COPY.newSpaceAsk)}</DialogTitle>
+              <DialogTitle>{m(COPY.newSpace)}</DialogTitle>
             </DialogHeader>
             <DialogPanel>
-              <div className="flex flex-col gap-5">
-                <div className="flex flex-col gap-2.5">
-                  {askChief === null ? (
-                    <Alert variant="info">
-                      <AlertDescription>
-                        {gt`Set up a Chief of staff to describe a custom Space in chat. You can still start from a ready-made Space below.`}
-                      </AlertDescription>
-                    </Alert>
-                  ) : (
-                    <>
-                      <Textarea
-                        rows={3}
-                        value={words}
-                        disabled={sending}
-                        aria-label={m(AVALON_ENGINE_PAGE_COPY.newSpaceAsk)}
-                        placeholder={gt`For example: client bookings with session packages, or site visits and approvals`}
-                        onChange={(event) => setWords(event.target.value)}
-                        onKeyDown={(event) => {
-                          if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-                            event.preventDefault();
-                            submitWords();
-                          }
-                        }}
-                      />
-                      {sendError === null ? null : (
-                        <Alert variant="error">
-                          <AlertDescription>{sendError}</AlertDescription>
-                        </Alert>
-                      )}
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs text-muted-foreground">
-                          {owner
-                            ? m(AVALON_ENGINE_PAGE_COPY.newSpaceDraft)
-                            : m(AVALON_ENGINE_PAGE_COPY.onlyOwnersPublish)}
-                        </span>
-                        <Button
-                          size="sm"
-                          disabled={sending || !online}
-                          aria-busy={sending}
-                          onClick={submitWords}
-                        >
-                          <MessageSquareIcon />
-                          {words.trim().length > 0
-                            ? gt`Build with Chief of staff`
-                            : m(AVALON_ENGINE_PAGE_COPY.askChiefOfStaff)}
-                        </Button>
-                      </div>
-                    </>
-                  )}
-                </div>
-
-                {owner && ready?.length !== 0 ? (
-                  <>
-                    <Separator />
-                    <div className="flex flex-col gap-3">
-                      <SpaceHeading title={gt`Ready-made Spaces`} />
-                      {!online && starters._tag !== "ready" ? (
-                        <Alert variant="info">
-                          <AlertDescription>
-                            {gt`You're offline. Connect to browse ready-made Spaces.`}
-                          </AlertDescription>
-                        </Alert>
-                      ) : starters._tag === "loading" ? (
-                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2" aria-hidden>
-                          {["a", "b", "c", "d"].map((key) => (
-                            <div
-                              key={key}
-                              className={cn("flex flex-col gap-2 rounded-xl p-3.5", SPACE_RAISED)}
-                            >
-                              <Skeleton className="h-4 w-1/2" />
-                              <Skeleton className="h-3.5 w-4/5" />
-                            </div>
-                          ))}
-                        </div>
-                      ) : starters._tag === "failed" ? (
-                        <AvalonLoadFailed
-                          what={gt`Couldn't load ready-made Spaces`}
-                          cause={starters.cause}
-                          onRetry={() => {
-                            retryAvalonAccess(target.environmentId);
-                            starters.refresh();
-                          }}
-                        />
-                      ) : starters._tag === "refused" || starters._tag === "gone" ? (
-                        <Alert variant="info">
-                          <AlertDescription>
-                            {gt`Only an owner can browse and add ready-made Spaces.`}
-                          </AlertDescription>
-                        </Alert>
-                      ) : (
-                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                          {ready?.map((one) => {
-                            const Icon = engineIcon(one.icon);
-                            return (
-                              <button
-                                key={one.space}
-                                type="button"
-                                data-engine-starter={one.space}
-                                className={cn(
-                                  "flex min-h-22 flex-col items-start gap-1.5 rounded-xl p-3.5 text-start",
-                                  SPACE_RAISED,
-                                  SPACE_ROW_STATES,
-                                )}
-                                onClick={() => {
-                                  starterUse.clear();
-                                  setPicked(one);
-                                }}
-                              >
-                                <div className="flex w-full items-center gap-2">
-                                  <Icon
-                                    className="size-4 shrink-0 text-muted-foreground"
-                                    aria-hidden
-                                  />
-                                  <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
-                                    {one.name}
-                                  </span>
-                                  {statusBadge(one.status)}
-                                </div>
-                                <p className="line-clamp-2 text-xs text-muted-foreground wrap-anywhere">
-                                  {one.summary}
-                                </p>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  </>
-                ) : null}
-              </div>
+              <ReadyMadeSpaces
+                target={target}
+                onLook={(one) => setLook(one.space)}
+                onDone={close}
+              />
             </DialogPanel>
           </>
-        ) : (
-          <>
-            <DialogHeader>
-              <div className="flex items-center gap-2 pe-8">
-                <Button
-                  size="xs"
-                  variant="ghost-muted"
-                  onClick={() => {
-                    starterUse.clear();
-                    setPicked(null);
-                  }}
-                >
-                  <ArrowLeftIcon />
-                  {gt`Ready-made Spaces`}
-                </Button>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <DialogTitle>{picked.name}</DialogTitle>
-                {statusBadge(picked.status)}
-              </div>
-              <DialogDescription>{picked.summary}</DialogDescription>
-            </DialogHeader>
-            <DialogPanel>
-              <div className="flex flex-col gap-3">
-                {starterUse.problem === null ? null : (
-                  <Alert variant="error">
-                    <AlertDescription>{starterUse.problem}</AlertDescription>
-                  </Alert>
-                )}
-                {sendError === null ? null : (
-                  <Alert variant="error">
-                    <AlertDescription>{sendError}</AlertDescription>
-                  </Alert>
-                )}
-                <AvalonLazy fallback={<SpaceSkeleton />}>
-                  <StarterPreview
-                    key={picked.space}
-                    target={target}
-                    starter={picked}
-                    online={online}
-                  />
-                </AvalonLazy>
-              </div>
-            </DialogPanel>
-            <DialogFooter>
-              {askChief === null ? null : (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={sending || starterUse.busy || !online}
-                  onClick={() => void startChat(avalonLikeStarterAsk(m, picked.name))}
-                >
-                  <SlidersHorizontalIcon />
-                  {gt`Customize with Chief of staff`}
-                </Button>
-              )}
-              <Button
-                size="sm"
-                disabled={
-                  starterUse.busy || (picked.status === "available" && (!online || !starterUse.may))
-                }
-                aria-busy={starterUse.busy}
-                onClick={() => void applyPickedStarter(picked)}
-              >
-                {picked.status === "draft"
-                  ? gt`Open draft`
-                  : picked.status === "archived"
-                    ? gt`View archived Space`
-                    : m(AVALON_ENGINE_PAGE_COPY.takeSpace)}
-              </Button>
-            </DialogFooter>
-          </>
+        ) : picked === undefined ? null : (
+          <Look
+            target={target}
+            starter={picked}
+            onBack={props.look === null ? () => setLook(null) : null}
+          />
         )}
       </DialogPopup>
     </Dialog>
+  );
+}
+
+function Look(props: {
+  readonly target: AvalonWorkTarget;
+  readonly starter: AvalonEngineStarter;
+  readonly onBack: (() => void) | null;
+}) {
+  const { target, starter } = props;
+  const gt = useGT();
+  const m = useMessages();
+  const online = avalonHostLink(useAvalonHostAt(target.environmentId)) === "connected";
+  const adds = useAddReadyMade(target, close);
+  return (
+    <>
+      <DialogHeader>
+        <div className="flex items-center gap-2">
+          {props.onBack === null ? null : (
+            <Button
+              size="icon-xs"
+              variant="ghost-muted"
+              aria-label={gt`Back`}
+              onClick={props.onBack}
+            >
+              <ArrowLeftIcon />
+            </Button>
+          )}
+          <DialogTitle>{starter.name}</DialogTitle>
+        </div>
+        <DialogDescription>
+          {starter.summary}
+          {starter.needs.length === 0
+            ? null
+            : ` ${m(COPY.comesWith(starter.needs.map((one) => one.name).join(", ")))}`}
+        </DialogDescription>
+      </DialogHeader>
+      <DialogPanel>
+        <div className="flex flex-col gap-3">
+          {adds.problem}
+          <StarterPreview target={target} starter={starter} online={online} />
+        </div>
+      </DialogPanel>
+      <DialogFooter>
+        <AddReadyMadeButton
+          main
+          name={starter.name}
+          adding={adds.adding !== null}
+          disabled={adds.disabled}
+          onAdd={() => void adds.add(starter)}
+        />
+      </DialogFooter>
+    </>
   );
 }

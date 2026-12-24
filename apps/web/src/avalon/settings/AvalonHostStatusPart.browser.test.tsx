@@ -197,7 +197,7 @@ describe("AvalonHostStatusPart", () => {
     await expect.element(page.getByRole("list", { name: "Status" })).not.toBeInTheDocument();
   });
 
-  it("lists failing, then needs attention, one line for the rest, and Mark as handled settles the restart", async () => {
+  it("lists failing, then needs attention, and Mark as handled settles the restart", async () => {
     answer({
       rows: AREAS.map((area) =>
         area === "last_restart" ? skipped : area === "memory_online" ? memory : fine(area),
@@ -207,7 +207,7 @@ describe("AvalonHostStatusPart", () => {
     await expect.element(rows().first()).toHaveAccessibleName(/^Online copy of memory\. Failing\./);
     await expect.element(rows().nth(1)).toHaveAccessibleName(/^Last restart\. Needs attention\./);
     expect(rows().elements()).toHaveLength(2);
-    await expect.element(page.getByText("Everything else is working.")).toBeVisible();
+    await expect.element(page.getByText(/is working/)).not.toBeInTheDocument();
     await expect
       .element(page.getByText("Open the affected chat or scheduled task to try the work again."))
       .toBeVisible();

@@ -125,7 +125,7 @@ type Acts = {
   readonly add: boolean;
   /** Said of a record itself: "edit those …". */
   readonly own: ReadonlyArray<string>;
-  /** Said of a step on it: "take every step on those …". */
+  /** Said of a step on it, by its button: "choose “Give back” on those …". */
   readonly steps: ReadonlyArray<string>;
 };
 const wordsOf = ({ add, own, steps }: Acts) => [...(add ? ["add"] : []), ...own, ...steps];
@@ -134,7 +134,7 @@ const actsOf = (c: C, kind: string, acts: Iterable<string>, more: Array<string>)
   const all = new Set(acts);
   // Two steps of one name, each from its own stage, are one to whoever reads this.
   const said = (some: ReadonlyArray<string>) => [
-    ...new Set(some.map((act) => quoted(moveWord(c.def, kind, act)))),
+    ...new Set(some.map((act) => quoted(capital(moveWord(c.def, kind, act))))),
   ];
   const every = Object.keys(c.kinds[kind]!.d.moves ?? {});
   const steps = said(every.filter((act) => all.has(act)));
@@ -150,7 +150,7 @@ const actsOf = (c: C, kind: string, acts: Iterable<string>, more: Array<string>)
     steps: most
       ? [left.length ? "take most steps" : "take every step"]
       : steps.length
-        ? [`use ${listed(steps)}`]
+        ? [`choose ${listed(steps)}`]
         : [],
   };
 };

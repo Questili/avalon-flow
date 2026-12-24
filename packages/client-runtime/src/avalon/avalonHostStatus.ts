@@ -88,7 +88,7 @@ export interface AvalonHostStatusRowView {
 export interface AvalonHostStatusView {
   /** Only what needs a person, the worst first. */
   readonly rows: ReadonlyArray<AvalonHostStatusRowView>;
-  /** One line for everything that works; null when nothing does, or nothing was reported. */
+  /** One line when no row is shown; null beside rows, which say it all, or with no report. */
   readonly fine: string | null;
 }
 
@@ -126,9 +126,9 @@ export function avalonHostStatusView(
     .filter((row) => row.state !== "ok")
     .sort((a, b) => Number(b.state === "failing") - Number(a.state === "failing"));
   const checked = rows.reduce((last, row) => (row.checkedAt > last ? row.checkedAt : last), "");
+  const shown = spaceShown ? wrong.filter((row) => row.area !== "disk_space") : wrong;
   return {
-    rows: wrong.flatMap((row) => {
-      if (spaceShown && row.area === "disk_space") return [];
+    rows: shown.map((row) => {
       const title = resolve(AREA_TITLES[row.area]);
       const stateLabel = resolve(STATE_LABELS[row.state]);
       return {
@@ -147,13 +147,11 @@ export function avalonHostStatusView(
       };
     }),
     fine:
-      wrong.length === rows.length
+      shown.length > 0 || rows.length === 0
         ? null
         : spaceShown
           ? resolve(msg("Space needs attention. Everything else is working."))
-          : wrong.length === 0
-            ? resolve(msg`Everything is working. Checked ${{ time: at(checked) }}.`)
-            : resolve(msg("Everything else is working.")),
+          : resolve(msg`Everything is working. Checked ${{ time: at(checked) }}.`),
   };
 }
 

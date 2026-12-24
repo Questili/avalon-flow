@@ -74,6 +74,24 @@ it.each([
   },
 );
 
+it("never tells someone who just left that they were removed", async () => {
+  const inbox = fixture.inbox as Atom.Writable<
+    AsyncResult.AsyncResult<{ readonly access?: "ended" }>
+  >;
+  appAtomRegistry.set(inbox, AsyncResult.success({ access: "ended" }));
+  rememberAvalonTeammate("left");
+  try {
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <AvalonLiveAccessEndedGate view={<main>Invented project detail</main>} />
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(screen.getByRole("heading", { name: "You left this team" })).toBeVisible();
+  } finally {
+    rememberAvalonTeammate(false);
+  }
+});
+
 it("ends a rejected secondary session once without ending the primary or a transient disconnect", () => {
   const secondary = EnvironmentId.make("secondary");
   const primary = EnvironmentId.make("invented-host");

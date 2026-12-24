@@ -118,7 +118,7 @@ export function AvalonLiveAccessEndedGate({ view }: { readonly view: ReactNode }
   }, [environmentId]);
   if (environmentId === null) return view;
   const company = avalonCachedOrgs(environmentId)?.orgs[0]?.name;
-  return <AvalonAccessEndedPage company={company} />;
+  return <AvalonAccessEndedPage company={company} left={leftAvalonTeam()} />;
 }
 
 function AvalonAccessEndedPage(props: {

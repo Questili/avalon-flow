@@ -616,7 +616,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           }
           const had = state.draft.check;
           // The same draft gets the same answer, so whoever stopped waiting for it reads it here.
-          if (current(state, had))
+          // One that ran out of time or memory gave none, and may finish this time.
+          if (current(state, had) && had.report.result !== "unfinished")
             return Stream.make<[AvalonEngineCheckProgress]>({
               _tag: "finished",
               checkId: had.checkId,

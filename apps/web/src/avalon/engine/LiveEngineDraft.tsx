@@ -187,6 +187,7 @@ export function LiveEngineDraft(
       : (stateOf(page) ?? { _tag: "loading" });
 
   const name = view?.name ?? draftId;
+  const changesLive = view !== null && view.over !== null;
   const pageState: EnginePageState =
     stateOf(draft) ??
     (view !== null && view.problems.length > 0
@@ -210,7 +211,9 @@ export function LiveEngineDraft(
     currency,
     country,
     online,
-    may: online && tryAct.may,
+    // What someone adds while trying never goes live. With no live Space to compare it with, an
+    // "Added" here reads as kept, so a new one is only looked at.
+    may: online && tryAct.may && changesLive,
     ListRead: DraftSandboxListRead,
     saves: sandboxVersion,
     act: async (commands) => {
@@ -334,7 +337,7 @@ export function LiveEngineDraft(
                   dirty={dirtyLocal || studio?.sandboxDirty === true}
                   resetting={tryReset.busy}
                   onReset={() => void handleReset()}
-                  interactive
+                  interactive={changesLive}
                 />
               ) : null}
 
