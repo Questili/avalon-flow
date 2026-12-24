@@ -177,7 +177,7 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
         }),
       ),
     );
-  // A chat with a week of history: a message 3 days back, then one today.
+  // A chat with a week of history: a message 3 days back, then a busy today.
   const dayAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
   chats.set(
     "chat-days",
@@ -193,11 +193,19 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
             createdAt: dayAgo(3),
             body: "Invented: the van was serviced.",
           },
+          ...Array.from({ length: 19 }, (_, at) => ({
+            ...posted,
+            messageId: `days-load-${at}`,
+            chatId: "chat-days",
+            seq: at + 2,
+            createdAt: dayAgo(0),
+            body: `Invented: crate ${at + 1} is loaded.`,
+          })),
           {
             ...posted,
             messageId: "days-2",
             chatId: "chat-days",
-            seq: 2,
+            seq: 21,
             createdAt: dayAgo(0),
             body: "Invented: the van is booked for Saturday.",
           },

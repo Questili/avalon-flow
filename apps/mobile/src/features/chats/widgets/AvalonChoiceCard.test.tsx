@@ -276,6 +276,7 @@ vi.mock("../../../components/ui/Sheet", () => ({
   ),
 }));
 vi.mock("../../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
+vi.mock("../../../components/ui/FilePreviewModal", () => ({ FilePreviewModal: () => null }));
 vi.mock("../../../components/ui/AppActivityIndicator", () => ({
   AppActivityIndicator: () => null,
 }));
