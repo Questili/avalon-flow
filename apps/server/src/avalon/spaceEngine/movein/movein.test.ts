@@ -873,6 +873,30 @@ const seedEveryday = Effect.gen(function* () {
   const [menu] = yield* sql<{ key: string }>`SELECT key FROM avalon_records
     WHERE org_id = ${orgId} AND title = 'Design the menu page'`;
   yield* records.update(orgId, writer, menu!.key, { fields: { milestone: beta.key } });
+  // The old log says a contact's main number and the list of several apart, and only what changed.
+  const [kaveri] = yield* sql<{ id: string }>`SELECT record_id AS id FROM avalon_records
+    WHERE org_id = ${orgId} AND title = 'Kaveri Foods'`;
+  const ravi = yield* make("Ravi Nair", {
+    list: "contacts",
+    partyId: AvalonRecordId.make(kaveri!.id),
+    fields: { phones: ["+91 90000 00001", "+91 90000 00002"], email: "ravi@kaveri.example" },
+  });
+  for (const fields of [
+    { phones: ["+91 90000 00001"] },
+    { phones: ["+91 90000 00001", "+91 90000 00003"] },
+    { phone: "+91 90000 00004" },
+    { emails: ["ravi@kaveri.example", "accounts@kaveri.example"] },
+    { emails: ["accounts@kaveri.example"], phones: [] },
+  ])
+    yield* records.update(orgId, writer, ravi.key, { fields });
+  // One whose log never named the number it had all along.
+  const [asha] = yield* sql<{ id: string; key: string }>`SELECT record_id AS id, key
+    FROM avalon_records WHERE org_id = ${orgId} AND title = 'Asha Rao'`;
+  yield* sql`UPDATE avalon_records SET fields_json = json_set(fields_json, '$.phone', '+91 90000 00005')
+    WHERE record_id = ${asha!.id}`;
+  yield* records.update(orgId, writer, asha!.key, {
+    fields: { phones: ["+91 90000 00005", "+91 90000 00006"] },
+  });
   // A trip the owner paid for, owed back since.
   const trip = yield* make("Pune trip", {
     list: "expenses",
