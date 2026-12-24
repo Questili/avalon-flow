@@ -412,7 +412,8 @@ export const queueCheckIn = Effect.fn("AvalonPulse.checkIn")(function* (input: {
   const tell = facts.filter(
     (fact) => open === undefined || open.has(fact.key) || theirs.has(fact.key),
   );
-  const candidates = yield* leftOpen(orgId, told.personId, chat);
+  const replacing = heldPast.map(({ eventId }) => eventId);
+  const candidates = yield* leftOpen(orgId, told.personId, chat, replacing);
   // What someone already heard is no reason to write again, except in a brief of the whole day.
   const wholeDay =
     input.scheduleId === WEEKLY ||
@@ -427,8 +428,10 @@ export const queueCheckIn = Effect.fn("AvalonPulse.checkIn")(function* (input: {
         ? []
         : (yield* sql<{ holdId: string }>`SELECT hold_id AS "holdId" FROM avalon_held_posts
             WHERE org_id=${orgId} AND hold_id IN ${sql.in(candidates)}
-              AND delivered_at IS NULL AND NOT ${reservedByCheckIn(sql)}`).map((row) => row.holdId);
-    const declines = { ...told, replacing: heldPast.map(({ eventId }) => eventId) };
+              AND delivered_at IS NULL AND NOT ${reservedByCheckIn(sql, at, replacing)}`).map(
+            (row) => row.holdId,
+          );
+    const declines = { ...told, replacing };
     if (
       tell.length === 0 &&
       sent.length === 0 &&
