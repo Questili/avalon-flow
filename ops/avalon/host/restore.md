@@ -19,6 +19,16 @@ Use [`restore.sh`](restore.sh) when a disk or server is replaced, an update corr
   sudo chmod -R go-rwx /path/to/avalon-2026-12-14
   ```
 
+- **Backup on another server:** fetch the copy first. On a new host, first put back the SSH key and alias (or make new ones) and the password you keep elsewhere:
+
+  ```bash
+  R="restic -r sftp:backup-server:/repo --password-file $HOME/.config/avalon/backup-password"
+  $R snapshots --tag avalon-nightly
+  (umask 077 && $R restore latest --tag avalon-nightly --target ~/fetched-backup)
+  ```
+
+  Restore from `~/fetched-backup/avalon-<date>`, then delete `~/fetched-backup`: it holds the company's secrets in plain text.
+
 ## The command
 
 Run as `avalon` on a host where Avalon Flow is installed (via [`install.sh`](install.sh)):

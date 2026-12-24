@@ -44,6 +44,8 @@ sudo /root/install.sh <commit>
 
 The nightly backup is skipped while `~avalon/.config/avalon/backup.env` is missing. Nothing else stops working, so a host can run for days without one. Set it up before the owner gets access.
 
+To use another server instead of a volume, follow [To another server](../../ops/avalon/host/README.md#to-another-server) and go on at step 3.
+
 1. Attach, format, and mount the encrypted backup volume so `avalon` can write to it. Check the attached device name (for example `/dev/sdb` or `/dev/nvme1n1`) with `lsblk`, then as root:
 
    ```bash
@@ -326,6 +328,7 @@ In an avalon shell:
    - `... the same disk as avalon's data or the root filesystem.`: the backup volume isn't mounted there.
    - `... is not on a LUKS/dm-crypt volume.`: encrypt it, or set the flag if it is encrypted another way.
    - `destination ... does not exist.`: mount it or fix `AVALON_BACKUP_DEST`.
+   - `couldn't send the copy to ...`: the other server can't be reached, or is full. The journal has restic's own words.
    - `A file or memory blob in the backup is missing or damaged.`: the earlier backups are kept. Check the live store and run the backup again, as the message says.
 2. **`FAIL account: owner: sign in under Settings → Team & agents → AI accounts`.** No AI account is signed in on the host. The owner signs in again.
 3. **`update.sh: not enough disk space: <mount> has <n> free, and the update needs <n> there (...)`.** Nothing changed. **Free up space now** under **Settings → Avalon Flow's computer** removes old builds and update backups; see [Storage](../../ops/avalon/host/README.md#storage).

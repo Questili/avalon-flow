@@ -349,6 +349,23 @@ The destination must be a mounted volume of its own: `backup.sh` refuses one on 
 
 Each run first removes copies older than 14 days, so a volume that filled up makes its own room, but always keeps the newest copy `restore.sh` would accept, with every file it names. If no copy passes, it removes none and says so in the journal. The backup leaves out logs, caches, the `statev2.sqlite.failed-*` databases rolled-back updates left, and the `statev2.sqlite.after-move-*` ones `--undo-move` set aside.
 
+#### To another server
+
+`backup.sh` can also send the copy to another server over SFTP. [restic](https://restic.net/) encrypts it on the host first, so that server never sees what it holds, and only what changed since the last night travels.
+
+1. On the other server, make an account that can do nothing but SFTP into one folder (`ForceCommand internal-sftp`, `ChrootDirectory`, no forwarding, no password), with a key made on the Avalon Flow host as `avalon`. The top of a `ChrootDirectory` must belong to root, so make a folder inside it that the account can write to (here `/repo`). Give each host its own account, folder and password: copies are counted per folder, so two hosts in one would push out each other's. Name it in `~avalon/.ssh/config` (here `backup-server`) and accept its host key by hand once.
+2. Install `restic` on the host, then as `avalon`:
+
+   ```bash
+   (umask 077 && openssl rand -base64 32 >~/.config/avalon/backup-password)
+   restic -r sftp:backup-server:/repo --password-file ~/.config/avalon/backup-password init
+   echo 'AVALON_BACKUP_DEST=sftp:backup-server:/repo' >~/.config/avalon/backup.env
+   ```
+
+3. **Keep a second copy of `backup-password` away from this host.** If the host is lost and that is the only copy, nobody can open the backups.
+
+Each run makes the copy in `~/.cache/avalon-backup` first, so the disk needs room for one more `userdata`, then sends it, keeps the newest copy of each of the last 14 days that have one, and reads a fourteenth of everything stored back to check it. A copy `restore.sh` would refuse is sent under the tag `avalon-refused`, and the run fails. The host's key can also delete what is there: for a copy a broken-into host can't remove, snapshot the folder on the other server.
+
 The unit skips the backup until `backup.env` exists. Until then `health.sh` fails with `nightly backups are OFF` and `fleet-health.sh` shows `backup=off`. To run it by hand, use `systemctl --user start avalon-backup`. **Back up now** in **Settings → Avalon Flow's computer** checks for the unit and starts the same service. The server waits in the background for up to two hours. If the service is still running then, it can finish later without another check by that request.
 
 The server tries to notify the owner of a recorded failure after a manual request. It also checks for a missing or more than 36-hour-old successful backup. Neither check guarantees a notice for every failure. A missing unit can stop the request before it records anything. A skipped run or a failed status write can leave an old result in place even if `systemctl` reports success.
@@ -361,7 +378,9 @@ As `avalon`, run `~/t3code/ops/avalon/host/restore-drill.sh` while the server is
 
 Integrity and foreign key checks run on a private copy, removed on exit. Its migration history must match the start of the live history, up to the running build's two migration heads. The totals compare ordinary tables, not individual records (`-` means absent). Each live count is a separate read-only SQLite query so it sees committed WAL data without holding a snapshot across the whole scan. Totals can change during the drill.
 
-On failure, check the backup mount and `journalctl --user -u avalon-backup`. Preserve a damaged or incompatible backup for diagnosis, make a fresh backup and rerun the drill. A pass on an update snapshot does not verify the nightly volume. For files, secrets and a full recovery, follow [restore.md](restore.md).
+With a backup on another server, it fetches the newest database from there first, so allow space for two copies.
+
+On failure, check the backup mount or the connection to the other server, and `journalctl --user -u avalon-backup`. Preserve a damaged or incompatible backup for diagnosis, make a fresh backup and rerun the drill. A pass on an update snapshot does not verify the nightly volume. For files, secrets and a full recovery, follow [restore.md](restore.md).
 
 ### Continuous WAL replication (Litestream)
 

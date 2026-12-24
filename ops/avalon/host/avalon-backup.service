@@ -1,6 +1,7 @@
 # Nightly backup of the Avalon server's state. Installed by setup.sh for the `avalon` user.
 # Set AVALON_BACKUP_DEST (and, if the volume check can't see the encryption,
 # AVALON_BACKUP_FLAGS=--i-know-dest-is-encrypted) in ~/.config/avalon/backup.env.
+# With AVALON_BACKUP_DEST=sftp:<host>:/<folder>, the password goes in backup-password beside it.
 [Unit]
 Description=Back up Avalon Flow server state
 ConditionPathExists=%h/.config/avalon/backup.env
