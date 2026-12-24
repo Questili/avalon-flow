@@ -1,7 +1,6 @@
 import type { AvalonChatMembersResult } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { AvalonMentionTarget } from "./avalonGroups.ts";
 import {
   avalonMentionMarkdown,
   avalonMentionNames,
@@ -98,19 +97,34 @@ describe("avalonMentionMarkdown", () => {
 });
 
 describe("avalonMentionUnclear", () => {
-  const target = (key: string, name: string) =>
-    ({ key, name, insert: name }) as AvalonMentionTarget;
-  const targets = [
-    target("lee", "Sam Lee"),
-    target("patel", "Sam Patel"),
-    target("rhea", "Rhea K"),
-  ];
+  const named = (memberId: string, ...names: ReadonlyArray<string>) =>
+    names.map((name) => ({ memberId, name }));
 
   it("says who a typed name could be only when it fits several", () => {
-    expect(avalonMentionUnclear("ok @sam can you?", targets)).toBe(
+    const team = [
+      ...named("lee", "Sam Lee", "sam-l"),
+      ...named("patel", "Sam Patel", "sam-p"),
+      ...named("rhea", "Rhea K", "rhea-k"),
+    ];
+    expect(avalonMentionUnclear("ok @sam can you?", team, "rhea")).toBe(
       "@sam could be: Sam Lee, Sam Patel. Use the full name.",
     );
-    expect(avalonMentionUnclear("@Sam Lee and @Rhea, can you?", targets)).toBeNull();
+    expect(avalonMentionUnclear("@Sam Lee and @Rhea, can you?", team, "lee")).toBeNull();
+    // The writer is not one of the people it could be.
+    expect(avalonMentionUnclear("@sam can you?", team, "lee")).toBeNull();
+  });
+
+  it("agrees with the host on a handle, and on two people who share a whole name", () => {
+    const team = [
+      ...named("shah", "Rhea Shah", "rhea"),
+      ...named("mehta", "Rhea Mehta", "rhea-m"),
+      ...named("sam-1", "Sam Roy", "sam-r"),
+      ...named("sam-2", "Sam Roy", "sroy"),
+    ];
+    expect(avalonMentionUnclear("@Rhea?", team, "me")).toBeNull();
+    expect(avalonMentionUnclear("@Sam?", team, "me")).toBe(
+      "@Sam could be: Sam Roy (@sam-r), Sam Roy (@sroy). Use the full name.",
+    );
   });
 });
 

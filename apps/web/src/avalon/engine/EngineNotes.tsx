@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AVALON_ENGINE_NOTES_COPY,
   avalonNoteBodyRuns,
+  avalonNoteMentionNames,
   avalonNoteMentionTargets,
   avalonRecordNoteDraftKey,
   makeAvalonEngineNotesHooks,
@@ -113,7 +114,10 @@ export function EngineNotes(props: {
 
   const targets = avalonNoteMentionTargets(notes.mentionable, host.me || null);
   const mention = dismissedMention === body ? null : avalonMentionQuery(body, caret, targets);
-  const unclear = mention === null ? avalonMentionUnclear(body, targets, m) : null;
+  const unclear =
+    mention === null
+      ? avalonMentionUnclear(body, avalonNoteMentionNames(notes.mentionable), host.me || null, m)
+      : null;
   const activeMention =
     mention === null || mention.matches.length === 0
       ? 0

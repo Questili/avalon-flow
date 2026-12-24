@@ -2,8 +2,6 @@ import type { AvalonChatMembersResult } from "@t3tools/contracts";
 import { avalonMentionsIn, type AvalonMentionName } from "@t3tools/shared/avalonMentions";
 import { mSource, msg, type M } from "gt-i18n";
 
-import type { AvalonMentionTarget } from "./avalonGroups.ts";
-
 export type { AvalonMentionName };
 
 type GroupMember = AvalonChatMembersResult["members"][number];
@@ -55,19 +53,35 @@ export function avalonMentionMarkdown(
   return out + body.slice(from);
 }
 
-/** What a draft says under itself when an `@` in it fits several, so it names nobody; else null. */
+/**
+ * What a draft says under itself when an `@` in it fits several, so it names nobody; else null.
+ * `names` is everyone the host reads it against, the `writer` too; people who share a name are
+ * told apart by their handles.
+ */
 export function avalonMentionUnclear(
   draft: string,
-  targets: ReadonlyArray<AvalonMentionTarget>,
+  names: ReadonlyArray<AvalonMentionName>,
+  writer: string | null,
   resolve: M = mSource,
 ): string | null {
-  const [first] = avalonMentionsIn(
-    draft,
-    targets.map((target) => ({ memberId: target.key, name: target.insert })),
-  ).unclear;
+  const [first] = avalonMentionsIn(draft, names, writer ?? undefined).unclear;
   if (first === undefined) return null;
+  const ids = new Set(
+    names.flatMap((one) => (first.memberIds.includes(one.memberId) ? [one.memberId] : [])),
+  );
+  const fits = [...ids].map((id) => {
+    const [name = "", handle] = names.flatMap((one) => (one.memberId === id ? [one.name] : []));
+    return { name: name.trim(), handle };
+  });
+  const shown = fits.map(({ name, handle }) =>
+    handle !== undefined && fits.filter((other) => sameName(other.name, name)).length > 1
+      ? `${name} (@${handle})`
+      : name,
+  );
   const typed = draft.slice(first.at, first.end);
-  const fits = targets.filter((target) => first.memberIds.includes(target.key));
-  const names = [...new Set(fits.map((target) => target.name))].join(", ");
-  return resolve(msg`${{ typed }} could be: ${{ names }}. Use the full name.`);
+  return resolve(
+    msg`${{ typed }} could be: ${{ names: [...new Set(shown)].join(", ") }}. Use the full name.`,
+  );
 }
+
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();

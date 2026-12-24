@@ -113,8 +113,8 @@ export function avalonNoteMentionTargets(
   return [...targets].sort((a, b) => Number(b.names > 1) - Number(a.names > 1));
 }
 
-/** Mention names for highlighting confirmed mentions on a stored comment. */
-function avalonNoteMentionNames(
+/** Every name the host reads `@` against in a comment (`mentionCandidatesOf` on the server). */
+export function avalonNoteMentionNames(
   mentions: ReadonlyArray<AvalonEngineNoteMention>,
 ): ReadonlyArray<AvalonMentionName> {
   const out: Array<AvalonMentionName> = [];

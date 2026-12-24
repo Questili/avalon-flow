@@ -164,7 +164,10 @@ import {
   avalonSystemLineText,
   type AvalonMentionTarget,
 } from "@t3tools/client-runtime/avalon/avalonGroups";
-import { avalonMentionUnclear } from "@t3tools/client-runtime/avalon/avalonMentions";
+import {
+  avalonMentionUnclear,
+  type AvalonMentionName,
+} from "@t3tools/client-runtime/avalon/avalonMentions";
 import { avalonInboxWorkingChats } from "@t3tools/client-runtime/avalon/avalonChatQuiet";
 import { avalonAskInPlace } from "@t3tools/client-runtime/avalon/avalonAskBlocks";
 import {
@@ -1440,6 +1443,8 @@ function AvalonChatFeed(props: {
               startsTyping={!covered && props.landOn === null}
               onSend={sendMessage}
               mentionable={session.mentionable}
+              mentionNames={session.mentionNames}
+              viewerMemberId={viewerMemberId}
               onlyWhenNamed={props.onlyWhenNamed}
               typing={{
                 environmentId,
@@ -1676,6 +1681,9 @@ function AvalonComposer(props: {
   readonly pendingRefKey: string;
   /** Who the message can name, offered on `@`; a named agent answers it. */
   readonly mentionable: ReadonlyArray<AvalonMentionTarget>;
+  /** Every name the host reads `@` against here, the viewer's own too. */
+  readonly mentionNames: ReadonlyArray<AvalonMentionName>;
+  readonly viewerMemberId: string | null;
   /** The group's agents answer only when named, which the empty box says. */
   readonly onlyWhenNamed: boolean;
   readonly typing: Parameters<typeof useAvalonTypingSender>[0];
@@ -1790,7 +1798,10 @@ function AvalonComposer(props: {
 
   const mention = composer.mention.query;
   const activeMention = composer.mention.active;
-  const unclear = mention === null ? avalonMentionUnclear(text, props.mentionable, m) : null;
+  const unclear =
+    mention === null
+      ? avalonMentionUnclear(text, props.mentionNames, props.viewerMemberId, m)
+      : null;
   const mentionListId = useId();
   const pickMention = (target: AvalonMentionTarget) => {
     const cursor = composer.mention.pick(target);
