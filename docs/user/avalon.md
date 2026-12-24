@@ -372,9 +372,10 @@ private chat with an agent.
 ## Your own coding agent
 
 A coding agent key lets your own coding agent, such as Claude Code, Antigravity, Codex or OpenCode, work in
-Avalon Flow as you, with what you can see and do. An owner's key leaves out what is kept to owners:
-records marked **Owners only**, and those under a client or project that is. Where no role opens a
-list, or one opens all of it whatever is marked, the key reads all of it too. It says when a list or
+Avalon Flow as you, with what you can see and do. An owner's key leaves out what is kept private:
+records marked **Owners only** or **Private**, your own too, and those under a client or project that
+is. What people keep to themselves until they share it, the key reads once it is shared. Where no role
+opens a list, or one opens all of it whatever is marked, the key reads all of it too. It says when a list or
 a total leaves some out. New keys default to **Spaces only**: they
 find, add, change and move records in the Spaces you can open, under those Spaces' rules, and see no
 chats or agents.
