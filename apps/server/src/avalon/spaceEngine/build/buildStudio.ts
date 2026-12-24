@@ -7,8 +7,11 @@ import {
   type AvalonEngineDraftStudio,
   type AvalonEngineListInput,
   type AvalonEngineStarter,
+  type AvalonEngineStarterAdded,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -24,7 +27,8 @@ import { makeMemoryStore, TRIED } from "../service/memoryStore.ts";
 import type { Drawing } from "../service/lists.ts";
 import { drawList, drawPage, drawRows } from "../service/pageBuilder.ts";
 import { toldOf } from "../service/told.ts";
-import { STARTER_WORDS, starterSources, type STARTERS } from "../starters/starters.ts";
+import { SAMPLE_OWNER, SAMPLE_PEOPLE, sampleStory } from "../starters/samples.ts";
+import { readyMade, STARTER_WORDS, starterSources, type STARTERS } from "../starters/starters.ts";
 import type { Cmd, Source, SpaceStore, Who } from "../types.ts";
 import { readBody, treeOf } from "./body.ts";
 import { noDraft, type Asker, type SpaceBuild } from "./build.ts";
@@ -202,6 +206,11 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     return { sources, defs };
   })();
 
+  /** Somebody's own from here on, so it goes live from its draft page and never by one tap. */
+  const isChanged = (draft: Pick<SpaceDraft, "space" | "body" | "brought">) =>
+    !draft.brought &&
+    !cachedStarters.sources.some((one) => one.space === draft.space && one.body === draft.body);
+
   const touchRev = ({ orgId, space, rev, at, body }: SpaceDraft) => {
     const key = `${orgId}\0${space}`;
     const had = revHistory.get(key);
@@ -280,21 +289,27 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       return existing;
     }
     const home = asker.home ?? AVALON_DEFAULT_HOME_CURRENCY;
+    const today = asker.today ?? DateTime.formatIsoDateUtc(yield* DateTime.now);
+    const shown = cachedStarters.defs.has(draft.space)
+      ? { ...def, examples: [sampleStory(today)] }
+      : def;
     const { store: pretend, now } = yield* played(
       asker.orgId,
       sources,
       c,
-      def,
+      shown,
       home,
       asleep,
       details,
     );
-    const sampleList = extractSamplePeople(def, c);
+    const sampleList = extractSamplePeople(shown, c);
     const entry: SandboxEntry = {
       store: pretend,
       now,
       home,
-      samplePeople: new Map(sampleList.map((one) => [one.id, one.name] as const)),
+      samplePeople: new Map(
+        sampleList.map((one) => [one.id, SAMPLE_PEOPLE.get(one.id) ?? one.name] as const),
+      ),
       dirty: false,
     };
     if (sandboxes.size >= MAX_SANDBOXES) {
@@ -355,7 +370,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       allDrafts
         .filter(
           (d) =>
-            !d.brought && !company.sources.some((s) => s.space === d.space && s.body === d.body),
+            isChanged(d) && !company.sources.some((s) => s.space === d.space && s.body === d.body),
         )
         .map((d) => d.space),
     );
@@ -413,6 +428,8 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     const { c } = compileSources(previewSources);
     const { details } = yield* store.company(asker.orgId);
     const home = asker.home ?? AVALON_DEFAULT_HOME_CURRENCY;
+    const today = asker.today ?? DateTime.formatIsoDateUtc(yield* DateTime.now);
+    const shown: Def = { ...def, examples: [sampleStory(today)] };
     const awake = awakeWith(cachedStarters.defs, [source.space]);
     const asleep = new Set(
       previewSources.flatMap((one) => (awake.has(one.space) ? [] : [one.space])),
@@ -421,15 +438,16 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       asker.orgId,
       previewSources,
       c,
-      def,
+      shown,
       home,
       asleep,
       details,
     );
-    const samplePeople = extractSamplePeople(def, c);
-    const roles = rolesForDef(asMet(c, asleep, details), def, samplePeople, asker.personId);
-    const who = whoForRole(asker, source.space, def, c, input.role);
-    const peopleNames = new Map(samplePeople.map((one) => [one.id, one.name] as const));
+    const samplePeople = extractSamplePeople(shown, c);
+    const roles = rolesForDef(asMet(c, asleep, details), shown, samplePeople, asker.personId);
+    const looker = whoForRole(asker, source.space, shown, c, input.role);
+    // Lists of what is the person's own would be empty for anybody the story doesn't know.
+    const who = looker.owner ? { ...looker, id: SAMPLE_OWNER } : looker;
     const page = yield* drawPage(
       {
         store: pretend,
@@ -439,7 +457,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
         home,
         people: (ids) =>
           Effect.succeed(
-            new Map(ids.map((id) => [id, peopleNames.get(id) ?? capital(id)] as const)),
+            new Map(ids.map((id) => [id, SAMPLE_PEOPLE.get(id) ?? capital(id)] as const)),
           ),
       },
       {
@@ -471,6 +489,68 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     yield* build.startReady(asker, input.space);
     yield* notify(asker.orgId, input.space);
     return { draftId: input.space, created: [input.space] };
+  });
+
+  /** Another owner's tap can move the company between the check and the publish. */
+  const ADD_TRIES = 3;
+  /**
+   * An owner's one tap on a ready-made Space nobody has changed: what the draft page does, for them.
+   * It is held to the same check and publishes only the draft that passed it. No tool reaches this.
+   */
+  const starterAdd: (
+    asker: Asker,
+    input: { readonly space: string },
+    tries?: number,
+  ) => Effect.Effect<AvalonEngineStarterAdded, AvalonChatError | SqlError> = Effect.fn(
+    "SpaceStudio.starterAdd",
+  )(function* (asker, input, tries = ADD_TRIES) {
+    yield* owners(asker);
+    const { orgId } = asker;
+    const { space } = input;
+    const name = cachedStarters.defs.get(space)?.name;
+    if (name === undefined) return yield* invalid("That ready-made Space isn't available.");
+    const company = yield* store.company(orgId);
+    // Tapped twice, or its answer was lost.
+    if (awakeSources(company).some((one) => one.space === space))
+      return { _tag: "added", space } as const;
+    const ready = readyMade(company).find((one) => one.space === space);
+    if (ready === undefined)
+      return yield* invalid(`${name} can't be added beside the Spaces you have.`);
+    const was = yield* drafts.get(orgId, space);
+    const isTheirs = was !== undefined && !was.brought && was.body !== ready.body;
+    if (isTheirs)
+      return yield* invalid(`Someone has changed ${name}. Open its draft to publish it.`);
+    if (was === undefined || was.brought || company.asleep.has(space))
+      yield* build.startReady(asker, space);
+    const draft = yield* drafts.get(orgId, space);
+    if (draft === undefined) return yield* noDraft;
+    // What it can't do without goes live by the same tap, so that has to be unchanged too.
+    const all = yield* drafts.all(orgId);
+    const changed = together(company, draft, all, yield* store.kept(orgId)).beside.find(isChanged);
+    if (changed !== undefined)
+      return yield* invalid(
+        `${name} needs ${cachedStarters.defs.get(changed.space)?.name ?? capital(changed.space)}, which someone is changing. Publish that draft first.`,
+      );
+    const last = yield* Stream.runLast(build.check(asker, space));
+    const report =
+      Option.isSome(last) && last.value._tag === "finished" ? last.value.report : undefined;
+    if (report?.result !== "passed") {
+      yield* notify(orgId, space);
+      return { _tag: "failed", space, name, problems: report?.problems ?? [] } as const;
+    }
+    // Nobody gets a role by this tap, whoever an agent's card had asked for.
+    const asked = yield* build.askToPublish(asker, space, []);
+    if (asked.draft.body !== ready.body)
+      return yield* invalid(`Someone has changed ${name}. Open its draft to publish it.`);
+    const live = yield* build.publish(asker, { draftId: space, checkId: asked.card.checkId }).pipe(
+      Effect.as({ _tag: "added", space } as const),
+      Effect.catchTags({
+        AvalonChatError: (error) =>
+          tries > 1 ? starterAdd(asker, input, tries - 1) : Effect.fail(error),
+      }),
+    );
+    yield* notify(orgId, space);
+    return live;
   });
 
   const studio = Effect.fn("SpaceStudio.studio")(function* (
@@ -758,6 +838,8 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       kept(starterPage(asker, input)),
     starterUse: (asker: Asker, input: Parameters<typeof starterUse>[1]) =>
       kept(starterUse(asker, input)),
+    starterAdd: (asker: Asker, input: Parameters<typeof starterUse>[1]) =>
+      kept(starterAdd(asker, input)),
     studio: (asker: Asker, input: Parameters<typeof studio>[1]) => kept(studio(asker, input)),
     tryPage: (asker: Asker, input: Parameters<typeof tryPage>[1]) => kept(tryPage(asker, input)),
     tryList: (asker: Asker, input: Parameters<typeof tryList>[1]) => kept(tryList(asker, input)),

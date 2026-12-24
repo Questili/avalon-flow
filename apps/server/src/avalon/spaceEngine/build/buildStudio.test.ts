@@ -4,7 +4,8 @@ import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
 import { ENGINE_ID } from "../checker/engineId.ts";
-import { fullCheck } from "../checker/full.ts";
+import { checkOnce } from "../checker/full.ts";
+import { ofThisSearch, shippedPasses } from "../checker/passes.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { makeSpaceBuild } from "./build.ts";
 import { makeBuildStudio } from "./buildStudio.ts";
@@ -70,7 +71,8 @@ const makeStudio = () => {
       Stream.make({
         _tag: "finished" as const,
         checkId: "chk-1",
-        report: fullCheck(ask),
+        // As the app: an unchanged ready-made Space was searched before it shipped.
+        report: checkOnce(ask, { known: ofThisSearch(shippedPasses()) }).report!,
       }),
   });
   const studio = makeBuildStudio({ build, store, drafts, people });
@@ -258,5 +260,43 @@ ${Array.from({ length: 40 }, (_, at) => `      - {add: items, as: n${at}, with: 
     yield* build.draftSave(owner, { space: "deep", body: few.join("\n") });
     const page = yield* studio.tryPage(owner, { draftId: "deep" });
     assert.include(JSON.stringify(page), "n4");
+  }),
+);
+
+it.effect("one tap puts an unchanged ready-made Space live, and never one somebody changed", () =>
+  Effect.gen(function* () {
+    const { build, store, studio } = makeStudio();
+    const live = Effect.map(store.company(orgId), ({ sources }) => sources.map((one) => one.space));
+    assert.strictEqual(
+      (yield* studio.starterAdd(member, { space: "clients" }).pipe(Effect.flip)).reason,
+      "not_allowed",
+    );
+
+    // What Projects can't do without is being changed, so its tap would put that live unread.
+    yield* studio.starterUse(owner, { space: "clients" });
+    const { body } = yield* build.draft(owner, "clients");
+    yield* build.draftSave(owner, {
+      space: "clients",
+      body: body.replace("name: Clients", "name: Buyers"),
+    });
+    assert.strictEqual(
+      (yield* studio.starterAdd(owner, { space: "clients" }).pipe(Effect.flip)).reason,
+      "invalid_state",
+    );
+    assert.strictEqual(
+      (yield* studio.starterAdd(owner, { space: "projects" }).pipe(Effect.flip)).reason,
+      "invalid_state",
+    );
+    assert.deepStrictEqual(yield* live, []);
+
+    yield* build.draftSave(owner, { space: "clients", body });
+    for (const _tap of ["first", "again"])
+      assert.deepStrictEqual(yield* studio.starterAdd(owner, { space: "clients" }), {
+        _tag: "added",
+        space: "clients",
+      });
+    assert.include(yield* live, "clients");
+    const { starters } = yield* studio.starters(owner);
+    assert.strictEqual(starters.find((one) => one.space === "clients")?.status, "live");
   }),
 );

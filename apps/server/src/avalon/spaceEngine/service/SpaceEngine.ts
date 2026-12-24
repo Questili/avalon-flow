@@ -29,6 +29,7 @@ import {
   type AvalonEngineRoleChange,
   type AvalonEnginePlaced,
   type AvalonEngineStarter,
+  type AvalonEngineStarterAdded,
   type AvalonEngineUndoInput,
   type AvalonEngineUndoResult,
   type AvalonEngineVersion,
@@ -158,6 +159,7 @@ export class SpaceBuilding extends Context.Service<
       asker: SpaceAsker,
       input: OneSpace,
     ) => Answer<{ readonly draftId: string; readonly created: ReadonlyArray<string> }>;
+    readonly starterAdd: (asker: SpaceAsker, input: OneSpace) => Answer<AvalonEngineStarterAdded>;
     readonly studio: (asker: SpaceAsker, input: Draft) => Answer<AvalonEngineDraftStudio>;
     readonly tryPage: (
       asker: SpaceAsker,
