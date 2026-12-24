@@ -93,7 +93,7 @@ export function EngineManageVersions(props: EngineManagePartProps) {
       )}
       <ol className="flex flex-col gap-3">
         {all.map((one) => {
-          const when = formatAvalonWhen(one.at, "dateTimeYear", { zone: props.zone, locale });
+          const when = formatAvalonWhen(one.at, "dateTimeYear", { locale });
           return (
             <li key={one.version}>
               <SpaceSurface

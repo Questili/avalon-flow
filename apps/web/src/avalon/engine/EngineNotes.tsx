@@ -265,7 +265,6 @@ export function EngineNotes(props: {
                   environmentId={host.target.environmentId}
                   orgId={host.target.orgId}
                   previewKey={previewKey}
-                  zone={host.zone}
                   locale={locale}
                   canRemove={
                     note.canRemove &&
@@ -458,7 +457,6 @@ function NoteRow(props: {
   readonly environmentId: EngineHost["target"]["environmentId"];
   readonly orgId: EngineHost["target"]["orgId"];
   readonly previewKey: string;
-  readonly zone: string | undefined;
   readonly locale: string;
   readonly canRemove: boolean;
   readonly onRemove: () => void;
@@ -466,7 +464,6 @@ function NoteRow(props: {
   const { note } = props;
   const m = useMessages();
   const when = formatAvalonWhen(note.createdAt, "dateTime", {
-    zone: props.zone,
     locale: props.locale,
   });
 

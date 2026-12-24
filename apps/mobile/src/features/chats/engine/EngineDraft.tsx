@@ -54,7 +54,6 @@ export interface EngineDraftProps {
   readonly problem: string | null;
   /** Null when the company has no Chief of staff to ask. */
   readonly chief: EngineAskChief | null;
-  readonly zone: string | null;
   readonly onCheck: () => void;
   readonly onPublish: (card: AvalonEnginePublishCard, why: string | undefined) => void;
   readonly onOpenLive: () => void;
@@ -91,7 +90,7 @@ export function EngineDraft(props: EngineDraftProps) {
     studio?.savedBy == null
       ? null
       : studio.savedAt > 0
-        ? gt`Last changed by ${{ name: studio.savedBy.name }}, ${{ when: formatAvalonWhen(studio.savedAt, "dateTime", { zone: props.zone ?? undefined, locale }) }}.`
+        ? gt`Last changed by ${{ name: studio.savedBy.name }}, ${{ when: formatAvalonWhen(studio.savedAt, "dateTime", { locale }) }}.`
         : gt`Last changed by ${{ name: studio.savedBy.name }}.`,
     viewer === undefined
       ? null

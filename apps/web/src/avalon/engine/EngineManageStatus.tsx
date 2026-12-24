@@ -130,7 +130,7 @@ function EngineDone(props: EngineManagePartProps) {
       ) : (
         <ol className="flex flex-col divide-y divide-border/60">
           {notes.map((note) => {
-            const when = formatAvalonWhen(note.at, "dateTime", { zone: props.zone, locale });
+            const when = formatAvalonWhen(note.at, "dateTime", { locale });
             return (
               <li key={note.seq} className="flex flex-col gap-0.5 py-2.5">
                 <span className="text-sm text-foreground wrap-anywhere">{note.say}</span>

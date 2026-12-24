@@ -17,7 +17,7 @@ export interface AvalonLookContext {
   readonly now: number;
   /** The company's time zone, which decides what "today" is. */
   readonly zone?: string | undefined;
-  /** The reader's own zone; this device's when left out. */
+  /** The reader's own zone, for when something happened; this device's when left out. */
   readonly readerZone?: string | undefined;
   readonly locale?: string | undefined;
   /** Currencies written with every decimal here, since an amount beside them has some (`avalonEvenMoney`). */

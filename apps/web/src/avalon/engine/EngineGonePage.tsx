@@ -48,8 +48,7 @@ function OwnersGone(props: React.ComponentProps<typeof EngineGonePage>) {
     if (done?._tag === "draft") openDraft(space);
   };
   const { name } = away ?? { name: space };
-  const when =
-    away === undefined ? "" : formatAvalonWhen(away.at, "dateYear", { zone: host.zone, locale });
+  const when = away === undefined ? "" : formatAvalonWhen(away.at, "dateYear", { locale });
   return (
     <EnginePage
       state={state}

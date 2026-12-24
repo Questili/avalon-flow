@@ -98,13 +98,7 @@ export function EngineTransferSheets(
             <SheetDescription>{gt`From an Excel or CSV file, a bank statement or cells you copied.`}</SheetDescription>
           </SheetHeader>
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-8">
-            <EngineImportPanel
-              target={target}
-              space={space}
-              kind={props.kind}
-              online={online}
-              zone={props.zone}
-            />
+            <EngineImportPanel target={target} space={space} kind={props.kind} online={online} />
           </div>
         </SheetPopup>
       </Sheet>

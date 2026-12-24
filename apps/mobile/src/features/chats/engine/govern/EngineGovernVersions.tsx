@@ -37,7 +37,6 @@ const SAYS_SHOWN = 3;
 export function EngineGovernVersions(props: {
   readonly target: AvalonWorkTarget;
   readonly space: string;
-  readonly zone: string | null;
   readonly online: boolean;
   readonly state: ReturnType<typeof useAvalonEngineVersions>;
   readonly onProblem: () => void;
@@ -148,7 +147,6 @@ export function EngineGovernVersions(props: {
             key={one.version}
             version={one}
             rowState={governVersionRowState(one, live)}
-            zone={props.zone}
             locale={locale}
             blocked={blocked}
             loading={busy && pendingVersion === one.version}
@@ -166,7 +164,6 @@ export function EngineGovernVersions(props: {
 function VersionCard(props: {
   readonly version: AvalonEngineVersion;
   readonly rowState: ReturnType<typeof governVersionRowState>;
-  readonly zone: string | null;
   readonly locale: string;
   readonly blocked: boolean;
   readonly loading: boolean;
@@ -177,7 +174,6 @@ function VersionCard(props: {
   const [expanded, setExpanded] = useState(false);
   const { version: one, rowState } = props;
   const when = formatAvalonWhen(one.at, "dateTimeYear", {
-    zone: props.zone ?? undefined,
     locale: engineLocale(props.locale),
   });
   const rest = one.says.length - SAYS_SHOWN;
