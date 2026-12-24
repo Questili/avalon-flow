@@ -64,6 +64,8 @@ export interface EngineHost {
     commands: ReadonlyArray<AvalonEngineCommand>,
     /** New files they name. */
     uploads?: ReadonlyArray<AvalonAttachment>,
+    /** The save they take back, by its `seq`. */
+    undoes?: number,
   ) => Promise<AvalonEngineAnswer>;
   /** The Space's own menu; a draft has none. */
   readonly Manage?: (props: EngineManagePartProps) => ReactNode;

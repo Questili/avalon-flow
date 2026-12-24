@@ -74,21 +74,30 @@ export function makeAvalonEngineTap(input: {
   readonly commands: ReadonlyArray<AvalonEngineCommand>;
   /** New files the commands name. */
   readonly uploads?: ReadonlyArray<AvalonAttachment> | undefined;
+  /** The save these take back, by its `seq`. */
+  readonly undoes?: number | undefined;
   readonly newId: () => string;
   readonly online: () => boolean;
   readonly send: (ask: {
     readonly requestId: string;
     readonly commands: ReadonlyArray<AvalonEngineCommand>;
     readonly uploads?: ReadonlyArray<AvalonAttachment>;
+    readonly undoes?: number;
   }) => Promise<AtomCommandResult<AvalonEngineActResult, unknown>>;
 }): AvalonEngineTap {
-  const { commands, uploads = [] } = input;
+  const { commands, undoes, uploads = [] } = input;
   const requestId = input.newId();
   let running: Promise<AvalonEngineAnswer> | null = null;
   const send = async (): Promise<AvalonEngineAnswer> => {
     const result = await avalonListSend({
       online: input.online,
-      send: () => input.send({ requestId, commands, ...(uploads.length === 0 ? {} : { uploads }) }),
+      send: () =>
+        input.send({
+          requestId,
+          commands,
+          ...(uploads.length === 0 ? {} : { uploads }),
+          ...(undoes === undefined ? {} : { undoes }),
+        }),
     });
     if (result.ok) return result.value;
     return { _tag: "unsent", say: result.problem, retry: result.retry === true };
@@ -117,16 +126,17 @@ export function makeAvalonEngineTap(input: {
  * tap, so a payment whose answer was lost can't be recorded twice.
  */
 export function makeAvalonEngineTaps(
-  input: Omit<Parameters<typeof makeAvalonEngineTap>[0], "commands" | "uploads">,
+  input: Omit<Parameters<typeof makeAvalonEngineTap>[0], "commands" | "uploads" | "undoes">,
 ) {
   let last: { readonly key: string; readonly tap: AvalonEngineTap } | null = null;
   return (
     commands: ReadonlyArray<AvalonEngineCommand>,
     uploads?: ReadonlyArray<AvalonAttachment>,
+    undoes?: number,
   ): AvalonEngineTap => {
     const key = JSON.stringify(commands);
     if (last?.key === key) return last.tap;
-    const tap = makeAvalonEngineTap({ ...input, commands, uploads });
+    const tap = makeAvalonEngineTap({ ...input, commands, uploads, undoes });
     const held = {
       key,
       tap: {

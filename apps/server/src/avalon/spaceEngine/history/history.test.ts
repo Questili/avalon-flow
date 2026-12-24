@@ -459,6 +459,46 @@ describe("SpaceHistory", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("an Undo of a step says that what it added stays, once they can't open that", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const rent = { what: "Pay the rent", due: "2026-12-31", repeat_every: "month" };
+      const finished = Effect.fnUntraced(function* (hide: boolean) {
+        const task = idOf(
+          yield* act("dev", [{ do: "add", kind: "tasks", as: "task", with: rent }]),
+          "task",
+        );
+        const done = yield* act("dev", [{ do: "move", id: task, by: "finish" }]);
+        if (done._tag !== "done") throw new Error(JSON.stringify(done));
+        const next = done.wrote.find((one) => one.id !== task)!.id;
+        if (hide)
+          yield* act("rhea", [{ do: "edit", id: next, with: { owner: "rhea", private: "yes" } }]);
+        return { task, next, seq: done.seq };
+      });
+      const { task, next } = yield* finished(true);
+      const undone = yield* engine.undo(as("dev"), {
+        orgId,
+        requestId: nextReq("undo"),
+        record: task,
+      });
+      yield* sendUndo(undone);
+      assert.deepInclude(undone, { _tag: "undone", stayed: "Some changes stay." });
+      assert.notInclude(JSON.stringify(undone), next);
+      // The Undo beside a save sends the step back itself, naming the save it takes back.
+      const back = Effect.fnUntraced(function* (hide: boolean) {
+        const { task: id, seq } = yield* finished(hide);
+        const commands: ReadonlyArray<AvalonEngineCommand> = [{ do: "move", id, by: "reopen" }];
+        const ask = { orgId, requestId: nextReq("back"), commands, undoes: seq };
+        const answer = yield* engine.act(as("dev"), yield* readAct(ask));
+        assert.strictEqual(answer._tag, "done", JSON.stringify(answer));
+        return "stayed" in answer ? answer.stayed : undefined;
+      });
+      assert.strictEqual(yield* back(true), "Some changes stay.");
+      assert.isUndefined(yield* back(false));
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("names a coding agent's key only to whoever made it and to owners", () =>
     Effect.gen(function* () {
       const { project, task } = yield* seed;

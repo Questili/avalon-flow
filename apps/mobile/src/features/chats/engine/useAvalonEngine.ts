@@ -1,3 +1,4 @@
+import { avalonUndoLeft } from "@t3tools/client-runtime/avalon/engine/copy";
 import { makeAvalonBarOrder } from "@t3tools/client-runtime/avalon/engine/barOrder";
 import { makeAvalonEngineHooks } from "@t3tools/client-runtime/avalon/engine/hooks";
 import { avalonPickedPart, avalonUploadPart } from "@t3tools/client-runtime/avalon/engine/files";
@@ -14,7 +15,7 @@ import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
 import type { AvalonAttachment, AvalonEngineCommand, AvalonFileItem } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 
 import { avalonHookApp } from "../state/avalonHookApp";
@@ -194,6 +195,7 @@ export const dismissAvalonEngineDone = () => registry.set(avalonEngineDoneAtom, 
 /** Sends what a person does, and keeps the way back for the page to offer. */
 export function useAvalonEngineSend(target: AvalonWorkTarget, space: string) {
   const gt = useGT();
+  const m = useMessages();
   const { environmentId, orgId } = target;
   const { act } = useAvalonEngineAct(target);
   const backOf = async (
@@ -220,9 +222,12 @@ export function useAvalonEngineSend(target: AvalonWorkTarget, space: string) {
     const added = avalonMadeBy(ran, done, before.stage);
     return added === undefined ? [move] : [move, { do: "reverse", id: added.id }];
   };
-  const undo = async (back: ReadonlyArray<AvalonEngineCommand>) => {
-    const said = await act(back);
-    if (said._tag === "done") return dismissAvalonEngineDone();
+  const undo = async (back: ReadonlyArray<AvalonEngineCommand>, undoes?: number) => {
+    const said = await act(back, undefined, undoes);
+    if (said._tag === "done") {
+      const left = avalonUndoLeft(said, m);
+      return left === null ? dismissAvalonEngineDone() : sayAvalonEngineDone(target, left, null);
+    }
     sayAvalonEngineDone(target, said._tag === "same" ? "" : said.say, null);
   };
   const send: EngineSend = async (commands, before, uploads) => {
@@ -233,7 +238,11 @@ export function useAvalonEngineSend(target: AvalonWorkTarget, space: string) {
     // The change is saved either way, so nothing waits for its way back to be worked out.
     void backOf(command, before, said).then((back) => {
       if (back === null) return;
-      sayAvalonEngineDone(target, `${before.title}: ${before.label}`, () => void undo(back));
+      sayAvalonEngineDone(
+        target,
+        `${before.title}: ${before.label}`,
+        () => void undo(back, said.seq),
+      );
     });
     return said;
   };
@@ -256,7 +265,7 @@ export function useAvalonEngineSend(target: AvalonWorkTarget, space: string) {
         became ?? gt`Added`,
         undo &&
           (() =>
-            void undo().then((why) =>
+            void undo(m).then((why) =>
               why === null ? dismissAvalonEngineDone() : sayAvalonEngineDone(target, why, null),
             )),
       );

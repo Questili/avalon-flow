@@ -134,7 +134,7 @@ function History(props: {
   const undone = entries.find((one) => one.seq === offer?.seq);
 
   const undo = async (seq: number) => {
-    const outcome = await history.undo(seq);
+    const outcome = await history.undo(m, seq);
     if (outcome._tag !== "undone") {
       if (outcome._tag === "unsent") avalonHaptics.error();
       else avalonHaptics.warning();

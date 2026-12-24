@@ -316,6 +316,8 @@ export const AvalonEngineTransferRun = Schema.Struct({
       removed: NonNegativeInt,
       /** How many it left in place. Undoing again takes those that can go by then. */
       left: NonNegativeInt,
+      /** As the undo itself said it, and `removed` is 0 with it too. */
+      stayed: Schema.optional(Words),
     }),
   ),
 });
@@ -360,10 +362,12 @@ export const AvalonEngineTransferUndone = Schema.Struct({
   space: Name,
   kind: Name,
   kindLabel: Words,
-  /** How many this undo took back. */
+  /** How many this undo took back. 0 with `stayed`: a number would tell how many stayed unseen. */
   removed: NonNegativeInt,
-  /** How many of the import are still there, with those this person can't open. */
+  /** How many of the import that this person can open are still there. */
   left: NonNegativeInt,
+  /** Said when some stayed on records this person can't open. */
+  stayed: Schema.optional(Words),
   kept: Schema.Array(
     Schema.Struct({
       id: RecordId,

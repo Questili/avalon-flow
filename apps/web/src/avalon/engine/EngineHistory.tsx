@@ -59,6 +59,7 @@ export function EngineHistory(props: {
   readonly host: EngineHost;
 }) {
   const { recordId, seq, host } = props;
+  const m = useMessages();
   const history = useAvalonEngineHistory(host.target, {
     record: recordId,
     seq,
@@ -87,7 +88,7 @@ export function EngineHistory(props: {
       onRetry={history.refresh}
       onOpen={(row) => host.open(row)}
       onUndo={async (seq) => {
-        const outcome = await history.undo(seq);
+        const outcome = await history.undo(m, seq);
         if (outcome._tag === "undone") {
           toastAvalonDone(outcome.say, null);
           // Taking back an add leaves no record here to look at.

@@ -219,6 +219,53 @@ it.effect("an agent's page lists its Space changes, undone from the record and n
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("what an agent may undo for someone says that some stays, and nothing of it", () =>
+  Effect.gen(function* () {
+    const { hidden } = yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`PRAGMA foreign_keys = OFF`;
+    const lately = Effect.fnUntraced(function* (person: string) {
+      const wakeupId = AvalonWakeupId.make(`asks-${person}`);
+      yield* sql`INSERT INTO avalon_wakeups (org_id, wakeup_id, agent_id, model, status, started_at,
+          event_ids, reply_chat_id)
+        VALUES (${orgId}, ${wakeupId}, ${agentId}, 'none', 'running', ${NOW}, '[]', ${chatId})`;
+      yield* sql`INSERT INTO avalon_chat_members (org_id, chat_id, member_id, principal_kind,
+          person_id, role, joined_at)
+        VALUES (${orgId}, ${chatId}, ${person}, 'person', ${person}, 'member', ${at})`;
+      yield* sql`INSERT INTO avalon_messages (org_id, chat_id, message_id, seq, author_kind,
+          author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+        VALUES (${orgId}, ${chatId}, ${person}, ${person === mate ? 2 : 3}, 'human', ${person}, ${person}, 'member',
+          'text', 'Undo that', '[]', 'posted', ${at})`;
+      yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json, state,
+          received_at, queued_at, not_before, attempts, wakeup_id)
+        VALUES (${person}, ${orgId}, ${agentId}, 'chat.message', 'P0',
+          ${`{"messageId":"${person}","chatId":"${chatId}","provenance":{"_tag":"human","personId":"${person}"}}`},
+          'claimed', ${NOW}, ${NOW}, 0, 0, ${wakeupId})`;
+      const lines = yield* changedLately({
+        orgId,
+        agentId,
+        chatId,
+        wakeupId,
+        directWith: undefined,
+        now: NOW,
+      });
+      yield* sql`UPDATE avalon_wakeups SET status = 'completed' WHERE wakeup_id = ${wakeupId}`;
+      return lines.map((one) => one.line);
+    });
+    yield* sql`INSERT INTO avalon_wakeups (org_id, wakeup_id, agent_id, model, status, started_at,
+        event_ids, reply_chat_id)
+      VALUES (${orgId}, 'turn-1', ${agentId}, 'none', 'completed', ${NOW}, '[]', ${chatId})`;
+    const told = yield* lately(mate);
+    assert.strictEqual(told.filter((line) => line === "Some changes stay.").length, 1);
+    assert.lengthOf(told, 3);
+    assert.notInclude(told.join(), hidden);
+    const owner = yield* lately("rhea");
+    assert.lengthOf(owner, 3);
+    assert.include(owner.join(), hidden);
+    assert.notInclude(owner, "Some changes stay.");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("what an agent or person holds is counted from Spaces, each reader's own", () =>
   Effect.gen(function* () {
     yield* seed;

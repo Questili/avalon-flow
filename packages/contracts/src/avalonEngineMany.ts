@@ -129,10 +129,12 @@ export const AvalonEngineManyUndoInput = Schema.Struct({
 });
 export type AvalonEngineManyUndoInput = typeof AvalonEngineManyUndoInput.Type;
 export const AvalonEngineManyUndone = Schema.Struct({
-  /** How many went back. */
+  /** How many went back. 0 with `stayed`: a number would tell how many stayed unseen. */
   changes: NonNegativeInt,
   /** The ones somebody changed since, or a rule now keeps as they are. */
   stays: Schema.Array(AvalonEngineManyStay),
+  /** Said when some stayed on records this person can't open. */
+  stayed: Schema.optional(Words),
 });
 export type AvalonEngineManyUndone = typeof AvalonEngineManyUndone.Type;
 

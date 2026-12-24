@@ -487,6 +487,56 @@ describe("SpaceMany", () => {
       }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("an Undo says that some stay where they can't open them, and never how many", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const LINE = "Some changes stay.";
+      const jobs = Effect.map(
+        act(
+          "rhea",
+          ["a", "b", "c", "d"].map((name) => job(name, { keeper: "dev" })),
+        ),
+        (made) => made.map(({ id }) => id),
+      );
+      const renamed = Effect.fnUntraced(function* (hide: number) {
+        const ids = yield* jobs;
+        const { applied } = yield* change("dev", some(ids), {
+          _tag: "set",
+          with: { name: "New" },
+        });
+        assert.strictEqual(applied.changes, 4);
+        yield* act("rhea", [
+          { do: "edit", id: ids[3]!, with: { size: "big", crane: "yes" } },
+          ...ids.slice(0, hide).map((id): AvalonEngineCommand => ({
+            do: "edit",
+            id,
+            with: { keeper: "rhea", secret: "yes" },
+          })),
+        ]);
+        const answer = yield* undo("dev", applied.batch);
+        assert.deepStrictEqual(yield* undo("dev", applied.batch), answer);
+        return JSON.stringify(answer).replaceAll(ids[3]!, "it");
+      });
+      const one = yield* renamed(1);
+      assert.deepInclude(JSON.parse(one), { changes: 0, stayed: LINE });
+      assert.include(one, "Someone changed it since.");
+      assert.strictEqual(yield* renamed(2), one);
+
+      // The same of records they removed, once a role shows them less.
+      const [open, hidden] = yield* act("dev", [
+        job("open", { keeper: "dev" }),
+        job("hidden", { keeper: "dev", secret: "yes" }),
+      ]);
+      const gone = yield* change("dev", some([open!.id, hidden!.id]), { _tag: "remove" });
+      const store = yield* SpaceRecords.SpaceRecords;
+      const roles = ["porter"];
+      yield* store.setRoles(orgId, { space: "yard", person: "dev", roles, by: "rhea" });
+      const back = yield* undo("dev", gone.applied.batch);
+      assert.deepInclude(back, { changes: 0, stayed: LINE });
+      assert.notInclude(JSON.stringify(back), hidden!.id);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("removes records with their parts and puts all of it back", () =>
     Effect.gen(function* () {
       yield* seed;

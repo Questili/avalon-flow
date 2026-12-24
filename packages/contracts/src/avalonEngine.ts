@@ -456,6 +456,8 @@ export const AvalonEngineActInput = Schema.Struct({
   requestId: AvalonRequestId,
   commands: Schema.Array(AvalonEngineCommand).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
   uploads: Schema.optional(AvalonEngineUploads),
+  /** The save these take back, by the `seq` it answered with. */
+  undoes: Schema.optional(NonNegativeInt),
 });
 export type AvalonEngineActInput = typeof AvalonEngineActInput.Type;
 export const AvalonEngineActResult = Schema.Union([
@@ -464,6 +466,8 @@ export const AvalonEngineActResult = Schema.Union([
     wrote: Schema.Array(
       Schema.Struct({ id: RecordId, kind: Name, rev: NonNegativeInt, as: Schema.optional(Name) }),
     ),
+    /** Said of one sent with `undoes`, when some stayed on records this person can't open. */
+    stayed: Schema.optional(Words),
   }),
   /** It looks like one that is already here. Send again with `notSameAs` to keep both. */
   Schema.TaggedStruct("same", { step: NonNegativeInt, like: Schema.Array(AvalonEngineRow) }),

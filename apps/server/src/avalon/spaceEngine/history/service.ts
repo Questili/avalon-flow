@@ -21,7 +21,7 @@ import { loadSightRecords, stateFromLoader } from "../live/sight.ts";
 import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
-import { toldOf } from "../service/told.ts";
+import { SOME_STAY, toldOf } from "../service/told.ts";
 import { readCatalog } from "../store/catalog.ts";
 import { openViewer, type Held, type Viewer } from "../store/viewer.ts";
 import { seenChanges, underOf, type SeenChange } from "./changes.ts";
@@ -83,8 +83,10 @@ const refusedWords = Effect.fnUntraced(function* (
 interface Brought {
   readonly goes: ReadonlyArray<Cmd>;
   readonly stays: ReadonlyArray<string>;
+  /** Whether it added something this person can't open, which stays without them. */
+  readonly unseen: boolean;
 }
-const ALONE: Brought = { goes: [], stays: [] };
+const ALONE: Brought = { goes: [], stays: [], unseen: false };
 
 type Line = SeenChange & { readonly entry: AvalonEngineHistoryEntry };
 
@@ -172,8 +174,8 @@ export const makeSpaceHistory = () => {
   });
 
   /**
-   * What the move behind this change added by itself, of what else its request wrote. A record this
-   * person can't open is left out: that it is there isn't theirs to know.
+   * What the move behind this change added by itself, of what else its request wrote. Of a record
+   * this person can't open only that there is one is told, and only once they undo the step.
    */
   const broughtBy = Effect.fn("SpaceHistory.broughtBy")(function* (
     viewer: Viewer,
@@ -194,31 +196,41 @@ export const makeSpaceHistory = () => {
     const isNext = repeats ? nextTo(kind, as) : () => false;
     const goes: Array<Cmd> = [];
     const stays: Array<string> = [];
+    let unseen = false;
     for (const [name, some] of Map.groupBy(
       wrote.filter((item) => item.id !== about.id),
       (item) => item.kind,
     )) {
       if (name !== about.kind && !links.some((made) => made.kind === name)) continue;
       const added = new Map(some.map((item) => [item.id, item.rev]));
-      for (const { row } of yield* viewer.rows(name, { ids: [...added.keys()] })) {
-        const isAsAdded = row.rev === added.get(row.id);
-        const isMade =
-          links.some(
-            ({ kind: to, link }) =>
-              to === name && link !== undefined && row.cells[link] === about.id,
-          ) ||
-          (name === about.kind &&
-            repeats &&
-            // Changed since, only its day still tells that it is the next one.
-            (isAsAdded
-              ? isNext({ f: row.cells as Rec["f"] })
-              : row.cells[kind.repeat!.on] === nextDay(kind, as)));
-        if (!isMade) continue;
-        if (isAsAdded) goes.push({ do: "reverse", id: row.id });
+      const isAsAdded = (row: RawRow) => row.rev === added.get(row.id);
+      const isMade = (row: RawRow) =>
+        links.some(
+          ({ kind: to, link }) => to === name && link !== undefined && row.cells[link] === about.id,
+        ) ||
+        (name === about.kind &&
+          repeats &&
+          // Changed since, only its day still tells that it is the next one.
+          (isAsAdded(row)
+            ? isNext({ f: row.cells as Rec["f"] })
+            : row.cells[kind.repeat!.on] === nextDay(kind, as)));
+      const open = yield* viewer.rows(name, { ids: [...added.keys()] });
+      const isOpen = new Set(open.map(({ row }) => row.id));
+      const shut = [...added.keys()].filter((id) => !isOpen.has(id));
+      if (!one.who.owner && !unseen && shut.length > 0) {
+        const owner = yield* openViewer(
+          { ...one, who: { ...one.who, owner: true } },
+          yield* one.store.company(one.org),
+        );
+        unseen = (yield* owner.rows(name, { ids: shut })).some(({ row }) => isMade(row));
+      }
+      for (const { row } of open) {
+        if (!isMade(row)) continue;
+        if (isAsAdded(row)) goes.push({ do: "reverse", id: row.id });
         else stays.push(row.id);
       }
     }
-    return { goes, stays } satisfies Brought;
+    return { goes, stays, unseen } satisfies Brought;
   });
 
   /** The commands to try in turn: with all the step added, then the step alone, and what that leaves. */
@@ -416,6 +428,7 @@ export const makeSpaceHistory = () => {
           wrote: toldOf(outcome.wrote).map(({ id, kind, rev }) => ({ id, kind, rev })),
           say: plan.say,
           ...(stays.length === 0 ? {} : { stays: yield* staysWords(viewer, stays) }),
+          ...(brought.unseen ? { stayed: SOME_STAY } : {}),
         } satisfies AvalonEngineUndoResult;
       refused = outcome;
     }
@@ -426,5 +439,21 @@ export const makeSpaceHistory = () => {
     } satisfies AvalonEngineUndoResult;
   });
 
-  return { history, undo };
+  /** Whether taking back this save of theirs leaves something it added where they can't open it. */
+  const leavesUnseen = Effect.fn("SpaceHistory.leavesUnseen")(function* (
+    one: SpaceAsker,
+    seq: number,
+    records: ReadonlyArray<string>,
+  ) {
+    if (one.who.owner) return false;
+    for (const record of new Set(records)) {
+      const found = yield* reading(one, { record, under: false, limit: 1 });
+      const { latest } = found ?? {};
+      // A save answers with its last number, and each change it made has one up to that.
+      if (latest?.by === one.who.id && latest.seq <= seq && found!.brought.unseen) return true;
+    }
+    return false;
+  });
+
+  return { history, undo, leavesUnseen };
 };

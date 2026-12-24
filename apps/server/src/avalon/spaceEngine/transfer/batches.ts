@@ -12,7 +12,7 @@ import { outlinesFor } from "../service/compose.ts";
 import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
-import { toldOf } from "../service/told.ts";
+import { SOME_STAY, toldOf } from "../service/told.ts";
 import { kindWords } from "../service/words.ts";
 import type { AddedRecord, Stayed, Written } from "../types.ts";
 
@@ -39,7 +39,13 @@ type Added = {
   readonly added: number;
   readonly skipped: number;
 };
-type Undone = { readonly by: string; readonly removed: number; readonly left: number };
+type Undone = {
+  readonly by: string;
+  readonly removed: number;
+  readonly left: number;
+  /** How many of those left whoever undid it couldn't open. Only an owner may read what it adds to. */
+  readonly unseen?: number;
+};
 
 type Started = Pick<Added, "space" | "kind" | "by"> & { readonly file: string };
 
@@ -246,14 +252,20 @@ export const listTransferRuns = Effect.fn("SpaceTransfer.runs")(function* (
           at: undoneAt,
           by: undone.by,
           byName: nameOf(undone.by),
-          removed: undone.removed,
-          left: undone.left,
+          ...undoneTo(asker, undone),
         },
       };
     }),
     ...(rows.length > PAGE && end ? { next: `${end.at}:${end.batch}` } : {}),
   };
 });
+
+/** An owner's Undo may have left what the one who imported it can't open, so they get no number of it. */
+const undoneTo = (asker: SpaceAsker, { by, removed, left, unseen }: Undone) => {
+  const mine = by === asker.person.personId;
+  if (asker.who.owner || (unseen === undefined && (mine || left === 0))) return { removed, left };
+  return { removed: 0, left: mine ? left - (unseen ?? 0) : 0, stayed: SOME_STAY };
+};
 
 /** The last imports this person made that something is left of, newest first. */
 export const lastBatches = Effect.fn("SpaceTransfer.last")(function* (
@@ -293,7 +305,12 @@ const undoable = Effect.fn("SpaceTransfer.undoable")(function* (asker: SpaceAske
   const records: ReadonlyArray<AddedRecord> = asker.who.owner
     ? batch.records
     : toldOf(batch.records);
-  return { batch: { ...batch, records }, kind };
+  return {
+    batch: { ...batch, records },
+    kind,
+    /** It also wrote what whoever asked was never told of, which nothing here takes back. */
+    untold: records.length < batch.records.length,
+  };
 });
 
 const keptOf = Effect.fnUntraced(function* (
@@ -374,6 +391,8 @@ export const previewUndo = Effect.fn("SpaceTransfer.previewUndo")(function* (
     /** How many of them this person changed since. */
     changed: took.gone.filter((id) => own.has(id)).length,
     hidden: took.hidden,
+    /** Whether any of it stays where this person can't open it. */
+    unseen: took.hidden > 0 || all.some(({ untold }) => untold),
     kept: yield* keptOf(asker, took.stayed, "One"),
     links: [...new Set(took.stayed.flatMap((one) => one.from ?? []))],
     kinds: [...new Set(all.map(({ batch }) => batch.kind))],
@@ -392,7 +411,7 @@ export const undoTransferBatch = Effect.fn("SpaceTransfer.undo")(function* (
   told = false,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const { batch, kind } = yield* undoable(asker, input.batch);
+  const { batch, kind, untold } = yield* undoable(asker, input.batch);
   const answer = yield* sql.withTransaction(
     Effect.gen(function* () {
       const took = yield* asker.store.takeBack(asker.org, asker.who, {
@@ -408,6 +427,7 @@ export const undoTransferBatch = Effect.fn("SpaceTransfer.undo")(function* (
         by: asker.person.personId,
         removed: theirs.size - stays,
         left: stays,
+        ...(untold || took.hidden > 0 ? { unseen: took.hidden } : {}),
       };
       const at = yield* Clock.currentTimeMillis;
       // One that took nothing more leaves what an earlier undo wrote down as it was.
@@ -416,7 +436,7 @@ export const undoTransferBatch = Effect.fn("SpaceTransfer.undo")(function* (
           VALUES (${asker.orgId}, ${UNDONE + input.batch}, ${json(undone)}, ${batch.seq}, '[]', ${at})
           ON CONFLICT (org_id, request_id) DO UPDATE SET asked = excluded.asked, at = excluded.at
             WHERE ${took.gone.length > 0 ? 1 : 0}`;
-      return { ...took, left };
+      return { ...took, unseen: undone.unseen !== undefined };
     }),
   );
   const { one, many } = kindWords(batch.kind, kind.d as { words?: unknown });
@@ -425,8 +445,9 @@ export const undoTransferBatch = Effect.fn("SpaceTransfer.undo")(function* (
     space: batch.space,
     kind: batch.kind,
     kindLabel: many,
-    removed: answer.gone.length,
-    left: answer.left,
+    removed: answer.unseen ? 0 : answer.gone.length,
+    left: answer.stayed.length,
+    ...(answer.unseen ? { stayed: SOME_STAY } : {}),
     kept: yield* keptOf(asker, answer.stayed, one),
   };
 });

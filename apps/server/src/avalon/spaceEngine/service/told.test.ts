@@ -247,9 +247,11 @@ it.effect("tells nobody of a record they can't open that their step brought", ()
     const { batch } = yield* many.apply(as("dev"), { ...ask, fingerprint, requestId: "m" });
     assert.strictEqual(yield* contracts, 6);
     assert.deepStrictEqual(yield* many.undo(as("dev"), { orgId, batch }), {
-      changes: 1,
+      changes: 0,
       stays: [],
+      stayed: "Some changes stay.",
     });
+    assert.strictEqual(yield* contracts, 6);
 
     // A call brings its plan's next one, which comes later than its crew may look.
     const transfer = yield* SpaceTransfer.SpaceTransfer;

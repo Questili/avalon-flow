@@ -609,12 +609,27 @@ describe("SpaceTransfer", () => {
       const boxes = yield* importPaste("dev", "shelf", "boxes", "Code\nB1\nB2");
       yield* act("rhea", [{ do: "edit", id: boxes.ids[0]!, with: { keeper: "rhea" } }]);
       const undone = yield* transfer.undo(as("dev"), { orgId, batch: boxes.batch });
-      assert.strictEqual(undone.removed, 1);
-      assert.deepStrictEqual(undone.kept, []);
+      const told = { removed: 0, left: 0, stayed: "Some changes stay." };
+      assert.deepInclude(undone, { ...told, kept: [] });
       assert.notInclude(JSON.stringify(undone), boxes.ids[0]!);
+      const listed = (name: string) =>
+        Effect.map(transfer.runs(as(name), { orgId, space: "shelf" }), ({ runs }) => {
+          const { at: _, by: _by, byName: _name, ...rest } = runs[0]!.undone!;
+          return rest;
+        });
+      assert.deepStrictEqual(yield* listed("dev"), told);
+      assert.deepStrictEqual(yield* listed("rhea"), { removed: 1, left: 1 });
       // What an owner's undo kept is read back by the same rule.
       const again = yield* transfer.undo(as("rhea"), { orgId, batch: boxes.batch });
       assert.strictEqual(again.kept[0]?.id, boxes.ids[0]);
+      assert.deepInclude(again, { removed: 0, left: 1 });
+      assert.notProperty(again, "stayed");
+      // An owner's Undo of it leaves dev no number either.
+      const more = yield* importPaste("dev", "shelf", "boxes", "Code\nB3\nB4");
+      yield* act("rhea", [{ do: "edit", id: more.ids[0]!, with: { keeper: "rhea" } }]);
+      yield* transfer.undo(as("rhea"), { orgId, batch: more.batch });
+      assert.deepStrictEqual(yield* listed("rhea"), { removed: 1, left: 1 });
+      assert.deepStrictEqual(yield* listed("dev"), told);
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -635,7 +650,7 @@ describe("SpaceTransfer", () => {
       ]);
       const undo = transfer.undo(as("zoya"), { orgId, batch });
       const before = yield* undo;
-      assert.strictEqual(before.left, 3);
+      assert.deepInclude(before, { removed: 0, left: 2, stayed: "Some changes stay." });
       assert.strictEqual(before.kept[0]!.reason, before.kept[1]!.reason);
       yield* act("rhea", [{ do: "reverse", id: hidden }]);
       assert.deepStrictEqual(yield* undo, before);

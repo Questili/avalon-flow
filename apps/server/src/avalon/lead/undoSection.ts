@@ -6,6 +6,8 @@ import { markShown } from "../spaceEngine/build/outside.ts";
 import { recentChanges } from "../spaceEngine/history/recent.ts";
 import { whoFor } from "../spaceEngine/service/chatRefs.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import { SOME_STAY } from "../spaceEngine/service/told.ts";
+import { EVERYTHING } from "../spaceEngine/waits/query.ts";
 import { cutText } from "../text.ts";
 import { parseChanges } from "../work/recordRows.ts";
 import { chatAsker } from "./Audience.ts";
@@ -95,16 +97,31 @@ const spaceChanges = Effect.fn("AvalonLeadPrompt.spaceChanges")(function* (turn:
       AND (ended_at IS NULL OR ended_at >= ${since})
     ORDER BY started_at DESC LIMIT ${CHANGES}`;
   const who = yield* whoFor(orgId, personId);
-  const { items } = yield* recentChanges({
+  const store = yield* spaceStore();
+  const ask = {
     orgId,
-    who,
     from: since,
     wakeups: wakeups.map((one) => one.wakeupId),
     limit: CHANGES,
-  });
+  };
+  const { items } = yield* recentChanges({ ...ask, who });
   const outside = items.flatMap((one) => (one.outside ? [one.entry.record.id] : []));
-  yield* markShown(turn, yield* spaceStore(), who, outside, true);
-  return items.map(({ entry, wakeupId }): Change => {
+  yield* markShown(turn, store, who, outside, true);
+  const all = who.owner ? [] : (yield* recentChanges({ ...ask, who: EVERYTHING })).items;
+  const open = yield* store.titles(
+    orgId,
+    who,
+    all.map((one) => one.entry.record.id),
+  );
+  // One line a turn, on what its undo leaves: never how much it is.
+  const left = new Map(
+    all.flatMap(({ entry, wakeupId }) =>
+      wakeupId === null || entry.op === "reverse" || open.has(entry.record.id)
+        ? []
+        : [[wakeupId, { wakeupId, at: entry.at, line: SOME_STAY }] as const],
+    ),
+  );
+  const seen = items.map(({ entry, wakeupId }): Change => {
     const fields = entry.changes
       .map((one) => `${one.label} ${shown(one.from)} → ${shown(one.to)}`)
       .join("; ");
@@ -115,6 +132,7 @@ const spaceChanges = Effect.fn("AvalonLeadPrompt.spaceChanges")(function* (turn:
       line: `${entry.record.id} ${quoted(entry.record.title)} ${did}${fields === "" ? "" : `: ${fields}`}`,
     };
   });
+  return [...seen, ...left.values()];
 });
 
 /**

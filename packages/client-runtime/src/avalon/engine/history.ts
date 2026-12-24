@@ -6,6 +6,7 @@ import {
   type AvalonEngineUndoResult,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import type { M } from "gt-i18n";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { createAvalonRpcCommand } from "../avalonAccess.ts";
@@ -15,6 +16,7 @@ import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import type { AvalonHookApp } from "../react/avalonHookApp.ts";
 import { avalonSchedule } from "../react/avalonPeopleHooks.ts";
 import { avalonEngineMoment } from "./cells.ts";
+import { avalonUndoLeft } from "./copy.ts";
 import type { AvalonLookContext } from "./lookTypes.ts";
 
 /** Entries shown before folding into "Earlier changes". */
@@ -259,7 +261,7 @@ export function makeAvalonEngineHistoryHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       );
     };
 
-    const undo = async (seq?: number): Promise<AvalonEngineUndoOutcome> => {
+    const undo = async (m: M, seq?: number): Promise<AvalonEngineUndoOutcome> => {
       setUndoBusy(true);
       setUndoProblem(null);
       const requestId = app.newId();
@@ -283,7 +285,7 @@ export function makeAvalonEngineHistoryHooks<R, ER>(app: AvalonHookApp<R, ER>) {
         return { _tag: "unsent", say: result.problem, retry: result.retry !== false };
       }
       setUndoProblem(
-        (result.value._tag === "refused" ? result.value.say : result.value.stays) ?? null,
+        result.value._tag === "refused" ? result.value.say : avalonUndoLeft(result.value, m),
       );
       setAttempt((n) => n + 1);
       return result.value;

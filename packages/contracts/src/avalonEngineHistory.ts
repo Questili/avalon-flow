@@ -105,6 +105,8 @@ export const AvalonEngineUndoResult = Schema.Union([
     say: Words,
     /** What the step had added that is still there, by name. */
     stays: Schema.optional(Words),
+    /** Said when some of what the step did stayed on records this person can't open. */
+    stayed: Schema.optional(Words),
   }),
   Schema.TaggedStruct("refused", {
     say: Words,

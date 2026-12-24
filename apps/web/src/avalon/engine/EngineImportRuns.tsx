@@ -107,8 +107,11 @@ export function EngineImportRuns(props: {
                         : gt`Undone by ${{ name: run.undone.byName }}, ${{ left: run.undone.left }} still here`}
                     </p>
                   )}
+                  {run.undone?.stayed === undefined ? null : (
+                    <p className="text-xs text-muted-foreground">{m(run.undone.stayed)}</p>
+                  )}
                 </div>
-                {run.undone?.left === 0 ? null : (
+                {run.undone?.left === 0 && run.undone.stayed === undefined ? null : (
                   <Button
                     size="xs"
                     variant="outline"
@@ -142,22 +145,31 @@ export function EngineImportRuns(props: {
 /** What an undo took back, and what it had to leave, with why. */
 export function EngineImportUndone({ undone }: { readonly undone: AvalonEngineTransferUndone }) {
   const gt = useGT();
+  const m = useMessages();
+  const { stayed } = undone;
   const shown = undone.kept.slice(0, SHOWN);
   const rest = undone.left - shown.length;
   return (
-    <Alert variant={undone.left > 0 ? "warning" : "info"} data-engine-import-undone>
+    <Alert
+      variant={undone.left > 0 || stayed !== undefined ? "warning" : "info"}
+      data-engine-import-undone
+    >
       <AlertDescription>
         <div className="flex flex-col gap-1.5">
-          <span>
-            {undone.removed === 1
-              ? gt`Removed 1 imported record.`
-              : gt`Removed ${{ count: undone.removed }} imported records.`}{" "}
-            {undone.left === 0
-              ? null
-              : undone.left === 1
-                ? gt`1 is still here:`
-                : gt`${{ count: undone.left }} are still here:`}
-          </span>
+          {undone.left === 0 && stayed !== undefined ? null : (
+            <span>
+              {stayed !== undefined
+                ? null
+                : undone.removed === 1
+                  ? gt`Removed 1 imported record.`
+                  : gt`Removed ${{ count: undone.removed }} imported records.`}{" "}
+              {undone.left === 0
+                ? null
+                : undone.left === 1
+                  ? gt`1 is still here:`
+                  : gt`${{ count: undone.left }} are still here:`}
+            </span>
+          )}
           {shown.length === 0 ? null : (
             <ul className="list-disc ps-4 text-xs">
               {shown.map((one) => (
@@ -167,11 +179,8 @@ export function EngineImportUndone({ undone }: { readonly undone: AvalonEngineTr
               ))}
             </ul>
           )}
-          {rest <= 0 ? null : (
-            <span className="text-xs">
-              {shown.length === 0 ? gt`You can't open them.` : gt`And ${{ count: rest }} more.`}
-            </span>
-          )}
+          {rest <= 0 ? null : <span className="text-xs">{gt`And ${{ count: rest }} more.`}</span>}
+          {stayed === undefined ? null : <span>{m(stayed)}</span>}
         </div>
       </AlertDescription>
     </Alert>

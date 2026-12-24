@@ -49,7 +49,7 @@ import { ownerZone } from "../../work/recordRows.ts";
 import type { Cmd, SpaceStore } from "../types.ts";
 import { withReadSession } from "../store/readSession.ts";
 import { onScreen } from "../store/readTurns.ts";
-import { toldOf } from "./told.ts";
+import { SOME_STAY, toldOf } from "./told.ts";
 import { peopleNames } from "../store/titles.ts";
 import { beaten } from "../history/beaten.ts";
 import { overtaken } from "../history/overtaken.ts";
@@ -369,6 +369,14 @@ const make = Effect.gen(function* () {
           commands: now,
           ...(newFiles === undefined ? {} : { newFiles }),
         });
+      // Asked before, as the records still say what the save they take back added.
+      const stays =
+        input.undoes !== undefined &&
+        (yield* recordHistory.leavesUnseen(
+          one,
+          input.undoes,
+          commands.flatMap((command) => (command.do === "add" ? [] : [command.id])),
+        ));
       let outcome = yield* attempt(commands);
       // Two people who changed different fields of one record both keep what they saved.
       const [edit] = commands;
@@ -386,7 +394,13 @@ const make = Effect.gen(function* () {
           if (over === undefined || over.fields.length > 0) break;
           outcome = yield* attempt([{ ...edit, rev: over.rev }]);
         }
-      if ("ok" in outcome) return { _tag: "done", seq: outcome.seq, wrote: toldOf(outcome.wrote) };
+      if ("ok" in outcome)
+        return {
+          _tag: "done",
+          seq: outcome.seq,
+          wrote: toldOf(outcome.wrote),
+          ...(stays ? { stayed: SOME_STAY } : {}),
+        };
       if ("ask" in outcome)
         return { _tag: "same", step: outcome.step, like: yield* drawRows(one, outcome.ask) };
       if (outcome.rule === "paused") {

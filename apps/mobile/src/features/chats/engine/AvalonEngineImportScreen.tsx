@@ -564,10 +564,11 @@ function Runs(props: {
                       run.undone.left === 0
                         ? gt`Undone by ${{ name: run.undone.byName }}`
                         : gt`Undone by ${{ name: run.undone.byName }}, ${{ left: run.undone.left }} still here`,
+                      ...(run.undone.stayed === undefined ? [] : [m(run.undone.stayed)]),
                     ]),
               ].join("\n")}
             />
-            {run.undone?.left === 0 ? null : (
+            {run.undone?.left === 0 && run.undone.stayed === undefined ? null : (
               <ListActionRow
                 icon="arrow.uturn.backward"
                 tone="danger"
@@ -607,35 +608,30 @@ const KEPT_SHOWN = 10;
 /** What an undo took back, and what it had to leave, with why. */
 function Undone({ undone }: { readonly undone: AvalonEngineTransferUndone }) {
   const gt = useGT();
+  const m = useMessages();
+  const { stayed } = undone;
   const shown = undone.kept.slice(0, KEPT_SHOWN);
   const rest = undone.left - shown.length;
+  const title =
+    undone.removed === 1
+      ? gt`Removed 1 imported record`
+      : gt`Removed ${{ count: undone.removed }} imported records`;
   return (
     <ListSection
-      title={
-        undone.removed === 1
-          ? gt`Removed 1 imported record`
-          : gt`Removed ${{ count: undone.removed }} imported records`
-      }
-      {...(rest <= 0
-        ? {}
-        : {
-            footer:
-              shown.length === 0
-                ? gt`${{ count: rest }} are still here, and you can't open them.`
-                : gt`${{ count: rest }} more are still here.`,
-          })}
+      {...(stayed === undefined ? { title } : {})}
+      {...(rest <= 0 ? {} : { footer: gt`${{ count: rest }} more are still here.` })}
     >
-      {undone.left === 0 ? (
+      {undone.left === 0 && stayed === undefined ? (
         <ListRowLayout icon="checkmark.circle" label={gt`None of them are left`} />
-      ) : (
-        shown.map((one) => (
-          <ListRowLayout
-            key={one.id}
-            label={gt`Still here: ${{ title: one.title }}`}
-            description={one.reason}
-          />
-        ))
-      )}
+      ) : null}
+      {shown.map((one) => (
+        <ListRowLayout
+          key={one.id}
+          label={gt`Still here: ${{ title: one.title }}`}
+          description={one.reason}
+        />
+      ))}
+      {stayed === undefined ? null : <ListRowLayout icon="info.circle" label={m(stayed)} />}
     </ListSection>
   );
 }
