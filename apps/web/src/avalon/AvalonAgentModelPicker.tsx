@@ -1,15 +1,10 @@
-import { useAtomValue } from "@effect/atom-react";
 import {
   AVALON_AGENT_EFFORT,
   avalonAdvisedModels,
   avalonEffortOffAdvice,
   avalonHasEffort,
-  avalonWithMediumEffort,
 } from "@t3tools/client-runtime/avalon/avalonAgentPage";
-import {
-  avalonLeadAccounts,
-  avalonLeadNoModel,
-} from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
+import { avalonLeadNoModel } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
 import { avalonModelCostAdvice } from "@t3tools/client-runtime/avalon/avalonModelCost";
 import {
   AuthProvidersManageScope,
@@ -26,42 +21,8 @@ import { TraitsPicker } from "../components/chat/TraitsPicker";
 import { SETTINGS_PICKER_TRIGGER_CLASSNAME } from "../components/settings/settingsLayout";
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
-import { useEnvironmentSettings } from "../hooks/useSettings";
-import { getCustomModelOptionsByInstance } from "../modelSelection";
-import { providerInstanceEntriesFor } from "../providerInstances";
-import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../state/server";
 import { useEnvironmentScope } from "../state/session";
-
-/** The models this server really offers that agents may run on: signed-in Claude, and signed-in Codex when allowed. */
-export function useAvalonAgentModels(environmentId: EnvironmentId) {
-  const settings = useEnvironmentSettings(environmentId);
-  const snapshot = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
-  const accounts = avalonLeadAccounts(snapshot, settings.avalonNonClaudeAgents);
-  const providers = snapshot ?? EMPTY_SERVER_PROVIDERS;
-  const instanceEntries = providerInstanceEntriesFor(providers, settings, null).filter(
-    (entry) => entry.enabled && entry.isAvailable && accounts.signedIn.has(entry.instanceId),
-  );
-  const modelOptionsByInstance = getCustomModelOptionsByInstance(settings, providers);
-  const offered = instanceEntries.flatMap((entry) =>
-    (modelOptionsByInstance.get(entry.instanceId) ?? []).map((model): ModelSelection => ({
-      instanceId: entry.instanceId,
-      model: model.slug,
-    })),
-  );
-  const withMediumEffort = (selection: ModelSelection) =>
-    avalonWithMediumEffort(
-      selection,
-      instanceEntries.find((one) => one.instanceId === selection.instanceId)?.models ?? [],
-    );
-  return {
-    checking: accounts.checking,
-    providers,
-    instanceEntries,
-    modelOptionsByInstance,
-    offered,
-    withMediumEffort,
-  };
-}
+import { useAvalonAgentModels } from "./useAvalonAgentModels";
 
 /**
  * T3's own model picker and effort control, limited to the models agents can run on, with Avalon's

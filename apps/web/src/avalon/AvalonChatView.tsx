@@ -204,7 +204,7 @@ import { AVALON_COMPOSER_ATTRIBUTE, AvalonLoadingLine } from "./AvalonPageLine";
 import { AVALON_UNSENT_ATTRIBUTE } from "./AvalonUpdatedLine";
 import { avalonDeadEndCopy } from "./avalonTeammateMark";
 import { avalonHostKeptTarget, useAvalonHost, useAvalonHostAt } from "./useAvalonHost";
-import { useAvalonAgentModels } from "./AvalonAgentModelPicker";
+import { useAvalonAgentModels } from "./useAvalonAgentModels";
 import { AvalonConnectAi } from "./AvalonFirstAgent";
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 import { openAvalonSettings } from "./avalonSettingsAddress";

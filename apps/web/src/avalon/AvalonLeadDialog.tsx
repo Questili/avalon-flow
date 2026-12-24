@@ -53,7 +53,8 @@ import { useEnvironmentScope } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
 import { avalonClient, refreshAvalonAgents } from "./avalonClient";
 import { useAvalonFormDiscard } from "./AvalonFormDiscard";
-import { AvalonAgentModelPicker, useAvalonAgentModels } from "./AvalonAgentModelPicker";
+import { AvalonAgentModelPicker } from "./AvalonAgentModelPicker";
+import { useAvalonAgentModels } from "./useAvalonAgentModels";
 import { prefillAvalonDraft } from "./avalonDraft";
 import { avalonLeadFormAtom, type AvalonLeadFormTarget } from "./avalonLeadForm";
 

@@ -16,7 +16,7 @@ import { Button } from "../components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
 import { useEnvironmentScope } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
-import { useAvalonAgentModels } from "./AvalonAgentModelPicker";
+import { useAvalonAgentModels } from "./useAvalonAgentModels";
 import { avalonClient, refreshAvalonAgents } from "./avalonClient";
 import { AvalonLoadingLine } from "./AvalonPageLine";
 import { useAvalonOpenChat } from "./useAvalonOpenChat";
