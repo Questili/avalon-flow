@@ -15,6 +15,7 @@ import {
   type AvalonWidgetId,
   ModelSelection,
 } from "@t3tools/contracts";
+import { PrintLook } from "../spaceEngine/prints/look.ts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -605,6 +606,14 @@ const AskedPlan = Schema.Struct({
 });
 export type AskedPlan = typeof AskedPlan.Type;
 
+/** How a kind's printed pages look, as its preview showed them (`spaceEngine/prints/offerLook.ts`). */
+const PrintLookPlan = Schema.Struct({
+  kind: Schema.Literal("print_look"),
+  of: Schema.String,
+  look: PrintLook,
+});
+export type PrintLookPlan = typeof PrintLookPlan.Type;
+
 export const CardPlan = Schema.Union([
   RuleHeldPlan,
   AskedPlan,
@@ -657,6 +666,7 @@ export const CardPlan = Schema.Union([
       }),
     ]),
   }),
+  PrintLookPlan,
   SpaceActPlan,
   SpaceBuildPlan,
   SpaceWhichPlan,
