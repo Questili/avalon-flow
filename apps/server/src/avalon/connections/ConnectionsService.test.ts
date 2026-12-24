@@ -4328,7 +4328,7 @@ describe("AvalonConnections sending", () => {
               .some((url) => url.searchParams.get("q") === "invoice"),
           );
           const mark =
-            " Drafted after reading text from owner@invented.example, so check it before you confirm.";
+            " Drafted after reading text in owner@invented.example, so check it before you confirm.";
           assert.strictEqual(cards[0]!.question, `Send this email from Gmail?${mark}`);
 
           // The file changed: nothing goes, and the fresh card keeps the mark and the reason.
@@ -5770,7 +5770,7 @@ describe("AvalonConnections Microsoft", () => {
         const card = cards.at(-1)!;
         assert.strictEqual(
           card.question,
-          "Send this reply from Outlook? Drafted after reading text from owner@outlook.example, so check it before you confirm.",
+          "Send this reply from Outlook? Drafted after reading text in owner@outlook.example, so check it before you confirm.",
         );
         assert.strictEqual(card.send?.from, "sales@outlook.example");
         assert.lengthOf(vendor.vendor.graphMime, 0);
