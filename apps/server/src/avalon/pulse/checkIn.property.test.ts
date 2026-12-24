@@ -165,10 +165,11 @@ it.each(["UTC", "Asia/Kolkata", "America/New_York"])(
           const due: Array<number> = [];
           const lead = (from: number) =>
             around ? Math.min(5, minutesOfHost(from, host)) * MINUTE : 0;
-          for (let from = start; ;) {
+          // Six days hold every run of four.
+          for (let from = start, runs = 0; runs < 6; runs += 1) {
             const run = nextRun(own, zone, from)!;
-            if (run.at - lead(run.at) >= end) break;
-            if (run.at - lead(run.at) > start) due.push(run.at - lead(run.at));
+            const goes = run.at - lead(run.at);
+            if (goes > start && goes < end) due.push(goes);
             from = run.at;
           }
           if (ran.join() !== due.join())
