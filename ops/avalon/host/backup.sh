@@ -93,7 +93,7 @@ REMOTE=""
 LEFT_FOR=+1440
 if [[ "$DEST" = sftp:* ]]; then
   REMOTE="$DEST"
-  PASSWORD_FILE="${AVALON_BACKUP_PASSWORD_FILE:-$AVALON_HOME/.config/avalon/backup-password}"
+  PASSWORD_FILE="$AVALON_HOME/.config/avalon/backup-password"
   [ -s "$PASSWORD_FILE" ] || die "no password at $PASSWORD_FILE."
   command -v restic >/dev/null || die "restic isn't installed."
   # The copy is made whole here first, so what leaves is what was checked.

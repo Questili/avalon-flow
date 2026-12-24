@@ -353,7 +353,7 @@ Each run first removes copies older than 14 days, so a volume that filled up mak
 
 `backup.sh` can also send the copy to another server over SFTP. [restic](https://restic.net/) encrypts it on the host first, so that server never sees what it holds, and only what changed since the last night travels.
 
-1. On the other server, make an account that can do nothing but SFTP into one folder (`ForceCommand internal-sftp`, `ChrootDirectory`, no forwarding, no password), with a key made on the Avalon Flow host as `avalon`. Name it in `~avalon/.ssh/config` (here `backup-server`) and accept its host key by hand once.
+1. On the other server, make an account that can do nothing but SFTP into one folder (`ForceCommand internal-sftp`, `ChrootDirectory`, no forwarding, no password), with a key made on the Avalon Flow host as `avalon`. The top of a `ChrootDirectory` must belong to root, so make a folder inside it that the account can write to (here `/repo`). Give each host its own account, folder and password: copies are counted per folder, so two hosts in one would push out each other's. Name it in `~avalon/.ssh/config` (here `backup-server`) and accept its host key by hand once.
 2. Install `restic` on the host, then as `avalon`:
 
    ```bash
