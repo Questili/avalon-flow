@@ -2,7 +2,6 @@ import {
   AVALON_ENGINE_SEARCH_INITIAL,
   createAvalonEngineSearch,
   makeAvalonEngineSearchClient,
-  type AvalonEngineSearchState,
 } from "@t3tools/client-runtime/avalon/engine/search";
 import { avalonFailure } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
@@ -38,13 +37,9 @@ export const closeAvalonEngineQuickAdd = () => {
 export function useAvalonEngineSearch(
   target: AvalonWorkTarget | null,
   text: string,
-  includeDone: boolean,
   limit?: number,
 ) {
-  const [state, setState] = useState<AvalonEngineSearchState>(() => ({
-    ...AVALON_ENGINE_SEARCH_INITIAL,
-    includeDone,
-  }));
+  const [state, setState] = useState(AVALON_ENGINE_SEARCH_INITIAL);
   const environmentId = target?.environmentId ?? null;
   const orgId = target?.orgId ?? null;
   const [held, setHeld] = useState<{
@@ -62,12 +57,11 @@ export function useAvalonEngineSearch(
           : createAvalonEngineSearch({
               onChange: setState,
               schedule: avalonSchedule,
-              initialIncludeDone: includeDone,
               ...(limit === undefined ? {} : { limit }),
-              read: ({ text: asked, includeDone: done, limit: max }) =>
+              read: ({ text: asked, limit: max }) =>
                 runAvalonCommand(appAtomRegistry, avalonEngineSearchClient.engineSearch, {
                   environmentId,
-                  input: { orgId, text: asked, includeDone: done, limit: max },
+                  input: { orgId, text: asked, limit: max },
                 }),
             }),
     });
@@ -82,10 +76,6 @@ export function useAvalonEngineSearch(
   useEffect(() => {
     search?.setText(text);
   }, [search, text]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs include-done toggle to the host query
-  useEffect(() => {
-    search?.setIncludeDone(includeDone);
-  }, [search, includeDone]);
 
   const current =
     search === null || state.answered !== text.trim()

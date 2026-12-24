@@ -7,7 +7,6 @@ import { useEffect, useRef, useState } from "react";
 import { Keyboard, type TextInputInstance, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
-import { ListSection } from "../../components/ui/ListSection";
 import { SearchField } from "../../components/ui/SearchField";
 import { useAppForeground } from "../../lib/appState";
 import { NO_LINK, targetOf } from "./components/AvalonFormShell";
@@ -15,7 +14,7 @@ import { AvalonResultGate } from "./components/AvalonResultGate";
 import { useAvalonResultReturn } from "./components/AvalonResultReturn";
 import { AvalonSearchHits } from "./components/AvalonSearchHits";
 import { AvalonTaskChatHits, useAvalonTaskChatHits } from "./components/AvalonTaskChatHits";
-import { AvalonWorkFrame, AvalonWorkToggleRow } from "./components/AvalonWorkPieces";
+import { AvalonWorkFrame } from "./components/AvalonWorkPieces";
 import { EngineSearchHits } from "./engine/EngineSearchHits";
 import { useAvalonOpenHit, useAvalonWorkLink } from "./state/avalonWorkLink";
 import { useAvalonSearch } from "./state/useAvalonDocs";
@@ -80,32 +79,14 @@ function AvalonSearch(
   const input = useRef<TextInputInstance>(null);
   const open = useAvalonOpenHit(props);
   const openRecord = useAvalonWorkLink();
-  const taskChats = useAvalonTaskChatHits(
-    props.environmentId,
-    props.orgId,
-    state.text,
-    state.closed,
-  );
+  const taskChats = useAvalonTaskChatHits(props.environmentId, props.orgId, state.text);
   const words = state.text.trim();
   const changeText = (text: string) => {
     place.clear();
     search.setText(text);
   };
-  const closedToggle = (
-    <ListSection>
-      <AvalonWorkToggleRow
-        label={AVALON_SEARCH.includeClosed}
-        value={state.closed}
-        onValueChange={(closed) => {
-          place.clear();
-          search.setClosed(closed);
-        }}
-      />
-    </ListSection>
-  );
   const results = (
     <>
-      {closedToggle}
       {!words ? (
         <Text textRole="footnote" className="px-1 text-foreground-muted">
           {m(AVALON_SEARCH.emptyHint)}
@@ -115,12 +96,7 @@ function AvalonSearch(
           <View className="px-4 pb-2">
             <AvalonTaskChatHits {...props} hits={taskChats} place={place} />
           </View>
-          <EngineSearchHits
-            target={props}
-            text={state.text}
-            includeDone={state.closed}
-            onCount={setEngineCount}
-          />
+          <EngineSearchHits target={props} text={state.text} onCount={setEngineCount} />
           <AvalonSearchHits
             place={place}
             state={state}

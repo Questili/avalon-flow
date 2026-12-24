@@ -9,7 +9,6 @@ import {
   avalonEngineQuickAddMatches,
   avalonEngineSearchGroups,
   makeAvalonEngineSearchClient,
-  type AvalonEngineSearchState,
 } from "@t3tools/client-runtime/avalon/engine/search";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
 import type {
@@ -39,16 +38,12 @@ const client = makeAvalonEngineSearchClient(runtime);
 export function EngineSearchHits(props: {
   readonly target: AvalonWorkTarget;
   readonly text: string;
-  readonly includeDone: boolean;
   readonly onCount?: (count: number) => void;
 }) {
   const navigation = useNavigation();
   const gt = useGT();
   const { environmentId, orgId } = props.target;
-  const [state, setState] = useState<AvalonEngineSearchState>(() => ({
-    ...AVALON_ENGINE_SEARCH_INITIAL,
-    includeDone: props.includeDone,
-  }));
+  const [state, setState] = useState(AVALON_ENGINE_SEARCH_INITIAL);
   const { spaces } = useAtomValue(avalonEngineShownAtom(props.target));
   const [quickAdd, setQuickAdd] = useState<{
     readonly options: ReadonlyArray<AvalonEngineQuickAddOption>;
@@ -63,11 +58,10 @@ export function EngineSearchHits(props: {
     search: createAvalonEngineSearch({
       onChange: setState,
       schedule: avalonSchedule,
-      initialIncludeDone: props.includeDone,
-      read: ({ text: asked, includeDone: done, limit }) =>
+      read: ({ text: asked, limit }) =>
         runAvalonCommand(registry, client.engineSearch, {
           environmentId,
-          input: { orgId, text: asked, includeDone: done, limit },
+          input: { orgId, text: asked, limit },
         }),
     }),
   }));
@@ -79,11 +73,10 @@ export function EngineSearchHits(props: {
       search: createAvalonEngineSearch({
         onChange: setState,
         schedule: avalonSchedule,
-        initialIncludeDone: props.includeDone,
-        read: ({ text: asked, includeDone: done, limit }) =>
+        read: ({ text: asked, limit }) =>
           runAvalonCommand(registry, client.engineSearch, {
             environmentId,
-            input: { orgId, text: asked, includeDone: done, limit },
+            input: { orgId, text: asked, limit },
           }),
       }),
     });
@@ -98,10 +91,6 @@ export function EngineSearchHits(props: {
   useEffect(() => {
     held.search.setText(props.text);
   }, [held.search, props.text]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs include-done toggle to the host query
-  useEffect(() => {
-    held.search.setIncludeDone(props.includeDone);
-  }, [held.search, props.includeDone]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads addable kinds once for the active company
   useEffect(() => {
     let cancelled = false;

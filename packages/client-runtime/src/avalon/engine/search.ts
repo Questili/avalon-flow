@@ -18,7 +18,6 @@ export const AVALON_ENGINE_SEARCH_MAX = 200;
 
 export interface AvalonEngineSearchState {
   readonly text: string;
-  readonly includeDone: boolean;
   readonly hits: ReadonlyArray<AvalonEngineSearchHit> | null;
   readonly more: boolean;
   readonly answered: string;
@@ -28,7 +27,6 @@ export interface AvalonEngineSearchState {
 
 export const AVALON_ENGINE_SEARCH_INITIAL: AvalonEngineSearchState = {
   text: "",
-  includeDone: false,
   hits: null,
   more: false,
   answered: "",
@@ -68,19 +66,14 @@ export type AvalonEngineSearchClient = ReturnType<typeof makeAvalonEngineSearchC
 export function createAvalonEngineSearch(options: {
   readonly read: (input: {
     readonly text: string;
-    readonly includeDone: boolean;
     readonly limit: number;
   }) => Promise<AtomCommandResult<AvalonEngineSearchResult, unknown>>;
   readonly onChange: (state: AvalonEngineSearchState) => void;
   readonly schedule: (run: () => void, ms: number) => () => void;
-  readonly initialIncludeDone?: boolean;
   readonly limit?: number;
 }) {
   const limit = options.limit ?? AVALON_ENGINE_SEARCH_LIMIT;
-  let state: AvalonEngineSearchState = {
-    ...AVALON_ENGINE_SEARCH_INITIAL,
-    includeDone: options.initialIncludeDone ?? false,
-  };
+  let state = AVALON_ENGINE_SEARCH_INITIAL;
   let generation = 0;
   let cancel: (() => void) | null = null;
   const set = (patch: Partial<AvalonEngineSearchState>) => {
@@ -90,7 +83,7 @@ export function createAvalonEngineSearch(options: {
   const ask = async () => {
     const mine = ++generation;
     const text = state.text.trim().slice(0, AVALON_ENGINE_SEARCH_MAX);
-    const result = await options.read({ text, includeDone: state.includeDone, limit });
+    const result = await options.read({ text, limit });
     if (mine !== generation) return;
     if (AsyncResult.isSuccess(result)) {
       set({
@@ -128,11 +121,6 @@ export function createAvalonEngineSearch(options: {
       if (text === state.text) return;
       set({ text });
       queue(AVALON_TYPING_PAUSE_MS);
-    },
-    setIncludeDone: (includeDone: boolean) => {
-      if (includeDone === state.includeDone) return;
-      set({ includeDone });
-      queue(0);
     },
     retry: () => queue(0),
     suspend: () => {
