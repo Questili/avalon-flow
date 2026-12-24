@@ -40,7 +40,7 @@ export function AvalonOwnerNameGate() {
   };
   return (
     <AvalonLazy line fallback={null} onDismiss={() => setAsked(key)}>
-      <AvalonOwnerNameDialogLazy {...target} personId={profile.personId} onDone={done} />
+      <AvalonOwnerNameDialogLazy key={key} {...target} personId={profile.personId} onDone={done} />
     </AvalonLazy>
   );
 }

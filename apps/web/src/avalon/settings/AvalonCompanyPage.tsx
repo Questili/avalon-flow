@@ -5,15 +5,14 @@ import { AvalonCompanyExportSection, AvalonCompanyProfileSettings } from "../Ava
 import { AvalonCompanyTimeZoneSetting, useAvalonCanSetTimeZone } from "../AvalonCompanyTimeZone";
 import { AvalonStopSetting } from "../AvalonStopSetting";
 import { AvalonDailyLimitSetting } from "../AvalonDailyLimit";
-import { avalonNewLeadTarget } from "../AvalonNewLeadButton";
 import { avalonClient } from "../avalonClient";
-import { useAvalonHost } from "../useAvalonHost";
+import { avalonHostKeptTarget, useAvalonHost } from "../useAvalonHost";
 import type { AvalonWorkTarget } from "../useAvalonWork";
 import { AvalonSettingsPage, AvalonSettingsSection } from "./AvalonSettingsLayout";
 
 /** Settings → Company details: the company on paper, how the agents' day runs, and your data. */
 export function AvalonCompanyPage() {
-  const target = avalonNewLeadTarget(useAvalonHost());
+  const target = avalonHostKeptTarget(useAvalonHost());
   return (
     <AvalonSettingsPage purpose={AVALON_COMPANY_SETTINGS.purpose}>
       <AvalonCompanyProfileSettings />

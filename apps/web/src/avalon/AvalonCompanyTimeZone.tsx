@@ -13,11 +13,10 @@ import { useState } from "react";
 
 import { useSearchableSetting } from "../components/settings/settingsSearch";
 import { useAtomCommand } from "../state/use-atom-command";
-import { avalonNewLeadTarget } from "./AvalonNewLeadButton";
 import { avalonClient } from "./avalonClient";
 import { AvalonTimeZoneCombobox } from "./AvalonTimeZoneCombobox";
 import { AvalonSettingsRow } from "./settings/AvalonSettingsLayout";
-import { useAvalonHost } from "./useAvalonHost";
+import { avalonHostKeptTarget, useAvalonHost } from "./useAvalonHost";
 import type { AvalonWorkTarget } from "./useAvalonWork";
 
 /** Whether this person may set the company's time zone, so its section knows to show. */
@@ -28,7 +27,7 @@ export function useAvalonCanSetTimeZone(environmentId: AvalonWorkTarget["environ
 /** The company's time zone, one row: what check-ins, due days and the agents' times follow. */
 export function AvalonCompanyTimeZoneSetting() {
   const searchableSetting = useSearchableSetting();
-  const target = avalonNewLeadTarget(useAvalonHost());
+  const target = avalonHostKeptTarget(useAvalonHost());
   return target === null ? null : (
     <CompanyTimeZone {...target} searchId={searchableSetting("avalon-time-zone").id} />
   );

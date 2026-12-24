@@ -6,17 +6,28 @@ vi.mock("../components/chat/GlobalVoiceInputIndicator", () => ({
   GlobalVoiceInputIndicator: () => null,
 }));
 
+const shown = vi.hoisted(() => ({ host: "env-1", changed: () => {} }));
+
 // The company's host after its connection dropped: its last answer is still known.
-vi.mock(import("./useAvalonHost"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  useAvalonHost: () =>
-    ({
-      _tag: "host",
-      environmentId: "env-1",
-      connected: false,
-      probe: { _tag: "ready", orgs: { me: [{ orgId: "org-1", personId: "p-owner" }] } },
-    }) as never,
-}));
+vi.mock(import("./useAvalonHost"), async (importOriginal) => {
+  const { useSyncExternalStore } = await import("react");
+  return {
+    ...(await importOriginal()),
+    useAvalonHost: () =>
+      ({
+        _tag: "host",
+        environmentId: useSyncExternalStore(
+          (changed) => {
+            shown.changed = changed;
+            return () => {};
+          },
+          () => shown.host,
+        ),
+        connected: false,
+        probe: { _tag: "ready", orgs: { me: [{ orgId: "org-1", personId: "p-owner" }] } },
+      }) as never,
+  };
+});
 
 vi.mock(import("./useAvalonOwnerLevel"), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -62,6 +73,12 @@ describe("Avalon's Settings while its host is offline", () => {
     await expect.element(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
     await expect.element(rules).toHaveValue("Invented rule: mine.");
     expectAvalonScreenAccessible();
+
+    // Another host's company takes over, under the same company id: nothing typed goes along.
+    using _usual = { [Symbol.dispose]: () => void (shown.host = "env-1") };
+    shown.host = "env-2";
+    shown.changed();
+    await expect.element(rules).toHaveValue("");
   });
 });
 

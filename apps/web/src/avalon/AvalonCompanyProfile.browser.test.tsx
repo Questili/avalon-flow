@@ -8,12 +8,9 @@ const host = vi.hoisted(() => ({
   profile: null as AvalonCompanyProfile | null,
 }));
 
-vi.mock(import("./AvalonNewLeadButton"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  avalonNewLeadTarget: () => ({ environmentId: "env-1", orgId: "org-1", lead: null }) as never,
-}));
 vi.mock(import("./useAvalonHost"), async (importOriginal) => ({
   ...(await importOriginal()),
+  avalonHostKeptTarget: () => ({ environmentId: "env-1", orgId: "org-1" }) as never,
   useAvalonHost: (() => ({})) as never,
   useAvalonGate: () => null,
   avalonHostConnected: () => true,
