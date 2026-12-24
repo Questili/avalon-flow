@@ -1027,7 +1027,6 @@ function build(
       );
     return n;
   };
-  // A division inside a product is read again as part of the product, so each step is typed once.
   /** The stages that count as one of these, where a formula asks for a record's stage. */
   const alikeTo = (asked: Node, of: ReadonlyArray<string>): ReadonlyArray<string> => {
     let at = asked;
@@ -1037,6 +1036,7 @@ function build(
       stage?.like !== undefined && of.includes(stage.like) && !of.includes(name) ? [name] : [],
     );
   };
+  // A division inside a product is read again as part of the product, so each step is typed once.
   const typed = new WeakMap<Plain, { s: Scope; node: Node }>();
   const type = (r: Plain, s: Scope): Node => {
     const before = typed.get(r);

@@ -174,7 +174,8 @@ An owner runs a Space from its **⋯**, on the web or a phone. On a phone, **Peo
 - **Settings** changes its name, icon, words, steps, choices, numbers in rules and the fields shown.
   What only changes how it looks is live at once, with **Undo**. A change to rules or steps becomes a
   draft that is checked, and waits for you to publish it. If you take out a step that has records,
-  you pick where they go.
+  you pick where they go. A step you add counts like the one before it in every total and rule: ask
+  an agent if it should count some other way.
 - **From mail** turns mail from a sender you choose into records. You say where each field
   comes from and try it on that sender's newest mail before you turn it on. A mail that doesn't read
   cleanly waits for you to look.
