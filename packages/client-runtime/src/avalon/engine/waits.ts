@@ -42,15 +42,17 @@ const avalonOpenBillBatches = (read: AvalonOpenRead): ReadonlyArray<AvalonOpenBi
   return batches.length === 0 ? EMPTY_BATCHES : batches;
 };
 
-/** Records across live Spaces and batches of scanned bills waiting on the viewer (uncapped). */
+const NONE_OPEN: ReadonlySet<string> = new Set();
+/** How many rows Home opens with for Spaces and scanned bills: the number says what is seen there. */
 export function avalonOpenSpaceWaitCount(read: AvalonOpenRead | null | undefined): number {
   if (read == null) return 0;
   return (
-    (read.counts.spaceWaits ?? avalonOpenSpaceWaits(read).length) + (read.counts.billBatches ?? 0)
+    avalonSpaceWaitRows(avalonOpenSpaceWaits(read), NONE_OPEN, avalonOpenSpaceCounts(read)).length +
+    avalonOpenBillBatches(read).length
   );
 }
 
-/** Per-Space count of records waiting on the viewer, for sidebar and dock badges. */
+/** Per-Space count of records waiting on the viewer: which Spaces a bar starts with. */
 export function avalonOpenSpaceCounts(
   read: AvalonOpenRead | null | undefined,
 ): Readonly<Record<string, number>> {
@@ -128,6 +130,13 @@ const ALIKE_SHOWN = 5;
 const ALIKE_FIRST = 3;
 export type AvalonSpaceWaitRow =
   | { readonly _tag: "wait"; readonly key: string; readonly item: AvalonEngineWaitItem }
+  /** Many asking the same with no day of their own: one row until its reader opens it. */
+  | {
+      readonly _tag: "alike";
+      readonly key: string;
+      readonly title: string;
+      readonly detail: string;
+    }
   | {
       readonly _tag: "rest";
       readonly key: string;
@@ -157,7 +166,14 @@ export function avalonSpaceWaitRows(
     const at = (seen.get(key) ?? 0) + 1;
     seen.set(key, at);
     const row = { _tag: "wait" as const, key: `${item.recordId}:${item.wait}`, item };
-    if (total <= ALIKE_SHOWN || open.has(key) || at <= ALIKE_FIRST) return [row];
+    if (open.has(key)) return [row];
+    if (item.by === undefined && total > ALIKE_FIRST) {
+      if (at > 1) return [];
+      const count = isWhole(item.space) ? `${total} · ` : "";
+      const title = item.say ?? item.kindLabel;
+      return [{ _tag: "alike", key, title, detail: `${count}${item.spaceName}` }];
+    }
+    if (total <= ALIKE_SHOWN || at <= ALIKE_FIRST) return [row];
     return at === ALIKE_FIRST + 1
       ? [
           {

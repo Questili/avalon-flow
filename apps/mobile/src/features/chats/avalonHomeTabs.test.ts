@@ -15,7 +15,6 @@ import {
   buildAvalonPhoneCachedDock,
   avalonPhoneColdOpenDock,
   avalonPhoneDockActiveReplace,
-  avalonPhoneDockBadges,
   avalonPhoneDockLayout,
   avalonPhoneTabNow,
   avalonPhoneDockMutate,
@@ -219,13 +218,6 @@ describe("dynamic Spaces phone shell dock", () => {
     expect(layout.unpinnedSpaces).toEqual([]);
     expect(avalonPhoneTabNow("engine:clinic", layout.places)).toBe("engine:front");
     expect(avalonPhoneTabNow("files", layout.places)).toBe("files");
-    expect(
-      avalonPhoneDockBadges({
-        unread: null,
-        spaceCounts: { clinic: 2, stock: 1 },
-        places: layout.places,
-      }),
-    ).toEqual({ "engine:front": "3" });
 
     // Someone who can open one part still finds it under the holder's name.
     const one = avalonPhoneDockLayout({ spaces: [held[1]!], chosen: null, start: ["front"] });
@@ -350,17 +342,6 @@ describe("dynamic Spaces phone shell dock", () => {
       icons: {},
       known: false,
     });
-    expect(
-      avalonPhoneDockBadges({
-        unread: "5",
-        spaceCounts: { clinic: 4, stock: 0, gone: 9 },
-        places: avalonPhoneDockLayout({ spaces, chosen: null, start: [] }).places,
-      }),
-    ).toEqual({
-      chats: "5",
-      "engine:clinic": "4",
-    });
-    expect(avalonPhoneDockBadges({ unread: null })).toEqual({});
   });
 });
 

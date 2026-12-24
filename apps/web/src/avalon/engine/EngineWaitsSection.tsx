@@ -31,6 +31,30 @@ export function EngineWaitsSection(props: {
     <SpaceSurface className="overflow-hidden">
       <ul className={cn("flex flex-col divide-y", SPACE_HAIRLINE)} data-avalon-engine-waits="">
         {props.rows.map((row) => {
+          if (row._tag === "alike")
+            return (
+              <li key={row.key}>
+                <button
+                  type="button"
+                  className={cn(
+                    "flex min-h-12 w-full items-center gap-3 px-4 py-2 text-start",
+                    SPACE_ROW_STATES,
+                  )}
+                  onClick={() => props.onUnfold(row.key)}
+                >
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="truncate text-sm font-medium text-foreground">
+                      {row.title}
+                    </span>
+                    <span className="truncate text-xs text-muted-foreground">{row.detail}</span>
+                  </span>
+                  <ChevronDownIcon
+                    aria-hidden
+                    className="size-4 shrink-0 text-muted-foreground/60"
+                  />
+                </button>
+              </li>
+            );
           if (row._tag === "rest")
             return (
               <li key={row.key}>

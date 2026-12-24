@@ -1,10 +1,8 @@
 import {
-  avalonPlaceCount,
   avalonPlaceOf,
   avalonSpacePlaces,
   type AvalonSpacePlace,
 } from "@t3tools/client-runtime/avalon/engine/places";
-import { avalonAttentionBadge } from "@t3tools/client-runtime/avalon/avalonAttention";
 import type { AvalonEngineCard, AvalonEngineIcon } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
@@ -174,21 +172,6 @@ export function avalonPhoneDockActiveReplace<T extends { readonly space: string 
   if (input.pinnedSpaces.includes(input.target.space)) return null;
   if (input.pinnedSpaces.length < AVALON_PHONE_DOCK_MAX_SPACES) return null;
   return input.spaces.some((card) => card.space === input.target?.space) ? input.target : null;
-}
-
-/** Badges on the phone dock: unread messages on Chats, and what waits anywhere in each Space's tab. */
-export function avalonPhoneDockBadges(input: {
-  readonly unread: string | null;
-  readonly spaceCounts?: Readonly<Record<string, number>>;
-  readonly places?: readonly AvalonSpacePlace<AvalonPhoneSpaceCard>[];
-}): Partial<Readonly<Record<AvalonPhoneDockTab, string>>> {
-  const next: Partial<Record<AvalonPhoneDockTab, string>> = {};
-  if (input.unread !== null && input.unread !== "") next.chats = input.unread;
-  for (const place of input.places ?? []) {
-    const badge = avalonAttentionBadge(avalonPlaceCount(place, input.spaceCounts ?? {}));
-    if (badge !== null) next[avalonPhoneSpaceTab(place.space)] = badge;
-  }
-  return next;
 }
 
 export const AvalonPhoneDockPrefSchema = Schema.Struct({

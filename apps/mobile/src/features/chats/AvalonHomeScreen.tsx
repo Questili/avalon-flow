@@ -54,14 +54,13 @@ import {
   type AvalonTabThemes,
 } from "./avalonHomeTabs";
 import type { AvalonSpacePlace } from "@t3tools/client-runtime/avalon/engine/places";
-import { avalonOpenSpaceCounts } from "@t3tools/client-runtime/avalon/engine/waits";
+import { avalonOpenSpaceWaitCount } from "@t3tools/client-runtime/avalon/engine/waits";
 import { useAvalonOpen } from "./state/useAvalonAttention";
 import { CONNECT_TO_TEAM, AVALON_JOIN_TEAM, AVALON_SIGNED_OUT } from "./avalonOnlyCopy";
 import {
   isAvalonPhoneDockTab,
   avalonPhoneCachedDockKey,
   avalonPhoneColdOpenDock,
-  avalonPhoneDockBadges,
   avalonPhoneSpaceId,
   avalonPhoneTabNow,
   type AvalonPhoneCachedDock,
@@ -265,7 +264,7 @@ function AvalonHomeTabs(props: {
   const docked = props.tabs.length > 1;
   const bottomClearance = docked ? avalonDockClearance(insets.bottom) : 0;
   const [hostOlderDismissed, setHostOlderDismissed] = useState(false);
-  const { badges, needs, news } = useAvalonDockBadges(workTarget, places);
+  const { badges, needs, news } = useAvalonDockBadges(workTarget);
   const attention = useAvalonComputerAttention(avalonClient, ended === null ? workTarget : null);
   const select = (next: AvalonPhoneDockTab) =>
     appAtomRegistry.set(avalonHomeTabAtom, { tab: next });
@@ -400,12 +399,10 @@ function AvalonHomeTabs(props: {
   );
 }
 
-/** Badges for Chats and each Space's tab, and what the bell counts. All but Spaces are kept offline per host. */
-function useAvalonDockBadges(
-  target: AvalonWorkTarget | null,
-  places: ReadonlyArray<AvalonSpacePlace>,
-) {
-  const spaceCounts = avalonOpenSpaceCounts(useAvalonOpen(target));
+const NO_BADGES = {};
+/** Unread chats, and what the bell counts. All but Spaces are kept offline per host. */
+function useAvalonDockBadges(target: AvalonWorkTarget | null) {
+  const inSpaces = avalonOpenSpaceWaitCount(useAvalonOpen(target));
   const mayRead = useAtomValue(avalonBell.listRead.permissionAtom(target?.environmentId ?? null));
   const news = useAvalonBellUnread(avalonBell, mayRead ? target : null) > 0;
   const { host, state } = useAvalonInbox();
@@ -427,14 +424,10 @@ function useAvalonDockBadges(
     setLast({ key, counts: known });
   }
   const counts = known ?? (last.key === key ? last.counts : null);
+  const unread = counts === null ? null : avalonAttentionBadge(counts.unread);
   return {
-    badges: avalonPhoneDockBadges({
-      unread: counts === null ? null : avalonAttentionBadge(counts.unread),
-      spaceCounts,
-      places,
-    }),
-    needs:
-      (counts?.waiting ?? 0) + Object.values(spaceCounts).reduce((sum, count) => sum + count, 0),
+    badges: unread === null ? NO_BADGES : { chats: unread },
+    needs: (counts?.waiting ?? 0) + inSpaces,
     news,
   };
 }
