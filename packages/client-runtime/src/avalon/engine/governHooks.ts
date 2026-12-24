@@ -3,6 +3,7 @@ import type {
   AvalonEngineArchived,
   AvalonEngineFeed,
   AvalonEngineFeedItemInput,
+  AvalonEngineOwnLinesAddInput,
   AvalonEngineFeedPlan,
   AvalonEngineFeedTurnInput,
   AvalonEngineLooks,
@@ -12,6 +13,7 @@ import type {
   AvalonEngineTrigger,
   AvalonEngineVersion,
 } from "@t3tools/contracts";
+import * as Redacted from "effect/Redacted";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 
@@ -35,6 +37,7 @@ interface SpaceFeeds {
   readonly senders: ReadonlyArray<string>;
   readonly mailbox?: boolean | undefined;
   readonly refused?: string | undefined;
+  readonly statement?: AvalonEngineFeed | null | undefined;
 }
 interface NotesPage {
   readonly notes: ReadonlyArray<AvalonEngineNote>;
@@ -403,6 +406,29 @@ export function makeAvalonEngineGovernHooks<R, ER>(
         );
         refresh();
         return turned;
+      },
+      /** A person's own statement as lines to pick from. The host keeps nothing of it. */
+      ownLines: (data: string, password?: string) =>
+        run(() =>
+          runAvalonCommand(app.registry, client.engineOwnLines, {
+            ...send,
+            input: {
+              orgId,
+              space,
+              data,
+              ...(password === undefined ? {} : { password: Redacted.make(password) }),
+            },
+          }),
+        ),
+      ownLinesAdd: async (picked: Omit<AvalonEngineOwnLinesAddInput, "orgId" | "space">) => {
+        const added = await run(() =>
+          runAvalonCommand(app.registry, client.engineOwnLinesAdd, {
+            ...send,
+            input: { orgId, space, ...picked },
+          }),
+        );
+        refresh();
+        return added;
       },
       items: (feedId: string, before?: string) =>
         run(() =>

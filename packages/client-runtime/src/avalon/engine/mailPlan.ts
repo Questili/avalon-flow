@@ -223,12 +223,19 @@ export function useAvalonMailPlan(input: {
       setTried({ plan: JSON.stringify(tries), kind, result });
       return true;
     },
-    keep: async (on: boolean) => {
+    /** Turned on now, it can read what came since the month began too. */
+    offersMonth: own && feed?.onBy == null,
+    keep: async (on: boolean, month = false) => {
       if (shown === null) return false;
       const saved = await acts.save(plan, feed?.feedId);
       if (saved === null) return false;
       if (on) {
-        const turned = await acts.turn({ feedId: saved.feedId, to: "on", mark: shown.mark });
+        const turned = await acts.turn({
+          feedId: saved.feedId,
+          to: "on",
+          mark: shown.mark,
+          ...(month ? { month } : {}),
+        });
         if (turned === null) return false;
       }
       input.onDone();

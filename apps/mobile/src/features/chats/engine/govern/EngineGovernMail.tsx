@@ -50,10 +50,11 @@ export function EngineGovernMail(props: {
     <GovernPage
       title={
         acts.own
-          ? m(AVALON_ENGINE_MAIL_COPY.fromMyMail)
+          ? m(AVALON_ENGINE_MAIL_COPY.whatIPaid)
           : gt({ context: "tab, mail that becomes records of a Space" })`From mail`
       }
       spaceName={props.spaceName}
+      own={acts.own}
       refresh={refresh}
     >
       {(onProblem) =>
@@ -120,12 +121,127 @@ export function EngineGovernMail(props: {
                 />
               </ListSection>
             )}
+            {feeds.value.statement === undefined ? null : (
+              <Statements
+                statement={feeds.value.statement}
+                acts={acts}
+                blocked={governBlocked({ ...acts, online })}
+                refused={feeds.value.refused !== undefined}
+                onPick={() => {
+                  acts.clear();
+                  props.onEdit("statement");
+                }}
+                onProblem={onProblem}
+              />
+            )}
           </>
         )
       }
     </GovernPage>
   );
 }
+
+/** What they picked from their own statements, and the way to pick more. */
+function Statements(props: {
+  readonly statement: AvalonEngineFeed | null;
+  readonly acts: AvalonMailActs;
+  readonly blocked: boolean;
+  readonly refused: boolean;
+  readonly onPick: () => void;
+  readonly onProblem: () => void;
+}) {
+  const { statement, blocked } = props;
+  const m = useMessages();
+  return (
+    <ListSection title={m(AVALON_ENGINE_MAIL_COPY.fromStatements)}>
+      {statement === null || statement.made === 0 ? null : (
+        <Picked {...props} statement={statement} />
+      )}
+      <ListActionRow
+        icon="doc.text"
+        tone="accent"
+        label={m(AVALON_ENGINE_MAIL_COPY.pickFromStatement)}
+        disabled={blocked || props.refused}
+        onPress={props.onPick}
+      />
+    </ListSection>
+  );
+}
+
+function Picked(props: {
+  readonly statement: AvalonEngineFeed;
+  readonly acts: AvalonMailActs;
+  readonly blocked: boolean;
+  readonly onProblem: () => void;
+}) {
+  const { acts, blocked, statement } = props;
+  const gt = useGT();
+  const m = useMessages();
+  const mail = useAvalonFeedMail(statement, acts);
+  const said = saidBy(props.onProblem);
+  const askRemove = () =>
+    void Dialog.confirm({
+      title: m(AVALON_ENGINE_MAIL_COPY.forgetPickedAsk),
+      message: m(AVALON_ENGINE_MAIL_COPY.forgetPickedDetail),
+      confirmText: gt({ context: "button, takes a sender away" })`Remove`,
+      destructive: true,
+      onConfirm: () =>
+        void acts
+          .turn({ feedId: statement.feedId, to: "removed", mark: statement.mark })
+          .then(said),
+    });
+  return (
+    <>
+      <ListActionRow
+        tone="accent"
+        label={m(
+          mail.items === null
+            ? AVALON_ENGINE_MAIL_COPY.showPicked
+            : AVALON_ENGINE_MAIL_COPY.hidePicked,
+        )}
+        description={m(AVALON_ENGINE_MAIL_COPY.pickedAdded(statement.made))}
+        disabled={mail.items === null && blocked}
+        onPress={mail.items === null ? mail.show : mail.hide}
+      />
+      {mail.items?.map((item) => (
+        <Mail
+          key={item.itemId}
+          item={item}
+          own
+          picked
+          blocked={blocked}
+          onDecide={(what) => void mail.decide(item, what).then(said)}
+        />
+      ))}
+      {mail.older === null ? null : (
+        <ListActionRow
+          tone="accent"
+          label={gt`Show older`}
+          disabled={blocked}
+          onPress={mail.older}
+        />
+      )}
+      {mail.items === null ? null : (
+        <ListActionRow
+          icon="trash"
+          tone="danger"
+          label={gt({ context: "button, takes a sender away" })`Remove`}
+          disabled={blocked}
+          onPress={askRemove}
+        />
+      )}
+    </>
+  );
+}
+
+const saidBy =
+  (onProblem: () => void) =>
+  <A,>(done: A | null | false) => {
+    if (done === null || done === false) {
+      avalonHaptics.error();
+      onProblem();
+    } else avalonHaptics.success();
+  };
 
 function Sender(props: {
   readonly feed: AvalonEngineFeed;
@@ -161,12 +277,7 @@ function Sender(props: {
           )}`,
         ]),
   ];
-  const said = <A,>(done: A | null | false) => {
-    if (done === null || done === false) {
-      avalonHaptics.error();
-      props.onProblem();
-    } else avalonHaptics.success();
-  };
+  const said = saidBy(props.onProblem);
   const turn = (to: "on" | "paused" | "removed") =>
     void acts.turn({ feedId: feed.feedId, to, mark: feed.mark }).then(said);
   const askOn = () =>
@@ -272,10 +383,12 @@ function Sender(props: {
 function Mail(props: {
   readonly item: AvalonEngineFeedItem;
   readonly own: boolean;
+  /** A line of a statement, not a mail. */
+  readonly picked?: boolean;
   readonly blocked: boolean;
   readonly onDecide: (what: AvalonEngineFeedDo) => void;
 }) {
-  const { item, own, blocked, onDecide } = props;
+  const { item, own, picked = false, blocked, onDecide } = props;
   const gt = useGT();
   const m = useMessages();
   const locale = engineLocale(useLocale());
@@ -328,7 +441,9 @@ function Mail(props: {
                         message: m(
                           what === "never"
                             ? AVALON_ENGINE_MAIL_COPY.takeOutNever
-                            : AVALON_ENGINE_MAIL_COPY.takeOutDetail,
+                            : picked
+                              ? AVALON_ENGINE_MAIL_COPY.takeOutPicked
+                              : AVALON_ENGINE_MAIL_COPY.takeOutDetail,
                         ),
                         confirmText: does[what],
                         destructive: true,

@@ -136,7 +136,7 @@ export function useEngineManageMenuItems(
       : [
           {
             id: "own-mail",
-            title: m(AVALON_ENGINE_MAIL_COPY.fromMyMail),
+            title: m(AVALON_ENGINE_MAIL_COPY.whatIPaid),
             icon: "envelope",
             onPress: () =>
               navigation.dispatch(

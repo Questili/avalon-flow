@@ -25,6 +25,7 @@ import { EngineGovernMailPlan } from "./EngineGovernMailPlan";
 import { GovernPage } from "./EngineGovernParts";
 import { EngineGovernPeople } from "./EngineGovernPeople";
 import { EngineGovernSettings } from "./EngineGovernSettings";
+import { EngineGovernStatement } from "./EngineGovernStatement";
 import { EngineGovernStatus } from "./EngineGovernStatus";
 import { EngineGovernVersions } from "./EngineGovernVersions";
 import { governManageSurface, parseGovernPart, type GovernPart } from "./governState";
@@ -46,7 +47,7 @@ export type AvalonEngineManageParams = {
   readonly part?: GovernPart;
   /** In `settings`: the icons are open already. */
   readonly pickIcon?: boolean;
-  /** In `mail`: the sender whose mail is being set up, or `new`. */
+  /** In `mail`: the sender whose mail is being set up, or `new`. Of their own, also `statement`. */
   readonly feed?: string;
   /** In `mail`: their own mailbox, for what they paid themselves. Not an owner's alone. */
   readonly own?: boolean;
@@ -107,14 +108,14 @@ function OwnMail({
     return (
       <EngineWaiting
         state={spaces}
-        title={m(AVALON_ENGINE_MAIL_COPY.fromMyMail)}
+        title={m(AVALON_ENGINE_MAIL_COPY.whatIPaid)}
         onRetry={spaces.refresh}
       />
     );
   const card = spaces.value.spaces.find((one) => one.space === space);
   if (card?.ownMail === undefined)
     return (
-      <AvalonWorkFrame title={m(AVALON_ENGINE_MAIL_COPY.fromMyMail)} onBack={onNoAccess}>
+      <AvalonWorkFrame title={m(AVALON_ENGINE_MAIL_COPY.whatIPaid)} onBack={onNoAccess}>
         <EmptyState
           variant="plain"
           title={m(AVALON_SPACE_COPY.gone)}
@@ -123,6 +124,7 @@ function OwnMail({
       </AvalonWorkFrame>
     );
   const shared = { target, space, spaceName: card.name, online, kinds: card.kinds };
+  if (params.feed === "statement") return <EngineGovernStatement {...shared} />;
   return params.feed === undefined ? (
     <EngineGovernMail
       {...shared}

@@ -43,10 +43,47 @@ export const AVALON_ENGINE_MAIL_COPY = {
   addASender: msg("Add a sender"),
   notOnYet: msg({ context: "state, not approved by an owner yet" })`Not on yet`,
   /** A person's own mailbox: what they paid themselves. */
-  fromMyMail: msg("From my mail"),
+  whatIPaid: msg("What I paid"),
   ownIntro: msg(
-    "Paid for the company with your own card? Add who sends the receipt or the card alert. Only that sender's mail is read, and nobody else sees it.",
+    "Paid for the company yourself? Add who sends the receipt or the payment alert. Only that sender's mail is read, and nobody else sees it.",
   ),
+  onlyYouSeeSpace: (space: string) => msg`${{ space }}. Only you see this.`,
+  alsoThisMonth: msg("Also read this month's mail"),
+  alsoThisMonthHint: msg("Mail from this sender since the 1st is read too."),
+  /** Picking from a person's own statement. */
+  pickFromStatement: msg("Pick from a statement"),
+  statementIntro: msg(
+    "Choose a statement and tick what you paid for the company. The file isn't kept, and nobody sees the lines you leave out.",
+  ),
+  statementKinds: msg("PDF, Excel or CSV, as your bank gives it"),
+  readingStatement: msg("Reading the statement…"),
+  noPayments: msg("No payments were found in it."),
+  noPaymentsDetail: msg("Choose the statement the payments are on."),
+  whichCurrency: msg("Which currency is it in?"),
+  refund: msg({ context: "a line of a statement, the shop gave money back" })`Refund`,
+  addedMeanwhile: msg("Added by now, maybe from another mail"),
+  countedMeanwhile: msg(
+    "Nothing was added yet. Some of these were added meanwhile, so they are no longer ticked.",
+  ),
+  alreadyAdded: (count: number) => msg`Already added: ${{ count }}`,
+  neverShops: (count: number) => msg`Shops you said never to: ${{ count }}`,
+  notPayments: (count: number) =>
+    msg`Lines left out because they pay no shop, such as money you moved: ${{ count }}`,
+  showMoreLines: (count: number) => msg`Show ${{ count }} more`,
+  addPicked: (count: number, total: string) => msg`Add ${{ count }} (${{ total }})`,
+  /** In a bar with little room, beside the total said on the page. */
+  addCount: (count: number) => msg`Add ${{ count }}`,
+  tickWhatToAdd: msg("Tick what to add"),
+  addedAsYours: msg("Added as paid by you and owed back to you."),
+  pickedAdded: (count: number) => msg`Added: ${{ count }}`,
+  fromStatements: msg("From statements"),
+  showPicked: msg("Show what I added"),
+  hidePicked: msg("Hide what I added"),
+  forgetPickedAsk: msg("Remove this list?"),
+  forgetPickedDetail: msg(
+    "What you added stays in the Space, but can't be taken out here any more.",
+  ),
+  takeOutPicked: msg("Its record is removed for everyone."),
   ownMailboxFirst: msg("Connect your own mailbox first, under Settings, Connections."),
   ownNoMailToTry: msg("No mail from this sender is in your mailbox yet."),
   ownTurnOn: msg(

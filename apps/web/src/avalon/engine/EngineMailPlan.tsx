@@ -33,6 +33,7 @@ import {
   SelectValue,
 } from "../../components/ui/select";
 import { Spinner } from "../../components/ui/spinner";
+import { Switch } from "../../components/ui/switch";
 import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { AvalonConfirm } from "../AvalonConfirm";
 import { SpaceHeading, SpaceNote, SpaceSurface } from "../space/surfaces";
@@ -57,6 +58,7 @@ export function EngineMailPlan(props: {
   const { plan, address, subject, kind, reads, written, shown, current, fields, gone, ready } =
     mail;
   const [asking, setAsking] = useState(false);
+  const [month, setMonth] = useState(false);
   const blocked = acts.busy || !props.online || !acts.may;
   const one = space.kinds.find((each) => each.kind === kind)?.one ?? kind;
 
@@ -264,6 +266,17 @@ export function EngineMailPlan(props: {
           </section>
 
           <div className="flex flex-col gap-2">
+            {mail.offersMonth ? (
+              <label className="flex items-center justify-between gap-3 pb-1 text-sm text-foreground">
+                <span className="flex min-w-0 flex-col">
+                  {m(AVALON_ENGINE_MAIL_COPY.alsoThisMonth)}
+                  <span className="text-xs text-muted-foreground">
+                    {m(AVALON_ENGINE_MAIL_COPY.alsoThisMonthHint)}
+                  </span>
+                </span>
+                <Switch checked={month} disabled={blocked} onCheckedChange={setMonth} />
+              </label>
+            ) : null}
             <div className="flex flex-wrap gap-2">
               <Button size="sm" disabled={blocked || !ready} onClick={() => setAsking(true)}>
                 {gt({ context: "button, starts making records from mail" })`Turn on`}
@@ -300,7 +313,7 @@ export function EngineMailPlan(props: {
               }
             : null
         }
-        onConfirm={() => void mail.keep(true)}
+        onConfirm={() => void mail.keep(true, month)}
         onClose={() => setAsking(false)}
       />
     </div>

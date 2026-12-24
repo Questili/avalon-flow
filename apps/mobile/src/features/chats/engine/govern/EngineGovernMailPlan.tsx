@@ -33,6 +33,7 @@ import { EmptyState } from "../../../../components/ui/EmptyState";
 import { ListActionRow } from "../../../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../../components/ui/ListSection";
+import { ListToggleRow } from "../../../../components/ui/ListToggleRow";
 import { AvalonListPickRow } from "../../components/AvalonListPickRow";
 import {
   AvalonFoldRow,
@@ -74,7 +75,7 @@ export function EngineGovernMailPlan(props: PlanProps) {
   );
   const ready = feeds._tag === "ready" ? feeds.value : null;
   const title = acts.own
-    ? m(AVALON_ENGINE_MAIL_COPY.fromMyMail)
+    ? m(AVALON_ENGINE_MAIL_COPY.whatIPaid)
     : gt({ context: "tab, mail that becomes records of a Space" })`From mail`;
   const [first, setFirst] = useState<AvalonEngineFeed | null>(null);
   const found = ready?.feeds.find((one) => one.feedId === props.feed);
@@ -83,13 +84,13 @@ export function EngineGovernMailPlan(props: PlanProps) {
   const feed = first ?? found ?? null;
   if (feeds._tag !== "ready" && feed === null)
     return (
-      <GovernPage title={title} spaceName={props.spaceName} refresh={refresh}>
+      <GovernPage title={title} spaceName={props.spaceName} own={acts.own} refresh={refresh}>
         {() => <GovernGap target={target} state={feeds} online={online} onRetry={refresh} />}
       </GovernPage>
     );
   if (feed === null && props.feed !== "new")
     return (
-      <GovernPage title={title} spaceName={props.spaceName} refresh={refresh}>
+      <GovernPage title={title} spaceName={props.spaceName} own={acts.own} refresh={refresh}>
         {() => (
           <EmptyState
             variant="plain"
@@ -126,6 +127,7 @@ function Plan(
   });
   const leave = useAvalonAskBeforeDiscard(mail.typed);
   const [topTick, setTopTick] = useState(0);
+  const [month, setMonth] = useState(false);
   const { shown, kind } = mail;
   const blocked = governBlocked({ ...acts, online });
   const said = (ok: boolean) => {
@@ -143,7 +145,7 @@ function Plan(
           ? m(AVALON_ENGINE_MAIL_COPY.turnOnUntried)
           : m(AVALON_ENGINE_MAIL_COPY.turnOnTried),
       confirmText: gt({ context: "button, starts making records from mail" })`Turn on`,
-      onConfirm: () => void mail.keep(true).then(said),
+      onConfirm: () => void mail.keep(true, month).then(said),
     });
   return (
     <AvalonWorkFrame
@@ -208,6 +210,17 @@ function Plan(
             />
           )}
           <Tried mail={mail} samples={shown.samples} />
+          {mail.offersMonth ? (
+            <ListSection>
+              <ListToggleRow
+                label={m(AVALON_ENGINE_MAIL_COPY.alsoThisMonth)}
+                description={m(AVALON_ENGINE_MAIL_COPY.alsoThisMonthHint)}
+                value={month}
+                disabled={blocked}
+                onValueChange={setMonth}
+              />
+            </ListSection>
+          ) : null}
           <View className="gap-3">
             <Button
               fullWidth

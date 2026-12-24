@@ -13,7 +13,7 @@ import {
   type AvalonEngineFeedItem,
 } from "@t3tools/contracts";
 import { plural, part, useGT, useLocale, useMessages } from "gt-react";
-import { PlusIcon } from "lucide-react";
+import { FileTextIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Badge } from "../../components/ui/badge";
@@ -21,6 +21,7 @@ import { Button } from "../../components/ui/button";
 import { AvalonConfirm } from "../AvalonConfirm";
 import { SpaceHeading, SpaceNote, SpaceSurface } from "../space/surfaces";
 import { EngineMailPlan } from "./EngineMailPlan";
+import { EngineOwnStatement } from "./EngineOwnStatement";
 import type { EngineManagePartProps } from "./engineHost";
 import { ManageGap, ManageNotice } from "./engineManageParts";
 import { useAvalonEngineFeeds } from "./avalonEngineGovernHooks";
@@ -47,12 +48,20 @@ export function EngineMailFeeds(
     readonly mailbox?: boolean | undefined;
     /** Own mail: why they can add none here now. */
     readonly refused?: string | undefined;
+    /** Own statements: what they picked, null before the first. A host without them says nothing. */
+    readonly statement?: AvalonEngineFeed | null | undefined;
     readonly acts: AvalonMailActs;
   },
 ) {
-  const { acts, online, space, refused, mailbox = true } = props;
+  const { acts, online, space, refused, statement, mailbox = true } = props;
   const m = useMessages();
-  const [editing, setEditing] = useState<AvalonEngineFeed | "new" | null>(null);
+  const [editing, setEditing] = useState<AvalonEngineFeed | "new" | "statement" | null>(null);
+  const done = () => {
+    acts.clear();
+    setEditing(null);
+  };
+  if (editing === "statement")
+    return <EngineOwnStatement online={online} acts={acts} onDone={done} />;
   if (editing !== null)
     return (
       <EngineMailPlan
@@ -61,10 +70,7 @@ export function EngineMailFeeds(
         senders={props.senders}
         online={online}
         acts={acts}
-        onDone={() => {
-          acts.clear();
-          setEditing(null);
-        }}
+        onDone={done}
       />
     );
   return (
@@ -105,7 +111,104 @@ export function EngineMailFeeds(
         <PlusIcon />
         {m(AVALON_ENGINE_MAIL_COPY.addASender)}
       </Button>
+      {statement === undefined ? null : (
+        <Statements
+          {...props}
+          statement={statement}
+          onPick={() => {
+            acts.clear();
+            setEditing("statement");
+          }}
+        />
+      )}
     </>
+  );
+}
+
+/** What they picked from their own statements, and the way to pick more. */
+function Statements(props: {
+  readonly statement: AvalonEngineFeed | null;
+  readonly acts: AvalonMailActs;
+  readonly online: boolean;
+  readonly refused?: string | undefined;
+  readonly onPick: () => void;
+}) {
+  const { acts, statement } = props;
+  const m = useMessages();
+  const blocked = acts.busy || !props.online || !acts.may;
+  return (
+    <section className="flex flex-col gap-3" data-engine-own-statements>
+      <SpaceHeading title={m(AVALON_ENGINE_MAIL_COPY.fromStatements)} />
+      {statement === null || statement.made === 0 ? null : (
+        <Picked statement={statement} acts={acts} blocked={blocked} />
+      )}
+      <Button
+        size="sm"
+        variant="outline"
+        className="self-start"
+        disabled={blocked || props.refused !== undefined}
+        onClick={props.onPick}
+      >
+        <FileTextIcon />
+        {m(AVALON_ENGINE_MAIL_COPY.pickFromStatement)}
+      </Button>
+    </section>
+  );
+}
+
+function Picked(props: {
+  readonly statement: AvalonEngineFeed;
+  readonly acts: AvalonMailActs;
+  readonly blocked: boolean;
+}) {
+  const { acts, blocked, statement } = props;
+  const gt = useGT();
+  const m = useMessages();
+  const mail = useAvalonFeedMail(statement, acts);
+  const [asking, setAsking] = useState(false);
+  return (
+    <SpaceSurface className="flex flex-col gap-3 px-4 py-3.5">
+      <p className="text-sm text-foreground tabular-nums">
+        {m(AVALON_ENGINE_MAIL_COPY.pickedAdded(statement.made))}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-expanded={mail.items !== null}
+          disabled={mail.items === null && blocked}
+          onClick={mail.items === null ? mail.show : mail.hide}
+        >
+          {m(
+            mail.items === null
+              ? AVALON_ENGINE_MAIL_COPY.showPicked
+              : AVALON_ENGINE_MAIL_COPY.hidePicked,
+          )}
+        </Button>
+        <Button size="sm" variant="ghost" disabled={blocked} onClick={() => setAsking(true)}>
+          {gt({ context: "button, takes a sender away" })`Remove`}
+        </Button>
+      </div>
+      {mail.items === null ? null : (
+        <FeedMail mail={mail} items={mail.items} own picked blocked={blocked} />
+      )}
+      <AvalonConfirm
+        ask={
+          asking
+            ? {
+                title: m(AVALON_ENGINE_MAIL_COPY.forgetPickedAsk),
+                detail: m(AVALON_ENGINE_MAIL_COPY.forgetPickedDetail),
+                action: gt({ context: "button, takes a sender away" })`Remove`,
+                destructive: true,
+              }
+            : null
+        }
+        onConfirm={() =>
+          void acts.turn({ feedId: statement.feedId, to: "removed", mark: statement.mark })
+        }
+        onClose={() => setAsking(false)}
+      />
+    </SpaceSurface>
   );
 }
 
@@ -243,9 +346,11 @@ function FeedMail(props: {
   readonly mail: ReturnType<typeof useAvalonFeedMail>;
   readonly items: ReadonlyArray<AvalonEngineFeedItem>;
   readonly own: boolean;
+  /** Lines of a statement, not mails. */
+  readonly picked?: boolean;
   readonly blocked: boolean;
 }) {
-  const { mail, own, blocked } = props;
+  const { mail, own, picked = false, blocked } = props;
   const gt = useGT();
   const m = useMessages();
   const [taking, setTaking] = useState<{
@@ -270,7 +375,7 @@ function FeedMail(props: {
   };
   return (
     <section className="flex flex-col gap-2">
-      <SpaceHeading title={gt`Its mail`} />
+      {picked ? null : <SpaceHeading title={gt`Its mail`} />}
       <ol className="flex flex-col divide-y divide-border/60">
         {props.items.map((item) => (
           <li
@@ -339,7 +444,9 @@ function FeedMail(props: {
                 detail: m(
                   taking.what === "never"
                     ? AVALON_ENGINE_MAIL_COPY.takeOutNever
-                    : AVALON_ENGINE_MAIL_COPY.takeOutDetail,
+                    : picked
+                      ? AVALON_ENGINE_MAIL_COPY.takeOutPicked
+                      : AVALON_ENGINE_MAIL_COPY.takeOutDetail,
                 ),
                 action: does[taking.what],
                 destructive: true,

@@ -136,7 +136,7 @@ export function EngineManageMenu(props: EngineManagePartProps) {
           {space.ownMail === undefined ? null : (
             <MenuItem onClick={() => setOwnMail(true)}>
               <MailIcon />
-              {m(AVALON_ENGINE_MAIL_COPY.fromMyMail)}
+              {m(AVALON_ENGINE_MAIL_COPY.whatIPaid)}
             </MenuItem>
           )}
           <EngineTransferItems {...props} onOpen={setMoving} />
@@ -153,7 +153,7 @@ export function EngineManageMenu(props: EngineManagePartProps) {
           <SheetPopup side="right" finalFocus={trigger} className="max-w-xl">
             <SheetHeader>
               <SheetTitle className="me-8 wrap-anywhere">
-                {m(AVALON_ENGINE_MAIL_COPY.fromMyMail)}
+                {m(AVALON_ENGINE_MAIL_COPY.whatIPaid)}
               </SheetTitle>
               <SheetDescription>{space.name}</SheetDescription>
             </SheetHeader>

@@ -182,6 +182,14 @@ export function makeAvalonEngineGovernClient<R, ER>(
       label: "avalon:engine:feedItem",
       tag: "avalon.engine.feedItem",
     }),
+    engineOwnLines: createAvalonRpcCommand(runtime, {
+      label: "avalon:engine:ownLines",
+      tag: "avalon.engine.ownLines",
+    }),
+    engineOwnLinesAdd: createAvalonRpcCommand(runtime, {
+      label: "avalon:engine:ownLinesAdd",
+      tag: "avalon.engine.ownLinesAdd",
+    }),
     engineOlderNotes: createAvalonRpcCommand(runtime, {
       label: "avalon:engine:notes:older",
       tag: "avalon.engine.notes",
