@@ -64,7 +64,10 @@ export function isProviderErrorText(text: string, failure: OrchestrationV2Provid
     line !== "" &&
     (line === normalized(failure.message) ||
       line.startsWith("API Error:") ||
-      (setupFailure(failure) === "signin" && line === "Not logged in · Please run /login"))
+      // Claude's sign-in lines, such as "Your apiKeyHelper script is failing · … · Run /status …".
+      (setupFailure(failure) === "signin" &&
+        !text.trim().includes("\n") &&
+        / · .*(?:\/login|\/status|re-authenticate|API key)\b/i.test(line)))
   );
 }
 /** The setup failure that ended a run from `rootRunId` on, if one did. */

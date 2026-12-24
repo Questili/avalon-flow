@@ -1,3 +1,4 @@
+import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import { LegendList } from "@legendapp/list/react-native";
 import {
   avalonActEnds,
@@ -191,6 +192,7 @@ function Page(
     readonly held: AvalonManyHeld;
   } | null>(null);
   const [changing, setChanging] = useState(false);
+  const [whole, setWhole] = useState<ReadonlySet<string>>(NO_LISTS_WHOLE);
   const [pinning, setPinning] = useState(false);
   const mayMany = useMayChangeMany(props.target.environmentId);
   const bottomInset = useAvalonBottomInset() + useContentBottomInset();
@@ -266,6 +268,8 @@ function Page(
       picked: tabs.picked,
       searching: typed.trim() !== "",
       narrowed: (id) => Boolean(lists.get(id)?.query.filters?.length),
+      // Choosing goes through the whole list.
+      whole: choosing === null ? whole : new Set([...whole, choosing.list]),
     },
   );
 
@@ -763,7 +767,7 @@ function Page(
         );
       case "foot": {
         const state = lists.get(item.list.id);
-        if (state === undefined || state.more === null) return null;
+        if (state === undefined || (state.more === null && !item.cut)) return null;
         return (
           <View className="gap-3">
             {state.failed === null ? null : (
@@ -777,9 +781,16 @@ function Page(
             <ListSection>
               <ListActionRow
                 tone="accent"
-                label={gt`Show more ${{ list: item.list.label }}`}
+                label={m(AVALON_SPACE_COPY.showMore)}
+                accessibilityLabel={gt`Show more ${{ list: item.list.label }}`}
                 loading={state.loading}
-                onPress={state.failed === null ? state.more : state.retry}
+                onPress={
+                  item.cut
+                    ? () => setWhole((held) => new Set([...held, item.list.id]))
+                    : state.failed === null
+                      ? (state.more ?? state.retry)
+                      : state.retry
+                }
               />
             </ListSection>
           </View>
@@ -829,7 +840,7 @@ function Page(
             extraData={{ page, busy: acts.busy, tabs: tabs.picked, locale, choosing }}
             estimatedItemSize={64}
             onEndReached={() => {
-              if (trailingFoot?.kind !== "foot") return;
+              if (trailingFoot?.kind !== "foot" || trailingFoot.cut) return;
               const state = lists.get(trailingFoot.list.id);
               if (state !== undefined && !state.loading && state.failed === null) state.more?.();
             }}
@@ -1005,6 +1016,7 @@ function Page(
 
 const NO_NAMES: ReadonlyMap<string, string> = new Map();
 const NOTHING_YET: ReadonlyArray<EngineItem> = [];
+const NO_LISTS_WHOLE: ReadonlySet<string> = new Set();
 
 /** A board runs edge to edge; a row touches the one above it; everything else keeps the page's margin. */
 const SPACING: Record<EngineItem["kind"], string> = {

@@ -14,7 +14,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useResolveClassNames } from "uniwind";
 
 import { AppBar } from "../../components/ui/AppBar";
-import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { IconButton } from "../../components/ui/IconButton";
@@ -22,20 +21,23 @@ import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRow } from "../../components/ui/ListRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
-import { Menu } from "../../components/ui/Menu";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
+import { AvalonDragRows } from "./components/AvalonDragRows";
+import { avalonDockNativeTab, avalonDockNativeTitles } from "./components/avalonDockTitles";
 import { AvalonPlainSheet } from "./components/AvalonPlainSheet";
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonWorkFrame, AvalonWorkLoading } from "./components/AvalonWorkPieces";
 import { NO_LINK, targetOf } from "./components/AvalonFormShell";
 import { useAvalonListPull } from "./components/useAvalonListPull";
+import { avalonPhoneDockSymbol } from "./avalonBar";
 import {
   AVALON_PHONE_DOCK_MAX_SPACES,
   avalonPhoneDockActiveReplace,
-  avalonPhoneSpaceTab,
+  avalonPhoneSpaceId,
+  type AvalonPhoneDockTab,
 } from "./avalonPhoneDock";
 import { readAvalonIsHome } from "./state/avalonHome";
 import { avalonHomeTabAtom } from "./state/avalonHomeTab";
@@ -52,8 +54,8 @@ export type AvalonAllSpacesParams = {
 };
 
 /**
- * Native sheet listing every Space this viewer can open, with one-tap pinning and reordering
- * for the phone's dock and drafts for owners.
+ * Native sheet listing every Space this viewer can open, the phone's bar to put in
+ * order, and drafts for owners.
  */
 export function AvalonAllSpacesScreen({ route }: StaticScreenProps<AvalonAllSpacesParams>) {
   const gt = useGT();
@@ -95,10 +97,12 @@ function AvalonAllSpaces({ target }: { readonly target: AvalonWorkTarget }) {
     navigation.navigate("AvalonEngine", { ...target, space: card.opens });
   };
 
-  /** Its tab on Avalon's home, with every page above it closed; its page where there is no bar. */
-  const openPinned = (card: AvalonSpacePlace) => {
-    if (!readAvalonIsHome()) return openSpace(card);
-    appAtomRegistry.set(avalonHomeTabAtom, { tab: avalonPhoneSpaceTab(card.space) });
+  const barTitles = avalonDockNativeTitles(dock.titles, m);
+  const titleOf = (tab: AvalonPhoneDockTab) => barTitles[avalonDockNativeTab(tab)] ?? tab;
+  /** A tab on Avalon's home, with every page above it closed; a Space's page where there is no bar. */
+  const openTab = (tab: AvalonPhoneDockTab, card: AvalonSpacePlace | undefined) => {
+    if (!readAvalonIsHome() && card !== undefined) return openSpace(card);
+    appAtomRegistry.set(avalonHomeTabAtom, { tab });
     navigation.dispatch(StackActions.popToTop());
   };
 
@@ -161,62 +165,36 @@ function AvalonAllSpaces({ target }: { readonly target: AvalonWorkTarget }) {
             />
           ) : (
             <>
-              <Text textRole="footnote" className="px-1 text-foreground-muted">
-                {gt`Pin up to ${{ count: AVALON_PHONE_DOCK_MAX_SPACES }} Spaces to your bottom bar. Everything else stays one tap away here.`}
-              </Text>
-
-              {pinnedCards.length > 0 ? (
-                <ListSection title={m(AVALON_GUIDE_COPY.pinnedInBar)}>
-                  {pinnedCards.map((card, index) => (
-                    <View key={card.space} className="flex-row items-center bg-grouped-card">
-                      <RowPressable
-                        accessibilityRole="button"
-                        accessibilityLabel={card.paused ? `${card.name}, ${gt`Paused`}` : card.name}
-                        accessibilityHint={gt`Switches to this tab`}
-                        onPress={() => openPinned(card)}
-                        android_ripple={{ color: rippleStyle.backgroundColor }}
-                        unstable_pressDelay={Platform.OS === "android" ? 50 : undefined}
-                        className="min-w-0 flex-1 bg-grouped-card"
-                      >
-                        <ListRowLayout
-                          icon={engineIcon(card.icon)}
-                          label={card.name}
-                          {...describe(card)}
-                        />
-                      </RowPressable>
-                      <View className="pr-1">
-                        {pinnedCards.length > 1 ? (
-                          <Menu
-                            accessible
-                            accessibilityRole="button"
-                            accessibilityLabel={gt`Bar options for ${{ space: card.name }}`}
-                            title={card.name}
-                            actions={[
-                              ...(index > 0
-                                ? [{ id: "left", title: gt`Move first on bar` }]
-                                : [{ id: "right", title: gt`Move second on bar` }]),
-                              { id: "unpin", title: gt`Remove from bar` },
-                            ]}
-                            onPressAction={({ nativeEvent: { event } }) => {
-                              if (event === "left") {
-                                dock.apply({ kind: "move", space: card.space, delta: -1 });
-                              } else if (event === "right") {
-                                dock.apply({ kind: "move", space: card.space, delta: 1 });
-                              } else if (event === "unpin") {
-                                togglePin(card);
-                              }
-                            }}
-                          >
-                            <View className="size-[44px] items-center justify-center android:size-[48px]">
-                              <SymbolView
-                                name="ellipsis"
-                                size={18}
-                                tintColorClassName="accent-icon-muted"
-                                type="monochrome"
-                              />
-                            </View>
-                          </Menu>
-                        ) : (
+              <ListSection
+                title={m(AVALON_GUIDE_COPY.bottomBar)}
+                footer={m(AVALON_GUIDE_COPY.bottomBarOpens)}
+              >
+                <AvalonDragRows
+                  items={dock.tabs}
+                  keyOf={(tab) => tab}
+                  titleOf={titleOf}
+                  disabled={false}
+                  onMove={(from, to) => dock.apply({ kind: "move", from, to })}
+                  renderRow={(tab, _index, handle) => {
+                    const card = byId.get(avalonPhoneSpaceId(tab) ?? "");
+                    return (
+                      <>
+                        <RowPressable
+                          accessibilityRole="button"
+                          accessibilityLabel={titleOf(tab)}
+                          accessibilityHint={gt`Switches to this tab`}
+                          onPress={() => openTab(tab, card)}
+                          android_ripple={{ color: rippleStyle.backgroundColor }}
+                          unstable_pressDelay={Platform.OS === "android" ? 50 : undefined}
+                          className="min-w-0 flex-1 bg-grouped-card"
+                        >
+                          <ListRowLayout
+                            icon={avalonPhoneDockSymbol(tab, dock.icons)}
+                            label={titleOf(tab)}
+                            {...(card === undefined ? {} : describe(card))}
+                          />
+                        </RowPressable>
+                        {card === undefined ? null : (
                           <IconButton
                             icon="pin.slash"
                             tintColorClassName="accent-icon-muted"
@@ -224,11 +202,12 @@ function AvalonAllSpaces({ target }: { readonly target: AvalonWorkTarget }) {
                             onPress={() => togglePin(card)}
                           />
                         )}
-                      </View>
-                    </View>
-                  ))}
-                </ListSection>
-              ) : null}
+                        {handle}
+                      </>
+                    );
+                  }}
+                />
+              </ListSection>
 
               {dock.unpinnedSpaces.length > 0 ? (
                 <ListSection title={m(AVALON_GUIDE_COPY.moreSpaces)}>

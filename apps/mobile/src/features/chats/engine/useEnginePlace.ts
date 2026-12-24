@@ -4,11 +4,9 @@ import {
   avalonPlaceTabs,
   avalonSpacePlaces,
 } from "@t3tools/client-runtime/avalon/engine/places";
-import { avalonOpenSpaceCounts } from "@t3tools/client-runtime/avalon/engine/waits";
 import { useGT } from "gt-react-native";
 
 import type { AvalonTabChip } from "../components/AvalonTabChips";
-import { useAvalonOpen } from "../state/useAvalonAttention";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { avalonEngineShownAtom } from "./useAvalonEngine";
 
@@ -41,7 +39,6 @@ export function useEnginePlace(
 } {
   const gt = useGT();
   const { spaces } = useAtomValue(avalonEngineShownAtom(target));
-  const counts = avalonOpenSpaceCounts(useAvalonOpen(target));
   const places = avalonSpacePlaces(spaces);
   const found = avalonPlaceOf(places, asked.space);
   const place = tab === undefined || found?.space === tab ? found : avalonPlaceOf(places, tab);
@@ -55,11 +52,10 @@ export function useEnginePlace(
     bar: {
       title: held ? place.name : undefined,
       label: gt`Pages in ${{ space: place.name }}`,
-      tabs: avalonPlaceTabs(place, at, counts).map((tab) => ({
+      tabs: avalonPlaceTabs(place, at).map((tab) => ({
         id: tab.id,
         label: tab.label ?? gt({ context: "tab, the first page of several" })`Overview`,
         selected: tab.current,
-        count: tab.count,
         onPress: () => {
           if (!tab.current)
             onTab({

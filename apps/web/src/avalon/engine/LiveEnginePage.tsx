@@ -13,7 +13,6 @@ import { retryAvalonAccess } from "../avalonClient";
 import { avalonHookApp } from "../avalonHookApp";
 import { useNowMinuteMs } from "../useAvalonClock";
 import { useAvalonHostAt } from "../useAvalonHost";
-import { useAvalonOpenSpaceWaits } from "../useAvalonSidebarAttention";
 import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../useAvalonCompany";
 import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../useAvalonWork";
 import { EngineGonePage } from "./EngineGonePage";
@@ -54,7 +53,6 @@ function ViewerPage(props: AvalonWorkTarget & Opening) {
   const { environmentId, orgId, screen, record, onOpen } = props;
   const target = { environmentId, orgId };
   const { spaces } = useAtomValue(avalonEngineShownAtom(target));
-  const { bySpace } = useAvalonOpenSpaceWaits(target);
   const found = avalonPlaceOf(avalonSpacePlaces(spaces), props.space);
   // The holder's address, for someone who can open only a part of it, is that part.
   const space =
@@ -73,7 +71,7 @@ function ViewerPage(props: AvalonWorkTarget & Opening) {
       ? undefined
       : {
           name: found.name,
-          tabs: avalonPlaceTabs(found, { space, screen }, bySpace),
+          tabs: avalonPlaceTabs(found, { space, screen }),
           onTab: props.onTab,
         };
   const host: EngineHost = {

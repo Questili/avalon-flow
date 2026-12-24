@@ -267,7 +267,11 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
               setPages((answered?.pages ?? 1) + 1);
             },
       hold: () => {
-        if ((held?.key !== key || held.saves !== saves) && newest !== null)
+        if (
+          (held?.key !== key || held.saves !== saves) &&
+          newest !== null &&
+          newest.rows.length > 0
+        )
           setHeld({ key, saves, rows: newest.rows });
       },
       showNew: () => setHeld(null),

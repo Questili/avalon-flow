@@ -181,7 +181,7 @@ export function AvalonSettings(props: {
             <SettingsRow
               labelWholeWords
               icon="square.grid.2x2"
-              label={m(AVALON_GUIDE_COPY.allSpaces)}
+              label={m(AVALON_GUIDE_COPY.spacesAndBar)}
               onPress={() => navigation.navigate("AvalonAllSpaces", here)}
             />
           ),

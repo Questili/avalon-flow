@@ -5,14 +5,12 @@ import {
   avalonSpacePlaces,
   type AvalonPlaceTab,
 } from "@t3tools/client-runtime/avalon/engine/places";
-import { avalonAttentionBadge } from "@t3tools/client-runtime/avalon/avalonAttention";
 import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT, useMessages } from "gt-react";
 import { FolderInputIcon, FolderOutputIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 
-import { Badge } from "../../components/ui/badge";
 import {
   MenuItem,
   MenuSeparator,
@@ -44,19 +42,14 @@ export function EnginePlaceTabs(props: {
   const gt = useGT();
   const { place } = props;
   const current = place?.tabs.find((tab) => tab.current)?.id;
-  // A badge that arrives later widens the line, and can push the open tab out of sight again.
-  const laidOut =
-    place === undefined || current === undefined
-      ? null
-      : [current, ...place.tabs.map((tab) => tab.count)].join();
   const line = useRef<HTMLElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the DOM so the open tab is in sight on a narrow screen
   useEffect(() => {
-    if (laidOut === null) return;
+    if (current === undefined) return;
     line.current
       ?.querySelector("[data-pressed]")
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [laidOut]);
+  }, [current]);
   if (place === undefined || place.tabs.length === 0) return null;
   return (
     <nav
@@ -75,25 +68,17 @@ export function EnginePlaceTabs(props: {
           if (tab !== undefined) place.onTab(tab);
         }}
       >
-        {place.tabs.map((tab) => {
-          const count = avalonAttentionBadge(tab.count);
-          return (
-            <Toggle
-              key={tab.id}
-              value={tab.id}
-              aria-current={tab.current ? "page" : undefined}
-              className="shrink-0"
-              data-engine-place-tab={tab.space}
-            >
-              {tab.label ?? gt({ context: "tab, the first page of several" })`Overview`}
-              {count === null ? null : (
-                <Badge size="sm" variant="error" aria-label={gt`${{ count }} waiting on you`}>
-                  {count}
-                </Badge>
-              )}
-            </Toggle>
-          );
-        })}
+        {place.tabs.map((tab) => (
+          <Toggle
+            key={tab.id}
+            value={tab.id}
+            aria-current={tab.current ? "page" : undefined}
+            className="shrink-0"
+            data-engine-place-tab={tab.space}
+          >
+            {tab.label ?? gt({ context: "tab, the first page of several" })`Overview`}
+          </Toggle>
+        ))}
       </ToggleGroup>
     </nav>
   );

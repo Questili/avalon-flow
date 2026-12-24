@@ -3846,7 +3846,8 @@ it.effect.each([
   },
   {
     code: "authentication_failed",
-    diagnostic: "Not logged in · Please run /login",
+    diagnostic:
+      "Your apiKeyHelper script is failing · This usually means you need to re-authenticate with your provider · Run /status to see the script's error output",
     detail: "Sign in to use this provider.",
     reply: "The payment is ready for your review.",
   },

@@ -404,7 +404,7 @@ function AvalonMemoryBody({
                   row={row}
                   list={list}
                   actions={actions}
-                  compact={row.item.state !== "suggested" && view.total > 1}
+                  compact={view.total > 1}
                   expanded={expandedItems.has(row.item.itemId)}
                   onToggleExpand={() => toggleSet(setExpandedItems, row.item.itemId)}
                   quoteOpen={opened.has(row.item.itemId)}
@@ -559,7 +559,16 @@ function AvalonMemoryItem(props: {
 }) {
   const m = useMessages();
   const { item } = props.row;
-  if (props.compact && !props.expanded) {
+  // What came from outside says so in one line, wherever it is read.
+  const outside =
+    item.afterReading === null ? null : (
+      <Text textRole="footnote" className="text-warning-foreground">
+        {`${m(AVALON_FILES.fromOutside)} · ${item.afterReading}`}
+      </Text>
+    );
+  const waits = item.state === "suggested";
+  const brief = props.compact && !props.expanded;
+  if (brief && !waits) {
     return (
       <Pressable
         accessibilityRole="button"
@@ -593,14 +602,9 @@ function AvalonMemoryItem(props: {
       <Text textRole="body" className="min-w-0 flex-1 text-foreground">
         {item.title}
       </Text>
-      {item.afterReading === null ? null : (
-        <Text textRole="footnote" className="font-t3-medium text-warning-foreground">
-          {m(AVALON_FILES.fromOutside)}
-        </Text>
-      )}
       {props.compact ? (
         <SymbolView
-          name="chevron.down"
+          name={props.expanded ? "chevron.down" : "chevron.right"}
           size={14}
           tintColorClassName="accent-chevron"
           type="monochrome"
@@ -616,7 +620,7 @@ function AvalonMemoryItem(props: {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={item.title}
-            accessibilityState={{ expanded: true }}
+            accessibilityState={{ expanded: props.expanded }}
             onPress={props.onToggleExpand}
             className="active:opacity-60"
           >
@@ -626,21 +630,26 @@ function AvalonMemoryItem(props: {
           titleHeader
         )}
         {item.preview === null ? null : (
-          <Text textRole="footnote" numberOfLines={2} className="text-foreground-muted">
+          <Text
+            textRole="footnote"
+            numberOfLines={brief ? 1 : undefined}
+            className="text-foreground-muted"
+          >
             {item.preview}
           </Text>
         )}
-        {item.afterReading === null ? null : (
-          <Text textRole="footnote" className="text-foreground-muted">
-            {m(AVALON_FILES.savedAfterReading(item.afterReading))}
-          </Text>
-        )}
-        {item.from === null ? null : (
+        {outside}
+        {brief || item.from === null ? null : (
           <Text textRole="footnote" className="text-foreground-muted">
             {item.from}
           </Text>
         )}
-        {item.origin === null ? null : (
+        {item.origin === null ||
+        (outside !== null &&
+          (brief ||
+            (item.origin.kind === "outside" &&
+              item.origin.quote === null &&
+              item.origin.opens === null))) ? null : (
           <AvalonMemoryOrigin
             origin={item.origin}
             open={props.quoteOpen}
@@ -661,14 +670,16 @@ function AvalonMemoryItem(props: {
             onPress={() => void props.actions.change(props.list, item.itemId, action.to)}
           />
         ))}
-        <Button
-          tone="text"
-          size="compact"
-          label={item.forget.label}
-          accessibilityLabel={item.forget.accessibilityLabel}
-          disabled={item.busy}
-          onPress={() => void props.actions.forget(props.list, item.itemId)}
-        />
+        {brief ? null : (
+          <Button
+            tone="text"
+            size="compact"
+            label={item.forget.label}
+            accessibilityLabel={item.forget.accessibilityLabel}
+            disabled={item.busy}
+            onPress={() => void props.actions.forget(props.list, item.itemId)}
+          />
+        )}
       </View>
     </View>
   );

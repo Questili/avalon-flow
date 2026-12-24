@@ -372,14 +372,14 @@ describe("AvalonNav and AvalonShellPhoneBar", () => {
       [...group.element().querySelectorAll("[data-avalon-engine-space]")].map(
         (row) => row.textContent,
       );
-    expect(rows()).toEqual(["Cash3", "Bookings4"]);
+    expect(rows()).toEqual(["Cash", "Bookings"]);
     const cash = group.getByRole("link", { name: /Cash/ });
     await expect.element(cash).toHaveAttribute("href", path("engine/bills"));
     await expect.element(cash).toHaveAttribute("aria-current", "page");
     // Moving the row keeps a place for each Space in it, for when one comes out again.
     await userEvent.click(group.getByRole("button", { name: "Actions for Cash" }));
     await userEvent.click(page.getByRole("menuitem", { name: "Move down" }));
-    await vi.waitFor(() => expect(rows()).toEqual(["Bookings4", "Cash3"]));
+    await vi.waitFor(() => expect(rows()).toEqual(["Bookings", "Cash"]));
     expect(getEngineNavPrefs(key).order).toEqual(["bookings", "cash", "bills", "rent"]);
     fixture.waits = {};
   });

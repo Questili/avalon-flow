@@ -12,6 +12,7 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/lists";
 import {
   avalonPageHolds,
+  avalonPageGlance,
   avalonPageTabs,
   avalonUnused,
   spaceLook,
@@ -300,7 +301,14 @@ function useEngineScreen(page: AvalonEnginePageView, host: EngineHost, openId: s
   const buttons = (
     page.about === undefined ? [look.can.main, ...look.can.more] : [look.can.main]
   ).filter((one) => one !== null);
-  const list = (block: AvalonListLook, narrow: boolean, beside?: Omit<EngineTabs, "current">) => (
+  const glance = avalonPageGlance(look, avalonPageTabs(look));
+  const list = (
+    block: AvalonListLook,
+    narrow: boolean,
+    /** Where on the page it is: one of several lists there, or its own. */
+    place: string,
+    beside?: Omit<EngineTabs, "current">,
+  ) => (
     <host.ListRead
       key={block.id}
       target={host.target}
@@ -334,6 +342,7 @@ function useEngineScreen(page: AvalonEnginePageView, host: EngineHost, openId: s
           said={said}
           tabs={beside === undefined ? undefined : { ...beside, current: block.id }}
           landed={landed?.id}
+          glance={glance.get(place)}
         />
       )}
     </host.ListRead>
@@ -359,9 +368,9 @@ function useEngineScreen(page: AvalonEnginePageView, host: EngineHost, openId: s
           />
         );
       case "list":
-        return list(block, narrow);
+        return list(block, narrow, block.id);
       case "tabs":
-        return list(tabs.shown(block), narrow, {
+        return list(tabs.shown(block), narrow, block.id, {
           lists: block.lists.map((one) => ({
             id: one.id,
             label: one.label,

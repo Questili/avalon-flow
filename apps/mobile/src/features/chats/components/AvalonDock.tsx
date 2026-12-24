@@ -4,6 +4,8 @@ export interface AvalonDockProps<Tab extends string = AvalonPhoneDockTab> {
   readonly tabs: ReadonlyArray<Tab>;
   readonly selectedTab: Tab;
   readonly onSelect: (tab: Tab) => void;
+  /** Holding the bar: where its tabs are put in order. */
+  readonly onHold?: (() => void) | undefined;
   /** A short count on a tab: unread on Chats, what waits in a Space. */
   readonly badges?: Partial<Readonly<Record<Tab, string>>>;
   /** Each Space's icon, keyed by tab. */

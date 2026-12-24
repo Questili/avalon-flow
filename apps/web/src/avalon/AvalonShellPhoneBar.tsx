@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { avalonAttentionBadge } from "@t3tools/client-runtime/avalon/avalonAttention";
-import { avalonPlaceCount, avalonSpacePlaces } from "@t3tools/client-runtime/avalon/engine/places";
+import { avalonSpacePlaces } from "@t3tools/client-runtime/avalon/engine/places";
 import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
 import type { AvalonScreenTarget } from "@t3tools/client-runtime/avalon/avalonScreenReads";
 import { Link, useLocation } from "@tanstack/react-router";
@@ -15,7 +15,6 @@ import { orderEngineSpaces, useAvalonEngineNavPrefs } from "./avalonEngineNavPre
 import { avalonInboxUnreadAtom } from "./avalonListSwitch";
 import { useAvalonHomeMark } from "./useAvalonHomeMark";
 import { avalonHostKeptTarget, useAvalonHost } from "./useAvalonHost";
-import { useAvalonOpenSpaceWaits } from "./useAvalonSidebarAttention";
 
 type ShellTabTarget =
   | { readonly to: "/avalon/$environmentId/$orgId"; readonly params: AvalonScreenTarget }
@@ -62,7 +61,6 @@ function AvalonShellPhoneTabs(target: AvalonScreenTarget) {
   const pathname = useLocation({ select: (location) => location.pathname });
   const unread = useAtomValue(avalonInboxUnreadAtom(environmentId));
   const mark = useAvalonHomeMark(target);
-  const spaceWaits = useAvalonOpenSpaceWaits(target);
   const engine = useAtomValue(avalonEngineShownAtom(target));
   const { prefs } = useAvalonEngineNavPrefs(target);
 
@@ -119,7 +117,6 @@ function AvalonShellPhoneTabs(target: AvalonScreenTarget) {
     // Room for them until what waits is known, so no other tab moves when they come.
     ...(unknown ? ordered.visible.slice(0, BAR_SPACES).map(() => null) : []),
     ...topSpaces.map((place): ShellTab => {
-      const waits = avalonAttentionBadge(avalonPlaceCount(place, spaceWaits.bySpace));
       return {
         id: `engine:${place.space}`,
         label: place.name,
@@ -132,15 +129,6 @@ function AvalonShellPhoneTabs(target: AvalonScreenTarget) {
           to: "/avalon/$environmentId/$orgId/engine/$space" as const,
           params: { environmentId, orgId, space: place.opens },
         },
-        ...(waits === null
-          ? {}
-          : {
-              badge: {
-                text: waits,
-                label: gt`${{ count: waits }} waiting on you`,
-                urgent: true,
-              },
-            }),
       };
     }),
     {
