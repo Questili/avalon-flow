@@ -61,7 +61,6 @@ vi.mock("./state/avalonClient", () => ({
     leads: () => ({ read: "leads" }),
     memorySetVisibility: { permissionStateAtom: () => ({ read: "granted" }) },
     memorySetTeamMemory: { permissionAtom: () => ({ read: "allowed" }) },
-    memoryConfirm: "confirm",
     memoryForget: "forget",
     memoryRestore: "restore",
   },

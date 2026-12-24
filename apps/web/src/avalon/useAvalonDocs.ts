@@ -58,10 +58,17 @@ export function useAvalonPaletteHits(target: AvalonWorkTarget | null, text: stri
           : createAvalonSearch({
               onChange: setState,
               schedule: avalonSchedule,
-              read: ({ text: asked, closed, limit }) =>
+              read: ({ text: asked, limit }) =>
                 runAvalonCommand(appAtomRegistry, avalonClient.search, {
                   environmentId,
-                  input: { orgId, text: asked, closed, limit, everything: true, messages: true },
+                  input: {
+                    orgId,
+                    text: asked,
+                    closed: true,
+                    limit,
+                    everything: true,
+                    messages: true,
+                  },
                 }),
             }),
     });

@@ -6,7 +6,6 @@ import { isMemoryItemPath as isItemPath } from "../storage/ScopedMarkdownMemory.
 import { FRONT_MATTER_YAML, parseFrontMatter } from "../memory/frontMatter.ts";
 import {
   contentOf,
-  fingerprint,
   isSensitive,
   mustBeSensitive,
   type StoredLabels,
@@ -121,8 +120,7 @@ export const withAttribution = (
 
 /**
  * Labels settled by code, not the model: kept, the most sensitive through a merge, sensitive for
- * money, access, private material cited or no label. `classified` labels what had none, for `classify`; `suggested` is the
- * new words of each item the dream made or reworded for the team, which only the owner confirms.
+ * money, access, private material cited or no label. `classified` labels what had none, for `classify`.
  */
 export const keepLabels = Effect.fn("DreamLabels.keep")(function* (input: {
   readonly orgId: AvalonOrgId;
@@ -139,7 +137,7 @@ export const keepLabels = Effect.fn("DreamLabels.keep")(function* (input: {
     parseFrontMatter(input.orgId, path, text).pipe(Effect.option);
   const before = new Map<
     string,
-    { readonly sensitive: boolean | undefined; readonly by: unknown; readonly content: string }
+    { readonly sensitive: boolean | undefined; readonly by: unknown }
   >();
   for (const [path, text] of input.base) {
     if (!isItemPath(path)) continue;
@@ -148,7 +146,6 @@ export const keepLabels = Effect.fn("DreamLabels.keep")(function* (input: {
       before.set(parsed.value.frontMatter.id, {
         sensitive: parsed.value.frontMatter.sensitive,
         by: parsed.value.frontMatter.superseded_by,
-        content: fingerprint({ head: parsed.value.frontMatter, body: parsed.value.body }),
       });
   }
   /** What it was before tonight; undefined when nothing had labelled it yet. */
@@ -180,8 +177,7 @@ export const keepLabels = Effect.fn("DreamLabels.keep")(function* (input: {
     input.privateRefs.has(source) ||
     (cites.get(path) ?? []).some((ref) => input.privateRefs.has(ref));
   const changes = new Map(input.changes);
-  const classified = new Map<string, { sensitive: boolean; content: string }>();
-  const suggested = new Map<string, string>();
+  const classified = new Map<string, boolean>();
   for (const { path, text, frontMatter, body } of after) {
     const { id } = frontMatter;
     // The words a shared turn would be given, the same projection an authorisation covers.
@@ -195,14 +191,10 @@ export const keepLabels = Effect.fn("DreamLabels.keep")(function* (input: {
       fromPrivate(path, frontMatter.source) ||
       // A label the dream dropped comes back; one nobody ever set reads as the owner's alone.
       (frontMatter.sensitive ?? labelBefore(id) ?? true);
-    const words = fingerprint({ head: frontMatter, body });
-    if (before.has(id) && labelBefore(id) === undefined)
-      classified.set(id, { sensitive, content: words });
-    if (changes.has(path) && !sensitive && before.get(id)?.content !== words)
-      suggested.set(id, words);
+    if (before.has(id) && labelBefore(id) === undefined) classified.set(id, sensitive);
     // Only files the dream touched are rewritten; the rest keep their label in the database.
     if (changes.has(path) && sensitive !== frontMatter.sensitive)
       changes.set(path, withLabel(text, sensitive) ?? text);
   }
-  return { changes, classified, suggested };
+  return { changes, classified };
 });

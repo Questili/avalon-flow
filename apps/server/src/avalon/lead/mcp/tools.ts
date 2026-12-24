@@ -316,7 +316,7 @@ export const AvalonLeadToolkit = turnEventToolkit(
   Tool.make("memory_label", {
     ...shared,
     description:
-      'Change who may know memory items (itemIds). sensitive true keeps them between you and the owner at once ("keep that between us"). sensitive false asks the owner to let the team know them, only when the owner\'s own message this turn says so ("the team can know those"); they stay private until the owner says yes in Memory: pass on the note it returns.',
+      'Change who may know memory items (itemIds). sensitive true keeps them between you and the owner at once ("keep that between us"). sensitive false, only when the owner\'s own message this turn says so ("the team can know those"), shares nothing yet: the owner does that in Memory, so pass on the note it returns.',
     parameters: Lead.LabelInput,
     success: Lead.LabelResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

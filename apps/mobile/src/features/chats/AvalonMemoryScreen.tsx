@@ -14,13 +14,11 @@ import {
   AVALON_MEMORY_TITLE,
   createAvalonMemoryActions,
   avalonMemoryCompactRows,
-  avalonMemoryEntrySummary,
-  avalonMemoryWaitingCount,
+  AVALON_MEMORY_ENTRY_SUMMARY,
   avalonMemoryView,
   avalonTeamMemoryView,
   type AvalonMemoryActions,
   type AvalonMemoryCompactRow,
-  type AvalonMemoryConfirmAll,
   type AvalonMemoryOriginView,
   type AvalonMemoryRow,
   AVALON_MEMORY_COPY,
@@ -89,14 +87,9 @@ const noAgentsAtom: Atom.Atom<AsyncResult.AsyncResult<AvalonLeadsListResult, unk
 );
 
 /**
- * The way in from the chat list, for the owner only. Its second line says how much waits; with
- * `waitingOnly` (over a docked list, where Settings holds Memory) it shows only while some does.
+ * The way in from the chat list, for the owner only.
  */
-export function AvalonMemoryEntry({
-  environmentId,
-  orgId,
-  waitingOnly = false,
-}: AvalonMemoryTarget & { readonly waitingOnly?: boolean }) {
+export function AvalonMemoryEntry({ environmentId, orgId }: AvalonMemoryTarget) {
   const navigation = useNavigation();
   const allowed = useAtomValue(avalonClient.memorySetVisibility.permissionAtom(environmentId));
   const result = useAtomValue(
@@ -105,10 +98,9 @@ export function AvalonMemoryEntry({
   const list = Option.getOrNull(AsyncResult.value(result));
   // A failure with nothing read: the host refused, or is away and the page couldn't load either.
   if (!allowed || (list === null && AsyncResult.isFailure(result))) return null;
-  if (waitingOnly && avalonMemoryWaitingCount(list) === 0) return null;
   return (
     <AvalonMemoryEntryRow
-      summary={avalonMemoryEntrySummary(list)}
+      summary={AVALON_MEMORY_ENTRY_SUMMARY}
       onPress={() => navigation.navigate("AvalonMemory", { environmentId, orgId })}
     />
   );
@@ -188,7 +180,6 @@ function AvalonMemoryBody({
   const pull = useAvalonListPull(result.waiting, refresh);
   const refreshControl = allowed ? <RefreshControl {...pull} /> : undefined;
   const setVisibility = useAtomCommand(avalonClient.memorySetVisibility, { reportFailure: false });
-  const confirm = useAtomCommand(avalonClient.memoryConfirm, { reportFailure: false });
   const forget = useAtomCommand(avalonClient.memoryForget, { reportFailure: false });
   const setTeamMemory = useAtomCommand(avalonClient.memorySetTeamMemory, { reportFailure: false });
   const canSetTeamMemory = useAtomValue(
@@ -218,7 +209,6 @@ function AvalonMemoryBody({
     createAvalonMemoryActions({
       orgId,
       setVisibility: (input) => setVisibility({ environmentId, input }),
-      confirmSuggestions: (input) => confirm({ environmentId, input }),
       forget: (input) => forget({ environmentId, input }),
       setTeamMemory: (input) => setTeamMemory({ environmentId, input }),
       update: setEdits,
@@ -354,13 +344,7 @@ function AvalonMemoryBody({
             data={compactRows}
             keyExtractor={(row) => row.key}
             getItemType={(row) => row.type}
-            extraData={[
-              view.confirmAll,
-              opened,
-              collapsedSections,
-              expandedSections,
-              expandedItems,
-            ]}
+            extraData={[opened, collapsedSections, expandedSections, expandedItems]}
             estimatedItemSize={72}
             recycleItems
             ListHeaderComponent={
@@ -384,9 +368,6 @@ function AvalonMemoryBody({
               row.type === "section" ? (
                 <AvalonMemorySection
                   row={row}
-                  confirmAll={row.state === "suggested" ? view.confirmAll : null}
-                  onConfirmAll={(all) => void actions.confirmAll(list, all)}
-                  collapsible={row.state !== "suggested"}
                   collapsed={collapsedSections.has(row.state)}
                   onToggleCollapse={() => toggleSet(setCollapsedSections, row.state)}
                 />
@@ -481,26 +462,29 @@ function AvalonMemoryForgotten(props: AvalonMemoryTarget & { readonly onRestored
 
 function AvalonMemorySection(props: {
   readonly row: Extract<AvalonMemoryRow, { readonly type: "section" }>;
-  readonly confirmAll: AvalonMemoryConfirmAll | null;
-  readonly onConfirmAll: (all: AvalonMemoryConfirmAll) => void;
-  readonly collapsible: boolean;
   readonly collapsed: boolean;
   readonly onToggleCollapse: () => void;
 }) {
-  const { row, confirmAll, collapsible, collapsed } = props;
-  const heading = (
-    <View className="flex-row items-center justify-between gap-2">
-      <Text
-        textRole="headline"
-        accessibilityRole="header"
-        className="flex-1 font-t3-bold text-foreground"
-      >
-        {row.title}
-        <Text textRole="headline" className="font-sans text-foreground-muted">
-          {`  ${row.count}`}
+  const { row, collapsed } = props;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${row.title}, ${row.count}`}
+      accessibilityState={{ expanded: !collapsed }}
+      onPress={props.onToggleCollapse}
+      className="px-5 pb-2 pt-6 active:opacity-60"
+    >
+      <View className="flex-row items-center justify-between gap-2">
+        <Text
+          textRole="headline"
+          accessibilityRole="header"
+          className="flex-1 font-t3-bold text-foreground"
+        >
+          {row.title}
+          <Text textRole="headline" className="font-sans text-foreground-muted">
+            {`  ${row.count}`}
+          </Text>
         </Text>
-      </Text>
-      {collapsible ? (
         <SymbolView
           name={collapsed ? "chevron.right" : "chevron.down"}
           size={14}
@@ -508,41 +492,8 @@ function AvalonMemorySection(props: {
           type="monochrome"
           weight="semibold"
         />
-      ) : null}
-    </View>
-  );
-  return (
-    <View className="gap-3 px-5 pb-2 pt-6">
-      <View className="gap-1">
-        {collapsible ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${row.title}, ${row.count}`}
-            accessibilityState={{ expanded: !collapsed }}
-            onPress={props.onToggleCollapse}
-            className="active:opacity-60"
-          >
-            {heading}
-          </Pressable>
-        ) : (
-          heading
-        )}
-        {/* What a section is for only matters while there is something to decide in it. */}
-        {row.state !== "suggested" ? null : (
-          <Text textRole="footnote" className="text-foreground-muted">
-            {row.hint}
-          </Text>
-        )}
       </View>
-      {confirmAll === null ? null : (
-        <Button
-          tone="primary"
-          size="compact"
-          label={confirmAll.label}
-          onPress={() => props.onConfirmAll(confirmAll)}
-        />
-      )}
-    </View>
+    </Pressable>
   );
 }
 
@@ -566,9 +517,7 @@ function AvalonMemoryItem(props: {
         {`${m(AVALON_FILES.fromOutside)} · ${item.afterReading}`}
       </Text>
     );
-  const waits = item.state === "suggested";
-  const brief = props.compact && !props.expanded;
-  if (brief && !waits) {
+  if (props.compact && !props.expanded) {
     return (
       <Pressable
         accessibilityRole="button"
@@ -630,26 +579,21 @@ function AvalonMemoryItem(props: {
           titleHeader
         )}
         {item.preview === null ? null : (
-          <Text
-            textRole="footnote"
-            numberOfLines={brief ? 1 : undefined}
-            className="text-foreground-muted"
-          >
+          <Text textRole="footnote" className="text-foreground-muted">
             {item.preview}
           </Text>
         )}
         {outside}
-        {brief || item.from === null ? null : (
+        {item.from === null ? null : (
           <Text textRole="footnote" className="text-foreground-muted">
             {item.from}
           </Text>
         )}
         {item.origin === null ||
         (outside !== null &&
-          (brief ||
-            (item.origin.kind === "outside" &&
-              item.origin.quote === null &&
-              item.origin.opens === null))) ? null : (
+          item.origin.kind === "outside" &&
+          item.origin.quote === null &&
+          item.origin.opens === null) ? null : (
           <AvalonMemoryOrigin
             origin={item.origin}
             open={props.quoteOpen}
@@ -670,16 +614,14 @@ function AvalonMemoryItem(props: {
             onPress={() => void props.actions.change(props.list, item.itemId, action.to)}
           />
         ))}
-        {brief ? null : (
-          <Button
-            tone="text"
-            size="compact"
-            label={item.forget.label}
-            accessibilityLabel={item.forget.accessibilityLabel}
-            disabled={item.busy}
-            onPress={() => void props.actions.forget(props.list, item.itemId)}
-          />
-        )}
+        <Button
+          tone="text"
+          size="compact"
+          label={item.forget.label}
+          accessibilityLabel={item.forget.accessibilityLabel}
+          disabled={item.busy}
+          onPress={() => void props.actions.forget(props.list, item.itemId)}
+        />
       </View>
     </View>
   );

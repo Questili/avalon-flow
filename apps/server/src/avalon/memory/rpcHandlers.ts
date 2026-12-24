@@ -47,14 +47,6 @@ export const makeAvalonMemoryHandlers = Effect.fn("makeAvalonMemoryHandlers")(fu
       const people = yield* Context.get(services, AvalonIdentity).resolve(session);
       return yield* Context.get(services, AvalonMemoryChanges).setVisibility(people, input);
     }, Effect.catchDefect(defect)),
-    "avalon.memory.confirmSuggestions": Effect.fn("AvalonMemory.rpc.confirmSuggestions")(function* (
-      input,
-    ) {
-      if (Option.isNone(avalon) || Option.isNone(avalon.value.services)) return yield* disabled;
-      const services = avalon.value.services.value;
-      const people = yield* Context.get(services, AvalonIdentity).resolve(session);
-      return yield* Context.get(services, AvalonMemoryChanges).confirmSuggestions(people, input);
-    }, Effect.catchDefect(defect)),
     "avalon.memory.forget": Effect.fn("AvalonMemory.rpc.forget")(function* (input) {
       if (Option.isNone(avalon) || Option.isNone(avalon.value.services)) return yield* disabled;
       const services = avalon.value.services.value;
