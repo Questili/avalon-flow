@@ -107,6 +107,8 @@ describe("Web dialog discard guards", () => {
 
     await userEvent.click(page.getByRole("button", { name: "Cancel" }));
     await userEvent.click(page.getByRole("button", { name: AVALON_FORM_DISCARD.discard }));
+    // While the question is up it hides the form, so the form alone would look closed.
+    await expect.element(page.getByText(AVALON_FORM_DISCARD.title)).not.toBeInTheDocument();
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
 
     // Booked ahead: the last day follows the first, and the host gets both ends.
