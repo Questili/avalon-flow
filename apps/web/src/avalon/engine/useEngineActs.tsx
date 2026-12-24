@@ -26,6 +26,7 @@ import { useRef, useState } from "react";
 
 import { randomUUID } from "../../lib/utils";
 import { AvalonSettingsDialog } from "../settings/AvalonSettingsControls";
+import { avalonHoldPlace } from "../avalonFocus";
 import { closeAvalonUndo, toastAvalonDone, toastAvalonUndo } from "../avalonUndoToast";
 import { EngineFormDialog, Refusal } from "./EngineFormDialog";
 import type { EngineHost } from "./engineHost";
@@ -62,12 +63,6 @@ export function useEngineActs(input: {
   } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
-  /** Once it is saved, the keyboard goes back to the record it was on, wherever that is now. */
-  const refocus = (id: string) =>
-    requestAnimationFrame(() => {
-      if (document.activeElement !== document.body && document.activeElement !== null) return;
-      document.querySelector<HTMLElement>(`[data-avalon-row="${CSS.escape(id)}"]`)?.focus();
-    });
   const { page } = input;
   const stageOf = (row: AvalonEngineRow) => {
     const stood =
@@ -220,6 +215,7 @@ export function useEngineActs(input: {
     uploads?: ReadonlyArray<AvalonAttachment>,
   ) => {
     const commands = made.map(sinceOwn);
+    const refocus = avalonHoldPlace(row.id);
     setBusy(row.id);
     const answer = await (ran?.adds === undefined ? host.act : act)(commands, uploads);
     setBusy(null);
@@ -234,7 +230,7 @@ export function useEngineActs(input: {
     if (answer._tag === "refused")
       setRefused({ title: row.title, answer: avalonRefusal(answer, undefined, m) });
     if (answer._tag === "unsent") toastAvalonDone("", answer.say);
-    refocus(row.id);
+    refocus();
     return answer._tag === "done";
   };
   const ask = (next: Asking) => {
