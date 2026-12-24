@@ -9,7 +9,7 @@ import {
 import * as DateTime from "effect/DateTime";
 
 import { avalonWorkDueLabel } from "../avalonWork.ts";
-import { avalonCellText, avalonEvenMoney } from "./cells.ts";
+import { avalonCellText, avalonEvenMoney, avalonZoneBeside } from "./cells.ts";
 import { avalonBoardLane, type AvalonViewQuery } from "./lists.ts";
 import type {
   AvalonLaneLook,
@@ -110,7 +110,9 @@ function dayLanes(
   context: AvalonLookContext,
   undated: string,
 ): ReadonlyArray<AvalonLaneLook> {
-  const until = block.columns.find((one) => one.name === field)?.until;
+  const column = block.columns.find((one) => one.name === field);
+  const until = column?.until;
+  const isTimed = column?.type._tag === "date" && column.type.time === true;
   const dayIn = (row: AvalonRowLook, name: string) => {
     const cell = row.row.cells[name];
     return typeof cell === "string" ? cell.slice(0, 10) : "";
@@ -141,11 +143,16 @@ function dayLanes(
       value === ""
         ? undated
         : ISO_DAY.test(value)
-          ? avalonWorkDueLabel(
-              value,
-              DateTime.toDate(DateTime.makeUnsafe(context.now)),
-              context.zone ?? null,
-            )
+          ? [
+              avalonWorkDueLabel(
+                value,
+                DateTime.toDate(DateTime.makeUnsafe(context.now)),
+                context.zone ?? null,
+              ),
+              (isTimed && avalonZoneBeside(value, context)) || "",
+            ]
+              .filter((part) => part !== "")
+              .join(", ")
           : value,
     count,
     total: total === undefined ? null : avalonCellText({ _tag: "money" }, total, even),

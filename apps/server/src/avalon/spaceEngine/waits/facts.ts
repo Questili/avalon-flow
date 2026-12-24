@@ -36,7 +36,7 @@ export const waitFact = (
       ? at
       : item.by.length === 10
         ? startOfDay(item.by, zone)
-        : fieldDateAt(item.by, zone).at;
+        : (item.elsewhere?.at ?? fieldDateAt(item.by, zone).at);
   const hours = Math.max(1, Math.floor((at - dueAt) / HOUR_MS));
   return {
     sense: item.state === "open" || item.state === "undated" ? "entry_check" : "entry_late",

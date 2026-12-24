@@ -2196,6 +2196,62 @@ it.effect("the weekly check-in follows the owner's clock across daylight saving"
   }).pipe(Effect.provide(Layer.merge(layer, identity)));
 });
 
+it.effect("a daily run comes once at its own time on the days clocks change", () => {
+  const { layer, avalonTicks, workers } = harness();
+  return Effect.gen(function* () {
+    yield* nativeSetup();
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE avalon_trigger_settings SET time_zone = 'America/New_York' WHERE org_id = ${orgId}`;
+    const host = AvalonSchedules.hostTimeZone();
+    /** Saved at `now` for `at` in New York, on the host's clock as it was read that day. */
+    const daily = Effect.fn("test.daily")(function* (now: string, at: string, that: string) {
+      yield* TestClock.setTime(Date.parse(now));
+      const { hour, minute } = DateTime.toParts(
+        DateTime.makeZonedUnsafe(Date.parse(that), { timeZone: host }),
+      );
+      const two = (value: number) => String(value).padStart(2, "0");
+      const days = [0, 1, 2, 3, 4, 5, 6];
+      yield* (yield* AvalonSchedules.AvalonSchedules).save({
+        orgId,
+        agentId: AvalonAgentId.make("lead-a"),
+        scheduleId,
+        existing: true,
+        chatId: AvalonChatId.make("chat-a"),
+        sourceEvent: "set-event",
+        saidBy: "owner-a",
+        title: "Stuck PRs",
+        prompt,
+        every: { at: `${two(hour)}:${two(minute)}`, days },
+        ownerTime: { at, days, zone: "America/New_York" },
+        now: Date.parse(now),
+      });
+    });
+    const runsBy = Effect.fn("test.runsBy")(function* (at: string) {
+      yield* sql`UPDATE avalon_lead_deliveries SET status = 'delivered' WHERE status = 'pending'`;
+      yield* TestClock.setTime(Date.parse(at));
+      yield* workers.get("scheduled-tasks")!;
+      yield* (yield* ScheduledTasks.AvalonScheduledTasks).reconcile(orgId);
+      return (yield* nativeRuns()).length;
+    });
+    const tick = avalonTicks.get("avalon-scheduled-tasks")!;
+
+    // The evening before clocks go forward: 03:00 was 08:00 in UTC that day, and is 07:00 on the next.
+    yield* daily("2027-03-14T04:50:00Z", "03:00", "2027-03-13T08:00:00Z");
+    yield* tick;
+    assert.equal((yield* nativeCard()).state.nextRunAt, "2027-03-14T07:00:00.000Z");
+    assert.equal(yield* runsBy("2027-03-14T06:59:00Z"), 0);
+    assert.equal(yield* runsBy("2027-03-14T07:00:00Z"), 1);
+    assert.equal(yield* runsBy("2027-03-14T08:01:00Z"), 1);
+
+    // The day before they go back. Nothing looks at it until T3's own timer goes, an hour early.
+    yield* daily("2027-11-06T13:30:00Z", "09:00", "2027-11-06T13:00:00Z");
+    yield* (yield* ScheduledTasks.AvalonScheduledTasks).reconcile(orgId);
+    assert.equal((yield* nativeCard()).state.nextRunAt, "2027-11-07T14:00:00.000Z");
+    assert.equal(yield* runsBy("2027-11-07T13:00:00Z"), 1);
+    assert.equal(yield* runsBy("2027-11-07T14:00:00Z"), 2);
+  }).pipe(Effect.provide(layer));
+});
+
 it.effect(
   "startup seeds four default check-ins, follows the owner's time zone, and applies all Settings actions",
   () => {

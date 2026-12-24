@@ -91,7 +91,7 @@ kinds:
     fields:
       item: { words: Item, type: text, need: true }
       holder: { words: Holder, type: person, start: me }
-      due: { words: Due back, type: date }
+      due: { words: Due back, type: date, time: true }
       deposit: { words: Deposit, type: money }
       private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
     stages:
@@ -1887,6 +1887,11 @@ describe("SpaceTriggers", () => {
       yield* triggers.tickOrg(orgId);
       assert.lengthOf(yield* queuedEvents(), 1);
       assert.include((yield* said).runs.map((run) => run.summary).join(), "round in a loop");
+      // A time that passed an hour ago was due, and is the company's for whoever reads it elsewhere.
+      yield* lend("Tent", { due: "2026-12-22T09:00", holder: "zoya" });
+      yield* sql`UPDATE avalon_people SET time_zone = 'Asia/Kolkata' WHERE person_id = ${rhea}`;
+      yield* triggers.tickOrg(orgId);
+      assert.include((yield* bellOf(rhea)).join(), "Was due 22 Dec at 9:00 am UTC");
     }).pipe(Effect.provide(baseLayer)),
   );
 

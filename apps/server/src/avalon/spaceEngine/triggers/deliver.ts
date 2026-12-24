@@ -27,6 +27,8 @@ import { listed } from "../build/words.ts";
 import { figureLabel } from "../service/words.ts";
 import type { Company, SpaceStore } from "../types.ts";
 import { peopleNames } from "../store/titles.ts";
+import { validZone } from "../../triggers/quietHold.ts";
+import { ownerZone } from "../../work/recordRows.ts";
 import { EVERYTHING } from "../waits/query.ts";
 import { agentsAmong, askedIn, queueWake, writerAgent } from "./askAgent.ts";
 import {
@@ -260,7 +262,6 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
   if (!(yield* underHourlyCap(orgId, trigger, now))) return "limit" as const;
   const facts = oncePerRecord(left);
   const { fireKey } = left[0]!;
-  const today = moment.slice(0, 10);
   const locale = yield* textLocale(orgId);
   const contextOfThese = (
     some: ReadonlyArray<FireCandidate>,
@@ -401,6 +402,15 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
           const names = yield* behindFigure(deps.store, orgId, company, personId, fact.ask.name);
           if (names !== undefined) behind.set(`${personId} ${fact.ask.name}`, names);
         }
+    const zone = yield* ownerZone(orgId);
+    const zones = new Map(
+      (yield* sql<{ id: string; zone: string | null }>`SELECT person_id AS id, time_zone AS zone
+        FROM avalon_people WHERE org_id = ${orgId}
+          AND person_id IN ${sql.in(told.map(({ personId }) => personId))}`).flatMap((one) => {
+        const own = validZone(one.zone);
+        return own === undefined ? [] : [[one.id, own] as const];
+      }),
+    );
     const newsFor = ({ personId, open, why }: (typeof told)[number]): Array<News> => {
       const lineOf = (what: string) => [say, why, what].filter(Boolean).join(" · ");
       const id = `space-trig:${triggerId}:`;
@@ -433,7 +443,12 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
               about: about(`${fact.recordId}:${fact.when._tag}`),
               title: kindOneWord(company.c, fact.when.kind),
               line: lineOf(
-                whatHappened(company, fact, { personId, giver: giverOf(fact) }, today, locale),
+                whatHappened(
+                  company,
+                  fact,
+                  { personId, giver: giverOf(fact), zone: zones.get(personId) ?? zone },
+                  { company: zone, at: now, locale },
+                ),
               ),
               records: [fact.recordId],
             }

@@ -24,6 +24,7 @@ import { iso } from "../dayText.ts";
 import { HOUR_MS } from "../durations.ts";
 import { recordSkips, SKIP_KEEP_MS, slotsBetween } from "../host/offlineSkips.ts";
 import * as AvalonTriggerStore from "./AvalonTriggerStore.ts";
+import { nextRun } from "./ownClock.ts";
 
 export class AvalonTriggerScheduler extends Context.Service<
   AvalonTriggerScheduler,
@@ -36,6 +37,15 @@ export class AvalonTriggerScheduler extends Context.Service<
 >()("t3/avalon/triggers/AvalonTriggerScheduler") {}
 
 function nextRunAt(trigger: AvalonTrigger, now: number) {
+  const { schedule } = trigger;
+  if (schedule.type === "fixed_time") {
+    const run = nextRun(
+      { at: schedule.timeOfDay, days: schedule.weekdays ?? [] },
+      trigger.timeZone,
+      now,
+    );
+    return run === undefined ? null : iso(run.at);
+  }
   const next = nextScheduledRunAt(
     trigger.schedule,
     DateTime.makeZonedUnsafe(now, { timeZone: trigger.timeZone }),

@@ -23,6 +23,7 @@ import {
   matchesNativeTask,
   nativeFire,
 } from "./nativeFire.ts";
+import { heldUntil } from "./ownClock.ts";
 import { AVALON_SCHEDULE_TASK_PREFIX, AVALON_TASK_PREFIX } from "./taskIds.ts";
 
 export class AvalonTriggerSinkRefused extends Schema.TaggedError<AvalonTriggerSinkRefused>()(
@@ -198,7 +199,17 @@ const make = Effect.gen(function* () {
           return yield* refuse(taskId, "no_source");
         const lane = yield* nativeLane(sql, current);
         if (lane === "missing" || lane === "closed") return yield* refuse(taskId, "no_source");
-        const fire = yield* nativeFire(schedule, `${run[1]}:${run[2]}`, startedAt, now);
+        const kept = AvalonSchedules.ownClockOf(current, task);
+        const held =
+          run[2] === "scheduled" && slot <= startedAt && kept !== undefined
+            ? heldUntil(kept, slot)
+            : undefined;
+        const fire = yield* nativeFire(
+          schedule,
+          `${run[1]}:${run[2]}`,
+          held === undefined ? startedAt : Math.max(held, startedAt),
+          now,
+        );
         yield* ops.run(
           "schedule.fire",
           {
@@ -209,7 +220,16 @@ const make = Effect.gen(function* () {
           {
             target: schedule.scheduleId,
             args: { taskId, run: `${run[1]}:${run[2]}` },
-            execute: () => inbox.put(fire, now),
+            execute: () =>
+              held === undefined
+                ? inbox.put(fire, now)
+                : inbox.put(fire, now).pipe(
+                    Effect.tap(
+                      () => sql`UPDATE avalon_trigger_inbox SET retry_at = ${held}
+                        WHERE org_id = ${schedule.orgId} AND fire_id = ${fire.fireId}
+                          AND consumed_at IS NULL`,
+                    ),
+                  ),
           },
         );
       }),

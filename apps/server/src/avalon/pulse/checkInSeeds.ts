@@ -3,6 +3,7 @@ import {
   AvalonChatId,
   AvalonMemoryItemId,
   type AvalonOrgId,
+  type MemoryItemEvery,
   STORED_ID,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -13,6 +14,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import * as AvalonSchedules from "../triggers/avalonSchedules.ts";
+import { hostEvery, movedTo, turned } from "../triggers/ownClock.ts";
 import { workingDays } from "../work/companyProfile.ts";
 
 const WEEKDAYS = [1, 2, 3, 4, 5];
@@ -65,17 +67,16 @@ export const SEEDED_CHECK_IN_IDS = CHECK_IN_SEEDS.map((seed) => `checkin-${seed.
 const offsetMinutes = (zone: string, at: number) =>
   DateTime.zonedOffset(DateTime.makeZonedUnsafe(at, { timeZone: zone })) / 60_000;
 
-/** An owner-time slot on the host's clock, which native tasks run on; days move across midnight. */
-export const onHostClock = (
+/** A time of day in one zone as another's clock had it at `then`; days move across midnight. */
+const turnedAt = (
   at: string,
   days: ReadonlyArray<number>,
-  ownerZoneId: string,
-  hostZone: string,
-  now: number,
+  from: string,
+  to: string,
+  then: number,
 ) => {
   const [hours, minutes] = at.split(":").map(Number);
-  const shifted =
-    hours! * 60 + minutes! + offsetMinutes(hostZone, now) - offsetMinutes(ownerZoneId, now);
+  const shifted = hours! * 60 + minutes! + offsetMinutes(to, then) - offsetMinutes(from, then);
   const dayShift = Math.floor(shifted / 1440);
   const inDay = ((shifted % 1440) + 1440) % 1440;
   return {
@@ -84,10 +85,25 @@ export const onHostClock = (
   };
 };
 
+/** An owner-time slot on the host's clock, which native tasks run on, for its next run. */
+export const onHostClock = (
+  at: string,
+  days: ReadonlyArray<number>,
+  ownerZoneId: string,
+  hostZone: string,
+  now: number,
+  around = false,
+): MemoryItemEvery => {
+  const own = { at, days: [...days] };
+  return (
+    hostEvery(own, ownerZoneId, hostZone, now, around) ?? turned(own, ownerZoneId, hostZone, now)
+  );
+};
+
 /**
  * A native schedule in its person's own time (`anchorZone`): the time they said
  * (`owner_time_json`) while the task still runs where Avalon put it and it was said in this zone,
- * else its host time turned to their zone as of `now`.
+ * else its host time turned to their zone, as it reads there on its next run.
  */
 export const inOwnerTime = (
   host: { readonly at: string; readonly days: ReadonlyArray<number> },
@@ -103,7 +119,7 @@ export const inOwnerTime = (
     own.host.at === host.at &&
     own.host.days.join() === host.days.join()
     ? { at: own.at, days: own.days }
-    : onHostClock(host.at, host.days, hostZone, ownerZoneId, now);
+    : turned({ at: host.at, days: [...host.days] }, hostZone, ownerZoneId, now);
 };
 
 const seedSource = (orgId: AvalonOrgId) => `${STORED_ID.seed}check-ins:${orgId}`;
@@ -153,7 +169,7 @@ const zoneInWords = (words: string, said: { at: string; zone: string }, savedAt:
     )
       return [];
     return times
-      .filter((at) => onHostClock(at, [], zone, said.zone, savedAt).at === said.at)
+      .filter((at) => turnedAt(at, [], zone, said.zone, savedAt).at === said.at)
       .map((at) => ({ at, zone }));
   });
   return found.length === 1 ? found[0] : undefined;
@@ -184,12 +200,14 @@ export const followOwnerZone = Effect.fn("AvalonPulse.followOwnerZone")(function
     if (current === undefined || current.at !== row.looseAt) continue;
     const seeded = [seed.days, EARLIER_DAYS[seed.slug] ?? seed.days, daysOf(seed, work)].flatMap(
       (days) => [
-        onHostClock(seed.at, days, zone, host, now).days.join(),
+        turnedAt(seed.at, days, zone, host, now).days.join(),
         ...daysAt(seed.at, days, current.at, offsetMinutes(host, now)),
       ],
     );
     if (!seeded.includes(current.days.join())) continue;
-    const every = onHostClock(seed.at, daysOf(seed, work), zone, host, now);
+    const own = { at: seed.at, days: [...daysOf(seed, work)], zone };
+    const every = movedTo(AvalonSchedules.ownClockOf(row, task), task, own, host, now, true, true);
+    if (every === undefined) continue;
     if (every.at === current.at && every.days.join() === current.days.join()) continue;
     yield* schedules.save({
       orgId,
@@ -202,6 +220,7 @@ export const followOwnerZone = Effect.fn("AvalonPulse.followOwnerZone")(function
       title: task.title,
       prompt: task.prompt,
       every,
+      ownerTime: own,
       around: true,
       checkIn: true,
       keepWording: true,
@@ -227,8 +246,18 @@ export const followOwnerZone = Effect.fn("AvalonPulse.followOwnerZone")(function
     const own =
       words === undefined
         ? { at: owner.at, days: owner.days }
-        : onHostClock(owner.at, owner.days, "UTC", zone, row.createdAt);
-    const every = onHostClock(own.at, own.days, zone, host, now);
+        : turnedAt(owner.at, owner.days, "UTC", zone, row.createdAt);
+    const around = AvalonSchedules.isAround(task, row.looseAt);
+    const every = movedTo(
+      AvalonSchedules.ownClockOf(row, task),
+      task,
+      { at: own.at, days: [...own.days], zone },
+      host,
+      now,
+      around,
+      row.checkIn === 1,
+    );
+    if (every === undefined) continue;
     if (
       every.at === current.at &&
       every.days.join() === current.days.join() &&
@@ -247,7 +276,7 @@ export const followOwnerZone = Effect.fn("AvalonPulse.followOwnerZone")(function
       prompt: task.prompt,
       every,
       ownerTime: { ...own, zone, ...(named ? { named } : {}) },
-      around: AvalonSchedules.isAround(task, row.looseAt),
+      around,
       checkIn: row.checkIn === 1,
       keepWording: true,
       now,
@@ -289,7 +318,15 @@ export const seedCheckIns = Effect.fn("AvalonPulse.seedCheckIns")(function* (
       saidBy: owner.personId,
       title: seed.title,
       prompt: seed.what,
-      every: onHostClock(seed.at, daysOf(seed, work), zone, AvalonSchedules.hostTimeZone(), now),
+      every: onHostClock(
+        seed.at,
+        daysOf(seed, work),
+        zone,
+        AvalonSchedules.hostTimeZone(),
+        now,
+        true,
+      ),
+      ownerTime: { at: seed.at, days: [...daysOf(seed, work)], zone },
       around: true,
       checkIn: true,
       now,

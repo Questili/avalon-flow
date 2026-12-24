@@ -2282,6 +2282,7 @@ const make = Effect.gen(function* () {
           ) => {
             const named = input.zone ?? AvalonSchedules.namedZone(kept?.ownerTime ?? null);
             const zone = named ?? anchor;
+            const around = input.around ?? (kept !== undefined && kept.looseAt !== null);
             return Clock.currentTimeMillis.pipe(
               Effect.tap((now) =>
                 waits ? holdUntilResumed(sql, ctx.orgId, scheduleId, now) : Effect.void,
@@ -2298,14 +2299,21 @@ const make = Effect.gen(function* () {
                   saidBy: setter,
                   title: input.title ?? capText(input.what, 120),
                   prompt: input.what,
-                  every: onHostClock(input.at, days, zone, AvalonSchedules.hostTimeZone(), now),
+                  every: onHostClock(
+                    input.at,
+                    days,
+                    zone,
+                    AvalonSchedules.hostTimeZone(),
+                    now,
+                    around,
+                  ),
                   ownerTime: {
                     at: input.at,
                     days,
                     zone,
                     ...(named === undefined ? {} : { named: true }),
                   },
-                  around: input.around ?? (kept !== undefined && kept.looseAt !== null),
+                  around,
                   checkIn: input.checkIn ?? kept?.checkIn === 1,
                   ...(secret === null ? {} : { privateTo: secret }),
                   now,

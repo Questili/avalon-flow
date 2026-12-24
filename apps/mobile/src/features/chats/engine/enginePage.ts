@@ -104,6 +104,8 @@ function rowItems(
 /** Records by day and then by time, with the line for now and the stretches nobody is booked in. */
 function agendaItems(list: AvalonListLook, words: EngineWords, now: string): EngineItem[] {
   const { on, lasts } = list.block;
+  const type = list.block.columns.find((one) => one.name === on)?.type;
+  const isTimed = type?._tag === "date" && type.time === true;
   const at = (row: AvalonRowLook) => cellText(row.row, on);
   const dated = list.rows
     .filter((row) => at(row) !== null)
@@ -118,7 +120,9 @@ function agendaItems(list: AvalonListLook, words: EngineWords, now: string): Eng
       kind: "group",
       id: `${list.id}/${day}`,
       list,
-      label: words.day(day),
+      label: [words.day(day), isTimed ? words.zone?.(day) : undefined]
+        .filter((part) => part !== undefined)
+        .join(", "),
       detail: String(rows.length),
     });
     const marks = new Map<number, EngineItem>();
@@ -168,6 +172,8 @@ function agendaItems(list: AvalonListLook, words: EngineWords, now: string): Eng
 
 export interface EngineWords {
   readonly day: (day: string) => string;
+  /** The company's zone, named with a day of times for a reader on another clock. */
+  readonly zone?: (day: string) => string | undefined;
   readonly undated: string;
 }
 

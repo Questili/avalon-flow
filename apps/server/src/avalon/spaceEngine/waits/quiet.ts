@@ -37,7 +37,7 @@ export const quietLate = Effect.fn("SpaceWaits.quietLate")(function* (input: {
         ? all
         : { ...all, ids: new Set([...all.ids].filter((one) => records.has(one))) };
     if (person === undefined || waiting.ids.size === 0) continue;
-    const look = { orgId, at, person, waiting, locale };
+    const look = { orgId, at, companyZone: zone, person, waiting, locale };
     const due = (yield* dueFor(look)).filter(
       ({ item }) => item.state === "late" || heard(id, item.id, item.state, person.zone),
     );

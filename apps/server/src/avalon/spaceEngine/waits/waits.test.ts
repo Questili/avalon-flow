@@ -820,6 +820,82 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
       }).pipe(Effect.provide(makeLayer())),
   );
 
+  it.effect("calls a time of day late for everyone at once, in words right where they are", () =>
+    Effect.gen(function* () {
+      yield* seedOrg();
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE avalon_trigger_settings SET time_zone = 'America/New_York'`;
+      for (const [person, zone] of [
+        [rhea, "Asia/Kolkata"],
+        [dev, "Pacific/Auckland"],
+        [zoya, "America/Los_Angeles"],
+      ] as const)
+        yield* sql`UPDATE avalon_people SET time_zone = ${zone} WHERE person_id = ${person}`;
+      const task = (what: string, owner: string, due: string): AvalonEngineCommand => ({
+        do: "add",
+        kind: "tasks",
+        with: { what, owner, due },
+      });
+      // 22:00 on the 24th in UTC: already the 25th in Kolkata and Auckland.
+      yield* actAs(rhea, [
+        task("Payroll", rhea, "2026-12-24T17:00"),
+        task("Report", dev, "2026-12-24T17:00"),
+        task("Notes", dev, "2026-12-24"),
+        task("Call", zoya, "2026-12-24T17:00"),
+      ]);
+      const told = Effect.fn("test.told")(function* (person: AvalonPersonId, at: string) {
+        yield* sweepOrg(orgId, Date.parse(at));
+        return yield* bellOf(person, Date.parse(at));
+      });
+
+      // 17:30 on the 24th in Auckland, 23:30 on the 23rd in New York.
+      assert.sameMembers(yield* told(dev, "2026-12-24T04:30Z"), [
+        "Report · Tasks · Due tomorrow at 5:00 pm Eastern Time",
+        "Notes · Tasks · Due today",
+      ]);
+      // Today in New York and tomorrow in Kolkata, so the day itself is said.
+      assert.deepStrictEqual(yield* told(rhea, "2026-12-24T14:00Z"), [
+        "Payroll · Tasks · Due 24 Dec at 5:00 pm Eastern Time",
+      ]);
+      // A minute before it is due, then half an hour past it.
+      assert.deepStrictEqual(yield* told(zoya, "2026-12-24T21:59Z"), [
+        "Call · Tasks · Due today at 5:00 pm Eastern Time",
+      ]);
+      assert.deepStrictEqual(yield* told(zoya, "2026-12-24T22:30Z"), [
+        "Call · Tasks · Was due 24 Dec at 5:00 pm Eastern Time",
+      ]);
+      // His own page of the morning says so of a time; the day alone is over where he is.
+      const morning = (at: string) =>
+        buildPersonMorning({
+          orgId,
+          personId: dev,
+          owner: false,
+          at: Date.parse(at),
+          zone: "Pacific/Auckland",
+        }).pipe(Effect.map(({ needsYou }) => needsYou.map(({ line }) => line)));
+      assert.deepStrictEqual(yield* morning("2026-12-24T19:00Z"), [
+        "Notes (Tasks), 1 day overdue: Finish task.",
+        "Report (Tasks), due today at 5:00 pm Eastern Time: Finish task.",
+      ]);
+      // Home goes by the same minute.
+      const home = Effect.fn("test.home")(function* (at: string, personId = zoya) {
+        const { rows } = yield* AvalonOpen.compute({
+          orgId,
+          viewer: { personId, ownerLevel: false },
+          at: Date.parse(at),
+          acceptSenses: [],
+        });
+        return rows.flatMap(({ item }) =>
+          item._tag === "spaceWait" ? [[item.wait.late, item.wait.dueToday, item.wait.zone]] : [],
+        );
+      });
+      assert.deepStrictEqual(yield* home("2026-12-24T21:59Z"), [[false, true, "America/New_York"]]);
+      assert.deepStrictEqual(yield* home("2026-12-24T22:30Z"), [[true, false, "America/New_York"]]);
+      // Still the 23rd in New York: what is due on his own today is on his Home already.
+      assert.deepStrictEqual(yield* home("2026-12-24T04:30Z", dev), [[false, true, undefined]]);
+    }).pipe(Effect.provide(makeLayer())),
+  );
+
   it.effect(
     "never sends a done notice to the person who finished it or to an asker who lost sight",
     () =>

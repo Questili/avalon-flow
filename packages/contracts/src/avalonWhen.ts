@@ -149,3 +149,134 @@ export const avalonWhenParts = (at: number | Date, zone: string) => {
     isoDay: `${parts.year}-${parts.month}-${parts.day}`,
   };
 };
+
+// ICU still answers with a zone's old spelling; people know it by the current one.
+export const AVALON_ZONE_NAMES: Readonly<Record<string, string>> = {
+  "Asia/Calcutta": "Asia/Kolkata",
+  "Asia/Saigon": "Asia/Ho_Chi_Minh",
+  "Asia/Katmandu": "Asia/Kathmandu",
+  "Asia/Rangoon": "Asia/Yangon",
+  "Europe/Kiev": "Europe/Kyiv",
+  "America/Godthab": "America/Nuuk",
+  "America/Buenos_Aires": "America/Argentina/Buenos_Aires",
+  "America/Indianapolis": "America/Indiana/Indianapolis",
+  "America/Louisville": "America/Kentucky/Louisville",
+  "Atlantic/Faeroe": "Atlantic/Faroe",
+  "Pacific/Enderbury": "Pacific/Kanton",
+  "Pacific/Ponape": "Pacific/Pohnpei",
+  "Pacific/Truk": "Pacific/Chuuk",
+};
+
+/** A zone as profiles name it: "Asia/Kolkata", never the old "Asia/Calcutta". */
+export const avalonZoneName = (zone: string) => AVALON_ZONE_NAMES[zone] ?? zone;
+
+const NAMED = new Map<string, Intl.DateTimeFormat>();
+const zoneNamer = (zone: string, style: "longGeneric" | "long", locale: string | undefined) => {
+  const key = `${style}|${zone}|${locale ?? ""}`;
+  const found = NAMED.get(key);
+  if (found !== undefined) return found;
+  const made = new Intl.DateTimeFormat(locale, { timeZone: zone, timeZoneName: style });
+  NAMED.set(key, made);
+  return made;
+};
+const OFFSET_ONLY = /^(GMT|UTC)([+\-\u2212]|$)/;
+// POSIX signs: `Etc/GMT-13` is thirteen hours ahead of UTC.
+const FIXED_OFFSET = /^Etc\/GMT([+-])(\d{1,2})$/;
+
+const UNIVERSAL = /^(?:Etc\/)?(?:UTC|UCT|GMT|GMT0|Universal|Zulu|Greenwich)$/;
+
+/**
+ * A zone as a person names it, in the platform's words for this language: "India Standard Time",
+ * "Pacific Time". Never the id; "Kolkata" where the platform has no name for it.
+ */
+export function avalonZoneWords(zone: string, at: number, locale?: string): string {
+  // People say "UTC"; the platform's long name ("Coordinated Universal Time") reads as jargon.
+  if (UNIVERSAL.test(zone)) return "UTC";
+  for (const style of ["longGeneric", "long"] as const) {
+    try {
+      const name = zoneNamer(zone, style, locale)
+        .formatToParts(at)
+        .find((part) => part.type === "timeZoneName")?.value;
+      if (name !== undefined && name !== "" && !OFFSET_ONLY.test(name)) return name;
+    } catch {
+      // An engine without this style, or a zone it doesn't know: try the next.
+    }
+  }
+  const fixed = FIXED_OFFSET.exec(zone);
+  if (fixed !== null) return `GMT${fixed[1] === "-" ? "+" : "-"}${Number(fixed[2])}`;
+  return (avalonZoneName(zone).split("/").at(-1) ?? zone).replaceAll("_", " ");
+}
+
+const HOUR_MS = 3_600_000;
+const wallOf = (at: number, zone: string) => {
+  const { isoDay, hour, minute, second } = avalonWhenParts(at, zone);
+  return Date.UTC(
+    Number(isoDay.slice(0, 4)),
+    Number(isoDay.slice(5, 7)) - 1,
+    Number(isoDay.slice(8, 10)),
+    hour,
+    minute,
+    second,
+  );
+};
+/**
+ * When a wall-clock moment (`2026-12-22T09:30`) comes in `zone`: the first time where clocks going
+ * back bring it twice, the moment clocks jump to it where going forward skips it.
+ */
+export const avalonInstantOf = (moment: string, zone: string) => {
+  const wall = Date.parse(`${moment.slice(0, 16)}Z`);
+  // A zone changes its clock at most once in two days, so these are the offsets on either side.
+  const before = wallOf(wall - 24 * HOUR_MS, zone) - (wall - 24 * HOUR_MS);
+  const after = wallOf(wall + 24 * HOUR_MS, zone) - (wall + 24 * HOUR_MS);
+  const early = wall - before;
+  if (wallOf(early, zone) === wall) return early;
+  const late = wall - after;
+  if (wallOf(late, zone) === wall) return late;
+  // Skipped: the change lies between the two, at the first instant whose offset is the new one.
+  let from = Math.min(early, late);
+  let to = Math.max(early, late);
+  while (to - from > 60_000) {
+    const middle = from + Math.floor((to - from) / 120_000) * 60_000;
+    if (wallOf(middle, zone) - middle === after) to = middle;
+    else from = middle;
+  }
+  return to;
+};
+
+const daysTo = (from: string, to: string) =>
+  Date.parse(to.slice(0, 10)) - Date.parse(from.slice(0, 10));
+
+export interface AvalonDueElsewhere {
+  readonly at: number;
+  /** The company's zone, by name. */
+  readonly zone: string;
+  /** The day it falls on where the reader is. */
+  readonly day: string;
+  /** Whether "today" and "tomorrow" mean the same day on both clocks, and so can be said. */
+  readonly sameDay: boolean;
+}
+
+/**
+ * How a time on the company's clock stands for a reader whose own clock shows another one then, or
+ * undefined where the two agree. It is written as the company's, with `zone` named beside it.
+ */
+export const avalonDueElsewhere = (
+  moment: string,
+  company: string,
+  reader: string,
+  now: number,
+  locale?: string,
+): AvalonDueElsewhere | undefined => {
+  if (moment.length <= 10 || company === reader) return undefined;
+  const at = avalonInstantOf(moment, company);
+  if (Number.isNaN(at) || wallOf(at, reader) === wallOf(at, company)) return undefined;
+  const day = avalonWhenParts(at, reader).isoDay;
+  return {
+    at,
+    zone: avalonZoneWords(company, at, locale),
+    day,
+    sameDay:
+      daysTo(avalonWhenParts(now, reader).isoDay, day) ===
+      daysTo(avalonWhenParts(now, company).isoDay, moment),
+  };
+};
