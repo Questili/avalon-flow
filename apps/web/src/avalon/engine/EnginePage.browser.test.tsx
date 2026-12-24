@@ -57,6 +57,45 @@ function Screen(props: {
   );
 }
 
+/** A record's own page with two fields typed in place, and an answer given when the test says so. */
+function typedRecord() {
+  const text = (name: string, label: string) => ({
+    name,
+    label,
+    type: { _tag: "text" as const },
+    worked: false,
+    editable: true,
+  });
+  const row = {
+    id: "items:1",
+    kind: "items",
+    rev: 1,
+    title: "Blue thread",
+    cells: { name: "Blue thread", shelf: "A1" },
+    can: ["edit"],
+  };
+  const view: AvalonEnginePageView = {
+    ...AVALON_ENGINE_SAMPLES.emptySpace,
+    about: { row, can: [{ id: "edit", kind: "items", label: "Edit", asks: [], confirm: false }] },
+    screen: { id: "item", title: "Blue thread" },
+    blocks: [
+      {
+        _tag: "record",
+        id: "item.record",
+        row,
+        columns: [text("name", "Name"), text("shelf", "Shelf")],
+      },
+    ],
+  };
+  const sent: AvalonEngineCommand[] = [];
+  let answer: (said: AvalonEngineAnswer) => void = () => undefined;
+  const act: EngineHost["act"] = (commands) => {
+    sent.push(...commands);
+    return new Promise((resolve) => (answer = resolve));
+  };
+  return { view, sent, act, answer: (said: AvalonEngineAnswer) => answer(said) };
+}
+
 describe("EnginePage", () => {
   it("says which field is missing, keeps the keyboard there, and sends once it is filled", async () => {
     const sent: AvalonEngineCommand[] = [];
@@ -245,40 +284,7 @@ describe("EnginePage", () => {
   });
 
   it("keeps what is typed in a record's field until it is saved", async () => {
-    const text = (name: string, label: string) => ({
-      name,
-      label,
-      type: { _tag: "text" as const },
-      worked: false,
-      editable: true,
-    });
-    const row = {
-      id: "items:1",
-      kind: "items",
-      rev: 1,
-      title: "Blue thread",
-      cells: { name: "Blue thread", shelf: "A1" },
-      can: ["edit"],
-    };
-    const view: AvalonEnginePageView = {
-      ...AVALON_ENGINE_SAMPLES.emptySpace,
-      about: { row, can: [{ id: "edit", kind: "items", label: "Edit", asks: [], confirm: false }] },
-      screen: { id: "item", title: "Blue thread" },
-      blocks: [
-        {
-          _tag: "record",
-          id: "item.record",
-          row,
-          columns: [text("name", "Name"), text("shelf", "Shelf")],
-        },
-      ],
-    };
-    const sent: AvalonEngineCommand[] = [];
-    let answer: (said: AvalonEngineAnswer) => void = () => undefined;
-    const act: EngineHost["act"] = (commands) => {
-      sent.push(...commands);
-      return new Promise((resolve) => (answer = resolve));
-    };
+    const { view, sent, act, answer } = typedRecord();
     await using screen = await render(<Screen view={view} host={{ act }} />);
     const name = screen.getByRole("textbox", { name: "Name" });
     const shelf = screen.getByRole("textbox", { name: "Shelf" });
@@ -299,6 +305,22 @@ describe("EnginePage", () => {
     await expect.element(name).toHaveValue("Green thread");
     await screen.rerender(<Screen view={view} host={{ act }} />);
     await expect.element(name).toHaveValue("Green thread");
+  });
+
+  it("saves a second field typed while the first was still saving", async () => {
+    const { view, sent, act, answer } = typedRecord();
+    await using screen = await render(<Screen view={view} host={{ act }} />);
+    await screen.getByRole("textbox", { name: "Name" }).fill("White thread");
+    await screen.getByRole("textbox", { name: "Shelf" }).fill("C3");
+    await expect.poll(() => sent.length).toBe(1);
+    await userEvent.keyboard("{Enter}");
+    answer({ _tag: "done", seq: 420, wrote: [{ id: "items:1", kind: "items", rev: 2 }] });
+    // The page still shows the record from before the first save.
+    await expect.poll(() => sent.length).toBe(2);
+    expect(sent).toEqual([
+      { do: "edit", id: "items:1", rev: 1, with: { name: "White thread" } },
+      { do: "edit", id: "items:1", rev: 2, with: { shelf: "C3" } },
+    ]);
   });
 
   it("folds a record's blank fields, shows its few moves as buttons, and leads back on a phone", async () => {
