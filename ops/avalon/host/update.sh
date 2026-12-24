@@ -283,12 +283,20 @@ drop_moves_kept() {
 move_lists() {
   local sha="$1" build="$2" node_version="$3" previous="$4" now
   keep_settings "$BACKUP_DIR/.settings" || return 1
-  if [ "$(lists)" = moved ]; then
+  now="$(lists)"
+  if [ "$now" = moved ]; then
     # A run that was cut off had moved them already, so its copy is the one to go back to.
     BACKUP="$(moves_kept | tail -n1)"
     [ -n "$BACKUP" ] || { say "the lists have moved, but the copy from before that isn't in $BACKUP_DIR any more."; return 1; }
     say "the lists had moved already, in a run that was cut off."
     return 0
+  fi
+  if [ "$now" != waiting ]; then
+    # A copy from a run before this one may be all there is of the lists.
+    BACKUP="$(moves_kept | tail -n1)"
+    [ -z "$BACKUP" ] || return 2
+    say "can't read $DB."
+    return 1
   fi
   # Not moved, so the database holds all that copies from cut-off or undone moves do.
   drop_moves_kept

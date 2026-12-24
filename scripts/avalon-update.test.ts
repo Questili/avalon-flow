@@ -1083,6 +1083,10 @@ touch "$HOME/held"
 run "$SHA" --agreed 0a1b2c3d
 echo "started $(grep -c "start avalon-server$" "$HOME/calls")"
 for kept in "$BACKUP_DIR"/before-spaces-*.sqlite; do echo "kept: $(sqlite3 "$kept" "SELECT title FROM avalon_records;")"; done
+# Readable again when it is run once more, and then not for a moment.
+rm "$HOME/held"
+(wait_for_turns() { touch "$HOME/held"; }; run "$SHA" --agreed 0a1b2c3d)
+ls "$BACKUP_DIR"/before-spaces-*.sqlite | wc -l | tr -d ' '
 rm "$HOME/held"
 run "$SHA" --agreed 0a1b2c3d
 at moved
@@ -1093,6 +1097,8 @@ at back`);
         "status 1",
         "started 0",
         "kept: Old task",
+        "status 1",
+        "1",
         "status 0",
         "moved: ccc, 149, before the update,moved, before",
         "status 0",
