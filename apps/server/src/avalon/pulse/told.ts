@@ -432,13 +432,13 @@ export const settleStranded = Effect.fn("AvalonPulse.settleStranded")(function* 
   const cut = yield* sql<{ wakeupId: AvalonWakeupId; chatId: AvalonChatId }>`SELECT DISTINCT
       w.wakeup_id AS "wakeupId", COALESCE(w.reply_chat_id, l.owner_chat_id) AS "chatId"
     FROM avalon_wakeups w
-      -- Swept every minute: CROSS JOIN starts at the week's turns, not at the company's every event.
+      -- Swept every minute: CROSS JOIN and the + start at the week's turns, not at every event or turn.
       CROSS JOIN avalon_events e ON e.org_id = w.org_id AND e.wakeup_id = w.wakeup_id
       JOIN avalon_leads l ON l.org_id = w.org_id AND l.agent_id = w.agent_id
     WHERE w.org_id = ${orgId} AND w.status NOT IN ('running', 'completed')
       AND w.started_at > ${now - 7 * DAY_MS} AND e.tag = 'pulse' AND e.state = 'done'
       AND json_extract(e.json, '$.checkIn') IS NOT NULL AND json_extract(e.json, '$._settled') IS NULL
-    ORDER BY w.wakeup_id`;
+    ORDER BY +w.wakeup_id`;
   for (const turn of cut)
     yield* Effect.gen(function* () {
       // AvalonPulse imports this file.
