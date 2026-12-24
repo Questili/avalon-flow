@@ -268,7 +268,13 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     const sources = spaces.map(({ space, version, body }) => ({ space, version, body }));
     const asleep = yield* asleepIn(org);
     const catalog = yield* provide(readCatalog(org));
-    const written = withHeldRoles(compileSources(sources).c);
+    const compiled = compileSources(sources, true);
+    if (compiled.problems.length > 0)
+      yield* Effect.logError("A company's Spaces have parts this version can't read", {
+        org,
+        problems: compiled.problems.map(({ message, place }) => `${place}: ${message}`),
+      });
+    const written = withHeldRoles(compiled.c);
     const live: Live = {
       c: asMet(written, asleep, details),
       written,
@@ -1197,7 +1203,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     const away = (yield* newest(org)).filter(
       (one) => one.live === 0 && sources.some((source) => source.space === one.space),
     );
-    const before = away.length ? compileSources([...live.sources, ...away]) : undefined;
+    const before = away.length ? compileSources([...live.sources, ...away], true) : undefined;
     const wasC = before?.problems.length === 0 ? before.c : live.c;
     const asked = rulesToAsk(live.c, c);
     const kinds = new Set([...kindsAtRisk(wasC, c), ...asked.kinds]);
