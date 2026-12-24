@@ -9,13 +9,13 @@ import {
   type AvalonMailActs,
   type AvalonMailField,
   type AvalonMailHow,
+  type AvalonMailRead,
   avalonMailCame,
 } from "@t3tools/client-runtime/avalon/engine/mailPlan";
 import type {
   AvalonEngineCard,
   AvalonEngineFeed,
   AvalonEngineFeedPart,
-  AvalonEngineFeedRead,
   AvalonEngineFeedSample,
 } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react";
@@ -144,7 +144,7 @@ export function EngineMailPlan(props: {
                   onRead={(next) => mail.read(field.name, next)}
                 />
               ))}
-              {gone.map(({ field }) => (
+              {gone.map((field) => (
                 <li key={field} className="flex items-center gap-2 py-3">
                   <span className="min-w-0 flex-1 text-sm text-foreground wrap-anywhere">
                     {gt`“${{ field }}” is no longer in this Space.`}
@@ -314,11 +314,11 @@ function Problem(props: { readonly say: string }) {
   );
 }
 
-/** One field: left empty, always the same, a part of the mail, or a value picked by its words. */
+/** One field: read by meaning, a part of the mail, a value picked by its words, always the same, or empty. */
 function FieldRead(props: {
   readonly field: AvalonMailField;
-  readonly read: AvalonEngineFeedRead | null;
-  readonly onRead: (read: AvalonEngineFeedRead | null) => void;
+  readonly read: AvalonMailRead | null;
+  readonly onRead: (read: AvalonMailRead | null) => void;
 }) {
   const { field, read, onRead } = props;
   const gt = useGT();
@@ -327,6 +327,7 @@ function FieldRead(props: {
   const how: AvalonMailHow = read?._tag ?? "none";
   const hows: Record<AvalonMailHow, string> = {
     none: gt`Leave empty`,
+    meaning: m(AVALON_ENGINE_MAIL_COPY.byMeaning),
     from: m(AVALON_ENGINE_MAIL_COPY.readFromTheMail),
     words: m(AVALON_ENGINE_MAIL_COPY.chooseByWords),
     always: m(AVALON_ENGINE_MAIL_COPY.alwaysTheSame),
@@ -387,7 +388,7 @@ function FieldRead(props: {
           </SelectPopup>
         </Select>
       </div>
-      {read === null ? null : read._tag === "always" ? (
+      {read === null || read._tag === "meaning" ? null : read._tag === "always" ? (
         <Meaning
           field={field}
           name={gt`Value of ${{ label }}`}

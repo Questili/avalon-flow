@@ -18,6 +18,7 @@ import { AvalonStatusChip } from "../../components/AvalonStatusChip";
 import { avalonHaptics } from "../../avalonHaptics";
 import type { AvalonWorkTarget } from "../../state/useAvalonWork";
 import { engineLocale } from "../enginePage";
+import { EngineGovernLooks } from "./EngineGovernLooks";
 import { GovernBullets, GovernGap, GovernNotice } from "./EngineGovernParts";
 import {
   governBlocked,
@@ -138,6 +139,7 @@ export function EngineGovernVersions(props: {
           />
         </View>
       )}
+      <EngineGovernLooks target={target} space={space} online={online} />
       {all.length === 0 ? (
         <ListSection>
           <ListRowLayout label={gt`No versions yet.`} disabled />

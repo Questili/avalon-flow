@@ -61,6 +61,12 @@ If the file opens with a password, you are asked for it. It is used once and not
 
 A scanned statement has no text to read. Ask your bank for the file it lets you download.
 
+In the ready-made Bank, an account's balance is the bank's own figure from whichever is newer: the
+last statement you confirmed, or the last mail that is only about the balance, such as a daily one. A
+mail about a payment keeps the balance it prints but doesn't move the account's, because whoever paid
+may have written part of it. **Balance from** says when. To have the bank's mail read, set it up under
+**Manage → From mail**.
+
 ## Undo an import
 
 **Undo this import** takes back the rows it added. **Earlier imports** has the same for the ones

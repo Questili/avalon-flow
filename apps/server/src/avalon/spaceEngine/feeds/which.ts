@@ -11,6 +11,7 @@ import { typeOf } from "../build/words.ts";
 import { everyRow, isRowDone } from "../service/chatRefs.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import type { C, CKind } from "../lang.ts";
+import { loadNames } from "../transfer/matching.ts";
 import { labelOf as wordLabel } from "../service/words.ts";
 import type { Company, RawRow } from "../types.ts";
 
@@ -55,16 +56,18 @@ export const recordsThatFit = Effect.fn("SpaceFeeds.recordsThatFit")(function* <
   readonly kind: string;
   /** The mail's own words, to put records it names first. */
   readonly text: string;
+  /** Only these, when the mail names several alike. */
+  readonly among?: ReadonlyArray<string> | undefined;
   /** The new record linked to this one, or undefined when its Space wouldn't save it. */
   readonly linkedTo: (id: string) => Effect.Effect<SpaceWhichAdd | undefined, E, R>;
 }) {
-  const { asker, linkedTo } = input;
+  const { among, asker, linkedTo } = input;
   const { store, orgId, who } = asker;
   const company = yield* store.company(orgId);
   const held = company.c.kinds[input.kind];
   if (held === undefined) return { fits: [], more: false };
-  const open = (yield* everyRow(orgId, who, { kind: input.kind })).filter(
-    (row) => !isRowDone(held, row),
+  const open = (yield* everyRow(orgId, who, { kind: input.kind })).filter((row) =>
+    among === undefined ? !isRowDone(held, row) : among.includes(row.id),
   );
   const lookup = yield* lookupFor(store, orgId, who, company.c, open);
   const text = ` ${fold(input.text)} `;
@@ -125,14 +128,72 @@ export const recordsThatFit = Effect.fn("SpaceFeeds.recordsThatFit")(function* <
   };
 });
 
-const TYPED = new Set(["money", "num", "date", "choice"]);
+/** A number with its hidden part masked, as "XX4821" or "**4821", is what shows of it. */
+const MASK = /^[\p{L}*•.#\s-]*?[xX*•.#]{2,}[\s-]*(?=\d+$)/u;
 
-/** The new record's amounts, days and choices, as its card shows them, without `except`. */
+/** The records whose title, or one of whose texts, is exactly these words. Never one that is only near. */
+export const recordsCalled = Effect.fn("SpaceFeeds.recordsCalled")(function* (
+  asker: SpaceAsker,
+  c: C,
+  kind: string,
+  words: string,
+) {
+  const said = [...new Set([words, words.replace(MASK, "")].map((one) => one.trim()))];
+  const alike = new Set(said.map(fold).filter((one) => one !== ""));
+  const ids = new Set(
+    (yield* loadNames(asker, c, kind))
+      .filter(({ name }) => alike.has(fold(name)))
+      .map(({ id }) => id),
+  );
+  // A word many records may hold, such as a town, names none of them. A number or an address does.
+  const texts = /[\p{N}@]/u.test(words) ? Object.values(c.kinds[kind]?.fields ?? {}) : [];
+  for (const { name, ty } of texts) {
+    if (ty.t !== "text" && ty.t !== "texts") continue;
+    const page = yield* asker.store.list(asker.org, asker.who, {
+      kind,
+      size: SHOWN,
+      filters: [{ name, is: said }],
+    });
+    for (const row of page?.rows ?? []) ids.add(row.id);
+  }
+  return [...ids];
+});
+
+/**
+ * A number the mail prints that tells this record apart from others of its kind, and isn't its own:
+ * a name may be on several, and what makes one `unique` is on one. `read` is said for other fields.
+ */
+export const otherNumber = Effect.fn("SpaceFeeds.otherNumber")(function* (
+  asker: SpaceAsker,
+  c: C,
+  kind: string,
+  id: string,
+  mail: string,
+  read: ReadonlyArray<string>,
+) {
+  const row = yield* asker.store.record(asker.org, asker.who, id);
+  const own = (c.kinds[kind]?.unique?.fields ?? []).flatMap((name) => {
+    const value = row?.cells[name];
+    return typeof value === "string" && c.kinds[kind]!.fields[name]?.ty.t === "text"
+      ? (value.match(/\d{3,}/gu) ?? [])
+      : [];
+  });
+  if (own.length === 0) return undefined;
+  const rest = read.reduce((text, one) => (one === "" ? text : text.replaceAll(one, " ")), mail);
+  const printed = (rest.match(/(?<!\d)(?<!\d[-./:,])\d+(?!\d)(?![-./:,]\d)/gu) ?? []).filter(
+    (one) => own.some((code) => one.length >= code.length) && !/^20\d\d$/u.test(one),
+  );
+  return printed.some((one) => own.some((code) => one.endsWith(code))) ? undefined : printed[0];
+});
+
+const TYPED = new Set(["money", "num", "date", "choice", "link"]);
+
+/** The new record's links, amounts, days and choices, as its card shows them, without `except`. */
 export const typedFacts = Effect.fn("SpaceFeeds.typedFacts")(function* (
   asker: SpaceAsker,
   company: Company,
   command: SpaceWhichAdd,
-  except: string,
+  except?: string,
 ) {
   const { store, orgId, who } = asker;
   const { c } = company;
@@ -145,10 +206,17 @@ export const typedFacts = Effect.fn("SpaceFeeds.typedFacts")(function* (
   });
   const row = "ok" in tried ? tried.would?.[0] : undefined;
   if (row === undefined) return [];
-  const lookup = yield* lookupFor(store, orgId, who, c, []);
-  return Object.values(kind.fields).flatMap(({ name, d, ty }) => {
+  const lookup = yield* lookupFor(store, orgId, who, c, [row]);
+  return Object.values(kind.fields).flatMap(({ name, d, ty, start }) => {
     const value = row.cells[name];
-    if (name === except || value == null || !(name in command.with) || !TYPED.has(ty.t)) return [];
+    if (
+      name === except ||
+      start?.op === "now" ||
+      value == null ||
+      !(name in command.with) ||
+      !TYPED.has(ty.t)
+    )
+      return [];
     return [`${wordLabel(name, d)}: ${formatValue(lookup, row, name, value)}`];
   });
 });

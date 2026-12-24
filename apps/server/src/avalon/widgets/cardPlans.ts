@@ -10,11 +10,13 @@ import {
   type AvalonOrgId,
   AvalonPersonId,
   AvalonHandoverThing,
+  AvalonEngineFeedPlan,
   AvalonEngineTriggerAction,
   AvalonEngineTriggerWhen,
   type AvalonWidgetId,
   ModelSelection,
 } from "@t3tools/contracts";
+import { PrintLook } from "../spaceEngine/prints/look.ts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -605,6 +607,14 @@ const AskedPlan = Schema.Struct({
 });
 export type AskedPlan = typeof AskedPlan.Type;
 
+/** How a kind's printed pages look, as its preview showed them (`spaceEngine/prints/offerLook.ts`). */
+const PrintLookPlan = Schema.Struct({
+  kind: Schema.Literal("print_look"),
+  of: Schema.String,
+  look: PrintLook,
+});
+export type PrintLookPlan = typeof PrintLookPlan.Type;
+
 export const CardPlan = Schema.Union([
   RuleHeldPlan,
   AskedPlan,
@@ -655,8 +665,18 @@ export const CardPlan = Schema.Union([
       Schema.Struct({
         do: Schema.Literals(["take_out", "pause", "resume", "archive", "bring_back"]),
       }),
+      /** One sender's mail becomes records, by exactly this plan (`spaceEngine/feeds/mailCard.ts`). */
+      Schema.Struct({
+        do: Schema.Literal("take_mail"),
+        plan: AvalonEngineFeedPlan,
+        /** How that mail was read when the card was made. */
+        over: Schema.NullOr(
+          Schema.Struct({ feedId: Schema.String, mark: Schema.String, state: Schema.String }),
+        ),
+      }),
     ]),
   }),
+  PrintLookPlan,
   SpaceActPlan,
   SpaceBuildPlan,
   SpaceWhichPlan,

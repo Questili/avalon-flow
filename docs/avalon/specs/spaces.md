@@ -225,6 +225,16 @@ When updating a live company, `touchedBy` (`checker/touched.ts`) narrows the che
 figures, lists and roles that changed: unchanged kinds are tried only where they interact with what
 changed, and planted mistakes are asked only of touched places.
 
+### A printed page's own look
+
+A look is options the one page template reads (`prints/look.ts`), never a template or words of a
+company's. A free template can't be made safe by reading its PDF back: it can cover, swap or invent
+what the page says in ways no comparison sees. So a wish a look can't meet is a new option, not a way in
+for templates.
+
+It is kept with the company's details, by kind, so a record that went out finds the look of then by the
+same change number that finds its address of then. Only an owner's own tap changes one.
+
 ### The same question is searched once
 
 The search looks at what Spaces do and never at what they call it. So a pass is kept under a key of

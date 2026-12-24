@@ -195,7 +195,7 @@ export const compareFigures = (input: {
         name,
         "no total",
         words(is),
-        "Today's app can't tell a mailed balance from a statement's. Spaces count statements only.",
+        "Today's app can't tell a mailed balance from a statement's. A Space starts from the statements.",
       );
     else if (shown !== undefined) {
       const mailed = shown.balance.parts.some((one) => one.from !== "statement");
@@ -204,7 +204,7 @@ export const compareFigures = (input: {
         exact: mailed
           ? [
               [
-                "Today it takes in what the bank mailed you. A Space counts statements only, so send it your newest one.",
+                "Today it takes in what the bank mailed you. A Space does so again once its mail is turned on. Until then, send it your newest statement.",
                 plus(statements, { [currency]: -Number(shown.balance.minor) }),
               ],
             ]
