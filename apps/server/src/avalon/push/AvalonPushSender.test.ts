@@ -4398,6 +4398,7 @@ describe("AvalonPushSender withdrawals", () => {
     const apns = makeApns();
     return Effect.gen(function* () {
       const { notify, sql, sender, devices } = yield* seedTopical;
+      yield* sql`UPDATE avalon_people SET access = 'owner' WHERE person_id = ${owner}`;
       yield* devices.register(caller("sess-member", member), {
         orgId,
         token: memberPhone,

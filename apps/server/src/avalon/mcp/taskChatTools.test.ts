@@ -154,7 +154,8 @@ const seed = Effect.gen(function* () {
   ) =>
     work(
       Effect.gen(function* () {
-        for (const person of also) yield* worksInTasks(orgId, person, rhea.personId);
+        const members = by === rhea ? also : [...also, by.personId];
+        for (const person of members) yield* worksInTasks(orgId, person, rhea.personId);
         return yield* addTask(orgId, by.personId, {
           title,
           ownerId: holder,

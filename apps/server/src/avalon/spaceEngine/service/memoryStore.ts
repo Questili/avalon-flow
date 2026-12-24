@@ -732,7 +732,7 @@ export const makeMemoryStore = (options: {
         if (paused) room.paused.add(space);
         else room.paused.delete(space);
         const did = paused ? "paused" : "resumed";
-        return Effect.asVoid(definitionMoved(room, {}, by, [{ did, space }]));
+        return Effect.as(definitionMoved(room, {}, by, [{ did, space }]), true);
       }),
     changes: (org, after) =>
       Stream.unwrap(

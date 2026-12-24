@@ -1390,13 +1390,14 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
   const pause: SpaceStore["pause"] = (org, space, paused, by) =>
     sql.withTransaction(
       Effect.gen(function* () {
-        if (!(yield* stillOwner(org, by))) return;
+        if (!(yield* stillOwner(org, by))) return false;
         const moved = yield* sql`UPDATE avalon_engine_spaces SET paused = ${paused ? 1 : 0}
           WHERE org_id = ${org} AND space = ${space} AND paused <> ${paused ? 1 : 0}
           RETURNING space`;
-        if (moved.length === 0) return;
+        if (moved.length === 0) return true;
         const did = paused ? ("paused" as const) : ("resumed" as const);
         yield* logged(org, "pause", by, yield* bumped(org), [{ did, space }]);
+        return true;
       }),
     );
 

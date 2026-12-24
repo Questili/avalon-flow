@@ -425,7 +425,8 @@ const make = Effect.gen(function* () {
       const has = (cards: ReadonlyArray<AvalonEngineCard>) =>
         cards.find((card) => card.space === input.space);
       yield* theirs(has(yield* drawSpaces(one)));
-      yield* store.pause(one.org, input.space, input.paused, one.person.personId);
+      if (!(yield* store.pause(one.org, input.space, input.paused, one.person.personId)))
+        return yield* ownersOnly;
       return yield* theirs(has(yield* drawSpaces(one)));
     },
     settled,

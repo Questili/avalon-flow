@@ -488,7 +488,8 @@ export interface SpaceStore {
   readonly held: (org: string) => Io<ReadonlyArray<HeldRole>>;
   /** What was done to a Space itself, newest first, from before `before`. */
   readonly notes: (org: string, space: string, before?: number) => Io<ReadonlyArray<Noted>>;
-  readonly pause: (org: string, space: string, paused: boolean, by: string) => Io<void>;
+  /** False when whoever asks is no owner any more: then it stays as it was. */
+  readonly pause: (org: string, space: string, paused: boolean, by: string) => Io<boolean>;
   readonly changes: (
     org: string,
     after: number,

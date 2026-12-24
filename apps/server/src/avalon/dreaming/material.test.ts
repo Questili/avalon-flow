@@ -377,6 +377,7 @@ kinds:
 roles:
   team:
     firms: { see: "1 = 1", show: all, do: [add] }
+    calls: { see: all, show: all, do: [add] }
 `;
 it.effect("what is logged in a Space is material, stated by whoever logged it", () =>
   Effect.gen(function* () {
@@ -398,16 +399,16 @@ it.effect("what is logged in a Space is material, stated by whoever logged it", 
       VALUES ('finance', ${orgId}, 'Finance', 0, '{}', '[]', 'chat')`;
     yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, model, started_at, status, event_ids)
       VALUES ('w-log', ${orgId}, 'finance', 'fixture', 0, 'completed', '[]')`;
-    const act = (by: string, via: string, commands: ReadonlyArray<Cmd>) =>
-      store
-        .act(
-          orgId,
-          { id: by, owner: true, roles: [] },
-          { requestId: `${by}:${via}`, via, commands },
-        )
-        .pipe(
-          Effect.tap((out) => Effect.sync(() => assert.isTrue("ok" in out, JSON.stringify(out)))),
-        );
+    yield* store.setRoles(orgId, { space: "visits", person: "zoya", roles: ["team"], by: "rhea" });
+    const act = Effect.fnUntraced(function* (
+      by: string,
+      via: string,
+      commands: ReadonlyArray<Cmd>,
+    ) {
+      const who = yield* store.who(orgId, { id: by, owner: by !== "zoya" });
+      const out = yield* store.act(orgId, who, { requestId: `${by}:${via}`, via, commands });
+      assert.isTrue("ok" in out, JSON.stringify(out));
+    });
     const call = (said: string) => ({
       do: "add" as const,
       kind: "calls",

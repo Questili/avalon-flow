@@ -179,7 +179,7 @@ it.effect("only someone who is an owner at that moment publishes, pauses or give
     const publish = (by: string) =>
       store.publish(orgId, { sources, over: definition, checkId: "again", by });
     assert.isFalse((yield* publish("dev")).ok);
-    yield* store.pause(orgId, "desk", true, "dev");
+    assert.isFalse(yield* store.pause(orgId, "desk", true, "dev"));
     const roles = ["packer"];
     const given = { space: "desk", person: "dev", roles, by: "dev", asOwner: true as const };
     assert.isFalse(yield* store.setRoles(orgId, given));

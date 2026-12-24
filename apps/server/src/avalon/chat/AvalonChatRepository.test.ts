@@ -177,6 +177,8 @@ describe("AvalonChatRepository", () => {
     () =>
       Effect.gen(function* () {
         const repo = yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE avalon_people SET access = 'owner' WHERE person_id = ${personId}`;
         yield* publishStarters(orgId, personId);
         yield* worksInTasks(orgId, personId, personId);
         const send = (id: string) =>

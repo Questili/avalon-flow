@@ -1010,8 +1010,11 @@ export const makeSpaceGovern = (deps: Governing) => {
     }
     if (!("role" in change)) {
       const paused = change.do === "pause";
-      if (company.paused.has(space) !== paused)
-        yield* store.pause(asker.orgId, space, paused, asker.personId);
+      if (
+        company.paused.has(space) !== paused &&
+        !(yield* store.pause(asker.orgId, space, paused, asker.personId))
+      )
+        return yield* invalid("Only an owner can change Spaces, so nothing changed.");
       return paused
         ? { title: `${def.name} is paused`, text: "Nothing in it changes until you turn it on." }
         : { title: `${def.name} is on again`, text: "People can change its records." };
