@@ -46,7 +46,7 @@ import {
   threadId,
   zoya,
 } from "../../questions/AvalonAsks.testkit.ts";
-import { PreparedJson } from "../../connections/Sending.ts";
+import { PreparedJson, subjectClosed } from "../../connections/Sending.ts";
 import { sha256Hex } from "../../shortHash.ts";
 import {
   CompanyAsOf,
@@ -63,6 +63,7 @@ import { cx, decide, empty, run, type Cmd } from "../engine.ts";
 import { starterSources } from "../starters/starters.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
+import { formatPrintValue } from "./format.ts";
 import type { PrintDocumentData } from "./layout.ts";
 import * as SpacePrints from "./SpacePrints.ts";
 
@@ -863,6 +864,18 @@ describe("SpacePrints", () => {
       const zoyaBlocked = yield* mailFilesBlocked(files, orgId, zoya.personId, prepared, "changed");
       assert.isNotNull(zoyaBlocked);
 
+      // The card is about the invoice, so a Confirm after it is voided sends nothing.
+      assert.isNull(yield* subjectClosed(orgId, prepared));
+      const { entryRecordId } = prepared.attachments[0]!;
+      assert.strictEqual(entryRecordId, seeded.invoiceId);
+      assert.deepStrictEqual(
+        yield* sql`SELECT entry_record_id AS entry FROM avalon_connection_asks
+          WHERE org_id = ${orgId} AND widget_id = ${sent.widgetId}`,
+        [{ entry: seeded.invoiceId }],
+      );
+      yield* act(rhea, [{ do: "move", id: seeded.invoiceId, by: "void" }]);
+      assert.include(yield* subjectClosed(orgId, prepared), "is void now, so nothing was sent.");
+
       // A mistyped address on the record still makes the card, which asks who it goes to.
       const asking = yield* prints.mail([rhea], {
         orgId,
@@ -1181,6 +1194,20 @@ describe("SpacePrints", () => {
       assert.deepStrictEqual((yield* page(id("quote"))).company.address, ["1 Main St"]);
     }).pipe(Effect.provide(makeFullLayer())),
   );
+
+  it("prints a time as the company wrote it, and turns only a moment that names its zone", () => {
+    const { c } = compileSources([
+      {
+        space: "visits",
+        body: "space: visits\nname: Visits\nkinds:\n  visits:\n    title: at\n    fields: {at: {type: date, time: true}}\n",
+      },
+    ]);
+    const lookup = { titles: new Map(), people: new Map(), files: new Map(), home: "INR" };
+    const says = (at: string) =>
+      formatPrintValue(c.kinds.visits!, "at", at, null, lookup, "en-IN", "Asia/Kolkata");
+    assert.include(says("2026-12-24T10:00"), "10:00");
+    assert.include(says("2026-12-24T10:00:00Z"), "3:30");
+  });
 
   it("checks what a print says it holds", () => {
     const say = (print: string) =>
