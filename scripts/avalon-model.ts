@@ -41,19 +41,24 @@ export const MODEL_COVERS: Readonly<Record<string, ReadonlyArray<string>>> = {
   ],
   reply: [
     "apps/server/src/avalon/reply/AvalonReplyBridge.ts",
+    "apps/server/src/avalon/reply/replyLane.ts",
+    "apps/server/src/avalon/reply/turnVoice.ts",
+    "apps/server/src/avalon/reply/classify.ts",
     "apps/server/src/avalon/reply/promises.ts",
     "apps/server/src/avalon/lead/WakeupRunner.ts",
     "apps/server/src/avalon/lead/AvalonEventQueue.ts",
-    "apps/server/src/avalon/floor/AvalonFloor.ts",
-    "apps/server/src/avalon/lead/Handoff.ts",
+    "apps/server/src/avalon/lead/AvalonStop.ts",
+    "apps/server/src/avalon/lead/typedRetry.ts",
     "apps/server/src/avalon/lead/LevelGate.ts",
-    "apps/server/src/avalon/reply/classify.ts",
-    "apps/server/src/avalon/pulse/nudge.ts",
     "apps/server/src/avalon/lead/ChatSharing.ts",
     "apps/server/src/avalon/lead/Audience.ts",
     "apps/server/src/avalon/lead/sessionCarry.ts",
+    "apps/server/src/avalon/lead/sessionAudience.ts",
+    "apps/server/src/avalon/lead/Handoff.ts",
+    "apps/server/src/avalon/floor/AvalonFloor.ts",
     "apps/server/src/avalon/chat/AvalonGroups.ts",
     "apps/server/src/avalon/people/AvalonPeople.ts",
+    "apps/server/src/avalon/pulse/nudge.ts",
   ],
   checkin: [
     "apps/server/src/scheduledTasks/Schedule.ts",
@@ -76,6 +81,9 @@ export const MODEL_COVERS: Readonly<Record<string, ReadonlyArray<string>>> = {
     "apps/server/src/avalon/lead/LevelGate.ts",
     "apps/server/src/avalon/lead/Handoff.ts",
     "apps/server/src/avalon/pulse/nudge.ts",
+    "apps/server/src/avalon/pulse/leftForCheckIn.ts",
+    "apps/server/src/avalon/handler/kinds/checkIn.ts",
+    "apps/server/src/avalon/handler/kinds/nativeTask.ts",
   ],
   turns: [
     "apps/server/src/avalon/lead/AvalonEventQueue.ts",
@@ -165,7 +173,7 @@ export const modelsToReconfirm = (files: ReadonlyArray<string>) =>
       !files.some((file) => file.startsWith(`verification/avalon/${name}/`)),
   );
 const MODELS = NodePath.join(ROOT, "verification", "avalon");
-// reply explores 2.24M states across two temporal properties; sharding keeps every CI leg under 8 min.
+// reply explores 4.93M states, and each of its two temporal properties takes 8 min alone on a Mac: a CI leg each.
 const SHARDED_CI_MODELS: ReadonlySet<string> = new Set(["reply"]);
 
 export interface CiModelJob {

@@ -35,14 +35,16 @@ export const rules: Record<string, string> = {
   AllOrNone:
     "A reply in several bubbles appears whole or not at all, even if Avalon Flow restarts while posting it.",
   StopPostsNothing:
-    "Once you press Stop, nothing the agent had written for your message is posted.",
+    "Once you press Stop, nothing the agent had written for your message is posted. A Stop that comes after it had finished changes nothing, and nothing says it stopped.",
   OneRing:
     "A reply in several bubbles notifies you once, with its first bubble; the others show quietly.",
   EveryMessageAnswered:
     "Every message you send ends in a reply, a plain failure line, a chart or file whose agent was asked for its line, or your own Stop, never silence, even when the agent sent you a nudge or relay meanwhile. Only a reaction or another agent's answer that needs no reply may end with the agent's avalon_skip.",
   LineClears: '"Working…" (the agent\'s line) always clears.',
   TriggerOnlySends:
-    "In a turn a trigger started, only the agent's avalon_send reaches the chat; text it writes without sending posts nothing.",
+    "In a turn a trigger started, only the agent's avalon_send reaches the chat; text it writes without sending posts nothing, unless its run failed.",
+  DoneOnce:
+    "Work a turn already did (a change on a connected service, a saved record) is never done again because the turn was cut off: it ends, and you are told it stopped partway.",
   SessionOnlyToEntitled:
     "A turn's request only reuses text its audience may see, in its own chat: outside text an earlier wake read stays there for the same readers, and never a hand-off answer or another chat's lines from an earlier wake, or a transcript from an aborted turn.",
   NudgeOnce:
@@ -51,7 +53,29 @@ export const rules: Record<string, string> = {
     "A scheduled post the agent was asked once to send again with its page still arrives: as its next send, or as first written when its turn ends. Only your Stop or someone joining ends it first.",
 };
 
+export const bounds = { wide: { Wide: "TRUE" } };
+
 export const variants = [
+  {
+    name: "fail-then-tell",
+    breaks: "EveryMessageAnswered",
+    what: "the failure line is stored after the step that ends its messages, so a restart between them loses it (the code before this change)",
+  },
+  {
+    name: "join-retells-failed",
+    breaks: "NeverTwo",
+    what: "a join tells the author again about a message whose failure they already heard (the code before this change)",
+  },
+  {
+    name: "acted-runs-again",
+    breaks: "DoneOnce",
+    what: "a turn cut off after it changed something elsewhere goes back to the queue",
+  },
+  {
+    name: "retry-keeps-line",
+    breaks: "NeverTwo",
+    what: "Try again runs the message once more and leaves its failure line standing",
+  },
   {
     name: "reasoning-posted",
     breaks: "NeverReasoning",
@@ -315,7 +339,7 @@ export const state = (vars: Vars) => {
     return "Answered, and the agent starts on it again";
   if (told === 1) return Number(first(vars, "replies")) === 1 ? "Replied" : "Failure line shown";
   if (ev === "queued")
-    return Number(first(vars, "tries")) > 0 ? "Waiting to try again" : "Sent, waiting";
+    return Number(record(first(vars, "tries"))["n"]) > 0 ? "Waiting to try again" : "Sent, waiting";
   if (ev === "claimed")
     return first(vars, "held") === true && vars["ended"] !== "no"
       ? "Turn over, its reply about to post"
@@ -367,6 +391,10 @@ export const step = (action: string, from: Vars, to: Vars) => {
       return "The agent ends its turn quietly with avalon_skip";
     case "PersonStops":
       return "You press Stop";
+    case "StopTooLate":
+      return "The turn had already finished: your Stop is taken back";
+    case "PersonRetries":
+      return "You press Try again";
     case "RunEnds":
       return to["ended"] === "interrupted"
         ? "Its run ends, stopped"
@@ -430,10 +458,12 @@ export const step = (action: string, from: Vars, to: Vars) => {
       if (first(to, "ev") === "done")
         return "The turn fails after the reply: logged, nothing posted";
       return Number(first(to, "fails")) > Number(first(from, "fails"))
-        ? Number(first(from, "tries")) + 1 >= 4
-          ? "It fails a fourth time: “won't try again”"
-          : "The turn fails after doing something: “stopped partway”"
-        : "The turn fails to start: “trying again”";
+        ? from["worked"] === true
+          ? "The turn fails after doing something: “stopped partway”"
+          : "It fails its last try: “won't try again”"
+        : first(to, "ev") === "failed"
+          ? "It fails for good, and Avalon Flow restarts before saying so"
+          : "The turn fails to start: “trying again”";
     case "Restart":
       return to["wake"] === "running"
         ? "Avalon Flow restarts and picks the turn up again"

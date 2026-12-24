@@ -134,7 +134,7 @@ jobs:
     needs: select-models
     if: github.event_name != 'schedule' && needs.select-models.outputs.jobs != '[]'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
