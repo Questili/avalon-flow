@@ -3013,6 +3013,12 @@ it.effect("a teammate's drafts are cards of their own, and Send to raises one Ap
         (yield* Effect.flip(press("zoya", cards[2]!.widgetId))).reason,
         "not_found",
       );
+      // A plain doc's card, with no draft on it, is refreshed the same way.
+      yield* sql`UPDATE avalon_widgets SET state_json = json_remove(state_json, '$.draft')
+        WHERE org_id = ${orgId} AND widget_id = ${cards[1]!.widgetId}`;
+      const plain = (yield* team.widgetOf(cards[1]!.widgetId)).revision;
+      yield* OwnerDocs.label([team.owner], { orgId, key: posts[1]!.key, sensitive: true });
+      assert.isAbove((yield* team.widgetOf(cards[1]!.widgetId)).revision, plain);
       // Her own figure rides up from her press as from the agent's send-up; one she didn't give
       // is still not for her.
       // The owner has settled the three already up, so none counts against what may wait on him.

@@ -496,8 +496,9 @@ doesn't override an **Owners only** mark. Only the person who saved mail from th
 can see it, even if someone else is an owner.
 
 Owners can turn **Owners only** on or off from a file or folder's item menu
-(except on Trash or items Avalon Flow keeps to owners itself). Turning it off asks you to
-confirm before opening the item to more people. A teammate's own draft has **Who reads** on it.
+(except on Trash or items Avalon Flow keeps to owners itself). Turning it off names who could
+then open the item and asks you to confirm. **Who reads** on a doc's own page asks the same.
+**Undo** closes it again. A doc with prices only ever opens to people with Money.
 
 A page someone uploaded is shown as its text, never run; a picture or video shows as itself, as it
 does in a chat; open a PDF or a written doc in place, and download anything else.
