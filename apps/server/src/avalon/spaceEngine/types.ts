@@ -202,6 +202,8 @@ export type CheckAsk = {
   readonly depth: "quick" | "full";
   /** An owner's own change in Settings: tried in full, but no example has to settle what it means. */
   readonly byHand?: boolean;
+  /** The Spaces someone wrote anew, when not all: an earlier version coming back isn't asked what it meant. */
+  readonly written?: ReadonlyArray<string>;
 };
 export type CheckReport = AvalonEngineCheckReport;
 
