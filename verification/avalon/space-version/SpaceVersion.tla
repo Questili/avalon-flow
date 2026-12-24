@@ -1,10 +1,10 @@
 --------------------------- MODULE SpaceVersion ---------------------------
-(* Life of a Space's version: draft, background check, passed or bad report, host-written publish
-   card (1 or 2 steps, with owner question), owner tap (and a second owner publishing or tapping
-   concurrently), atomic swap, live records written meanwhile, going back to an earlier version,
-   pause/resume, archive and bring back, server crash at every point (with optional engine upgrade
-   on restart), and two offline devices queuing edits and arriving late (including lost replies
-   and retries across pause/swap/crash).
+(* Life of a Space's version: draft, background check (or a kept pass that answers it), publish card,
+   owner tap (and a second owner publishing or tapping at the same time), atomic swap with the
+   records Settings moves, changes of looks that go live at once, live records written, removed and
+   put back meanwhile, going back, pause/resume, archive or put to sleep and bring back, a waiting
+   card that is checked again, server crash at every point (with optional engine upgrade on
+   restart), and two offline devices queuing edits and arriving late.
 
    Each action's comment names the code under apps/server/src/avalon/spaceEngine/ it models.
    Broken = "none" is the intended design (promises hold); any other Broken name injects either
@@ -19,89 +19,102 @@ Devices == {1, 2}
 
 (* Whether a record value and the linked record in the other Space satisfy body b's rules.
    v1 allows "both" and "v1only"; v2 allows "both" and "v2only"; both require linkedOk. *)
-Fits(b, val, linkOk) ==
-  val = "none" \/ (linkOk /\ (val = "both" \/ (b = "v1" /\ val = "v1only") \/ (b = "v2" /\ val = "v2only")))
+FitsVal(b, val) == val = "both" \/ (b = "v1" /\ val = "v1only") \/ (b = "v2" /\ val = "v2only")
+Fits(b, val, linkOk) == val = "none" \/ (linkOk /\ FitsVal(b, val))
 
-NoChk == [res |-> "none", rev |-> 0, body |-> "none", def |-> 0, eng |-> 0, other |-> 0]
-NoCard == [active |-> FALSE, rev |-> 0, def |-> 0, eng |-> 0, other |-> 0,
-           body |-> "none", back |-> 0, need |-> 1, tapped |-> 0]
+NoChk == [res |-> "none", rev |-> 0, body |-> "none", def |-> 0, live |-> 0, eng |-> 0,
+          other |-> 0, own |-> TRUE]
+NoCard == [active |-> FALSE, rev |-> 0, live |-> 0, says |-> 0, eng |-> 0, other |-> 0,
+           body |-> "none", back |-> 0, moves |-> FALSE]
 NoStale == [has |-> FALSE, body |-> "none", back |-> 0]
-NoPending == [has |-> FALSE, body |-> "none", back |-> 0, def |-> 0, valid |-> FALSE, holds |-> FALSE, owners |-> 0]
+NoPending == [has |-> FALSE, body |-> "none", back |-> 0, def |-> 0, valid |-> FALSE,
+              holds |-> FALSE, owners |-> 0, moved |-> FALSE]
 NoWrite == [has |-> FALSE, d |-> 1, val |-> "both", req |-> 0, base |-> 0]
 
 VARIABLES
   up,              \* server running (FALSE after Crash until Recover)
   eng,             \* engine version (1 -> 2 on restart upgrade; invalidates old checks & fast bring-back)
-  defNum,          \* avalon_engine_companies.definition: bumps on publish, archive, bring-back, pause/resume
-  otherVer,        \* another Space's live version (0 -> 1 when second owner publishes it)
-  troubles,        \* bound on disruptions (crashes, pauses, archives, other publishes, linked edits)
+  defNum,          \* avalon_engine_companies.definition: bumps on every publish, archive, sleep and pause
+  otherVer,        \* live version of another Space linked to ours (0 -> 1 when a second owner publishes it)
+  troubles,        \* bound on disruptions (crashes, pauses, other publishes, removals)
 
   liveVer,         \* 0 if never published or archived; else version number in 1..MaxVer
   verBody,         \* immutable avalon_engine_versions: [1..MaxVer -> "none" | Bodies]
-  verPassed,       \* whether version v passed a full check for the exact (body, otherVer, eng) it went live with
+  verPassed,       \* whether what version v does passed a full check of it (its looks may be newer)
   paused,          \* avalon_engine_spaces.paused for our Space
+  asleep,          \* put away while other Spaces still name it: live, and met by nobody (asleep.ts)
   archVer,         \* 0 if not archived; else newest published version when archived
   archOther,       \* otherVer saved in the archive note's `beside`
   archEng,         \* engine saved in the archive note
   archPaused,      \* paused flag saved in the archive note
 
-  draftRev,        \* 0 if no draft; else 1..MaxRev
-  draftBody,       \* "none" | Bodies
+  draftRev,        \* which save of a draft it is (`markOf`: rev and moment), never used twice
+  draftBody,       \* "none" when there is no draft | Bodies
   draftBack,       \* 0 for ordinary draft; > 0 when created by goBack(version)
-  running,         \* in-memory joinedChecks: set of [rev, body, baseDef, eng, other, back]
-  chk,             \* persisted draft.check in avalon_engine_drafts (NoChk when cleared)
-  card,            \* persisted draft.asked in avalon_engine_drafts (NoCard when inactive)
-  staleCard,       \* an older card left in chat after draft/def/engine moved (NoStale or [has, body, back])
+  draftMoves,      \* made in Settings with a plan that moves records out of what goes away (adjust)
+  running,         \* in-memory joinedChecks: set of [rev, body, def, live, eng, other]
+  chk,             \* persisted draft.check: what it was a check of, and whether the pass is its own
+  card,            \* persisted draft.asked (NoCard when there is none, or it is `lost`)
+  staleCard,       \* an older card left in chat after its draft or company moved
+  passes,          \* kept passes, only in kept-pass-of-another: with the right key one answers as its search did
 
-  recVal,          \* "none" | Vals (the Space's live record)
-  recRev,          \* record revision (0..2, bumped on every committed edit)
+  recVal,          \* "none" | Vals (the Space's record)
+  recRev,          \* record revision (0..3, bumped on every committed change)
+  gone,            \* the record was removed; an Undo can put it back just as it was
   linkedOk,        \* linked record in the other Space; our Space's rules require linkedOk = TRUE
   reqTable,        \* avalon_engine_requests: set of committed request ids
   devSt,           \* [Devices -> "idle" | "pending" | "acked" | "refused"]
   devReq,          \* [Devices -> 0..4] current requestId held by device
-  devBase,         \* [Devices -> 0..2] record rev read by device before going offline
+  devBase,         \* [Devices -> 0..3] record rev read by device before going offline
   dev1Val,         \* "v1only" | "v2only": value device 1 wants to write (device 2 always writes "both")
   devApplied,      \* [Devices -> 0..2] times device's logical write actually mutated recVal
 
   \* Ghost / fault-detection & two-step race state:
-  pendingTap,      \* only in tap-marks-before-publish / second-owner-double-swap
+  pendingTap,      \* only in variants that split a tap in two
   inflightWrite,   \* only in write-checked-on-old-version
-  livePassedOk,    \* TRUE iff current liveVer went live with a valid pass for its exact version/beside/engine
-  staleTapMoved,   \* TRUE if a stale tap ever changed durable live/version/record state
+  forgot,          \* only in restart-forgets-recheck
+  livePassedOk,    \* TRUE iff what is live went live with a valid pass for its exact version/beside/engine
+  staleTapMoved,   \* TRUE if a tap ever published what its card didn't say
   cardHiddenFail,  \* TRUE if tapping marked card done while publish failed or crashed uncommitted
-  checkClobbered,  \* TRUE if a slower older-def check overwrote a newer check or wiped an active card
+  checkClobbered,  \* TRUE if a slower check of an older company overwrote a newer one or a good card
   clobberedWrite,  \* TRUE if a late offline device silently overwrote a newer record revision
   lostAckedWrite,  \* TRUE if an acknowledged write was lost across a crash/swap/archive
-  versionMutated   \* TRUE if an already-published version's body was ever overwritten
+  versionMutated,  \* TRUE if an already-published version's body was ever overwritten
+  movedAlone       \* TRUE if records Settings moves changed and the new version didn't go live
 
 hostVars == <<up, eng, defNum, otherVer, troubles>>
-spaceVars == <<liveVer, verBody, verPassed, paused, archVer, archOther, archEng, archPaused>>
-draftVars == <<draftRev, draftBody, draftBack, running, chk, card, staleCard>>
-recVars == <<recVal, recRev, linkedOk, reqTable, devSt, devReq, devBase, dev1Val, devApplied>>
-ghostVars == <<pendingTap, inflightWrite, livePassedOk, staleTapMoved,
-               cardHiddenFail, checkClobbered, clobberedWrite, lostAckedWrite, versionMutated>>
+spaceVars == <<liveVer, verBody, verPassed, paused, asleep, archVer, archOther, archEng, archPaused>>
+draftVars == <<draftRev, draftBody, draftBack, draftMoves, running, chk, card, staleCard, passes>>
+devVars == <<reqTable, devSt, devReq, devBase, dev1Val, devApplied>>
+recVars == <<recVal, recRev, gone, linkedOk, devVars>>
+ghostVars == <<pendingTap, inflightWrite, forgot, livePassedOk, staleTapMoved, cardHiddenFail,
+               checkClobbered, clobberedWrite, lostAckedWrite, versionMutated, movedAlone>>
 vars == <<hostVars, spaceVars, draftVars, recVars, ghostVars>>
 
+HasDraft == draftBody # "none"
 LiveBody == IF liveVer = 0 THEN "none" ELSE verBody[liveVer]
 MaxPublished ==
   LET published == {v \in 1..MaxVer : verBody[v] # "none"}
   IN IF published = {} THEN 0 ELSE CHOOSE m \in published : \A k \in published : m >= k
 NextVerNum == MaxPublished + 1
 
+(* build.ts `current`: a check stands for as long as what it was about does (`standsOn`: the text of
+   this Space and every linked one, live and as they would be), however far the definition moved. *)
 CurrentCheck ==
-  /\ chk.res # "none"
+  /\ chk.res # "none" /\ HasDraft /\ ~asleep
   /\ chk.rev = draftRev
-  /\ chk.def = defNum
+  /\ chk.live = liveVer
   /\ (Broken = "check-ignores-engine" \/ chk.eng = eng)
   /\ chk.other = otherVer
 
+(* build.ts `askedNow`. *)
 CardCurrent ==
   /\ card.active
-  /\ CurrentCheck
-  /\ card.rev = chk.rev
-  /\ card.def = chk.def
-  /\ card.eng = chk.eng
-  /\ card.other = chk.other
+  /\ CurrentCheck /\ chk.res = "passed"
+  /\ card.rev = chk.rev /\ card.live = chk.live /\ card.eng = chk.eng /\ card.other = chk.other
+
+(* build.ts `waits`: a tap on it says it is being checked again. *)
+CardWaits == card.active /\ HasDraft /\ ~asleep /\ ~CardCurrent
 
 SaveStale ==
   IF card.active
@@ -110,283 +123,318 @@ SaveStale ==
         back |-> IF Broken = "stale-tap-publishes" THEN card.back ELSE 0]
   ELSE staleCard
 
+(* What the record comes to once Settings' planned moves ran, under the live rules (movingFor). *)
+Moved(body, moves) ==
+  IF moves /\ ~paused /\ ~gone /\ recVal # "none" /\ ~FitsVal(body, recVal) THEN "both" ELSE recVal
+(* store/fits.ts `unfit`: a new version is held only to the records that are here. *)
+HoldsHere(body, moves) == gone \/ Fits(body, Moved(body, moves), linkedOk)
+
 Init ==
   /\ up = TRUE /\ eng = 1 /\ defNum = 0 /\ otherVer = 0 /\ troubles = 0
   /\ liveVer = 0
   /\ verBody = [v \in 1..MaxVer |-> "none"]
   /\ verPassed = [v \in 1..MaxVer |-> FALSE]
-  /\ paused = FALSE
+  /\ paused = FALSE /\ asleep = FALSE
   /\ archVer = 0 /\ archOther = 0 /\ archEng = 0 /\ archPaused = FALSE
-  /\ draftRev = 0 /\ draftBody = "none" /\ draftBack = 0
-  /\ running = {}
+  /\ draftRev = 0 /\ draftBody = "none" /\ draftBack = 0 /\ draftMoves = FALSE
+  /\ running = {} /\ passes = {}
   /\ chk = NoChk /\ card = NoCard /\ staleCard = NoStale
-  /\ recVal = "none" /\ recRev = 0 /\ linkedOk = TRUE /\ reqTable = {}
+  /\ recVal = "none" /\ recRev = 0 /\ gone = FALSE /\ linkedOk = TRUE /\ reqTable = {}
   /\ devSt = [d \in Devices |-> "idle"]
   /\ devReq = [d \in Devices |-> 0]
   /\ devBase = [d \in Devices |-> 0]
   /\ dev1Val = "v1only"
   /\ devApplied = [d \in Devices |-> 0]
-  /\ pendingTap = NoPending /\ inflightWrite = NoWrite
+  /\ pendingTap = NoPending /\ inflightWrite = NoWrite /\ forgot = FALSE
   /\ livePassedOk = TRUE /\ staleTapMoved = FALSE /\ cardHiddenFail = FALSE
   /\ checkClobbered = FALSE /\ clobberedWrite = FALSE /\ lostAckedWrite = FALSE
-  /\ versionMutated = FALSE
+  /\ versionMutated = FALSE /\ movedAlone = FALSE
 
-(* SpaceBuild.save: an owner saves or edits a draft. Advances draftRev, clears draftBack, stored
-   check, and active card; any active card may remain in chat as a staleCard. Old-rev running jobs
-   are dropped because drafts.save refuses rev mismatch. *)
-DraftSave(b) ==
+(* The draft slot after a save: its check and card go with the words they were about, and a check
+   still running is of a draft that is no more (`markOf`). *)
+NewDraft(b, back, moves) ==
+  /\ draftRev' = draftRev + 1
+  /\ draftBody' = b /\ draftBack' = back /\ draftMoves' = moves
+  /\ running' = IF Broken = "check-lands-on-next-draft" /\ ~HasDraft THEN running ELSE {}
+  /\ chk' = NoChk
+  /\ staleCard' = SaveStale
+  /\ card' = NoCard
+  /\ UNCHANGED <<hostVars, spaceVars, passes, recVars, ghostVars>>
+
+(* SpaceBuild.save, or adjust `apply` with a plan for the records in what goes away. *)
+DraftSave(b, moves) ==
   /\ up /\ draftRev < MaxRev /\ ~pendingTap.has
   /\ (draftRev = 0 => b = "v1") \* symmetry: v1 and v2 are isomorphic as the first draft
   /\ b # draftBody
-  /\ draftRev' = draftRev + 1
-  /\ draftBody' = b
-  /\ draftBack' = 0
-  /\ running' = {}
-  /\ chk' = NoChk
-  /\ staleCard' = SaveStale
-  /\ card' = NoCard
-  /\ UNCHANGED <<hostVars, spaceVars, recVars, ghostVars>>
+  /\ (moves => liveVer > 0 /\ ~asleep /\ b # LiveBody)
+  /\ NewDraft(b, 0, moves)
 
 (* SpaceGovern.goBack: drafts an earlier published version v with back = v. *)
 GoBackDraft(v) ==
-  /\ up /\ draftRev < MaxRev /\ ~pendingTap.has
+  /\ up /\ ~asleep /\ draftRev < MaxRev /\ ~pendingTap.has
   /\ v \in 1..MaxVer /\ verBody[v] # "none"
   /\ verBody[v] # LiveBody
   /\ ~(draftBody = verBody[v] /\ draftBack = v)
-  /\ draftRev' = draftRev + 1
-  /\ draftBody' = verBody[v]
-  /\ draftBack' = v
-  /\ running' = {}
+  /\ NewDraft(verBody[v], v, FALSE)
+
+(* SpaceBuild.discard: a draft made after it is another one, even at the same rev. *)
+DraftDiscard ==
+  /\ up /\ HasDraft /\ draftBody # LiveBody /\ ~pendingTap.has
+  /\ draftBody' = "none" /\ draftBack' = 0 /\ draftMoves' = FALSE
+  /\ running' = IF Broken = "check-lands-on-next-draft"
+                THEN {[job EXCEPT !.rev = draftRev + 1] : job \in running} ELSE {}
   /\ chk' = NoChk
   /\ staleCard' = SaveStale
   /\ card' = NoCard
-  /\ UNCHANGED <<hostVars, spaceVars, recVars, ghostVars>>
+  /\ UNCHANGED <<hostVars, spaceVars, draftRev, passes, recVars, ghostVars>>
 
-(* SpaceBuild.check + makeJoinedChecks: starts a background check of the current draft against
-   (defNum, eng, otherVer). If defNum changed while an older check is still running, a second
-   check for the same draftRev can run concurrently (matching checkKey in build.ts). *)
+(* SpaceBuild.check + makeJoinedChecks: starts a background check of the current draft against the
+   company as it is. Whoever asks for the same one meanwhile hears the one that is running
+   (`checkKeyOf`); a linked Space or this one going live makes it another check. *)
 CheckStart ==
-  /\ up /\ draftRev > 0 /\ ~pendingTap.has
+  /\ up /\ HasDraft /\ ~asleep /\ ~pendingTap.has
   /\ ~CurrentCheck
   /\ Cardinality(running) < 2
-  /\ LET job == [rev |-> draftRev, body |-> draftBody, baseDef |-> defNum,
-                 eng |-> eng, other |-> otherVer, back |-> draftBack]
-     IN /\ job \notin running
-        /\ running' = running \cup {job}
-  /\ UNCHANGED <<hostVars, spaceVars, draftRev, draftBody, draftBack, chk, card, staleCard,
-                 recVars, ghostVars>>
+  /\ \A job \in running : ~(job.live = liveVer /\ job.other = otherVer /\ job.eng = eng)
+  /\ running' = running \cup {[rev |-> draftRev, body |-> draftBody, def |-> defNum,
+                               live |-> liveVer, eng |-> eng, other |-> otherVer]}
+  /\ UNCHANGED <<hostVars, spaceVars, draftRev, draftBody, draftBack, draftMoves, chk, card,
+                 staleCard, passes, recVars, ghostVars>>
 
-(* SpaceBuild.remember: a running background check finishes with "passed" or "bad" (failed/unfinished).
-   If returning and live records fail Fits, misfits stops it as "bad".
-   Clean design: discards stale results whose baseDef < defNum or baseDef < chk.def (Bug #4 fix).
-   Broken "stale-check-overwrites": checks only rev == draftRev, overwriting newer check & card. *)
+(* SpaceBuild.remember: a check finishes with "passed" or "bad" (failed/unfinished). It is written
+   down only while what it was about still stands and no check of a newer company was. A card
+   outlives a pass, and answers again once found to say the same (AskToPublish); it is lost
+   otherwise. checker/full.ts `answering`: a kept pass answers in place of a search only when it is
+   of this very question (what the Spaces do, over what, by this search), so it adds no step here.
+   Broken "kept-pass-of-another": one of the same Space over another company or engine answers. *)
 CheckFinish ==
   /\ up /\ running # {}
   /\ \E job \in running, res \in {"passed", "bad"} :
-       LET staleDef == job.baseDef < defNum \/ (chk.res # "none" /\ chk.rev = job.rev /\ chk.def > job.baseDef)
-           misfits == (job.back > 0 \/ archVer > 0) /\ ~Fits(job.body, recVal, linkedOk)
-           actualRes == IF misfits /\ res = "passed" THEN "bad" ELSE res
+       LET q == [body |-> job.body, live |-> job.live, eng |-> job.eng, other |-> job.other]
+           others == {p \in passes : p.body = job.body /\ p # q}
+           moved == job.live # liveVer \/ job.other # otherVer \/ job.eng # eng
+           older == chk.res # "none" /\ chk.rev = job.rev /\ chk.def > job.def
+           misfits == (draftBack > 0 \/ archVer > 0 \/ liveVer > 0) /\ ~HoldsHere(job.body, draftMoves)
+           actualRes == IF misfits THEN "bad" ELSE res
            writes ==
-             /\ job.rev = draftRev
-             /\ (Broken = "stale-check-overwrites" \/ (~staleDef /\ job.eng = eng /\ job.other = otherVer))
-           clobbers == writes /\ (staleDef \/ card.active)
+             /\ HasDraft /\ job.rev = draftRev
+             /\ (Broken = "stale-check-overwrites" \/ (~moved /\ ~older))
        IN
        /\ running' = running \ {job}
+       /\ passes' = IF Broken = "kept-pass-of-another" /\ actualRes = "passed"
+                    THEN passes \cup {q} ELSE passes
        /\ IF writes
-          THEN /\ chk' = [res |-> actualRes, rev |-> job.rev, body |-> job.body,
-                          def |-> job.baseDef, eng |-> job.eng, other |-> job.other]
-               /\ staleCard' = SaveStale
-               /\ card' = NoCard
-               /\ checkClobbered' = (checkClobbered \/ clobbers)
+          THEN /\ chk' = [res |-> actualRes, rev |-> job.rev, body |-> job.body, def |-> job.def,
+                          live |-> job.live, eng |-> job.eng, other |-> job.other,
+                          own |-> others = {}]
+               /\ IF actualRes = "passed"
+                  THEN UNCHANGED <<card, staleCard>>
+                  ELSE staleCard' = SaveStale /\ card' = NoCard
+               /\ checkClobbered' = (checkClobbered \/ moved \/ older \/ CardCurrent)
           ELSE UNCHANGED <<chk, card, staleCard, checkClobbered>>
-       /\ UNCHANGED <<hostVars, spaceVars, draftRev, draftBody, draftBack, recVars,
-                      pendingTap, inflightWrite, livePassedOk, staleTapMoved,
-                      cardHiddenFail, clobberedWrite, lostAckedWrite, versionMutated>>
+       /\ UNCHANGED <<hostVars, spaceVars, draftRev, draftBody, draftBack, draftMoves, recVars,
+                      pendingTap, inflightWrite, forgot, livePassedOk, staleTapMoved,
+                      cardHiddenFail, clobberedWrite, lostAckedWrite, versionMutated, movedAlone>>
 
-(* SpaceBuild.askToPublish + postCards: shows 1- or 2-step publish card only after a passing check
-   of this exact draft, definition, engine and beside Spaces. *)
+(* SpaceBuild.askToPublish + postCards: a card only after a passing check of this exact draft over
+   the company as it is. Asked again after another check, one that says the same stays the card it
+   is; when what is live under it changed, another takes its place (`redrawIn`). *)
 AskToPublish ==
-  /\ up /\ draftRev > 0 /\ ~card.active /\ ~pendingTap.has
+  /\ up /\ HasDraft /\ ~asleep /\ ~CardCurrent /\ ~pendingTap.has
   /\ \/ (CurrentCheck /\ chk.res = "passed")
-     \/ (Broken = "publish-without-pass" /\ chk.res \in {"bad", "none"})
-  /\ \E need \in (IF liveVer = 0 THEN {1, 2} ELSE {1}) :
-       card' = [active |-> TRUE, rev |-> draftRev, def |-> defNum,
-                eng |-> IF CurrentCheck THEN chk.eng ELSE eng,
-                other |-> otherVer, body |-> draftBody, back |-> draftBack,
-                need |-> need, tapped |-> 0]
-  /\ UNCHANGED <<hostVars, spaceVars, draftRev, draftBody, draftBack, running, chk, staleCard,
-                 recVars, ghostVars>>
+     \/ (Broken = "publish-without-pass" /\ ~card.active /\ chk.res \in {"bad", "none"})
+  /\ LET same == card.active /\ (card.live = liveVer \/ Broken = "recheck-keeps-old-words")
+     IN /\ card' = [active |-> TRUE, rev |-> draftRev, live |-> liveVer,
+                    says |-> IF same THEN card.says ELSE liveVer,
+                    eng |-> IF CurrentCheck THEN chk.eng ELSE eng,
+                    other |-> otherVer, body |-> draftBody, back |-> draftBack,
+                    moves |-> draftMoves]
+        /\ staleCard' = IF same THEN staleCard ELSE SaveStale
+  /\ UNCHANGED <<hostVars, spaceVars, draftRev, draftBody, draftBack, draftMoves, running, chk,
+                 passes, recVars, ghostVars>>
 
-(* SpaceBuild.publish (Card 1 of 2): persists first card tap; does not swap live version yet. *)
-TapFirstCard ==
-  /\ up /\ CardCurrent /\ card.need = 2 /\ card.tapped = 0 /\ ~pendingTap.has
-  /\ card' = [card EXCEPT !.tapped = 1]
-  /\ UNCHANGED <<hostVars, spaceVars, draftRev, draftBody, draftBack, running, chk, staleCard,
-                 recVars, ghostVars>>
+(* SpaceBuild.recheck, started by followPublishCards: nobody has to ask for it. *)
+Recheck == CardWaits /\ ~forgot /\ CheckStart
+AskAgain == CardWaits /\ ~forgot /\ AskToPublish
 
-(* Commit a version swap inside SqlSpaceStore.publish's write transaction. *)
-CommitSwap(body, isValidPass, enforceHolds, overMatches) ==
+(* Commit a version swap inside SqlSpaceStore.publish's write transaction, with the records that
+   move for it (`settled`). All of it or nothing. *)
+CommitSwap(body, isValidPass, enforceHolds, overMatches, moves) ==
   /\ NextVerNum <= MaxVer /\ defNum < MaxDef
   /\ LET v == NextVerNum
-         fits == Fits(body, recVal, linkedOk)
      IN
-     IF ~overMatches \/ (enforceHolds /\ ~fits)
+     IF ~overMatches \/ (enforceHolds /\ ~HoldsHere(body, moves))
      THEN UNCHANGED <<defNum, liveVer, verBody, verPassed, paused, archVer, archOther, archEng,
-                      archPaused, livePassedOk, versionMutated>>
+                      archPaused, recVal, recRev, livePassedOk, versionMutated>>
      ELSE /\ defNum' = defNum + 1
           /\ liveVer' = v
           /\ verBody' = [verBody EXCEPT ![v] = body]
           /\ verPassed' = [verPassed EXCEPT ![v] = isValidPass]
           /\ paused' = IF liveVer = 0 THEN FALSE ELSE paused
           /\ archVer' = 0 /\ archOther' = 0 /\ archEng' = 0 /\ archPaused' = FALSE
+          /\ recVal' = Moved(body, moves)
+          /\ recRev' = IF Moved(body, moves) # recVal THEN recRev + 1 ELSE recRev
           /\ livePassedOk' = isValidPass
           /\ versionMutated' = (versionMutated \/ verBody[v] # "none")
 
-(* SpaceBuild.publish (final card) + SqlSpaceStore.publish. *)
-TapFinalCard(rightAnswer) ==
-  /\ up /\ NextVerNum <= MaxVer /\ defNum < MaxDef /\ ~pendingTap.has
+(* SpaceBuild.publish + SqlSpaceStore.publish. The draft and its card are never written here, so a
+   refusal leaves the card as it was. *)
+TapCard ==
+  /\ up /\ ~asleep /\ NextVerNum <= MaxVer /\ defNum < MaxDef /\ ~pendingTap.has
   /\ \/ CardCurrent
-     \/ (Broken = "publish-without-pass" /\ card.active /\ card.rev = draftRev /\ card.def = defNum)
-  /\ card.tapped = card.need - 1
-  /\ (rightAnswer \/ Broken = "wrong-answer-publishes")
+     \/ (Broken = "publish-without-pass" /\ card.active /\ card.rev = draftRev /\ card.live = liveVer)
   /\ LET isValidPass ==
-           /\ chk.res = "passed" /\ chk.rev = card.rev /\ chk.def = card.def
-           /\ chk.eng = eng /\ chk.other = otherVer /\ rightAnswer
+           /\ chk.res = "passed" /\ chk.own /\ chk.body = card.body /\ chk.rev = card.rev
+           /\ chk.live = liveVer /\ chk.eng = eng /\ chk.other = otherVer
          enforceHolds ==
            IF Broken = "upgrade-skips-holds"
            THEN (card.back > 0 \/ archVer > 0)
            ELSE (card.back > 0 \/ archVer > 0 \/ liveVer > 0)
+         movesFirst == Broken = "moves-before-swap" /\ Moved(card.body, card.moves) # recVal
      IN
-     IF Broken = "tap-marks-before-publish"
-     THEN \* Step 1 of Bug #3: drafts.save(tapped) persisted BEFORE store.publish runs!
-       /\ card' = [card EXCEPT !.tapped = card.need]
-       /\ pendingTap' = [has |-> TRUE, body |-> card.body, back |-> card.back, def |-> card.def,
-                         valid |-> isValidPass, holds |-> enforceHolds, owners |-> 1]
-       /\ UNCHANGED <<hostVars, spaceVars, draftRev, draftBody, draftBack, running, chk, staleCard,
-                      recVars, inflightWrite, livePassedOk, staleTapMoved, cardHiddenFail,
-                      checkClobbered, clobberedWrite, lostAckedWrite, versionMutated>>
+     IF Broken = "tap-marks-before-publish" \/ movesFirst
+     THEN \* The card, or the records, are written BEFORE store.publish runs!
+       /\ card' = IF movesFirst THEN card ELSE NoCard
+       /\ pendingTap' = [has |-> TRUE, body |-> card.body, back |-> card.back, def |-> defNum,
+                         valid |-> isValidPass, holds |-> enforceHolds, owners |-> 1,
+                         moved |-> movesFirst]
+       /\ IF movesFirst THEN recVal' = "both" /\ recRev' = recRev + 1 ELSE UNCHANGED <<recVal, recRev>>
+       /\ UNCHANGED <<hostVars, spaceVars, draftRev, draftBody, draftBack, draftMoves, running, chk,
+                      staleCard, passes, gone, linkedOk, devVars, inflightWrite, forgot,
+                      livePassedOk, staleTapMoved, cardHiddenFail, checkClobbered, clobberedWrite,
+                      lostAckedWrite, versionMutated, movedAlone>>
      ELSE IF Broken = "second-owner-double-swap"
      THEN \* Both owners pass loaded() concurrently before either commits store.publish
-       /\ pendingTap' = [has |-> TRUE, body |-> card.body, back |-> card.back, def |-> card.def,
-                         valid |-> isValidPass, holds |-> enforceHolds, owners |-> 2]
-       /\ UNCHANGED <<hostVars, spaceVars, draftVars, recVars,
-                      inflightWrite, livePassedOk, staleTapMoved, cardHiddenFail,
-                      checkClobbered, clobberedWrite, lostAckedWrite, versionMutated>>
-     ELSE \* Atomic clean publish (or broken upgrade-skips-holds / wrong-answer-publishes)
-       /\ LET fits == Fits(card.body, recVal, linkedOk)
-              commits == ~enforceHolds \/ fits
-          IN
-          /\ CommitSwap(card.body, isValidPass, enforceHolds, card.def = defNum)
-          /\ IF commits
-             THEN /\ staleCard' = SaveStale
-                  /\ card' = NoCard
-                  /\ chk' = NoChk
-             ELSE UNCHANGED <<card, staleCard, chk>>
-          /\ UNCHANGED <<up, eng, otherVer, troubles,
-                         draftRev, draftBody, draftBack, running, recVars,
-                         pendingTap, inflightWrite, staleTapMoved, cardHiddenFail,
-                         checkClobbered, clobberedWrite, lostAckedWrite>>
+       /\ pendingTap' = [has |-> TRUE, body |-> card.body, back |-> card.back, def |-> defNum,
+                         valid |-> isValidPass, holds |-> enforceHolds, owners |-> 2, moved |-> FALSE]
+       /\ UNCHANGED <<hostVars, spaceVars, draftVars, recVars, inflightWrite, forgot,
+                      livePassedOk, staleTapMoved, cardHiddenFail, checkClobbered, clobberedWrite,
+                      lostAckedWrite, versionMutated, movedAlone>>
+     ELSE
+       /\ CommitSwap(card.body, isValidPass, enforceHolds, TRUE, card.moves)
+       /\ IF ~enforceHolds \/ HoldsHere(card.body, card.moves)
+          THEN /\ staleCard' = SaveStale /\ card' = NoCard /\ chk' = NoChk
+               /\ staleTapMoved' = (staleTapMoved \/ card.says # liveVer \/ card.rev # draftRev)
+          ELSE UNCHANGED <<card, staleCard, chk, staleTapMoved>>
+       /\ UNCHANGED <<up, eng, otherVer, troubles, asleep, draftRev, draftBody, draftBack,
+                      draftMoves, running, passes, gone, linkedOk, devVars, pendingTap,
+                      inflightWrite, forgot, cardHiddenFail, checkClobbered, clobberedWrite,
+                      lostAckedWrite, movedAlone>>
 
-(* Step 2 for broken variants "tap-marks-before-publish" and "second-owner-double-swap". *)
+(* Step 2 for the broken variants that split a tap. *)
 FinishPendingTap ==
   /\ up /\ pendingTap.has /\ NextVerNum <= MaxVer /\ defNum < MaxDef
   /\ LET p == pendingTap
-         overOk == IF Broken = "second-owner-double-swap" THEN TRUE ELSE (p.def = defNum)
-         fits == Fits(p.body, recVal, linkedOk)
-         commits == overOk /\ (~p.holds \/ fits)
+         twice == Broken = "second-owner-double-swap"
+         overOk == twice \/ p.def = defNum
+         commits == overOk /\ (~p.holds \/ HoldsHere(p.body, FALSE))
      IN
-     /\ CommitSwap(p.body, p.valid, p.holds, overOk)
-     /\ IF Broken = "second-owner-double-swap" /\ p.owners = 2
-        THEN /\ pendingTap' = [p EXCEPT !.owners = 1]
-             /\ UNCHANGED <<card, staleCard, staleTapMoved, cardHiddenFail>>
-        ELSE IF Broken = "second-owner-double-swap" /\ p.owners = 1
-        THEN /\ pendingTap' = NoPending
-             /\ staleTapMoved' = (staleTapMoved \/ commits)
-             /\ staleCard' = SaveStale
-             /\ card' = NoCard
-             /\ cardHiddenFail' = cardHiddenFail
-        ELSE \* tap-marks-before-publish
-          /\ pendingTap' = NoPending
-          /\ cardHiddenFail' = (cardHiddenFail \/ ~commits)
-          /\ staleTapMoved' = staleTapMoved
-          /\ IF commits THEN /\ staleCard' = SaveStale /\ card' = NoCard
-                        ELSE UNCHANGED <<card, staleCard>>
-     /\ UNCHANGED <<up, eng, otherVer, troubles,
-                    draftRev, draftBody, draftBack, running, chk, recVars,
-                    inflightWrite, checkClobbered, clobberedWrite, lostAckedWrite>>
+     /\ CommitSwap(p.body, p.valid, p.holds, overOk, FALSE)
+     /\ pendingTap' = IF p.owners = 2 THEN [p EXCEPT !.owners = 1] ELSE NoPending
+     /\ staleTapMoved' = (staleTapMoved \/ (twice /\ p.owners = 1 /\ commits))
+     /\ cardHiddenFail' = (cardHiddenFail \/ (Broken = "tap-marks-before-publish" /\ ~commits))
+     /\ movedAlone' = (movedAlone \/ (p.moved /\ ~commits))
+     /\ IF commits /\ p.owners = 1 THEN staleCard' = SaveStale /\ card' = NoCard
+                                   ELSE UNCHANGED <<card, staleCard>>
+     /\ UNCHANGED <<up, eng, otherVer, troubles, asleep, draftRev, draftBody, draftBack, draftMoves,
+                    running, chk, passes, gone, linkedOk, devVars, inflightWrite, forgot,
+                    checkClobbered, clobberedWrite, lostAckedWrite>>
 
 (* Tapping an old / stale card still visible in chat.
    Clean design: refuses and changes nothing. Broken "stale-tap-publishes": swaps anyway! *)
 TapStaleCard ==
   /\ up /\ staleCard.has /\ Broken = "stale-tap-publishes"
-  /\ NextVerNum <= MaxVer /\ defNum < MaxDef
-  /\ CommitSwap(staleCard.body, FALSE, FALSE, TRUE)
+  /\ CommitSwap(staleCard.body, FALSE, FALSE, TRUE, FALSE)
   /\ staleTapMoved' = TRUE
-  /\ UNCHANGED <<up, eng, otherVer, troubles, draftVars, recVars,
-                 pendingTap, inflightWrite, cardHiddenFail,
-                 checkClobbered, clobberedWrite, lostAckedWrite>>
+  /\ UNCHANGED <<up, eng, otherVer, troubles, asleep, draftVars, gone, linkedOk, devVars,
+                 pendingTap, inflightWrite, forgot, cardHiddenFail, checkClobbered, clobberedWrite,
+                 lostAckedWrite, movedAlone>>
 
-(* A second owner publishes another Space, bumping defNum and otherVer. *)
+(* SpaceAdjust.apply for looks, SpaceAdjust.undoLooks and SpaceGovern.place: a new version that does
+   the same (`isLooksOnly`), live at once with no check and no card. A draft's check and card stood
+   on the older text, so they wait. Broken "undo-any-version": undo takes any version it is sent. *)
+LooksPublish(t) ==
+  /\ up /\ liveVer > 0 /\ ~asleep /\ ~pendingTap.has /\ NextVerNum <= MaxVer /\ defNum < MaxDef
+  /\ verBody[t] # "none"
+  /\ (verBody[t] = LiveBody \/ Broken = "undo-any-version")
+  /\ (verBody[t] = LiveBody => t = liveVer) \* which one it reads doesn't matter
+  /\ CommitSwap(verBody[t], livePassedOk /\ verBody[t] = LiveBody, FALSE, TRUE, FALSE)
+  /\ UNCHANGED <<up, eng, otherVer, troubles, asleep, draftVars, gone, linkedOk, devVars,
+                 pendingTap, inflightWrite, forgot, staleTapMoved, cardHiddenFail, checkClobbered,
+                 clobberedWrite, lostAckedWrite, movedAlone>>
+
+(* Only the definition and what is live move here: a check and a card are never written. One that
+   stood on what changed is out of date by itself, and good again if that comes back. *)
+CompanyMoves == UNCHANGED <<draftVars, recVars, ghostVars>>
+
+(* A second owner publishes another Space that ours is linked to. *)
 SecondOwnerPublishOther ==
   /\ up /\ troubles < Troubles /\ defNum < MaxDef /\ otherVer < 1
   /\ otherVer' = otherVer + 1
   /\ defNum' = defNum + 1
   /\ troubles' = troubles + 1
-  /\ staleCard' = SaveStale
-  /\ card' = NoCard
-  /\ chk' = NoChk
-  /\ UNCHANGED <<up, eng, spaceVars, draftRev, draftBody, draftBack, running,
-                 recVars, ghostVars>>
+  /\ CompanyMoves
+  /\ UNCHANGED <<up, eng, spaceVars>>
 
-(* SpaceEngine.pause / SqlSpaceStore.pause: bumps defNum, toggles paused on live Space.
+(* SpaceEngine.pause / SqlSpaceStore.pause: bumps defNum, toggles paused on live Space. No check is
+   about it, so a card stays good, as it does when a Space linked to nothing here goes live.
    Pausing counts as a disruption; resuming recovers from it. *)
 TogglePause ==
-  /\ up /\ liveVer > 0 /\ defNum < MaxDef
+  /\ up /\ liveVer > 0 /\ ~asleep /\ defNum < MaxDef
   /\ (~paused => troubles < Troubles)
   /\ paused' = ~paused
   /\ defNum' = defNum + 1
   /\ troubles' = IF ~paused THEN troubles + 1 ELSE troubles
-  /\ staleCard' = SaveStale
-  /\ card' = NoCard
-  /\ chk' = NoChk
-  /\ UNCHANGED <<up, eng, otherVer, liveVer, verBody, verPassed, archVer, archOther, archEng,
-                 archPaused, draftRev, draftBody, draftBack, running, recVars, ghostVars>>
+  /\ CompanyMoves
+  /\ UNCHANGED <<up, eng, otherVer, liveVer, verBody, verPassed, asleep, archVer, archOther,
+                 archEng, archPaused>>
 
 (* SpaceGovern.archive: removes live Space, keeps versions & records, records archive note. *)
 Archive ==
-  /\ up /\ liveVer > 0 /\ defNum < MaxDef
+  /\ up /\ liveVer > 0 /\ ~asleep /\ defNum < MaxDef
   /\ archVer' = liveVer /\ archOther' = otherVer /\ archEng' = eng /\ archPaused' = paused
   /\ liveVer' = 0 /\ paused' = FALSE
   /\ defNum' = defNum + 1
-  /\ staleCard' = SaveStale
-  /\ card' = NoCard
-  /\ chk' = NoChk
-  /\ UNCHANGED <<up, eng, otherVer, troubles, verBody, verPassed, draftRev, draftBody, draftBack,
-                 running, recVars, ghostVars>>
+  /\ CompanyMoves
+  /\ UNCHANGED <<up, eng, otherVer, troubles, verBody, verPassed, asleep>>
+
+(* SpaceGovern.archive when other Spaces still name it and it keeps nothing (`maySleep`): it stays
+   live and nobody meets it. SqlSpaceStore.publish looks for a record again under its lock. *)
+Sleep ==
+  /\ up /\ liveVer > 0 /\ ~asleep /\ defNum < MaxDef /\ ~pendingTap.has
+  /\ (recVal = "none" \/ gone \/ Broken = "sleep-ignores-new-record")
+  /\ asleep' = TRUE
+  /\ defNum' = defNum + 1
+  /\ CompanyMoves
+  /\ UNCHANGED <<up, eng, otherVer, troubles, liveVer, verBody, verPassed, paused, archVer,
+                 archOther, archEng, archPaused>>
+
+(* SpaceGovern.bringBack of one that sleeps: it was live all along, so nothing is checked. *)
+Wake ==
+  /\ up /\ asleep /\ defNum < MaxDef
+  /\ asleep' = FALSE
+  /\ defNum' = defNum + 1
+  /\ CompanyMoves
+  /\ UNCHANGED <<up, eng, otherVer, troubles, liveVer, verBody, verPassed, paused, archVer,
+                 archOther, archEng, archPaused>>
 
 (* SpaceGovern.bringBack (fast path when beside & engine match archive note).
-   Clean design: checks archOther == otherVer, archEng == eng, AND Fits(body, recVal, linkedOk).
-   Broken "bringback-was-includes-away" (Bug #2): skips Fits check!
+   Clean design: checks archOther == otherVer, archEng == eng, AND every record that is here.
+   Broken "bringback-was-includes-away" (Bug #2): skips that!
    Broken "bringback-stale-beside": skips archOther == otherVer /\ archEng == eng! *)
 BringBackFast ==
   /\ up /\ liveVer = 0 /\ archVer > 0 /\ defNum < MaxDef
   /\ LET exactMatch == (archOther = otherVer /\ archEng = eng)
-         body == verBody[archVer]
-         fits == Fits(body, recVal, linkedOk)
      IN
      /\ (exactMatch \/ Broken = "bringback-stale-beside")
-     /\ (fits \/ Broken = "bringback-was-includes-away")
+     /\ (HoldsHere(verBody[archVer], FALSE) \/ Broken = "bringback-was-includes-away")
      /\ liveVer' = archVer /\ paused' = archPaused
      /\ archVer' = 0 /\ archOther' = 0 /\ archEng' = 0 /\ archPaused' = FALSE
      /\ defNum' = defNum + 1
      /\ livePassedOk' = (exactMatch /\ verPassed[archVer])
-     /\ staleCard' = SaveStale
-     /\ card' = NoCard
-     /\ chk' = NoChk
-     /\ UNCHANGED <<up, eng, otherVer, troubles, verBody, verPassed,
-                    draftRev, draftBody, draftBack, running, recVars,
-                    pendingTap, inflightWrite, staleTapMoved, cardHiddenFail,
-                    checkClobbered, clobberedWrite, lostAckedWrite, versionMutated>>
+     /\ UNCHANGED <<up, eng, otherVer, troubles, verBody, verPassed, asleep, draftVars, recVars,
+                    pendingTap, inflightWrite, forgot, staleTapMoved, cardHiddenFail,
+                    checkClobbered, clobberedWrite, lostAckedWrite, versionMutated, movedAlone>>
 
 (* SpaceGovern.bringBack (slow path when beside or engine changed): drafts archived version. *)
 BringBackAsDraft ==
@@ -394,25 +442,43 @@ BringBackAsDraft ==
   /\ (archOther # otherVer \/ archEng # eng)
   /\ GoBackDraft(archVer)
 
-(* Edit to the linked record in the other Space while our Space is archived with a live record
-   (cross-Space rule is inactive while archived; restoring linkedOk lets bring-back succeed). *)
+(* Edit to the linked record in the other Space while no rule of ours holds it: our Space is
+   archived, or the record of ours that links to it was removed. *)
 LinkedRecordChange ==
-  /\ up /\ liveVer = 0 /\ archVer > 0 /\ recVal # "none"
+  /\ up /\ recVal # "none"
+  /\ (liveVer = 0 /\ archVer > 0) \/ (liveVer > 0 /\ gone)
   /\ linkedOk' = ~linkedOk
-  /\ UNCHANGED <<hostVars, spaceVars, draftVars,
-                 recVal, recRev, reqTable, devSt, devReq, devBase, dev1Val, devApplied, ghostVars>>
+  /\ UNCHANGED <<hostVars, spaceVars, draftVars, recVal, recRev, gone, devVars, ghostVars>>
+
+(* Somebody removes the record (`reverse`). Counts as a disruption, to bound it. *)
+RemoveRecord ==
+  /\ up /\ liveVer > 0 /\ ~paused /\ ~asleep /\ troubles < Troubles
+  /\ recVal # "none" /\ ~gone
+  /\ gone' = TRUE /\ recRev' = recRev + 1 /\ troubles' = troubles + 1
+  /\ UNCHANGED <<up, eng, defNum, otherVer, spaceVars, draftVars, recVal, linkedOk, devVars,
+                 ghostVars>>
+
+(* many/putBack.ts, under the write lock: the record comes back just as it was, so only where the
+   live version has a place for it, its rules hold, and its Space can be opened. *)
+PutBack ==
+  /\ up /\ liveVer > 0 /\ ~paused /\ gone
+  /\ (Fits(LiveBody, recVal, linkedOk) \/ Broken = "putback-skips-fit")
+  /\ (~asleep \/ Broken = "putback-into-sleeper")
+  /\ gone' = FALSE
+  /\ UNCHANGED <<hostVars, spaceVars, draftVars, recVal, recRev, linkedOk, devVars, ghostVars>>
 
 (* Offline device d opens record at recRev, goes offline, and queues an edit with fresh reqId.
    Device 1 writes a version-specific value (v1only under v1, v2only under v2); device 2 writes
    "both" to test concurrent offline revision clashes. Symmetry break: device 2 queues after 1. *)
 DeviceQueueOffline(d) ==
-  /\ up /\ liveVer > 0 /\ devSt[d] = "idle"
+  /\ up /\ liveVer > 0 /\ ~asleep /\ ~gone /\ devSt[d] = "idle"
   /\ (d = 2 => devSt[1] # "idle")
   /\ devSt' = [devSt EXCEPT ![d] = "pending"]
   /\ devReq' = [devReq EXCEPT ![d] = d]
   /\ devBase' = [devBase EXCEPT ![d] = recRev]
   /\ dev1Val' = IF d = 1 THEN (IF LiveBody = "v2" THEN "v2only" ELSE "v1only") ELSE dev1Val
-  /\ UNCHANGED <<hostVars, spaceVars, draftVars, recVal, recRev, linkedOk, reqTable, devApplied, ghostVars>>
+  /\ UNCHANGED <<hostVars, spaceVars, draftVars, recVal, recRev, gone, linkedOk, reqTable,
+                 devApplied, ghostVars>>
 
 DevVal(d) == IF d = 1 THEN dev1Val ELSE "both"
 
@@ -429,7 +495,7 @@ DeviceDeliver(d, replyDelivered) ==
      IF Broken = "pause-before-dedupe" /\ paused
      THEN \* Bug #5: pausedStep ran BEFORE avalon_engine_requests dedupe!
        /\ devSt' = [devSt EXCEPT ![d] = "refused"]
-       /\ UNCHANGED <<hostVars, spaceVars, draftVars, recVal, recRev, linkedOk, reqTable,
+       /\ UNCHANGED <<hostVars, spaceVars, draftVars, recVal, recRev, gone, linkedOk, reqTable,
                       devReq, devBase, dev1Val, devApplied, ghostVars>>
      ELSE IF already
      THEN \* Idempotent hit in avalon_engine_requests: never mutates again!
@@ -439,19 +505,19 @@ DeviceDeliver(d, replyDelivered) ==
        /\ devBase' = [devBase EXCEPT ![d] = 0]
        /\ reqTable' = reqTable \ {req} \* Forget: acked device never retries this reqId
        /\ dev1Val' = IF d = 1 THEN "v1only" ELSE dev1Val
-       /\ UNCHANGED <<hostVars, spaceVars, draftVars, recVal, recRev, linkedOk,
+       /\ UNCHANGED <<hostVars, spaceVars, draftVars, recVal, recRev, gone, linkedOk,
                       devApplied, ghostVars>>
-     ELSE IF liveVer = 0 \/ paused \/ ~revOk \/ ~fits \/ recRev >= 2
+     ELSE IF liveVer = 0 \/ asleep \/ gone \/ paused \/ ~revOk \/ ~fits \/ recRev >= 2
      THEN
        /\ devSt' = [devSt EXCEPT ![d] = "refused"]
-       /\ UNCHANGED <<hostVars, spaceVars, draftVars, recVal, recRev, linkedOk, reqTable,
+       /\ UNCHANGED <<hostVars, spaceVars, draftVars, recVal, recRev, gone, linkedOk, reqTable,
                       devReq, devBase, dev1Val, devApplied, ghostVars>>
      ELSE IF Broken = "write-checked-on-old-version"
      THEN \* Step 1: checked under LiveBody outside the write transaction
        /\ inflightWrite' = [has |-> TRUE, d |-> d, val |-> val, req |-> req, base |-> devBase[d]]
        /\ UNCHANGED <<hostVars, spaceVars, draftVars, recVars,
-                      pendingTap, livePassedOk, staleTapMoved, cardHiddenFail,
-                      checkClobbered, clobberedWrite, lostAckedWrite, versionMutated>>
+                      pendingTap, forgot, livePassedOk, staleTapMoved, cardHiddenFail,
+                      checkClobbered, clobberedWrite, lostAckedWrite, versionMutated, movedAlone>>
      ELSE \* Atomic commit in SqlSpaceStore.act
        /\ recVal' = val
        /\ recRev' = recRev + 1
@@ -465,9 +531,9 @@ DeviceDeliver(d, replyDelivered) ==
                /\ UNCHANGED reqTable
           ELSE /\ reqTable' = reqTable \cup {req}
                /\ UNCHANGED <<devSt, devReq, devBase, dev1Val>>
-       /\ UNCHANGED <<hostVars, spaceVars, draftVars, linkedOk,
-                      pendingTap, inflightWrite, livePassedOk, staleTapMoved,
-                      cardHiddenFail, checkClobbered, lostAckedWrite, versionMutated>>
+       /\ UNCHANGED <<hostVars, spaceVars, draftVars, gone, linkedOk,
+                      pendingTap, inflightWrite, forgot, livePassedOk, staleTapMoved,
+                      cardHiddenFail, checkClobbered, lostAckedWrite, versionMutated, movedAlone>>
 
 (* Step 2 of broken "write-checked-on-old-version": commits after a version swap without re-checking! *)
 FinishInflightWrite ==
@@ -481,9 +547,9 @@ FinishInflightWrite ==
      /\ devBase' = [devBase EXCEPT ![w.d] = 0]
      /\ dev1Val' = IF w.d = 1 THEN "v1only" ELSE dev1Val
      /\ inflightWrite' = NoWrite
-     /\ UNCHANGED <<hostVars, spaceVars, draftVars, linkedOk, reqTable,
-                    pendingTap, livePassedOk, staleTapMoved, cardHiddenFail,
-                    checkClobbered, clobberedWrite, lostAckedWrite, versionMutated>>
+     /\ UNCHANGED <<hostVars, spaceVars, draftVars, gone, linkedOk, reqTable,
+                    pendingTap, forgot, livePassedOk, staleTapMoved, cardHiddenFail,
+                    checkClobbered, clobberedWrite, lostAckedWrite, versionMutated, movedAlone>>
 
 (* After a refusal, makeAvalonEngineTaps clears the old requestId; retrying mints a fresh requestId. *)
 DeviceRetryAfterRefusal ==
@@ -491,56 +557,63 @@ DeviceRetryAfterRefusal ==
   /\ devSt' = [devSt EXCEPT ![1] = "pending"]
   /\ devReq' = [devReq EXCEPT ![1] = 3]
   /\ devBase' = [devBase EXCEPT ![1] = recRev]
-  /\ UNCHANGED <<hostVars, spaceVars, draftVars, recVal, recRev, linkedOk, reqTable,
+  /\ UNCHANGED <<hostVars, spaceVars, draftVars, recVal, recRev, gone, linkedOk, reqTable,
                  dev1Val, devApplied, ghostVars>>
 
-(* Server crash at any point: loses all in-memory state, keeps committed SQLite rows. *)
+(* Server crash at any point: loses all in-memory state, keeps committed SQLite rows.
+   Broken "restart-forgets-recheck": what a waiting card waits for is never started again. *)
 Crash ==
   /\ up /\ troubles < Troubles
   /\ up' = FALSE /\ troubles' = troubles + 1
   /\ running' = {}
   /\ inflightWrite' = NoWrite
+  /\ forgot' = (Broken = "restart-forgets-recheck")
   /\ cardHiddenFail' = (cardHiddenFail \/ (Broken = "tap-marks-before-publish" /\ pendingTap.has))
+  /\ movedAlone' = (movedAlone \/ pendingTap.moved)
   /\ pendingTap' = NoPending
   /\ IF Broken = "crash-loses-committed-write" /\ \E d \in Devices : devSt[d] = "acked"
      THEN /\ recVal' = "none" /\ recRev' = 0 /\ reqTable' = {}
           /\ lostAckedWrite' = TRUE
      ELSE UNCHANGED <<recVal, recRev, reqTable, lostAckedWrite>>
   /\ UNCHANGED <<eng, defNum, otherVer, spaceVars,
-                 draftRev, draftBody, draftBack, chk, card, staleCard,
-                 linkedOk, devSt, devReq, devBase, dev1Val, devApplied,
+                 draftRev, draftBody, draftBack, draftMoves, chk, card, staleCard, passes,
+                 gone, linkedOk, devSt, devReq, devBase, dev1Val, devApplied,
                  livePassedOk, staleTapMoved, checkClobbered, clobberedWrite, versionMutated>>
 
-(* Server restarts, optionally on a newer engine version (1 -> 2). *)
+(* Server restarts, optionally on a newer engine version (1 -> 2). A card of the older engine is
+   given up in the app, where its draft is checked again when somebody asks. *)
 Recover ==
   /\ ~up
   /\ \E nextEng \in (IF eng < 2 THEN {eng, eng + 1} ELSE {eng}) :
        /\ up' = TRUE
        /\ eng' = nextEng
        /\ IF nextEng # eng
-          THEN /\ staleCard' = SaveStale
-               /\ card' = NoCard
-               /\ chk' = IF Broken = "check-ignores-engine" THEN chk ELSE NoChk
-          ELSE UNCHANGED <<card, staleCard, chk>>
-  /\ UNCHANGED <<defNum, otherVer, troubles, spaceVars, draftRev, draftBody, draftBack,
-                 running, recVars, ghostVars>>
+          THEN staleCard' = SaveStale /\ card' = NoCard
+          ELSE UNCHANGED <<card, staleCard>>
+  /\ UNCHANGED <<defNum, otherVer, troubles, spaceVars, draftRev, draftBody, draftBack, draftMoves,
+                 running, chk, passes, recVars, ghostVars>>
 
 Next ==
-  \/ \E b \in Bodies : DraftSave(b)
+  \/ \E b \in Bodies, moves \in BOOLEAN : DraftSave(b, moves)
   \/ \E v \in 1..MaxVer : GoBackDraft(v)
+  \/ DraftDiscard
   \/ CheckStart
   \/ CheckFinish
   \/ AskToPublish
-  \/ TapFirstCard
-  \/ \E right \in BOOLEAN : TapFinalCard(right)
+  \/ TapCard
   \/ FinishPendingTap
   \/ TapStaleCard
+  \/ \E t \in 1..MaxVer : LooksPublish(t)
   \/ SecondOwnerPublishOther
   \/ TogglePause
   \/ Archive
+  \/ Sleep
+  \/ Wake
   \/ BringBackFast
   \/ BringBackAsDraft
   \/ LinkedRecordChange
+  \/ RemoveRecord
+  \/ PutBack
   \/ \E d \in Devices : DeviceQueueOffline(d)
   \/ \E d \in Devices, del \in BOOLEAN : DeviceDeliver(d, del)
   \/ FinishInflightWrite
@@ -549,6 +622,7 @@ Next ==
   \/ Recover
 
 Spec == Init /\ [][Next]_vars /\ WF_vars(Recover) /\ WF_vars(CheckFinish)
+             /\ WF_vars(Recheck) /\ WF_vars(AskAgain)
 
 (* ----------------------------- PROMISES (INVARIANTS) ----------------------------- *)
 
@@ -562,7 +636,11 @@ OneLiveVersion ==
 
 StaleTapChangesNothing == ~staleTapMoved
 
-RecordsFitLiveRules == liveVer > 0 => Fits(LiveBody, recVal, linkedOk)
+RecordsFitLiveRules == liveVer > 0 /\ ~gone => Fits(LiveBody, recVal, linkedOk)
+
+NoRecordOutOfSight == asleep => (recVal = "none" \/ gone)
+
+MovesComeWithSwap == ~movedAlone
 
 NoWriteLostOrDoubled ==
   /\ ~clobberedWrite
@@ -578,4 +656,6 @@ NewerCheckNotClobbered == ~checkClobbered
 AlwaysRecovers == []<>(up = TRUE)
 
 RunningCheckEnds == []<>(running = {})
+
+WaitingCardSettles == CardWaits ~> ~CardWaits
 =============================================================================
