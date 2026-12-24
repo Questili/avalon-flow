@@ -24,11 +24,17 @@ type Opts = {
   readonly onProblem?: (problem: Line) => void;
 };
 /** What is asked of the search, by what the Spaces do and what was live under them. */
-const questionOf = (now: Read, live: Read | undefined, touched: Touched | undefined) => {
+const questionOf = (
+  now: Read,
+  live: Read | undefined,
+  touched: Touched | undefined,
+  byHand: boolean,
+) => {
   const of = behaviourOf(now);
   const over = live && behaviourOf(live);
   const parts = touched && [[...touched.kinds].toSorted(), [...touched.places].toSorted()];
-  return { of, over, key: joinedKey(of, over ?? null, parts ?? null) };
+  const asked = byHand ? [...(parts ?? []), "by hand"] : (parts ?? null);
+  return { of, over, key: joinedKey(of, over ?? null, asked) };
 };
 type Question = ReturnType<typeof questionOf>;
 /** What there was to tell about the live version was told when it was published. */
@@ -115,6 +121,8 @@ export function checkOnce(
     opts.onProblem?.(line);
   };
   const { c, defs } = now;
+  // Without a live version to stand on, everything is new and has to be shown.
+  const byHand = ask.byHand === true && before.length > 0;
   const live = before.length ? readCompany(before, []) : undefined;
   of = 8 + Object.keys(c.kinds).length + Object.keys(c.roles).length;
 
@@ -126,7 +134,7 @@ export function checkOnce(
     stopped("The full search waits until every example step passes.");
     return { report: report() };
   }
-  if (!c.def.examples?.length)
+  if (!c.def.examples?.length && !byHand)
     add("examples", "There are no examples. Add at least one an owner can agree with.");
 
   for (const { at, say } of unlockedMoney(c, live?.c, ask.written)) add(at, say);
@@ -142,7 +150,7 @@ export function checkOnce(
 
   const { touched, asLive } = narrowed(c, live && touchedBy(live.c, c));
   // One of a live version nobody can read says nothing about it.
-  const question = finished ? questionOf(now, live, touched) : undefined;
+  const question = finished ? questionOf(now, live, touched, byHand) : undefined;
   const had = question && answering(question, known);
   if (had === undefined && opts.searches === false)
     return question === undefined ? {} : { key: question.key };
@@ -160,6 +168,7 @@ export function checkOnce(
           live,
           touched,
           depth: ask.depth,
+          byHand,
           told: new Set(problems.map((p) => p.place)),
           add,
           step,

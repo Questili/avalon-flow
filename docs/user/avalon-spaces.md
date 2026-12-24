@@ -103,6 +103,12 @@ for that Space.
   address, tax details and bank account as they were that day. Changing Company details, even to fix a
   typing mistake, changes only what you send after that. If one that went out has to say something else,
   void it and make a new one.
+- **Your own look:** ask an agent to change how a page looks, such as "make our invoices dark with a big
+  serif heading". It can set the colours and fonts, how the top, the table and the totals are laid out,
+  and whether whole amounts show ".00", never what a page says. You see one of your own records in it
+  first, and it is used once you tap **Use it**. What already went out keeps the look it had. To go back
+  to the plain page, or bring the look back, open **⋯** on the Space, then **Versions** (**Manage
+  Space**, then **All settings**, on a phone).
 - **Agents** you ask can put a file on a record, or read one you can open.
 
 ## Find a Space
@@ -174,7 +180,8 @@ An owner runs a Space from its **⋯**, on the web or a phone. On a phone, **Peo
 - **Settings** changes its name, icon, words, steps, choices, numbers in rules and the fields shown.
   What only changes how it looks is live at once, with **Undo**. A change to rules or steps becomes a
   draft that is checked, and waits for you to publish it. If you take out a step that has records,
-  you pick where they go.
+  you pick where they go. A step you add counts like the one before it in every total and rule: ask
+  an agent if it should count some other way.
 - **From mail** turns mail from a sender you choose into records. You say where each field
   comes from and try it on that sender's newest mail before you turn it on. A mail that doesn't read
   cleanly waits for you to look.

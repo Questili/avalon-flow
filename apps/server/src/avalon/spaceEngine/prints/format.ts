@@ -50,7 +50,10 @@ export const formatPrintValue = (
   lookup: Lookup,
   locale: string,
   zone: string,
+  /** Leaves out an amount's decimals when they are all zero. */
+  whole = false,
 ): string | null => {
+  const cents = whole ? "some" : "always";
   const type = typeIn(kind, name);
   if (type === undefined || raw === null || raw === undefined) return null;
   const cell = cellOf(type, raw, currency, lookup);
@@ -59,9 +62,9 @@ export const formatPrintValue = (
     case "money": {
       if (typeof cell !== "object" || cell._tag !== "money") return null;
       if (cell.amounts.length === 0)
-        return formatAvalonMoney(0, currency ?? lookup.home, { cents: "always", locale });
+        return formatAvalonMoney(0, currency ?? lookup.home, { cents, locale });
       return cell.amounts
-        .map((one) => formatAvalonMoney(one.minor, one.currency, { cents: "always", locale }))
+        .map((one) => formatAvalonMoney(one.minor, one.currency, { cents, locale }))
         .join(" · ");
     }
     case "date": {

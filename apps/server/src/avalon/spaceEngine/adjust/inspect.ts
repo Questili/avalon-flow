@@ -49,8 +49,11 @@ export function pinnedInCompany(company: C, ownSpace: string): Pinned {
         const target = targetOf(one.a);
         if (target === undefined) return;
         for (const value of one.of) {
-          if (target.field === "stage") pin(stages, `${target.kind}:${value}`, reason);
-          else pin(choices, `${target.kind}.${target.field}:${value}`, reason);
+          if (target.field !== "stage")
+            pin(choices, `${target.kind}.${target.field}:${value}`, reason);
+          // One that only counts as another isn't what a formula was written about, and can go.
+          else if (company.kinds[target.kind]?.d.stages?.[value]?.like === undefined)
+            pin(stages, `${target.kind}:${value}`, reason);
         }
         return;
       }
