@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { dayIn } from "../work/money.ts";
 import { isDeclineKey } from "./declines.ts";
-import { isLeftKey, LEFT, settleLeft } from "./leftForCheckIn.ts";
+import { checkInOver, isLeftKey, LEFT, settleLeft } from "./leftForCheckIn.ts";
 import { HOUR_MS, DAY_MS } from "../durations.ts";
 
 const MAX_FAILED_ATTEMPTS = 3;
@@ -102,7 +102,10 @@ export const reservedByFailures = Effect.fn("AvalonPulse.reservedByFailures")(fu
  */
 const countedSig = (at: number, zone: string) => `counted:${dayIn(at, zone)}`;
 
-/** Pending and delivered events reserve their signature. Three terminal failures reserve it too. */
+/**
+ * Delivered events, and pending ones that can still go, reserve their signature. Three terminal
+ * failures reserve it too.
+ */
 export const untold = Effect.fn("AvalonPulse.untold")(function* (input: {
   readonly orgId: AvalonOrgId;
   readonly personId: string;
@@ -124,7 +127,7 @@ export const untold = Effect.fn("AvalonPulse.untold")(function* (input: {
     : input.anyState
       ? sql`(e.state IS NULL OR e.state != 'failed')`
       : sql`(t.event_id LIKE ${`${SHELL_QUIET_EVENT_PREFIX}%`}
-          OR e.state IN ('queued', 'claimed', 'done'))`;
+          OR (e.state IN ('queued', 'claimed', 'done') AND NOT ${checkInOver(sql, input.at)}))`;
   const keys = input.facts.map((fact) => fact.key);
   const countedToday = countedSig(input.at, input.zone);
   for (let start = 0; start < keys.length; start += 500) {
@@ -412,15 +415,43 @@ export const settleCheckInTold = Effect.fn("AvalonPulse.settleCheckInTold")(func
 });
 
 /**
- * Left lines a check-in reserved but never settled: its turn ended without settling (a restart
- * after it posted, a stopped turn). Once that turn has truly ended, as settling would: told if it
- * said something in its chat, else given back for the sweep or the next check-in.
+ * What a check-in reserved but never settled: its turn ended without settling (a restart after it
+ * posted, a stopped turn). Once that turn has truly ended, as settling would: told if it said so in
+ * its chat, else given back for the sweep or the next check-in.
  */
 export const settleStranded = Effect.fn("AvalonPulse.settleStranded")(function* (
   orgId: AvalonOrgId,
   now: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const cut = yield* sql<{ wakeupId: AvalonWakeupId; chatId: AvalonChatId }>`SELECT DISTINCT
+      w.wakeup_id AS "wakeupId", COALESCE(w.reply_chat_id, l.owner_chat_id) AS "chatId"
+    FROM avalon_wakeups w JOIN avalon_events e ON e.org_id = w.org_id AND e.wakeup_id = w.wakeup_id
+      JOIN avalon_leads l ON l.org_id = w.org_id AND l.agent_id = w.agent_id
+    WHERE w.org_id = ${orgId} AND w.status NOT IN ('running', 'completed')
+      AND w.started_at > ${now - 7 * DAY_MS} AND e.tag = 'pulse' AND e.state = 'done'
+      AND json_extract(e.json, '$.checkIn') IS NOT NULL AND json_extract(e.json, '$._settled') IS NULL
+    ORDER BY w.wakeup_id`;
+  for (const turn of cut) {
+    // AvalonPulse imports this file.
+    const { read } = yield* Effect.promise(() => import("./AvalonPulse.ts"));
+    yield* settleCheckInTold({
+      orgId,
+      ...turn,
+      completed: true,
+      readFacts: (factKeys) =>
+        read({
+          orgId,
+          at: now,
+          viewer: { _tag: "owner" },
+          includeHandled: true,
+          factKeys,
+          limit: 200,
+        }).pipe(Effect.map(({ facts }) => facts)),
+    });
+    yield* sql`UPDATE avalon_events SET json = json_set(json, '$._settled', 1)
+      WHERE org_id = ${orgId} AND wakeup_id = ${turn.wakeupId} AND tag = 'pulse' AND state = 'done'`;
+  }
   // A stop marks its events done before the interrupt, which can fail and give the turn back.
   const ended = sql`e.state = 'done' AND NOT EXISTS (SELECT 1 FROM avalon_wakeups w
     WHERE w.org_id = e.org_id AND w.wakeup_id = e.wakeup_id AND w.status = 'running')`;

@@ -35,7 +35,7 @@ import { coveredToday, looseOffsetMs, queueCheckIn } from "./checkIn.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
 import { PulseHandleInput, runHandle } from "./mcp.ts";
 import { buildPulseSection, checkInIndex } from "./prompt.ts";
-import { toldBy } from "./told.ts";
+import { toldBy, untold } from "./told.ts";
 import { missedCheckIns, missedSlot } from "./checkInCatchUp.ts";
 import * as Left from "./leftForCheckIn.ts";
 import { turnAudience, turnChat } from "../lead/Audience.ts";
@@ -900,6 +900,8 @@ describe("pulse check-ins", () => {
         });
       yield* TestClock.setTime(SLOT);
       const line = mail("m-1", "Zoya", "Invented brief");
+      yield* sql`INSERT INTO avalon_held_posts (hold_id,org_id,chat_id,person_id,kind,body,audience,agent_id,held_at,deliver_at)
+        VALUES ('left',${orgId},'chat-cos',${owner},${Left.leftKind("turn", "test")},'Invented tables expected Wednesday.','chat',${chief},${SLOT - DAY},${SLOT + 2 * DAY})`;
       yield* ask("checkin-afternoon", SLOT, { lines: [line], seen: [] });
       yield* TestClock.setTime(row.at);
       const queue = yield* AvalonEventQueue.AvalonEventQueue;
@@ -923,6 +925,9 @@ describe("pulse check-ins", () => {
         yield* sql`SELECT state FROM avalon_events WHERE tag = 'pulse' ORDER BY received_at`,
         [{ state: "expired" }, { state: "claimed" }],
       );
+      const [next] = yield* sql<{ id: string }>`SELECT event_id AS id FROM avalon_events
+        WHERE tag = 'pulse' AND state = 'claimed'`;
+      assert.lengthOf(yield* Left.leftGiven(orgId, [next!.id]), 1);
     }).pipe(Effect.provide(layer)),
   );
 
@@ -1545,8 +1550,8 @@ describe("pulse check-ins", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect.each(["posted", "said nothing", "relayed elsewhere"] as const)(
-    "a check-in that ended without settling still tells its left line once (%s)",
+  it.effect.each(["posted", "said nothing", "relayed elsewhere", "never ran"] as const)(
+    "a check-in that ended without settling still tells its left line once, and its unsaid fact next (%s)",
     (ending) =>
       Effect.gen(function* () {
         yield* seed;
@@ -1555,16 +1560,20 @@ describe("pulse check-ins", () => {
         const words = "Invented tables expected Wednesday.";
         yield* sql`INSERT INTO avalon_held_posts (hold_id,org_id,chat_id,person_id,kind,body,audience,agent_id,held_at,deliver_at)
           VALUES ('left',${orgId},'chat-cos',${owner},${Left.leftKind("turn", "test")},${words},'chat',${chief},${SLOT - DAY},${SLOT})`;
-        assert.strictEqual((yield* checkIn(SLOT))._tag, "queued");
+        yield* job("Invented site copy", MONDAY - DAY);
+        assert.include(yield* checkIn(SLOT), { _tag: "queued", facts: 1 });
         // Its turn ends before settling: a restart after it posted marks the event done.
         yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, model, started_at, status,
             event_ids, audience)
           VALUES ('w-left', ${orgId}, ${chief}, 'test', ${SLOT}, 'interrupted', '[]', 'owner_only')`;
-        yield* sql`UPDATE avalon_events SET state = 'done', wakeup_id = 'w-left'
-          WHERE org_id = ${orgId} AND state = 'queued'`;
+        // One the host slept through past its day never gets a turn at all.
+        if (ending === "never ran") yield* TestClock.setTime(SLOT + DAY);
+        else
+          yield* sql`UPDATE avalon_events SET state = 'done', wakeup_id = 'w-left'
+            WHERE org_id = ${orgId} AND state = 'queued'`;
         // A relay to someone else is no telling in the check-in's own chat.
         const where = ending === "relayed elsewhere" ? `chat-${finance}` : "chat-cos";
-        if (ending !== "said nothing")
+        if (ending === "posted" || ending === "relayed elsewhere")
           yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind,
               person_id, agent_id, role, joined_at)
             VALUES ('lead-cos', ${orgId}, ${where}, 'agent', NULL, ${chief}, 'member', ${SLOT})`.pipe(
@@ -1588,6 +1597,9 @@ describe("pulse check-ins", () => {
         const [row] = yield* sql<{ delivered: number | null }>`SELECT delivered_at AS delivered
           FROM avalon_held_posts WHERE hold_id = 'left'`;
         assert.isNotNull(row?.delivered);
+        const at = SLOT + DAY;
+        const { facts } = yield* AvalonPulse.read({ orgId, at, viewer: { _tag: "owner" } });
+        assert.lengthOf(yield* untold({ orgId, personId: owner, facts, at, zone: "UTC" }), 1);
       }).pipe(Effect.provide(layer)),
   );
 

@@ -74,7 +74,7 @@ export const deliverHeld = Effect.fn("AvalonQuiet.deliver")(function* (
     WHERE org_id = ${orgId} AND delivered_at IS NULL
       AND (deliver_at <= ${now} OR why_code IN ('quiet_hours', 'off_hours', 'away'))
       AND substr(kind, 1, ${DM_NEWS.length}) != ${DM_NEWS}
-      AND NOT ${reservedByCheckIn(sql)}
+      AND NOT ${reservedByCheckIn(sql, now)}
     ORDER BY held_at, rowid`;
   const groups = new Map<string, Array<(typeof rows)[number]>>();
   for (const row of rows) {
@@ -98,7 +98,7 @@ export const deliverHeld = Effect.fn("AvalonQuiet.deliver")(function* (
       // A withdrawal or check-in reservation after grouping makes the prepared body stale.
       const [pending] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
         FROM avalon_held_posts WHERE org_id = ${orgId} AND hold_id IN ${sql.in(ids)}
-          AND delivered_at IS NULL AND NOT ${reservedByCheckIn(sql)}`;
+          AND delivered_at IS NULL AND NOT ${reservedByCheckIn(sql, now)}`;
       if (pending?.count !== ids.length) return;
       return {
         recipientId: first.personId,
