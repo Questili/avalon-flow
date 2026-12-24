@@ -58,6 +58,7 @@ import { EnginePinDialog } from "./EnginePin";
 import { EnginePrintDialog } from "./EnginePrint";
 import { EngineRecordFields } from "./EngineRecord";
 import { useEngineActs } from "./useEngineActs";
+import { useAvalonPageTitle } from "../avalonPageTitle";
 
 export type EnginePageState =
   | { readonly _tag: "loading" }
@@ -210,6 +211,7 @@ function EngineHeader(props: {
 }) {
   const { over } = props;
   const gt = useGT();
+  useAvalonPageTitle(props.name);
   const label = props.name ?? gt`Space`;
   const back = over?.to ?? label;
   return (

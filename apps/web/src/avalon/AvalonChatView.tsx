@@ -257,6 +257,7 @@ import { avalonPickPhotosAtom } from "@t3tools/client-runtime/avalon/avalonDraft
 import { AVALON_BILLS } from "@t3tools/client-runtime/avalon/avalonBills";
 import { AVALON_CHAT_PHOTO_MAX_EDGE } from "@t3tools/client-runtime/avalon/avalonPhotoFit";
 import { Skeleton } from "../components/ui/skeleton";
+import { useAvalonPageTitle } from "./avalonPageTitle";
 
 const NO_RETIRED_AGENTS: ReadonlySet<string> = new Set();
 const noPinsSupportedAtom = Atom.make(false);
@@ -526,6 +527,7 @@ function AvalonChatHeader(props: {
   const gt = useGT();
   const backLabel = gt`Back to chats`;
   const { isMobile } = useSidebar();
+  useAvalonPageTitle(props.title);
   const subtitle = props.tasks;
   const titleId = useId();
   const face =

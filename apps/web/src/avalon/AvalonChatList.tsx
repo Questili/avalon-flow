@@ -835,7 +835,7 @@ export function AvalonChatListItem(props: {
                   type="button"
                   size="icon-xs"
                   variant="ghost"
-                  aria-label={messages(msg("Chat actions"))}
+                  aria-label={messages(msg`Actions for ${{ title: view.title ?? "" }}`)}
                 />
               }
             >
