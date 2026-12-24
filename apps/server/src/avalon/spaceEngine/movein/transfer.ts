@@ -44,6 +44,7 @@ import {
   MAKE_ROOM,
   rehearsalPath,
   removeDatabase,
+  removeUnusedBackup,
   withBackup,
 } from "./backup.ts";
 import { insertMany } from "./bulk.ts";
@@ -716,10 +717,10 @@ export const applyTransfer = Effect.fn("SpaceMovein.apply")(function* (
   const result = yield* inWords(
     withBackup(backupPath, runMove({ ...move, dryRun: false, backupPath, earlierBackups })),
   ).pipe(
-    // The database is as it was, so a whole copy of it beside it only takes up room.
-    Effect.onError(() => Effect.sync(() => removeDatabase(backupPath))),
+    // Where the database is as it was, a whole copy of it beside it only takes up room.
+    Effect.onError(() => Effect.sync(() => removeUnusedBackup(dbPath, backupPath))),
   );
   if (result.verification.ok) return result;
-  yield* Effect.sync(() => removeDatabase(backupPath));
+  yield* Effect.sync(() => removeUnusedBackup(dbPath, backupPath));
   return { ...result, backupPath: undefined };
 });

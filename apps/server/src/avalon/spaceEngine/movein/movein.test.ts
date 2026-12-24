@@ -63,7 +63,7 @@ import * as AvalonPulse from "../../pulse/AvalonPulse.ts";
 import { liveHolds } from "../../pulse/holds.ts";
 import { untold } from "../../pulse/told.ts";
 import { sweepOrg } from "../waits/sweep.ts";
-import { backupDiffers, copyDatabase, withBackup } from "./backup.ts";
+import { backupDiffers, copyDatabase, removeUnusedBackup, withBackup } from "./backup.ts";
 import type { OldHistory } from "./history.ts";
 import { movedRecord } from "./keep.ts";
 import { teamCan } from "./old/teamView.ts";
@@ -2250,6 +2250,8 @@ describe("Space movein one-time transfer", () => {
         yield* applyTransfer({ ...move, agreed: code, backupPath }).pipe(at_(dbPath)),
       );
       assert.deepStrictEqual(done.verification.mismatches, []);
+      // Whatever fails after the move is saved, its only way back stays.
+      removeUnusedBackup(dbPath, backupPath);
       assert.deepStrictEqual(contentsOf(backupPath), before);
       assert.strictEqual(yield* latest.pipe(at_(backupPath)), 320);
       assert.strictEqual(yield* latest.pipe(at_(dbPath)), newest);

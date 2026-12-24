@@ -28,6 +28,28 @@ const SIDES = ["", "-wal", "-shm", "-journal"];
 export const removeDatabase = (file: string) => {
   for (const side of SIDES) NodeFS.rmSync(`${file}${side}`, { force: true });
 };
+/**
+ * Removes the backup of a move that was undone. Read afresh from disk: a move that was saved before
+ * something else failed, or that can't be ruled out, keeps its only way back.
+ */
+export const removeUnusedBackup = (dbPath: string, backupPath: string) => {
+  try {
+    const live = new NodeSqlite.DatabaseSync(dbPath, { readOnly: true });
+    try {
+      const made = live
+        .prepare(
+          "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'avalon_engine_movein'",
+        )
+        .get();
+      if (made && live.prepare("SELECT 1 FROM avalon_engine_movein LIMIT 1").get()) return;
+    } finally {
+      live.close();
+    }
+  } catch {
+    return;
+  }
+  removeDatabase(backupPath);
+};
 const settle = (path: string) => {
   const at = NodeFS.openSync(path, "r");
   try {
@@ -100,7 +122,8 @@ export const withBackup = Effect.fn("SpaceMovein.withBackup")(function* <A, E, R
   return yield* Effect.acquireUseRelease(
     sql.unsafe(`ATTACH DATABASE ? AS ${BACKUP}`, [file]),
     () => work,
-    () => sql.unsafe(`DETACH DATABASE ${BACKUP}`).pipe(Effect.orDie),
+    // By now the move is saved or undone; a backup left open closes with the connection.
+    () => sql.unsafe(`DETACH DATABASE ${BACKUP}`).pipe(Effect.ignore),
   );
 });
 
