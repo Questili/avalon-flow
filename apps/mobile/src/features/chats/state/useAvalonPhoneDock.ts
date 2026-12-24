@@ -25,6 +25,7 @@ import {
   type AvalonPhoneDockMutation,
 } from "../avalonPhoneDock";
 import { withAvalonCache } from "./avalonCache";
+import { avalonOwnerLevelAtom } from "./avalonChatOnly";
 import { avalonHomeTabAtom } from "./avalonHomeTab";
 import type { AvalonWorkTarget } from "./useAvalonWork";
 
@@ -111,10 +112,16 @@ export function useAvalonPhoneDock(target: AvalonWorkTarget) {
   );
   const saveChosen = useAtomSet(saveAvalonPhoneChosenSpacesAtom);
 
+  const owner = useAtomValue(avalonOwnerLevelAtom(target.environmentId));
   const chosen = AsyncResult.getOrElse(prefResult, () => null);
   const spaces: readonly AvalonEngineCard[] = state._tag === "ready" ? state.value.spaces : [];
   const start = useAtomValue(avalonBarOrderAtom(target));
-  const layout = avalonPhoneDockLayout({ spaces, chosen, start: start ?? [] });
+  const layout = avalonPhoneDockLayout({
+    spaces,
+    chosen,
+    start: start ?? [],
+    none: owner && state._tag === "ready" && spaces.length === 0,
+  });
   const decided = chosen !== null || start !== null || state._tag !== "ready";
   const answered = state._tag !== "loading" && prefResult._tag !== "Initial" && decided;
   const known = state._tag === "ready" && prefResult._tag === "Success" && decided;

@@ -493,6 +493,24 @@ export const AvalonInviteAppResult = Schema.Struct({
 });
 export type AvalonInviteAppResult = typeof AvalonInviteAppResult.Type;
 
+/**
+ * POST with no session, before an invite is taken: whose it is. Only whoever holds the link can
+ * ask, and hears two names. `digest` is the SHA-256 of the link's secret in hex, never the secret.
+ */
+export const AVALON_INVITE_LOOK_ROUTE = "/api/avalon/invites/look";
+export const AvalonInviteLook = Schema.Struct({
+  orgId: AvalonOrgId,
+  inviteId: AvalonInviteId,
+  digest: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
+});
+export type AvalonInviteLook = typeof AvalonInviteLook.Type;
+export const AvalonInviteLookResult = Schema.Struct({
+  companyName: Schema.optional(AvalonTrimmedText),
+  /** Absent for someone's own link for another device, and one the host itself made. */
+  inviterName: Schema.optional(AvalonTrimmedText),
+});
+export type AvalonInviteLookResult = typeof AvalonInviteLookResult.Type;
+
 export const AVALON_PEOPLE_WS_METHODS = {
   peopleListInvites: "avalon.people.listInvites",
   peopleRevokeInvite: "avalon.people.revokeInvite",

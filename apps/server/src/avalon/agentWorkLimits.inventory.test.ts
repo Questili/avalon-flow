@@ -166,7 +166,7 @@ const exceptions: Readonly<Record<string, string>> = {
   "lead/context/constants.ts": "OWN_WORDS_CAP",
   // Page, answer and memory sizes of the Spaces engine; what is left out is counted or paged.
   "spaceEngine/brief/brief.ts": "WEEKLY_CAP",
-  "spaceEngine/build/buildStudio.ts": "MAX_SANDBOXES MAX_PREV_BODIES",
+  "spaceEngine/build/buildStudio.ts": "MAX_SANDBOXES MAX_PREV_BODIES ADD_TRIES",
   "spaceEngine/build/tools.ts": "FOUND_PER_KIND",
   "spaceEngine/movein/backup.ts": "ALL_AT_ONCE",
   "spaceEngine/checker/process.ts": "CHECKER_LIMITS",

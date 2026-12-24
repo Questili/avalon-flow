@@ -15,7 +15,11 @@ const useAvalonFirstAgentHere = makeAvalonFirstAgentHook({
 });
 
 /** A new company's first agent on its way, and its chat opened once it is there. */
-export function useAvalonFirstAgent(target: AvalonScreenTarget) {
+export function useAvalonFirstAgent(
+  target: AvalonScreenTarget,
+  /** Stays where the person is, who is choosing a Space and never asked for the chat. */
+  quiet = false,
+) {
   const navigation = useNavigation();
   // Settings may be open over Chats to sign an account in; the chat opens once it is closed.
   const focused = useIsFocused();
@@ -29,6 +33,8 @@ export function useAvalonFirstAgent(target: AvalonScreenTarget) {
       withMediumEffort: (selection) => avalonPickedModel(modelOptions, selection),
       checking: checking && canSignIn,
     },
-    (chatId) => navigation.navigate("AvalonChat", { ...target, chatId }),
+    (chatId) => {
+      if (!quiet) navigation.navigate("AvalonChat", { ...target, chatId });
+    },
   );
 }

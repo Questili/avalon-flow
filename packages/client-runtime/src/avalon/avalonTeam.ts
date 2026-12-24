@@ -526,7 +526,7 @@ export function avalonShareLink(
 }
 
 export const AVALON_INVITE_PHONE_NOTE =
-  'It opens in a browser, or in the phone app: on its first screen they tap "Join with link or QR".';
+  'It opens in a browser, or in the phone app: on its first screen they tap "Join your team".';
 
 /** QR code, live join status, and expiry copy shared by web and mobile invite screens. */
 export const AVALON_INVITE_QR_COPY = {

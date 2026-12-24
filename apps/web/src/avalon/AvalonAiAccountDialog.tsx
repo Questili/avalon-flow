@@ -1,0 +1,72 @@
+import { useAtomValue } from "@effect/atom-react";
+import { AVALON_CONNECT_AI } from "@t3tools/client-runtime/avalon/avalonIntro";
+import type { EnvironmentPresentation } from "../state/environments";
+import { useGT, useMessages } from "gt-react";
+import { useEffect } from "react";
+
+import { ProviderAuthenticationSection } from "../components/settings/ProviderAuthenticationSection";
+import { SettingsGroup } from "../components/settings/SettingsGroup";
+import {
+  Dialog,
+  DialogDescription,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "../components/ui/dialog";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { useEnvironment } from "../state/environments";
+import { avalonAiAccountsAtom } from "./avalonNavSpaces";
+import { avalonAiAccountName, useAvalonAiAccounts } from "./settings/AvalonProvidersPage";
+import { useAvalonAgentModels } from "./useAvalonAgentModels";
+
+const close = () => appAtomRegistry.set(avalonAiAccountsAtom, null);
+
+/** Signs in the first AI account: who there is, and Sign in. It goes once one can answer. */
+export function AvalonAiAccountDialog() {
+  const at = useAtomValue(avalonAiAccountsAtom);
+  const environment = useEnvironment(at?.environmentId ?? null);
+  return environment === null ? null : <AiAccounts environment={environment} />;
+}
+
+function AiAccounts({ environment }: { readonly environment: EnvironmentPresentation }) {
+  const gt = useGT();
+  const m = useMessages();
+  const { environmentId } = environment;
+  const { loaded, readOnly, shown } = useAvalonAiAccounts(environment);
+  const ready = shown.filter((one) => one.setup?.canAuthenticate && one.enabled && one.installed);
+  const connected = useAvalonAgentModels(environmentId).offered.length > 0;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the provider's own page finishes the sign-in, so only the host's list says when to go on
+  useEffect(() => {
+    if (connected) close();
+  }, [connected]);
+  return (
+    <Dialog open onOpenChange={(open) => (open ? undefined : close())}>
+      <DialogPopup className="max-w-md" data-avalon-ai-accounts="">
+        <DialogHeader>
+          <DialogTitle>{m(AVALON_CONNECT_AI.action)}</DialogTitle>
+          {loaded && ready.length === 0 ? (
+            <DialogDescription>
+              {gt`Ask whoever runs ${{ environment: environment.label }} to set up an AI account there.`}
+            </DialogDescription>
+          ) : null}
+        </DialogHeader>
+        <DialogPanel>
+          <SettingsGroup variant="plain">
+            {ready.map((provider) => (
+              <ProviderAuthenticationSection
+                key={provider.instanceId}
+                title={avalonAiAccountName(provider)}
+                environmentId={environmentId}
+                environmentLabel={environment.label}
+                instanceId={provider.instanceId}
+                provider={provider}
+                readOnly={readOnly}
+              />
+            ))}
+          </SettingsGroup>
+        </DialogPanel>
+      </DialogPopup>
+    </Dialog>
+  );
+}

@@ -8,16 +8,17 @@ import {
   makeAvalonFirstAgentHook,
   type AvalonFirstAgent,
 } from "@t3tools/client-runtime/avalon/react/avalonFirstAgentHooks";
-import { AuthProvidersManageScope, type EnvironmentId } from "@t3tools/contracts";
-import { useNavigate } from "@tanstack/react-router";
+import { AuthProvidersManageScope, type AvalonOrgId, type EnvironmentId } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
 
 import { Button } from "../components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useEnvironmentScope } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useAvalonAgentModels } from "./useAvalonAgentModels";
 import { avalonClient, refreshAvalonAgents } from "./avalonClient";
+import { avalonAiAccountsAtom } from "./avalonNavSpaces";
 import { AvalonLoadingLine } from "./AvalonPageLine";
 import { useAvalonOpenChat } from "./useAvalonOpenChat";
 import type { AvalonWorkTarget } from "./useAvalonWork";
@@ -29,7 +30,11 @@ const useAvalonFirstAgentHere = makeAvalonFirstAgentHook({
 });
 
 /** A new company's first agent on its way, and its chat opened once it is there. */
-export function useAvalonFirstAgent(target: AvalonWorkTarget): AvalonFirstAgent | null {
+export function useAvalonFirstAgent(
+  target: AvalonWorkTarget,
+  /** Stays where the person is, who is choosing a Space and never asked for the chat. */
+  quiet: boolean,
+): AvalonFirstAgent | null {
   const openChat = useAvalonOpenChat();
   const { checking, offered, withMediumEffort } = useAvalonAgentModels(target.environmentId);
   // The host tells a session that can't sign accounts in of none, so there is no answer to wait for.
@@ -37,17 +42,19 @@ export function useAvalonFirstAgent(target: AvalonWorkTarget): AvalonFirstAgent 
   return useAvalonFirstAgentHere(
     target,
     { offered, withMediumEffort, checking: checking && canSignIn },
-    (chatId) => openChat(target.environmentId, target.orgId, chatId),
+    (chatId) => {
+      if (!quiet) openChat(target.environmentId, target.orgId, chatId);
+    },
   );
 }
 
 /** An agent's empty chat, or the place it will be, while no AI account can answer. */
 export function AvalonConnectAi(props: {
   readonly environmentId: EnvironmentId;
+  readonly orgId: AvalonOrgId;
   readonly agentName: string;
 }) {
   const m = useMessages();
-  const navigate = useNavigate();
   const canSignIn = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
   return (
     <Empty size="compact">
@@ -61,9 +68,9 @@ export function AvalonConnectAi(props: {
         <Button
           size="sm"
           onClick={() =>
-            void navigate({
-              to: "/settings/providers",
-              search: { environmentId: props.environmentId },
+            appAtomRegistry.set(avalonAiAccountsAtom, {
+              environmentId: props.environmentId,
+              orgId: props.orgId,
             })
           }
         >
@@ -76,13 +83,18 @@ export function AvalonConnectAi(props: {
 
 export function AvalonFirstAgentLine(props: {
   readonly environmentId: EnvironmentId;
+  readonly orgId: AvalonOrgId;
   readonly first: AvalonFirstAgent;
 }) {
   const m = useMessages();
   const { first } = props;
   if (first._tag === "account")
     return (
-      <AvalonConnectAi environmentId={props.environmentId} agentName={AVALON_CHIEF_OF_STAFF.name} />
+      <AvalonConnectAi
+        environmentId={props.environmentId}
+        orgId={props.orgId}
+        agentName={AVALON_CHIEF_OF_STAFF.name}
+      />
     );
   if (first._tag === "making") return <AvalonLoadingLine />;
   return (

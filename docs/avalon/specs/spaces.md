@@ -362,6 +362,14 @@ Bringing an archived Space
 back goes straight live only if the engine and every Space beside it are unchanged, otherwise it
 opens as a draft to check first.
 
+**Adding a ready-made Space is the same publish in one tap.** `starterAdd` (`build/buildStudio.ts`) drafts it
+as it ships, runs the same check and publishes that draft, for the owner who tapped and by no tool. It
+refuses one somebody has changed, or one that stands on a draft somebody has changed: those go live
+from their own draft page, where what changed can be read. It gives nobody a role. A failed check
+leaves the draft with its report for an agent, and tells the person only that it wasn't added. What a
+ready-made Space shows before that is one invented company (`starters/samples.ts`). Its own examples
+are the checker's cases, and the invented company never reaches the checker.
+
 ## While it is used
 
 Each save is one transaction that checks the definition's rules on the records it touches. Sending

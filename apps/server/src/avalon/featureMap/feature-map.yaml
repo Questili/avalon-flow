@@ -414,7 +414,7 @@ features:
   - id: chat-teammate
     name: Message someone
     tab: chats
-    web: [home, "menu:New chat, group, agent or teammate", dialog:Message someone, chat]
+    web: [home, "menu:New", dialog:Message someone, chat]
     phone: [tab:chats, menu:New, AvalonPeoplePick, AvalonChat]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
@@ -1499,7 +1499,7 @@ features:
     web: [settings, "section:Help & guides"]
     phone: [SettingsAvalon, AvalonGuides]
     roles: { owner: both, co_owner: both, lead: both, member: both }
-    note: Guides show examples and shortcuts for your role. Owners can reopen the setup checklist here.
+    note: Guides show examples and shortcuts for your role.
     proof: [packages/client-runtime/src/avalon/avalonGuides.test.ts]
     walk: [web, phone]
 
@@ -1829,7 +1829,8 @@ features:
     phone: [AvalonJoin]
     roles: { owner: none, co_owner: both, lead: both, member: both }
     note: >-
-      On the phone a used or expired link says so and offers "I have a new link", back to the
+      An opened invite names the company and who invited them, and is taken by Join. The phone's one
+      field also takes a pairing link or a code. On the phone a used or expired link says so and offers "I have a new link", back to the
       paste field. Chats then opens with one banner, "Joined as {name}", with Change name.
     proof:
       - apps/server/src/avalon/people/http.test.ts
@@ -1838,6 +1839,7 @@ features:
     walk: [phone]
 
 unlisted:
+  "rpc:avalon.engine.build.starterUse": Apps installed before Add start a ready-made Space as a draft with it; today's use starterAdd.
   "rpc:avalon.scopes.transfer": Served; moves a chat to another access scope. No screen offers it yet, and the server decides who may.
   "tool:avalon_why_read": Agents can look up recorded reasons in chat; there is no separate screen.
   "tool:avalon_place": Reads paths across this whole map, not one feature in it.

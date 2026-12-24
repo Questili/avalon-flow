@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { avalonAgentDriverAllowed, PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts";
+import {
+  avalonAgentDriverAllowed,
+  PROVIDER_DISPLAY_NAMES,
+  type ServerProvider,
+} from "@t3tools/contracts";
 import { useGT } from "gt-react";
 
 import { ProviderAuthenticationSection } from "../../components/settings/ProviderAuthenticationSection";
@@ -17,6 +21,33 @@ import type { EnvironmentPresentation } from "../../state/environments";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useEnvironmentSessionState } from "../../state/session";
 
+/** The AI accounts agents can run on, and whether this session may sign them in. */
+export function useAvalonAiAccounts(environment: EnvironmentPresentation) {
+  const { environmentId } = environment;
+  const settings = useEnvironmentSettings(environmentId);
+  const loaded = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
+  const sessionState = useEnvironmentSessionState(environmentId);
+  const access = classifyProviderEnvironmentAccess({
+    connectionPhase: environment.connection.phase,
+    hasServerConfig: environment.serverConfig !== null,
+    operateAccess: resolveRemoteOperateAccess({
+      session: sessionState.data,
+      isPending: sessionState.isPending,
+      hasError: sessionState.hasError,
+    }),
+  });
+  return {
+    loaded: loaded != null,
+    readOnly: access.kind !== "editable",
+    shown: (loaded ?? EMPTY_SERVER_PROVIDERS).filter((provider) =>
+      avalonAgentDriverAllowed(provider.driver, settings.avalonNonClaudeAgents),
+    ),
+  };
+}
+
+export const avalonAiAccountName = (provider: ServerProvider) =>
+  provider.displayName ?? PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver;
+
 /**
  * Settings → Providers in the Avalon web app: the AI accounts agents can run on, each signed in or
  * not, with its one action. T3 Code's provider editor serves coding threads, which this app has none of.
@@ -28,26 +59,10 @@ export function AvalonProvidersPage({
 }) {
   const gt = useGT();
   const environmentId = environment.environmentId;
-  const settings = useEnvironmentSettings(environmentId);
-  const loaded = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
-  const providers = loaded ?? EMPTY_SERVER_PROVIDERS;
-  const sessionState = useEnvironmentSessionState(environmentId);
-  const access = classifyProviderEnvironmentAccess({
-    connectionPhase: environment.connection.phase,
-    hasServerConfig: environment.serverConfig !== null,
-    operateAccess: resolveRemoteOperateAccess({
-      session: sessionState.data,
-      isPending: sessionState.isPending,
-      hasError: sessionState.hasError,
-    }),
-  });
-  const readOnly = access.kind !== "editable";
-  const shown = providers.filter((provider) =>
-    avalonAgentDriverAllowed(provider.driver, settings.avalonNonClaudeAgents),
-  );
+  const { loaded, readOnly, shown } = useAvalonAiAccounts(environment);
   return (
     <SettingsPageContainer>
-      {loaded != null && shown.length === 0 ? (
+      {loaded && shown.length === 0 ? (
         <SettingsSection title={gt`AI accounts`}>
           <SettingsRow
             title={gt`Nothing to sign in to yet`}
@@ -56,10 +71,8 @@ export function AvalonProvidersPage({
         </SettingsSection>
       ) : null}
       {shown.map((provider) => {
-        const name =
-          provider.displayName ?? PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver;
         return (
-          <SettingsSection key={provider.instanceId} title={name}>
+          <SettingsSection key={provider.instanceId} title={avalonAiAccountName(provider)}>
             {provider.setup?.canAuthenticate && provider.enabled && provider.installed ? (
               <ProviderAuthenticationSection
                 environmentId={environmentId}

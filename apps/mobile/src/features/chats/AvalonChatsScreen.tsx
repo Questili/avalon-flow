@@ -42,7 +42,9 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { AvalonMemoryEntry } from "./AvalonMemoryScreen";
-import { AvalonOnboardingCard } from "./AvalonOnboardingCard";
+import { AvalonTeammateFirstStep } from "./AvalonTeammateFirstStep";
+import { AvalonNoSpaces, AvalonSpaceAskSender } from "./components/AvalonReadyMadeSpaces";
+import { useEngineMayStart } from "./engine/useEngineBuild";
 import { AvalonTeamEntry } from "./AvalonTeamScreen";
 import { AvalonConnectAi } from "./components/AvalonIntro";
 import { AvalonPlaceEntries } from "./components/AvalonPlaceEntries";
@@ -88,6 +90,7 @@ import {
   AVALON_CHATS_EMPTY,
 } from "@t3tools/client-runtime/avalon/avalonChatListRows";
 import { avalonNowMs } from "@t3tools/client-runtime/avalon/avalonNow";
+import { AVALON_READY_MADE_COPY } from "@t3tools/client-runtime/avalon/engine/readyMade";
 import { avalonOwnerNameAskedKey } from "@t3tools/client-runtime/avalon/avalonOnboarding";
 import { avalonOwnerToName } from "@t3tools/client-runtime/avalon/avalonProfiles";
 import {
@@ -259,6 +262,12 @@ function AvalonChatsForHost({
         }}
         memory={
           <>
+            {newLeadAt === null ? null : (
+              <>
+                <AvalonSpaceAskSender target={newLeadAt} />
+                <AvalonNoSpaces target={newLeadAt} />
+              </>
+            )}
             {state._tag === "ready" && orgId !== null && myPersonId !== null ? (
               <AvalonJoinedName
                 environmentId={state.environmentId}
@@ -270,7 +279,7 @@ function AvalonChatsForHost({
             orgId !== null &&
             myPersonId !== null &&
             leads?.leads.length !== 0 ? (
-              <AvalonOnboardingCard
+              <AvalonTeammateFirstStep
                 environmentId={state.environmentId}
                 orgId={orgId}
                 personId={myPersonId}
@@ -417,7 +426,7 @@ function AvalonOwnerName(props: {
 }
 
 /** The list's bar with its "+": a chat with a teammate for everyone; a group or lead by grant. */
-function useAvalonChatsBar(
+export function useAvalonChatsBar(
   target: AvalonWorkTarget | null,
   bar: Pick<AppBarProps, "onBack" | "actions">,
   canAddLead: boolean,
@@ -427,6 +436,8 @@ function useAvalonChatsBar(
   const environmentId = target?.environmentId ?? NO_ENVIRONMENT;
   const canAddGroup = useAtomValue(avalonClient.groupCreate.permissionAtom(environmentId));
   const canAddTeammate = useAtomValue(avalonClient.inviteCreate.permissionAtom(environmentId));
+  const m = useMessages();
+  const mayStart = useEngineMayStart(target);
   const base = { title: gt`Chats`, ...bar };
   if (!target) return base;
   const message = {
@@ -436,6 +447,13 @@ function useAvalonChatsBar(
     onPress: () => navigation.navigate("AvalonPeoplePick", target),
   };
   const items = [message];
+  if (mayStart)
+    items.push({
+      id: "space",
+      title: m(AVALON_READY_MADE_COPY.newSpace),
+      icon: "square.grid.2x2",
+      onPress: () => navigation.navigate("AvalonEngineNew", target),
+    });
   if (canAddGroup)
     items.push({
       id: "group",
