@@ -35,6 +35,7 @@ import { directChatWith } from "./deferralOrigin.ts";
 import { ProjectService } from "../../project/ProjectService.ts";
 import { Memory } from "../memory/Memory.ts";
 import { ensureLeadProject, leadProjectId } from "../lead/leadProject.ts";
+import { LOOSE_BEFORE_MINUTES, type OwnClock, windowStart } from "./ownClock.ts";
 import { type NativeTask, readNativeTask, scheduleState } from "./scheduleLive.ts";
 import { isStrayAvalonTask, AVALON_COMMAND_PREFIX, AVALON_TASK_PREFIX } from "./taskIds.ts";
 import { scheduledMoved } from "../scheduled/wait.ts";
@@ -50,15 +51,8 @@ const commandIdOf = (orgId: AvalonOrgId, scheduleId: string) =>
 export const scheduleTaskId = (orgId: AvalonOrgId, scheduleId: string) =>
   ScheduledTaskId.make(`scheduled-task:${commandIdOf(orgId, scheduleId)}`);
 
-/** "Around 15:30" is any minute from 15:25 to 15:50: the native task fires at the start. */
-export const LOOSE_BEFORE_MINUTES = 5;
+export { LOOSE_BEFORE_MINUTES };
 export const LOOSE_AFTER_MINUTES = 20;
-/** The native task's time for a loose one: five minutes earlier, never before midnight. */
-const windowStart = (at: string) => {
-  const [hours, minutes] = at.split(":").map(Number);
-  const start = Math.max(0, hours! * 60 + minutes! - LOOSE_BEFORE_MINUTES);
-  return `${String(Math.floor(start / 60)).padStart(2, "0")}:${String(start % 60).padStart(2, "0")}`;
-};
 
 /** The instant a time of day ("09:55") falls on, on the day `ms` is in `zone`. */
 export const timeOnDayOf = (ms: number, zone: string, time: string) => {
@@ -257,6 +251,30 @@ export const everyOf = (
     at: looseAt !== null && isAround(task, looseAt) ? looseAt : task.timeOfDay,
     days: Array.isArray(days) && days.length > 0 ? days.map(Number) : [0, 1, 2, 3, 4, 5, 6],
   };
+};
+
+/**
+ * A schedule's own time and zone, while its task still runs where Avalon put it. Undefined for one
+ * kept only on the host's clock, or moved on T3's screen since.
+ */
+export const ownClockOf = (
+  row: Pick<AvalonSchedule, "ownerTime" | "looseAt">,
+  task: Pick<NativeTask, "scheduleType" | "timeOfDay" | "weekdays">,
+): OwnClock | undefined => {
+  const own =
+    row.ownerTime === null ? undefined : Option.getOrUndefined(decodeOwnerTime(row.ownerTime));
+  const host = everyOf(task, row.looseAt);
+  return own?.zone === undefined ||
+    host === undefined ||
+    own.host.at !== host.at ||
+    own.host.days.join() !== host.days.join()
+    ? undefined
+    : {
+        own: { at: own.at, days: own.days },
+        zone: own.zone,
+        host,
+        around: isAround(task, row.looseAt),
+      };
 };
 
 /** Disables each enabled stray in `tasks` through T3's service; returns the ids it disabled. */

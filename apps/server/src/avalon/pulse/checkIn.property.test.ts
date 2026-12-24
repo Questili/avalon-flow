@@ -1,4 +1,4 @@
-import { it } from "@effect/vitest";
+import { assert, it } from "@effect/vitest";
 import * as Arbitrary from "effect/Arbitrary";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -11,6 +11,7 @@ import {
   looseSpanMinutes,
   type NativeTask,
 } from "../triggers/avalonSchedules.ts";
+import { heldUntil, movedTo, nextRun, runsNext, windowStart } from "../triggers/ownClock.ts";
 import { looseOffsetMs } from "./checkIn.ts";
 
 const MINUTE = 60_000;
@@ -93,5 +94,86 @@ it.prop(
       from = next;
     }
     return true;
+  },
+);
+
+const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
+const minutesOfHost = (ms: number, zone: string) => {
+  const { hour, minute } = DateTime.toParts(DateTime.makeZonedUnsafe(ms, { timeZone: zone }));
+  return hour * 60 + minute;
+};
+// Noon, two days before New York's clocks go forward and back, and Lord Howe's by half an hour.
+const CHANGES = {
+  forward: "2027-03-12T12:00:00Z",
+  back: "2027-11-05T12:00:00Z",
+  howe: "2027-10-01T12:00:00Z",
+};
+it.each(["UTC", "Asia/Kolkata", "America/New_York"])(
+  "a schedule runs once at its own time each day its clocks change, with the host in %s",
+  (host) => {
+    const wrong: Array<unknown> = [];
+    for (const [change, zone] of [
+      ["forward", "America/New_York"],
+      ["back", "America/New_York"],
+      // Only the host's clock changes.
+      ["forward", "UTC"],
+      ["back", "UTC"],
+      ["howe", "Australia/Lord_Howe"],
+    ] as const)
+      for (const at of ["00:02", "01:30", "02:30", "03:00", "06:30", "09:00"])
+        for (const around of [false, true]) {
+          const start = Date.parse(CHANGES[change]);
+          const end = start + 4 * 24 * 60 * MINUTE;
+          const own = { at, days: [0, 1, 2, 3, 4, 5, 6], zone };
+          const native = (every: { at: string; days: ReadonlyArray<number> }, now: number) =>
+            DateTime.toEpochMillis(
+              nextScheduledRunAt(
+                {
+                  type: "fixed_time",
+                  timeOfDay: around ? windowStart(every.at) : every.at,
+                  weekdays: [...every.days],
+                },
+                DateTime.makeZonedUnsafe(now, { timeZone: host }),
+              )!,
+            );
+          let every = movedTo(undefined, null, own, host, start, around)!;
+          let next = native(every, start);
+          const ran: Array<number> = [];
+          // What the page says a minute ahead must be when it runs.
+          let said = 0;
+          // Avalon looks every half hour, and a minute after each run.
+          for (
+            let now = start;
+            now < end;
+            now = Math.min(next > now ? next : end, now + 30 * MINUTE)
+          ) {
+            const kept = { own, zone, host: every, around };
+            if (next <= now) {
+              const goes = heldUntil(kept, next) ?? next;
+              if (!around && said !== goes)
+                wrong.push([change, zone, at, "said", iso(said), iso(goes)]);
+              ran.push(goes);
+              next = native(every, now);
+            }
+            const to = movedTo(kept, iso(next), own, host, now, around);
+            if (to !== undefined && (to.at !== every.at || to.days.join() !== every.days.join())) {
+              every = to;
+              next = native(every, now);
+            }
+            said = runsNext({ own, zone, host: every, around }, next, now);
+          }
+          const due: Array<number> = [];
+          const lead = (from: number) =>
+            around ? Math.min(5, minutesOfHost(from, host)) * MINUTE : 0;
+          for (let from = start; ;) {
+            const run = nextRun(own, zone, from)!;
+            if (run.at - lead(run.at) >= end) break;
+            if (run.at - lead(run.at) > start) due.push(run.at - lead(run.at));
+            from = run.at;
+          }
+          if (ran.join() !== due.join())
+            wrong.push([change, zone, at, around, ran.map(iso), due.map(iso)]);
+        }
+    assert.deepStrictEqual(wrong.slice(0, 3), []);
   },
 );

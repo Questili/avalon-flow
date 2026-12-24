@@ -28,6 +28,7 @@ import {
 } from "../../triggers/deferralOrigin.ts";
 import { hex } from "../../triggers/deferrals.ts";
 import * as AvalonSchedules from "../../triggers/avalonSchedules.ts";
+import { runsNextIso } from "../../triggers/ownClock.ts";
 import { budgetAllows } from "../admit.ts";
 import { makeCheckIn } from "./checkIn.ts";
 import { projectSchedulePause } from "../../scheduled/cardState.ts";
@@ -210,7 +211,7 @@ export const makeNativeTask = Effect.fn("AvalonHandler.makeNativeTask")(function
         every,
         timeZone: AvalonSchedules.hostTimeZone(),
         status: task.enabled === 1 ? "active" : "paused",
-        nextRunAt: task.nextRunAt,
+        nextRunAt: runsNextIso(AvalonSchedules.ownClockOf(row, task), task.nextRunAt, now),
         around: AvalonSchedules.isAround(task, row.looseAt),
         lastRun: card?.lastRun ?? null,
         ...(askedBy === undefined ? {} : { askedBy }),

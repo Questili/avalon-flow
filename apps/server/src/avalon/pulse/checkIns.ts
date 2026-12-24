@@ -32,7 +32,7 @@ import { workingDays } from "../work/companyProfile.ts";
 import { ownerOnly, viewerOf } from "../work/ownerWork.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { coveredToday } from "./checkIn.ts";
-import { BRIEF_SLUGS, onHostClock } from "./checkInSeeds.ts";
+import { BRIEF_SLUGS, inOwnerTime, onHostClock } from "./checkInSeeds.ts";
 import { morningJson, morningOf, pageReaders } from "./personMorning.ts";
 
 /**
@@ -63,10 +63,11 @@ const keptTime = Effect.fn("AvalonCheckIns.keptTime")(function* (
   row: { readonly agentId: string; readonly scheduleId?: string | undefined },
   said: { readonly at: string; readonly days: ReadonlyArray<number>; readonly zone: string },
   now: number,
+  around: boolean,
 ) {
   const person = yield* AvalonSchedules.anchorZone(orgId, row);
   return {
-    every: onHostClock(said.at, said.days, said.zone, AvalonSchedules.hostTimeZone(), now),
+    every: onHostClock(said.at, said.days, said.zone, AvalonSchedules.hostTimeZone(), now, around),
     ownerTime: { ...said, ...(said.zone === person ? {} : { named: true }) },
   };
 });
@@ -92,12 +93,12 @@ const read = Effect.fn("AvalonCheckIns.read")(function* (orgId: AvalonOrgId, vie
     if (task === undefined || every === undefined) continue;
     const control = controls.get(scheduledId("native", row.scheduleId));
     const held = control !== undefined && heldAfterOutside(control);
-    const own = onHostClock(every.at, every.days, host, zone, now);
+    const own = inOwnerTime(every, row.ownerTime, zone, now, host);
     const anchor = yield* AvalonSchedules.scheduleZone(orgId, row);
     const covered = yield* coveredToday({
       orgId,
       scheduleId: row.scheduleId,
-      days: onHostClock(every.at, every.days, host, anchor, now).days,
+      days: inOwnerTime(every, row.ownerTime, anchor, now, host).days,
       on: live && !held,
       nextRunAt,
       zone: anchor,
@@ -171,11 +172,13 @@ export const save = Effect.fn("AvalonCheckIns.save")(function* (
   const scheduleId =
     existing?.scheduleId ??
     AvalonMemoryItemId.make(`checkin-${now.toString(36)}-${person.personId}`);
+  const around = existing === undefined || existing.looseAt !== null;
   const { every, ownerTime } = yield* keptTime(
     input.orgId,
     { agentId: lead.agentId, scheduleId },
     { at: input.at, days: input.days.toSorted((a, b) => a - b), zone },
     now,
+    around,
   );
   yield* schedules.save({
     orgId: input.orgId,
@@ -189,7 +192,7 @@ export const save = Effect.fn("AvalonCheckIns.save")(function* (
     prompt: input.what,
     every,
     ownerTime,
-    around: existing === undefined || existing.looseAt !== null,
+    around,
     checkIn: true,
     now,
   });
@@ -306,7 +309,7 @@ const briefsOf = Effect.fn("AvalonBriefs.read")(function* (orgId: AvalonOrgId, p
       continue;
     const every = task === undefined ? undefined : AvalonSchedules.everyOf(task, row.looseAt);
     if (task === undefined || every === undefined) continue;
-    const own = onHostClock(every.at, every.days, host, zone, now);
+    const own = inOwnerTime(every, row.ownerTime, zone, now, host);
     const anchor = yield* AvalonSchedules.scheduleZone(orgId, row);
     briefs.push({
       kind,
@@ -317,7 +320,7 @@ const briefsOf = Effect.fn("AvalonBriefs.read")(function* (orgId: AvalonOrgId, p
       coveredToday: yield* coveredToday({
         orgId,
         scheduleId: row.scheduleId,
-        days: onHostClock(every.at, every.days, host, anchor, now).days,
+        days: inOwnerTime(every, row.ownerTime, anchor, now, host).days,
         on: live,
         nextRunAt,
         zone: anchor,
@@ -393,6 +396,7 @@ export const saveBrief = Effect.fn("AvalonBriefs.save")(function* (
       row,
       { at, days, zone: mine.zone },
       now,
+      brief.around,
     );
     yield* schedules.save({
       orgId: input.orgId,
