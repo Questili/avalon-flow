@@ -327,6 +327,22 @@ it.effect("one lead awake, with the others paused, is no notice", () =>
 );
 
 it.effect(
+  "a new company that has never had an agent is not failing, and its owner isn't told",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DELETE FROM avalon_leads WHERE org_id = ${orgId}`;
+      yield* sql`DELETE FROM avalon_agents WHERE org_id = ${orgId}`;
+      yield* HostBackupCheck.check();
+      assert.strictEqual((yield* statusFor("agents")).state, "ok");
+      const told = yield* sql`SELECT 1 FROM avalon_messages
+      WHERE org_id = ${orgId} AND message_id LIKE ${`${STORED_ID.noLead}%`} ORDER BY message_id`;
+      assert.lengthOf(told, 0);
+    }).pipe(Effect.provide(daytimeServices)),
+);
+
+it.effect(
   "tells the owner once the nightly dream has failed three nights in a row, outside quiet hours, and closes it when a night succeeds",
   () =>
     Effect.gen(function* () {

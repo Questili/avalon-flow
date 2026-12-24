@@ -166,6 +166,7 @@ const epochOf = (iso: string) => DateTime.toEpochMillis(DateTime.makeUnsafe(iso)
 /**
  * Whether a lead (as `liveLead` counts them) is awake: not retired, not paused, and the company's
  * stop switch off. Asleep, `since` is when the last of them went down, which names the episode.
+ * A company that has never had an agent has nothing asleep: it's new, not failing.
  */
 const leadsAwake = Effect.fn("AvalonHostBackup.leadsAwake")(function* (
   sql: SqlClient.SqlClient,
@@ -181,6 +182,7 @@ const leadsAwake = Effect.fn("AvalonHostBackup.leadsAwake")(function* (
     LEFT JOIN avalon_leads l ON l.org_id = a.org_id AND l.agent_id = a.agent_id
     WHERE a.org_id = ${orgId} AND a.role = 'lead'
     ORDER BY a.created_at, a.agent_id`;
+  if (leads.length === 0) return { awake: true as const };
   const [stop] = yield* sql<{ pausedAt: number }>`SELECT paused_at AS "pausedAt"
     FROM avalon_org_state WHERE org_id = ${orgId} AND paused = 1 ORDER BY org_id`;
   const leadAwake = leads.some(
