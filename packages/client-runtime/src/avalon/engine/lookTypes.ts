@@ -215,7 +215,8 @@ export interface AvalonRecordLook {
   readonly folded: ReadonlyArray<AvalonCellLook>;
 }
 /**
- * Lists that are ways in to one place, such as Mine and Team: one shows at a time, under one search.
+ * A page's lists in one row, such as Mine, Team and Done: one shows at a time, under one search, and is
+ * all there is below. Its charts stand behind tabs of their own at the end.
  */
 export interface AvalonTabsLook {
   readonly _tag: "tabs";
@@ -223,6 +224,7 @@ export interface AvalonTabsLook {
   /** The list the page opens on. */
   readonly open: string;
   readonly lists: ReadonlyArray<AvalonListLook>;
+  readonly charts: ReadonlyArray<AvalonBarsLook>;
 }
 export type AvalonBlockLook =
   | AvalonFiguresLook

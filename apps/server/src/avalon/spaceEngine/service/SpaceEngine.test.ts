@@ -411,6 +411,32 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("puts every list of a page in one row, and no number on top that a tab says", () =>
+    Effect.gen(function* () {
+      const { app } = yield* seed;
+      yield* act("rhea", [
+        { do: "add", kind: "tasks", with: { what: "Invented", owner: "rhea", project: app } },
+      ]);
+      const row = Effect.fnUntraced(function* (space: string) {
+        const { blocks } = yield* page("rhea", space);
+        const lists = blocks.flatMap((block) => (block._tag === "list" ? [block] : []));
+        const [first, ...others] = lists;
+        for (const one of others) assert.strictEqual(one.insteadOf, first!.id);
+        return {
+          tabs: lists.map((one) => one.label),
+          figures: blocks.flatMap((block) =>
+            block._tag === "figures" ? block.items.map((one) => one.label) : [],
+          ),
+        };
+      });
+      assert.deepEqual(yield* row("tasks"), {
+        tabs: ["Mine", "Team", "Waiting on others", "Suggested", "Done lately", "Dropped"],
+        figures: ["Late"],
+      });
+      assert.include((yield* row("invoices")).tabs, "Credit notes");
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("keeps a page of 40 rows inside its wire budget", () =>
     Effect.gen(function* () {
       const { app } = yield* seed;

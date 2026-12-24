@@ -76,6 +76,7 @@ export const AVALON_SPACE_COPY = {
   dragHint: msg("Drag a card to another column, or press Shift and an arrow key, to move it."),
   privateMark: msg("Private"),
   showMore: msg("Show more"),
+  showAll: msg("Show all"),
   notHere: msg("Update Avalon Flow to see this part."),
   notOpen: msg("This one isn't in this space."),
   closedDeals: msg("Won and lost"),

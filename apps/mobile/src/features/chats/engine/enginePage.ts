@@ -38,6 +38,13 @@ export type EngineItem =
       /** The lists it shares its place with, itself among them. */
       readonly tabs: AvalonTabsLook | null;
     }
+  /** The row of tabs above a chart, which has no list of its own to stand over. */
+  | {
+      readonly kind: "tabs";
+      readonly id: string;
+      readonly tabs: AvalonTabsLook;
+      readonly open: string;
+    }
   | {
       readonly kind: "group";
       readonly id: string;
@@ -202,24 +209,39 @@ export function enginePageItems(
     readonly searching?: boolean;
     /** Whether filters are on in this list, by its id. */
     readonly narrowed?: (list: string) => boolean;
-    /** Lists shown whole, by id: the others start with their first rows where several share the page. */
-    readonly whole?: ReadonlySet<string>;
+    /** A list of a record's page shown whole where it stands, by id: the others start with their first rows. */
+    readonly whole?: string | undefined;
+    /** The one list the page is opened on, with nothing else of it. */
+    readonly only?: string | undefined;
   } = {},
 ): ReadonlyArray<EngineItem> {
   const { picked = {}, searching = false } = reader;
-  const places = avalonPageTabs(look);
+  const { only } = reader;
+  const holdsOnly = (place: ReturnType<typeof avalonPageTabs>[number]) =>
+    place._tag === "tabs" ? place.lists.some((one) => one.id === only) : place.id === only;
+  const every = avalonPageTabs(look);
+  const alike = only === undefined ? [] : every.filter(holdsOnly);
+  const places = alike.length > 0 ? alike : every;
   const glance = avalonPageGlance(look, places);
-  const record = look.blocks.some((block) => block._tag === "record");
+  const record = alike.length === 0 && look.blocks.some((block) => block._tag === "record");
   const alone =
     !record && places.filter((one) => one._tag === "list" || one._tag === "tabs").length === 1;
   const head: ReadonlyArray<EngineItem> =
-    record || look.head !== null ? [{ kind: "headline", id: "headline" }] : [];
+    alike.length === 0 && (record || look.head !== null)
+      ? [{ kind: "headline", id: "headline" }]
+      : [];
   const isEmpty = (list: AvalonListLook) =>
     !avalonListHolds(list) && !searching && reader.narrowed?.(list.id) !== true;
   const holds = look.blocks.some((one) => one._tag === "list" && avalonListHolds(one));
   const begins: AvalonEngineDoable[] = [];
   const blocks = places.flatMap((place): ReadonlyArray<EngineItem> => {
     const tabs = place._tag === "tabs" ? place : null;
+    const chart = searching ? undefined : tabs?.charts.find((one) => one.id === picked[tabs.id]);
+    if (tabs !== null && chart !== undefined)
+      return [
+        { kind: "tabs", id: `${tabs.id}/head`, tabs, open: chart.id },
+        { kind: "block", id: chart.id, at: look.blocks.indexOf(chart) },
+      ];
     const full =
       place._tag === "tabs"
         ? (place.lists.find((one) => one.id === picked[place.id]) ??
@@ -228,7 +250,7 @@ export function enginePageItems(
         : place;
     if (full._tag !== "list")
       return [{ kind: "block", id: full.id, at: look.blocks.indexOf(full) }];
-    const rows = reader.whole?.has(full.id) === true ? undefined : glance.get(place.id);
+    const rows = alike.length > 0 || reader.whole === full.id ? undefined : glance.get(place.id);
     const cut = rows === undefined ? null : avalonGlance(full, rows);
     const block = cut ?? full;
     if (searching && (tabs?.lists ?? [block]).every((one) => one.count === 0)) return [];

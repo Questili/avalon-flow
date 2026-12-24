@@ -1138,22 +1138,64 @@ export function avalonUnused(
   };
 }
 
-/** Lists that are ways in to one place share it as tabs, where the first of them stood. */
+const isRecordPage = (look: AvalonPageLook) => look.blocks.some((one) => one._tag === "record");
+
+/**
+ * Every list of a page is a tab in one row, whatever it holds, so the open one is the only list there.
+ * A record's page keeps its parts apart, as its lines and its payments: only ways in to one place
+ * share a row there.
+ */
 export function avalonPageTabs(
   look: AvalonPageLook,
 ): ReadonlyArray<AvalonBlockLook | AvalonTabsLook> {
-  const placeOf = (block: AvalonBlockLook) =>
-    block._tag === "list" ? (block.block.insteadOf ?? block.id) : block.id;
+  const isRecord = isRecordPage(look);
   const lists = look.blocks.filter((one) => one._tag === "list");
+  const [first] = lists;
+  if (first === undefined) return look.blocks;
+  const charts = isRecord ? [] : look.blocks.filter((one) => one._tag === "bars");
+  const placeOf = (list: AvalonListLook) =>
+    isRecord ? (list.block.insteadOf ?? list.id) : first.id;
   return look.blocks.flatMap((block): ReadonlyArray<AvalonBlockLook | AvalonTabsLook> => {
+    if (block._tag === "bars" && !isRecord) return [];
     if (block._tag !== "list") return [block];
-    const id = placeOf(block);
-    const beside = lists.filter((one) => placeOf(one) === id);
-    if (beside.length < 2) return [block];
+    const beside = lists.filter((one) => placeOf(one) === placeOf(block));
     if (beside[0] !== block) return [];
-    const open = beside.find((one) => one.id === id) ?? block;
-    return [{ _tag: "tabs", id, open: open.id, lists: beside }];
+    if (beside.length + charts.length < 2) return [block];
+    const open = beside.find((one) => one.block.insteadOf === undefined) ?? block;
+    return [{ _tag: "tabs", id: open.id, open: open.id, lists: beside, charts }];
   });
+}
+
+/** Tabs that fit a line; past them the rest wait under More, but never the open one. */
+const TABS_IN_LINE = { wide: 6, narrow: 3 };
+/** One tab: its count is null for a chart, which holds no records. */
+export interface AvalonTabLook {
+  readonly id: string;
+  readonly label: string;
+  readonly count: number | null;
+}
+/** The tabs of a row in order, and those that wait under More where they have to fit a line. */
+export function avalonTabRow(
+  { lists, charts }: Pick<AvalonTabsLook, "lists" | "charts">,
+  open: string,
+  width: keyof typeof TABS_IN_LINE = "wide",
+): {
+  readonly all: ReadonlyArray<AvalonTabLook>;
+  readonly shown: ReadonlyArray<AvalonTabLook>;
+  readonly more: ReadonlyArray<AvalonTabLook>;
+} {
+  const all: ReadonlyArray<AvalonTabLook> = [
+    ...lists.map(({ id, label, count }) => ({ id, label, count })),
+    ...charts.map(({ id, label }) => ({ id, label, count: null })),
+  ];
+  // One more tab is no longer than the button that would stand for it.
+  const most = TABS_IN_LINE[width];
+  if (all.length <= most + 1) return { all, shown: all, more: [] };
+  const picked = all.slice(most).filter((one) => one.id === open);
+  // One from under More takes the last place; on a phone it needs the room of two to be read whole.
+  const kept = picked.length === 0 ? most : width === "wide" ? most - 1 : most - 2;
+  const shown = [...all.slice(0, kept), ...picked];
+  return { all, shown, more: all.filter((one) => !shown.includes(one)) };
 }
 
 /** One whose read was stopped may hold records, and says so instead of stepping aside. */
@@ -1173,26 +1215,25 @@ export function avalonPageHolds(
     : blocks;
 }
 
-/** How many rows each list starts with where several share a page: about a phone's screen of the first. */
-const GLANCE = { first: 8, next: 4 };
+/** Rows each list of a record's page starts with: its lines, its payments and its own fields share it. */
+const GLANCE = 4;
 
 /**
- * How many rows each place's list starts with, by the place. Empty when one list is the whole page:
- * that one simply scrolls.
+ * How many rows each place's list starts with, by the place. Only on a record's page: anywhere else
+ * the open list is the only one, and simply scrolls.
  */
 export function avalonPageGlance(
   look: AvalonPageLook,
   places: ReadonlyArray<AvalonBlockLook | AvalonTabsLook>,
 ): ReadonlyMap<string, number> {
-  const holding = places.filter(
-    (one) =>
-      (one._tag === "list" && avalonListHolds(one)) ||
-      (one._tag === "tabs" && one.lists.some(avalonListHolds)),
-  );
-  const record = look.blocks.some((one) => one._tag === "record");
-  if (holding.length < 2 && !record) return new Map();
+  if (!isRecordPage(look)) return new Map();
   return new Map(
-    holding.map((one, at) => [one.id, at === 0 && !record ? GLANCE.first : GLANCE.next]),
+    places.flatMap((one) =>
+      (one._tag === "list" && avalonListHolds(one)) ||
+      (one._tag === "tabs" && one.lists.some(avalonListHolds))
+        ? [[one.id, GLANCE] as const]
+        : [],
+    ),
   );
 }
 
@@ -1219,9 +1260,9 @@ export function spaceLook(page: AvalonEnginePageView, context: AvalonLookContext
         // A count of nothing says nothing beside one that counts something.
         const isNone = (one: AvalonEngineFigure) =>
           one.value === 0 && one.period === undefined && one.partly !== true;
-        const items = block.items.every(isNone)
-          ? block.items
-          : block.items.filter((one) => !isNone(one));
+        // Nor above a list that shows as much. Alone, they are all the page has to say.
+        const isAll = block.items.every(isNone) && !page.blocks.some((one) => one._tag === "list");
+        const items = isAll ? block.items : block.items.filter((one) => !isNone(one));
         return items.length === 0
           ? []
           : [

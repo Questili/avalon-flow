@@ -228,6 +228,24 @@ export const blocksOf = (room: Room, outline: SpaceOutline, screen: string) => {
   });
 };
 
+/**
+ * The list whose place each list of a screen shares, by name. All of a page's lists are tabs in one
+ * row. A record's page keeps its parts apart, and there only lists of one kind share a place.
+ */
+const placesIn = (screen: Readonly<Record<string, unknown>>): ReadonlyMap<string, string> => {
+  const lists = Object.entries(screen).flatMap(([name, held]) => {
+    const block = typeof held === "object" ? (held as BlockDef | null) : null;
+    return block?.list === undefined ? [] : [{ name, kind: block.list, beside: block.instead_of }];
+  });
+  const isRecord = screen.of !== undefined;
+  return new Map(
+    lists.map(({ name, kind }) => {
+      const some = lists.filter((one) => !isRecord || one.kind === kind);
+      return [name, (some.find((one) => one.beside === undefined) ?? some[0]!).name];
+    }),
+  );
+};
+
 const linksTo = (room: Room, kind: string, to: string) =>
   Object.values(room.c.kinds[kind]!.fields).filter(
     (field) =>
@@ -260,6 +278,12 @@ export const specOf = (
   const field = about && linksTo(room, list.kind, about.kind)[0]?.name;
   if (field !== undefined && !room.rights.reads(list.kind, field)) return;
   const words = room.c.kinds[list.kind]!;
+  const screen = id.slice(0, id.lastIndexOf("."));
+  const blocks = outline.screens[screen] ?? {};
+  const place = placesIn(blocks).get(name) ?? name;
+  const isFirstOfKind = Object.entries(blocks).find(
+    ([, one]) => (one as BlockDef | null)?.list === list.kind,
+  );
   const source = homeOf(room, list.kind);
   const from = source !== undefined && source.space !== outline.space ? source.name : undefined;
   return {
@@ -273,16 +297,14 @@ export const specOf = (
     views: typeof block.as === "string" ? [block.as] : (block.as ?? ["rows"]),
     by: block.by,
     on: block.on,
-    ...(block.instead_of === undefined
-      ? {}
-      : { insteadOf: `${id.slice(0, id.lastIndexOf("."))}.${block.instead_of}` }),
+    ...(place === name ? {} : { insteadOf: `${screen}.${place}` }),
     list,
     ...(field === undefined ? {} : { linked: { field, to: about!.id } }),
     ...(from === undefined ? {} : { from }),
     size: isPast(room.c, list) ? SHORT_PAGE : FIRST_PAGE,
     withAdd:
       about !== undefined ||
-      (from === undefined && block.instead_of === undefined && nowhereAdded(room, list.kind)),
+      (from === undefined && isFirstOfKind?.[0] === name && nowhereAdded(room, list.kind)),
   };
 };
 

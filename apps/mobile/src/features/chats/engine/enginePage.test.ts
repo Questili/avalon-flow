@@ -2,8 +2,8 @@ import {
   AVALON_ENGINE_SAMPLES,
   AVALON_ENGINE_SAMPLE_TODAY,
 } from "@t3tools/client-runtime/avalon/engine/samples.testkit";
-import { spaceLook } from "@t3tools/client-runtime/avalon/engine/spaceLook";
-import type { AvalonEngineColumn, AvalonEngineRow } from "@t3tools/contracts";
+import { avalonPageTabs, spaceLook } from "@t3tools/client-runtime/avalon/engine/spaceLook";
+import type { AvalonEngineColumn, AvalonEnginePageView, AvalonEngineRow } from "@t3tools/contracts";
 import { mSource } from "gt-react-native";
 import { expect, it } from "vite-plus/test";
 
@@ -19,24 +19,33 @@ it("puts every record of every sample page on the phone once, under keys of its 
       locale: "en",
       m: mSource,
     });
-    const items = enginePageItems(
-      look,
-      { day: (day) => day, undated: "No date" },
-      `${AVALON_ENGINE_SAMPLE_TODAY}T11:30`,
-      { whole: new Set(page.blocks.map((block) => block.id)) },
-    );
-    const drawn = items.flatMap((item) =>
-      item.kind === "row"
-        ? [`${item.list.id}/${item.row.id}`]
-        : item.kind === "board"
-          ? item.list.lanes.flatMap((lane) => lane.rows.map((row) => `${item.list.id}/${row.id}`))
-          : [],
-    );
+    const [tabs] = avalonPageTabs(look).filter((one) => one._tag === "tabs");
+    const lists = look.blocks.filter((block) => block._tag === "list");
+    const drawn = lists.flatMap(({ id }) => {
+      const items = enginePageItems(
+        look,
+        { day: (day) => day, undated: "No date" },
+        `${AVALON_ENGINE_SAMPLE_TODAY}T11:30`,
+        { picked: tabs === undefined ? {} : { [tabs.id]: id }, only: id },
+      );
+      expect(new Set(items.map((item) => item.id)).size, name).toBe(items.length);
+      // The list that is open is the only one there.
+      expect(
+        items.flatMap((item) => ("list" in item ? [item.list.id] : [])),
+        name,
+      ).toSatisfy((ids: ReadonlyArray<string>) => ids.every((one) => one === id));
+      return items.flatMap((item) =>
+        item.kind === "row"
+          ? [`${item.list.id}/${item.row.id}`]
+          : item.kind === "board"
+            ? item.list.lanes.flatMap((lane) => lane.rows.map((row) => `${item.list.id}/${row.id}`))
+            : [],
+      );
+    });
     const sent = page.blocks.flatMap((block) =>
       block._tag === "list" ? block.rows.map((row) => `${block.id}/${row.id}`) : [],
     );
     expect(drawn.toSorted(), name).toEqual(sent.toSorted());
-    expect(new Set(items.map((item) => item.id)).size, name).toBe(items.length);
   }
 });
 
@@ -66,41 +75,61 @@ it("shows one of the lists that share a place, with every one of them a tap away
   expect(lists({ [mine.id]: team.id })).toContainEqual([team.id, both]);
 });
 
-it("starts each of several lists short, and one that is the whole page in full", () => {
-  const page = Object.values(AVALON_ENGINE_SAMPLES).find(
-    (one) =>
-      one.about === undefined &&
-      one.blocks.some((block) => block._tag === "list" && block.rows.length > 0),
-  )!;
+it("shows one list in full on a page, and starts each of a record's short until one is opened", () => {
+  const holds = (one: AvalonEnginePageView) =>
+    one.blocks.some((block) => block._tag === "list" && block.rows.length > 0);
+  const samples = Object.values(AVALON_ENGINE_SAMPLES).filter(holds);
+  const page = samples.find((one) => one.about === undefined)!;
+  const record = samples.find((one) => one.blocks.some((block) => block._tag === "record"))!;
   const mine = page.blocks.find((block) => block._tag === "list" && block.rows.length > 0)!;
   if (mine._tag !== "list") throw new Error("no list");
   const { groups: _groups, by: _by, on: _on, views: _views, ...plain } = mine;
   const list = {
     ...plain,
     views: ["rows" as const],
-    count: 30,
+    count: 90,
+    next: "more",
     rows: Array.from({ length: 30 }, (_, at) => ({ ...mine.rows[0]!, id: `r${at}` })),
   };
-  const shown = (blocks: typeof page.blocks, whole?: ReadonlySet<string>) =>
+  const other = { ...list, id: "home.other", label: "Other", kind: "others" };
+  const bars = AVALON_ENGINE_SAMPLES.invoiceList.blocks.filter((block) => block._tag === "bars");
+  const shown = (
+    on: AvalonEnginePageView,
+    blocks: typeof page.blocks,
+    reader: Parameters<typeof enginePageItems>[3] = {},
+  ) =>
     enginePageItems(
       spaceLook(
-        { ...page, blocks },
+        { ...on, blocks },
         { now: Date.parse(`${AVALON_ENGINE_SAMPLE_TODAY}T06:00:00Z`), locale: "en", m: mSource },
       ),
       { day: (day) => day, undated: "No date" },
       `${AVALON_ENGINE_SAMPLE_TODAY}T11:30`,
-      whole === undefined ? {} : { whole },
+      reader,
     );
   const count = (items: ReturnType<typeof shown>, id: string) =>
     items.filter((item) => item.kind === "row" && item.list.id === id).length;
-  const other = { ...list, id: "home.other", label: "Other" };
+  const kinds = (items: ReturnType<typeof shown>) => [...new Set(items.map((item) => item.kind))];
 
-  expect(count(shown([list]), list.id)).toBe(30);
-  const both = shown([list, other]);
-  expect(count(both, list.id)).toBeLessThan(10);
-  expect(count(both, other.id)).toBeLessThan(10);
-  expect(both.filter((item) => item.kind === "foot" && item.cut)).toHaveLength(2);
-  expect(count(shown([list, other], new Set([list.id])), list.id)).toBe(30);
+  // Two kinds of record and a chart: one row of tabs, and only what is picked under it.
+  const all = [list, other, ...bars];
+  const first = shown(page, all);
+  expect(first.filter((item) => item.kind === "head")).toHaveLength(1);
+  expect([count(first, list.id), count(first, other.id)]).toEqual([30, 0]);
+  expect(first.at(-1)).toMatchObject({ kind: "foot", cut: false });
+  expect(count(shown(page, all, { picked: { [list.id]: other.id } }), list.id)).toBe(0);
+  expect(kinds(shown(page, all, { picked: { [list.id]: bars[0]!.id } }))).toEqual([
+    "tabs",
+    "block",
+  ]);
+
+  const own = record.blocks.filter((block) => block._tag === "record");
+  const parts = shown(record, [...own, list, other]);
+  expect([count(parts, list.id), count(parts, other.id)]).toEqual([4, 4]);
+  expect(parts.filter((item) => item.kind === "foot" && item.cut)).toHaveLength(2);
+  const opened = shown(record, [...own, list, other], { only: other.id });
+  expect([count(opened, list.id), count(opened, other.id)]).toEqual([0, 30]);
+  expect(kinds(opened)).toEqual(["head", "row", "foot"]);
 });
 
 it("keeps a list whose read was stopped on a page where another holds something", () => {
@@ -117,12 +146,12 @@ it("keeps a list whose read was stopped on a page where another holds something"
     { ...page!, blocks: [mine, none, stopped] },
     { now: Date.parse(`${AVALON_ENGINE_SAMPLE_TODAY}T06:00:00Z`), locale: "en", m: mSource },
   );
-  const heads = enginePageItems(
+  const tabs = enginePageItems(
     look,
     { day: (day) => day, undated: "No date" },
     `${AVALON_ENGINE_SAMPLE_TODAY}T11:30`,
-  ).flatMap((item) => (item.kind === "head" ? [item.list.id] : []));
-  expect(heads).toEqual([mine.id, stopped.id]);
+  ).flatMap((item) => (item.kind === "head" ? [item.tabs?.lists.map((one) => one.id)] : []));
+  expect(tabs).toEqual([[mine.id, none.id, stopped.id]]);
 });
 
 it("names the source Space on cross-Space bar charts", () => {

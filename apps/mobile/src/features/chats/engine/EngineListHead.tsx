@@ -3,6 +3,7 @@ import type {
   AvalonListLook,
   AvalonTabsLook,
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
+import { avalonTabRow } from "@t3tools/client-runtime/avalon/engine/spaceLook";
 import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
 
@@ -19,6 +20,27 @@ import type { EngineListChosen } from "./engineListMenu";
 import { engineFilterOf, engineWithFilter } from "./engineQuery";
 import type { EngineListState } from "./EngineLists";
 
+/** Every list and chart of a page, each a tap away. */
+export function EngineTabRow(props: {
+  readonly tabs: AvalonTabsLook;
+  readonly open: string;
+  readonly onTab: (place: string, list: string) => void;
+}) {
+  const gt = useGT();
+  const { tabs, open } = props;
+  return (
+    <AvalonTabChips
+      label={gt`Lists here`}
+      tabs={avalonTabRow(tabs, open).all.map(({ id, label, count }) => ({
+        id,
+        label: count === null || count === 0 ? label : `${label} · ${count}`,
+        selected: id === open,
+        onPress: () => props.onTab(tabs.id, id),
+      }))}
+    />
+  );
+}
+
 /** A list's name and total, and what is switched on in the page's menu. */
 export function EngineListHead(props: {
   readonly list: AvalonListLook;
@@ -30,6 +52,8 @@ export function EngineListHead(props: {
   readonly chosen: ReadonlyArray<EngineListChosen>;
   readonly now: Date;
   readonly zone: string | null;
+  /** What the page's own figures say, so a list's total doesn't say it again. */
+  readonly said: ReadonlySet<string>;
   /** Draft pages show what an agent wrote; nothing in them can be asked for again. */
   readonly fixed: boolean;
 }) {
@@ -43,27 +67,18 @@ export function EngineListHead(props: {
   // The tab above already says its name and count.
   const title =
     tabs === null ? [list.label, home].filter(Boolean).join(" · ") : (home ?? list.label);
+  const total = list.total === null || props.said.has(list.total) ? null : list.total;
   const detail =
     tabs === null && list.count > 0
-      ? [String(list.count), list.total].filter(Boolean).join(" · ")
-      : list.total;
+      ? [String(list.count), total].filter(Boolean).join(" · ")
+      : total;
   const { on } = block;
   const from = on === undefined ? undefined : engineFilterOf(query, on)?.from;
   // Beside tabs, a line that would only repeat the open one is left out.
-  const titled = tabs === null || home !== null || list.total !== null;
+  const titled = tabs === null || home !== null || total !== null;
   return (
     <View className="gap-3">
-      {tabs === null ? null : (
-        <AvalonTabChips
-          label={gt`Lists here`}
-          tabs={tabs.lists.map((one) => ({
-            id: one.id,
-            label: one.count === 0 ? one.label : `${one.label} · ${one.count}`,
-            selected: one.id === list.id,
-            onPress: () => props.onTab(tabs.id, one.id),
-          }))}
-        />
-      )}
+      {tabs === null ? null : <EngineTabRow tabs={tabs} open={list.id} onTab={props.onTab} />}
       {titled ? <GroupHeading title={title} {...(detail === null ? {} : { detail })} /> : null}
       {list.same.length === 0 ? null : (
         <Text textRole="footnote" className="px-2 text-foreground-muted">

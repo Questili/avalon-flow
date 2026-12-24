@@ -6,6 +6,7 @@ import {
   avalonFigureLook,
   avalonUnused,
   avalonListLook,
+  avalonTabRow,
   spaceLook,
   type AvalonListLook,
   type AvalonLookContext,
@@ -565,4 +566,22 @@ describe("the tab a record just added shows in", () => {
     expect(land(all)).toBe("all");
     expect(land(list("back", 5, ["rentals:9"]))).toBe("back");
   });
+});
+
+it("keeps the tabs that fit a line, the open one always among them, and the rest under More", () => {
+  const lists = Array.from({ length: 9 }, (_, at) => ({
+    id: `t${at}`,
+    label: `T${at}`,
+    count: at,
+  }));
+  const row = (open: string, width: "wide" | "narrow", some = lists) => {
+    const { all, more, shown } = avalonTabRow({ lists: some as never, charts: [] }, open, width);
+    expect([...shown, ...more].map((one) => one.id).toSorted()).toEqual(all.map((one) => one.id));
+    return shown.map((one) => one.id).join(" ");
+  };
+  expect(row("t0", "wide")).toBe("t0 t1 t2 t3 t4 t5");
+  expect(row("t8", "wide")).toBe("t0 t1 t2 t3 t4 t8");
+  expect(row("t0", "narrow")).toBe("t0 t1 t2");
+  expect(row("t8", "narrow")).toBe("t0 t8");
+  expect(row("t0", "narrow", lists.slice(0, 4))).toBe("t0 t1 t2 t3");
 });

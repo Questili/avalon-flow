@@ -268,7 +268,7 @@ export const AvalonEngineListBlock = Schema.TaggedStruct("list", {
   /** Set when the engine added this list because something links here. */
   from: Schema.optional(Words),
   /**
-   * The block this list is another way in to, such as Team beside Mine: tabs in one place with one
+   * The block whose place this list shares, such as Team beside Mine: tabs in one row with one
    * search, in the order they arrive. When that block isn't on the page, the first of these leads.
    */
   insteadOf: Schema.optional(BlockId),
