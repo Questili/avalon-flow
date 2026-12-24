@@ -7,6 +7,7 @@ import {
   AvalonWorkerId,
   STORED_ID,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
@@ -43,6 +44,7 @@ const MAX_RECIPE_BYTES = 20 * 1024 * 1024;
 const MAX_RECIPE_MD_BYTES = 64 * 1024;
 const MAX_RECIPES = 200;
 const MAX_RECIPE_FILES = 500;
+const offeredLook = (name: string) => `refs/avalon/looks/${name}`;
 const LFS_POINTER = /^version https:\/\/git-lfs\.github\.com\/spec\//;
 const COMMITTER = ["-c", "user.name=Avalon", "-c", "user.email=avalon@localhost"];
 // Names a tool would act on if they reached a checkout: project scripts, agent settings, git's own.
@@ -214,6 +216,31 @@ export class AvalonWorkspace extends Context.Service<
     ) => Effect.Effect<RecipePreview>;
     /** Removes the job's worktree and branch, with the inputs it held. */
     readonly discard: (orgId: AvalonOrgId, workerId: AvalonWorkerId) => Effect.Effect<void>;
+    /**
+     * The company's looks for what its Spaces print, now or as they were at `at` in milliseconds.
+     * Makes no workspace for a company that has none.
+     */
+    readonly looks: (
+      orgId: AvalonOrgId,
+      at?: number,
+    ) => Effect.Effect<ReadonlyArray<StoredRecipe>, AvalonChatError>;
+    /** Looks that were in use and aren't now, the last taken away first: an undo brings one back. */
+    readonly goneLooks: (
+      orgId: AvalonOrgId,
+    ) => Effect.Effect<ReadonlyArray<Recipe>, AvalonChatError>;
+    /** Marks `tree` as what an owner is asked about: only the last one shown can be put in use. */
+    readonly offerLook: (
+      orgId: AvalonOrgId,
+      name: string,
+      tree: string,
+    ) => Effect.Effect<void, AvalonChatError>;
+    /** Puts the offered look in use as a new commit, or with `null` removes the one there is. */
+    readonly putLook: (
+      orgId: AvalonOrgId,
+      name: string,
+      tree: string | null,
+      by: ChangedBy,
+    ) => Effect.Effect<RecipeUndo, AvalonChatError>;
     /** `main`'s commit now. */
     readonly head: (orgId: AvalonOrgId) => Effect.Effect<string, AvalonChatError>;
     /** Whether Avalon made `commit` as its starter recipes, or it is `baseline` or in its history. */
@@ -845,7 +872,6 @@ export const layer = Layer.effect(
       const refused = (reason: string) => ({ _tag: "refused", reason }) as const;
       if (!recipeName.test(name)) return refused("Avalon Flow can't name that recipe");
       const root = yield* ensureLocked(orgId);
-      const folder = `recipes/${name}`;
       const last = yield* lastChange(root, name);
       if (last.commit === "") return refused(`there is no ${name} recipe`);
       const parent = yield* git(root, ["rev-parse", "--verify", "--quiet", `${last.commit}^`]).pipe(
@@ -853,30 +879,65 @@ export const layer = Layer.effect(
       );
       if (parent === "")
         return refused(`the ${name} recipe is as Avalon Flow started it; there is nothing to undo`);
+      return yield* prepareFolder(orgId, root, {
+        name,
+        source: parent,
+        subject: `Undo the last change to the ${name} recipe`,
+        same: `the ${name} recipe's last change left it as it was`,
+        by,
+        verify,
+      });
+    });
+
+    /** `source`'s folder of this recipe as a new commit on `main`, or none where it has none. */
+    const prepareFolder = Effect.fn("AvalonWorkspace.prepareFolder")(function* (
+      orgId: AvalonOrgId,
+      root: string,
+      change: {
+        readonly name: string;
+        readonly source: string | null;
+        readonly subject: string;
+        readonly same: string;
+        readonly by: ChangedBy;
+        /** Not for a tree that was checked and rendered before it was offered. */
+        readonly verify?: VerifyChange;
+      },
+    ) {
+      const { name, source, by, verify } = change;
+      const refused = (reason: string) => ({ _tag: "refused", reason }) as const;
+      const folder = `recipes/${name}`;
       const head = yield* git(root, ["rev-parse", "--verify", DEFAULT_BRANCH]);
-      const before = yield* git(root, ["ls-tree", "-d", "--name-only", parent, "--", folder]);
+      const before =
+        source === null
+          ? ""
+          : yield* git(root, ["ls-tree", "-d", "--name-only", source, "--", folder]);
       // Staged in a private index and committed off main, so main moves only once it is checked.
       const env = { GIT_INDEX_FILE: path.join(root, ".git", "avalon-undo-index") };
       yield* git(root, ["read-tree", head], { env });
       yield* git(root, ["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", folder], { env });
       if (before !== "")
-        yield* git(root, ["read-tree", `--prefix=${folder}/`, `${parent}:${folder}`], { env });
+        yield* git(root, ["read-tree", `--prefix=${folder}/`, `${source}:${folder}`], { env });
       const tree = yield* git(root, ["write-tree"], { env });
       yield* fs.remove(env.GIT_INDEX_FILE, { force: true });
-      if (tree === (yield* git(root, ["rev-parse", `${head}^{tree}`])))
-        return refused(`the ${name} recipe's last change left it as it was`);
-      const commit = yield* git(root, [
-        ...COMMITTER,
-        "commit-tree",
-        tree,
-        "-p",
-        head,
-        "-m",
-        `Undo the last change to the ${name} recipe`,
-        "-m",
-        by._tag === "agent" ? `Avalon-Agent: ${by.agentId}` : `Avalon-Person: ${by.personId}`,
-      ]);
-      if (before !== "") {
+      if (tree === (yield* git(root, ["rev-parse", `${head}^{tree}`]))) return refused(change.same);
+      // By Avalon's clock, which says when a page went out: `looks` compares the two.
+      const date = `@${Math.floor((yield* Clock.currentTimeMillis) / 1000)} +0000`;
+      const commit = yield* git(
+        root,
+        [
+          ...COMMITTER,
+          "commit-tree",
+          tree,
+          "-p",
+          head,
+          "-m",
+          change.subject,
+          "-m",
+          by._tag === "agent" ? `Avalon-Agent: ${by.agentId}` : `Avalon-Person: ${by.personId}`,
+        ],
+        { env: { GIT_COMMITTER_DATE: date, GIT_AUTHOR_DATE: date } },
+      );
+      if (before !== "" && verify !== undefined) {
         const checked = yield* checkTree(root, tree, name);
         if (checked._tag === "refused")
           return refused(`what it would bring back can't be kept: ${checked.reason}`);
@@ -892,7 +953,8 @@ export const layer = Layer.effect(
             `what it would bring back can't be kept, so Avalon Flow left the recipe as it is: ${unrendered}`,
           );
       }
-      const restored = before === "" ? null : yield* lastChange(root, name, parent);
+      const restored =
+        before === "" || verify === undefined ? null : yield* lastChange(root, name, source!);
       const publish = Effect.gen(function* () {
         yield* git(root, ["update-ref", `refs/heads/${DEFAULT_BRANCH}`, commit, head]);
         yield* git(root, ["reset", "-q", "--hard", commit]);
@@ -950,6 +1012,86 @@ export const layer = Layer.effect(
       );
     }, failed("undo a recipe change"));
 
+    const heldLooks = new Map<
+      string,
+      { readonly head: string; readonly looks: ReadonlyArray<StoredRecipe> }
+    >();
+    const looks = Effect.fn("AvalonWorkspace.looks")(function* (orgId: AvalonOrgId, at?: number) {
+      const root = yield* rootOf(orgId);
+      if (!(yield* fs.exists(path.join(root, ".git", "HEAD")))) return [];
+      const head = yield* git(
+        root,
+        at === undefined
+          ? ["rev-parse", "--verify", DEFAULT_BRANCH]
+          : [
+              "rev-list",
+              "-1",
+              "--first-parent",
+              `--before=@${Math.floor(at / 1000)}`,
+              DEFAULT_BRANCH,
+            ],
+      );
+      if (head === "") return [];
+      const held = heldLooks.get(orgId);
+      if (held?.head === head) return held.looks;
+      const found = (yield* recipes(orgId, head)).filter((one) => one.kind === "look");
+      if (at === undefined) heldLooks.set(orgId, { head, looks: found });
+      return found;
+    }, failed("read the company's looks"));
+
+    const goneLooks = Effect.fn("AvalonWorkspace.goneLooks")(function* (orgId: AvalonOrgId) {
+      const root = yield* rootOf(orgId);
+      if (!(yield* fs.exists(path.join(root, ".git", "HEAD")))) return [];
+      const offered = yield* git(root, ["for-each-ref", "--format=%(refname)", offeredLook("*")]);
+      const gone: Array<{ readonly look: Recipe; readonly at: number }> = [];
+      for (const name of offered.split("\n").map((ref) => ref.slice(offeredLook("").length))) {
+        if (!recipeName.test(name)) continue;
+        if ((yield* treeAt(root, DEFAULT_BRANCH, `recipes/${name}`)) !== "") continue;
+        const last = yield* lastChange(root, name);
+        // One only ever offered has no history here.
+        if (last.commit === "") continue;
+        const look = yield* readRecipe(root, `${last.commit}^`, name);
+        if (look?.kind === "look") gone.push({ look, at: last.changedAt ?? 0 });
+      }
+      return gone.toSorted((a, b) => b.at - a.at).map((one) => one.look);
+    }, failed("read the company's looks"));
+
+    const offerLook = Effect.fn("AvalonWorkspace.offerLook")(
+      function* (orgId: AvalonOrgId, name: string, tree: string) {
+        yield* git(yield* rootOf(orgId), ["update-ref", offeredLook(name), tree]);
+      },
+      lock.withPermits(1),
+      failed("offer a look"),
+    );
+
+    const putLook = Effect.fn("AvalonWorkspace.putLook")(
+      function* (orgId: AvalonOrgId, name: string, tree: string | null, by: ChangedBy) {
+        const refused = (reason: string) => ({ _tag: "refused", reason }) as const;
+        const root = yield* ensureLocked(orgId);
+        if (!recipeName.test(name)) return refused("Avalon Flow can't name that look");
+        if (tree !== null) {
+          const offered = yield* git(root, [
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            offeredLook(name),
+          ]).pipe(Effect.orElseSucceed(() => ""));
+          if (offered !== tree) return refused("a newer preview took this one's place");
+        } else if ((yield* readRecipe(root, DEFAULT_BRANCH, name))?.kind !== "look")
+          return refused("there is no such look any more");
+        const change = yield* prepareFolder(orgId, root, {
+          name,
+          source: tree,
+          subject: tree === null ? `Remove the ${name} look` : `Use the ${name} look`,
+          same: "it is in use already",
+          by,
+        });
+        return change._tag === "refused" ? change : yield* change.publish;
+      },
+      lock.withPermits(1),
+      failed("put a look in use"),
+    );
+
     const head = Effect.fn("AvalonWorkspace.head")(
       function* (orgId: AvalonOrgId) {
         return yield* git(yield* ensureLocked(orgId), ["rev-parse", "--verify", DEFAULT_BRANCH]);
@@ -998,6 +1140,10 @@ export const layer = Layer.effect(
       previewRecipeChange,
       undoRecipe,
       discard,
+      looks,
+      goneLooks,
+      offerLook,
+      putLook,
       head,
       madeBefore,
     });

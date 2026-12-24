@@ -140,6 +140,9 @@ export const makeAvalonWorkHandlers = Effect.fn("makeAvalonWorkHandlers")(functi
       "avalon.docs.label": Effect.fn("AvalonDocs.rpc.label")(function* (input) {
         return yield* call((people) => Docs.label(people, input));
       }),
+      "avalon.docs.removeLook": Effect.fn("AvalonDocs.rpc.removeLook")(function* (input) {
+        return yield* call((people) => Docs.removeLook(people, input));
+      }),
       "avalon.docs.clearRecipeLabel": Effect.fn("AvalonDocs.rpc.clearRecipeLabel")(
         function* (input) {
           return yield* call((people) => Docs.labelRecipe(people, { ...input, sensitive: false }));

@@ -419,6 +419,10 @@ export const AvalonRecipeInput = Schema.Struct({
   description: Schema.optional(AvalonText),
 });
 export type AvalonRecipeInput = typeof AvalonRecipeInput.Type;
+const AvalonLookOf = Schema.Struct({
+  space: Schema.NullOr(Schema.String),
+  page: Schema.NullOr(Schema.String),
+});
 /** A recipe in the company's workspace, read from its default branch. */
 export const AvalonRecipe = Schema.Struct({
   name: TrimmedNonEmptyString,
@@ -430,6 +434,8 @@ export const AvalonRecipe = Schema.Struct({
   list: Schema.NullOr(TrimmedNonEmptyString),
   numbered: Schema.Boolean,
   sensitive: Schema.Boolean,
+  /** Set on a look for what Spaces print: one page, all of a Space's, or with neither every one. */
+  look: Schema.optional(AvalonLookOf),
   /** The one made for its list unless another is picked: the owner's choice, else its own. */
   default: Schema.optional(Schema.Literal(true)),
   /** Written in a turn that read something sensitive: its documents are labelled until cleared. */
@@ -451,7 +457,15 @@ export const AvalonRecipe = Schema.Struct({
 export type AvalonRecipe = typeof AvalonRecipe.Type;
 export const AvalonRecipesInput = Schema.Struct({ orgId: AvalonOrgId });
 export type AvalonRecipesInput = typeof AvalonRecipesInput.Type;
-export const AvalonRecipesResult = Schema.Struct({ recipes: Schema.Array(AvalonRecipe) });
+export const AvalonRecipesResult = Schema.Struct({
+  recipes: Schema.Array(AvalonRecipe),
+  /** Looks no longer in use, the last taken away first. Undoing one brings it back. */
+  goneLooks: Schema.optional(
+    Schema.Array(
+      Schema.Struct({ name: TrimmedNonEmptyString, title: AvalonTrimmedText, look: AvalonLookOf }),
+    ),
+  ),
+});
 export type AvalonRecipesResult = typeof AvalonRecipesResult.Type;
 
 /**
@@ -717,6 +731,7 @@ const AVALON_DOCS_WS_METHODS = {
   recipes: "avalon.docs.recipes",
   render: "avalon.docs.render",
   undoRecipe: "avalon.docs.undoRecipe",
+  removeLook: "avalon.docs.removeLook",
   label: "avalon.docs.label",
   clearRecipeLabel: "avalon.docs.clearRecipeLabel",
   labelRecipe: "avalon.docs.labelRecipe",
@@ -775,6 +790,12 @@ export const AvalonDocsRpcs = [
     success: AvalonDocDetail,
     error,
   }),
+  /** Takes a look away: its pages print plain. An undo brings it back. */
+  Rpc.make(AVALON_DOCS_WS_METHODS.removeLook, {
+    payload: AvalonRecipeUndoInput,
+    success: AvalonRecipeUndoResult,
+    error: Schema.Union([AvalonChatError, EnvironmentAuthorizationError]),
+  }),
   Rpc.make(AVALON_DOCS_WS_METHODS.clearRecipeLabel, {
     payload: AvalonRecipeClearLabelInput,
     success: AvalonRecipeClearLabelResult,
@@ -818,6 +839,7 @@ export const AVALON_DOCS_RPC_SCOPES = {
   // Files a version, as restore does; it starts no agent work.
   [AVALON_DOCS_WS_METHODS.render]: AuthAvalonChatScope,
   [AVALON_DOCS_WS_METHODS.undoRecipe]: AuthAvalonChatScope,
+  [AVALON_DOCS_WS_METHODS.removeLook]: AuthAvalonChatScope,
   // Lowers what an agent may show others: the owner's call, as the entry labels beside it are.
   [AVALON_DOCS_WS_METHODS.label]: AuthAvalonChatScope,
   [AVALON_DOCS_WS_METHODS.clearRecipeLabel]: AuthAvalonChatScope,

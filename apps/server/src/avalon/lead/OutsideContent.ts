@@ -134,7 +134,7 @@ const field = (args: unknown, name: string) =>
 const madeByAvalon: Condition = (_turn, args) => {
   const references = field(args, "references");
   return Effect.succeed(
-    typeof field(args, "record") === "string" ||
+    (typeof field(args, "record") === "string" && field(args, "writeRecipe") === undefined) ||
       (typeof field(args, "recipe") === "string" &&
         (field(args, "writeRecipe") === undefined ||
           (Array.isArray(references) && references.length > 0))),

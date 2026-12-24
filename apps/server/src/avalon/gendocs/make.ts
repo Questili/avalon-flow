@@ -242,6 +242,10 @@ export const makeDocument = Effect.fn("AvalonDocMaker.make")(function* (request:
       reason: "not_found",
       message: `There is no recipe ${request.recipe}. Recipes here: ${recipes.map((one) => one.name).join(", ") || "none"}. ${NOTHING}`,
     });
+  if (recipe.kind === "look")
+    return yield* invalid(
+      `${NOTHING} ${recipe.name} is how a Space's pages look. Make a record's own page with record.`,
+    );
   const first = yield* plan(request, recipe);
   const now = yield* Clock.currentTimeMillis;
   const day = dayIn(now, yield* ownerZone(request.orgId));

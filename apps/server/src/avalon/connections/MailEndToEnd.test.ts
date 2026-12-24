@@ -88,7 +88,9 @@ import { readBillMail } from "../bills/billMail/billMailReads.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { AvalonDocRenderer } from "../gendocs/render.ts";
+import * as Vcs from "../../vcs/VcsProcess.ts";
 import { AvalonWorkspace } from "../gendocs/workspace.ts";
+import * as Workspace from "../gendocs/workspace.ts";
 import * as ChatWake from "../lead/ChatWake.ts";
 import { AvalonBudget } from "../lead/AvalonBudget.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
@@ -7572,6 +7574,12 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
         const prints = SpacePrints.layer.pipe(
           Layer.provide(SpaceEngine.layer),
           Layer.provide(Layer.succeed(AvalonFiles, files)),
+          Layer.provide(
+            Workspace.layer.pipe(
+              Layer.provide(Layer.mergeAll(Vcs.layer, PlatformCrypto.layer)),
+              Layer.provide(NodeServices.layer),
+            ),
+          ),
           Layer.provide(
             Layer.succeed(
               AvalonDocRenderer,

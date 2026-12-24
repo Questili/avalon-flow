@@ -1,6 +1,7 @@
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { AVALON_ENGINE_FILES } from "@t3tools/client-runtime/avalon/engine/files";
 import {
+  AVALON_LOOK_COPY,
   avalonParseAddresses,
   avalonPrintBytes,
   avalonPrintMetaLine,
@@ -224,6 +225,11 @@ function PrintDialogBody(props: {
           </div>
         ) : (
           <>
+            {state.result.plain === undefined ? null : (
+              <p role="status" className="text-xs text-muted-foreground wrap-anywhere">
+                {m(AVALON_LOOK_COPY.plain(state.result.plain))}
+              </p>
+            )}
             {state.result.saved === false ? (
               <p role="status" className="text-xs text-muted-foreground">
                 {m(AVALON_ENGINE_FILES.notSaved)}

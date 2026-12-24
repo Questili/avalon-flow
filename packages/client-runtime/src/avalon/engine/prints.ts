@@ -3,6 +3,8 @@ import type {
   AvalonEnginePrintMailInput,
   AvalonEnginePrintOption,
   AvalonEnginePrintResult,
+  AvalonRecipe,
+  AvalonRecipesResult,
 } from "@t3tools/contracts";
 import type { Atom } from "effect/reactivity";
 import { msg, mSource } from "gt-i18n";
@@ -14,6 +16,46 @@ const AVALON_PRINT_COPY = {
   print: msg("Print"),
   printNamed: (name: string) => msg`Print ${{ name }}`,
 } as const;
+
+/** A company's own look for printed pages: on the page itself, and in Manage. */
+export const AVALON_LOOK_COPY = {
+  plain: (why: string) => msg`This is the plain page. Your own look wasn't used: ${{ why }}`,
+  title: msg("How its pages print"),
+  everyPage: msg("For every page here"),
+  everySpace: msg("For every page of every Space"),
+  undo: msg("Undo last change"),
+  usePlain: msg("Use the plain page"),
+  removed: msg("These pages print plain now."),
+  bringBack: msg("Bring the look back"),
+} as const;
+
+export interface AvalonSpaceLook {
+  readonly name: string;
+  readonly title: string;
+  /** What it is for, where its title doesn't say. */
+  readonly detail: string | null;
+}
+
+/** The looks one Space's pages print in, a page's own first, or with none the last it had. */
+export function avalonSpaceLooks(
+  { recipes, goneLooks = [] }: AvalonRecipesResult,
+  space: string,
+): {
+  readonly looks: ReadonlyArray<AvalonSpaceLook>;
+  readonly gone: { readonly name: string; readonly title: string } | null;
+} {
+  type Look = NonNullable<AvalonRecipe["look"]>;
+  const here = (look: Look | undefined): look is Look =>
+    look !== undefined && (look.space ?? space) === space;
+  const rank = (look: Look) => (look.page !== null ? 0 : look.space !== null ? 1 : 2);
+  const detail = [null, AVALON_LOOK_COPY.everyPage, AVALON_LOOK_COPY.everySpace];
+  const looks = recipes
+    .flatMap(({ name, title, look }) => (here(look) ? [{ name, title, rank: rank(look) }] : []))
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ name, title, rank }) => ({ name, title, detail: detail[rank] ?? null }));
+  const gone = looks.length > 0 ? undefined : goneLooks.find((one) => here(one.look));
+  return { looks, gone: gone ?? null };
+}
 
 /** RPC commands for printing any Space record to PDF and attaching it to a send card. */
 export function makeAvalonEnginePrintClient<R, ER>(

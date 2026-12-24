@@ -224,6 +224,21 @@ When updating a live company, `touchedBy` (`checker/touched.ts`) narrows the che
 figures, lists and roles that changed: unchanged kinds are tried only where they interact with what
 changed, and planted mistakes are asked only of touched places.
 
+### A company's own look for printed pages
+
+A look (`prints/looks/`) is a recipe in the company's workspace with `kind: look`, so it has the
+sandbox, history and undo every recipe has. It lays out the data the plain page gets and can't be
+trusted with it.
+
+- **The PDF is read back, not the template.** What a look prints is compared with the page's data, so
+  a new way for a template to be wrong needs no new rule. Text nobody could see counts as missing.
+- **Letters are spelled out where a PDF can't give them back.** Arabic, Indic and Thai letters share
+  shapes, so a second page is made from the look and data with each such letter written in Latin ones,
+  and that one is read. It proves the same thing, because a look is applied to words it doesn't know.
+- **A record that went out keeps its look**, or the plain page it had, as it keeps the company's
+  details: the look is read from the workspace as of the change that gave it its number.
+- **Only an owner's tap puts one in use**, sealed to the exact files the preview was made from.
+
 ### The same question is searched once
 
 The search looks at what Spaces do and never at what they call it. So a pass is kept under a key of

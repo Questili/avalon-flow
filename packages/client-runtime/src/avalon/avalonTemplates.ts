@@ -103,7 +103,7 @@ export function avalonTemplateGroups(
       alwaysPrivate: recipe.sensitive,
       isDefault: recipe.default === true,
       commit: recipe.commit,
-      forEntry: recipe.list !== null,
+      forEntry: recipe.list !== null || recipe.look !== undefined,
       canUndo: recipe.changedBy._tag !== "starter",
     };
     groups.set(recipe.list, [...(groups.get(recipe.list) ?? []), view]);

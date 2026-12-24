@@ -46,6 +46,7 @@ import {
 import { AvalonFiles } from "../../files/AvalonFiles.ts";
 import { logoFile } from "../../gendocs/brand.ts";
 import { AvalonDocRenderer } from "../../gendocs/render.ts";
+import { AvalonWorkspace } from "../../gendocs/workspace.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
 import { AvalonAsks } from "../../questions/AvalonAsks.ts";
 import { sha256Hex } from "../../shortHash.ts";
@@ -61,7 +62,13 @@ import { settledAs } from "../settled.ts";
 import { CurrentReadSession } from "../store/readSession.ts";
 import type { ListAnswer, RawRow, Who } from "../types.ts";
 import { guessedLists } from "./guess.ts";
-import { buildPrintDocument, saidLists, type PrintListRows } from "./layout.ts";
+import {
+  buildPrintDocument,
+  saidLists,
+  type PrintDocumentData,
+  type PrintListRows,
+} from "./layout.ts";
+import { decimalOf, drawLook, type Look, lookOfPage, type Made } from "./looks/looks.ts";
 import { numberedAt } from "./numberedAt.ts";
 import { PRINT_TEMPLATE } from "./template.ts";
 import { printOptionsOf, printsOf } from "./words.ts";
@@ -81,6 +88,20 @@ export type StoredPrint = {
   readonly bytes: number;
   readonly sha256: string;
   readonly pages: number | null;
+  /** Why the company's own look wasn't used, when this page has one. */
+  readonly plain: string | undefined;
+};
+
+/** One page of a record for whoever changes its look: what it holds, and drawn in a look. */
+export type LookedAt = {
+  readonly space: string;
+  readonly spaceName: string;
+  readonly page: string;
+  /** What the page is called, and what this one is. */
+  readonly label: string;
+  readonly title: string;
+  readonly data: PrintDocumentData;
+  readonly drawn: Made | string | undefined;
 };
 
 export class SpacePrints extends Context.Service<
@@ -96,6 +117,12 @@ export class SpacePrints extends Context.Service<
     ) => Answer<AvalonEnginePrintMailResult>;
     /** The same PDF `print` gives this person, stored to be filed. */
     readonly stored: (people: People, input: AvalonEnginePrintInput) => Answer<StoredPrint>;
+    /** This page in `look` instead of the one it has, saved nowhere; without one, only its data. */
+    readonly lookedAt: (
+      people: People,
+      input: AvalonEnginePrintInput,
+      look?: Look,
+    ) => Answer<LookedAt>;
   }
 >()("t3/avalon/spaceEngine/prints/SpacePrints") {}
 
@@ -142,6 +169,7 @@ const make = Effect.gen(function* () {
   const engine = yield* SpaceEngine;
   const spaceFiles = yield* SpaceFiles.SpaceFiles;
   const renderer = yield* AvalonDocRenderer;
+  const workspace = yield* AvalonWorkspace;
   const fs = yield* FileSystem.FileSystem;
   const config = yield* ServerConfig;
   const sql = yield* SqlClient.SqlClient;
@@ -291,6 +319,7 @@ const make = Effect.gen(function* () {
 
     return {
       company,
+      space: outline,
       row,
       kind,
       variant,
@@ -313,11 +342,46 @@ const make = Effect.gen(function* () {
     input: AvalonEnginePrintInput,
   ) {
     const asOf = yield* numberedAt(asker.store, asker.org, input.record);
-    return yield* documentNow(asker, who, input).pipe(
+    const sheet = yield* documentNow(asker, who, input).pipe(
       Effect.provideService(CompanyAsOf, asOf),
       // What a read around this one looked up of the company is of today.
       Effect.provideService(CurrentReadSession, undefined),
     );
+    const { built, logo, logoFileName, locale, country } = sheet;
+    return {
+      ...sheet,
+      asOf,
+      page: {
+        data: built.data,
+        files: logo === null ? [] : [{ name: logoFileName!, bytes: logo.bytes }],
+        day: asker.today,
+        country,
+        decimal: decimalOf(locale),
+      },
+    };
+  });
+
+  /** The page in the company's look, as it was when this went out; else plain, and why. */
+  const drawn = Effect.fn("SpacePrints.drawn")(function* (
+    orgId: AvalonOrgId,
+    { asOf, space, variant, page }: Effect.Success<ReturnType<typeof documentFor>>,
+  ) {
+    const [went] =
+      asOf === undefined
+        ? []
+        : yield* sql<{ at: number }>`SELECT at FROM avalon_engine_changes WHERE seq = ${asOf}`;
+    const look = yield* lookOfPage(workspace, orgId, space.space, variant.id, went?.at);
+    if (look !== undefined) {
+      const { name, commit } = look;
+      const made = yield* drawLook(renderer, { orgId, name, commit }, page);
+      if (typeof made !== "string") return { rendered: made, look: `${name}@${commit}` };
+      yield* Effect.logWarning("A page was printed plain instead of in its look", { name });
+      return {
+        rendered: yield* renderer.sheet({ ...page, template: PRINT_TEMPLATE }),
+        plain: made,
+      };
+    }
+    return { rendered: yield* renderer.sheet({ ...page, template: PRINT_TEMPLATE }) };
   });
 
   /**
@@ -347,14 +411,8 @@ const make = Effect.gen(function* () {
   ) {
     const asker = yield* engine.asker(people, input.orgId);
     const sheet = yield* documentFor(asker, asker.who, input);
-    const { built, logo, logoFileName, locale, zone, variant } = sheet;
-    const rendered = yield* renderer.sheet({
-      template: PRINT_TEMPLATE,
-      data: built.data,
-      files: logo === null ? [] : [{ name: logoFileName!, bytes: logo.bytes }],
-      day: asker.today,
-      country: sheet.country,
-    });
+    const { built, logo, locale, zone, variant } = sheet;
+    const { rendered, look, plain } = yield* drawn(input.orgId, sheet);
     if (rendered._tag !== "made")
       return yield* new AvalonChatError({
         reason: "unavailable",
@@ -385,8 +443,10 @@ const make = Effect.gen(function* () {
           name: built.fileName,
           data: built.data,
           logo: logo === null ? null : sha256Hex(logo.bytes),
+          ...(look === undefined ? {} : { look }),
         }),
       ),
+      plain,
       pdf,
       saved,
       page: rendered.page,
@@ -399,7 +459,7 @@ const make = Effect.gen(function* () {
 
   const print: SpacePrints["Service"]["print"] = Effect.fn("SpacePrints.print")(
     function* (people, input) {
-      const { built, pdf, saved, page, canSend } = yield* renderFor(people, input);
+      const { built, pdf, saved, page, canSend, plain } = yield* renderFor(people, input);
       return {
         name: built.fileName,
         title: built.data.heading,
@@ -412,6 +472,7 @@ const make = Effect.gen(function* () {
           ? {}
           : { previewBase64: Buffer.from(page.bytes).toString("base64") }),
         ...(saved === undefined ? {} : { saved }),
+        ...(plain === undefined ? {} : { plain }),
         mail: { ...built.mail, canSend },
       };
     },
@@ -421,7 +482,7 @@ const make = Effect.gen(function* () {
 
   const stored: SpacePrints["Service"]["stored"] = Effect.fn("SpacePrints.stored")(
     function* (people, input) {
-      const { variant, built, saysHash, pdf } = yield* renderFor(people, input);
+      const { variant, built, saysHash, pdf, plain } = yield* renderFor(people, input);
       return {
         variant,
         name: built.fileName,
@@ -432,6 +493,25 @@ const make = Effect.gen(function* () {
         bytes: pdf.bytes.length,
         sha256: pdf.sha256,
         pages: pdf.pages,
+        plain,
+      };
+    },
+    settled,
+    withEnv,
+  );
+
+  const lookedAt: SpacePrints["Service"]["lookedAt"] = Effect.fn("SpacePrints.lookedAt")(
+    function* (people, input, look) {
+      const asker = yield* engine.asker(people, input.orgId);
+      const { space, variant, built, page } = yield* documentFor(asker, asker.who, input);
+      return {
+        space: space.space,
+        spaceName: space.name,
+        page: variant.id,
+        label: variant.label,
+        title: built.mail.subject,
+        data: built.data,
+        drawn: look === undefined ? undefined : yield* drawLook(renderer, look, page),
       };
     },
     settled,
@@ -653,7 +733,7 @@ const make = Effect.gen(function* () {
     withEnv,
   );
 
-  return SpacePrints.of({ print, stored, mail });
+  return SpacePrints.of({ print, stored, lookedAt, mail });
 });
 
 export const layer = Layer.effect(SpacePrints, make).pipe(Layer.provide(SpaceFiles.layer));

@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -7,14 +8,17 @@ import {
   AvalonDocCardState,
   AvalonEngineActInput,
   type AvalonEngineCommand,
+  AvalonWorkerId,
   ProviderInstanceId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../../config.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
@@ -31,7 +35,13 @@ import { CHIEF_OF_STAFF_DOMAIN } from "../../lead/orgLeads.ts";
 import { computeData } from "../../gendocs/compute.ts";
 import { taxRegimeOf } from "../../gendocs/facts.ts";
 import { billedRecipe } from "../../gendocs/recipes.testkit.ts";
+import * as AgentFiles from "../../gendocs/agentFiles.ts";
+import * as Render from "../../gendocs/render.ts";
 import { AvalonDocRenderer } from "../../gendocs/render.ts";
+import { AvalonToolchain } from "../../gendocs/toolchain.ts";
+import * as Workspace from "../../gendocs/workspace.ts";
+import * as Vcs from "../../../vcs/VcsProcess.ts";
+import { planFor } from "../../widgets/cardPlans.ts";
 import * as BlobStore from "../../storage/BlobStore.ts";
 import {
   agentId,
@@ -64,7 +74,10 @@ import { starterSources } from "../starters/starters.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import type { PrintDocumentData } from "./layout.ts";
+import { DARK_LOOK, lookRecipe } from "./looks/looks.testkit.ts";
+import { takeLook } from "./looks/offerLook.ts";
 import * as SpacePrints from "./SpacePrints.ts";
+import { PRINT_TEMPLATE } from "./template.ts";
 
 const pdfSaying = (words: string) =>
   new TextEncoder().encode(`%PDF-1.4\n1 0 obj << /Type /Page >> endobj\n%%EOF\n${words}`);
@@ -92,8 +105,10 @@ const mockRenderer = Layer.succeed(
     drawable: () => Effect.undefined,
     store: () => Effect.succeed("unused"),
     sheet: (input) => {
+      if (input.look !== undefined)
+        return Effect.succeed({ _tag: "failed", reason: "template.typ line 3: unknown variable" });
       lastSheet = {
-        template: input.template,
+        template: input.template ?? "",
         data: input.data as PrintDocumentData,
         files: input.files,
         day: input.day,
@@ -123,12 +138,32 @@ const mockRenderer = Layer.succeed(
   }),
 );
 
-const makeFullLayer = () => {
+const typst = process.env.AVALON_TEST_TYPST;
+/** The real thing, for pages in a company's own look, which are read back. */
+const realRenderer = Render.layer.pipe(
+  Layer.provide(
+    Layer.succeed(AvalonToolchain, {
+      ensure: () => Effect.succeed(typst!),
+      present: () => Effect.succeed(typst),
+      fonts: () => Effect.succeed([]),
+    }),
+  ),
+);
+
+const makeFullLayer = (
+  renderer: Layer.Layer<
+    AvalonDocRenderer,
+    never,
+    Layer.Services<typeof realRenderer>
+  > = mockRenderer,
+) => {
   const config = ServerConfig.layerTest(process.cwd(), { prefix: "avalon-space-prints-" });
   const base = asksLayer.pipe(
-    Layer.provideMerge(mockRenderer),
+    Layer.provideMerge(renderer),
+    Layer.provideMerge(Workspace.layer),
+    Layer.provideMerge(Vcs.layer),
     Layer.provideMerge(config),
-    Layer.provideMerge(NodeServices.layer),
+    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
   const storage = BlobStore.hostLayer.pipe(Layer.provideMerge(base));
   return SpacePrints.layer.pipe(
@@ -303,11 +338,20 @@ const seedCompany = Effect.fn("test.seedPrints")(function* () {
 
 const readDocCard = Schema.decodeUnknownSync(Schema.fromJsonString(AvalonDocCardState));
 
+type AgentAsks = Omit<LeadDocuments.RecordInput, "sourceEventId">;
+type AgentScope = Parameters<typeof LeadDocuments.ofRecord>[0];
 /** `avalon_document` with these arguments, in a turn `who`'s message in `chatId` woke. */
-const asksForPdf = Effect.fn("test.asksForPdf")(function* (
+const asksForPdf = (who: typeof rhea, chatId: AvalonChatId, input: AgentAsks) =>
+  inTurn(who, chatId, input, LeadDocuments.ofRecord);
+const changesLook = (chatId: AvalonChatId, record: string) =>
+  inTurn(rhea, chatId, { record, writeRecipe: true }, (scope, input) =>
+    AgentFiles.writeRecipe(scope, { ...input, title: "Look" }),
+  );
+const inTurn = Effect.fn("test.inTurn")(function* <A, E, R>(
   who: typeof rhea,
   chatId: AvalonChatId,
-  input: Omit<LeadDocuments.RecordInput, "sourceEventId">,
+  input: AgentAsks,
+  tool: (scope: AgentScope, input: LeadDocuments.RecordInput) => Effect.Effect<A, E, R>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`UPDATE avalon_wakeups SET status = 'completed' WHERE org_id = ${orgId}`;
@@ -331,8 +375,8 @@ const asksForPdf = Effect.fn("test.asksForPdf")(function* (
     },
     capabilities: new Set<never>(),
     issuedAt: 0,
-  } as unknown as Parameters<typeof LeadDocuments.ofRecord>[0];
-  return yield* LeadDocuments.ofRecord(scope, {
+  } as unknown as AgentScope;
+  return yield* tool(scope, {
     ...input,
     sourceEventId: event!.id,
   } as LeadDocuments.RecordInput).pipe(
@@ -350,7 +394,8 @@ const docCards = (chatId: AvalonChatId) =>
       sql<{ state: string }>`SELECT state_json AS state FROM avalon_widgets
       WHERE org_id = ${orgId} AND chat_id = ${chatId} AND type = 'doc' ORDER BY rowid`,
   ).pipe(Effect.map((rows) => rows.map((row) => readDocCard(row.state))));
-const agentLayer = () => LevelGate.layer.pipe(Layer.provideMerge(makeFullLayer()));
+const agentLayer = (...renderer: Parameters<typeof makeFullLayer>) =>
+  LevelGate.layer.pipe(Layer.provideMerge(makeFullLayer(...renderer)));
 
 describe("a record's PDF from an agent", () => {
   it.effect(
@@ -438,6 +483,115 @@ describe("a record's PDF from an agent", () => {
       assert.notInclude(shared.message, "Kaveri");
       assert.lengthOf(yield* docCards(groupId), 0);
     }).pipe(Effect.provide(agentLayer())),
+  );
+});
+
+describe("a company's own look", () => {
+  const lookCards = (chatId: AvalonChatId) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const rows = yield* sql<{ id: string; open: number }>`SELECT widget_id AS id,
+          closed_at IS NULL AS open FROM avalon_widgets
+        WHERE org_id = ${orgId} AND chat_id = ${chatId} AND type = 'choice' ORDER BY rowid`;
+      return yield* Effect.forEach(rows, (row) =>
+        Effect.map(planFor({ orgId, chatId, widgetId: row.id, optionId: "option-1" }), (sealed) => {
+          if (sealed?.plan?.kind !== "print_look") throw new Error("no look on this card");
+          return { plan: sealed.plan, open: row.open === 1 };
+        }),
+      );
+    });
+
+  it.effect("prints plain, and tells whoever asked why, when it can't be used", () =>
+    Effect.gen(function* () {
+      const { invoiceId: record } = yield* seedCompany();
+      const workspace = yield* Workspace.AvalonWorkspace;
+      const fs = yield* FileSystem.FileSystem;
+      const jobId = AvalonWorkerId.make("rw-look");
+      const { worktree } = yield* workspace.prepare(orgId, jobId, {
+        "recipes/dark/RECIPE.md": lookRecipe("dark", "space: invoices\n"),
+        "recipes/dark/template.typ": "#broken",
+      });
+      assert.isTrue(yield* fs.exists(worktree));
+      const change = yield* workspace.previewRecipeChange(orgId, {
+        workerId: jobId,
+        recipe: "dark",
+      });
+      assert(change._tag === "checked");
+      yield* workspace.offerLook(orgId, "dark", change.commit);
+      const plan = { kind: "print_look", recipe: "dark", tree: change.commit, jobId } as const;
+      const notOwner = yield* takeLook({ orgId, personId: zoya.personId }, plan).pipe(Effect.flip);
+      assert.strictEqual(notOwner._tag === "AvalonChatError" && notOwner.reason, "not_allowed");
+      assert.strictEqual(
+        (yield* takeLook({ orgId, personId: rhea.personId }, plan)).title,
+        "In use",
+      );
+
+      const prints = yield* SpacePrints.SpacePrints;
+      const printed = yield* prints.print([rhea], { orgId, space: "invoices", record });
+      assert.strictEqual(printed.plain, "template.typ line 3: unknown variable");
+      assert.strictEqual(lastSheet!.template, PRINT_TEMPLATE);
+      const chat = (yield* (yield* AvalonChatService).createDirect(rhea, { orgId, agentId }))
+        .chatId;
+      const { next } = yield* asksForPdf(rhea, chat, { record });
+      assert.include(next!, "It is the plain page, because in their own look template.typ line 3");
+      const refused = yield* changesLook(chat, record);
+      assert.include(refused.next!, "json(");
+    }).pipe(Effect.provide(agentLayer())),
+  );
+
+  it.effect.skipIf(typst === undefined)(
+    "is shown on a record of theirs, used on their yes, and never on what went out before it",
+    () =>
+      Effect.gen(function* () {
+        const { invoiceId: record, clientId, ownerChatId } = yield* seedCompany();
+        const chat = ownerChatId as AvalonChatId;
+        const fs = yield* FileSystem.FileSystem;
+        const prints = yield* SpacePrints.SpacePrints;
+        const workspace = yield* Workspace.AvalonWorkspace;
+        const { wrote } = yield* act(rhea, [
+          {
+            do: "add",
+            kind: "invoices",
+            as: "sent",
+            with: { client: clientId, what: "Print", tax_percent: 18, typed_total: 118000 },
+          },
+        ]);
+        const sent = wrote.find((one) => one.as === "sent")!.id;
+        yield* act(rhea, [{ do: "move", id: sent, by: "issue", with: { issued: "2026-11-20" } }]);
+        yield* TestClock.adjust("2 seconds");
+        const print = (id: string) =>
+          prints.print([rhea], { orgId, space: "invoices", record: id });
+        const plain = [yield* print(record), yield* print(sent)].map((one) => one.sha256);
+
+        const started = yield* changesLook(chat, record);
+        const template = `${started.folder}/recipes/${started.recipe}/template.typ`;
+        assert.strictEqual(yield* fs.readFileString(template), PRINT_TEMPLATE);
+        assert.include(yield* fs.readFileString(`${started.folder}/in/page.json`), "Kaveri Foods");
+        yield* fs.writeFileString(template, DARK_LOOK.replace("stacked(d.pay)", "[]"));
+        const bad = yield* changesLook(chat, record).pipe(Effect.flip);
+        assert.include(bad.message, "it leaves out “Account 5550 1234 987 · Code SMPL0X”");
+        assert.lengthOf(yield* lookCards(chat), 0);
+
+        yield* fs.writeFileString(template, DARK_LOOK);
+        yield* changesLook(chat, record);
+        assert.lengthOf(yield* docCards(chat), 1);
+        // Seen, and not in use. A later preview takes the first one's place.
+        assert.strictEqual((yield* print(record)).sha256, plain[0]);
+        yield* fs.writeFileString(template, DARK_LOOK.replace("38pt", "40pt"));
+        yield* changesLook(chat, record);
+        const [first, second] = yield* lookCards(chat);
+        assert.deepStrictEqual([first!.open, second!.open], [false, true]);
+        const tap = { orgId, personId: rhea.personId };
+        assert.isTrue("refused" in (yield* takeLook(tap, first!.plan)));
+        assert.strictEqual((yield* takeLook(tap, second!.plan)).title, "In use");
+
+        const dark = yield* print(record);
+        assert.isUndefined(dark.plain);
+        assert.notStrictEqual(dark.sha256, plain[0]);
+        assert.strictEqual((yield* print(sent)).sha256, plain[1]);
+        yield* workspace.putLook(orgId, started.recipe!, null, { _tag: "owner", ...tap });
+        assert.strictEqual((yield* print(record)).sha256, plain[0]);
+      }).pipe(Effect.provide(agentLayer(realRenderer))),
   );
 });
 

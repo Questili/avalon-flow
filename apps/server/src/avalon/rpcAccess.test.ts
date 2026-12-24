@@ -463,6 +463,7 @@ it.layer(accessLayer)("AVALON_RPC_ACCESS", (it) => {
           "avalon.docs.recipes",
           "avalon.docs.render",
           "avalon.docs.undoRecipe",
+          "avalon.docs.removeLook",
           "avalon.docs.clearRecipeLabel",
           "avalon.docs.labelRecipe",
           "avalon.docs.startWhatWeSell",

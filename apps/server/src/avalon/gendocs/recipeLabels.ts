@@ -17,6 +17,7 @@ import {
   type StoredRecipe,
   type VerifyChange,
 } from "./workspace.ts";
+import { lookFails } from "../spaceEngine/prints/looks/looks.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 
 // A recipe revision's label is the server's: sensitive when the job that wrote it was, or when the
@@ -70,6 +71,14 @@ export const renderSample: (
   "AvalonRecipeLabels.renderSample",
 )(
   function* (renderer, orgId, logo, change, page = false) {
+    if (change.recipe.kind === "look") {
+      const fails = yield* lookFails(renderer, {
+        orgId,
+        name: change.recipe.name,
+        commit: change.commit,
+      });
+      return fails ?? { _tag: "made" as const, files: [] };
+    }
     const given = sampleInputs(change.recipe, change.sample);
     if (typeof given === "string") return given;
     // A sample that shows a logo shows the company's own, at the path Avalon puts it.
@@ -220,6 +229,25 @@ export const undoRecipe = Effect.fn("AvalonRecipeLabels.undo")(function* (
           .withTransaction(admit.pipe(Effect.andThen(write), Effect.tap(labelUndo)))
           .pipe(workFailure),
       );
+});
+
+/**
+ * Puts a look in use as it was previewed, or with no `tree` takes it away: its pages print plain
+ * again, and an undo brings it back. It makes no documents of its own, so it is never labelled.
+ */
+export const putLook = Effect.fn("AvalonRecipeLabels.putLook")(function* (
+  orgId: AvalonOrgId,
+  name: string,
+  tree: string | null,
+  personId: AvalonPersonId,
+) {
+  yield* recordBaseline(orgId);
+  const put = yield* (yield* AvalonWorkspace).putLook(orgId, name, tree, {
+    _tag: "owner",
+    personId,
+  });
+  if (put._tag === "undone") yield* label(orgId, name, [put.commit], false);
+  return put;
 });
 
 /** The owner raises or clears a recipe's label as they saw it; later changes start from that. */

@@ -605,6 +605,16 @@ const AskedPlan = Schema.Struct({
 });
 export type AskedPlan = typeof AskedPlan.Type;
 
+/** A look for printed pages as its preview showed it (`spaceEngine/prints/looks/`). */
+const PrintLookPlan = Schema.Struct({
+  kind: Schema.Literal("print_look"),
+  recipe: Schema.String,
+  tree: Schema.String,
+  /** The folder it was made in, put away once it is in use. */
+  jobId: Schema.String,
+});
+export type PrintLookPlan = typeof PrintLookPlan.Type;
+
 export const CardPlan = Schema.Union([
   RuleHeldPlan,
   AskedPlan,
@@ -657,6 +667,7 @@ export const CardPlan = Schema.Union([
       }),
     ]),
   }),
+  PrintLookPlan,
   SpaceActPlan,
   SpaceBuildPlan,
   SpaceWhichPlan,

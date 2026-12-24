@@ -42,7 +42,12 @@ import { linksInto } from "../access/recordLinks.ts";
 import { AvalonDocFiling } from "../files/docFiling.ts";
 import { AvalonIdentity, type PersonIdentity } from "../chat/AvalonIdentity.ts";
 import { makeDocument } from "../gendocs/make.ts";
-import { recipeLabelled, setLabel, undoRecipe as undoLabelled } from "../gendocs/recipeLabels.ts";
+import {
+  putLook,
+  recipeLabelled,
+  setLabel,
+  undoRecipe as undoLabelled,
+} from "../gendocs/recipeLabels.ts";
 import { AvalonWorkspace } from "../gendocs/workspace.ts";
 import { changedSections, outlineOf, patchOf } from "./docBody.ts";
 import { docEmbeds } from "./docFiles.ts";
@@ -839,7 +844,9 @@ export const recipes = Effect.fn("AvalonDocs.recipes")(function* (
   input: AvalonRecipesInput,
 ) {
   yield* theOwner(people, input.orgId);
-  const stored = yield* (yield* AvalonWorkspace).recipes(input.orgId);
+  const workspace = yield* AvalonWorkspace;
+  const stored = yield* workspace.recipes(input.orgId);
+  const gone = yield* workspace.goneLooks(input.orgId);
   const labelled = yield* Effect.forEach(stored, (recipe) => recipeLabelled(input.orgId, recipe));
   return {
     recipes: stored.map((recipe, index) => ({
@@ -857,11 +864,13 @@ export const recipes = Effect.fn("AvalonDocs.recipes")(function* (
       list: null,
       numbered: false,
       sensitive: recipe.sensitive,
+      ...(recipe.look === null ? {} : { look: recipe.look }),
       ...(labelled[index] === true ? { labelled: true as const, files: [...recipe.files] } : {}),
       changedAt: recipe.changedAt === null ? null : iso(recipe.changedAt),
       changedBy: recipe.changed,
       commit: recipe.commit,
     })),
+    goneLooks: gone.map(({ name, title, look }) => ({ name, title, look: look! })),
   } satisfies AvalonRecipesResult;
 }, workFailure);
 
@@ -942,6 +951,21 @@ export const undoRecipe = Effect.fn("AvalonDocs.undoRecipe")(function* (
     commit: undone.commit,
     removed: undone.removed,
   } satisfies AvalonRecipeUndoResult;
+}, workFailure);
+
+/** The owner's way back to the plain page. Undoing it puts the look in use again. */
+export const removeLook = Effect.fn("AvalonDocs.removeLook")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  { orgId, recipe }: AvalonRecipeUndoInput,
+) {
+  const { personId } = yield* theOwner(people, orgId);
+  const put = yield* putLook(orgId, recipe, null, personId);
+  if (put._tag === "refused")
+    return yield* new AvalonChatError({
+      reason: "invalid_state",
+      message: `Nothing changed: ${put.reason}.`,
+    });
+  return { recipe, commit: put.commit, removed: true } satisfies AvalonRecipeUndoResult;
 }, workFailure);
 
 const notDraftWriter = new AvalonChatError({

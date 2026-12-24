@@ -22,6 +22,7 @@ import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import { avalonWorkReadState } from "../avalonWorkForms.ts";
 import { avalonNotesJoined, makeAvalonEngineGovernClient } from "./governClient.ts";
 import type { AvalonEngineHears } from "./live.ts";
+import { avalonSpaceLooks } from "./prints.ts";
 import { avalonRolesRead } from "./rolePeople.ts";
 
 type Read<A> = Atom.Atom<AsyncResult.AsyncResult<A, unknown>>;
@@ -166,6 +167,32 @@ export function makeAvalonEngineGovernHooks<R, ER>(
             input: { orgId, space, version, ...(overDraft ? { overDraft } : {}) },
           }),
         ),
+    };
+  }
+
+  /** The company's own looks that this Space's pages print in, and the ways back. */
+  function useAvalonSpaceLooks(target: AvalonScreenTarget, space: string) {
+    const { environmentId, orgId } = target;
+    const atom = client.engineLooks({ environmentId, input: { orgId } });
+    const read = avalonWorkReadState(useAtomValue(atom));
+    const refresh = useAtomRefresh(atom);
+    const { run, ...sending } = useSending(environmentId);
+    const may = useAtomValue(client.engineUndoLook.permissionAtom(environmentId));
+    const send = async (
+      command: typeof client.engineUndoLook | typeof client.engineRemoveLook,
+      recipe: string,
+    ) => {
+      await run(() =>
+        runAvalonCommand(app.registry, command, { environmentId, input: { orgId, recipe } }),
+      );
+      refresh();
+    };
+    return {
+      ...avalonSpaceLooks(read._tag === "ready" ? read.value : { recipes: [] }, space),
+      may,
+      ...sending,
+      undo: (recipe: string) => send(client.engineUndoLook, recipe),
+      remove: (recipe: string) => send(client.engineRemoveLook, recipe),
     };
   }
 
@@ -389,6 +416,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
     useAvalonEnginePeople,
     useAvalonEnginePersonSpaces,
     useAvalonEngineVersions,
+    useAvalonSpaceLooks,
     useAvalonEngineNotes,
     useAvalonEngineArchive,
     useAvalonEngineFeeds,

@@ -61,7 +61,9 @@ const SheetDecl = Schema.Struct({
 export type Sheet = typeof SheetDecl.Type;
 const FrontMatter = Schema.Struct({
   name: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{1,39}$/)),
-  kind: Schema.optional(Schema.Literals(["typst", "table"])),
+  kind: Schema.optional(Schema.Literals(["typst", "table", "look"])),
+  space: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/))),
+  page: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80))),
   title: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(60)),
   description: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(300)),
   sensitive: Schema.optional(Schema.Boolean),
@@ -69,9 +71,11 @@ const FrontMatter = Schema.Struct({
   computed: Schema.optional(Schema.Record(Name, Schema.Unknown)),
   workbook: Schema.optional(FileName),
   sheets: Schema.optional(Schema.Array(SheetDecl).check(Schema.isMaxLength(20))),
-  outputs: Schema.Array(
-    Schema.String.check(Schema.isPattern(/^[A-Za-z0-9*{][A-Za-z0-9 ._()*{}-]{0,99}$/)),
-  ).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
+  outputs: Schema.optional(
+    Schema.Array(
+      Schema.String.check(Schema.isPattern(/^[A-Za-z0-9*{][A-Za-z0-9 ._()*{}-]{0,99}$/)),
+    ).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
+  ),
 });
 const decodeFrontMatter = Schema.decodeUnknownExit(FrontMatter);
 
@@ -83,10 +87,16 @@ export type InputDecl = {
   readonly description: string | undefined;
   readonly columns: Readonly<Record<string, ScalarType>>;
 };
+/** Which pages a look is for: one page, all of a Space's, or with neither every Space's. */
+export type LookOf = { readonly space: string | null; readonly page: string | null };
 export type Recipe = {
   readonly name: string;
-  /** `typst`: `template.typ` makes each PDF output; `table`: Avalon writes the declared sheets. */
-  readonly kind: "typst" | "table";
+  /**
+   * `typst`: `template.typ` makes each PDF output; `table`: Avalon writes the declared sheets;
+   * `look`: `template.typ` lays out the pages Spaces print (`spaceEngine/prints/looks/`).
+   */
+  readonly kind: "typst" | "table" | "look";
+  readonly look: LookOf | null;
   readonly title: string;
   readonly description: string;
   readonly sensitive: boolean;
@@ -201,13 +211,19 @@ export const parseRecipe = (text: string): Recipe | RecipeProblem => {
       return problem(`computed field ${name} names none of ${FUNCTIONS.join(", ")}`);
   }
   const sheets = front.sheets ?? [];
+  const outputs = front.outputs ?? [];
+  if (kind === "look") {
+    if (inputs.length + computed.length + sheets.length + outputs.length > 0)
+      return problem("a look takes no inputs, computed fields, sheets or outputs");
+  } else if (outputs.length === 0 || front.space !== undefined || front.page !== undefined)
+    return problem("RECIPE.md's front matter is missing or has a wrong field");
   if (kind === "typst") {
     if (sheets.length > 0 || front.workbook !== undefined)
       return problem("sheets and workbook are for kind: table");
-    const bad = front.outputs.find((output) => !/^[^*{}]+\.pdf$/.test(output));
+    const bad = outputs.find((output) => !/^[^*{}]+\.pdf$/.test(output));
     if (bad !== undefined)
       return problem(`output ${bad}: a typst recipe names each PDF it makes, such as invoice.pdf`);
-  } else {
+  } else if (kind === "table") {
     if (sheets.length === 0) return problem("a table recipe declares its sheets");
     if (computed.length > 0) return problem("computed fields are for kind: typst");
     for (const sheet of sheets) {
@@ -223,6 +239,7 @@ export const parseRecipe = (text: string): Recipe | RecipeProblem => {
   return {
     name: front.name,
     kind,
+    look: kind === "look" ? { space: front.space ?? null, page: front.page ?? null } : null,
     title: front.title,
     description: front.description,
     sensitive: front.sensitive ?? false,
@@ -230,7 +247,7 @@ export const parseRecipe = (text: string): Recipe | RecipeProblem => {
     computed,
     sheets,
     workbook: front.workbook ?? null,
-    outputs: front.outputs,
+    outputs,
     instructions: match[2]!.trim(),
   };
 };

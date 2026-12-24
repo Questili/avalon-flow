@@ -3817,6 +3817,7 @@ describe("WakeupRunner", () => {
             {
               name: "dispatch",
               kind: "typst",
+              look: null,
               title: "Dispatch",
               description: "",
               sensitive: false,

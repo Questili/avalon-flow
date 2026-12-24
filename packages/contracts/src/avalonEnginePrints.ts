@@ -43,6 +43,8 @@ export const AvalonEnginePrintResult = Schema.Struct({
   previewBase64: Schema.optional(Schema.String),
   /** Whether the record's own field for this print now holds it. Absent when it has none to fill. */
   saved: Schema.optional(Schema.Boolean),
+  /** Why this is the plain page and not in the company's own look, when it has one. */
+  plain: Schema.optional(Schema.String),
   mail: Schema.optional(AvalonEnginePrintMailHint),
 });
 export type AvalonEnginePrintResult = typeof AvalonEnginePrintResult.Type;

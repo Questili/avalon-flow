@@ -79,7 +79,31 @@ export function makeAvalonEngineGovernClient<R, ER>(
       tag: "avalon.engine.feeds",
     }),
   );
+  const recipesMoved = createAvalonRefreshTriggers(runtime)("recipes");
+  const readRecipes = avalonGuardedRead(
+    createAvalonRpcCommand(runtime, {
+      label: "avalon:engine:looks:read",
+      tag: "avalon.docs.recipes",
+    }),
+  );
   return {
+    /** The company's own looks for printed pages, among its other templates. */
+    engineLooks: createAvalonQueryAtomFamily(runtime, {
+      label: "avalon:engine:looks",
+      execute: (input: { readonly orgId: AvalonOrgId }) => readRecipes(input),
+      staleTimeMs: FRESH_MS,
+      refreshTrigger: recipesMoved,
+    }),
+    engineUndoLook: createAvalonRpcCommand(runtime, {
+      label: "avalon:engine:looks:undo",
+      tag: "avalon.docs.undoRecipe",
+      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.recipe}` },
+    }),
+    engineRemoveLook: createAvalonRpcCommand(runtime, {
+      label: "avalon:engine:looks:remove",
+      tag: "avalon.docs.removeLook",
+      concurrency: { mode: "singleFlight", key: ({ input }) => `${input.orgId}:${input.recipe}` },
+    }),
     /** What a Space does by itself: what its definition brings, and what an owner added by hand. */
     engineAutomations: createAvalonQueryAtomFamily(runtime, {
       label: "avalon:engine:automations",

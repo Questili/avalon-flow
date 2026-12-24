@@ -49,6 +49,7 @@ import {
 } from "../widgets/cardPlans.ts";
 import { manageFromCard, publishFromCard } from "../spaceEngine/build/chatCard.ts";
 import { importAhead, importFromCard } from "../spaceEngine/build/importCard.ts";
+import { takeLook } from "../spaceEngine/prints/looks/offerLook.ts";
 import { iso } from "../dayText.ts";
 
 /** What a card's answer works out before its tap's transaction, for one that would take long. */
@@ -114,6 +115,14 @@ export const answerChoice = Effect.fn("AvalonCardAnswers.answer")(function* (
         message: "Change a Space from its card's own buttons.",
       });
     return yield* manageFromCard(input, input.plan);
+  }
+  if (input.plan?.kind === "print_look") {
+    if (input.via !== "tap")
+      return yield* new AvalonChatError({
+        reason: "not_allowed",
+        message: "Use a look from its card's own buttons.",
+      });
+    return yield* takeLook(input, input.plan);
   }
   if (input.plan?.kind === "space_import") {
     if (input.via !== "tap")

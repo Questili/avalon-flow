@@ -3,6 +3,7 @@ import { AVALON_ENGINE_FILES } from "@t3tools/client-runtime/avalon/engine/files
 import {
   avalonParseAddresses,
   avalonPrintBytes,
+  AVALON_LOOK_COPY,
   avalonPrintMetaLine,
   makeAvalonEnginePrintClient,
 } from "@t3tools/client-runtime/avalon/engine/prints";
@@ -201,6 +202,11 @@ function PrintSheetBody(props: {
           </View>
         ) : (
           <View className="gap-4">
+            {state.ready.result.plain === undefined ? null : (
+              <Text textRole="footnote" className="px-2 text-foreground-muted">
+                {m(AVALON_LOOK_COPY.plain(state.ready.result.plain))}
+              </Text>
+            )}
             {state.ready.result.saved === false ? (
               <Text textRole="footnote" className="px-2 text-foreground-muted">
                 {m(AVALON_ENGINE_FILES.notSaved)}

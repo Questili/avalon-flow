@@ -89,11 +89,19 @@ export class AvalonDocRenderer extends Context.Service<
       file: { readonly sha256: string; readonly extension: string; readonly bytes: Uint8Array },
     ) => Effect.Effect<string, AvalonChatError>;
     /**
-     * A PDF from one of Avalon's own templates (never an agent's), with its data and files, and its
-     * first page as a PNG. Nothing it reads is fetched.
+     * A PDF from one of Avalon's own templates, or from a company's look, with its data and files,
+     * and its first page as a PNG. Nothing it reads is fetched.
      */
     readonly sheet: (input: {
-      readonly template: string;
+      readonly template?: string;
+      readonly look?: {
+        readonly orgId: AvalonOrgId;
+        readonly name: string;
+        /** A commit, or for a look not yet kept the tree it would commit. */
+        readonly commit: string;
+      };
+      /** Changes the look's own text and the data alike, for a page nobody but Avalon reads. */
+      readonly rewrite?: (text: string) => string;
       readonly data: unknown;
       readonly files: ReadonlyArray<{ readonly name: string; readonly bytes: Uint8Array }>;
       readonly day: string;
@@ -486,19 +494,38 @@ export const makeLayer = (limits: typeof RENDER_LIMITS = RENDER_LIMITS) =>
             (scratch) =>
               Effect.gen(function* () {
                 const root = yield* fs.realPath(scratch);
-                yield* fs.makeDirectory(path.join(root, "recipe", "files"), { recursive: true });
-                yield* fs.writeFileString(
-                  path.join(root, "recipe", "template.typ"),
-                  input.template,
-                );
-                const text = yield* encodeJson(input.data);
+                const recipe = path.join(root, "recipe");
+                const template = path.join(recipe, "template.typ");
+                const { look, rewrite = (text: string) => text } = input;
+                if (look !== undefined) {
+                  const copied = yield* workspace.checkoutRecipe(
+                    look.orgId,
+                    look.name,
+                    look.commit,
+                    recipe,
+                  );
+                  if (copied._tag === "refused") return failed(copied.reason);
+                  if (!(yield* fs.exists(template))) return failed("it has no template.typ");
+                  if (input.rewrite !== undefined)
+                    for (const file of yield* fs.readDirectory(recipe, { recursive: true }))
+                      if (file.endsWith(".typ")) {
+                        const own = path.join(recipe, file);
+                        yield* fs.writeFileString(own, rewrite(yield* fs.readFileString(own)));
+                      }
+                }
+                yield* fs.makeDirectory(path.join(recipe, "files"), { recursive: true });
+                if (look === undefined) yield* fs.writeFileString(template, input.template ?? "");
+                const text = rewrite(yield* encodeJson(input.data));
                 yield* fs.writeFileString(path.join(root, "inputs.json"), text);
                 for (const file of input.files)
                   yield* fs.writeFile(path.join(root, "recipe", "files", file.name), file.bytes);
                 const binary = yield* toolchain.ensure();
-                const fonts = yield* toolchain.fonts({ text, country: input.country });
+                const fonts = yield* toolchain.fonts({
+                  text: look === undefined ? text : `${text}${yield* fs.readFileString(template)}`,
+                  country: input.country,
+                });
                 const made: Array<Taken> = [];
-                for (const asPage of [false, true]) {
+                for (const asPage of input.rewrite === undefined ? [false, true] : [false]) {
                   const run = yield* compile(
                     binary,
                     root,
@@ -512,7 +539,13 @@ export const makeLayer = (limits: typeof RENDER_LIMITS = RENDER_LIMITS) =>
                   );
                   if (run._tag !== "exited" || run.code !== 0)
                     return failed(
-                      run._tag === "exited" ? plainError(run.stderr, root) : "Typst didn't finish",
+                      run._tag === "timedOut" || (run._tag === "exited" && run.signal === "SIGXCPU")
+                        ? "it takes too long to make"
+                        : run._tag === "tooLarge"
+                          ? "it makes too large a file"
+                          : run._tag === "exited"
+                            ? plainError(run.stderr, root)
+                            : "Typst didn't finish",
                     );
                   made.push(taken(asPage ? "sheet-page-1.png" : "sheet.pdf", run.stdout));
                 }

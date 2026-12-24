@@ -43,6 +43,7 @@ import {
   sampleLeak,
 } from "./references.ts";
 import { AvalonDocRenderer } from "./render.ts";
+import { LOOK_GUIDE, lookAsked, offerLook } from "../spaceEngine/prints/looks/offerLook.ts";
 import type { AllowedRoot } from "../containedFile.ts";
 import { type Taken, takeFile } from "./returnPath.ts";
 import {
@@ -371,7 +372,12 @@ export const writeRecipe = leadTool("AvalonAgentFiles.writeRecipe", (lead, input
   Effect.gen(function* () {
     yield* admitted(lead, "avalon_document", input);
     if (yield* isOrgPaused(lead.orgId)) return yield* denied(REFUSAL_WORDS.paused);
-    const name = input.recipe;
+    // Named by a record, it is how that record's pages look, which only an owner's tap puts in use.
+    const look =
+      input.record === undefined
+        ? undefined
+        : yield* lookAsked(lead, { ...input, record: input.record });
+    const name = look?.name ?? input.recipe;
     if (name === undefined) return yield* invalid("Name the recipe to write in recipe.");
     const sql = yield* SqlClient.SqlClient;
     const fs = yield* FileSystem.FileSystem;
@@ -419,7 +425,7 @@ export const writeRecipe = leadTool("AvalonAgentFiles.writeRecipe", (lead, input
       const jobId = AvalonWorkerId.make(
         `rw-${sha256(`${lead.orgId}:${lead.agentId}:${name}:${drafts}`).slice(0, 32)}`,
       );
-      const made = yield* workspace.prepare(lead.orgId, jobId, {});
+      const made = yield* workspace.prepare(lead.orgId, jobId, look?.files ?? {});
       yield* copyReferences(made.worktree, references);
       if (open !== undefined)
         yield* sql`UPDATE avalon_doc_jobs SET removed_at = ${now}
@@ -429,15 +435,19 @@ export const writeRecipe = leadTool("AvalonAgentFiles.writeRecipe", (lead, input
             worktree_path, branch, chat_id, audience, created_at, references_json)
           VALUES (${lead.orgId}, ${jobId}, ${lead.agentId}, ${lead.wakeupId}, 'recipe', ${name},
             ${made.base}, '',
-            ${references.length > 0 || MONEY_RECIPE.test(name) ? 1 : 0}, ${`recipe:${name}`},
+            ${look !== undefined || references.length > 0 || MONEY_RECIPE.test(name) ? 1 : 0}, ${`recipe:${name}`},
             ${made.worktree}, ${made.branch}, ${chat?.chatId ?? null}, 'owner_only', ${now},
             ${references.length === 0 ? null : yield* encodeReferences(references)})`;
       return answer({
         ...prepared(made.worktree),
         next: [
-          outside ? nextTurn(name, made.worktree) : kept(name, made.worktree),
+          outside
+            ? nextTurn(name, made.worktree)
+            : look === undefined
+              ? kept(name, made.worktree)
+              : `Edit recipes/${name}/ in ${made.worktree} with your own tools, then make this same call again: the owner gets a preview of this record and a card to say yes. Nothing changes before that.`,
           ...(references.length === 0 ? [] : [referencesGuide(references)]),
-          RECIPE_GUIDE,
+          look === undefined ? RECIPE_GUIDE : LOOK_GUIDE,
         ].join("\n\n"),
       });
     });
@@ -481,6 +491,12 @@ export const writeRecipe = leadTool("AvalonAgentFiles.writeRecipe", (lead, input
         next: `Nothing in recipes/${name}/ has changed yet. ${kept(name, folder)}`,
       });
     if (preview._tag === "refused") return yield* refused(preview.reason);
+    if ((preview.recipe.kind === "look") !== (look !== undefined))
+      return yield* refused(
+        look === undefined
+          ? "it is a look for printed pages, so pass record too: a record whose page has it"
+          : "RECIPE.md has to say kind: look",
+      );
     const held = yield* holds(preview);
     if (held !== undefined) return yield* refused(held);
     const lookAgain = references.length > 0 && open.compared === 0;
@@ -499,6 +515,33 @@ export const writeRecipe = leadTool("AvalonAgentFiles.writeRecipe", (lead, input
         documents: [],
         folder,
         next: `It renders. Its first page, made from sample.json, is at ${shownAt}: open it with your Read tool beside in/references/ and compare the look (layout, logo, colours, fonts, spacing, columns and labels). Change the template where it differs, then call again to keep it.`,
+      });
+    }
+
+    if (look !== undefined) {
+      const drawn = yield* look.drawn(preview);
+      if (typeof drawn === "string") return yield* refused(`on this record ${drawn}`);
+      const { label, title } = look.page;
+      const documents = yield* fileTaken(
+        lead,
+        { ...input, title },
+        yield* requesterOf(lead, input.sourceEventId),
+        drawn.files,
+        {
+          jobId: AvalonWorkerId.make(`${jobId}-${preview.commit.slice(0, 8)}`),
+          docOrigin: () => `look-preview:${name}`,
+          title: () => `Preview: ${label} look`,
+          summary: `${title} in a look that isn't in use yet`,
+          sensitive: true,
+        },
+      );
+      yield* offerLook(lead, look, preview, jobId);
+      return answer({
+        recipe: name,
+        documents,
+        sensitive: true,
+        folder,
+        next: "The preview and its card are in the chat. Say in one line that it is there to look at. Nothing changes until they tap Use it: never say it is in use.",
       });
     }
 

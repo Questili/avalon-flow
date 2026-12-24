@@ -28,7 +28,7 @@ import { REFUSAL_WORDS } from "../refusalWords.ts";
 const recipeName = TrimmedNonEmptyString.check(Schema.isPattern(/^[a-z][a-z0-9-]{1,39}$/));
 export const DocumentInput = Schema.Struct({
   record: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(120))).annotate({
-    description: "Record id, for its own PDF, alone.",
+    description: "Record id, for its own PDF, alone; with writeRecipe, for how its page looks.",
   }),
   print: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(80))).annotate({
     description: "Which page.",
@@ -230,7 +230,7 @@ export const ofRecord = leadTool("AvalonDocuments.ofRecord", (lead, input: Recor
     if (record === undefined || (input.recipe ?? input.file ?? input.doc) !== undefined)
       return yield* invalid("Nothing was made. record goes alone, or with print.");
     const { answered } = yield* requesterOf(lead, sourceEventId);
-    const { written, sensitive, leavesOut } = yield* fileRecordPdf(
+    const { written, sensitive, leavesOut, plain } = yield* fileRecordPdf(
       lead,
       "avalon_document",
       { record, print },
@@ -248,6 +248,10 @@ export const ofRecord = leadTool("AvalonDocuments.ofRecord", (lead, input: Recor
       documents: [{ key, title: written.row.title, version: written.version.version }],
       ...(sensitive ? { sensitive: true as const } : {}),
       next: `${filedLine([written.row])} To mail it, attach ${key}.${
+        plain === undefined
+          ? ""
+          : ` It is the plain page, because in their own look ${plain}: tell them that.`
+      }${
         leavesOut.length
           ? ` It holds only the record's own details, not its ${leavesOut.join(", ")}: never say it does. If they asked for those too, make a file that has them.`
           : ""
