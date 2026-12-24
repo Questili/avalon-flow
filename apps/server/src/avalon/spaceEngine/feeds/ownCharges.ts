@@ -7,7 +7,13 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { type BillTarget, billsNear, billTargetIn } from "../../bills/spaceTarget.ts";
+import {
+  type BillNear,
+  type BillTarget,
+  billsNear,
+  billTargetIn,
+} from "../../bills/spaceTarget.ts";
+import { addDays } from "../../dayText.ts";
 import { fold } from "../../work/nameMatch.ts";
 import { systemWho } from "../service/chatRefs.ts";
 import { paidThemselves } from "../service/ownPaid.ts";
@@ -169,6 +175,16 @@ export const shopSaid = Effect.fn("SpaceFeeds.shopSaid")(function* (
     WHERE org_id = ${orgId} AND person_id = ${person} AND shop = ${shopKey(shop)}`;
   return row?.says;
 });
+/** Everything they said so, by `shopKey`. */
+export const shopsSaid = Effect.fn("SpaceFeeds.shopsSaid")(function* (
+  orgId: AvalonOrgId,
+  person: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ shop: string; says: "yes" | "no" }>`SELECT shop, says
+    FROM avalon_engine_own_shops WHERE org_id = ${orgId} AND person_id = ${person}`;
+  return new Map(rows.map((row) => [row.shop, row.says]));
+});
 export const sayShop = Effect.fn("SpaceFeeds.sayShop")(function* (
   orgId: AvalonOrgId,
   person: string,
@@ -183,6 +199,68 @@ export const sayShop = Effect.fn("SpaceFeeds.sayShop")(function* (
 
 /** A receipt, the card and a bill of one charge come within so many days of each other. */
 const DAYS = 3;
+type Money = { readonly minor: number; readonly currency: string };
+export type Charge = Money & {
+  readonly person: string;
+  readonly shop: string;
+  readonly day: string;
+  /** What it was before the card's own currency, where a statement prints both. */
+  readonly also?: Money | undefined;
+};
+/** How far a record is like this charge, or undefined when it can't be the same. */
+const likeness = (charge: Charge, one: BillNear) => {
+  const { minor } = one;
+  if (minor === null || (one.payer !== null && one.payer !== charge.person)) return undefined;
+  const isAlike = mayBeOneShop(charge.shop, one.vendor ?? one.title);
+  const said = [charge, ...(charge.also === undefined ? [] : [charge.also])];
+  const isSameMoney = said.some((each) => each.minor === minor && each.currency === one.currency);
+  const isOtherMoney =
+    said.every((each) => each.currency !== one.currency) &&
+    Math.sign(minor) === Math.sign(charge.minor);
+  const isMine = one.payer !== null;
+  return (isSameMoney && (isAlike || isMine)) || (isOtherMoney && isAlike)
+    ? { id: one.recordId, isAlike, isMine, isSameMoney }
+    : undefined;
+};
+
+/**
+ * Which record each line of a statement already is, by its place: the likeliest first, and one
+ * record for one line only, so two rides of one price are two.
+ */
+export const countedLines = Effect.fn("SpaceFeeds.countedLines")(function* (
+  orgId: AvalonOrgId,
+  target: OwnTarget,
+  lines: ReadonlyArray<Charge>,
+  /** Records other lines of it already are. */
+  isTaken: (record: string) => boolean = () => false,
+) {
+  const counted = new Map<number, string>();
+  const days = lines.map((line) => line.day).toSorted();
+  const [first, last] = [days[0], days.at(-1)];
+  if (first === undefined || last === undefined) return counted;
+  const byDay = new Map<string, Array<BillNear>>();
+  const [from, to] = [addDays(first, -DAYS), addDays(last, DAYS)];
+  for (const one of yield* billsNear(orgId, systemWho(), target, from, to))
+    for (const day of new Set(one.days)) byDay.set(day, [...(byDay.get(day) ?? []), one]);
+  const pairs = lines.flatMap((line, at) =>
+    Array.from({ length: DAYS * 2 + 1 }, (_, day) => day - DAYS).flatMap((apart) =>
+      (byDay.get(addDays(line.day, apart)) ?? []).flatMap((one) => {
+        const like = likeness(line, one);
+        if (like === undefined || isTaken(like.id)) return [];
+        const rank = like.isAlike ? (like.isSameMoney ? 0 : 1) : 2;
+        return [{ at, id: like.id, rank: rank * 10 + Math.abs(apart) }];
+      }),
+    ),
+  );
+  const used = new Set<string>();
+  for (const { at, id } of pairs.toSorted((a, b) => a.rank - b.rank)) {
+    if (counted.has(at) || used.has(id)) continue;
+    counted.set(at, id);
+    used.add(id);
+  }
+  return counted;
+});
+
 /**
  * Records this charge may already be. Amounts in two currencies are never worked into each other:
  * the same shop in the same days is enough to ask. `twin`: the same charge told by another of this
@@ -191,27 +269,17 @@ const DAYS = 3;
 export const sameCharge = Effect.fn("SpaceFeeds.sameCharge")(function* (
   orgId: AvalonOrgId,
   target: OwnTarget,
-  charge: {
-    readonly feedId: string;
-    readonly person: string;
-    readonly shop: string;
-    readonly day: string;
-    readonly minor: number;
-    readonly currency: string;
-  },
+  charge: Charge & { readonly feedId: string },
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const near = (yield* billsNear(orgId, systemWho(), target, charge.day, DAYS)).flatMap((one) => {
-    if (one.minor === null || (one.payer !== null && one.payer !== charge.person)) return [];
-    const isAlike = mayBeOneShop(charge.shop, one.vendor ?? one.title);
-    const isSameMoney = one.minor === charge.minor && one.currency === charge.currency;
-    const isOtherMoney =
-      one.currency !== charge.currency && Math.sign(one.minor) === Math.sign(charge.minor);
-    const isMine = one.payer !== null;
-    return (isSameMoney && (isAlike || isMine)) || (isOtherMoney && isAlike)
-      ? [{ id: one.recordId, isAlike, isMine }]
-      : [];
-  });
+  const from = addDays(charge.day, -DAYS);
+  const near = (yield* billsNear(
+    orgId,
+    systemWho(),
+    target,
+    from,
+    addDays(charge.day, DAYS),
+  )).flatMap((one) => likeness(charge, one) ?? []);
   if (near.length === 0) return { twin: undefined, like: [] };
   const made = new Map(
     (yield* sql<{ record: string; feedId: string }>`SELECT i.record_id AS record,

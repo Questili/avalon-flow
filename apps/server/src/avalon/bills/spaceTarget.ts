@@ -372,24 +372,32 @@ export const sameInSpace = Effect.fn("AvalonBills.sameInSpace")(function* (
     );
 });
 
-/** Bills bought or due within `days` of a day, void ones left out, with who paid each. */
+export type BillNear = BillRecordBrief & {
+  readonly payer: string | null;
+  readonly days: ReadonlyArray<string>;
+};
+/** Bills bought or due in these days, void ones left out, with who paid each and both its days. */
 export const billsNear = Effect.fn("AvalonBills.billsNear")(function* (
   orgId: AvalonOrgId,
   who: Who,
   target: BillTarget,
-  day: string,
-  days: number,
+  from: string,
+  to: string,
 ) {
-  const near = new Map<string, BillRecordBrief & { readonly payer: string | null }>();
+  const near = new Map<string, BillNear>();
   for (const name of [target.dayField, target.dueField]) {
     if (name === undefined) continue;
     const rows = yield* everyRow(orgId, who, {
       kind: target.kind,
-      filters: [{ name, from: addDays(day, -days), before: addDays(day, days + 1) }],
+      filters: [{ name, from, before: addDays(to, 1) }],
     });
     for (const row of rows) {
       const brief = toBrief(row, target);
-      if (!brief.voided) near.set(row.id, { ...brief, payer: textCell(row, target.payerField) });
+      const days = [target.dayField, target.dueField].flatMap(
+        (field) => textCell(row, field)?.slice(0, 10) ?? [],
+      );
+      if (!brief.voided)
+        near.set(row.id, { ...brief, days, payer: textCell(row, target.payerField) });
     }
   }
   return [...near.values()];

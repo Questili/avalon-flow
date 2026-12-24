@@ -98,7 +98,7 @@ export const takeMailFromCard = Effect.fn("SpaceFeeds.takeFromCard")(function* (
       title: "Turned on",
       text:
         own === true
-          ? `New mail from ${plan.address} is read from now on. You are asked about each new shop in the Space under From my mail, where you can stop it too.`
+          ? `New mail from ${plan.address} is read from now on. You are asked about each new shop in the Space under What I paid, where you can stop it too.`
           : `Mail from ${plan.address} is added on its own from now on. Change or stop it in the Space under Manage, From mail.`,
     })),
     Effect.catchTags({

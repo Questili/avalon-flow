@@ -149,6 +149,9 @@ const MEMBER = [
   "avalon.engine.notes.list",
   "avalon.engine.notes.remove",
   "avalon.engine.notes.talk",
+  // Their own statement, and what they picked from it: the Space says who may add what they paid.
+  "avalon.engine.ownLines",
+  "avalon.engine.ownLinesAdd",
   "avalon.engine.page",
   "avalon.engine.print",
   "avalon.engine.quickAdd",

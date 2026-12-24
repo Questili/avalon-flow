@@ -10,6 +10,10 @@ import {
   type AvalonEngineFeedSample,
   type AvalonEngineFeedSaveInput,
   type AvalonEngineFeedsInput,
+  type AvalonEngineOwnLines,
+  type AvalonEngineOwnLinesAdded,
+  type AvalonEngineOwnLinesAddInput,
+  type AvalonEngineOwnLinesInput,
   type AvalonEngineFeedTry,
   type AvalonEngineFeedTryInput,
   type AvalonEngineFeedTurnInput,
@@ -50,7 +54,7 @@ import { sealWhichAdd, type SpaceWhichPlan } from "../../widgets/cardPlans.ts";
 import { homeCurrency, textLocale } from "../../work/companyProfile.ts";
 import { fold } from "../../work/nameMatch.ts";
 import { timeIn } from "../../work/money.ts";
-import { ownerZone } from "../../work/recordRows.ts";
+import { ownerZone, startOfDay } from "../../work/recordRows.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
 import { type SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
@@ -75,6 +79,8 @@ import {
   shopSaid,
   withPayer,
 } from "./ownCharges.ts";
+import { isStatementFeed, makeOwnStatement } from "./ownStatement.ts";
+import { makeLineReader } from "./readLines.ts";
 import {
   DAY_ORDER,
   type MailMeaningReply,
@@ -199,6 +205,7 @@ export class SpaceFeeds extends Context.Service<
       readonly feeds: ReadonlyArray<AvalonEngineFeed>;
       readonly senders: ReadonlyArray<string>;
       readonly mailbox?: boolean;
+      readonly statement?: AvalonEngineFeed | null;
     }>;
     /** Reads the sender's newest mail by this plan and says what each would become. Saves nothing. */
     readonly tryOut: (
@@ -230,6 +237,15 @@ export class SpaceFeeds extends Context.Service<
       people: People,
       input: AvalonEngineStatementTableInput,
     ) => Answer<AvalonEngineStatementTable>;
+    /** A person's own statement as lines to pick from. Nothing of it is kept. */
+    readonly ownLines: (
+      people: People,
+      input: AvalonEngineOwnLinesInput,
+    ) => Answer<AvalonEngineOwnLines>;
+    readonly ownLinesAdd: (
+      people: People,
+      input: AvalonEngineOwnLinesAddInput,
+    ) => Answer<AvalonEngineOwnLinesAdded>;
     readonly tick: () => Effect.Effect<void>;
   }
 >()("t3/avalon/spaceEngine/feeds/SpaceFeeds") {}
@@ -242,8 +258,12 @@ const make = Effect.gen(function* () {
   const scheduler = yield* Effect.serviceOption(Scheduler.Scheduler);
   const withSql = Effect.provideService(SqlClient.SqlClient, sql);
   const readMeaning = yield* makeMailReader;
+  const readLines = yield* makeLineReader;
   const budget = yield* Effect.serviceOption(AvalonBudget);
   yield* ensureFeedTables();
+
+  /** When each person's own feed is next read. */
+  const ownNext = new Map<string, number>();
 
   const owner = Effect.fn("SpaceFeeds.owner")(function* (people: People, orgId: AvalonOrgId) {
     const asker = yield* engine.asker(people, orgId);
@@ -818,7 +838,12 @@ const make = Effect.gen(function* () {
         (feed) => wire(input.orgId, feed),
       );
       if (person !== null)
-        return { feeds, senders: [], mailbox: (yield* ownBoxes(input.orgId, person)).any };
+        return {
+          feeds: feeds.filter((feed) => !isStatementFeed(feed.feedId)),
+          senders: [],
+          mailbox: (yield* ownBoxes(input.orgId, person)).any,
+          statement: feeds.find((feed) => isStatementFeed(feed.feedId)) ?? null,
+        };
       const senders = yield* sql<{ address: string }>`SELECT a.from_address AS address
         FROM avalon_arrivals a JOIN avalon_connections c
           ON c.org_id = a.org_id AND c.connection_id = a.connection_id
@@ -1135,7 +1160,7 @@ const make = Effect.gen(function* () {
         return yield* wire(input.orgId, yield* loadOne(input.orgId, feedId));
       }
       const { feed } = yield* mine(people, input.orgId, input.feedId);
-      if (feed.person !== person) return yield* notFound;
+      if (feed.person !== person || isStatementFeed(feed.feedId)) return yield* notFound;
       if (feed.plan.address !== plan.address || feed.plan.space !== plan.space)
         return yield* invalid("Another sender takes one of its own. Add it beside this one.");
       if (feed.plan.meant !== undefined && input.plan.meant === undefined)
@@ -1153,6 +1178,7 @@ const make = Effect.gen(function* () {
   const turn = Effect.fn("SpaceFeeds.turn")(
     function* (people: People, input: AvalonEngineFeedTurnInput) {
       const { asker, feed } = yield* mine(people, input.orgId, input.feedId);
+      if (isStatementFeed(feed.feedId)) return yield* notFound;
       if (feed.mark !== input.mark)
         return yield* invalid("Someone changed this since you looked. Look at it again first.");
       const now = yield* Clock.currentTimeMillis;
@@ -1167,13 +1193,21 @@ const make = Effect.gen(function* () {
       if (problems.length > 0) return yield* invalid(problems[0]!.say);
       if (feed.person !== null && !(yield* ownBoxes(input.orgId, feed.person)).any)
         return yield* invalid(noMailbox);
+      // As if it had been on since the month began, so what came since is read too, once.
+      const zone = yield* ownerZone(input.orgId);
+      const month = startOfDay(`${timeIn(now, zone).slice(0, 7)}-01`, zone) + OWN_OVERLAP_MS;
+      const readFrom =
+        input.month === true
+          ? sql`MIN(COALESCE(read_to, ${month}), ${month})`
+          : sql`COALESCE(read_to, ${now})`;
+      ownNext.delete(feed.feedId);
       yield* sql.withTransaction(
         Effect.gen(function* () {
           yield* sql`UPDATE avalon_engine_feeds SET state = 'on', why = NULL,
               on_by = ${asker.person.personId}, updated_at = ${now}, ${
                 feed.person === null
                   ? sql`since = COALESCE(since, ${now})`
-                  : sql`read_to = COALESCE(read_to, ${now})`
+                  : sql`read_to = ${readFrom}`
               }
             WHERE ${at}`;
           // What the last plan couldn't read is read again by this one; look-alikes stay a person's call.
@@ -1216,7 +1250,7 @@ const make = Effect.gen(function* () {
       const { looked, plan, asksOrder } = yield* look(asker, company, given, PROPOSED, person);
       if (looked.length === 0 && person !== null)
         return yield* invalid(
-          `No mail from ${address} is in their own mailbox. They can still set it up in the Space under From my mail.`,
+          `No mail from ${address} is in their own mailbox. They can still set it up in the Space under What I paid.`,
         );
       if (looked.length === 0)
         return yield* invalid(
@@ -1939,7 +1973,6 @@ const make = Effect.gen(function* () {
       ON CONFLICT DO NOTHING`;
   });
 
-  const ownNext = new Map<string, number>();
   /**
    * New mail from the sender of a person's own feed. Nothing else in their mailbox is listed: the
    * mail service is asked for that sender alone, and only while the feed is on.
@@ -2055,7 +2088,7 @@ const make = Effect.gen(function* () {
         `held:${due[0]!.itemId}`,
         feed.person === null
           ? `Couldn't become a ${kindWords(feed.plan.kind, def).one.toLowerCase()} on its own. Look in ${outline?.name ?? "the Space"} under Manage, From mail.`
-          : `Was it for the company? Say so in ${outline?.name ?? "the Space"} under From my mail.`,
+          : `Was it for the company? Say so in ${outline?.name ?? "the Space"} under What I paid.`,
       );
     }
   });
@@ -2113,6 +2146,8 @@ const make = Effect.gen(function* () {
     withSql,
   );
 
+  const ownStatement = makeOwnStatement({ engine, readLines, hasRoom });
+
   if (Option.isSome(scheduler)) yield* scheduler.value.register("avalon-engine-feeds", tick());
   return SpaceFeeds.of({
     list,
@@ -2124,6 +2159,8 @@ const make = Effect.gen(function* () {
     items,
     item,
     statementTable,
+    ownLines: Effect.fn("SpaceFeeds.statementRead")(ownStatement.read, settled, withSql),
+    ownLinesAdd: Effect.fn("SpaceFeeds.statementAdd")(ownStatement.add, settled, withSql),
     tick,
   });
 });
