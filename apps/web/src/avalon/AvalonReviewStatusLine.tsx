@@ -42,7 +42,7 @@ export function AvalonReviewStatusLine(props: AvalonReviewStatusLineProps) {
       action={props.undo}
       notice={props.notice}
     >
-      <div className="rounded-xl border border-border/60 bg-card/60 p-3">{props.children}</div>
+      {props.children}
     </AvalonReceiptLine>
   );
 }

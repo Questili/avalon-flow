@@ -1086,7 +1086,10 @@ export function avalonChoiceAnswered(
  * card already reads as theirs. A send's yes says "sent it" only once the host stored it sent.
  */
 export function avalonChoiceDecidedLine(
-  view: Pick<AvalonChoiceCardView, "answer" | "decidedBy" | "outcome" | "send" | "options">,
+  view: Pick<
+    AvalonChoiceCardView,
+    "answer" | "decidedBy" | "outcome" | "send" | "options" | "detail"
+  >,
   viewerPersonId: AvalonPersonId | null,
 ): string | null {
   const { answer, decidedBy } = view;
@@ -1103,7 +1106,8 @@ export function avalonChoiceDecidedLine(
     if (yes) return `${who} confirmed it.`;
     return `${who} chose not to ${mail ? "send it" : "go ahead"}.`;
   }
-  if (mine && saysOnlyChoice(view)) return null;
+  if (mine && (saysOnlyChoice(view) || avalonSettledRepeats(view, view.outcome?.text ?? null)))
+    return null;
   return `${who} chose “${answer.label}”.`;
 }
 
@@ -1762,7 +1766,7 @@ export function avalonSettledRunLine(
   });
   const tone = views[0] === undefined ? null : avalonSettledTone(views[0]);
   if (tone === null) return null;
-  const summary = views
+  const said = views
     .map((view) => {
       const { outcome } = view;
       const to = view.send?.edit?.to;
@@ -1771,13 +1775,24 @@ export function avalonSettledRunLine(
       // "Recorded" alone leaves out what was, which its text says.
       return outcome.title.includes(" ") ? outcome.title : outcome.text;
     })
-    .map(line)
-    .join(" · ");
-  return { tone, status: resolve(SETTLED_RUN_COPY[tone](views.length)), summary };
+    .map(line);
+  // "Marked paid: Rent · Desk": what they all begin with is said once.
+  const same = /^[^:]+: /u.exec(said[0] ?? "")?.[0] ?? "";
+  const rest = said.every((one) => one.startsWith(same))
+    ? said.map((one, at) => (at === 0 ? one : one.slice(same.length)))
+    : said;
+  return {
+    tone,
+    status: resolve(SETTLED_RUN_COPY[tone](views.length)),
+    summary: [...new Set(rest)].join(" · "),
+  };
 }
 
 /** Whether an ended card's words only say again what its line and its details do. */
-export const avalonSettledRepeats = (view: AvalonChoiceCardView, words: string | null) =>
+export const avalonSettledRepeats = (
+  view: Pick<AvalonChoiceCardView, "outcome" | "detail">,
+  words: string | null,
+) =>
   words !== null &&
   view.outcome !== null &&
   view.detail !== null &&

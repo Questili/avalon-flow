@@ -248,7 +248,7 @@ describe("avalonGroupCardRows", () => {
     expect(avalonSettledRunLine(cards as ReadonlyArray<AvalonWidget>)).toEqual({
       tone: "done",
       status: "2 done",
-      summary: "Marked paid: Rent, ₹900 · Marked paid: Desk, ₹400",
+      summary: "Marked paid: Rent, ₹900 · Desk, ₹400",
     });
   });
 
