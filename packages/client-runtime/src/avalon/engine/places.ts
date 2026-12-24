@@ -51,20 +51,21 @@ export const avalonPlaceOf = <C extends Card>(
 ): AvalonSpacePlace<C> | undefined =>
   places.find((place) => place.space === space || place.spaces.some((one) => one.space === space));
 
-/** What waits on this person anywhere in the place. */
+/** What `counts` has for the whole place. */
 const avalonPlaceCount = (
   place: Pick<AvalonSpacePlace<Card>, "spaces">,
   counts: Readonly<Record<string, number>>,
 ) => place.spaces.reduce((sum, card) => sum + (counts[card.space] ?? 0), 0);
 
 /**
- * Which places a bottom bar takes first until its person chooses: the most waiting on them, then the
- * one that holds more Spaces, then the list's own order. Paused ones come last. Places in `held` keep
+ * Which places a bottom bar takes first until its person chooses: the most waiting on them now, then
+ * the most of their own open work, then the one that holds more Spaces, then the list's own order. Paused ones come last. Places in `held` keep
  * the order they had, so finishing something never moves a tab under a thumb.
  */
 export function avalonBarOrder<C extends Card>(
   places: ReadonlyArray<AvalonSpacePlace<C>>,
   counts: Readonly<Record<string, number>>,
+  yours: Readonly<Record<string, number>>,
   held: ReadonlyArray<string> = [],
 ): ReadonlyArray<string> {
   const kept = held.filter((space) => places.some((place) => place.space === space));
@@ -74,6 +75,7 @@ export function avalonBarOrder<C extends Card>(
       (a, b) =>
         Number(a.paused) - Number(b.paused) ||
         avalonPlaceCount(b, counts) - avalonPlaceCount(a, counts) ||
+        avalonPlaceCount(b, yours) - avalonPlaceCount(a, yours) ||
         b.spaces.length - a.spaces.length,
     );
   return fresh.length === 0 && kept.length === held.length

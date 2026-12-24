@@ -62,6 +62,8 @@ export const AvalonOpenCounts = Schema.Struct({
   spaceWaits: Schema.optional(NonNegativeInt),
   /** Waiting records on this viewer per live Space id, for badges. */
   spaces: Schema.optional(Schema.Record(Schema.String, NonNegativeInt)),
+  /** This viewer's unfinished records per live Space id, those due later or without a day included. */
+  yours: Schema.optional(Schema.Record(Schema.String, NonNegativeInt)),
   /** Batches of scanned bills still open for this viewer, uncapped. */
   billBatches: Schema.optional(NonNegativeInt),
 });
@@ -144,7 +146,8 @@ export function avalonOpenDiff(
     held.counts.tasks !== next.counts.tasks ||
     held.counts.spaceWaits !== next.counts.spaceWaits ||
     held.counts.billBatches !== next.counts.billBatches ||
-    JSON.stringify(held.counts.spaces ?? null) !== JSON.stringify(next.counts.spaces ?? null);
+    JSON.stringify(held.counts.spaces ?? null) !== JSON.stringify(next.counts.spaces ?? null) ||
+    JSON.stringify(held.counts.yours ?? null) !== JSON.stringify(next.counts.yours ?? null);
   if (removed.length === 0 && updated.length === 0 && !orderMoved && !countsMoved) return null;
   return {
     asOf: next.asOf,

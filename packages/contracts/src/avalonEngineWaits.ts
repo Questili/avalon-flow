@@ -38,6 +38,8 @@ export const AvalonEngineWaitsResult = Schema.Struct({
   late: NonNegativeInt,
   /** Waiting records on this viewer per Space id, for sidebar and dock badges. */
   bySpace: Schema.Record(Schema.String, NonNegativeInt),
+  /** Every unfinished record that is this viewer's per Space id: due later, undated or set aside too. */
+  yours: Schema.Record(Schema.String, NonNegativeInt),
   items: Schema.Array(AvalonEngineWaitItem),
 });
 export type AvalonEngineWaitsResult = typeof AvalonEngineWaitsResult.Type;

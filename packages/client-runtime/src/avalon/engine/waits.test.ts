@@ -202,17 +202,25 @@ it("starts the bar with what waits most, a place counting what it holds, and nev
     card("todo"),
   ]);
   const waits = { contacts: 4, offers: 1, bills: 7, costs: 5, old: 40, todo: 13 };
-  const order = avalonBarOrder(places, waits);
+  const order = avalonBarOrder(places, waits, {});
   expect(order).toEqual(["todo", "books", "contacts", "offers", "old"]);
   // Finishing most of it leaves the tabs where they are; a Space that is gone makes room.
-  expect(avalonBarOrder(places, { contacts: 4 }, order)).toEqual(order);
-  expect(avalonBarOrder(places.slice(0, 3), { contacts: 4 }, ["todo", "books"])).toEqual([
+  expect(avalonBarOrder(places, { contacts: 4 }, {}, order)).toEqual(order);
+  expect(avalonBarOrder(places.slice(0, 3), { contacts: 4 }, {}, ["todo", "books"])).toEqual([
     "books",
     "contacts",
     "offers",
   ]);
   // Nothing waits: the place that holds others, then the list's own order.
-  expect(avalonBarOrder(places, {})).toEqual(["books", "contacts", "offers", "todo", "old"]);
+  expect(avalonBarOrder(places, {}, {})).toEqual(["books", "contacts", "offers", "todo", "old"]);
+  // Nothing is due yet, but the work is theirs: that goes before a place they only look at.
+  expect(avalonBarOrder(places, { offers: 1 }, { todo: 6, offers: 1 })).toEqual([
+    "offers",
+    "todo",
+    "books",
+    "contacts",
+    "old",
+  ]);
 });
 
 it("decides the bar once what waits is known, and keeps to it while the bar is shown", () => {

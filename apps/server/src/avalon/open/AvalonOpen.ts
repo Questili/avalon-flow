@@ -295,6 +295,7 @@ export const rowsOf = (from: OpenSources, at: number, cap = ROW_CAP): AvalonOpen
       ...(from.spaceWaits.total === 0
         ? {}
         : { spaceWaits: from.spaceWaits.total, spaces: from.spaceWaits.bySpace }),
+      ...(Object.keys(from.spaceWaits.yours).length === 0 ? {} : { yours: from.spaceWaits.yours }),
       ...(from.billBatches.length === 0 ? {} : { billBatches: from.billBatches.length }),
     },
     rows: sent.map((one) => one.row),
