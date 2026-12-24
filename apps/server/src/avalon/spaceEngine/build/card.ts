@@ -526,7 +526,7 @@ function worksOf(
     for (const name of Object.keys(was.fields)) {
       const next = numbers.get(`${kind}.${name}`);
       if (next !== undefined)
-        how.push(`The next ${fieldWord(after.def, kind, name)} on ${many} is ${next}.`);
+        how.push(`Each new ${fieldWord(after.def, kind, name)} on ${many} looks like ${next}.`);
     }
     if (fields.length)
       inside.push(

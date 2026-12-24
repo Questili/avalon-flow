@@ -1760,7 +1760,7 @@ describe("SpaceTransfer", () => {
           return (yield* stands(made!.id))[0];
         });
       const sheet = [
-        "Invoice No,Client,For,Invoice date,Total,Tax rate,Status",
+        "Invoice No,Client,For,Inv Date,Total,Tax rate,Status",
         "INV/26-27/118,Orbit Dental,Signs,2026-05-04,1200,0,",
         "inv/26-27/0041,Orbit Dental,Menus,2026-04-09,300,0,Issued",
         "INV/25-26/007,Lumen Grove,Cards,2025-06-01,90,0,Void",

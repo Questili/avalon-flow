@@ -36,9 +36,11 @@ import {
   readProfile,
   setProfile,
   unknownCountry,
+  waitingOnCountry,
   writeCountryAsk,
 } from "./companyProfile.ts";
 import { COUNTRY_CURRENCIES, countryCurrency } from "./countryCurrency.ts";
+import { wakeRefused } from "./countryWake.ts";
 import type { Lead } from "./leadWork.ts";
 import { theOwner } from "./ownerWork.ts";
 import { iso, workFailure } from "./recordRows.ts";
@@ -399,6 +401,7 @@ export const answerCountryCard = Effect.fn("AvalonCountryAsk.answer")(function* 
       if (widget.closedAt !== null) return profile;
       const cards = yield* countryCards(orgId, undefined, answer._tag === "country");
       if (answer._tag === "country") {
+        const before = yield* waitingOnCountry(orgId);
         const saved =
           profile.country === answer.country
             ? profile
@@ -413,6 +416,8 @@ export const answerCountryCard = Effect.fn("AvalonCountryAsk.answer")(function* 
                 },
                 undefined,
               );
+        if (before.pending && saved.country !== null)
+          yield* wakeRefused(orgId, before.waiting, saved.country, saved.homeCurrency);
         yield* closeCards(
           orgId,
           cards,

@@ -99,6 +99,10 @@ export const groupRows = (
   return { headOf, clashes, skipped };
 };
 
+/** Whether a word is another one, or its beginning, as "inv" is of invoice. */
+export const isShortFor = (word: string, whole: string) =>
+  whole === word || (word.length >= 3 && whole.startsWith(word));
+
 const NUMBER_WORDS = ["no", "number", "id", "code", "ref", "reference", "num"];
 /** Whether a column says by its name which record a row is about: "Invoice no". */
 export const numbersRecord = (
@@ -107,9 +111,6 @@ export const numbersRecord = (
 ) => {
   const own = fold(`${words.one} ${words.many}`).split(" ");
   const said = fold(header).split(" ");
-  // "Inv no" says it too.
-  const rest = said.filter(
-    (word) => !own.some((one) => one === word || (word.length >= 3 && one.startsWith(word))),
-  );
+  const rest = said.filter((word) => !own.some((one) => isShortFor(word, one)));
   return rest.length < said.length && rest.length === 1 && NUMBER_WORDS.includes(rest[0]!);
 };

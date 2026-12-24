@@ -146,6 +146,26 @@ export type FieldDef = {
   /** The print of this record this file keeps, saved each time it is printed. */
   print?: string;
 };
+/** Settings that only some types of field read. On another they would be kept and do nothing. */
+const ONLY_ON: Partial<Record<keyof FieldDef, ReadonlyArray<string>>> = {
+  pattern: ["serial"],
+  at: ["serial"],
+  of: ["choice"],
+  to: ["link"],
+  part: ["link"],
+  unit: ["number"],
+  places: ["number"],
+  signed: ["number", "money"],
+  currency: ["money"],
+  time: ["date"],
+  lasts: ["date"],
+  until: ["date"],
+  agents: ["person"],
+  who_set: ["person"],
+  as: ["text"],
+  long: ["text"],
+  print: ["file"],
+};
 export type MakesDef = {
   kind: string;
   link?: string;
@@ -673,6 +693,17 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
   const hop = (link: string, cur: string) =>
     cur === "home" || cur === "each" ? cur : cur === "@" ? "@" + link : `@${link}.${cur.slice(1)}`;
   const fieldType = (k: string, f: string, d: FieldDef, place: string): T => {
+    for (const [key, types] of Object.entries(ONLY_ON))
+      if (d[key as keyof FieldDef] !== undefined && !types.includes(d.type)) {
+        const those = Object.entries(def.kinds[k]!.fields).filter(([, one]) =>
+          types.includes(one.type),
+        );
+        throw new Problem(
+          `${place}.${key}`,
+          `\`${key}\` does nothing on a ${d.type} field, only on ${types.join(" or ")}.`,
+          those.map(([name]) => `kinds.${k}.fields.${name}`).slice(0, 6),
+        );
+      }
     switch (d.type) {
       case "text":
         if (d.as !== undefined && !TEXT_SHAPES.includes(d.as))

@@ -675,6 +675,18 @@ describe("a step that makes one for each of a list", () => {
   });
 });
 
+it("refuses a setting that does nothing on its type of field, and names those it is for", () => {
+  const body = MONTHS.replace(
+    "name: { type: text, need: true }",
+    'ref: { type: serial, pattern: "S-{000}" }\n      name: { type: text, need: true, pattern: "N-{000}" }',
+  );
+  expect(compileSources([{ space: "tuition", body }]).problems[0]).toMatchObject({
+    place: "kinds.students.fields.name.pattern",
+    message: "`pattern` does nothing on a text field, only on serial.",
+    fits: ["kinds.students.fields.ref"],
+  });
+});
+
 const REPEAT_SPACE = `space: chores
 name: Chores
 kinds:

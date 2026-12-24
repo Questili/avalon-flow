@@ -7,7 +7,7 @@ import type { Rights } from "../service/rights.ts";
 import { isOurs, numberFields, patternOf } from "../serials.ts";
 import { stageLabels } from "../service/shapes.ts";
 import { kindWords, labelOf, optionLabel } from "../service/words.ts";
-import { numbersRecord } from "./groups.ts";
+import { isShortFor, numbersRecord } from "./groups.ts";
 import { wayTo } from "./ways.ts";
 
 const AS_ALIASES: Readonly<Record<string, ReadonlyArray<string>>> = {
@@ -224,12 +224,12 @@ export const guessColumns = (
   const isNumber = (name: string) => numbers.some((one) => one.name === name);
   const fields = all.filter((field) => !isNumber(field.name));
   const own = kindWords(kindName, (kind?.d ?? {}) as { words?: unknown });
-  const ownWords = new Set(["of", "the", ...fold(`${own.one} ${own.many}`).split(" ")]);
-  /** What a column's name says beside the kind's own: "Invoice date" is a date. */
+  const ownWords = ["of", "the", ...fold(`${own.one} ${own.many}`).split(" ")];
+  /** What a column's name says beside the kind's own: "Invoice date" is a date, and so is "Inv date". */
   const bareOf = (header: string) =>
     fold(header)
       .split(" ")
-      .filter((word) => !ownWords.has(word))
+      .filter((word) => !ownWords.some((one) => isShortFor(word, one)))
       .join(" ");
   const taken = new Set<string>();
   const aliases = fields.map((field) => {

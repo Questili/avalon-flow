@@ -98,6 +98,8 @@ export const importWords = Effect.fn("SpaceImport.words")(function* (
   plan: Pick<Plan, "check" | "commands" | "numbers" | "rows">,
   dry: Dry,
   skipped: ReadonlyArray<number>,
+  /** Their columns the agent says it leaves out. */
+  leave: ReadonlyArray<string>,
   note: string | undefined,
 ) {
   const { check, numbers } = plan;
@@ -192,16 +194,15 @@ export const importWords = Effect.fn("SpaceImport.words")(function* (
   });
   const beside: Array<string> = [];
   if (left.length > 0) beside.push(`Left out: ${andMore(left, ROWS_SAID)}`);
-  const unread = check.columns.flatMap(({ header, sample, target }) =>
-    target === "skip" && header !== "" && sample !== "" ? [header] : [],
-  );
-  if (unread.length > 0) {
-    beside.push(`Columns not brought in: ${andMore(unread, COLUMNS_SAID)}`);
-    const own = Object.values(c.kinds).filter((one) => one.part?.to === check.kind);
-    checks.push(
-      `What these columns say is lost: ${andMore(unread, COLUMNS_SAID)}. Where one says something a record keeps, such as ${listed(["a field", "its stage", ...own.map((one) => `${one.name}.…`)])}, send all of it again with that in.`,
-    );
-  }
+  const unread = [
+    ...new Set([
+      ...check.columns.flatMap(({ header, sample, target }) =>
+        target === "skip" && header !== "" && sample !== "" ? [header] : [],
+      ),
+      ...leave,
+    ]),
+  ];
+  if (unread.length > 0) beside.push(`Columns not brought in: ${andMore(unread, COLUMNS_SAID)}`);
   if (note !== undefined) beside.push(`Note: ${cutText(note, 600)}`);
   // A sheet's own title is no news to whoever keeps it.
   beside.push(...check.notices.filter((one) => !one.startsWith(ABOVE_NAMES)));
@@ -232,6 +233,27 @@ const broughtNumbers = (commands: Plan["commands"], numbers: Numbers) => {
   return brought;
 };
 
+/** The number after the highest of these: "NL/26-27/047". */
+const onePast = (texts: ReadonlyArray<string>) =>
+  texts
+    .toSorted((a, b) => a.localeCompare(b, "en", { numeric: true }))
+    .at(-1)!
+    .replace(/\d+(?=\D*$)/, (n) => String(Number(n) + 1).padStart(n.length, "0"));
+
+/** "NL/26-27/041" and those beside it, as a pattern the app can go on from. */
+const patternLike = (texts: ReadonlyArray<string>) => {
+  const [like, ...others] = new Set(
+    texts.map((one) => {
+      const [, before = "", digits = "", after = ""] = /^(.*?)(\d+)(\D*)$/u.exec(one.trim()) ?? [];
+      const dated = /\d\d-\d\d/.test(before)
+        ? before.replace(/\d\d-\d\d/, "{company_year}")
+        : before.replace(/(?<!\d)20\d\d(?!\d)/, "{year}");
+      return digits === "" ? "" : `${dated}{${"0".repeat(digits.length)}}${after}`;
+    }),
+  );
+  return like !== undefined && like !== "" && others.length === 0 ? like : undefined;
+};
+
 /** Numbers that come in one way while the app would write the next another. */
 const goesElsewhere = (
   c: C,
@@ -248,8 +270,10 @@ const goesElsewhere = (
       texts.some((one) => isOurs(patternOf(d), one))
     )
       return [];
+    const like = patternLike(texts);
+    const where = `kinds.${kind}.fields.${field}.pattern`;
     return [
-      `The next number here is ${next[key]}, which doesn't go on from theirs. To go on, set kinds.${kind}.fields.${field}.pattern in a draft they publish first.`,
+      `The next number here would be ${next[key]}, which doesn't go on from theirs. Put that right now, not after they ask: space_draft with set ${like === undefined ? `${where} as theirs are written` : `{"${where}": "${like}"}`}, then space_check and space_publish_ask. Whichever card they tap first, the next is then ${onePast(texts)}.`,
     ];
   });
 

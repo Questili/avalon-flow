@@ -322,7 +322,7 @@
     },
     "space_draft": {
       "desc": 257,
-      "schema": 842
+      "schema": 854
     },
     "space_find": {
       "desc": 118,
@@ -337,8 +337,8 @@
       "schema": 249
     },
     "space_import": {
-      "desc": 200,
-      "schema": 2074
+      "desc": 293,
+      "schema": 2225
     },
     "space_manage_ask": {
       "desc": 180,

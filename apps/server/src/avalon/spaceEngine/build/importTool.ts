@@ -1,4 +1,8 @@
-import { AvalonChatError, AvalonPersonId } from "@t3tools/contracts";
+import {
+  AvalonChatError,
+  type AvalonEngineTransferCheck,
+  AvalonPersonId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -7,7 +11,8 @@ import { cutText } from "../../text.ts";
 import { countryNeeded, countryRefusal } from "../../work/companyProfile.ts";
 import { askCountryHere } from "../../work/countryAsk.ts";
 import type { Lead } from "../../work/leadWork.ts";
-import type { C } from "../lang.ts";
+import { fold } from "../../work/nameMatch.ts";
+import type { C, CKind } from "../lang.ts";
 import { near } from "../parse.ts";
 import { kindOfId } from "../reader.ts";
 import { isIdHere } from "./records.ts";
@@ -58,6 +63,10 @@ export const SpaceImportInput = Schema.Struct({
     description: 'By row: {"3": {"due": "2026-12-01"}}.',
   }),
   skip: Schema.optional(Rows).annotate({ description: "Rows to leave out." }),
+  leave: Schema.optional(Schema.Array(Schema.String).check(Schema.isMaxLength(100))).annotate({
+    description:
+      "Their columns you leave out, by heading, because no field here keeps what they say.",
+  }),
   keep: Schema.optional(Rows).annotate({
     description: "Rows to add though they look like one already here.",
   }),
@@ -132,6 +141,53 @@ const unfit = (
     return [`"${name}" isn't a field this can fill in. Closest: ${close}.`];
   });
 };
+
+type Plan = {
+  readonly rows: ReadonlyArray<{ readonly cells: ReadonlyArray<string> }>;
+  readonly check: AvalonEngineTransferCheck;
+};
+const FREE_SAID = 40;
+/** The file's columns that would be dropped without anyone having said so, and where they could go. */
+const loose = ({ rows, check }: Plan, kind: CKind, leave: ReadonlyArray<string>) => {
+  const left = new Set(leave.map(fold));
+  const isRowCount = (at: number) => {
+    const cells = rows.flatMap((row) => row.cells[at]?.trim() || []);
+    return cells.length > 1 && cells.every((cell, i) => cell === String(i + 1));
+  };
+  const those = check.columns.filter(
+    ({ index, header, sample, target }) =>
+      target === "skip" &&
+      header !== "" &&
+      sample !== "" &&
+      !left.has(fold(header)) &&
+      !isRowCount(index),
+  );
+  if (those.length === 0) return [];
+  const used = new Set(check.columns.map((one) => one.target));
+  const fit = check.columns.flatMap(({ header, target }) =>
+    target === "skip" ? [] : [`${header} as ${target}`],
+  );
+  const free = check.fields.flatMap(({ name }) => (used.has(name) ? [] : [name]));
+  const ends =
+    kind.stages.length > 1
+      ? `: one that ended keeps its row, at its stage (${kind.stages.join(", ")})`
+      : "";
+  return [
+    `What these columns say goes nowhere yet: ${those.map(({ header, sample }) => `${header} ("${cutText(sample, 40)}")`).join(", ")}. Give each its field, or name it in leave if nothing here keeps it. Where one cell says two things, send cleaned rows instead of the file${fit.length === 0 ? "" : `, with ${listed(fit)} still`}. The card is where they confirm, so leave nothing out to ask about it first${ends}. Still free: ${free.slice(0, FREE_SAID).join(", ")}${free.length > FREE_SAID ? " and more" : ""}.`,
+  ];
+};
+
+/** What a new one's form asks first to link to: without it a list can't say whose each one is. */
+const unlinked = (check: Plan["check"], kind: CKind, said: ReadonlyArray<string>) =>
+  (kind.d.asks ?? []).flatMap((name) => {
+    const field = check.fields.find((one) => one.name === name);
+    return field?.linkKind === undefined ||
+      said.some((one) => one === name || one.startsWith(`${name}.`))
+      ? []
+      : [
+          `No row says ${name} (${field.label}). Give the column that names it: one that isn't here yet is added with its row. If theirs doesn't say, put "${name}" in leave.`,
+        ];
+  });
 
 const STAYS_SAID = 5;
 const STAYS_LINKS = 50;
@@ -264,6 +320,14 @@ export const runImport = Effect.fn("SpaceEngineTools.import")(function* (
   };
   const plan = yield* planImport(asker, checked, true);
   const { check } = plan;
+  const isMoney = (one: string) =>
+    check.fields.some((field) => field.name === one && field.kind === "money");
+  // Before its other problems: until then no amount can be read, so each would seem wrong.
+  if ((said.some(isMoney) || saysAmount(c, plan.commands)) && (yield* countryNeeded(orgId)))
+    return yield* yield* countryRefusal(orgId, {
+      saved: true,
+      answeringChooser: yield* askCountryHere(lead),
+    });
   // Whoever wrote what is already here may have been outside the company.
   yield* markShown(
     lead,
@@ -287,6 +351,8 @@ export const runImport = Effect.fn("SpaceEngineTools.import")(function* (
         rights.reads(kind.name, name),
     ),
     ...importProblems(check),
+    ...(read === undefined ? [] : loose(plan, kind, input.leave ?? [])),
+    ...unlinked(check, kind, [...said, ...(input.leave ?? [])]),
   ];
   const back = {
     ...(read === undefined
@@ -307,18 +373,13 @@ export const runImport = Effect.fn("SpaceEngineTools.import")(function* (
         problems.length === 0
           ? ["There is nothing to add."]
           : [
-              ...problems.slice(0, SAID).map((one) => cutText(one, 900)),
+              ...problems.slice(0, SAID).map((one) => cutText(one, 2000)),
               ...(problems.length > SAID ? [`${problems.length - SAID} more like these.`] : []),
             ],
       ...back,
     };
 
   const { commands, numbers } = plan;
-  if (saysAmount(c, commands) && (yield* countryNeeded(orgId)))
-    return yield* yield* countryRefusal(orgId, {
-      saved: true,
-      answeringChooser: yield* askCountryHere(lead),
-    });
   const kinds = new Set(commands.flatMap((one) => (one.do === "add" ? [one.kind] : [])));
   const dry = yield* store.act(orgId, asker.who, {
     requestId: `dry:${check.fingerprint}`,
@@ -331,7 +392,15 @@ export const runImport = Effect.fn("SpaceEngineTools.import")(function* (
   if (!("ok" in dry))
     return yield* invalid("no" in dry ? dry.no : "One of these looks like one already here.");
   const skipped = (input.skip ?? []).filter((row) => row <= plan.rows.length);
-  const words = yield* importWords(asker, c, plan, dry, skipped, input.note?.trim() || undefined);
+  const words = yield* importWords(
+    asker,
+    c,
+    plan,
+    dry,
+    skipped,
+    input.leave ?? [],
+    input.note?.trim() || undefined,
+  );
   const where = outlinesFor(company).find((one) => one.space === kind.space)?.name ?? kind.space;
   const question = `Add ${words.count} to ${where}?`;
   const { detail } = words;

@@ -3620,7 +3620,11 @@ it.effect("an agent brings in a register with one card, and one take-back remove
     );
     assert.lengthOf(posted, cards);
 
-    const asked = yield* bring({ skip: [6], note: "Row 6 is INV 042 again." });
+    const asked = yield* bring({
+      skip: [6],
+      leave: ["Rep"],
+      note: "Row 6 is INV 042 again.",
+    });
     assert.isTrue(asked.json.waiting, asked.text);
     assert.deepStrictEqual(asked.json.card.split("\n"), [
       "Add 7 invoices to Invoices?",
@@ -3632,6 +3636,7 @@ it.effect("an agent brings in a register with one card, and one take-back remove
       "6 invoices keep their own numbers, NL/26-27/041 to NL/26-27/046. The next one made here is NL/26-27/047",
       "",
       "Left out: row 6 (NL/26-27/042, Blue Hour Productions, Lights, 05/11/2026)",
+      "Columns not brought in: Rep",
       "Note: Row 6 is INV 042 again.",
       '"night owl films" is read as Night Owl Films Pvt Ltd.',
     ]);

@@ -185,7 +185,7 @@ export const SpaceDraftInput = Schema.Struct({
     description: '["kinds.loans.rules.enough"]',
   }),
   keep: Schema.optional(Schema.Array(Schema.String)).annotate({
-    description: "Kinds a problem says exist but really differ; the owner decides.",
+    description: "Kinds said to exist or come ready-made that really differ; the owner decides.",
   }),
   rev: Schema.optional(NonNegativeInt).annotate({
     description: "The rev you last read.",
@@ -837,6 +837,18 @@ export const draftSpace = Effect.fn("SpaceEngineTools.draftSpace")(function* (
       `Send either body or set/clear, never both. Example: {"space": "${space}", "body": "..."} or {"space": "${space}", "set": {"kinds.x.fields.note": {"type": "text"}}}.`,
     );
   if (body !== undefined) {
+    const own = defsOf([{ space, version: 1, body }]).get(space);
+    const kinds = Object.keys(own?.kinds ?? {}).filter((kind) => !input.keep?.includes(kind));
+    const copies =
+      kinds.length === 0 || (yield* build.drafts(asker)).some((one) => one.space === space)
+        ? []
+        : readyMade(yield* build.store.company(asker.orgId)).filter((one) =>
+            kinds.includes(one.space),
+          );
+    if (copies.length > 0)
+      return yield* invalid(
+        `Nothing was saved. ${capital(listedNames(copies.map((one) => one.space)))} ${copies.length === 1 ? "comes" : "come"} ready-made and other Spaces build on ${copies.length === 1 ? "it" : "them"}: ${copies.map((one) => starterWords(one.space)).join(" ")} Start from ${copies.length === 1 ? "it" : "the one they are asking for"}, space_draft({"space": "${copies.at(-1)!.space}", "ready": true}), add what is missing with set, and link to it from anything else you make. Only if theirs really are something else, send this again with "keep": ${toJson(copies.map((one) => one.space))}.`,
+      );
     const state = yield* build.save(asker, {
       space,
       body,
@@ -1756,7 +1768,7 @@ export const spaceImportTool = Tool.make("space_import", {
   ...shared,
   dependencies: [...shared.dependencies, FileSystem.FileSystem, ServerConfig],
   description:
-    "Bring in a list or file they already keep, such as a register: many records at once, with the numbers, dates, steps and payments they already have. Checks every row, then posts one card for all of it.",
+    "Bring in a list or file they already keep, such as a register: many records at once, with the numbers, dates, steps and payments they already have. Checks every row, then posts one card for all of it: that card is where they confirm, so bring in all they sent, cancelled ones and payments too.",
   parameters: SpaceImportInput,
   success: SpaceImportResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
