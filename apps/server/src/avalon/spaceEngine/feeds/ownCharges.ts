@@ -6,8 +6,10 @@ import type {
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { type BillTarget, billsNear, billTargetIn } from "../../bills/spaceTarget.ts";
+import { outsideSource } from "../../lead/OutsideContent.ts";
 import { fold } from "../../work/nameMatch.ts";
 import { systemWho } from "../service/chatRefs.ts";
 import { paidThemselves } from "../service/ownPaid.ts";
@@ -30,6 +32,13 @@ export const ownTargetIn = (company: Company): OwnTarget | undefined => {
   const payerField = target?.payerField;
   return target === undefined || payerField === undefined ? undefined : { ...target, payerField };
 };
+
+/**
+ * How a change made for a person from their own mail is logged. An owner reads it as one made by
+ * hand: how the person keeps track is theirs. `outside.ts` marks its words as a stranger's.
+ */
+export const OWN_ROAD = "own";
+export const OWN_STAMP = outsideSource("space", [{ k: "space" }]);
 
 export const NOT_HERE = { say: "This Space doesn't take what people paid themselves." };
 /** Why this person can't have what they paid added here, if so. */
@@ -151,6 +160,11 @@ export const shopKey = (name: string) => {
   const named = words.filter((word) => !/\p{N}/u.test(word));
   return (named.length > 0 ? named : words).join(" ");
 };
+/** "FIGMA* MONTHLY" is Figma. "Google Ads" and "Google One" share a word and are two. */
+const isOneShop = (one: string, other: string) => {
+  const [a, b] = [shopKey(one).split(" "), shopKey(other).split(" ")];
+  return a.every((word) => b.includes(word)) || b.every((word) => a.includes(word));
+};
 /** "FIGMA* MONTHLY" on a card and "Figma, Inc." on a receipt may be one shop. */
 export const mayBeOneShop = (one: string, other: string) => {
   const [a, b] = [shopKey(one).split(" "), shopKey(other).split(" ")];
@@ -169,6 +183,16 @@ export const shopSaid = Effect.fn("SpaceFeeds.shopSaid")(function* (
     WHERE org_id = ${orgId} AND person_id = ${person} AND shop = ${shopKey(shop)}`;
   return row?.says;
 });
+/** Everything they said so, by `shopKey`. */
+export const shopsSaid = Effect.fn("SpaceFeeds.shopsSaid")(function* (
+  orgId: AvalonOrgId,
+  person: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ shop: string; says: "yes" | "no" }>`SELECT shop, says
+    FROM avalon_engine_own_shops WHERE org_id = ${orgId} AND person_id = ${person}`;
+  return new Map(rows.map((row) => [row.shop, row.says]));
+});
 export const sayShop = Effect.fn("SpaceFeeds.sayShop")(function* (
   orgId: AvalonOrgId,
   person: string,
@@ -185,8 +209,8 @@ export const sayShop = Effect.fn("SpaceFeeds.sayShop")(function* (
 const DAYS = 3;
 /**
  * Records this charge may already be. Amounts in two currencies are never worked into each other:
- * the same shop in the same days is enough to ask. `twin`: the same charge told by another of this
- * person's senders, a receipt and its card alert, each of which stands for one record only.
+ * the same shop in the same days is enough to ask. `twin`: the same amount at the same shop, told by
+ * another of this person's senders, a receipt and its alert, each of which stands for one record.
  */
 export const sameCharge = Effect.fn("SpaceFeeds.sameCharge")(function* (
   orgId: AvalonOrgId,
@@ -199,9 +223,12 @@ export const sameCharge = Effect.fn("SpaceFeeds.sameCharge")(function* (
     readonly minor: number;
     readonly currency: string;
   },
+  opens: (
+    ids: ReadonlyArray<string>,
+  ) => Effect.Effect<ReadonlyMap<string, string>, SqlError.SqlError>,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const near = (yield* billsNear(orgId, systemWho(), target, charge.day, DAYS)).flatMap((one) => {
+  const all = (yield* billsNear(orgId, systemWho(), target, charge.day, DAYS)).flatMap((one) => {
     if (one.minor === null || (one.payer !== null && one.payer !== charge.person)) return [];
     const isAlike = mayBeOneShop(charge.shop, one.vendor ?? one.title);
     const isSameMoney = one.minor === charge.minor && one.currency === charge.currency;
@@ -209,9 +236,19 @@ export const sameCharge = Effect.fn("SpaceFeeds.sameCharge")(function* (
       one.currency !== charge.currency && Math.sign(one.minor) === Math.sign(charge.minor);
     const isMine = one.payer !== null;
     return (isSameMoney && (isAlike || isMine)) || (isOtherMoney && isAlike)
-      ? [{ id: one.recordId, isAlike, isMine }]
+      ? [
+          {
+            id: one.recordId,
+            isAlike,
+            isMine,
+            isSure: isSameMoney && isOneShop(charge.shop, one.vendor ?? one.title),
+          },
+        ]
       : [];
   });
+  // One they can't open isn't told of: a mail could name any shop to find out what is there.
+  const open = yield* opens(all.map((one) => one.id));
+  const near = all.filter((one) => open.has(one.id));
   if (near.length === 0) return { twin: undefined, like: [] };
   const made = new Map(
     (yield* sql<{ record: string; feedId: string }>`SELECT i.record_id AS record,
@@ -231,9 +268,9 @@ export const sameCharge = Effect.fn("SpaceFeeds.sameCharge")(function* (
       return ids._tag === "Some" ? ids.value : [];
     }),
   );
-  const twin = near.find(({ id, isAlike, isMine }) => {
+  const twin = near.find(({ id, isMine, isSure }) => {
     const by = made.get(id);
-    return isAlike && isMine && by !== undefined && by !== charge.feedId && !told.has(id);
+    return isSure && isMine && by !== undefined && by !== charge.feedId && !told.has(id);
   });
   return {
     twin: twin?.id,

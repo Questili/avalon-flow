@@ -246,6 +246,12 @@ export const avalonMailCan = ({ can, state, same }: AvalonEngineFeedItem) =>
     ? []
     : [...(same.length > 0 ? [] : ["again" as const]), "add" as const, "skip" as const]);
 
+/** Whether this answer takes away a record that is there, which is asked about first. */
+export const avalonMailTakesOut = (
+  { state }: Pick<AvalonEngineFeedItem, "state">,
+  what: AvalonEngineFeedItemInput["do"],
+) => what === "undo" || (what === "never" && state === "made");
+
 /** What each mail of one sender became, newest first: null until it is asked for. */
 export function useAvalonFeedMail(
   feed: AvalonEngineFeed,

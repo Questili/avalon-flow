@@ -319,7 +319,7 @@ export const AvalonEngineCard = Schema.Struct({
   inside: Schema.optional(
     Schema.Struct({ space: Name, name: Words, icon: Schema.optional(AvalonEngineIcon) }),
   ),
-  /** The kind that takes what this person paid themselves, where they may add one. */
+  /** The kind that takes what people paid themselves. Whether this one may add theirs is asked there. */
   ownMail: Schema.optional(Name),
 });
 export type AvalonEngineCard = typeof AvalonEngineCard.Type;

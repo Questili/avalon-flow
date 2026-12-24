@@ -190,7 +190,11 @@ export const cardOf = (
       };
     }),
     paused: room.company.paused.has(outline.space),
-    ...(paid?.may && outline.kinds.includes(paid.kind.name) ? { ownMail: paid.kind.name } : {}),
+    ...(paid !== undefined &&
+    room.rights.opens(paid.kind.name) &&
+    outline.kinds.includes(paid.kind.name)
+      ? { ownMail: paid.kind.name }
+      : {}),
     ...(holder === undefined
       ? {}
       : {

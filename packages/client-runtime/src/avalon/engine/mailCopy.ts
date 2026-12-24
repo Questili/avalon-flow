@@ -57,6 +57,14 @@ export const AVALON_ENGINE_MAIL_COPY = {
   yesAlways: msg({ context: "button, every payment to this shop is the company's" })`Yes, always`,
   onlyThisOne: msg({ context: "button, only this payment is the company's" })`Only this one`,
   noNever: msg({ context: "button, no payment to this shop is the company's" })`No, never`,
+  /** Under each sender of one's own, in place of what its mail becomes. */
+  asksOnce: msg("You are asked once about each new shop."),
+  onlyWithSubject: (subject: string) => msg`Only mail with “${{ subject }}” in its subject.`,
+  takeOutAsk: msg("Take this out of the Space?"),
+  takeOutDetail: msg(
+    "Its record is removed for everyone. This mail can't add it again, but you can add it by hand.",
+  ),
+  takeOutNever: msg("Its record is removed for everyone, and this shop is left out from now on."),
   takeItOut: msg({ context: "button, takes back the record a mail made" })`Take it out`,
   turnBackOn: msg(
     "Each new mail becomes a record on its own, with your rights. Mail that came while it was paused is read too.",

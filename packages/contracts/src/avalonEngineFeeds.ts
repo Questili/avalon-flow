@@ -223,6 +223,8 @@ export const AvalonEngineFeedRpcs = [
       senders: Schema.Array(Schema.String),
       /** Asked for `own`: whether they have a mailbox of their own to read. */
       mailbox: Schema.optional(Schema.Boolean),
+      /** Asked for `own`: why they can add none now. What they set up before stays theirs to remove. */
+      refused: Schema.optional(Schema.String),
     }),
     error,
   }),

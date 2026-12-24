@@ -16,6 +16,7 @@ import type { AvalonWorkTarget } from "../../state/useAvalonWork";
 import { engineIcon } from "../engineIcon";
 import { EngineRulesByChat } from "../EngineRulesByChat";
 import { useEngineAskChief } from "../useEngineBuild";
+import { EngineWaiting } from "../EngineWaiting";
 import { useAvalonEngineSpaces } from "../useAvalonEngine";
 import { EngineArchivedBody } from "./EngineArchived";
 import { EngineGovernAutomations } from "./EngineGovernAutomations";
@@ -102,18 +103,23 @@ function OwnMail({
   const navigation = useNavigation();
   const spaces = useAvalonEngineSpaces(target);
   const online = avalonHostLink(useAvalonHostAt(target.environmentId)) === "connected";
-  const card =
-    spaces._tag === "ready" ? spaces.value.spaces.find((one) => one.space === space) : undefined;
+  if (spaces._tag !== "ready")
+    return (
+      <EngineWaiting
+        state={spaces}
+        title={m(AVALON_ENGINE_MAIL_COPY.fromMyMail)}
+        onRetry={spaces.refresh}
+      />
+    );
+  const card = spaces.value.spaces.find((one) => one.space === space);
   if (card?.ownMail === undefined)
     return (
       <AvalonWorkFrame title={m(AVALON_ENGINE_MAIL_COPY.fromMyMail)} onBack={onNoAccess}>
-        {spaces._tag === "ready" ? (
-          <EmptyState
-            variant="plain"
-            title={m(AVALON_SPACE_COPY.gone)}
-            detail={m(AVALON_SPACE_COPY.goneDetail)}
-          />
-        ) : null}
+        <EmptyState
+          variant="plain"
+          title={m(AVALON_SPACE_COPY.gone)}
+          detail={m(AVALON_SPACE_COPY.goneDetail)}
+        />
       </AvalonWorkFrame>
     );
   const shared = { target, space, spaceName: card.name, online, kinds: card.kinds };

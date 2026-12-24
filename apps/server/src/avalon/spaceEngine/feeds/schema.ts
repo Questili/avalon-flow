@@ -90,6 +90,13 @@ export const ensureFeedTables = Effect.fn("SpaceFeeds.ensureTables")(function* (
     if (had === undefined)
       yield* sql`ALTER TABLE ${sql(table)} ADD COLUMN ${sql(column)} ${sql.literal(type)}`;
   }
+  // The stretches of a mailbox nobody listed that were searched for a rule's sender since.
+  yield* sql`CREATE TABLE IF NOT EXISTS avalon_engine_feed_gaps (
+    org_id TEXT NOT NULL,
+    feed_id TEXT NOT NULL,
+    gap_id TEXT NOT NULL,
+    PRIMARY KEY (org_id, feed_id, gap_id)
+  ) STRICT, WITHOUT ROWID`;
   // What a person said once of whom they paid: for the company, or their own affair.
   yield* sql`CREATE TABLE IF NOT EXISTS avalon_engine_own_shops (
     org_id TEXT NOT NULL,

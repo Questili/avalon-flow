@@ -71,6 +71,15 @@ export const isOtherCurrency = (text: string, currency: string) =>
     );
   });
 
+/** The currency an amount names, when its mark can be no other's: "$" is several. */
+export const currencyNamed = (text: string) => {
+  const read = parseMoneyValue(amountCell(text), {
+    fallbackCurrency: AVALON_NO_CURRENCY,
+    signed: true,
+  });
+  return read.ok && read.currency !== AVALON_NO_CURRENCY ? read.currency : undefined;
+};
+
 /** The amount as the import reads it: without a mark it doesn't know, which is checked by itself. */
 export const amountCell = (text: string) =>
   parseMoneyValue(text, { fallbackCurrency: AVALON_NO_CURRENCY, signed: true }).ok || !isBare(text)
