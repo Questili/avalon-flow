@@ -244,6 +244,63 @@ describe("EnginePage", () => {
     await expect.poll(() => opened).toEqual([null]);
   });
 
+  it("keeps what is typed in a record's field until it is saved", async () => {
+    const text = (name: string, label: string) => ({
+      name,
+      label,
+      type: { _tag: "text" as const },
+      worked: false,
+      editable: true,
+    });
+    const row = {
+      id: "items:1",
+      kind: "items",
+      rev: 1,
+      title: "Blue thread",
+      cells: { name: "Blue thread", shelf: "A1" },
+      can: ["edit"],
+    };
+    const view: AvalonEnginePageView = {
+      ...AVALON_ENGINE_SAMPLES.emptySpace,
+      about: { row, can: [{ id: "edit", kind: "items", label: "Edit", asks: [], confirm: false }] },
+      screen: { id: "item", title: "Blue thread" },
+      blocks: [
+        {
+          _tag: "record",
+          id: "item.record",
+          row,
+          columns: [text("name", "Name"), text("shelf", "Shelf")],
+        },
+      ],
+    };
+    const sent: AvalonEngineCommand[] = [];
+    let answer: (said: AvalonEngineAnswer) => void = () => undefined;
+    const act: EngineHost["act"] = (commands) => {
+      sent.push(...commands);
+      return new Promise((resolve) => (answer = resolve));
+    };
+    await using screen = await render(<Screen view={view} host={{ act }} />);
+    const name = screen.getByRole("textbox", { name: "Name" });
+    const shelf = screen.getByRole("textbox", { name: "Shelf" });
+    await name.fill("Red thread");
+    // Going to the next field saves the first; what is typed there meanwhile stays.
+    await shelf.fill("B2");
+    await expect.poll(() => sent.length).toBe(1);
+    await expect.element(shelf).toHaveValue("B2");
+    answer({ _tag: "refused", say: "Someone changed this.", step: 0, fix: [] });
+    await expect
+      .element(page.getByRole("dialog").getByRole("alert"))
+      .toHaveTextContent("Someone changed this.");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(name).toHaveValue("Red thread");
+
+    await name.fill("Green thread");
+    await screen.rerender(<Screen view={view} host={{ act, online: false }} />);
+    await expect.element(name).toHaveValue("Green thread");
+    await screen.rerender(<Screen view={view} host={{ act }} />);
+    await expect.element(name).toHaveValue("Green thread");
+  });
+
   it("folds a record's blank fields, shows its few moves as buttons, and leads back on a phone", async () => {
     const opened: Array<string | null> = [];
     const text = (name: string, label: string) => ({
