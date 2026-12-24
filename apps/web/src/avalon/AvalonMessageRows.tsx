@@ -78,7 +78,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { avalonSettledRunLine } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 import { useGT, useMessages } from "gt-react";
 import { ArrowRightIcon, FileTextIcon, ReplyIcon, SmilePlusIcon, TerminalIcon } from "lucide-react";
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useState, type ReactNode } from "react";
 
 import { AvalonMarkdown } from "./AvalonMarkdown";
 import { AvalonConfirm } from "./AvalonConfirm";
@@ -294,6 +294,7 @@ export function AvalonMessageRow(props: {
 }) {
   const { row, onReact } = props;
   const m = useMessages();
+  const bubble = useId();
   const { message } = row;
   const { author } = message;
   const withdrawn = avalonWithdrawnLine(row);
@@ -473,6 +474,7 @@ export function AvalonMessageRow(props: {
             </div>
           ) : hasBubble ? (
             <div
+              id={bubble}
               role="article"
               aria-label={label}
               className={
@@ -517,10 +519,10 @@ export function AvalonMessageRow(props: {
             </div>
           ) : null}
           {canReact && (hasBubble || !hasCard) ? (
-            <AvalonReactMenu mine={mine} onReact={onReact} />
+            <AvalonReactMenu about={bubble} mine={mine} onReact={onReact} />
           ) : null}
           {onReply !== null && (hasBubble || !hasCard) ? (
-            <AvalonReplyAction onReply={onReply} />
+            <AvalonReplyAction about={bubble} onReply={onReply} />
           ) : null}
         </div>
         {inPlace.kind === "card" && !deleted ? (
@@ -691,11 +693,21 @@ export function AvalonReplyQuote(props: { readonly quote: AvalonQuoted; readonly
   );
 }
 
-function AvalonReplyAction(props: { readonly onReply: () => void }) {
+function AvalonReplyAction(props: {
+  /** The message's own id, so a screen reader hears which one this answers. */
+  readonly about: string;
+  readonly onReply: () => void;
+}) {
   const gt = useGT();
   return (
     <span className="opacity-0 group-hover/avalon-message:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
-      <Button size="icon-xs" variant="ghost-muted" aria-label={gt`Reply`} onClick={props.onReply}>
+      <Button
+        size="icon-xs"
+        variant="ghost-muted"
+        aria-label={gt`Reply`}
+        aria-describedby={props.about}
+        onClick={props.onReply}
+      >
         <ReplyIcon />
       </Button>
     </span>
@@ -703,13 +715,23 @@ function AvalonReplyAction(props: { readonly onReply: () => void }) {
 }
 
 function AvalonReactMenu(props: {
+  readonly about?: string;
   readonly mine: ReadonlySet<AvalonReactionEmoji>;
   readonly onReact: (emoji: AvalonReactionEmoji) => void;
 }) {
   return (
     <span className="opacity-0 group-hover/avalon-message:opacity-100 focus-within:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100">
       <Menu>
-        <MenuTrigger render={<Button size="icon-xs" variant="ghost-muted" aria-label="React" />}>
+        <MenuTrigger
+          render={
+            <Button
+              size="icon-xs"
+              variant="ghost-muted"
+              aria-label="React"
+              aria-describedby={props.about}
+            />
+          }
+        >
           <SmilePlusIcon />
         </MenuTrigger>
         <MenuPopup align="start">
