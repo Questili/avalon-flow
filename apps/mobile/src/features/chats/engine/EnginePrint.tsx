@@ -9,11 +9,8 @@ import {
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
-import type {
-  AvalonEnginePrintMailResult,
-  AvalonEnginePrintOption,
-  AvalonEnginePrintResult,
-} from "@t3tools/contracts";
+import type { AvalonEnginePrintOption, AvalonEnginePrintResult } from "@t3tools/contracts";
+import { useNavigation } from "@react-navigation/native";
 import { getMessages, useGT, useMessages } from "gt-react-native";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
@@ -33,7 +30,6 @@ import {
   writeGeneratedAttachmentFile,
   type AttachmentPreviewFile,
 } from "../../../lib/attachmentDownload";
-import { AvalonWorkTextField } from "../components/AvalonWorkPieces";
 import { avalonHookApp } from "../state/avalonHookApp";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 
@@ -72,7 +68,7 @@ async function sharePrintFile(file: AttachmentPreviewFile): Promise<string | nul
   }
 }
 
-/** Preview, share, save, or attach a Space record's PDF to a mail send card on phone. */
+/** Preview, share, save or email a Space record's PDF: the email opens as its card in the chat. */
 export function EnginePrintSheet(props: {
   readonly target: AvalonWorkTarget;
   readonly space: string;
@@ -104,14 +100,9 @@ function PrintSheetBody(props: {
   const [state, setState] = useState<SheetState>({ _tag: "loading" });
   const [viewing, setViewing] = useState(false);
   const [sharing, setSharing] = useState(false);
-  const [shareProblem, setShareProblem] = useState<string | null>(null);
-  const [composing, setComposing] = useState(false);
-  const [toText, setToText] = useState("");
-  const [subject, setSubject] = useState("");
-  const [body, setBody] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
   const [mailing, setMailing] = useState(false);
-  const [mailProblem, setMailProblem] = useState<string | null>(null);
-  const [mailSent, setMailSent] = useState<AvalonEnginePrintMailResult | null>(null);
+  const navigation = useNavigation();
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches the PDF from the host and writes a local preview file when this sheet mounts
   useEffect(() => {
@@ -143,9 +134,6 @@ function PrintSheetBody(props: {
         setState({ _tag: "failed", message: written });
         return;
       }
-      setToText(answer.value.mail?.to ?? "");
-      setSubject(answer.value.mail?.subject ?? answer.value.title);
-      setBody(answer.value.mail?.body ?? "");
       setState({ _tag: "ready", ready: { result: answer.value, file: written } });
     });
 
@@ -157,24 +145,16 @@ function PrintSheetBody(props: {
   const handleShare = async () => {
     if (state._tag !== "ready" || sharing) return;
     setSharing(true);
-    setShareProblem(null);
-    setShareProblem(await sharePrintFile(state.ready.file));
+    setProblem(null);
+    setProblem(await sharePrintFile(state.ready.file));
     setSharing(false);
   };
 
-  const handleSendCard = async () => {
+  const handleEmail = async () => {
     if (state._tag !== "ready" || mailing) return;
-    const to = avalonParseAddresses(toText);
-    if (to.length === 0) {
-      setMailProblem(m(AVALON_ENGINE_PAGE_COPY.needsAddress));
-      return;
-    }
-    if (subject.trim() === "") {
-      setMailProblem(m(AVALON_ENGINE_PAGE_COPY.needsSubject));
-      return;
-    }
+    const { result } = state.ready;
     setMailing(true);
-    setMailProblem(null);
+    setProblem(null);
     const answer = await avalonListSend({
       online: () => avalonHookApp.avalonHostConnected(target.environmentId),
       send: () =>
@@ -185,19 +165,19 @@ function PrintSheetBody(props: {
             space,
             record: recordId,
             variant: option.id,
-            to,
-            subject: subject.trim(),
-            body,
+            to: avalonParseAddresses(result.mail?.to ?? ""),
+            subject: result.mail?.subject ?? result.title,
+            body: result.mail?.body ?? "",
           },
         }),
     });
     setMailing(false);
     if (!answer.ok) {
-      setMailProblem(answer.problem || m(AVALON_ENGINE_PAGE_COPY.sendCardFailed));
+      setProblem(answer.problem || m(AVALON_ENGINE_PAGE_COPY.emailFailed));
       return;
     }
-    setMailSent(answer.value);
-    setComposing(false);
+    onClose();
+    navigation.navigate("AvalonChat", { ...target, chatId: answer.value.chatId });
   };
 
   return (
@@ -221,29 +201,17 @@ function PrintSheetBody(props: {
           </View>
         ) : (
           <View className="gap-4">
-            {mailSent === null ? null : (
-              <Notice message={m(AVALON_ENGINE_PAGE_COPY.sendCardReady(mailSent.fileName))} />
-            )}
-            {state.ready.result.saved === undefined ? null : (
+            {state.ready.result.saved === false ? (
               <Text textRole="footnote" className="px-2 text-foreground-muted">
-                {m(
-                  state.ready.result.saved
-                    ? AVALON_ENGINE_FILES.saved
-                    : AVALON_ENGINE_FILES.notSaved,
-                )}
+                {m(AVALON_ENGINE_FILES.notSaved)}
               </Text>
-            )}
-            {shareProblem === null ? null : <Notice tone="danger" message={shareProblem} />}
+            ) : null}
+            {problem === null ? null : <Notice tone="danger" message={problem} />}
             <ListSection>
               <ListRow
                 icon="doc.text"
                 label={state.ready.result.name}
                 description={avalonPrintMetaLine(state.ready.result)}
-                onPress={() => setViewing(true)}
-              />
-              <ListActionRow
-                icon="doc.text"
-                label={gt`Preview PDF`}
                 onPress={() => setViewing(true)}
               />
               <ListActionRow
@@ -256,56 +224,13 @@ function PrintSheetBody(props: {
               {state.ready.result.mail?.canSend ? (
                 <ListActionRow
                   icon="envelope"
-                  label={composing ? gt`Hide email form` : m(AVALON_ENGINE_PAGE_COPY.attachToEmail)}
-                  onPress={() => {
-                    setComposing((open) => !open);
-                    setMailProblem(null);
-                  }}
+                  label={m(AVALON_ENGINE_PAGE_COPY.email)}
+                  loading={mailing}
+                  disabled={mailing}
+                  onPress={() => void handleEmail()}
                 />
               ) : null}
             </ListSection>
-            {composing ? (
-              <View className="gap-3">
-                <ListSection title={gt`Outgoing email`}>
-                  <AvalonWorkTextField
-                    label={gt`To`}
-                    value={toText}
-                    placeholder="name@company.com"
-                    keyboard="email"
-                    disabled={mailing}
-                    onChangeText={(next) => {
-                      setToText(next);
-                      setMailProblem(null);
-                    }}
-                  />
-                  <AvalonWorkTextField
-                    label={gt`Subject`}
-                    value={subject}
-                    disabled={mailing}
-                    onChangeText={(next) => {
-                      setSubject(next);
-                      setMailProblem(null);
-                    }}
-                  />
-                  <AvalonWorkTextField
-                    label={gt`Message`}
-                    value={body}
-                    multiline
-                    disabled={mailing}
-                    onChangeText={setBody}
-                  />
-                </ListSection>
-                {mailProblem === null ? null : <Notice tone="danger" message={mailProblem} />}
-                <Button
-                  fullWidth
-                  tone="primary"
-                  label={m(AVALON_ENGINE_PAGE_COPY.createSendCard)}
-                  loading={mailing}
-                  disabled={mailing}
-                  onPress={() => void handleSendCard()}
-                />
-              </View>
-            ) : null}
           </View>
         )}
       </SheetScrollView>

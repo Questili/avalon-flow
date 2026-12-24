@@ -451,7 +451,7 @@ const make = Effect.gen(function* () {
       const to = input.to.map((one) => one.trim()).filter((one) => one !== "");
       const cc = (input.cc ?? []).map((one) => one.trim()).filter((one) => one !== "");
       const subject = input.subject.trim();
-      if (to.length === 0 || to.some((addr) => !EMAIL_RE.test(addr)))
+      if (to.some((addr) => !EMAIL_RE.test(addr)))
         return yield* invalid("Enter a valid recipient email address.");
       if (cc.some((addr) => !EMAIL_RE.test(addr)))
         return yield* invalid("One of the Cc email addresses isn't valid.");
