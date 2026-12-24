@@ -16430,7 +16430,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const closed = yield* Deferred.make<void, never>();
           // A new process reads its own compaction point; the old one's is not carried over.
           autoCompactThresholds.delete(nativeThreadId);
-          let firstResumeResult = shouldResume;
+          const hasEarlierUsage = shouldResume || querySession.continuesSource === true;
+          let firstResumeResult = hasEarlierUsage;
           const context: ClaudeLiveQueryContext = {
             options: queryOptions,
             runtimePolicy: turnInput.runtimePolicy,
@@ -16466,7 +16467,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 (subagent) => subagent.task.status === "running",
               ),
             ),
-            modelLedger: shouldResume ? modelLedgers.get(nativeThreadId) : new Map(),
+            modelLedger: hasEarlierUsage ? modelLedgers.get(nativeThreadId) : new Map(),
             taskOutputRoot: claudeTaskOutputRoot(
               adapterOptions.environment,
               path,
@@ -16536,7 +16537,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     context.capabilities = new Set(message.capabilities ?? []);
                     context.claudeCodeVersion = message.claude_code_version;
                     if (
-                      shouldResume &&
+                      hasEarlierUsage &&
                       !claudeResumeRestoresModelLedger(message.claude_code_version)
                     ) {
                       context.modelLedger = new Map();

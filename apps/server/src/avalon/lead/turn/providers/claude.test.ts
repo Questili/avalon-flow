@@ -400,6 +400,7 @@ it.effect(
       assert.isUndefined(again.options.forkSession);
       assert.isUndefined(again.leadingCacheBlock);
       assert.deepStrictEqual(again.offered[0]?.message.content, message.message.content);
+      assert.isTrue(again.continuesSource, "its totals begin with the copied session's");
     }).pipe(Effect.provide(claudeForkFixture)),
 );
 
@@ -436,6 +437,7 @@ it.effect(
         ],
       );
       assert.deepStrictEqual(result.offered[0]?.message.content, turn);
+      assert.isTrue(result.continuesSource);
     }).pipe(Effect.provide(claudeForkFixture)),
 );
 

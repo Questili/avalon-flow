@@ -659,7 +659,8 @@ const install = <E, R>(base: Layer.Layer<ClaudeAdapter.ClaudeAgentSdkQueryRunner
             const { sessionId: _sessionId, forkSession: _forkSession, ...rest } = options;
             return open({ ...rest, resume: copy });
           };
-          const opened = yield* chosenId !== undefined && disposable?.forked === true
+          const isCopy = chosenId !== undefined && disposable?.forked === true;
+          const opened = yield* isCopy
             ? forkSource === undefined || forkSource === chosenId
               ? resumeCopy(chosenId)
               : open({
@@ -674,7 +675,7 @@ const install = <E, R>(base: Layer.Layer<ClaudeAdapter.ClaudeAgentSdkQueryRunner
                   ),
                 )
             : open(options);
-          const { query } = opened;
+          const query = isCopy ? { ...opened.query, continuesSource: true } : opened.query;
           if (
             cache === undefined ||
             (block === undefined && !forkThread) ||
