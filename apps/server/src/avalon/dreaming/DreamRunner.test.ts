@@ -856,6 +856,40 @@ it.live(
   },
 );
 
+it.live("a dream never reads a forgotten item, nor saves it anew from where it was said", () =>
+  fixture(
+    ({ hooks }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        let given = "";
+        yield* ownerSays("another-msg");
+        yield* (yield* Writer.MemoryWriter).retire(orgId, {
+          itemId: AvalonMemoryItemId.make("clm-gone"),
+          by: "owner",
+        });
+        hooks.extracted = (workspace) =>
+          Effect.gen(function* () {
+            for (const file of ["claims/gone.md", "INDEX.md", ".avalon-dream/material.json"])
+              given += yield* fs.readFileString(`${workspace}/${file}`);
+          }).pipe(Effect.orDie);
+        yield* (yield* DreamRunner.DreamRunner).run(orgId, { full: true, ownerDate: "2026-11-08" });
+        expect(given).toContain("held back, do not edit");
+        expect(given).toContain(ownerRef);
+        expect(given).not.toContain("INVENTED-FORGOTTEN-412");
+        expect(given).not.toContain("another-msg");
+      }),
+    {
+      "claims/gone.md": fixtureItem({
+        id: "clm-gone",
+        kind: "claim",
+        said_by: "owner",
+        title: "INVENTED-FORGOTTEN-412",
+        source: ownerRef.replace("owner-msg", "another-msg"),
+      }),
+    },
+  ),
+);
+
 it.live("a dream holds back an item private to one person like an outside-stamped one", () => {
   const privateDecision = fixtureItem({
     id: "clm-private",

@@ -1,5 +1,6 @@
 import {
   formatAvalonWhen,
+  avalonDueElsewhere,
   avalonTimeName,
   type AvalonEngineWaitItem,
   type AvalonOpenItem,
@@ -74,31 +75,43 @@ export function avalonOpenSpaceWaitsSummary(
   return { items, total, bySpace, batches };
 }
 
-const formatDay = (by: string, now: Date) => {
+const formatDay = (by: string, now: Date, zone: string) => {
   const day = by.slice(0, 10);
   const parsed = Date.parse(`${day}T12:00:00Z`);
   if (Number.isNaN(parsed)) return by;
   const style = Number(day.slice(0, 4)) === now.getFullYear() ? "date" : "dateYear";
   const text = formatAvalonWhen(parsed, style, { zone: "UTC" });
-  return by.length > 10 ? `${text} at ${avalonTimeName(by)}` : text;
+  return by.length > 10 ? `${text} at ${avalonTimeName(by)}${zone}` : text;
 };
 
 /** One waiting record's line: when it was due, then where it is and why it waits. Late is said by the day. */
 export function avalonSpaceWaitParts(
   item: AvalonEngineWaitItem,
   now: Date,
+  /** This device's when left out. */
+  readerZone?: string,
 ): { readonly due: string | null; readonly rest: string } {
   const at = item.by !== undefined && item.by.length > 10 ? avalonTimeName(item.by) : null;
+  const elsewhere =
+    item.by === undefined || item.zone === undefined
+      ? undefined
+      : avalonDueElsewhere(
+          item.by,
+          item.zone,
+          readerZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+          now.getTime(),
+        );
+  const zone = elsewhere === undefined ? "" : ` ${elsewhere.zone}`;
   const due =
     item.by === undefined
       ? null
-      : item.dueToday
+      : item.dueToday && elsewhere?.sameDay !== false
         ? at === null
           ? "Due today"
-          : `Due today at ${at}`
+          : `Due today at ${at}${zone}`
         : item.late
-          ? `Was due ${formatDay(item.by, now)}`
-          : `Due ${formatDay(item.by, now)}`;
+          ? `Was due ${formatDay(item.by, now, zone)}`
+          : `Due ${formatDay(item.by, now, zone)}`;
   return {
     due,
     rest: [item.of ?? "", item.spaceName, item.say ?? ""].filter((part) => part !== "").join(" · "),

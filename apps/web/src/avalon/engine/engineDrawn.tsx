@@ -170,6 +170,7 @@ export function engineDrawn(input: {
     readonly end: (row: AvalonRowLook) => React.ReactNode;
   };
   readonly move: (row: AvalonRowLook, to: string) => Promise<boolean>;
+  readonly dayNote?: Drawn["dayNote"] | undefined;
 }): Drawn {
   const { look, shape } = input;
   const tickCol = tickColumnOf(look, shape);
@@ -318,6 +319,7 @@ export function engineDrawn(input: {
     groups,
     totalText: look.total,
     opener: (row) => input.opener(lookOf(row)),
+    ...(input.dayNote === undefined ? {} : { dayNote: input.dayNote }),
     ...(until === undefined
       ? {}
       : {

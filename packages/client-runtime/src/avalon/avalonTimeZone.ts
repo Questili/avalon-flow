@@ -2,6 +2,9 @@ import {
   canonicalTimeZone,
   AvalonChatError,
   avalonWhenFormat,
+  avalonZoneName,
+  AVALON_ZONE_NAMES,
+  avalonZoneWords,
   type EnvironmentId,
   type AvalonOrgId,
 } from "@t3tools/contracts";
@@ -44,62 +47,20 @@ export const avalonSameTimeZone = (a: string, b: string) => {
   }
 };
 
-// ICU still answers with a zone's old spelling; people know it by the current one.
-const CURRENT_NAMES: Readonly<Record<string, string>> = {
-  "Asia/Calcutta": "Asia/Kolkata",
-  "Asia/Saigon": "Asia/Ho_Chi_Minh",
-  "Asia/Katmandu": "Asia/Kathmandu",
-  "Asia/Rangoon": "Asia/Yangon",
-  "Europe/Kiev": "Europe/Kyiv",
-  "America/Godthab": "America/Nuuk",
-  "America/Buenos_Aires": "America/Argentina/Buenos_Aires",
-  "America/Indianapolis": "America/Indiana/Indianapolis",
-  "America/Louisville": "America/Kentucky/Louisville",
-  "Atlantic/Faeroe": "Atlantic/Faroe",
-  "Pacific/Enderbury": "Pacific/Kanton",
-  "Pacific/Ponape": "Pacific/Pohnpei",
-  "Pacific/Truk": "Pacific/Chuuk",
-};
-
-/** A zone as profiles name it: "Asia/Kolkata", never the old "Asia/Calcutta". */
-export const avalonZoneName = (zone: string) => CURRENT_NAMES[zone] ?? zone;
+export { avalonZoneName };
 
 const OLD_NAMES: Readonly<Record<string, string>> = {
   UTC: "GMT",
-  ...Object.fromEntries(Object.entries(CURRENT_NAMES).map(([old, current]) => [current, old])),
+  ...Object.fromEntries(Object.entries(AVALON_ZONE_NAMES).map(([old, current]) => [current, old])),
 };
 
 /** What finds a zone when typed, lowercased with "_" and "/" as spaces: "calcutta" finds Kolkata. */
 export const avalonZoneSearchText = (zone: string) =>
   `${zone} ${OLD_NAMES[zone] ?? ""}`.toLowerCase().replace(/[_/]+/g, " ");
 
-const OFFSET_ONLY = /^(GMT|UTC)([+\-\u2212]|$)/;
-// POSIX signs: `Etc/GMT-13` is thirteen hours ahead of UTC.
-const FIXED_OFFSET = /^Etc\/GMT([+-])(\d{1,2})$/;
-
-/**
- * A zone as a person names it, in the platform's words for this device's language: "India
- * Standard Time", "Pacific Time". Never the id; "Kolkata" where the platform has no name for it.
- */
-const UNIVERSAL = /^(?:Etc\/)?(?:UTC|UCT|GMT|GMT0|Universal|Zulu|Greenwich)$/;
-
-export function avalonZoneLabel(zone: string, locale?: string, at = avalonNowMs()): string {
-  // People say "UTC"; the platform's long name ("Coordinated Universal Time") reads as jargon.
-  if (UNIVERSAL.test(zone)) return "UTC";
-  for (const style of ["longGeneric", "long"] as const) {
-    try {
-      const name = new Intl.DateTimeFormat(locale, { timeZone: zone, timeZoneName: style })
-        .formatToParts(at)
-        .find((part) => part.type === "timeZoneName")?.value;
-      if (name !== undefined && name !== "" && !OFFSET_ONLY.test(name)) return name;
-    } catch {
-      // An engine without this style, or a zone it doesn't know: try the next.
-    }
-  }
-  const fixed = FIXED_OFFSET.exec(zone);
-  if (fixed !== null) return `GMT${fixed[1] === "-" ? "+" : "-"}${Number(fixed[2])}`;
-  return (avalonZoneName(zone).split("/").at(-1) ?? zone).replaceAll("_", " ");
-}
+/** `avalonZoneWords` as of now. */
+export const avalonZoneLabel = (zone: string, locale?: string, at = avalonNowMs()) =>
+  avalonZoneWords(zone, at, locale);
 
 // The host's answer ends the sync for this run; a dropped link, a session not loaded yet or a
 // host still starting up is tried again at the next directory read.

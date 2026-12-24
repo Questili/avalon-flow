@@ -20,6 +20,8 @@ export const AvalonEngineWaitItem = Schema.Struct({
   say: Schema.optional(Words),
   /** Day ("2026-12-22") or moment ("2026-12-22T09:30") on the company's clock, when visible. */
   by: Schema.optional(Schema.String),
+  /** The company's time zone, with a moment: named to a reader whose clock is another. */
+  zone: Schema.optional(Schema.String),
   late: Schema.Boolean,
   dueToday: Schema.Boolean,
 });

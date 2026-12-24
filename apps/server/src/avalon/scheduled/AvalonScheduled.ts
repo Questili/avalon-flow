@@ -35,6 +35,7 @@ import * as Native from "../triggers/avalonSchedules.ts";
 import { pauseTriggers } from "../triggers/AvalonTriggerStore.ts";
 import { makeDeferralCards } from "../triggers/deferrals.ts";
 import { inOwnerTime, onHostClock } from "../pulse/checkInSeeds.ts";
+import { runsNext } from "../triggers/ownClock.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
@@ -100,16 +101,16 @@ function permissions(viewer: Viewer, row: SourceRow) {
       !row.ownerLeft,
   };
 }
+const nativeShape = (
+  schedule: Extract<AvalonTriggerSchedule, { readonly type: "fixed_time" }>,
+) => ({
+  scheduleType: schedule.type,
+  timeOfDay: schedule.timeOfDay,
+  weekdays: schedule.weekdays === undefined ? null : JSON.stringify(schedule.weekdays),
+});
 const nativeTiming = (row: SourceRow, schedule: AvalonTriggerSchedule) => {
   if (row.kind !== "native" || schedule.type !== "fixed_time") return undefined;
-  return Native.everyOf(
-    {
-      scheduleType: schedule.type,
-      timeOfDay: schedule.timeOfDay,
-      weekdays: schedule.weekdays === undefined ? null : JSON.stringify(schedule.weekdays),
-    },
-    row.looseAt,
-  );
+  return Native.everyOf(nativeShape(schedule), row.looseAt);
 };
 const encodeFire = Schema.encodeEffect(Schema.fromJsonString(AvalonTriggerFired));
 const FINISHED_DAYS = 30;
@@ -249,10 +250,13 @@ const make = Effect.gen(function* () {
         ? row.looseAt
         : null;
     const timing = nativeTiming(row, schedule);
+    const now = yield* Clock.currentTimeMillis;
     const own =
-      timing === undefined
+      timing === undefined ? undefined : inOwnerTime(timing, row.ownerTime, zone, now, row.zone);
+    const kept =
+      timing === undefined || schedule.type !== "fixed_time"
         ? undefined
-        : inOwnerTime(timing, row.ownerTime, zone, yield* Clock.currentTimeMillis, row.zone);
+        : Native.ownClockOf(row, nativeShape(schedule));
     const isPaused = paused(row);
     return {
       id: row.id,
@@ -290,7 +294,7 @@ const make = Effect.gen(function* () {
               ? schedule.type === "once"
                 ? schedule.runAt
                 : null
-              : iso(row.nextAt),
+              : iso(kept === undefined ? row.nextAt : runsNext(kept, row.nextAt, now)),
       waitsUntil:
         isPaused || row.completed || row.waitingUntil === null ? null : iso(row.waitingUntil),
       pause: !isPaused
@@ -554,6 +558,7 @@ const make = Effect.gen(function* () {
     if (native === undefined) return yield* invalid("Edit this item in the chat where it was set.");
     const now = yield* Clock.currentTimeMillis;
     const zone = yield* clockZone(input.orgId, row);
+    const around = input.around ?? source.looseAt !== null;
     const every = {
       ...input.every,
       days: [...new Set(input.every.days)].toSorted((a, b) => a - b),
@@ -568,13 +573,13 @@ const make = Effect.gen(function* () {
       existing: true,
       title: input.title,
       prompt: input.words,
-      every: onHostClock(every.at, every.days, zone, Native.hostTimeZone(), now),
+      every: onHostClock(every.at, every.days, zone, Native.hostTimeZone(), now, around),
       ownerTime: {
         ...every,
         zone,
         ...(Native.namedZone(source.ownerTime) === undefined ? {} : { named: true }),
       },
-      around: input.around ?? source.looseAt !== null,
+      around,
       // A teammate's own check-in stays one when edited here.
       checkIn: source.checkIn === 1,
       ...(source.audience === "shared" ? { audience: "shared" as const } : { audience: undefined }),

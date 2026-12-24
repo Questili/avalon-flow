@@ -1,3 +1,4 @@
+import { avalonZoneBeside } from "@t3tools/client-runtime/avalon/engine/cells";
 import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
 import type { AvalonDraftValue } from "@t3tools/client-runtime/avalon/engine/forms";
 import type { AvalonPickAdd, AvalonPickNear } from "@t3tools/client-runtime/avalon/engine/picks";
@@ -48,6 +49,8 @@ export function EngineField(props: {
   readonly country: string | null | undefined;
   /** The company's day, "2026-12-22". */
   readonly today: string;
+  /** The company's time zone, named by a time for someone on another clock. */
+  readonly zone: string | undefined;
   readonly busy: boolean;
   readonly first: boolean;
   /** Where a file pasted or dropped beside the fields goes. */
@@ -80,7 +83,11 @@ export function EngineField(props: {
   const hold = (next: ReadonlyArray<SpaceOption>) =>
     onChange(next.map((one) => ({ id: one.id, text: one.name })));
   const amount = type._tag === "money" ? avalonAmountTyped(text, props.currency) : null;
-  const hint = several ? m(AVALON_ENGINE_COPY.several) : amount;
+  const zone =
+    type._tag === "date" && type.time
+      ? avalonZoneBeside(text || props.today, { now: Date.parse(props.today), zone: props.zone })
+      : undefined;
+  const hint = several ? m(AVALON_ENGINE_COPY.several) : (zone ?? amount);
   const control = {
     id,
     name: field.name,

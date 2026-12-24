@@ -48,6 +48,7 @@ import { askerOf, cardChatFor, sharedChatOf, wordsReadable } from "./deferralOri
 import * as AvalonTriggerInbox from "./AvalonTriggerInbox.ts";
 import { makeNativeTap } from "./nativeTap.ts";
 import * as AvalonSchedules from "./avalonSchedules.ts";
+import { runsNextIso } from "./ownClock.ts";
 import { pauseTriggers } from "./AvalonTriggerStore.ts";
 import { MINUTE_MS } from "../durations.ts";
 
@@ -350,7 +351,7 @@ const make = Effect.gen(function* () {
         every,
         timeZone: AvalonSchedules.hostTimeZone(),
         status: on ? ("active" as const) : ("paused" as const),
-        nextRunAt,
+        nextRunAt: runsNextIso(AvalonSchedules.ownClockOf(row, task), nextRunAt, now),
         around: AvalonSchedules.isAround(task, row.looseAt),
         lastRun: card?.lastRun ?? null,
         ...(askedBy === undefined ? {} : { askedBy }),

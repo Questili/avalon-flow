@@ -11,6 +11,7 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeAvalonBarOrder } from "./barOrder.ts";
+import { avalonCellText } from "./cells.ts";
 import type { AvalonEngineShown } from "./hooks.ts";
 import { avalonBarOrder, avalonSpacePlaces } from "./places.ts";
 import {
@@ -18,6 +19,7 @@ import {
   avalonOpenSpaceWaitCount,
   avalonOpenSpaceWaits,
   avalonOpenSpaceWaitsSummary,
+  avalonSpaceWaitParts,
   avalonSpaceWaitRows,
 } from "./waits.ts";
 
@@ -61,6 +63,38 @@ const readWith = (
 };
 
 describe("client-runtime engine waits helpers", () => {
+  it("names the company's zone on Home and on the record's page, for a reader elsewhere", () => {
+    const by = "2026-12-22T17:00";
+    const zone = "America/New_York";
+    const said = (readerZone: string, at: string) => {
+      const now = Date.parse(at);
+      return [
+        avalonSpaceWaitParts(
+          item({ by, zone, late: false, dueToday: true }),
+          DateTime.toDate(DateTime.makeUnsafe(now)),
+          readerZone,
+        ).due?.replace(/\u202f/g, " "),
+        avalonCellText({ _tag: "date", time: true }, by, {
+          now,
+          zone,
+          readerZone,
+          locale: "en-US",
+        })?.replace(/\u202f/g, " "),
+      ];
+    };
+    const noon = "2026-12-22T17:00Z";
+    expect(said(zone, noon)).toEqual(["Due today at 5:00 PM", "Today, 5:00 PM"]);
+    expect(said("America/Los_Angeles", noon)).toEqual([
+      "Due today at 5:00 PM Eastern Time",
+      "Today, 5:00 PM Eastern Time",
+    ]);
+    // Today in New York is still tomorrow in Kolkata, so neither says "today".
+    expect(said("Asia/Kolkata", noon)).toEqual([
+      "Due Dec 22 at 5:00 PM Eastern Time",
+      "Dec 22, 5:00 PM Eastern Time",
+    ]);
+  });
+
   it("extracts space waits, uncapped totals, per-Space badge counts, and diff/apply updates", () => {
     const a = item({ space: "clinic", recordId: "bookings:1", title: "Asha", late: true });
     const b = item({

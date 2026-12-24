@@ -7,11 +7,11 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { staleness } from "../handler/stale.ts";
-import { HOUR_MS } from "../durations.ts";
 import { dayIn } from "../work/money.ts";
 import { validZone } from "../runtime/NotificationPolicy.ts";
 import { recordSkips, slotsBetween, type SkipReason } from "../host/offlineSkips.ts";
 import * as AvalonSchedules from "../triggers/avalonSchedules.ts";
+import { LATE_MS } from "../triggers/ownClock.ts";
 import { lastNativeTapAt } from "../triggers/nativeFire.ts";
 import { currentFixedTimeSlot } from "../../scheduledTasks/Schedule.ts";
 import { ownerZone } from "../work/recordRows.ts";
@@ -26,7 +26,7 @@ const CATCH_UP_MS = staleness.missedCheckIn.windowMs;
  * A check-in is news only on its own day: never caught up or sent this long after it came due, or
  * once that day is over on its person's clock (`queueCheckIn`).
  */
-export const LATE_MS = 12 * HOUR_MS;
+export { LATE_MS };
 
 const decodeFire = Schema.decodeEffect(AvalonTriggerFired);
 const decodeDays = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Number)));

@@ -94,7 +94,9 @@ export function ListCalendar(props: Drawn) {
     groupLabel: (value) =>
       value === null
         ? AVALON_LISTS.entry.noDate
-        : avalonWorkDueLabel(value, new Date(kit.now), zone ?? null),
+        : [avalonWorkDueLabel(value, new Date(kit.now), zone ?? null), props.dayNote?.(value)]
+            .filter((part) => part !== undefined)
+            .join(", "),
   };
   return <ListRows {...drawn} />;
 }

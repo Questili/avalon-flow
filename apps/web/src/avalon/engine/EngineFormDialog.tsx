@@ -298,6 +298,7 @@ export function EngineFormDialog(props: {
             currency={country === null ? amountCurrency(field) : undefined}
             country={host.country}
             today={avalonEngineToday(host)}
+            zone={host.zone}
             busy={busy}
             first={can.id === "add" && begin !== undefined ? field === begin : at === 0}
             stray={engineFileStray(fileFields.indexOf(field), fileFields.length)}

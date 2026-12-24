@@ -15,6 +15,7 @@ export interface NativeTask {
   readonly timeOfDay: string | null;
   readonly weekdays: string | null;
   readonly nextRunAt: string | null;
+  readonly lastRunAt?: string | null;
 }
 
 const nativeTasks = (sql: SqlClient.SqlClient) => sql`
@@ -31,7 +32,7 @@ export const readNativeTask = Effect.fn("AvalonScheduleLive.readNativeTask")(fun
 ) {
   const [task] = yield* sql<NativeTask>`SELECT title, prompt, enabled, project_id AS "projectId",
     thread_id AS "threadId", thread_mode AS "threadMode", schedule_type AS "scheduleType",
-    time_of_day AS "timeOfDay", weekdays, next_run_at AS "nextRunAt"
+    time_of_day AS "timeOfDay", weekdays, next_run_at AS "nextRunAt", last_run_at AS "lastRunAt"
     FROM (${nativeTasks(sql)}) WHERE task_id = ${taskId}`;
   return task;
 });

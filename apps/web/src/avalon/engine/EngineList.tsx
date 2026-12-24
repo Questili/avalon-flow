@@ -5,6 +5,7 @@ import type {
   AvalonLookContext,
   AvalonRowLook,
 } from "@t3tools/client-runtime/avalon/engine/spaceLook";
+import { avalonZoneBeside } from "@t3tools/client-runtime/avalon/engine/cells";
 import { avalonExportList } from "@t3tools/client-runtime/avalon/engine/transfer";
 import {
   avalonColumnFields,
@@ -201,6 +202,9 @@ export function EngineList(props: {
       </Button>
     );
 
+  const { on } = look.block;
+  const onType = look.block.columns.find((one) => one.name === on)?.type;
+  const isTimed = onType?._tag === "date" && onType.time === true;
   const baseDrawn = engineDrawn({
     look,
     shape,
@@ -223,6 +227,7 @@ export function EngineList(props: {
       lane: foldedAfter,
       choosing: picking,
     },
+    dayNote: isTimed ? (day) => avalonZoneBeside(day, props.context) : undefined,
   });
 
   // Refine board lane values (including links) and droppable states via avalonBoardDrop.

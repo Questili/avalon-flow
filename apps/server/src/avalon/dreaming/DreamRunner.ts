@@ -38,6 +38,7 @@ import {
   isAllowedMemoryPath as isCheckoutPath,
   isMemoryItemPath as isItemPath,
 } from "../storage/ScopedMarkdownMemory.ts";
+import { forgottenAmong } from "../memory/forgotten.ts";
 import { parseFrontMatter } from "../memory/frontMatter.ts";
 import {
   MEMORY_WRITE_FAILURE_WORDS,
@@ -537,16 +538,29 @@ const make = Effect.gen(function* () {
       (yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
         FROM avalon_wakeup_outside_reads WHERE org_id = ${orgId}`).map((row) => row.wakeupId),
     );
+    const itemHeads = [];
+    for (const [file, text] of stored) {
+      if (!isItemPath(file)) continue;
+      const parsed = yield* parseFrontMatter(orgId, file, text).pipe(Effect.option);
+      if (parsed._tag === "Some") itemHeads.push({ ...parsed.value.frontMatter, path: file });
+    }
+    const gone = yield* forgottenAmong(orgId, itemHeads).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
+    const forgotten = new Set(gone.values().map((head) => head.id));
+    /** The messages they came from: read again, the night would save the same fact anew. */
+    const forgottenSources = new Set(gone.values().map((head) => head.source));
     const outsidePaths = new Set<string>();
     const heldBack = new Set<string>();
     const maskedJournals = new Map<string, string>();
     for (const [file, text] of stored) {
       if (isItemPath(file)) {
         const parsed = yield* parseFrontMatter(orgId, file, text).pipe(Effect.option);
-        // An item private to one person is held back the same way: the dream never reads it.
+        // One private to one person, or forgotten, is held back the same way: never read.
         if (
           parsed._tag === "Some" &&
           (outsideItems.has(parsed.value.frontMatter.id) ||
+            forgotten.has(parsed.value.frontMatter.id) ||
             parsed.value.frontMatter.private_to !== undefined)
         ) {
           outsidePaths.add(file);
@@ -597,7 +611,7 @@ const make = Effect.gen(function* () {
         }),
     );
     const labels = yield* storedLabels(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-    const material = yield* collectMaterial({
+    const collected = yield* collectMaterial({
       orgId,
       from: claimed.from,
       until: claimed.until,
@@ -607,6 +621,10 @@ const make = Effect.gen(function* () {
       files: shown,
       classified: new Set(labels.classified.keys()),
     }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+    const material = {
+      ...collected,
+      entries: collected.entries.filter((entry) => !forgottenSources.has(entry.ref)),
+    };
     // Current items alone are not new: with no original since the last good night, no model runs,
     // unless some item is still unlabelled.
     if (!material.entries.some((entry) => entry.kind !== "item" || entry.unlabelled === true)) {

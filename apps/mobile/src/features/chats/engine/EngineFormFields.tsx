@@ -1,4 +1,4 @@
-import { avalonEngineTime } from "@t3tools/client-runtime/avalon/engine/cells";
+import { avalonEngineTime, avalonZoneBeside } from "@t3tools/client-runtime/avalon/engine/cells";
 import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
 import type { AvalonDraftValue } from "@t3tools/client-runtime/avalon/engine/forms";
 import type {
@@ -323,7 +323,9 @@ export function EngineFormField({
                 shown={
                   time === null
                     ? gt`Any time`
-                    : (avalonEngineTime(`${day}T${time}`, context) ?? undefined)
+                    : [avalonEngineTime(`${day}T${time}`, context), avalonZoneBeside(day, context)]
+                        .filter(Boolean)
+                        .join(" ")
                 }
                 is24Hour={avalonEngineTime(`${day}T13:00`, context)?.includes("13")}
                 disabled={disabled}

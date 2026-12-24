@@ -1,4 +1,4 @@
-import { avalonTimeName, type AvalonOrgId } from "@t3tools/contracts";
+import type { AvalonOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -8,33 +8,41 @@ import { asideOf, factSnoozes, liveHolds } from "../../pulse/holds.ts";
 import { pageComing } from "../../pulse/personMorning.ts";
 import { markTold, toldKeys } from "../../pulse/told.ts";
 import { textLocale } from "../../work/companyProfile.ts";
-import { timeIn } from "../../work/money.ts";
 import { addDate } from "../reader.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
 import { waitFact } from "./facts.ts";
-import { readSpaceWaits, readWaitHolders, type SpaceWaitItem, type Waiting } from "./query.ts";
-import { formatDueDay, mayTellNow, type Reachable } from "./tell.ts";
+import {
+  dueClock,
+  readSpaceWaits,
+  readWaitHolders,
+  type SpaceWaitItem,
+  type Waiting,
+} from "./query.ts";
+import { formatDue, mayTellNow, type Reachable } from "./tell.ts";
 
 /** "Asha (Clinic) is due tomorrow at 09:30." for an item that has a date. */
 const reminderLine = (
-  item: Pick<SpaceWaitItem, "title" | "spaceName" | "state"> & { readonly by: string },
+  item: Pick<SpaceWaitItem, "title" | "spaceName" | "state" | "elsewhere"> & {
+    readonly by: string;
+  },
   today: string,
   locale: string,
 ) => {
   const place = `${item.title} (${item.spaceName})`;
-  const time = item.by.length > 10 ? ` at ${avalonTimeName(item.by, locale)}` : "";
-  if (item.state === "late")
-    return `${place} is past due (was due ${formatDueDay(item.by, today, locale)}).`;
-  return `${place} is due ${item.state === "today" ? "today" : "tomorrow"}${time}.`;
+  const due = formatDue(item, today, locale);
+  return item.state === "late"
+    ? `${place} is past due (was due ${due}).`
+    : `${place} is due ${due}.`;
 };
 
 /**
- * What this person would be reminded of now, told or not: due by tomorrow in their own day, as they
- * may see it, each with the fact that says so in `avalon_pulse_told`.
+ * What this person would be reminded of now, told or not: due by tomorrow in their own day, a time
+ * of day late for everyone at once, as they may see it, each with the fact that says so in `avalon_pulse_told`.
  */
 export const dueFor = Effect.fn("SpaceWaits.dueFor")(function* (input: {
   readonly orgId: AvalonOrgId;
   readonly at: number;
+  readonly companyZone: string;
   readonly person: Reachable;
   /** What truly waits on them: no more is looked at. */
   readonly waiting: Waiting;
@@ -43,13 +51,18 @@ export const dueFor = Effect.fn("SpaceWaits.dueFor")(function* (input: {
   const { orgId, at, person, waiting } = input;
   const id = person.personId;
   const store = yield* spaceStore();
-  const moment = timeIn(at, person.zone).slice(0, 16);
-  const today = moment.slice(0, 10);
+  const clock = dueClock({
+    company: input.companyZone,
+    reader: person.zone,
+    at,
+    locale: input.locale,
+  });
+  const { today } = clock;
   // Read as they may: a date they can't see must not show through when they are told.
   const seen = yield* readSpaceWaits({
     orgId,
     who: yield* store.who(orgId, { id, owner: person.owner }),
-    moment,
+    ...clock,
     on: id,
     dueBy: addDate(today, 1, "days") ?? today,
     kinds: waiting.kinds,
@@ -73,6 +86,7 @@ export const sweepReminders = Effect.fn("SpaceWaits.sweepReminders")(function* (
   readonly orgId: AvalonOrgId;
   readonly at: number;
   readonly companyMoment: string;
+  readonly companyZone: string;
   readonly people: ReadonlyMap<string, Reachable>;
   /** Whether anyone sends morning pages here, which tell the same things. */
   readonly pages: boolean;
