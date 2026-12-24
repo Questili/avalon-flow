@@ -127,7 +127,7 @@ export const captureClaudeOptions = (
       );
     return {
       original,
-      continuesSource: Exit.isSuccess(exit) && exit.value.continuesSource === true,
+      copiedFrom: Exit.isSuccess(exit) ? exit.value.copiedFrom : undefined,
       options: input.options,
       leadingCacheBlock: captureLeadingBlock(input),
       opened,

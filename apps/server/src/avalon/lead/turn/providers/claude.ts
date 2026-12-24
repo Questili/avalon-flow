@@ -675,7 +675,9 @@ const install = <E, R>(base: Layer.Layer<ClaudeAdapter.ClaudeAgentSdkQueryRunner
                   ),
                 )
             : open(options);
-          const query = isCopy ? { ...opened.query, continuesSource: true } : opened.query;
+          const query = isCopy
+            ? { ...opened.query, copiedFrom: forkSource ?? chosenId }
+            : opened.query;
           if (
             cache === undefined ||
             (block === undefined && !forkThread) ||
