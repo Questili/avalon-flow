@@ -253,6 +253,50 @@ describe("AvalonBell", () => {
     }).pipe(Effect.provide(makeMigratedSqliteLayer())),
   );
 
+  it.effect("that someone named them stays until they open the record, whatever comes of it", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(MORNING);
+      const { bell, say } = yield* company;
+      const store = yield* spaceStore();
+      yield* store.publish(orgId, {
+        sources: [{ space: "jobs", version: 1, body: JOBS }],
+        over: 0,
+        checkId: "check-1",
+        by: rhea,
+      });
+      yield* store.setRoles(orgId, { space: "jobs", person: zoya, roles: ["crew"], by: rhea });
+      const who = yield* store.who(orgId, { id: rhea, owner: true });
+      const act = (requestId: string, commands: Parameters<typeof store.act>[2]["commands"]) =>
+        store.act(orgId, who, { requestId, via: "test", commands });
+      const added = yield* act("add", [
+        { do: "add", kind: "jobs", with: { item: "Logo", holder: zoya } },
+      ]);
+      const id = "ok" in added ? added.wrote[0]!.id : assert.fail(JSON.stringify(added));
+      const about = (what: string, line: string): News => ({
+        id: `${what}:${id}`,
+        about: `${id}:${what}`,
+        title: "",
+        line,
+        records: [id],
+      });
+      const rows = readBell(orgId, zoya).pipe(
+        Effect.map(({ items }) => items.map((one) => [one.unread, one.said])),
+      );
+      yield* say(about("comment", "Rhea named you"));
+      yield* bell.markRead(orgId, zoya, 9);
+      yield* act("finish", [{ do: "edit", id, with: { finished: "yes" } }]);
+      yield* say(about("done", "Rhea finished it"));
+      assert.deepStrictEqual(yield* rows, [[true, "Rhea named you · Rhea finished it"]]);
+      // Seen in the list a second time: news is read, the question is not.
+      yield* bell.markRead(orgId, zoya, 9);
+      assert.deepStrictEqual(yield* rows, [[true, "Rhea named you · Rhea finished it"]]);
+      yield* bell.opened(orgId, rhea, id);
+      assert.strictEqual((yield* readBell(orgId, zoya)).unread, 1);
+      yield* bell.opened(orgId, zoya, id);
+      assert.deepStrictEqual(yield* rows, [[false, "Rhea named you · Rhea finished it"]]);
+    }).pipe(Effect.provide(makeMigratedSqliteLayer())),
+  );
+
   it.effect("K323 hides the lines the bell took over, and leaves what a chat keeps", () =>
     Effect.gen(function* () {
       const { sql } = yield* company;
