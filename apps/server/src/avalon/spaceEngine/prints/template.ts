@@ -150,7 +150,8 @@ export const PRINT_TEMPLATE = String.raw`#let d = json("/inputs.json")
   let made = table(
     columns: first + tbl.columns.enumerate().map(((i, _)) => if i == tbl.wide { 1fr } else { auto }) + if held { (0pt,) },
     stroke: (x, y) => if y == 0 {
-      if band { none } else { (bottom: 0.8pt + hue("mark", accent)) }
+      // The band's own colour, or a hairline shows where two cells meet.
+      if band { 1.5pt + accent } else { (bottom: 0.8pt + hue("mark", accent)) }
     } else if of("rowLines", true) { (bottom: 0.4pt + rule) },
     fill: if band { (x, y) => if y == 0 { accent } },
     inset: if band {
