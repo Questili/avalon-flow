@@ -87,6 +87,16 @@ export const fileTaken = Effect.fn("AvalonAgentFiles.file")(function* (
   const written = yield* sql.withTransaction(
     Effect.gen(function* () {
       yield* stillAdmitted(lead, "avalon_document", input);
+      const now = yield* Clock.currentTimeMillis;
+      const origin = files[0] === undefined ? "" : options.docOrigin(files[0]);
+      // Whoever asked for a file opens it by this row (`docFileReadable`); a recipe's job has one.
+      yield* sql`INSERT INTO avalon_doc_jobs (org_id, worker_id, agent_id, wakeup_id, mode,
+          recipe_commit, inputs_sha256, sensitive, doc_origin, worktree_path, branch, chat_id,
+          audience, created_at, collected_at, removed_at, asked_by_person_id)
+        VALUES (${lead.orgId}, ${options.jobId}, ${lead.agentId}, ${lead.wakeupId}, 'document',
+          '', '', ${options.sensitive ? 1 : 0}, ${origin}, '', '', ${requester.chatId},
+          'owner_only', ${now}, ${now}, ${now}, ${requester.answered?.personId ?? null})
+        ON CONFLICT (org_id, worker_id) DO NOTHING`;
       const filed: Array<Docs.Written> = [];
       for (const file of files) {
         const one = yield* Docs.fileVersion(

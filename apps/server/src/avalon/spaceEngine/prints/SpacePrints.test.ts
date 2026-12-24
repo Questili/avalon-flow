@@ -515,6 +515,12 @@ describe("a page's own look", () => {
       assert.lengthOf(yield* lookCards(chat), 0);
       yield* asksForLook(rhea, chat, draft, DARK);
       assert.strictEqual(lastLook()?.accent, "#7fd8b5");
+      // The preview opens for the owner who has to look at it, and for nobody who is not one.
+      const shown = (yield* docCards(chat)).at(-1)!.file!;
+      assert.strictEqual(shown.name, "Invoice look preview.pdf");
+      const { attachmentReadable } = yield* AvalonChatService;
+      assert.isTrue(yield* attachmentReadable([rhea], shown.attachmentId));
+      assert.isFalse(yield* attachmentReadable([zoya], shown.attachmentId));
       assert.isUndefined((yield* print(draft)).look);
       // One thing changed on what they were last shown; the older card can't be tapped any more.
       const blue = yield* asksForLook(rhea, chat, draft, { accent: "#8ab4ff" });

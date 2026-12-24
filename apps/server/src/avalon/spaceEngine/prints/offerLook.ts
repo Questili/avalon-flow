@@ -103,7 +103,7 @@ export const changeLook = leadTool("SpaceLooks.change", (lead, input: RecordInpu
       lead,
       { ...input, title },
       yield* requesterOf(lead, input.sourceEventId),
-      [drawn],
+      [{ ...drawn, name: `${page.label} look preview.pdf` }],
       {
         jobId: AvalonWorkerId.make(`look-${shortHash(`${lead.wakeupId}:${ref.id}:${seal}`, 32)}`),
         docOrigin: () => `look-preview:${page.kind}`,
