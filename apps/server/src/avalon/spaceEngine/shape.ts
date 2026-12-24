@@ -238,6 +238,7 @@ const KIND: { keys: Record<string, Shape> } = {
     takes: { map: { map: "text" } },
   },
 };
+/** `instead_of` and any `as` are still read here: what is live may say them. `build/retired.ts` refuses new ones. */
 const BLOCK: Shape = {
   keys: {
     list: "text",

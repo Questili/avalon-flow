@@ -296,8 +296,6 @@ export type Block = {
   /** A field or value; "-paid_on" puts the newest first. */
   sort?: string;
   total?: string;
-  /** The first of the lists this one is another way in to, shown as tabs in one place. */
-  instead_of?: string;
 };
 export type Def = {
   space: string;
@@ -2579,15 +2577,6 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         declared(screenSpace, x.list, p);
         const all = names(x.list);
         const usual = all.filter((n) => !listed.facts[n]);
-        const other = x.instead_of && (blocks?.[x.instead_of] as Block | undefined);
-        if (x.instead_of && (!other || !other.list || other.instead_of || x.instead_of === b))
-          throw new Problem(
-            `${p}.instead_of`,
-            "Name the first of these lists, one on this screen.",
-            Object.entries(blocks ?? {}).flatMap(([name, one]) =>
-              name !== b && (one as Block | null)?.list && !(one as Block).instead_of ? [name] : [],
-            ),
-          );
         const sort = x.sort?.replace(/^-/, "");
         for (const n of [...(x.show ?? []), ...[x.by, x.on, sort, x.total].flatMap((q) => q ?? [])])
           if (!all.includes(n)) throw new Problem(p, `${x.list} has no "${n}".`, near(n, all));
