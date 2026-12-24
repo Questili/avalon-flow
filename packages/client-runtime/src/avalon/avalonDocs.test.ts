@@ -780,14 +780,13 @@ describe("createAvalonSearch", () => {
     expect(states.at(-1)?.hits?.map((held) => held.key)).toEqual(["D-2"]);
     // A host from before message search answers without them.
     expect(states.at(-1)?.messages).toEqual([]);
-    search.setClosed(true);
+    search.retry();
     timers.shift()?.();
     search.suspend();
     waiting[2]!.answer(AsyncResult.success(hit("D-3")));
     await Promise.resolve();
     expect(states.at(-1)).toMatchObject({
       text: "launch",
-      closed: true,
       hits: null,
       answered: "",
       loading: false,

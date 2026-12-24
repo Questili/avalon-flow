@@ -1046,6 +1046,34 @@ it.effect(
     }),
 );
 
+it.effect("leaves a note the team already knows as it was shared", () =>
+  Effect.gen(function* () {
+    const sharedPath = "claims/shared.md";
+    const note = fixtureItem({ id: "clm-shared", kind: "claim", trust: "agent" });
+    const stored = new Map([...base, [sharedPath, note]]);
+    const result = yield* checkDream({
+      orgId,
+      base: stored,
+      stored,
+      tree: new Map([
+        ...goodTree,
+        [sharedPath, note.replace("Invented fixture body.", "Invented reworded.")],
+      ]),
+      special: [],
+      dreamJson: json({
+        ...goodDream,
+        changes: [...goodDream.changes, { path: sharedPath, sources: [ownerRef] }],
+      }),
+      material,
+      requireResolutions: true,
+      shared: new Set([sharedPath]),
+    });
+    assert.deepStrictEqual(result.failures, []);
+    assert.strictEqual(result.committed.get(sharedPath), note);
+    assert.isTrue(result.changes.has("claims/new.md"));
+  }),
+);
+
 it.effect(
   "leaves out overwriting or reusing the id of a held-back stamped file instead of failing the night",
   () =>

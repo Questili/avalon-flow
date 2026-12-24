@@ -95,6 +95,8 @@ function FieldEditor(props: {
 }) {
   const { kit, row, field } = props;
   const [busy, setBusy] = useState(false);
+  // Only a pick is held back while nothing can be saved: turning a text field off would drop its words.
+  const paused = busy || kit.mayChange === false;
   const current = row.values[field.name];
   const value = avalonSpaceDraft(field, current, kit.view.zone);
   const save = async (next: string) => {
@@ -121,7 +123,7 @@ function FieldEditor(props: {
     return (
       <div className="-ms-2 w-[calc(100%+0.5rem)] min-w-0">
         <Select
-          disabled={busy}
+          disabled={paused}
           value={value}
           onValueChange={(next) => void save(String(next ?? ""))}
         >
@@ -161,7 +163,7 @@ function FieldEditor(props: {
     return (
       <div className="-ms-2 min-w-0">
         <EngineDayField
-          control={{ id: props.id, variant: "ghost", size: "sm", disabled: busy }}
+          control={{ id: props.id, variant: "ghost", size: "sm", disabled: paused }}
           today={avalonEngineToday({ ...kit.view, now: kit.now })}
           value={value}
           onChange={(next) => void save(next)}
@@ -266,10 +268,7 @@ export function RecordProperties(props: {
         const id = `${row.key}-${name}`;
         // A status with no move left out of it reads as its value, not as a picker of one.
         const editable =
-          kit.mayChange !== false &&
-          field.writes &&
-          row.can.edit &&
-          !(name === "state" && row.can.states?.length === 0);
+          field.writes && row.can.edit && !(name === "state" && row.can.states?.length === 0);
         return (
           <div key={name} className="contents">
             <dt className="flex min-h-9 items-center text-xs font-medium text-muted-foreground wrap-anywhere">

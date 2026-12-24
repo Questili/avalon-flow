@@ -142,7 +142,8 @@ export function EngineRecordFields(props: {
   const plain = (some: ReadonlyArray<Field>) =>
     some.filter((one) => one.column.type._tag !== "file");
   const shown = plain(all ? every : look.fields);
-  const mayEdit = props.edits && host.online && host.may;
+  // Never by what comes and goes, such as the connection or a save: the fields hold what is typed.
+  const mayEdit = props.edits && host.may;
   const kit = props.kit(every.map((one) => [one, look.row.cells[one.name]] as const));
   const linksOf = (name: string) => {
     const cell = look.row.cells[name];
@@ -160,7 +161,7 @@ export function EngineRecordFields(props: {
     values: Object.fromEntries(
       every.map((one) => [one.name, valueOf(one, look.row.cells[one.name])]),
     ),
-    can: { edit: mayEdit && acts.busy === null, remove: false },
+    can: { edit: mayEdit, remove: false },
   };
   return (
     <div className="flex flex-col gap-8">
@@ -205,7 +206,7 @@ export function EngineRecordFields(props: {
             writes: inPlace(one),
           }))}
         />
-        <EngineRecordFiles look={look} host={host} acts={acts} mayEdit={mayEdit} />
+        <EngineRecordFiles look={look} host={host} acts={acts} mayEdit={mayEdit && host.online} />
         {plain(look.folded).length > 0 ? (
           <Button
             size="xs"

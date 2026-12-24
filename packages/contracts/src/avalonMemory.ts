@@ -69,10 +69,9 @@ export const AvalonMemoryListInput = Schema.Struct({
 export type AvalonMemoryListInput = typeof AvalonMemoryListInput.Type;
 /**
  * Who may know an item. `team` only by the owner's own authorisation (or a teammate's own words,
- * saved as theirs); `suggested` is a lead's or the nightly pass's suggestion that the team could
- * know it, which reads as `only_owner` everywhere until the owner confirms it.
+ * saved as theirs).
  */
-export const AvalonMemoryVisibility = Schema.Literals(["only_owner", "team", "suggested"]);
+export const AvalonMemoryVisibility = Schema.Literals(["only_owner", "team"]);
 export type AvalonMemoryVisibility = typeof AvalonMemoryVisibility.Type;
 /** One thing the leads remember, for the owner: who may know it, and who said it if a teammate did. */
 export const AvalonMemoryListItem = Schema.Struct({
@@ -132,28 +131,6 @@ export const AvalonMemorySetVisibilityInput = Schema.Union([
 export type AvalonMemorySetVisibilityInput = typeof AvalonMemorySetVisibilityInput.Type;
 export const AvalonMemorySetVisibilityResult = Schema.Struct({ item: AvalonMemoryListItem });
 export type AvalonMemorySetVisibilityResult = typeof AvalonMemorySetVisibilityResult.Type;
-
-/** Most items one `confirmSuggestions` call names; a longer list is sent in chunks. */
-export const AVALON_MEMORY_CONFIRM_MAX = 500;
-/**
- * The owner lets the team know the suggested items they were shown, each only as its `versions`
- * entry (id to listed `version`) says. An item no longer suggested, or reading otherwise now,
- * stays as it is.
- */
-export const AvalonMemoryConfirmSuggestionsInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  itemIds: Schema.Array(AvalonMemoryItemId).check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(AVALON_MEMORY_CONFIRM_MAX),
-  ),
-  versions: Schema.Record(Schema.String, Schema.String),
-});
-export type AvalonMemoryConfirmSuggestionsInput = typeof AvalonMemoryConfirmSuggestionsInput.Type;
-/** The items the team may now know. */
-export const AvalonMemoryConfirmSuggestionsResult = Schema.Struct({
-  items: Schema.Array(AvalonMemoryListItem),
-});
-export type AvalonMemoryConfirmSuggestionsResult = typeof AvalonMemoryConfirmSuggestionsResult.Type;
 
 /**
  * The owner removes one item from what the leads remember. It is marked no longer true, never
@@ -233,7 +210,6 @@ const AVALON_MEMORY_WS_METHODS = {
   undo: "avalon.memory.undo",
   list: "avalon.memory.list",
   setVisibility: "avalon.memory.setVisibility",
-  confirmSuggestions: "avalon.memory.confirmSuggestions",
   forget: "avalon.memory.forget",
   restore: "avalon.memory.restore",
   setTeamMemory: "avalon.memory.setTeamMemory",
@@ -256,11 +232,6 @@ export const AvalonMemoryRpcs = [
   Rpc.make(AVALON_MEMORY_WS_METHODS.setVisibility, {
     payload: AvalonMemorySetVisibilityInput,
     success: AvalonMemorySetVisibilityResult,
-    error: Schema.Union([AvalonChatError, EnvironmentAuthorizationError]),
-  }),
-  Rpc.make(AVALON_MEMORY_WS_METHODS.confirmSuggestions, {
-    payload: AvalonMemoryConfirmSuggestionsInput,
-    success: AvalonMemoryConfirmSuggestionsResult,
     error: Schema.Union([AvalonChatError, EnvironmentAuthorizationError]),
   }),
   Rpc.make(AVALON_MEMORY_WS_METHODS.forget, {
@@ -306,7 +277,6 @@ export const AVALON_MEMORY_RPC_SCOPES = {
   // What the leads remember is the owner's, and who may know it is an owner setting.
   [AVALON_MEMORY_WS_METHODS.list]: AuthAvalonChatScope,
   [AVALON_MEMORY_WS_METHODS.setVisibility]: AuthAvalonChatScope,
-  [AVALON_MEMORY_WS_METHODS.confirmSuggestions]: AuthAvalonChatScope,
   [AVALON_MEMORY_WS_METHODS.forget]: AuthAvalonChatScope,
   [AVALON_MEMORY_WS_METHODS.restore]: AuthAvalonChatScope,
   [AVALON_MEMORY_WS_METHODS.setTeamMemory]: AuthAvalonChatScope,

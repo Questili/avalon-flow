@@ -1286,10 +1286,6 @@ export function makeAvalonClient<R, ER>(
       tag: "avalon.memory.setVisibility",
       concurrency: { mode: "singleFlight", key: ({ input }) => input.itemId },
     }),
-    memoryConfirm: createAvalonRpcCommand(runtime, {
-      label: "avalon:memory:confirm",
-      tag: "avalon.memory.confirmSuggestions",
-    }),
     memoryForget: createAvalonRpcCommand(runtime, {
       label: "avalon:memory:forget",
       tag: "avalon.memory.forget",

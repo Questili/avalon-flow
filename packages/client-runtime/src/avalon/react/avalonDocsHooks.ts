@@ -161,13 +161,13 @@ export function makeAvalonDocsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Aval
       createAvalonSearch({
         onChange: setState,
         schedule: avalonSchedule,
-        read: ({ text, closed, limit }) =>
+        read: ({ text, limit }) =>
           runAvalonCommand(registry, avalonClient.search, {
             environmentId,
             input: {
               orgId,
               text,
-              closed,
+              closed: true,
               limit,
               ...(kinds === null ? { everything: true, messages: true } : { kinds }),
               ...(deals ? { deals: true } : {}),

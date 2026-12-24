@@ -12,23 +12,23 @@ import { useAvalonTaskDiscussWords } from "./avalonTaskDiscussWords";
 const TASK_CHAT_HITS = 5;
 
 /**
- * Task chats whose task's title holds the words typed into search. A done or dropped task's chat
- * shows only with "Include closed and archived", as its task does.
+ * Task chats whose task's title holds the words typed into search, those of finished tasks last.
  */
 export function useAvalonTaskChatHits(
   environmentId: EnvironmentId,
   orgId: AvalonOrgId,
   text: string,
-  includeClosed: boolean,
 ) {
   const inbox = useAtomValue(avalonClient.inbox({ environmentId, input: {} }));
   const chats =
     AsyncResult.isSuccess(inbox) && inbox.value.live && inbox.value.access !== "ended"
       ? inbox.value.value.chats.filter((chat) => chat.orgId === orgId)
       : [];
-  return avalonTaskChatsMatching(chats, text)
-    .filter((chat) => includeClosed || avalonTaskChatOpen(chat.task))
-    .slice(0, TASK_CHAT_HITS);
+  const found = avalonTaskChatsMatching(chats, text);
+  return [
+    ...found.filter((chat) => avalonTaskChatOpen(chat.task)),
+    ...found.filter((chat) => !avalonTaskChatOpen(chat.task)),
+  ].slice(0, TASK_CHAT_HITS);
 }
 
 export const avalonTaskChatOpen = (task: AvalonChatTaskRef) =>

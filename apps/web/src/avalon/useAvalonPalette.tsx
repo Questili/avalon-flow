@@ -7,6 +7,7 @@ import {
   avalonSearchMessageRow,
 } from "@t3tools/client-runtime/avalon/avalonDocs";
 import { AVALON_GUIDE_COPY } from "@t3tools/client-runtime/avalon/avalonGuides";
+import { AVALON_MEMORY_ENTRY_SUMMARY } from "@t3tools/client-runtime/avalon/avalonMemoryScreen";
 import {
   AVALON_SETTINGS_PAGE_TITLES,
   avalonSettingsGroups,
@@ -199,7 +200,7 @@ export function useAvalonPalette(input: {
       kind: "action",
       value: "action:avalon-memory",
       searchTerms: ["avalon", "memory", "remember", "agents", "leads", "team", "share"],
-      title: "What your agents remember",
+      title: AVALON_MEMORY_ENTRY_SUMMARY,
       icon: <BrainIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         openAvalonSettings(router.history, "memory");

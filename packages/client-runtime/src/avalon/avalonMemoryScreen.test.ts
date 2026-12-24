@@ -6,7 +6,6 @@ import {
   AvalonMemoryItemId,
   AvalonMessageId,
   AvalonOrgId,
-  type AvalonMemoryConfirmSuggestionsInput,
   type AvalonMemoryListItem,
   type AvalonMemoryListResult,
   type AvalonMemoryVisibility,
@@ -21,8 +20,6 @@ import {
   AVALON_MEMORY_TEAM_SWITCH,
   createAvalonMemoryActions,
   avalonMemoryCompactRows,
-  avalonMemoryEntrySummary,
-  avalonMemoryStarted,
   avalonMemoryView,
   avalonTeamMemoryView,
   type AvalonMemoryEdits,
@@ -51,7 +48,6 @@ const states = (list: AvalonMemoryListResult, edits: AvalonMemoryEdits, search =
 function harness(list: AvalonMemoryListResult) {
   let edits = AVALON_MEMORY_NO_EDITS;
   let refreshes = 0;
-  const confirmed: Array<AvalonMemoryConfirmSuggestionsInput> = [];
   const waiting: Array<(ok: boolean) => void> = [];
   const answer = <A>(value: () => A) =>
     new Promise<AsyncResult.Success<A> | AsyncResult.Failure<A, unknown>>((resolve) =>
@@ -71,12 +67,6 @@ function harness(list: AvalonMemoryListResult) {
       answer(() => ({
         item: item(input.itemId, input.onlyOwner ? "only_owner" : "team"),
       })),
-    confirmSuggestions: (input) => {
-      confirmed.push(input);
-      return answer(() => ({
-        items: ("itemIds" in input ? input.itemIds : ["a", "b"]).map((id) => item(id, "team")),
-      }));
-    },
     forget: (input) => answer(() => ({ itemId: input.itemId })),
     setTeamMemory: (input) => answer(() => ({ teamMemory: input.on })),
     update: (change) => {
@@ -88,7 +78,6 @@ function harness(list: AvalonMemoryListResult) {
   });
   return {
     actions,
-    confirmed,
     edits: () => edits,
     refreshes: () => refreshes,
     release: (ok: boolean) => waiting.shift()?.(ok),
@@ -97,23 +86,18 @@ function harness(list: AvalonMemoryListResult) {
 }
 
 describe("what the owner's leads remember", () => {
-  it("lists what waits for a yes first, then the team's, then the owner's", () => {
+  it("lists the team's first, then the owner's", () => {
     const view = avalonMemoryView(
-      listOf([item("mine", "only_owner"), item("ours", "team"), item("asked", "suggested")]),
+      listOf([item("mine", "only_owner"), item("ours", "team")]),
       AVALON_MEMORY_NO_EDITS,
       "",
     );
     expect(view.rows.map((row) => (row.type === "section" ? row.title : row.item.itemId))).toEqual([
-      "Waiting for your yes",
-      "asked",
       "The team can know",
       "ours",
       "Only you",
       "mine",
     ]);
-    expect(avalonMemoryEntrySummary(listOf([item("asked", "suggested")]))).toBe(
-      "1 thing is waiting for your yes",
-    );
     // A short list has no search box, unless it opened searched (a search result): then the box
     // shows, so the search can be cleared.
     const few = listOf([item("mine", "only_owner")]);
@@ -236,41 +220,8 @@ describe("what the owner's leads remember", () => {
     expect(found("worked out")).toEqual(["guess", "retired"]);
   });
 
-  it("names every suggestion on screen with the words shown, and only those", () => {
-    const all = listOf([item("a", "suggested"), item("b", "suggested"), item("c", "team")]);
-    expect(avalonMemoryView(all, AVALON_MEMORY_NO_EDITS, "").confirmAll?.requests).toEqual([
-      { itemIds: ["a", "b"], versions: { a: "words-of-a", b: "words-of-b" } },
-    ]);
-    const list = listOf([
-      item("a", "suggested", "Launch date"),
-      item("b", "suggested", "Launch venue"),
-      item("c", "suggested", "Office move"),
-    ]);
-    const searched = avalonMemoryView(list, AVALON_MEMORY_NO_EDITS, "launch").confirmAll;
-    expect(searched?.requests).toEqual([
-      { itemIds: ["a", "b"], versions: { a: "words-of-a", b: "words-of-b" } },
-    ]);
-    expect(searched?.label).toBe("Let the team know these 2");
-    // Keeping one is still on its way to the host: a yes to all must not race it.
-    const keeping = avalonMemoryStarted(AVALON_MEMORY_NO_EDITS, ["c"], "only_owner");
-    expect(avalonMemoryView(list, keeping, "").confirmAll?.requests).toEqual([
-      { itemIds: ["a", "b"], versions: { a: "words-of-a", b: "words-of-b" } },
-    ]);
-  });
-
-  it("splits a very long yes into what the host takes at once", () => {
-    const many = Array.from({ length: 501 }, (_, index) => item(`s${index}`, "suggested"));
-    const list = listOf([...many, item("kept", "suggested")]);
-    const edits = avalonMemoryStarted(AVALON_MEMORY_NO_EDITS, ["kept"], "only_owner");
-    expect(
-      avalonMemoryView(list, edits, "").confirmAll?.requests.map(
-        (request) => request.itemIds.length,
-      ),
-    ).toEqual([500, 1]);
-  });
-
   it("shows a tap at once, takes it back when the host refuses, and reads again once idle", async () => {
-    const list = listOf([item("a", "suggested"), item("b", "suggested")]);
+    const list = listOf([item("a", "team"), item("b", "only_owner")]);
     const host = harness(list);
     const kept = host.actions.change(list, AvalonMemoryItemId.make("a"), "only_owner");
     const shared = host.actions.change(list, AvalonMemoryItemId.make("b"), "team");
@@ -281,18 +232,19 @@ describe("what the owner's leads remember", () => {
 
     host.release(false);
     await kept;
-    expect(states(list, host.edits())).toEqual({ a: "suggested", b: "team" });
+    expect(states(list, host.edits())).toEqual({ a: "team", b: "team" });
     expect(host.edits().problem).toBe(`Couldn't change that. ${AVALON_BUSY}`);
     expect(host.refreshes()).toBe(0);
 
     host.release(true);
     await shared;
-    expect(states(list, host.edits())).toEqual({ a: "suggested", b: "team" });
+    expect(states(list, host.edits())).toEqual({ a: "team", b: "team" });
     expect(host.refreshes()).toBe(1);
     // The host's next list is the truth; an answer made over the old one no longer covers it.
-    expect(states(listOf([item("a", "suggested"), item("b", "only_owner")]), host.edits())).toEqual(
-      { a: "suggested", b: "only_owner" },
-    );
+    expect(states(listOf([item("a", "team"), item("b", "only_owner")]), host.edits())).toEqual({
+      a: "team",
+      b: "only_owner",
+    });
   });
 
   it("says whether teammates' chats use team memory, and flips it with a way back", async () => {
@@ -300,13 +252,10 @@ describe("what the owner's leads remember", () => {
       items: [item("ours", "team")],
       teamMemory: false,
     } satisfies AvalonMemoryListResult;
-    const teamHint = (list: AvalonMemoryListResult, edits: AvalonMemoryEdits) =>
-      avalonMemoryView(list, edits, "").rows.find((row) => row.type === "section")?.hint;
     expect(avalonTeamMemoryView(off, AVALON_MEMORY_NO_EDITS)).toMatchObject({
       on: false,
       busy: false,
     });
-    expect(teamHint(off, AVALON_MEMORY_NO_EDITS)).toBe(AVALON_MEMORY_TEAM_SWITCH.offHint);
     // An older host doesn't say, so no switch and today's words.
     expect(avalonTeamMemoryView(listOf([item("ours", "team")]), AVALON_MEMORY_NO_EDITS)).toBeNull();
 
@@ -316,9 +265,6 @@ describe("what the owner's leads remember", () => {
     host.release(true);
     await turning;
     expect(avalonTeamMemoryView(off, host.edits())).toMatchObject({ on: true, busy: false });
-    expect(teamHint(off, host.edits())).toBe(
-      "Your agents can use these when they work with teammates.",
-    );
     expect(host.refreshes()).toBe(1);
     // The next read is the truth.
     expect(avalonTeamMemoryView({ ...off, teamMemory: false }, host.edits())?.on).toBe(false);
@@ -349,37 +295,15 @@ describe("what the owner's leads remember", () => {
   });
 
   it("never sends a yes for a row that doesn't say which words it showed", async () => {
-    const { version: _version, ...unversioned } = item("a", "suggested");
+    const { version: _version, ...unversioned } = item("a", "only_owner");
     const list = listOf([unversioned]);
     const host = harness(list);
     const tapped = host.actions.change(list, AvalonMemoryItemId.make("a"), "team");
     host.release(true);
     await tapped;
-    expect(states(list, host.edits())).toEqual({ a: "suggested" });
+    expect(states(list, host.edits())).toEqual({ a: "only_owner" });
     expect(host.edits().problem).toBe(`Couldn't change that. ${AVALON_CHECK_CONNECTION}`);
     expect(host.refreshes()).toBe(1);
-  });
-
-  it("says yes to all with the words the owner saw and rolls back if it fails", async () => {
-    const list = listOf([item("a", "suggested"), item("b", "suggested")]);
-    const host = harness(list);
-    const all = host.view().confirmAll;
-    if (all === null) throw new Error("Expected suggestions to confirm.");
-    const failed = host.actions.confirmAll(list, all);
-    expect(states(list, host.edits())).toEqual({ a: "team", b: "team" });
-    host.release(false);
-    await failed;
-    expect(states(list, host.edits())).toEqual({ a: "suggested", b: "suggested" });
-
-    const done = host.actions.confirmAll(list, all);
-    host.release(true);
-    await done;
-    const shown = { itemIds: ["a", "b"], versions: { a: "words-of-a", b: "words-of-b" } };
-    expect(host.confirmed).toEqual([
-      { orgId, ...shown },
-      { orgId, ...shown },
-    ]);
-    expect(states(list, host.edits())).toEqual({ a: "team", b: "team" });
   });
 
   it("carries afterReading onto the item view and matches it in search", () => {
@@ -414,9 +338,8 @@ describe("the team memory switch", () => {
 });
 
 describe("compact memory rows", () => {
-  it("keeps suggested items expanded while capping and folding other sections", () => {
+  it("caps and folds sections until they are expanded or searched", () => {
     const items = [
-      ...Array.from({ length: 7 }, (_, i) => item(`sug-${i}`, "suggested")),
       ...Array.from({ length: 7 }, (_, i) => item(`team-${i}`, "team")),
       ...Array.from({ length: 2 }, (_, i) => item(`own-${i}`, "only_owner")),
     ];
@@ -426,15 +349,11 @@ describe("compact memory rows", () => {
       expandedAll: new Set(),
       searching: false,
     });
-    const sugItems = compacted.filter(
-      (row) => row.type === "item" && row.item.state === "suggested",
-    );
     const teamItems = compacted.filter((row) => row.type === "item" && row.item.state === "team");
     const teamMore = compacted.filter((row) => row.type === "more" && row.state === "team");
     const ownItems = compacted.filter(
       (row) => row.type === "item" && row.item.state === "only_owner",
     );
-    expect(sugItems).toHaveLength(7);
     expect(teamItems).toHaveLength(AVALON_MEMORY_SECTION_PREVIEW_COUNT);
     expect(teamMore).toHaveLength(1);
     expect(teamMore[0]).toMatchObject({ type: "more", state: "team", remaining: 2, total: 7 });

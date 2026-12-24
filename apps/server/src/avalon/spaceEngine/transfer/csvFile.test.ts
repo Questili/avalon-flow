@@ -221,6 +221,15 @@ describe("reading a cell", () => {
     ];
     for (const [cell, read] of money)
       assert.deepStrictEqual(ImportFile.parseMoneyCell(cell), read, cell);
+    // Told which mark starts the decimals, a third one is too many for the currency, never thousands.
+    for (const [decimalMark, amount] of [
+      [".", "246.915"],
+      [",", "246915"],
+    ] as const)
+      assert.deepStrictEqual(
+        ImportFile.parseMoneyCell("246.915", { currency: "INR", decimalMark }),
+        { amount, currency: "INR" },
+      );
     for (const currency of AVALON_CURRENCY_CODES) {
       for (const minor of [1, 500, 12_500, 123_456_789_012]) {
         const formatted = formatAvalonMoney(minor, currency, { cents: "always" });

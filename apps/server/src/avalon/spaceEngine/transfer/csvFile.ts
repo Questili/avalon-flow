@@ -261,7 +261,8 @@ const readMoney = (
   if (!currency) return { amount: grouped, currency };
   if (avalonCurrency(currency).decimals !== 3) {
     if (column === mark) return "conflict" as const;
-    return { amount: grouped, currency };
+    // Told that this mark starts the decimals, "246.915" is too fine for the currency, never 246,915.
+    return { amount: options.decimalMark === mark ? decimal : grouped, currency };
   }
   if (column) return { amount: column === mark ? decimal : grouped, currency };
   if (mark === ".") return { amount: decimal, currency };

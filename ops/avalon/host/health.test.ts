@@ -171,6 +171,22 @@ echo FENCE_VERSION=4 >"$FENCE_MARKER"
     expect(out[13]).toBe("status 1");
   });
 
+  it("fails while the lists wait to move under a build that shows only Spaces", () => {
+    const { out, said } = runHealth(`
+sqlite3 "$DB" "CREATE TABLE avalon_records (title TEXT); INSERT INTO avalon_records VALUES ('Old task');"
+health_main --bootstrap | grep -c "lists"
+mkdir -p "$dir/apps/server/src/avalon/spaceEngine/movein"
+touch "$dir/apps/server/src/avalon/spaceEngine/movein/command.ts"
+health_main --bootstrap | grep "lists"
+echo "status \${PIPESTATUS[0]}"
+sqlite3 "$DB" "CREATE TABLE avalon_engine_movein (org_id TEXT); INSERT INTO avalon_engine_movein VALUES ('o');"
+health_main --bootstrap | grep -c "lists"`);
+    expect(out[0], said).toBe("0");
+    expect(out[1], said).toMatch(/^FAIL lists: .*update\.sh <commit> --rehearse$/);
+    expect(out[2]).toBe("status 1");
+    expect(out[3]).toBe("0");
+  });
+
   it("prints operator-ordered next steps without AVALON_PUBLIC_URL and real auth pairing create with AVALON_PUBLIC_URL", () => {
     const { out, said } = runHealth(`
 # Without AVALON_PUBLIC_URL

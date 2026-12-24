@@ -98,6 +98,13 @@ import { homeCurrency, newCompanyProfileJson } from "../work/companyProfile.ts";
 import { outsideIn } from "../spaceEngine/build/outside.ts";
 import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
 import { starterSources } from "../spaceEngine/starters/starters.ts";
+import type { Who } from "../spaceEngine/types.ts";
+import {
+  canVoidBillRecord,
+  createBillRecord,
+  requireBillTarget,
+  voidBillRecord,
+} from "./spaceTarget.ts";
 
 // Ambermill, an invented company: Rhea owns it, Meera is a co-owner, Zoya a member.
 const orgId = AvalonOrgId.make(STORED_ID.defaultOrg);
@@ -1848,7 +1855,8 @@ describe("bills in bulk", () => {
           ["kept", kept.kept[1]],
         ],
       );
-      assert.deepStrictEqual(yield* spaceFigure("spending__to_pay"), { INR: 163_000 });
+      assert.deepStrictEqual(yield* spaceFigure("spending__to_pay"), { INR: 118_000 });
+      assert.deepStrictEqual(yield* spaceFigure("spending__spent"), { INR: 45_000 });
     }).pipe(Effect.provide(layer)),
   );
 
@@ -2310,7 +2318,16 @@ describe("bills in bulk", () => {
         assert.strictEqual(saved?.cells.category, "software");
         assert.strictEqual(saved?.cells.receipt, bill!.file.attachmentId);
         assert.strictEqual(saved?.cells.tax, 18_000);
-        assert.deepStrictEqual(yield* spaceFigure("spending__to_pay"), { INR: 163_000 });
+        // Photos of what is paid already: each is spent on its own day, once.
+        const paid = Effect.map(spaceExpenses("money_out"), (rows) =>
+          rows.map(({ cells }) => [cells.expense, cells.how, cells.amount, cells.paid_on]),
+        );
+        const spent = [
+          [kept.kept[1], "company paid", { INR: 45_000 }, "2026-11-04"],
+          [kept.kept[0], "company paid", { INR: 118_000 }, "2026-11-03"],
+        ];
+        assert.sameDeepMembers(yield* paid, spent);
+        assert.deepStrictEqual(yield* spaceFigure("spending__to_pay"), {});
         assert.deepStrictEqual(
           yield* Bills.keepRead(as(meera), {
             orgId,
@@ -2319,6 +2336,7 @@ describe("bills in bulk", () => {
           }),
           kept,
         );
+        assert.sameDeepMembers(yield* paid, spent);
         // A bill already kept (or dropped) is no longer one to keep, so it isn't "skipped".
         const again = yield* Bills.keepRead(as(meera), {
           orgId,
@@ -4077,7 +4095,10 @@ describe("bills in bulk", () => {
         yield* store.act(orgId, yield* ownerWho, {
           requestId: "void-freight",
           via: "test",
-          commands: [{ do: "move", id: freightKey, by: "void" }],
+          commands: [
+            { do: "reverse", id: "money_out:1" },
+            { do: "move", id: freightKey, by: "void" },
+          ],
         });
         // Rhea clears her chat with Finance: the lost bill's file goes with its card's message.
         yield* sql`DELETE FROM avalon_message_attachments WHERE org_id = ${orgId}
@@ -4845,7 +4866,7 @@ describe("bill_cut", () => {
         turn.attachments.map((file) => file.id),
       );
       assert.strictEqual(new Set(receipts).size, 3);
-      assert.deepStrictEqual(yield* spaceFigure("spending__to_pay"), { INR: 600 });
+      assert.deepStrictEqual(yield* spaceFigure("spending__spent"), { INR: 600 });
       assert.strictEqual((yield* card(added.batchId)).text, "3 kept.");
     }).pipe(Effect.provide(layer)),
   );
@@ -5858,7 +5879,7 @@ kinds:
   );
 
   it.effect(
-    "detects duplicates against Space records and respects Space void rules on answerDuplicate",
+    "detects duplicates against Space records, and voids one with only the payment it was kept with",
     () =>
       Effect.gen(function* () {
         yield* seed;
@@ -5886,7 +5907,7 @@ kinds:
           clientRequestId: "keep-dup-1",
         });
         const existingId = kept.kept[0]!;
-        assert.deepStrictEqual(yield* spaceFigure("spending__to_pay"), { INR: 50000 });
+        assert.deepStrictEqual(yield* spaceFigure("spending__spent"), { INR: 50000 });
 
         // Upload a different photo of the same bill -> detected as duplicate of existingId.
         const second = yield* Bills.add(
@@ -5915,18 +5936,27 @@ kinds:
           clientRequestId: "anyway-1",
         });
         assert.notStrictEqual(anyway.expense, existingId);
-        assert.deepStrictEqual(yield* spaceFigure("spending__to_pay"), { INR: 100000 });
+        assert.deepStrictEqual(yield* spaceFigure("spending__spent"), { INR: 100000 });
 
-        // Record a payment (money_out) on the first expense -> it can no longer be voided.
-        const pay = yield* store.act(orgId, yield* ownerWho, {
+        const target = yield* requireBillTarget(orgId);
+        const owner = yield* ownerWho;
+        const asKept = (id: string) => ({ recordId: id, rev: 1 });
+        yield* voidBillRecord(orgId, owner, target, asKept(existingId), "void-1", "bill:duplicate");
+        assert.deepStrictEqual(yield* spaceFigure("spending__spent"), { INR: 50000 });
+        assert.deepStrictEqual(yield* spaceFigure("spending__to_pay"), {});
+
+        // A payment recorded since is somebody's own word, so it holds the second one.
+        const [payment] = yield* spaceExpenses("money_out");
+        const again = yield* store.act(orgId, owner, {
           requestId: "pay-1",
           via: "test",
           commands: [
+            { do: "reverse", id: payment!.id },
             {
               do: "add",
               kind: "money_out",
               with: {
-                expense: existingId,
+                expense: anyway.expense,
                 how: "company paid",
                 amount: { minor: 50000, currency: "INR" },
                 paid_on: "2026-11-19",
@@ -5934,8 +5964,98 @@ kinds:
             },
           ],
         });
-        assert.isTrue("ok" in pay);
-        assert.deepStrictEqual(yield* spaceFigure("spending__to_pay"), { INR: 50000 });
+        assert.isTrue("ok" in again);
+        assert.isFalse(yield* canVoidBillRecord(orgId, owner, target, asKept(anyway.expense)));
       }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a bill and its payment are kept together, or neither when a rule refuses it", () =>
+    Effect.gen(function* () {
+      yield* seedBaseOnly("INR");
+      const store = yield* SpaceRecords.SpaceRecords;
+      const published = yield* store.publish(orgId, {
+        sources: [
+          {
+            space: "clinic_costs",
+            version: 1,
+            body: `space: clinic_costs
+name: Clinic Costs
+kinds:
+  supplier_bills:
+    title: payee
+    currency: own
+    fields:
+      payee: { type: text, need: true }
+      total: { type: money, need: true }
+      bill_date: { type: date }
+      kept_by: { type: text }
+    values:
+      usual_way: "if(blank(kept_by), 'cash', 'cheque')"
+    done: "blank(payee)"
+    takes: { bills: { amount: total, day: bill_date, from: payee, notes: kept_by, payment: outgoings } }
+  outgoings:
+    posted: true
+    title: paid
+    currency: bill
+    fields:
+      bill: { type: link, to: supplier_bills, need: true }
+      way: { type: choice, of: [cash, cheque], need: true, suggest: "bill.usual_way" }
+      sum: { type: money, need: true }
+      fee: { type: money }
+      paid: { type: date, need: true }
+    only_if: { say: "That day is closed.", is: "paid >= today - 10" }
+figures:
+  gone: "sum(outgoings.sum on paid)"
+roles:
+  clerk:
+    supplier_bills: { see: all, do: [add] }
+`,
+          },
+        ],
+        over: 0,
+        checkId: "clinic-paid",
+        by: rhea,
+      });
+      assert.deepStrictEqual(published, { ok: true, definition: 1 });
+      yield* store.setRoles(orgId, {
+        space: "clinic_costs",
+        person: zoya,
+        roles: ["clerk"],
+        by: rhea,
+      });
+      const target = yield* requireBillTarget(orgId);
+      const keep = (requestId: string, who: Who, day: string) =>
+        createBillRecord(orgId, who, target, {
+          requestId,
+          via: "test",
+          title: "Apex",
+          vendor: "Apex",
+          day,
+          money: { minor: 45_000, currency: "INR" },
+          attachmentId: "none",
+          paid: true,
+          different: "all",
+        });
+      const outgoings = Effect.map(spaceExpenses("outgoings"), (rows) =>
+        rows.map(({ cells }) => [cells.bill, cells.way, cells.sum, cells.fee, cells.paid]),
+      );
+      const owner = yield* ownerWho;
+      const refused = yield* keep("closed", owner, "2026-10-30").pipe(Effect.flip);
+      assert.include(refused, { reason: "invalid_state", message: "That day is closed." });
+      assert.deepStrictEqual(yield* spaceExpenses("supplier_bills"), []);
+
+      const first = yield* keep("open", owner, "2026-11-18");
+      const paid = [["supplier_bills:1", "cash", { INR: 45_000 }, null, "2026-11-18"]];
+      assert.deepStrictEqual(first, { made: "supplier_bills:1" });
+      assert.deepStrictEqual(yield* outgoings, paid);
+      assert.deepStrictEqual(yield* keep("open", owner, "2026-11-18"), first);
+      assert.deepStrictEqual(yield* outgoings, paid);
+
+      // The clerk may add bills but not pay them, so somebody who may decides.
+      const clerk = yield* store.who(orgId, { id: zoya, owner: false });
+      assert.property(yield* keep("clerk", clerk, "2026-11-19"), "made");
+      assert.lengthOf(yield* spaceExpenses("supplier_bills"), 2);
+      assert.deepStrictEqual(yield* outgoings, paid);
+    }).pipe(Effect.provide(layer)),
   );
 });

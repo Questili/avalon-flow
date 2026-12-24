@@ -39,6 +39,7 @@ import { atOnce } from "../turns.ts";
 import { digitsOf, phoneTyped } from "../search/phones.ts";
 import { requestKey } from "../store/requestKey.ts";
 import { titlesOf } from "../store/titles.ts";
+import { withKeyRole } from "../keyRole.ts";
 import { heldIn, withAlso, withHeldRoles } from "../roles.ts";
 import type {
   Change,
@@ -323,10 +324,12 @@ export const makeMemoryStore = (options: {
     let room = rooms.get(org);
     if (room === undefined) {
       const asleep = options.asleep ?? new Set<string>();
-      const c = asMet(
-        withHeldRoles(options.c ?? compileSources(options.sources).c),
-        asleep,
-        options.company?.(),
+      const c = withKeyRole(
+        asMet(
+          withHeldRoles(options.c ?? compileSources(options.sources).c),
+          asleep,
+          options.company?.(),
+        ),
       );
       const paused = new Set<string>();
       room = {
@@ -682,7 +685,11 @@ export const makeMemoryStore = (options: {
       const asleep = asleepBy(said.toReversed());
       yield* definitionMoved(
         room,
-        { c: asMet(withHeldRoles(c), asleep, options.company?.()), sources: ask.sources, asleep },
+        {
+          c: withKeyRole(asMet(withHeldRoles(c), asleep, options.company?.())),
+          sources: ask.sources,
+          asleep,
+        },
         ask.by,
         ask.notes ?? [],
       );

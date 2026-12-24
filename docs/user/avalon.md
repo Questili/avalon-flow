@@ -372,7 +372,10 @@ private chat with an agent.
 ## Your own coding agent
 
 A coding agent key lets your own coding agent, such as Claude Code, Antigravity, Codex or OpenCode, work in
-Avalon Flow as you, with exactly what you can see and do. New keys default to **Spaces only**: they
+Avalon Flow as you, with what you can see and do. An owner's key leaves out what is kept to owners:
+records marked **Owners only**, and those under a client or project that is. Where no role opens a
+list, or one opens all of it whatever is marked, the key reads all of it too. It says when a list or
+a total leaves some out. New keys default to **Spaces only**: they
 find, add, change and move records in the Spaces you can open, under those Spaces' rules, and see no
 chats or agents.
 
@@ -449,8 +452,9 @@ Owners can open **Review** on that card. Whoever added the bills also finds them
 looks like a bill already kept, that Avalon Flow couldn't read, or whose amount or date needs a
 check, waits for you: **Fix and keep** opens it with what was read filled in, and **Add anyway**
 keeps a look-alike. A field Avalon Flow couldn't read stays empty rather than guessed. A kept bill
-is a record in the Space that takes your company's bills, with its photo or PDF on it. A bill you
-dismissed is read again if you add it again.
+is a record in the Space that takes your company's bills, with its photo or PDF on it. In the
+ready-made Spending Space, a photo or PDF somebody added counts as paid on its own day, and a bill
+that came by mail waits under **To pay**. A bill you dismissed is read again if you add it again.
 
 ## Files and how we work
 

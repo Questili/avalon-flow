@@ -24,7 +24,7 @@ import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagem
 import { AvalonIdentity } from "../../chat/AvalonIdentity.ts";
 import { workingFor } from "../../connections/turnMailbox.ts";
 import { AvalonServer } from "../../AvalonServer.ts";
-import { chatAsker, turnChat } from "../../lead/Audience.ts";
+import { chatAsker, turnChat, turnTypists } from "../../lead/Audience.ts";
 import { AvalonLevelGate } from "../../lead/LevelGate.ts";
 import { outsideRead } from "../../lead/OutsideContent.ts";
 import { ownerLevel } from "../../people/AvalonAccess.ts";
@@ -38,6 +38,7 @@ import { ownerZone } from "../../work/recordRows.ts";
 import { beaten } from "../history/beaten.ts";
 import { admitted, leadTool, viewOf, type Lead } from "../../work/leadWork.ts";
 import { kindOfId } from "../engine.ts";
+import { throughKey } from "../keyRole.ts";
 import type { C, Def, FieldDef } from "../lang.ts";
 import { awakeSources } from "../asleep.ts";
 import { near } from "../parse.ts";
@@ -420,8 +421,10 @@ export type SpaceTurn = {
   readonly builds?: ReadonlyArray<AskedBuild>;
   /** The agent turn to mark with outside words it reads and writes; null for a coding key. */
   readonly wakeupId: string | null;
-  /** Nobody asked: a trigger, a check-in or a reminder woke the agent. */
+  /** Nobody is there asking: a trigger, a check-in, a routine or a reminder woke the agent. */
   readonly woken: boolean;
+  /** A coding agent key reads the answer: an owner's gets nothing kept to owners. */
+  readonly keyed?: true;
   /** Everyone else below owner level who reads the answer: it holds only what they all may see. */
   readonly others?: ReadonlyArray<Who>;
 };
@@ -474,7 +477,8 @@ export const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
     own: others.length === 0 && asked !== null && (yield* ownRequest(lead, personId)),
     ...(others.length === 0 && tapped !== undefined ? { builds: tapped.builds } : {}),
     wakeupId: lead.wakeupId,
-    woken: asked === null,
+    // A routine's or a reminder's setter counts as asking, but isn't there to see what it changes.
+    woken: asked === null || (yield* turnTypists(lead)).length === 0,
     ...(others.length ? { others } : {}),
   } satisfies SpaceTurn;
 });
@@ -1169,6 +1173,17 @@ const findInEveryKind = Effect.fnUntraced(function* (
   };
 });
 
+/** Who the answer is read as. */
+const readerOf = (
+  { build, orgId, asker, keyed }: SpaceTurn,
+  who?: Who,
+): Effect.Effect<Who, Effect.Error<ReturnType<SpaceStore["who"]>>> =>
+  keyed && asker.owner
+    ? Effect.succeed(throughKey(asker.personId))
+    : who === undefined
+      ? build.store.who(orgId, { id: asker.personId, owner: asker.owner })
+      : Effect.succeed(who);
+
 export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
   turn: SpaceTurn,
   input: typeof SpaceFindInput.Type,
@@ -1177,7 +1192,7 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
   const { build, orgId, asker, wakeupId, others = [] } = turn;
   const store = storeTogether(build.store, others);
   const { c } = yield* store.company(orgId);
-  const who = yield* store.who(orgId, { id: asker.personId, owner: asker.owner });
+  const who = yield* readerOf(turn);
   const rights = rightsTogether(c, who, others);
   for (const day of [input.from, input.before])
     if (day !== undefined && !isCalendarDay(day))
@@ -1396,12 +1411,13 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
   const company = yield* store.company(orgId);
   const { c } = company;
   const who = yield* store.who(orgId, { id: asker.personId, owner: asker.owner });
-  const rights = rightsOf(c, who);
+  const reader = yield* readerOf(turn, who);
+  const rights = rightsOf(c, reader);
   const given = yield* filesGiven(
     orgId,
     call.lead,
     store,
-    who,
+    reader,
     c,
     input.commands as ReadonlyArray<Cmd>,
   );
@@ -1413,7 +1429,7 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
   const { commands, tap } = yield* commandsOf(
     store,
     orgId,
-    who,
+    reader,
     company,
     given.commands,
     call.lead !== null && (yield* outsideRead(call.lead)),
@@ -1424,27 +1440,47 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
     ? [...marked, "Nobody asked for this in the chat, so it waits for a person's tap."]
     : marked;
   const rows = Effect.fnUntraced(function* (ids: ReadonlyArray<string>) {
-    const found = yield* Effect.forEach([...new Set(ids)], (id) => store.record(orgId, who, id));
+    const found = yield* Effect.forEach([...new Set(ids)], (id) => store.record(orgId, reader, id));
     return yield* showRows(
       turn,
       store,
-      who,
+      reader,
       c,
       found.flatMap((row) => (row === undefined ? [] : [row])),
     );
   });
+  // It is saved as its owner, who may open what a key can't, so what it names is asked for first.
+  if (reader !== who)
+    for (const [step, command] of commands.entries()) {
+      const names = [
+        ...("with" in command ? Object.values(command.with ?? {}).flat() : []),
+        ...("notSameAs" in command ? (command.notSameAs ?? []) : []),
+      ].filter((id): id is string => typeof id === "string" && isIdHere(c, id));
+      for (const id of names)
+        if ((yield* store.record(orgId, reader, id)) === undefined)
+          return yield* invalid(`Command ${step + 1}: there is no record "${id}" you can open.`);
+    }
   const requestId = call.requestId(commands);
-  const made = yield* madeBefore(store, orgId, who, c, commands);
+  const made = yield* madeBefore(store, orgId, reader, c, commands);
   const explainFailure = Effect.fnUntraced(function* (
     done: Exclude<Outcome, { readonly ok: true }>,
   ) {
-    if ("ask" in done)
+    if ("ask" in done) {
+      const like = yield* rows(done.ask);
+      if (like.length < done.ask.length)
+        return {
+          ok: false as const,
+          command: done.step + 1,
+          say: "Nothing was saved. It looks like one that is already here and only owners can open. Ask the person to add it in Avalon Flow.",
+          like,
+        };
       return {
         ok: false as const,
         command: done.step + 1,
         say: `Nothing was saved. It looks like one that is already here. Ask the person whether it is the same; if not, resend with "notSameAs": ${toJson(done.ask)}.`,
-        like: yield* rows(done.ask),
+        like,
       };
+    }
     const failed = commands[done.step];
     const kind = failed?.do === "add" ? failed.kind : failed && kindOfId(failed.id);
     const field =
@@ -1452,7 +1488,7 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
         ? done.field
         : undefined;
     const movesFrom = Effect.fnUntraced(function* (id: string) {
-      const now = yield* store.record(orgId, who, id);
+      const now = yield* store.record(orgId, reader, id);
       const moves =
         now?.stage == null
           ? []
@@ -1485,7 +1521,7 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
     return {
       ok: false as const,
       command: done.step + 1,
-      say: `Nothing was saved. ${yield* beaten({ orgId, store, who, c, commands, outcome: done })}${field === undefined ? "" : ` (${field})`}${hint}`,
+      say: `Nothing was saved. ${yield* beaten({ orgId, store, who: reader, c, commands, outcome: done })}${field === undefined ? "" : ` (${field})`}${hint}`,
       ...(done.fix?.length ? { fix: yield* rows(done.fix) } : {}),
     };
   });
@@ -1548,11 +1584,16 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
           ),
         );
   if ("ok" in done) {
-    const unseen = yield* unseenNote(store, orgId, who, commands, done.wrote);
-    const note = [unseen, made].filter(Boolean).join(" ") || undefined;
+    const unseen = yield* unseenNote(store, orgId, reader, commands, done.wrote);
+    const saved = yield* rows(done.wrote.map((one) => one.id));
+    const kept =
+      reader !== who && saved.length < done.wrote.length
+        ? "Some of what was saved is kept to owners, so a key can't open it."
+        : undefined;
+    const note = [kept, unseen, made].filter(Boolean).join(" ") || undefined;
     return {
       ok: true as const,
-      saved: yield* rows(done.wrote.map((one) => one.id)),
+      saved,
       ...(done.repeat ? { already: true as const } : {}),
       ...(note === undefined ? {} : { note }),
     };
