@@ -131,7 +131,10 @@ export const runsNext = (clock: OwnClock, native: number, now: number) => {
   if (next === undefined) return native;
   const at = next.at - lead;
   // Not for a run whose time passed while the host slept: T3 still has it to come.
-  return at - native > SHIFT_MS || isOwed(clock, native, now) ? native : at;
+  if (isOwed(clock, native, now)) return native;
+  // T3 is on its way to it, or fired for it already and it is held (`heldUntil`).
+  if (Math.abs(at - native) <= SHIFT_MS || (at < native && at - now <= SHIFT_MS)) return at;
+  return heldUntil(clock, native) ?? native;
 };
 
 /** `runsNext` as text, where the schedule's own time is known. */
