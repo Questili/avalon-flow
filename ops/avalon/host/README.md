@@ -190,12 +190,12 @@ iPhones are notified through Apple (the `AVALON_APNS_*` lines in `~/.t3/service.
 A host can turn away phone apps older than the Avalon Flow it runs. Each phone app carries an Avalon Flow app level, a whole number raised when the host needs newer phone code. Set these in `~/.t3/service.env`, then `systemctl --user restart avalon-server`; the restart reconnects every phone, and nothing else changes them:
 
 ```sh
-AVALON_MIN_PHONE_LEVEL=5
+AVALON_MIN_PHONE_LEVEL=6
 AVALON_PHONE_UPDATE_LINK_IOS=<TestFlight link>
 AVALON_PHONE_UPDATE_LINK_ANDROID=<Android download link>
 ```
 
-Even when `AVALON_MIN_PHONE_LEVEL` is unset, invalid, or lower, the host always enforces its built-in floor `AVALON_REQUIRED_PHONE_LEVEL` (currently `5`, in `apps/server/src/avalon/appRequirement.ts`). Setting `AVALON_MIN_PHONE_LEVEL` higher raises the effective minimum (`Math.max(AVALON_REQUIRED_PHONE_LEVEL, setting)`); unset links mean no link is offered. A phone below the effective minimum, or from before levels, is refused every Avalon Flow request and every new Avalon Flow file link, except finding its host and reading the minimum, and offers its own OS's link. Three things still reach it: accepting an invite, a file or export link handed out before the restart (until it expires, within an hour), and notifications. Web and the desktop app always match the host and are never turned away. A value that isn't a whole number from 1 to 1,000,000, or a link that isn't `https`, logs one warning at start and counts as unset (leaving the built-in `AVALON_REQUIRED_PHONE_LEVEL` floor in place), so a typo can't lock every phone out.
+Even when `AVALON_MIN_PHONE_LEVEL` is unset, invalid, or lower, the host always enforces its built-in floor `AVALON_REQUIRED_PHONE_LEVEL` (currently `6`, in `apps/server/src/avalon/appRequirement.ts`). Setting `AVALON_MIN_PHONE_LEVEL` higher raises the effective minimum (`Math.max(AVALON_REQUIRED_PHONE_LEVEL, setting)`); unset links mean no link is offered. A phone below the effective minimum, or from before levels, is refused every Avalon Flow request and every new Avalon Flow file link, except finding its host and reading the minimum, and offers its own OS's link. Three things still reach it: accepting an invite, a file or export link handed out before the restart (until it expires, within an hour), and notifications. Web and the desktop app always match the host and are never turned away. A value that isn't a whole number from 1 to 1,000,000, or a link that isn't `https`, logs one warning at start and counts as unset (leaving the built-in `AVALON_REQUIRED_PHONE_LEVEL` floor in place), so a typo can't lock every phone out.
 
 To raise it:
 
@@ -310,7 +310,7 @@ git -C /root/avalon-ops checkout -B main <commit>                               
 ```
 
 - `--rehearse` prints [the list to read](../../../docs/operations/avalon-release.md#the-release-that-moves-the-lists-into-spaces), the code, and how long the server will be away.
-- `--agreed` says when Avalon Flow is back. Then check a backup: `systemctl --user start avalon-backup` as `kin`, and look for the newest `avalon-<date>` folder. Release the phone app that asks for level 5 or higher right after it. Scripts that call the `kin` command need `avalon`.
+- `--agreed` says when Avalon Flow is back. Then check a backup: `systemctl --user start avalon-backup` as `kin`, and look for the newest `avalon-<date>` folder. Release the phone app that asks for level 6 or higher right after it. Scripts that call the `kin` command need `avalon`.
 - `--finish` deletes the old builds, the old agent sandbox and the `KIN_*` settings. There is no way back after it.
 
 **If it stops,** read its last line. It says what runs now and what to put right. Then type the same command again: it goes on from where it was. After `--agreed`, everything it said is also in `/root/adopt-kin-host.log`. A dropped connection doesn't stop it.

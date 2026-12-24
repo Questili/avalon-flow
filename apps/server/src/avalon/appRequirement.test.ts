@@ -189,13 +189,13 @@ it.effect("an invalid minimum falls back to the level this host needs, and logs 
     });
     assert.lengthOf(logs, 1);
     assert.include(JSON.stringify(logs), "AVALON_MIN_PHONE_LEVEL");
-    // A level-4 phone calls the host by its old names: it is told to update.
+    // A level-5 phone asks for lists and records this host no longer has: it is told to update.
     assert.strictEqual(
-      gateFor({ client: { surface: "mobile", avalonLevel: 4 }, requirement }),
+      gateFor({ client: { surface: "mobile", avalonLevel: 5 }, requirement }),
       "tooOld",
     );
     assert.strictEqual(
-      gateFor({ client: { surface: "mobile", avalonLevel: 5 }, requirement }),
+      gateFor({ client: { surface: "mobile", avalonLevel: 6 }, requirement }),
       "open",
     );
     assert.strictEqual(gateFor({ client: { surface: "web" }, requirement }), "open");
