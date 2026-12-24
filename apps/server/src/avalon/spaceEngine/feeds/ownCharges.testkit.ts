@@ -40,6 +40,8 @@ export const boxes = new Map<
 const says = new Map<string, MailMeaningReply>();
 /** What the mail service was searched for, and what a model was sent. */
 export const seen = { searched: [] as Array<string>, prompts: [] as Array<string> };
+/** How many mails the mail service lists at once, and what runs before the model answers. */
+export const world = { pageSize: 75, whileReading: Effect.void as Effect.Effect<unknown> };
 /** What the model says of a statement's lines, or null while there is no model. */
 export const lines = {
   says: null as null | ((text: string) => readonly [who: string, own?: true]),
@@ -57,19 +59,22 @@ const mailboxes = Layer.succeed(AvalonConnections, {
     id: string,
     address: string,
     since: number,
-    _page?: string,
+    page?: string,
     _through?: number,
     own?: AvalonPersonId,
   ) =>
     Effect.map(boxOf(id, own), ({ held }) => {
       seen.searched.push(`${id}:${address}`);
+      const found = [...held].flatMap(([messageId, one]) =>
+        one.address === address && one.at >= since
+          ? [{ connectionId: id, messageId, threadId: messageId, receivedAt: one.at }]
+          : [],
+      );
+      const from = Number(page ?? 0);
+      const to = from + world.pageSize;
       return {
-        messages: [...held].flatMap(([messageId, one]) =>
-          one.address === address && one.at >= since
-            ? [{ connectionId: id, messageId, threadId: messageId, receivedAt: one.at }]
-            : [],
-        ),
-        nextPage: null,
+        messages: found.slice(from, to),
+        nextPage: to < found.length ? String(to) : null,
         through: 0,
       };
     }),
@@ -99,7 +104,7 @@ const reader = Layer.succeed(TextGeneration, {
     const { mail } = JSON.parse(prompt.slice(prompt.indexOf("(JSON data):\n") + 13)) as {
       readonly mail: { readonly subject: string };
     };
-    return Effect.succeed(says.get(mail.subject) ?? { kind: "other" });
+    return Effect.as(world.whileReading, says.get(mail.subject) ?? { kind: "other" });
   },
 } as unknown as TextGeneration["Service"]);
 export const layer = SpaceFeeds.layer.pipe(
@@ -130,6 +135,7 @@ export const setUp = Effect.gen(function* () {
   seen.searched = [];
   seen.prompts = [];
   lines.says = null;
+  Object.assign(world, { pageSize: 75, whileReading: Effect.void });
   const { sql } = yield* Asks.seed();
   yield* publishStarters(orgId, rhea.personId);
   yield* TestClock.setTime(TODAY);

@@ -16,7 +16,6 @@ import { checkBillCurrency, pausedMessage } from "../../bills/spaceTarget.ts";
 import type { PersonIdentity } from "../../chat/AvalonIdentity.ts";
 import { DAY_MS } from "../../durations.ts";
 import type { AvalonBudget } from "../../lead/AvalonBudget.ts";
-import { outsideSource } from "../../lead/OutsideContent.ts";
 import { shortHash } from "../../shortHash.ts";
 import { capText } from "../../text.ts";
 import { homeCurrency, textLocale } from "../../work/companyProfile.ts";
@@ -27,8 +26,11 @@ import type { Cmd } from "../types.ts";
 import {
   countedLines,
   NOT_HERE,
+  OWN_ROAD,
+  OWN_STAMP,
   type OwnTarget,
   ownProblem,
+  openTo,
   ownTargetIn,
   shopsSaid,
   shopKey,
@@ -186,6 +188,7 @@ export const makeOwnStatement = (deps: {
       orgId,
       target,
       theirs.map((line) => ({ ...line, person, currency })),
+      openTo(asker),
     );
     const titles = yield* asker.store.titles(asker.org, asker.who, [...counted.values()]);
     const said = yield* shopsSaid(orgId, person);
@@ -237,6 +240,7 @@ export const makeOwnStatement = (deps: {
       orgId,
       target,
       fresh.map((line) => ({ ...line, person, currency })),
+      openTo(asker),
       (record) => known.has(tokenOf(asker, record)),
     );
     const meanwhile = (places: ReadonlyArray<number>) =>
@@ -270,8 +274,8 @@ export const makeOwnStatement = (deps: {
         for (;;) {
           const outcome = yield* asker.store.act(asker.org, asker.who, {
             requestId: `own-lines:${person}:${requestId}`,
-            via: `feed:${feedId}`,
-            outside: outsideSource("statement", [{ k: "attachment", own: person }]),
+            via: OWN_ROAD,
+            outside: OWN_STAMP,
             commands: adds,
           });
           if ("no" in outcome) {
@@ -293,9 +297,10 @@ export const makeOwnStatement = (deps: {
           for (const [at, line] of lines.entries())
             yield* sql`INSERT INTO avalon_engine_feed_items (org_id, feed_id, item_id,
                 connection_id, message_ref, subject, received_at, state, record_id, next_at,
-                done_at, done_by)
+                done_at, done_by, shop, minor, currency)
               VALUES (${orgId}, ${feedId}, ${idOf(at)}, 'statement', 'statement', ${says(line)},
-                ${now}, 'made', ${made.get(`line${at}`)!}, ${now}, ${now}, ${person})`;
+                ${now}, 'made', ${made.get(`line${at}`)!}, ${now}, ${now}, ${person},
+                ${line.shop}, ${line.minor}, ${currency})`;
           return { _tag: "added", count: lines.length } satisfies AvalonEngineOwnLinesAdded;
         }
       }),

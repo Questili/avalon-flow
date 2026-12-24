@@ -1151,7 +1151,6 @@ const runMailAsk = Effect.fnUntraced(function* (
     space,
     mail,
   );
-  if (mail.own === true) yield* markPrivate({ orgId, wakeupId: lead.wakeupId }, asker.personId);
   if (tried._tag === "unread") {
     for (const source of tried.outside)
       yield* markOutside({ orgId, wakeupId: lead.wakeupId }, source);
@@ -1186,6 +1185,8 @@ const runManageAsk = Effect.fnUntraced(function* (
     const own = yield* turnOf(lead, "space_manage_ask", input);
     if (!own.own || (yield* mailboxPerson(lead)) !== own.asker.personId)
       return yield* refuse(OWN_MAIL_ELSEWHERE);
+    // Before the try: a refusal already says something of their mail.
+    yield* markPrivate({ orgId: own.orgId, wakeupId: lead.wakeupId }, own.asker.personId);
     return yield* runMailAsk(lead, own, input);
   }
   const turn = yield* builderOf(lead, "space_manage_ask", input);

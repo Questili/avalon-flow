@@ -623,7 +623,9 @@ describe("a Space's import and export", () => {
       item: async (change) => {
         done.push(change.do);
         const { shop: _asked, ...rest } = held;
-        return { ...rest, state: "made", why: null, can: ["undo"], record: "entries:9" };
+        return change.do === "always"
+          ? { ...rest, state: "made", why: null, can: ["undo", "never"], record: "entries:9" }
+          : { ...rest, state: "skipped", why: "You took it out.", can: ["always"] };
       },
     };
     const shown = (mailbox: boolean, feeds: ReadonlyArray<AvalonEngineFeed>) => (
@@ -650,7 +652,12 @@ describe("a Space's import and export", () => {
     await expect.element(screen.getByText("Did you pay Figma for the company?")).toBeVisible();
     await screen.getByRole("button", { name: "Yes, always" }).click();
     await expect.element(screen.getByRole("button", { name: "Take it out" })).toBeVisible();
+    // What takes a record away is asked about first, and an answer can be changed.
+    await screen.getByRole("button", { name: "No, never" }).click();
     expect(done).toEqual(["always"]);
+    await page.getByRole("alertdialog").getByRole("button", { name: "No, never" }).click();
+    await expect.element(screen.getByRole("button", { name: "Yes, always" })).toBeVisible();
+    expect(done).toEqual(["always", "never"]);
 
     await screen.getByRole("button", { name: "Add a sender" }).click();
     await screen.getByLabelText("Sender's address").fill("r@figma.example");

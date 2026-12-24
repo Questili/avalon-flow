@@ -309,6 +309,8 @@ export const AvalonEngineFeedRpcs = [
        * statements leaves it out, and is offered none.
        */
       statement: Schema.optional(Schema.NullOr(AvalonEngineFeed)),
+      /** Asked for `own`: why they can add none now. What they set up before stays theirs to remove. */
+      refused: Schema.optional(Schema.String),
     }),
     error,
   }),

@@ -14,10 +14,12 @@ import {
   billTargetIn,
 } from "../../bills/spaceTarget.ts";
 import { addDays } from "../../dayText.ts";
+import { outsideSource } from "../../lead/OutsideContent.ts";
 import { fold } from "../../work/nameMatch.ts";
 import { systemWho } from "../service/chatRefs.ts";
 import { paidThemselves } from "../service/ownPaid.ts";
 import { rightsOf } from "../service/rights.ts";
+import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { kindWords } from "../service/words.ts";
 import type { Company, Who } from "../types.ts";
 import type { FeedMail, Found } from "./readMail.ts";
@@ -36,6 +38,13 @@ export const ownTargetIn = (company: Company): OwnTarget | undefined => {
   const payerField = target?.payerField;
   return target === undefined || payerField === undefined ? undefined : { ...target, payerField };
 };
+
+/**
+ * How a change made for a person from their own mail is logged. An owner reads it as one made by
+ * hand: how the person keeps track is theirs. `outside.ts` marks its words as a stranger's.
+ */
+export const OWN_ROAD = "own";
+export const OWN_STAMP = outsideSource("space", [{ k: "space" }]);
 
 export const NOT_HERE = { say: "This Space doesn't take what people paid themselves." };
 /** Why this person can't have what they paid added here, if so. */
@@ -157,6 +166,11 @@ export const shopKey = (name: string) => {
   const named = words.filter((word) => !/\p{N}/u.test(word));
   return (named.length > 0 ? named : words).join(" ");
 };
+/** "FIGMA* MONTHLY" is Figma. "Google Ads" and "Google One" share a word and are two. */
+const isOneShop = (one: string, other: string) => {
+  const [a, b] = [shopKey(one).split(" "), shopKey(other).split(" ")];
+  return a.every((word) => b.includes(word)) || b.every((word) => a.includes(word));
+};
 /** "FIGMA* MONTHLY" on a card and "Figma, Inc." on a receipt may be one shop. */
 export const mayBeOneShop = (one: string, other: string) => {
   const [a, b] = [shopKey(one).split(" "), shopKey(other).split(" ")];
@@ -197,6 +211,111 @@ export const sayShop = Effect.fn("SpaceFeeds.sayShop")(function* (
     ON CONFLICT DO UPDATE SET says = excluded.says, said_at = excluded.said_at`;
 });
 
+/** What one sender told of a charge, as its mail printed it. */
+export type Told = {
+  readonly feedId: string;
+  readonly shop: string;
+  readonly minor: number;
+  readonly currency: string;
+};
+const inOrder = (one: Told, other: Told) =>
+  one.feedId < other.feedId ? ([one, other] as const) : ([other, one] as const);
+
+/** What a person's senders told of the charges that made these records. */
+const toldOf = Effect.fn("SpaceFeeds.toldOf")(function* (
+  orgId: AvalonOrgId,
+  person: string,
+  records: ReadonlyArray<string>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql<Told & { readonly record: string }>`SELECT i.record_id AS record,
+      i.feed_id AS "feedId", COALESCE(i.shop, '') AS shop, COALESCE(i.minor, 0) AS minor,
+      COALESCE(i.currency, '') AS currency
+    FROM avalon_engine_feed_items i JOIN avalon_engine_feeds f USING (org_id, feed_id)
+    WHERE i.org_id = ${orgId} AND f.person_id = ${person} AND i.state = 'made'
+      AND i.record_id IN ${sql.in(records)}`;
+});
+
+const sayPair = Effect.fn("SpaceFeeds.sayPair")(function* (
+  orgId: AvalonOrgId,
+  person: string,
+  one: Told,
+  other: Told,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [a, b] = inOrder(one, other);
+  yield* sql`INSERT INTO avalon_engine_own_pairs (org_id, person_id, feed_id, shop, minor, currency,
+      other_feed, other_shop, other_minor, other_currency)
+    VALUES (${orgId}, ${person}, ${a.feedId}, ${shopKey(a.shop)}, ${a.minor}, ${a.currency},
+      ${b.feedId}, ${shopKey(b.shop)}, ${b.minor}, ${b.currency})
+    ON CONFLICT DO UPDATE SET minor = excluded.minor, currency = excluded.currency,
+      other_minor = excluded.other_minor, other_currency = excluded.other_currency`;
+});
+/**
+ * Their word that a mail tells of the payment this record is. Kept when another sender of theirs
+ * made the record: the next two like them are then one as well. True when it was kept.
+ */
+export const pairWith = Effect.fn("SpaceFeeds.pairWith")(function* (
+  orgId: AvalonOrgId,
+  person: string,
+  { feedId, itemId }: { readonly feedId: string; readonly itemId: string },
+  record: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [one] = yield* sql<Told>`SELECT feed_id AS "feedId", shop, minor, currency
+    FROM avalon_engine_feed_items WHERE org_id = ${orgId} AND feed_id = ${feedId}
+      AND item_id = ${itemId} AND shop IS NOT NULL AND minor IS NOT NULL`;
+  const [other] = yield* toldOf(orgId, person, [record]);
+  if (one === undefined || other === undefined || other.currency === "" || other.feedId === feedId)
+    return false;
+  yield* sayPair(orgId, person, one, other);
+  return true;
+});
+/** They are asked again about this sender and shop. */
+export const forgetPairs = Effect.fn("SpaceFeeds.forgetPairs")(function* (
+  orgId: AvalonOrgId,
+  person: string,
+  feedId: string,
+  shop: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`DELETE FROM avalon_engine_own_pairs WHERE org_id = ${orgId} AND person_id = ${person}
+    AND ((feed_id = ${feedId} AND shop = ${shopKey(shop)})
+      OR (other_feed = ${feedId} AND other_shop = ${shopKey(shop)}))`;
+});
+/** How far an amount may be from the last one, each currency by itself: rates and plans move a bit. */
+const NEAR_PERCENT = 15;
+const isNear = (now: Told, last: { readonly minor: number; readonly currency: string }) =>
+  now.currency === last.currency &&
+  Math.abs(now.minor - last.minor) * 100 <= Math.abs(last.minor) * NEAR_PERCENT;
+/** Whether they said two such mails are one, with amounts near the last ones, which these become. */
+const settlePair = Effect.fn("SpaceFeeds.settlePair")(function* (
+  orgId: AvalonOrgId,
+  person: string,
+  one: Told,
+  other: Told,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [a, b] = inOrder(one, other);
+  const [last] = yield* sql<{
+    readonly minor: number;
+    readonly currency: string;
+    readonly otherMinor: number;
+    readonly otherCurrency: string;
+  }>`SELECT minor, currency, other_minor AS "otherMinor", other_currency AS "otherCurrency"
+    FROM avalon_engine_own_pairs WHERE org_id = ${orgId} AND person_id = ${person}
+      AND feed_id = ${a.feedId} AND shop = ${shopKey(a.shop)}
+      AND other_feed = ${b.feedId} AND other_shop = ${shopKey(b.shop)}`;
+  if (
+    last === undefined ||
+    !isNear(a, last) ||
+    !isNear(b, { minor: last.otherMinor, currency: last.otherCurrency })
+  )
+    return false;
+  yield* sayPair(orgId, person, one, other);
+  return true;
+});
+
 /** A receipt, the card and a bill of one charge come within so many days of each other. */
 const DAYS = 3;
 type Money = { readonly minor: number; readonly currency: string };
@@ -207,6 +326,10 @@ export type Charge = Money & {
   /** What it was before the card's own currency, where a statement prints both. */
   readonly also?: Money | undefined;
 };
+/** One they can't open isn't told of: a mail could name any shop to find out what is there. */
+export const openTo = (asker: SpaceAsker) => (ids: ReadonlyArray<string>) =>
+  asker.store.titles(asker.org, asker.who, ids);
+type Opens = ReturnType<typeof openTo>;
 /** How far a record is like this charge, or undefined when it can't be the same. */
 const likeness = (charge: Charge, one: BillNear) => {
   const { minor } = one;
@@ -219,7 +342,13 @@ const likeness = (charge: Charge, one: BillNear) => {
     Math.sign(minor) === Math.sign(charge.minor);
   const isMine = one.payer !== null;
   return (isSameMoney && (isAlike || isMine)) || (isOtherMoney && isAlike)
-    ? { id: one.recordId, isAlike, isMine, isSameMoney }
+    ? {
+        id: one.recordId,
+        isAlike,
+        isMine,
+        isSameMoney,
+        isSure: isSameMoney && isOneShop(charge.shop, one.vendor ?? one.title),
+      }
     : undefined;
 };
 
@@ -231,6 +360,7 @@ export const countedLines = Effect.fn("SpaceFeeds.countedLines")(function* (
   orgId: AvalonOrgId,
   target: OwnTarget,
   lines: ReadonlyArray<Charge>,
+  opens: Opens,
   /** Records other lines of it already are. */
   isTaken: (record: string) => boolean = () => false,
 ) {
@@ -252,9 +382,10 @@ export const countedLines = Effect.fn("SpaceFeeds.countedLines")(function* (
       }),
     ),
   );
+  const open = yield* opens([...new Set(pairs.map((one) => one.id))]);
   const used = new Set<string>();
   for (const { at, id } of pairs.toSorted((a, b) => a.rank - b.rank)) {
-    if (counted.has(at) || used.has(id)) continue;
+    if (counted.has(at) || used.has(id) || !open.has(id)) continue;
     counted.set(at, id);
     used.add(id);
   }
@@ -263,33 +394,34 @@ export const countedLines = Effect.fn("SpaceFeeds.countedLines")(function* (
 
 /**
  * Records this charge may already be. Amounts in two currencies are never worked into each other:
- * the same shop in the same days is enough to ask. `twin`: the same charge told by another of this
- * person's senders, a receipt and its card alert, each of which stands for one record only.
+ * the same shop in the same days is enough to ask. `twin`: the same amount at the same shop, told by
+ * another of this person's senders, a receipt and its alert, each of which stands for one record.
+ * `pair`: the only one it may be, told by a sender they said tells of the same payments.
  */
 export const sameCharge = Effect.fn("SpaceFeeds.sameCharge")(function* (
   orgId: AvalonOrgId,
   target: OwnTarget,
   charge: Charge & { readonly feedId: string },
+  opens: Opens,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const from = addDays(charge.day, -DAYS);
-  const near = (yield* billsNear(
+  const all = (yield* billsNear(
     orgId,
     systemWho(),
     target,
     from,
     addDays(charge.day, DAYS),
   )).flatMap((one) => likeness(charge, one) ?? []);
-  if (near.length === 0) return { twin: undefined, like: [] };
+  const open = yield* opens(all.map((one) => one.id));
+  const near = all.filter((one) => open.has(one.id));
+  if (near.length === 0) return { twin: undefined, pair: undefined, like: [] };
   const made = new Map(
-    (yield* sql<{ record: string; feedId: string }>`SELECT i.record_id AS record,
-        i.feed_id AS "feedId"
-      FROM avalon_engine_feed_items i JOIN avalon_engine_feeds f USING (org_id, feed_id)
-      WHERE i.org_id = ${orgId} AND f.person_id = ${charge.person} AND i.state = 'made'
-        AND i.record_id IN ${sql.in(near.map((one) => one.id))}`).map((row) => [
-      row.record,
-      row.feedId,
-    ]),
+    (yield* toldOf(
+      orgId,
+      charge.person,
+      near.map((one) => one.id),
+    )).map((row) => [row.record, row]),
   );
   const told = new Set(
     (yield* sql<{ same: string }>`SELECT same_json AS same FROM avalon_engine_feed_items
@@ -299,15 +431,21 @@ export const sameCharge = Effect.fn("SpaceFeeds.sameCharge")(function* (
       return ids._tag === "Some" ? ids.value : [];
     }),
   );
-  const twin = near.find(({ id, isAlike, isMine }) => {
-    const by = made.get(id);
-    return isAlike && isMine && by !== undefined && by !== charge.feedId && !told.has(id);
+  const twin = near.find(({ id, isMine, isSure }) => {
+    const by = made.get(id)?.feedId;
+    return isSure && isMine && by !== undefined && by !== charge.feedId && !told.has(id);
   });
-  return {
-    twin: twin?.id,
-    // One sender that names two shops tells of two charges, however alike the amounts.
-    like: near.flatMap(({ id, isAlike }) =>
-      isAlike || made.get(id) !== charge.feedId ? [id] : [],
-    ),
-  };
+  // One sender that names two shops tells of two charges, however alike the amounts.
+  const like = near.flatMap(({ id, isAlike }) =>
+    isAlike || made.get(id)?.feedId !== charge.feedId ? [id] : [],
+  );
+  const [only] = like;
+  const other = only === undefined || like.length > 1 ? undefined : made.get(only);
+  const isOne =
+    twin === undefined &&
+    other !== undefined &&
+    other.feedId !== charge.feedId &&
+    !told.has(other.record) &&
+    (yield* settlePair(orgId, charge.person, charge, other));
+  return { twin: twin?.id, pair: isOne ? only : undefined, like };
 });

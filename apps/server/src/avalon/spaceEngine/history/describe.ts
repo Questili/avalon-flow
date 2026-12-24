@@ -45,6 +45,8 @@ export type ParsedVia =
   | { readonly kind: "coding_agent"; readonly sessionId: string }
   | { readonly kind: "undo"; readonly targetSeq?: number }
   | { readonly kind: "for"; readonly forPersonId: string }
+  /** From a person's own mail (`OWN_ROAD`), which nobody else is told. */
+  | { readonly kind: "own" }
   | { readonly kind: "other"; readonly raw: string };
 
 /** What people call each way a change can come in; anything else is only the app's own. */
@@ -69,6 +71,7 @@ export const parseVia = (raw: string): ParsedVia => {
   const trimmed = raw.trim();
   if (["", "rpc", "app", "example"].includes(trimmed) || /^(rpc|many):/.test(trimmed))
     return { kind: "direct" };
+  if (trimmed === "own") return { kind: "own" };
   if (trimmed === "undo") return { kind: "undo" };
   if (trimmed.startsWith("undo:")) {
     const seq = Number(trimmed.slice(5));

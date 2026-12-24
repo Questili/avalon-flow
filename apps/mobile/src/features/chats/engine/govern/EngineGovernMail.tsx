@@ -1,6 +1,8 @@
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import {
   avalonMailCan,
+  avalonMailIsSame,
+  avalonMailTakesOut,
   useAvalonFeedMail,
   type AvalonMailActs,
 } from "@t3tools/client-runtime/avalon/engine/mailPlan";
@@ -90,7 +92,9 @@ export function EngineGovernMail(props: {
               />
             ) : (
               <ListSection>
-                {feeds.value.feeds.length > 0 ? null : (
+                {feeds.value.refused !== undefined ? (
+                  <ListRowLayout icon="lock" label={feeds.value.refused} />
+                ) : feeds.value.feeds.length > 0 ? null : (
                   <ListRowLayout
                     label={m(
                       feeds.value.mailbox === false
@@ -104,7 +108,11 @@ export function EngineGovernMail(props: {
                   icon="plus"
                   tone="accent"
                   label={m(AVALON_ENGINE_MAIL_COPY.addASender)}
-                  disabled={feeds.value.mailbox === false || governBlocked({ ...acts, online })}
+                  disabled={
+                    feeds.value.mailbox === false ||
+                    feeds.value.refused !== undefined ||
+                    governBlocked({ ...acts, online })
+                  }
                   onPress={() => {
                     acts.clear();
                     props.onEdit("new");
@@ -182,11 +190,16 @@ function Sender(props: {
     <ListSection title={address}>
       <ListRowLayout
         label={
-          subject === undefined
-            ? gt`Each mail becomes: ${{ kind }}`
-            : gt`Each mail with “${{ subject }}” in its subject becomes: ${{ kind }}`
+          acts.own
+            ? m(AVALON_ENGINE_MAIL_COPY.asksOnce)
+            : subject === undefined
+              ? gt`Each mail becomes: ${{ kind }}`
+              : gt`Each mail with “${{ subject }}” in its subject becomes: ${{ kind }}`
         }
         description={[
+          ...(acts.own && subject !== undefined
+            ? [m(AVALON_ENGINE_MAIL_COPY.onlyWithSubject(subject))]
+            : []),
           `${states[feed.state]}. ${counts.join(", ")}.`,
           ...(feed.onBy === null || feed.state !== "on" || acts.own
             ? []
@@ -218,7 +231,7 @@ function Sender(props: {
         disabled={blocked}
         onPress={props.onEdit}
       />
-      {feed.made + feed.waiting + feed.held === 0 ? null : (
+      {!acts.own && feed.made + feed.waiting + feed.held === 0 ? null : (
         <ListActionRow
           icon="envelope"
           tone="accent"
@@ -231,6 +244,7 @@ function Sender(props: {
         <Mail
           key={item.itemId}
           item={item}
+          own={acts.own}
           blocked={blocked}
           onDecide={(what) => void mail.decide(item, what).then(said)}
         />
@@ -257,10 +271,11 @@ function Sender(props: {
 /** What one mail became, and what an owner does with one that waits for them. */
 function Mail(props: {
   readonly item: AvalonEngineFeedItem;
+  readonly own: boolean;
   readonly blocked: boolean;
   readonly onDecide: (what: AvalonEngineFeedDo) => void;
 }) {
-  const { item, blocked, onDecide } = props;
+  const { item, own, blocked, onDecide } = props;
   const gt = useGT();
   const m = useMessages();
   const locale = engineLocale(useLocale());
@@ -300,9 +315,27 @@ function Mail(props: {
                 key={what}
                 size="compact"
                 tone="outline"
-                label={does[what]}
+                label={
+                  avalonMailIsSame(item, what, own)
+                    ? m(AVALON_ENGINE_MAIL_COPY.samePayment)
+                    : does[what]
+                }
                 disabled={blocked}
-                onPress={() => onDecide(what)}
+                onPress={() =>
+                  avalonMailTakesOut(item, what)
+                    ? void Dialog.confirm({
+                        title: m(AVALON_ENGINE_MAIL_COPY.takeOutAsk),
+                        message: m(
+                          what === "never"
+                            ? AVALON_ENGINE_MAIL_COPY.takeOutNever
+                            : AVALON_ENGINE_MAIL_COPY.takeOutDetail,
+                        ),
+                        confirmText: does[what],
+                        destructive: true,
+                        onConfirm: () => onDecide(what),
+                      })
+                    : onDecide(what)
+                }
               />
             ))}
           </View>

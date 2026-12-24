@@ -85,11 +85,20 @@ export const ensureFeedTables = Effect.fn("SpaceFeeds.ensureTables")(function* (
     ["avalon_engine_feeds", "person_id", "TEXT"],
     ["avalon_engine_feeds", "read_to", "INTEGER"],
     ["avalon_engine_feed_items", "shop", "TEXT"],
+    ["avalon_engine_feed_items", "minor", "INTEGER"],
+    ["avalon_engine_feed_items", "currency", "TEXT"],
   ] as const) {
     const [had] = yield* sql`SELECT 1 FROM pragma_table_info(${table}) WHERE name = ${column}`;
     if (had === undefined)
       yield* sql`ALTER TABLE ${sql(table)} ADD COLUMN ${sql(column)} ${sql.literal(type)}`;
   }
+  // The stretches of a mailbox nobody listed that were searched for a rule's sender since.
+  yield* sql`CREATE TABLE IF NOT EXISTS avalon_engine_feed_gaps (
+    org_id TEXT NOT NULL,
+    feed_id TEXT NOT NULL,
+    gap_id TEXT NOT NULL,
+    PRIMARY KEY (org_id, feed_id, gap_id)
+  ) STRICT, WITHOUT ROWID`;
   // What a person said once of whom they paid: for the company, or their own affair.
   yield* sql`CREATE TABLE IF NOT EXISTS avalon_engine_own_shops (
     org_id TEXT NOT NULL,
@@ -98,6 +107,20 @@ export const ensureFeedTables = Effect.fn("SpaceFeeds.ensureTables")(function* (
     says TEXT NOT NULL CHECK (says IN ('yes', 'no')),
     said_at INTEGER NOT NULL,
     PRIMARY KEY (org_id, person_id, shop)
+  ) STRICT, WITHOUT ROWID`;
+  // Two senders a person said tell of one payment at a shop, and what each said it was last time.
+  yield* sql`CREATE TABLE IF NOT EXISTS avalon_engine_own_pairs (
+    org_id TEXT NOT NULL,
+    person_id TEXT NOT NULL,
+    feed_id TEXT NOT NULL,
+    shop TEXT NOT NULL,
+    minor INTEGER NOT NULL,
+    currency TEXT NOT NULL,
+    other_feed TEXT NOT NULL,
+    other_shop TEXT NOT NULL,
+    other_minor INTEGER NOT NULL,
+    other_currency TEXT NOT NULL,
+    PRIMARY KEY (org_id, person_id, feed_id, shop, other_feed, other_shop)
   ) STRICT, WITHOUT ROWID`;
   // How many times a day a model was asked for a rule, however each ended.
   yield* sql`CREATE TABLE IF NOT EXISTS avalon_engine_feed_reads (

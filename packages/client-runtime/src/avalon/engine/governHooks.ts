@@ -34,6 +34,7 @@ interface SpaceFeeds {
   readonly feeds: ReadonlyArray<AvalonEngineFeed>;
   readonly senders: ReadonlyArray<string>;
   readonly mailbox?: boolean | undefined;
+  readonly refused?: string | undefined;
 }
 interface NotesPage {
   readonly notes: ReadonlyArray<AvalonEngineNote>;

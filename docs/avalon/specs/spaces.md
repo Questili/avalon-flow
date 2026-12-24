@@ -145,11 +145,21 @@ bills says where it goes: the shop, the amount, who paid and that it is owed bac
 - **Their rights.** The Space lets a teammate add only what they could open afterwards, which is what
   they paid. Losing that right, or the last mailbox, stops the feed; leaving the company deletes the
   feed, its mail's subjects and the shops they answered for. The records stay.
-- **The record says it came from outside, not from what.** No subject or sender is kept with it.
+- **The record says nothing of how it came.** Its history reads as if the person had added it by hand,
+  to an owner and to an owner's agent, since "through mail" would tell them of the feed. Its words
+  still carry the mark of a stranger's (`OWN_ROAD`, `outside.ts`).
 - **Counting once asks when it can't be sure.** Amounts in two currencies are never converted to
-  compare them: the same shop within days is what makes them one charge. A receipt and its card alert
-  settle by themselves, one alert for one receipt; anything else that looks alike waits for the person.
-  A teammate is told when it looks like a record they can't open, never which.
+  compare them. A receipt and its card alert settle by themselves only for the same amount at the same
+  shop, one alert for one receipt; anything else that looks alike waits for the person. Their word that
+  a shop's receipt and a card's alert are one payment is kept for that pair of senders, so a
+  subscription billed in another currency than the card's isn't asked about each month: one of each,
+  each amount near the last in its own currency. Adding one after all takes the word back. It is looked
+  for in the transaction that writes, as two mails of one charge can be answered at once. A record the
+  person can't open is not told of, or a mail naming a shop would find out what is there: the charge
+  may then be there twice, which an owner sees.
+- **Read to the last page, or not at all.** How far a mailbox was read moves on only once every mailbox
+  of the person was open and read through. A company mailbox that was shut for long leaves a gap in the
+  arrivals ledger, and each sender a Space takes is searched for in it (`feeds/collectMail.ts`).
 
 ## What a Space does by itself
 

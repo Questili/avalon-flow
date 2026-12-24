@@ -201,14 +201,18 @@ and tap its card.
   that shop out for good.
 - **What is added:** an expense paid by you and owed back to you, in the currency the mail prints. A
   refund comes off what you are owed. An owner is asked to pay you back.
-- **Counted once:** a receipt and the card alert for the same payment make one expense. If somebody
-  already added it by hand, it waits for you to look.
-- **Changed your mind:** **Take it out** removes an expense a mail added.
+- **Counted once:** a receipt and the card alert for the same amount at the same shop make one expense.
+  If it may be another payment, such as one in another currency, or somebody already added it by hand,
+  it waits for you to look. Say **Same payment** once for a shop's receipt and your card's alert, and
+  the next such pair is settled without asking, as long as each amount is close to the last one. **Add
+  it anyway** takes that back.
+- **Changed your mind:** **Take it out** removes an expense a mail added, and **No, never** beside it
+  leaves that shop out from then on. **Yes, always** brings the shop back.
 
 Only mail from the senders you add is read. Others see the expense, never the mail, and nobody else,
-owners included, can add a sender for you, see your senders or answer for you. It stops if you
-disconnect the mailbox, and what was kept of your mail is deleted if you leave the company; expenses
-already added stay. A teammate needs the **Team** role in Spending.
+owners included, can add a sender for you, see your senders or answer for you. While the mailbox is
+signed out or paused its mail waits, and it stops if you disconnect the mailbox. **Remove** deletes what
+was kept of a sender's mail and what you said of its shops, and so does leaving the company; expenses already added stay. A teammate needs the **Team** role in Spending.
 
 ## Who sees what
 

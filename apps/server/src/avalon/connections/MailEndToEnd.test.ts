@@ -85,6 +85,8 @@ import * as DocumentText from "../../provider/DocumentText.ts";
 import * as Bills from "../bills/bills.ts";
 import { readSince } from "../bills/billMail/billCatchUp.ts";
 import * as BillSenders from "../bills/billMail/billSenders.ts";
+import { makeGapCollector } from "../spaceEngine/feeds/collectMail.ts";
+import { ensureFeedTables } from "../spaceEngine/feeds/schema.ts";
 import { readBillMail } from "../bills/billMail/billMailReads.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
@@ -5135,6 +5137,24 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           }>`SELECT retry_at AS "retryAt", refs_json AS "refsJson" FROM avalon_arrivals
             WHERE class = 'gap'`;
           assert.deepStrictEqual(mailGapCatchUpOf(gap!), { state: "done", bills: 1 });
+
+          // A Space that takes this sender's mail gets it too, once, and none from before it did.
+          const sql = yield* SqlClient.SqlClient;
+          yield* ensureFeedTables();
+          const feed = (id: string, since: number) =>
+            sql`INSERT INTO avalon_engine_feeds (org_id, feed_id, space, address, plan_json, state,
+                since, created_by, created_at, updated_at)
+              VALUES (${orgId}, ${id}, 'bank', ${inkspot}, '{}', 'paused', ${since}, 'rhea', 0, 0)`;
+          yield* feed("before", NOW);
+          yield* feed("after", (yield* Clock.currentTimeMillis) + 1);
+          const collect = yield* makeGapCollector(yield* AvalonConnections);
+          yield* collect(yield* Clock.currentTimeMillis);
+          yield* collect(yield* Clock.currentTimeMillis);
+          assert.deepStrictEqual(
+            yield* sql`SELECT feed_id AS feed, message_ref AS mail, state
+              FROM avalon_engine_feed_items`,
+            [{ feed: "before", mail: mail.id, state: "waiting" }],
+          );
         }),
       ),
     );

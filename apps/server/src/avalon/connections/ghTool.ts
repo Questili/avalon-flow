@@ -8,6 +8,7 @@ import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import { HttpClient } from "effect/http";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -89,6 +90,8 @@ export const layer = Layer.effect(
         Effect.map((out) => (out.code === 0 ? out.stdout : "")),
         Effect.orElseSucceed(() => ""),
       );
+    /** The program last read whole and found right: GitHub is asked every few seconds. */
+    let checked: string | undefined;
     /** The stamp names the pinned archive and the program it held; the program must still be it. */
     const installed = Effect.fn("AvalonGhTool.installed")(
       function* (archive: string) {
@@ -96,7 +99,12 @@ export const layer = Layer.effect(
           .trim()
           .split("\n");
         if (stamped !== archive || program === "") return false;
-        return (yield* sha256(yield* fs.readFile(binary))) === program;
+        const { ino, size, mtime } = yield* fs.stat(binary);
+        const seen = [program, Option.getOrNull(ino), size, Option.getOrNull(mtime)?.getTime()];
+        if (seen.join() === checked) return true;
+        if ((yield* sha256(yield* fs.readFile(binary))) !== program) return false;
+        checked = seen.join();
+        return true;
       },
       Effect.orElseSucceed(() => false),
     );
