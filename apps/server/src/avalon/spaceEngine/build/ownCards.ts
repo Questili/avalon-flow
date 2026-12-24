@@ -27,7 +27,7 @@ const spaceCards = Effect.fn("SpaceOwnCards.all")(function* (
       AND m.author_agent_id = ${agentId} AND json_extract(w.state_json, '$.askId') IS NULL
       AND EXISTS (SELECT 1 FROM avalon_card_plans p WHERE p.org_id = w.org_id
         AND p.widget_id = w.widget_id AND json_extract(p.plan_json, '$.kind')
-          IN ('space_act', 'space_import', 'space_publish', 'space_manage'))
+          IN ('space_act', 'space_import', 'space_publish', 'space_manage', 'print_look'))
     ORDER BY m.seq DESC LIMIT 50`;
 });
 

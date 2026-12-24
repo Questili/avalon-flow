@@ -4,6 +4,9 @@ import {
   AvalonAgentId,
   AvalonChatError,
   AvalonChatId,
+  type AvalonEngineLookInput,
+  type AvalonEngineLooks,
+  type AvalonEngineLooksInput,
   type AvalonEnginePrintInput,
   type AvalonEnginePrintMailInput,
   type AvalonEnginePrintMailResult,
@@ -46,10 +49,18 @@ import {
 import { AvalonFiles } from "../../files/AvalonFiles.ts";
 import { logoFile } from "../../gendocs/brand.ts";
 import { AvalonDocRenderer } from "../../gendocs/render.ts";
+import type { Taken } from "../../gendocs/returnPath.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
 import { AvalonAsks } from "../../questions/AvalonAsks.ts";
 import { sha256Hex } from "../../shortHash.ts";
-import { CompanyAsOf, companyName, readProfile, textLocale } from "../../work/companyProfile.ts";
+import {
+  CompanyAsOf,
+  companyName,
+  printLooks,
+  readProfile,
+  setPrintLook,
+  textLocale,
+} from "../../work/companyProfile.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import * as SpaceFiles from "../files/SpaceFiles.ts";
 import { factsOfProfile } from "../service/companyFacts.ts";
@@ -57,11 +68,13 @@ import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
 import { mentioned } from "../service/shapes.ts";
 import { type SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
+import { numberFields } from "../serials.ts";
 import { settledAs } from "../settled.ts";
 import { CurrentReadSession } from "../store/readSession.ts";
 import type { ListAnswer, RawRow, Who } from "../types.ts";
 import { guessedLists } from "./guess.ts";
 import { buildPrintDocument, saidLists, type PrintListRows } from "./layout.ts";
+import { type PrintLook, styleOf } from "./look.ts";
 import { numberedAt } from "./numberedAt.ts";
 import { PRINT_TEMPLATE } from "./template.ts";
 import { printOptionsOf, printsOf } from "./words.ts";
@@ -81,6 +94,21 @@ export type StoredPrint = {
   readonly bytes: number;
   readonly sha256: string;
   readonly pages: number | null;
+  /** Why it is the plain page, when its own look couldn't be drawn. For an agent, not a screen. */
+  readonly plain: string | undefined;
+};
+/** One record's page for whoever changes how its kind looks. */
+export type LookPage = {
+  readonly kind: string;
+  /** What the page is called, and what this record's one is. */
+  readonly label: string;
+  readonly title: string;
+  /** The look its kind has now. */
+  readonly look: PrintLook | undefined;
+  readonly brand: string | null;
+  readonly hasLogo: boolean;
+  /** Which records keep the look they went out with: none of this kind, those that did, or this one too. */
+  readonly keeps: "never" | "sent" | "this";
 };
 
 export class SpacePrints extends Context.Service<
@@ -96,6 +124,16 @@ export class SpacePrints extends Context.Service<
     ) => Answer<AvalonEnginePrintMailResult>;
     /** The same PDF `print` gives this person, stored to be filed. */
     readonly stored: (people: People, input: AvalonEnginePrintInput) => Answer<StoredPrint>;
+    readonly lookPage: (people: People, input: AvalonEnginePrintInput) => Answer<LookPage>;
+    /** The record's page in this look, saved nowhere, or why it can't be drawn. */
+    readonly preview: (
+      people: People,
+      input: AvalonEnginePrintInput,
+      look: PrintLook,
+    ) => Answer<Taken | string>;
+    /** The Space's pages that have a look of their own, or had one. Owners only. */
+    readonly looks: (people: People, input: AvalonEngineLooksInput) => Answer<AvalonEngineLooks>;
+    readonly setLook: (people: People, input: AvalonEngineLookInput) => Answer<AvalonEngineLooks>;
   }
 >()("t3/avalon/spaceEngine/prints/SpacePrints") {}
 
@@ -116,6 +154,10 @@ const notTheirs = new AvalonChatError({ reason: "not_found", message: "You can't
 const ownersOnly = new AvalonChatError({
   reason: "not_allowed",
   message: "Only an owner can attach a printed record to an outgoing mail.",
+});
+const lookOwnersOnly = new AvalonChatError({
+  reason: "not_allowed",
+  message: "Only an owner can change how pages look.",
 });
 const UNAVAILABLE = "Avalon Flow couldn't prepare this PDF right now. Try again.";
 const unavailable = new AvalonChatError({ reason: "unavailable", message: UNAVAILABLE });
@@ -181,6 +223,8 @@ const make = Effect.gen(function* () {
     asker: SpaceAsker,
     who: Who,
     input: AvalonEnginePrintInput,
+    /** Instead of the look its kind has, or none. */
+    tried?: PrintLook | null,
   ) {
     const company = yield* asker.store.company(asker.org);
     const outlines = outlinesFor(company);
@@ -268,6 +312,8 @@ const make = Effect.gen(function* () {
     const zone = yield* ownerZone(input.orgId);
     const logo = profile.logo === null ? null : yield* logoFile(profile.logo);
     const logoFileName = logo === null ? null : `logo.${logo.extension}`;
+    const kept = (yield* printLooks(input.orgId)).get(kind.name);
+    const look = tried === undefined ? (kept?.off ? null : (kept?.look ?? null)) : tried;
 
     const built = buildPrintDocument({
       c: company.c,
@@ -287,7 +333,9 @@ const make = Effect.gen(function* () {
       today: asker.today,
       locale,
       zone,
+      whole: look?.whole === true,
     });
+    const brand = profile.brand.primaryColor;
 
     return {
       company,
@@ -300,6 +348,10 @@ const make = Effect.gen(function* () {
       locale,
       zone,
       country: profile.country,
+      look,
+      brand,
+      /** What its template reads. A page with no look says nothing of one, so it is known as the same. */
+      data: look === null ? built.data : { ...built.data, look: styleOf(look, brand) },
     };
   });
 
@@ -311,9 +363,10 @@ const make = Effect.gen(function* () {
     asker: SpaceAsker,
     who: Who,
     input: AvalonEnginePrintInput,
+    tried?: PrintLook | null,
   ) {
     const asOf = yield* numberedAt(asker.store, asker.org, input.record);
-    return yield* documentNow(asker, who, input).pipe(
+    return yield* documentNow(asker, who, input, tried).pipe(
       Effect.provideService(CompanyAsOf, asOf),
       // What a read around this one looked up of the company is of today.
       Effect.provideService(CurrentReadSession, undefined),
@@ -341,20 +394,33 @@ const make = Effect.gen(function* () {
     });
   });
 
+  const drawn = (
+    { today }: SpaceAsker,
+    { data, logo, logoFileName, country }: Effect.Success<ReturnType<typeof documentFor>>,
+  ) =>
+    renderer.sheet({
+      template: PRINT_TEMPLATE,
+      data,
+      files: logo === null ? [] : [{ name: logoFileName!, bytes: logo.bytes }],
+      day: today,
+      country,
+    });
+
   const renderFor = Effect.fn("SpacePrints.render")(function* (
     people: People,
     input: AvalonEnginePrintInput,
   ) {
     const asker = yield* engine.asker(people, input.orgId);
-    const sheet = yield* documentFor(asker, asker.who, input);
-    const { built, logo, logoFileName, locale, zone, variant } = sheet;
-    const rendered = yield* renderer.sheet({
-      template: PRINT_TEMPLATE,
-      data: built.data,
-      files: logo === null ? [] : [{ name: logoFileName!, bytes: logo.bytes }],
-      day: asker.today,
-      country: sheet.country,
-    });
+    let sheet = yield* documentFor(asker, asker.who, input);
+    let rendered = yield* drawn(asker, sheet);
+    let plain: string | undefined;
+    if (rendered._tag !== "made" && sheet.look !== null) {
+      plain = rendered.reason;
+      yield* Effect.logWarning("A page's look couldn't be drawn, so it printed plain", { plain });
+      sheet = yield* documentFor(asker, asker.who, input, null);
+      rendered = yield* drawn(asker, sheet);
+    }
+    const { built, logo, locale, zone, variant } = sheet;
     if (rendered._tag !== "made")
       return yield* new AvalonChatError({
         reason: "unavailable",
@@ -383,10 +449,12 @@ const make = Effect.gen(function* () {
       saysHash: sha256Hex(
         stableStringify({
           name: built.fileName,
-          data: built.data,
+          data: sheet.data,
           logo: logo === null ? null : sha256Hex(logo.bytes),
+          ...(plain === undefined ? {} : { plain: true }),
         }),
       ),
+      plain,
       pdf,
       saved,
       page: rendered.page,
@@ -399,7 +467,7 @@ const make = Effect.gen(function* () {
 
   const print: SpacePrints["Service"]["print"] = Effect.fn("SpacePrints.print")(
     function* (people, input) {
-      const { built, pdf, saved, page, canSend } = yield* renderFor(people, input);
+      const { built, pdf, saved, page, canSend, plain } = yield* renderFor(people, input);
       return {
         name: built.fileName,
         title: built.data.heading,
@@ -412,6 +480,7 @@ const make = Effect.gen(function* () {
           ? {}
           : { previewBase64: Buffer.from(page.bytes).toString("base64") }),
         ...(saved === undefined ? {} : { saved }),
+        ...(plain === undefined ? {} : { plain: true as const }),
         mail: { ...built.mail, canSend },
       };
     },
@@ -421,7 +490,7 @@ const make = Effect.gen(function* () {
 
   const stored: SpacePrints["Service"]["stored"] = Effect.fn("SpacePrints.stored")(
     function* (people, input) {
-      const { variant, built, saysHash, pdf } = yield* renderFor(people, input);
+      const { variant, built, saysHash, pdf, plain } = yield* renderFor(people, input);
       return {
         variant,
         name: built.fileName,
@@ -432,7 +501,71 @@ const make = Effect.gen(function* () {
         bytes: pdf.bytes.length,
         sha256: pdf.sha256,
         pages: pdf.pages,
+        plain,
       };
+    },
+    settled,
+    withEnv,
+  );
+
+  const lookPage: SpacePrints["Service"]["lookPage"] = Effect.fn("SpacePrints.lookPage")(
+    function* (people, input) {
+      const asker = yield* engine.asker(people, input.orgId);
+      const { kind, variant, built, brand, logo } = yield* documentNow(asker, asker.who, input);
+      const kept = (yield* printLooks(input.orgId)).get(kind.name);
+      return {
+        kind: kind.name,
+        label: variant.label,
+        title: built.mail.subject,
+        look: kept?.off ? undefined : kept?.look,
+        brand,
+        hasLogo: logo !== null,
+        keeps: !numberFields(kind).some((one) => one.d.at !== undefined)
+          ? "never"
+          : (yield* numberedAt(asker.store, asker.org, input.record)) === undefined
+            ? "sent"
+            : "this",
+      } satisfies LookPage;
+    },
+    settled,
+    withEnv,
+  );
+  const preview: SpacePrints["Service"]["preview"] = Effect.fn("SpacePrints.preview")(
+    function* (people, input, look) {
+      const asker = yield* engine.asker(people, input.orgId);
+      const made = yield* drawn(asker, yield* documentFor(asker, asker.who, input, look));
+      return made._tag === "made" ? made.files[0]! : made.reason;
+    },
+    settled,
+    withEnv,
+  );
+
+  const looks: SpacePrints["Service"]["looks"] = Effect.fn("SpacePrints.looks")(
+    function* (people, { orgId, space }) {
+      const { who, store } = yield* engine.asker(people, orgId);
+      if (!who.owner) return yield* lookOwnersOnly;
+      const { c } = yield* store.company(orgId);
+      return {
+        pages: [...(yield* printLooks(orgId))].flatMap(([name, { off }]) => {
+          const kind = c.kinds[name];
+          if (kind?.space !== space) return [];
+          const [page] = printOptionsOf(kind, rightsOf(c, who));
+          return [{ kind: name, label: page?.label ?? name, on: off !== true }];
+        }),
+      };
+    },
+    settled,
+    withEnv,
+  );
+  const setLook: SpacePrints["Service"]["setLook"] = Effect.fn("SpacePrints.setLook")(
+    function* (people, { orgId, space, kind, on }) {
+      const { who, person } = yield* engine.asker(people, orgId);
+      if (!who.owner) return yield* lookOwnersOnly;
+      const look = (yield* printLooks(orgId)).get(kind)?.look;
+      if (look === undefined) return yield* invalid("This page has no look of its own.");
+      const personId = AvalonPersonId.make(person.personId);
+      yield* setPrintLook(orgId, personId, kind, on ? { look } : { look, off: true });
+      return yield* looks(people, { orgId, space });
     },
     settled,
     withEnv,
@@ -476,12 +609,15 @@ const make = Effect.gen(function* () {
         return yield* invalid("One of the Cc email addresses isn't valid.");
       if (subject === "") return yield* invalid("Add a subject line.");
 
-      const { asker, built, pdf, locale, zone, mailConnections } = yield* renderFor(people, {
+      const { asker, built, pdf, locale, zone, mailConnections, plain } = yield* renderFor(people, {
         orgId: input.orgId,
         space: input.space,
         record: input.record,
         ...(input.variant === undefined ? {} : { variant: input.variant }),
       });
+      // Read again, since keeping the PDF on the record changed it: the card holds to this version.
+      const row = yield* asker.store.record(asker.org, asker.who, input.record);
+      if (row === undefined) return yield* notTheirs;
 
       const chosen = mailConnections[0];
       if (chosen === undefined)
@@ -567,8 +703,10 @@ const make = Effect.gen(function* () {
         mimeType: "application/pdf",
         bytes: pdf.bytes.length,
         label: labelParts.length > 0 ? labelParts.join(" · ") : null,
-        entryRecordId: null,
+        entryRecordId: row.id,
+        entryRev: row.rev,
         fileId,
+        ...(plain === undefined ? {} : { plain: true as const }),
       };
 
       const prepared: Extract<Prepared, { _tag: "email" }> = {
@@ -609,7 +747,7 @@ const make = Effect.gen(function* () {
               pin_digest, payload_json, agent_id, wakeup_id, chat_id, entry_record_id, proposed_at,
               account, sign_in_gen, outside_from, teammate_held, shared_held, asked_by, mail_key)
             VALUES (${input.orgId}, ${askId}, ${conn.connectionId}, ${MAIL_TOOL.send},
-              ${conn.pinDigest}, ${payload}, ${lead.agentId}, ${`print:${askId}`}, ${chatId}, NULL,
+              ${conn.pinDigest}, ${payload}, ${lead.agentId}, ${`print:${askId}`}, ${chatId}, ${row.id},
               ${now}, ${conn.accountLabel}, ${conn.signInGen}, NULL, 0, 0, NULL,
               ${mailKey(prepared.subject)})`;
           const plans = yield* sendPlans(input.orgId, askId, card.send);
@@ -631,13 +769,13 @@ const make = Effect.gen(function* () {
               }),
             })
             .pipe(Effect.provideService(AvalonChatService, chats.value));
-          const [row] = yield* sql<{ widgetId: AvalonWidgetId; chatId: AvalonChatId }>`SELECT
+          const [asked] = yield* sql<{ widgetId: AvalonWidgetId; chatId: AvalonChatId }>`SELECT
               widget_id AS "widgetId", chat_id AS "chatId"
             FROM avalon_asks WHERE org_id = ${input.orgId} AND ask_id = ${opened.askId}`;
-          if (row === undefined) return yield* unavailable;
-          yield* sql`UPDATE avalon_connection_asks SET widget_id = ${row.widgetId}
+          if (asked === undefined) return yield* unavailable;
+          yield* sql`UPDATE avalon_connection_asks SET widget_id = ${asked.widgetId}
             WHERE org_id = ${input.orgId} AND ask_id = ${askId} AND widget_id IS NULL`;
-          return row;
+          return asked;
         }),
       );
 
@@ -653,7 +791,7 @@ const make = Effect.gen(function* () {
     withEnv,
   );
 
-  return SpacePrints.of({ print, stored, mail });
+  return SpacePrints.of({ print, stored, lookPage, preview, looks, setLook, mail });
 });
 
 export const layer = Layer.effect(SpacePrints, make).pipe(Layer.provide(SpaceFiles.layer));

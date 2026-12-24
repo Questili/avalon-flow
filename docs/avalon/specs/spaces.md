@@ -214,6 +214,7 @@ check at a time, with time and memory caps, streaming progress as it goes.
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Names, types, currencies      | Formulas that can't mean anything, or a new money figure with no example                                                                                                                                                                                                                                                                                          |
 | Examples                      | A definition that disagrees with what the owner said, or a Space with no examples                                                                                                                                                                                                                                                                                 |
+| Money left open               | A new kind whose amounts are added up while anyone who may edit one can still change them: not posted, with no stage, parent or closing. An example that edits each such amount shows it is meant (`checker/unlocked.ts`)                                                                                                                                         |
 | Against the live version      | Dropped kinds, stages or choices, changed field types, flipped `posted`, or live records that wouldn't fit when going back to an earlier version                                                                                                                                                                                                                  |
 | Exploring small worlds        | Records that can never reach `done` or only by rewriting the past, a total that changes with paging, a period that drops or double-counts a record, a posted sum that moves without an add or reversal, a posted duplicate accepted or refused instead of asked about, a wait naming nobody, a live record left stuck by a new version, or a part nothing can use |
 | Role proof and role checks    | Hidden records changing what a role sees, what the app fills in for it, or what a refusal tells it                                                                                                                                                                                                                                                                |
@@ -223,6 +224,16 @@ check at a time, with time and memory caps, streaming progress as it goes.
 When updating a live company, `touchedBy` (`checker/touched.ts`) narrows the check to the kinds,
 figures, lists and roles that changed: unchanged kinds are tried only where they interact with what
 changed, and planted mistakes are asked only of touched places.
+
+### A printed page's own look
+
+A look is options the one page template reads (`prints/look.ts`), never a template or words of a
+company's. A free template can't be made safe by reading its PDF back: it can cover, swap or invent
+what the page says in ways no comparison sees. So a wish a look can't meet is a new option, not a way in
+for templates.
+
+It is kept with the company's details, by kind, so a record that went out finds the look of then by the
+same change number that finds its address of then. Only an owner's own tap changes one.
 
 ### The same question is searched once
 

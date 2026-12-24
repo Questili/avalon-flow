@@ -43,6 +43,8 @@ export const AvalonEnginePrintResult = Schema.Struct({
   previewBase64: Schema.optional(Schema.String),
   /** Whether the record's own field for this print now holds it. Absent when it has none to fill. */
   saved: Schema.optional(Schema.Boolean),
+  /** Its own look couldn't be drawn, so this is the plain page. */
+  plain: Schema.optional(Schema.Literal(true)),
   mail: Schema.optional(AvalonEnginePrintMailHint),
 });
 export type AvalonEnginePrintResult = typeof AvalonEnginePrintResult.Type;
@@ -69,6 +71,20 @@ export const AvalonEnginePrintMailResult = Schema.Struct({
 });
 export type AvalonEnginePrintMailResult = typeof AvalonEnginePrintMailResult.Type;
 
+/** A Space's pages with a look of their own, by kind. `on` false: put away, to be brought back. */
+export const AvalonEngineLooks = Schema.Struct({
+  pages: Schema.Array(Schema.Struct({ kind: Name, label: AvalonTrimmedText, on: Schema.Boolean })),
+});
+export type AvalonEngineLooks = typeof AvalonEngineLooks.Type;
+export const AvalonEngineLooksInput = Schema.Struct({ orgId: AvalonOrgId, space: Name });
+export type AvalonEngineLooksInput = typeof AvalonEngineLooksInput.Type;
+export const AvalonEngineLookInput = Schema.Struct({
+  ...AvalonEngineLooksInput.fields,
+  kind: Name,
+  on: Schema.Boolean,
+});
+export type AvalonEngineLookInput = typeof AvalonEngineLookInput.Type;
+
 const error = Schema.Union([AvalonChatError, EnvironmentAuthorizationError]);
 
 export const AvalonEnginePrintRpcs = [
@@ -82,9 +98,21 @@ export const AvalonEnginePrintRpcs = [
     success: AvalonEnginePrintMailResult,
     error,
   }),
+  Rpc.make("avalon.engine.looks", {
+    payload: AvalonEngineLooksInput,
+    success: AvalonEngineLooks,
+    error,
+  }),
+  Rpc.make("avalon.engine.setLook", {
+    payload: AvalonEngineLookInput,
+    success: AvalonEngineLooks,
+    error,
+  }),
 ] as const;
 
 export const AVALON_ENGINE_PRINT_RPC_SCOPES = {
   "avalon.engine.print": AuthAvalonChatScope,
   "avalon.engine.printMail": AuthAvalonChatScope,
+  "avalon.engine.looks": AuthAvalonChatScope,
+  "avalon.engine.setLook": AuthAvalonChatScope,
 } as const;

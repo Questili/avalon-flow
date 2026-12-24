@@ -199,10 +199,18 @@ export type KindDef = {
   posted?: boolean;
   currency?: string;
   fields: Record<string, FieldDef>;
-  /** `always` is so for as long as a record is at the stage, whatever changes anywhere. */
+  /**
+   * `always` is so for as long as a record is at the stage, whatever changes anywhere. A stage `like`
+   * another counts as that one wherever a formula names it, in any Space.
+   */
   stages?: Record<
     string,
-    { locks?: boolean; always?: OnlyIf | Record<string, OnlyIf>; closes?: ClosesDef }
+    {
+      locks?: boolean;
+      like?: string;
+      always?: OnlyIf | Record<string, OnlyIf>;
+      closes?: ClosesDef;
+    }
   >;
   moves?: Record<
     string,
@@ -544,6 +552,8 @@ export type C = {
   also: Record<string, ReadonlyArray<string>>;
   lists: CList[];
   automations: Automation[];
+  /** A Space in use this version can't read every rule of, so nothing may be saved by it. */
+  unruled?: true;
 };
 
 /** The formula node for a named stage, fact, worked-out value, or field of a kind. */
@@ -645,15 +655,29 @@ const wholeCoins = (t: T, place: string) => {
     throw new Problem(place, "This can come to a part of the smallest coin. Put it in round(...).");
 };
 
-/** One Space, or several as one company. A name that clashes or is missing comes back as a problem. */
-export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Problem[] } {
+/** Where a problem leaves every rule as it was written. */
+const NO_RULE = /^(?:[a-z0-9_]+: )?(?:figures|screens|roles|automations)\b/;
+/**
+ * One Space, or several as one company. A name that clashes or is missing comes back as a problem.
+ * `inUse` is for what a company already runs on: how much a formula may cost was decided when it was
+ * published, and a limit set since must not take its rules away.
+ */
+export function compile(
+  from: Def | ReadonlyArray<Def>,
+  inUse = false,
+): { c: C; problems: Problem[] } {
   const alone = !Array.isArray(from);
   const defs: ReadonlyArray<Def> = alone ? [from as Def] : (from as ReadonlyArray<Def>);
   const slips = defs.flatMap((d) => shapeProblems(d, alone));
   // Nothing in a misshapen definition can be trusted, so its names aren't looked up yet.
-  return slips.length ? { c: build([], alone).c, problems: slips } : build(defs, alone);
+  if (slips.length) return { c: { ...build([], alone, inUse).c, unruled: true }, problems: slips };
+  return build(defs, alone, inUse);
 }
-function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Problem[] } {
+function build(
+  defs: ReadonlyArray<Def>,
+  alone: boolean,
+  inUse: boolean,
+): { c: C; problems: Problem[] } {
   const joined = combine(defs, alone);
   const { def, homes, added, uses } = joined;
   const rolesIn = new Map<string | undefined, Def["roles"]>(defs.map((d) => [d?.space, d?.roles]));
@@ -844,7 +868,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     const count = (n: Node): number => {
       const named = n.op === "value" ? sizes.get(kinds[n.kind]!.values[n.name]!)! : undefined;
       steps += named?.steps ?? 1;
-      if (steps > MOST_STEPS)
+      if (steps > MOST_STEPS && !inUse)
         throw new Problem(
           place,
           "This works through too much: the values it names each name others more than once. Name each one once, or work it out in fewer values.",
@@ -875,18 +899,18 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     };
     const sums = sumsIn(node);
     const across = acrossIn(node, kind !== undefined);
-    if (across > 1)
+    if (across > 1 && !inUse)
       throw new Problem(
         place,
         "For each record this goes through a whole list, and for each of those through a whole list again. Link the records so that one of them adds up only its own, or keep the inner answer in a field.",
       );
-    if (sums > MOST_SUMS)
+    if (sums > MOST_SUMS && !inUse)
       throw new Problem(
         place,
         "This adds up what adds up something else, too many times over. Work it out in fewer, and name each of them once.",
       );
     const deep = count(node);
-    if (deep > MOST_DEEP)
+    if (deep > MOST_DEEP && !inUse)
       throw new Problem(
         place,
         "This works through too much: it names a value that names another, and so on, too many times. Work it out in fewer values.",
@@ -1002,6 +1026,15 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         `${what} must be ${t === "bool" ? "a yes/no test" : t}, but this is ${show(n.ty)}.`,
       );
     return n;
+  };
+  /** The stages that count as one of these, where a formula asks for a record's stage. */
+  const alikeTo = (asked: Node, of: ReadonlyArray<string>): ReadonlyArray<string> => {
+    let at = asked;
+    while (at.op === "via" || at.op === "this") at = at.x;
+    if (at.op !== "stage") return [];
+    return Object.entries(def.kinds[at.kind]?.stages ?? {}).flatMap(([name, stage]) =>
+      stage?.like !== undefined && of.includes(stage.like) && !of.includes(name) ? [name] : [],
+    );
   };
   // A division inside a product is read again as part of the product, so each step is typed once.
   const typed = new WeakMap<Plain, { s: Scope; node: Node }>();
@@ -1531,6 +1564,14 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
                 `"${x.v}" is never one of its choices.`,
                 (y.ty as { of: string[] }).of,
               );
+        if (r.o === "=" || r.o === "!=") {
+          const [asked, lit] = a.op === "lit" ? [b, a] : [a, b];
+          const alike = lit.op === "lit" ? alikeTo(asked, [String(lit.v)]) : [];
+          if (alike.length > 0) {
+            const of = [String((lit as { v: unknown }).v), ...alike];
+            return { op: "in", not: r.o === "!=", a: asked, of, ty: { t: "bool" } };
+          }
+        }
         return {
           op: "cmp",
           o: r.o,
@@ -1548,7 +1589,13 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         for (const x of r.of)
           if (!of.includes(x))
             throw new Problem(s.place, `"${x}" is never one of its choices.`, of);
-        return { op: "in", not: r.not, a, of: r.of, ty: { t: "bool" } };
+        return {
+          op: "in",
+          not: r.not,
+          a,
+          of: [...r.of, ...alikeTo(a, r.of)],
+          ty: { t: "bool" },
+        };
       }
       case "has": {
         const a = type(r.a, s);
@@ -1839,6 +1886,17 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           ...(x.tell ? { tell: true } : {}),
         });
       });
+    for (const [stage, x] of Object.entries(d.stages ?? {})) {
+      const others = ck.stages.filter((one) => one !== stage && !d.stages![one]?.like);
+      if (x?.like !== undefined && !others.includes(x.like))
+        problems.push(
+          new Problem(
+            `${at}.stages.${stage}.like`,
+            `Name another stage of ${k} that isn't like one itself.`,
+            others,
+          ),
+        );
+    }
     for (const [stage, x] of Object.entries(d.stages ?? {}))
       for (const [name, { say, is, tell }] of testsIn(x?.always, stage))
         guard(() => {
@@ -2647,7 +2705,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
   }
   // Who may see each record is asked again for every one a sum goes through.
   const wide = sees.filter((see) => allThrough(see.node).size > 0);
-  if (wide.length > 0) {
+  if (wide.length > 0 && !inUse) {
     const through = new Map<string, string>();
     const goes = (place: string, node: Node, each = true) => {
       for (const kind of allThrough(node, each)) through.set(kind, place);
@@ -2689,7 +2747,10 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
   );
   const c: C = { def, kinds, figures, roles, also, lists, automations };
   if (!problems.length) problems.push(...waitProblems(c), ...closesProblems(c));
-  if (!problems.length)
+  const ruled =
+    problems.length === 0 || (inUse && problems.every((one) => NO_RULE.test(one.place)));
+  if (!ruled) c.unruled = true;
+  if (ruled)
     for (const ck of Object.values(kinds)) {
       for (const r of [
         ...ck.rules,

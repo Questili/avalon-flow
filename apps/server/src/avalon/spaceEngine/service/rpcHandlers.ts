@@ -344,6 +344,14 @@ export const makeAvalonEngineHandlers = Effect.fn("makeAvalonEngineHandlers")(fu
       const { context, people } = yield* services;
       return yield* Context.get(context, SpacePrints).mail(people, input);
     }),
+    "avalon.engine.looks": Effect.fn("SpaceEngine.rpc.looks")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpacePrints).looks(people, input);
+    }),
+    "avalon.engine.setLook": Effect.fn("SpaceEngine.rpc.setLook")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpacePrints).setLook(people, input);
+    }),
     "avalon.engine.feeds": Effect.fn("SpaceEngine.rpc.feeds")(function* (input) {
       const { context, people } = yield* services;
       return yield* Context.get(context, SpaceFeeds).list(people, input);

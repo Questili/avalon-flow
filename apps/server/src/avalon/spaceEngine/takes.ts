@@ -1,10 +1,13 @@
 // takes.ts: what the app files by itself, and what a kind has to say to be given it (`takes`).
-import type { C, CKind, Def, T } from "./lang.ts";
+import type { C, CKind, Def, Field, T } from "./lang.ts";
 import { near, Problem } from "./parse.ts";
 
 type Slot = {
-  /** The types of field that can hold it, a move of the kind, or a choice of the field in another slot. */
-  readonly is: ReadonlyArray<T["t"]> | "move" | { readonly choiceOf: string };
+  /**
+   * The types of field that can hold it, a move of the kind, a choice of the field in another slot,
+   * or a kind whose records each pay one of these.
+   */
+  readonly is: ReadonlyArray<T["t"]> | "move" | "payment" | { readonly choiceOf: string };
   readonly need?: true;
 };
 type Intake = {
@@ -32,6 +35,7 @@ const TAKES: Readonly<Record<string, Intake>> = {
       notes: { is: ["text"] },
       owner: { is: ["person"] },
       void_move: { is: "move" },
+      payment: { is: "payment" },
     },
   },
   sent_mail: {
@@ -70,8 +74,25 @@ const has = (of: object, name: string) => Object.hasOwn(of, name);
 const placeOf = (k: CKind, defs: ReadonlyArray<Def>) =>
   `${defs.find((def) => def.space === k.space)?.name ?? k.space} (${k.name})`;
 
+/** The one field of this type a record can't do without, or the only one there is. */
+const mainField = (k: CKind, fits: (type: T) => boolean): Field | undefined => {
+  const all = Object.values(k.fields).filter((field) => !field.d.auto && fits(field.ty));
+  const needed = all.filter((field) => field.d.need);
+  const [one, ...others] = needed.length > 0 ? needed : all;
+  return others.length > 0 ? undefined : one;
+};
+/** Where a record of `by` says which record of `k` it pays, how much and when. */
+export const payingFields = (k: CKind, by: CKind | undefined) => {
+  if (by === undefined || by === k) return undefined;
+  const link = mainField(by, (type) => type.t === "link" && type.to === k.name);
+  const amount = mainField(by, (type) => type.t === "money");
+  const day = mainField(by, (type) => type.t === "date");
+  return link && amount && day && { link: link.name, amount: amount.name, day: day.name };
+};
+
 /** What is wrong with one slot, with the names that would do; undefined when nothing is. */
 const wrong = (
+  c: C,
   k: CKind,
   given: Readonly<Record<string, string>>,
   slot: string,
@@ -82,6 +103,16 @@ const wrong = (
     const moves = k.d.moves ?? {};
     if (has(moves, name)) return undefined;
     return [`${k.name} has no move "${name}".`, near(name, Object.keys(moves))];
+  }
+  if (is === "payment") {
+    const pays = Object.values(c.kinds).filter((by) => payingFields(k, by) !== undefined);
+    if (pays.some((by) => by.name === name)) return undefined;
+    const fit = pays.map((by) => by.name);
+    if (!has(c.kinds, name)) return [`There is no kind "${name}".`, near(name, fit)];
+    return [
+      `"${name}" can't hold a payment. It needs one link to ${k.name}, one amount and one date. If it has more of one, mark the right one \`need\`.`,
+      fit,
+    ];
   }
   if ("choiceOf" in is) {
     const ty = k.fields[given[is.choiceOf] ?? ""]?.ty;
@@ -135,7 +166,7 @@ export function takesProblems(c: C, defs: ReadonlyArray<Def>): Problem[] {
           );
           continue;
         }
-        const bad = wrong(k, given, slot, intake.slots[slot]!);
+        const bad = wrong(c, k, given, slot, intake.slots[slot]!);
         if (bad !== undefined) add(`${at}.${slot}`, ...bad);
       }
     }

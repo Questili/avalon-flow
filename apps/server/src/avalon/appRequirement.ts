@@ -31,11 +31,11 @@ export const TOO_OLD =
   "This app is too old for this company's Avalon Flow. Update this app, then open it again.";
 
 /**
- * The phone level this host needs whatever `AVALON_MIN_PHONE_LEVEL` says: 5 calls the host by its
- * `avalon.*` names, where level-4 builds still say `kin.*`. A phone build carrying it is approved
+ * The phone level this host needs whatever `AVALON_MIN_PHONE_LEVEL` says: 6 reads Spaces, where a
+ * level-5 build asks for the lists and records this host no longer serves. A phone build carrying it is approved
  * before a host with it, and released right after: it can't open a host from before.
  */
-export const AVALON_REQUIRED_PHONE_LEVEL = 5;
+export const AVALON_REQUIRED_PHONE_LEVEL = 6;
 
 /** The host's release configuration, read once at start. Nothing in Avalon writes it. */
 export interface AvalonAppRequirementSettings {

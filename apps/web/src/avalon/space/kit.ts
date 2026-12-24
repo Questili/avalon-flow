@@ -12,6 +12,7 @@ import type { useMessages } from "gt-react";
 export interface Kit {
   readonly view: AvalonSpaceView;
   readonly currency?: string | undefined;
+  /** False while nothing can be saved; what is being typed stays. */
   readonly mayChange?: boolean;
   readonly m: ReturnType<typeof useMessages>;
   readonly text: (

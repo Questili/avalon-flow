@@ -90,6 +90,21 @@ echo "calls=$(tr '\n' '|' <"$HOME/calls")"
   );
 
   it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "says that nobody sees the lists of a backup from before Spaces until they move",
+    () => {
+      const { out, said } = onFakeHost(String.raw`
+rm -rf "$HOME/.t3/userdata" "$HOME/.t3/service.env"
+restore_main "$BACKUP_DIR_PATH" --no-start | grep -c "nobody sees it" || true
+mkdir -p "$HOME/avalon-current/apps/server/src/avalon/spaceEngine/movein"
+touch "$HOME/avalon-current/apps/server/src/avalon/spaceEngine/movein/command.ts"
+restore_main "$BACKUP_DIR_PATH" --no-start --replace-existing | grep -o "nobody sees it.*update.sh .*"
+`);
+      expect(out[0], said).toBe("0");
+      expect(out[1], said).toMatch(/^nobody sees it .*\/update\.sh \S+ --rehearse$/);
+    },
+  );
+
+  it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
     "refuses over existing data without --replace-existing, carries avalon-backup-status.json on same-host restore, and moves existing data aside",
     () => {
       const { out, said, status } = onFakeHost(String.raw`

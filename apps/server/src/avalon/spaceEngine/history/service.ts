@@ -174,7 +174,8 @@ export const makeSpaceHistory = () => {
   });
 
   /**
-   * What the move behind this change added by itself, of what else its request wrote. Of a record
+   * What the move behind this change added by itself, of what else its request wrote: what an add
+   * brings is what was posted on it in the same save, such as a payment on a bill. Of a record
    * this person can't open only that there is one is told, and only once they undo the step.
    */
   const broughtBy = Effect.fn("SpaceHistory.broughtBy")(function* (
@@ -184,15 +185,24 @@ export const makeSpaceHistory = () => {
     latest: Change | undefined,
   ) {
     const kind = viewer.c.kinds[about.kind];
-    if (latest?.op !== "move" || kind === undefined) return ALONE;
+    if ((latest?.op !== "move" && latest?.op !== "add") || kind === undefined) return ALONE;
     const sql = yield* SqlClient.SqlClient;
     const asks = yield* sql<{ wrote: string }>`SELECT wrote FROM avalon_engine_requests
       WHERE at = ${latest.at} AND org_id = ${one.org} AND seq >= ${latest.seq} ORDER BY seq LIMIT 1`;
     const wrote = asks[0] === undefined ? [] : yield* decodeWritten(asks[0].wrote);
     if (!wrote.some((item) => item.id === about.id)) return ALONE;
-    const links = Object.values(kind.makes);
+    const isMove = latest.op === "move";
+    const links = isMove
+      ? Object.values(kind.makes)
+      : Object.values(viewer.c.kinds).flatMap(({ d, name, fields }) =>
+          d.posted
+            ? Object.values(fields).flatMap(({ ty, name: link }) =>
+                ty.t === "link" && ty.to === about.kind ? [{ kind: name, link }] : [],
+              )
+            : [],
+        );
     const as = { f: about.cells as Rec["f"] };
-    const repeats = kind.repeat?.every !== undefined;
+    const repeats = isMove && kind.repeat?.every !== undefined;
     const isNext = repeats ? nextTo(kind, as) : () => false;
     const goes: Array<Cmd> = [];
     const stays: Array<string> = [];
@@ -201,7 +211,7 @@ export const makeSpaceHistory = () => {
       wrote.filter((item) => item.id !== about.id),
       (item) => item.kind,
     )) {
-      if (name !== about.kind && !links.some((made) => made.kind === name)) continue;
+      if (!(isMove && name === about.kind) && !links.some((made) => made.kind === name)) continue;
       const added = new Map(some.map((item) => [item.id, item.rev]));
       const isAsAdded = (row: RawRow) => row.rev === added.get(row.id);
       const isMade = (row: RawRow) =>
@@ -237,7 +247,15 @@ export const makeSpaceHistory = () => {
   const triesOf = (plan: Extract<UndoPlan, { readonly ok: true }>, brought: Brought) => [
     ...(brought.goes.length === 0
       ? []
-      : [{ commands: [...plan.commands, ...brought.goes], stays: brought.stays }]),
+      : [
+          {
+            // A record can't be removed while another still links to it.
+            commands: plan.commands.some((cmd) => cmd.do === "reverse")
+              ? [...brought.goes, ...plan.commands]
+              : [...plan.commands, ...brought.goes],
+            stays: brought.stays,
+          },
+        ]),
     {
       commands: plan.commands,
       stays: [

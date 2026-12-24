@@ -26,6 +26,7 @@ import { useRef, useState } from "react";
 
 import { randomUUID } from "../../lib/utils";
 import { AvalonSettingsDialog } from "../settings/AvalonSettingsControls";
+import { avalonHoldPlace } from "../avalonFocus";
 import { closeAvalonUndo, toastAvalonDone, toastAvalonUndo } from "../avalonUndoToast";
 import { EngineFormDialog, Refusal } from "./EngineFormDialog";
 import type { EngineHost } from "./engineHost";
@@ -62,12 +63,6 @@ export function useEngineActs(input: {
   } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
-  /** Once it is saved, the keyboard goes back to the record it was on, wherever that is now. */
-  const refocus = (id: string) =>
-    requestAnimationFrame(() => {
-      if (document.activeElement !== document.body && document.activeElement !== null) return;
-      document.querySelector<HTMLElement>(`[data-avalon-row="${CSS.escape(id)}"]`)?.focus();
-    });
   const { page } = input;
   const stageOf = (row: AvalonEngineRow) => {
     const stood =
@@ -188,20 +183,54 @@ export function useEngineActs(input: {
           : () => back(added === undefined ? undo : [...undo, { do: "reverse", id: added.id }]),
     });
   };
-  const send = async (
-    commands: ReadonlyArray<AvalonEngineCommand>,
+  // A record's saves go one after another. The next may have been made on the page from before the
+  // last one landed: what this person just saved is not somebody else's change.
+  const saving = useRef(new Map<string, Promise<unknown>>());
+  const own = useRef(new Map<string, number>());
+  const sinceOwn = (command: AvalonEngineCommand): AvalonEngineCommand => {
+    if ((command.do !== "edit" && command.do !== "move") || command.rev === undefined)
+      return command;
+    let rev = command.rev;
+    for (let next; (next = own.current.get(`${command.id}@${rev}`)) !== undefined;) rev = next;
+    return rev === command.rev ? command : { ...command, rev };
+  };
+  const send = (...what: Parameters<typeof sendNow>): Promise<boolean> => {
+    const { id } = what[1];
+    const before = saving.current.get(id);
+    const sent = before === undefined ? sendNow(...what) : before.then(() => sendNow(...what));
+    const settled = sent.then(
+      () => undefined,
+      () => undefined,
+    );
+    saving.current.set(id, settled);
+    void settled.then(() => {
+      if (saving.current.get(id) === settled) saving.current.delete(id);
+    });
+    return sent;
+  };
+  const sendNow = async (
+    made: ReadonlyArray<AvalonEngineCommand>,
     row: AvalonEngineRow,
     ran?: AvalonEngineDoable,
     uploads?: ReadonlyArray<AvalonAttachment>,
   ) => {
+    const commands = made.map(sinceOwn);
+    const refocus = avalonHoldPlace(row.id);
     setBusy(row.id);
     const answer = await (ran?.adds === undefined ? host.act : act)(commands, uploads);
     setBusy(null);
+    if (answer._tag === "done")
+      for (const command of commands) {
+        if ((command.do !== "edit" && command.do !== "move") || command.rev === undefined) continue;
+        const rev = answer.wrote.find((one) => one.id === command.id)?.rev;
+        if (rev !== undefined && rev > command.rev)
+          own.current.set(`${command.id}@${command.rev}`, rev);
+      }
     saved(answer, commands, row, ran);
     if (answer._tag === "refused")
       setRefused({ title: row.title, answer: avalonRefusal(answer, undefined, m) });
     if (answer._tag === "unsent") toastAvalonDone("", answer.say);
-    refocus(row.id);
+    refocus();
     return answer._tag === "done";
   };
   const ask = (next: Asking) => {

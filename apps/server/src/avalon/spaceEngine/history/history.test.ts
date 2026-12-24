@@ -347,6 +347,41 @@ describe("SpaceHistory", () => {
         });
         assert.strictEqual(payReplay._tag, "undone");
 
+        // A bill saved together with its payment goes together with it, in one Undo.
+        const billMade = yield* act("rhea", [
+          {
+            do: "add",
+            kind: "expenses",
+            as: "bill",
+            with: { what: "Lunch", amount: { minor: 45_000, currency: "INR" } },
+          },
+          {
+            do: "add",
+            kind: "money_out",
+            as: "paid",
+            with: {
+              expense: "$bill",
+              how: "company paid",
+              amount: { minor: 45_000, currency: "INR" },
+              paid_on: TODAY,
+            },
+          },
+        ]);
+        const bill = idOf(billMade, "bill");
+        const billPage = yield* engine.history(as("rhea"), { orgId, record: bill });
+        assert.strictEqual(billPage.undo?.allowed, true);
+        const billUndone = yield* engine.undo(as("rhea"), {
+          orgId,
+          requestId: nextReq("undo"),
+          record: bill,
+        });
+        assert.include(billUndone, { _tag: "undone", say: "Undid adding this expense." });
+        for (const record of [bill, idOf(billMade, "paid")])
+          assert.strictEqual(
+            (yield* Effect.flip(engine.history(as("rhea"), { orgId, record }))).reason,
+            "not_found",
+          );
+
         // Rhea then edits a field Dev can't read. Nothing tells him so, and his Undo still works.
         yield* advance(1_000);
         const devEdit = yield* act("dev", [

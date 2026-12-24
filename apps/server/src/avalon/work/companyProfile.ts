@@ -27,6 +27,7 @@ import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { accessSql } from "../people/AvalonAccess.ts";
 import { holds } from "../people/handoverRows.ts";
 import type { setCompanyZone } from "../triggers/routines.ts";
+import { PrintLook } from "../spaceEngine/prints/look.ts";
 import { countryCurrency } from "./countryCurrency.ts";
 import { referenceView } from "./referenceRates.ts";
 import { iso, requireOwnerZone } from "./recordRows.ts";
@@ -52,12 +53,21 @@ const CountryAskState = Schema.Struct({
   nextAt: Schema.NullOr(Schema.Number),
   done: Schema.optional(Schema.Literal(true)),
 });
+/** How one kind's printed page looks. One put away stays, to be brought back. */
+const KeptLook = Schema.Struct({ look: PrintLook, off: Schema.optional(Schema.Literal(true)) });
+const decodeLook = Schema.decodeUnknownOption(KeptLook);
+const encodeLook = Schema.encodeEffect(Schema.fromJsonString(KeptLook));
 const ProfileJson = Schema.fromJsonString(
   Schema.Struct({
     ...AvalonCompanyProfileData.fields,
     countryPending: Schema.optional(Schema.Literal(true)),
     countryWaiting: Schema.optional(Schema.Array(Waiting)),
     countryAsk: Schema.optional(CountryAskState),
+    /**
+     * By kind, here so `CompanyAsOf` reads each as it was, as it does the details. Unread until asked
+     * for: one another version of Avalon wrote must not lose the details beside it.
+     */
+    printLooks: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   }),
 );
 const decodeProfile = Schema.decodeUnknownOption(ProfileJson);
@@ -175,16 +185,18 @@ const storedProfile = Effect.fn("AvalonCompanyProfile.stored")(function* (orgId:
       pending: false,
       waiting: [],
       countryAsk: undefined,
+      printLooks: undefined,
       rev: 0,
       updatedAt: null,
     };
-  const { countryPending, countryWaiting, countryAsk, ...data } = Option.getOrElse(
+  const { countryPending, countryWaiting, countryAsk, printLooks, ...data } = Option.getOrElse(
     decodeProfile(row.json),
     () => ({
       ...EMPTY,
       countryPending: undefined,
       countryWaiting: undefined,
       countryAsk: undefined,
+      printLooks: undefined,
     }),
   );
   const pending = countryPending === true;
@@ -198,9 +210,42 @@ const storedProfile = Effect.fn("AvalonCompanyProfile.stored")(function* (orgId:
     pending,
     waiting,
     countryAsk,
+    printLooks,
     rev: row.updatedAt === 0 ? 0 : row.rev,
     updatedAt: row.updatedAt === 0 ? null : iso(row.updatedAt),
   };
+});
+
+/** The looks of the company's printed pages by kind, those put away too. */
+export const printLooks = Effect.fn("AvalonCompanyProfile.printLooks")(function* (
+  orgId: AvalonOrgId,
+) {
+  const kept = Object.entries((yield* storedProfile(orgId)).printLooks ?? {});
+  return new Map(
+    kept.flatMap(([kind, one]) => Option.toArray(decodeLook(one)).map((look) => [kind, look])),
+  );
+});
+
+/** Only ever an owner's own tap: whoever calls this has asked. Not a change of the details, so no `rev`. */
+export const setPrintLook = Effect.fn("AvalonCompanyProfile.setPrintLook")(function* (
+  orgId: AvalonOrgId,
+  personId: AvalonPersonId,
+  kind: string,
+  next: { readonly look: PrintLook; readonly off?: true },
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const look = yield* encodeLook(next);
+  const path = `$.printLooks."${kind}"`;
+  const set = (json: string) =>
+    sql`json_set(json_insert(${sql.literal(json)}, '$.printLooks', json('{}')), ${path}, json(${look}))`;
+  // `updated_at` 0: a company that never saved its details still hasn't.
+  yield* sql`INSERT INTO avalon_company_profile (org_id, profile_json, rev, updated_at,
+      updated_by_kind, updated_by_id)
+    SELECT ${orgId}, ${set("e.json")}, 1, 0, 'person', ${personId}
+    FROM (SELECT ${yield* encodeProfile(EMPTY)} AS json) e WHERE true
+    ON CONFLICT (org_id) DO UPDATE
+      SET profile_json = ${set("avalon_company_profile.profile_json")}`;
+  yield* (yield* AvalonRefreshObserver).touch(orgId, "company");
 });
 
 export const countryAskProfile = Effect.fn("AvalonCompanyProfile.countryAskProfile")(function* (
@@ -568,7 +613,8 @@ export const setProfile = Effect.fn("AvalonCompanyProfile.set")(function* (
     return yield* Effect.die(new Error("Company details can't be changed while read as of then."));
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      const { data, pending, waiting, countryAsk, rev: storedRev } = yield* storedProfile(orgId);
+      const stored = yield* storedProfile(orgId);
+      const { data, pending, waiting, countryAsk, rev: storedRev } = stored;
       if (pending && patch.country != null && countryCurrency(patch.country) === undefined)
         return yield* unknownCountry(patch.country);
       if (patch.taxRegistered === false && typeof patch.gstin === "string")
@@ -615,6 +661,7 @@ export const setProfile = Effect.fn("AvalonCompanyProfile.set")(function* (
       const preserved = (profile: AvalonCompanyProfileData, pending: boolean) => ({
         ...profile,
         ...(countryAsk === undefined ? {} : { countryAsk }),
+        ...(stored.printLooks === undefined ? {} : { printLooks: stored.printLooks }),
         ...(pending ? { countryPending: true as const } : {}),
         ...(pending && waiting.length > 0 ? { countryWaiting: waiting } : {}),
       });

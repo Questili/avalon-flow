@@ -115,6 +115,7 @@ const runPlan = Effect.fn("AvalonCardActions.runPlan")(function* (
   if (plan.kind === "space_publish") return yield* notAllowed("Answer on the publish card.");
   if (plan.kind === "space_import") return yield* notAllowed("Answer on the import card.");
   if (plan.kind === "space_manage") return yield* notAllowed("Answer on the Space's own card.");
+  if (plan.kind === "print_look") return yield* notAllowed("Answer on the preview's own card.");
   if (plan.kind === "mail_rule") return yield* notAllowed("Answer the mail rule on its own card.");
   if (plan.kind === "bill_sender") {
     yield* BillSenders.decide(

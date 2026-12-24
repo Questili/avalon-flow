@@ -278,22 +278,39 @@ drop_moves_kept() {
 }
 
 # Moves the lists with the server stopped: all of them, or nothing changes. The move takes its own
-# copy of the database first. Sets BACKUP.
+# copy of the database first. Sets BACKUP. Fails with 2 when nobody can tell whether they moved, and
+# keeps that copy.
 move_lists() {
-  local sha="$1" build="$2" node_version="$3" previous="$4"
+  local sha="$1" build="$2" node_version="$3" previous="$4" now
   keep_settings "$BACKUP_DIR/.settings" || return 1
-  if [ "$(lists)" = moved ]; then
+  now="$(lists)"
+  if [ "$now" = moved ]; then
     # A run that was cut off had moved them already, so its copy is the one to go back to.
     BACKUP="$(moves_kept | tail -n1)"
     [ -n "$BACKUP" ] || { say "the lists have moved, but the copy from before that isn't in $BACKUP_DIR any more."; return 1; }
     say "the lists had moved already, in a run that was cut off."
     return 0
   fi
+  if [ "$now" != waiting ]; then
+    # A copy from a run before this one may be all there is of the lists.
+    BACKUP="$(moves_kept | tail -n1)"
+    [ -z "$BACKUP" ] || return 2
+    say "can't read $DB."
+    return 1
+  fi
   # Not moved, so the database holds all that copies from cut-off or undone moves do.
   drop_moves_kept
   BACKUP="$BACKUP_DIR/before-spaces-$(date -u +%Y%m%dT%H%M%SZ)-${sha:0:12}.sqlite"
-  if keep_settings "$BACKUP.before" && printf '%s\n' "$previous" >"$BACKUP.before/build" &&
-    { movein "$build" "$node_version" --apply "${MOVE[@]}" --backup "$BACKUP" || true; } && [ "$(lists)" = moved ]; then return 0; fi
+  if keep_settings "$BACKUP.before" && printf '%s\n' "$previous" >"$BACKUP.before/build"; then
+    movein "$build" "$node_version" --apply "${MOVE[@]}" --backup "$BACKUP" || true
+    for _ in 1 2 3 4 5; do
+      now="$(lists)"
+      [ "$now" = unreadable ] || break
+      sleep 2
+    done
+    if [ "$now" = moved ]; then return 0; fi
+    if [ "$now" != waiting ]; then return 2; fi
+  fi
   drop_moves_kept
   return 1
 }
@@ -770,7 +787,7 @@ say_way_back() {
 # From a finished build to a running one: stop, back up, switch, start, check, and go back on failure.
 # Every way out ends with one update.sh: line saying what runs now.
 deploy() {
-  local sha="$1" build="$2" previous="$3" node_version="$4" before problem
+  local sha="$1" build="$2" previous="$3" node_version="$4" before problem moved=0
   local has_previous=""
   # A move can also happen under the build that runs: then that one is started again if it fails.
   if [ -n "$previous" ] && { [ "$previous" != "$build" ] || [ "${#MOVE[@]}" -gt 0 ]; } && [ -f "$previous/apps/server/dist/bin.mjs" ]; then has_previous=1; fi
@@ -799,7 +816,19 @@ deploy() {
   fi
   # The move compares the whole database with its copy, so nothing else may write to it meanwhile.
   if [ "${#MOVE[@]}" -gt 0 ] && ! stop_litestream_if_active; then problem=1; fi
-  if [ -n "$problem" ] || ! { if [ "${#MOVE[@]}" -gt 0 ]; then move_lists "$sha" "$build" "$node_version" "$previous"; else backup_db "$sha"; fi; }; then
+  if [ -n "$problem" ]; then
+    moved=1
+  elif [ "${#MOVE[@]}" -gt 0 ]; then
+    move_lists "$sha" "$build" "$node_version" "$previous" || moved=$?
+  else
+    backup_db "$sha" || moved=$?
+  fi
+  if [ "$moved" -eq 2 ]; then
+    LITESTREAM_WAS_ACTIVE=""
+    say "can't read $DB, so nobody can say whether the lists moved. avalon-server is stopped, and the database from before the move is kept: $BACKUP. Find out what holds or broke $DB, then run the same command again."
+    return 1
+  fi
+  if [ "$moved" -ne 0 ]; then
     systemctl --user start avalon-server || true
     restart_litestream_if_needed
     say "nothing changed; the server runs ${previous:-nothing} again."

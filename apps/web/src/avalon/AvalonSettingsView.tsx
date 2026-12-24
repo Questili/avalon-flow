@@ -246,7 +246,8 @@ function AvalonSettingsModal(props: {
   const show = (section: AvalonSettingsPage | "") => openAvalonSettings(router.history, section);
   const landing = useAvalonSettingLanding();
   const [backSlot, setBackSlot] = useState<HTMLElement | null>(null);
-  const [trailSlot, setTrailSlot] = useState<HTMLElement | null>(null);
+  // A list holds only its items, so what is open is added to the trail's own list.
+  const [trailEnd, setTrailEnd] = useState<HTMLElement | null>(null);
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   return (
     <div className="relative flex min-h-0 flex-1">
@@ -285,9 +286,10 @@ function AvalonSettingsModal(props: {
             </WorkspaceBreadcrumbItem>
             <WorkspaceBreadcrumbSeparator />
             <WorkspaceBreadcrumbItem current>
-              <h2 className="truncate">{AVALON_SETTINGS_PAGE_TITLES[page]}</h2>
+              <h2 ref={setTrailEnd} className="truncate">
+                {AVALON_SETTINGS_PAGE_TITLES[page]}
+              </h2>
             </WorkspaceBreadcrumbItem>
-            <span ref={setTrailSlot} className="contents" />
           </WorkspaceBreadcrumb>
           <div className="ms-auto flex shrink-0 items-center">
             <AppRouteModalClose />
@@ -305,7 +307,9 @@ function AvalonSettingsModal(props: {
             AVALON_SEGMENTED_CONTRAST,
           )}
         >
-          <AvalonSettingsTrail value={{ back: backSlot, trail: trailSlot, scroller }}>
+          <AvalonSettingsTrail
+            value={{ back: backSlot, trail: trailEnd?.closest("ol") ?? null, scroller }}
+          >
             {waiting ? null : (
               <>
                 <AvalonSettingsTabs hub={hub} page={page} onOpen={show} />

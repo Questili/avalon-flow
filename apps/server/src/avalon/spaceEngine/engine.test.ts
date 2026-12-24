@@ -144,6 +144,22 @@ kinds:
     moves: { cancel: { from: [open], to: cancelled } }
     done: "stage = 'cancelled'"
     takes: { ${takes} }
+  ${space}_paid:
+    posted: true
+    title: at
+    fields:
+      bill: { type: link, to: ${space}_bills, need: true }
+      instead_of: { type: link, to: ${space}_bills }
+      sum: { type: money }
+      at: { type: date }
+  ${space}_talks:
+    posted: true
+    title: at
+    fields:
+      bill: { type: link, to: ${space}_bills }
+      other: { type: link, to: ${space}_bills }
+      sum: { type: money }
+      at: { type: date }
 `;
   const saysOf = (...bodies: ReadonlyArray<string>) =>
     compileSources(
@@ -171,6 +187,15 @@ kinds:
       `kinds.clinic_bills.takes.bills.day: clinic_bills has no field "nowhere".`,
       `kinds.clinic_bills.takes.bills.shade: "shade" isn't part of new bills.`,
       `kinds.clinic_bills.takes.bills.void_move: clinic_bills has no move "burn".`,
+    ]);
+    const paidBy = (kind: string) =>
+      saysOf(costs("clinic", "Clinic", good.replace("void_move", `payment: ${kind}, void_move`)));
+    expect(paidBy("clinic_paid")).toEqual([]);
+    expect(paidBy("clinic_pay")).toEqual([
+      `kinds.clinic_bills.takes.bills.payment: There is no kind "clinic_pay".`,
+    ]);
+    expect(paidBy("clinic_talks")).toEqual([
+      `kinds.clinic_bills.takes.bills.payment: "clinic_talks" can't hold a payment. It needs one link to clinic_bills, one amount and one date. If it has more of one, mark the right one \`need\`.`,
     ]);
     expect(saysOf(costs("clinic", "Clinic", "faxes: { to: heading }"))).toEqual([
       `kinds.clinic_bills.takes.faxes: The app has nothing called "faxes" to put here.`,

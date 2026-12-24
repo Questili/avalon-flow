@@ -37,6 +37,7 @@ import { useRef, useState } from "react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
+import { useLiveRegion } from "../../hooks/useLiveRegion";
 import { cn } from "../../lib/utils";
 import { AvalonSettingsFormDialog } from "../settings/AvalonSettingsControls";
 import { useAvalonCountryFirst } from "../useAvalonCompany";
@@ -110,6 +111,7 @@ export function EngineFormDialog(props: {
   const country = useAvalonCountryFirst(host.target);
   const amount = country === null ? null : avalonFormAmount(can, draft);
   const body = useRef<HTMLDivElement>(null);
+  const { regionRef, announce } = useLiveRegion();
   /** Rows of an open record come one after another: the form stays for the next. */
   const again = useRef(false);
   const [count, setCount] = useState(0);
@@ -130,14 +132,16 @@ export function EngineFormDialog(props: {
   /** The field it is about says it, so nothing more has to. */
   const named = refusal !== null && refusal.fix.length === 0 ? refusal.field : null;
   /** Opens "More details" first when that is where the field waits. */
-  const focus = (name: string) => {
+  const focus = (name: string, wrong?: string) => {
     if (parts.later.some((field) => field.name === name)) setMore(true);
-    requestAnimationFrame(() =>
-      body.current
+    requestAnimationFrame(() => {
+      const control = body.current
         ?.querySelector<HTMLElement>(`[data-engine-field="${CSS.escape(name)}"]`)
-        ?.querySelector<HTMLElement>("input, textarea, button")
-        ?.focus(),
-    );
+        ?.querySelector<HTMLElement>("input, textarea, button");
+      // Moving to a field reads what is wrong with it; staying on it reads nothing.
+      if (wrong !== undefined && control === document.activeElement) announce(wrong);
+      else control?.focus();
+    });
   };
   const send = async (commands: ReadonlyArray<AvalonEngineCommand>) => {
     setBusy(true);
@@ -158,10 +162,10 @@ export function EngineFormDialog(props: {
     }
     setAnswer(next);
     if (next._tag === "refused" && next.over !== undefined) setOver(next.over.rev);
-    const field =
-      next._tag === "refused" ? avalonRefusal(next, can, m, undefined, look).field : null;
+    const why = next._tag === "refused" ? avalonRefusal(next, can, m, undefined, look) : null;
+    const field = why?.field ?? null;
     // The control was off while it was sent; it takes the keyboard once it is back.
-    if (field !== null) requestAnimationFrame(() => focus(field));
+    if (field !== null) requestAnimationFrame(() => focus(field, why?.say));
   };
   const submit = (more = false) => {
     // Saving what looks the same is still the save that was asked for.
@@ -169,7 +173,7 @@ export function EngineFormDialog(props: {
     setTried(true);
     if (!made.ok) {
       const wrong = can.asks.find((field) => made.problems[field.name] !== undefined);
-      if (wrong !== undefined) focus(wrong.name);
+      if (wrong !== undefined) focus(wrong.name, made.problems[wrong.name]);
       return;
     }
     if (made.command === null) return props.onClose();
@@ -282,6 +286,7 @@ export function EngineFormDialog(props: {
       {count === 0 ? null : (
         <p role="status" className="text-xs text-muted-foreground">{gt`Added so far: ${count}`}</p>
       )}
+      <p ref={regionRef} aria-live="polite" className="sr-only" />
       <div ref={body} className="flex flex-col gap-3 empty:hidden">
         {shown.map((field, at) => (
           <EngineField
