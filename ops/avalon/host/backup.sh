@@ -5,6 +5,10 @@
 # ~/.t3, resolved from the password database, never the invoking user's.
 #
 #   backup.sh --dest /mnt/backup/avalon [--user avalon] [--i-know-dest-is-encrypted]
+#   backup.sh --dest sftp:<host>:/<folder>
+#
+# A second kind of destination is a restic repository on another server: restic encrypts the copy here,
+# with the password in ~/.config/avalon/backup-password, before it leaves.
 #
 # Writes avalon-YYYY-MM-DD/userdata/ (all of ~/.t3/userdata except logs and rebuildable
 # files, with statev2.sqlite as a consistent snapshot) and avalon-YYYY-MM-DD/service.env.
@@ -20,7 +24,7 @@ ASSUME_ENCRYPTED=0
 KEEP_DAYS=14
 
 usage() {
-  sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
@@ -84,6 +88,22 @@ USERDATA="$BASE/userdata"
 if [ -d "$USERDATA" ]; then STATUS="$USERDATA/avalon-backup-status.json"; fi
 DB="$USERDATA/statev2.sqlite"
 [ -f "$DB" ] || die "no database at $DB."
+REMOTE=""
+# How old a stopped run's leftovers must be before they go: younger ones may belong to a run still going.
+LEFT_FOR=+1440
+if [[ "$DEST" = sftp:* ]]; then
+  REMOTE="$DEST"
+  PASSWORD_FILE="${AVALON_BACKUP_PASSWORD_FILE:-$AVALON_HOME/.config/avalon/backup-password}"
+  [ -s "$PASSWORD_FILE" ] || die "no password at $PASSWORD_FILE."
+  command -v restic >/dev/null || die "restic isn't installed."
+  # The copy is made whole here first, so what leaves is what was checked.
+  DEST="$AVALON_HOME/.cache/avalon-backup"
+  (umask 077 && mkdir -p "$DEST")
+  exec 9>"$DEST/lock"
+  flock -n 9 || die "a backup is already running."
+  LEFT_FOR=-9999999
+fi
+away() { restic --repo "$REMOTE" --password-file "$PASSWORD_FILE" --quiet "$@" 9>&-; }
 [ -d "$DEST" ] || die "destination $DEST does not exist."
 case "$DEST" in *"'"*) die "destination $DEST contains a single quote." ;; esac
 
@@ -95,13 +115,15 @@ mount_device() {
   echo "${source%%\[*}"
 }
 
-# A destination on avalon's own disk, or an unmounted mountpoint on /, is not a backup.
-DEST_MOUNT="$(mount_target "$DEST")" || die "can't find the filesystem holding $DEST."
-DEST_DEVICE="$(mount_device "$DEST")" || die "can't find the device holding $DEST."
-DATA_DEVICE="$(mount_device "$BASE")" || die "can't find the device holding $BASE."
-if [ "$DEST_DEVICE" = "$DATA_DEVICE" ] || [ "$DEST_MOUNT" = / ]; then
-  die "$DEST is on $DEST_DEVICE ($DEST_MOUNT), the same disk as avalon's data or the root filesystem.
+if [ -z "$REMOTE" ]; then
+  # A destination on avalon's own disk, or an unmounted mountpoint on /, is not a backup.
+  DEST_MOUNT="$(mount_target "$DEST")" || die "can't find the filesystem holding $DEST."
+  DEST_DEVICE="$(mount_device "$DEST")" || die "can't find the device holding $DEST."
+  DATA_DEVICE="$(mount_device "$BASE")" || die "can't find the device holding $BASE."
+  if [ "$DEST_DEVICE" = "$DATA_DEVICE" ] || [ "$DEST_MOUNT" = / ]; then
+    die "$DEST is on $DEST_DEVICE ($DEST_MOUNT), the same disk as avalon's data or the root filesystem.
 Mount the backup volume there first."
+  fi
 fi
 
 # True when the filesystem holding $1 sits on a LUKS or dm-crypt device.
@@ -113,7 +135,7 @@ on_encrypted_volume() {
   lsblk --noheadings --inverse --output TYPE "$source" 2>/dev/null | grep -qx crypt
 }
 
-if [ "$ASSUME_ENCRYPTED" -eq 0 ] && ! on_encrypted_volume "$DEST"; then
+if [ -z "$REMOTE" ] && [ "$ASSUME_ENCRYPTED" -eq 0 ] && ! on_encrypted_volume "$DEST"; then
   die "$DEST is not on a LUKS/dm-crypt volume. The backup holds secrets in plain text.
 Use an encrypted destination, or pass --i-know-dest-is-encrypted if it is encrypted another way."
 fi
@@ -211,7 +233,7 @@ DAY="$(date +%F)"
 NAME="avalon-$DAY"
 while IFS= read -r left; do
   remove "$left" || echo "backup.sh: couldn't remove $left, left by a stopped run." >&2
-done < <(find "$DEST" -mindepth 1 -maxdepth 1 -type d -name '.avalon-*' -mmin +1440)
+done < <(find "$DEST" -mindepth 1 -maxdepth 1 -type d -name '.avalon-*' -mmin "$LEFT_FOR")
 prune_expired
 STAGE="$(mktemp -d "$DEST/.$NAME.XXXXXX")"
 
@@ -257,6 +279,27 @@ files_whole "$STAGE/$NAME/userdata" statev2.sqlite ||
   die "A file or memory blob in the backup is missing or damaged. Check the live store and retry."
 if [ -f "$BASE/service.env" ]; then
   cp -p "$BASE/service.env" "$STAGE/$NAME/service.env"
+fi
+
+if [ -n "$REMOTE" ]; then
+  REFUSED="$(refused_for "$STAGE/$NAME/userdata" statev2.sqlite)"
+  TAG=avalon-nightly
+  [ -z "$REFUSED" ] || TAG=avalon-refused
+  BYTES="$(du -sb "$STAGE/$NAME" | cut -f1)"
+  away unlock || true
+  # One restore.sh won't take is kept under another tag, so it never pushes out a good one.
+  (cd "$STAGE" && away backup --tag "$TAG" "$NAME") ||
+    die "couldn't send the copy to $REMOTE."
+  [ -z "$REFUSED" ] || die "today's copy is at $REMOTE, but restore.sh won't take it: $REFUSED."
+  # Counted in days that have a copy, so while backups fail nothing goes.
+  away forget --tag avalon-nightly --tag avalon-refused --group-by tags --keep-daily "$KEEP_DAYS" --prune ||
+    die "couldn't remove expired copies at $REMOTE."
+  # Each run reads another part back, so all of it is read within the days a copy is kept.
+  away check --read-data-subset "$((10#$(date +%j) % KEEP_DAYS + 1))/$KEEP_DAYS" ||
+    die "the copies at $REMOTE didn't pass their check."
+  DONE=1
+  echo "Backed up $USERDATA to $REMOTE"
+  exit 0
 fi
 
 PREVIOUS="$DEST/$NAME.previous"

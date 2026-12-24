@@ -542,6 +542,10 @@ wipe_main() {
     record_target "$custom_tmpdir_wipe" "$AVALON_HOME_REAL" "service.env TMPDIR"
   fi
   record_target "$BACKUP_ENV" "$AVALON_HOME_REAL" "nightly backup config"
+  # Only hosts that back up to another server have these.
+  for entry in "$AVALON_HOME_REAL/.cache/avalon-backup" "$(dirname "$BACKUP_ENV")/backup-password"; do
+    if [ -e "$entry" ] || [ -L "$entry" ]; then record_target "$entry" "$AVALON_HOME_REAL" "backup to another server"; fi
+  done
   if [ -n "$AGENT_IN_DIR" ]; then
     reject_bad_path "$AGENT_IN_DIR" "agent input directory"
     AGENT_IN_DIR="$(strip_slashes "$AGENT_IN_DIR")"

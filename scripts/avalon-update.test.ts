@@ -1875,6 +1875,35 @@ sqlite3 "$DB" 'SELECT count(*) FROM notes;'
     expect(out.join(" ") + said).not.toContain("private");
   });
 
+  it("fetches the newest database from another server and removes what it fetched", () => {
+    const { out, said } = onFakeHost(`
+set -e
+${drillHost}
+sqlite3 "$DB" "INSERT INTO avalon_sql_migrations VALUES (149, 'New');"
+echo 'AVALON_BACKUP_DEST=sftp:away:/repo' >"$HOME/.config/avalon/backup.env"
+mkdir -p "$HOME/.local/bin"
+cat >"$HOME/.local/bin/restic" <<'SH'
+#!/bin/bash
+[ ! -e "$HOME/down" ] || exit 1
+to="\${!#}/avalon-2026-12-14/userdata"
+mkdir -p "$to"
+sqlite3 "$HOME/.t3/userdata/statev2.sqlite" ".backup '$to/statev2.sqlite'"
+SH
+chmod +x "$HOME/.local/bin/restic"
+bash "$HOME/drill"
+touch "$HOME/down"
+bash "$HOME/drill" 2>&1 || echo "status $?"
+[ -z "$(ls -A "$HOME/.cache/avalon-tmp")" ] && echo clean`);
+    expect(out, said).toContain(
+      "nightly: integrity and foreign keys OK; migrations 80/K149 (running 80/K149)",
+    );
+    expect(out.slice(-3)).toEqual([
+      "restore-drill.sh: cannot fetch the newest backup from sftp:away:/repo",
+      "status 1",
+      "clean",
+    ]);
+  });
+
   it("fails on missing, old, corrupt, orphaned or incompatible backups and removes the copy", () => {
     const { out, said } = onFakeHost(`
 set -e

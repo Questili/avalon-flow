@@ -136,4 +136,62 @@ sed 's/[0-9]\{13\}/<ms>/g; s|"error":".*"|"error":<said>|' "$STATUS"`);
       ]);
     },
   );
+
+  it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "sends a copy to another server, never drops old ones for a failed or refused one, and leaves nothing readable behind",
+    () => {
+      const { out, said } = onFakeHost(String.raw`
+set -u
+mkdir -p "$HOME/.t3/userdata" "$HOME/.config/avalon" "$HOME/.cache/avalon-backup/.avalon-2020-01-01.left"
+DB="$HOME/.t3/userdata/statev2.sqlite"
+sqlite3 "$DB" "CREATE TABLE avalon_sql_migrations (migration_id INTEGER); INSERT INTO avalon_sql_migrations VALUES (1);"
+echo 11111111-1111-4111-8111-111111111111 > "$HOME/.t3/userdata/environment-id"
+cat > "$HOME/stubs/restic" <<'SH'
+#!/bin/bash
+shift 5
+for last; do :; done
+echo "$*" | sed -E 's/[0-9]{4}-[0-9]{2}-[0-9]{2}/<day>/; s|[0-9]+/14|<n>/14|' >> "$HOME/sent"
+case "$1" in
+  backup) [ -s "$last/userdata/statev2.sqlite" ] && [ ! -e "$HOME/down" ] ;;
+esac
+SH
+chmod +x "$HOME/stubs/restic"
+backup() {
+  : > "$HOME/sent"
+  bash "$SCRIPT" --dest sftp:away:/repo --user "$(id -un)" >/dev/null
+  echo "status $?"; cat "$HOME/sent"; ls -A "$HOME/.cache/avalon-backup"
+  sed 's/.*\("ok":[a-z]*\).*"error":\(.*\)}/\1 \2/' "$HOME/.t3/userdata/avalon-backup-status.json"
+}
+backup
+echo secret > "$HOME/.config/avalon/backup-password"
+backup
+touch "$HOME/down"; backup; rm "$HOME/down"
+rm "$HOME/.t3/userdata/environment-id"; backup`);
+      expect(
+        out.map((line) => line.replace(/"no password at .*"/, "<no password>")),
+        said,
+      ).toEqual([
+        "status 1",
+        ".avalon-2020-01-01.left",
+        '"ok":false <no password>',
+        "status 0",
+        "unlock",
+        "backup --tag avalon-nightly avalon-<day>",
+        "forget --tag avalon-nightly --tag avalon-refused --group-by tags --keep-daily 14 --prune",
+        "check --read-data-subset <n>/14",
+        "lock",
+        '"ok":true ""',
+        "status 1",
+        "unlock",
+        "backup --tag avalon-nightly avalon-<day>",
+        "lock",
+        `"ok":false "couldn't send the copy to sftp:away:/repo."`,
+        "status 1",
+        "unlock",
+        "backup --tag avalon-refused avalon-<day>",
+        "lock",
+        `"ok":false "today's copy is at sftp:away:/repo, but restore.sh won't take it: its environment-id is missing or damaged."`,
+      ]);
+    },
+  );
 });

@@ -166,7 +166,7 @@ rename_home() {
   if [ -f .config/avalon/backup.env ]; then
     dest="$(sed -n 's/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}AVALON_BACKUP_DEST=//p' .config/avalon/backup.env | tail -n1)"
     dest="${dest%[\"\']}"; dest="${dest#[\"\']}"
-    if [ -n "$dest" ] && [ ! -d "$dest" ]; then
+    if [ -n "$dest" ] && [[ "$dest" != sftp:* ]] && [ ! -d "$dest" ]; then
       say "$dest isn't mounted: rename its kin-<date> folders to avalon-<date> yourself, or they are never pruned."
     fi
     for item in "$dest"/kin-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*; do

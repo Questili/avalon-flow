@@ -8,7 +8,7 @@ fail_drill() { echo "restore-drill.sh: $*" >&2; exit 1; }
 drill_main() (
   set -euo pipefail
   umask 077
-  local days=2 dest="" config="$HOME/.config/avalon/backup.env" file newest="" kind sha heads tmp data work
+  local days=2 dest="" config="$HOME/.config/avalon/backup.env" file newest="" kind sha heads tmp data work="" away=""
   if [ "$#" -eq 2 ] && [ "$1" = --max-days ] && [[ "$2" =~ ^[1-9][0-9]{0,4}$ ]]; then
     days="$2"
   elif [ "$#" -ne 0 ]; then
@@ -22,6 +22,14 @@ drill_main() (
     dest="$(sed -n 's/^ *AVALON_BACKUP_DEST= *//p' "$config" | tail -n1)" || fail_drill "cannot read backup.env"
     dest="${dest%\"}"; dest="${dest#\"}"
     dest="${dest%\'}"; dest="${dest#\'}"
+    if [[ "$dest" = sftp:* ]]; then
+      away="$(mktemp -d "$(avalon_tmpdir)/restore-drill.XXXXXX")" || fail_drill "cannot create the temporary directory"
+      trap 'rm -rf "$away" || fail_drill "cannot remove the temporary copy"' EXIT
+      restic --repo "$dest" --password-file "$HOME/.config/avalon/backup-password" --quiet restore latest \
+        --tag avalon-nightly --include '/avalon-*/userdata/statev2.sqlite' --target "$away" ||
+        fail_drill "cannot fetch the newest backup from $dest"
+      dest="$away"
+    fi
     [[ "$dest" = /* ]] || fail_drill "check AVALON_BACKUP_DEST in backup.env"
     for file in "$dest"/avalon-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/userdata/statev2.sqlite; do
       if [ -f "$file" ] && [[ "$file" -nt "$newest" ]]; then newest="$file"; kind=nightly; fi
@@ -41,7 +49,7 @@ drill_main() (
   data="$(realpath "$(dirname "$DB")")" || fail_drill "cannot find the live database directory"
   [[ "$tmp/" != "$data/"* ]] || fail_drill "choose a temporary directory outside userdata"
   work="$(mktemp -d "$tmp/restore-drill.XXXXXX")" || fail_drill "cannot create the temporary directory"
-  trap 'rm -rf "$work" || fail_drill "cannot remove the temporary copy"' EXIT
+  trap 'rm -rf "$work" "${away:-$work}" || fail_drill "cannot remove the temporary copy"' EXIT
   node --input-type=module - "$newest" "$kind" "$work" "$DB" "$days" "${heads% *}" "${heads#* }" "$SPACE_HEADROOM" <<'NODE'
 import { copyFileSync, statSync, statfsSync } from "node:fs";
 import { setPriority } from "node:os";
