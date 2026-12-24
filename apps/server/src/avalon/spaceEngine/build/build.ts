@@ -642,6 +642,9 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
                 ...(state.draft.typed === undefined || state.beside.length > 0
                   ? {}
                   : { byHand: true }),
+                written: [state.draft, ...state.beside]
+                  .filter((one) => one.back === undefined)
+                  .map((one) => one.space),
               },
               asker.orgId,
             )
