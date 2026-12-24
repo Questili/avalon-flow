@@ -20,6 +20,7 @@ import { saysAmount } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
 import { askerIn, type SpaceAsker } from "../service/SpaceEngine.ts";
+import { SOME_STAY } from "../service/told.ts";
 import { lastBatches, previewUndo } from "../transfer/batches.ts";
 import { FROM_CHAT, type ImportInput, planImport } from "../transfer/importPlan.ts";
 import { splitTarget } from "../transfer/sides.ts";
@@ -207,17 +208,17 @@ const runUndo = Effect.fn("SpaceEngineTools.importUndo")(function* (
   const open = yield* asker.store.titles(asker.org, asker.who, also);
   const odd = also.find((id) => !isIdHere(c, id) || !open.has(id));
   if (odd !== undefined) return yield* invalid(`"${odd}" isn't a record's id here.`);
-  const { gone, changed, kept, hidden, ...from } = yield* previewUndo(asker, batches, also);
+  const { gone, changed, kept, hidden, unseen, ...from } = yield* previewUndo(asker, batches, also);
   // Whoever wrote the names of what stays may have been outside the company.
   yield* markShown(lead, asker.store, asker.who, [...kept.map((one) => one.id), ...from.links]);
   const stays = [
     ...kept.slice(0, STAYS_SAID).map((one) => `Stays: ${one.title}. ${one.reason}`),
     ...(kept.length > STAYS_SAID ? [`${kept.length - STAYS_SAID} more stay.`] : []),
-    ...(hidden > 0 ? [`${hidden} you can't open stay.`] : []),
+    ...(unseen ? [SOME_STAY] : []),
   ];
   if (gone.length === 0)
     return yield* invalid(
-      `None of it can be taken back now, so there is no card. ${stays.join(" ")}`,
+      `${unseen ? "There" : "None of it can be taken back now, so there"} is no card. ${stays.join(" ")}`,
     );
   const files = from.files.filter((file) => file !== FROM_CHAT);
   const byKind = Map.groupBy(gone, kindOfId);
@@ -225,7 +226,12 @@ const runUndo = Effect.fn("SpaceEngineTools.importUndo")(function* (
     const ids = byKind.get(kind);
     return ids === undefined ? [] : [counted(c, kind, ids.length)];
   });
-  const question = `Take back ${listed(kinds)}?`;
+  // How many go would tell how many of the import don't.
+  const question = !unseen
+    ? `Take back ${listed(kinds)}?`
+    : batches.length === 1
+      ? "Take back the last import?"
+      : `Take back the last ${batches.length} imports?`;
   const detail = [
     ...(files.length === 0 ? [] : [`From ${listed(files)}.`]),
     ...(changed === 0 ? [] : [`What you changed on ${changed} of them since goes too.`]),

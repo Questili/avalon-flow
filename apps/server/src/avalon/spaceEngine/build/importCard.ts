@@ -22,6 +22,7 @@ import { type ImportPlan, type OwnAmounts, sealPlans } from "../../widgets/cardP
 import type { Lead } from "../../work/leadWork.ts";
 import { isOwnChat } from "../service/ownAmounts.ts";
 import { askerIn } from "../service/SpaceEngine.ts";
+import { SOME_STAY } from "../service/told.ts";
 import { settledAs } from "../settled.ts";
 import { type ImportInput } from "../transfer/importPlan.ts";
 import {
@@ -259,10 +260,12 @@ const undoFromCard = Effect.fn("SpaceImportCard.undo")(function* (
     const done = yield* Effect.forEach(plan.undo, (batch) =>
       undoTransferBatch(asker, { orgId, batch }, true),
     );
-    const left = done.reduce((all, one) => all + one.left, others.stayed.length + others.hidden);
+    const left = done.reduce((all, one) => all + one.left, others.stayed.length);
+    const unseen = others.hidden > 0 || done.some((one) => one.stayed !== undefined);
+    const stays = [...(left === 0 ? [] : [`${left} stayed.`]), ...(unseen ? [SOME_STAY] : [])];
     const answer: Answered = {
       title: "Taken back",
-      text: left === 0 ? "Nothing of it is left." : `${left} stayed.`,
+      text: stays.length === 0 ? "Nothing of it is left." : stays.join(" "),
     };
     return answer;
   }).pipe(

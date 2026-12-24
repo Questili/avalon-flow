@@ -1,4 +1,4 @@
-import { msg, part, plural } from "gt-i18n";
+import { type M, msg, part, plural } from "gt-i18n";
 
 /** The words the engine's screens say for themselves; everything else comes from the Space. */
 export const AVALON_ENGINE_COPY = {
@@ -83,7 +83,18 @@ export const AVALON_ENGINE_COPY = {
   several: msg("Separate them with commas."),
   notNegative: msg("This can't be less than zero."),
   nothingToAdd: msg("Nothing to add"),
+  /** The host's own line (`SOME_STAY`), here so that it has a translation. */
+  someStay: msg("Some changes stay."),
   adds: (what: string) => msg`Adds ${{ what }}.`,
   addsNone: msg("Nothing to add."),
   notNow: msg("This can't be done now."),
 };
+
+/** What an Undo says of what is still there: what the host told of, then its one line on the rest. */
+export const avalonUndoLeft = (
+  { stays, stayed }: { readonly stays?: string | undefined; readonly stayed?: string | undefined },
+  m: M,
+): string | null =>
+  [...(stays === undefined ? [] : [stays]), ...(stayed === undefined ? [] : [m(stayed)])].join(
+    " ",
+  ) || null;

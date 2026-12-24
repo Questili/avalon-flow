@@ -12,6 +12,7 @@ import { kindOfId } from "../engine.ts";
 import { planUndo } from "../history/describe.ts";
 import { isPausedFor } from "../service/lists.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
+import { SOME_STAY } from "../service/told.ts";
 import { openViewer, type Held } from "../store/viewer.ts";
 import type { AddedRecord, Change, Cmd, Raw, Refusal, Stayed, Written } from "../types.ts";
 import type { Unit } from "./sift.ts";
@@ -152,11 +153,12 @@ const undoNow = Effect.fn("SpaceMany.undoNow")(
         ? yield* bringBack(asker, `${via}:back`, done)
         : yield* changeBack(asker, batch, via, done, planned);
     const undone: AvalonEngineManyUndone = {
-      changes: answer.changes,
+      changes: answer.unseen ? 0 : answer.changes,
       stays: yield* named(asker, staysFor(c, answer.stays)),
+      ...(answer.unseen ? { stayed: SOME_STAY } : {}),
     };
     // One that changed nothing can be asked again, once what stood in the way is gone.
-    if (undone.changes > 0) {
+    if (answer.changes > 0) {
       const at = yield* Clock.currentTimeMillis;
       yield* sql`INSERT INTO avalon_engine_requests (org_id, request_id, asked, seq, wrote, at)
       VALUES (${asker.orgId}, ${UNDONE + batch}, ${json(undone)}, ${done.seq}, '[]', ${at})`;
@@ -194,6 +196,7 @@ const bringBack = Effect.fn("SpaceMany.bringBack")(function* (
     // Parts come with what they belong to, and only those asked for were counted going.
     changes: Math.min(done.changes, back.gone.length),
     stays: back.stayed.map(({ id, why }) => ({ one: pickedOf(id), no: stay(WHY[why]) })),
+    unseen: back.hidden > 0,
   };
 });
 
@@ -214,6 +217,7 @@ const wayBack = Effect.fn("SpaceMany.wayBack")(function* (
   const revs = new Map(done.records.map((one) => [one.id, one.rev]));
   /** What a move made and somebody changed since. */
   const moved = new Set<string>();
+  let hidden = false;
   for (const change of changes.values()) {
     if (change.op !== "add") continue;
     const { row } = held.get(change.id)!;
@@ -228,7 +232,9 @@ const wayBack = Effect.fn("SpaceMany.wayBack")(function* (
   for (const { id, rev, unseen } of done.records) {
     const change = changes.get(id);
     const row = held.get(id)?.row;
-    if (change?.op === "add" || (row === undefined && unseen)) continue;
+    // Never counted or given a reason: that would tell how many there are.
+    if (row === undefined && !asker.who.owner) hidden = true;
+    if (change?.op === "add" || (row === undefined && (unseen || !asker.who.owner))) continue;
     const one = pickedOf(id);
     if (change === undefined || row === undefined)
       stays.push({ one, no: stay("You can't open it any more.") });
@@ -253,7 +259,7 @@ const wayBack = Effect.fn("SpaceMany.wayBack")(function* (
   const commands = commandsOf(units, sifted.goes);
   const ahead =
     commands.length === 0 ? undefined : yield* asker.store.ahead(asker.org, asker.who, commands);
-  return { seq, stays, sifted, commands, ahead };
+  return { seq, stays, sifted, commands, ahead, unseen: hidden };
 });
 
 const changeBack = Effect.fn("SpaceMany.changeBack")(function* (
@@ -264,7 +270,7 @@ const changeBack = Effect.fn("SpaceMany.changeBack")(function* (
   before: Effect.Success<ReturnType<typeof wayBack>>,
 ) {
   const { seq } = yield* asker.store.company(asker.org);
-  const { stays, sifted, commands, ahead } =
+  const { stays, sifted, commands, ahead, unseen } =
     seq === before.seq ? before : yield* wayBack(asker, batch, done);
   if (commands.length > 0) {
     const outcome = yield* asker.store.act(asker.org, asker.who, {
@@ -276,5 +282,5 @@ const changeBack = Effect.fn("SpaceMany.changeBack")(function* (
     if ("ask" in outcome) return yield* invalid("A similar record already exists.");
     if ("no" in outcome) return yield* invalid(outcome.no);
   }
-  return { changes: sifted.goes.length + sifted.same.length, stays };
+  return { changes: sifted.goes.length + sifted.same.length, stays, unseen };
 });

@@ -411,10 +411,11 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     const act = async (
       commands: ReadonlyArray<AvalonEngineCommand>,
       uploads?: ReadonlyArray<AvalonAttachment>,
+      undoes?: number,
     ) => {
       setBusy(true);
       try {
-        const said = await tapFor(commands, uploads).run();
+        const said = await tapFor(commands, uploads, undoes).run();
         setAnswer(said);
         return said;
       } finally {

@@ -25,7 +25,7 @@ import { createAvalonRpcCommand } from "../avalonAccess.ts";
 import { avalonSchedule } from "../react/avalonPeopleHooks.ts";
 import type { AvalonHookApp } from "../react/avalonHookApp.ts";
 import type { AvalonEngineAnswer } from "./act.ts";
-import { AVALON_ENGINE_COPY } from "./copy.ts";
+import { AVALON_ENGINE_COPY, avalonUndoLeft } from "./copy.ts";
 import {
   avalonFieldSent,
   avalonFormStart,
@@ -80,6 +80,7 @@ export const AVALON_MANY_COPY = {
   putBack: msg("Put back"),
   someBack: (count: number, stayed: number, say: string) =>
     msg`${{ count }} put back. ${{ stayed }} stayed as they are: ${{ say }}`,
+  stayedAs: (stayed: number, say: string) => msg`${{ stayed }} stayed as they are: ${{ say }}`,
   handOver: msg("Hand over"),
   whoTakes: msg("Who takes them?"),
   youHold: (count: number, spaces: number) =>
@@ -140,11 +141,13 @@ export function avalonManyNames(stay: AvalonEngineManyCheck["stays"][number], m:
 /** Why some or all stayed as they are after an Undo, or null when all of it went back. */
 export const avalonManyUndoSaid = (answer: AvalonManyUndone, m: M): string | null => {
   if (!answer.ok) return answer.problem;
-  const { changes, stays } = answer.undone;
+  const { changes, stayed, stays } = answer.undone;
   const [first] = stays;
-  return first === undefined
-    ? null
-    : m(AVALON_MANY_COPY.someBack(changes, avalonManyStayed(answer.undone), first.say));
+  const count = avalonManyStayed(answer.undone);
+  if (stayed === undefined)
+    return first === undefined ? null : m(AVALON_MANY_COPY.someBack(changes, count, first.say));
+  const stay = first && m(AVALON_MANY_COPY.stayedAs(count, first.say));
+  return avalonUndoLeft({ stays: stay, stayed }, m);
 };
 
 /** Which records of a list are chosen: these, or all it holds but these. */
@@ -410,7 +413,7 @@ const avalonManySavedAs = (
 });
 
 /** Takes all a step added back, and says why when it can't. */
-export type AvalonStepUndo = () => Promise<string | null>;
+export type AvalonStepUndo = (m: M) => Promise<string | null>;
 /**
  * Takes a step that adds one for each of a list. The host keeps all it added as one change, so one
  * Undo takes all of it back.
@@ -439,9 +442,11 @@ export function makeAvalonStepSend(input: Parameters<typeof makeAvalonManySend>[
         answer: { _tag: "done", seq: 0, wrote: [] },
         undo:
           undo &&
-          (async () => {
+          (async (m) => {
             const back = await undo();
-            return back.ok ? (back.undone.stays[0]?.say ?? null) : back.problem;
+            if (!back.ok) return back.problem;
+            const { stayed, stays } = back.undone;
+            return avalonUndoLeft({ stays: stays[0]?.say, stayed }, m);
           }),
       };
     }

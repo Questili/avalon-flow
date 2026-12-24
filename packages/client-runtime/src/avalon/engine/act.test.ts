@@ -6,6 +6,7 @@ import type {
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
+import { mSource } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { AtomCommandResult } from "../../state/runtime.ts";
@@ -22,7 +23,7 @@ import {
   avalonUndo,
 } from "./forms.ts";
 import { avalonUploadPart } from "./files.ts";
-import { makeAvalonManySend, type AvalonManyCalls } from "./many.ts";
+import { avalonManyUndoSaid, makeAvalonManySend, type AvalonManyCalls } from "./many.ts";
 import {
   avalonPickAdded,
   avalonPickAddForm,
@@ -66,6 +67,21 @@ it("saves a change to many once when its answer was lost, and looks again when r
   expect(await press()).toMatchObject({ ok: false, unanswered: true });
   expect(await press()).toMatchObject({ ok: true, saved: { changes: 1 } });
   expect(sent).toEqual(["request-1 f0", "request-1 f0", "request-2 f1"]);
+});
+
+it("an Undo that leaves some unseen gives the host's one line, and no number to subtract from", () => {
+  const stays = [{ say: "Someone changed it since.", count: 2, records: [] }];
+  const said = (undone: object) =>
+    avalonManyUndoSaid({ ok: true, undone: { changes: 0, stays: [], ...undone } }, mSource);
+  const stayed = "Some changes stay.";
+  expect(said({ stayed })).toBe(stayed);
+  expect(said({ stayed, stays })).toBe(
+    "2 stayed as they are: Someone changed it since. Some changes stay.",
+  );
+  expect(said({ changes: 3, stays })).toBe(
+    "3 put back. 2 stayed as they are: Someone changed it since.",
+  );
+  expect(said({ changes: 3 })).toBeNull();
 });
 
 it("leads with the next step, not with a way out that jumps past others", () => {

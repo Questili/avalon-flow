@@ -1,3 +1,4 @@
+import { avalonUndoLeft } from "@t3tools/client-runtime/avalon/engine/copy";
 import { avalonActIdle, type AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
 import {
   avalonFormCommand,
@@ -115,15 +116,16 @@ export function useEngineActs(input: {
         undo:
           undo &&
           (async () => {
-            const said = await undo();
+            const said = await undo(m);
             host.saved?.();
             return said;
           }),
       });
     }
     const back = async (undo: ReadonlyArray<AvalonEngineCommand>) => {
-      const said = await host.act(undo);
-      return said._tag === "refused" || said._tag === "unsent" ? said.say : null;
+      const said = await host.act(undo, undefined, answer.seq);
+      if (said._tag === "done") return avalonUndoLeft(said, m);
+      return said._tag === "same" ? null : said.say;
     };
     const stood = row === undefined ? undefined : stageOf(row);
     const added = avalonMadeBy(ran, answer, stood);

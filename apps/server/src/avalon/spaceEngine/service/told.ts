@@ -28,6 +28,12 @@ export const unseenOf = (
   );
 };
 
+/**
+ * All anyone is told of what an Undo left on records they can't open: never how much, which or why.
+ * No number beside it may tell either, so an answer that holds it leaves out how many went back.
+ */
+export const SOME_STAY = "Some changes stay.";
+
 /** What a save wrote, as its answer names it to whoever asked. */
 export const toldOf = <A extends { readonly unseen?: true | undefined }>(wrote: ReadonlyArray<A>) =>
   wrote.flatMap(({ unseen, ...one }) => (unseen ? [] : [one]));

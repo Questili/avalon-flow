@@ -87,8 +87,8 @@ function ViewerPage(props: AvalonWorkTarget & Opening) {
     online: avalonHostLink(useAvalonHostAt(environmentId)) === "connected",
     may,
     ListRead: LiveListRead,
-    act: async (commands, uploads) => {
-      const answer = await act(commands, uploads);
+    act: async (commands, uploads, undoes) => {
+      const answer = await act(commands, uploads, undoes);
       if (answer._tag === "done") setSaves((count) => count + 1);
       return answer;
     },

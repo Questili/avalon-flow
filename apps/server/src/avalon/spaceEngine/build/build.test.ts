@@ -3809,9 +3809,9 @@ it.effect("a member who takes an import back learns nothing of what they can't o
   Effect.gen(function* () {
     const body = (name: string) =>
       `space: ${name}\nname: ${name}\nkinds:\n  ${name}:\n    title: name\n    fields:\n      name: {type: text, need: true}\n`;
-    const roles = "roles:\n  packer:\n    boxes: {see: all, do: [add]}\n";
+    const roles = "roles:\n  packer:\n    boxes: {see: 'blank(shut)', do: [add]}\n";
     const { kept, on, tapOn, asRhea } = yield* importing([
-      { space: "boxes", version: 1, body: `${body("boxes")}${roles}` },
+      { space: "boxes", version: 1, body: `${body("boxes")}      shut: {type: text}\n${roles}` },
       { space: "secrets", version: 1, body: body("secrets") },
     ]);
     yield* kept.setRoles(orgId, { space: "boxes", person: zoya, roles: ["packer"], by: rhea });
@@ -3821,12 +3821,25 @@ it.effect("a member who takes an import back learns nothing of what they can't o
       commands: [{ do: "add", kind: "secrets", with: { name: "Hidden" } }],
     });
     yield* askedBy(zoya);
-    yield* callOn(on, "space_import", { kind: "boxes", columns: ["name"], rows: [["A1"]] });
+    yield* callOn(on, "space_import", {
+      kind: "boxes",
+      columns: ["name"],
+      rows: [["A1"], ["A2"], ["A3"]],
+    });
     yield* tapOn(zoya);
     for (const id of ["secrets:1", "secrets:2", "madeup:1"]) {
       const { text } = yield* callOn(on, "space_import", { undo: 1, also: [id] });
       assert.include(text, `isn't a record's id here`);
     }
+    // Neither the card nor its tap gives a number that tells how many stay.
+    yield* kept.act(orgId, asRhea, {
+      requestId: "shut",
+      via: "rpc",
+      commands: [{ do: "edit", id: "boxes:1", with: { shut: "yes" } }],
+    });
+    const { json } = yield* callOn(on, "space_import", { undo: 1 });
+    assert.strictEqual(json.card, "Take back the last import?\nSome changes stay.");
+    assert.deepStrictEqual(yield* tapOn(zoya), { title: "Taken back", text: "Some changes stay." });
   }).pipe(Effect.provide(layer)),
 );
 
