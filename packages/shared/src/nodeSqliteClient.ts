@@ -26,6 +26,9 @@ import * as Client from "effect/sql/SqlClient";
 import type { Borrower, Connection } from "effect/sql/SqlConnection";
 import { SqlError, classifySqliteError } from "effect/sql/SqlError";
 import * as Statement from "effect/sql/Statement";
+import { GO_ON, goesOn, goOnSource, letGo } from "./avalonReadStop.ts";
+
+export { GO_ON, goesOn };
 
 const ATTR_DB_SYSTEM_NAME = "db.system.name";
 
@@ -236,6 +239,7 @@ const describe = (error) => ({
   errstr: error && error.errstr,
 });
 let db;
+let running;
 try {
   // A read-only open cannot be undone by SQL, unlike PRAGMA query_only.
   const next = new DatabaseSync(workerData.filename, {
@@ -249,6 +253,7 @@ try {
   if (workerData.requireWal && mode !== "wal") {
     throw Object.assign(new Error("database uses journal_mode " + mode + ", not wal"), { code: ${JSON.stringify(NOT_WAL)} });
   }
+  next.function("${GO_ON}", { deterministic: true }, ${goOnSource});
   db = next;
   parentPort.postMessage({ type: "ready" });
 } catch (error) {
@@ -273,6 +278,7 @@ parentPort.on("message", (request) => {
     return;
   }
   const { id, values, raw, safeIntegers, received, savepoints, batch } = request;
+  running = workerData.readOnly ? received : undefined;
   let sql = request.sql;
   let operation = "open";
   let iterator;
@@ -507,6 +513,8 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
   let writerStopped: string | undefined;
   // After close, a late read (a detached fiber during a stop) fails instead of reopening the file.
   let closed = false;
+  // A replaced reader still inside SQLite. One a slot at most, so slow reads can't pile up threads.
+  let leaving: NodeWorkerThreads.Worker | undefined;
 
   const start = () => {
     const worker = new NodeWorkerThreads.Worker(workerSource, {
@@ -572,7 +580,18 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
       }
     });
     worker.on("error", (cause) => stop(`${label} failed: ${cause.message}`));
-    worker.on("exit", (code) => stop(`${label} exited with code ${code}`));
+    worker.on("exit", (code) => {
+      if (leaving === worker) leaving = undefined;
+      stop(`${label} exited with code ${code}`);
+    });
+    const replace = () => {
+      if (leaving !== undefined) return false;
+      leaving = worker;
+      stop(`${label} was replaced: a stopped read didn't end`);
+      worker.unref();
+      void worker.terminate();
+      return true;
+    };
 
     const request = (input: WorkerRequest) =>
       Effect.withFiber<ReadonlyArray<any>, SqlError>((fiber) => {
@@ -631,9 +650,7 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
           // An unsent savepoint must stay queued, or its rollback would target an older sibling's.
           pendingSavepoints.length = 0;
           if (options.role === "writer") return;
-          return Effect.sync(() => {
-            Atomics.store(received, 1, 1);
-          });
+          return letGo(pending, id, replace);
         });
         // A posted write runs to the end, as it did on the event loop; the caller and its lock
         // must not move on while the worker is still applying it. Reads stay cancellable.
@@ -1020,6 +1037,7 @@ const make = Effect.fn("makeWithDatabase")(function* (
     );
     if (options.initialBytes !== undefined && options.filename === ":memory:")
       (db as unknown as { deserialize(b: Uint8Array): void }).deserialize(options.initialBytes);
+    db.function(GO_ON, { deterministic: true }, goesOn);
     const statementReaderCache = new WeakMap<NodeSqlite.StatementSync, boolean>();
     const hasRows = (statement: NodeSqlite.StatementSync): boolean => {
       const cached = statementReaderCache.get(statement);

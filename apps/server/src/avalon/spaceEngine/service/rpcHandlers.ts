@@ -24,6 +24,7 @@ import { SpaceNotes } from "../notes/SpaceNotes.ts";
 import { SpaceTransfer } from "../transfer/SpaceTransfer.ts";
 import { SpacePrints } from "../prints/SpacePrints.ts";
 import { SpaceBuilding, SpaceEngine } from "./SpaceEngine.ts";
+import { onScreen } from "../store/readTurns.ts";
 import { SpaceViews } from "../views/SpaceViews.ts";
 import { SpaceFeeds } from "../feeds/SpaceFeeds.ts";
 import { SpaceTriggers } from "../triggers/SpaceTriggers.ts";
@@ -205,10 +206,9 @@ export const makeAvalonEngineHandlers = Effect.fn("makeAvalonEngineHandlers")(fu
       ),
     "avalon.engine.views.query": Effect.fn("SpaceViews.rpc.query")(function* (input) {
       const { context, engine, people } = yield* services;
-      return yield* Context.get(context, SpaceViews).query(
-        yield* engine.asker(people, input.orgId),
-        input,
-      );
+      return yield* Context.get(context, SpaceViews)
+        .query(yield* engine.asker(people, input.orgId), input)
+        .pipe(onScreen(input));
     }),
     "avalon.engine.views.list": Effect.fn("SpaceViews.rpc.list")(function* (input) {
       const { context, engine, people } = yield* services;
@@ -240,7 +240,7 @@ export const makeAvalonEngineHandlers = Effect.fn("makeAvalonEngineHandlers")(fu
     }),
     "avalon.engine.search": Effect.fn("SpaceEngine.rpc.search")(function* (input) {
       const { context, people } = yield* services;
-      return yield* Context.get(context, SpaceSearch).search(people, input);
+      return yield* Context.get(context, SpaceSearch).search(people, input).pipe(onScreen());
     }),
     "avalon.engine.quickAdd": Effect.fn("SpaceEngine.rpc.quickAdd")(function* (input) {
       const { context, people } = yield* services;

@@ -9,14 +9,10 @@ import {
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
-import type {
-  AvalonEnginePrintMailResult,
-  AvalonEnginePrintOption,
-  AvalonEnginePrintResult,
-} from "@t3tools/contracts";
+import type { AvalonEnginePrintOption, AvalonEnginePrintResult } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { DownloadIcon, MailIcon, PrinterIcon, Share2Icon } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
@@ -28,11 +24,9 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../../components/ui/dialog";
-import { Input } from "../../components/ui/input";
-import { Label } from "../../components/ui/label";
 import { Spinner } from "../../components/ui/spinner";
-import { Textarea } from "../../components/ui/textarea";
 import { avalonHookApp } from "../avalonHookApp";
+import { useAvalonOpenChat } from "../useAvalonOpenChat";
 import type { AvalonWorkTarget } from "../useAvalonWork";
 
 const printClient = makeAvalonEnginePrintClient(avalonHookApp.runtime);
@@ -58,7 +52,7 @@ function canSharePdf(name: string, bytes: Uint8Array): boolean {
   }
 }
 
-/** Preview, download, share, or attach any Space record's PDF to a mail send card. */
+/** Preview, download, share or email any Space record's PDF: the email opens as its card in the chat. */
 export function EnginePrintDialog(props: {
   readonly target: AvalonWorkTarget;
   readonly space: string;
@@ -108,17 +102,10 @@ function PrintDialogBody(props: {
   const gt = useGT();
   const m = useMessages();
   const [state, setState] = useState<PrintState>({ _tag: "loading" });
-  const [composing, setComposing] = useState(false);
-  const [toText, setToText] = useState("");
-  const [subject, setSubject] = useState("");
-  const [body, setBody] = useState("");
   const [mailing, setMailing] = useState(false);
   const [mailError, setMailError] = useState<string | null>(null);
-  const [mailSent, setMailSent] = useState<AvalonEnginePrintMailResult | null>(null);
   const [shareNote, setShareNote] = useState<string | null>(null);
-  const toId = useId();
-  const subjectId = useId();
-  const bodyId = useId();
+  const openChat = useAvalonOpenChat();
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the PDF from the host when this print view mounts, and revokes its blob URL on unmount
   useEffect(() => {
@@ -149,9 +136,6 @@ function PrintDialogBody(props: {
       madeUrl = URL.createObjectURL(
         new Blob([bytes.buffer as ArrayBuffer], { type: answer.value.mimeType }),
       );
-      setToText(answer.value.mail?.to ?? "");
-      setSubject(answer.value.mail?.subject ?? answer.value.title);
-      setBody(answer.value.mail?.body ?? "");
       setState({ _tag: "ready", result: answer.value, url: madeUrl, bytes });
     });
 
@@ -175,17 +159,9 @@ function PrintDialogBody(props: {
     }
   };
 
-  const handleSendCard = async () => {
+  const handleEmail = async () => {
     if (state._tag !== "ready" || mailing) return;
-    const to = avalonParseAddresses(toText);
-    if (to.length === 0) {
-      setMailError(m(AVALON_ENGINE_PAGE_COPY.needsAddress));
-      return;
-    }
-    if (subject.trim() === "") {
-      setMailError(m(AVALON_ENGINE_PAGE_COPY.needsSubject));
-      return;
-    }
+    const { result } = state;
     setMailing(true);
     setMailError(null);
     const answer = await avalonListSend({
@@ -198,19 +174,19 @@ function PrintDialogBody(props: {
             space,
             record: recordId,
             variant: option.id,
-            to,
-            subject: subject.trim(),
-            body,
+            to: avalonParseAddresses(result.mail?.to ?? ""),
+            subject: result.mail?.subject ?? result.title,
+            body: result.mail?.body ?? "",
           },
         }),
     });
     setMailing(false);
     if (!answer.ok) {
-      setMailError(answer.problem || m(AVALON_ENGINE_PAGE_COPY.sendCardFailed));
+      setMailError(answer.problem || m(AVALON_ENGINE_PAGE_COPY.emailFailed));
       return;
     }
-    setMailSent(answer.value);
-    setComposing(false);
+    onClose();
+    openChat(target.environmentId, target.orgId, answer.value.chatId);
   };
 
   const shareable = state._tag === "ready" && canSharePdf(state.result.name, state.bytes);
@@ -248,96 +224,27 @@ function PrintDialogBody(props: {
           </div>
         ) : (
           <>
-            {mailSent === null ? null : (
-              <Alert variant="info">
-                <AlertDescription>
-                  {m(AVALON_ENGINE_PAGE_COPY.sendCardReadyReview(mailSent.fileName))}
-                </AlertDescription>
-              </Alert>
-            )}
-            {state.result.saved === undefined ? null : (
+            {state.result.saved === false ? (
               <p role="status" className="text-xs text-muted-foreground">
-                {m(state.result.saved ? AVALON_ENGINE_FILES.saved : AVALON_ENGINE_FILES.notSaved)}
+                {m(AVALON_ENGINE_FILES.notSaved)}
               </p>
+            ) : null}
+            {mailError === null ? null : (
+              <Alert variant="error">
+                <AlertDescription>{mailError}</AlertDescription>
+              </Alert>
             )}
             {shareNote === null ? null : (
               <Alert variant="info">
                 <AlertDescription>{shareNote}</AlertDescription>
               </Alert>
             )}
-            {composing ? (
-              <div className="flex flex-col gap-3 rounded-lg border border-border p-4">
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={toId}>{gt`To`}</Label>
-                  <Input
-                    id={toId}
-                    type="email"
-                    value={toText}
-                    placeholder="name@company.com"
-                    disabled={mailing}
-                    onChange={(event) => {
-                      setToText(event.target.value);
-                      setMailError(null);
-                    }}
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={subjectId}>{gt`Subject`}</Label>
-                  <Input
-                    id={subjectId}
-                    value={subject}
-                    disabled={mailing}
-                    onChange={(event) => {
-                      setSubject(event.target.value);
-                      setMailError(null);
-                    }}
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={bodyId}>{gt`Message`}</Label>
-                  <Textarea
-                    id={bodyId}
-                    rows={4}
-                    value={body}
-                    disabled={mailing}
-                    onChange={(event) => setBody(event.target.value)}
-                  />
-                </div>
-                {mailError === null ? null : (
-                  <Alert variant="error">
-                    <AlertDescription>{mailError}</AlertDescription>
-                  </Alert>
-                )}
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={mailing}
-                    onClick={() => {
-                      setComposing(false);
-                      setMailError(null);
-                    }}
-                  >
-                    {gt`Cancel`}
-                  </Button>
-                  <Button
-                    size="sm"
-                    disabled={mailing || !online}
-                    onClick={() => void handleSendCard()}
-                  >
-                    {mailing ? <Spinner /> : <MailIcon />}
-                    {m(AVALON_ENGINE_PAGE_COPY.createSendCard)}
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              // oxlint-disable-next-line react/iframe-missing-sandbox -- browsers will not render a PDF in a sandboxed frame; src is a local blob made here
-              <iframe
-                title={state.result.name}
-                src={state.url}
-                className="h-[52vh] min-h-72 w-full rounded-md border border-border bg-white sm:h-[60vh]"
-              />
-            )}
+            {/* oxlint-disable-next-line react/iframe-missing-sandbox -- browsers will not render a PDF in a sandboxed frame; src is a local blob made here */}
+            <iframe
+              title={state.result.name}
+              src={state.url}
+              className="h-[52vh] min-h-72 w-full rounded-md border border-border bg-white sm:h-[60vh]"
+            />
           </>
         )}
       </div>
@@ -362,15 +269,12 @@ function PrintDialogBody(props: {
             {state.result.mail?.canSend ? (
               <Button
                 size="sm"
-                variant={composing ? "secondary" : "outline"}
-                disabled={!online}
-                onClick={() => {
-                  setComposing((open) => !open);
-                  setMailError(null);
-                }}
+                variant="outline"
+                disabled={mailing || !online}
+                onClick={() => void handleEmail()}
               >
-                <MailIcon />
-                {composing ? gt`Back to preview` : m(AVALON_ENGINE_PAGE_COPY.attachToEmail)}
+                {mailing ? <Spinner /> : <MailIcon />}
+                {m(AVALON_ENGINE_PAGE_COPY.email)}
               </Button>
             ) : null}
           </>

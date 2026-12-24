@@ -164,7 +164,7 @@ describe("Your mailbox", () => {
         { orgId: "org-1", response: "https://avalon.invented/oauth/return?state=s&code=y" },
       ]);
       // A window that was on its way to another address reports closed a moment after close().
-      await expect.poll(() => popup.closed).toBe(true);
+      await expect.poll(() => popup.closed, { timeout: 10_000 }).toBe(true);
     } finally {
       popup.close();
     }

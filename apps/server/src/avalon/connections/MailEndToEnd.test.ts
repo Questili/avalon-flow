@@ -11955,6 +11955,44 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
       ),
   );
 
+  it.effect("a mail addressed to nobody waits on its card instead of going", () =>
+    setUp((fake, cards) =>
+      Effect.gen(function* () {
+        yield* connect(fake, "google", ACCOUNTS);
+        const sql = yield* SqlClient.SqlClient;
+        const connections = yield* AvalonConnections;
+        wakes += 20;
+        yield* wake({ person: owner });
+        yield* callTool(ACCOUNTS, "mail_send", {
+          to: ["ravi@lumen.example"],
+          subject: "Invoice 12",
+          body: "Attached.",
+        });
+        const { widgetId } = cards.at(-1)!;
+        // As a printed record's mail is when the record names no address.
+        yield* sql`UPDATE avalon_connection_asks
+          SET payload_json = json_set(payload_json, '$.to', json('[]')) WHERE widget_id = ${widgetId}`;
+        const refused = yield* sql
+          .withTransaction(
+            connections.answerAsk({
+              orgId,
+              widgetId,
+              personId: owner,
+              confirmed: true,
+              via: "tap",
+              now: NOW,
+            }),
+          )
+          .pipe(Effect.flip);
+        assert.include(refused, { message: "Add at least one address in To." });
+        assert.deepStrictEqual(
+          yield* sql`SELECT state FROM avalon_connection_asks WHERE widget_id = ${widgetId}`,
+          [{ state: "open" }],
+        );
+      }),
+    ),
+  );
+
   it.effect("a document's mail drawn again to a corrected address replaces the wrong card", () =>
     setUp((fake, cards) =>
       Effect.gen(function* () {

@@ -2,6 +2,7 @@ import { mSource, msg } from "gt-i18n";
 import { avalonFailureText } from "./avalonAnswers.ts";
 import {
   AVALON_AGENT_PAUSED_REFUSAL_END,
+  AVALON_NO_ADDRESS_REFUSAL,
   AVALON_ASKER_ONLY_REFUSAL,
   AVALON_SETTER_LEFT_REFUSAL,
   AVALON_START_AGAIN_REACH_REFUSAL,
@@ -563,9 +564,11 @@ export function avalonActionFailureNotice(
     case "invalid_state":
       return {
         kind: "error",
-        text: cause.message.endsWith(AVALON_AGENT_PAUSED_REFUSAL_END)
-          ? cause.message
-          : mSource(msg("This card can't take that answer any more.")),
+        text:
+          cause.message === AVALON_NO_ADDRESS_REFUSAL ||
+          cause.message.endsWith(AVALON_AGENT_PAUSED_REFUSAL_END)
+            ? cause.message
+            : mSource(msg("This card can't take that answer any more.")),
       };
     default:
       return { kind: "error", text: avalonFailureText(cause, AVALON_SEND_FAILED_TEXT) };

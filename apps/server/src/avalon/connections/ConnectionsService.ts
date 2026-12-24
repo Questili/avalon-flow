@@ -36,6 +36,7 @@ import { sha256Hex, shortHash } from "../shortHash.ts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- random ids for rows and secret names.
 import * as NodeCrypto from "node:crypto";
 import {
+  AVALON_NO_ADDRESS_REFUSAL,
   IsoDateTime,
   AvalonAgentId,
   type AvalonAskId,
@@ -7434,6 +7435,7 @@ const make = Effect.gen(function* () {
       if (drafted?._tag === "email") {
         // Confirm sends the words the card shows: a person's saved edit is kept beside the draft.
         const shown = shownMail(drafted, yield* cardSend(tx, input.orgId, input.widgetId));
+        if (shown.to.length === 0) return yield* fail("invalid_state", AVALON_NO_ADDRESS_REFUSAL);
         // An earlier try that may have gone needs the person's word that they checked for it.
         const gone = yield* earlierGone(input.orgId, {
           askId: row.askId,
