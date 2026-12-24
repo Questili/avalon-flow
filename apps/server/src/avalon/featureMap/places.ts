@@ -2029,17 +2029,18 @@ export const AVALON_PLACES = [
   },
   {
     "id": "space-own-mail",
-    "name": "Have what you paid yourself added from your own mail, owed back to you",
+    "name": "Have what you paid yourself added from your own mail or statement, owed back to you",
     "synonyms": [
-      "From my mail",
+      "What I paid",
       "Reimburse me",
+      "My card statement",
       "My own card",
       "Expenses from my receipts"
     ],
     "web": [
       "home",
       "section:Spaces",
-      "button:From my mail"
+      "button:What I paid"
     ],
     "phone": [
       "AvalonEngine",
@@ -2051,7 +2052,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "In the menu of the Space that takes bills, for whoever its rules let add what they paid. Each person sees and runs only their own; an owner isn't told of anyone else's. An agent offers it on a card in that person's own chat.",
+    "note": "In the menu of the Space that takes bills, for whoever its rules let add what they paid. Mail from senders they choose, or lines they tick on a statement, which is not kept. Each person sees and runs only their own; an owner isn't told of anyone else's. An agent offers it on a card in that person's own chat.",
     "form": false
   },
   {

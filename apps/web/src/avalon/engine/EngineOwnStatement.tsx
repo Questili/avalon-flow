@@ -100,8 +100,8 @@ function Lines(props: {
   );
   return (
     <>
-      <SpaceSurface className="flex flex-wrap items-center justify-between gap-3 p-4">
-        <div className="min-w-0 flex-1">
+      <SpaceSurface className="flex flex-col items-start gap-3 p-4">
+        <div className="flex max-w-full flex-col gap-1">
           <p className="truncate text-sm font-semibold text-foreground">{statement.file?.name}</p>
           <p className="text-xs text-muted-foreground wrap-anywhere">{read.check}</p>
           {read.left === 0 ? null : (
@@ -110,7 +110,7 @@ function Lines(props: {
             </p>
           )}
         </div>
-        <Button size="xs" variant="ghost" disabled={blocked} onClick={statement.startOver}>
+        <Button size="xs" variant="outline" disabled={blocked} onClick={statement.startOver}>
           {m(AVALON_ENGINE_IMPORT_COPY.chooseAnotherFile)}
         </Button>
       </SpaceSurface>

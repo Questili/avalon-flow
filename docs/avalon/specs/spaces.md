@@ -161,6 +161,12 @@ bills says where it goes: the shop, the amount, who paid and that it is owed bac
   for in the transaction that writes, as two mails of one charge can be answered at once. A record the
   person can't open is not told of, or a mail naming a shop would find out what is there: the charge
   may then be there twice, which an owner sees.
+- **A statement is looked at, not kept.** Its lines go to the person's screen and back
+  (`feeds/ownStatement.ts`); only what they tick is stored, as records and the note that lets them take
+  one out. So everything that stops it is an answer and not an error, since errors are written down where
+  others read. A statement whose lines don't come to its printed totals shows none. Which record a line
+  already is goes by the same rules as mail, one line for one record, and is looked up again as they are
+  added.
 - **Read to the last page, or not at all.** How far a mailbox was read moves on only once a listing
   reached its last page. A page that fails ends the listing and the next begins at the first page, or
   what came between would be lost. Asked too often, the mailbox is left alone for ten minutes or as long

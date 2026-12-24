@@ -487,6 +487,8 @@ describe("a Space's import and export", () => {
         turned.push({ to, mark });
         return feed;
       },
+      ownLines: async () => null,
+      ownLinesAdd: async () => null,
       items: async () => ({ items: [held] }),
       item: async (change) => {
         done.push(change.do);
@@ -619,6 +621,8 @@ describe("a Space's import and export", () => {
         return { ...feed, plan: next, mark: "mark-2", state: "proposed" };
       },
       turn: async () => feed,
+      ownLines: async () => null,
+      ownLinesAdd: async () => null,
       items: async () => ({ items: [held] }),
       item: async (change) => {
         done.push(change.do);
@@ -673,6 +677,105 @@ describe("a Space's import and export", () => {
     await page.getByRole("alertdialog").getByRole("button", { name: "Turn on" }).click();
     await expect.element(screen.getByRole("button", { name: "Add a sender" })).toBeVisible();
     expect(saved).toEqual([{ ...plan, meant: [], currency: "USD" }]);
+  });
+
+  it("opens one's own statement with its password and adds the ticked lines, on a phone's width", async () => {
+    await page.viewport(390, 844);
+    const line = (n: number, shop: string, minor: number, more = {}) => ({
+      n,
+      day: "2026-12-02",
+      shop,
+      text: `${shop} 88${n}`,
+      minor,
+      ...more,
+    });
+    const passwords: Array<string | undefined> = [];
+    const sent: Array<Parameters<AvalonMailActs["ownLinesAdd"]>[0]> = [];
+    const acts: AvalonMailActs = {
+      own: true,
+      may: true,
+      busy: false,
+      problem: null,
+      clear: () => undefined,
+      tryOut: async () => null,
+      save: async () => null,
+      turn: async () => null,
+      items: async () => null,
+      item: async () => null,
+      ownLines: async (_data, password) => {
+        passwords.push(password);
+        if (password !== "river-9") return { _tag: "password", wrong: password !== undefined };
+        return {
+          _tag: "lines",
+          currency: "INR",
+          currencies: ["INR", "USD"],
+          check: "It adds up to its totals.",
+          left: 2,
+          lines: [
+            line(1, "Figma", 126_850, { said: "yes" }),
+            line(2, "Cloudloft", -25_000),
+            line(3, "Orbit Cabs", 25_000, { counted: "seen", like: "Ride" }),
+            line(4, "Petal & Stem", 90_000, { said: "no" }),
+            ...Array.from({ length: 60 }, (_, at) => line(at + 5, `Shop ${at}`, 1_000)),
+          ],
+        };
+      },
+      ownLinesAdd: async (picked) => {
+        sent.push(picked);
+        return sent.length === 1 ? { _tag: "counted", lines: [1] } : { _tag: "added", count: 1 };
+      },
+    };
+    await using screen = await render(
+      <div className="flex flex-col gap-6 bg-background p-4 text-foreground">
+        <EngineMailFeeds
+          target={target}
+          space={{ ...space, ownMail: "entries" }}
+          zone="Asia/Kolkata"
+          online
+          may
+          feeds={[]}
+          senders={[]}
+          mailbox={false}
+          statement={null}
+          acts={acts}
+        />
+      </div>,
+    );
+    // It needs no mailbox.
+    await screen.getByRole("button", { name: "Pick from a statement" }).click();
+    await userEvent.upload(
+      screen.getByLabelText("Choose a file"),
+      new File(["%PDF"], "november.pdf", { type: "application/pdf" }),
+    );
+    await screen.getByLabelText(/november.pdf opens with a password/).fill("river-1");
+    await screen.getByRole("button", { name: "Open it" }).click();
+    await screen.getByLabelText(/That password didn't open november.pdf/).fill("river-9");
+    await screen.getByRole("button", { name: "Open it" }).click();
+    expect(passwords).toEqual([undefined, "river-1", "river-9"]);
+
+    // Only the shop they always say yes to is ticked. The amounts wait for their currency.
+    const figma = screen.getByRole("checkbox", { name: /Figma/ });
+    await expect.element(figma).toBeChecked();
+    await expect.element(screen.getByRole("button", { name: /^Add 1/ })).toBeDisabled();
+    await screen.getByLabelText("Which currency is it in?").click();
+    await page.getByRole("option", { name: "INR" }).click();
+    await expect.element(screen.getByText("Orbit Cabs", { exact: true })).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Already added: 1" }).click();
+    await expect.element(screen.getByText("Already there: Ride")).toBeVisible();
+    await expect.element(screen.getByText("Shop 59", { exact: true })).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Show 12 more" }).click();
+    await expect.element(screen.getByText("Shop 59", { exact: true })).toBeVisible();
+    await screen.getByRole("checkbox", { name: /Cloudloft/ }).click();
+    await screen.getByRole("button", { name: "Add 2 (₹1,018.50)" }).click();
+    // One was added by another mail meanwhile: nothing went in, and it is no longer ticked.
+    await expect.element(screen.getByText(/Nothing was added yet/)).toBeVisible();
+    await screen.getByRole("button", { name: "Add 1 (₹1,268.50)" }).click();
+    await expect.element(screen.getByText("Added: 1")).toBeVisible();
+    expect(sent.map(({ lines, known }) => [lines.map((one) => one.shop), known])).toEqual([
+      [["Figma", "Cloudloft"], ["seen"]],
+      [["Figma"], ["seen"]],
+    ]);
+    expect(sent[0]!.requestId).not.toBe(sent[1]!.requestId);
   });
 
   it("asks for a statement's password, then checks its rows like any other table", async () => {

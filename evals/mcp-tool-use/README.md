@@ -48,6 +48,12 @@ node mcp-tool-use/avalon-mail-meaning.ts --config <model config> --out runs/mail
 
 The config is `avalon-first-reader-adapter.ts`'s: `{"modelSelection": {"instanceId": "claudeAgent", "model": "claude-haiku-5-5"}, "backend": {"type": "cli", "settings": {}}}` uses this machine's Claude sign-in. Three calls a case, about a minute in all.
 
+`avalon-statement-lines.ts` does the same for the lines of a person's own statement (`spaceEngine/feeds/readLines.ts`): who was paid, and which lines pay no shop. All its lines go in one call, so three samples are three calls.
+
+```sh
+node mcp-tool-use/avalon-statement-lines.ts --config <model config> --samples 3
+```
+
 ## Avalon Flow chat cases
 
 Avalon Flow's cases carry no `maxSteps` and Avalon Flow's scripts run with `--no-step-limit`, because nothing limits an Avalon Flow agent's steps in real use. A run without a limit is never compared with one that had one.

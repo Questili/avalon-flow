@@ -46,7 +46,7 @@ export const linesRead = (
   const byLine = new Map(said.map((one) => [one.n, one]));
   return lines.map(({ text }, n) => {
     const one = byLine.get(n);
-    const who = plain(one?.who ?? "");
+    const who = plain(one?.who ?? "").replace(/[\s*/:,-]+$/u, "");
     const at = who === "" ? -1 : plain(text).toLowerCase().indexOf(who.toLowerCase());
     return {
       who: capText(at < 0 ? plain(text) : plain(text).slice(at, at + who.length), WHO),

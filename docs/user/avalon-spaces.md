@@ -191,7 +191,7 @@ An owner runs a Space from its **⋯**, on the web or a phone. On a phone, **Peo
 
 ### What you paid yourself
 
-Paid for something of the company's with your own card? Open **⋯** on Spending, then **From my mail**,
+Paid for something of the company's with your own card? Open **⋯** on Spending, then **What I paid**,
 and add who sends the receipt, or your card's alerts. Your own mailbox has to be connected first, under
 **Settings → Connections**. Or ask an agent in your own chat ("add what I pay to Figma to Spending"),
 and tap its card.
@@ -210,6 +210,19 @@ and tap its card.
   mail list shows what was settled, and **Add it anyway** adds it and asks again next time.
 - **Changed your mind:** **Take it out** removes an expense a mail added, and **No, never** beside it
   leaves that shop out from then on. **Yes, always** brings the shop back.
+- **This month too:** a new sender is read from now on. Switch on **Also read this month's mail** before
+  you turn it on to take what came since the 1st.
+
+No mail for it? Choose **Pick from a statement** there and give it your card's or your bank's statement
+as a PDF, Excel or CSV file, also one with a password. Tick what you paid for the company and add it.
+
+- **Already ticked:** only shops you said **Yes, always** to. What your mail or somebody else already
+  added is folded away under **Already added**, and shops you said **No, never** to under their own line.
+- **It has to add up:** when the lines don't come to the totals the statement prints, none are shown and
+  it says so. If the file doesn't say its currency, you pick it.
+- **Nothing else is kept:** not the file, its password or the lines you leave out. The lines are read by
+  the company's AI model, which counts towards the day's limit. **Show what I added** lists what you
+  picked, and takes one out again.
 
 Only mail from the senders you add is read. Others see the expense, never the mail, and nobody else,
 owners included, can add a sender for you, see your senders or answer for you. While the mailbox is
