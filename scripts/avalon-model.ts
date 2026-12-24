@@ -111,8 +111,14 @@ export const MODEL_COVERS: Readonly<Record<string, ReadonlyArray<string>>> = {
   ask: [
     "apps/server/src/avalon/questions/AvalonAsks.ts",
     "apps/server/src/avalon/questions/openQuestions.ts",
+    "apps/server/src/avalon/questions/dismissed.ts",
+    "apps/server/src/avalon/questions/answerFromWords.ts",
     "apps/server/src/avalon/widgets/cardPlans.ts",
+    "apps/server/src/avalon/widgets/actionCatalogue.ts",
     "apps/server/src/avalon/widgets/cardActions.ts",
+    "apps/server/src/avalon/work/cardAnswers.ts",
+    "apps/server/src/avalon/lead/cardTapDeliveries.ts",
+    "apps/server/src/avalon/connections/ConnectionsService.ts",
   ],
   "space-version": [
     "apps/server/src/avalon/spaceEngine/build/build.ts",
