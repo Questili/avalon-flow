@@ -5,7 +5,7 @@
     "owner": 9978,
     "confined": 9967
   },
-  "avalonSharedInstructionsHash": "39d1b225cfed79dad9091d06331a796f147d41bcc63bc739e3b173c788bb58de",
+  "avalonSharedInstructionsHash": "1ef779a60bbd1c771429ca9eb65a6804ca645a1da33cb1830061163d09e0fb7b",
   "avalonLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "avalonLeadToolBytes": {
     "agent_update": {
@@ -174,7 +174,7 @@
     },
     "avalon_document": {
       "desc": 966,
-      "schema": 721
+      "schema": 1769
     },
     "avalon_github_comment": {
       "desc": 218,
@@ -265,7 +265,7 @@
       "schema": 1307
     },
     "mail_rule": {
-      "desc": 439,
+      "desc": 517,
       "schema": 960
     },
     "memory_label": {
@@ -341,8 +341,8 @@
       "schema": 2225
     },
     "space_manage_ask": {
-      "desc": 180,
-      "schema": 818
+      "desc": 236,
+      "schema": 1430
     },
     "space_publish_ask": {
       "desc": 111,

@@ -27,6 +27,7 @@ import { readStoredFile } from "../gendocs/brand.ts";
 import { outsideStamp } from "../lead/OutsideContent.ts";
 import { kindOfId } from "../spaceEngine/engine.ts";
 import type { CKind } from "../spaceEngine/lang.ts";
+import { PLAIN_PAGE } from "../spaceEngine/prints/look.ts";
 import { printedAmount, printsBank } from "../spaceEngine/prints/words.ts";
 import { outlinesFor } from "../spaceEngine/service/compose.ts";
 import {
@@ -88,6 +89,8 @@ const Attachment = Schema.Struct({
   entryRev: Schema.optionalKey(Schema.Number),
   /** An invoice's, while the company has no bank account or UPI id to be paid to. */
   bankMissing: Schema.optionalKey(Schema.Literal(true)),
+  /** A record's page printed plain, as its own look couldn't be drawn. */
+  plain: Schema.optionalKey(Schema.Literal(true)),
   /** A file in Files: its bytes come through Files at the send, never by `attachmentId`. */
   fileId: Schema.optionalKey(Schema.String),
 });
@@ -401,9 +404,10 @@ export const attachmentOf = Effect.fn("AvalonSending.attachment")(function* (
 
   const [version] = yield* sql<{
     version: number;
+    summary: string | null;
     fileJson: string | null;
     entryId: string | null;
-  }>`SELECT v.version, v.file_json AS "fileJson",
+  }>`SELECT v.version, v.summary, v.file_json AS "fileJson",
       (SELECT j.entry_record_id FROM avalon_doc_jobs j
         WHERE j.org_id = v.org_id AND j.worker_id = v.worker_id LIMIT 1) AS "entryId"
     FROM avalon_doc_versions v
@@ -473,6 +477,7 @@ export const attachmentOf = Effect.fn("AvalonSending.attachment")(function* (
     entryRecordId: resolvedEntryId,
     ...(entry === undefined ? {} : { entryRev: entry.row.rev }),
     ...(bankMissing ? { bankMissing: true as const } : {}),
+    ...(version.summary === PLAIN_PAGE ? { plain: true as const } : {}),
   } satisfies Attachment;
 });
 
@@ -1305,9 +1310,16 @@ export const sendCard = (input: {
   readonly clock: TextClock;
 }): { readonly question: string; readonly detail: string; readonly send: AvalonSendCard } => {
   const card = cardOf(input);
-  if (input.outside === undefined) return card;
-  // The question shows on every client, also beside the send details, so the mark goes there.
-  const mark = ` Drafted after reading ${capText(input.outside, 80)}, so check it before you confirm.`;
+  const { prepared } = input;
+  const plain = prepared._tag === "email" && prepared.attachments.some((one) => one.plain);
+  // The question shows on every client, also beside the send details, so the marks go there.
+  const mark = [
+    ...(plain ? [" Your look couldn't be drawn, so the PDF is the plain page."] : []),
+    ...(input.outside === undefined
+      ? []
+      : [` Drafted after reading ${capText(input.outside, 80)}, so check it before you confirm.`]),
+  ].join("");
+  if (mark === "") return card;
   return { ...card, question: `${capText(card.question, 240 - mark.length)}${mark}` };
 };
 const cardOf = (

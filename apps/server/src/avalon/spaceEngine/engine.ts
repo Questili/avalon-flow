@@ -326,8 +326,9 @@ const BIGGEST = 10 ** 15;
 const LONGEST = 50_000;
 const MOST = 500;
 const DAY = /^\d{4}-\d\d-\d\d$/;
-const MOMENT = /^\d{4}-\d\d-\d\dT\d\d:\d\d$/;
-const real = (d: string) => addDate(d, 0, "days") === d;
+/** A person gives minutes. What the app writes may say more, to keep the order things came in. */
+const MOMENT = /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::[0-5]\d(?:\.\d{1,3})?)?$/;
+const real = (d: string) => addDate(d, 0, "days") === d.slice(0, 16);
 type Openable = (r: Rec) => boolean;
 const listOf = (v: Cell, one: (x: string) => string | undefined, none: string) => {
   if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) return none;

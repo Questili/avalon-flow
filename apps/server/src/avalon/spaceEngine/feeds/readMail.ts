@@ -1,7 +1,10 @@
 import type { AvalonEngineFeedPart, AvalonEngineFeedRead } from "@t3tools/contracts";
 
-export type FeedMail = Readonly<Record<AvalonEngineFeedPart, string>>;
-type Found = { readonly value: string } | { readonly say: string };
+export type FeedMail = Readonly<Record<AvalonEngineFeedPart, string>> & {
+  /** When it came, to the last figure: mails of one minute keep their order. */
+  readonly came?: string;
+};
+export type Found = { readonly value: string } | { readonly say: string };
 
 const quoted = (text: string) => `“${text}”`;
 const PART: Readonly<Record<AvalonEngineFeedPart, string>> = {
@@ -12,23 +15,25 @@ const PART: Readonly<Record<AvalonEngineFeedPart, string>> = {
   received: "the date it came",
 };
 
-/** The words as typed, in any case and spacing, never inside a longer word. */
-const phrase = (words: string) => {
-  const body = words
+/** The words as typed, in any spacing, as part of a pattern. */
+export const spaced = (words: string) =>
+  words
     .trim()
     .split(/\s+/u)
-    .map((word) => word.replace(/[\\^$.*+?()[\]{}|/-]/gu, "\\$&"))
+    .map((word) => word.replace(/[\\^$.*+?()[\]{}|/]/gu, "\\$&"))
     .join("\\s+");
+/** The words as typed, in any case and spacing, never inside a longer word. */
+const phrase = (words: string) => {
   const edge = (char: string | undefined, at: string) =>
     char !== undefined && /[\p{L}\p{N}]/u.test(char) ? at : "";
   const typed = words.trim();
   return new RegExp(
-    `${edge(typed.at(0), "(?<![\\p{L}\\p{N}])")}${body}${edge(typed.at(-1), "(?![\\p{L}\\p{N}])")}`,
+    `${edge(typed.at(0), "(?<![\\p{L}\\p{N}])")}${spaced(words)}${edge(typed.at(-1), "(?![\\p{L}\\p{N}])")}`,
     "giu",
   );
 };
 
-const tidy = (text: string) => text.replace(/[^\S\n]+/gu, " ").trim();
+export const tidy = (text: string) => text.replace(/[^\S\n]+/gu, " ").trim();
 
 /** Every different value there, up to the second: two are already one too many, and a mail can be long. */
 const between = (text: string, after: string | undefined, before: string | undefined) => {

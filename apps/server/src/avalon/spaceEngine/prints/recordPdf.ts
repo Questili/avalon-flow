@@ -17,6 +17,7 @@ import { turnOf } from "../build/tools.ts";
 import { manyOf } from "../build/words.ts";
 import { resolveRecordRef } from "../service/chatRefs.ts";
 import { rightsOf } from "../service/rights.ts";
+import { PLAIN_PAGE } from "./look.ts";
 import { SpacePrints } from "./SpacePrints.ts";
 import { printsBank, printsOf } from "./words.ts";
 
@@ -42,7 +43,7 @@ const noRecord = (said: string) =>
     message: `There is no record "${said}" you can open. space_find finds its id.`,
   });
 
-const printsHere = Effect.gen(function* () {
+export const printsHere = Effect.gen(function* () {
   const direct = yield* Effect.serviceOption(SpacePrints);
   if (Option.isSome(direct)) return direct;
   const avalon = yield* Effect.serviceOption(AvalonServer);
@@ -173,7 +174,7 @@ export const fileRecordPdf = Effect.fn("AvalonRecordPdf.file")(function* (
           docOrigin: origin,
           originKey: same ? last.key : `avalon-print:${jobId}`,
           title: capText(page.title, 200),
-          summary: "Made from its page",
+          summary: page.plain === undefined ? "Made from its page" : PLAIN_PAGE,
           owner: { _tag: "agent", agentId: lead.agentId },
           sensitive,
           file: {
@@ -193,7 +194,7 @@ export const fileRecordPdf = Effect.fn("AvalonRecordPdf.file")(function* (
       );
       if (view !== undefined && !(yield* docVisible(orgId, view.people, written.row.recordId)))
         return yield* NOT_HERE;
-      return { written, sensitive, leavesOut };
+      return { written, sensitive, leavesOut, plain: page.plain };
     }),
   );
 });

@@ -214,6 +214,34 @@ const PLAIN_MARK = /^(?:US\$|円|\p{L}+[$¥])$/u;
 /** The currency a mark or word says, where the amount would else be in `fallback`. */
 export const avalonMarkedCurrency = (code: string, said: string, fallback: string): string =>
   !PLAIN_MARK.test(said.trim()) && SHARED[code]?.has(fallback) === true ? fallback : code;
+let marks: Map<string, Set<string>> | undefined;
+const plainMark = (mark: string) => {
+  const bare = mark.replace(/\.$/u, "");
+  return bare.length > 1 ? bare.toLowerCase() : bare;
+};
+/** Every currency written with a mark or called by a name, by locale data: "$" and "pounds" are many. */
+export const avalonWrittenWith = (mark: string): ReadonlySet<string> | undefined => {
+  if (marks === undefined) {
+    marks = new Map();
+    const add = (said: string, currency: string) =>
+      marks!.set(plainMark(said), (marks!.get(plainMark(said)) ?? new Set()).add(currency));
+    for (const currency of AVALON_CURRENCY_CODES)
+      for (const currencyDisplay of ["narrowSymbol", "name"] as const) {
+        const format = new Intl.NumberFormat("en", {
+          style: "currency",
+          currency,
+          currencyDisplay,
+        });
+        for (const count of [1, 2]) {
+          const said = format.formatToParts(count).find((one) => one.type === "currency")?.value;
+          if (said === undefined) continue;
+          add(said, currency);
+          if (currencyDisplay === "name") add(said.split(" ").at(-1)!, currency);
+        }
+      }
+  }
+  return marks.get(plainMark(mark));
+};
 const MULTIPLIERS: ReadonlyArray<readonly [RegExp, bigint]> = [
   [/\b(?:crores?|cr)\b/giu, 10_000_000n],
   [/\b(?:lakhs?|lacs?|lakh)\b/giu, 100_000n],
