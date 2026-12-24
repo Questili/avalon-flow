@@ -61,7 +61,12 @@ import type { FilingPlan } from "../widgets/cardPlans.ts";
 import { writtenByEarlierCleanTurn } from "../lead/outsideLabels.ts";
 import { isOwnerLevelSql } from "../people/AvalonAccess.ts";
 import { holds } from "../people/handoverRows.ts";
-import { docOpenBelowOwner, docSeenBy } from "../docs/access.ts";
+import {
+  docOpenBelowOwner,
+  docsKeptByThemselves,
+  docSeenBy,
+  docTeammateReaders,
+} from "../docs/access.ts";
 import { docFileActions } from "../docs/docs.ts";
 import { currentRecordId } from "../spaceEngine/service/chatRefs.ts";
 import { fileOpen } from "./fileSight.ts";
@@ -316,6 +321,7 @@ export function build(
     afterReading?: string,
     docCan?: { readonly rename: boolean; readonly move: boolean; readonly trash: boolean },
     onRecord = false,
+    ownersDoc = false,
   ): AvalonFileItem => {
     const row = chain.at(-1)!;
     const parentAudience = audienceOf(chain.slice(0, -1));
@@ -324,9 +330,11 @@ export function build(
       kind: row.kind,
       name: row.name,
       parentId: row.parentId,
-      audience: audienceOf(chain),
-      // A person's own label or Avalon's own mark (Money, From mail, from outside): the same badge.
-      ...((row.audience === "owners" || row.ownersOnly === 1) && parentAudience === "team"
+      audience: ownersDoc ? "owners" : audienceOf(chain),
+      // A person's own label, Avalon's own mark (Money, From mail, from outside) or a doc that is the
+      // owners' by itself: the same badge.
+      ...((row.audience === "owners" || row.ownersOnly === 1 || ownersDoc) &&
+      parentAudience === "team"
         ? { narrower: true as const }
         : {}),
       ...(avalonMarkFixed(chain) ? { ownersFixed: true as const } : {}),
@@ -427,6 +435,13 @@ export function build(
   ) {
     const labels = yield* outsideLabelsFor(orgId, viewer, chains, actor);
     const access = yield* docAccessFor(orgId, viewer, chains);
+    // Only the owners see a doc that is theirs alone, so only they are told it is.
+    const ownersDocs = viewer.all
+      ? yield* docsKeptByThemselves(
+          orgId,
+          chains.flatMap((chain) => chain.at(-1)!.recordId ?? []),
+        ).pipe(Effect.provideService(SqlClient.SqlClient, sql))
+      : new Set<string>();
     // A record a teammate can't open is never told to them, so only the owner level hears of one.
     const onRecords = viewer.all
       ? yield* heldByRecords(
@@ -465,6 +480,7 @@ export function build(
         labels.get(row.fileId),
         row.recordId === null ? undefined : access.get(row.recordId),
         onRecords.has(row.fileId),
+        row.recordId !== null && ownersDocs.has(row.recordId),
       );
       return protectedIds.has(row.fileId) ? { ...item, canTrash: false } : item;
     };
@@ -1121,8 +1137,40 @@ export function build(
     reason: "invalid_state",
     message: "Who would see this changed since you were asked. Look again.",
   });
+  /** A change tried only to read who it lets in: its transaction goes no further. */
+  const takenBack = new AvalonChatError({ reason: "invalid_state", message: "Nothing changed." });
   /** A plan the person may tap is good this long; past it, they are asked again. An assumption. */
   const PLAN_MS = 10 * 60 * 1000;
+  /** Uses up the plan a tap names: whether it was this person's, for this ask, and still holds. */
+  const takePlan = Effect.fn("AvalonFiles.takePlan")(function* (
+    orgId: AvalonOrgId,
+    personId: string,
+    ask: Ask,
+    seal: string,
+  ) {
+    if (ask.plan === undefined) return false;
+    const now = yield* Clock.currentTimeMillis;
+    const taken = yield* sql`UPDATE avalon_file_plans SET used_at = ${now}
+      WHERE org_id = ${orgId} AND plan_id = ${ask.plan} AND person_id = ${personId}
+        AND ask = ${ask.key} AND seal = ${seal} AND used_at IS NULL AND expires_at > ${now}
+      RETURNING plan_id`;
+    return taken.length > 0;
+  });
+  const makePlan = Effect.fn("AvalonFiles.makePlan")(function* (
+    orgId: AvalonOrgId,
+    personId: string,
+    ask: Ask,
+    seal: string,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    yield* sql`DELETE FROM avalon_file_plans WHERE org_id = ${orgId}
+      AND (expires_at <= ${now} OR used_at IS NOT NULL)`;
+    const planId = `fp-${NodeCrypto.randomUUID()}`;
+    yield* sql`INSERT INTO avalon_file_plans (org_id, plan_id, person_id, ask, seal, made_at,
+        expires_at)
+      VALUES (${orgId}, ${planId}, ${personId}, ${ask.key}, ${seal}, ${now}, ${now + PLAN_MS})`;
+    return planId;
+  });
   /**
    * Binds a widening to a plan this host made: what was asked, by whom, and a seal over every
    * row it touches as stored now and exactly who would gain sight. A tap's plan runs once, for
@@ -1146,35 +1194,23 @@ export function build(
         hash.update(`${field}=${String(value)}\0`);
     perItem.forEach((people, n) => hash.update(`item${n}=${idsOf(people).join(",")}\0`));
     const seal = hash.digest("hex");
-    const now = yield* Clock.currentTimeMillis;
-    if (ask.plan !== undefined) {
-      const taken = yield* sql`UPDATE avalon_file_plans SET used_at = ${now}
-        WHERE org_id = ${orgId} AND plan_id = ${ask.plan} AND person_id = ${personId}
-          AND ask = ${ask.key} AND seal = ${seal} AND used_at IS NULL AND expires_at > ${now}
-        RETURNING plan_id`;
-      // Inside the commit, against live membership: the same people gain per item, and the asker
-      // is still a person at the owner level; any difference refuses, and they are asked again.
-      if (taken.length > 0)
-        return {
-          _tag: "go",
-          narrow: new Set<number>(),
-          recheck: Effect.gen(function* () {
-            const viewer = yield* viewerOf(orgId, actor);
-            const allowed = yield* hasFiles(orgId, actor, viewer);
-            const now = yield* gainsPerItem(orgId, widening);
-            const same = now.every(
-              (people, n) => idsOf(people).join(",") === idsOf(perItem[n]!).join(","),
-            );
-            if (!allowed || !same) return yield* replan;
-          }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-        } satisfies Verdict;
-    }
-    yield* sql`DELETE FROM avalon_file_plans WHERE org_id = ${orgId}
-      AND (expires_at <= ${now} OR used_at IS NOT NULL)`;
-    const planId = `fp-${NodeCrypto.randomUUID()}`;
-    yield* sql`INSERT INTO avalon_file_plans (org_id, plan_id, person_id, ask, seal, made_at,
-        expires_at)
-      VALUES (${orgId}, ${planId}, ${personId}, ${ask.key}, ${seal}, ${now}, ${now + PLAN_MS})`;
+    // Inside the commit, against live membership: the same people gain per item, and the asker
+    // is still a person at the owner level; any difference refuses, and they are asked again.
+    if (yield* takePlan(orgId, personId, ask, seal))
+      return {
+        _tag: "go",
+        narrow: new Set<number>(),
+        recheck: Effect.gen(function* () {
+          const viewer = yield* viewerOf(orgId, actor);
+          const allowed = yield* hasFiles(orgId, actor, viewer);
+          const now = yield* gainsPerItem(orgId, widening);
+          const same = now.every(
+            (people, n) => idsOf(people).join(",") === idsOf(perItem[n]!).join(","),
+          );
+          if (!allowed || !same) return yield* replan;
+        }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+      } satisfies Verdict;
+    const planId = yield* makePlan(orgId, personId, ask, seal);
     return {
       _tag: "wider",
       canKeepNarrow: !widening.some(exposesPrivateMail),
@@ -3354,6 +3390,85 @@ export function build(
     );
   });
 
+  /**
+   * Opens a doc that is the owners' by what it is; `open` is the doc's own change. Who gains by it
+   * can only be read once it is made, so it is tried and taken back unless this tap's plan names
+   * exactly them. Undo keeps its file to the owners.
+   */
+  const openOwnersDoc = Effect.fn("AvalonFiles.openOwnersDoc")(function* <E, R>(
+    orgId: AvalonOrgId,
+    actor: FilesActor,
+    id: string,
+    open: (personId: AvalonPersonId) => Effect.Effect<unknown, E, R>,
+    plan?: string,
+  ) {
+    const viewer = yield* viewerOf(orgId, actor);
+    yield* rootOf(orgId);
+    return yield* lockedChange(
+      Effect.gen(function* () {
+        const chain = yield* seen(orgId, viewer, id);
+        const row = chain.at(-1)!;
+        yield* guardWiden(orgId, actor, viewer);
+        if (actor._tag !== "person" || !viewer.all || row.recordId === null)
+          return yield* refused(OWNERS_ONLY);
+        if (avalonMarkFixed(chain)) return yield* refused(OWNERS_ALWAYS);
+        const { personId } = actor;
+        const recordId = row.recordId;
+        const ask: Ask = { key: askKey("doc", id, "open"), plan };
+        const batchId = newBatch();
+        const readers = docTeammateReaders(orgId, recordId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        );
+        let asked: { readonly gains: ReadonlyArray<string>; readonly seal: string } | undefined;
+        const kept = yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              const had = new Set(yield* readers);
+              yield* open(personId);
+              const draft = draftOf(orgId);
+              planLabel(
+                draft,
+                actor,
+                batchId,
+                [...chain.slice(0, -1), { ...row, audience: "owners" }],
+                null,
+              );
+              yield* run(draft.steps);
+              const gains = (yield* readers).filter((one) => !had.has(one));
+              const seal = sha256Hex(
+                [recordId, row.docVersion, row.parentId, ...gains.toSorted()].join("\0"),
+              );
+              if (yield* takePlan(orgId, personId, ask, seal)) return;
+              asked = { gains, seal };
+              return yield* takenBack;
+            }),
+          )
+          .pipe(
+            Effect.as(true),
+            Effect.catchIf(
+              (error) => error === takenBack,
+              () => Effect.succeed(false),
+            ),
+          );
+        if (kept || asked === undefined)
+          return changed(batchId, yield* itemsOf(orgId, viewer, [id]));
+        const { gains, seal } = asked;
+        const people = yield* sql<{
+          personId: AvalonPersonId;
+          name: string;
+        }>`SELECT person_id AS "personId", display_name AS name FROM avalon_people
+          WHERE org_id = ${orgId} AND person_id IN ${sql.in([...gains, ""])}
+          ORDER BY display_name, person_id`;
+        return {
+          _tag: "wider",
+          canKeepNarrow: false,
+          gains: people,
+          planId: yield* makePlan(orgId, personId, ask, seal),
+        } satisfies AvalonFilesChangeResult;
+      }),
+    );
+  });
+
   type StoredChange = {
     readonly seq: number;
     readonly fileId: string;
@@ -4343,6 +4458,7 @@ export function build(
       label: "owners" | null,
       plan?: string,
     ) => setOwnAudience(orgId, actor, id, label, "file", plan),
+    openOwnersDoc,
     undo,
     bringBack,
     activity,

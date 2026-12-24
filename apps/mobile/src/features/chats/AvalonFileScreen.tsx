@@ -59,6 +59,7 @@ import {
   avalonFilesShare,
   useAvalonFileItem,
   useAvalonFileLines,
+  useAvalonFileClosed,
   useAvalonFilesChanges,
 } from "./state/useAvalonFiles";
 import { useAvalonHostAt } from "./state/useAvalonHost";
@@ -104,8 +105,8 @@ export function AvalonFileScreen({ route }: StaticScreenProps<AvalonFileParams>)
       <AvalonFileFrame title={m(AVALON_FILES.title)} onBack={() => navigation.goBack()}>
         <EmptyState
           variant="plain"
-          title={m(AVALON_FILES.viewerGone)}
-          detail={m(AVALON_FILES.viewerGoneDetail)}
+          title={m(AVALON_FILES.viewerGone.title)}
+          detail={m(AVALON_FILES.viewerGone.detail)}
         />
       </AvalonFileFrame>
     );
@@ -149,6 +150,7 @@ function AvalonFileView(
   const navigation = useNavigation();
   const m = useMessages();
   const { environmentId, orgId, fileId } = props;
+  const closed = useAvalonFileClosed(environmentId);
   const result = useAvalonFileItem(props, fileId);
   const held = Option.getOrNull(AsyncResult.value(result));
   const host = useAvalonHostAt(environmentId);
@@ -194,11 +196,7 @@ function AvalonFileView(
         {failure === null ? (
           <AvalonWorkLoading label={m(AVALON_FILES.opening)} />
         ) : failure.kind === "gone" || failure.kind === "refused" ? (
-          <EmptyState
-            variant="plain"
-            title={m(AVALON_FILES.viewerGone)}
-            detail={m(AVALON_FILES.viewerGoneDetail)}
-          />
+          <EmptyState variant="plain" {...closed(AVALON_FILES.viewerGone)} />
         ) : !connected ? (
           <EmptyState
             variant="plain"
@@ -311,11 +309,7 @@ function AvalonFileView(
         />
       )}
       {open === undefined ? (
-        <EmptyState
-          variant="plain"
-          title={m(AVALON_FILES.viewerGone)}
-          detail={m(AVALON_FILES.viewerGoneDetail)}
-        />
+        <EmptyState variant="plain" {...closed(AVALON_FILES.viewerGone)} />
       ) : tooLarge ? (
         <Text textRole="body" className="px-3 text-foreground-muted">
           {m(AVALON_FILES.tooLarge)}

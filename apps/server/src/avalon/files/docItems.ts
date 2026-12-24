@@ -8,6 +8,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { docsKeptByThemselves } from "../docs/access.ts";
 import * as Docs from "../docs/docs.ts";
 import { DOC_UNDOABLE } from "./core.ts";
 import { filedByCaller } from "./docFiling.ts";
@@ -113,6 +114,29 @@ export const rename = Effect.fn("AvalonFiles.docs.rename")(function* (
       },
     ),
   );
+});
+
+/** A doc that is the owners' by what it is opens through the doc; any other label is its file's. */
+export const label = Effect.fn("AvalonFiles.docs.label")(function* (
+  orgId: AvalonOrgId,
+  actor: FilesActor,
+  id: string,
+  to: "owners" | null,
+  plan?: string,
+) {
+  const files = yield* AvalonFiles;
+  const doc = to === null ? yield* docItem(orgId, actor, [id]) : undefined;
+  if (doc === undefined || !(yield* docsKeptByThemselves(orgId, [doc.recordId])).has(doc.recordId))
+    return yield* files.label(orgId, actor, id, to, plan);
+  const opened = yield* files.openOwnersDoc(
+    orgId,
+    actor,
+    id,
+    (personId) => filedByCaller(Docs.openByHand(orgId, personId, { key: doc.key })),
+    plan,
+  );
+  if (opened._tag === "changed") yield* files.syncDoc(orgId, doc.recordId, undefined, true);
+  return opened;
 });
 
 const deleted = (wanted: boolean) =>

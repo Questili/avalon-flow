@@ -137,8 +137,8 @@ export const makeAvalonFilesHandlers = Effect.fn("makeAvalonFilesHandlers")(func
         files.setAudience(input.orgId, actor, input.id, input.audience, input.plan),
       ),
     "avalon.files.label": (input) =>
-      call(input.orgId, (files, actor) =>
-        files.label(input.orgId, actor, input.id, input.label, input.plan),
+      call(input.orgId, (_, actor) =>
+        DocItems.label(input.orgId, actor, input.id, input.label, input.plan),
       ),
     "avalon.files.undo": (input) =>
       call(input.orgId, (_, actor) => DocItems.undo(input.orgId, actor, input.batchId, input.plan)),

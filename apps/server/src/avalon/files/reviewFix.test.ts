@@ -767,4 +767,63 @@ describe("Files replacing Docs: the review's harms", () => {
       assert.strictEqual(count!.n, 2);
     }),
   );
+  flowTest(
+    "a doc from the owner's own chat says it is the owners', and opens only on their answer",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        const sql = yield* SqlClient.SqlClient;
+        yield* doc({ id: "brief", key: "D-70", by: rhea, party: "clients:1" });
+        yield* sql`UPDATE avalon_doc_versions SET audience = 'owner_only' WHERE record_id = 'brief'`;
+        yield* files.syncDoc(orgId, "brief");
+        const { fileId } = yield* fileOf("brief");
+        const key = AvalonRecordKey.make("D-70");
+        const mark = files
+          .get(orgId, tap(rhea), { id: fileId })
+          .pipe(Effect.map(({ item }) => [item.audience, item.narrower === true]));
+        const reads = opens(people.lead, "D-70");
+        assert.deepStrictEqual(yield* mark, ["owners", true]);
+
+        // Asked, nothing has changed yet; nobody below the owners may ask, an agent neither.
+        const asked = yield* DocItems.label(orgId, tap(rhea), fileId, null);
+        if (asked._tag !== "wider") return assert.fail("opening it lets people in: it asks");
+        assert.includeMembers(
+          asked.gains.map((one) => one.personId),
+          [people.lead, people.teammate],
+        );
+        assert.isFalse(yield* reads);
+        const plan = asked.planId;
+        for (const who of [tap(people.lead), agentFor(rhea), tap(people.coOwner)])
+          yield* outcome(DocItems.label(orgId, who, fileId, null, plan));
+        assert.isFalse(yield* reads);
+
+        // Someone joined since: the answer was about other people, so it asks again.
+        yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('new', ${orgId}, 'new', 'New', '2026-11-02T00:00:00Z', 'member')`;
+        yield* holdRoles(orgId, "new" as AvalonPersonId, ["team"]);
+        const again = yield* DocItems.label(orgId, tap(rhea), fileId, null, plan);
+        if (again._tag !== "wider") return assert.fail("other people would see it: it asks again");
+        const opened = yield* DocItems.label(orgId, tap(rhea), fileId, null, again.planId);
+        if (opened._tag !== "changed") return assert.fail("the owner said yes");
+        assert.isTrue(yield* reads);
+        assert.deepStrictEqual(yield* mark, ["team", false]);
+        yield* DocItems.undo(orgId, tap(rhea), opened.batchId);
+        assert.isFalse(yield* reads);
+        assert.deepStrictEqual(yield* mark, ["owners", true]);
+
+        // The doc's own page says the same and changes it too; one nobody may open is unknown.
+        const page = OwnerDocs.setReaders(asPerson(rhea), { orgId, key, to: "team" });
+        assert.strictEqual((yield* page).key, key);
+        const unknown = (personId: AvalonPersonId, asks: string) =>
+          OwnerDocs.setReaders(asPerson(personId), {
+            orgId,
+            key: AvalonRecordKey.make(asks),
+            to: "team",
+          }).pipe(Effect.flip, Effect.map(String));
+        assert.strictEqual(
+          (yield* unknown(people.lead, "D-70")).replace("D-70", "D-99"),
+          yield* unknown(people.lead, "D-99"),
+        );
+      }),
+  );
 });

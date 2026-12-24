@@ -1,6 +1,7 @@
 import { getComposerDraftSnapshot, setComposerDraftText } from "../../state/use-composer-drafts";
 import { avalonDraftKey } from "./state/avalonDraftKey";
 import { useAvalonIsOwnerLevel } from "./state/avalonChatOnly";
+import { useAvalonFileClosed } from "./state/useAvalonFiles";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AVALON_RETRY, avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { useAtomValue } from "@effect/atom-react";
@@ -230,6 +231,7 @@ type DocTarget = AvalonWorkTarget & {
 
 function AvalonDocStates(props: DocTarget) {
   const m = useMessages();
+  const closed = useAvalonFileClosed(props.environmentId);
   const navigation = useNavigation();
   const { state, refresh } = useAvalonDoc(props, props.docKey, props.version, props.card ?? null);
   const { retry, reconnecting } = useAvalonRetry(props.environmentId);
@@ -244,11 +246,7 @@ function AvalonDocStates(props: DocTarget) {
           skeleton={<AvalonDetailSkeleton />}
         />
       ) : state._tag === "gone" ? (
-        <EmptyState
-          variant="plain"
-          title={m(AVALON_DOCS.gone.title)}
-          detail={m(AVALON_DOCS.gone.detail)}
-        />
+        <EmptyState variant="plain" {...closed(AVALON_DOCS.gone)} />
       ) : state._tag === "private" ? (
         <EmptyState variant="plain" {...AVALON_DOCS.privateNow(state.by)} />
       ) : state._tag === "refused" ? (

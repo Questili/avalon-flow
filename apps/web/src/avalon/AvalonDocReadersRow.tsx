@@ -8,6 +8,7 @@ import type { AvalonWorkNames } from "@t3tools/client-runtime/avalon/avalonWork"
 import type { AvalonDocDetail } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { ChevronDownIcon } from "lucide-react";
+import { useMessages } from "gt-react";
 import { useState } from "react";
 
 import { Button } from "../components/ui/button";
@@ -21,13 +22,22 @@ export function AvalonDocReadersRow(
   props: AvalonWorkTarget & {
     readonly doc: Pick<
       AvalonDocDetail,
-      "key" | "rev" | "readers" | "readersCan" | "draftOf" | "project" | "owner" | "kindLabel"
+      | "key"
+      | "rev"
+      | "readers"
+      | "readersCan"
+      | "draftOf"
+      | "project"
+      | "party"
+      | "owner"
+      | "kindLabel"
     >;
     readonly names: AvalonWorkNames;
     readonly disabled: boolean;
     readonly onSettled: () => void;
   },
 ) {
+  const m = useMessages();
   const { environmentId, orgId, doc } = props;
   const canChange = useAtomValue(avalonClient.docReaders.permissionAtom(environmentId));
   const setReaders = useAtomCommand(avalonClient.docReaders, { reportFailure: false });
@@ -44,6 +54,7 @@ export function AvalonDocReadersRow(
   const readers = avalonDocReaders(
     { ...doc, readers: current, readersCan: canChange ? doc.readersCan : [] },
     props.names,
+    m,
   );
   if (readers === null) return null;
   const pick = (to: AvalonDocReaders) => {

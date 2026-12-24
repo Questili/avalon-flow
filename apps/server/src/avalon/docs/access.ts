@@ -20,6 +20,7 @@ export {
   docClientMoneySeen,
   docFileGone,
   docFilesKeptToOwners,
+  docFromOwnersChat,
   docHomeGone,
   docInheritedSensitive,
   docMoneyDocsOf,
@@ -27,6 +28,7 @@ export {
   docPictureOrigin,
   docPictureVersionSeen,
   docSensitiveNow,
+  docsKeptByThemselves,
 } from "./docRules.ts";
 
 const docPlaceOn = (

@@ -1,3 +1,4 @@
+import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 import { AVALON_IMPORT_FILE } from "@t3tools/client-runtime/avalon/engine/importFile";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -6,6 +7,7 @@ import {
   avalonFileActionLabel,
   avalonFileActions,
   avalonFileMoreLabel,
+  avalonFileClosed,
   avalonFileOwnersOnlySwitch,
   avalonFileRow,
   avalonFilesBrowse,
@@ -229,6 +231,7 @@ export function AvalonFilesPage(
   const display = useAvalonFilesDisplay();
   const changes = useAvalonFilesChanges(props, m);
   const { canChange, canEmpty, canLabel } = changes;
+  const ownerLevel = useAvalonOwnerLevel(environmentId);
   const found = useAvalonFilesSearch(props, m);
   const starter = useAvalonWhatWeSellStart(props);
   const openedRow = useRef<HTMLButtonElement | null>(null);
@@ -661,8 +664,7 @@ export function AvalonFilesPage(
   if (gone) {
     body = (
       <AvalonWorkNotice
-        title={m(AVALON_FILES.folderGone)}
-        detail={m(AVALON_FILES.viewerGoneDetail)}
+        {...avalonFileClosed(AVALON_FILES.folderGone, ownerLevel, m)}
         action={
           <Button size="sm" variant="outline" onClick={() => openFolder(null)}>
             <ArrowLeftIcon />

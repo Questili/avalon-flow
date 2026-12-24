@@ -168,9 +168,18 @@ export const AVALON_FILES = {
   broughtBack: msg("Brought the earlier version back"),
   versionGone: msg("Its copy is gone, so it can't come back"),
   back: msg({ context: "button, returns to the folder" })`Back`,
-  viewerGone: msg("This file isn't here any more"),
-  viewerGoneDetail: msg("It may have been deleted, or it isn't shared with you."),
-  folderGone: msg("This folder isn't here any more"),
+  viewerGone: {
+    title: msg("This file isn't here any more"),
+    detail: msg("It may have been deleted, or it isn't shared with you."),
+  },
+  folderGone: {
+    title: msg("This folder isn't here any more"),
+    detail: msg("It may have been deleted, or it isn't shared with you."),
+  },
+  closed: {
+    title: msg("You can't open this"),
+    detail: msg("It was deleted, or it isn't shared with you. An owner can share it."),
+  },
   toFiles: msg("Go to Files"),
   tooLarge: msg("This file is too large to show here."),
   cantShow: msg("This file can't be shown here."),
@@ -375,6 +384,20 @@ function avalonFileWhen(at: string, now: Date, resolve: M = mSource): string {
     : dayYearFormat.format(date);
 }
 
+/**
+ * What a link to something the host won't open says. An owner sees everything, so to them it is
+ * gone. Anyone else reads one answer, whether it was ever there or not: the host tells neither
+ * apart, because ids can be guessed.
+ */
+export const avalonFileClosed = (
+  gone: { readonly title: string; readonly detail: string },
+  ownerLevel: boolean,
+  resolve: M = mSource,
+) => {
+  const { title, detail } = ownerLevel ? gone : AVALON_FILES.closed;
+  return { title: resolve(title), detail: resolve(detail) };
+};
+
 export interface AvalonFileRowView {
   readonly id: AvalonFileItem["id"];
   readonly name: string;
@@ -529,8 +552,7 @@ export function avalonFileActions(
 /**
  * The "Owners only" switch on one item's menu, for the owner level: on when its own label keeps it
  * to the owners, off when the team's folder decides. Null where no one may change it here: Avalon's
- * own mark (Money, From mail, from outside), a doc without its own owners-only file label, Trash,
- * or the top.
+ * own mark (Money, From mail, from outside), Trash, or the top.
  */
 export function avalonFileOwnersOnlySwitch(
   item: Pick<
@@ -548,7 +570,8 @@ export function avalonFileOwnersOnlySwitch(
   resolve: M = mSource,
 ): { readonly checked: boolean; readonly off: string | null } | null {
   if (item.trashed !== undefined || item.parentId === null || item.bySpace === true) return null;
-  if (item.doc !== undefined && item.narrower !== true) return null;
+  // Who may not even move a doc has no say in who reads it.
+  if (item.doc?.can?.move === false && item.narrower !== true) return null;
   // The host refuses to lift its own mark: no switch there, as with Avalon's own folders.
   const avalonMark =
     item.ownersFixed === true ||

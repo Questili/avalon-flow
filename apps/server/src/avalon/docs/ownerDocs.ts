@@ -49,11 +49,13 @@ import { docEmbeds } from "./docFiles.ts";
 import * as Docs from "./docs.ts";
 import {
   docClientMoneySeen,
+  docFromOwnersChat,
   docHomeGone,
   docInheritedSensitive,
   docOwnMoneyDraft,
   docPictureOrigin,
   docSeenBy,
+  docsKeptByThemselves,
 } from "./access.ts";
 import { recordNamed, recordsOpen } from "./homes.ts";
 import { docLook, docLookedAt } from "./looks.ts";
@@ -294,11 +296,28 @@ const readersWriterOf = (row: RecordRow) => {
     : draftFor;
 };
 
+/** Whether an owner decides who reads this doc because it came from an owner's own chat. */
+const fromOwnersChat = Effect.fn("AvalonDocs.fromOwnersChat")(function* (
+  orgId: AvalonOrgId,
+  recordId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql`SELECT 1 FROM avalon_docs r WHERE r.org_id = ${orgId}
+    AND r.record_id = ${recordId} AND ${docFromOwnersChat(sql)}`;
+  return rows.length > 0;
+});
+
 const readersOf = (
   row: RecordRow,
   readerId: AvalonPersonId,
   ownerLevel: boolean,
+  ownersChat: boolean,
 ): Pick<AvalonDocDetail, "readers" | "readersCan"> => {
+  if (ownersChat)
+    return {
+      readers: row.sensitive === 0 && row.teamShared === 1 ? "team" : "owners",
+      readersCan: ["owners", "team"],
+    };
   const draftFor = readersWriterOf(row);
   if (draftFor === null || (!ownerLevel && draftFor !== readerId)) return {};
 
@@ -380,7 +399,14 @@ const detailOf = Effect.fn("AvalonDocs.detail")(function* (
       ? { editable: true as const }
       : {}),
     ...(yield* kindLabelOf(orgId, row, readerId)),
-    ...(fileOwnersOnly ? {} : readersOf(row, readerId, viewer._tag === "ownerLevel")),
+    ...(fileOwnersOnly
+      ? {}
+      : readersOf(
+          row,
+          readerId,
+          viewer._tag === "ownerLevel",
+          viewer._tag === "ownerLevel" && (yield* fromOwnersChat(orgId, row.recordId)),
+        )),
     ...(viewer._tag === "ownerLevel" ? yield* draftOfFor(orgId, row) : {}),
   } satisfies AvalonDocDetail;
 });
@@ -973,7 +999,8 @@ export const setReaders = Effect.fn("AvalonDocs.setReaders")(function* (
         }),
       );
       const draftFor = readersWriterOf(row);
-      if (draftFor === null || (teammate && draftFor !== person.personId))
+      const ownersChat = !teammate && (yield* fromOwnersChat(orgId, row.recordId));
+      if (!ownersChat && (draftFor === null || (teammate && draftFor !== person.personId)))
         return yield* notDraftWriter;
       if (to === "draft" && !teammate) return yield* onlyWriterMakesDraft;
 
@@ -1010,7 +1037,16 @@ export const label = Effect.fn("AvalonDocs.label")(
         Effect.gen(function* () {
           yield* filesAtSave(person, owner);
           if (viewer.teammate) yield* Docs.docRow(orgId, { key }, view);
-          return yield* Docs.move(orgId, ownerWriter(person), { key }, { sensitive });
+          const writer = ownerWriter(person);
+          const moved = yield* Docs.move(orgId, writer, { key }, { sensitive });
+          // Lowered by an owner, a priced doc from their own chat opens to its readers too.
+          if (
+            !sensitive &&
+            !viewer.teammate &&
+            (yield* docsKeptByThemselves(orgId, [moved.row.recordId])).size > 0
+          )
+            yield* updateDoc(orgId, writer, key, { team: true });
+          return moved;
         }),
       )
       .pipe(workFailure);

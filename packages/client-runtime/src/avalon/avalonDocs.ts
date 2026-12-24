@@ -515,6 +515,7 @@ export const AVALON_DOC_READERS = {
     draft: "Me and owners (draft)",
     owners: "Owners",
     team: "The team",
+    teamHome: (home: string) => msg`Everyone who can open ${{ home }}`,
   },
   answer: {
     writerDraft: "Draft. The owners read it too; nobody else does.",
@@ -522,6 +523,8 @@ export const AVALON_DOC_READERS = {
     writerOwnersProject: (project: string) =>
       `You, the owners and the people on ${project} read it.`,
     team: "Everyone on the team reads it.",
+    teamHome: (home: string) => msg`Everyone who can open ${{ home }} reads it.`,
+    onlyOwners: msg("Only owners read it."),
     ownerDraft: (name: string) => `${name}'s draft. Only ${name} and the owners read it.`,
     ownerOwners: (name: string) => `${name} and the owners read it.`,
     ownerOwnersProject: (name: string, project: string) =>
@@ -545,9 +548,13 @@ const DOC_READERS_ORDER: ReadonlyArray<AvalonDocReaders> = ["draft", "owners", "
 /** Who reads a teammate's doc and what this viewer may change it to; null outside those docs. */
 export function avalonDocReaders(
   doc: Partial<
-    Pick<AvalonDocDetail, "readers" | "readersCan" | "draftOf" | "project" | "owner" | "kindLabel">
+    Pick<
+      AvalonDocDetail,
+      "readers" | "readersCan" | "draftOf" | "project" | "party" | "owner" | "kindLabel"
+    >
   >,
   names?: Pick<AvalonWorkNames, "me" | "people">,
+  resolve: M = mSource,
 ): AvalonDocReadersView | null {
   const current = doc.readers;
   if (current === undefined) return null;
@@ -564,23 +571,33 @@ export function avalonDocReaders(
       : undefined) ??
     "A teammate";
   const project = doc.project?.title;
+  // A doc kept with a client or project opens to whoever may open that, not to the whole team.
+  const home = project ?? doc.party?.title;
+  const noWriter = ownerView && doc.draftOf === undefined && doc.kindLabel?.reader === undefined;
   const answer =
     current === "team"
-      ? AVALON_DOC_READERS.answer.team
-      : current === "draft"
-        ? ownerView
-          ? AVALON_DOC_READERS.answer.ownerDraft(writerName)
-          : AVALON_DOC_READERS.answer.writerDraft
-        : ownerView
-          ? project === undefined
-            ? AVALON_DOC_READERS.answer.ownerOwners(writerName)
-            : AVALON_DOC_READERS.answer.ownerOwnersProject(writerName, project)
-          : project === undefined
-            ? AVALON_DOC_READERS.answer.writerOwners
-            : AVALON_DOC_READERS.answer.writerOwnersProject(project);
+      ? home === undefined
+        ? AVALON_DOC_READERS.answer.team
+        : resolve(AVALON_DOC_READERS.answer.teamHome(home))
+      : current === "owners" && noWriter
+        ? resolve(AVALON_DOC_READERS.answer.onlyOwners)
+        : current === "draft"
+          ? ownerView
+            ? AVALON_DOC_READERS.answer.ownerDraft(writerName)
+            : AVALON_DOC_READERS.answer.writerDraft
+          : ownerView
+            ? project === undefined
+              ? AVALON_DOC_READERS.answer.ownerOwners(writerName)
+              : AVALON_DOC_READERS.answer.ownerOwnersProject(writerName, project)
+            : project === undefined
+              ? AVALON_DOC_READERS.answer.writerOwners
+              : AVALON_DOC_READERS.answer.writerOwnersProject(project);
   const choices = DOC_READERS_ORDER.filter((id) => can.includes(id)).map((id) => ({
     id,
-    label: AVALON_DOC_READERS.labels[id],
+    label:
+      id === "team" && home !== undefined
+        ? resolve(AVALON_DOC_READERS.labels.teamHome(home))
+        : AVALON_DOC_READERS.labels[id],
   }));
   return { current, answer, choices };
 }
@@ -601,6 +618,8 @@ export const avalonDocPrivacy = (
       return AVALON_DOC_READERS.answer.writerDraft;
     return AVALON_DOC_READERS.answer.ownerDraft("A teammate");
   }
+  // The page's "Who can read this" says it.
+  if (doc.readers === "owners") return null;
   const reader = doc.kindLabel?.reader;
   if (reader === undefined) return AVALON_DOCS.private;
   return reader.you === true

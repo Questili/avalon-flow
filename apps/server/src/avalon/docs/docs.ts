@@ -65,6 +65,7 @@ import {
   docMoneyDocsOf,
   docPictureVersionSeen,
   docSeenBy,
+  docsKeptByThemselves,
   docVisible,
 } from "./access.ts";
 import { linksTo, recordNamed, recordsHeld, recordsOpen } from "./homes.ts";
@@ -1641,6 +1642,30 @@ export const fileByHand = Effect.fn("AvalonDocs.fileByHand")(function* (
               ? { projectId: filing.projectId }
               : { partyId: null, projectId: null, company: false },
       );
+    }),
+  );
+});
+
+/**
+ * An owner opens a doc that was theirs alone to whoever can open where it is kept: its label comes
+ * off, and one from their own chat is shared. The caller asked whether this person may.
+ */
+export const openByHand = Effect.fn("AvalonDocs.openByHand")(function* (
+  orgId: AvalonOrgId,
+  personId: AvalonPersonId,
+  ref: { readonly key: string },
+) {
+  return yield* transaction(
+    Effect.gen(function* () {
+      const writer: Writer = {
+        actor: { _tag: "person", personId },
+        via: "owner",
+        askedBy: personId,
+      };
+      const { row } = yield* move(orgId, writer, ref, { sensitive: false });
+      if ((yield* docsKeptByThemselves(orgId, [row.recordId])).size > 0)
+        yield* updateDoc(orgId, writer, row.key, { team: true });
+      yield* (yield* AvalonDocFiling).written(orgId, row.recordId);
     }),
   );
 });

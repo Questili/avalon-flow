@@ -138,7 +138,7 @@ vi.mock("./state/useAvalonFiles", async () => {
   const Cause = await import("effect/Cause");
   const { AvalonChatError } = await import("@t3tools/contracts");
   const { useState } = await import("react");
-  const { avalonFilesDisplay, avalonFilesDisplayControls } =
+  const { avalonFileClosed, avalonFilesDisplay, avalonFilesDisplayControls } =
     await import("@t3tools/client-runtime/avalon/avalonFiles");
   const held = (value: unknown) =>
     value === null
@@ -157,6 +157,8 @@ vi.mock("./state/useAvalonFiles", async () => {
       get: "get",
     },
     avalonFilesDoneAtom: { read: "done" },
+    useAvalonFileClosed: () => (gone: Parameters<typeof avalonFileClosed>[0]) =>
+      avalonFileClosed(gone, false),
     avalonFilesFetchLocal: async () => state.local,
     avalonFilesShare: async (input: { readonly file: { readonly name: string } }) => {
       state.shared.push(input.file.name);
@@ -1088,14 +1090,14 @@ describe("a file opened on the phone", () => {
     );
   });
 
-  it("says a file it can't open isn't here, and loads while it reads", async () => {
+  it("says a teammate can't open a file and who can share it, and loads while it reads", async () => {
     const loading = await screenOf();
     expect(loading.querySelector("[data-loading]")).not.toBeNull();
     await unmount?.();
     state.item = "gone";
     const gone = await screenOf();
     expect(gone.querySelector("[data-empty]")?.textContent).toContain(
-      "This file isn't here any more",
+      "You can't open this: It was deleted, or it isn't shared with you. An owner can share it.",
     );
   });
 });

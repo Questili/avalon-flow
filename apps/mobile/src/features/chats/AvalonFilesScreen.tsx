@@ -1,3 +1,4 @@
+import { avalonFailure } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { LegendList } from "@legendapp/list/react-native";
 import {
@@ -78,6 +79,7 @@ import {
   avalonFilesReportDone,
   avalonFilesShare,
   avalonFilesUploadDrafts,
+  useAvalonFileClosed,
   useAvalonFilesChanges,
   useAvalonFilesDisplay,
   useAvalonFilesSearch,
@@ -231,6 +233,7 @@ export function AvalonFilesPage(
   const connected = host._tag === "host" && host.connected;
   const changes = useAvalonFilesChanges(props, m);
   const { canChange, canEmpty, canLabel, canPost } = changes;
+  const closedWords = useAvalonFileClosed(environmentId);
   const found = useAvalonFilesSearch(props, m, { focused, viewer: names.me });
   const getFile = useAtomCommand(avalonFiles.get, quiet);
   const done = useAtomValue(avalonFilesDoneAtom);
@@ -558,6 +561,8 @@ export function AvalonFilesPage(
   };
 
   const failed = AsyncResult.isFailure(result) && listed === null;
+  const closed =
+    failed && !trash && ["gone", "refused"].includes(avalonFailure(result.cause, "").kind);
   const empty =
     listed === null && !connected ? (
       <EmptyState
@@ -565,6 +570,8 @@ export function AvalonFilesPage(
         title={m(AVALON_FILES.offline.title)}
         detail={m(AVALON_FILES.offline.detail)}
       />
+    ) : closed ? (
+      <EmptyState variant="plain" {...closedWords(AVALON_FILES.folderGone)} />
     ) : failed ? (
       <AvalonLoadFailed
         title={m(trash ? AVALON_FILES.trashLoadFailed : AVALON_FILES.loadFailed)}

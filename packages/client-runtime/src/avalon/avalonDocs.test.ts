@@ -555,6 +555,10 @@ describe("avalonDocReaders", () => {
     { id: "owners", label: "Owners" },
     { id: "team", label: "The team" },
   ];
+  const inProject = (choices: typeof allChoices) =>
+    choices.map((one) =>
+      one.id === "team" ? { ...one, label: "Everyone who can open Lumen Grove app" } : one,
+    );
 
   it.each([
     [
@@ -575,7 +579,7 @@ describe("avalonDocReaders", () => {
       "writer, owners (project)",
       { readers: "owners" as const, readersCan: all, project, sensitive: false },
       "You, the owners and the people on Lumen Grove app read it.",
-      allChoices,
+      inProject(allChoices),
       null,
     ],
     [
@@ -593,6 +597,13 @@ describe("avalonDocReaders", () => {
       "Zoya Sheikh's draft. Only Zoya Sheikh and the owners read it.",
     ],
     [
+      "from the owner's own chat",
+      { readers: "owners" as const, readersCan: ownerCan, owner: growth, sensitive: false },
+      "Only owners read it.",
+      ownerChoices,
+      null,
+    ],
+    [
       "owner, owners (no project)",
       { readers: "owners" as const, readersCan: ownerCan, draftOf, sensitive: false },
       "Zoya Sheikh and the owners read it.",
@@ -603,7 +614,7 @@ describe("avalonDocReaders", () => {
       "owner, owners (project)",
       { readers: "owners" as const, readersCan: ownerCan, draftOf, project, sensitive: false },
       "Zoya Sheikh, the owners and the people on Lumen Grove app read it.",
-      ownerChoices,
+      inProject(ownerChoices),
       null,
     ],
     [

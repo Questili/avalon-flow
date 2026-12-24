@@ -164,9 +164,17 @@ export function avalonDocLabelAction(doc: {
   readonly kindLabel?: AvalonDocDetail["kindLabel"];
   readonly draftOf?: AvalonDocDetail["draftOf"];
   readonly readers?: AvalonDocDetail["readers"];
+  readonly readersCan?: AvalonDocDetail["readersCan"];
 }) {
   if (doc.sensitiveInherited === true || doc.readers === "draft") return null;
   const reader = doc.kindLabel?.reader;
+  // No teammate's draft: "Who can read this" on the page already offers the owners or the team.
+  if (
+    doc.readers !== undefined &&
+    doc.draftOf === undefined &&
+    doc.readersCan?.includes("draft") === false
+  )
+    return null;
   // The teammate it is drafted for: while they read it, under its kind's label or none, or not now.
   const keeps = reader !== undefined && reader.you !== true ? reader.name : doc.draftOf?.name;
   if (keeps !== undefined && (!doc.sensitive || reader !== undefined))

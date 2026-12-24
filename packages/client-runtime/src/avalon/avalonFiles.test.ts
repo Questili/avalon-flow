@@ -522,7 +522,7 @@ describe("the Owners only switch", () => {
     });
   });
 
-  it("is not offered where nobody may change it here: Avalon's own mark, a doc, Trash, the top", () => {
+  it("is not offered where nobody may change it here: Avalon's own mark, Trash, the top", () => {
     for (const role of ["money", "money.bills", "mail", "found"])
       expect(avalonFileOwnersOnlySwitch(item({ kind: "folder", role, narrower: true }))).toBeNull();
     expect(avalonFileOwnersOnlySwitch(item({ untrusted: true, narrower: true }))).toBeNull();
@@ -530,7 +530,11 @@ describe("the Owners only switch", () => {
     expect(
       avalonFileOwnersOnlySwitch(item({ audience: "owners", narrower: true, ownersFixed: true })),
     ).toBeNull();
-    expect(avalonFileOwnersOnlySwitch(item({ doc: { key: "D-1" as never } }))).toBeNull();
+    // A doc's goes both ways: what an owner shares here they can keep again here.
+    expect(avalonFileOwnersOnlySwitch(item({ doc: { key: "D-1" as never } }))).toEqual({
+      checked: false,
+      off: null,
+    });
     expect(
       avalonFileOwnersOnlySwitch(
         item({ doc: { key: "D-1" as never }, audience: "owners", narrower: true }),
@@ -545,9 +549,6 @@ describe("the Owners only switch", () => {
           ownersFixed: true,
         }),
       ),
-    ).toBeNull();
-    expect(
-      avalonFileOwnersOnlySwitch(item({ doc: { key: "D-1" as never }, audience: "owners" })),
     ).toBeNull();
     expect(
       avalonFileOwnersOnlySwitch(

@@ -7,6 +7,7 @@ import {
 import type { AvalonWorkNames } from "@t3tools/client-runtime/avalon/avalonWork";
 import type { AvalonDocDetail } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
+import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
 
@@ -25,7 +26,15 @@ export function AvalonDocReadersRow(
   props: AvalonWorkTarget & {
     readonly doc: Pick<
       AvalonDocDetail,
-      "key" | "rev" | "readers" | "readersCan" | "draftOf" | "project" | "owner" | "kindLabel"
+      | "key"
+      | "rev"
+      | "readers"
+      | "readersCan"
+      | "draftOf"
+      | "project"
+      | "party"
+      | "owner"
+      | "kindLabel"
     >;
     readonly names: AvalonWorkNames;
     readonly disabled: boolean;
@@ -33,6 +42,7 @@ export function AvalonDocReadersRow(
   },
 ) {
   const bottomInset = useUnadjustedBottomInset();
+  const m = useMessages();
   const { environmentId, orgId, doc } = props;
   const canChange = useAtomValue(avalonClient.docReaders.permissionAtom(environmentId));
   const setReaders = useAtomCommand(avalonClient.docReaders, { reportFailure: false });
@@ -50,6 +60,7 @@ export function AvalonDocReadersRow(
   const readers = avalonDocReaders(
     { ...doc, readers: current, readersCan: canChange ? doc.readersCan : [] },
     props.names,
+    m,
   );
   if (readers === null) return null;
   const pick = (to: AvalonDocReaders) => {
