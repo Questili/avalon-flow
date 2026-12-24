@@ -1552,7 +1552,7 @@ const make = Effect.gen(function* () {
           };
         }),
       );
-      if (result.released > 0) yield* notify(input.orgId);
+      if (result.released > 0) yield* sql.afterCommit(notify(input.orgId));
       return result;
     },
     Effect.mapError(toQueuePersistenceError("AvalonEventQueue.release")),
@@ -1706,7 +1706,7 @@ const make = Effect.gen(function* () {
           };
         }),
       );
-      yield* notify(input.orgId);
+      yield* sql.afterCommit(notify(input.orgId));
       return result;
     },
     Effect.mapError(toQueuePersistenceError("AvalonEventQueue.finish")),

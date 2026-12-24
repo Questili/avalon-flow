@@ -646,6 +646,8 @@ export class AvalonReplyBridge extends Context.Service<
       readonly cause?: AvalonTroubleCause;
       /** The owner was told of the cause in a chat only they read. */
       readonly told?: boolean;
+      /** The owner's own notice for the cause follows and rings, so this line stays silent. */
+      readonly ownerHears?: boolean;
     }) => Effect.Effect<void>;
     /**
      * The wake-up was aborted for its audience: its line goes and its drafts end without the
@@ -3085,6 +3087,7 @@ const make = Effect.gen(function* () {
       readonly outcome: FailedOutcome;
       readonly cause?: AvalonTroubleCause;
       readonly told?: boolean;
+      readonly ownerHears?: boolean;
     }) {
       if (input.lane.bills === true) return;
       if (
@@ -3132,7 +3135,9 @@ const make = Effect.gen(function* () {
       }
       // Avalon is still trying, or the owner's notice for this cause already rang: shown, not pushed.
       const quiet =
-        retrying || (input.cause !== undefined && (yield* troubleOpen(orgId, input.cause)));
+        retrying ||
+        input.ownerHears === true ||
+        (input.cause !== undefined && (yield* troubleOpen(orgId, input.cause)));
       const messageId =
         subject === undefined || input.outcome === "stopped"
           ? AvalonMessageId.make(`${notice.prefix}:${wakeupId}`)
