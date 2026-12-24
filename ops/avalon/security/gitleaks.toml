@@ -97,6 +97,13 @@ paths = [
 ]
 
 [[allowlists]]
+description = "Checksum of a ready-made Space's public definition, which finds its saved check"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^apps/server/src/(?:kin|avalon)/spaceEngine/starters/passes\.json$''']
+regexes = ['''^[0-9a-f]{32}$''']
+
+[[allowlists]]
 description = "Relay story test kit keys generated at run time: the assignment reads a fresh key pair, no literal"
 condition = "AND"
 targetRules = ["generic-api-key"]
