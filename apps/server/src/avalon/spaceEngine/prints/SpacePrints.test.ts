@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -53,6 +54,7 @@ import {
   newCompanyProfileJson,
   type ProfilePatch,
   readProfile,
+  setPrintLook,
   setProfile,
 } from "../../work/companyProfile.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "../build/build.ts";
@@ -531,6 +533,7 @@ describe("a page's own look", () => {
         [false, true],
       );
       assert.include(cards[1]!.state, "Any that already went out keep the look they had.");
+      assert.notInclude(cards[1]!.state, "logo");
 
       const { plan } = cards[1]!;
       const agentTap = takeLook(tap, plan).pipe(
@@ -595,6 +598,24 @@ describe("a page's own look", () => {
       yield* asksForLook(rhea, chat, projectId, { accent: "#1d4ed8" });
       const [card] = yield* lookCards(chat);
       assert.include(card!.state, "All of them print in it, older ones too.");
+
+      const { attachmentsDir } = yield* ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      yield* fs.makeDirectory(attachmentsDir, { recursive: true });
+      yield* fs.writeFile(`${attachmentsDir}/logo-1.png`, FAKE_PNG);
+      const logo = {
+        attachmentId: "logo-1",
+        name: "logo.png",
+        mimeType: "image/png" as const,
+        bytes: FAKE_PNG.length,
+        width: null,
+        height: null,
+        sha256: sha256Hex(FAKE_PNG),
+      };
+      yield* setProfile(orgId, { _tag: "person", personId: rhea.personId }, { logo }, undefined);
+      yield* asksForLook(rhea, chat, projectId, { accent: "#0f766e" });
+      const marked = (yield* lookCards(chat)).at(-1);
+      assert.include(marked!.state, "Check your logo is easy to see on it.");
 
       yield* sql`INSERT INTO avalon_handovers (org_id, person_id, thing, given_by, given_at)
         VALUES (${orgId}, ${zoya.personId}, 'files', ${rhea.personId}, 0)`;
@@ -1059,6 +1080,33 @@ describe("SpacePrints", () => {
       const unsent = yield* repo.getWidget({ orgId, widgetId: asking.widgetId });
       if (unsent._tag !== "Some") throw new Error("missing send card widget");
       assert.deepStrictEqual(decodeChoice(unsent.value.state).send?.to, []);
+
+      // Its look couldn't be drawn: the card says what the client would get, before it goes.
+      yield* setPrintLook(orgId, rhea.personId, "invoices", { look: { accent: "#1d4ed8" } });
+      const { wrote } = yield* act(rhea, [
+        {
+          do: "add",
+          kind: "invoices",
+          as: "new",
+          with: { client: seeded.clientId, what: "Print" },
+        },
+      ]);
+      unfit = "template.typ line 3: unknown variable";
+      const plain = yield* prints.mail([rhea], {
+        orgId,
+        space: "invoices",
+        record: wrote.find((one) => one.as === "new")!.id,
+        to: ["billing@kaveri.example"],
+        subject: "Invoice",
+        body: "",
+      });
+      unfit = undefined;
+      const told = yield* repo.getWidget({ orgId, widgetId: plain.widgetId });
+      if (told._tag !== "Some") throw new Error("missing send card widget");
+      assert.strictEqual(
+        decodeChoice(told.value.state).question,
+        "Send this email from Gmail? Your look couldn't be drawn, so the PDF is the plain page.",
+      );
     }).pipe(Effect.provide(makeFullLayer())),
   );
 

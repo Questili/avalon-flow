@@ -183,6 +183,9 @@ export function makeAvalonEngineGovernHooks<R, ER>(
     const { run, ...sending } = useSending(environmentId);
     return {
       pages: read._tag === "ready" ? read.value.pages : [],
+      /** Why nothing is known of them: never the same as there being none. */
+      failed: read._tag === "failed" ? read : null,
+      refresh,
       may: useAtomValue(client.engineSetLook.permissionAtom(environmentId)),
       ...sending,
       setLook: async (kind: string, on: boolean) => {

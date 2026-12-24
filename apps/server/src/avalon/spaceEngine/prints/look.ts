@@ -38,6 +38,10 @@ export const PrintLook = Schema.Struct({
 export type PrintLook = typeof PrintLook.Type;
 
 const PLAIN_FONT = "Libertinus Serif";
+/** What a filed page says of itself when its look couldn't be drawn; a mail's card asks for it. */
+export const PLAIN_PAGE =
+  "The plain page: its own look couldn't be drawn. Ask your agent to fix the look.";
+
 const COLOURS = ["page", "text", "soft", "accent", "onAccent"] as const;
 const WHITE = "#ffffff";
 const INK = "#1f2933";

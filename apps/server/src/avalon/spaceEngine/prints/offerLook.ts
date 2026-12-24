@@ -126,7 +126,7 @@ export const changeLook = leadTool("SpaceLooks.change", (lead, input: RecordInpu
           page.keeps === "never"
             ? "All of them print in it, older ones too."
             : `Any that already went out keep the look they had${page.keeps === "this" ? ", this one too" : ""}.`
-        }`,
+        }${page.hasLogo ? " Check your logo is easy to see on it." : ""}`,
         options: [
           { label: "Use it", kind: "yes" as const },
           { label: "Not now", kind: "no" as const },

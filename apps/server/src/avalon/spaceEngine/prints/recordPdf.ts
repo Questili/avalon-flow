@@ -17,6 +17,7 @@ import { turnOf } from "../build/tools.ts";
 import { manyOf } from "../build/words.ts";
 import { resolveRecordRef } from "../service/chatRefs.ts";
 import { rightsOf } from "../service/rights.ts";
+import { PLAIN_PAGE } from "./look.ts";
 import { SpacePrints } from "./SpacePrints.ts";
 import { printsBank, printsOf } from "./words.ts";
 
@@ -173,10 +174,7 @@ export const fileRecordPdf = Effect.fn("AvalonRecordPdf.file")(function* (
           docOrigin: origin,
           originKey: same ? last.key : `avalon-print:${jobId}`,
           title: capText(page.title, 200),
-          summary:
-            page.plain === undefined
-              ? "Made from its page"
-              : "The plain page: its own look couldn't be drawn. Ask your agent to fix the look.",
+          summary: page.plain === undefined ? "Made from its page" : PLAIN_PAGE,
           owner: { _tag: "agent", agentId: lead.agentId },
           sensitive,
           file: {

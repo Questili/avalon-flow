@@ -106,6 +106,7 @@ export type LookPage = {
   /** The look its kind has now. */
   readonly look: PrintLook | undefined;
   readonly brand: string | null;
+  readonly hasLogo: boolean;
   /** Which records keep the look they went out with: none of this kind, those that did, or this one too. */
   readonly keeps: "never" | "sent" | "this";
 };
@@ -450,6 +451,7 @@ const make = Effect.gen(function* () {
           name: built.fileName,
           data: sheet.data,
           logo: logo === null ? null : sha256Hex(logo.bytes),
+          ...(plain === undefined ? {} : { plain: true }),
         }),
       ),
       plain,
@@ -509,7 +511,7 @@ const make = Effect.gen(function* () {
   const lookPage: SpacePrints["Service"]["lookPage"] = Effect.fn("SpacePrints.lookPage")(
     function* (people, input) {
       const asker = yield* engine.asker(people, input.orgId);
-      const { kind, variant, built, brand } = yield* documentNow(asker, asker.who, input);
+      const { kind, variant, built, brand, logo } = yield* documentNow(asker, asker.who, input);
       const kept = (yield* printLooks(input.orgId)).get(kind.name);
       return {
         kind: kind.name,
@@ -517,6 +519,7 @@ const make = Effect.gen(function* () {
         title: built.mail.subject,
         look: kept?.off ? undefined : kept?.look,
         brand,
+        hasLogo: logo !== null,
         keeps: !numberFields(kind).some((one) => one.d.at !== undefined)
           ? "never"
           : (yield* numberedAt(asker.store, asker.org, input.record)) === undefined
@@ -606,7 +609,7 @@ const make = Effect.gen(function* () {
         return yield* invalid("One of the Cc email addresses isn't valid.");
       if (subject === "") return yield* invalid("Add a subject line.");
 
-      const { asker, built, pdf, locale, zone, mailConnections } = yield* renderFor(people, {
+      const { asker, built, pdf, locale, zone, mailConnections, plain } = yield* renderFor(people, {
         orgId: input.orgId,
         space: input.space,
         record: input.record,
@@ -699,6 +702,7 @@ const make = Effect.gen(function* () {
         label: labelParts.length > 0 ? labelParts.join(" · ") : null,
         entryRecordId: null,
         fileId,
+        ...(plain === undefined ? {} : { plain: true as const }),
       };
 
       const prepared: Extract<Prepared, { _tag: "email" }> = {

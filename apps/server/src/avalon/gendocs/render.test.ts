@@ -12,6 +12,7 @@ import * as Layer from "effect/Layer";
 
 import { ServerConfig } from "../../config.ts";
 import * as Vcs from "../../vcs/VcsProcess.ts";
+import { openPdfPageDocument } from "../lead/turn/pdfPageImages.ts";
 import { styleOf } from "../spaceEngine/prints/look.ts";
 import { PRINT_TEMPLATE } from "../spaceEngine/prints/template.ts";
 import { runCapped } from "../runCapped.ts";
@@ -308,9 +309,9 @@ What is left.
           },
           "#7fd8b5",
         );
-        const pagesOf = Effect.fnUntraced(function* (lines: number) {
+        const drawn = Effect.fnUntraced(function* (whats: ReadonlyArray<string>) {
           const columns = ["What", "Amount"].map((label) => ({ label, align: "left" }));
-          const rows = Array.from({ length: lines }, (_, at) => [`Line ${at + 1}`, "$10.00"]);
+          const rows = whats.map((what) => [what, "$10.00"]);
           const made = yield* renderer.sheet({
             template: PRINT_TEMPLATE,
             data: {
@@ -325,12 +326,29 @@ What is left.
             day: "2026-11-20",
           });
           assert(made._tag === "made", JSON.stringify(made));
-          return made.files[0]!.pages;
+          return made.files[0]!;
         });
-        assert.deepStrictEqual(
-          [yield* pagesOf(1), yield* pagesOf(12), yield* pagesOf(60)],
-          [1, 1, 3],
-        );
+        const lines = (count: number) => Array.from({ length: count }, (_, at) => `Line ${at + 1}`);
+        const pages: Array<number | null> = [];
+        for (const count of [1, 12, 60]) pages.push((yield* drawn(lines(count))).pages);
+        assert.deepStrictEqual(pages, [1, 1, 3]);
+        // Items longer than a sheet break over it, and end above how to pay, on the page with it.
+        for (const what of [
+          "Survey of the works. ".repeat(75),
+          "Survey of the works. ".repeat(600),
+        ]) {
+          const { bytes } = yield* drawn([what, `${what}Endmost`]);
+          const last = yield* Effect.promise(async () => {
+            const task = await openPdfPageDocument(bytes);
+            const document = await task.promise;
+            const { items } = await (await document.getPage(document.numPages)).getTextContent();
+            await task.destroy();
+            return items.flatMap((one) => ("str" in one ? [one] : []));
+          });
+          const heightOf = (word: string) =>
+            last.find((one) => one.str.includes(word))?.transform[5] as number;
+          assert.isAbove(heightOf("Endmost"), heightOf("Sample Bank") + 10);
+        }
       }),
   );
 
