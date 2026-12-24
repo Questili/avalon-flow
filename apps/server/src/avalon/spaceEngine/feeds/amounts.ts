@@ -96,6 +96,32 @@ const marked = (mail: string, at: number, to: number): readonly [number, number]
   return [at, to];
 };
 
+/** After a date a figure such as "10.32" is an hour. */
+const AFTER_A_DATE = /\d{1,4}([./-])\d{1,2}\1\d{1,4},?\s{1,2}$/u;
+/** Each amount printed in a text, in any language: a figure with a currency's mark or two decimals. */
+const printedIn = (text: string) =>
+  [...text.matchAll(/(?<![\d.,])\d(?:[\d.,'’]*\d)?/gu)].flatMap(({ 0: figure, index }) => {
+    const end = index + figure.length;
+    const [at, to] = marked(text, index, end);
+    // "5,000円": a mark of one letter, which in Latin letters would say how many.
+    const isGrouped = /[.,'’]\d{3}$/u.test(figure) && /^\p{Lo}/u.test(text.slice(end));
+    const isMarked = at < index || to > end || isGrouped;
+    const isDecimal =
+      /[.,]\d{2}$/u.test(figure) &&
+      !/^\d{1,4}\.\d{1,2}\.\d{1,4}$/u.test(figure) &&
+      !/^\s?%/u.test(text.slice(end)) &&
+      !AFTER_A_DATE.test(text.slice(Math.max(0, index - 16), index));
+    return isMarked || isDecimal ? [figure.replace(/\D/gu, "")] : [];
+  });
+/**
+ * How many amounts a mail prints. One printed twice in it counts twice, since whoever writes a remark
+ * can repeat a figure; a subject that only says one of them again adds none.
+ */
+export const amountsPrinted = (text: string, subject = "") => {
+  const amounts = printedIn(text);
+  return amounts.length + printedIn(subject).filter((one) => !amounts.includes(one)).length;
+};
+
 const quoted = (text: string) => `“${capText(tidy(text.replace(/\s+/gu, " ")), 60)}”`;
 
 /**

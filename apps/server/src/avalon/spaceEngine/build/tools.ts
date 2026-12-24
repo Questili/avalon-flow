@@ -1900,7 +1900,7 @@ export const spacePublishAskTool = Tool.make("space_publish_ask", {
 export const spaceManageAskTool = Tool.make("space_manage_ask", {
   ...shared,
   description:
-    "Ask an owner to give or take a role in a live Space, move it into another as a tab or out, pause, resume, archive or bring it back, or have a sender's mail become its records (take_mail). The app writes the card; only their tap does it.",
+    "Ask an owner to give or take a role in a live Space, move it into another as a tab or out, pause, resume, archive or bring it back, or have a sender's mail become its records (take_mail). What the asker paid with their own card comes from their own mail: mail.own, for a teammate too. The app writes the card; only their tap does it.",
   parameters: SpaceManageAskInput,
   success: SpaceManageAskResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

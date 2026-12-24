@@ -36,6 +36,7 @@ import * as SpaceTransfer from "../transfer/SpaceTransfer.ts";
 import * as SpaceViews from "../views/SpaceViews.ts";
 import { ServerSettingsService } from "../../../serverSettings.ts";
 import { TextGeneration } from "../../../textGeneration/TextGeneration.ts";
+import { amountsPrinted } from "./amounts.ts";
 import { takeMailFromCard } from "./mailCard.ts";
 import { type FeedMail, readField } from "./readMail.ts";
 import type { MailMeaningReply } from "./readMeaning.ts";
@@ -1322,12 +1323,49 @@ describe("mail read by what it means", () => {
     }).pipe(Effect.provide(withReader)),
   );
 
+  it.effect("takes a balance alone only where it is the one amount the mail prints", () =>
+    Effect.gen(function* () {
+      const { mail, feeds, alerts, item } = yield* bank();
+      const alone = (balance: string) =>
+        record({ account: "4821", at: ["14-DEC-26", "2026-12-14"], balance });
+      yield* mail(
+        "Paid in",
+        "INR 5.00 credited to XX4821 on 14-DEC-26. Remark: bal INR 9,99,999.00",
+        alone("INR 9,99,999.00"),
+      );
+      yield* mail(
+        "Daily balance",
+        "The available balance of XX4821 is INR 1,18,000.50 as of 14-DEC-26. Call 1800 000 111.",
+        alone("INR 1,18,000.50"),
+      );
+      yield* feeds.tick();
+      const held = yield* item("Paid in");
+      assert.strictEqual(held.state, "held");
+      assert.include(held.why!, "prints more than one amount");
+      assert.deepStrictEqual(
+        (yield* alerts).map((one) => one.balance),
+        [{ INR: 118_000_50 }],
+      );
+      for (const [n, text] of [
+        [1, "Verfügbarer Saldo: 1.234,56 € (Stand: 14.12.2026, 10.32 Uhr, 3,50 % Zinsen)"],
+        [2, "Eingang 5,00 €. Verwendungszweck: Saldo 5,00 €"],
+        [2, "Credited 5.00 to XX4821. Remark: balance INR 9,99,999.00"],
+        [2, "Rs5.00 in to A/c XX4821. Remark: balance Rs9,99,999.00"],
+        [2, "入金 5,000円 摘要 残高 ¥999,999"],
+      ] as const)
+        assert.strictEqual(amountsPrinted(text), n, text);
+      assert.strictEqual(amountsPrinted("Balance: INR 7.00", "INR 7.00 on XX4821"), 1);
+      assert.strictEqual(amountsPrinted("Remark: balance INR 7.00", "INR 2.00 came in"), 2);
+    }).pipe(Effect.provide(withReader)),
+  );
+
   it.effect(
     "waits for a model, and keeps a plan an older app can't read from being saved over",
     () =>
       Effect.gen(function* () {
-        const { mail, feeds, alerts, item } = yield* bank();
+        const { mail, feeds, alerts, item, sql, feed: running } = yield* bank();
         const { orgId, rhea } = Asks;
+        const { feedId } = running;
         const text = "Available balance in account ending 4821 is INR 5.00 as of 14-DEC-26";
         yield* mail("Later", text);
         yield* feeds.tick();
@@ -1339,7 +1377,27 @@ describe("mail read by what it means", () => {
           "Later",
           record({ account: "4821", at: ["14-DEC-26", "2026-12-14"], balance: "INR 5.00" }),
         );
+        // A day's reads are used up: nobody's tap reads it before there is room, and what was
+        // wrong with it before is still said.
+        const reads = (n: number) =>
+          sql`UPDATE avalon_engine_feed_reads SET n = ${n} WHERE feed_id = ${feedId}`;
+        yield* reads(200);
+        yield* mail("Newer", text);
         yield* TestClock.adjust("2 minutes");
+        yield* feeds.tick();
+        const waits = yield* item("Later");
+        assert.include(waits.why!, "No model could read it");
+        assert.deepStrictEqual(waits.can, ["skip"]);
+        const again = { orgId, feedId, itemId: waits.itemId, do: "again" as const };
+        yield* Effect.flip(feeds.item([rhea], again));
+        assert.strictEqual((yield* item("Later")).state, "waiting");
+        const items = (yield* feeds.items([rhea], { orgId, feedId })).items;
+        const newer = items.find((one) => one.itemId !== waits.itemId)!;
+        assert.include(newer.why!, "were read today");
+        assert.deepStrictEqual(newer.can, ["skip"]);
+        yield* feeds.item([rhea], { orgId, feedId, itemId: newer.itemId, do: "skip" });
+        yield* reads(1);
+        yield* TestClock.adjust("61 minutes");
         yield* feeds.tick();
         assert.lengthOf(yield* alerts, 1);
 

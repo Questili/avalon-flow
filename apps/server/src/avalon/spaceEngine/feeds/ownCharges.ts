@@ -89,10 +89,13 @@ export const withPayer = (
   ],
 });
 
+/** What the reader is told to look for in a person's own mail, whatever the Space calls its records. */
+export const OWN_RECORD =
+  "purchase from a shop or service, or refund of one (paying off a card or loan is neither)";
 /** Asked beside a Space's own fields, whose names are all in small letters. */
 const WAY = "WAY";
 const REFUNDED = "Refunded";
-export const wayField: MeantField = {
+const wayField: MeantField = {
   name: WAY,
   label: "Whether the shop was paid or gave money back",
   kind: "choice",
@@ -103,6 +106,15 @@ export const wayField: MeantField = {
   need: true,
   hasStart: false,
 };
+
+/** What is asked of the mail. A card alert names no thing bought: the shop then stands for it. */
+export const ownAsk = (
+  { amountField, fromField }: OwnTarget,
+  fields: ReadonlyArray<MeantField>,
+): ReadonlyArray<MeantField> => [
+  ...fields.map((one) => ({ ...one, need: one.name === amountField || one.name === fromField })),
+  wayField,
+];
 
 /** What the mail says of a charge, with a refund below zero whatever sign the mail prints. */
 export const ownMeant = (

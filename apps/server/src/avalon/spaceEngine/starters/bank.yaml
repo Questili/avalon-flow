@@ -138,6 +138,9 @@ kinds:
           say: "Say whether the amount came in or went out.",
           is: "blank(amount) or not blank(direction)",
         }
+    # Whoever pays writes the remark: "balance 9,99,999" in one is no balance. A mail that tells of
+    # the balance alone prints no other amount.
+    takes: { mail_read: { lone_amount: balance } }
     # One read into a day ahead would hold the balance until then.
     only_if: { say: "That day hasn't come yet.", is: "at <= today + 1" }
   explanations:

@@ -60,9 +60,11 @@ import { bestTab } from "../transfer/fit.ts";
 import { planImport } from "../transfer/importPlan.ts";
 import type { Cmd, Company } from "../types.ts";
 import { type FeedMail, type Found, mailAsTable, readField } from "./readMail.ts";
-import { amountCell, isOtherCurrency } from "./amounts.ts";
+import { amountCell, amountsPrinted, isOtherCurrency } from "./amounts.ts";
 import {
   NOT_HERE,
+  OWN_RECORD,
+  ownAsk,
   ownMeant,
   ownPlan,
   ownProblem,
@@ -71,7 +73,6 @@ import {
   sayShop,
   shopKey,
   shopSaid,
-  wayField,
   withPayer,
 } from "./ownCharges.ts";
 import {
@@ -123,6 +124,8 @@ const unavailable = new AvalonChatError({
 const settled = settledAs("Space feed failed");
 /** How often a rule asks a model in one day. A sender who writes more waits for the next. */
 const READS_A_DAY = 200;
+const AI_FULL = "Today's limit for AI is nearly used up. It is read once there is room.";
+const DAY_FULL = `${READS_A_DAY} mails from this sender were read today. The rest are read tomorrow.`;
 const dayOf = (at: number) => Math.floor(at / DAY_MS);
 /** Companies whose mail is read at once, so one that waits on a model holds up no other. */
 const COMPANIES = 8;
@@ -131,8 +134,6 @@ const CRASHED = "This mail couldn't be read.";
 const NO_READER = "No model could read it just now.";
 const UNSURE = "The reader couldn't tell what this mail says.";
 type Meant = ReadonlyMap<string, Found>;
-/** What the reader is told to look for in a person's own mail, whatever the Space calls its records. */
-const OWN_RECORD = "payment to a shop or service, or refund from one";
 const NOTHING_MEANT: Meant = new Map();
 /** How often a person's own mailbox is asked for mail from a sender they chose, and how far back again. */
 const OWN_EVERY_MS = 10 * MINUTE_MS;
@@ -380,11 +381,12 @@ const make = Effect.gen(function* () {
   /** What a model is asked of a mail for the fields read by meaning, or undefined with none. */
   const meaningAsk = (
     asker: SpaceAsker,
-    { c }: Company,
+    company: Company,
     { kind, meant = [] }: AvalonEngineFeedPlan,
     mail: FeedMail,
     isOwn = false,
   ) => {
+    const { c } = company;
     const fields = transferFields(c, rightsOf(c, asker.who), kind)
       .filter(({ name }) => meant.includes(name) && !isWhenItCame(c, kind, name))
       .map((field) => ({
@@ -392,7 +394,8 @@ const make = Effect.gen(function* () {
         signed: c.kinds[kind]!.fields[field.name]?.d.signed,
         of: field.linkKind === undefined ? undefined : oneOf(c, field.linkKind),
       }));
-    if (isOwn) return { record: OWN_RECORD, fields: [...fields, wayField], mail };
+    const target = isOwn ? ownTargetIn(company) : undefined;
+    if (target !== undefined) return { record: OWN_RECORD, fields: ownAsk(target, fields), mail };
     return fields.length === 0 ? undefined : { record: oneOf(c, kind), fields, mail };
   };
   /** What the reader said, held to the mail's own words. */
@@ -463,6 +466,26 @@ const make = Effect.gen(function* () {
       }
       missed.add(name);
       if (!lenient) problems.push({ field: name, say: found?.say ?? "The mail doesn't say it." });
+    }
+    // What the Space says counts alone only as the one amount there: a payer's remark can say anything.
+    const lone = c.kinds[plan.kind]?.d.takes?.mail_read?.lone_amount;
+    const set = plan.fields.flatMap(({ field, read }) => (read._tag === "always" ? [field] : []));
+    const isAlone = all.every(
+      ({ name, need, hasStart }) =>
+        name === lone || need || hasStart || set.includes(name) || !values[name],
+    );
+    if (
+      lone !== undefined &&
+      values[lone] &&
+      isAlone &&
+      !lenient &&
+      amountsPrinted(mail.text, mail.subject) > 1
+    ) {
+      missed.add(lone);
+      problems.push({
+        field: lone,
+        say: `The mail prints more than one amount, so “${capText(values[lone], 60)}” may be another's word.`,
+      });
     }
     /** The one record each link names in full, which leaves the import nothing to guess. */
     const links: Record<string, string> = {};
@@ -1331,6 +1354,25 @@ const make = Effect.gen(function* () {
     withSql,
   );
 
+  /** Why no more of a rule's mail is read by a model for now, if so. */
+  const readsFull = Effect.fn("SpaceFeeds.readsFull")(function* (
+    orgId: AvalonOrgId,
+    feed: Feed,
+    now: number,
+  ) {
+    // The company's AI use: while its limit holds turns, the mail waits too.
+    if (Option.isSome(budget) && !(yield* budget.value.admit(orgId, "P2")).allowed) return AI_FULL;
+    const [today] = yield* sql<{ n: number }>`SELECT n FROM avalon_engine_feed_reads
+      WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND day = ${dayOf(now)}`;
+    return (today?.n ?? 0) < READS_A_DAY ? undefined : DAY_FULL;
+  });
+  const isHeldUp = Effect.fn("SpaceFeeds.isHeldUp")(function* (orgId: AvalonOrgId, feed: Feed) {
+    return (
+      feed.plan.meant !== undefined &&
+      (yield* readsFull(orgId, feed, yield* Clock.currentTimeMillis)) !== undefined
+    );
+  });
+
   const itemColumns = sql.literal(`item_id AS "itemId", connection_id AS "connectionId",
     message_ref AS "messageRef", subject, received_at AS "receivedAt", state, why,
     record_id AS "recordId", same_json AS "sameJson", tries, shop`);
@@ -1338,13 +1380,15 @@ const make = Effect.gen(function* () {
   const canDo = (
     { state, why, sameJson, shop }: StoredItem,
     isOwn: boolean,
+    /** The limit holds what waits, so nobody's tap reads it before there is room. */
+    isFull: boolean,
   ): AvalonEngineFeedItem["can"] => {
     if (isOwn && state === "made") return ["undo"];
     if (shop !== null && state === "held") return ["always", "once", "never"];
     if (shop !== null && state === "skipped") return ["always", "once"];
     if (isOwn && state === "skipped" && sameJson !== "[]") return ["add"];
     if (state === "skipped") return why === SIGN_IN || why === TAKEN_OUT ? [] : ["again"];
-    if (state === "waiting") return why === null ? ["skip"] : ["again", "skip"];
+    if (state === "waiting") return why === null || isFull ? ["skip"] : ["again", "skip"];
     if (state !== "held") return [];
     return [
       ...(sameJson === "[]" ? (["again"] as const) : []),
@@ -1356,6 +1400,7 @@ const make = Effect.gen(function* () {
     asker: SpaceAsker,
     feed: Feed,
     row: StoredItem,
+    isFull: boolean,
   ) {
     const isOwn = feed.person !== null;
     const same = Option.getOrElse(decodeSame(row.sameJson), () => []);
@@ -1372,7 +1417,7 @@ const make = Effect.gen(function* () {
         const title = titles.get(id) ?? (isOwn ? undefined : "A record");
         return title === undefined ? [] : [{ id, title }];
       }),
-      can: canDo(row, isOwn),
+      can: canDo(row, isOwn, isFull),
       ...(row.shop === null || row.state !== "held" ? {} : { shop: row.shop }),
     } satisfies AvalonEngineFeedItem;
   });
@@ -1399,8 +1444,9 @@ const make = Effect.gen(function* () {
           ${from === undefined ? sql`` : sql`AND (received_at, item_id) < (${from.receivedAt}, ${from.itemId})`}
         ORDER BY received_at DESC, item_id DESC LIMIT ${PAGE + 1}`;
       const shown = rows.slice(0, PAGE);
+      const isFull = yield* isHeldUp(input.orgId, feed);
       return {
-        items: yield* Effect.forEach(shown, (row) => wireItem(asker, feed, row)),
+        items: yield* Effect.forEach(shown, (row) => wireItem(asker, feed, row, isFull)),
         ...(rows.length > PAGE ? { next: shown.at(-1)!.itemId } : {}),
       };
     },
@@ -1828,7 +1874,8 @@ const make = Effect.gen(function* () {
       const row = yield* itemRow(input.orgId, feed.feedId, input.itemId);
       if (row.state === "made" && input.do !== "undo")
         return yield* invalid("This mail already has its record.");
-      if (canDo(row, feed.person !== null)?.includes(input.do) !== true)
+      const isFull = yield* isHeldUp(input.orgId, feed);
+      if (canDo(row, feed.person !== null, isFull)?.includes(input.do) !== true)
         return yield* invalid(row.why ?? "This can't be done with this mail now.");
       if (input.do === "undo") yield* takeOut(asker, feed, row);
       else if (input.do === "never") yield* leaveOut(input.orgId, asker.person.personId, row);
@@ -1855,7 +1902,12 @@ const make = Effect.gen(function* () {
         yield* work(asker, feed, row, input.do === "add" ? asker.person.personId : null, said);
         if (said === "always" && row.shop !== null) yield* againFor(input.orgId, feed, row.shop);
       }
-      return yield* wireItem(asker, feed, yield* itemRow(input.orgId, feed.feedId, row.itemId));
+      return yield* wireItem(
+        asker,
+        feed,
+        yield* itemRow(input.orgId, feed.feedId, row.itemId),
+        yield* isHeldUp(input.orgId, feed),
+      );
     },
     settled,
     withSql,
@@ -1947,22 +1999,6 @@ const make = Effect.gen(function* () {
       );
   });
 
-  /** Why no more of a rule's mail is read by a model for now, if so. */
-  const readsFull = Effect.fn("SpaceFeeds.readsFull")(function* (
-    orgId: AvalonOrgId,
-    feed: Feed,
-    now: number,
-  ) {
-    // The company's AI use: while its limit holds turns, the mail waits too.
-    if (Option.isSome(budget) && !(yield* budget.value.admit(orgId, "P2")).allowed)
-      return "Today's limit for AI is nearly used up. It is read once there is room.";
-    const [today] = yield* sql<{ n: number }>`SELECT n FROM avalon_engine_feed_reads
-      WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND day = ${dayOf(now)}`;
-    return (today?.n ?? 0) < READS_A_DAY
-      ? undefined
-      : `${READS_A_DAY} mails from this sender were read today. The rest are read tomorrow.`;
-  });
-
   const pass = Effect.fn("SpaceFeeds.pass")(function* (
     orgId: AvalonOrgId,
     feed: Feed,
@@ -1977,7 +2013,9 @@ const make = Effect.gen(function* () {
     if (feed.plan.meant !== undefined) {
       const full = yield* readsFull(orgId, feed, now);
       if (full !== undefined)
-        return yield* sql`UPDATE avalon_engine_feed_items SET why = ${full}, next_at = ${now + HOUR_MS}
+        // Why a mail already waits says more than that all of them do.
+        return yield* sql`UPDATE avalon_engine_feed_items SET next_at = ${now + HOUR_MS},
+            why = CASE WHEN why IS NULL OR why IN (${AI_FULL}, ${DAY_FULL}) THEN ${full} ELSE why END
           WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND state = 'waiting'`;
     }
     const heldNow = sql<{ n: number }>`SELECT COUNT(*) AS n FROM avalon_engine_feed_items

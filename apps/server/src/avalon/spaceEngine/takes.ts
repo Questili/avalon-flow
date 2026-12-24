@@ -49,6 +49,13 @@ const TAKES: Readonly<Record<string, Intake>> = {
       what: { is: ["text"] },
     },
   },
+  mail_read: {
+    words: "mail read into it",
+    slots: {
+      /** With nothing else read but what it can't be without, it has to be the one amount printed. */
+      lone_amount: { is: ["money"], need: true },
+    },
+  },
   received_mail: {
     words: "received mail",
     slots: {
