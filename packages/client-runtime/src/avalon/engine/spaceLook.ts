@@ -899,8 +899,12 @@ function pageActions(page: AvalonEnginePageView): AvalonActionsLook {
   const settled = (one: AvalonEngineDoable) =>
     done &&
     (one.id === "add" || (one.asks.length > 0 && one.to !== undefined && one.to === about?.stage));
+  // A list whose read was stopped may hold it already, so making another isn't what leads.
   const isMade = (kind: string) =>
-    page.blocks.some((one) => one._tag === "list" && one.kind === kind && one.count > 0);
+    page.blocks.some(
+      (one) =>
+        one._tag === "list" && one.kind === kind && (one.count > 0 || one.stopped !== undefined),
+    );
   const makes = all.filter((one) => one.makes !== undefined && !isMade(one.makes));
   const next = done ? distinct([...buttons, ...makes]) : all;
   const open = next.filter(
@@ -1152,14 +1156,18 @@ export function avalonPageTabs(
   });
 }
 
+/** One whose read was stopped may hold records, and says so instead of stepping aside. */
+export const avalonListHolds = (list: AvalonListLook) =>
+  list.count > 0 || list.block.stopped !== undefined;
+
 /** A page's empty lists step aside while another list on it holds something. */
 export function avalonPageHolds(
   blocks: ReadonlyArray<AvalonBlockLook | AvalonTabsLook>,
 ): ReadonlyArray<AvalonBlockLook | AvalonTabsLook> {
   const holds = (block: AvalonBlockLook | AvalonTabsLook) =>
     block._tag === "list"
-      ? block.count > 0
-      : block._tag === "tabs" && block.lists.some((one) => one.count > 0);
+      ? avalonListHolds(block)
+      : block._tag === "tabs" && block.lists.some(avalonListHolds);
   return blocks.some(holds)
     ? blocks.filter((one) => (one._tag !== "list" && one._tag !== "tabs") || holds(one))
     : blocks;

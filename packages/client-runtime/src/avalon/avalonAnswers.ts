@@ -2,6 +2,7 @@ import {
   EnvironmentAuthorizationError,
   AvalonChatError,
   AVALON_EXPORT_TOO_LARGE,
+  AVALON_READ_STOPPED,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
@@ -118,6 +119,9 @@ export function avalonFailure(
       ),
       retry: false,
     };
+  // It answered, so it isn't busy: this one read is what takes too long.
+  if (error.reason === "unavailable" && said === AVALON_READ_STOPPED)
+    return { kind: "busy", text: said, retry: true };
   const own =
     avalonPersonWords(said) || (error.reason === "invalid_state" && avalonWonConflictName(said))
       ? said

@@ -174,6 +174,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "spaceEngine/live/stream.ts": "BURST_MAX MAX_RECORDS_NAMED CACHE_CAP",
   "spaceEngine/search/rank.ts": "SNIPPET_MAX",
   "spaceEngine/search/sqlSearch.ts": "DEFAULT_LIMIT",
+  // How long one question of a page may take while a person waits: an agent's reads have no limit.
+  "spaceEngine/store/readTurns.ts": "SCREEN_LIMIT",
   "spaceEngine/transfer/exportCsv.ts": "MAX_EXPORT_BYTES",
   // The old code the one-time move into Spaces reads with; it goes with the move.
   "spaceEngine/movein/old/AvalonRecords.ts": "MOVE_ROWS_CAP",

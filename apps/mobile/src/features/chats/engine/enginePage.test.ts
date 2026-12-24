@@ -65,6 +65,28 @@ it("shows one of the lists that share a place, with every one of them a tap away
   expect(lists({ [mine.id]: team.id })).toContainEqual([team.id, both]);
 });
 
+it("keeps a list whose read was stopped on a page where another holds something", () => {
+  const [page] = Object.values(AVALON_ENGINE_SAMPLES).filter(
+    (one) =>
+      one.about === undefined &&
+      one.blocks.some((block) => block._tag === "list" && block.rows.length > 0),
+  );
+  const mine = page!.blocks.find((block) => block._tag === "list" && block.rows.length > 0)!;
+  if (mine._tag !== "list") throw new Error("no list");
+  const none = { ...mine, id: "home.none", rows: [], count: 0 };
+  const stopped = { ...none, id: "home.slow", stopped: "This took too long to load." };
+  const look = spaceLook(
+    { ...page!, blocks: [mine, none, stopped] },
+    { now: Date.parse(`${AVALON_ENGINE_SAMPLE_TODAY}T06:00:00Z`), locale: "en", m: mSource },
+  );
+  const heads = enginePageItems(
+    look,
+    { day: (day) => day, undated: "No date" },
+    `${AVALON_ENGINE_SAMPLE_TODAY}T11:30`,
+  ).flatMap((item) => (item.kind === "head" ? [item.list.id] : []));
+  expect(heads).toEqual([mine.id, stopped.id]);
+});
+
 it("names the source Space on cross-Space bar charts", () => {
   const bars = AVALON_ENGINE_SAMPLES.invoiceList.blocks.find((block) => block._tag === "bars");
   if (bars?._tag !== "bars") throw new Error("no bars");
