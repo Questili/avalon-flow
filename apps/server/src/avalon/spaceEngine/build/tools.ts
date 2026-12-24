@@ -24,7 +24,7 @@ import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagem
 import { AvalonIdentity } from "../../chat/AvalonIdentity.ts";
 import { workingFor } from "../../connections/turnMailbox.ts";
 import { AvalonServer } from "../../AvalonServer.ts";
-import { chatAsker, turnChat } from "../../lead/Audience.ts";
+import { chatAsker, turnChat, turnTypists } from "../../lead/Audience.ts";
 import { AvalonLevelGate } from "../../lead/LevelGate.ts";
 import { outsideRead } from "../../lead/OutsideContent.ts";
 import { ownerLevel } from "../../people/AvalonAccess.ts";
@@ -420,7 +420,7 @@ export type SpaceTurn = {
   readonly builds?: ReadonlyArray<AskedBuild>;
   /** The agent turn to mark with outside words it reads and writes; null for a coding key. */
   readonly wakeupId: string | null;
-  /** Nobody asked: a trigger, a check-in or a reminder woke the agent. */
+  /** Nobody is there asking: a trigger, a check-in, a routine or a reminder woke the agent. */
   readonly woken: boolean;
   /** Everyone else below owner level who reads the answer: it holds only what they all may see. */
   readonly others?: ReadonlyArray<Who>;
@@ -474,7 +474,8 @@ export const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
     own: others.length === 0 && asked !== null && (yield* ownRequest(lead, personId)),
     ...(others.length === 0 && tapped !== undefined ? { builds: tapped.builds } : {}),
     wakeupId: lead.wakeupId,
-    woken: asked === null,
+    // A routine's or a reminder's setter counts as asking, but isn't there to see what it changes.
+    woken: asked === null || (yield* turnTypists(lead)).length === 0,
     ...(others.length ? { others } : {}),
   } satisfies SpaceTurn;
 });
