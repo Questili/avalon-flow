@@ -81,6 +81,16 @@ an id alone shows that two tasks share a client.
 `spaceLook` turns a page into roles such as "main button" and "late", and each app maps those to the
 components it already has, so a Space looks like the rest of the app on iPhone, Android and web.
 
+**A page is laid out by the engine, and what it can't mend is refused.** Lists of one kind on a screen
+are tabs in one place, a list that can mix stages shows them, and a long record or form folds. The
+less a definition says about layout, the less it can get wrong. `instead_of` and other views are still
+read where a live definition says them, and refused in a draft (`build/retired.ts`). `checker/ease.ts`
+then measures the pages as `spaceLook` draws them, so it judges what people get and not how the file
+is written, and no rule in it knows what a record is about.
+
+**What waits on someone who may only look falls to the owners.** It goes by what their roles let them
+do at the record's stage (`waits/answers.ts`), so nobody has a badge they can't bring down.
+
 **An imported number is given at the step where the app would give one.** A company's old invoices keep
 their numbers. No command can carry a number: an import sends them beside its commands
 (`numbers` in `types.ts`), and `decide` puts each in at the add or the move that gives that field, for
@@ -214,6 +224,7 @@ check at a time, with time and memory caps, streaming progress as it goes.
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Names, types, currencies      | Formulas that can't mean anything, or a new money figure with no example                                                                                                                                                                                                                                                                                          |
 | Examples                      | A definition that disagrees with what the owner said, or a Space with no examples                                                                                                                                                                                                                                                                                 |
+| Pages people can use          | Two things that read the same, rows nobody can tell apart, a record no page leads to, a red number that never goes down, a page too long for a phone, or a first day with nothing to begin. On a live Space, only what the change makes worse                                                                                                                     |
 | Against the live version      | Dropped kinds, stages or choices, changed field types, flipped `posted`, or live records that wouldn't fit when going back to an earlier version                                                                                                                                                                                                                  |
 | Exploring small worlds        | Records that can never reach `done` or only by rewriting the past, a total that changes with paging, a period that drops or double-counts a record, a posted sum that moves without an add or reversal, a posted duplicate accepted or refused instead of asked about, a wait naming nobody, a live record left stuck by a new version, or a part nothing can use |
 | Role proof and role checks    | Hidden records changing what a role sees, what the app fills in for it, or what a refusal tells it                                                                                                                                                                                                                                                                |
@@ -283,7 +294,9 @@ and memory caps are only hard stops against a hang or runaway memory, and trippi
   whole company to confirm or expand the cut; an unresolved suspect makes the check `unfinished`.
 - Every example passed, every reachable planted mistake was caught (including `done` tested at every
   stage), and SQL matched the in-memory reader on every checked state.
-- Every page the examples lead to could be drawn and sent, for an owner and for each role.
+- Every page the examples lead to could be drawn and sent, for an owner and for each role, and nothing
+  on them is refused as too hard to use. No check can tell that a word means nothing to its readers,
+  that nobody knows an answer yet, or that a list can never fill for one role.
 
 **`unfinished` is never `passed`, and cannot be published.** Everything left out is listed under
 `unchecked`. A quick check always returns `unfinished`. A new engine fingerprint (`ENGINE_ID`) makes
