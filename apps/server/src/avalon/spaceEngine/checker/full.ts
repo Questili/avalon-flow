@@ -32,12 +32,9 @@ const questionOf = (
 ) => {
   const of = behaviourOf(now);
   const over = live && behaviourOf(live);
-  const parts = touched && [
-    [...touched.kinds].toSorted(),
-    [...touched.places].toSorted(),
-    ...(byHand ? ["by hand"] : []),
-  ];
-  return { of, over, key: joinedKey(of, over ?? null, parts ?? null) };
+  const parts = touched && [[...touched.kinds].toSorted(), [...touched.places].toSorted()];
+  const asked = byHand ? [...(parts ?? []), "by hand"] : (parts ?? null);
+  return { of, over, key: joinedKey(of, over ?? null, asked) };
 };
 type Question = ReturnType<typeof questionOf>;
 /** What there was to tell about the live version was told when it was published. */
