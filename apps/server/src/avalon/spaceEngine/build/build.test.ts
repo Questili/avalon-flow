@@ -10,6 +10,7 @@ import {
   type AvalonWidget,
   ProviderInstanceId,
   ThreadId,
+  type AvalonEngineFeedPlan,
 } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
@@ -65,6 +66,8 @@ import { ownerLevel } from "../../people/AvalonAccess.ts";
 import { CATALOGUE, runTap } from "../../widgets/actionCatalogue.ts";
 import type { ImportPlan, SpaceActPlan } from "../../widgets/cardPlans.ts";
 import type { Cmd, SpaceStore } from "../types.ts";
+import { outsideRead } from "../../lead/OutsideContent.ts";
+import { SpaceFeeds } from "../feeds/SpaceFeeds.ts";
 import { manageFromCard, postActCard, publishFromCard } from "./chatCard.ts";
 import { actCardVia, prepareActCard, runActPlan } from "./actCard.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
@@ -380,11 +383,13 @@ const callOn = Effect.fnUntraced(function* (
   on: typeof build,
   name: string,
   args: Record<string, unknown>,
+  feeds?: Pick<SpaceFeeds["Service"], "propose">,
 ) {
   const server = yield* McpServer.McpServer;
   const services = Context.make(AvalonIdentity, yield* AvalonIdentity).pipe(
     Context.add(SqlClient.SqlClient, yield* SqlClient.SqlClient),
     Context.add(SpaceBuildHost, on),
+    Context.add(SpaceFeeds, feeds as SpaceFeeds["Service"]),
   ) as unknown as Context.Context<Services>;
   const result = yield* server.callTool({ name, arguments: args }).pipe(
     Effect.provideService(McpSchema.McpServerClient, client),
@@ -643,6 +648,63 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     const missing = yield* call("space_manage_ask", { ...give, role: "boss" });
     assert.include(missing.text, "has no role");
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a sender's mail is asked about on a card only once it reads, and a teammate can't ask",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const plans: Array<AvalonEngineFeedPlan> = [];
+      const args = {
+        space: "clients",
+        change: "take_mail",
+        mail: { from: "hello@orbit.example", kind: "clients", always: { name: "Orbit" } },
+      };
+      const ask = (unread: boolean) =>
+        callOn(build, "space_manage_ask", args, {
+          propose: (_people, { plan }) => {
+            plans.push(plan);
+            return Effect.succeed(
+              unread
+                ? {
+                    _tag: "unread",
+                    mails: [{ received: "", subject: "Hi", values: {}, problems: ["Name: no."] }],
+                    outside: ["box-1"],
+                  }
+                : {
+                    _tag: "ask",
+                    question: "Turn it on?",
+                    detail: "What it would become",
+                    sealed: { version: 1, plan, over: null },
+                  },
+            );
+          },
+        });
+      const cards = posted.length;
+      const turnRead = outsideRead({ orgId, wakeupId: turn.wakeupId });
+      const asked = yield* ask(false);
+      assert.isTrue(asked.json.asked, asked.text);
+      assert.isFalse(yield* turnRead);
+      const { plan } = yield* lastPlan;
+      assert.deepInclude(plan as unknown as object, {
+        kind: "space_manage",
+        change: { do: "take_mail", plan: plans[0], over: null },
+      });
+      assert.deepStrictEqual(plans[0]!.fields, [
+        { field: "name", read: { _tag: "always", value: "Orbit" } },
+      ]);
+      assert.isNotEmpty(plans[0]!.meant!);
+      assert.notInclude(plans[0]!.meant!, "name");
+      // What a stranger's mail says reaches the agent marked as that, and no card goes up.
+      const unread = yield* ask(true);
+      assert.isFalse(unread.json.asked, unread.text);
+      assert.isTrue(yield* turnRead);
+      assert.lengthOf(posted, cards + 1);
+      yield* askedBy(zoya);
+      assert.include((yield* ask(false)).text, Tools.ENGINE_BUILD_REFUSED);
+      assert.lengthOf(plans, 2);
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect(

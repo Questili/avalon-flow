@@ -48,6 +48,7 @@ import {
   planFor,
 } from "../widgets/cardPlans.ts";
 import { manageFromCard, publishFromCard } from "../spaceEngine/build/chatCard.ts";
+import { takeMailFromCard } from "../spaceEngine/feeds/mailCard.ts";
 import { importAhead, importFromCard } from "../spaceEngine/build/importCard.ts";
 import { takeLook } from "../spaceEngine/prints/offerLook.ts";
 import { iso } from "../dayText.ts";
@@ -114,7 +115,10 @@ export const answerChoice = Effect.fn("AvalonCardAnswers.answer")(function* (
         reason: "not_allowed",
         message: "Change a Space from its card's own buttons.",
       });
-    return yield* manageFromCard(input, input.plan);
+    const { change, version } = input.plan;
+    return change.do === "take_mail"
+      ? yield* takeMailFromCard(input, { ...change, version })
+      : yield* manageFromCard(input, { ...input.plan, change });
   }
   if (input.plan?.kind === "print_look") {
     if (input.via !== "tap")

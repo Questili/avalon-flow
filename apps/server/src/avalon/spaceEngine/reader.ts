@@ -185,7 +185,7 @@ export const UNIT: Readonly<Record<string, number>> = { min: 60, hours: 3600, da
 export const FIRST_SECOND = -62167219200;
 export const LAST_SECOND = 253402300799;
 const moved = (d: string, seconds: bigint) => {
-  const from = Date.parse(`${d.length > 10 ? d : `${d}T00:00`}:00Z`) / 1000;
+  const from = Date.parse(`${d.length > 10 ? d.slice(0, 16) : `${d}T00:00`}:00Z`) / 1000;
   if (Number.isNaN(from)) return null;
   const to = Number(BigInt(from) + seconds);
   // Past the last day a clock can name, there is no answer.

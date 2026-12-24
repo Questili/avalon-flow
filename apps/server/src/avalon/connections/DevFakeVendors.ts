@@ -1,6 +1,7 @@
 import * as NodeDns from "node:dns";
 
 import type { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -10,6 +11,7 @@ import * as HttpClient from "effect/http/HttpClient";
 
 import { ServerConfig } from "../../config.ts";
 import { AvalonConnections } from "./ConnectionsService.ts";
+import type { MailReader } from "../spaceEngine/feeds/readMeaning.ts";
 import type { AvalonDevFakesShape } from "./DevFakes.ts";
 import * as EgressGuard from "./EgressGuard.ts";
 import { type FakeMailProvider, fileStore, makeFakeMail } from "./FakeMail.ts";
@@ -176,6 +178,24 @@ const fakeMailDigester = AvalonMailDigester.of({
   }),
 });
 
+/** The rig's reader of a Space's mail: a line "<field's label>: <value>" a field, no model. */
+const fakeMailReader: MailReader = ({ fields, mail }) => {
+  const read = fields.flatMap(({ name, label, choices }) => {
+    const line = mail.text.split("\n").find((one) => one.startsWith(`${label}: `));
+    if (line === undefined) return [];
+    const printed = line.slice(label.length + 2).trim();
+    const day = Date.parse(`${printed.slice(0, 20)} UTC`);
+    const means =
+      choices === undefined
+        ? Number.isNaN(day)
+          ? null
+          : DateTime.formatIso(DateTime.makeUnsafe(day)).slice(0, 10)
+        : printed;
+    return [{ field: name, printed, means }];
+  });
+  return Effect.succeed(read.length === 0 ? { kind: "other" } : { kind: "record", fields: read });
+};
+
 /** The fakes a test or the rig hands to `DevFakes`: the mailbox when `mail` names accounts. */
 export const avalonDevFakes = (options: {
   readonly mail?: string | undefined;
@@ -208,6 +228,7 @@ export const avalonDevFakes = (options: {
           )
         : undefined,
     mailDigester: mail === undefined ? undefined : fakeMailDigester,
+    mailReader: mail === undefined ? undefined : fakeMailReader,
     connect: (owner) => (mail === undefined ? Effect.void : connectFakeAccounts(mail, owner)),
   };
 };

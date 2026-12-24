@@ -21,18 +21,21 @@ class SmallModelUnparsable extends Schema.TaggedError<SmallModelUnparsable>()(
 export const smallModelPrompt = (instruction: string, label: string, json: string) =>
   `${instruction}\n\n${label} (JSON data):\n${json}`;
 
+export type SmallModelAsk<S extends Schema.Decoder<unknown>> = {
+  readonly instruction: string;
+  readonly label: string;
+  readonly data: Effect.Effect<string, Schema.SchemaError>;
+  readonly schema: S;
+  readonly directoryPrefix: string;
+};
+
 export const makeSmallModel = Effect.gen(function* () {
   const generation = yield* TextGeneration.TextGeneration;
   const fs = yield* FileSystem.FileSystem;
 
-  return Effect.fn("AvalonSmallModel.ask")(function* <S extends Schema.Decoder<unknown>, E>(input: {
-    readonly instruction: string;
-    readonly label: string;
-    readonly data: Effect.Effect<string, Schema.SchemaError>;
-    readonly schema: S;
-    readonly modelSelection: Effect.Effect<ModelSelection, E>;
-    readonly directoryPrefix: string;
-  }) {
+  return Effect.fn("AvalonSmallModel.ask")(function* <S extends Schema.Decoder<unknown>, E>(
+    input: SmallModelAsk<S> & { readonly modelSelection: Effect.Effect<ModelSelection, E> },
+  ) {
     if (generation.generateStructuredText === undefined) return yield* new SmallModelUnavailable();
     const modelSelection = yield* input.modelSelection.pipe(
       Effect.mapError((cause) => new SmallModelUnavailable({ cause })),

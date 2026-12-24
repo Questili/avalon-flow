@@ -1458,12 +1458,23 @@ const repoReadAnswer = (input: {
 
 /** The Spaces most cases' company has live: the starters that stand on each other. */
 const STARTING = ["clients", "projects", "tasks", "deals", "invoices"];
-const spacesOf = (company: "starting" | "empty") => {
+type CaseCompany = "starting" | "empty" | "whole";
+/** `whole` has every ready-made Space live. */
+const compiled = (company: CaseCompany) => {
   const sources =
-    company === "empty" ? [] : starterSources().filter((one) => STARTING.includes(one.space));
+    company === "empty"
+      ? []
+      : starterSources().filter((one) => company === "whole" || STARTING.includes(one.space));
   const { c, problems } = compileSources(sources);
   if (problems.length > 0) throw new Error("The starting Spaces don't compile together.");
   return { c, sources, definition: 1, paused: new Set<string>(), asleep: new Set<string>() };
+};
+const companies = new Map<CaseCompany, ReturnType<typeof compiled>>();
+/** Compiled once: hundreds of cases ask for the same few. */
+const spacesOf = (company: CaseCompany) => {
+  const had = companies.get(company) ?? compiled(company);
+  companies.set(company, had);
+  return had;
 };
 
 /** What a new company can pick as an expense's category, as `billCategories` reads it. */
@@ -1476,7 +1487,7 @@ const BILL_CATEGORIES = (() => {
 const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   // space_map for an owner, and for an owner's own coding agent with `key`.
   spaceMap: (input: {
-    company: "starting" | "empty";
+    company: CaseCompany;
     space?: string | null;
     at?: ReadonlyArray<string> | null;
     key?: boolean;
@@ -1503,7 +1514,7 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   spaceGuide: () => ({ guide: GUIDE, example: GUIDE_EXAMPLE }),
   // space_draft with the compiler's own problems for the body sent. A mock keeps nothing between
   // calls, so a later `set` or `clear` is taken as the fix.
-  spaceDraft: (input: { company: "starting" | "empty"; space: string; body: string | null }) =>
+  spaceDraft: (input: { company: CaseCompany; space: string; body: string | null }) =>
     input.body === null
       ? drafted(input.space, 2, [])
       : drafted(
