@@ -246,6 +246,13 @@ export const avalonMailCan = ({ can, state, same }: AvalonEngineFeedItem) =>
     ? []
     : [...(same.length > 0 ? [] : ["again" as const]), "add" as const, "skip" as const]);
 
+/** Whether passing over a mail of one's own says it is the payment already there. */
+export const avalonMailIsSame = (
+  { same }: Pick<AvalonEngineFeedItem, "same">,
+  what: AvalonEngineFeedItemInput["do"],
+  own: boolean,
+) => own && what === "skip" && same.length > 0;
+
 /** Whether this answer takes away a record that is there, which is asked about first. */
 export const avalonMailTakesOut = (
   { state }: Pick<AvalonEngineFeedItem, "state">,

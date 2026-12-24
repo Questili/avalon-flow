@@ -1,6 +1,7 @@
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import {
   avalonMailCan,
+  avalonMailIsSame,
   avalonMailTakesOut,
   useAvalonFeedMail,
   type AvalonMailActs,
@@ -204,7 +205,9 @@ function FeedCard(
           </Button>
         )}
       </div>
-      {mail.items === null ? null : <FeedMail mail={mail} items={mail.items} blocked={blocked} />}
+      {mail.items === null ? null : (
+        <FeedMail mail={mail} items={mail.items} own={acts.own} blocked={blocked} />
+      )}
       <AvalonConfirm
         ask={
           asking === "on"
@@ -239,9 +242,10 @@ function FeedCard(
 function FeedMail(props: {
   readonly mail: ReturnType<typeof useAvalonFeedMail>;
   readonly items: ReadonlyArray<AvalonEngineFeedItem>;
+  readonly own: boolean;
   readonly blocked: boolean;
 }) {
-  const { mail, blocked } = props;
+  const { mail, own, blocked } = props;
   const gt = useGT();
   const m = useMessages();
   const [taking, setTaking] = useState<{
@@ -306,7 +310,9 @@ function FeedMail(props: {
                       : void mail.decide(item, what)
                   }
                 >
-                  {does[what]}
+                  {avalonMailIsSame(item, what, own)
+                    ? m(AVALON_ENGINE_MAIL_COPY.samePayment)
+                    : does[what]}
                 </Button>
               ))}
             </span>

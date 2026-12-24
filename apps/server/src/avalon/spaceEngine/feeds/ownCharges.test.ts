@@ -511,6 +511,91 @@ describe("what a person paid themselves, from their own mail", () => {
       assert.include((yield* expenses).at(-1), { funded_by: "rhea", payback: "owed" });
     }).pipe(Effect.provide(layer)),
   );
+
+  it.effect("settles a receipt and its alert in two currencies once they said both are one", () =>
+    Effect.gen(function* () {
+      const { on, mail, later, item, choose, expenses, feeds, sql } = yield* setUp;
+      const receipts = yield* on(rhea, RECEIPTS, "USD");
+      const card = (yield* on(rhea, CARD)).feedId;
+      const receiptOf = (subject: string, amount: string, vendor = "Figma, Inc.") =>
+        mail("box-rhea", RECEIPTS, subject, `${vendor} You paid ${amount}`, {
+          vendor,
+          amount,
+          WAY: paid("You paid"),
+        });
+      const alertOf = (subject: string, amount: string, vendor = "FIGMA* 4417") =>
+        mail("box-rhea", CARD, subject, `${amount} spent at ${vendor}`, {
+          vendor,
+          amount,
+          WAY: paid("spent"),
+        });
+      receiptOf("December", "$20.00");
+      yield* later();
+      yield* choose(rhea, receipts.feedId, "December", "always");
+      alertOf("December alert", "INR 1,700.00");
+      yield* later(1);
+      assert.include(yield* item(rhea, card, "December alert"), { state: "held" });
+      const said = yield* choose(rhea, card, "December alert", "skip");
+      assert.include(said.why ?? "", "same payment");
+      assert.deepStrictEqual(said.can, ["add"]);
+
+      // From then on nobody is asked, whichever of the two comes first.
+      yield* later(30);
+      receiptOf("January", "$20.00");
+      alertOf("January alert", "INR 1,790.00", "FIGMA* 9020");
+      yield* later();
+      const january = yield* item(rhea, card, "January alert");
+      assert.include(january, { state: "skipped" }, january.why ?? "");
+      assert.lengthOf(january.same, 1);
+      yield* later(30);
+      alertOf("February alert", "INR 1,900.00");
+      yield* later(1);
+      yield* choose(rhea, card, "February alert", "always");
+      assert.strictEqual((yield* item(rhea, card, "February alert")).state, "made");
+      receiptOf("February", "$22.00");
+      yield* later(1);
+      const february = yield* item(rhea, receipts.feedId, "February");
+      assert.include(february, { state: "skipped" }, february.why ?? "");
+      assert.lengthOf(yield* expenses, 3);
+
+      // Near the last one in each currency by itself, one of each, and that shop alone.
+      yield* later(30);
+      receiptOf("March", "$22.00");
+      alertOf("March alert", "INR 2,300.00");
+      yield* later();
+      assert.include(yield* item(rhea, card, "March alert"), { state: "held" });
+      yield* later(30);
+      receiptOf("April", "$22.00");
+      alertOf("April alert", "INR 1,900.00");
+      yield* later();
+      assert.include(yield* item(rhea, card, "April alert"), { state: "skipped" });
+      alertOf("April, another", "INR 1,900.00");
+      yield* later();
+      assert.include(yield* item(rhea, card, "April, another"), { state: "held" });
+      receiptOf("Orbit", "$22.00", "Orbit");
+      yield* later();
+      yield* choose(rhea, receipts.feedId, "Orbit", "always");
+      alertOf("Orbit alert", "INR 1,900.00", "ORBIT 12");
+      yield* later();
+      assert.include(yield* item(rhea, card, "Orbit alert"), { state: "held" });
+
+      // Added after all, it is a payment of its own, and the next one is asked about.
+      const before = (yield* expenses).length;
+      yield* choose(rhea, card, "April alert", "add");
+      assert.lengthOf(yield* expenses, before + 1);
+      yield* later(30);
+      receiptOf("May", "$22.00");
+      alertOf("May alert", "INR 1,900.00");
+      yield* later();
+      assert.include(yield* item(rhea, card, "May alert"), { state: "held" });
+      // Said again, it is kept again, until either sender is taken away.
+      yield* choose(rhea, card, "May alert", "skip");
+      assert.lengthOf(yield* sql`SELECT * FROM avalon_engine_own_pairs`, 1);
+      const { feedId, mark } = receipts;
+      yield* feeds.turn([rhea], { orgId, feedId, to: "removed", mark });
+      assert.deepStrictEqual(yield* sql`SELECT * FROM avalon_engine_own_pairs`, []);
+    }).pipe(Effect.provide(layer)),
+  );
 });
 
 describe("nothing is lost, doubled or stuck", () => {

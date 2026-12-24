@@ -205,12 +205,118 @@ export const sayShop = Effect.fn("SpaceFeeds.sayShop")(function* (
     ON CONFLICT DO UPDATE SET says = excluded.says, said_at = excluded.said_at`;
 });
 
+/** What one sender told of a charge, as its mail printed it. */
+export type Told = {
+  readonly feedId: string;
+  readonly shop: string;
+  readonly minor: number;
+  readonly currency: string;
+};
+const inOrder = (one: Told, other: Told) =>
+  one.feedId < other.feedId ? ([one, other] as const) : ([other, one] as const);
+
+/** What a person's senders told of the charges that made these records. */
+const toldOf = Effect.fn("SpaceFeeds.toldOf")(function* (
+  orgId: AvalonOrgId,
+  person: string,
+  records: ReadonlyArray<string>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql<Told & { readonly record: string }>`SELECT i.record_id AS record,
+      i.feed_id AS "feedId", COALESCE(i.shop, '') AS shop, COALESCE(i.minor, 0) AS minor,
+      COALESCE(i.currency, '') AS currency
+    FROM avalon_engine_feed_items i JOIN avalon_engine_feeds f USING (org_id, feed_id)
+    WHERE i.org_id = ${orgId} AND f.person_id = ${person} AND i.state = 'made'
+      AND i.record_id IN ${sql.in(records)}`;
+});
+
+const sayPair = Effect.fn("SpaceFeeds.sayPair")(function* (
+  orgId: AvalonOrgId,
+  person: string,
+  one: Told,
+  other: Told,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [a, b] = inOrder(one, other);
+  yield* sql`INSERT INTO avalon_engine_own_pairs (org_id, person_id, feed_id, shop, minor, currency,
+      other_feed, other_shop, other_minor, other_currency)
+    VALUES (${orgId}, ${person}, ${a.feedId}, ${shopKey(a.shop)}, ${a.minor}, ${a.currency},
+      ${b.feedId}, ${shopKey(b.shop)}, ${b.minor}, ${b.currency})
+    ON CONFLICT DO UPDATE SET minor = excluded.minor, currency = excluded.currency,
+      other_minor = excluded.other_minor, other_currency = excluded.other_currency`;
+});
+/**
+ * Their word that a mail tells of the payment this record is. Kept when another sender of theirs
+ * made the record: the next two like them are then one as well. True when it was kept.
+ */
+export const pairWith = Effect.fn("SpaceFeeds.pairWith")(function* (
+  orgId: AvalonOrgId,
+  person: string,
+  { feedId, itemId }: { readonly feedId: string; readonly itemId: string },
+  record: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [one] = yield* sql<Told>`SELECT feed_id AS "feedId", shop, minor, currency
+    FROM avalon_engine_feed_items WHERE org_id = ${orgId} AND feed_id = ${feedId}
+      AND item_id = ${itemId} AND shop IS NOT NULL AND minor IS NOT NULL`;
+  const [other] = yield* toldOf(orgId, person, [record]);
+  if (one === undefined || other === undefined || other.currency === "" || other.feedId === feedId)
+    return false;
+  yield* sayPair(orgId, person, one, other);
+  return true;
+});
+/** They are asked again about this sender and shop. */
+export const forgetPairs = Effect.fn("SpaceFeeds.forgetPairs")(function* (
+  orgId: AvalonOrgId,
+  person: string,
+  feedId: string,
+  shop: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`DELETE FROM avalon_engine_own_pairs WHERE org_id = ${orgId} AND person_id = ${person}
+    AND ((feed_id = ${feedId} AND shop = ${shopKey(shop)})
+      OR (other_feed = ${feedId} AND other_shop = ${shopKey(shop)}))`;
+});
+/** How far an amount may be from the last one, each currency by itself: rates and plans move a bit. */
+const NEAR_PERCENT = 15;
+const isNear = (now: Told, last: { readonly minor: number; readonly currency: string }) =>
+  now.currency === last.currency &&
+  Math.abs(now.minor - last.minor) * 100 <= Math.abs(last.minor) * NEAR_PERCENT;
+/** Whether they said before that two such mails are one, and both amounts are near the last ones: these are then the last. */
+const settlePair = Effect.fn("SpaceFeeds.settlePair")(function* (
+  orgId: AvalonOrgId,
+  person: string,
+  one: Told,
+  other: Told,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [a, b] = inOrder(one, other);
+  const [last] = yield* sql<{
+    readonly minor: number;
+    readonly currency: string;
+    readonly otherMinor: number;
+    readonly otherCurrency: string;
+  }>`SELECT minor, currency, other_minor AS "otherMinor", other_currency AS "otherCurrency"
+    FROM avalon_engine_own_pairs WHERE org_id = ${orgId} AND person_id = ${person}
+      AND feed_id = ${a.feedId} AND shop = ${shopKey(a.shop)}
+      AND other_feed = ${b.feedId} AND other_shop = ${shopKey(b.shop)}`;
+  if (
+    last === undefined ||
+    !isNear(a, last) ||
+    !isNear(b, { minor: last.otherMinor, currency: last.otherCurrency })
+  )
+    return false;
+  yield* sayPair(orgId, person, one, other);
+  return true;
+});
+
 /** A receipt, the card and a bill of one charge come within so many days of each other. */
 const DAYS = 3;
 /**
  * Records this charge may already be. Amounts in two currencies are never worked into each other:
  * the same shop in the same days is enough to ask. `twin`: the same amount at the same shop, told by
  * another of this person's senders, a receipt and its alert, each of which stands for one record.
+ * `pair`: the only one it may be, told by a sender they said tells of the same payments.
  */
 export const sameCharge = Effect.fn("SpaceFeeds.sameCharge")(function* (
   orgId: AvalonOrgId,
@@ -249,16 +355,13 @@ export const sameCharge = Effect.fn("SpaceFeeds.sameCharge")(function* (
   // One they can't open isn't told of: a mail could name any shop to find out what is there.
   const open = yield* opens(all.map((one) => one.id));
   const near = all.filter((one) => open.has(one.id));
-  if (near.length === 0) return { twin: undefined, like: [] };
+  if (near.length === 0) return { twin: undefined, pair: undefined, like: [] };
   const made = new Map(
-    (yield* sql<{ record: string; feedId: string }>`SELECT i.record_id AS record,
-        i.feed_id AS "feedId"
-      FROM avalon_engine_feed_items i JOIN avalon_engine_feeds f USING (org_id, feed_id)
-      WHERE i.org_id = ${orgId} AND f.person_id = ${charge.person} AND i.state = 'made'
-        AND i.record_id IN ${sql.in(near.map((one) => one.id))}`).map((row) => [
-      row.record,
-      row.feedId,
-    ]),
+    (yield* toldOf(
+      orgId,
+      charge.person,
+      near.map((one) => one.id),
+    )).map((row) => [row.record, row]),
   );
   const told = new Set(
     (yield* sql<{ same: string }>`SELECT same_json AS same FROM avalon_engine_feed_items
@@ -269,14 +372,20 @@ export const sameCharge = Effect.fn("SpaceFeeds.sameCharge")(function* (
     }),
   );
   const twin = near.find(({ id, isMine, isSure }) => {
-    const by = made.get(id);
+    const by = made.get(id)?.feedId;
     return isSure && isMine && by !== undefined && by !== charge.feedId && !told.has(id);
   });
-  return {
-    twin: twin?.id,
-    // One sender that names two shops tells of two charges, however alike the amounts.
-    like: near.flatMap(({ id, isAlike }) =>
-      isAlike || made.get(id) !== charge.feedId ? [id] : [],
-    ),
-  };
+  // One sender that names two shops tells of two charges, however alike the amounts.
+  const like = near.flatMap(({ id, isAlike }) =>
+    isAlike || made.get(id)?.feedId !== charge.feedId ? [id] : [],
+  );
+  const [only] = like;
+  const other = only === undefined || like.length > 1 ? undefined : made.get(only);
+  const isOne =
+    twin === undefined &&
+    other !== undefined &&
+    other.feedId !== charge.feedId &&
+    !told.has(other.record) &&
+    (yield* settlePair(orgId, charge.person, charge, other));
+  return { twin: twin?.id, pair: isOne ? only : undefined, like };
 });

@@ -150,7 +150,10 @@ bills says where it goes: the shop, the amount, who paid and that it is owed bac
   still carry the mark of a stranger's (`OWN_ROAD`, `outside.ts`).
 - **Counting once asks when it can't be sure.** Amounts in two currencies are never converted to
   compare them. A receipt and its card alert settle by themselves only for the same amount at the same
-  shop, one alert for one receipt; anything else that looks alike waits for the person. It is looked
+  shop, one alert for one receipt; anything else that looks alike waits for the person. Their word that
+  a shop's receipt and a card's alert are one payment is kept for that pair of senders, so a
+  subscription billed in another currency than the card's isn't asked about each month: one of each,
+  each amount near the last in its own currency. Adding one after all takes the word back. It is looked
   for in the transaction that writes, as two mails of one charge can be answered at once. A record the
   person can't open is not told of, or a mail naming a shop would find out what is there: the charge
   may then be there twice, which an owner sees.

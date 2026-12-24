@@ -57,6 +57,9 @@ export const AVALON_ENGINE_MAIL_COPY = {
   yesAlways: msg({ context: "button, every payment to this shop is the company's" })`Yes, always`,
   onlyThisOne: msg({ context: "button, only this payment is the company's" })`Only this one`,
   noNever: msg({ context: "button, no payment to this shop is the company's" })`No, never`,
+  samePayment: msg({
+    context: "button, this mail tells of the payment that is already there",
+  })`Same payment`,
   /** Under each sender of one's own, in place of what its mail becomes. */
   asksOnce: msg("You are asked once about each new shop."),
   onlyWithSubject: (subject: string) => msg`Only mail with “${{ subject }}” in its subject.`,

@@ -1,6 +1,7 @@
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import {
   avalonMailCan,
+  avalonMailIsSame,
   avalonMailTakesOut,
   useAvalonFeedMail,
   type AvalonMailActs,
@@ -243,6 +244,7 @@ function Sender(props: {
         <Mail
           key={item.itemId}
           item={item}
+          own={acts.own}
           blocked={blocked}
           onDecide={(what) => void mail.decide(item, what).then(said)}
         />
@@ -269,10 +271,11 @@ function Sender(props: {
 /** What one mail became, and what an owner does with one that waits for them. */
 function Mail(props: {
   readonly item: AvalonEngineFeedItem;
+  readonly own: boolean;
   readonly blocked: boolean;
   readonly onDecide: (what: AvalonEngineFeedDo) => void;
 }) {
-  const { item, blocked, onDecide } = props;
+  const { item, own, blocked, onDecide } = props;
   const gt = useGT();
   const m = useMessages();
   const locale = engineLocale(useLocale());
@@ -312,7 +315,11 @@ function Mail(props: {
                 key={what}
                 size="compact"
                 tone="outline"
-                label={does[what]}
+                label={
+                  avalonMailIsSame(item, what, own)
+                    ? m(AVALON_ENGINE_MAIL_COPY.samePayment)
+                    : does[what]
+                }
                 disabled={blocked}
                 onPress={() =>
                   avalonMailTakesOut(item, what)

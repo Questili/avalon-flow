@@ -203,7 +203,9 @@ and tap its card.
   refund comes off what you are owed. An owner is asked to pay you back.
 - **Counted once:** a receipt and the card alert for the same amount at the same shop make one expense.
   If it may be another payment, such as one in another currency, or somebody already added it by hand,
-  it waits for you to look.
+  it waits for you to look. Say **Same payment** once for a shop's receipt and your card's alert, and
+  the next such pair is settled without asking, as long as each amount is close to the last one. **Add
+  it anyway** takes that back.
 - **Changed your mind:** **Take it out** removes an expense a mail added, and **No, never** beside it
   leaves that shop out from then on. **Yes, always** brings the shop back.
 

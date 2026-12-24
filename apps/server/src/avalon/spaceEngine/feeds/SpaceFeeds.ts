@@ -64,6 +64,7 @@ import { makeGapCollector, makeSenderSearch } from "./collectMail.ts";
 import { type FeedMail, type Found, mailAsTable, readField } from "./readMail.ts";
 import { amountCell, amountsPrinted, currencyNamed, isOtherCurrency } from "./amounts.ts";
 import {
+  forgetPairs,
   NOT_HERE,
   OWN_RECORD,
   ownAsk,
@@ -71,6 +72,7 @@ import {
   ownPlan,
   ownProblem,
   ownTargetIn,
+  pairWith,
   sameCharge,
   sayShop,
   shopKey,
@@ -1258,6 +1260,8 @@ const make = Effect.gen(function* () {
           if (!others.has(shop))
             yield* sql`DELETE FROM avalon_engine_own_shops WHERE org_id = ${orgId}
               AND person_id = ${person} AND shop = ${shop}`;
+        yield* sql`DELETE FROM avalon_engine_own_pairs WHERE org_id = ${orgId}
+          AND (feed_id = ${feedId} OR other_feed = ${feedId})`;
         for (const table of [
           "avalon_engine_feed_items",
           "avalon_engine_feed_reads",
@@ -1585,13 +1589,21 @@ const make = Effect.gen(function* () {
       yield* say(orgId, feed, `stop:${now}`, `Stopped becoming records. ${why}`);
   });
 
+  /** What a mail of one's own said was paid, kept to know the next one like it. */
+  type Said = { readonly shop: string; readonly minor: number; readonly currency: string };
   type End =
-    | { readonly state: "made"; readonly record: string; readonly shop?: string | undefined }
+    | {
+        readonly state: "made";
+        readonly record: string;
+        readonly shop?: string | undefined;
+        readonly money?: Said | undefined;
+      }
     | {
         readonly state: "held" | "skipped";
         readonly why: string;
         readonly same?: ReadonlyArray<string>;
         readonly shop?: string | undefined;
+        readonly money?: Said | undefined;
       };
   /** Says how a mail ended, unless someone settled it meanwhile. True when this did. */
   const end = Effect.fn("SpaceFeeds.end")(function* (
@@ -1607,6 +1619,7 @@ const make = Effect.gen(function* () {
         record_id = ${result.state === "made" ? result.record : null},
         same_json = ${encodeSame(result.state === "made" ? [] : (result.same ?? []))},
         shop = ${result.shop ?? null},
+        minor = ${result.money?.minor ?? null}, currency = ${result.money?.currency ?? null},
         done_at = ${now}, done_by = ${by}
       WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND item_id = ${itemId}
         AND state = ${state} RETURNING item_id`;
@@ -1677,6 +1690,15 @@ const make = Effect.gen(function* () {
         why: "Another mail told of the same payment, and it is recorded.",
         same: [found.twin],
         shop,
+        money: charge,
+      };
+    if (found.pair !== undefined)
+      return {
+        state: "skipped",
+        why: "The same payment as one already recorded, as you said last time. Add it anyway to be asked again.",
+        same: [found.pair],
+        shop,
+        money: charge,
       };
     if (found.like.length > 0)
       return {
@@ -1684,6 +1706,7 @@ const make = Effect.gen(function* () {
         why: "It looks like a record already there.",
         same: found.like,
         shop,
+        money: charge,
       };
     if (says === undefined) {
       const money = formatAvalonMoney(charge.minor, charge.currency);
@@ -1848,11 +1871,8 @@ const make = Effect.gen(function* () {
         if ("no" in outcome) return yield* finish({ state: "held", why: outcome.no });
         const made = outcome.wrote.find((written) => written.kind === plan.kind);
         if (made === undefined) return yield* Effect.die("A feed's record was not written");
-        yield* finish({
-          state: "made",
-          record: made.id,
-          shop: isOwn ? chargeIn(company, weighed.commands)?.shop : undefined,
-        });
+        const paid = isOwn ? chargeIn(company, weighed.commands) : undefined;
+        yield* finish({ state: "made", record: made.id, shop: paid?.shop, money: paid });
       }),
     );
   });
@@ -1986,6 +2006,28 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** The payment this mail tells of is the one already there. */
+  const sayOne = Effect.fn("SpaceFeeds.sayOne")(function* (
+    orgId: AvalonOrgId,
+    feed: Feed,
+    row: StoredItem,
+    person: string,
+    same: ReadonlyArray<string>,
+  ) {
+    const [only] = same;
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const isKept =
+          only !== undefined &&
+          same.length === 1 &&
+          (yield* pairWith(orgId, person, { feedId: feed.feedId, itemId: row.itemId }, only));
+        const why = `You said it is the same payment.${isKept ? " From now on such a pair is settled without asking. Add it anyway to be asked again." : ""}`;
+        const shop = row.shop ?? undefined;
+        yield* end(orgId, feed, row, { state: "skipped", why, same, shop }, person);
+      }),
+    );
+  });
+
   const item = Effect.fn("SpaceFeeds.item")(
     function* (people: People, input: AvalonEngineFeedItemInput) {
       const { asker, feed } = yield* mine(people, input.orgId, input.feedId);
@@ -2002,12 +2044,15 @@ const make = Effect.gen(function* () {
         );
       // Only the answer changes for one that was added or taken out: it isn't read again.
       const isPast = row.state === "made" || row.why === TAKEN_OUT;
+      const same = Option.getOrElse(decodeSame(row.sameJson), () => []);
       if (input.do === "undo") yield* takeOut(asker, feed, row);
       else if (input.do === "never") {
         if (row.state === "made") yield* takeOut(asker, feed, row);
         yield* leaveOut(orgId, asker.person.personId, row);
       } else if (input.do === "always" && isPast && row.shop !== null)
         yield* againFor(orgId, feed, row.shop);
+      else if (input.do === "skip" && feed.person !== null && same.length > 0)
+        yield* sayOne(orgId, feed, row, feed.person, same);
       else if (input.do === "skip")
         yield* end(
           input.orgId,
@@ -2032,6 +2077,9 @@ const make = Effect.gen(function* () {
             ? undefined
             : yield* readsFull(orgId, feed, yield* Clock.currentTimeMillis);
         if (full !== undefined) return yield* invalid(full);
+        // One they had settled as the same payment is another after all.
+        if (feed.person !== null && row.state === "skipped" && same.length > 0 && row.shop !== null)
+          yield* forgetPairs(orgId, feed.person, feed.feedId, row.shop);
         const word = input.do === "always" || input.do === "once" ? input.do : undefined;
         yield* work(asker, feed, row, input.do === "add" ? asker.person.personId : null, word);
         if (word === "always" && row.shop !== null) yield* againFor(input.orgId, feed, row.shop);
@@ -2132,8 +2180,9 @@ const make = Effect.gen(function* () {
           yield* sql`DELETE FROM avalon_engine_feed_reads WHERE ${theirs}`;
           yield* sql`DELETE FROM avalon_engine_feeds WHERE org_id = ${orgId}
             AND person_id = ${person}`;
-          yield* sql`DELETE FROM avalon_engine_own_shops WHERE org_id = ${orgId}
-            AND person_id = ${person}`;
+          for (const table of ["avalon_engine_own_shops", "avalon_engine_own_pairs"])
+            yield* sql`DELETE FROM ${sql(table)} WHERE org_id = ${orgId}
+              AND person_id = ${person}`;
         }),
       );
   });
