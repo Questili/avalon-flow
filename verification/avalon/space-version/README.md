@@ -69,16 +69,28 @@ liveness rules were not run there.
 - Role-assignment and `space_manage_ask` cards (modelled as their effects: `TogglePause`, `Archive`,
   `BringBack*`).
 
-**Covers**, under `apps/server/src/avalon/spaceEngine/`: `build/build.ts` (drafts, checks, cards, the
-tap), `build/standsOn.ts` (what a check stands on), `build/together.ts` (drafts that go live
-together), `build/govern.ts` (go back, archive, put away, bring back), `build/drafts.ts` (saves by
-rev), `build/joinedChecks.ts` (shared checks), `build/chatCard.ts` (cards in chat, re-checking those
-that wait), `checker/full.ts`, `checker/passes.ts` and `checker/keptPasses.ts` (kept passes),
-`adjust/service.ts` (looks at once, Undo, Settings), `adjust/migrate.ts` (records that move),
-`asleep.ts` (Spaces put away), `many/putBack.ts` (Undo of a removal), `store/SqlSpaceStore.ts`
-(transactional publish, act, dedupe, pause), `store/fits.ts` (what a version is held to),
-`service/SpaceEngine.ts` (act's entry), `service/memoryStore.ts` (parity), `engine.ts` (`decide`);
-and `packages/client-runtime/src/avalon/engine/act.ts` (the client's `requestId`).
+**Covers**
+
+- `apps/server/src/avalon/spaceEngine/build/build.ts` (drafts, checks, cards, the tap)
+- `apps/server/src/avalon/spaceEngine/build/standsOn.ts` (what a check stands on)
+- `apps/server/src/avalon/spaceEngine/build/together.ts` (drafts that go live together)
+- `apps/server/src/avalon/spaceEngine/build/govern.ts` (go back, archive, put away, bring back)
+- `apps/server/src/avalon/spaceEngine/build/drafts.ts` (saves by rev)
+- `apps/server/src/avalon/spaceEngine/build/joinedChecks.ts` (shared checks)
+- `apps/server/src/avalon/spaceEngine/build/chatCard.ts` (cards in chat, re-checking those that wait)
+- `apps/server/src/avalon/spaceEngine/checker/full.ts`
+- `apps/server/src/avalon/spaceEngine/checker/passes.ts`
+- `apps/server/src/avalon/spaceEngine/checker/keptPasses.ts` (kept passes)
+- `apps/server/src/avalon/spaceEngine/adjust/service.ts` (looks at once, Undo, Settings)
+- `apps/server/src/avalon/spaceEngine/adjust/migrate.ts` (records that move)
+- `apps/server/src/avalon/spaceEngine/asleep.ts` (Spaces put away)
+- `apps/server/src/avalon/spaceEngine/many/putBack.ts` (Undo of a removal)
+- `apps/server/src/avalon/spaceEngine/store/SqlSpaceStore.ts` (transactional publish, act, dedupe, pause)
+- `apps/server/src/avalon/spaceEngine/store/fits.ts` (what a version is held to)
+- `apps/server/src/avalon/spaceEngine/service/SpaceEngine.ts` (act's entry)
+- `apps/server/src/avalon/spaceEngine/service/memoryStore.ts` (parity)
+- `apps/server/src/avalon/spaceEngine/engine.ts` (`decide`)
+- `packages/client-runtime/src/avalon/engine/act.ts` (the client's `requestId`)
 
 **Still open** (the code differs; the rule stands).
 
