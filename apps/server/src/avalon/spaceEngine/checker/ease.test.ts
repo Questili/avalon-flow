@@ -134,13 +134,17 @@ describe("a page the engine lays out", () => {
     expect(JSON.stringify(yamlOf(tasks[0]!))).not.toContain("instead_of");
   });
 
-  it("says the stage where a list mixes them, and folds what is long", () => {
+  it("says the stage where a list mixes them, and folds a long record and a long form", () => {
     const { page } = drawn(hard("unmarked"));
     expect(page.blocks[0]).toMatchObject({ _tag: "list", lead: "stage" });
     const [record] = drawn(hard("longpage")).record.blocks.filter((one) => one._tag === "record");
     expect(record?._tag === "record" && [record.fields.length, record.folded.length]).toEqual([
       15, 11,
     ]);
+    // It says no `asks`, so all it needs is shown and the rest waits under More.
+    const { main } = drawn(hard("bigform")).page.can;
+    expect(main?.asks.filter((one) => one.more !== true)).toHaveLength(10);
+    expect(main?.asks).toHaveLength(14);
   });
 });
 
