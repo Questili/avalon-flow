@@ -10,6 +10,7 @@ import {
 import { useState, type ReactNode } from "react";
 
 import { cn } from "../lib/utils";
+import { avalonTakeOver } from "./avalonFocus";
 
 const ICONS = {
   done: { Icon: CheckCircle2Icon, className: "text-success" },
@@ -56,7 +57,12 @@ export function AvalonReceiptLine(props: {
   const pill =
     "inline-flex min-h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-border/60 bg-muted/40 px-2.5 py-1 text-left";
   return (
-    <section aria-label={props.accessibilityLabel} className="min-w-0">
+    <section
+      ref={avalonTakeOver}
+      tabIndex={-1}
+      aria-label={props.accessibilityLabel}
+      className="min-w-0"
+    >
       <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
         {opens ? (
           <button

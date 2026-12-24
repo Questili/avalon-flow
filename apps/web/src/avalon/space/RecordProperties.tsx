@@ -272,7 +272,9 @@ export function RecordProperties(props: {
         return (
           <div key={name} className="contents">
             <dt className="flex min-h-9 items-center text-xs font-medium text-muted-foreground wrap-anywhere">
-              <label htmlFor={editable ? id : undefined}>{field.label}</label>
+              <label id={`${id}-label`} htmlFor={editable ? id : undefined}>
+                {field.label}
+              </label>
             </dt>
             <dd className="flex min-h-9 min-w-0 items-center text-sm text-foreground">
               {editable ? (

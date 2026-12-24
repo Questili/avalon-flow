@@ -2,7 +2,7 @@ import { avalonWorkDayOf } from "@t3tools/client-runtime/avalon/avalonWork";
 import { formatAvalonWhen } from "@t3tools/contracts";
 import { useGT, useLocale } from "gt-react";
 import { CalendarIcon } from "lucide-react";
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Calendar } from "../../components/ui/calendar";
@@ -11,7 +11,10 @@ import { weekStartsOn } from "../../timestampFormat";
 
 /** A day picked from the calendar and written as words, so "01/12" never reads two ways. */
 export function EngineDayField(props: {
-  /** Name, focus and what is wrong, as the form gives them to any control. */
+  /**
+   * Focus and what is wrong, as the form gives them to any control. What names it is its
+   * `aria-labelledby`, or the label at `<id>-label`.
+   */
   readonly control: React.ComponentProps<typeof Button>;
   readonly value: string;
   /** The company's day, "2026-12-22". */
@@ -21,7 +24,11 @@ export function EngineDayField(props: {
   const gt = useGT();
   const locale = useLocale();
   const [open, setOpen] = useState(false);
-  const { value } = props;
+  const { control, value } = props;
+  const popup = useRef<HTMLDivElement>(null);
+  const own = useId();
+  const id = control.id ?? own;
+  const label = control["aria-labelledby"] ?? `${id}-label`;
   const day = value === "" ? undefined : new Date(`${value}T00:00:00`);
   const pick = (next: string) => {
     setOpen(false);
@@ -29,7 +36,18 @@ export function EngineDayField(props: {
   };
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button variant="outline" {...props.control} type="button" />}>
+      <PopoverTrigger
+        render={
+          <Button
+            variant="outline"
+            {...control}
+            // A label alone would hide the day that is picked from a screen reader.
+            id={id}
+            aria-labelledby={`${label} ${id}`}
+            type="button"
+          />
+        }
+      >
         <CalendarIcon aria-hidden />
         <span className="min-w-0 flex-1 truncate text-start">
           {value === ""
@@ -40,7 +58,16 @@ export function EngineDayField(props: {
               })}
         </span>
       </PopoverTrigger>
-      <PopoverPopup align="start" touchBackdrop>
+      <PopoverPopup
+        ref={popup}
+        align="start"
+        touchBackdrop
+        aria-labelledby={label}
+        // The day arrow keys move from, not the month buttons before it.
+        initialFocus={() =>
+          popup.current?.querySelector<HTMLElement>("[role=grid] button[tabindex='0']") ?? true
+        }
+      >
         <Calendar
           mode="single"
           today={new Date(`${props.today}T00:00:00`)}

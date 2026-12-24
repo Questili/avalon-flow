@@ -40,9 +40,22 @@ import { useAvalonAskViewer } from "./AvalonAskBlocks";
 import { AvalonCard } from "./AvalonCards";
 import { AvalonPendingLabel } from "./AvalonPendingLabel";
 import { AvalonReadProblem } from "./AvalonReadProblem";
+import { AVALON_MAIN_ID } from "./AvalonSidebar";
+import { avalonKeepFocus } from "./avalonFocus";
 import { randomUUID } from "../lib/utils";
 import { useAtomCommand } from "../state/use-atom-command";
 import { avalonClient } from "./avalonClient";
+
+/** An answered question leaves Home; the keyboard goes on to what is under it. */
+const keepQuestionFocus = avalonKeepFocus(undefined, (part) => {
+  const row = part.closest("li") ?? part;
+  const under = [...(row.closest("main")?.querySelectorAll<HTMLElement>("a, button") ?? [])].find(
+    (one) =>
+      !row.contains(one) &&
+      (row.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+  );
+  return under ?? document.getElementById(AVALON_MAIN_ID);
+});
 
 interface AvalonWaitingAskProps {
   readonly ask?: AvalonWaitingAskView;
@@ -151,7 +164,11 @@ function AvalonWaitingOneAsk(
   const quiet = props.ask.status === null && problem === null && !rereading;
   if (quiet && (main === null || (main.line == null && !canAct))) return null;
   return (
-    <div className="flex flex-col gap-1.5 px-2 pb-2">
+    <div
+      ref={keepQuestionFocus}
+      tabIndex={-1}
+      className="flex flex-col gap-1.5 px-2 pb-2 outline-none"
+    >
       <AvalonWaitingAskFacts ask={props.ask} />
       {rereading ? (
         <p role="alert" className="text-xs font-medium text-warning-foreground">
@@ -299,7 +316,11 @@ function AvalonWaitingQuestion(props: ResolvedAvalonWaitingAskProps) {
     }
   };
   return (
-    <div className="flex flex-col gap-1.5 px-2 pb-2">
+    <div
+      ref={keepQuestionFocus}
+      tabIndex={-1}
+      className="flex flex-col gap-1.5 px-2 pb-2 outline-none"
+    >
       <p className="text-xs text-muted-foreground">{ask.line}</p>
       <AvalonWaitingAskFacts ask={ask} />
       {rereading ? (
