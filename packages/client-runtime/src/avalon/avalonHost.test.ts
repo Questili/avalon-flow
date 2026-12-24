@@ -18,6 +18,7 @@ import {
   avalonHostCandidate,
   avalonHostLink,
   avalonHostIdToSave,
+  avalonHostOnPage,
   avalonStandInLine,
   makeAvalonHostAtoms,
   resolveAvalonHost,
@@ -336,6 +337,41 @@ describe("resolveAvalonHost", () => {
     registry.set(phases, retry);
     expect(registry.get(hostAtom)).toMatchObject({ environmentId: b, standInFor: c });
     expect(new Set(known)).toEqual(new Set([c]));
+  });
+
+  it("keeps the whole screen on one host: the page's, or the one Settings was opened for", () => {
+    const at = (environmentId: EnvironmentId, connected = true): AvalonHost => ({
+      _tag: "host",
+      environmentId,
+      connected,
+      probe: ready,
+    });
+    const standIn: AvalonHost = { ...at(b), standInFor: c } as AvalonHost;
+    const screen = (
+      usual: AvalonHost,
+      page: { readonly named?: EnvironmentId; readonly covered?: boolean },
+      previous?: AvalonHost,
+    ) =>
+      avalonHostOnPage({
+        usual,
+        page: { named: page.named ?? null, covered: page.covered === true },
+        at: (id) => (id === a ? { _tag: "unpaired" } : at(id, usual !== standIn || id !== c)),
+        ...(previous === undefined ? {} : { previous }),
+      });
+    // The usual host is back: a page of the stand-in's stays the stand-in's, and Home goes back.
+    expect(screen(at(c), { named: b }, standIn)).toMatchObject({ environmentId: b });
+    expect(screen(at(c), {}, standIn)).toMatchObject({ environmentId: c });
+    // Settings over Home keeps the host it was opened for, back or gone.
+    expect(screen(at(c), { covered: true }, standIn)).toMatchObject({ environmentId: b });
+    expect(screen(standIn, { covered: true }, at(c))).toMatchObject({
+      environmentId: c,
+      connected: false,
+    });
+    // A page of the usual host's keeps it while it is down; the stand-in's own says it stands in.
+    expect(screen(standIn, { named: c })).toMatchObject({ environmentId: c, connected: false });
+    expect(screen(standIn, { named: b })).toBe(standIn);
+    // An address of a host this device doesn't hold has no company to show.
+    expect(screen(at(c), { named: a })).toMatchObject({ environmentId: c });
   });
 
   it("saves a host picked over a saved one that isn't Avalon or has no identity", () => {

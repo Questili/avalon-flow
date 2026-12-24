@@ -80,7 +80,8 @@ interface AvalonNavRow {
 export function AvalonNav() {
   const target = avalonHostKeptTarget(useAvalonHost());
   if (target === null) return null;
-  return <AvalonNavList environmentId={target.environmentId} orgId={target.orgId} />;
+  // Keyed by the host: a New Space being described never moves to another company.
+  return <AvalonNavList key={target.environmentId} {...target} />;
 }
 
 function AvalonNavList(props: AvalonWorkTarget) {

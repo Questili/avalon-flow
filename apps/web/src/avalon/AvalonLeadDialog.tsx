@@ -64,7 +64,12 @@ const closeLeadForm = () => appAtomRegistry.set(avalonLeadFormAtom, null);
 export function AvalonLeadDialogHost() {
   const target = useAtomValue(avalonLeadFormAtom);
   if (target === null) return null;
-  return <AvalonLeadDialog key={target.lead?.agentId ?? "new"} target={target} />;
+  return (
+    <AvalonLeadDialog
+      key={`${target.environmentId}:${target.lead?.agentId ?? "new"}`}
+      target={target}
+    />
+  );
 }
 
 /** Agents run on Claude unless the host allows others, so sign-in starts there. */

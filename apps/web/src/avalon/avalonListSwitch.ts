@@ -26,7 +26,13 @@ import { primaryServerKeybindingsAtom } from "../state/server";
 import { avalonEngineShownAtom } from "./engine/avalonEngineHooks";
 import { avalonClient } from "./avalonClient";
 import { engineNavStorageKey, getEngineNavPrefs, orderEngineSpaces } from "./avalonEngineNavPrefs";
-import { hasSavedAvalonHost, avalonHostAtom, avalonHostKeptTarget } from "./useAvalonHost";
+import {
+  hasSavedAvalonHost,
+  avalonHostAtom,
+  avalonHostKeptTarget,
+  avalonPageHostAtom,
+  avalonPageHostIn,
+} from "./useAvalonHost";
 import { avalonCodingLanding } from "./avalonRootLanding";
 import { startAvalonBackToChat } from "./avalonLeftChat";
 import { startAvalonStrayThreadLanding } from "./avalonStrayThread";
@@ -112,7 +118,7 @@ export function startAvalonListTracking(
   registry: AtomRegistry.AtomRegistry,
 ): () => void {
   const record = () => {
-    const { pathname, href } = router.state.location;
+    const { pathname, searchStr, href } = router.state.location;
     if (isAppModalPage(pathname)) return;
     const list = avalonListAt(pathname);
     if (list !== listBehindModal)
@@ -122,7 +128,9 @@ export function startAvalonListTracking(
     listBehindModal = list;
     if (pathname === "/") return;
     codingOpen = avalonCodingLanding(pathname) !== null;
-    if (list === "avalon") lastAvalonHref = href;
+    if (list !== "avalon") return;
+    lastAvalonHref = href;
+    registry.set(avalonPageHostAtom, avalonPageHostIn(pathname, searchStr));
   };
   record();
   const stopRecording = router.subscribe("onResolved", record);

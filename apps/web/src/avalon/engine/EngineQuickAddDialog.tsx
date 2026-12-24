@@ -24,7 +24,7 @@ export function EngineQuickAddHost() {
   if (request === null) return null;
   return (
     <EngineQuickAddDialog
-      key={`${request.option.space}:${request.option.kind}:${request.about?.id ?? ""}`}
+      key={`${request.target.environmentId}:${request.option.space}:${request.option.kind}:${request.about?.id ?? ""}`}
       request={request}
     />
   );

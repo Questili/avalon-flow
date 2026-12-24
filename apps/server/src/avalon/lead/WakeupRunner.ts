@@ -378,12 +378,15 @@ const make = Effect.gen(function* () {
   }) => (Option.isSome(bridge) ? bridge.value.end(row) : Effect.void);
   const finishWakeup = Effect.fn("WakeupRunner.finishWakeup")(function* (
     row: typeof RunningRow.Type,
-    result: "completed" | "failed" | "interrupted" | "skipped",
+    // `stopped`: Stop all agents cut off a turn that had acted. It ends as a person's stop does,
+    // never to run again, and the chat still hears it stopped partway.
+    result: "completed" | "failed" | "interrupted" | "skipped" | "stopped",
     setup: SetupFailure | null = null,
     failure: unknown = null,
     retryInterruptedMessages = false,
   ) {
-    const status = result === "skipped" ? "completed" : result;
+    const status =
+      result === "skipped" ? "completed" : result === "stopped" ? "interrupted" : result;
     // Read first: finishing returns retried events to the queue, which drops their lane.
     const lane =
       status === "completed" || Option.isNone(bridge)
@@ -393,6 +396,11 @@ const make = Effect.gen(function* () {
     // Why it failed, from the error itself.
     const cause = status !== "failed" ? undefined : (setup ?? troubleCause(failure));
     const claimed = cause === undefined && Option.isNone(lane) ? [] : yield* claimedEvents(row);
+    const unanswered =
+      result === "stopped" &&
+      (yield* sql`SELECT 1 FROM avalon_events WHERE org_id = ${row.orgId}
+        AND wakeup_id = ${row.wakeupId} AND state = 'claimed' AND replied_at IS NULL LIMIT 1`)
+        .length > 0;
     const now = yield* Clock.currentTimeMillis;
     let holdUntil: number | undefined;
     // A full disk: the trouble's one automatic clean, then one more try at once, telling nobody.
@@ -498,9 +506,9 @@ const make = Effect.gen(function* () {
     // Every message already replied to: one message, one answer, unless the reply's promise broke.
     const outcome = quiet
       ? undefined
-      : finished.stranded > 0
+      : finished.stranded > 0 || unanswered
         ? "partway"
-        : finished.replied > 0
+        : finished.replied > 0 || result === "stopped"
           ? "replied"
           : (finished.heldEventIds?.length ?? 0) > 0
             ? lane.value.owed
@@ -1982,7 +1990,10 @@ const make = Effect.gen(function* () {
           notBefore: (yield* Clock.currentTimeMillis) + PAUSE_POLL_INTERVAL_MS,
         });
       else {
-        yield* finishWakeup(row, acted ? "failed" : status, setup, failure, cutOff && !acted);
+        const cutByStop =
+          stopped && (result.run?.status === "interrupted" || result.run?.status === "cancelled");
+        const ending = !acted ? status : cutByStop ? "stopped" : "failed";
+        yield* finishWakeup(row, ending, setup, failure, cutOff && !acted);
         // Not only when stopped above: Stop can land during the bridge's follow-up run.
         yield* stop.settleStopped(row.orgId, row.wakeupId);
       }
@@ -2098,8 +2109,18 @@ const make = Effect.gen(function* () {
       yield* capture(row, false, snapshot).pipe(Effect.ensuring(endDisposable(row)), Effect.ignore);
       const acted =
         interrupted !== false && (yield* AvalonEventQueue.actedAlready(row).pipe(provideSql));
-      if (acted) yield* finishWakeup(row, "failed", null, failure);
-      else if (interrupted === "retry") {
+      if (acted) {
+        // The host shut down before a turn someone had stopped could settle: still their stop.
+        const ending =
+          interrupted !== true
+            ? "failed"
+            : (yield* wasStopped(row))
+              ? "interrupted"
+              : (yield* paused(row.orgId))
+                ? "stopped"
+                : "failed";
+        yield* finishWakeup(row, ending, null, failure);
+      } else if (interrupted === "retry") {
         const lane = Option.isSome(bridge) ? yield* bridge.value.lane(row) : Option.none();
         const released = yield* queue.release({
           orgId: row.orgId,

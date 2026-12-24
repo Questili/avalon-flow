@@ -29,7 +29,7 @@ import {
   dismissAvalonOnboardingAtom,
   avalonOnboardingDismissedAtom,
 } from "./state/avalonOnboardingDismissed";
-import { useAvalonInbox } from "./state/useAvalonInbox";
+import { useAvalonInboxOf } from "./state/useAvalonInbox";
 import { useAvalonOpenAgentChat, useAvalonOpenChat } from "./state/useAvalonOpenChat";
 import { useAvalonProfiles } from "./state/useAvalonProfiles";
 
@@ -54,7 +54,7 @@ export function AvalonOwnerSetupChecklist(props: {
   const leads = Option.getOrNull(AsyncResult.value(leadsResult));
   const chiefAgentId = avalonReachableMainAgent(leads)?.agentId ?? null;
 
-  const inbox = useAvalonInbox();
+  const inbox = useAvalonInboxOf(environmentId);
   const inboxChats = inbox.state._tag === "ready" ? inbox.state.inbox.value.chats : [];
   const chiefChatted = avalonChiefChatted(inboxChats, {
     orgId,
@@ -220,7 +220,7 @@ function AvalonTeammateFirstStep(props: {
   const m = useMessages();
   const openChat = useAvalonOpenChat();
   const openAgentChat = useAvalonOpenAgentChat();
-  const inbox = useAvalonInbox();
+  const inbox = useAvalonInboxOf(environmentId);
   const leads = useAtomValue(avalonClient.leads({ environmentId, input: { orgId } }));
   const chief = avalonReachableMainAgent(Option.getOrNull(AsyncResult.value(leads)));
   if (chief === null || inbox.state._tag !== "ready") return null;
