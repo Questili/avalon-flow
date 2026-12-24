@@ -602,11 +602,14 @@ describe("a chat's first view: today and yesterday", () => {
   const today = new Date(2026, 10, 23);
   const at = (daysAgo: number, hour: number) =>
     new Date(2026, 10, 23 - daysAgo, hour).toISOString();
-  const dated = (createdAts: ReadonlyArray<string>) =>
+  const exactly = (createdAts: ReadonlyArray<string>) =>
     makeAvalonFixtureMessages(createdAts.length).map((message, index) => ({
       ...message,
       createdAt: createdAts[index]!,
     }));
+  /** The last of `createdAts` was a busy hour: too much said to show the whole chat at once. */
+  const dated = (createdAts: ReadonlyArray<string>, after: ReadonlyArray<string> = []) =>
+    exactly([...createdAts, ...Array(19).fill(createdAts.at(-1)!), ...after]);
   const since = avalonRecentSince(today);
 
   it("shows today's and yesterday's messages, with the rest waiting behind Load earlier activity", () => {
@@ -628,6 +631,14 @@ describe("a chat's first view: today and yesterday", () => {
     expect(avalonRecentHidden(quiet, since, null)).toBe(1);
   });
 
+  it("shows all of a chat too short to fill a screen, also as it grows past that", () => {
+    const short = exactly([at(9, 9), at(5, 9), ...Array(18).fill(at(0, 8))]);
+    const opened = avalonRecentCut(null, today, short)!;
+    const grown = exactly([at(9, 9), at(5, 9), ...Array(30).fill(at(0, 8))]);
+    expect(avalonRecentHidden(short, opened.since, null, opened.upTo)).toBe(0);
+    expect(avalonRecentHidden(grown, opened.since, null, opened.upTo)).toBe(0);
+  });
+
   it("never hides the first unread message, however old", () => {
     const week = dated([at(4, 9), at(3, 9), at(2, 9), at(0, 8)]);
     expect(avalonRecentHidden(week, since, null)).toBe(3);
@@ -637,7 +648,7 @@ describe("a chat's first view: today and yesterday", () => {
   it("keeps a quiet chat's last day on screen when a message arrives today", () => {
     const quiet = dated([at(9, 9), at(5, 9), at(5, 15)]);
     const opened = avalonRecentCut(null, today, quiet);
-    const replied = dated([at(9, 9), at(5, 9), at(5, 15), at(0, 10)]);
+    const replied = dated([at(9, 9), at(5, 9), at(5, 15)], [at(0, 10)]);
     const view = feed({
       live: { ...emptyAvalonChat, messages: replied },
       recentSince: opened!.since,

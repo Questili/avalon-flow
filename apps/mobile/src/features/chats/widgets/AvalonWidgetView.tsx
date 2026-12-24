@@ -11,6 +11,7 @@ import {
   type EnvironmentId,
   type AvalonSecretRequestCardState,
   type AvalonPersonId,
+  type AvalonDocFile,
   type AvalonWidget,
 } from "@t3tools/contracts";
 import { memo } from "react";
@@ -68,6 +69,8 @@ export const AvalonWidgetView = memo(function AvalonWidgetView(props: {
   readonly onTapped?: () => void;
   /** The card sits in a direct chat, where a question for the reader alone needn't say so. */
   readonly direct?: boolean | undefined;
+  /** Files a mail card opens itself (`avalonMailedPapers`). */
+  readonly papers?: ReadonlyArray<AvalonDocFile> | undefined;
 }) {
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
   const access = useAtomValue(avalonAccessAtom(connectionAtomRuntime, props.environmentId));
@@ -111,6 +114,7 @@ export const AvalonWidgetView = memo(function AvalonWidgetView(props: {
           ownerLevel={access === null ? undefined : avalonOwnerLevel(access)}
           direct={props.direct}
           chatId={props.widget?.chatId ?? null}
+          papers={props.papers}
           {...(props.onTapped === undefined ? {} : { onTapped: props.onTapped })}
         />
       );

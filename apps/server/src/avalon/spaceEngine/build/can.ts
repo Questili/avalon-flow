@@ -6,7 +6,7 @@ import { knownBy, offeredIn } from "../roles.ts";
 import { goesByDay } from "../rounds.ts";
 import { readable } from "../service/words.ts";
 import { automationSays } from "../triggers/say.ts";
-import { listed, manyOf, oneOf, roleWord } from "./words.ts";
+import { either, listed, manyOf, oneOf, roleWord } from "./words.ts";
 
 /** Names a line can hold before it counts the rest. */
 const NAMED = 8;
@@ -78,10 +78,12 @@ export const whoOpens = (
     : `Only owners can open ${what}.`;
 };
 
-const WAITS = "Anything an agent would change or send waits for your tap.";
+const WAITS = "An agent changes or sends nothing without your tap.";
 const isRepeated = (kind: CKind | undefined) => kind?.repeat?.every !== undefined;
 const addsNext = (c: C, kind: CKind) =>
-  `Adds the next ${oneOf(c.def, kind.name)} when ${goesByDay(kind) ? "the day comes for one that repeats" : "one that repeats is done"}.`;
+  goesByDay(kind)
+    ? `Adds each repeating ${oneOf(c.def, kind.name)} on its day.`
+    : `Adds the next ${oneOf(c.def, kind.name)} once a repeating one is done.`;
 const isDated = (kind: CKind | undefined) =>
   kind?.done !== undefined && kind.waits.some((wait) => wait.until !== undefined);
 /** The roles whose holders are asked about a kind until one of them answers. */
@@ -138,13 +140,13 @@ export function itselfSays(input: {
   return [
     ...(dated.length
       ? [
-          `Reminds whoever ${listed(dated.map((kind) => manyOf(c.def, kind.name)))} wait on: the day before, on the day and once late.`,
+          `Reminds people of their ${listed(dated.map((kind) => manyOf(c.def, kind.name)))} the day before, that day and once late.`,
         ]
       : []),
     ...[...asked].map(([role, some]) =>
       role === OWNERS && !(OWNERS in c.roles)
-        ? `Asks the owners about ${listed(some.map((one) => one.many))} until one of them answers.`
-        : `Asks everyone with the role ${readable(role)} about ${listed(some.map((one) => one.many))} until one of them answers, or the owners when none of them can.`,
+        ? `Asks the owners about ${listed(some.map((one) => one.many))} until one answers.`
+        : `Asks everyone with the role ${readable(role)} about ${listed(some.map((one) => one.many))} until one answers. If none can, asks the owners.`,
     ),
     ...again.map((kind) => addsNext(c, kind)),
     ...automations.map((one) => {
@@ -176,19 +178,17 @@ export function itselfBriefly(input: {
   const kinds = Object.values(c.kinds).filter((kind) => mine.has(kind.space));
   const automations = c.automations.filter((one) => mine.has(one.space));
   const tells = automations.flatMap(({ when, does }) => ("agent" in does ? [] : [when.on]));
+  const states = [
+    ...(kinds.some(isDated) || tells.includes("late") ? ["due", "late"] : []),
+    ...(kinds.some((kind) => askedOf(c, kind).length) ? ["unanswered"] : []),
+    ...(tells.some((on) => on !== "late" && on !== "figure") ? ["new"] : []),
+  ];
   const topics = [
-    ...(kinds.some(isDated) || tells.includes("late") ? ["what is due and late"] : []),
-    ...(kinds.some((kind) => askedOf(c, kind).length) ? ["what waits for an answer"] : []),
-    ...(tells.some((on) => on !== "late" && on !== "figure") ? ["what is new"] : []),
+    ...(states.length ? [`what is ${either(states)}`] : []),
     ...(tells.includes("figure") ? ["totals to watch"] : []),
   ];
-  const last = topics.at(-1);
   return [
-    ...(last === undefined
-      ? []
-      : [
-          `Reminds people about ${topics.length === 1 ? last : `${topics.slice(0, -1).join(", ")}, and ${last}`}.`,
-        ]),
+    ...(topics.length ? [`Reminds people about ${listed(topics)}.`] : []),
     ...kinds.filter(isRepeated).map((kind) => addsNext(c, kind)),
     ...automations.flatMap((one) =>
       "agent" in one.does ? [automationLine(c, one, home, agent, AGENT_WORDS)] : [],

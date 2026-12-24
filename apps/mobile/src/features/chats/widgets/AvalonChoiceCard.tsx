@@ -11,6 +11,7 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import type {
+  AvalonDocFile,
   EnvironmentId,
   AvalonChatId,
   AvalonChatMembersResult,
@@ -57,6 +58,7 @@ import { AccessibilityInfo, AppState, Pressable, ScrollView, TextInput, View } f
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
+import { FilePreviewModal, type FilePreviewSource } from "../../../components/ui/FilePreviewModal";
 import { Button } from "../../../components/ui/Button";
 import { cn } from "../../../lib/cn";
 import { AvalonOutsideMediaPlaceContext } from "../components/avalonOutsidePlace";
@@ -70,6 +72,7 @@ import { uuidv4 } from "../../../lib/uuid";
 import { useAssetUrl, useRefreshAssetUrl } from "../../../state/assets";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { AvalonAddressSentence } from "../components/AvalonSenderAddress";
+import { avalonDocFilePreview } from "../avalonDocFileLook";
 import { avalonHaptics } from "../avalonHaptics";
 import { avalonClient } from "../state/avalonClient";
 import {
@@ -328,6 +331,8 @@ function SendMessage(props: { readonly body: string | null; readonly quoted: str
 /** Exactly what a send card sends: who, the subject, each file and, unless it folds, the body. */
 function SendDetail(props: {
   readonly send: NonNullable<AvalonChoiceCardView["send"]>;
+  readonly papers: ReadonlyArray<AvalonDocFile>;
+  readonly environmentId: EnvironmentId;
   /** "Edited by you" while the words shown are a person's saved edit. */
   readonly edited: string | null;
   readonly editor: ReactNode;
@@ -340,6 +345,7 @@ function SendDetail(props: {
 }) {
   const { send, pickFrom } = props;
   const [choosing, setChoosing] = useState(false);
+  const [preview, setPreview] = useState<FilePreviewSource | null>(null);
   const accounts = [...new Set(send.fromChoices.map((one) => one.account))];
   return (
     <View className="gap-2">
@@ -450,18 +456,39 @@ function SendDetail(props: {
       {props.editor !== null && send.quoted !== null ? (
         <SendMessage body={null} quoted={send.quoted} />
       ) : null}
-      {send.attachments.map((file) => (
-        <View key={file.name} className="gap-0.5">
-          <Text textRole="footnote" className="font-t3-medium text-foreground">
-            Attached: {file.name}
-          </Text>
-          {file.detail === "" ? null : (
-            <Text textRole="caption" className="text-foreground-muted">
-              {file.detail}
+      {send.attachments.map((file) => {
+        const paper = props.papers.find((one) => one.sha256 === file.sha256);
+        const words = (
+          <>
+            <Text textRole="footnote" className="font-t3-medium text-foreground">
+              Attached: {file.name}
             </Text>
-          )}
-        </View>
-      ))}
+            {file.detail === "" ? null : (
+              <Text textRole="caption" className="text-foreground-muted">
+                {file.detail}
+              </Text>
+            )}
+          </>
+        );
+        return paper === undefined ? (
+          <View key={file.name} className="gap-0.5">
+            {words}
+          </View>
+        ) : (
+          <Pressable
+            key={file.name}
+            accessibilityRole="button"
+            onPress={() => setPreview(avalonDocFilePreview(props.environmentId, paper))}
+            className="min-h-11 flex-row items-center gap-2 active:opacity-60"
+          >
+            <View className="min-w-0 flex-1 gap-0.5">{words}</View>
+            <SymbolView name="chevron.right" size={13} tintColorClassName="accent-icon-muted" />
+          </Pressable>
+        );
+      })}
+      {preview === null ? null : (
+        <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />
+      )}
       {send.noBank === null ? null : (
         <Text textRole="footnote" className="text-warning-foreground">
           {send.noBank}
@@ -792,6 +819,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
   readonly direct?: boolean | undefined;
   /** The card's chat, whose answer says whether this viewer may take an option that stops an agent. */
   readonly chatId?: AvalonChatId | null | undefined;
+  readonly papers?: ReadonlyArray<AvalonDocFile> | undefined;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -1185,6 +1213,8 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
             ) : choice.send !== null ? (
               <SendDetail
                 send={choice.send}
+                papers={props.papers ?? []}
+                environmentId={environmentId}
                 edited={edited}
                 pickFrom={fromPicker}
                 editor={

@@ -448,7 +448,16 @@ const gainSays = (c: C, { who, also, parts }: Said<Part>, isGiven: boolean): Acc
   const sees = [...kinds, ...fields];
   const acts = actsSay(c, parts);
   const hidden = parts.flatMap((one) => (one.t === "kind" ? one.hides : []));
-  const cant = hidden.length ? [cantSee(hidden)] : [];
+  // With one kind in the sentence before it, what stays hidden needs no "on orders".
+  const [kind, another] = new Set(parts.map((one) => one.kind));
+  const on = another === undefined && kind !== undefined ? ` on ${manyOf(c.def, kind)}` : "";
+  const cant = hidden.length
+    ? [
+        cantSee(
+          hidden.map((one) => (one.endsWith(on) ? one.slice(0, one.length - on.length) : one)),
+        ),
+      ]
+    : [];
   const more = also ? " also" : "";
   const call = (most: number) => `${callOf(who, most)}${isGiven ? ", now and later," : ""}`;
   const long = (them: string) =>

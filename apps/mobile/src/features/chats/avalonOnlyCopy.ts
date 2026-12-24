@@ -51,7 +51,7 @@ export const AVALON_ONLY_UNAUTHORIZED = {
 export const AVALON_SIGNED_OUT = {
   title: msg("This phone was signed out"),
   detail: msg(
-    "Your Avalon Flow ended this phone's sign-in. If it went unused for 30 days, sign in again with a new pairing link from the computer that runs it. If someone signed it out on purpose, ask the owner to let this phone back in from Settings first; then a new link works.",
+    "Sign in with a new pairing link from the computer that runs Avalon Flow. If it doesn't work, ask the owner to let this phone back in from Settings.",
   ),
   action: msg("Sign in again"),
 } as const;

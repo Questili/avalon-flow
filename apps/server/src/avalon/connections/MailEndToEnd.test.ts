@@ -2,6 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeURL from "node:url";
+import { sha256Hex } from "../shortHash.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { pdf as statementPdf } from "../work/statements/statementPdf.testkit.ts";
 // Loaded first: the chat and trigger modules import each other.
@@ -10635,7 +10636,7 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           const card = cards.at(-1)!;
           // The card names the file and its size before anyone confirms.
           assert.deepStrictEqual(card.send?.attachments, [
-            { name: "Lumen deck.pdf", label: null, bytes: bytes.length },
+            { name: "Lumen deck.pdf", label: null, bytes: bytes.length, sha256: sha256Hex(bytes) },
           ]);
           assert.deepStrictEqual(yield* tap(card.widgetId, owner), { state: "sent", reason: null });
           assert.lengthOf(fake.sent(), 1);

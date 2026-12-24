@@ -20,9 +20,11 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { toastManager } from "../components/ui/toast";
 import { cn } from "../lib/utils";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { avalonClient } from "./avalonClient";
 import { isDismissedLocally, setDismissedLocally } from "./avalonOnboardingDismissed";
 import { openAvalonSettings } from "./avalonSettingsAddress";
+import { avalonTeamAddRequestAtom } from "./avalonTeamForm";
 import { SPACE_HAIRLINE, SPACE_RAISED } from "./space/surfaces";
 import { useAvalonHost, useAvalonInbox } from "./useAvalonHost";
 import { useAvalonOpenAgentChat, useAvalonOpenChat } from "./useAvalonOpenChat";
@@ -121,6 +123,7 @@ export function AvalonOwnerSetupChecklist(props: {
   const handleAction = (action: AvalonSetupStepAction) => {
     switch (action) {
       case "settings:team":
+        appAtomRegistry.set(avalonTeamAddRequestAtom, true);
         openAvalonSettings(router.history, "team");
         return;
       case "settings:connections":

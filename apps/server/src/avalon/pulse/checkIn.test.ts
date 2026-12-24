@@ -850,6 +850,82 @@ describe("pulse check-ins", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect.each(["due now", "ran just now", "not looked at yet"] as const)(
+    "a missed check-in gives way to a later one the scheduler has itself (%s)",
+    (native) =>
+      Effect.gen(function* () {
+        const sql = yield* nextAfternoon;
+        yield* scheduleRow({ slug: "early", at: "09:25", days: [0, 1, 2, 3, 4, 5, 6] });
+        const host = AvalonSchedules.hostTimeZone();
+        const early = AvalonSchedules.timeOnDayOf(SLOT, host, "09:25");
+        const later = AvalonSchedules.timeOnDayOf(SLOT, host, "15:25");
+        const iso = (at: number) => DateTime.formatIso(DateTime.makeUnsafe(at));
+        yield* sql`UPDATE avalon_schedules SET created_at = ${early - HOUR}, updated_at = ${early - HOUR}`;
+        yield* sql`UPDATE avalon_people SET work_hours_json =
+          '{"days":[0,1,2,3,4,5,6],"start":"00:00","end":"23:59"}' WHERE person_id=${owner}`;
+        yield* sql`UPDATE scheduled_tasks SET next_run_at = ${iso(early + DAY)} WHERE title = 'early'`;
+        const now = later + (native === "not looked at yet" ? 11 : 3) * MINUTE;
+        yield* sql`UPDATE scheduled_tasks SET
+            next_run_at = ${iso(native === "ran just now" ? later + DAY : later)},
+            last_run_at = ${native === "ran just now" ? iso(now) : null}
+          WHERE title = 'afternoon'`;
+        assert.deepStrictEqual(yield* missedCheckIns(orgId, now), []);
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect.each([
+    { name: "the next day", at: SLOT + DAY, next: "checkin-afternoon" },
+    { name: "past a later one that day", at: SLOT + 4 * HOUR, next: "checkin-evening" },
+  ])("a queued check-in the host slept through goes inside the next one ($name)", (row) =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* scheduleRow({ slug: "evening", at: "18:25", days: [0, 1, 2, 3, 4, 5, 6] });
+      yield* sql`UPDATE scheduled_tasks SET next_run_at = ${DateTime.formatIso(
+        DateTime.makeUnsafe(MONDAY + 18 * HOUR + 25 * MINUTE),
+      )}`;
+      yield* job("Invented site copy", MONDAY - DAY);
+      const ask = (scheduleId: string, dueAt: number, outside: OutsideRead) =>
+        queueCheckIn({
+          orgId,
+          agentId: chief,
+          scheduleId: AvalonMemoryItemId.make(scheduleId),
+          title: "Check-in",
+          what: "Check-in.",
+          dueAt,
+          looseAt: null,
+          zone: "UTC",
+          at: dueAt,
+          outside,
+        });
+      yield* TestClock.setTime(SLOT);
+      const line = mail("m-1", "Zoya", "Invented brief");
+      yield* ask("checkin-afternoon", SLOT, { lines: [line], seen: [] });
+      yield* TestClock.setTime(row.at);
+      const queue = yield* AvalonEventQueue.AvalonEventQueue;
+      const claimed = yield* Effect.scoped(
+        queue.claim({
+          orgId,
+          agentId: chief,
+          wakeupId: AvalonWakeupId.make("turn"),
+          model: "test",
+        }),
+      ).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      assert.include(yield* ask(row.next, row.at, nothingOutside), {
+        _tag: "queued",
+        facts: 1,
+        outside: 1,
+      });
+      yield* TestClock.adjust(2 * MINUTE);
+      assert.lengthOf(yield* Fiber.join(claimed), 1);
+      assert.deepStrictEqual(
+        yield* sql`SELECT state FROM avalon_events WHERE tag = 'pulse' ORDER BY received_at`,
+        [{ state: "expired" }, { state: "claimed" }],
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("does not promise a next check-in while the company is stopped", () =>
     Effect.gen(function* () {
       const sql = yield* nextAfternoon;

@@ -1350,6 +1350,7 @@ const cardOf = (
           name: one.name,
           label: one.label,
           bytes: one.bytes,
+          sha256: one.sha256,
           ...(one.bankMissing === true ? { bankMissing: true as const } : {}),
         })),
         outcome: null,

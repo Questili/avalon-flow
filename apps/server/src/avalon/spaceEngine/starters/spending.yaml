@@ -293,15 +293,14 @@ screens:
         sort: pay_on,
         total: to_pay,
       }
-    all:
-      {
+    all: {
         instead_of: to_pay,
         words: All expenses,
         list: expenses,
+        # No total: void ones are in it.
         show: [what, vendor, category, status, bought, amount],
         as: [rows, table],
         sort: -bought,
-        total: amount,
       }
     partners:
       {

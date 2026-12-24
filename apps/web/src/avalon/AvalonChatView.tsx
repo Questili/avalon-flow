@@ -1003,6 +1003,7 @@ function AvalonChatFeed(props: {
         head={shown?.head ?? null}
         direct={session.direct}
         widget={widget}
+        papers={feed.papers.get(message.widgetId ?? "")}
         environmentId={environmentId}
         viewerPersonId={props.viewer.personId}
         firstName={props.viewer.firstName ?? null}

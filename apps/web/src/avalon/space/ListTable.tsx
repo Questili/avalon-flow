@@ -17,7 +17,7 @@ import {
   type Drawn,
 } from "./listParts";
 import { SPACE_FILL, SPACE_HAIRLINE, SPACE_ROW_STATES, SPACE_WELL, SpaceSurface } from "./surfaces";
-import { Amount, FieldValue, isNumeric, NoValue } from "./values";
+import { Amount, FieldValue, isNumeric } from "./values";
 
 /**
  * Records in columns, with group bands and a total line. On a phone each record folds into two
@@ -197,7 +197,7 @@ export function ListTable(
                               {name === amount || !numeric(name) ? null : (
                                 <span className="me-1 sm:hidden">{field?.label ?? name}</span>
                               )}
-                              {value ?? <NoValue label={kit.m(AVALON_SPACE_COPY.none)} />}
+                              {value}
                             </span>
                           )}
                         </td>

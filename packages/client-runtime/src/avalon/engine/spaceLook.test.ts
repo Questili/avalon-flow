@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { avalonLandedList } from "./tabHooks.ts";
 import { AVALON_ENGINE_SAMPLE_TODAY, AVALON_ENGINE_SAMPLES } from "./samples.testkit.ts";
 import {
   avalonFigureLook,
@@ -539,5 +540,28 @@ describe("spaceLook", () => {
         context,
       ).text;
     expect([share(0, 4), share(37.5, 4), share(4.5, 2)]).toEqual(["0", "37.5", "4.5"]);
+  });
+});
+
+describe("the tab a record just added shows in", () => {
+  const list = (id: string, count: number, ids: ReadonlyArray<string> = []) =>
+    ({
+      id,
+      count,
+      block: { kind: "rentals" },
+      rows: ids.map((one) => ({ id: one })),
+    }) as unknown as Parameters<typeof avalonLandedList>[1];
+  const landed = { id: "rentals:9", kind: "rentals" };
+  const before = { back: 4, out: 2, all: 6 };
+
+  it("is the open one only when that holds it, else the first that does", () => {
+    const back = list("back", 4, ["rentals:1"]);
+    const out = list("out", 3);
+    const all = list("all", 7);
+    const land = (open: typeof back) =>
+      avalonLandedList([back, out, all], open, landed, before)?.id;
+    expect(land(back)).toBe("out");
+    expect(land(all)).toBe("all");
+    expect(land(list("back", 5, ["rentals:9"]))).toBe("back");
   });
 });

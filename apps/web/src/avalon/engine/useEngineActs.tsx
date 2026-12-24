@@ -11,6 +11,7 @@ import {
   makeAvalonStepSend,
   type AvalonStepUndo,
 } from "@t3tools/client-runtime/avalon/engine/many";
+import type { AvalonLanded } from "@t3tools/client-runtime/avalon/engine/tabHooks";
 import type {
   AvalonAttachment,
   AvalonEngineColumn,
@@ -48,7 +49,7 @@ export function useEngineActs(input: {
   /** The record this page is about, whose currency a new record's amounts are read in. */
   readonly about: AvalonEngineRow | undefined;
   /** A record was added. */
-  readonly onLanded: (made: { readonly id: string; readonly kind: string }) => void;
+  readonly onLanded: (made: Omit<AvalonLanded, "at">) => void;
 }) {
   const { host } = input;
   const gt = useGT();
@@ -130,7 +131,7 @@ export function useEngineActs(input: {
     if (command.do === "add") {
       const made = answer.wrote.find((one) => one.kind === command.kind);
       if (made === undefined) return;
-      input.onLanded(made);
+      input.onLanded({ id: made.id, kind: made.kind, seq: answer.seq });
       if (ran?.holds !== undefined) return host.open(made);
       toastAvalonUndo({
         title: gt`Added`,

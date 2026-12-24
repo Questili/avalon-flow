@@ -265,7 +265,7 @@ function useEngineScreen(page: AvalonEnginePageView, host: EngineHost, openId: s
   );
   const kit = useEngineKit(host, openId);
   const [landed, setLanded] = useState<AvalonLanded | null>(null);
-  const tabs = useAvalonPageTabs(look, landed);
+  const tabs = useAvalonPageTabs(look, page.seq, landed);
   /** The words typed stay when the reader goes to another of its lists. */
   const [words, setWords] = useState<{ readonly list: string; readonly start: AvalonListQuery }>();
   const acts = useEngineActs({

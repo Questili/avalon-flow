@@ -1134,14 +1134,13 @@ screens:
         show: [number, what, client, issued, total],
         sort: -issued,
       }
-    all:
-      {
+    all: {
         instead_of: open,
         words: All invoices,
         list: invoices,
-        show: [number, what, client, status, issued, due_on, total, owed],
+        # No total: void and draft ones are in it, and what they come to was never billed.
+        show: [number, what, client, status, issued, due_on, owed, total],
         as: [rows, table],
-        total: total,
       }
     quotes:
       {
