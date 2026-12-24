@@ -22,8 +22,9 @@ export const recordOpen = (
   recordId: Id,
   personId: AvalonPersonId | Statement.Fragment,
 ) =>
+  // CROSS starts from the record's one scope; the planner otherwise reads every scope a person is in.
   sql`EXISTS (SELECT 1 FROM avalon_scopes rs
-    JOIN avalon_scope_members rm ON rm.org_id = rs.org_id AND rm.scope_id = rs.scope_id
+    CROSS JOIN avalon_scope_members rm ON rm.org_id = rs.org_id AND rm.scope_id = rs.scope_id
       AND rm.person_id = ${personId} AND rm.derived_role IS NOT NULL
     JOIN avalon_people rp ON rp.org_id = rm.org_id AND rp.person_id = rm.person_id
       AND rp.removed_at IS NULL

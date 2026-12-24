@@ -931,6 +931,59 @@ it.effect("keeps a settled hire true whichever record changes what it stands on"
   }).pipe(Effect.provide(memory)),
 );
 
+it.effect("keeps every rule of a Space a newer version would refuse, or saves nothing", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const doubling = Object.fromEntries(
+      Array.from({ length: 41 }, (_, i) => [`v${i}`, i === 0 ? "n + n" : `v${i - 1} + v${i - 1}`]),
+    );
+    const boxes = (version: number, kind: object): Source => ({
+      space: "boxes",
+      version,
+      body: JSON.stringify({
+        space: "boxes",
+        name: "Boxes",
+        kinds: {
+          boxes: {
+            fields: { n: { type: "number", places: 0, need: true } },
+            rules: { few: { say: "Too many.", is: "n < 5" } },
+            ...kind,
+          },
+        },
+      }),
+    });
+    yield* published(yield* newStore, "org", [boxes(1, {})]);
+    /** Live although this version wouldn't publish it, as after an update that reads it otherwise. */
+    const startsOn = Effect.fnUntraced(function* (one: Source) {
+      yield* sql`INSERT INTO avalon_engine_versions (org_id, space, version, body, check_id, by_id, at)
+        VALUES ('org', 'boxes', ${one.version}, ${one.body}, 'check', 'rhea', 0)`;
+      yield* sql`UPDATE avalon_engine_spaces SET live = ${one.version} WHERE org_id = 'org'`;
+      const store = yield* newStore;
+      const add = (n: number) =>
+        act(store, "org", `add-${one.version}-${n}`, [{ do: "add", kind: "boxes", with: { n } }]);
+      return { store, add };
+    });
+    const costly = boxes(2, { values: doubling });
+    assert.isAbove(compileSources([costly]).problems.length, 0);
+    const now = yield* startsOn(costly);
+    assert.property(yield* now.add(1), "ok");
+    assert.include(yield* now.add(9), { no: "Too many." });
+
+    const { store, add } = yield* startsOn(boxes(3, { values: { lost: "gone + 1" } }));
+    for (const n of [2, 9]) assert.include(yield* add(n), { rule: "unruled" });
+    assert.lengthOf((yield* store.list("org", owner, { kind: "boxes" }))!.rows, 1);
+    const { definition } = yield* store.company("org");
+    const put = yield* store.publish("org", {
+      sources: [boxes(4, {})],
+      over: definition,
+      checkId: "check",
+      by: owner.id,
+    });
+    assert.isTrue(put.ok, JSON.stringify(put));
+    assert.property(yield* add(3), "ok");
+  }).pipe(Effect.provide(memory)),
+);
+
 it.effect("forgets a definition read inside a write that is undone", () =>
   Effect.gen(function* () {
     const store = yield* newStore;

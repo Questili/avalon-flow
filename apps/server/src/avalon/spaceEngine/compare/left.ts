@@ -365,6 +365,12 @@ export const LEFT = {
     "They can still open the rest.",
     "If someone needs one of these, ask for it in the Space, whose roles say who reads what.",
   ),
+  files_less: say(
+    "sight",
+    "Files and docs someone can open today and can't after the move",
+    "Today everyone on the team opens a client's or project's folder unless it is private. After the move, it opens to whoever can open that client or project.",
+    "If someone needs a folder, put them on its project. For a client's, give them Clients before the move, or a role in the Space that opens the client after it.",
+  ),
   changes_more: say(
     "sight",
     "What someone can change after the move and can't today",

@@ -48,6 +48,7 @@ import {
   withBackup,
 } from "./backup.ts";
 import { insertMany } from "./bulk.ts";
+import { todaysFiles } from "./files.ts";
 import { type OldHistory, planHistory, writeHistory } from "./history.ts";
 import {
   ensureKeptTables,
@@ -444,6 +445,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
   // Read before anything is written: these services read tables the move changes ids in.
   const today = yield* todaysFigures(orgId, now);
   const powers = yield* todaysPowers(orgId, members, opened);
+  const files = yield* todaysFiles(orgId, members);
   const brought = yield* bringOver(orgId, opened);
   mistake?.brought?.(brought);
   const { sources } = brought;
@@ -578,6 +580,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     opened,
     today,
     powers,
+    files,
   });
   leftOut.push(...verification.seen, ...(yield* renamedIn(orgId, c, brought)));
   const code = codeOf(leftOut);

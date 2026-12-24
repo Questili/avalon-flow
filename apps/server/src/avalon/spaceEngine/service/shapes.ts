@@ -304,7 +304,10 @@ export const saysLate = (late: Late | undefined, value: Raw): boolean => {
   return value === true || value === "yes" || (typeof value === "number" && value > 0);
 };
 
-const startsWith = (node: Node | undefined, { me, today, now, company }: Asking): Raw => {
+const startsWith = (
+  node: Node | undefined,
+  { me, today, now, company }: Pick<Asking, "me" | "today" | "now" | "company">,
+): Raw => {
   switch (node?.op) {
     case "lit":
       return node.v;
@@ -345,6 +348,23 @@ type Asking = {
   readonly now?: string | undefined;
   readonly company?: (name: CompanyDetailName) => Raw;
   readonly lookup: Lookup;
+};
+/**
+ * What a field starts as on a record added to another: with what that one already says, such as the
+ * amount still owed. `link` is the field that points at it.
+ */
+export const beginsAs = (
+  asking: Pick<Asking, "me" | "today" | "now" | "company">,
+  field: CKind["fields"][string],
+  link: string | undefined,
+  about: Partial<Pick<RawRow, "cells">> | undefined,
+): Raw => {
+  const node = begin(field);
+  const said = startsWith(node, asking);
+  if (said !== null || node?.op !== "via" || node.link !== link) return said;
+  const { x } = node;
+  const value = x.op === "field" || x.op === "value" ? about?.cells?.[x.name] : undefined;
+  return value === undefined || (node.ty.t === "money" && !(Number(value) > 0)) ? null : value;
 };
 const formField = (
   { c, lookup, rights }: Asking,
@@ -467,13 +487,6 @@ export const addDoable = (
   );
   if (link?.ty.t === "link" && about !== undefined && refusesNew(asking, kind, link.name, about))
     return;
-  /** What the record it is added to already says, such as the amount still owed. */
-  const told = (node: Node | undefined): Raw => {
-    if (node?.op !== "via" || node.link !== link?.name) return null;
-    const { x } = node;
-    const value = x.op === "field" || x.op === "value" ? about?.cells?.[x.name] : undefined;
-    return value === undefined || (node.ty.t === "money" && !(Number(value) > 0)) ? null : value;
-  };
   const asks = fields.map((field) => {
     const here = field === link;
     const via = toldBy(field)?.link;
@@ -482,7 +495,7 @@ export const addDoable = (
       ? field.ty.t === "links"
         ? [about!.id]
         : about!.id
-      : (startsWith(begin(field), asking) ?? told(begin(field)));
+      : beginsAs(asking, field, link?.name, about);
     const asked = {
       ...formField(
         asking,

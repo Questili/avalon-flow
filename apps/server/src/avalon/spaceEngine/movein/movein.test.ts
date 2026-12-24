@@ -1618,7 +1618,7 @@ const WRONG_AFTER: Readonly<Record<string, Mistake>> = {
     "show: [ name, client, lead, target, starts,",
   ),
 };
-const PARTS = 8;
+const PARTS = 10;
 /** What nobody but one check sees, as both readings of the old rows agree on it. */
 const ONLY_SEEN_IN_USE: Readonly<Record<string, Mistake>> = {
   // A Space that gains an answer the move doesn't give: nothing else is wrong until somebody taps.
@@ -2044,6 +2044,82 @@ describe("Space movein one-time transfer", () => {
       const more = moved(yield* rehearseTransfer({ whose, dbPath }).pipe(at_(dbPath)));
       assert.deepStrictEqual(more.verification.mismatches, []);
       assert.notStrictEqual(more.code, passed.code);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("names whose files somebody can't open any more, and stops if anybody gains one", () =>
+    Effect.gen(function* () {
+      const { dbPath, rows } = yield* seeded(yield* folder);
+      const { clientRow, projRow, taskRow } = rows;
+      let serial = 0;
+      const file = (id: string, parent: string | null, more: object = {}) =>
+        SqlClient.SqlClient.use((sql) => {
+          serial += 1;
+          const name = parent === null ? "" : id;
+          return sql`INSERT INTO avalon_files ${sql.insert({
+            org_id: orgId,
+            file_id: id,
+            serial,
+            kind: "folder",
+            parent_id: parent,
+            name,
+            name_key: name,
+            disk_name: name,
+            disk_key: name,
+            created_at: NOW,
+            changed_at: NOW,
+            changed_by_kind: "system",
+            ...more,
+          })}`;
+        });
+      const doc = (id: string) =>
+        SqlClient.SqlClient.use(
+          (sql) => sql`INSERT INTO avalon_docs (org_id, record_id, key, title, owner_kind, owner_id,
+              project_id, created_by_kind, origin_key, created_at, updated_at)
+            VALUES (${orgId}, ${id}, ${id}, ${id}, 'person', ${ownerId}, ${projRow.recordId},
+              'person', ${`hand:${id}`}, ${NOW}, ${NOW})`,
+        );
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const [row] = yield* sql<{ id: string }>`SELECT record_id AS id FROM avalon_records
+          WHERE title = 'Quiet Harbour'`;
+        yield* file("root", null);
+        yield* file("Company", "root", { role: "company" });
+        yield* file("handbook.pdf", "Company", { kind: "file" });
+        yield* file("Kaveri", "root", { role: `client:${clientRow.recordId}` });
+        yield* file("contract.pdf", "Kaveri", { kind: "file" });
+        yield* file("Site", "Kaveri", { role: `project:${projRow.recordId}` });
+        yield* file("Drafts", "Site");
+        yield* file("menu.pdf", "Drafts", { kind: "file" });
+        yield* file("binned.pdf", "Site", { kind: "file", trashed_at: NOW });
+        yield* file("Task", "Site", { role: `task:${taskRow.recordId}` });
+        yield* file("sketch.pdf", "Task", { kind: "file" });
+        yield* doc("rec_filed");
+        yield* file("brief.md", "Site", { kind: "file", record_id: "rec_filed", doc_version: 1 });
+        yield* doc("rec_unfiled");
+        yield* file("Quiet", "root", { role: `client:${row!.id}` });
+        yield* file("secret.pdf", "Quiet", { kind: "file" });
+      }).pipe(at_(dbPath));
+
+      const passed = moved(yield* rehearseTransfer({ whose, dbPath }).pipe(at_(dbPath)));
+      assert.deepStrictEqual(passed.verification.mismatches, []);
+      const said = passed.leftOut.find((one) => one.topic === "files_less");
+      assert.deepStrictEqual(said?.names, [
+        "Arjun: 1 file in the folder of Kaveri Foods (C-1)",
+        "Arjun: 3 files in the folder of Kaveri website (P-1)",
+        "Dev: 1 file in the folder of Kaveri Foods (C-1)",
+      ]);
+
+      // The private client's folder kept what is in it from everyone; now the nearest folder says.
+      yield* file("Moved", "Quiet", { role: `project:${projRow.recordId}~Moved` }).pipe(
+        Effect.andThen(file("quiet.pdf", "Moved", { kind: "file" })),
+        at_(dbPath),
+      );
+      const gained = moved(yield* rehearseTransfer({ whose, dbPath }).pipe(at_(dbPath)));
+      assert.deepStrictEqual(gained.verification.mismatches, [
+        "Dev can't open 1 file in the folder of Kaveri website (P-1) today and would: quiet.pdf",
+        "Zoya can't open 1 file in the folder of Kaveri website (P-1) today and would: quiet.pdf",
+      ]);
     }).pipe(Effect.scoped),
   );
 

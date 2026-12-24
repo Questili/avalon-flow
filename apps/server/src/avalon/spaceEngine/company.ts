@@ -232,8 +232,14 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
   }
   return { def, homes, added, uses, problems };
 }
-/** Reads each Space's own words, then compiles them together. A Space that can't be read is a problem too. */
-export function compileSources(sources: ReadonlyArray<Pick<Source, "space" | "body">>): {
+/**
+ * Reads each Space's own words, then compiles them together. A Space that can't be read is a problem
+ * too. `inUse` as in `compile`.
+ */
+export function compileSources(
+  sources: ReadonlyArray<Pick<Source, "space" | "body">>,
+  inUse = false,
+): {
   c: C;
   problems: Problem[];
 } {
@@ -253,6 +259,9 @@ export function compileSources(sources: ReadonlyArray<Pick<Source, "space" | "bo
       unread.push(new Problem(space, (e as Error).message));
     }
   }
-  const { c, problems } = compile(defs);
-  return { c, problems: [...unread, ...problems] };
+  const { c, problems } = compile(defs, inUse);
+  return {
+    c: unread.length === 0 ? c : { ...c, unruled: true },
+    problems: [...unread, ...problems],
+  };
 }

@@ -1344,6 +1344,11 @@ describe("SpaceTransfer", () => {
         mapping: { ...asked.mapping, decimalMark: "," },
       });
       assert.isTrue(settled.ready, JSON.stringify(settled.problems));
+      const tooFine = yield* checkPaste("rhea", "invoices", "invoices", text, {
+        mapping: { ...asked.mapping, decimalMark: "." },
+      });
+      assert.isFalse(tooFine.ready);
+      assert.include(JSON.stringify(tooFine.problems), "2 decimal places");
     }).pipe(Effect.provide(testLayer)),
   );
 
