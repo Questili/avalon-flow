@@ -32,6 +32,7 @@ import { allReads, fieldFor, topKind, type Eyes } from "../sight.ts";
 import { Query } from "../sql.ts";
 import { namesOf, readCatalog, type Catalog } from "../store/catalog.ts";
 import { Loader } from "../store/load.ts";
+import { inTurn } from "../store/readTurns.ts";
 import { openViewer } from "../store/viewer.ts";
 import type { Cmd, Company, Who } from "../types.ts";
 import { climbsFrom, linksToLoad, reaches, recordsBelow } from "./climbs.ts";
@@ -111,9 +112,10 @@ export const peopleWhoSee = Effect.fn("SpaceLive.peopleWhoSee")(function* (
         { ids: [recordId] },
         [],
       );
-      const found = yield* sql.unsafe<{ rid: number }>(
-        asked.text,
-        asked.values as ReadonlyArray<unknown>,
+      const found = yield* inTurn(
+        sql,
+        asker.org,
+        sql.unsafe<{ rid: number }>(asked.text, asked.values as ReadonlyArray<unknown>),
       );
       if (found.length === 0) continue;
     }

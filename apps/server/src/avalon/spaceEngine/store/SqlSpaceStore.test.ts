@@ -1198,16 +1198,26 @@ it.effect(
       const books: Who = { id: "ana", owner: false, roles: ["bookkeeper"] };
       for (const who of [owner, books]) {
         const direct = yield* snapshot(who);
-        const shared = yield* withReadSession(sql, snapshot(who));
+        const shared = yield* withReadSession(sql, "org", snapshot(who));
         assert.deepStrictEqual(shared, direct);
       }
+      // Two people read in one session each keep to what they may see themselves.
+      const drafts: Who = { id: "leo", owner: false, roles: ["keeps_drafts"] };
+      const apart = [yield* snapshot(books), yield* snapshot(drafts)];
+      assert.notDeepEqual(apart[0], apart[1]);
+      assert.deepStrictEqual(
+        yield* withReadSession(sql, "org", Effect.all([snapshot(books), snapshot(drafts)])),
+        apart,
+      );
       // Private invoices (5 total: 1 per batch of 42) stay hidden from `books`.
       const ownerAll = yield* withReadSession(
         sql,
+        "org",
         store.list("org", owner, { kind: "invoices", list: "invoices__home.all", size: 1 }),
       );
       const booksAll = yield* withReadSession(
         sql,
+        "org",
         store.list("org", books, { kind: "invoices", list: "invoices__home.all", size: 1 }),
       );
       assert.strictEqual(ownerAll?.count, 210);
@@ -1215,6 +1225,7 @@ it.effect(
 
       yield* withReadSession(
         sql,
+        "org",
         Effect.andThen(
           store.list("org", owner, { kind: "invoices", list: "invoices__home.open", size: 1 }),
           Effect.fail("boom"),
