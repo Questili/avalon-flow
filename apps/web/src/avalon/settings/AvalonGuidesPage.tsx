@@ -26,7 +26,7 @@ import { AvalonGetHelpPanel } from "./AvalonGetHelp";
 import { AvalonSettingsPage, AvalonSettingsSection } from "./AvalonSettingsLayout";
 import type { AvalonSettingsTarget } from "./avalonSettingsTarget";
 
-/** Settings › Help & guides: plain-language topics, live setup checklist, Chief prompts & Support. */
+/** Settings › Help & guides: plain-language topics, Chief prompts & Support. */
 export function AvalonGuidesPage(props: AvalonSettingsTarget) {
   const m = useMessages();
   const router = useRouter();

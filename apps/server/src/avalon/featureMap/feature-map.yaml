@@ -1499,7 +1499,7 @@ features:
     web: [settings, "section:Help & guides"]
     phone: [SettingsAvalon, AvalonGuides]
     roles: { owner: both, co_owner: both, lead: both, member: both }
-    note: Guides show examples and shortcuts for your role. Owners can reopen the setup checklist here.
+    note: Guides show examples and shortcuts for your role.
     proof: [packages/client-runtime/src/avalon/avalonGuides.test.ts]
     walk: [web, phone]
 

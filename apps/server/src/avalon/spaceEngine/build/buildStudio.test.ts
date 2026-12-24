@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
-import { AvalonOrgId } from "@t3tools/contracts";
+import { AvalonOrgId, type AvalonEngineCheckReport } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Latch from "effect/Latch";
 import * as Stream from "effect/Stream";
 
 import { ENGINE_ID } from "../checker/engineId.ts";
@@ -54,26 +55,43 @@ const SAMPLE_YAML_V2 = SAMPLE_YAML_V1.replace(
   "      fee: { words: Fee, type: money }\n      room: { words: Room, type: text }",
 );
 
-const makeStudio = () => {
+const makeStudio = (options?: {
+  /** What each check says, in place of a real search. */
+  readonly says?: () => Effect.Effect<AvalonEngineCheckReport["result"]>;
+}) => {
   const store = makeMemoryStore({ sources: [], today: () => "2026-12-22" });
   const drafts = memoryDrafts();
   const people = () =>
     Effect.succeed([
       { id: "rhea", name: "Rhea Kapoor", owner: true, here: true },
+      { id: "meera", name: "Meera Iyer", owner: true, here: true },
       { id: "zoya", name: "Zoya Sheikh", owner: false, here: true },
     ]);
+  const says = options?.says;
   const build = makeSpaceBuild({
     store,
     drafts,
     people,
     engine: ENGINE_ID,
     check: (ask) =>
-      Stream.make({
-        _tag: "finished" as const,
-        checkId: "chk-1",
-        // As the app: an unchanged ready-made Space was searched before it shipped.
-        report: checkOnce(ask, { known: ofThisSearch(shippedPasses()) }).report!,
-      }),
+      Stream.fromEffect(
+        Effect.gen(function* () {
+          const report: AvalonEngineCheckReport =
+            says === undefined
+              ? // As the app: an unchanged ready-made Space was searched before it shipped.
+                checkOnce(ask, { known: ofThisSearch(shippedPasses()) }).report!
+              : {
+                  result: yield* says(),
+                  problems: [],
+                  notices: [],
+                  unchecked: [],
+                  states: 0,
+                  ms: 0,
+                  engine: ENGINE_ID,
+                };
+          return { _tag: "finished" as const, checkId: "chk-1", report };
+        }),
+      ),
   });
   const studio = makeBuildStudio({ build, store, drafts, people });
   return { store, build, studio };
@@ -298,5 +316,49 @@ it.effect("one tap puts an unchanged ready-made Space live, and never one somebo
     assert.include(yield* live, "clients");
     const { starters } = yield* studio.starters(owner);
     assert.strictEqual(starters.find((one) => one.space === "clients")?.status, "live");
+  }),
+);
+
+it.effect("two owners who add at once are both told it is there", () =>
+  Effect.gen(function* () {
+    const meera = { orgId, personId: "meera", owner: true };
+    // The same Space, and one that stands on it.
+    for (const second of ["clients", "projects"]) {
+      // Neither check answers before both owners are waiting for one, so each publishes over the other.
+      const both = yield* Latch.make();
+      let checking = 0;
+      const { studio, store } = makeStudio({
+        says: () =>
+          Effect.suspend(() => ((checking += 1) === 2 ? both.open : both.await)).pipe(
+            Effect.as("passed" as const),
+          ),
+      });
+      const added = yield* Effect.all(
+        [
+          studio.starterAdd(owner, { space: "clients" }),
+          studio.starterAdd(meera, { space: second }),
+        ],
+        { concurrency: "unbounded" },
+      );
+      assert.deepStrictEqual(added, [
+        { _tag: "added", space: "clients" },
+        { _tag: "added", space: second },
+      ]);
+      const live = (yield* store.company(orgId)).sources.map((one) => one.space);
+      assert.strictEqual(new Set(live).size, live.length);
+    }
+  }),
+);
+
+it.effect("a check that didn't finish is tried again by the next tap", () =>
+  Effect.gen(function* () {
+    let checks = 0;
+    const { studio } = makeStudio({
+      says: () => Effect.sync(() => ((checks += 1) === 1 ? "unfinished" : "passed")),
+    });
+    const first = yield* studio.starterAdd(owner, { space: "clients" });
+    assert.strictEqual(first._tag, "failed");
+    const again = yield* studio.starterAdd(owner, { space: "clients" });
+    assert.strictEqual(again._tag, "added");
   }),
 );

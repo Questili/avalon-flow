@@ -8,7 +8,6 @@ import {
   type AvalonEngineDraftStudio,
   type AvalonEngineListInput,
   type AvalonEngineStarter,
-  type AvalonEngineStarterAdded,
   regionOf,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -501,20 +500,16 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     return { draftId: input.space, created: [input.space] };
   });
 
-  /** Another owner's tap can move the company between the check and the publish. */
+  /** Another owner's tap can move the company or its draft under any step of this one. */
   const ADD_TRIES = 3;
   /**
    * An owner's one tap on a ready-made Space nobody has changed: what the draft page does, for them.
    * It is held to the same check and publishes only the draft that passed it. No tool reaches this.
    */
-  const starterAdd: (
+  const addReadyMade = Effect.fn("SpaceStudio.addReadyMade")(function* (
     asker: Asker,
     input: { readonly space: string },
-    tries?: number,
-  ) => Effect.Effect<AvalonEngineStarterAdded, AvalonChatError | SqlError> = Effect.fn(
-    "SpaceStudio.starterAdd",
-  )(function* (asker, input, tries = ADD_TRIES) {
-    yield* owners(asker);
+  ) {
     const { orgId } = asker;
     const { space } = input;
     const name = cachedStarters.defs.get(space)?.name;
@@ -552,16 +547,19 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     const asked = yield* build.askToPublish(asker, space, []);
     if (asked.draft.body !== ready.body)
       return yield* invalid(`Someone has changed ${name}. Open its draft to publish it.`);
-    const live = yield* build.publish(asker, { draftId: space, checkId: asked.card.checkId }).pipe(
-      Effect.as({ _tag: "added", space } as const),
-      Effect.catchTags({
-        AvalonChatError: (error) =>
-          tries > 1 ? starterAdd(asker, input, tries - 1) : Effect.fail(error),
+    yield* build.publish(asker, { draftId: space, checkId: asked.card.checkId });
+    yield* notify(orgId, space);
+    return { _tag: "added", space } as const;
+  });
+  // The next try finds what the other tap did, down to the Space being live already.
+  const starterAdd = (asker: Asker, input: { readonly space: string }) =>
+    owners(asker).pipe(
+      Effect.andThen(addReadyMade(asker, input)),
+      Effect.retry({
+        times: ADD_TRIES - 1,
+        while: (error) => error._tag === "AvalonChatError" && error.reason !== "not_allowed",
       }),
     );
-    yield* notify(orgId, space);
-    return live;
-  });
 
   const studio = Effect.fn("SpaceStudio.studio")(function* (
     asker: Asker,

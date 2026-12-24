@@ -28,7 +28,7 @@ import { AVALON_JOIN_LINK_SPENT } from "@t3tools/client-runtime/avalon/avalonInv
 import { useCameraPermissions } from "expo-camera";
 import { fetch as expoFetch } from "expo/fetch";
 import { useGT, useMessages } from "gt-react-native";
-import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ComponentRef } from "react";
 import { Linking, TextInput, View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -97,6 +97,8 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
   const focused = useIsFocused();
   const [scanning, setScanning] = useState(false);
   const target = avalonJoinTarget(text);
+  /** They asked for the field again, to put another link in it. */
+  const [retyping, setRetyping] = useState(false);
 
   const chooseHost = useAvalonHostChooser();
   const openChats = (environmentId: EnvironmentId) => {
@@ -265,17 +267,19 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
                     onPress={() => {
                       setText("");
                       setProblem(null);
+                      setRetyping(true);
                       linkField.current?.focus();
                     }}
                   />
                 </View>
               ) : null}
-              {target !== null ? (
+              {target !== null && avalonJoinNeedsNewLink(problem) ? null : target !== null ? (
                 <AvalonInvite
                   key={target.link}
                   target={target}
                   busy={joining || signingOut}
                   onJoin={() => joinInvite(target.link)}
+                  onSpent={() => setProblem(AVALON_JOIN_LINK_SPENT)}
                 />
               ) : (
                 <>
@@ -286,6 +290,7 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
                         accessibilityLabel={m(AVALON_JOIN_FIELD)}
                         value={text}
                         editable={!joining}
+                        autoFocus={retyping}
                         autoCapitalize="none"
                         autoCorrect={false}
                         keyboardType="url"
@@ -355,18 +360,23 @@ function AvalonInvite(props: {
   readonly target: AvalonJoinTarget;
   readonly busy: boolean;
   readonly onJoin: () => void;
+  /** The host says the link can't be taken any more. */
+  readonly onSpent: () => void;
 }) {
   const { link, address } = props.target;
   const m = useMessages();
-  const [seen, setSeen] = useState<AvalonInviteSeen | null>(null);
+  const [seen, setSeen] = useState<Exclude<AvalonInviteSeen, { _tag: "spent" }> | null>(null);
   const [details, setDetails] = useState(false);
+  const onSpent = useEffectEvent(props.onSpent);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host whose invite an opened link is
   useEffect(() => {
     let current = true;
     void lookAtAvalonInvite(link, (url, init) =>
       expoFetch(String(url), init as Parameters<typeof expoFetch>[1]),
     ).then((found) => {
-      if (current) setSeen(found);
+      if (!current) return;
+      if (found._tag === "spent") onSpent();
+      else setSeen(found);
     });
     return () => {
       current = false;
@@ -378,7 +388,6 @@ function AvalonInvite(props: {
         <AppActivityIndicator />
       </View>
     );
-  if (seen._tag === "spent") return <ErrorBanner message={AVALON_JOIN_LINK_SPENT} />;
   const { company, inviter } = seen._tag === "seen" ? seen : { company: null, inviter: null };
   return (
     <View className="gap-6 px-2 pt-6">

@@ -178,6 +178,13 @@ it.effect("guards cookie invites and identifies the device that redeems a bearer
       assert.equal(yield* Effect.promise(() => refused.text()), "");
     }
 
+    // A fault of ours says nothing about the link, which the apps would drop as used.
+    yield* sql`ALTER TABLE avalon_people_invites RENAME TO avalon_people_invites_away`;
+    const broken = yield* look(after.secret);
+    yield* sql`ALTER TABLE avalon_people_invites_away RENAME TO avalon_people_invites`;
+    assert.equal(broken.status, 500);
+    assert.equal(yield* Effect.promise(() => broken.text()), "");
+
     const forged = yield* invite();
     const crossSite = yield* accept(forged, { ...json, origin: "https://elsewhere.example" });
     assert.equal(crossSite.status, 403);

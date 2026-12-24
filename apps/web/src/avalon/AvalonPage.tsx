@@ -14,6 +14,7 @@ import { useMessages } from "gt-react";
 
 import { Button } from "../components/ui/button";
 import { SidebarInset, useSidebar } from "../components/ui/sidebar";
+import { toastManager } from "../components/ui/toast";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -253,6 +254,8 @@ function AvalonCompanyLanding(props: AvalonWorkTarget) {
           return tellChief(words);
         },
     m,
+    // Until there is a Space, the box they came from is on this page and says it.
+    starts ? undefined : (problem) => toastManager.add({ type: "error", title: problem }),
   );
   const first = useAvalonFirstAgent(props, starts || waiting || read._tag === "loading");
   if (

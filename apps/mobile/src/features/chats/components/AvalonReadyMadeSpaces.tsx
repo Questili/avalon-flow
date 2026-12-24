@@ -16,6 +16,7 @@ import { useResolveClassNames } from "uniwind";
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import * as Dialog from "../../../components/ui/Dialog";
 import { ListRow } from "../../../components/ui/ListRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
@@ -64,7 +65,7 @@ export function useAddReadyMade(target: AvalonWorkTarget) {
     problem:
       failed === null ? null : (
         <View className="gap-3">
-          <Notice tone="danger" message={failed.say ?? m(COPY.notAdded(failed.name))} />
+          <Notice tone="danger" message={m(failed.say ?? COPY.notAdded(failed.name))} />
           {failed.problems.length === 0 || tellChief === null ? null : (
             <Button
               tone="secondary"
@@ -212,7 +213,7 @@ function SomethingElse({ target }: { readonly target: AvalonWorkTarget }) {
     tellChief === null && !checking && modelOptions.length === 0 && (!canSignIn || !owner);
   const submit = () => {
     if (tellChief !== null) return void ask.send();
-    ask.wait(true);
+    ask.wait();
     // Home is where a new company's Chief of staff is made, and then these are sent.
     if (readAvalonIsHome())
       appAtomRegistry.set(avalonHomeTabAtom, { tab: spaces.length === 0 ? null : "chats" });
@@ -239,8 +240,8 @@ function SomethingElse({ target }: { readonly target: AvalonWorkTarget }) {
         tone="secondary"
         icon="bubble.left"
         label={m(COPY.send)}
-        loading={ask.busy || ask.waiting}
-        disabled={ask.busy || ask.waiting || stuck || !online || ask.words.trim() === ""}
+        loading={ask.busy}
+        disabled={ask.busy || stuck || !online || ask.words.trim() === ""}
         onPress={submit}
       />
     </View>
@@ -263,7 +264,9 @@ export function AvalonStart({ target }: { readonly target: AvalonWorkTarget }) {
 
 /** Sends what waited for the first agent, from Chats once a company keeps something. */
 export function AvalonSpaceAskSender({ target }: { readonly target: AvalonWorkTarget }) {
-  useAvalonSpaceAskSends(target, useEngineTellChief(target), useMessages());
+  useAvalonSpaceAskSends(target, useEngineTellChief(target), useMessages(), (problem) =>
+    Dialog.alert(problem),
+  );
   return null;
 }
 

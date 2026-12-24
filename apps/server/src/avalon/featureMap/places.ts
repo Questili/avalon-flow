@@ -1772,7 +1772,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Guides show examples and shortcuts for your role. Owners can reopen the setup checklist here.",
+    "note": "Guides show examples and shortcuts for your role.",
     "form": false
   },
   {

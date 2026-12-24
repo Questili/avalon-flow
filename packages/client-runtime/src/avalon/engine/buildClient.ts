@@ -21,6 +21,7 @@ import type * as EnvironmentRegistry from "../../connection/registry.ts";
 import { createEnvironmentSubscriptionAtomFamily } from "../../state/runtime.ts";
 import { createAvalonQueryAtomFamily, createAvalonRpcCommand } from "../avalonAccess.ts";
 import { avalonGuardedRead } from "../avalonClient.ts";
+import { avalonHostLacksCall } from "../avalonHost.ts";
 import { avalonDeviceRegion } from "../avalonCompanyProfile.ts";
 import { avalonListSend } from "../avalonLists.ts";
 import { runAvalonCommand } from "../avalonRunCommand.ts";
@@ -30,6 +31,7 @@ import { subscribeAvalonDynamic } from "../avalonSubscription.ts";
 import { avalonWorkReadState } from "../avalonWorkForms.ts";
 import { makeAvalonLiveHooks, type AvalonHookApp } from "../react/avalonHookApp.ts";
 import { avalonSchedule } from "../react/avalonPeopleHooks.ts";
+import { AVALON_READY_MADE_COPY } from "./readyMade.ts";
 import { useAvalonPicks } from "./pickHooks.ts";
 import { makeAvalonEngineTaps } from "./act.ts";
 import type { AvalonEngineListPlace } from "./hooks.ts";
@@ -252,16 +254,24 @@ export function makeAvalonEngineBuildHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     const add = async ({ space, name }: Pick<AvalonEngineStarter, "space" | "name">) => {
       setAdding(space);
       setFailed(null);
+      let isOlder = false;
       const result = await avalonListSend({
         online: () => app.avalonHostConnected(environmentId),
-        send: () =>
-          runAvalonCommand(app.registry, client.starterAdd, {
+        send: async () => {
+          const answer = await runAvalonCommand(app.registry, client.starterAdd, {
             environmentId,
             input: { orgId, space },
-          }),
+          });
+          isOlder = answer._tag === "Failure" && avalonHostLacksCall(answer.cause);
+          return answer;
+        },
       });
       setAdding(null);
       if (result.ok && result.value._tag === "added") return true;
+      if (isOlder) {
+        setFailed({ space, name, say: AVALON_READY_MADE_COPY.hostOlder, problems: [] });
+        return false;
+      }
       setFailed(
         result.ok && result.value._tag === "failed"
           ? { space, name, say: null, problems: result.value.problems }

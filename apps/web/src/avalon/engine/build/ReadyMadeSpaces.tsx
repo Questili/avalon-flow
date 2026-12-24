@@ -66,7 +66,7 @@ export function useAddReadyMade(target: AvalonWorkTarget, onAdded: () => void) {
     problem:
       failed === null ? null : (
         <Alert variant="error">
-          <AlertDescription>{failed.say ?? m(COPY.notAdded(failed.name))}</AlertDescription>
+          <AlertDescription>{m(failed.say ?? COPY.notAdded(failed.name))}</AlertDescription>
           {failed.problems.length === 0 || tellChief === null ? null : (
             <AlertAction>
               <Button
@@ -238,7 +238,7 @@ function SomethingElse(props: { readonly target: AvalonWorkTarget; readonly onDo
   const submit = async () => {
     if (ask.words.trim() === "") return;
     if (tellChief !== null) return void ((await ask.send()) && onDone());
-    ask.wait(true);
+    ask.wait();
     onDone();
     // Home is where a new company's Chief of staff is made, and then these are sent.
     void navigate({ to: "/avalon/$environmentId/$orgId", params: { environmentId, orgId } });
@@ -281,8 +281,8 @@ function SomethingElse(props: { readonly target: AvalonWorkTarget; readonly onDo
         size="sm"
         variant="outline"
         className="self-end"
-        disabled={ask.busy || ask.waiting || stuck || ask.words.trim() === ""}
-        aria-busy={ask.busy || ask.waiting}
+        disabled={ask.busy || stuck || ask.words.trim() === ""}
+        aria-busy={ask.busy}
       >
         {m(COPY.send)}
       </Button>
