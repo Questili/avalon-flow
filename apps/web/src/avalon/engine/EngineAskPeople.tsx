@@ -105,8 +105,8 @@ export function EngineAskPeople(props: {
                   key={one.id}
                   variant="choice"
                   size="sm"
-                  pressed={picked.people.includes(one.id)}
-                  disabled={blocked}
+                  pressed={picked.everyone || picked.people.includes(one.id)}
+                  disabled={blocked || picked.everyone}
                   aria-label={gt`${{ name: one.name }}: ${{ role: role.name }}`}
                   onPressedChange={() => pick(one.id)}
                 >
@@ -128,7 +128,7 @@ export function EngineAskPeople(props: {
                     if (who !== undefined) pick(who.id);
                   }}
                   trigger={
-                    <Button size="sm" variant="ghost" disabled={blocked}>
+                    <Button size="sm" variant="ghost" disabled={blocked || picked.everyone}>
                       <PlusIcon />
                       {gt`Someone else`}
                     </Button>

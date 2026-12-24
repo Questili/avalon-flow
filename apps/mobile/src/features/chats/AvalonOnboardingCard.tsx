@@ -109,7 +109,7 @@ export function AvalonOwnerSetupChecklist(props: {
   const handleAction = (action: AvalonSetupStepAction) => {
     switch (action) {
       case "settings:team":
-        navigation.navigate("AvalonTeam", target);
+        navigation.navigate("AvalonInvite", target);
         return;
       // The step counts connections, mailboxes and GitHub, so it opens the list that holds them.
       case "settings:connections": {

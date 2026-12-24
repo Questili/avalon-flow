@@ -104,6 +104,7 @@ import { systemWho } from "../spaceEngine/service/chatRefs.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { publishStarters, writeAs } from "../spaceEngine/tasks.testkit.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
+import { sha256Hex } from "../shortHash.ts";
 
 // Invented org, people and services only; no request leaves the process.
 const buttons = "Confirm, Cancel";
@@ -3832,6 +3833,7 @@ describe("AvalonConnections sending", () => {
               name: "INV-26-27-001.pdf",
               label: "Invoice INV/69-70/001 · Total ₹1,18,000.00",
               bytes: PDF(1).length,
+              sha256: sha256Hex(PDF(1)),
               // The company has no bank details: the card says the invoice can't say how to pay.
               bankMissing: true,
             },

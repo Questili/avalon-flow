@@ -5,6 +5,7 @@ import {
   AVALON_MANY_NONE,
   avalonHeldLine,
   avalonManyCount,
+  avalonManyLetsGo,
   avalonManyNames,
   avalonManySays,
   avalonManyUndoSaid,
@@ -93,7 +94,7 @@ export function EngineManyBar(props: {
   const m = useMessages();
   const { chosen, total } = props;
   const count = avalonManyCount(chosen, total);
-  const all = count === total;
+  const letsGo = avalonManyLetsGo(chosen, total);
   return (
     <View
       collapsable={false}
@@ -113,8 +114,8 @@ export function EngineManyBar(props: {
             <Button
               tone="text"
               size="compact"
-              label={m(all ? AVALON_MANY_COPY.selectNone : AVALON_MANY_COPY.selectAll(total))}
-              onPress={() => props.onChoose(all ? AVALON_MANY_NONE : AVALON_MANY_ALL)}
+              label={m(letsGo ? AVALON_MANY_COPY.selectNone : AVALON_MANY_COPY.selectAll(total))}
+              onPress={() => props.onChoose(letsGo ? AVALON_MANY_NONE : AVALON_MANY_ALL)}
             />
           </View>
           <Button

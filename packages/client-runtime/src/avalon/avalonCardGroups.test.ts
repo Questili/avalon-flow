@@ -2,7 +2,7 @@
 import type { AvalonMessage, AvalonWidget } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { avalonGroupCardRows } from "./avalonCardGroups.ts";
+import { avalonGroupCardRows, avalonMailedPapers } from "./avalonCardGroups.ts";
 import {
   buildAvalonFeedRows,
   type AvalonFeedRow,
@@ -233,5 +233,100 @@ describe("avalonGroupCardRows", () => {
     };
     expect(kinds(["D-1", "D-1"])).toEqual(["message", "message"]);
     expect(kinds(["D-1", "D-2"])).toEqual(["message", "message", "footer"]);
+  });
+});
+
+describe("a file made and mailed in one turn", () => {
+  const paper = (id: string, sha256 = "d".repeat(64)) =>
+    widget(`doc:${id}`, "doc", {
+      recordId: `rec_${id}`,
+      key: "D-11",
+      title: "Deposit note",
+      version: 1,
+      change: {
+        at: "2026-11-20T09:00:00.000Z",
+        by: { _tag: "agent", agentId: "finance" },
+        kind: "created",
+        summary: "Generated report",
+      },
+      previousVersion: null,
+      file: {
+        attachmentId: `att-${id}`,
+        name: "Deposit note.pdf",
+        mimeType: "application/pdf",
+        bytes: 10_886,
+        sha256,
+        pages: 1,
+        recipe: { name: "report", commit: "d4468e4" },
+        inputsHash: "2137b34d",
+        workerId: "rd-1",
+        number: null,
+        draft: false,
+      },
+    });
+  const mail = (id: string, sha256: string, answered?: "yes" | "no") =>
+    widget(`choice:${id}`, "choice", {
+      question: "Send this email from Outlook?",
+      detail: null,
+      options: [
+        { optionId: "yes", label: "Send", kind: "yes" },
+        { optionId: "no", label: "Don't send", kind: "no" },
+      ],
+      answer:
+        answered === undefined
+          ? null
+          : {
+              optionId: answered,
+              personId: "rhea",
+              via: "tap",
+              emoji: null,
+              answeredAt: "2026-11-20T09:01:00.000Z",
+            },
+      send: {
+        service: "Outlook",
+        action: "email",
+        from: "hello@ambermill.example",
+        account: "hello@ambermill.example",
+        to: ["anita@orbitdental.example"],
+        cc: [],
+        subject: "Your deposit",
+        body: "The note is attached.",
+        attachments: [{ name: "Deposit note.pdf", label: null, bytes: 10_886, sha256 }],
+        outcome: null,
+      },
+    });
+  const inside = (
+    card: AvalonWidget,
+    between: ReadonlyArray<AvalonMessage> = [],
+    options: Parameters<typeof message>[1] = {},
+  ) => {
+    const doc = paper("a");
+    const widgets = new Map([doc, card].map((one) => [one.widgetId, one] as const));
+    const made = message(doc.widgetId, { agent: "finance", ...options });
+    const asked = message(card.widgetId, { agent: "finance" });
+    const found = avalonMailedPapers([made, ...between, asked], widgets);
+    expect(found.papers.get(card.widgetId)?.length ?? 0).toBe(found.inside.size);
+    return found.inside.get(made.messageId) === asked.messageId;
+  };
+
+  it("is opened from the mail's card, and keeps its own card wherever that would lose it", () => {
+    expect(inside(mail("a", "d".repeat(64)))).toBe(true);
+    expect(inside(mail("a", "d".repeat(64), "yes"))).toBe(true);
+    // Not sent after all, another version of that name and size, words of its own, or an earlier turn's.
+    expect(inside(mail("a", "d".repeat(64), "no"))).toBe(false);
+    expect(inside(mail("a", "e".repeat(64)))).toBe(false);
+    expect(inside(mail("a", "d".repeat(64)), [], { body: "Here is the note." })).toBe(false);
+    expect(inside(mail("a", "d".repeat(64)), [message(null, { human: true })])).toBe(false);
+  });
+
+  it("opens the version that goes when an earlier one has the same name and size", () => {
+    const [old, sent, card] = [paper("a", "a".repeat(64)), paper("b"), mail("c", "d".repeat(64))];
+    const widgets = new Map([old, sent, card].map((one) => [one.widgetId, one] as const));
+    const found = avalonMailedPapers(
+      [old, sent, card].map((one) => message(one.widgetId, { agent: "finance" })),
+      widgets,
+    );
+    expect(found.papers.get(card.widgetId)?.map((one) => one.attachmentId)).toEqual(["att-b"]);
+    expect(found.inside.size).toBe(1);
   });
 });

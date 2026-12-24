@@ -2,7 +2,7 @@
 # The owner marks one of his tasks in the booking project private: Dev (its lead), Zoya and Arjun
 # lose it from Tasks, the project's page, search, their agent's answers and the record itself, while
 # each still sees the rest. Made not private, it comes back. Zoya, who holds a task, hides her own
-# from them the same way.
+# from them the same way, and shows it again herself.
 source "$(dirname "$0")/lib.sh"
 TITLE="Beta release to two pilot clinics"
 ID=tasks:6
@@ -57,15 +57,10 @@ private no
 for person in dev zoya arjun; do record "$person" tasks "$ID" >/dev/null; done
 
 # Whoever holds a task keeps it private too.
-UNDO='[{"do":"edit","id":"tasks:2","with":{"private":"no"}}]'
 acted zoya '[{"do":"edit","id":"tasks:2","with":{"private":"yes"}}]' >/dev/null
 cant_open dev tasks tasks:2
 cant_open arjun tasks tasks:2
 record zoya tasks tasks:2 >/dev/null
-undone="$(act zoya "$UNDO")"
-if ! jq -e '._tag == "done"' >/dev/null 2>&1 <<<"$undone"; then
-  known "nothing writes who marked a task private, so Zoya can't show her own again: $undone"
-  acted owner "$UNDO" >/dev/null
-fi
+acted zoya '[{"do":"edit","id":"tasks:2","with":{"private":"no"}}]' >/dev/null
 record dev tasks tasks:2 >/dev/null
-pass "$ID left Dev, Zoya and Arjun's Tasks, project page, search and agents while it was private, and came back; Zoya hid her own from Dev and Arjun"
+pass "$ID left Dev, Zoya and Arjun's Tasks, project page, search and agents while it was private, and came back; Zoya hid her own from Dev and Arjun and showed it again"

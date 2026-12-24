@@ -10,6 +10,7 @@ import {
   type AvalonMessage,
   type AvalonPersonId,
   type AvalonReactionEmoji,
+  type AvalonDocFile,
   type AvalonWidget,
   avalonWhenFormat,
   type AvalonMessageLinkTarget,
@@ -477,6 +478,8 @@ function AvalonMessageBubbleRow(props: {
   readonly onLinkPress: (href: string) => void;
   /** The widget `row.message.widgetId` points at, if the feed holds it. */
   readonly widget: AvalonWidget | undefined;
+  /** Files a mail card opens itself (`avalonMailedPapers`). */
+  readonly papers?: ReadonlyArray<AvalonDocFile> | undefined;
   /** The environment hosting the chat. */
   readonly environmentId: EnvironmentId;
   readonly viewerPersonId: AvalonPersonId | null;
@@ -619,6 +622,7 @@ function AvalonMessageBubbleRow(props: {
     props.group === undefined ? (
       <AvalonWidgetView
         widget={props.widget}
+        papers={props.papers}
         environmentId={props.environmentId}
         viewerPersonId={props.viewerPersonId}
         onOpenLink={props.onLinkPress}

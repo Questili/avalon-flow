@@ -110,11 +110,11 @@ export function avalonOwnerSetupChecklist(
       actionLabel: msg("Start walkthrough"),
     },
     {
-      title: msg("Invite a teammate"),
+      title: msg("Add a teammate"),
       detail: msg("Share chats and Spaces with only the access each person needs."),
       done: signals.teammateInvited,
       action: "settings:team",
-      actionLabel: msg("Invite"),
+      actionLabel: msg("Add teammate"),
     },
     {
       title: msg("Connect mail or GitHub"),

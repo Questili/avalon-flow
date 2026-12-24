@@ -3,6 +3,7 @@ import { makeAvalonEngineHooks } from "@t3tools/client-runtime/avalon/engine/hoo
 import { avalonPickedPart, avalonUploadPart } from "@t3tools/client-runtime/avalon/engine/files";
 import { makeAvalonEngineViewsHooks } from "@t3tools/client-runtime/avalon/engine/views";
 import { avalonMadeBy } from "@t3tools/client-runtime/avalon/engine/forms";
+import type { AvalonLanded } from "@t3tools/client-runtime/avalon/engine/tabHooks";
 import {
   makeAvalonEngineMany,
   makeAvalonStepSend,
@@ -177,7 +178,7 @@ export const avalonEngineDoneAtom = Atom.make<
       readonly back: (() => void) | null;
       readonly at: number;
       /** The record it added, so its page turns to the list that holds it. */
-      readonly added?: { readonly id: string; readonly kind: string } | undefined;
+      readonly added?: Omit<AvalonLanded, "at"> | undefined;
     })
   | null
 >(null).pipe(Atom.keepAlive);
@@ -186,7 +187,7 @@ export const sayAvalonEngineDone = (
   target: AvalonWorkTarget,
   text: string,
   back: (() => void) | null,
-  added?: { readonly id: string; readonly kind: string },
+  added?: Omit<AvalonLanded, "at">,
 ) => registry.set(avalonEngineDoneAtom, { ...target, text, back, at: Date.now(), added });
 export const dismissAvalonEngineDone = () => registry.set(avalonEngineDoneAtom, null);
 
@@ -237,7 +238,7 @@ export function useAvalonEngineSend(target: AvalonWorkTarget, space: string) {
     return said;
   };
   /** Says a record was added, with the way back while it is still just as it was added. */
-  const sayAdded = (made: { readonly id: string; readonly kind: string }) =>
+  const sayAdded = (made: Omit<AvalonLanded, "at">) =>
     sayAvalonEngineDone(target, gt`Added`, () => void undo([{ do: "reverse", id: made.id }]), made);
   const [takeStep] = useState(() =>
     makeAvalonStepSend({

@@ -175,6 +175,9 @@ export const avalonManyHeld = (
 export const avalonManyHas = ({ all, ids }: AvalonManyChosen, id: string) => ids.has(id) !== all;
 export const avalonManyCount = ({ all, ids }: AvalonManyChosen, total: number) =>
   all ? Math.max(0, total - ids.size) : ids.size;
+/** Whether one tap lets go of them all: with nothing left out, or after leaving some out of all. */
+export const avalonManyLetsGo = (chosen: AvalonManyChosen, total: number) =>
+  chosen.all || avalonManyCount(chosen, total) === total;
 export function avalonManyToggle(chosen: AvalonManyChosen, id: string): AvalonManyChosen {
   const ids = new Set(chosen.ids);
   if (!ids.delete(id)) ids.add(id);

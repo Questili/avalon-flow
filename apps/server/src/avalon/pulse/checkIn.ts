@@ -21,6 +21,7 @@ import { recordQualityEvent } from "../host/qualityDaily.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import { itemSource, stampEvent } from "../lead/OutsideContent.ts";
 import { ownerLevel } from "../people/AvalonAccess.ts";
+import { teammateScheduleSql } from "../scheduled/personal.ts";
 import { hasSpaceBriefNews } from "../spaceEngine/brief/index.ts";
 import {
   anchorZone,
@@ -34,6 +35,7 @@ import {
   timeOnDayOf,
 } from "../triggers/avalonSchedules.ts";
 import { agentQuietUntil, personQuietUntil } from "../triggers/quietHold.ts";
+import { scheduleState } from "../triggers/scheduleLive.ts";
 import { storedWorkHours } from "../triggers/quietHours.ts";
 import { workingDays } from "../work/companyProfile.ts";
 import { dayIn } from "../work/money.ts";
@@ -157,6 +159,33 @@ const unreadCheckIn = Effect.fn("AvalonPulse.unreadCheckIn")(function* (
         WHERE r.org_id = ${orgId} AND r.chat_id = ${chatId} AND c.principal_kind = 'person'
           AND c.person_id = ${personId} AND c.left_at IS NULL) AS read`;
   return row?.seq != null && (row.read ?? 0) < row.seq;
+});
+
+/**
+ * From when a check-in still waiting to go is old news: its day's end, or the person's next one from
+ * this agent. A host that slept past that sends the next alone, with what this one held.
+ */
+const overAt = Effect.fn("AvalonPulse.checkInOverAt")(function* (input: {
+  readonly orgId: AvalonOrgId;
+  readonly agentId: AvalonAgentId;
+  readonly personId: string;
+  readonly scheduleId: string;
+  readonly goesAt: number;
+  readonly zone: string;
+}) {
+  const sql = yield* SqlClient.SqlClient;
+  // The morning and weekly briefs fold into each other, so neither takes the other's place.
+  const pages = [MORNING, WEEKLY];
+  const same = pages.includes(input.scheduleId) ? pages : [input.scheduleId];
+  const [next] = yield* sql<{ at: string | null }>`SELECT MIN(s.next_run_at) AS at
+    FROM (${scheduleState(sql)}) s
+    WHERE s.org_id = ${input.orgId} AND s.agent_id = ${input.agentId} AND s.check_in = 1
+      AND s.schedule_id NOT IN ${sql.in(same)}
+      AND s.next_run_at > ${DateTime.formatIso(DateTime.makeUnsafe(input.goesAt))}
+      AND CASE WHEN ${teammateScheduleSql(sql)} THEN s.said_by ELSE s.owner_person_id END
+        = ${input.personId}`;
+  const dayEnds = endOfDay(dayIn(input.goesAt, input.zone), input.zone);
+  return next?.at == null ? dayEnds : Math.min(dayEnds, Date.parse(next.at));
 });
 
 /** Resolves the exact human audience of a check-in chat so a group chat never receives hidden items. */
@@ -489,6 +518,14 @@ export const queueCheckIn = Effect.fn("AvalonPulse.checkIn")(function* (input: {
             : {
                 checkInPause: {
                   until: (notBefore ?? at) + CONVERSATION_HOLD_CAP_MS,
+                  overAt: yield* overAt({
+                    orgId,
+                    agentId: input.agentId,
+                    personId: told.personId,
+                    scheduleId: input.scheduleId,
+                    goesAt: notBefore ?? at,
+                    zone: company,
+                  }),
                   ...(input.scheduleId === EVENING ? { dayEndsAt: endOfDay(day, company) } : {}),
                 },
               }),

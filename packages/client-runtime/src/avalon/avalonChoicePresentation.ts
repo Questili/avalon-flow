@@ -206,7 +206,11 @@ export interface AvalonSendView {
   readonly quoted: string | null;
   /** Other Froms the owner may pick before Confirm, with the one in use; empty when none. */
   readonly fromChoices: ReadonlyArray<AvalonSendFromChoice>;
-  readonly attachments: ReadonlyArray<{ readonly name: string; readonly detail: string }>;
+  readonly attachments: ReadonlyArray<{
+    readonly name: string;
+    readonly sha256: string | null;
+    readonly detail: string;
+  }>;
   /** An attached invoice says nothing about how to pay: what is missing and where to add it. */
   readonly noBank: string | null;
   /** A mail's body folds under Read the whole email on a phone, so who, what and Confirm fit. */
@@ -599,6 +603,7 @@ function avalonSendView(
     })),
     attachments: send.attachments.map((file) => ({
       name: file.name,
+      sha256: file.sha256 ?? null,
       detail: [file.label, formatAttachmentSize(file.bytes, undefined, undefined)]
         .filter((part) => part !== null)
         .join(" · "),

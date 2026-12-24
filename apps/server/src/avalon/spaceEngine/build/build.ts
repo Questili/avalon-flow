@@ -749,9 +749,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     if (owners.length < 2 || !c.automations.some((one) => spaces.includes(one.space))) return [];
     const makers = deps.makers === undefined ? [] : yield* deps.makers(orgId, spaces);
     if (makers.length === 0) return [];
-    return [
-      `What it does by itself acts as ${listed(makers)} now. After this it acts as whoever publishes it.`,
-    ];
+    return [`It now acts by itself as ${listed(makers)}. After this, as whoever publishes it.`];
   });
 
   const powersOf = (asker: Asker, needs: ReadonlyArray<string>) =>

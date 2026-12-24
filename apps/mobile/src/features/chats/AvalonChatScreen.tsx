@@ -1814,6 +1814,7 @@ function AvalonChatFeed(props: {
           onOpenReceipt={() => setReceiptFor(message.messageId)}
           onLinkPress={onLinkPress}
           widget={widget}
+          papers={feed.papers.get(message.widgetId ?? "")}
           environmentId={props.environmentId}
           viewerPersonId={props.viewer.personId}
           firstName={props.viewer.firstName ?? null}
