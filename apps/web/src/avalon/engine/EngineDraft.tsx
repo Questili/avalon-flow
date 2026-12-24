@@ -275,7 +275,7 @@ export function EnginePublish(props: {
 
       {card.itself.length === 0 ? null : (
         <div className="flex flex-col gap-1.5 text-sm">
-          <h4 className="text-muted-foreground">{gt`By itself, as you`}</h4>
+          <h4 className="text-muted-foreground">{gt`What it does in your name`}</h4>
           <ul className="flex flex-col gap-1.5">
             {card.itself.map((line) => (
               <li key={line} className="wrap-anywhere">

@@ -1,0 +1,32 @@
+import type { AvalonEngineDraftCard, AvalonEngineStarter } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
+
+export const AVALON_READY_MADE_COPY = {
+  newSpace: msg("New Space"),
+  add: msg("Add"),
+  adding: msg("Getting it ready"),
+  other: msg("Something else"),
+  send: msg("Ask Chief of staff"),
+  open: msg("Open"),
+  draft: msg({ context: "state of a Space nobody uses yet" })`Draft`,
+  archived: msg({ context: "state of a Space put away" })`Archived`,
+  notAdded: (name: string) => msg`${{ name }} couldn't be added.`,
+  comesWith: (names: string) => msg`Comes with ${{ names }}.`,
+  ownersAdd: msg("No Spaces yet. An owner can add one."),
+} as const;
+
+/**
+ * What a New Space can start from: the ready-made ones not in use, and with `drafts` everything
+ * already being built. One in use is never offered again.
+ */
+export function avalonReadyMade(
+  starters: ReadonlyArray<AvalonEngineStarter>,
+  drafts: ReadonlyArray<AvalonEngineDraftCard> = [],
+) {
+  const offered = starters.filter((one) => one.status !== "live");
+  return {
+    // One nobody changed is added from its own row, so its leftover draft isn't listed as well.
+    drafts: drafts.filter((draft) => !offered.some((one) => one.space === draft.draftId)),
+    offered,
+  };
+}

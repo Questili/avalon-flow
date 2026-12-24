@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import { useNavigation } from "@react-navigation/native";
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import {
   avalonNeedChanges,
@@ -38,6 +40,7 @@ import { SheetScrollView } from "../../../../components/ui/SheetScrollView";
 import { AvalonAvatar } from "../../components/AvalonAvatar";
 import { AvalonPeoplePicker } from "../../components/AvalonPeoplePicker";
 import { avalonHaptics } from "../../avalonHaptics";
+import { avalonClient } from "../../state/avalonClient";
 import type { AvalonWorkTarget } from "../../state/useAvalonWork";
 import { engineLocale } from "../enginePage";
 import { GovernGap, GovernNotice } from "./EngineGovernParts";
@@ -81,6 +84,8 @@ export function EngineGovernPeople(props: {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
+  const navigation = useNavigation();
+  const mayInvite = useAtomValue(avalonClient.inviteCreate.permissionAtom(target.environmentId));
   const [picking, setPicking] = useState<Picking | null>(null);
   const [sheetOpen, setSheetOpen] = useState(true);
   const [pendingRole, setPendingRole] = useState<string | null>(null);
@@ -268,6 +273,14 @@ export function EngineGovernPeople(props: {
                   accessibilityLabel={gt`Give ${{ role: role.name }} to everyone`}
                   disabled={blocked}
                   onPress={() => openGive(role, { who: null })}
+                />
+              )}
+              {all || read.team.length > 0 || !mayInvite ? null : (
+                <ListActionRow
+                  icon="person.badge.plus"
+                  tone="accent"
+                  label={m(AVALON_ENGINE_MANAGE_COPY.addTeammate)}
+                  onPress={() => navigation.navigate("AvalonInvite", target)}
                 />
               )}
               {left.length === 0 ? null : (

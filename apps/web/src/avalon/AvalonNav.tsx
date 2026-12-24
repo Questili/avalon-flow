@@ -37,15 +37,13 @@ import { openCommandPalette } from "../commandPaletteBus";
 import { cn } from "../lib/utils";
 import { EngineArchivedSpaces } from "./engine/EngineArchived";
 import { EnginePlaceItems } from "./engine/EnginePlace";
-import { NewSpaceDialog } from "./engine/build/NewSpaceDialog";
 import { engineIcon } from "./engine/engineIcon";
 import { avalonEngineShownAtom } from "./engine/avalonEngineHooks";
 import { AvalonEngineSpaceMenu, AvalonEngineSpacesArrangeMenu } from "./AvalonEngineNavMenu";
 import { orderEngineSpaces, useAvalonEngineNavPrefs } from "./avalonEngineNavPrefs";
-import { useAvalonNewSpaceAsk } from "./avalonNavSpaces";
+import { useAvalonNewSpace } from "./avalonNavSpaces";
 import { useAvalonHomeMark } from "./useAvalonHomeMark";
 import { avalonHostKeptTarget, useAvalonHost } from "./useAvalonHost";
-import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 import { avalonScheduled } from "./useAvalonScheduled";
 
 // The row says which one is current; the router's own match would also mark `/avalon` (Home) on
@@ -474,16 +472,14 @@ function AvalonNavLink(props: { readonly row: AvalonNavRow; readonly onClick: ()
   );
 }
 
-/** Opens the New Space dialog: Spaces' +, or the only row while a company has none (`first`). */
+/** Opens New Space: Spaces' +, or the only row while a company has none (`first`). */
 function AvalonNewSpaceButton(
   props: AvalonWorkTarget & { readonly first?: boolean; readonly onOpen: () => void },
 ) {
   const gt = useGT();
   const m = useMessages();
-  const ask = useAvalonNewSpaceAsk(props);
-  const owner = useAvalonOwnerLevel(props.environmentId);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  if (!owner && ask === null)
+  const open = useAvalonNewSpace(props);
+  if (open === null)
     return props.first ? (
       <p className="px-2 py-1 text-xs text-sidebar-muted-foreground">
         {m(AVALON_SCREEN_COPY.noSpacesYet)}
@@ -494,9 +490,12 @@ function AvalonNewSpaceButton(
     <>
       {props.first ? (
         <SidebarMenuItem>
-          <SidebarMenuButton data-avalon-empty-space-cta="" onClick={() => setDialogOpen(true)}>
+          <SidebarMenuButton
+            data-avalon-empty-space-cta=""
+            onClick={() => (props.onOpen(), open())}
+          >
             <PlusIcon />
-            <span className="min-w-0 flex-1 truncate">{gt`Start your first Space`}</span>
+            <span className="min-w-0 flex-1 truncate">{label}</span>
           </SidebarMenuButton>
         </SidebarMenuItem>
       ) : (
@@ -509,19 +508,13 @@ function AvalonNewSpaceButton(
               size="icon-xs"
               aria-label={label}
               data-avalon-new-space=""
-              onClick={() => setDialogOpen(true)}
+              onClick={() => (props.onOpen(), open())}
             />
           }
         >
           <PlusIcon />
         </SharedTooltipTrigger>
       )}
-      <NewSpaceDialog
-        target={props}
-        open={dialogOpen}
-        onOpenChange={setDialogOpen}
-        onDone={props.onOpen}
-      />
     </>
   );
 }

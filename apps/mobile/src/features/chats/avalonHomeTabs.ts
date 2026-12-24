@@ -6,6 +6,7 @@ import { avalonPhoneSpaceId } from "./avalonPhoneDock";
 export type AvalonPhoneTabBody =
   | { readonly _tag: "accessEnded" }
   | { readonly _tag: "finding" }
+  | { readonly _tag: "start" }
   | { readonly _tag: "chats" }
   | { readonly _tag: "files" }
   | { readonly _tag: "engine"; readonly space: string };
@@ -25,6 +26,7 @@ export function avalonPhoneTabBody(input: {
   if (!input.company) {
     return { _tag: input.finding === true && input.tab !== "chats" ? "finding" : "chats" };
   }
+  if (input.tab === "start") return { _tag: "start" };
   if (input.tab === "files") return { _tag: "files" };
   const space = avalonPhoneSpaceId(input.tab);
   if (space !== null) return { _tag: "engine", space };

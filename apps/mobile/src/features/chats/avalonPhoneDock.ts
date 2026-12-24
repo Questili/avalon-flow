@@ -12,8 +12,11 @@ import { isEngineIcon } from "./engine/engineIcon";
 /** A Space tab on the phone dock, keyed by the place's id: a Space by itself, or what holds it. */
 export type AvalonPhoneSpaceTab = `engine:${string}`;
 
-/** Every tab the phone dock can hold: Chats, Files, and the person's chosen Spaces. */
-export type AvalonPhoneDockTab = "chats" | "files" | AvalonPhoneSpaceTab;
+/**
+ * Every tab the phone dock can hold: Chats, Files, and the person's chosen Spaces. `start` comes
+ * first, and only, while the company has no Space.
+ */
+export type AvalonPhoneDockTab = "start" | "chats" | "files" | AvalonPhoneSpaceTab;
 
 /** The icon of each Space on the dock, by tab. One that has none is left out. */
 export type AvalonPhoneDockIcons = Readonly<Record<string, AvalonEngineIcon>>;
@@ -41,7 +44,7 @@ export function avalonPhoneSpaceId(tab: string): string | null {
 }
 
 export function isAvalonPhoneDockTab(tab: string): tab is AvalonPhoneDockTab {
-  return tab === "chats" || tab === "files" || avalonPhoneSpaceId(tab) !== null;
+  return tab === "start" || tab === "chats" || tab === "files" || avalonPhoneSpaceId(tab) !== null;
 }
 
 export type AvalonPhoneSpaceCard = Pick<
@@ -71,6 +74,8 @@ export function avalonPhoneDockLayout<Card extends AvalonPhoneSpaceCard>(input: 
   readonly chosen: readonly string[] | null;
   /** The default order of Spaces, from `avalonBarOrder`. */
   readonly start: readonly string[];
+  /** The host has said there is no Space yet. */
+  readonly none?: boolean;
 }): AvalonPhoneDockLayout<Card> {
   const cards = new Map<string, Card>();
   for (const card of input.spaces) {
@@ -82,8 +87,9 @@ export function avalonPhoneDockLayout<Card extends AvalonPhoneSpaceCard>(input: 
   const icons: Record<string, AvalonEngineIcon> = {};
   const pinnedSpaces: string[] = [];
   const wanted = input.chosen ?? [...ALWAYS_TABS, ...input.start.map(avalonPhoneSpaceTab)];
+  if (input.none === true) tabs.push("start");
   for (const raw of [...wanted, ...ALWAYS_TABS]) {
-    if (!isAvalonPhoneDockTab(raw)) continue;
+    if (!isAvalonPhoneDockTab(raw) || raw === "start") continue;
     const tab = avalonPhoneTabNow(raw, available);
     if (tabs.includes(tab)) continue;
     const space = avalonPhoneSpaceId(tab);

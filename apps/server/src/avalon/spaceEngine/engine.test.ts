@@ -748,7 +748,7 @@ describe("waiting on a role", () => {
       "Tells whoever is under “Person” when a request reaches Refused.",
     ]);
     expect(roleSays(withHeldRoles(c), "leave", "approver")).toMatchObject([
-      { can: "Use “approve” and “refuse”. Is asked about them until someone answers." },
+      { can: "Choose “Approve” and “Refuse”. Is asked about them until someone answers." },
     ]);
     expect(roleSays(withHeldRoles(c), "leave", "team")[0]!.can).not.toContain("asked");
   });
@@ -919,8 +919,8 @@ describe("a role that brings another", () => {
     expect(roleSays(c, "desk", "team")).toEqual([
       {
         of: "Jobs",
-        sees: "Those looked after by them, or with their name under “helpers”, except any marked “owners only”.",
-        can: "Add. Edit and use “mark done”, except on those only with their name under “helpers”. Can't change looked after by, helpers or owners only.",
+        sees: "Those looked after by them, or where they are one of the helpers, except any marked “owners only”.",
+        can: "Add. Edit and choose “Mark done” on those looked after by them. Can't change looked after by, helpers or owners only.",
         hides: "All amounts, asked by, stage, code and phone",
         hidden: ["Price", "Cost", "Asked by", "Stage", "Code", "Phone"],
       },

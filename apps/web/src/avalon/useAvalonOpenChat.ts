@@ -97,3 +97,27 @@ export function useAvalonOpenAgentChat() {
     return null;
   };
 }
+
+/** Sends these words to an agent and opens the chat they are in; the problem when it can't. */
+export function useAvalonTellAgent() {
+  const openChat = useAvalonOpenChat();
+  return async (
+    environmentId: EnvironmentId,
+    orgId: AvalonOrgId,
+    agentId: AvalonAgentId,
+    words: string,
+  ) => {
+    const result = await runAvalonCommand(appAtomRegistry, avalonClient.chatWithAgent, {
+      environmentId,
+      input: { orgId, agentId },
+    });
+    if (result._tag !== "Success") return avalonAgentChatProblem(squashAtomCommandFailure(result));
+    const { chatId } = result.value;
+    const { avalonOutbox, deliverAvalonOutbox } = await import("./avalonOutbox");
+    const queued = await avalonOutbox.enqueue({ environmentId, chatId, body: words });
+    // Not kept to send: the words go in the box, so they are still there to send by hand.
+    openChat(environmentId, orgId, chatId, queued._tag === "queued" ? undefined : words);
+    void deliverAvalonOutbox();
+    return null;
+  };
+}

@@ -16,7 +16,6 @@ import {
   avalonDockSelection,
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
 import { useAvalonBellUnread } from "@t3tools/client-runtime/avalon/react/useAvalonBell";
-import { AVALON_RECOVERY_COPY } from "@t3tools/client-runtime/avalon/avalonRecovery";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
 import { Activity, useEffect, useLayoutEffect, useState } from "react";
@@ -24,7 +23,7 @@ import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBar } from "../../components/ui/AppBar";
-import type { AppBarAction } from "../../components/ui/AppBar.types";
+import type { AppBarAction, AppBarProps } from "../../components/ui/AppBar.types";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -44,7 +43,8 @@ import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "./components/AvalonSkeletons";
 import { AvalonTabContext, avalonTabFoot } from "./components/AvalonTab";
 import { AvalonWorkFrame } from "./components/AvalonWorkPieces";
-import { AvalonChatsList } from "./AvalonChatsScreen";
+import { AvalonChatsList, useAvalonChatsBar } from "./AvalonChatsScreen";
+import { AvalonStart } from "./engine/AvalonReadyMadeSpaces";
 import { AvalonFilesPage } from "./AvalonFilesScreen";
 import { AvalonHomeSpaceTab } from "./AvalonHomeSpaceTab";
 import {
@@ -58,7 +58,7 @@ import {
 import type { AvalonSpacePlace } from "@t3tools/client-runtime/avalon/engine/places";
 import { avalonOpenSpaceWaitCount } from "@t3tools/client-runtime/avalon/engine/waits";
 import { useAvalonOpen } from "./state/useAvalonAttention";
-import { CONNECT_TO_TEAM, AVALON_JOIN_TEAM, AVALON_SIGNED_OUT } from "./avalonOnlyCopy";
+import { AVALON_JOIN_TEAM, AVALON_SIGNED_OUT, AVALON_START_COMPANY } from "./avalonOnlyCopy";
 import {
   avalonPhoneCachedDockKey,
   avalonPhoneColdOpenDock,
@@ -335,6 +335,15 @@ function AvalonHomeTabs(props: {
         </AvalonWorkFrame>
       );
     }
+    if (body._tag === "start" && workTarget !== null) {
+      return (
+        <AvalonStartTab
+          target={workTarget}
+          bottomClearance={bottomClearance}
+          actions={bell === null ? [settings] : [bell, settings]}
+        />
+      );
+    }
     if (body._tag === "files" && workTarget !== null) {
       return (
         <AvalonFilesPage
@@ -457,16 +466,37 @@ function useAvalonDockBadges(target: AvalonWorkTarget | null) {
   };
 }
 
-/** A tab's state that isn't its list, inside the scroll view that clears the floating bar. */
-function AvalonHomeMessage(props: {
-  readonly title: string;
+/** The first tab while the company has no Space, under the bar and "+" that Chats has. */
+function AvalonStartTab(props: {
+  readonly target: AvalonWorkTarget;
   readonly bottomClearance: number;
-  readonly actions?: ReadonlyArray<AppBarAction> | undefined;
-  readonly children: React.ReactNode;
+  readonly actions: ReadonlyArray<AppBarAction>;
 }) {
+  const { target } = props;
+  const canAddLead = useAtomValue(avalonClient.leadCreate.permissionAtom(target.environmentId));
+  const bar = useAvalonChatsBar(target, { actions: props.actions }, canAddLead);
+  const m = useMessages();
+  return (
+    <AvalonHomeMessage
+      {...bar}
+      title={m(AVALON_HOME.title)}
+      bottomClearance={props.bottomClearance}
+    >
+      <AvalonStart target={target} />
+    </AvalonHomeMessage>
+  );
+}
+
+/** A tab's state that isn't its list, inside the scroll view that clears the floating bar. */
+function AvalonHomeMessage(
+  props: Pick<AppBarProps, "title" | "actions" | "menus"> & {
+    readonly bottomClearance: number;
+    readonly children: React.ReactNode;
+  },
+) {
   return (
     <>
-      <AppBar title={props.title} actions={props.actions} />
+      <AppBar title={props.title} actions={props.actions} menus={props.menus} />
       <ScreenContent surface="screen">
         <AvalonScrollView
           className="flex-1"
@@ -484,7 +514,7 @@ function AvalonHomeMessage(props: {
   );
 }
 
-/** First run of an Avalon-only app: the two ways in, and nothing about coding. */
+/** First run of an Avalon-only app: the way in, where a company starts, and nothing about coding. */
 function AvalonWelcome() {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
@@ -518,31 +548,15 @@ function AvalonWelcome() {
               </View>
             </View>
             <View className="gap-4">
-              <View className="gap-1.5">
-                <Button
-                  tone="primary"
-                  fullWidth
-                  label={m(AVALON_JOIN_TEAM)}
-                  onPress={() => navigation.navigate("AvalonJoin")}
-                />
-                <Text textRole="footnote" className="text-center text-foreground-muted">
-                  {gt`Use the invite your team sent you.`}
-                </Text>
-              </View>
               <Button
-                tone="secondary"
+                tone="primary"
                 fullWidth
-                label={m(CONNECT_TO_TEAM)}
-                onPress={() => navigation.navigate("ConnectionsNew")}
+                label={m(AVALON_JOIN_TEAM)}
+                onPress={() => navigation.navigate("AvalonJoin")}
               />
-            </View>
-            <View className="pt-1">
-              <Button
-                tone="text"
-                fullWidth
-                label={m(AVALON_RECOVERY_COPY.entry)}
-                onPress={() => navigation.navigate("AvalonRecover")}
-              />
+              <Text textRole="footnote" className="text-center text-foreground-muted">
+                {m(AVALON_START_COMPANY)}
+              </Text>
             </View>
           </View>
         </AvalonScrollView>

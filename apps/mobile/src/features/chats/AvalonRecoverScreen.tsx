@@ -1,4 +1,4 @@
-import { StackActions, useNavigation } from "@react-navigation/native";
+import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   continueAvalonRecovery,
   AVALON_RECOVERY_COPY,
@@ -23,13 +23,15 @@ import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonWorkFieldBox, useAvalonAskBeforeDiscard } from "./components/AvalonWorkPieces";
 
 /** Signs this phone in with a recovery code; `continueAvalonRecovery` decides where it goes next. */
-export function AvalonRecoverScreen() {
+export function AvalonRecoverScreen({
+  route,
+}: StaticScreenProps<{ readonly code?: string } | undefined>) {
   const m = useMessages();
   const navigation = useNavigation();
   const addressField = useRef<ComponentRef<typeof TextInput>>(null);
   const codeField = useRef<ComponentRef<typeof TextInput>>(null);
   const [address, setAddress] = useState("");
-  const [code, setCode] = useState("");
+  const [code, setCode] = useState(route.params?.code ?? "");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [link, setLink] = useState<Extract<AvalonRecoveryAnswer, { ok: true }> | null>(null);

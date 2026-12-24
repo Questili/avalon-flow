@@ -1,7 +1,12 @@
 import { msg } from "gt-react-native";
 
 export const CONNECT_TO_TEAM = msg("Enter pairing code");
-export const AVALON_JOIN_TEAM = msg("Join with link or QR");
+export const AVALON_JOIN_TEAM = msg("Join your team");
+export const AVALON_JOIN_FIELD = msg("Invite link, pairing link or code");
+/** A company runs on a computer, so a phone can only point there. */
+export const AVALON_START_COMPANY = msg(
+  "Starting a company? Do it on a computer: app.avalonflow.app/download",
+);
 
 /** What the owner reads at a dead end in an Avalon-only app, where there are no environments to manage. */
 export const AVALON_ONLY_NO_HOST = {

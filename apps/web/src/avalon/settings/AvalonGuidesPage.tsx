@@ -19,7 +19,6 @@ import { toastManager } from "../../components/ui/toast";
 import { cn } from "../../lib/utils";
 import { isChatOnlySession } from "../avalonChatOnlySession";
 import { avalonClient } from "../avalonClient";
-import { AvalonOwnerSetupChecklist } from "../AvalonOnboardingCard";
 import { avalonSettingsFindIn, openAvalonSettings } from "../avalonSettingsAddress";
 import { useAvalonOpenAgentChat } from "../useAvalonOpenChat";
 import { useAvalonOwnerLevel } from "../useAvalonOwnerLevel";
@@ -123,10 +122,6 @@ export function AvalonGuidesPage(props: AvalonSettingsTarget) {
           );
         })}
       </div>
-
-      {topic.id === "getting-started" && ownerLevel ? (
-        <AvalonOwnerSetupChecklist target={props} />
-      ) : null}
 
       <AvalonSettingsSection title={m(topic.title)} description={m(topic.summary)}>
         <div className="flex flex-col gap-4 p-4">

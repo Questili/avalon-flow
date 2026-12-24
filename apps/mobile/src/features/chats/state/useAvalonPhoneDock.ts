@@ -114,7 +114,12 @@ export function useAvalonPhoneDock(target: AvalonWorkTarget) {
   const chosen = AsyncResult.getOrElse(prefResult, () => null);
   const spaces: readonly AvalonEngineCard[] = state._tag === "ready" ? state.value.spaces : [];
   const start = useAtomValue(avalonBarOrderAtom(target));
-  const layout = avalonPhoneDockLayout({ spaces, chosen, start: start ?? [] });
+  const layout = avalonPhoneDockLayout({
+    spaces,
+    chosen,
+    start: start ?? [],
+    none: state._tag === "ready" && spaces.length === 0,
+  });
   const decided = chosen !== null || start !== null || state._tag !== "ready";
   const answered = state._tag !== "loading" && prefResult._tag !== "Initial" && decided;
   const known = state._tag === "ready" && prefResult._tag === "Success" && decided;

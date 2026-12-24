@@ -9,7 +9,7 @@ it("tells a phone signed out on purpose to ask the owner to let it back in from 
   );
 });
 
-it("aligns welcome actions to Join with link or QR and Enter pairing code", () => {
-  expect(m(AVALON_JOIN_TEAM)).toBe("Join with link or QR");
+it("aligns the ways in to Join your team and Enter pairing code", () => {
+  expect(m(AVALON_JOIN_TEAM)).toBe("Join your team");
   expect(m(CONNECT_TO_TEAM)).toBe("Enter pairing code");
 });

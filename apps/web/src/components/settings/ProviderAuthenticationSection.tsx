@@ -39,12 +39,14 @@ export function ProviderAuthenticationSection({
   instanceId,
   provider,
   readOnly,
+  title,
 }: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly instanceId: ProviderInstanceId;
   readonly provider: ServerProvider;
   readonly readOnly: boolean;
+  readonly title?: string;
 }) {
   const m = useMessages();
   const gt = useGT();
@@ -180,7 +182,7 @@ export function ProviderAuthenticationSection({
 
   return (
     <SettingsRow
-      title={gt`Account`}
+      title={title ?? gt`Account`}
       description={
         signedIn && !active && provider.auth.email?.trim() ? (
           <span>
@@ -209,7 +211,7 @@ export function ProviderAuthenticationSection({
       }
       control={
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          {!active && (auth?.methods?.length ?? 0) > 1 ? (
+          {!title && !active && (auth?.methods?.length ?? 0) > 1 ? (
             <Select
               value={auth?.methods?.some((method) => method.id === methodId) ? methodId : ""}
               disabled={disabled}

@@ -13,6 +13,7 @@ import {
   AvalonEngineProblemLine,
   AvalonEngineRoleLine,
 } from "./avalonEngine.ts";
+import { AvalonCountryCode } from "./avalonFinance.ts";
 import { AvalonEngineIcon } from "./avalonEngineIcon.ts";
 import { AvalonRequestId } from "./avalonSchemas.ts";
 
@@ -103,6 +104,8 @@ export const AvalonEngineBuildRpcs = [
       screen: Schema.optional(Name),
       record: Schema.optional(RecordId),
       role: Schema.optional(RoleId),
+      /** Where the person is: whose money a company without a country of its own is shown. */
+      country: Schema.optional(AvalonCountryCode),
     }),
     success: Schema.Struct({
       page: AvalonEnginePageView,

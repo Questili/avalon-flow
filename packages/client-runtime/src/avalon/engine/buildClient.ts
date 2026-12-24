@@ -4,6 +4,7 @@ import type {
   AvalonEngineDraftPulse,
   AvalonEngineDraftRole,
   AvalonEngineDraftStudio,
+  AvalonEngineDraftView,
   AvalonEngineListBlock,
   AvalonEngineListInput,
   AvalonEnginePageView,
@@ -20,6 +21,7 @@ import type * as EnvironmentRegistry from "../../connection/registry.ts";
 import { createEnvironmentSubscriptionAtomFamily } from "../../state/runtime.ts";
 import { createAvalonQueryAtomFamily, createAvalonRpcCommand } from "../avalonAccess.ts";
 import { avalonGuardedRead } from "../avalonClient.ts";
+import { avalonDeviceRegion } from "../avalonCompanyProfile.ts";
 import { avalonListSend } from "../avalonLists.ts";
 import { runAvalonCommand } from "../avalonRunCommand.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
@@ -56,6 +58,7 @@ interface StarterPageAsk extends OrgAsk {
   readonly screen?: string | undefined;
   readonly record?: string | undefined;
   readonly role?: string | undefined;
+  readonly country?: string | undefined;
 }
 interface DraftStudioAsk extends OrgAsk {
   readonly draftId: string;
@@ -85,6 +88,15 @@ interface HeldRows {
   readonly key: string;
   readonly saves: number;
   readonly rows: ReadonlyArray<AvalonEngineRow>;
+}
+
+/** Why a ready-made Space wasn't added. */
+export interface AvalonStarterFailed {
+  readonly space: string;
+  readonly name: string;
+  /** What to tell the person; null when its check failed, which is for an agent to look into. */
+  readonly say: string | null;
+  readonly problems: AvalonEngineDraftView["problems"];
 }
 
 /** Client RPC bindings for building and trying Spaces (starters, sandbox, watch). */
@@ -127,9 +139,9 @@ function makeAvalonEngineBuildClient<R, ER>(
       execute: ({ viewer: _viewer, ...input }: StarterPageAsk) => readStarterPage(input),
       staleTimeMs: 30_000,
     }),
-    starterUse: createAvalonRpcCommand(runtime, {
-      label: "avalon:engine:build:starterUse",
-      tag: "avalon.engine.build.starterUse",
+    starterAdd: createAvalonRpcCommand(runtime, {
+      label: "avalon:engine:build:starterAdd",
+      tag: "avalon.engine.build.starterAdd",
     }),
     studio: createAvalonQueryAtomFamily(runtime, {
       label: "avalon:engine:build:studio",
@@ -205,6 +217,7 @@ export function makeAvalonEngineBuildHooks<R, ER>(app: AvalonHookApp<R, ER>) {
   ) {
     const { environmentId, orgId } = target;
     const scope = useAvalonLiveScope(target);
+    const country = avalonDeviceRegion();
     const atom: Read<{
       readonly page: AvalonEnginePageView;
       readonly roles: ReadonlyArray<AvalonEngineDraftRole>;
@@ -223,36 +236,40 @@ export function makeAvalonEngineBuildHooks<R, ER>(app: AvalonHookApp<R, ER>) {
               ...(ask.screen === undefined ? {} : { screen: ask.screen }),
               ...(ask.record === undefined ? {} : { record: ask.record }),
               ...(ask.role === undefined ? {} : { role: ask.role }),
+              ...(country === null ? {} : { country }),
             },
           });
     const result = useAtomValue(atom);
     return { ...avalonWorkReadState(result), refresh: useAtomRefresh(atom) };
   }
 
-  function useAvalonEngineStarterUse(target: AvalonScreenTarget) {
+  /** The one tap that puts an unchanged ready-made Space live. One at a time. */
+  function useAvalonEngineStarterAdd(target: AvalonScreenTarget) {
     const { environmentId, orgId } = target;
-    const [busy, setBusy] = useState(false);
-    const [problem, setProblem] = useState<string | null>(null);
-    const may = useAtomValue(client.starterUse.permissionAtom(environmentId));
-    const createDraft = async (space: string) => {
-      setBusy(true);
-      setProblem(null);
+    const [adding, setAdding] = useState<string | null>(null);
+    const [failed, setFailed] = useState<AvalonStarterFailed | null>(null);
+    const may = useAtomValue(client.starterAdd.permissionAtom(environmentId));
+    const add = async ({ space, name }: Pick<AvalonEngineStarter, "space" | "name">) => {
+      setAdding(space);
+      setFailed(null);
       const result = await avalonListSend({
         online: () => app.avalonHostConnected(environmentId),
         send: () =>
-          runAvalonCommand(app.registry, client.starterUse, {
+          runAvalonCommand(app.registry, client.starterAdd, {
             environmentId,
             input: { orgId, space },
           }),
       });
-      setBusy(false);
-      if (!result.ok) {
-        setProblem(result.problem);
-        return null;
-      }
-      return result.value;
+      setAdding(null);
+      if (result.ok && result.value._tag === "added") return true;
+      setFailed(
+        result.ok && result.value._tag === "failed"
+          ? { space, name, say: null, problems: result.value.problems }
+          : { space, name, say: result.ok ? null : result.problem, problems: [] },
+      );
+      return false;
     };
-    return { may, busy, problem, clear: () => setProblem(null), createDraft };
+    return { may, adding, failed, add };
   }
 
   function useAvalonEngineDraftStudio(
@@ -579,7 +596,7 @@ export function makeAvalonEngineBuildHooks<R, ER>(app: AvalonHookApp<R, ER>) {
   return {
     useAvalonEngineStarters,
     useAvalonEngineStarterPage,
-    useAvalonEngineStarterUse,
+    useAvalonEngineStarterAdd,
     useAvalonEngineDraftStudio,
     useAvalonEngineDraftTryPage,
     useAvalonEngineDraftTryList,

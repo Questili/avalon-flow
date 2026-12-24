@@ -1,29 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import {
-  avalonChiefChatted,
-  avalonHasActiveConnection,
-  avalonOnboardingDismissKey,
-  avalonOwnerSetupChecklist,
-} from "./avalonOnboarding.ts";
+import { avalonChiefChatted, avalonOnboardingDismissKey } from "./avalonOnboarding.ts";
 
 describe("avalonOnboarding", () => {
-  it("keeps the owner's set-up list to what only they can do, done when all of it is", () => {
-    const partial = avalonOwnerSetupChecklist({
-      chiefChatted: true,
-      teammateInvited: false,
-      connectionAdded: false,
-    });
-    expect(partial.steps.map((step) => [step.action, step.done])).toEqual([
-      ["open:chief", true],
-      ["settings:team", false],
-      ["settings:connections", false],
-    ]);
-    expect([partial.completed, partial.total, partial.allDone]).toEqual([1, 3, false]);
-    const all = { chiefChatted: true, teammateInvited: true, connectionAdded: true };
-    expect(avalonOwnerSetupChecklist(all).allDone).toBe(true);
-  });
-
   it("counts the walkthrough done from the viewer's own chat with the Chief, co-owners' included", () => {
     const person = (personId: string) => ({
       leftAt: null,
@@ -51,34 +30,6 @@ describe("avalonOnboarding", () => {
     expect(chatted(chat(mine, { kind: "team_group" }))).toBe(false);
     expect(chatted(chat([person("co-owner"), agent("sales")]))).toBe(false);
     expect(chatted(chat([person("rhea"), agent("chief")]))).toBe(false);
-  });
-
-  it("counts a connection only while it works, whichever of the three kinds it is", () => {
-    const view = (
-      connections: ReadonlyArray<"active" | "needs_sign_in" | "needs_review" | "error">,
-      mailboxes?: ReadonlyArray<"active" | "needs_sign_in">,
-    ) => ({
-      connections: connections.map((state) => ({ state })),
-      ...(mailboxes === undefined ? {} : { mailboxes: mailboxes.map((state) => ({ state })) }),
-    });
-    const account = { login: "rhea", orgs: [], scopes: [], problem: null };
-    expect(avalonHasActiveConnection(null, null)).toBe(false);
-    expect(avalonHasActiveConnection(view([]), { account: null })).toBe(false);
-    expect(
-      avalonHasActiveConnection(
-        view(["needs_sign_in", "needs_review", "error"], ["needs_sign_in"]),
-        {
-          account: null,
-        },
-      ),
-    ).toBe(false);
-    expect(avalonHasActiveConnection(view(["error", "active"]), null)).toBe(true);
-    expect(avalonHasActiveConnection(view([], ["needs_sign_in", "active"]), null)).toBe(true);
-    expect(avalonHasActiveConnection(null, { account })).toBe(true);
-    expect(avalonHasActiveConnection(view(["error"]), { account })).toBe(true);
-    expect(
-      avalonHasActiveConnection(null, { account: { ...account, problem: "sign-in expired" } }),
-    ).toBe(false);
   });
 
   it("scopes dismissal key to environment, org, and person", () => {

@@ -207,8 +207,8 @@ export const cardText = (
   return [
     ...brief,
     ...(itself.length > 1
-      ? ["By itself, as you:", ...itself.map((line) => `- ${line}`)]
-      : itself.map(() => `By itself, as you: ${first.charAt(0).toLowerCase()}${first.slice(1)}`)),
+      ? ["In your name, it:", ...itself.map((line) => `- ${line}`)]
+      : itself.map(() => `In your name, it ${first.charAt(0).toLowerCase()}${first.slice(1)}`)),
     ...(all.includes(WAITS) ? [WAITS] : []),
     ...(missing.length ? [`Needs ${listed(missing)}, not connected yet.`] : []),
   ].join("\n");

@@ -150,6 +150,7 @@ export class SpaceBuilding extends Context.Service<
         readonly screen?: string | undefined;
         readonly record?: string | undefined;
         readonly role?: string | undefined;
+        readonly country?: string | undefined;
       },
     ) => Answer<{
       readonly page: AvalonEnginePageView;

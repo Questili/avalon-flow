@@ -1,5 +1,6 @@
 import {
   AVALON_DEFAULT_HOME_CURRENCY,
+  AVALON_NO_CURRENCY,
   AvalonChatError,
   type AvalonEngineActResult,
   type AvalonEngineDraftPulse,
@@ -8,6 +9,7 @@ import {
   type AvalonEngineListInput,
   type AvalonEngineStarter,
   type AvalonEngineStarterAdded,
+  regionOf,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -48,6 +50,12 @@ const OWNER_ROLE = "__owner__";
 const MAX_SANDBOXES = 48;
 const MAX_PREV_BODIES = 128;
 const WATCH_POLL = "1500 millis";
+
+/** An amount needs a currency, and a new company has none before it says where it is. */
+const sampleMoney = (home: string | undefined, country?: string) =>
+  home !== undefined && home !== AVALON_NO_CURRENCY
+    ? home
+    : (regionOf(country)?.currency ?? AVALON_DEFAULT_HOME_CURRENCY);
 
 /** What a page is drawn against, from a story's moment. */
 const clockAt = (now: string) => ({ today: now.slice(0, 10), ...(now.length > 10 ? { now } : {}) });
@@ -288,7 +296,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       sandboxes.set(key, existing);
       return existing;
     }
-    const home = asker.home ?? AVALON_DEFAULT_HOME_CURRENCY;
+    const home = sampleMoney(asker.home);
     const today = asker.today ?? DateTime.formatIsoDateUtc(yield* DateTime.now);
     const shown = cachedStarters.defs.has(draft.space)
       ? { ...def, examples: [sampleStory(today)] }
@@ -415,6 +423,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       readonly screen?: string | undefined;
       readonly record?: string | undefined;
       readonly role?: string | undefined;
+      readonly country?: string | undefined;
     },
   ) {
     yield* owners(asker);
@@ -427,7 +436,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     const previewSources: ReadonlyArray<Source> = [...depsNeeded, source];
     const { c } = compileSources(previewSources);
     const { details } = yield* store.company(asker.orgId);
-    const home = asker.home ?? AVALON_DEFAULT_HOME_CURRENCY;
+    const home = sampleMoney(asker.home, input.country);
     const today = asker.today ?? DateTime.formatIsoDateUtc(yield* DateTime.now);
     const shown: Def = { ...def, examples: [sampleStory(today)] };
     const awake = awakeWith(cachedStarters.defs, [source.space]);

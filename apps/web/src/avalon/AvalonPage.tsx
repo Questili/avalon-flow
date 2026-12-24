@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { AVALON_READY_MADE_COPY } from "@t3tools/client-runtime/avalon/engine/readyMade";
 import { AVALON_HOST_STATUS_COPY } from "@t3tools/client-runtime/avalon/avalonHostStatus";
 import { useAvalonComputerAttention } from "@t3tools/client-runtime/avalon/react/useAvalonComputerAttention";
 import {
@@ -22,13 +23,17 @@ import { AvalonDesktopAlerts } from "./AvalonDesktopAlerts";
 import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
 import { AvalonFilePreviewHost } from "./AvalonFilePreview";
 import { AvalonFirstAgentLine, useAvalonFirstAgent } from "./AvalonFirstAgent";
-import { AvalonFirstSpaceCard } from "./AvalonFirstSpaceCard";
 import { avalonGroupFormAtom } from "./avalonGroupForm";
 import { AvalonLazy, avalonLazy } from "./AvalonLazy";
 import { avalonLeadFormAtom } from "./avalonLeadForm";
 import { AvalonNewLeadButton, avalonNewLeadTarget } from "./AvalonNewLeadButton";
 import { AvalonAlertNotice, AvalonMessageAlerts } from "./AvalonNotifications";
-import { AvalonOnboardingCard } from "./AvalonOnboardingCard";
+import {
+  avalonAiAccountsAtom,
+  avalonNewSpaceAtom,
+  useAvalonSpaceAskSends,
+  useAvalonTellChief,
+} from "./avalonNavSpaces";
 import { AvalonOwnerNameGate } from "./AvalonOwnerNameGate";
 import { startAvalonOutbox } from "./avalonOutbox";
 import { AvalonLoadingLine } from "./AvalonPageLine";
@@ -43,12 +48,16 @@ import { AvalonUpdatedLine } from "./AvalonUpdatedLine";
 import { AvalonHomePage } from "./AvalonWaitingPage";
 import { avalonWaitingWatcher } from "./avalonWaitingWatcher";
 import { closeAvalonImportFile, avalonImportFileAtom } from "./engine/importFile";
+import { avalonEngineHooks } from "./engine/avalonEngineHooks";
 import { avalonEngineQuickAddAtom } from "./engine/engineSearchHooks";
 import {
   AVALON_SETTINGS_TITLE,
   AvalonSettingsModalHost,
 } from "./settings/AvalonSettingsModalFrame";
+import { SpaceRowSkeletons } from "./space/surfaces";
+import { AvalonTeammateFirstStep } from "./AvalonTeammateFirstStep";
 import { avalonHostKeptTarget, useAvalonHost } from "./useAvalonHost";
+import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 import type { AvalonWorkTarget } from "./useAvalonWork";
 
 const AvalonAgentPageHost = avalonLazy(() =>
@@ -67,6 +76,15 @@ const EngineQuickAddHost = avalonLazy(() =>
 );
 const AvalonPeoplePickerLazy = avalonLazy(() =>
   import("./AvalonPeopleChat").then((module) => ({ default: module.AvalonPeoplePickerHost })),
+);
+const NewSpaceDialog = avalonLazy(() =>
+  import("./engine/build/NewSpaceDialog").then((module) => ({ default: module.NewSpaceDialog })),
+);
+const ReadyMadeSpaces = avalonLazy(() =>
+  import("./engine/build/ReadyMadeSpaces").then((module) => ({ default: module.ReadyMadeSpaces })),
+);
+const AvalonAiAccountDialog = avalonLazy(() =>
+  import("./AvalonAiAccountDialog").then((module) => ({ default: module.AvalonAiAccountDialog })),
 );
 const EngineImportFileHost = avalonLazy(() =>
   import("./engine/EngineImportFile").then((module) => ({ default: module.EngineImportFileHost })),
@@ -96,8 +114,24 @@ export function AvalonDialogsWhenOpen() {
   const group = useAtomValue(avalonGroupFormAtom);
   const engineQuickAdd = useAtomValue(avalonEngineQuickAddAtom);
   const importing = useAtomValue(avalonImportFileAtom);
+  const newSpace = useAtomValue(avalonNewSpaceAtom);
+  const aiAccounts = useAtomValue(avalonAiAccountsAtom);
   return (
     <>
+      <AvalonLazy
+        line
+        fallback={<AvalonLoadingLine />}
+        onDismiss={() => appAtomRegistry.set(avalonNewSpaceAtom, null)}
+      >
+        {newSpace === null ? null : <NewSpaceDialog />}
+      </AvalonLazy>
+      <AvalonLazy
+        line
+        fallback={<AvalonLoadingLine />}
+        onDismiss={() => appAtomRegistry.set(avalonAiAccountsAtom, null)}
+      >
+        {aiAccounts === null ? null : <AvalonAiAccountDialog />}
+      </AvalonLazy>
       <AvalonLazy
         line
         fallback={<AvalonLoadingLine />}
@@ -201,20 +235,56 @@ export function AvalonHome() {
   );
 }
 
+/** Until a company keeps something here, its Home is where a Space starts. After that it is Home. */
 function AvalonCompanyLanding(props: AvalonWorkTarget) {
-  const first = useAvalonFirstAgent(props);
-  if (first !== null)
-    return <AvalonFirstAgentLine environmentId={props.environmentId} first={first} />;
+  const m = useMessages();
+  const read = avalonEngineHooks.useAvalonEngineSpaces(props);
+  const owner = useAvalonOwnerLevel(props.environmentId);
+  const none = read._tag === "ready" && read.value.spaces.length === 0;
+  const starts = none && owner;
+  const waiting = useAvalonSpaceAskSends(props, useAvalonTellChief(props), m);
+  const first = useAvalonFirstAgent(props, starts || waiting || read._tag === "loading");
+  if (
+    first !== null &&
+    read._tag !== "loading" &&
+    (!starts || (waiting && first._tag === "failed"))
+  )
+    return <AvalonFirstAgentLine {...props} first={first} />;
+  if (read._tag === "ready" && !none)
+    return (
+      <div className="contents has-[[data-avalon-setup]]:[&_[data-avalon-caught-up]]:hidden">
+        <AvalonHomePage
+          actions={narrowSettings}
+          above={
+            <div className="empty:hidden">
+              <AvalonTeammateFirstStep {...props} />
+            </div>
+          }
+        />
+      </div>
+    );
   return (
-    // An unfinished set-up list and "All caught up" never stand together.
-    <div className="contents has-[[data-avalon-setup]]:[&_[data-avalon-caught-up]]:hidden">
+    // "All caught up" is for a company in use, and says nothing before it is known to be one.
+    <div className="contents [&_[data-avalon-caught-up]]:hidden">
       <AvalonHomePage
         actions={narrowSettings}
         above={
-          <div className="flex flex-col gap-4 empty:hidden">
-            <AvalonOnboardingCard {...props} />
-            <AvalonFirstSpaceCard {...props} />
-          </div>
+          starts ? (
+            <AvalonLazy fallback={<SpaceRowSkeletons rows={5} />}>
+              <ReadyMadeSpaces
+                withDrafts
+                target={props}
+                onLook={(one) =>
+                  appAtomRegistry.set(avalonNewSpaceAtom, { ...props, look: one.space })
+                }
+                onDone={() => undefined}
+              />
+            </AvalonLazy>
+          ) : none ? (
+            <p className="px-1 text-sm text-muted-foreground">
+              {m(AVALON_READY_MADE_COPY.ownersAdd)}
+            </p>
+          ) : null
         }
       />
     </div>
