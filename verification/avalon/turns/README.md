@@ -8,4 +8,4 @@
 
 **Left out.** The budget's say, which only delays a start while another turn runs; several agents (their turns share nothing here); priorities among people, which order starts but refuse none; how a reply is posted (`reply`).
 
-**Covers.** `lead/AvalonEventQueue.ts` `turnRoomSql`, `claim`, `steer`, `giveWay`, `actedAlready`, `finish` and `requeueUnfinished`; `lead/WakeupRunner.ts` `recoverOrg`. The unique index of `K271_RunningChatKey` keeps the first rule in the database.
+**Covers**: `apps/server/src/avalon/lead/AvalonEventQueue.ts` `turnRoomSql`, `claim`, `steer`, `giveWay`, `actedAlready`, `finish` and `requeueUnfinished`; `apps/server/src/avalon/lead/WakeupRunner.ts` `recoverOrg`; the unique index of `apps/server/src/avalon/persistence/migrations/K271_RunningChatKey.ts`, which keeps the first rule in the database; and `apps/server/src/avalon/persistence/migrations/K326_TurnsPerChat.ts`, which drops the older index that let an agent run only one turn at all.

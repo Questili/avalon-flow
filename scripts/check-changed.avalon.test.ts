@@ -308,9 +308,10 @@ it("runs no model on a change to covered code, and still asks to re-confirm it",
 
 it("asks to re-confirm a model whose covered code changed without it", () => {
   const queue = "apps/server/src/avalon/lead/AvalonEventQueue.ts";
-  assert.deepStrictEqual(modelsToReconfirm([queue]), ["reply", "checkin"]);
+  assert.deepStrictEqual(modelsToReconfirm([queue]), ["reply", "checkin", "turns"]);
   assert.deepStrictEqual(modelsToReconfirm([queue, "verification/avalon/reply/Reply.tla"]), [
     "checkin",
+    "turns",
   ]);
   assert.deepStrictEqual(modelsToReconfirm(["scripts/avalon-model.ts"]), []);
 });
@@ -342,7 +343,7 @@ it.effect("keeps branch and model steps ordered when a model is skipped", () =>
     );
     assert.isFalse(checks.cacheable);
     assert.include(checks.notes[0], "checkin: NOT RUN");
-    assert.include(checks.notes[1], "reply: covered code changed");
+    assert.include(checks.notes[1], "reply, turns: covered code changed");
   }).pipe(
     Effect.provide([
       ConfigProvider.layer(
