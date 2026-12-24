@@ -72,7 +72,6 @@ import { AvalonGitHubConnect, AvalonGitHubPage } from "./AvalonGitHubConnect";
 import { AvalonGuideLink } from "./AvalonGuideLink";
 import { AvalonMyMailbox, AvalonPeopleMailboxes } from "./AvalonMyMailbox";
 import { AvalonOwnConnections, AvalonTeammatesConnections } from "./AvalonOwnConnections";
-import { avalonNewLeadTarget } from "./AvalonNewLeadButton";
 import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { AvalonVisualHosts } from "./AvalonVisualHosts";
 import { avalonClient } from "./avalonClient";
@@ -91,7 +90,7 @@ import {
   AvalonSettingsStatus,
 } from "./settings/AvalonSettingsLayout";
 import { AvalonSettingsSubpage } from "./settings/AvalonSettingsSubpage";
-import { useAvalonHost, useAvalonHostAt } from "./useAvalonHost";
+import { avalonHostKeptTarget, useAvalonHost, useAvalonHostAt } from "./useAvalonHost";
 import { useAvalonBillSenders } from "./useAvalonCompany";
 
 type Target = { readonly environmentId: EnvironmentId; readonly orgId: AvalonOrgId };
@@ -126,7 +125,7 @@ const isMailService = (service: AvalonConnectionService) =>
 /** Settings → Connections: mail and calendar, GitHub, social, pictures, other services, then charts. */
 export function AvalonConnectionsSettings() {
   const m = useMessages();
-  const target = avalonNewLeadTarget(useAvalonHost());
+  const target = avalonHostKeptTarget(useAvalonHost());
   return target === null ? (
     <AvalonSettingsPage>
       <AvalonSettingsSection>

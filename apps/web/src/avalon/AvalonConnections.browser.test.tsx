@@ -14,9 +14,9 @@ const host = vi.hoisted(() => ({
   services: null as Array<unknown> | null,
 }));
 
-vi.mock(import("./AvalonNewLeadButton"), async (importOriginal) => ({
+vi.mock(import("./useAvalonHost"), async (importOriginal) => ({
   ...(await importOriginal()),
-  avalonNewLeadTarget: () => ({ environmentId: "env-1", orgId: "org-1", lead: null }) as never,
+  avalonHostKeptTarget: () => ({ environmentId: "env-1", orgId: "org-1" }) as never,
 }));
 // Settings → Connections also holds these; each is its own screen with its own test.
 vi.mock(
