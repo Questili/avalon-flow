@@ -197,6 +197,27 @@ describe("a correct Space", () => {
       expect(ways).toMatchObject({ traps: [], unknown: [] });
   });
 
+  it("isn't left with payments anyone can change, unless an example shows that is meant", () => {
+    const plan = fixture("coaching");
+    delete plan.kinds.fees!.posted;
+    const ask = askAbout("coaching", plan, "quick");
+    const asked = (more: Partial<CheckAsk>) =>
+      fullCheck({ ...ask, ...more }).problems.filter(({ say }) => say.includes("`posted: true`"));
+    expect(asked({}).map(({ place }) => place)).toEqual(["coaching: kinds.fees.posted"]);
+    // Neither can be settled: a live kind can't become posted, and an earlier version comes back as it was.
+    expect(asked({ before: ask.sources })).toEqual([]);
+    expect(asked({ written: [] })).toEqual([]);
+    const { steps } = plan.examples!.find((one) => one.steps.some((step) => step.as === "fees_1"))!;
+    const at = steps.findIndex((step) => step.as === "fees_1");
+    steps.splice(
+      at + 1,
+      0,
+      { edit: "fees_1", with: { amount: 90 } },
+      { edit: "fees_1", with: { amount: 100 } },
+    );
+    expect(asked({ sources: askAbout("coaching", plan, "quick").sources })).toEqual([]);
+  });
+
   it("passes a full check", () => {
     const report = fullCheck(askAbout("kennel", kennel(), "full"));
     expect(report).toMatchObject({ result: "passed", problems: [] });
