@@ -1,5 +1,6 @@
 import {
   AvalonChatError,
+  AvalonCurrency,
   type AvalonEngineCheckReport,
   AvalonEngineProblemLine,
   AvalonOrgId,
@@ -23,7 +24,8 @@ import { McpInvocationContext } from "../../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
 import { AvalonIdentity } from "../../chat/AvalonIdentity.ts";
-import { workingFor } from "../../connections/turnMailbox.ts";
+import { markPrivate } from "../../connections/privateTurn.ts";
+import { mailboxPerson, workingFor } from "../../connections/turnMailbox.ts";
 import { AvalonServer } from "../../AvalonServer.ts";
 import { chatAsker, turnChat, turnTypists } from "../../lead/Audience.ts";
 import { AvalonLevelGate } from "../../lead/LevelGate.ts";
@@ -267,6 +269,13 @@ export const SpaceManageAskInput = Schema.Struct({
         description: "Fields the same on every one.",
       }),
       dates: Schema.optional(Schema.Literals(["dmy", "mdy"])),
+      currency: Schema.optional(AvalonCurrency).annotate({
+        description: "What a bare $ or no mark means, once they said.",
+      }),
+      own: Schema.optional(Schema.Literal(true)).annotate({
+        description:
+          "What the asker, owner or teammate, paid themselves, from their own mailbox. The Space picks the fields.",
+      }),
     }),
   ).annotate({
     description: "take_mail: the sender's address, and the kind each mail becomes.",
@@ -1119,6 +1128,9 @@ const runPublishAsk = Effect.fnUntraced(function* (
   };
 });
 
+const OWN_MAIL_ELSEWHERE =
+  "Someone's own mailbox is read only when they ask in their own chat with you, alone. Nothing was read. Tell them so in one line.";
+
 const runMailAsk = Effect.fnUntraced(function* (
   lead: Lead,
   { build, orgId, asker }: SpaceTurn,
@@ -1140,6 +1152,7 @@ const runMailAsk = Effect.fnUntraced(function* (
     space,
     mail,
   );
+  if (mail.own === true) yield* markPrivate({ orgId, wakeupId: lead.wakeupId }, asker.personId);
   if (tried._tag === "unread") {
     for (const source of tried.outside)
       yield* markOutside({ orgId, wakeupId: lead.wakeupId }, source);
@@ -1160,7 +1173,7 @@ const runMailAsk = Effect.fnUntraced(function* (
   return {
     asked: true as const,
     card: `${tried.question}\n${tried.detail}`,
-    next: "The card is in this chat. No mail is taken until an owner taps. Don't repeat the card.",
+    next: `The card is in this chat. No mail is taken until ${mail.own === true ? "they tap" : "an owner taps"}. Don't repeat the card.`,
   };
 });
 
@@ -1168,8 +1181,15 @@ const runManageAsk = Effect.fnUntraced(function* (
   lead: Lead,
   input: typeof SpaceManageAskInput.Type,
 ) {
-  const turn = yield* builderOf(lead, "space_manage_ask", input);
   const { change: asked, space, role, person } = input;
+  // Their own mailbox is anyone's to offer, and only in the turn that is theirs alone.
+  if (asked === "take_mail" && input.mail?.own === true) {
+    const own = yield* turnOf(lead, "space_manage_ask", input);
+    if (!own.own || (yield* mailboxPerson(lead)) !== own.asker.personId)
+      return yield* refuse(OWN_MAIL_ELSEWHERE);
+    return yield* runMailAsk(lead, own, input);
+  }
+  const turn = yield* builderOf(lead, "space_manage_ask", input);
   if (asked === "take_mail") return yield* runMailAsk(lead, turn, input);
   const { build, orgId, asker } = turn;
   const changeOf = Effect.fnUntraced(function* () {

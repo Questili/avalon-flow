@@ -3585,7 +3585,7 @@ export const list = Effect.fn("AvalonBills.list")(function* (
   if (input.batchId !== undefined) {
     const nameFor = yield* sql.withTransaction(refreshCard(input.orgId, input.batchId));
     const all = (yield* batchRows(input.orgId, input.batchId)).filter(
-      (row) => row.dismissedAt === null,
+      (row) => row.dismissedAt === null && (who.owner || row.addedBy === who.id),
     );
     if (all.length === 0 && offset === 0) {
       const any = yield* batchRows(input.orgId, input.batchId, { includeCut: true });
@@ -3621,7 +3621,7 @@ export const list = Effect.fn("AvalonBills.list")(function* (
   }>`SELECT b.batch_id AS "batchId", MIN(b.added_by_person_id) AS "addedBy",
       MIN(b.added_at) AS "addedAt", MIN(b.card_chat_id) AS "chatId", MIN(b.widget_id) AS "widgetId"
     FROM avalon_bill_reads b
-    WHERE b.org_id = ${input.orgId}
+    WHERE b.org_id = ${input.orgId} AND (${who.owner ? 1 : 0} = 1 OR b.added_by_person_id = ${who.id})
     GROUP BY b.batch_id ORDER BY ${
       input.needsFirst === true ? sql`MAX(${sql.literal(needsPersonSql)}) DESC,` : sql``
     } MIN(b.added_at) DESC, b.batch_id DESC

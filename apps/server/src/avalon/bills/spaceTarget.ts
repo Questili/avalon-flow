@@ -160,14 +160,18 @@ const targetFromKind = (kind: CKind, company: Company): BillTarget | undefined =
   };
 };
 
+/** The kind that takes this company's bills. The check lets only one do so (`takes.ts`). */
+export const billTargetIn = (company: Company) => {
+  const kind = Object.values(company.c.kinds).find((one) => one.d.takes?.bills !== undefined);
+  return kind && targetFromKind(kind, company);
+};
+
 export const findBillTarget = Effect.fn("AvalonBills.findBillTarget")(function* (
   orgId: AvalonOrgId,
 ) {
   const store = yield* spaceStore();
   const company = yield* store.company(orgId);
-  // The check lets one kind in a company take bills (`takes.ts`).
-  const kind = Object.values(company.c.kinds).find((one) => one.d.takes?.bills !== undefined);
-  const target = kind && targetFromKind(kind, company);
+  const target = billTargetIn(company);
   if (target === undefined) return { _tag: "none" } satisfies BillTargetState;
   if (company.paused.has(target.space))
     return { _tag: "paused", spaceName: target.spaceName } satisfies BillTargetState;
@@ -366,6 +370,29 @@ export const sameInSpace = Effect.fn("AvalonBills.sameInSpace")(function* (
         brief.currency === money.currency &&
         fold(brief.vendor ?? brief.title) === payee,
     );
+});
+
+/** Bills bought or due within `days` of a day, void ones left out, with who paid each. */
+export const billsNear = Effect.fn("AvalonBills.billsNear")(function* (
+  orgId: AvalonOrgId,
+  who: Who,
+  target: BillTarget,
+  day: string,
+  days: number,
+) {
+  const near = new Map<string, BillRecordBrief & { readonly payer: string | null }>();
+  for (const name of [target.dayField, target.dueField]) {
+    if (name === undefined) continue;
+    const rows = yield* everyRow(orgId, who, {
+      kind: target.kind,
+      filters: [{ name, from: addDays(day, -days), before: addDays(day, days + 1) }],
+    });
+    for (const row of rows) {
+      const brief = toBrief(row, target);
+      if (!brief.voided) near.set(row.id, { ...brief, payer: textCell(row, target.payerField) });
+    }
+  }
+  return [...near.values()];
 });
 
 type Adding = Extract<Cmd, { readonly do: "add" }>;

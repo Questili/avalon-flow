@@ -1891,6 +1891,21 @@ it.effect(
             AND connection_id = ${own}`,
           0,
         );
+        // Asked for one sender in her name it gives that sender's mail, and to anyone else none.
+        const tara = "tara@meera-friends.example";
+        const search = (person?: AvalonPersonId) =>
+          connections.billSearch(orgId, own, tara, 0, undefined, undefined, person);
+        const found = yield* search(member);
+        const named = "messages" in found ? found.messages : [];
+        assert.lengthOf(named, 1);
+        const { messageId } = named[0]!;
+        const opened = yield* connections.billMessage(orgId, own, messageId, member);
+        assert.strictEqual(opened?.subject, "Dinner plans with Tara");
+        for (const other of [undefined, AvalonPersonId.make("rhea")]) {
+          assert.strictEqual((yield* Effect.flip(search(other))).reason, "not_found");
+          const read = connections.billMessage(orgId, own, messageId, other);
+          assert.strictEqual((yield* Effect.flip(read)).reason, "not_found");
+        }
 
         // The turn it wakes is hers alone: private, in her chat, reading her own mailbox.
         yield* wake({ eventId: event.eventId });

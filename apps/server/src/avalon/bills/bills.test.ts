@@ -5871,6 +5871,21 @@ kinds:
         const refused = yield* Bills.keepRead(as(zoya), keep).pipe(Effect.flip);
         assert.strictEqual(refused.message, "Only an owner can do that.");
         assert.deepStrictEqual(yield* spaceExpenses("supplier_bills"), []);
+        // They see what they handed over, and nothing of anyone else's.
+        yield* Bills.add(
+          as(rhea),
+          { orgId, attachments: [yield* upload("r1.png", "r1")], clientRequestId: "r-own" },
+          TEST_UPLOAD_OWNER,
+        );
+        const seen = yield* Bills.list(as(zoya), { orgId });
+        assert.deepStrictEqual(
+          seen.batches.map((batch) => batch.batchId),
+          [added.batchId],
+        );
+        const all = yield* Bills.list(as(rhea), { orgId });
+        assert.lengthOf(all.batches, 2);
+        const others = all.batches.find((batch) => batch.batchId !== added.batchId)!.batchId;
+        assert.deepStrictEqual((yield* Bills.list(as(zoya), { orgId, batchId: others })).bills, []);
         const kept = yield* Bills.keepRead(as(rhea), keep);
         assert.lengthOf(kept.kept, 1);
         const history = yield* store.history(orgId, yield* ownerWho, kept.kept[0]!);

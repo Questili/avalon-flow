@@ -88,6 +88,8 @@ export const AvalonEngineFeed = Schema.Struct({
   held: NonNegativeInt,
   made: NonNegativeInt,
   updatedAt: NonNegativeInt,
+  /** Read from the reader's own mailbox, for what they paid themselves. Nobody else is given it. */
+  own: Schema.optional(Schema.Literal(true)),
 });
 export type AvalonEngineFeed = typeof AvalonEngineFeed.Type;
 
@@ -123,7 +125,9 @@ export const AvalonEngineFeedTry = Schema.Struct({
 });
 export type AvalonEngineFeedTry = typeof AvalonEngineFeedTry.Type;
 
-const FeedDo = Schema.Literals(["again", "add", "skip"]);
+/** The last four are asked of a person's own mail only, which an app from before them never lists. */
+const FeedDo = Schema.Literals(["again", "add", "skip", "always", "once", "never", "undo"]);
+export type AvalonEngineFeedDo = typeof FeedDo.Type;
 export const AvalonEngineFeedItem = Schema.Struct({
   itemId: Id,
   subject: Schema.String,
@@ -134,20 +138,27 @@ export const AvalonEngineFeedItem = Schema.Struct({
   same: Schema.Array(Schema.Struct({ id: Id, title: Schema.String })),
   /** What an owner can do about it now. A host from before this leaves it out. */
   can: Schema.optional(Schema.Array(FeedDo)),
+  /** Own mail: whom they paid, when it waits for their word on whether that was for the company. */
+  shop: Schema.optional(Schema.String),
 });
 export type AvalonEngineFeedItem = typeof AvalonEngineFeedItem.Type;
 
-export const AvalonEngineFeedsInput = Schema.Struct({ orgId: AvalonOrgId, space: Name });
+/** The person's own mailbox and what they paid themselves, in place of the company's mailboxes. */
+const Own = Schema.optional(Schema.Literal(true));
+export const AvalonEngineFeedsInput = Schema.Struct({ orgId: AvalonOrgId, space: Name, own: Own });
 export type AvalonEngineFeedsInput = typeof AvalonEngineFeedsInput.Type;
 export const AvalonEngineFeedTryInput = Schema.Struct({
   orgId: AvalonOrgId,
+  /** With `own`, only its sender, subject and currency count: the Space says the rest. */
   plan: AvalonEngineFeedPlan,
+  own: Own,
 });
 export type AvalonEngineFeedTryInput = typeof AvalonEngineFeedTryInput.Type;
 export const AvalonEngineFeedSaveInput = Schema.Struct({
   orgId: AvalonOrgId,
   feedId: Schema.optional(Id),
   plan: AvalonEngineFeedPlan,
+  own: Own,
 });
 export type AvalonEngineFeedSaveInput = typeof AvalonEngineFeedSaveInput.Type;
 export const AvalonEngineFeedTurnInput = Schema.Struct({
@@ -210,6 +221,8 @@ export const AvalonEngineFeedRpcs = [
       feeds: Schema.Array(AvalonEngineFeed),
       /** Who wrote to the company's mailboxes lately, to choose from. */
       senders: Schema.Array(Schema.String),
+      /** Asked for `own`: whether they have a mailbox of their own to read. */
+      mailbox: Schema.optional(Schema.Boolean),
     }),
     error,
   }),

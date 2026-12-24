@@ -664,6 +664,8 @@ export const CardPlan = Schema.Union([
         over: Schema.NullOr(
           Schema.Struct({ feedId: Schema.String, mark: Schema.String, state: Schema.String }),
         ),
+        /** Whose own mailbox it reads. */
+        own: Schema.optional(Schema.String),
       }),
     ]),
   }),

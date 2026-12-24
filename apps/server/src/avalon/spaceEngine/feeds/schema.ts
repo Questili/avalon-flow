@@ -23,6 +23,10 @@ export type StoredFeed = {
   readonly onByName: string | null;
   readonly since: number | null;
   readonly updatedAt: number;
+  /** Whose own mailbox it reads. Null for the company's. */
+  readonly person: string | null;
+  /** Their mailbox was read up to here. */
+  readonly readTo: number | null;
 };
 export type StoredItem = {
   readonly itemId: string;
@@ -35,6 +39,8 @@ export type StoredItem = {
   readonly recordId: string | null;
   readonly sameJson: string;
   readonly tries: number;
+  /** Whom its person paid, when what became of it was their word on that. */
+  readonly shop: string | null;
 };
 
 /** Made here, not in a numbered migration, so branches adding their own don't collide. */
@@ -74,6 +80,24 @@ export const ensureFeedTables = Effect.fn("SpaceFeeds.ensureTables")(function* (
     done_by TEXT,
     PRIMARY KEY (org_id, feed_id, item_id),
     FOREIGN KEY (org_id, feed_id) REFERENCES avalon_engine_feeds(org_id, feed_id)
+  ) STRICT, WITHOUT ROWID`;
+  for (const [table, column, type] of [
+    ["avalon_engine_feeds", "person_id", "TEXT"],
+    ["avalon_engine_feeds", "read_to", "INTEGER"],
+    ["avalon_engine_feed_items", "shop", "TEXT"],
+  ] as const) {
+    const [had] = yield* sql`SELECT 1 FROM pragma_table_info(${table}) WHERE name = ${column}`;
+    if (had === undefined)
+      yield* sql`ALTER TABLE ${sql(table)} ADD COLUMN ${sql(column)} ${sql.literal(type)}`;
+  }
+  // What a person said once of whom they paid: for the company, or their own affair.
+  yield* sql`CREATE TABLE IF NOT EXISTS avalon_engine_own_shops (
+    org_id TEXT NOT NULL,
+    person_id TEXT NOT NULL,
+    shop TEXT NOT NULL,
+    says TEXT NOT NULL CHECK (says IN ('yes', 'no')),
+    said_at INTEGER NOT NULL,
+    PRIMARY KEY (org_id, person_id, shop)
   ) STRICT, WITHOUT ROWID`;
   // How many times a day a model was asked for a rule, however each ended.
   yield* sql`CREATE TABLE IF NOT EXISTS avalon_engine_feed_reads (

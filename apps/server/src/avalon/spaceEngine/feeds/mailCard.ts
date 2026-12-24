@@ -40,17 +40,33 @@ type MailAsked = {
   readonly subject?: string | undefined;
   readonly fields?: ReadonlyArray<string> | undefined;
   readonly always?: Readonly<Record<string, string>> | undefined;
+  /** What the asker paid themselves, from their own mailbox. */
+  readonly own?: true | undefined;
   readonly dates?: AvalonEngineFeedPlan["dateFormat"] | undefined;
+  readonly currency?: string | undefined;
 };
 
-/** The owner's plan for that mail, tried on the newest of it before anyone is asked. */
+/** The asker's plan for that mail, tried on the newest of it before anyone is asked. */
 export const proposeMail = Effect.fn("SpaceFeeds.proposeMail")(function* (
   person: Person & { readonly home: string },
   company: Company,
   space: string,
   asked: MailAsked,
 ) {
-  const { always = {}, kind } = asked;
+  const { always = {}, kind, own } = asked;
+  const from = {
+    space,
+    kind,
+    address: asked.from,
+    ...(asked.subject === undefined ? {} : { subject: asked.subject }),
+    currency: asked.currency ?? person.home,
+  };
+  if (own === true)
+    return yield* (yield* feedsHere).propose(as(person), {
+      orgId: person.orgId,
+      own,
+      plan: { ...from, fields: [], meant: [] },
+    });
   const owner = { id: person.personId, owner: true, roles: [] };
   const fields = transferFields(company.c, rightsOf(company.c, owner), kind);
   const meant =
@@ -59,22 +75,18 @@ export const proposeMail = Effect.fn("SpaceFeeds.proposeMail")(function* (
   return yield* (yield* feedsHere).propose(as(person), {
     orgId: person.orgId,
     plan: {
-      space,
-      kind,
-      address: asked.from,
-      ...(asked.subject === undefined ? {} : { subject: asked.subject }),
+      ...from,
       fields: Object.entries(always).map(([field, value]) => ({
         field,
         read: { _tag: "always" as const, value },
       })),
       meant,
-      currency: person.home,
       ...(asked.dates === undefined ? {} : { dateFormat: asked.dates }),
     },
   });
 });
 
-/** An owner's tap on that card. Whoever taps is asked again whether they are an owner. */
+/** The tap on that card. Whoever taps is asked again whether it is theirs to turn on. */
 export const takeMailFromCard = Effect.fn("SpaceFeeds.takeFromCard")(function* (
   tap: Person,
   sealed: SealedFeed,
@@ -82,9 +94,12 @@ export const takeMailFromCard = Effect.fn("SpaceFeeds.takeFromCard")(function* (
   return yield* Effect.flatMap(feedsHere, (feeds) =>
     feeds.take(as(tap), { orgId: tap.orgId, ...sealed }),
   ).pipe(
-    Effect.map(({ plan }) => ({
+    Effect.map(({ own, plan }) => ({
       title: "Turned on",
-      text: `Mail from ${plan.address} is added on its own from now on. Change or stop it in the Space under Manage, From mail.`,
+      text:
+        own === true
+          ? `New mail from ${plan.address} is read from now on. You are asked about each new shop in the Space under From my mail, where you can stop it too.`
+          : `Mail from ${plan.address} is added on its own from now on. Change or stop it in the Space under Manage, From mail.`,
     })),
     Effect.catchTags({
       AvalonChatError: (error) =>

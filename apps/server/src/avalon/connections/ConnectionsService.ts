@@ -1339,7 +1339,7 @@ export class AvalonConnections extends Context.Service<
       }>,
       AvalonChatError
     >;
-    /** Server use only, never an agent tool. */
+    /** Server use only, never an agent tool. `own` names the person whose own mailbox it is. */
     readonly billSearch: (
       orgId: AvalonOrgId,
       connectionId: string,
@@ -1347,6 +1347,7 @@ export class AvalonConnections extends Context.Service<
       sinceMs: number,
       pageToken?: string,
       throughMs?: number,
+      own?: AvalonPersonId,
     ) => Effect.Effect<BillSearchPage, AvalonChatError>;
     /** Fresh bill metadata with the owner's Read a thread setting. */
     readonly billHeaders: (
@@ -1354,11 +1355,12 @@ export class AvalonConnections extends Context.Service<
       connectionId: string,
       messageId: string,
     ) => Effect.Effect<MailArrival | null, AvalonChatError>;
-    /** One bill's message. Server use only, never an agent tool. */
+    /** One bill's message, `own` as for `billSearch`. Server use only, never an agent tool. */
     readonly billMessage: (
       orgId: AvalonOrgId,
       connectionId: string,
       messageId: string,
+      own?: AvalonPersonId,
     ) => Effect.Effect<MailMessage | null, AvalonChatError>;
     /** One bill's attachment. Server use only, never an agent tool. */
     readonly billAttachment: (
@@ -4719,11 +4721,12 @@ const make = Effect.gen(function* () {
     orgId: AvalonOrgId,
     row: ConnectionRow,
     searching = false,
+    own?: AvalonPersonId,
   ) {
     const provider = mailProviderOf(row);
     if (
       provider === undefined ||
-      row.personId != null ||
+      (row.personId ?? undefined) !== own ||
       row.pausedAt !== null ||
       row.state !== "active"
     )
@@ -4739,9 +4742,10 @@ const make = Effect.gen(function* () {
     orgId: AvalonOrgId,
     connectionId: string,
     searching = false,
+    own?: AvalonPersonId,
   ) {
-    const row = yield* live(orgId, connectionId);
-    const provider = yield* billProvider(orgId, row, searching);
+    const row = yield* liveOrOwn(orgId, connectionId, own);
+    const provider = yield* billProvider(orgId, row, searching, own);
     if (provider === undefined) return yield* notFound;
     return { row, provider };
   });
@@ -4772,9 +4776,12 @@ const make = Effect.gen(function* () {
     sinceMs: number,
     pageToken?: string,
     throughMs?: number,
+    own?: AvalonPersonId,
   ) {
-    const { row, provider } = yield* billMailbox(orgId, connectionId, true);
-    const floor = yield* ownUntil(orgId, row.accountLabel).pipe(provideSql);
+    const { row, provider } = yield* billMailbox(orgId, connectionId, true, own);
+    // Mail from while it was someone's own is kept from the company, not from them.
+    const floor =
+      own === undefined ? yield* ownUntil(orgId, row.accountLabel).pipe(provideSql) : null;
     const previous = sinceMs - DAY_MS;
     const gmail = provider.preset === "google";
     const query = gmail
@@ -4841,9 +4848,11 @@ const make = Effect.gen(function* () {
     orgId: AvalonOrgId,
     connectionId: string,
     messageId: string,
+    own?: AvalonPersonId,
   ) {
-    const { row, provider } = yield* billMailbox(orgId, connectionId);
-    const floor = yield* ownUntil(orgId, row.accountLabel).pipe(provideSql);
+    const { row, provider } = yield* billMailbox(orgId, connectionId, false, own);
+    const floor =
+      own === undefined ? yield* ownUntil(orgId, row.accountLabel).pipe(provideSql) : null;
     const message = yield* withSignIn(orgId, row, (force) =>
       tokenOf(orgId, row, force).pipe(
         Effect.flatMap((token) => provider.message(http, token, mailboxOf(row), messageId)),
