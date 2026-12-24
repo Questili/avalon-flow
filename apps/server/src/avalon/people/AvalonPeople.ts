@@ -17,7 +17,10 @@ import {
   type AvalonOrgId,
   type AvalonPeopleCreateInviteInput,
   type AvalonPeopleCreateInviteResult,
+  AVALON_OWNER_NAME_UNSET,
   type AvalonInviteAcceptRequest,
+  type AvalonInviteLook,
+  type AvalonInviteLookResult,
   type AvalonInviteAcceptResult,
   type AvalonPeopleListInvitesResult,
   type AvalonPeopleListResult,
@@ -247,6 +250,9 @@ export class AvalonPeople extends Context.Service<
       session: AuthenticatedSession,
       input: AvalonPeopleRevokeInviteInput,
     ) => Effect.Effect<{ revoked: boolean }, Failure>;
+    readonly lookAtInvite: (
+      input: AvalonInviteLook,
+    ) => Effect.Effect<AvalonInviteLookResult, Failure>;
     readonly accept: (
       input: AvalonInviteAcceptRequest,
     ) => Effect.Effect<AvalonInviteAcceptResult, Failure>;
@@ -766,6 +772,91 @@ export const make = Effect.gen(function* () {
     );
     return rows.length > 0;
   });
+  /** An invite somebody may still take now, held by its secret or by the secret's digest. */
+  const openInvite = Effect.fn("AvalonPeople.openInvite")(function* (
+    inviteId: string,
+    digest: Buffer,
+    now: number,
+  ) {
+    const { orgId } = identity.owner;
+    const [row] = yield* sql<{
+      invite_id: string;
+      person_id: string | null;
+      display_name: string;
+      handle: string;
+      secret_hash: string;
+      made_by_person_id: string | null;
+      made_by_session_id: string | null;
+      sees_json: string | null;
+      sees_by_person_id: string | null;
+    }>`SELECT invite_id, person_id, display_name, handle, secret_hash, made_by_person_id,
+      made_by_session_id, sees_json, sees_by_person_id FROM avalon_people_invites
+      WHERE org_id = ${orgId} AND invite_id = ${inviteId}
+      AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > ${now} ORDER BY invite_id`.pipe(
+      Effect.mapError(toPersistenceSqlError("AvalonPeople.accept")),
+    );
+    if (
+      !row ||
+      isOwnerHimself(identity.owner, row.person_id) ||
+      !/^[a-f0-9]{64}$/.test(row.secret_hash) ||
+      digest.length !== 32 ||
+      !NodeCrypto.timingSafeEqual(digest, Buffer.from(row.secret_hash, "hex"))
+    )
+      return yield* missing;
+    // A person's own link adds a device only while the device that made it is still
+    // theirs and signed in: never for someone the owner removed, nor from a removed device.
+    const parent = row.made_by_person_id === null ? null : row.made_by_session_id;
+    if (row.made_by_person_id !== null) {
+      if (
+        row.person_id === null ||
+        parent === null ||
+        !(yield* deviceLive(orgId, row.person_id, parent, now))
+      )
+        return yield* missing;
+    }
+    // A teammate invite whose maker was signed out or removed is dead; one whose maker only
+    // ran out lives its own week. Deliberately looser than a device's sign-in link
+    // (`madeBySignedOutSession`), refused once its maker runs out: links live minutes.
+    let inviterId: AvalonPersonId | null = null;
+    if (row.made_by_person_id === null && row.made_by_session_id !== null) {
+      const [maker] = yield* sql<{ revoked: number; personId: AvalonPersonId | null }>`SELECT
+          a.revoked_at IS NOT NULL AS revoked, b.person_id AS "personId"
+        FROM auth_sessions a
+        LEFT JOIN avalon_session_bindings b ON b.org_id = ${orgId} AND b.session_id = a.session_id
+        WHERE a.session_id = ${row.made_by_session_id}`.pipe(
+        Effect.mapError(toPersistenceSqlError("AvalonPeople.inviteMaker")),
+      );
+      if (
+        maker?.revoked === 1 ||
+        (maker?.personId != null && !(yield* holdsPeople(orgId, maker.personId)))
+      )
+        return yield* missing;
+      // A session bound to nobody is the owner's own.
+      if (maker !== undefined) inviterId = maker.personId ?? identity.owner.personId;
+    }
+    return { row, parent, inviterId };
+  });
+  /**
+   * Whose invite this is, for whoever holds it, before they take it: the company's name and the
+   * inviter's, and nothing else. Every link that can't be taken now gets one same answer. It is
+   * asked with the secret's digest, which takes no invite, so looking gives nobody on the way one.
+   */
+  const lookAtInvite = Effect.fn("AvalonPeople.lookAtInvite")(function* (input: AvalonInviteLook) {
+    const { orgId } = identity.owner;
+    if (input.orgId !== orgId) return yield* missing;
+    const now = (yield* DateTime.now).epochMilliseconds;
+    const { inviterId } = yield* openInvite(input.inviteId, Buffer.from(input.digest, "hex"), now);
+    const company = yield* companyName(orgId).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(toPersistenceSqlError("AvalonPeople.lookAtInvite")),
+    );
+    const inviter = inviterId === null ? null : (yield* person(orgId, inviterId)).displayName;
+    return {
+      ...(company === undefined ? {} : { companyName: company }),
+      // An owner nobody has named yet is no name to show.
+      ...(inviter === null || inviter === AVALON_OWNER_NAME_UNSET ? {} : { inviterName: inviter }),
+    } satisfies AvalonInviteLookResult;
+  });
   const accept = Effect.fn("AvalonPeople.accept")(function* (input: AvalonInviteAcceptRequest) {
     const parts = input.secret.split(".");
     if (parts.length !== 3 || parts[0] !== identity.owner.orgId) return yield* missing;
@@ -774,59 +865,7 @@ export const make = Effect.gen(function* () {
       .withTransaction(
         Effect.gen(function* () {
           const now = (yield* DateTime.now).epochMilliseconds;
-          const rows = yield* sql<{
-            invite_id: string;
-            person_id: string | null;
-            display_name: string;
-            handle: string;
-            secret_hash: string;
-            made_by_person_id: string | null;
-            made_by_session_id: string | null;
-            sees_json: string | null;
-            sees_by_person_id: string | null;
-          }>`SELECT invite_id, person_id, display_name, handle, secret_hash, made_by_person_id,
-          made_by_session_id, sees_json, sees_by_person_id FROM avalon_people_invites
-          WHERE org_id = ${orgId} AND invite_id = ${inviteId}
-          AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > ${now} ORDER BY invite_id`.pipe(
-            Effect.mapError(toPersistenceSqlError("AvalonPeople.accept")),
-          );
-          const row = rows[0];
-          if (
-            !row ||
-            isOwnerHimself(identity.owner, row.person_id) ||
-            !/^[a-f0-9]{64}$/.test(row.secret_hash) ||
-            !NodeCrypto.timingSafeEqual(hash(secret), Buffer.from(row.secret_hash, "hex"))
-          )
-            return yield* missing;
-          // A person's own link adds a device only while the device that made it is still
-          // theirs and signed in: never for someone the owner removed, nor from a removed device.
-          const parent = row.made_by_person_id === null ? null : row.made_by_session_id;
-          if (row.made_by_person_id !== null) {
-            if (
-              row.person_id === null ||
-              parent === null ||
-              !(yield* deviceLive(orgId, row.person_id, parent, now))
-            )
-              return yield* missing;
-          }
-          // A teammate invite whose maker was signed out or removed is dead; one whose maker only
-          // ran out lives its own week. Deliberately looser than a device's sign-in link
-          // (`madeBySignedOutSession`), refused once its maker runs out: links live minutes.
-          if (row.made_by_person_id === null && row.made_by_session_id !== null) {
-            const [maker] = yield* sql<{ revoked: number; personId: AvalonPersonId | null }>`SELECT
-                a.revoked_at IS NOT NULL AS revoked, b.person_id AS "personId"
-              FROM auth_sessions a
-              LEFT JOIN avalon_session_bindings b ON b.org_id = ${orgId} AND b.session_id = a.session_id
-              WHERE a.session_id = ${row.made_by_session_id}`.pipe(
-              Effect.mapError(toPersistenceSqlError("AvalonPeople.inviteMaker")),
-            );
-            if (
-              maker?.revoked === 1 ||
-              (maker?.personId != null &&
-                !(yield* holdsPeople(identity.owner.orgId, maker.personId)))
-            )
-              return yield* missing;
-          }
+          const { row, parent } = yield* openInvite(inviteId, hash(secret), now);
           const consumed = yield* sql`UPDATE avalon_people_invites SET consumed_at = ${now}
         WHERE org_id = ${orgId} AND invite_id = ${row.invite_id} AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > ${now} RETURNING invite_id`.pipe(
             Effect.mapError(toPersistenceSqlError("AvalonPeople.consume")),
@@ -2400,6 +2439,7 @@ export const make = Effect.gen(function* () {
     revokeInvite,
     createInvite,
     accept,
+    lookAtInvite,
     list,
     listDevices,
     revokeDevice,

@@ -220,6 +220,7 @@
     "./avalonVisualSvg": "./src/avalonVisualSvg.ts",
     "./avalonDocBlocks": "./src/avalonDocBlocks.ts",
     "./avalonDocCopyText": "./src/avalonDocCopyText.ts",
+    "./avalonInviteLook": "./src/avalonInviteLook.ts",
     "./avalonJoinLink": "./src/avalonJoinLink.ts",
     "./avalonShownText": "./src/avalonShownText.ts",
     "./avalonProduct": "./src/avalonProduct.ts",

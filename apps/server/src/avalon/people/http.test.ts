@@ -6,8 +6,10 @@ import {
   AVALON_INVITE_ACCEPT_ROUTE,
   AVALON_INVITE_APP_ROUTE,
   AVALON_INVITE_BROWSER_ACCEPT_ROUTE,
+  AVALON_INVITE_LOOK_ROUTE,
   AvalonInviteAcceptResult,
 } from "@t3tools/contracts";
+import { avalonInviteLookOf } from "@t3tools/shared/avalonInviteLook";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -133,6 +135,40 @@ it.effect("guards cookie invites and identifies the device that redeems a bearer
     assert.deepEqual([before.companyName, after.companyName], ["Avalon", "Mill"]);
     assert.deepEqual(firstPage, { appScheme: "kin", companyName: "Avalon" });
     assert.deepEqual(yield* page, { appScheme: "kin", companyName: "Mill" });
+
+    // Whoever holds an invite may see whose it is, and only that. Looking takes nothing.
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE avalon_people SET display_name = 'Rhea Kapoor' WHERE person_id = ${personId}`;
+    const look = (secret: string, change: (digest: string) => string = (digest) => digest) => {
+      const asked = avalonInviteLookOf(`http://localhost/avalon/invite#${secret}`)!.look;
+      return Effect.promise(() =>
+        handler(
+          new Request(`http://avalon.example${AVALON_INVITE_LOOK_ROUTE}`, {
+            method: "POST",
+            headers: json,
+            body: JSON.stringify({ ...asked, digest: change(asked.digest) }),
+          }),
+          routeContext,
+        ),
+      );
+    };
+    for (const _look of ["first", "again"]) {
+      const seen = yield* look(after.secret);
+      assert.deepEqual(yield* Effect.promise(() => seen.json()), {
+        companyName: "Mill",
+        inviterName: "Rhea Kapoor",
+      });
+    }
+    yield* people.accept({ secret: before.secret, label: "Browser" });
+    for (const refused of [
+      yield* look(before.secret),
+      yield* look(after.secret, (digest) =>
+        digest.replace(/^./, (one) => (one === "a" ? "b" : "a")),
+      ),
+    ]) {
+      assert.equal(refused.status, 400);
+      assert.equal(yield* Effect.promise(() => refused.text()), "");
+    }
 
     const forged = yield* invite();
     const crossSite = yield* accept(forged, { ...json, origin: "https://elsewhere.example" });

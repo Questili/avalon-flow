@@ -3,7 +3,9 @@ import {
   AVALON_INVITE_APP_ROUTE,
   AVALON_INVITE_BROWSER_ACCEPT_ROUTE,
   AvalonAppScheme,
+  AVALON_INVITE_LOOK_ROUTE,
   AvalonInviteAcceptRequest,
+  AvalonInviteLook,
   sessionIsChatOnly,
   type AvalonInviteAppResult,
 } from "@t3tools/contracts";
@@ -24,6 +26,7 @@ import { companyName } from "../work/companyProfile.ts";
 import { AvalonServer } from "../AvalonServer.ts";
 import * as People from "./AvalonPeople.ts";
 
+const decodeLook = Schema.decodeUnknownEffect(AvalonInviteLook);
 const decodeAccept = Schema.decodeUnknownEffect(AvalonInviteAcceptRequest);
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -52,6 +55,20 @@ export const layer = Layer.effectDiscard(
         };
         return yield* HttpServerResponse.json(result, { headers: { "cache-control": "no-store" } });
       }).pipe(Effect.orElseSucceed(() => HttpServerResponse.empty({ status: 500 }))),
+    );
+    yield* router.add(
+      "POST",
+      AVALON_INVITE_LOOK_ROUTE,
+      Effect.gen(function* () {
+        const { services } = yield* AvalonServer;
+        if (Option.isNone(services)) return HttpServerResponse.empty({ status: 503 });
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const input = yield* request.json.pipe(Effect.flatMap(decodeLook));
+        const people = yield* People.make.pipe(Effect.provideContext(services.value));
+        return yield* HttpServerResponse.json(yield* people.lookAtInvite(input), {
+          headers: { "cache-control": "no-store" },
+        });
+      }).pipe(Effect.orElseSucceed(() => HttpServerResponse.empty({ status: 400 }))),
     );
     const accept = Effect.gen(function* () {
       const avalon = yield* AvalonServer;

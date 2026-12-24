@@ -294,7 +294,7 @@ export async function openWeb(
       await untilUrl(page, (url) => !url.pathname.startsWith("/pair"), 30_000);
     } else {
       await page.goto(`${state.web}/avalon/invite#${await signIn.inviteSecret()}`);
-      const browserButton = page.getByRole("button", { name: "Continue in the browser" });
+      const browserButton = page.getByRole("button", { name: /^(Join|Continue in the browser)$/ });
       await browserButton.click({ timeout: 15_000 }).catch(() => undefined);
       await untilUrl(page, (url) => !url.pathname.startsWith("/avalon/invite"), 30_000);
     }
