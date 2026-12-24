@@ -36,6 +36,12 @@ export const PRINT_TEMPLATE = String.raw`#let d = json("/inputs.json")
 )
 #set text(font: body-font, size: 9.5pt, fill: ink, number-width: "tabular")
 #set par(leading: 0.55em)
+// A very long word breaks anywhere, or it runs over what is beside it. Between its letters stands an empty
+// box, as a zero-width space garbles the text somebody copies out of the PDF. Not in scripts whose
+// letters join, or that have no spaces and break by themselves.
+#show regex("[\p{Latin}\p{Greek}\p{Cyrillic}\p{M}\p{N}\p{P}\p{S}]{30,}"): it => it.text.clusters().join(box())
+// No font here draws a digit in a key, so it is the digit.
+#show regex("[0-9#*]\u{FE0F}?\u{20E3}"): it => it.text.codepoints().first()
 
 #let label(body) = text(size: 7.5pt, fill: soft, upper(body))
 #let stacked(lines) = lines.join(linebreak())

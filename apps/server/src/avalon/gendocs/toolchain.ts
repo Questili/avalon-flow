@@ -146,6 +146,12 @@ const SCRIPT_FONTS: ReadonlyArray<{
     sha256: "e618af7bf999df192ed4f388eba2e563f2b5015034e9cbb317b5bd793bd7334d",
     writes: ({ text }) => /\p{Script=Telugu}/u.test(text),
   },
+  // In one colour, as the rest of a page.
+  {
+    path: "ofl/notoemoji/NotoEmoji[wght].ttf",
+    sha256: "de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551",
+    writes: ({ text }) => /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F/u.test(text),
+  },
 ];
 const MAX_FONT_BYTES = 20 * 1024 * 1024;
 const MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024;
