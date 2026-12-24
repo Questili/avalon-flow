@@ -173,7 +173,7 @@ export const modelsToReconfirm = (files: ReadonlyArray<string>) =>
       !files.some((file) => file.startsWith(`verification/avalon/${name}/`)),
   );
 const MODELS = NodePath.join(ROOT, "verification", "avalon");
-// reply explores 4.93M states, and each of its two temporal properties takes 8 min alone on a Mac: a CI leg each.
+// reply explores 4.93M states; one of its two temporal properties alone takes 8 min on a Mac, so each gets a CI leg.
 const SHARDED_CI_MODELS: ReadonlySet<string> = new Set(["reply"]);
 
 export interface CiModelJob {
