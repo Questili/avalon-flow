@@ -47,6 +47,16 @@ export function avalonMountedTabs<Id extends string>(
     : next;
 }
 
+/**
+ * The saved environments whose host refused this phone's session. Signing out here is answered with
+ * that same refusal while the phone still lets the computer go, and nobody else ended that one.
+ */
+export const avalonEndedByHost = <Id extends string>(
+  saved: ReadonlyArray<Id>,
+  leaving: ReadonlyArray<Id>,
+  refused: (id: Id) => boolean,
+): ReadonlyArray<Id> => saved.filter((id) => !leaving.includes(id) && refused(id));
+
 /** The environments in `next` that `previous` didn't hold: access that ended just now. */
 export const avalonNewlyEnded = <Id extends string>(
   previous: ReadonlyArray<Id>,
