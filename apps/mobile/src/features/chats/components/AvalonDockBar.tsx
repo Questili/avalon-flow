@@ -32,6 +32,7 @@ export function AvalonDockBar<Tab extends string = AvalonPhoneDockTab>(props: {
   readonly tabs: ReadonlyArray<Tab>;
   readonly selectedTab: Tab;
   readonly onSelect: (tab: Tab) => void;
+  readonly onHold?: (() => void) | undefined;
   /** Keyed by native tab, as `avalonDockNativeTitles` gives them. */
   readonly titles: Readonly<Record<string, string>>;
   readonly badges?: Partial<Readonly<Record<Tab, string>>> | undefined;
@@ -72,6 +73,7 @@ export function AvalonDockBar<Tab extends string = AvalonPhoneDockTab>(props: {
               ? {}
               : { android_ripple: { color: colors.ripple, borderless: true, radius: 32 } })}
             onPress={() => props.onSelect(tab)}
+            onLongPress={props.onHold}
             style={{ flex: 1, minWidth: 0, alignItems: "center", justifyContent: "center" }}
           >
             <View

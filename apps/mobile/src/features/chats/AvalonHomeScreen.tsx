@@ -41,7 +41,9 @@ import { AvalonComputerAttention, type AvalonBarAction } from "./components/Aval
 import { AvalonBrandMark } from "./components/AvalonBrandMark";
 import { AvalonDock, avalonDockClearance } from "./components/AvalonDock";
 import { AvalonScrollView } from "./components/AvalonScrollView";
+import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "./components/AvalonSkeletons";
 import { AvalonTabContext, avalonTabFoot } from "./components/AvalonTab";
+import { AvalonWorkFrame } from "./components/AvalonWorkPieces";
 import { AvalonChatsList } from "./AvalonChatsScreen";
 import { AvalonFilesPage } from "./AvalonFilesScreen";
 import { AvalonHomeSpaceTab } from "./AvalonHomeSpaceTab";
@@ -58,7 +60,6 @@ import { avalonOpenSpaceWaitCount } from "@t3tools/client-runtime/avalon/engine/
 import { useAvalonOpen } from "./state/useAvalonAttention";
 import { CONNECT_TO_TEAM, AVALON_JOIN_TEAM, AVALON_SIGNED_OUT } from "./avalonOnlyCopy";
 import {
-  isAvalonPhoneDockTab,
   avalonPhoneCachedDockKey,
   avalonPhoneColdOpenDock,
   avalonPhoneSpaceId,
@@ -134,6 +135,8 @@ export function AvalonHomeScreen(props: {
       />
     );
   }
+  // The saved bar says which tab comes first, so nothing is drawn before it is read.
+  if (cachedDockResult._tag === "Initial") return <View className="flex-1 bg-screen" />;
   if (workTarget === null) {
     const cold = avalonPhoneColdOpenDock({
       live: null,
@@ -145,6 +148,9 @@ export function AvalonHomeScreen(props: {
         titles={cold.titles}
         icons={cold.icons}
         known={false}
+        finding={
+          host._tag === "searching" || (host._tag === "host" && host.probe._tag === "pending")
+        }
         workTarget={null}
         hostOlder={hostOlder}
       />
@@ -207,6 +213,8 @@ function AvalonHomeTabs(props: {
   readonly places?: ReadonlyArray<AvalonSpacePlace>;
   /** The host has said which Spaces this person may open; a cached dock moves nobody. */
   readonly known: boolean;
+  /** The company isn't found yet, so a tab of its own waits for it. */
+  readonly finding?: boolean;
   readonly workTarget: AvalonWorkTarget | null;
   readonly hostOlder: boolean;
   /** This company ended the phone's session: a teammate's access, or an owner's sign-in. */
@@ -235,9 +243,9 @@ function AvalonHomeTabs(props: {
   const insets = useSafeAreaInsets();
   const held = useAtomValue(avalonHomeTabAtom);
   const [, holdDraft] = useState(false);
-  const heldTab: AvalonPhoneDockTab = isAvalonPhoneDockTab(held.tab) ? held.tab : "chats";
+  const heldTab = held.tab;
   const places = props.places ?? [];
-  const heldNow = avalonPhoneTabNow(heldTab, places);
+  const heldNow = heldTab === null ? null : avalonPhoneTabNow(heldTab, places);
   const { shown: tab, leave } = avalonDockSelection<AvalonPhoneDockTab>({
     held: heldNow,
     tabs: props.tabs,
@@ -258,7 +266,7 @@ function AvalonHomeTabs(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drop a Space the host took away or unpinned so it does not linger in selection state
   useEffect(() => {
     if (leave) {
-      appAtomRegistry.set(avalonHomeTabAtom, { tab: "chats" });
+      appAtomRegistry.set(avalonHomeTabAtom, { tab: null });
     }
   }, [leave]);
   const docked = props.tabs.length > 1;
@@ -268,7 +276,7 @@ function AvalonHomeTabs(props: {
   const attention = useAvalonComputerAttention(avalonClient, ended === null ? workTarget : null);
   const select = (next: AvalonPhoneDockTab) =>
     appAtomRegistry.set(avalonHomeTabAtom, { tab: next });
-  const back = avalonDockBack(tab);
+  const back = avalonDockBack(tab, props.tabs);
   useHardwareBack(docked && back !== null, () => {
     if (back !== null) select(back);
     return true;
@@ -299,6 +307,7 @@ function AvalonHomeTabs(props: {
       tab: id,
       accessEnded: ended !== null,
       company: workTarget !== null,
+      finding: props.finding === true,
     });
     if (body._tag === "accessEnded") {
       return (
@@ -315,6 +324,15 @@ function AvalonHomeTabs(props: {
             onAction={endedCopy.open}
           />
         </AvalonHomeMessage>
+      );
+    }
+    if (body._tag === "finding") {
+      return (
+        <AvalonWorkFrame title={props.titles?.[id] ?? gt`Files`}>
+          <AvalonSkeletonStatus label={gt`Loading`}>
+            <AvalonWorkRowSkeletons />
+          </AvalonSkeletonStatus>
+        </AvalonWorkFrame>
       );
     }
     if (body._tag === "files" && workTarget !== null) {
@@ -334,7 +352,9 @@ function AvalonHomeTabs(props: {
           key={`${workTarget.environmentId}:${workTarget.orgId}:${body.space}`}
           target={workTarget}
           space={body.space}
-          opens={(id === heldNow ? avalonPhoneSpaceId(heldTab) : null) ?? body.space}
+          opens={
+            (heldTab !== null && id === heldNow ? avalonPhoneSpaceId(heldTab) : null) ?? body.space
+          }
           title={props.titles?.[id] ?? body.space}
         />
       );
@@ -392,6 +412,11 @@ function AvalonHomeTabs(props: {
           tabs={props.tabs}
           selectedTab={tab}
           onSelect={select}
+          onHold={
+            workTarget === null
+              ? undefined
+              : () => navigation.navigate("AvalonAllSpaces", workTarget)
+          }
           badges={badges}
         />
       )}

@@ -15,10 +15,13 @@ import {
   buildAvalonPhoneCachedDock,
   avalonPhoneColdOpenDock,
   avalonPhoneDockActiveReplace,
+  avalonPhoneDockChosen,
   avalonPhoneDockLayout,
   avalonPhoneTabNow,
   avalonPhoneDockMutate,
   normalizeAvalonPhoneCachedDock,
+  type AvalonPhoneDockAction,
+  type AvalonPhoneDockTab,
 } from "./avalonPhoneDock";
 
 describe("avalonMountedTabs", () => {
@@ -146,6 +149,9 @@ describe("dynamic Spaces phone shell dock", () => {
     ).toEqual({
       _tag: "chats",
     });
+    const finding = { accessEnded: false, company: false, finding: true };
+    expect(avalonPhoneTabBody({ tab: "engine:clinic", ...finding })).toEqual({ _tag: "finding" });
+    expect(avalonPhoneTabBody({ tab: "chats", ...finding })).toEqual({ _tag: "chats" });
   });
 
   it("builds Chats, Files plus up to three chosen Spaces, or the first three of the starting order", () => {
@@ -190,15 +196,22 @@ describe("dynamic Spaces phone shell dock", () => {
     // Custom order drops Spaces the person lost access to and stays capped at 3.
     const chosen = avalonPhoneDockLayout({
       spaces,
-      chosen: ["revoked", "repairs", "clinic", "stock", "old_desk"],
+      chosen: [
+        "engine:revoked",
+        "engine:repairs",
+        "chats",
+        "engine:clinic",
+        "engine:stock",
+        "engine:old_desk",
+      ],
       start: ["stock", "old_desk"],
     });
     expect(chosen.tabs).toEqual([
-      "chats",
-      "files",
       "engine:repairs",
+      "chats",
       "engine:clinic",
       "engine:stock",
+      "files",
     ]);
     expect(chosen.pinnedSpaces).toEqual(["repairs", "clinic", "stock"]);
   });
@@ -211,7 +224,7 @@ describe("dynamic Spaces phone shell dock", () => {
       { space: "stock", name: "Stock", paused: true, inside },
       { space: "repairs", name: "Repairs", paused: false },
     ];
-    const chosen = ["stock", "clinic", "repairs"];
+    const chosen = avalonPhoneDockChosen({ v: 1, chosen: ["stock", "clinic", "repairs"] });
     const layout = avalonPhoneDockLayout({ spaces: held, chosen, start: [] });
     expect(layout.pinnedSpaces).toEqual(["front", "repairs"]);
     expect(layout.titles).toEqual({ "engine:front": "Front", "engine:repairs": "Repairs" });
@@ -232,55 +245,30 @@ describe("dynamic Spaces phone shell dock", () => {
     ]);
   });
 
-  it("toggles, replaces, reorders, and resets chosen Spaces safely", () => {
-    expect(
-      avalonPhoneDockMutate({
-        spaces,
-        currentPinned: ["clinic"],
-        action: { kind: "toggle", space: "stock" },
-      }),
-    ).toEqual({ kind: "save", chosen: ["clinic", "stock"] });
-
-    expect(
-      avalonPhoneDockMutate({
-        spaces,
-        currentPinned: ["clinic", "stock", "old_desk"],
-        action: { kind: "toggle", space: "repairs" },
-      }),
-    ).toEqual({ kind: "full", current: ["clinic", "stock", "old_desk"] });
-
-    expect(
-      avalonPhoneDockMutate({
-        spaces,
-        currentPinned: ["clinic", "stock"],
-        action: { kind: "toggle", space: "clinic" },
-      }),
-    ).toEqual({ kind: "save", chosen: ["stock"] });
-
-    expect(
-      avalonPhoneDockMutate({
-        spaces,
-        currentPinned: ["clinic", "stock"],
-        action: { kind: "replace", replace: "clinic", add: "repairs" },
-      }),
-    ).toEqual({ kind: "save", chosen: ["repairs", "stock"] });
-
-    expect(
-      avalonPhoneDockMutate({
-        spaces,
-        currentPinned: ["clinic", "stock"],
-        action: { kind: "move", space: "stock", delta: -1 },
-      }),
-    ).toEqual({ kind: "save", chosen: ["stock", "clinic"] });
-
-    expect(
-      avalonPhoneDockMutate({
-        spaces,
-        currentPinned: ["clinic"],
-        action: { kind: "reset" },
-      }),
-    ).toEqual({ kind: "save", chosen: null });
-
+  it("puts any tab in any place, and swaps or resets the chosen Spaces", () => {
+    const tabs = ["chats", "files", "engine:clinic"] as const;
+    const act = (action: AvalonPhoneDockAction, on: readonly AvalonPhoneDockTab[] = tabs) =>
+      avalonPhoneDockMutate({ spaces, tabs: on, action });
+    const full = [...tabs, "engine:stock", "engine:old_desk"] as const;
+    expect(act({ kind: "move", from: 2, to: 0 })).toEqual({
+      kind: "save",
+      chosen: ["engine:clinic", "chats", "files"],
+    });
+    expect(act({ kind: "move", from: 1, to: 1 })).toEqual({ kind: "noop" });
+    expect(act({ kind: "toggle", space: "stock" })).toEqual({
+      kind: "save",
+      chosen: [...tabs, "engine:stock"],
+    });
+    expect(act({ kind: "toggle", space: "clinic" })).toEqual({
+      kind: "save",
+      chosen: ["chats", "files"],
+    });
+    expect(act({ kind: "toggle", space: "repairs" }, full)).toEqual({ kind: "full" });
+    expect(act({ kind: "replace", replace: "clinic", add: "repairs" }, full)).toEqual({
+      kind: "save",
+      chosen: ["chats", "files", "engine:repairs", "engine:stock", "engine:old_desk"],
+    });
+    expect(act({ kind: "reset" })).toEqual({ kind: "save", chosen: null });
     expect(
       avalonPhoneDockActiveReplace({
         target: spaces[2],

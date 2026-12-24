@@ -14,25 +14,26 @@ export interface AvalonPlacesRefused {
 }
 
 /**
- * The tab to show for the one the person is in. Only the host taking that place away moves them
- * (`leave`: to Chats, for good); a place not known yet shows Chats meanwhile and comes back, and a
- * place appearing never opens itself.
+ * The tab to show for the one the person is in, or the first when they are in none yet. Only the
+ * host taking that place away moves them (`leave`, for good); a place not known yet shows the
+ * first meanwhile and comes back, and a place appearing never opens itself.
  */
 export function avalonDockSelection<Tab extends string>(input: {
-  readonly held: Tab;
+  readonly held: Tab | null;
   readonly tabs: ReadonlyArray<Tab>;
   readonly known: boolean;
 }): { readonly shown: Tab | "chats"; readonly leave: boolean } {
-  if (input.tabs.includes(input.held)) return { shown: input.held, leave: false };
-  return { shown: "chats", leave: input.known };
+  if (input.held !== null && input.tabs.includes(input.held)) {
+    return { shown: input.held, leave: false };
+  }
+  return { shown: input.tabs[0] ?? "chats", leave: input.known && input.held !== null };
 }
 
-/**
- * Where system Back goes from the home's dock: from any other tab to Chats, the start tab, and
- * only from Chats out of the app (null).
- */
-export const avalonDockBack = <Tab extends string>(shown: Tab | "chats"): "chats" | null =>
-  shown === "chats" ? null : "chats";
+/** Where system Back goes from a tab: to the first one, and only from there out of the app (null). */
+export const avalonDockBack = <Tab extends string>(
+  shown: Tab,
+  tabs: ReadonlyArray<Tab>,
+): Tab | null => (tabs[0] === undefined || shown === tabs[0] ? null : tabs[0]);
 
 export type AvalonSettingsPage =
   | "profile"

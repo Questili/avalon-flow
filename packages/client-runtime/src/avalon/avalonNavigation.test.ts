@@ -74,16 +74,16 @@ describe("avalonDockSelection", () => {
     ["in a place still there: stay", "clients", withClients, true, "clients", false],
     ["elsewhere when a place is switched on: stay", "chats", withClients, true, "chats", false],
     ["elsewhere while unknown: stay", "tasks", member, false, "tasks", false],
+    ["just opened: the first on the bar", null, ["tasks", "chats"], true, "tasks", false],
   ] as const)("%s", (_, held, tabs, known, shown, leave) => {
     expect(avalonDockSelection({ held, tabs, known })).toEqual({ shown, leave });
   });
 });
 
 describe("avalonDockBack", () => {
-  it("goes from any other tab to Chats, and leaves the app only from Chats", () => {
-    expect(avalonDockBack("files")).toBe("chats");
-    expect(avalonDockBack("tasks")).toBe("chats");
-    expect(avalonDockBack("chats")).toBeNull();
+  it("goes from any other tab to the first, and leaves the app only from there", () => {
+    expect(avalonDockBack("chats", ["tasks", "chats"])).toBe("tasks");
+    expect(avalonDockBack("tasks", ["tasks", "chats"])).toBeNull();
   });
 });
 

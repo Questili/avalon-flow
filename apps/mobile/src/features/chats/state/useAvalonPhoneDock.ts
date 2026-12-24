@@ -14,6 +14,7 @@ import {
 } from "../engine/useAvalonEngine";
 import {
   buildAvalonPhoneCachedDock,
+  avalonPhoneDockChosen,
   avalonPhoneDockLayout,
   avalonPhoneDockMutate,
   AvalonPhoneCachedDockSchema,
@@ -24,6 +25,7 @@ import {
   type AvalonPhoneDockMutation,
 } from "../avalonPhoneDock";
 import { withAvalonCache } from "./avalonCache";
+import { avalonHomeTabAtom } from "./avalonHomeTab";
 import type { AvalonWorkTarget } from "./useAvalonWork";
 
 const prefCache = persistQuery(AvalonPhoneDockPrefSchema);
@@ -33,7 +35,7 @@ const prefKey = (orgId: AvalonOrgId) => `phone-dock-pref:${orgId}`;
 const prefAtomKey = (environmentId: EnvironmentId, orgId: AvalonOrgId) =>
   `${environmentId}\u0000${orgId}`;
 
-/** The Spaces this person chose to pin on the phone dock for one company. Null uses defaults. */
+/** The tabs this person put on the phone dock for one company, in order. Null uses defaults. */
 export const avalonPhoneChosenSpacesAtom = Atom.family((key: string) => {
   const split = key.indexOf("\u0000");
   const environmentId = EnvironmentId.make(key.slice(0, split));
@@ -44,7 +46,7 @@ export const avalonPhoneChosenSpacesAtom = Atom.family((key: string) => {
         const stored = yield* withAvalonCache(prefCache.load(environmentId, prefKey(orgId)));
         return Option.match(stored, {
           onNone: () => null,
-          onSome: (pref) => pref.chosen,
+          onSome: avalonPhoneDockChosen,
         });
       }),
     )
@@ -59,8 +61,8 @@ export const saveAvalonPhoneChosenSpacesAtom = connectionAtomRuntime.fn(
   }) =>
     withAvalonCache(
       prefCache.save(input.environmentId, prefKey(input.orgId), {
-        v: 1,
-        chosen: input.chosen === null ? null : [...input.chosen],
+        v: 2,
+        tabs: input.chosen === null ? null : [...input.chosen],
       }),
     ).pipe(
       Effect.andThen(
@@ -100,7 +102,7 @@ export const saveAvalonPhoneCachedDockAtom = connectionAtomRuntime.fn(
     ),
 );
 
-/** Live Spaces, drafts, and this person's chosen Spaces on the phone dock. */
+/** Live Spaces, drafts, and this person's own phone dock. */
 export function useAvalonPhoneDock(target: AvalonWorkTarget) {
   const state = useAvalonEngineSpaces(target);
   const shown = useAtomValue(avalonEngineShownAtom(target));
@@ -120,10 +122,13 @@ export function useAvalonPhoneDock(target: AvalonWorkTarget) {
   const apply = (action: AvalonPhoneDockAction): AvalonPhoneDockMutation => {
     const result = avalonPhoneDockMutate({
       spaces: layout.places,
-      currentPinned: layout.pinnedSpaces,
+      tabs: layout.tabs,
       action,
     });
     if (result.kind === "save") {
+      // Whoever is still where the app opened stays there when another tab becomes the first.
+      const open = appAtomRegistry.get(avalonHomeTabAtom).tab ?? layout.tabs[0] ?? null;
+      appAtomRegistry.set(avalonHomeTabAtom, { tab: open });
       saveChosen({
         environmentId: target.environmentId,
         orgId: target.orgId,

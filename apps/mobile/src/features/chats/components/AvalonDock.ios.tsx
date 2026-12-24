@@ -1,5 +1,8 @@
 import { requireNativeView } from "expo";
+import * as Haptics from "expo-haptics";
+import { useEffectEvent, useState } from "react";
 import { View, type NativeSyntheticEvent, type ViewProps } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
 
 import { useControlTheme } from "../../../components/ui/useControlTheme";
 import { useFloatingWorkspaceTabs } from "../../layout/workspace/useSystemWorkspaceTabBar";
@@ -39,20 +42,33 @@ export function AvalonDock<Tab extends string = AvalonPhoneDockTab>(props: Avalo
   const m = useMessages();
   const compact = useFloatingWorkspaceTabs();
   const titles = avalonDockNativeTitles(props.titles, m);
+  const onHold = useEffectEvent(() => {
+    if (props.onHold === undefined) return;
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    props.onHold();
+  });
+  const [hold] = useState(() =>
+    Gesture.LongPress()
+      .minDuration(450)
+      .runOnJS(true)
+      .onStart(() => onHold()),
+  );
   return (
     <View
       pointerEvents="box-none"
       style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 128 }}
     >
-      <SidebarTabBar
-        compact={compact}
-        {...(props.badges === undefined ? {} : { badges: props.badges })}
-        titles={titles}
-        symbols={avalonDockNativeSymbols(props.tabs, props.icons)}
-        tabs={props.tabs}
-        selectedTab={props.selectedTab}
-        onSelect={props.onSelect}
-      />
+      <GestureDetector gesture={hold}>
+        <SidebarTabBar
+          compact={compact}
+          {...(props.badges === undefined ? {} : { badges: props.badges })}
+          titles={titles}
+          symbols={avalonDockNativeSymbols(props.tabs, props.icons)}
+          tabs={props.tabs}
+          selectedTab={props.selectedTab}
+          onSelect={props.onSelect}
+        />
+      </GestureDetector>
     </View>
   );
 }

@@ -36,6 +36,7 @@ export function AvalonDock<Tab extends string = AvalonPhoneDockTab>(props: Avalo
           Keyboard.dismiss();
           props.onSelect(tab);
         }}
+        onHold={props.onHold}
         titles={avalonDockNativeTitles(props.titles, m)}
         badges={props.badges}
         icons={props.icons}
