@@ -227,7 +227,7 @@ const without = <V>(map: ReadonlyMap<string, V>, ids: ReadonlyArray<string>) => 
   return next;
 };
 
-export function avalonMemoryStarted(
+function avalonMemoryStarted(
   edits: AvalonMemoryEdits,
   itemIds: ReadonlyArray<string>,
   to: AvalonMemoryItemState,
