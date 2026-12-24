@@ -985,6 +985,11 @@ describe("mail read by what it means", () => {
         }),
       );
       yield* mail(
+        "Turned round",
+        "INR 41.00 out of account XX4821 on 14-DEC-26.",
+        record({ ...paid, direction: ["out", "In"], amount: "INR 41.00" }),
+      );
+      yield* mail(
         "Dollars",
         "$41.00 debited from account XX4821 on 14-DEC-26.",
         record({ ...paid, amount: "$41.00" }),
@@ -1042,6 +1047,7 @@ describe("mail read by what it means", () => {
         ["Told, and noticed", "The reader couldn't tell what this mail says."],
         ["Cut short", "Amount: “500.00” isn't in the mail."],
         ["Another day", "Day and time: “14-DEC-26” doesn't read as a day."],
+        ["Turned round", "In or out: The mail says “Out”, not “In”."],
         ["Dollars", "Amount: “$41.00” is in another currency than INR."],
         ["Kroner", "Amount: “kr 41.00” is in another currency than INR."],
         ["Unknown number", "Account: The mail says 9034, which “Lark current” doesn't have."],

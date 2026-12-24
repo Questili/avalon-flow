@@ -747,6 +747,12 @@ const make = Effect.gen(function* () {
     return { plan: clean, json: yield* encodePlan(clean) };
   });
 
+  /** Whether the company's limit for AI leaves room to read mail by meaning. */
+  const hasRoom = (orgId: AvalonOrgId) =>
+    Option.isNone(budget)
+      ? Effect.succeed(true)
+      : Effect.map(budget.value.admit(orgId, "P2"), ({ allowed }) => allowed);
+
   /** What the plan makes of the sender's newest mail, newest first. Saves nothing. */
   const look = Effect.fn("SpaceFeeds.look")(function* (
     asker: SpaceAsker,
@@ -756,6 +762,10 @@ const make = Effect.gen(function* () {
   ) {
     const { orgId } = asker;
     if (Option.isNone(connections)) return yield* unavailable;
+    if (plan.meant !== undefined && !(yield* hasRoom(orgId)))
+      return yield* invalid(
+        "Today's limit for AI is nearly used up. Try again once there is room.",
+      );
     const mailboxes = connections.value;
     const newest = yield* sql<{
       connectionId: string;
@@ -1482,7 +1492,7 @@ const make = Effect.gen(function* () {
     now: number,
   ) {
     // The company's AI use: while its limit holds turns, the mail waits too.
-    if (Option.isSome(budget) && !(yield* budget.value.admit(orgId, "P2")).allowed)
+    if (!(yield* hasRoom(orgId)))
       return "Today's limit for AI is nearly used up. It is read once there is room.";
     const [today] = yield* sql<{ n: number }>`SELECT n FROM avalon_engine_feed_reads
       WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} AND day = ${dayOf(now)}`;
