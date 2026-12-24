@@ -41,7 +41,10 @@ const patched = (sources: ReadonlyArray<Source>, space: string, patch: BodyPatch
 const core = starterQuestions()[0]!.ask.sources;
 /** What is known without a search: the report, or nothing when only a search can say. */
 const known = (sources: ReadonlyArray<Source>, before: ReadonlyArray<Source> = []) =>
-  checkOnce({ sources, before, depth: "full" }, { known: shippedPasses(), searches: false }).report;
+  checkOnce(
+    { sources, before, was: before.length > 0 ? [] : core, depth: "full" },
+    { known: shippedPasses(), searches: false },
+  ).report;
 
 describe("a pass that ships", () => {
   it("is there for every company of ready-made Spaces, by the search as it is now", () => {
