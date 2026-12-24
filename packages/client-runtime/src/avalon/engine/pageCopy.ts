@@ -26,13 +26,8 @@ export const AVALON_ENGINE_PAGE_COPY = {
   goneDetail: msg("It was removed, or it's no longer shared with you."),
   pausedReadOnly: msg("This Space is paused. You can read it, but nothing can be changed."),
   pdfFailed: msg("Couldn't prepare this PDF right now."),
-  needsAddress: msg("Enter at least one email address."),
-  needsSubject: msg("Add a subject line."),
-  sendCardFailed: msg("Couldn't create the send card right now."),
-  sendCardReadyReview: (fileName: string) =>
-    msg`Send card ready in chat with ${{ fileName }} attached. Review it there and tap Send when you're ready.`,
-  createSendCard: msg("Create send card"),
-  attachToEmail: msg("Attach to email"),
+  emailFailed: msg("Couldn't start the email right now."),
+  email: msg("Email"),
   justForMe: msg("Just for me"),
   saveCurrentView: msg("Save current view…"),
   viewNameExample: msg("e.g. Late this week"),
@@ -45,8 +40,6 @@ export const AVALON_ENGINE_PAGE_COPY = {
   takeSpace: msg("Use this Space"),
   liveInAllSpaces: msg("This is live. People who may open it will find it in All Spaces."),
   exportOnlyOpen: msg("It holds only what you can open."),
-  sendCardReady: (file: string) =>
-    msg`Send card ready in chat with ${{ file }} attached. Tap Send there when you're ready.`,
   alikeNotSaved: msg("This looks like one that's already here. Nothing has been saved yet."),
   goneSentence: msg("This isn't here any more."),
 };

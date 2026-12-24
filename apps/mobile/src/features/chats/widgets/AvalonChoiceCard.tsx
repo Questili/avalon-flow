@@ -633,6 +633,8 @@ function SendField({
             ? "max-h-44 min-h-16 font-sans text-base text-foreground"
             : "min-h-11 min-w-0 flex-1 font-sans text-base text-foreground"
         }
+        // iOS sets a single line at the foot of its line height, below the label beside it.
+        style={input.multiline ? undefined : { lineHeight: undefined }}
       />
     </View>
   );

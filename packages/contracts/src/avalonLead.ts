@@ -545,6 +545,9 @@ export const MemoryItemHead = Schema.Struct({
 });
 export type MemoryItemHead = typeof MemoryItemHead.Type;
 
+/** A mail with nobody in To, on its card or saved from it. */
+export const AVALON_NO_ADDRESS_REFUSAL = "Add at least one address in To.";
+
 /**
  * Who asked for a shared chat's own reminder or routine: set only on those, which fire back into
  * the chat. `left` once they left the company. Only they, the owner and co-owners change it.
