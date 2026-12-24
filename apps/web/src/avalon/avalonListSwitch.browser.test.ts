@@ -474,5 +474,14 @@ describe("startAvalonListTracking", () => {
       to: "/avalon/$environmentId/$orgId/files",
       params: { environmentId: shown, orgId: AVALON_TARGET.orgId },
     });
+
+    // Settings over Home stays with the company it was opened for; closed, Home is the usual one's.
+    stack.defer(registry.mount(avalonHostAtom));
+    const home = fakeRouter("/avalon");
+    Object.assign(home.location, { searchStr: "?settings=company" });
+    stack.defer(startAvalonListTracking(home.router, registry));
+    expect(registry.get(avalonHostAtom)).toMatchObject({ environmentId: shown });
+    stack.defer(startAvalonListTracking(fakeRouter("/avalon").router, registry));
+    expect(registry.get(avalonHostAtom)).toMatchObject({ environmentId: usual });
   });
 });
