@@ -382,7 +382,7 @@ function AvalonInviteView() {
       )}
       {step === "choose" ? (
         <details className="mt-6 text-xs text-muted-foreground">
-          <summary className="w-fit cursor-pointer">{m(AVALON_INVITE_LOOK_COPY.details)}</summary>
+          <summary className="w-fit">{m(AVALON_INVITE_LOOK_COPY.details)}</summary>
           <p className="mt-1 wrap-anywhere">{window.location.host}</p>
         </details>
       ) : null}
