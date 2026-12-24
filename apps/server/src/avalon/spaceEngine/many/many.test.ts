@@ -567,6 +567,42 @@ describe("SpaceMany", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("leaves a removed record gone once its Space has no such step or choice", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const [big, begun, kept] = yield* act("rhea", [
+        job("big", { size: "big", crane: "yes" }),
+        job("begun"),
+        job("kept"),
+      ]);
+      yield* act("rhea", [{ do: "move", id: begun!.id, by: "start" }]);
+      const { applied } = yield* change("rhea", list(), { _tag: "remove" });
+      const { definition } = yield* store.company(orgId);
+      const body = YARD.body
+        .replace('"of":["small","big"]', '"of":["small","large"]')
+        .replaceAll('"doing"', '"busy"');
+      const published = yield* store.publish(orgId, {
+        sources: [{ ...YARD, version: 2, body }, SHED],
+        over: definition,
+        checkId: "check",
+        by: "rhea",
+        holds: true,
+      });
+      assert.isTrue(published.ok, JSON.stringify(published));
+      const back = yield* undo("rhea", applied.batch);
+      assert.strictEqual(back.changes, 1);
+      assert.sameMembers(
+        back.stays.flatMap((one) => one.records.map(({ id }) => id)),
+        [big!.id, begun!.id],
+      );
+      assert.deepStrictEqual(
+        (yield* rowsOf("jobs")).map(({ id }) => id),
+        [kept!.id],
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("says that what a removed record links to is gone only to who can open it", () =>
     Effect.gen(function* () {
       yield* seed;

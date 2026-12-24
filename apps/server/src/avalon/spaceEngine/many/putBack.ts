@@ -1,17 +1,28 @@
 // putBack(): the other way from takeBack(). Which removed records can be here again, and why each of
 // the others stays gone. Pure and in memory.
 import { affected, closedBy, find, lockedBy, sharesNumber } from "../engine.ts";
-import type { C } from "../lang.ts";
-import { cx, momentOf, type Rec, type State } from "../reader.ts";
+import type { C, CKind } from "../lang.ts";
+import { cx, momentOf, placesOf, type Rec, type State } from "../reader.ts";
 import { numberFields } from "../serials.ts";
 import { eyes, showsLink, showsStep } from "../sight.ts";
 import type { TakenBack } from "../takeBack.ts";
 import type { AddedRecord, Stayed, Who } from "../types.ts";
 
+/** A version since may have no such step, choice or decimals: it was held only to records that are here. */
+const hasPlace = ({ stages, fields }: CKind, rec: Rec) =>
+  (stages.length === 0 || stages.includes(rec.stage)) &&
+  Object.values(fields).every(({ name, ty }) => {
+    const value = rec.f[name] ?? null;
+    if (value === null) return true;
+    if (ty.t === "choice") return ty.of.includes(String(value));
+    return typeof value !== "number" || Number(value.toFixed(placesOf(ty))) === value;
+  });
+
 /**
- * A record comes back only as it was removed: nobody touched it since, everything it links to is
- * here, what it belongs to isn't locked, no other has its number, and every rule holds with it. It
- * comes with its own parts or not at all. A posted record that was reversed is never brought back: that is a new one.
+ * A record comes back only as it was removed: nobody touched it since, its Space still has a place
+ * for it, everything it links to is here, what it belongs to isn't locked, no other has its number,
+ * and every rule holds with it. It comes with its own parts or not at all. A posted record that was
+ * reversed is never brought back: that is a new one.
  */
 export function putBack(
   c: C,
@@ -80,7 +91,8 @@ export function putBack(
         const rec = find(state, to);
         return rec !== undefined && sees(rec) && showsLink(e, now, to);
       };
-      if (gone.length > 0) keep.set(id, gone.some(isTold) ? "linked" : "rule");
+      if (!hasPlace(c.kinds[now.kind]!, now)) keep.set(id, "rule");
+      else if (gone.length > 0) keep.set(id, gone.some(isTold) ? "linked" : "rule");
       else if (lock) keep.set(id, showsStep(e, lock) ? "locked" : "rule");
       else if (closedBy(c, after, now)) keep.set(id, "rule");
     }
