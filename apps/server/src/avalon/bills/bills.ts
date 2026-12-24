@@ -2942,7 +2942,8 @@ const writeBillToSpace = Effect.fn("AvalonBills.writeBillToSpace")(function* (
     ...(tax === undefined ? {} : { tax }),
     ...(category === undefined ? {} : { category }),
     attachmentId: row.attachmentId,
-    ...(paidBy === undefined ? {} : { paidBy }),
+    // A bill that came by mail is still to be paid; a photo or file someone added is of one paid.
+    ...(paidBy !== undefined ? { paidBy } : fromMail ? {} : { paid: true }),
     notes,
     ownerId: row.addedBy,
   });

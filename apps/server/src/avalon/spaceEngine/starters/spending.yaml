@@ -129,6 +129,7 @@ kinds:
             notes: notes,
             owner: looks_after,
             void_move: void,
+            payment: money_out,
           },
       }
   money_out:

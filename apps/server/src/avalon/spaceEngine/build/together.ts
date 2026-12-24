@@ -23,6 +23,7 @@ const IS_KIND = new Set([
   "moved",
   "late",
   "due",
+  "payment",
 ]);
 const COUNTED = /\b(sum|count|earliest|latest|min|max|first|last)(\(\s*)([a-z][a-z0-9_]*)\b/g;
 
