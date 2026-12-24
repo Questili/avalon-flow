@@ -8,6 +8,7 @@ import {
   type EnvironmentId,
   type AvalonEngineCard,
   type AvalonEngineFeed,
+  type AvalonEngineFeedItem,
   type AvalonEngineFeedPlan,
   type AvalonEngineFeedTry,
   type AvalonEngineTransferApplyInput,
@@ -472,6 +473,7 @@ describe("a Space's import and export", () => {
       same: [{ id: "entries:1", title: "Blue crate" }],
     } as const;
     const acts: AvalonMailActs = {
+      own: false,
       may: true,
       busy: false,
       problem: null,
@@ -556,6 +558,114 @@ describe("a Space's import and export", () => {
       },
     ]);
     expect(turned).toEqual([{ to: "on", mark: "mark-2" }]);
+  });
+
+  it("sets up one's own mail with a sender alone, and asks once whom it was paid for", async () => {
+    await page.viewport(390, 844);
+    const saved: Array<AvalonEngineFeedPlan> = [];
+    const done: Array<string> = [];
+    const plan = { space: "directory", kind: "entries", address: "r@figma.example", fields: [] };
+    const feed: AvalonEngineFeed = {
+      feedId: "feed_1",
+      plan,
+      mark: "mark-1",
+      state: "on",
+      why: null,
+      onBy: { id: AvalonPersonId.make("meera"), name: "Meera Iyer" },
+      waiting: 0,
+      held: 1,
+      made: 0,
+      updatedAt: 0,
+      own: true,
+    };
+    const held: AvalonEngineFeedItem = {
+      itemId: "item-1",
+      subject: "Your receipt from Figma",
+      receivedAt: Date.parse("2026-12-21T09:30:00Z"),
+      state: "held",
+      why: "“Figma”: $15, 21 Dec 2026",
+      record: null,
+      same: [],
+      can: ["always", "once", "never"],
+      shop: "Figma",
+    };
+    const acts: AvalonMailActs = {
+      own: true,
+      may: true,
+      busy: false,
+      problem: null,
+      clear: () => undefined,
+      tryOut: async ({ currency }) => ({
+        fields: [{ name: "fee", label: "Amount", kind: "money", need: true, hasStart: false }],
+        samples: [
+          {
+            subject: "Your receipt from Figma",
+            sender: "Figma",
+            received: "2026-12-21 09:30",
+            text: "You paid $15.00.",
+            values: { fee: "$15.00" },
+            problems:
+              currency === undefined
+                ? [{ field: "fee", label: "Amount", say: "“$15.00” is in another currency." }]
+                : [],
+            same: [],
+          },
+        ],
+        problems: [],
+        mark: "mark-2",
+      }),
+      save: async (next) => {
+        saved.push(next);
+        return { ...feed, plan: next, mark: "mark-2", state: "proposed" };
+      },
+      turn: async () => feed,
+      items: async () => ({ items: [held] }),
+      item: async (change) => {
+        done.push(change.do);
+        const { shop: _asked, ...rest } = held;
+        return { ...rest, state: "made", why: null, can: ["undo"], record: "entries:9" };
+      },
+    };
+    const shown = (mailbox: boolean, feeds: ReadonlyArray<AvalonEngineFeed>) => (
+      <div className="flex flex-col gap-6 bg-background p-4 text-foreground">
+        <EngineMailFeeds
+          target={target}
+          space={{ ...space, ownMail: "entries" }}
+          zone="Asia/Kolkata"
+          online
+          may
+          feeds={feeds}
+          senders={[]}
+          mailbox={mailbox}
+          acts={acts}
+        />
+      </div>
+    );
+    await using screen = await render(shown(false, []));
+    await expect.element(screen.getByText(/Connect your own mailbox first/)).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Add a sender" })).toBeDisabled();
+    await screen.rerender(shown(true, [feed]));
+
+    await screen.getByRole("button", { name: "Show its mail" }).click();
+    await expect.element(screen.getByText("Did you pay Figma for the company?")).toBeVisible();
+    await screen.getByRole("button", { name: "Yes, always" }).click();
+    await expect.element(screen.getByRole("button", { name: "Take it out" })).toBeVisible();
+    expect(done).toEqual(["always"]);
+
+    await screen.getByRole("button", { name: "Add a sender" }).click();
+    await screen.getByLabelText("Sender's address").fill("r@figma.example");
+    await screen.getByRole("button", { name: "Show its mail" }).click();
+    // Which dollar it was is theirs to say, and all there is to choose.
+    const on = screen.getByRole("button", { name: "Turn on" });
+    await expect.element(on).toBeDisabled();
+    await expect.element(screen.getByText("Where each field comes from")).not.toBeInTheDocument();
+    await screen.getByLabelText("Currency of amounts written without one").click();
+    await page.getByRole("option", { name: "USD" }).click();
+    await screen.getByRole("button", { name: "Try it on its mail" }).click();
+    await on.click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Turn on" }).click();
+    await expect.element(screen.getByRole("button", { name: "Add a sender" })).toBeVisible();
+    expect(saved).toEqual([{ ...plan, meant: [], currency: "USD" }]);
   });
 
   it("asks for a statement's password, then checks its rows like any other table", async () => {

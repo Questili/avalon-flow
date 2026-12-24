@@ -145,7 +145,7 @@ export interface AvalonEnginePageProps {
   readonly draft?: ReactNode;
   /** Floats over the page: the way back from the last change. */
   readonly over?: ReactNode;
-  /** Owner-only Space management items folded into the bar's overflow menu. */
+  /** Running the Space, for owners, and one's own mail: folded into the bar's overflow menu. */
   readonly manage?: ReadonlyArray<AppBarMenuItem>;
 }
 

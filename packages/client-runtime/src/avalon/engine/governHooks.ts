@@ -32,6 +32,7 @@ interface SpaceVersions {
 interface SpaceFeeds {
   readonly feeds: ReadonlyArray<AvalonEngineFeed>;
   readonly senders: ReadonlyArray<string>;
+  readonly mailbox?: boolean | undefined;
 }
 interface NotesPage {
   readonly notes: ReadonlyArray<AvalonEngineNote>;
@@ -323,32 +324,38 @@ export function makeAvalonEngineGovernHooks<R, ER>(
   }
 
   /** Mail that becomes records of a Space: what is set up, trying a plan, and the mail it took. */
-  function useAvalonEngineFeeds(target: AvalonScreenTarget, space: string) {
+  /** `own`: what this person paid themselves, from their own mailbox. Anyone may who can add it. */
+  function useAvalonEngineFeeds(target: AvalonScreenTarget, space: string, own = false) {
     const { environmentId, orgId } = target;
     const { viewer, atom: waiting } = useAvalonLiveScope(target);
     const atom: Read<SpaceFeeds> =
       viewer === null
         ? waiting
-        : client.engineFeeds({ environmentId, input: { orgId, space, viewer } });
+        : client.engineFeeds({ environmentId, input: { orgId, space, viewer, own } });
     const feeds = avalonWorkReadState(useAtomValue(atom));
     const refresh = useAtomRefresh(atom);
     const { run, ...sending } = useSending(environmentId);
     const may = useAtomValue(client.engineFeedTurn.permissionAtom(environmentId));
     const send = { environmentId };
+    const whose = own ? { own } : {};
     return {
       feeds,
+      own,
       refresh,
       may,
       ...sending,
       tryOut: (plan: AvalonEngineFeedPlan) =>
         run(() =>
-          runAvalonCommand(app.registry, client.engineFeedTry, { ...send, input: { orgId, plan } }),
+          runAvalonCommand(app.registry, client.engineFeedTry, {
+            ...send,
+            input: { orgId, plan, ...whose },
+          }),
         ),
       save: async (plan: AvalonEngineFeedPlan, feedId?: string) => {
         const saved = await run(() =>
           runAvalonCommand(app.registry, client.engineFeedSave, {
             ...send,
-            input: { orgId, plan, ...(feedId === undefined ? {} : { feedId }) },
+            input: { orgId, plan, ...whose, ...(feedId === undefined ? {} : { feedId }) },
           }),
         );
         refresh();

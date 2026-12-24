@@ -98,25 +98,27 @@ export function EngineMailPlan(props: {
             onChange={(event) => mail.setSubject(event.target.value)}
           />
         </Labelled>
-        <Labelled id={`${id}-kind`} label={m(AVALON_ENGINE_MAIL_COPY.eachOneBecomes)}>
-          <Select
-            value={kind}
-            onValueChange={(next) => {
-              if (typeof next === "string") mail.setKind(next);
-            }}
-          >
-            <SelectTrigger id={`${id}-kind`} size="sm">
-              <SelectValue>{one}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup alignItemWithTrigger={false}>
-              {space.kinds.map((each) => (
-                <SelectItem key={each.kind} value={each.kind}>
-                  {each.one}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        </Labelled>
+        {mail.own ? null : (
+          <Labelled id={`${id}-kind`} label={m(AVALON_ENGINE_MAIL_COPY.eachOneBecomes)}>
+            <Select
+              value={kind}
+              onValueChange={(next) => {
+                if (typeof next === "string") mail.setKind(next);
+              }}
+            >
+              <SelectTrigger id={`${id}-kind`} size="sm">
+                <SelectValue>{one}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup alignItemWithTrigger={false}>
+                {space.kinds.map((each) => (
+                  <SelectItem key={each.kind} value={each.kind}>
+                    {each.one}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </Labelled>
+        )}
         {shown === null ? (
           <Button
             size="sm"
@@ -133,92 +135,102 @@ export function EngineMailPlan(props: {
 
       {shown === null ? null : (
         <>
-          <SpaceSurface className="flex flex-col gap-3 p-4">
-            <SpaceHeading title={m(AVALON_ENGINE_MAIL_COPY.whereEachFieldComesFrom)} />
-            <ul className="flex flex-col divide-y divide-border/70">
-              {fields.map((field) => (
-                <FieldRead
-                  key={field.name}
-                  field={field}
-                  read={reads[field.name] ?? null}
-                  onRead={(next) => mail.read(field.name, next)}
-                />
-              ))}
-              {gone.map((field) => (
-                <li key={field} className="flex items-center gap-2 py-3">
-                  <span className="min-w-0 flex-1 text-sm text-foreground wrap-anywhere">
-                    {gt`“${{ field }}” is no longer in this Space.`}
-                  </span>
-                  <Button size="xs" variant="outline" onClick={() => mail.read(field, null)}>
-                    {gt`Remove it`}
-                  </Button>
-                </li>
-              ))}
-            </ul>
-            {mail.asks.currency ? (
-              <Labelled id={`${id}-currency`} label={m(AVALON_ENGINE_MAIL_COPY.currencyWhenUnsaid)}>
-                <Select
-                  value={written.currency ?? ""}
-                  onValueChange={(next) => {
-                    if (typeof next === "string" && next !== "")
-                      mail.setWritten({ currency: next });
-                  }}
-                >
-                  <SelectTrigger id={`${id}-currency`} size="sm">
-                    <SelectValue>{written.currency ?? gt`Pick currency`}</SelectValue>
-                  </SelectTrigger>
-                  <SelectPopup alignItemWithTrigger={false}>
-                    {AVALON_MAIL_CURRENCIES.map((code) => (
-                      <SelectItem key={code} value={code}>
-                        {code}
-                      </SelectItem>
+          {mail.own && current && !mail.asks.currency ? null : (
+            <SpaceSurface className="flex flex-col gap-3 p-4">
+              {mail.own ? null : (
+                <>
+                  <SpaceHeading title={m(AVALON_ENGINE_MAIL_COPY.whereEachFieldComesFrom)} />
+                  <ul className="flex flex-col divide-y divide-border/70">
+                    {fields.map((field) => (
+                      <FieldRead
+                        key={field.name}
+                        field={field}
+                        read={reads[field.name] ?? null}
+                        onRead={(next) => mail.read(field.name, next)}
+                      />
                     ))}
-                  </SelectPopup>
-                </Select>
-              </Labelled>
-            ) : null}
-            {mail.asks.decimalMark ? (
-              <ToggleGroup
-                variant="segmented"
-                aria-label={gt`Decimal mark`}
-                value={written.decimalMark === undefined ? [] : [written.decimalMark]}
-                onValueChange={(values) =>
-                  mail.setWritten({
-                    decimalMark: values[0] === "." || values[0] === "," ? values[0] : undefined,
-                  })
-                }
+                    {gone.map((field) => (
+                      <li key={field} className="flex items-center gap-2 py-3">
+                        <span className="min-w-0 flex-1 text-sm text-foreground wrap-anywhere">
+                          {gt`“${{ field }}” is no longer in this Space.`}
+                        </span>
+                        <Button size="xs" variant="outline" onClick={() => mail.read(field, null)}>
+                          {gt`Remove it`}
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {mail.asks.currency ? (
+                <Labelled
+                  id={`${id}-currency`}
+                  label={m(AVALON_ENGINE_MAIL_COPY.currencyWhenUnsaid)}
+                >
+                  <Select
+                    value={written.currency ?? ""}
+                    onValueChange={(next) => {
+                      if (typeof next === "string" && next !== "")
+                        mail.setWritten({ currency: next });
+                    }}
+                  >
+                    <SelectTrigger id={`${id}-currency`} size="sm">
+                      <SelectValue>{written.currency ?? gt`Pick currency`}</SelectValue>
+                    </SelectTrigger>
+                    <SelectPopup alignItemWithTrigger={false}>
+                      {AVALON_MAIL_CURRENCIES.map((code) => (
+                        <SelectItem key={code} value={code}>
+                          {code}
+                        </SelectItem>
+                      ))}
+                    </SelectPopup>
+                  </Select>
+                </Labelled>
+              ) : null}
+              {mail.asks.decimalMark ? (
+                <ToggleGroup
+                  variant="segmented"
+                  aria-label={gt`Decimal mark`}
+                  value={written.decimalMark === undefined ? [] : [written.decimalMark]}
+                  onValueChange={(values) =>
+                    mail.setWritten({
+                      decimalMark: values[0] === "." || values[0] === "," ? values[0] : undefined,
+                    })
+                  }
+                >
+                  <Toggle value=".">{gt`Dot (1,234.50)`}</Toggle>
+                  <Toggle value=",">{gt`Comma (1.234,50)`}</Toggle>
+                </ToggleGroup>
+              ) : null}
+              {mail.asks.dateFormat ? (
+                <ToggleGroup
+                  variant="segmented"
+                  aria-label={gt`Date format`}
+                  value={written.dateFormat === undefined ? [] : [written.dateFormat]}
+                  onValueChange={(values) =>
+                    mail.setWritten({
+                      dateFormat:
+                        values[0] === "dmy" || values[0] === "mdy" ? values[0] : undefined,
+                    })
+                  }
+                >
+                  <Toggle value="dmy">{m(AVALON_ENGINE_MAIL_COPY.dayFirst)}</Toggle>
+                  <Toggle value="mdy">{m(AVALON_ENGINE_MAIL_COPY.monthFirst)}</Toggle>
+                </ToggleGroup>
+              ) : null}
+              <Button
+                size="sm"
+                variant={current ? "outline" : "default"}
+                className="self-start"
+                disabled={blocked || !mail.reading}
+                aria-busy={acts.busy}
+                onClick={() => void mail.look()}
               >
-                <Toggle value=".">{gt`Dot (1,234.50)`}</Toggle>
-                <Toggle value=",">{gt`Comma (1.234,50)`}</Toggle>
-              </ToggleGroup>
-            ) : null}
-            {mail.asks.dateFormat ? (
-              <ToggleGroup
-                variant="segmented"
-                aria-label={gt`Date format`}
-                value={written.dateFormat === undefined ? [] : [written.dateFormat]}
-                onValueChange={(values) =>
-                  mail.setWritten({
-                    dateFormat: values[0] === "dmy" || values[0] === "mdy" ? values[0] : undefined,
-                  })
-                }
-              >
-                <Toggle value="dmy">{m(AVALON_ENGINE_MAIL_COPY.dayFirst)}</Toggle>
-                <Toggle value="mdy">{m(AVALON_ENGINE_MAIL_COPY.monthFirst)}</Toggle>
-              </ToggleGroup>
-            ) : null}
-            <Button
-              size="sm"
-              variant={current ? "outline" : "default"}
-              className="self-start"
-              disabled={blocked || !mail.reading}
-              aria-busy={acts.busy}
-              onClick={() => void mail.look()}
-            >
-              {acts.busy ? <Spinner /> : null}
-              {m(AVALON_ENGINE_MAIL_COPY.tryItOnItsMail)}
-            </Button>
-          </SpaceSurface>
+                {acts.busy ? <Spinner /> : null}
+                {m(AVALON_ENGINE_MAIL_COPY.tryItOnItsMail)}
+              </Button>
+            </SpaceSurface>
+          )}
 
           <section className="flex flex-col gap-2" data-engine-mail-tried={current}>
             <SpaceHeading title={m(AVALON_ENGINE_MAIL_COPY.newestAsRead)} />
@@ -231,7 +243,13 @@ export function EngineMailPlan(props: {
               ? shown.problems.map((problem) => <Problem key={problem.say} say={problem.say} />)
               : null}
             {shown.samples.length === 0 ? (
-              <SpaceNote>{m(AVALON_ENGINE_MAIL_COPY.noMailToTry)}</SpaceNote>
+              <SpaceNote>
+                {m(
+                  mail.own
+                    ? AVALON_ENGINE_MAIL_COPY.ownNoMailToTry
+                    : AVALON_ENGINE_MAIL_COPY.noMailToTry,
+                )}
+              </SpaceNote>
             ) : (
               shown.samples.map((sample, at) => (
                 <Sample
@@ -250,14 +268,16 @@ export function EngineMailPlan(props: {
               <Button size="sm" disabled={blocked || !ready} onClick={() => setAsking(true)}>
                 {gt({ context: "button, starts making records from mail" })`Turn on`}
               </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={blocked || !ready}
-                onClick={() => void mail.keep(false)}
-              >
-                {m(AVALON_ENGINE_MAIL_COPY.saveForLater)}
-              </Button>
+              {mail.own ? null : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={blocked || !ready}
+                  onClick={() => void mail.keep(false)}
+                >
+                  {m(AVALON_ENGINE_MAIL_COPY.saveForLater)}
+                </Button>
+              )}
             </div>
             {ready ? null : (
               <p className="text-xs text-muted-foreground">{m(AVALON_ENGINE_MAIL_COPY.tryFirst)}</p>
@@ -271,8 +291,9 @@ export function EngineMailPlan(props: {
           asking
             ? {
                 title: m(AVALON_ENGINE_MAIL_COPY.turnOnMailFrom(plan.address)),
-                detail:
-                  shown?.samples.length === 0
+                detail: mail.own
+                  ? m(AVALON_ENGINE_MAIL_COPY.ownTurnOn)
+                  : shown?.samples.length === 0
                     ? m(AVALON_ENGINE_MAIL_COPY.turnOnUntried)
                     : m(AVALON_ENGINE_MAIL_COPY.turnOnTried),
                 action: gt({ context: "button, starts making records from mail" })`Turn on`,

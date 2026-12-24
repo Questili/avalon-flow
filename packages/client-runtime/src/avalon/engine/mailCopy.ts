@@ -42,6 +42,22 @@ export const AVALON_ENGINE_MAIL_COPY = {
   noSenderYet: msg("No sender yet."),
   addASender: msg("Add a sender"),
   notOnYet: msg({ context: "state, not approved by an owner yet" })`Not on yet`,
+  /** A person's own mailbox: what they paid themselves. */
+  fromMyMail: msg("From my mail"),
+  ownIntro: msg(
+    "Paid for the company with your own card? Add who sends the receipt or the card alert. Only that sender's mail is read, and nobody else sees it.",
+  ),
+  ownMailboxFirst: msg("Connect your own mailbox first, under Settings, Connections."),
+  ownNoMailToTry: msg("No mail from this sender is in your mailbox yet."),
+  ownTurnOn: msg(
+    "You are asked once about each new shop. A yes adds it as paid by you and owed back to you.",
+  ),
+  ownTurnBackOn: msg("Mail that came while it was paused is read too."),
+  forTheCompany: (shop: string) => msg`Did you pay ${{ shop }} for the company?`,
+  yesAlways: msg({ context: "button, every payment to this shop is the company's" })`Yes, always`,
+  onlyThisOne: msg({ context: "button, only this payment is the company's" })`Only this one`,
+  noNever: msg({ context: "button, no payment to this shop is the company's" })`No, never`,
+  takeItOut: msg({ context: "button, takes back the record a mail made" })`Take it out`,
   turnBackOn: msg(
     "Each new mail becomes a record on its own, with your rights. Mail that came while it was paused is read too.",
   ),

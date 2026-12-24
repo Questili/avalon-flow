@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
@@ -119,14 +120,36 @@ function useEnginePlaceItems(
 /** Owner-only Space management items for a live Space's overflow menu; empty for everyone else. */
 export function useEngineManageMenuItems(
   target: AvalonWorkTarget,
-  space: Pick<AvalonEngineCard, "space" | "name"> | null,
+  space: Pick<AvalonEngineCard, "space" | "name" | "ownMail"> | null,
 ): ReadonlyArray<AppBarMenuItem> {
   const navigation = useNavigation();
   const gt = useGT();
+  const m = useMessages();
   const owner = useAvalonEngineOwner(target.environmentId);
   const entries = governMenuEntries(owner, space);
   const places = useEnginePlaceItems(target, space?.space);
-  if (entries.length === 0 || space === null) return [];
+  if (space === null) return [];
+  const ownMail: ReadonlyArray<AppBarMenuItem> =
+    space.ownMail === undefined
+      ? []
+      : [
+          {
+            id: "own-mail",
+            title: m(AVALON_ENGINE_MAIL_COPY.fromMyMail),
+            icon: "envelope",
+            onPress: () =>
+              navigation.dispatch(
+                StackActions.push("AvalonEngineManage", {
+                  ...target,
+                  space: space.space,
+                  name: space.name,
+                  part: "mail",
+                  own: true,
+                }),
+              ),
+          },
+        ];
+  if (entries.length === 0) return ownMail;
   const open = ({ part, kind }: GovernMenuEntry) =>
     navigation.dispatch(
       StackActions.push("AvalonEngineManage", {
@@ -157,5 +180,6 @@ export function useEngineManageMenuItems(
         ...places,
       ],
     },
+    ...ownMail,
   ];
 }

@@ -7,6 +7,7 @@ import {
 import {
   formatAvalonWhen,
   type AvalonEngineFeed,
+  type AvalonEngineFeedDo,
   type AvalonEngineFeedItem,
 } from "@t3tools/contracts";
 import { plural, part, useGT, useLocale, useMessages } from "gt-react";
@@ -23,8 +24,12 @@ import { ManageGap, ManageNotice } from "./engineManageParts";
 import { useAvalonEngineFeeds } from "./avalonEngineGovernHooks";
 
 /** Mail that becomes records of this Space: whose, how it is read, and what waits for a look. */
-export function EngineManageMail(props: EngineManagePartProps) {
-  const { feeds, refresh, ...acts } = useAvalonEngineFeeds(props.target, props.space.space);
+export function EngineManageMail(props: EngineManagePartProps & { readonly own?: boolean }) {
+  const { feeds, refresh, ...acts } = useAvalonEngineFeeds(
+    props.target,
+    props.space.space,
+    props.own,
+  );
   if (feeds._tag !== "ready")
     return (
       <ManageGap target={props.target} state={feeds} online={props.online} onRetry={refresh} />
@@ -36,10 +41,12 @@ export function EngineMailFeeds(
   props: EngineManagePartProps & {
     readonly feeds: ReadonlyArray<AvalonEngineFeed>;
     readonly senders: ReadonlyArray<string>;
+    /** Own mail: whether they have a mailbox to read. */
+    readonly mailbox?: boolean | undefined;
     readonly acts: AvalonMailActs;
   },
 ) {
-  const { acts, online, space } = props;
+  const { acts, online, space, mailbox = true } = props;
   const m = useMessages();
   const [editing, setEditing] = useState<AvalonEngineFeed | "new" | null>(null);
   if (editing !== null)
@@ -59,9 +66,15 @@ export function EngineMailFeeds(
   return (
     <>
       <ManageNotice online={online} may={acts.may} problem={acts.problem} />
-      <p className="text-sm text-muted-foreground">{m(AVALON_ENGINE_MAIL_COPY.intro)}</p>
+      <p className="text-sm text-muted-foreground">
+        {m(acts.own ? AVALON_ENGINE_MAIL_COPY.ownIntro : AVALON_ENGINE_MAIL_COPY.intro)}
+      </p>
       {props.feeds.length === 0 ? (
-        <SpaceNote>{m(AVALON_ENGINE_MAIL_COPY.noSenderYet)}</SpaceNote>
+        <SpaceNote>
+          {m(
+            mailbox ? AVALON_ENGINE_MAIL_COPY.noSenderYet : AVALON_ENGINE_MAIL_COPY.ownMailboxFirst,
+          )}
+        </SpaceNote>
       ) : (
         props.feeds.map((feed) => (
           <FeedCard key={feed.feedId} {...props} feed={feed} onEdit={() => setEditing(feed)} />
@@ -71,7 +84,7 @@ export function EngineMailFeeds(
         size="sm"
         variant="outline"
         className="self-start"
-        disabled={acts.busy || !online || !acts.may || space.kinds.length === 0}
+        disabled={acts.busy || !online || !acts.may || !mailbox || space.kinds.length === 0}
         onClick={() => {
           acts.clear();
           setEditing("new");
@@ -134,7 +147,7 @@ function FeedCard(
             ? gt`Each mail becomes: ${{ kind }}`
             : gt`Each mail with “${{ subject }}” in its subject becomes: ${{ kind }}`}
         </p>
-        {feed.onBy === null || feed.state !== "on" ? null : (
+        {feed.onBy === null || feed.state !== "on" || acts.own ? null : (
           <p>{gt`Made with the rights of ${{ name: feed.onBy.name }}.`}</p>
         )}
         {feed.why === null ? null : <p className="text-foreground">{feed.why}</p>}
@@ -184,7 +197,11 @@ function FeedCard(
           asking === "on"
             ? {
                 title: m(AVALON_ENGINE_MAIL_COPY.turnOnMailFrom(address)),
-                detail: m(AVALON_ENGINE_MAIL_COPY.turnBackOn),
+                detail: m(
+                  acts.own
+                    ? AVALON_ENGINE_MAIL_COPY.ownTurnBackOn
+                    : AVALON_ENGINE_MAIL_COPY.turnBackOn,
+                ),
                 action: gt({ context: "button, starts making records from mail" })`Turn on`,
               }
             : asking === "removed"
@@ -214,6 +231,7 @@ function FeedMail(props: {
 }) {
   const { mail, blocked } = props;
   const gt = useGT();
+  const m = useMessages();
   const locale = useLocale();
   const states: Record<AvalonEngineFeedItem["state"], string> = {
     made: gt({ context: "state of a mail, its record was made" })`Added`,
@@ -221,10 +239,14 @@ function FeedMail(props: {
     held: gt({ context: "state of a mail, a person has to decide" })`Needs a look`,
     skipped: gt({ context: "state of a mail, no record is made" })`Passed over`,
   };
-  const does = {
+  const does: Record<AvalonEngineFeedDo, string> = {
     again: gt`Read it again`,
     add: gt`Add it anyway`,
     skip: gt`Pass over`,
+    always: m(AVALON_ENGINE_MAIL_COPY.yesAlways),
+    once: m(AVALON_ENGINE_MAIL_COPY.onlyThisOne),
+    never: m(AVALON_ENGINE_MAIL_COPY.noNever),
+    undo: m(AVALON_ENGINE_MAIL_COPY.takeItOut),
   };
   return (
     <section className="flex flex-col gap-2">
@@ -246,6 +268,11 @@ function FeedMail(props: {
             {item.why === null ? null : (
               <span className="text-xs text-foreground wrap-anywhere">{item.why}</span>
             )}
+            {item.shop === undefined ? null : (
+              <span className="text-sm text-foreground wrap-anywhere">
+                {m(AVALON_ENGINE_MAIL_COPY.forTheCompany(item.shop))}
+              </span>
+            )}
             {item.same.map((record) => (
               <span key={record.id} className="text-xs text-foreground wrap-anywhere">
                 {gt`Already there: ${{ title: record.title }}`}
@@ -256,7 +283,7 @@ function FeedMail(props: {
                 <Button
                   key={what}
                   size="xs"
-                  variant={what === "skip" ? "ghost" : "outline"}
+                  variant={what === "skip" || what === "undo" ? "ghost" : "outline"}
                   disabled={blocked}
                   onClick={() => void mail.decide(item, what)}
                 >

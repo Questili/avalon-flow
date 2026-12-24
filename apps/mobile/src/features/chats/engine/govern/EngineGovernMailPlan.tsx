@@ -58,6 +58,8 @@ interface PlanProps {
   /** The feed it changes, or `new`. */
   readonly feed: string;
   readonly online: boolean;
+  /** What this person paid themselves, and the kind it goes to. */
+  readonly ownMail?: string | undefined;
 }
 
 /** How one sender's mail is read into records: tried on their real mail, then turned on. */
@@ -65,8 +67,15 @@ export function EngineGovernMailPlan(props: PlanProps) {
   const { target, online } = props;
   const gt = useGT();
   const m = useMessages();
-  const { feeds, refresh, ...acts } = useAvalonEngineFeeds(target, props.space);
+  const { feeds, refresh, ...acts } = useAvalonEngineFeeds(
+    target,
+    props.space,
+    props.ownMail !== undefined,
+  );
   const ready = feeds._tag === "ready" ? feeds.value : null;
+  const title = acts.own
+    ? m(AVALON_ENGINE_MAIL_COPY.fromMyMail)
+    : gt({ context: "tab, mail that becomes records of a Space" })`From mail`;
   const [first, setFirst] = useState<AvalonEngineFeed | null>(null);
   const found = ready?.feeds.find((one) => one.feedId === props.feed);
   if (first === null && found !== undefined) setFirst(found);
@@ -74,21 +83,13 @@ export function EngineGovernMailPlan(props: PlanProps) {
   const feed = first ?? found ?? null;
   if (feeds._tag !== "ready" && feed === null)
     return (
-      <GovernPage
-        title={gt({ context: "tab, mail that becomes records of a Space" })`From mail`}
-        spaceName={props.spaceName}
-        refresh={refresh}
-      >
+      <GovernPage title={title} spaceName={props.spaceName} refresh={refresh}>
         {() => <GovernGap target={target} state={feeds} online={online} onRetry={refresh} />}
       </GovernPage>
     );
   if (feed === null && props.feed !== "new")
     return (
-      <GovernPage
-        title={gt({ context: "tab, mail that becomes records of a Space" })`From mail`}
-        spaceName={props.spaceName}
-        refresh={refresh}
-      >
+      <GovernPage title={title} spaceName={props.spaceName} refresh={refresh}>
         {() => (
           <EmptyState
             variant="plain"
@@ -115,6 +116,7 @@ function Plan(
   const mail = useAvalonMailPlan({
     space: props.space,
     kinds,
+    ownMail: props.ownMail,
     feed,
     acts,
     onDone: () => {
@@ -135,8 +137,9 @@ function Plan(
   const askOn = () =>
     void Dialog.confirm({
       title: m(AVALON_ENGINE_MAIL_COPY.turnOnMailFrom(mail.plan.address)),
-      message:
-        shown?.samples.length === 0
+      message: acts.own
+        ? m(AVALON_ENGINE_MAIL_COPY.ownTurnOn)
+        : shown?.samples.length === 0
           ? m(AVALON_ENGINE_MAIL_COPY.turnOnUntried)
           : m(AVALON_ENGINE_MAIL_COPY.turnOnTried),
       confirmText: gt({ context: "button, starts making records from mail" })`Turn on`,
@@ -165,18 +168,20 @@ function Plan(
           disabled={acts.busy}
           onChangeText={mail.setSubject}
         />
-        <AvalonListPickRow
-          labelFirst
-          needs={gt`Pick one`}
-          label={m(AVALON_ENGINE_MAIL_COPY.eachOneBecomes)}
-          shown={kinds.find((one) => one.kind === kind)?.one ?? null}
-          current={kind}
-          choices={kinds.map((one) => ({ value: one.kind, label: one.one }))}
-          disabled={acts.busy}
-          onPick={(next) => {
-            if (next !== null) mail.setKind(next);
-          }}
-        />
+        {mail.own ? null : (
+          <AvalonListPickRow
+            labelFirst
+            needs={gt`Pick one`}
+            label={m(AVALON_ENGINE_MAIL_COPY.eachOneBecomes)}
+            shown={kinds.find((one) => one.kind === kind)?.one ?? null}
+            current={kind}
+            choices={kinds.map((one) => ({ value: one.kind, label: one.one }))}
+            disabled={acts.busy}
+            onPick={(next) => {
+              if (next !== null) mail.setKind(next);
+            }}
+          />
+        )}
       </ListSection>
       {shown === null ? (
         <Button
@@ -189,15 +194,19 @@ function Plan(
         />
       ) : (
         <>
-          <Fields target={target} mail={mail} disabled={acts.busy} />
-          <Button
-            fullWidth
-            tone={mail.current ? "secondary" : "primary"}
-            label={m(AVALON_ENGINE_MAIL_COPY.tryItOnItsMail)}
-            loading={acts.busy}
-            disabled={blocked || !mail.reading}
-            onPress={look}
-          />
+          {mail.own && !mail.asks.currency ? null : (
+            <Fields target={target} mail={mail} disabled={acts.busy} />
+          )}
+          {mail.own && mail.current && !mail.asks.currency ? null : (
+            <Button
+              fullWidth
+              tone={mail.current ? "secondary" : "primary"}
+              label={m(AVALON_ENGINE_MAIL_COPY.tryItOnItsMail)}
+              loading={acts.busy}
+              disabled={blocked || !mail.reading}
+              onPress={look}
+            />
+          )}
           <Tried mail={mail} samples={shown.samples} />
           <View className="gap-3">
             <Button
@@ -207,13 +216,15 @@ function Plan(
               disabled={blocked || !mail.ready}
               onPress={askOn}
             />
-            <Button
-              fullWidth
-              tone="secondary"
-              label={m(AVALON_ENGINE_MAIL_COPY.saveForLater)}
-              disabled={blocked || !mail.ready}
-              onPress={() => void mail.keep(false).then(said)}
-            />
+            {mail.own ? null : (
+              <Button
+                fullWidth
+                tone="secondary"
+                label={m(AVALON_ENGINE_MAIL_COPY.saveForLater)}
+                disabled={blocked || !mail.ready}
+                onPress={() => void mail.keep(false).then(said)}
+              />
+            )}
             {mail.ready ? null : (
               <Text textRole="footnote" className="px-2 text-foreground-muted">
                 {m(AVALON_ENGINE_MAIL_COPY.tryFirst)}
@@ -286,8 +297,10 @@ function Fields(props: {
     ymd: gt`Year first (YYYY-MM-DD)`,
   };
   return (
-    <ListSection title={m(AVALON_ENGINE_MAIL_COPY.whereEachFieldComesFrom)}>
-      {mail.fields.map((field) => (
+    <ListSection
+      {...(mail.own ? {} : { title: m(AVALON_ENGINE_MAIL_COPY.whereEachFieldComesFrom) })}
+    >
+      {(mail.own ? [] : mail.fields).map((field) => (
         <FieldRead
           key={field.name}
           field={field}
@@ -619,7 +632,13 @@ function Tried(props: {
             ))
           : null}
         {samples.length === 0 ? (
-          <ListRowLayout label={m(AVALON_ENGINE_MAIL_COPY.noMailToTry)} />
+          <ListRowLayout
+            label={m(
+              mail.own
+                ? AVALON_ENGINE_MAIL_COPY.ownNoMailToTry
+                : AVALON_ENGINE_MAIL_COPY.noMailToTry,
+            )}
+          />
         ) : null}
         {samples.map((sample, at) => (
           // oxlint-disable-next-line react/no-array-index-key -- two mails can be word for word the same.
