@@ -6,7 +6,7 @@ import type * as Statement from "effect/sql/Statement";
 import { isOwnerLevelSql } from "../people/AvalonAccess.ts";
 import { recordOpen } from "../access/recordSight.ts";
 import { fileChainOpen } from "../files/fileSight.ts";
-import { stableBinding, type AvalonViewer } from "../work/teamView.ts";
+import type { AvalonViewer } from "../work/teamView.ts";
 import {
   docFileGone,
   docHome,
@@ -14,6 +14,7 @@ import {
   docOwnOpen,
   docPictureOrigin,
   docPictureVersionSeen,
+  docPlaceOn,
 } from "./docRules.ts";
 
 export {
@@ -30,15 +31,6 @@ export {
   docSensitiveNow,
   docsKeptByThemselves,
 } from "./docRules.ts";
-
-const docPlaceOn = (
-  sql: SqlClient.SqlClient,
-  personId: AvalonPersonId | Statement.Fragment,
-  place: "sees_money" | "sees_clients" | "sees_docs",
-) =>
-  sql`EXISTS (SELECT 1 FROM avalon_people p WHERE p.org_id = r.org_id
-    AND p.person_id = ${typeof personId === "string" ? stableBinding(sql, personId) : personId}
-    AND p.removed_at IS NULL AND p.${sql.literal(place)} = 1)`;
 
 const roleFolder = (sql: SqlClient.SqlClient, role: Statement.Fragment) =>
   // oxlint-disable-next-line t3code/avalon-file-reads -- the canonical doc-place folder lookup, mirrored from teamView.ts for avalon_docs.
@@ -125,10 +117,10 @@ export const docOpenBelowOwner = Effect.fn("AvalonDocs.docOpenBelowOwner")(funct
   const rows = yield* sql<{ ok: number }>`SELECT 1 AS ok FROM avalon_docs r
     WHERE r.org_id = ${orgId} AND r.record_id = ${recordId}
       AND (${docOpen(sql, sql`''`)}
-        OR EXISTS (SELECT 1 FROM avalon_people p
-          WHERE p.org_id = r.org_id AND p.removed_at IS NULL
-            AND NOT ${sql.literal(isOwnerLevelSql("p"))}
-            AND ${docOpen(sql, sql`p.person_id`)}))
+        OR EXISTS (SELECT 1 FROM avalon_people mate
+          WHERE mate.org_id = r.org_id AND mate.removed_at IS NULL
+            AND NOT ${sql.literal(isOwnerLevelSql("mate"))}
+            AND ${docOpen(sql, sql`mate.person_id`)}))
     LIMIT 1`;
   return rows.length > 0;
 });
@@ -167,12 +159,12 @@ export const docTeammateReaders = Effect.fn("AvalonDocs.teammateReaders")(functi
   recordId: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ personId: string }>`SELECT p.person_id AS "personId"
-    FROM avalon_people p
-    JOIN avalon_docs r ON r.org_id = p.org_id AND r.record_id = ${recordId}
-    WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
-      AND NOT ${sql.literal(isOwnerLevelSql("p"))}
-      AND ${docOpen(sql, sql`p.person_id`)}
-    ORDER BY p.person_id`;
+  const rows = yield* sql<{ personId: string }>`SELECT mate.person_id AS "personId"
+    FROM avalon_people mate
+    JOIN avalon_docs r ON r.org_id = mate.org_id AND r.record_id = ${recordId}
+    WHERE mate.org_id = ${orgId} AND mate.removed_at IS NULL
+      AND NOT ${sql.literal(isOwnerLevelSql("mate"))}
+      AND ${docOpen(sql, sql`mate.person_id`)}
+    ORDER BY mate.person_id`;
   return rows.map((row) => row.personId);
 });

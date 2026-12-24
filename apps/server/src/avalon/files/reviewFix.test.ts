@@ -826,4 +826,26 @@ describe("Files replacing Docs: the review's harms", () => {
         );
       }),
   );
+
+  flowTest(
+    "a doc with prices names only people with Money, and its plan ends when one more has it",
+    () =>
+      Effect.gen(function* () {
+        const { files } = yield* seedFlow;
+        const sql = yield* SqlClient.SqlClient;
+        yield* doc({ id: "offer", key: "D-71", by: rhea, party: "clients:1" });
+        yield* sql`UPDATE avalon_docs SET sensitive = 1, category = 'proposal' WHERE record_id = 'offer'`;
+        yield* files.syncDoc(orgId, "offer");
+        const { fileId } = yield* fileOf("offer");
+        const gains = (result: Effect.Success<ReturnType<typeof DocItems.label>>) =>
+          result._tag === "wider" ? result.gains.map((one) => one.personId) : [];
+        const asked = yield* DocItems.label(orgId, tap(rhea), fileId, null);
+        assert.deepStrictEqual(gains(asked), [people.teammate]);
+        if (asked._tag !== "wider") return assert.fail("it asks");
+        yield* sql`UPDATE avalon_people SET sees_money = 1 WHERE person_id = ${people.lead}`;
+        const again = yield* DocItems.label(orgId, tap(rhea), fileId, null, asked.planId);
+        assert.sameMembers(gains(again), [people.lead, people.teammate]);
+        assert.isFalse(yield* opens(people.lead, "D-71"));
+      }),
+  );
 });

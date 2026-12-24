@@ -20,15 +20,19 @@ export const DOC_MONEY_KINDS: ReadonlyArray<string> = ["quote", "proposal"];
 
 const stable = (sql: SqlClient.SqlClient, value: string) => sql`(${value} || '')`;
 
-/** Person `personId` has `place` turned on and is still in the company of row `r`. */
-const docPlaceOn = (
+/**
+ * Person `personId` has `place` turned on and is still in the company of row `r`. The one copy of
+ * this check: its own alias is one no caller uses, since a caller's `p.person_id` would otherwise be
+ * read as this query's own and ask whether anyone has the place.
+ */
+export const docPlaceOn = (
   sql: SqlClient.SqlClient,
   personId: AvalonPersonId | Statement.Fragment,
   place: "sees_money" | "sees_clients" | "sees_docs",
 ) =>
-  sql`EXISTS (SELECT 1 FROM avalon_people p WHERE p.org_id = r.org_id
-    AND p.person_id = ${typeof personId === "string" ? stable(sql, personId) : personId}
-    AND p.removed_at IS NULL AND p.${sql.literal(place)} = 1)`;
+  sql`EXISTS (SELECT 1 FROM avalon_people place_p WHERE place_p.org_id = r.org_id
+    AND place_p.person_id = ${typeof personId === "string" ? stable(sql, personId) : personId}
+    AND place_p.removed_at IS NULL AND place_p.${sql.literal(place)} = 1)`;
 
 /** The record doc `r` is filed under: its project, whose people may not open the client, else its client. */
 export const docHome = (sql: SqlClient.SqlClient) => sql`COALESCE(r.project_id, r.party_id)`;
