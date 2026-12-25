@@ -25,24 +25,21 @@ export function defineAvalonBackgroundClear(): void {
     async ({ data }) => {
       const withdrawal = avalonWithdrawal(data);
       if (withdrawal !== null) {
-        const badge =
+        const presented = await Notifications.getPresentedNotificationsAsync();
+        await Promise.all([
           withdrawal.badge === undefined
             ? undefined
-            : avalonBadges?.apply(withdrawal, {
-                badge: withdrawal.badge,
-                badgeVersion: withdrawal.badgeVersion,
-              });
-        await Promise.all([
-          badge,
-          withdrawal.withdraw.length === 0
-            ? undefined
-            : Notifications.getPresentedNotificationsAsync().then((presented) =>
-                Promise.all(
-                  avalonWithdrawnIds(presented, withdrawal, withdrawal.withdraw).map((identifier) =>
-                    Notifications.dismissNotificationAsync(identifier),
-                  ),
-                ),
+            : avalonBadges?.apply(
+                withdrawal,
+                {
+                  badge: withdrawal.badge,
+                  badgeVersion: withdrawal.badgeVersion,
+                },
+                { presented },
               ),
+          ...avalonWithdrawnIds(presented, withdrawal, withdrawal.withdraw).map((identifier) =>
+            Notifications.dismissNotificationAsync(identifier),
+          ),
         ]);
         return Notifications.BackgroundNotificationTaskResult.NewData;
       }

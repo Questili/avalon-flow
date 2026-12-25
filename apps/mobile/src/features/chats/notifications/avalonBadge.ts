@@ -1,6 +1,8 @@
 import type { AvalonOrgId, EnvironmentId } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
+import { avalonTrayBadgeVersion } from "./avalonPushPayload";
+
 type Scope = { readonly environmentId: EnvironmentId; readonly orgId: AvalonOrgId };
 const key = ({ environmentId, orgId }: Scope) => JSON.stringify([environmentId, orgId]);
 const decode = Schema.decodeUnknownOption(
@@ -45,16 +47,27 @@ export function createAvalonBadges(
     apply: (
       scope: Scope,
       snapshot: { readonly badge: number; readonly badgeVersion?: number | undefined },
-      reconcile?: { readonly current: () => boolean; readonly checkpoint?: number | undefined },
+      source?:
+        | { readonly current: () => boolean; readonly checkpoint?: number | undefined }
+        | { readonly presented: ReadonlyArray<unknown> },
     ) =>
       enqueue(async () => {
         const saved = await counters();
-        if (reconcile && !reconcile.current()) return;
+        if (source && "current" in source && !source.current()) return;
         const id = key(scope);
         const before = saved[id];
         const after = snapshot.badgeVersion;
-        const reset = reconcile && "checkpoint" in reconcile && before === reconcile.checkpoint;
-        if (!reset && before !== undefined && (after === undefined || after <= before)) return;
+        const reset = source && "checkpoint" in source && before === source.checkpoint;
+        const tray =
+          source && "presented" in source ? avalonTrayBadgeVersion(source.presented, scope) : -1;
+        const newest = Math.max(before ?? -1, tray);
+        if (!reset && newest >= 0 && (after === undefined || after <= newest)) {
+          if (newest !== before) {
+            saved[id] = newest;
+            await file.save(JSON.stringify(saved));
+          }
+          return;
+        }
         if (!(await setCount(snapshot.badge))) return;
         if (after === undefined) delete saved[id];
         else saved[id] = after;

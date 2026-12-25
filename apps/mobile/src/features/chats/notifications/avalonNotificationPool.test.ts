@@ -1,13 +1,17 @@
 import { AvalonChatId, AvalonOrgId, EnvironmentId, type AvalonPushTopic } from "@t3tools/contracts";
+import { AtomRegistry } from "effect/reactivity";
 import { getMessages, initializeGT } from "gt-react-native/testing";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 import de from "../../../i18n/translations/de.json";
 import { foregroundNotificationBehavior } from "../../agent-awareness/foregroundNotificationBehavior";
+import { createAvalonAnswerDelivery } from "./avalonAnswerDelivery";
 import { createAvalonBadges } from "./avalonBadge";
 import { AVALON_ANDROID_CHANNELS, AVALON_NOTIFICATION_CATEGORIES } from "./avalonCategories";
 import { createAvalonNotificationPool } from "./avalonNotificationPool";
+import { createAvalonNotificationResponses } from "./avalonNotificationResponses";
 import {
+  AVALON_DEFAULT_ACTION_IDENTIFIER,
   avalonIncomingSettled,
   avalonNotificationRoute,
   avalonWithdrawal,
@@ -121,7 +125,7 @@ it("pages 201 topics and re-lists before dismissing a replaced native identifier
     },
     ask: async ({ topics }) => {
       pages.push(topics.length);
-      tray.set("0", note(2, { topic: "c:0" }, "0"));
+      if (pages.length === 1) tray.set("0", note(2, { topic: "c:0" }, "0"));
       return { badge: 0, remove: topics.map((topic) => ({ topic, version: 1 })), unknown: [] };
     },
   });
@@ -157,7 +161,21 @@ it("keeps silent badge order across wakes, accepts a restored host and protects 
     })!;
     return { badge: push.badge!, badgeVersion: push.badgeVersion };
   };
-  await wake().apply(scope, silent(50, 7));
+  await wake().apply(scope, silent(3, 2));
+  // iOS set the badge to 1 while JS was asleep. An older silent push must not clear it,
+  // even after the user dismisses that alert and JS restarts.
+  counts.push(1);
+  const presented = [
+    note(2, { badgeVersion: 5 }),
+    note(1, { badgeVersion: 4 }),
+    note(1, { badgeVersion: 99, orgId: "other", deepLink: "/kin/env/other/bell" }),
+    note(1, { badgeVersion: 99, deepLink: "/kin/another/org/bell" }),
+  ];
+  await wake().apply(scope, silent(4, 0), { presented });
+  await wake().apply(scope, silent(4, 0), { presented: [] });
+  expect(counts).toEqual([2, 1]);
+  counts.length = 0;
+  await wake().apply(scope, silent(50, 7), { presented });
   const badges = wake();
   await badges.apply(scope, silent(49, 9));
   expect(counts).toEqual([7]);
@@ -220,6 +238,12 @@ it("keeps legacy alerts and live versions but opens a superseded question withou
   );
   expect(current.act?.clientActionId).toBeDefined();
   expect(avalonNotificationRoute(tap(2, "redelivered"))).toEqual(current);
+  const original = avalonNotificationRoute(tap(1))!;
+  const recycled = tap(1);
+  recycled.notification.date += 8 * 24 * 60 * 60;
+  const later = avalonNotificationRoute(recycled)!;
+  expect(later.responseKey).not.toBe(original.responseKey);
+  expect(later.act?.clientActionId).toBe(original.act?.clientActionId);
   expect(
     avalonNotificationRoute(
       {
@@ -231,6 +255,69 @@ it("keeps legacy alerts and live versions but opens a superseded question withou
       true,
     )?.paths,
   ).toEqual(["/kin/env/org/bell"]);
+});
+
+it("saves a tapped answer before navigation is ready and only the latest tap can open a destination", async () => {
+  vi.useFakeTimers();
+  let saved: string | null = null;
+  const answers = createAvalonAnswerDelivery({
+    registry: AtomRegistry.make(),
+    storage: {
+      load: async () => saved,
+      save: async (data) => {
+        saved = data;
+      },
+    },
+    host: () => scope.environmentId,
+    ready: () => false,
+    act: async () => ({ _tag: "offline" }),
+    tell: () => {},
+    isForeground: () => false,
+  });
+  const ready: Array<() => void> = [];
+  const opened: string[] = [];
+  const first = Promise.withResolvers<boolean>();
+  const results = [first.promise, Promise.resolve(false), Promise.resolve(true)];
+  const responses = createAvalonNotificationResponses({
+    post: answers.post,
+    whenReady: (open) => ready.push(open),
+    settled: () => results.shift()!,
+    navigate: (paths) => opened.push(...paths),
+  });
+  const tap = (version: number) =>
+    responses.handleResponse({
+      actionIdentifier: version === 1 ? "answer_1" : AVALON_DEFAULT_ACTION_IDENTIFIER,
+      notification: note(version, {
+        chatId: "group",
+        widgetId: "question",
+        revision: version,
+        choices: ["yes", "no"],
+        subject: { _tag: "message", messageId: "anchor" + version },
+      }),
+    });
+  tap(1);
+  tap(1);
+  await flush();
+  expect(JSON.parse(saved!)).toMatchObject({
+    answers: [
+      { environmentId: "env", chatId: "group", input: { widgetId: "question", value: "yes" } },
+    ],
+  });
+  expect(ready).toHaveLength(1);
+  ready.shift()!();
+  await flush();
+  expect(opened).toEqual([]);
+  tap(2);
+  ready.shift()!();
+  await flush();
+  first.resolve(false);
+  await flush();
+  expect(opened).toEqual([path + "?message=anchor2"]);
+  tap(3);
+  ready.shift()!();
+  await flush();
+  expect(opened).toEqual([path + "?message=anchor2", path]);
+  responses.dispose();
 });
 
 it("resolves native channel and action text without enabling locked or background answers", async () => {

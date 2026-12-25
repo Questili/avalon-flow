@@ -1,4 +1,3 @@
-import { avalonSessionEnds } from "@t3tools/client-runtime/avalon/avalonSessionEnd";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import {
   environmentSessionGenerationAtom,
@@ -23,7 +22,7 @@ import { avalonHostAtom } from "../state/useAvalonHost";
 import { followAvalonAnswers, isConnected, avalonAnswers } from "./avalonAnswers";
 import { AVALON_ANDROID_CHANNELS, AVALON_NOTIFICATION_CATEGORIES } from "./avalonCategories";
 import { avalonTopicSettledNow } from "./avalonNotificationSync";
-import { avalonNotificationRoute } from "./avalonPushPayload";
+import { createAvalonNotificationResponses } from "./avalonNotificationResponses";
 import { whenRootNavigationReady } from "../../../lib/rootNavigation";
 import {
   createAvalonPushFence,
@@ -344,48 +343,12 @@ export function installAvalonNotifications(
   const channels = refreshLabels();
   const unsubscribeLocale = onLocaleChange(() => void refreshLabels());
   const stopAnswers = followAvalonAnswers();
-  const handled = new Set<string>();
-  const pending = new Set<string>();
-  let disposed = false;
-  const handleResponse = (response: Notifications.NotificationResponse) => {
-    const route = avalonNotificationRoute(response);
-    if (route === null) return;
-    const { sessionId } = avalonSessionEnds.namespaceOf(route.environmentId);
-    const key = JSON.stringify([sessionId, route.responseKey]);
-    if (handled.has(key) || pending.has(key)) return;
-    pending.add(key);
-    const open = async () => {
-      if (disposed) return;
-      const stale = await avalonTopicSettledNow(response.notification);
-      if (disposed || avalonSessionEnds.namespaceOf(route.environmentId).sessionId !== sessionId)
-        return;
-      const destination = stale ? avalonNotificationRoute(response, true) : route;
-      if (!destination) return;
-      try {
-        navigate(destination.paths);
-      } catch (cause) {
-        const fallback = avalonNotificationRoute(response, true);
-        if (
-          !fallback ||
-          (destination.paths.length === 1 && destination.paths[0] === fallback.paths[0])
-        )
-          throw cause;
-        navigate(fallback.paths);
-      }
-      handled.add(key);
-      if (destination.act !== null)
-        await avalonAnswers.post({
-          environmentId: destination.environmentId,
-          chatId: destination.chatId,
-          input: destination.act,
-        });
-    };
-    whenRootNavigationReady(() => {
-      void open()
-        .catch((cause: unknown) => console.warn("Opening an Avalon notification failed", cause))
-        .finally(() => pending.delete(key));
-    });
-  };
+  const { handleResponse, dispose } = createAvalonNotificationResponses({
+    post: avalonAnswers.post,
+    whenReady: whenRootNavigationReady,
+    settled: avalonTopicSettledNow,
+    navigate,
+  });
   const subscription = Notifications.addNotificationResponseReceivedListener(handleResponse);
   try {
     const coldStart = Notifications.getLastNotificationResponse();
@@ -397,7 +360,7 @@ export function installAvalonNotifications(
   const disposeRegistration = createTokenRegistration(channels);
 
   return () => {
-    disposed = true;
+    dispose();
     subscription.remove();
     unsubscribeLocale();
     stopAnswers();

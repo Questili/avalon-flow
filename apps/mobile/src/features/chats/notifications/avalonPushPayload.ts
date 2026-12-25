@@ -271,12 +271,12 @@ export function avalonNotificationRoute(
   const date = field(field(response, "notification"), "date");
   // A topic's version survives redelivery under a different native id. Older hosts have only
   // the OS collapse id and date; keep their action ids stable across an app upgrade.
-  const delivery =
-    data.topic !== undefined && data.version !== undefined
-      ? JSON.stringify([target.environmentId, data.orgId, data.topic, data.version])
-      : typeof date === "number"
-        ? `${notificationId}:${date}`
-        : notificationId;
+  const versioned = data.topic !== undefined && data.version !== undefined;
+  const delivery = versioned
+    ? JSON.stringify([target.environmentId, data.orgId, data.topic, data.version])
+    : typeof date === "number"
+      ? `${notificationId}:${date}`
+      : notificationId;
   const pressed = typeof actionIdentifier === "string" ? actionIdentifier : "";
   const category = field(content, "categoryIdentifier");
   const actions: ReadonlyArray<AvalonNotificationAction> = isCategory(category)
@@ -287,7 +287,12 @@ export function avalonNotificationRoute(
       ? undefined
       : actions.find((candidate) => candidate.identifier === pressed);
   const identity = {
-    responseKey: `${delivery}\u0000${pressed}`,
+    // A pruned topic can start again at version one. Scope local taps to the delivery,
+    // but keep the server action id stable for retries and redelivery.
+    responseKey:
+      versioned && typeof date === "number"
+        ? JSON.stringify([delivery, date, pressed])
+        : `${delivery}\u0000${pressed}`,
     environmentId: EnvironmentId.make(target.environmentId),
   };
   if (stale) {
@@ -369,6 +374,25 @@ export function avalonSettledNotificationIds(
 // expo-notifications gives iOS's delivery date in seconds and Android's in milliseconds.
 const deliveredMs = (date: number) => (date < 1e11 ? date * 1000 : date);
 
+/** iOS can apply an alert's badge without starting JS. Its version is still in the tray. */
+export function avalonTrayBadgeVersion(
+  presented: ReadonlyArray<unknown>,
+  scope: { readonly environmentId: EnvironmentId; readonly orgId: AvalonOrgId },
+) {
+  let latest = -1;
+  for (const notification of presented) {
+    const content = field(field(notification, "request"), "content");
+    const data = pushData(field(content, "data"))?.data;
+    if (
+      data?.badgeVersion !== undefined &&
+      data.orgId === scope.orgId &&
+      linkHost(data) === scope.environmentId
+    )
+      latest = Math.max(latest, data.badgeVersion);
+  }
+  return latest;
+}
+
 /** This host's delivered notifications that name what they are about, by org. */
 export function avalonDeliveredTopics(
   presented: ReadonlyArray<unknown>,
@@ -411,6 +435,7 @@ export function avalonWithdrawnIds(
   where: { readonly environmentId: EnvironmentId; readonly orgId: AvalonOrgId },
   settled: ReadonlyArray<AvalonPushWithdrawn>,
 ): ReadonlyArray<string> {
+  if (settled.length === 0) return [];
   return avalonReconcileRemovals(presented, where, { remove: settled, unknown: [] }, 0);
 }
 
