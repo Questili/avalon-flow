@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- knows a text that shipped by its content.
 import * as NodeCrypto from "node:crypto";
+import * as NodeUtil from "node:util";
 
 import { avalonStarterUpdates, avalonStarterNews } from "@t3tools/shared/avalonStarterUpdates";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -1753,7 +1754,12 @@ it.effect.each([
       at(taken.draft.body),
       at(sources.find((one) => one.space === space)!.body),
     ];
-    for (const [name, field] of Object.entries(mine)) assert.deepEqual(now[name], field, name);
+    // A field they left as it shipped takes the newer one; one of their own stays word for word.
+    const [ours, shipped] = [at(nowReady(space)), textsBefore(space).map(at)];
+    for (const [name, field] of Object.entries(mine)) {
+      const isShipped = shipped.some((one) => NodeUtil.isDeepStrictEqual(one[name], field));
+      assert.deepEqual(now[name], isShipped && ours[name] ? ours[name] : field, name);
+    }
     assert.includeMembers(
       Object.keys(now),
       MOVED.flatMap((one) => (one.kind === kind ? Object.keys(one.fields) : [])),

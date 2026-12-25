@@ -542,6 +542,7 @@ export class Company {
       case "blank":
         return this.ev(n.a, o, v, env) === null;
       case "state_of":
+      case "days_in":
         return this.ev(n.a, o, v, env) === null ? null : this.unknown(n, o, v, env);
       case "in": {
         const a = this.ev(n.a, o, v, env);

@@ -131,6 +131,32 @@ export const stateOf = (country: Country, text: string): string | null => {
   const key = new RegExp(`^${book.number}$`).test(text) ? text.slice(0, 2) : text;
   return !/^\d/.test(text) || key !== text ? (book.named[key] ?? null) : null;
 };
+/** Payment terms that say how many days and nothing else, for both readers of formulas. */
+export const DAYS_SAID = [
+  "net #",
+  "net#",
+  "net-#",
+  "net # days",
+  "net # day",
+  "# days",
+  "# day",
+  "#-day",
+  "# days net",
+  "within # days",
+];
+/** Words that stand around the number in those. */
+export const AROUND_DAYS = ["within", "net", "days", "day", " ", "-"];
+/**
+ * The days payment terms give; null for any others, since a guess would be somebody's due day. What
+ * is left without those words has to make the very same terms again, or "7-9 days" would be 79.
+ */
+export const daysIn = (text: string): number | null => {
+  const said = text.toLowerCase().replaceAll(/^ +| +$/g, "");
+  const left = AROUND_DAYS.reduce((held, one) => held.replaceAll(one, ""), said);
+  return /^[0-9]{1,3}$/.test(left) && DAYS_SAID.some((one) => one.replace("#", left) === said)
+    ? Number(left)
+    : null;
+};
 /** A state with its code after it, as "Karnataka (29)". */
 export const withStateCode = (country: Country, name: string): string => {
   const code = avalonPlaces(country).find((one) => one.home && one.name === name)?.code;

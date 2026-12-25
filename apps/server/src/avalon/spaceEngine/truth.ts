@@ -90,6 +90,7 @@ export const spelled = (node: Node, behind: (value: Value) => Node): Node => {
       case "round":
       case "blank":
       case "state_of":
+      case "days_in":
       case "in":
         return { ...node, a: go(node.a) };
       case "if":

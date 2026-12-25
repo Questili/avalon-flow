@@ -12,7 +12,10 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
   ],
   clients: [["09f7154a6b45dde5", null]],
   deals: [["24ff3d4483e3279d", null]],
-  invoices: [["ad01c801dabc485a", null]],
+  invoices: [
+    ["269913234e7a762d", msg("A client's terms, such as net 15, now set when an invoice is due.")],
+    ["ad01c801dabc485a", null],
+  ],
   overview: [["c69c2147ed45d766", null]],
   plans: [
     ["92b2249d3d1f108e", msg("What you filed, reached or stopped watching now has its own list.")],

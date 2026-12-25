@@ -19,7 +19,7 @@ import {
   type T,
 } from "./lang.ts";
 import { holding, recIn } from "./recList.ts";
-import { stateOf } from "./textShapes.ts";
+import { daysIn, stateOf } from "./textShapes.ts";
 import type { Raw } from "./types.ts";
 import {
   FROM_1970,
@@ -412,6 +412,13 @@ function build(n: Node): Fn {
       return (x, r) => {
         const v = a(x, r);
         return typeof v === "string" ? stateOf(x.s.company?.country, v) : null;
+      };
+    }
+    case "days_in": {
+      const a = fn(n.a);
+      return (x, r) => {
+        const v = a(x, r);
+        return typeof v === "string" ? daysIn(v) : null;
       };
     }
     case "days": {

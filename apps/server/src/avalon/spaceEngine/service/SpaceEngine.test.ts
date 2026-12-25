@@ -1712,3 +1712,36 @@ it.effect("a chart whose figure took too long says so, and is not drawn empty", 
     ),
   ),
 );
+
+it.effect("a client's days to pay follow terms that say them, and never days somebody set", () =>
+  Effect.gen(function* () {
+    const { client } = yield* seed;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const owner = { id: "rhea", owner: true, roles: [] };
+    const daysOf = Effect.fnUntraced(function* () {
+      const row = yield* store.record(orgId, owner, client);
+      return [row?.cells.terms, row?.cells.terms_days];
+    });
+    const say = (terms: string | null) =>
+      act("rhea", [{ do: "edit", id: client, with: { terms } }]);
+    yield* say("Net 15");
+    assert.deepEqual(yield* daysOf(), ["Net 15", 15]);
+    yield* say("Net 30");
+    assert.deepEqual(yield* daysOf(), ["Net 30", 30]);
+    // Terms that no longer say it leave no days behind that would say otherwise.
+    yield* say("Half now, half on delivery");
+    assert.deepEqual(yield* daysOf(), ["Half now, half on delivery", null]);
+    yield* act("rhea", [{ do: "edit", id: client, with: { terms_days: 45 } }]);
+    yield* say("Net 15");
+    assert.deepEqual(yield* daysOf(), ["Net 15", 45]);
+    // An invoice goes by the client's days, and by its own where somebody sets those.
+    const made = yield* act("rhea", [
+      { do: "add", kind: "invoices", as: "theirs", with: { what: "Signs", client } },
+      { do: "add", kind: "invoices", as: "own", with: { what: "Lamps", client, days_to_pay: 7 } },
+    ]);
+    const days = Effect.fnUntraced(function* (name: string) {
+      return (yield* store.record(orgId, owner, idOf(made, name)))?.cells.days_to_pay;
+    });
+    assert.deepEqual([yield* days("theirs"), yield* days("own")], [45, 7]);
+  }).pipe(Effect.provide(STORES.database)),
+);
