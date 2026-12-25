@@ -388,5 +388,41 @@ export function access(c: C) {
     { do: "edit", id: idea, with: { suggested: "no" } },
     false,
   );
+  // Kept for the owners by whoever they give it to, and by nobody else.
+  const pays = P("meera", "spending_keeper"),
+    dates = P("ravi", "dates_keeper");
+  const bill = { what: "Power", amount: 5_000, bought: "2026-12-20" };
+  const power = add("expenses", bill),
+    ownersOnly = add("expenses", { ...bill, what: "Legal", private: "yes" }),
+    lapses = add("subscriptions", { what: "Paper", amount: 900 }),
+    vault = add("subscriptions", { what: "Vault", amount: 900, project: trust }),
+    host = add("subscriptions", { what: "Host", amount: 900, project: app }),
+    filing = add("dates", { what: "Filing", due: "2026-12-30" }),
+    board = add("dates", { what: "Board", due: "2026-12-30", private: "yes" });
+  for (const [who, kind, fields, id, hidden] of [
+    [pays, "expenses", bill, power, ownersOnly],
+    [dates, "dates", { what: "Audit", due: "2026-12-29" }, filing, board],
+  ] as const) {
+    can(`Who keeps ${kind} adds one`, who, { do: "add", kind, with: fields }, true);
+    can("...and changes one an owner added", who, { do: "edit", id, with: { notes: "x" } }, true);
+    can("...but never hides one", who, { do: "edit", id, with: { private: "yes" } }, false);
+    sees("...or sees one kept to owners", who, hidden, false);
+    can(`The team doesn't change ${kind}`, nobody, { do: "edit", id, with: { notes: "x" } }, false);
+  }
+  can(
+    "Who keeps the spending pays a bill",
+    pays,
+    {
+      do: "add",
+      kind: "money_out",
+      with: { expense: power, amount: 5_000, paid_on: "2026-12-21" },
+    },
+    true,
+  );
+  can("...and cancels a subscription", pays, { do: "move", id: lapses, by: "cancel" }, true);
+  sees("...and sees one for a project", pays, host, true);
+  sees("...but none for a project kept to owners", pays, vault, false);
+  sees("...and is shown no dates", pays, filing, false);
+  sees("Who keeps the dates is shown no spending", dates, power, false);
   return { n, wrong };
 }

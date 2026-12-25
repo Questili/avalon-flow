@@ -243,6 +243,16 @@ roles:
   bookkeeper:
     expenses: { see: "hidden = 'no'", do: [] }
     money_out: { see: "hidden = 'no'", do: [add, reverse] }
+  # Runs it for the owners: what is bought, paid and subscribed to. Only an owner hides one.
+  spending_keeper:
+    expenses: { see: "hidden = 'no'", fixed: [private], do: [add, edit, void, restore] }
+    money_out: { see: "hidden = 'no'", do: [add, reverse] }
+    subscriptions:
+      {
+        see: "private = 'no' and (blank(project) or project.hidden = 'no')",
+        fixed: [private],
+        do: [add, edit, cancel, not_cancelled],
+      }
   team:
     expenses: {
         # What they paid themselves, and no other: they may add only what they could open.
@@ -964,3 +974,25 @@ examples:
           add: money_out,
           with: { expense: paper, how: company paid, amount: 2350, paid_on: 2026-12-22 },
         }
+  - say: Meera keeps a club's spending for its owner. She adds the electricity bill, puts its amount right and pays it, voids one added twice, and cancels the newspaper.
+    today: 2026-12-22
+    me: meera
+    people: { rhea: owner, meera: spending_keeper }
+    steps:
+      - {
+          add: expenses,
+          as: power,
+          with: { what: Electricity, amount: 2400, category: utilities, bought: 2026-12-19 },
+        }
+      - { edit: power, with: { amount: 2450 } }
+      - { add: expenses, as: twice, with: { what: Hall hire, amount: 900, bought: 2026-12-20 } }
+      - { expect: { to_pay: 3350 } }
+      - { move: twice, by: void }
+      - {
+          add: money_out,
+          with: { expense: power, how: company paid, amount: 2450, paid_on: 2026-12-21 },
+        }
+      - { add: subscriptions, as: paper, with: { what: Newspaper, amount: 300, cycle: monthly } }
+      - { expect: { subscriptions_a_month: 300 } }
+      - { move: paper, by: cancel }
+      - { expect: { to_pay: 0, spent: 2450, subscriptions_a_month: 0, power.status: paid } }

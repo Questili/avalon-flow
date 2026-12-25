@@ -28,6 +28,10 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
   ],
   overview: [["c69c2147ed45d766", null]],
   plans: [
+    [
+      "7d461c59bfd035f5",
+      msg("You can now have someone else look after the dates, as Dates keeper."),
+    ],
     ["b413a14ce0880091", MORE_CATEGORIES],
     [
       "b2a0f0aff5ac5d88",
@@ -44,6 +48,10 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ["71058b238bd628cb", null],
   ],
   spending: [
+    [
+      "26488efc2d6d9f48",
+      msg("You can now have someone else add and pay bills, as Spending keeper."),
+    ],
     [
       "cb80cb2247fdcc0f",
       msg(
