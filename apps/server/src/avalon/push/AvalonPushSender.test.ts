@@ -557,6 +557,7 @@ describe("AvalonPushSender", () => {
           chatId: "chat_team",
           widgetId,
           revision: 3,
+          badgeVersion: 4,
           // A tap opens the card itself, in its chat.
           subject: { _tag: "message", messageId: `msg_${widgetId.slice("w_msg_".length)}` },
           deepLink: "/kin/env_avalon/org_01/chats/chat_team",
@@ -1915,6 +1916,7 @@ describe("AvalonPushSender", () => {
           kin: 1,
           orgId,
           chatId: "chat_dm",
+          badgeVersion: 1,
           landing: { _tag: "chat", chatId: "chat_dm", messageId: quietMessage },
           deepLink: "/kin/env_avalon/org_01/chats/chat_dm",
         },
@@ -3582,6 +3584,7 @@ describe("AvalonPushSender to Android phones", () => {
           yield* notify(notification);
           const { iphone, ios, android } = pair(apns, fcm);
           assert.isDefined(ios?.aps.alert, channel);
+          assert.isNumber(decodePushData(ios?.body).badgeVersion);
           // One push, the same words, buttons, badge, landing and collapse on both phones.
           assert.deepStrictEqual(android, {
             token: androidPhone,
@@ -3891,6 +3894,60 @@ describe("AvalonPushSender withdrawals", () => {
     },
   );
 
+  it.effect.each([
+    [STORED_ID.noLead, "No agent is running."],
+    [STORED_ID.reminderFailed, 'Reminder "Check the samples" did not run.'],
+  ] as const)(
+    "a computer notice reaches a topical phone without adding to its badge: %s",
+    ([prefix, body]) => {
+      const apns = makeApns();
+      return Effect.gen(function* () {
+        const { sql, sender, notify } = yield* seedTopical;
+        const chatId = AvalonChatId.make("chat_dm");
+        const topic = "c:chat_dm" as AvalonPushTopic;
+        const messageId = yield* postMessage(sql, "system", "posted", {
+          chatId,
+          body,
+          kind: "system",
+          messageId: `${prefix}episode`,
+        });
+        yield* notify({ _tag: "message", orgId, messageId });
+        const phone = apns.sent.filter((push) => push.token === ownerPhone);
+        assert.deepStrictEqual(
+          alerts(phone).map((alert) => alert?.body),
+          [body],
+        );
+        const shown = yield* sender.reconcile(orgId, owner, [topic]);
+        assert.strictEqual(shown.badge, 0);
+        assert.isAbove(
+          shown.badgeVersion!,
+          decodePushData(payloadOf(phone[0]!).body).badgeVersion!,
+        );
+        assert.deepStrictEqual(shown.current, [{ topic, version: 1 }]);
+        const memberId = AvalonMemberId.make("m_owner_dm");
+        yield* sql`INSERT INTO avalon_read_state (org_id, chat_id, member_id, last_read_seq, updated_at)
+        SELECT ${orgId}, ${chatId}, ${memberId}, seq, ${T} FROM avalon_messages WHERE message_id = ${messageId}`;
+        yield* notify({ _tag: "read", orgId, chatId, memberId });
+        yield* afterBatch(sender);
+        assert.deepStrictEqual(withdrawnFrom(apns), [{ topic, version: 1 }]);
+
+        // Unrelated unread chat cannot keep a deleted computer notice alive.
+        yield* postMessage(sql, { agentMemberId: "m_fin_dm" }, "posted", { chatId });
+        const next = yield* postMessage(sql, "system", "posted", {
+          chatId,
+          body,
+          kind: "system",
+          messageId: `${prefix}next`,
+        });
+        yield* notify({ _tag: "message", orgId, messageId: next });
+        yield* sql`UPDATE avalon_messages SET status = 'deleted' WHERE message_id = ${next}`;
+        const deleted = yield* sender.reconcile(orgId, owner, [topic]);
+        assert.strictEqual(deleted.badge, 1);
+        assert.deepStrictEqual(deleted.remove, [{ topic, version: 2 }]);
+      }).pipe(Effect.provide(build(apns)));
+    },
+  );
+
   it.effect("a late reservation cannot replace a newer chat position", () =>
     Effect.gen(function* () {
       yield* seedTopical;
@@ -3928,28 +3985,50 @@ describe("AvalonPushSender withdrawals", () => {
     }).pipe(Effect.provide(build(makeApns()))),
   );
 
-  it.effect("a lost card replacement is detectable before and after its new push", () => {
-    const apns = makeApns();
-    return Effect.gen(function* () {
-      const { sql, notify, sender } = yield* seedTopical;
-      const widgetId = yield* postWidget(sql, "deferral", { phase: "confirmed" }, [owner]);
-      const topic = `w:${widgetId}` as AvalonPushTopic;
-      const answer = sender.reconcile(orgId, owner, [topic]);
-      yield* notify({ _tag: "widget", orgId, widgetId });
-      assert.deepStrictEqual((yield* answer).current, [{ topic, version: 1 }]);
-      yield* sql`UPDATE avalon_widgets SET revision = 4 WHERE widget_id = ${widgetId}`;
-      assert.deepStrictEqual((yield* answer).remove, [{ topic, version: 1 }]);
-      yield* notify({ _tag: "widget", orgId, widgetId });
-      const live = yield* answer;
-      assert.deepStrictEqual(live.remove, []);
-      assert.deepStrictEqual(live.current, [{ topic, version: 2 }]);
-      assert.deepStrictEqual((yield* sender.reconcile(orgId, member, [topic])).current, []);
-      // An older host's row has no revision and remains live until the card settles.
-      yield* sql`UPDATE avalon_push_sent SET source_revision = NULL WHERE topic = ${topic}`;
-      yield* sql`UPDATE avalon_widgets SET revision = 5 WHERE widget_id = ${widgetId}`;
-      assert.deepStrictEqual((yield* answer).current, live.current);
-    }).pipe(Effect.provide(build(apns)));
-  });
+  it.effect(
+    "a waiting card survives a redraw until a new push replaces it or the card closes",
+    () => {
+      const apns = makeApns();
+      return Effect.gen(function* () {
+        const { sql, notify, sender } = yield* seedTopical;
+        const widgetId = yield* postWidget(sql, "deferral", { phase: "confirmed" }, [owner]);
+        const topic = `w:${widgetId}` as AvalonPushTopic;
+        const answer = sender.reconcile(orgId, owner, [topic]);
+        yield* notify({ _tag: "widget", orgId, widgetId });
+        assert.deepStrictEqual((yield* answer).current, [{ topic, version: 1 }]);
+        yield* sql`UPDATE avalon_widgets SET revision = 4 WHERE widget_id = ${widgetId}`;
+        yield* sender.recover;
+        yield* afterBatch(sender);
+        assert.deepStrictEqual((yield* answer).current, [{ topic, version: 1 }]);
+        assert.deepStrictEqual(withdrawnFrom(apns), []);
+        yield* notify({ _tag: "widget", orgId, widgetId });
+        const live = yield* answer;
+        assert.deepStrictEqual(live.remove, []);
+        assert.deepStrictEqual(live.current, [{ topic, version: 2 }]);
+        const topics = yield* makeAvalonPushTopics;
+        const [latest] = yield* topics.live(orgId, { personId: owner, topics: [topic] });
+        assert.strictEqual(latest?.sourceRevision, 4);
+        assert.isUndefined(
+          yield* topics.reserve({
+            orgId,
+            personId: owner,
+            topic,
+            chatId: latest?.chatId ?? undefined,
+            messageId: latest?.messageId ?? undefined,
+            sourceRevision: 3,
+            expectedVersion: 2,
+          }),
+        );
+        assert.deepStrictEqual((yield* sender.reconcile(orgId, member, [topic])).current, []);
+        // An older host's row has no revision and remains live until the card settles.
+        yield* sql`UPDATE avalon_push_sent SET source_revision = NULL WHERE topic = ${topic}`;
+        yield* sql`UPDATE avalon_widgets SET revision = 5 WHERE widget_id = ${widgetId}`;
+        assert.deepStrictEqual((yield* answer).current, live.current);
+        yield* sql`UPDATE avalon_widgets SET closed_at = ${T} WHERE widget_id = ${widgetId}`;
+        assert.deepStrictEqual((yield* answer).remove, [{ topic, version: 2 }]);
+      }).pipe(Effect.provide(build(apns)));
+    },
+  );
 
   it.effect("terminal decisions settle even if closing their widgets was interrupted", () =>
     Effect.gen(function* () {
@@ -4038,7 +4117,7 @@ describe("AvalonPushSender withdrawals", () => {
       };
       assert.deepStrictEqual(
         attempts.map((push) => payloadOf(push).body),
-        [{ ...clear, badge: 0, badgeVersion: 1 }, clear],
+        [{ ...clear, badge: 0, badgeVersion: 2 }, clear],
       );
     }).pipe(Effect.provide(build(apns)));
   });
@@ -4199,7 +4278,7 @@ describe("AvalonPushSender withdrawals", () => {
                 deepLink: waiting,
                 withdraw: [{ topic: "c:chat_pair", version: 2 }],
                 badge: 0,
-                badgeVersion: 1,
+                badgeVersion: 3,
               },
             },
           ],
@@ -4820,7 +4899,7 @@ roles:
           { topic: `w:${card}`, version: 1 },
         ],
         badge: 2,
-        badgeVersion: 2,
+        badgeVersion: 4,
       });
       // Someone else's phone asking about her topics learns nothing of them.
       assert.deepStrictEqual((yield* sender.reconcile(orgId, member, shown)).remove, []);
@@ -4836,7 +4915,7 @@ roles:
         unknown: ["c:chat_dm", "u:device-1"],
         current: [],
         badge: 0,
-        badgeVersion: 3,
+        badgeVersion: 5,
       });
       // Forgotten after a week: the store keeps no row to answer from, and says so.
       yield* prunePushSent(NOW + 8 * 24 * 60 * 60_000);

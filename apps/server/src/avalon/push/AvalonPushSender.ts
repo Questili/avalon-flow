@@ -1264,7 +1264,7 @@ const make = Effect.gen(function* () {
       readonly reason: AvalonWhyCode | undefined;
       readonly title: string;
       readonly countTitle?: string | undefined;
-      readonly badge: number;
+      readonly snapshot: ReturnType<typeof topics.badgeSnapshot>;
       readonly subject: AvalonPushSubject | undefined;
       readonly landing: AvalonPushLanding | undefined;
       /** Their unread in the push's chat, for a chat topic's count. */
@@ -1310,6 +1310,7 @@ const make = Effect.gen(function* () {
       return yield* note("dropped", "no_longer_reads").pipe(Effect.as("dropped" as const));
     if (statusFor(device.platform) === "unconfigured")
       return yield* note("skipped", "not_configured").pipe(Effect.as("skipped" as const));
+    const { badge, badgeVersion } = yield* recipient.snapshot;
     // A build that matches by topic: the push replaces the last about the same thing, and says
     // how many are unread in a chat it stands for.
     const topical = device.withdraws;
@@ -1333,7 +1334,7 @@ const make = Effect.gen(function* () {
         quietNow = true;
         return false;
       }
-      if (delivery === "badge") return yield* badgeCurrent(device, recipient.badge);
+      if (delivery === "badge") return yield* badgeCurrent(device, badge);
       if (version === undefined) return !topical || recipient.version === undefined;
       const [row] = yield* topics.live(orgId, { personId: device.personId, topics: [push.topic] });
       return row !== undefined && row.version === version && (yield* topics.stands(orgId, row));
@@ -1359,6 +1360,7 @@ const make = Effect.gen(function* () {
     const landing = delivery === "badge" ? undefined : (recap?.landing ?? ownLanding);
     const data = {
       ...baseData,
+      badgeVersion,
       ...(recipient.subject === undefined ? {} : { subject: recipient.subject }),
       ...(topical ? { topic: push.topic } : {}),
       ...(version === undefined ? {} : { version }),
@@ -1386,7 +1388,7 @@ const make = Effect.gen(function* () {
           body: encoded,
           categoryId: push.category,
           channelId: delivery === "quiet" ? "kin.quiet" : push.channel,
-          badge: String(recipient.badge),
+          badge: String(badge),
           ...(push.chatId === undefined
             ? {}
             : { threadIdentifier: `${STORED_ID.prefix}${orgId}:${push.chatId}` }),
@@ -1415,16 +1417,16 @@ const make = Effect.gen(function* () {
           return "dropped" as const;
         }
         yield* reportGateway(result);
-        return yield* fcmOutcome(orgId, device, result, recipient.badge);
+        return yield* fcmOutcome(orgId, device, result, badge);
       }
       let apnsData: AvalonPushData = landing === undefined ? data : { ...data, landing };
       const payload = (body: string) => ({
         aps:
           delivery === "badge"
-            ? { badge: recipient.badge }
+            ? { badge }
             : {
                 alert: { title, body },
-                badge: recipient.badge,
+                badge,
                 category: push.category,
                 // Passive: listed in Notification Center with no sound, banner or lit screen.
                 ...(delivery === "ring"
@@ -1464,7 +1466,7 @@ const make = Effect.gen(function* () {
       }
       yield* reportGateway(result);
       if (result.status === 200) {
-        shownBadge.set(device.token, recipient.badge);
+        shownBadge.set(device.token, badge);
         return "sent" as const;
       }
       const deviceId = avalonPushDeviceId(device.token);
@@ -1559,7 +1561,7 @@ const make = Effect.gen(function* () {
         reason: AvalonWhyCode | undefined;
         title: string;
         countTitle?: string | undefined;
-        badge: number;
+        snapshot: ReturnType<typeof topics.badgeSnapshot>;
         subject: AvalonPushSubject | undefined;
         landing: AvalonPushLanding | undefined;
         unread: number;
@@ -1582,7 +1584,7 @@ const make = Effect.gen(function* () {
         quietReCheck: recipient.quietReCheck,
         reason: recipient.reason,
         ...(yield* titlesFor(orgId, recipient.personId, push)),
-        badge: yield* badgeFor(orgId, recipient.personId),
+        snapshot: yield* Effect.cached(topics.badgeSnapshot(orgId, recipient.personId)),
         subject: recipient.subject,
         landing: recipient.landing,
         unread,

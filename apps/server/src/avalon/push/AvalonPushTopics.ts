@@ -1,6 +1,8 @@
 import {
   AVALON_PUSH_KEPT_MS,
   AvalonChatId,
+  avalonComputerNoticeId,
+  avalonNoticesOnlyChat,
   type AvalonMessageId,
   type AvalonOrgId,
   type AvalonPersonId,
@@ -185,6 +187,13 @@ export const makeAvalonPushTopics = Effect.gen(function* () {
       // About the messages it covers, not the chat: one of them still unread for them.
       case "c": {
         const chatId = AvalonChatId.make(id);
+        // Computer notices share a chat topic but do not count toward its unread badge.
+        if (
+          row.messageId !== null &&
+          row.chatId === chatId &&
+          (avalonComputerNoticeId(row.messageId) || avalonNoticesOnlyChat({ chatId }))
+        )
+          return yield* notRead();
         const memberId = yield* memberOf(orgId, personId, chatId);
         if (memberId === undefined) return false;
         const [left] = yield* sql`SELECT 1 FROM avalon_messages
@@ -210,7 +219,6 @@ export const makeAvalonPushTopics = Effect.gen(function* () {
           FROM avalon_widgets w
           WHERE w.org_id = ${orgId} AND ${target} AND w.closed_at IS NULL AND w.type <> 'approval'
             AND (${row.messageId} IS NULL OR w.message_id = ${row.messageId})
-            AND (${row.sourceRevision} IS NULL OR w.revision = ${row.sourceRevision})
             AND NOT EXISTS (SELECT 1 FROM avalon_connection_asks ca WHERE ca.org_id = w.org_id
               AND ca.widget_id = w.widget_id AND ca.state <> 'open')
             AND NOT EXISTS (SELECT 1 FROM avalon_asks a WHERE a.org_id = w.org_id
