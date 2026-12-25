@@ -25,9 +25,17 @@ import * as ArrivalStore from "../arrivals/ArrivalStore.ts";
 import { inStudio, openStudio } from "../connections/studio.testkit.ts";
 import { classify, type ArrivalHeaders } from "../arrivals/classify.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
+import { makeCheckIn } from "../handler/kinds/checkIn.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
+import { leadWakeup } from "../lead/LeadDelivery.testkit.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
-import { addJob, editJob, finishJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
+import {
+  addJob,
+  addJobs,
+  editJob,
+  finishJob,
+  publishJobs,
+} from "../spaceEngine/waits/jobs.testkit.ts";
 import { clearStopRequest } from "../lead/AvalonStop.ts";
 import { markOutside, snapshotSource, storedStamp } from "../lead/OutsideContent.ts";
 import { runAvalonMigrations } from "../persistence/AvalonMigrations.ts";
@@ -1144,6 +1152,42 @@ describe("pulse check-ins", () => {
       }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("a check-in and a wake find fresh work behind more than 200 told open facts", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* addJobs(
+        orgId,
+        owner,
+        Array.from({ length: 201 }, (_, i) => ({
+          what: `Old job ${i}`,
+          holder: owner,
+          due: "2026-11-13",
+        })),
+      );
+      assert.include(yield* checkIn(SLOT), { _tag: "queued", facts: 200 });
+      assert.include(yield* checkIn(SLOT + DAY), { _tag: "queued", facts: 1 });
+      const now = SLOT + 2 * DAY;
+      const fresh = yield* job("New shipment", now - HOUR);
+      assert.include(yield* checkIn(now), { _tag: "queued", facts: 1 });
+      const row = (yield* pulseEvents).find((event) => event.key.endsWith("2026-11-18"));
+      const event = decodeEventJson(row!.json);
+      const keys = yield* toldBy(orgId, [event.eventId]);
+      const input = { orgId, agentId: chief, now };
+      const brief = yield* buildPulseSection({ ...input, wokeFor: [], checkIn: keys });
+      assert.deepStrictEqual(
+        brief?.facts.map((fact) => fact.about),
+        [`${fresh} New shipment`],
+      );
+      const wake = yield* buildPulseSection({ ...input, wokeFor: [...keys] });
+      assert.isUndefined(wake?.wokeForButHandledOrNoLongerTrue);
+      assert.deepStrictEqual(
+        wake?.facts.map((fact) => fact.key),
+        [...keys],
+      );
+      assert.equal(wake?.total, 202);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("a fact is told once; only a change, a failed turn or Run now tells it again", () =>
     Effect.gen(function* () {
       yield* seed;
@@ -1783,6 +1827,84 @@ describe("pulse check-ins", () => {
         checkInFirst ? [words] : another ? ["Next day"] : [],
       );
     }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect.each(["unread", "shared"] as const)(
+    "mail and calendar changes wait for the next owner check-in (%s)",
+    (reason) =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const chatId = `chat-${chief}`;
+        yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind,
+            person_id, agent_id, role, joined_at)
+          VALUES ('reader', ${orgId}, ${chatId}, 'person', ${owner}, NULL, 'owner', ${stamp}),
+            ('lead', ${orgId}, ${chatId}, 'agent', NULL, ${chief}, 'member', ${stamp})`;
+        if (reason === "unread") {
+          yield* checkIn(SLOT - DAY, { lines: [mail("old", "Dev", "Earlier mail")], seen: [] });
+          const { eventId } = decodeEventJson((yield* pulseEvents)[0]!.json);
+          yield* leadWakeup({ orgId, eventId, chatId, body: "Earlier mail" });
+        } else {
+          yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind,
+              person_id, role, joined_at)
+            VALUES ('guest', ${orgId}, ${chatId}, 'person', ${mate}, 'member', ${stamp})`;
+          yield* job("Shared job", SLOT - HOUR, mate);
+        }
+
+        const lines = [
+          mail("new", "Dev", "New mail"),
+          { ...mail("meeting", "Dev", "New meeting"), source: "calendar" as const },
+        ];
+        const cursor = { connectionId: mailbox, until: SLOT, cursor: "next" };
+        let seen: OutsideRead["seen"] = [];
+        const prepare = yield* makeCheckIn({
+          read: () => Effect.succeed({ lines: seen.length ? [] : lines, seen: [cursor] }),
+          seen: (_, cursors) =>
+            Effect.sync(() => {
+              seen = [...seen, ...cursors];
+            }),
+        });
+        const run = Effect.fn("test.runCheckIn")(function* (at: number) {
+          yield* ranBy(at);
+          const fire = yield* prepare(orgId, chief, afternoon, false);
+          const result = yield* fire(
+            {
+              orgId,
+              agentId: chief,
+              scheduleId: afternoon,
+              title: "Check in",
+              what: "News",
+              dueAt: at,
+              looseAt: null,
+              zone: "UTC",
+              at,
+            },
+            DateTime.formatIso(DateTime.makeUnsafe(at)),
+            () => Effect.void,
+          );
+          if ("afterCommit" in result) yield* result.afterCommit;
+          return result.outcome;
+        });
+        assert.equal(yield* run(SLOT), reason === "unread" ? "skipped" : "queued");
+        assert.isEmpty(seen);
+        if (reason === "unread") {
+          yield* sql`INSERT INTO avalon_read_state (chat_id, member_id, org_id, last_read_seq, updated_at)
+            VALUES (${chatId}, 'reader', ${orgId}, 1, ${stamp})`;
+        } else {
+          assert.notProperty(decodeEventJson((yield* pulseEvents)[0]!.json), "outside");
+          yield* sql`UPDATE avalon_chat_members SET left_at = ${stamp} WHERE member_id = 'guest'`;
+        }
+        assert.equal(yield* run(SLOT + DAY), "queued");
+        const row = (yield* pulseEvents).find((event) => event.key.endsWith("2026-11-17"));
+        const next = decodeEventJson(row!.json);
+        assert(next._tag === "pulse");
+        assert.deepStrictEqual(
+          next.outside?.map((line) => line.subject),
+          ["New mail", "New meeting"],
+        );
+        assert.equal(yield* run(SLOT + 2 * DAY), "skipped");
+        assert.deepStrictEqual(seen, [cursor]);
+      }).pipe(Effect.provide(layer)),
   );
 
   it.effect("a check-in carries new outside lines, matched ones first, as metadata", () =>

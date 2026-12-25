@@ -45,6 +45,7 @@ import { openDeclines, reserveDeclines } from "./declines.ts";
 import * as AvalonPulse from "./AvalonPulse.ts";
 import { leftOpen, reservedByCheckIn, reserveLeft } from "./leftForCheckIn.ts";
 import { markMailLines, matchLines, outsideKey, type OutsideRead } from "./outside.ts";
+import { CHECK_IN_CAP } from "./prompt.ts";
 import { markTold, toldBy, untold } from "./told.ts";
 
 const sha = sha256Hex;
@@ -330,14 +331,13 @@ export const queueCheckIn = Effect.fn("AvalonPulse.checkIn")(function* (input: {
     ? { _tag: "owner" }
     : { _tag: "people", people: audience.map((one) => one.personId) };
 
-  const read = yield* AvalonPulse.read({
+  const { facts } = yield* AvalonPulse.read({
     orgId,
     at,
     personId: input.forPerson?.personId ?? (chat.shared ? undefined : agent.owner),
     viewer,
-    limit: 200,
+    limit: "all",
   });
-  const facts = read.facts;
   const told = { orgId, personId: input.forPerson?.personId ?? agent.owner, at, zone: company };
   const heldPast =
     day === undefined
@@ -402,11 +402,8 @@ export const queueCheckIn = Effect.fn("AvalonPulse.checkIn")(function* (input: {
   const notListed =
     byId.size - sent.length + heldPast.reduce((sum, row) => sum + (row.notListed ?? 0), 0);
   const replacing = heldPast.map(({ eventId }) => eventId);
-  const open =
-    input.manualId !== undefined
-      ? undefined
-      : new Set((yield* untold({ ...told, facts, replacing })).map((fact) => fact.key));
-  const tell = facts.filter((fact) => open === undefined || open.has(fact.key));
+  const news = input.manualId !== undefined ? facts : yield* untold({ ...told, facts, replacing });
+  const tell = news.slice(0, CHECK_IN_CAP);
   const candidates = yield* leftOpen(orgId, told.personId, chat, replacing);
   // What someone already heard is no reason to write again, except in a brief of the whole day.
   const wholeDay =
