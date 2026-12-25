@@ -753,7 +753,10 @@ export function AvalonChatListItem(props: {
         // Previous and Next chat walk these rows in the order shown (`stepAvalonChat`).
         data-avalon-chat-row=""
         onClick={props.onOpen}
-        className="flex items-center gap-2.5 rounded-md px-2 py-2 outline-none ring-ring hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset data-[active=true]:bg-sidebar-row-selected"
+        className={cn(
+          "flex items-center gap-2.5 rounded-md px-2 py-2 outline-none ring-ring hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset data-[active=true]:bg-sidebar-row-selected",
+          hasActions && "any-pointer-coarse:pe-10",
+        )}
       >
         {chat.task === undefined ? (
           <AvalonAvatar avatar={view.avatar} />
@@ -834,7 +837,9 @@ export function AvalonChatListItem(props: {
       {hasActions ? (
         <span
           className={cn(
-            "absolute top-1.5 right-1.5 rounded-md bg-sidebar/90 opacity-0 transition-opacity group-hover/chat-row:opacity-100 group-focus-within/chat-row:opacity-100",
+            "absolute end-1.5 top-1.5 rounded-md bg-sidebar/90 opacity-0 transition-opacity group-hover/chat-row:opacity-100 group-focus-within/chat-row:opacity-100",
+            // Nothing hovers on a touch screen: it stands in the room the row leaves for it.
+            "any-pointer-coarse:inset-y-0 any-pointer-coarse:flex any-pointer-coarse:items-center any-pointer-coarse:bg-transparent any-pointer-coarse:opacity-100",
             menuOpen && "opacity-100",
           )}
         >
