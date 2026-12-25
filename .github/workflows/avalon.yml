@@ -489,7 +489,7 @@ jobs:
           RUN: ${{ github.run_number }}
         run: |
           AVALON_WALK_FROM=$((RUN * 100)) AVALON_WALK_COMPANIES=100 \
-            vp test run src/avalon/spaceEngine/companyWalk.test.ts
+            vp test run src/avalon/spaceEngine/companyWalk.test.ts src/avalon/chat/chatWalk.test.ts
 
   phone-bundle-budget:
     name: Avalon phone bundle size budget

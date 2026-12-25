@@ -50,6 +50,7 @@ import {
   type AuthSessionId,
   AvalonRoleTags,
   avalonOwnerLevel,
+  STORED_ID,
 } from "@t3tools/contracts";
 import { avalonShownClientLabel } from "@t3tools/shared/avalonProduct";
 import * as Context from "effect/Context";
@@ -85,7 +86,7 @@ import { toPersistenceSqlError, PersistenceSqlError } from "../../persistence/Er
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
-import { afterPersonLeft } from "../chat/groupOwner.ts";
+import { afterPersonLeft, reopenEmptied } from "../chat/groupOwner.ts";
 import { publicAddress } from "../publicAddress.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { abortChatTurns } from "../lead/Audience.ts";
@@ -667,13 +668,29 @@ export const make = Effect.gen(function* () {
       readonly chatId: string;
       readonly memberId: string;
       readonly personId: AvalonPersonId;
+      readonly leftAt: string;
+      readonly demoted: boolean;
     },
-    preserveHistory: boolean,
+    saidWhenLeft: number | undefined,
   ) {
-    yield* recordJoin(sql, {
-      ...input,
-      ...(preserveHistory ? { preserveHistory: true as const } : {}),
-    }).pipe(Effect.mapError(toPersistenceSqlError("AvalonPeople.gainedChat")));
+    // Back where nothing was said or changed meanwhile, they read on from where they were.
+    // Who runs the group now is no news to hold back.
+    const missed =
+      saidWhenLeft === undefined ||
+      (yield* sql`SELECT 1 FROM avalon_messages WHERE org_id = ${input.orgId}
+        AND chat_id = ${input.chatId} AND (edited_at > ${input.leftAt} OR (seq > ${saidWhenLeft}
+          AND substr(message_id, 1, ${STORED_ID.groupOwner.length}) <> ${STORED_ID.groupOwner}))
+        LIMIT 1`.pipe(Effect.mapError(toPersistenceSqlError("AvalonPeople.gainedChatMissed"))))
+        .length > 0;
+    if (missed)
+      yield* recordJoin(sql, { ...input, preserveHistory: true }).pipe(
+        Effect.mapError(toPersistenceSqlError("AvalonPeople.gainedChat")),
+      );
+    // Back as a member in what was the owners' group: what they said stays theirs, as `setAccess`.
+    else if (input.demoted)
+      yield* advanceSharedFloor(sql, { ...input, groupOnly: true, preserveOwnerFloor: true }).pipe(
+        Effect.mapError(toPersistenceSqlError("AvalonPeople.gainedChatFloor")),
+      );
     yield* settleSharedChat(input);
   });
   /**
@@ -692,7 +709,9 @@ export const make = Effect.gen(function* () {
       was: string | null;
       kept: string | null;
       roles: string | null;
+      said: string | null;
     }>`SELECT removed_at AS "removedAt",
+        json_extract(removed_access_json, '$.said') AS said,
         json_extract(removed_access_json, '$.roles') AS roles,
         COALESCE(json_extract(removed_access_json, '$.from'),
           json_extract(removed_access_json, '$.access')) AS was,
@@ -719,18 +738,46 @@ export const make = Effect.gen(function* () {
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.mapError(sqlError("AvalonPeople.backRoles")),
     );
+    const leftAt = DateTime.formatIso(DateTime.makeUnsafe(removedAt));
+    const demoted = gone?.was === "co_owner" && gone.kept === "member";
+    const reopened = yield* reopenEmptied({ orgId, personId, removedAt }).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(toPersistenceSqlError("AvalonPeople.backGroups")),
+    );
     // Removal stamps each with the same instant, so this undoes that removal and nothing older.
     const restored = yield* sql<{ chatId: string; memberId: string }>`
       UPDATE avalon_chat_members SET left_at = NULL
       WHERE org_id = ${orgId} AND principal_kind = 'person' AND person_id = ${personId}
-        AND left_at = ${DateTime.formatIso(DateTime.makeUnsafe(removedAt))}
+        AND left_at = ${leftAt}
+        -- A group deleted meanwhile stays gone; a settled task's chat keeps its people.
+        AND NOT EXISTS (SELECT 1 FROM avalon_chats c WHERE c.org_id = avalon_chat_members.org_id
+          AND c.chat_id = avalon_chat_members.chat_id AND c.archived_at IS NOT NULL
+          AND c.task_record_id IS NULL)
       RETURNING chat_id AS "chatId", member_id AS "memberId"`.pipe(
       Effect.mapError(toPersistenceSqlError("AvalonPeople.backChats")),
     );
+    const said = new Map(
+      (yield* sql<{ chatId: string; seq: number }>`SELECT key AS "chatId", value AS seq
+        FROM json_each(${gone?.said ?? "{}"})`.pipe(
+        Effect.mapError(toPersistenceSqlError("AvalonPeople.backSaid")),
+      )).map((row) => [row.chatId, row.seq]),
+    );
     for (const membership of restored.toSorted((a, b) => a.chatId.localeCompare(b.chatId)))
-      yield* gainedChat({ orgId, personId, ...membership }, true);
+      yield* gainedChat(
+        { orgId, personId, leftAt, demoted, ...membership },
+        said.get(membership.chatId),
+      );
+    for (const chatId of reopened)
+      yield* afterPersonLeft(orgId, chatId, DateTime.formatIso(yield* DateTime.now), {
+        stop,
+        presence,
+      }).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.provideService(AvalonChatRepository, repo),
+        Effect.provideService(AvalonChatHub, hub),
+      );
     // Made a member while removed: back as one, exactly as `setAccess` would have made them.
-    if (gone?.was === "co_owner" && gone.kept === "member")
+    if (demoted)
       yield* closeUngranted({ repo, hub, presence }, orgId, personId).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
       );
@@ -1792,6 +1839,16 @@ export const make = Effect.gen(function* () {
               Effect.provideService(AvalonChatHub, hub),
             );
           }
+          // How far each chat they left had got, for `bringBack` to tell whether they missed any.
+          if (before === null)
+            yield* sql`UPDATE avalon_people SET removed_access_json = json_set(removed_access_json,
+                '$.said', (SELECT json_group_object(c.chat_id, c.last_seq) FROM avalon_chats c
+                  JOIN avalon_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+                  WHERE m.org_id = ${input.orgId} AND m.principal_kind = 'person'
+                    AND m.person_id = ${input.personId} AND m.left_at = ${leftAt}))
+              WHERE org_id = ${input.orgId} AND person_id = ${input.personId}`.pipe(
+              Effect.mapError(toPersistenceSqlError("AvalonPeople.removeAccessSaid")),
+            );
           for (const item of [
             ...(yield* repo.listOpenWaiting(input)),
             ...(yield* repo.listOpenWaitingRelayedBy(input)),

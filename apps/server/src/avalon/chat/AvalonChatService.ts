@@ -189,7 +189,6 @@ import { finishPersonJoin, onPersonJoined } from "../lead/ChatSharing.ts";
 import { queueForMessage, showQueuedLine } from "../lead/queueForMessage.ts";
 import {
   actorCanSeeChat,
-  chatRecordId,
   personCanReadChat,
   repliesForViewer,
   sightOf,
@@ -4666,20 +4665,17 @@ const make = Effect.gen(function* () {
                 }
                 // The viewer was taken out, or the group ended: the row leaves their list.
                 if (event.type === "member.removed") {
-                  // A task chat's leaver may have just lost sight of the task: its title, step and
-                  // holder stay behind, so the row says only that the chat is gone.
-                  const { taskRecordId, ...chat } = yield* requireRecord(
+                  // Read when this is sent, not when they left: a new name or a task's step since
+                  // stays behind, so the row says only that the chat is gone.
+                  const { taskRecordId: _, ...chat } = yield* requireRecord(
                     repo.getChat(event.member),
                   );
-                  const hidden =
-                    chatRecordId(chat.teamId, taskRecordId) === null
-                      ? {}
-                      : { title: null, lastMessageAt: null };
                   return {
                     _tag: "chat" as const,
                     chat: {
                       ...chat,
-                      ...hidden,
+                      title: null,
+                      lastMessageAt: null,
                       members: [event.member],
                       lastMessage: null,
                       unread: 0,
