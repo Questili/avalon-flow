@@ -1,4 +1,3 @@
-import { AVALON_COUNTRY_FIRST } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
 import {
   avalonActEmpty,
   avalonActLabel,
@@ -26,7 +25,7 @@ import type {
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { type ComponentRef, useEffect, useEffectEvent, useRef, useState } from "react";
-import { AccessibilityInfo, type ScrollViewInstance, View } from "react-native";
+import { type ScrollViewInstance, View } from "react-native";
 
 import { FitSheet } from "../../../components/ui/FitSheet";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
@@ -127,7 +126,12 @@ export function EngineForm(props: EngineFormProps) {
   /** The field it is about says it, so nothing more has to. */
   const named = refusal !== null && refusal.fix.length === 0 ? refusal.field : null;
   const problemOf = (name: string) =>
-    refusal?.field === name ? refusal.say : checked && !sent.ok ? sent.problems[name] : undefined;
+    refusal?.field === name
+      ? refusal.say
+      : // The country question under this amount says what it needs.
+        checked && !sent.ok && name !== waits
+        ? sent.problems[name]
+        : undefined;
   const [all, setAll] = useState(false);
   const { first, later: rest } = avalonFormParts(
     doable,
@@ -203,12 +207,9 @@ export function EngineForm(props: EngineFormProps) {
   };
   const save = (more = false) => {
     if (busy || uploading > 0 || stuck) return;
-    if (waits !== null) {
-      AccessibilityInfo.announceForAccessibility(m(AVALON_COUNTRY_FIRST.question));
-      return setShow({ field: waits });
-    }
     again.current = more;
     setChecked(true);
+    if (waits !== null) return setShow({ field: waits });
     if (!sent.ok) {
       const { problems } = sent;
       return setShow({
@@ -331,7 +332,9 @@ export function EngineForm(props: EngineFormProps) {
           }}
         />
       )}
-      {checked && !sent.ok ? <Notice message={gt`Some of this still needs filling in.`} /> : null}
+      {checked && (!sent.ok || waits !== null) ? (
+        <Notice message={gt`Some of this still needs filling in.`} />
+      ) : null}
       <ListSection {...(lead === "file" && alone ? { title: first[0]?.label } : {})}>
         {fields(first, true)}
         {rest.length === 0 || open ? null : (
