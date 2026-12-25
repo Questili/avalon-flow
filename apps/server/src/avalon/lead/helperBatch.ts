@@ -22,7 +22,7 @@ import { OrchestratorMcpService } from "../../mcp/OrchestratorMcpService.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
-import { AvalonPresence } from "../reply/AvalonPresence.ts";
+import { AvalonReplyBridge } from "../reply/AvalonReplyBridge.ts";
 import { aborted, chatAsker, effectiveAudience, turnChat } from "./Audience.ts";
 import { AvalonResearchHelper } from "./helperTurn.ts";
 import { AvalonBudget } from "./AvalonBudget.ts";
@@ -101,7 +101,6 @@ const REPORT_NEXT =
 
 const refused = (message: string) => new AvalonChatError({ reason: "not_allowed", message });
 
-const ENDED: ReadonlySet<string> = new Set(["completed", "failed", "cancelled", "interrupted"]);
 const stateOf = (status: OrchestratorMcpDelegateTaskResult["status"]): State =>
   status === "completed"
     ? "done"
@@ -130,18 +129,54 @@ const reported = (row: Row, unfinished: typeof HelperState.Type) => {
   };
 };
 
-/** The busy line's words: the host's own, short enough for a phone's line. */
-const progressLabel = (total: number, done: number, minutesLeft: number) =>
-  `Helpers ${done} of ${total} · about ${Math.max(1, minutesLeft)} min left. New messages will wait.`;
+// A completed run can return only a refusal. Keep its words and run outcome for the lead,
+// but don't count that as research in the chat or leave it out of notCovered.
+const NO_ACCESS = [
+  /^(?:blocked|no mailbox (?:i can read|of theirs is connected)|(?:access|permission) denied)\b/i,
+  /^(?:(?:i |we )?have )?no (?:access|permission)\b/i,
+  /^(?:i |we )?(?:don['’]t|do not) have (?:access|permission)\b/i,
+  /^(?:i |we )?(?:can['’]t|cannot|couldn['’]t|(?:was |were )?unable to) (?:access|read|open)\b/i,
+];
+const covered = (row: Row) => {
+  const findings = row.findings?.trim();
+  return row.state === "done" && !!findings && !NO_ACCESS.some((pattern) => pattern.test(findings));
+};
+const notCovered = (rows: ReadonlyArray<Row>) =>
+  rows.filter((row) => !covered(row)).map((row) => row.title);
+
+type Observation = {
+  readonly status: OrchestratorMcpDelegateTaskResult["status"];
+  readonly summary: string;
+};
+
+const progressLabel = (rows: ReadonlyArray<Row>, observed: ReadonlyMap<number, Observation>) => {
+  const done = rows.filter(covered).length;
+  const open = rows.filter((row) => row.state === "running");
+  const running = open.filter((row) => observed.get(row.ordinal)?.status === "running").length;
+  const waiting = open.length - running;
+  const timedOut = rows.filter((row) => row.state === "timed_out").length;
+  const stopped = rows.filter((row) => row.state === "stopped").length;
+  const failed = rows.length - open.length - done - timedOut - stopped;
+  const counts = [
+    failed > 0 && `${failed} failed`,
+    stopped > 0 && `${stopped} stopped`,
+    timedOut > 0 && `${timedOut} timed out`,
+    waiting > 0 && `${waiting} waiting`,
+    running > 0 && `${running} running`,
+  ].filter(Boolean);
+  // Four different outcomes leave just enough room for the counts on the 60-character line.
+  const noun = counts.length === 4 ? "" : rows.length === 1 ? " helper" : " helpers";
+  return [`${done} of ${rows.length}${noun} done`, ...counts].join(" · ");
+};
 
 /** The one line a batch that couldn't report leaves in its chat: titles only, never findings. */
-const unfinishedLine = (rows: ReadonlyArray<Pick<Row, "title" | "state">>, why: string) => {
-  const covered = rows.filter((row) => row.state === "done").map((row) => row.title);
-  const missed = rows.filter((row) => row.state !== "done").map((row) => row.title);
+const unfinishedLine = (rows: ReadonlyArray<Row>, why: string) => {
+  const finished = rows.filter(covered).map((row) => row.title);
+  const missed = notCovered(rows);
   return [
-    `${why} Covered: ${covered.length === 0 ? "nothing yet" : covered.join(", ")}.`,
+    `${why} Covered: ${finished.length === 0 ? "nothing yet" : finished.join(", ")}.`,
     missed.length === 0 ? "" : ` Not covered: ${missed.join(", ")}.`,
-    covered.length === 0 ? "" : " What they found is saved; ask me to pick it up.",
+    finished.length === 0 ? "" : " What they found is saved; ask me to pick it up.",
   ].join("");
 };
 
@@ -202,22 +237,6 @@ const close = Effect.fnUntraced(function* (
   });
 });
 
-/** Shows the batch on the agent's own busy line in the chat, which already carries Stop. */
-const showProgress = Effect.fnUntraced(function* (
-  turn: Turn,
-  chatId: string | null,
-  label: string,
-) {
-  const presence = yield* Effect.serviceOption(AvalonPresence);
-  if (Option.isNone(presence) || chatId === null) return;
-  const chat = AvalonChatId.make(chatId);
-  const line = presence.value
-    .lines(turn.orgId, chat)
-    .find((one) => one.agentId === turn.agentId && one.wakeupId === turn.wakeupId);
-  if (line === undefined) return;
-  yield* presence.value.set(turn.orgId, chat, { ...line, label });
-});
-
 /**
  * Starts the turn's research helpers as T3 tasks of its run, then waits in this one call until
  * each has finished, the time is up, the spend limit is reached, or the person stops it, saving
@@ -268,6 +287,21 @@ export const start = Effect.fn("AvalonResearchHelpers.start")(function* (
     }),
   );
   const tasks = orchestrator.value;
+  const bridge = yield* Effect.serviceOption(AvalonReplyBridge);
+  const observed = new Map<number, Observation>();
+  const showProgress = (rows: ReadonlyArray<Row>) =>
+    Option.isNone(bridge) || chatId === null
+      ? Effect.void
+      : bridge.value.helperProgress({
+          orgId: turn.orgId,
+          wakeupId: AvalonWakeupId.make(turn.wakeupId),
+          children: rows.flatMap((row) =>
+            row.state === "running" && row.childThreadId !== null
+              ? [ThreadId.make(row.childThreadId)]
+              : [],
+          ),
+          label: progressLabel(rows, observed),
+        });
   // Reading each cancelled task back acknowledges it, so T3 sends the lead no notice of it.
   const cancelRunning = Effect.gen(function* () {
     for (const row of yield* rowsOf(turn.orgId, turn.wakeupId)) {
@@ -303,32 +337,39 @@ export const start = Effect.fn("AvalonResearchHelpers.start")(function* (
     let reason: "done" | "timed_out" | "stopped" | "spend" = "timed_out";
     // The deadline ends it first; the count only bounds the loop.
     for (let poll = 0; poll <= (minutes * 60) / POLL_SECONDS + 1; poll++) {
+      let changed = poll === 0;
       for (const row of yield* rowsOf(turn.orgId, turn.wakeupId)) {
         if (row.state !== "running" || row.taskId === null) continue;
         // Reading an ended task acknowledges it, so T3 wakes the lead with no separate notice.
         const task = yield* tasks.taskStatus(scope, NodeId.make(row.taskId)).pipe(Effect.option);
-        if (Option.isSome(task) && ENDED.has(task.value.status))
-          yield* save(
-            turn.orgId,
-            turn.wakeupId,
-            row.ordinal,
-            stateOf(task.value.status),
-            findingsOf(task.value),
-          );
+        if (Option.isNone(task)) continue;
+        const { status, hasPendingQuestion, pendingApproval, workState } = task.value;
+        const outcome = stateOf(status);
+        if (outcome !== "running") {
+          yield* save(turn.orgId, turn.wakeupId, row.ordinal, outcome, findingsOf(task.value));
+          changed = true;
+        } else {
+          const state =
+            hasPendingQuestion || pendingApproval !== null || workState === "waiting_for_children"
+              ? "waiting"
+              : status;
+          const summary = findingsOf(task.value).slice(0, FINDINGS_MAX);
+          const previous = observed.get(row.ordinal);
+          if (previous?.status !== state || previous.summary !== summary) {
+            observed.set(row.ordinal, { status: state, summary });
+            changed = true;
+          }
+        }
       }
       const rows = yield* rowsOf(turn.orgId, turn.wakeupId);
       const open = rows.filter((row) => row.state === "running");
       const at = yield* Clock.currentTimeMillis;
-      yield* showProgress(
-        turn,
-        chatId,
-        progressLabel(rows.length, rows.length - open.length, Math.ceil((deadline - at) / 60_000)),
-      );
       if (open.length === 0) {
         reason = "done";
         break;
       }
       if (at >= deadline) break;
+      if (changed) yield* showProgress(rows);
       if (yield* aborted(turn)) {
         reason = "stopped";
         break;
@@ -344,11 +385,13 @@ export const start = Effect.fn("AvalonResearchHelpers.start")(function* (
       yield* close(turn, "stopped", "Stopped before the report.");
       return yield* refused("Stopped by the person; the helpers stopped too.");
     }
-    yield* close(turn, "timed_out", undefined);
+    const unfinished = reason === "spend" ? "stopped" : "timed_out";
+    yield* close(turn, unfinished, undefined);
     const rows = yield* rowsOf(turn.orgId, turn.wakeupId);
+    yield* showProgress(rows);
     const result: Result = {
-      helpers: rows.map((row) => reported(row, "timed_out")),
-      notCovered: rows.filter((row) => row.state !== "done").map((row) => row.title),
+      helpers: rows.map((row) => reported(row, unfinished)),
+      notCovered: notCovered(rows),
       next:
         reason === "spend"
           ? `Today's spend limit for helpers was reached, so the rest stopped. ${REPORT_NEXT}`
@@ -405,7 +448,7 @@ const pickUp = Effect.fnUntraced(function* (turn: Turn) {
   const rows = yield* rowsOf(turn.orgId, batch.wakeupId);
   return {
     helpers: rows.map((row) => reported(row, "stopped")),
-    notCovered: rows.filter((row) => row.state !== "done").map((row) => row.title),
+    notCovered: notCovered(rows),
     next: REPORT_NEXT,
   } satisfies Result;
 });

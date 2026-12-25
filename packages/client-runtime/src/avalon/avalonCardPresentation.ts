@@ -126,7 +126,10 @@ export type AvalonCardView =
   /** A card this build can't draw: its own plain words, or nothing when it has none. */
   | { readonly kind: "unknown"; readonly text: string };
 
-const STATUS: Record<TaskStatus, { readonly label: string; readonly tone: AvalonTaskTone }> = {
+export const AVALON_TASK_STATUS: Record<
+  TaskStatus,
+  { readonly label: string; readonly tone: AvalonTaskTone }
+> = {
   working: { label: "Working", tone: "active" },
   waiting: { label: "Waiting", tone: "muted" },
   needs_decision: { label: "Needs your decision", tone: "attention" },
@@ -237,7 +240,7 @@ function avalonTaskCardView(
   isKnownEnvironment: (environmentId: EnvironmentId) => boolean,
   modelName: AvalonModelName,
 ): AvalonTaskCardView {
-  const { label, tone } = STATUS[state.status];
+  const { label, tone } = AVALON_TASK_STATUS[state.status];
   const title = clamp(state.title, 200);
   const named = state.model === null ? null : modelName(state.model);
   const model = named === null ? null : clamp(named, 60) || null;

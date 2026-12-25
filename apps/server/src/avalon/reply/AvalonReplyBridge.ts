@@ -166,7 +166,7 @@ import { iso } from "../dayText.ts";
 import { fitParts } from "./fitParts.ts";
 
 export { rescueMessageId };
-/** No turn-item or provider-turn update for this long shows the owner a stall and Stop. */
+/** No output from the lead or its helpers for this long shows the owner a stall and Stop. */
 const STALL_MS = 120_000;
 // Room left for the heading and for entry keys Avalon replaces with longer names when it stores.
 /** Where a long reply turns into its next message: each part whole, in order, nothing cut. */
@@ -533,6 +533,7 @@ type Wake = {
   readonly steerEvents: Map<number, ReadonlyArray<string>>;
   movedNoticed: boolean;
   lastOutputAt: number;
+  helperThreads?: ReadonlyArray<ThreadId>;
   // When the provider last worked on the thread, by the event's own time (`activityAt`).
   workedAt: number;
   state: AvalonPresenceState;
@@ -611,6 +612,13 @@ export class AvalonReplyBridge extends Context.Service<
       readonly rescue: boolean;
       readonly stopped?: boolean;
       readonly waitForFollowUp?: WaitForFollowUp;
+    }) => Effect.Effect<void>;
+    /** A batch started or a helper changed state. Unchanged polls never reach the bridge. */
+    readonly helperProgress: (input: {
+      readonly orgId: AvalonOrgId;
+      readonly wakeupId: AvalonWakeupId;
+      readonly children: ReadonlyArray<ThreadId>;
+      readonly label: string;
     }) => Effect.Effect<void>;
     readonly recordRelayAttempt: (attempt: RelayAttempt) => Effect.Effect<void>;
     readonly send: (
@@ -730,6 +738,12 @@ const make = Effect.gen(function* () {
   const scope = yield* Effect.scope;
   const toolStarts = yield* Effect.serviceOption(ToolBlockStarts.ToolBlockStarts);
   const wakes = new Map<ThreadId, Wake>();
+  const helperParents = new Map<ThreadId, Wake>();
+  const setHelpers = (wake: Wake, children: ReadonlyArray<ThreadId>) => {
+    for (const id of wake.helperThreads ?? []) helperParents.delete(id);
+    wake.helperThreads = children;
+    for (const id of children) helperParents.set(id, wake);
+  };
   const byWakeup = new Map<AvalonWakeupId, Wake>();
   // Wake-ups between their claim and `begin`, and the chat whose line they hold.
   const prepared = new Map<
@@ -2239,7 +2253,7 @@ const make = Effect.gen(function* () {
   });
 
   const onEvent = Effect.fnUntraced(function* (event: OrchestrationV2DomainEvent) {
-    const wake = wakes.get(event.threadId);
+    const wake = wakes.get(event.threadId) ?? helperParents.get(event.threadId);
     if (wake === undefined) return;
     const at = activityAt(event);
     if (at !== undefined) wake.workedAt = Math.max(wake.workedAt, at);
@@ -2248,6 +2262,14 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           // An event read before the wake-up ended must not bring its line or draft back.
           if (wake.done) return;
+          // Only activity crosses from a helper to its parent, never its text or tool arguments.
+          if (wake.threadId !== event.threadId) {
+            if (at === undefined || at <= wake.lastOutputAt || !helperParents.has(event.threadId))
+              return;
+            wake.lastOutputAt = at;
+            if (wake.state === "stalled") yield* show(wake, wake.live.state, wake.live.label);
+            return;
+          }
           if (event.type === "turn-item.updated")
             return yield* onItem(wake, resolveToolItem(event.payload));
           if (event.type === "provider-turn.updated" || event.type === "run.updated") {
@@ -2761,6 +2783,7 @@ const make = Effect.gen(function* () {
     wake.lock.withPermits(1)(
       Effect.gen(function* () {
         wake.done = true;
+        if (wake.helperThreads !== undefined) setHelpers(wake, []);
         if (wake.stall !== undefined) yield* Fiber.interrupt(wake.stall);
         // T3 closes a request with its run; a card still waiting here says it ended.
         for (const [widgetId, { state, audience }] of wake.secrets)
@@ -3612,6 +3635,18 @@ const make = Effect.gen(function* () {
     ),
     begin,
     complete,
+    helperProgress: Effect.fn("AvalonReplyBridge.helperProgress")(function* (input) {
+      const wake = byWakeup.get(input.wakeupId);
+      if (wake === undefined || wake.orgId !== input.orgId) return;
+      yield* wake.lock.withPermits(1)(
+        Effect.gen(function* () {
+          if (wake.done) return;
+          setHelpers(wake, input.children);
+          wake.lastOutputAt = wake.workedAt = yield* Clock.currentTimeMillis;
+          yield* show(wake, "working", input.label);
+        }),
+      );
+    }),
     recordRelayAttempt,
     send,
     pageFailed: Effect.fn("AvalonReplyBridge.pageFailed")((threadId: ThreadId) =>

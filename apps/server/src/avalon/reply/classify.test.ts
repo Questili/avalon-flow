@@ -36,6 +36,7 @@ import {
   setupFailure,
   setupFailureIn,
   toolLabel,
+  toolNameLabel,
   toolNext,
   uniqueParagraphs,
 } from "./classify.ts";
@@ -106,6 +107,16 @@ it("unwraps proxied tool_call items so question cards and presence labels see th
   expect(
     toolLabel(proxied("avalon_connection_call", { connection: "google", tool: "mail_send" })),
   ).toBe("Writing an email");
+  for (const [name, label] of [
+    ["files_list", "Reading files"],
+    ["files_read", "Reading files"],
+    ["avalon_chat_search", "Searching chat"],
+    ["delegate_task", "Starting a task"],
+  ] as const) {
+    expect(toolLabel(proxied(name))).toBe(label);
+    expect(toolNameLabel(`mcp__avalon__${name}`)).toBe(label);
+  }
+  expect(toolNameLabel("Agent")).toBe("Starting a task");
   expect(toolLabel(proxied("something_new"))).toBe(PHASE_LABELS.tool);
   expect(
     toolLabel({

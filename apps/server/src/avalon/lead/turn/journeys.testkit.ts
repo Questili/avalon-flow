@@ -12,6 +12,7 @@ import {
   ThreadId,
   type AvalonChatId,
   type OrchestratorMcpDelegateTaskResult,
+  OrchestratorMcpFailure,
   STORED_ID,
 } from "@t3tools/contracts";
 import { type Tool, Toolkit } from "effect/ai";
@@ -147,6 +148,7 @@ const taskId = NodeId.make("node:build-dispatch-labels");
 
 /** A research batch's tasks: `started` runs once each child exists, `ends` is how each stands. */
 export type HelperScript = {
+  readonly failedStart?: number;
   readonly started?: (child: ThreadId) => Effect.Effect<void>;
   readonly ends: (ordinal: number) => {
     readonly status: OrchestratorMcpDelegateTaskResult["status"];
@@ -157,7 +159,7 @@ export type HelperScript = {
 const helperOrdinal = (id: string) =>
   id.startsWith("node:helper-") ? Number(id.slice("node:helper-".length)) : undefined;
 
-const tasks = (sql: SqlClient.SqlClient) => {
+export const journeyTasks = (sql: SqlClient.SqlClient) => {
   let state: OrchestratorMcpDelegateTaskResult["status"] | "absent" = "absent";
   const helpers = { script: undefined as HelperScript | undefined, cancelled: [] as number[] };
   const childThreadId = ThreadId.make("fixture-build");
@@ -199,6 +201,11 @@ const tasks = (sql: SqlClient.SqlClient) => {
             : undefined;
           const parent = caller.thread?.threadId;
           if (ordinal !== undefined && parent !== undefined) {
+            if (ordinal === helpers.script?.failedStart)
+              return yield* new OrchestratorMcpFailure({
+                code: "provider_unavailable",
+                message: "Offline",
+              });
             const task = helper(ordinal);
             yield* sql`INSERT INTO orchestration_v2_projection_subagents (subagent_id, thread_id,
                 run_id, parent_node_id, provider, child_thread_id, origin, status, updated_at,
@@ -312,7 +319,7 @@ export const company = Effect.fn("test.journeyCompany")(function* () {
     yield* identity.registerAgentThread({ orgId, agentId, threadId });
     return { orgId, agentId, threadId, chatId: direct.chatId };
   });
-  const build = tasks(sql);
+  const build = journeyTasks(sql);
   const registry = yield* Layer.build(
     AvalonMcp.registry(McpSessions.layer).pipe(
       Layer.provide(Layer.mock(HttpServer.HttpServer)({ address: unixPathAddress("in-process") })),
