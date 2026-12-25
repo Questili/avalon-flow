@@ -23,7 +23,7 @@ import {
 } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { useGT, useLocale, useMessages } from "gt-react";
-import { ChevronRightIcon, PlusIcon, UsersIcon, XIcon } from "lucide-react";
+import { PlusIcon, UsersIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -36,7 +36,7 @@ import { openAvalonSettings } from "../avalonSettingsAddress";
 import { avalonTeamAddRequestAtom } from "../avalonTeamForm";
 import { SpaceHeading, SpaceSurface } from "../space/surfaces";
 import type { EngineManagePartProps } from "./engineHost";
-import { ManageGap, ManageNotice } from "./engineManageParts";
+import { ManageGap, ManageInside, ManageNotice } from "./engineManageParts";
 import { EngineRoleNeeds } from "./EngineRoleNeeds";
 import { EngineRoleSays } from "./EngineRoleSays";
 import { useAvalonEnginePeople } from "./avalonEngineGovernHooks";
@@ -288,25 +288,11 @@ export function EngineManagePeople(
           );
         })
       )}
-      {props.inside.length === 0 ? null : (
-        <section className="flex flex-col gap-2">
-          <SpaceHeading title={m(AVALON_ENGINE_MANAGE_COPY.oneSpaceAtATime)} />
-          <div className="flex flex-wrap gap-2">
-            {props.inside.map((one) => (
-              <Button
-                key={one.space}
-                size="sm"
-                variant="outline"
-                aria-label={gt`Who can open ${{ space: one.name }}`}
-                onClick={() => props.onInside(one.space)}
-              >
-                {one.name}
-                <ChevronRightIcon className="rtl:-scale-x-100" />
-              </Button>
-            ))}
-          </div>
-        </section>
-      )}
+      <ManageInside
+        inside={props.inside}
+        label={(name) => gt`Who can open ${{ space: name }}`}
+        onInside={props.onInside}
+      />
       <AvalonConfirm
         ask={asking === null ? null : words(asking)}
         onConfirm={() => {
