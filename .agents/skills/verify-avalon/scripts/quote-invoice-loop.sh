@@ -7,7 +7,7 @@ FOR="Proof $RUN booking site"
 quote="$(added owner quotes "{\"what\":\"$FOR\",\"client\":\"clients:1\",\"typed_total\":{\"minor\":11800000,\"currency\":\"INR\"}}")"
 panel() {
   kv as owner web open "engine/invoices?record=$1" >/dev/null
-  kv as owner web wait "What happened" >/dev/null || fail "$1 never opened"
+  eventually on_page owner "What happened" || fail "$1 never opened"
 }
 row() { record owner invoices "$1" | jq -er ".about.row$2"; }
 owed() { record owner invoices "$1" | jq -er '[.blocks[] | select(._tag == "record")][0].row.cells.owed.amounts[0].minor'; }

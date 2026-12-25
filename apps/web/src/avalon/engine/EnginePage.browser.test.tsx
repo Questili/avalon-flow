@@ -348,7 +348,7 @@ describe("EnginePage", () => {
     ]);
   });
 
-  it("folds a record's blank fields, shows its few moves as buttons, and leads back on a phone", async () => {
+  it("folds a record's blank fields, keeps one button beside its menu, and leads back on a phone", async () => {
     const opened: Array<string | null> = [];
     const text = (name: string, label: string) => ({
       name,
@@ -392,6 +392,7 @@ describe("EnginePage", () => {
           { id: "count", kind: "items", label: "Count it", asks: [], confirm: false },
           { id: "rename", kind: "items", label: "Rename", asks: [], confirm: true, to: "held" },
           { id: "scrap", kind: "items", label: "Scrap", asks: [], confirm: true, to: "scrapped" },
+          { id: "edit", kind: "items", label: "Edit item", asks: [], confirm: false },
         ],
       },
       screen: { id: "item", title: "Blue thread" },
@@ -428,12 +429,17 @@ describe("EnginePage", () => {
     // A field for several people that holds one still reads as a name.
     await expect.element(screen.getByText("Zoya Khan", { exact: true })).toBeVisible();
     await expect.element(screen.getByText("Shelf", { exact: true })).not.toBeInTheDocument();
-    await screen.getByRole("button", { name: "More details" }).click();
+    await screen.getByRole("button", { name: "Add details" }).click();
     await expect.element(screen.getByText("Shelf", { exact: true })).toBeVisible();
 
-    // One or two other moves stand beside the main one.
-    for (const name of ["Count it", "Rename", "Scrap"])
-      await expect.element(screen.getByRole("button", { name, exact: true })).toBeVisible();
+    // The next step is the one button; the way out waits in the menu.
+    await expect
+      .element(screen.getByRole("button", { name: "Count it", exact: true }))
+      .toBeVisible();
+    expect(screen.getByRole("button", { name: "Scrap", exact: true }).elements()).toEqual([]);
+    await screen.getByRole("button", { name: "More for Blue thread" }).click();
+    await expect.element(page.getByRole("menuitem", { name: "Scrap", exact: true })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
 
     await screen.getByRole("button", { name: /^Back to / }).click();
     expect(opened).toEqual([null]);

@@ -32,6 +32,8 @@ import { FACTORY, STUDIO } from "../fixtures/firstMonths.ts";
 import { starterSources } from "../starters/starters.ts";
 import { tableOf } from "../store/catalog.ts";
 import { inTurn } from "../store/readTurns.ts";
+import { compileSources } from "../company.ts";
+import { presetOf } from "./presets.ts";
 import { makeMemoryStore } from "./memoryStore.ts";
 import { LEAVE } from "../fixtures/leave.ts";
 import * as SpaceEngine from "./SpaceEngine.ts";
@@ -1463,6 +1465,50 @@ it.effect("saves no amount before a new company's country is chosen, and everyth
     assert.strictEqual((yield* invoice(fee))._tag, "done");
   }).pipe(Effect.provide(STORES.database)),
 );
+
+it("folds a usual answer away, but never one an amount, a day or a rule goes by", () => {
+  const { c, problems } = compileSources([
+    {
+      space: "hires",
+      body: `space: hires
+name: Hires
+kinds:
+  hires:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      sort: { type: choice, of: [visit, call], start: "'visit'" }
+      rate: { type: choice, of: [day, week], start: "'day'" }
+      terms: { type: choice, of: [soon, later], start: "'soon'" }
+      care: { type: choice, of: [basic, full], start: "'basic'" }
+      again: { type: choice, of: [week, month], start: "'month'" }
+      fee: { type: money, start: "0" }
+      extra: { type: choice, of: ["yes", "no"], start: "'no'" }
+      keys: { type: choice, of: ["yes", "no"], start: "'yes'" }
+      from: { type: date }
+    values:
+      price: "if(rate = 'week', 5, 1)"
+      due: "if(terms = 'later', from + 30, from)"
+    rules:
+      covered: { say: "Basic care needs a fee.", is: "care != 'basic' or not blank(fee)" }
+      calls: { say: "A call has no keys.", is: "sort != 'call' or keys = 'no'" }
+    repeats: { on: from, every: again, when: "rate = 'week'" }
+screens: { home: { all: { list: hires, show: [name] } } }
+`,
+    },
+  ]);
+  assert.deepStrictEqual(problems, []);
+  const kind = c.kinds.hires!;
+  const presets = Object.keys(kind.fields).flatMap((name) => {
+    const preset = presetOf(c, kind, name);
+    return preset === undefined ? [] : [[name, preset]];
+  });
+  assert.deepStrictEqual(presets, [
+    ["sort", "visit"],
+    ["extra", "no"],
+    ["keys", "yes"],
+  ]);
+});
 
 /** A place among 20,000 records keeps SQLite busy for longer than any test may take. */
 const RANKED = `space: ranked

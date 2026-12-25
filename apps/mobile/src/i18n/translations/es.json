@@ -9395,7 +9395,6 @@
   "6f1546bc8a9def22": "Nadie lo usa todavía y sus registros son inventados.",
   "5c63ce0b7fcf7c55": "Los registros de abajo son inventados. Para probar a cambiarlos, ábrelo en un ordenador.",
   "f6e3a3a9fc7544b2": "Only an owner can build Spaces",
-  "16001dc86b606203": "What happened",
   "2f87b7b4e92d1888": "You can't undo this yourself.",
   "e2fdbb585b6bd605": ["Everything in ", ["space"]],
   "3f9d11c226deb3e7": "Export",
@@ -9872,5 +9871,10 @@
   "847bd548b72e5de1": ["", ["name"], " prediseñado más nuevo"],
   "9365670c29b6106a": "Lo que cambiaste se conserva.",
   "6125cd4f03e53f94": "Revisar",
-  "3f203436e2bc34d7": "Todos en una pestaña"
+  "3f203436e2bc34d7": "Todos en una pestaña",
+  "0380a82457e92a84": "Añadir detalles",
+  "2832ca0f2c01e964": ["Lo tiene ", ["name"]],
+  "cb404cc2a72af30e": "Lo tienes tú",
+  "cb3ec659867f3230": ["Más en ", ["space"]],
+  "318bf9ff411ecb99": "Todos los cambios"
 }

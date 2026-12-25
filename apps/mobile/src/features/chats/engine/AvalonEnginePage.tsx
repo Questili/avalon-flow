@@ -5,7 +5,6 @@ import {
   avalonActIdle,
   avalonActLabel,
   avalonActSays,
-  avalonActsBeside,
 } from "@t3tools/client-runtime/avalon/engine/act";
 import {
   avalonEngineDay,
@@ -31,6 +30,8 @@ import {
   type AvalonExportList,
 } from "@t3tools/client-runtime/avalon/engine/transfer";
 import { avalonPrintLabel } from "@t3tools/client-runtime/avalon/engine/prints";
+import { AVALON_ENGINE_NOTES_COPY } from "@t3tools/client-runtime/avalon/engine/notes";
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_PINS_COPY } from "@t3tools/client-runtime/avalon/avalonPins";
 import type {
@@ -38,7 +39,11 @@ import type {
   AvalonPageLook,
   AvalonRowLook,
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
-import { avalonUnused, spaceLook } from "@t3tools/client-runtime/avalon/engine/spaceLook";
+import {
+  avalonOneAdd,
+  avalonUnused,
+  spaceLook,
+} from "@t3tools/client-runtime/avalon/engine/spaceLook";
 import {
   useAvalonPageTabs,
   type AvalonLanded,
@@ -61,7 +66,6 @@ import { Button } from "../../../components/ui/Button";
 import * as Dialog from "../../../components/ui/Dialog";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
-import { ListRow } from "../../../components/ui/ListRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
@@ -93,7 +97,7 @@ import {
 } from "./EngineLists";
 import { EngineManyBar, EngineManySheet, stepNow, useMayChangeMany } from "./EngineMany";
 import { EnginePinSheet } from "./EnginePin";
-import { EngineNotes } from "./EngineNotes";
+import { EngineNoteBox, EngineTalkSheet } from "./EngineNotes";
 import { EngineBoard, EngineRow, type EngineRowActs } from "./EngineRows";
 import { EngineAnswerSheet, EngineMovesSheet } from "./EngineSheets";
 import {
@@ -109,7 +113,9 @@ import { engineConfirmed, useEngineActs, type EngineSend } from "./useEngineActs
 import { useAvalonHomeCurrency } from "../state/useAvalonMoney";
 import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../state/useAvalonWork";
 import type { EnginePlaceBar } from "./useEnginePlace";
-import { useEngineSearch } from "./useEngineSearch";
+import { EngineFoundRow } from "./EngineSearchHits";
+import { EngineStream, useEngineStream } from "./EngineStream";
+import { useAvalonSpaceSearch, useEngineSearch } from "./useEngineSearch";
 
 export interface AvalonEnginePageProps {
   readonly page: AvalonEnginePageView;
@@ -135,8 +141,6 @@ export interface AvalonEnginePageProps {
   readonly onFill?:
     | ((list: { readonly block: string; readonly query: AvalonViewQuery }, field: string) => void)
     | undefined;
-  /** Opens what happened to the record this page is about. */
-  readonly onHistory?: (() => void) | undefined;
   /** The record just added to it. */
   readonly landed?: AvalonLanded | null;
   readonly pull?: { readonly refreshing: boolean; readonly onRefresh: () => void };
@@ -161,7 +165,15 @@ export function AvalonEnginePage(props: AvalonEnginePageProps) {
       me={names.me ?? ""}
       place={props.place}
     >
-      {(lists) => <Page {...props} lists={lists} people={names.people} currency={currency} />}
+      {(lists) => (
+        <Page
+          {...props}
+          lists={lists}
+          me={names.me ?? null}
+          people={names.people}
+          currency={currency}
+        />
+      )}
     </EngineListStates>
   );
 }
@@ -170,6 +182,8 @@ function Page(
   props: AvalonEnginePageProps & {
     readonly lists: EngineLists;
     readonly people: ReadonlyMap<string, string>;
+    /** The reader. */
+    readonly me: string | null;
     /** What an amount without a currency is in. */
     readonly currency: string;
   },
@@ -236,11 +250,12 @@ function Page(
   const context: AvalonLookContext = {
     now,
     zone: zone ?? undefined,
+    me: props.me ?? undefined,
     locale: engineLocale(locale),
     m,
   };
   const base = spaceLook(page, context);
-  const look: AvalonPageLook = {
+  const look: AvalonPageLook = avalonOneAdd({
     ...base,
     blocks: base.blocks.map((block) => {
       const state = block._tag === "list" ? lists.get(block.id) : undefined;
@@ -256,8 +271,15 @@ function Page(
             },
           ).look;
     }),
-  };
+  });
   const tabs = useAvalonPageTabs(look, page.seq, props.landed ?? null);
+  // The words typed go through every list of the Space, not only the one that is open.
+  const found = useAvalonSpaceSearch(
+    draft === undefined && page.about === undefined ? props.target : null,
+    page.space.space,
+    typed,
+    page.seq,
+  );
   const clock = avalonWhenParts(now, zone ?? "UTC");
   const two = (value: number) => String(value).padStart(2, "0");
   const unused = draft === undefined ? avalonUnused(page, context) : null;
@@ -276,6 +298,11 @@ function Page(
       // Choosing goes through the whole list.
       whole: choosing?.list,
       only: opened ?? undefined,
+      found: {
+        hits: found.hits,
+        heading: m(AVALON_ENGINE_PAGE_COPY.alsoIn(page.space.name)),
+        waiting: found.waiting,
+      },
     },
   );
 
@@ -414,6 +441,8 @@ function Page(
   };
 
   const about = page.about ?? null;
+  const live = about !== null && draft === undefined && props.place !== null;
+  const stream = useEngineStream(props.target, live ? about.row.id : null, page.seq, now);
   const { main } = look.can;
   const pageRow = (doable: AvalonEngineDoable) =>
     about !== null && doable.id !== "add" && doable.kind === about.row.kind ? about.row : null;
@@ -431,12 +460,11 @@ function Page(
   // A Space's own page adds from its bar, as every other Space does; a record's page leads with its
   // next step under the title.
   const adds = about === null && !fixed ? engineActs(tabs.can).filter(isAdd) : [];
-  const beside = fixed || about === null ? [] : avalonActsBeside(look.can.more);
   const more = fixed
     ? []
     : about === null
       ? engineActs(look.can).filter((doable) => !isAdd(doable))
-      : look.can.more.filter((doable) => !beside.includes(doable));
+      : look.can.more;
   const [add] = adds;
   const actions: ReadonlyArray<AppBarAction> =
     add === undefined || adds.length > 1
@@ -557,6 +585,23 @@ function Page(
             icon: "pin" as const,
             onPress: () => setPinning(true),
           },
+          ...(stream.talk === undefined
+            ? []
+            : [
+                {
+                  id: "talk",
+                  title: m(AVALON_ENGINE_NOTES_COPY.talk),
+                  icon: "bubble.left",
+                  onPress: stream.talk,
+                },
+              ]),
+          {
+            id: "changes",
+            title: m(AVALON_ENGINE_PAGE_COPY.allChanges),
+            icon: "clock",
+            selected: stream.all,
+            onPress: () => stream.setAll(!stream.all),
+          },
         ]),
     ...importItems,
     ...(exportItems.length === 0
@@ -607,7 +652,6 @@ function Page(
             title={about === null ? null : look.title}
             head={look.head}
             next={about === null || main === null || fixed ? null : headButton(main)}
-            beside={beside.map(headButton)}
           />
         );
       case "block": {
@@ -777,6 +821,17 @@ function Page(
             />
           </GroupSlice>
         );
+      case "found":
+        return (
+          <GroupSlice first={item.first} last={item.last}>
+            <EngineFoundRow
+              hit={item.hit}
+              kind={item.list.block.kind}
+              separated={!item.first}
+              onOpen={() => onOpen({ id: item.hit.id, kind: item.hit.kind })}
+            />
+          </GroupSlice>
+        );
       case "foot": {
         const state = lists.get(item.list.id);
         if (state === undefined || (state.more === null && !item.cut)) return null;
@@ -941,21 +996,24 @@ function Page(
               </View>
             )}
             ListFooterComponent={
-              about === null ||
-              opened !== null ||
-              draft !== undefined ||
-              props.place === null ? null : (
-                <View className="gap-6 px-4 pt-6">
-                  {props.onHistory === undefined ? null : (
-                    <ListSection>
-                      <ListRow icon="clock" label={gt`What happened`} onPress={props.onHistory} />
-                    </ListSection>
-                  )}
-                  <EngineNotes
+              about === null || !live || opened !== null ? null : (
+                <View className="px-4 pt-6">
+                  <EngineStream
                     target={props.target}
-                    record={about.row}
                     space={page.space}
+                    now={now}
                     zone={zone}
+                    stream={stream}
+                    box={
+                      <EngineNoteBox
+                        target={props.target}
+                        record={about.row}
+                        space={page.space}
+                        notes={stream.notes}
+                      />
+                    }
+                    onOpen={onOpen}
+                    onGone={() => props.onBack?.()}
                   />
                 </View>
               )
@@ -994,6 +1052,18 @@ function Page(
             onOpen(row);
           }}
           onKeepBoth={() => void acts.keepBoth()}
+        />
+      )}
+      {about === null || !stream.talking ? null : (
+        <EngineTalkSheet
+          onClose={stream.closeTalk}
+          target={props.target}
+          record={about.row}
+          space={page.space}
+          agents={stream.agents}
+          talking={stream.notes.talking}
+          problem={stream.notes.problem}
+          onTalk={stream.notes.talk}
         />
       )}
       {!pinning || about === null ? null : (
@@ -1071,6 +1141,7 @@ const SPACING: Record<EngineItem["kind"], string> = {
   board: "pt-1",
   empty: "px-4",
   add: "px-4",
+  found: "px-4",
   foot: "px-4 pt-3",
   tabs: "px-4 pb-2 pt-6",
 };

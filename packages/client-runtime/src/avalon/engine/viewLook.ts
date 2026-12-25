@@ -60,12 +60,13 @@ export function avalonViewLook(
     ...(boardBy === undefined ? {} : { by: boardBy }),
     ...(on === undefined ? {} : { on }),
   };
+  const isDay = block.columns.find((one) => one.name === group)?.type._tag === "date";
   const look = avalonListLook(block, context, {
     about: options.about,
     group,
     view: view === "table" ? "rows" : view,
+    day: view === "calendar" ? on : isDay && view !== "table" ? group : undefined,
   });
-  const isDay = block.columns.find((one) => one.name === group)?.type._tag === "date";
   const lanes =
     group !== undefined && isDay
       ? dayLanes(look, group, context, options.undated)

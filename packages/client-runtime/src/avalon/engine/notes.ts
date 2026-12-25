@@ -214,6 +214,7 @@ function makeAvalonEngineNotesClient<R, ER>(
 }
 
 type Read<A> = Atom.Atom<AsyncResult.AsyncResult<A, unknown>>;
+const noRecordAtom: Read<never> = Atom.make(AsyncResult.initial<never, unknown>());
 
 interface OlderState {
   readonly key: string;
@@ -225,13 +226,17 @@ export function makeAvalonEngineNotesHooks<R, ER>(app: AvalonHookApp<R, ER>) {
   const client = makeAvalonEngineNotesClient(app.runtime);
   const { useAvalonLiveScope } = makeAvalonLiveHooks(app);
 
-  function useAvalonEngineNotes(target: AvalonScreenTarget, recordId: string) {
+  /** Without a record it asks for nothing. */
+  function useAvalonEngineNotes(target: AvalonScreenTarget, about: string | null) {
+    const recordId = about ?? "";
     const { environmentId, orgId } = target;
     const scope = useAvalonLiveScope(target);
     const atom: Read<AvalonEngineNotesListResult> =
-      scope.viewer === null
-        ? scope.atom
-        : client.notesList({ environmentId, input: { orgId, recordId, viewer: scope.viewer } });
+      about === null
+        ? noRecordAtom
+        : scope.viewer === null
+          ? scope.atom
+          : client.notesList({ environmentId, input: { orgId, recordId, viewer: scope.viewer } });
     const state = avalonWorkReadState(useAtomValue(atom));
     const refresh = useAtomRefresh(atom);
     const mayAdd = useAtomValue(client.notesAdd.permissionAtom(environmentId));

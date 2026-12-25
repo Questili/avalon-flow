@@ -944,6 +944,13 @@ const lateWord = (kind: CKind, reads: (name: string) => boolean): string | undef
   const [only, another] = mark.late;
   return another === undefined && only !== undefined ? optionLabel(only, undefined) : undefined;
 };
+/** The field that says who, also where someone else stands in while it is blank. */
+const keeperOf = (node: Node | undefined): string | undefined =>
+  node?.op === "field"
+    ? node.name
+    : node?.op === "if" && node.c.op === "blank" && node.b.op === "field"
+      ? node.b.name
+      : undefined;
 export const factsOf = (
   c: C,
   rights: Rights,
@@ -962,18 +969,27 @@ export const factsOf = (
     ...Object.values(kind.values).map((value) => lateBy(kind, value)),
   ].find((name) => name !== undefined && reads(name));
   const late = lateWord(kind, reads);
+  // Only a record's own page can say which of its waits is on.
+  const who =
+    answer &&
+    kind.waits
+      .filter((wait) => wait.while === undefined || answer(wait.while) === true)
+      .map((wait) => keeperOf(wait.who))
+      .find((name) => name !== undefined && reads(name));
   return {
     ...(kind.d.posted ? { posted: true } : {}),
     ...(tick !== undefined && isMove && reads("stage") ? { tick } : {}),
     ...(tick !== undefined && !isMove && reads(tick) ? { check: tick } : {}),
     ...(level && reads(level.left) && reads(level.of) ? { level } : {}),
     ...(due === undefined ? {} : { due }),
+    ...(who === undefined ? {} : { who }),
     ...(late === undefined ? {} : { late }),
   };
 };
 export const factCells = (facts: AvalonEngineFacts) => [
   ...(facts.level ? [facts.level.left, facts.level.of] : []),
   ...(facts.due === undefined ? [] : [facts.due]),
+  ...(facts.who === undefined ? [] : [facts.who]),
 ];
 
 /**

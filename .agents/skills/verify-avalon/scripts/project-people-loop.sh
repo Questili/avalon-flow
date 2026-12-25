@@ -25,8 +25,9 @@ expect_not_in "$(kv as zoya web snapshot --full)" "$TITLE" "Zoya sees the projec
 told() { rows "select count(*) from avalon_bell where person_id = '$ZOYA' and about = 'projects:2:given' and line = 'Rhea Kapoor put you on it'"; }
 before="$(told)"
 kv as owner web open "engine/projects?record=projects:2" >/dev/null
-kv as owner web wait "What happened" >/dev/null || fail "the project's page never opened"
-kv as owner web click --name "Edit project" >/dev/null
+eventually on_page owner "What happened" || fail "the project's page never opened"
+kv as owner web click --name "More for Orbit Dental care retainer" >/dev/null || fail "the project has no menu"
+kv as owner web click --name "Edit project" --role menuitem >/dev/null
 kv as owner web click --name "People" --role combobox >/dev/null || fail "the project's form has no People"
 kv as owner web click --name "Zoya Sheikh" --role option >/dev/null
 kv as owner web click --name "Save" --role button >/dev/null

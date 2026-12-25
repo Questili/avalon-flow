@@ -4,6 +4,9 @@ import { msg } from "gt-i18n";
 export const AVALON_ENGINE_PAGE_COPY = {
   moreIn: (space: string) => msg`Show more in ${{ space }}`,
   countMoreIn: (count: number, space: string) => msg`Show ${{ count }} more in ${{ space }}`,
+  alsoIn: (space: string) => msg`More in ${{ space }}`,
+  allChanges: msg("All changes"),
+  narrowSearch: msg("Add a word to narrow Space results."),
   thisIsLive: msg("This is live"),
   goBackToOf: (version: number, name: string) =>
     msg`Go back to version ${{ version }} of ${{ name }}?`,

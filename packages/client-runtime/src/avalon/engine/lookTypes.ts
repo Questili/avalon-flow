@@ -17,6 +17,8 @@ export interface AvalonLookContext {
   readonly now: number;
   /** The company's time zone, which decides what "today" is. */
   readonly zone?: string | undefined;
+  /** The reader, who is "you". */
+  readonly me?: string | undefined;
   /** The reader's own zone, for when something happened; this device's when left out. */
   readonly readerZone?: string | undefined;
   readonly locale?: string | undefined;
@@ -209,10 +211,12 @@ export interface AvalonRecordLook {
   readonly _tag: "record";
   readonly id: string;
   readonly row: AvalonEngineRow;
-  /** What it says. A blank this person can't fill, and what the page leads with, are left out. */
+  /** What it says. A blank, an answer it only started with and what the page leads with are left out. */
   readonly fields: ReadonlyArray<AvalonCellLook>;
-  /** Blanks to fill, and what was worked out to be nothing: a tap away. */
+  /** Blanks to fill, what it started with, and what was worked out to be nothing: a tap away. */
   readonly folded: ReadonlyArray<AvalonCellLook>;
+  /** Whether `folded` holds something it does say, for which there was no room. */
+  readonly cut: boolean;
 }
 /**
  * A page's lists in one row, such as Mine, Team and Done: one shows at a time, under one search, and is
@@ -242,6 +246,8 @@ export interface AvalonPageLook {
     readonly text: string | null;
     /** "7 days late". */
     readonly late: string | null;
+    /** "Asha has it", while it waits on somebody. */
+    readonly holder: string | null;
   } | null;
   /** For the whole page: the thumb button on a phone, and its menu. */
   readonly can: AvalonActionsLook;

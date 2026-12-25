@@ -20,17 +20,6 @@ export type AvalonEngineAnswer =
 export const avalonActEnds = (act: AvalonEngineDoable, lastStage: string | undefined): boolean =>
   act.id === "reverse" || (act.confirm && act.to !== undefined && act.to === lastStage);
 
-/**
- * The moves that stand as buttons beside a record's main one, so an answer is as easy to refuse as
- * to give. Three or more would crowd it and stay in the menu, as taking the record away always does.
- */
-export const avalonActsBeside = (
-  more: ReadonlyArray<AvalonEngineDoable>,
-): ReadonlyArray<AvalonEngineDoable> => {
-  const moves = more.filter((one) => one.id !== "edit" && one.id !== "reverse");
-  return moves.length <= 2 ? moves : [];
-};
-
 type Adding = Pick<AvalonEngineDoable, "adds" | "label" | "to">;
 /** What a step that adds one for each of a list would add now: "95 fees". Null for any other. */
 const avalonActAdds = ({ adds }: Adding, m: M): string | null =>

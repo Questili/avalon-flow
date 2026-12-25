@@ -38,6 +38,7 @@ import { useOpenEngineChange } from "./engineSettingsDraft";
 import {
   EngineTransferItems,
   EngineTransferSheets,
+  engineImports,
   type EngineTransferSheet,
 } from "./EngineTransferMenu";
 
@@ -45,7 +46,12 @@ const PARTS = ["people", "settings", "automations", "mail", "versions", "status"
 type Part = (typeof PARTS)[number];
 
 /** A Space's own menu. Whoever runs the company also manages the Space from it. */
-export function EngineManageMenu(props: EngineManagePartProps) {
+export function EngineManageMenu(
+  props: EngineManagePartProps & {
+    /** No list on the page has a menu of its own to take records out from. */
+    readonly exports: boolean;
+  },
+) {
   const gt = useGT();
   const m = useMessages();
   const { space } = props;
@@ -75,6 +81,8 @@ export function EngineManageMenu(props: EngineManagePartProps) {
     versions: gt({ context: "tab, a Space's published versions" })`Versions`,
     status: gt({ context: "tab, whether a Space is on, paused or archived" })`Status`,
   };
+  const imports = engineImports(space);
+  if (!owner && !imports && !props.exports) return null;
   return (
     <>
       <Menu>
@@ -119,10 +127,10 @@ export function EngineManageMenu(props: EngineManagePartProps) {
                 {names.status}
               </MenuItem>
               <EnginePlaceItems target={props.target} space={space.space} />
-              <MenuSeparator />
+              {imports || props.exports ? <MenuSeparator /> : null}
             </>
           ) : null}
-          <EngineTransferItems {...props} onOpen={setMoving} />
+          <EngineTransferItems {...props} imports={imports} onOpen={setMoving} />
         </MenuPopup>
       </Menu>
       <EngineTransferSheets

@@ -182,6 +182,30 @@ describe("SpaceSearch", () => {
       const finishedIdx = ownerOrbit.hits.findIndex((h) => h.id === ids.finished);
       assert.isTrue(bannerIdx !== -1 && finishedIdx !== -1 && bannerIdx < finishedIdx);
 
+      // In its own Space a finished one is found too, behind others that match no better, and its
+      // number still leads to it. Another Space's records are found only where its lists show them.
+      yield* act("rhea", [{ do: "edit", id: ids.finished, with: { what: "Lobby" } }]);
+      const lobby = yield* search.search(as("rhea"), { orgId, text: "lobby", space: "tasks" });
+      assert.deepStrictEqual(
+        lobby.hits.map((h) => [h.id, h.done]),
+        [
+          [ids.banner, false],
+          [ids.finished, true],
+        ],
+      );
+      const byNumber = yield* search.search(as("rhea"), { orgId, text: ids.finished });
+      assert.strictEqual(byNumber.hits[0]?.id, ids.finished);
+      const money = yield* search.search(as("rhea"), {
+        orgId,
+        text: "retainer",
+        space: "overview",
+      });
+      assert.deepStrictEqual(
+        money.hits.map((h) => h.id),
+        [ids.invoice],
+      );
+      yield* act("rhea", [{ do: "edit", id: ids.finished, with: { what: "Old lobby signage" } }]);
+
       // Teammate (dev) searches "Orbit": NEVER sees hidden client or private secret task!
       const devOrbit = yield* search.search(as("dev"), { orgId, text: "Orbit" });
       assert.isFalse(devOrbit.hits.some((h) => h.id === ids.client));

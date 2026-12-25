@@ -38,35 +38,34 @@ import { EngineImportPanel } from "./EngineImport";
 
 export type EngineTransferSheet = "import" | "export";
 
+/** Whether this person may bring rows into the Space. */
+export const engineImports = (space: EngineManagePartProps["space"]) =>
+  avalonImportKinds(space).length > 0;
+
 /** Import, for who may add here, and Export, for everyone who can open it. */
 export function EngineTransferItems(
   props: Pick<EngineManagePartProps, "space" | "online" | "may"> & {
-    /** Only this kind can be brought in here. */
-    readonly kind?: string | undefined;
-    /** Nothing can be brought in from here. */
-    readonly exportOnly?: boolean;
+    readonly imports: boolean;
+    readonly exports: boolean;
     readonly onOpen: (sheet: EngineTransferSheet) => void;
   },
 ) {
   const gt = useGT();
-  const { kind, space } = props;
   const blocked = !props.online || !props.may;
-  const kinds = avalonImportKinds(space);
-  const adds =
-    props.exportOnly !== true &&
-    (kind === undefined ? kinds.length > 0 : kinds.some((one) => one.kind === kind));
   return (
     <>
-      {adds ? (
-        <MenuItem disabled={blocked || space.paused} onClick={() => props.onOpen("import")}>
+      {props.imports ? (
+        <MenuItem disabled={blocked || props.space.paused} onClick={() => props.onOpen("import")}>
           <UploadIcon />
           {gt`Import`}
         </MenuItem>
       ) : null}
-      <MenuItem disabled={blocked} onClick={() => props.onOpen("export")}>
-        <DownloadIcon />
-        {gt`Export`}
-      </MenuItem>
+      {props.exports ? (
+        <MenuItem disabled={blocked} onClick={() => props.onOpen("export")}>
+          <DownloadIcon />
+          {gt`Export`}
+        </MenuItem>
+      ) : null}
     </>
   );
 }
@@ -74,7 +73,6 @@ export function EngineTransferItems(
 /** The sheets those items open, beside the menu so they stay when it closes. */
 export function EngineTransferSheets(
   props: Omit<EngineManagePartProps, "may"> & {
-    readonly kind?: string | undefined;
     readonly list?: AvalonExportList | undefined;
     readonly open: EngineTransferSheet | null;
     readonly onClose: () => void;
@@ -86,19 +84,18 @@ export function EngineTransferSheets(
   const onOpenChange = (open: boolean) => {
     if (!open) props.onClose();
   };
-  const into = space.kinds.find((one) => one.kind === props.kind)?.many ?? space.name;
   return (
     <>
       <Sheet open={props.open === "import"} onOpenChange={onOpenChange}>
         <SheetPopup side="right" className="sm:max-w-2xl" finalFocus={trigger}>
           <SheetHeader>
             <SheetTitle className="me-8 wrap-anywhere">
-              {gt`Import into ${{ name: into }}`}
+              {gt`Import into ${{ name: space.name }}`}
             </SheetTitle>
             <SheetDescription>{gt`From an Excel or CSV file, a bank statement or cells you copied.`}</SheetDescription>
           </SheetHeader>
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-8">
-            <EngineImportPanel target={target} space={space} kind={props.kind} online={online} />
+            <EngineImportPanel target={target} space={space} online={online} />
           </div>
         </SheetPopup>
       </Sheet>
@@ -119,13 +116,10 @@ export function EngineTransferSheets(
   );
 }
 
-/** A list's own menu: rows come into it, or it goes out as its reader has it now. */
+/** A list's own menu: several of its records at once, and the list as its reader has it now, as a file. */
 export function EngineListMenu(
   props: EngineManagePartProps & {
-    readonly kind: string;
     readonly list: AvalonExportList;
-    /** On a record's page a new row wouldn't belong to that record, so nothing comes in there. */
-    readonly exportOnly: boolean;
     /** Chooses several of its records, to change them together. */
     readonly onSelect: (() => void) | undefined;
     /** What of it this reader can type down the list, a value on each record. */
@@ -160,7 +154,7 @@ export function EngineListMenu(
             </MenuItem>
           )}
           <FillItems {...props} />
-          <EngineTransferItems {...props} onOpen={setOpen} />
+          <EngineTransferItems {...props} imports={false} exports onOpen={setOpen} />
         </MenuPopup>
       </Menu>
       <EngineTransferSheets

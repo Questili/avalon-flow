@@ -1,14 +1,14 @@
-import type { AvalonEngineHistoryEntry } from "@t3tools/contracts";
+import type { AvalonEngineHistoryEntry, AvalonEngineRecordNote } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  avalonEngineHistoryFold,
   avalonEngineHistoryJoined,
   avalonEngineHistoryLine,
   avalonEngineUndoActive,
   avalonEngineUndoLeft,
   readAvalonEngineHistory,
 } from "./history.ts";
+import { avalonRecordStream } from "./stream.ts";
 
 const makeEntry = (
   seq: number,
@@ -25,18 +25,52 @@ const makeEntry = (
 });
 
 describe("engine history helpers", () => {
-  it("folds to newest three, expands in place before loading earlier pages, and joins without duplicates", () => {
+  it("joins comments and changes in the order each was saved, and never past what is read of either", () => {
+    const step = (seq: number, to: string, at = seq) =>
+      makeEntry(seq, {
+        op: "move",
+        at,
+        summary: `Moved to ${to}`,
+        changes: [{ field: "stage", label: "Stage", from: "Before", to }],
+      });
+    const note = (seq: number, at: number) =>
+      ({ noteId: `n${seq}`, seq, createdAt: at }) as AvalonEngineRecordNote;
+    const ask = {
+      // The host's clock stepped back between the first two.
+      entries: [
+        step(5, "Doing", 50),
+        makeEntry(4, { at: 30 }),
+        step(3, "Doing", 32),
+        step(2, "Open", 20),
+      ],
+      notes: [note(1, 10), note(2, 25), note(3, 45)],
+      moreEntries: false,
+      moreNotes: false,
+      all: false,
+      open: false,
+    };
+    const ids = (over: Partial<typeof ask>) => {
+      const { earlier, items } = avalonRecordStream({ ...ask, ...over });
+      return [items.map((one) => one.id.replace(/^change:|:tasks:1$|^note:/g, "")), earlier];
+    };
+    // The first time it was at "Doing" says nothing more than the last.
+    expect(ids({})).toEqual([["5", "n3", "4", "n2", "2", "n1"], null]);
+    expect(ids({ all: true })).toEqual([
+      ["5", "n3", "4", "3", "n2"],
+      { entries: false, notes: false },
+    ]);
+    expect(ids({ all: true, open: true })[0]).toHaveLength(7);
+    // A comment from before the last change read waits for the changes between them.
+    expect(ids({ moreEntries: true, open: true })).toEqual([
+      ["5", "n3", "4", "n2", "2"],
+      { entries: true, notes: false },
+    ]);
+    expect(ids({ notes: [note(3, 45)], moreNotes: true, open: true })).toEqual([
+      ["5", "n3"],
+      { entries: false, notes: true },
+    ]);
+
     const newest = [makeEntry(10), makeEntry(9), makeEntry(8), makeEntry(7), makeEntry(6)];
-    const shut = avalonEngineHistoryFold(newest, { open: false, older: 4 });
-    expect(shut.entries.map((e) => e.seq)).toEqual([10, 9, 8]);
-    expect(shut.earlier).toEqual({ count: 6, loads: false });
-    expect(shut.hide).toBe(false);
-
-    const open = avalonEngineHistoryFold(newest, { open: true, older: 4 });
-    expect(open.entries.map((e) => e.seq)).toEqual([10, 9, 8, 7, 6]);
-    expect(open.earlier).toEqual({ count: 4, loads: true });
-    expect(open.hide).toBe(true);
-
     const joined = avalonEngineHistoryJoined(newest, [makeEntry(7), makeEntry(5), makeEntry(4)]);
     expect(joined.map((e) => e.seq)).toEqual([10, 9, 8, 7, 6, 5, 4]);
   });

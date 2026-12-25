@@ -8,6 +8,8 @@ import { shortKeyOf } from "./keys.ts";
 import { digitsOf, phoneTyped } from "./phones.ts";
 
 const SNIPPET_MAX = 110;
+/** What a record scores, at least, when what was typed is its number. */
+export const EXACT_KEY = 1000;
 const WORD_RE = /[\p{L}\p{N}\p{M}\p{Co}]+/gu;
 
 export type ParsedQuery = {
@@ -229,7 +231,7 @@ export const verifyAndScore = (input: ScoreInput): AvalonEngineSearchHit | undef
   let score: number;
   if (exactKey) {
     matchBy = "key";
-    score = 1000;
+    score = EXACT_KEY;
   } else if (exactTitle) {
     matchBy = "title";
     score = 850;

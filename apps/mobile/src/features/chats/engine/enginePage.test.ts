@@ -3,7 +3,12 @@ import {
   AVALON_ENGINE_SAMPLE_TODAY,
 } from "@t3tools/client-runtime/avalon/engine/samples.testkit";
 import { avalonPageTabs, spaceLook } from "@t3tools/client-runtime/avalon/engine/spaceLook";
-import type { AvalonEngineColumn, AvalonEnginePageView, AvalonEngineRow } from "@t3tools/contracts";
+import type {
+  AvalonEngineColumn,
+  AvalonEnginePageView,
+  AvalonEngineRow,
+  AvalonEngineSearchHit,
+} from "@t3tools/contracts";
 import { mSource } from "gt-react-native";
 import { expect, it } from "vite-plus/test";
 
@@ -122,6 +127,19 @@ it("shows one list in full on a page, and starts each of a record's short until 
     "tabs",
     "block",
   ]);
+
+  // Words typed go through the whole Space: what other lists hold comes after the open one's own.
+  const hit = (id: string) => ({ id }) as AvalonEngineSearchHit;
+  const found = { hits: [hit("r0"), hit("elsewhere")], heading: "More", waiting: false };
+  const { next: _next, ...ended } = list;
+  const typed = shown(page, [ended], { searching: true, found });
+  expect(typed.slice(-2)).toMatchObject([
+    { kind: "group", label: "More" },
+    { kind: "found", hit: { id: "elsewhere" } },
+  ]);
+  const none = { ...ended, rows: [], count: 0 };
+  expect(kinds(shown(page, [none], { searching: true, found }))).toEqual(["found"]);
+  expect(kinds(shown(page, [none], { searching: true }))).toEqual(["empty"]);
 
   const own = record.blocks.filter((block) => block._tag === "record");
   const parts = shown(record, [...own, list, other]);

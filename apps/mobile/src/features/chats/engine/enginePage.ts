@@ -22,6 +22,7 @@ import {
   type AvalonEngineDoable,
   type AvalonEngineFormField,
   type AvalonEngineRow,
+  type AvalonEngineSearchHit,
 } from "@t3tools/contracts";
 
 /**
@@ -76,6 +77,15 @@ export type EngineItem =
       readonly kind: "add";
       readonly id: string;
       readonly doable: AvalonEngineDoable;
+      readonly first: boolean;
+      readonly last: boolean;
+    }
+  /** A record the words typed find in another list of the Space. */
+  | {
+      readonly kind: "found";
+      readonly id: string;
+      readonly list: AvalonListLook;
+      readonly hit: AvalonEngineSearchHit;
       readonly first: boolean;
       readonly last: boolean;
     }
@@ -213,6 +223,15 @@ export function enginePageItems(
     readonly whole?: string | undefined;
     /** The one list the page is opened on, with nothing else of it. */
     readonly only?: string | undefined;
+    /** What the words typed find in the whole Space, and what the ones beyond the open list are headed. */
+    readonly found?:
+      | {
+          readonly hits: ReadonlyArray<AvalonEngineSearchHit>;
+          readonly heading: string;
+          /** The host hasn't said yet, so nothing says that there is none. */
+          readonly waiting: boolean;
+        }
+      | undefined;
   } = {},
 ): ReadonlyArray<EngineItem> {
   const { picked = {}, searching = false } = reader;
@@ -306,10 +325,46 @@ export function enginePageItems(
     return items;
   });
   const [list] = look.blocks.filter((block) => block._tag === "list");
+  const shown = blocks.flatMap((item) => (item.kind === "head" ? [item.list] : []));
+  const inSight = new Set(shown.flatMap((one) => one.rows.map((row) => row.id)));
+  // The open list's own matches come whole before what the Space's others hold.
+  const beyond =
+    !searching || reader.found === undefined || shown.some((one) => one.next !== null)
+      ? []
+      : reader.found.hits.filter((hit) => !inSight.has(hit.id));
+  const own = beyond.length === 0 ? blocks : blocks.filter((item) => item.kind !== "empty");
   const none: ReadonlyArray<EngineItem> =
-    searching && list !== undefined && !blocks.some((item) => item.kind === "head")
+    searching &&
+    list !== undefined &&
+    beyond.length === 0 &&
+    reader.found?.waiting !== true &&
+    !blocks.some((item) => item.kind === "head")
       ? [{ kind: "empty", id: "no-match", list, alone: true, add: null }]
       : [];
+  const elsewhere: ReadonlyArray<EngineItem> =
+    list === undefined || beyond.length === 0
+      ? []
+      : [
+          ...(inSight.size === 0
+            ? []
+            : [
+                {
+                  kind: "group" as const,
+                  id: "found",
+                  list,
+                  label: reader.found?.heading ?? "",
+                  detail: "",
+                },
+              ]),
+          ...beyond.map((hit, at) => ({
+            kind: "found" as const,
+            id: `found/${hit.id}`,
+            list: shown[0] ?? list,
+            hit,
+            first: at === 0,
+            last: at === beyond.length - 1,
+          })),
+        ];
   const starts = begins.map((doable, at): EngineItem => ({
     kind: "add",
     id: `begin/${doable.kind}/${doable.id}`,
@@ -317,12 +372,7 @@ export function enginePageItems(
     first: at === 0,
     last: at === begins.length - 1,
   }));
-  // Its own fields stand under everything that belongs to it; what could still be added comes last.
-  const fields = blocks.findIndex(
-    (item) => item.kind === "block" && look.blocks[item.at]?._tag === "record",
-  );
-  const before = fields === -1 ? blocks.length : fields + 1;
-  return [...head, ...blocks.slice(0, before), ...starts, ...blocks.slice(before), ...none];
+  return [...head, ...own, ...starts, ...none, ...elsewhere];
 }
 
 /** The app writes its English days one way; another language keeps its own. */

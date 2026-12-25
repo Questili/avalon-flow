@@ -1606,7 +1606,7 @@ features:
     roles: { owner: both, co_owner: both, lead: none, member: none }
     tools: [space_manage_ask, space_trigger]
     proof:
-      - apps/web/src/avalon/engine/EngineHistory.browser.test.tsx
+      - apps/web/src/avalon/engine/EngineStream.browser.test.tsx
       - apps/mobile/src/features/chats/engine/govern/govern.test.ts
 
   - id: space-history
@@ -1614,11 +1614,11 @@ features:
     synonyms: [Space history, Record history]
     tab: spaces
     web: [home, "section:Spaces"]
-    phone: [AvalonEngine, AvalonEngineRecord, AvalonEngineHistory]
+    phone: [AvalonEngine, AvalonEngineRecord]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: Shows each person only what they may see on the record.
     proof:
-      - apps/web/src/avalon/engine/EngineHistory.browser.test.tsx
+      - apps/web/src/avalon/engine/EngineStream.browser.test.tsx
     walk: [phone]
 
   - id: spaces-off-bar
