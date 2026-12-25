@@ -27,6 +27,7 @@ import { createEnvironmentSubscriptionAtomFamily } from "../../state/runtime.ts"
 import { createAvalonQueryAtomFamily, createAvalonRpcCommand } from "../avalonAccess.ts";
 import { avalonGuardedRead } from "../avalonClient.ts";
 import { avalonListSend } from "../avalonLists.ts";
+import { createAvalonRefreshTriggers } from "../avalonRefresh.ts";
 import { runAvalonCommand } from "../avalonRunCommand.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import { resubscribeWhenAvalonReturns, retryWhileAvalonUnavailable } from "../avalonStreams.ts";
@@ -199,6 +200,15 @@ export function makeAvalonEngineLivePages<R, ER, E>(
     }).pipe(Atom.setIdleTTL(0)),
   );
 
+  const companyMoves = createAvalonRefreshTriggers(runtime).moves("company");
+  /** Its forms begin with the company's own currency and tax, so those moving reads it again too. */
+  const pageMoves = Atom.family((page: string) => {
+    const [environmentId, { orgId }] = JSON.parse(page) as [EnvironmentId, LiveTarget];
+    return Atom.make(
+      (get) => `${get(behindAtom(page))}:${get(companyMoves({ environmentId, input: { orgId } }))}`,
+    ).pipe(Atom.setIdleTTL(0));
+  });
+
   return {
     movesFor,
     definitions,
@@ -207,7 +217,7 @@ export function makeAvalonEngineLivePages<R, ER, E>(
       execute: ({ viewer: _viewer, ...input }: AvalonEnginePageAsk) =>
         readPage({ oneTab: true, ...input }),
       staleTimeMs: FRESH_MS,
-      refreshTrigger: (target) => behindAtom(keyOf(target)),
+      refreshTrigger: (target) => pageMoves(keyOf(target)),
       onAnswer: (target, page, registry) =>
         Effect.sync(() => registry.set(seenAtom(keyOf(target)), page.seq)),
     }),
