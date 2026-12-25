@@ -36,6 +36,13 @@ kinds:
               fees,
               taxes,
               salaries,
+              groceries,
+              utilities,
+              insurance,
+              health,
+              education,
+              clothing,
+              events,
               other,
             ],
         }

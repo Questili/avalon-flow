@@ -3405,7 +3405,7 @@ describe("bills in bulk", () => {
     [{ tax: "unclear" }, "The tax isn't a valid amount."],
     [
       { category: "retired" },
-      "Pick a category from Spending: travel, software, hardware, office, meals, contractors, rent, fees, taxes, salaries, other.",
+      "Pick a category from Spending: travel, software, hardware, office, meals, contractors, rent, fees, taxes, salaries, groceries, utilities, insurance, health, education, clothing, events, other.",
     ],
     [{ amount: "-12" }, "Enter the amount."],
     [{ amount: "0" }, "Enter the amount."],

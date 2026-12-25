@@ -1892,6 +1892,9 @@ it.effect.each([
     for (const [name, field] of Object.entries(mine)) {
       const isShipped = shipped.some((one) => NodeUtil.isDeepStrictEqual(one[name], field));
       assert.deepEqual(now[name], isShipped && ours[name] ? ours[name] : field, name);
+      // Even when a shipped field changes, none of the existing choices can disappear.
+      const had = treeOf(field).of;
+      if (Array.isArray(had)) assert.includeMembers(treeOf(now[name]).of as string[], had, name);
     }
     assert.includeMembers(
       Object.keys(now),
