@@ -15,12 +15,12 @@ import { AppText as Text } from "../../../../components/ui/AppText";
 import { Button } from "../../../../components/ui/Button";
 import { EmptyState } from "../../../../components/ui/EmptyState";
 import { ListActionRow } from "../../../../components/ui/ListActionRow";
-import { ListChoiceRow } from "../../../../components/ui/ListChoiceRow";
 import { ListRowLayout } from "../../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../../components/ui/ListSection";
 import { Notice } from "../../../../components/ui/Notice";
 import { avalonHaptics } from "../../avalonHaptics";
 import { AvalonListPickRow } from "../../components/AvalonListPickRow";
+import { AvalonTickRow } from "../../components/AvalonTickRow";
 import {
   AvalonFoldSection,
   AvalonWorkFrame,
@@ -301,8 +301,7 @@ function Line(props: {
   const { also, like } = line;
   const isPicked = statement.isPicked(line);
   return (
-    <ListChoiceRow
-      many
+    <AvalonTickRow
       label={line.shop}
       description={[
         [

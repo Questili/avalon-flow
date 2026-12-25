@@ -36,12 +36,15 @@ export const rightsOf = (c: C, who: Who) => {
     may: (kind: string, act: string) =>
       stands(kind, act) &&
       (who.owner || grantsOf(c, who, kind).some((grant) => gives(grant, kind, act))),
-    /** Fields this person could fill while doing this. */
-    fills: (kind: string, act: string, name: string) =>
+    /** Fields this person could fill while doing this, on any record or on this one. */
+    fills: (kind: string, act: string, name: string, row?: RawRow) =>
       !c.kinds[kind]!.fields[name]?.d.auto &&
       (who.owner ||
         grantsOf(c, who, kind).some(
-          (grant) => gives(grant, kind, act) && maySet(c, grant, kind, name),
+          (grant) =>
+            gives(grant, kind, act) &&
+            maySet(c, grant, kind, name) &&
+            (row?.through === undefined || row.through.includes(grant.at)),
         )),
     mayWith,
     list: (list: CList) => listOpen(c, who, list),

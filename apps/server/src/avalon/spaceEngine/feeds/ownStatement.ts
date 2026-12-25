@@ -297,7 +297,8 @@ export const makeOwnStatement = (deps: {
           line.again !== true && (counted.has(at) || out.has(at)) ? [at] : [],
         );
         if (late.length > 0 && near.some(isNew)) return meanwhile(late, near);
-        for (;;) {
+        // Each round settles one more line the Space asks about.
+        for (let round = 0; round <= lines.length; round += 1) {
           const outcome = yield* asker.store.act(asker.org, asker.who, {
             requestId: `own-lines:${person}:${requestId}`,
             via: OWN_ROAD,
@@ -334,6 +335,7 @@ export const makeOwnStatement = (deps: {
                 ${line.shop}, ${line.minor}, ${currency}, ${line.day})`;
           return { _tag: "added", count: lines.length } satisfies AvalonEngineOwnLinesAdded;
         }
+        return stopped("Nothing was added. Choose the file again.");
       }),
     );
   });

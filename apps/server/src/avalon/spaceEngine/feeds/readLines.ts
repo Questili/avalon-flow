@@ -48,7 +48,7 @@ const saysItself = (text: string): LineRead | undefined => {
  * A line with what no shop's name needs taken out before it leaves: addresses, and card, account,
  * phone and reference numbers, days and amounts. What stands around the name can still be there.
  */
-export const bareLine = (text: string) =>
+const bareLine = (text: string) =>
   plain(text)
     .replace(/[\p{L}\p{N}._+-]+@[\p{L}\p{N}.-]+/gu, "#")
     .replace(/\p{N}[\p{N},]*\.\p{N}{2,3}(?!\p{N})/gu, "#")

@@ -14,17 +14,14 @@ export function ListChoiceRow(props: {
   readonly description?: string;
   readonly meta?: ReactNode;
   readonly selected: boolean;
-  /** Several rows can be ticked: each shows its circle, ticked or not. */
-  readonly many?: boolean;
   readonly separated?: boolean;
   readonly disabled?: boolean;
   readonly onPress: () => void;
 }) {
-  const { many = false } = props;
   const rippleStyle = useResolveClassNames("bg-subtle-strong");
   return (
     <RowPressable
-      accessibilityRole={many ? "checkbox" : "radio"}
+      accessibilityRole="radio"
       accessibilityLabel={props.label}
       accessibilityHint={props.description}
       accessibilityState={{ checked: props.selected, disabled: Boolean(props.disabled) }}
@@ -37,41 +34,28 @@ export function ListChoiceRow(props: {
     >
       <ListRowLayout
         label={props.label}
-        leading={
-          many ? (
-            <SymbolView
-              name={props.selected ? "checkmark.circle.fill" : "circle"}
-              size={22}
-              tintColorClassName={props.selected ? "accent-primary" : "accent-icon-muted"}
-              type="monochrome"
-            />
-          ) : (
-            props.leading
-          )
-        }
+        leading={props.leading}
         description={props.description}
         meta={props.meta}
         disabled={props.disabled}
         accessory={
-          many ? null : (
-            <View
-              accessibilityElementsHidden
-              importantForAccessibility="no-hide-descendants"
-              className="size-6 items-center justify-center"
-            >
-              {Platform.OS === "android" ? (
-                <RadioIndicator selected={props.selected} />
-              ) : props.selected ? (
-                <SymbolView
-                  name="checkmark"
-                  size={18}
-                  tintColorClassName="accent-primary-text"
-                  type="monochrome"
-                  weight="semibold"
-                />
-              ) : null}
-            </View>
-          )
+          <View
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            className="size-6 items-center justify-center"
+          >
+            {Platform.OS === "android" ? (
+              <RadioIndicator selected={props.selected} />
+            ) : props.selected ? (
+              <SymbolView
+                name="checkmark"
+                size={18}
+                tintColorClassName="accent-primary-text"
+                type="monochrome"
+                weight="semibold"
+              />
+            ) : null}
+          </View>
         }
       />
     </RowPressable>

@@ -41,8 +41,6 @@ export const boxes = new Map<
   { readonly person: string | null; readonly held: Map<string, Held> }
 >();
 const says = new Map<string, MailMeaningReply>();
-export const setSays = (subject: string, fields: Readonly<Record<string, Printed>> | undefined) =>
-  fields === undefined ? says.delete(subject) : says.set(subject, reply(fields));
 /** What the mail service was searched for, and what a model was sent. */
 export const seen = {
   searched: [] as Array<string>,

@@ -36,7 +36,7 @@ const startsPicked = (line: AvalonEngineOwnLine) =>
   line.said === "yes" && line.counted === undefined && !line.own && !line.out;
 
 /** The lines in the order they are shown: the picked first, then the newest. It holds while they pick. */
-export const avalonOwnLineGroups = (lines: ReadonlyArray<AvalonEngineOwnLine>) => {
+const avalonOwnLineGroups = (lines: ReadonlyArray<AvalonEngineOwnLine>) => {
   const sorted = [...lines].sort(
     (a, b) =>
       Number(startsPicked(b)) - Number(startsPicked(a)) || b.day.localeCompare(a.day) || a.n - b.n,

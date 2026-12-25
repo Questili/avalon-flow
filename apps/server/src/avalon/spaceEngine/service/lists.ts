@@ -10,7 +10,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type { SqlError } from "effect/sql/SqlError";
-import { ANY, type CList, type T } from "../lang.ts";
+import { ANY, type C, type CList, type T } from "../lang.ts";
 import { knows } from "../sight.ts";
 import type { Company, ListAnswer, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { holdersOf, outlinesFor, type SpaceOutline } from "./compose.ts";
@@ -357,6 +357,10 @@ export const paused = (room: Room, kind: string) => {
   return home !== undefined && room.company.paused.has(home.space);
 };
 
+/** Whether this record is at a step where its parts can't change either. */
+export const shutsParts = (c: C, { kind, stage, closed }: RawRow) =>
+  closed !== undefined || (stage !== null && c.kinds[kind]!.d.stages?.[stage]?.locks === true);
+
 export const rowView = (
   room: Room,
   row: RawRow,
@@ -553,10 +557,7 @@ export const listBlock = (
   ];
   const total = reads(spec.list?.total) ? spec.list.total : undefined;
   const parentLocked =
-    kind.part !== undefined &&
-    about?.kind === kind.part.to &&
-    (about.closed !== undefined ||
-      (about.stage !== null && c.kinds[about.kind]!.d.stages?.[about.stage]?.locks === true));
+    kind.part !== undefined && about?.kind === kind.part.to && shutsParts(c, about);
   const draw = (lookup: Lookup): AvalonEngineListBlock => {
     const asking = { ...askingOf(room), lookup };
     const add = spec.withAdd ? addDoable(asking, spec.kind, about) : undefined;

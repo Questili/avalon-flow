@@ -106,6 +106,11 @@ export const avalonTests = (files: ReadonlyArray<string>, code: RegExp, test: Re
       "apps/server/src/avalon/lead/deferredTools.test.ts",
       "apps/server/src/avalon/mcp/layer.test.ts",
     );
+  // The passes that ship hold for the engine as it was; it says to remake them once that changed.
+  if (
+    files.some((file) => /^apps\/server\/src\/avalon\/spaceEngine\/.*(?<!\.test)\.ts$/.test(file))
+  )
+    tests.push("apps/server/src/avalon/spaceEngine/checker/passes.test.ts");
   const wire = files.some((file) => AVALON_WIRE.test(file));
   if (wire) tests.push("apps/server/src/avalon/wireBudget.test.ts");
   // Each reads all of Avalon (amount queries; routes, screens and agent tools), so nothing beside selects it.

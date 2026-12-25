@@ -228,7 +228,7 @@ function Line(props: {
   const { also, like } = line;
   return (
     <li data-own-line={line.n}>
-      <label className="flex cursor-pointer items-start gap-3 py-2.5">
+      <label className="flex items-start gap-3 py-2.5">
         <Checkbox
           className="mt-0.5"
           checked={statement.isPicked(line)}
