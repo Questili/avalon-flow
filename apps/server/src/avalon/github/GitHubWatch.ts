@@ -614,10 +614,22 @@ export const isGitHubRateLimited = (
 export const refusedFor = (answer: ApiAnswer, now: number) =>
   isGitHubRateLimited(answer) ? { until: retryAtFrom(answer.headers, now) } : undefined;
 
+const retryFailedRead = Effect.fn("AvalonGitHubWatch.retryFailedRead")(function* (
+  answer: ApiAnswer,
+  endpoint: string,
+) {
+  const { status } = answer;
+  if (status === 0 || (status >= 500 && status < 600) || isGitHubRateLimited(answer)) return true;
+  if (status !== 404 && status !== 410)
+    yield* Effect.logWarning("Avalon skipped an unreadable GitHub response", { endpoint, status });
+  return false;
+});
+
 const readCommentPages = Effect.fn("AvalonGitHubWatch.readComments")(function* (
   get: (path: string) => Effect.Effect<ApiAnswer>,
   endpoint: string,
   since?: number,
+  firstPage = 1,
 ) {
   const collected: Array<typeof Comment.Type> = [];
   let scanned = 0;
@@ -625,7 +637,7 @@ const readCommentPages = Effect.fn("AvalonGitHubWatch.readComments")(function* (
   const maxPages = Math.ceil(COMMENTS_MAX / COMMENTS_PER_PAGE);
   const subPagesPerPage = COMMENTS_PER_PAGE / COMMENTS_FALLBACK_PER_PAGE;
   const suffix = since === undefined ? "" : `&since=${iso(since)}`;
-  for (let page = 1; page <= maxPages && scanned < COMMENTS_MAX; page++) {
+  for (let page = firstPage; page < firstPage + maxPages && scanned < COMMENTS_MAX; page++) {
     const answer = yield* get(`${endpoint}?per_page=${COMMENTS_PER_PAGE}&page=${page}${suffix}`);
     if (answer.truncated === true) {
       yield* Effect.logWarning(
@@ -664,7 +676,7 @@ const readCommentPages = Effect.fn("AvalonGitHubWatch.readComments")(function* (
             const itemDecoded =
               itemAnswer.status === 200 ? decodeComments(itemAnswer.body) : Option.none();
             if (Option.isNone(itemDecoded)) {
-              incomplete = true;
+              incomplete = yield* retryFailedRead(itemAnswer, endpoint);
               stop = true;
               break;
             }
@@ -683,7 +695,7 @@ const readCommentPages = Effect.fn("AvalonGitHubWatch.readComments")(function* (
         }
         const decoded = subAnswer.status === 200 ? decodeComments(subAnswer.body) : Option.none();
         if (Option.isNone(decoded)) {
-          incomplete = true;
+          incomplete = yield* retryFailedRead(subAnswer, endpoint);
           stop = true;
           break;
         }
@@ -702,7 +714,7 @@ const readCommentPages = Effect.fn("AvalonGitHubWatch.readComments")(function* (
     }
     const decoded = answer.status === 200 ? decodeComments(answer.body) : Option.none();
     if (Option.isNone(decoded)) {
-      incomplete = true;
+      incomplete = yield* retryFailedRead(answer, endpoint);
       break;
     }
     for (const comment of decoded.value) {
@@ -712,7 +724,13 @@ const readCommentPages = Effect.fn("AvalonGitHubWatch.readComments")(function* (
     }
     if (decoded.value.length < COMMENTS_PER_PAGE) break;
   }
-  return { comments: collected, incomplete };
+  // The cap falls partway through a page. Re-read that page next time, deduplicating by comment id.
+  const capped = scanned >= COMMENTS_MAX;
+  return {
+    comments: collected,
+    incomplete: incomplete || capped,
+    nextPage: capped ? firstPage + Math.floor(scanned / COMMENTS_PER_PAGE) : firstPage,
+  };
 });
 
 const pullEvent = (issue: typeof Issue.Type, pull: typeof Pull.Type): PullEvent | undefined => {
@@ -724,36 +742,47 @@ const pullEvent = (issue: typeof Issue.Type, pull: typeof Pull.Type): PullEvent 
     : undefined;
 };
 
-/** Reads one issue or PR and what is new on it since `since`; `refused` when GitHub refused it. */
+type CommentPages = Partial<Record<ThreadComment["kind"], number>>;
+
+/** Only transient failures leave a thread unread, since a retry holds the whole org's cursors. */
 export const readThread = Effect.fn("AvalonGitHubWatch.snapshot")(function* (
   get: (path: string) => Effect.Effect<ApiAnswer>,
   thread: Thread,
   since: number,
+  pages: CommentPages = {},
 ) {
   const base = `repos/${thread.repo}`;
-  const issueAnswer = yield* get(`${base}/issues/${thread.number}`);
+  const issuePath = `${base}/issues/${thread.number}`;
+  const issueAnswer = yield* get(issuePath);
   const refused = refusedFor(issueAnswer, yield* Clock.currentTimeMillis);
   if (refused !== undefined) return { refused };
   const issue = issueAnswer.status === 200 ? decodeIssue(issueAnswer.body) : Option.none();
-  if (Option.isNone(issue)) return undefined;
+  if (Option.isNone(issue))
+    return (yield* retryFailedRead(issueAnswer, issuePath)) ? undefined : { thread: undefined };
   const pull = issue.value.pull_request !== undefined;
   let pullFacts: Option.Option<typeof Pull.Type> = Option.none();
   let pullTag: string | undefined;
   if (pull) {
-    const answer = yield* get(`${base}/pulls/${thread.number}`);
+    const pullPath = `${base}/pulls/${thread.number}`;
+    const answer = yield* get(pullPath);
     const pullRefused = refusedFor(answer, yield* Clock.currentTimeMillis);
     if (pullRefused !== undefined) return { refused: pullRefused };
     pullFacts = answer.status === 200 ? decodePull(answer.body) : Option.none();
+    if (Option.isNone(pullFacts))
+      return (yield* retryFailedRead(answer, pullPath)) ? undefined : { thread: undefined };
     pullTag = answer.headers.etag;
   }
   const comments: ThreadComment[] = [];
+  const nextPages: CommentPages = {};
   let commentsIncomplete = false;
   for (const kind of pull ? (["issue", "review"] as const) : (["issue"] as const)) {
     const result = yield* readCommentPages(
       get,
       `${base}/${kind === "issue" ? "issues" : "pulls"}/${thread.number}/comments`,
       since,
+      pages[kind],
     );
+    nextPages[kind] = result.nextPage;
     if (result.incomplete) commentsIncomplete = true;
     for (const comment of result.comments)
       comments.push({
@@ -774,6 +803,7 @@ export const readThread = Effect.fn("AvalonGitHubWatch.snapshot")(function* (
     event: facts === undefined ? undefined : pullEvent(issue.value, facts),
     pullTag,
     commentsIncomplete,
+    nextPages,
     thread: {
       repo: thread.repo,
       number: thread.number,
@@ -1807,10 +1837,6 @@ export const make = Effect.gen(function* () {
     readonly posts: ReadonlySet<string> | undefined;
     readonly lead: { readonly agentId: string; readonly name: string } | undefined;
   }
-  interface Tally {
-    later: boolean;
-    readonly held: Set<number>;
-  }
 
   const lookContext = Effect.fn("AvalonGitHubWatch.lookContext")(function* (
     orgId: AvalonOrgId,
@@ -1871,8 +1897,9 @@ export const make = Effect.gen(function* () {
 
   /** Only the last event window per org, and only PRs already weighed. */
   const lateSeen = new Map<AvalonOrgId, Set<string>>();
-  /** Threads read since the org's cursors last moved, with what GitHub said of each then. */
-  const weighed = new Map<AvalonOrgId, Map<string, number>>();
+  /** Comment pages and completed reads are only valid while the org's cursors stay put. */
+  type Progress = { at?: number; pages: CommentPages };
+  const weighed = new Map<AvalonOrgId, Map<string, Progress>>();
   /** Each agent PR's ETag as last read, per org, so an unchanged one costs a conditional call. */
   const pullTags = new Map<AvalonOrgId, Map<string, string>>();
   const pullTagsOf = (orgId: AvalonOrgId) => {
@@ -1997,13 +2024,13 @@ export const make = Effect.gen(function* () {
   const weigh = Effect.fn("AvalonGitHubWatch.weigh")(function* (
     context: LookContext,
     thread: Thread,
-    tally: Tally,
+    pages: CommentPages = {},
   ) {
     const { orgId, now, account, since, agents, bot, posts, lead } = context;
-    const { held } = tally;
-    const read = yield* readThread(get, thread, since);
-    if (read === undefined || "refused" in read) return;
-    if (read.commentsIncomplete) tally.later = true;
+    const read = yield* readThread(get, thread, since, pages);
+    if (read === undefined || "refused" in read) return { later: true, pages };
+    if (read.thread === undefined) return { later: false, pages: {} };
+    const tally = { later: read.commentsIncomplete, pages: read.nextPages };
     let current: ThreadSnapshot = read.thread;
     const at = `${current.repo.toLowerCase()}#${current.number}`;
     if (read.event !== undefined)
@@ -2063,7 +2090,7 @@ export const make = Effect.gen(function* () {
     } else if (recorded !== undefined)
       yield* sql`UPDATE avalon_github_agent_pulls SET open = 0
         WHERE org_id = ${orgId} AND repo = ${current.repo.toLowerCase()} AND number = ${current.number}`;
-    if (lead === undefined) return;
+    if (lead === undefined) return tally;
     const [draft] = yield* sql`SELECT 1 AS present FROM avalon_github_handled
       WHERE org_id = ${orgId} AND trigger_key = ${`draft:${at}`}`;
     if (current.item === "pull" && current.draft && draft === undefined)
@@ -2174,6 +2201,7 @@ export const make = Effect.gen(function* () {
       return kind === "review" || kind === "triage" ? current.createdAt : now;
     };
     const triggers = decideTriggers(current, decide);
+    const held = new Set<number>();
     if (base.appOn === undefined)
       for (const trigger of decideTriggers(current, { ...decide, appOn: true })) {
         if (!isTriage(trigger.kind) || trigger.inside || handled.has(trigger.key)) continue;
@@ -2289,6 +2317,8 @@ export const make = Effect.gen(function* () {
       yield* sql`INSERT INTO avalon_github_handled (org_id, trigger_key, repo, number, agent_id, outcome, at)
         VALUES (${orgId}, ${seenKey(comment)}, ${current.repo.toLowerCase()}, ${current.number}, NULL, 'seen', ${now})
         ON CONFLICT DO NOTHING`;
+    if (held.size > 0) tally.pages = pages;
+    return tally;
   });
 
   const poll = Effect.fn("AvalonGitHubWatch.poll")(function* (
@@ -2304,6 +2334,7 @@ export const make = Effect.gen(function* () {
     let row = yield* watchRow(orgId);
     if (row === undefined || row.login?.toLowerCase() !== account.login.toLowerCase()) {
       // A new login starts watching from now: nothing from before is new work.
+      weighed.delete(orgId);
       yield* sql`INSERT INTO avalon_github_watch (org_id, login, started_at, since_at, next_at)
         VALUES (${orgId}, ${account.login}, ${now}, ${now}, 0)
         ON CONFLICT (org_id) DO UPDATE SET login = excluded.login, started_at = excluded.started_at,
@@ -2542,28 +2573,26 @@ export const make = Effect.gen(function* () {
 
     yield* prune(orgId, now);
     const context = yield* lookContext(orgId, now, account, row);
-    const tally: Tally = { later: false, held: new Set() };
     // Past the threads one look reads, the rest wait for the next look over the same cursors;
     // what was read stays read unless GitHub says it changed again.
-    const read = weighed.get(orgId) ?? new Map<string, number>();
+    const read = weighed.get(orgId) ?? new Map<string, Progress>();
     const due = (thread: Thread) => {
-      const at = read.get(keyOf(thread.repo, thread.number));
+      const at = read.get(keyOf(thread.repo, thread.number))?.at;
       return at === undefined || (thread.activeAt ?? 0) > at;
     };
     const ordered = [...threads.values()].toSorted((a, b) => Number(due(b)) - Number(due(a)));
+    let later = eventsResult.incomplete || ordered.slice(THREADS_PER_LOOK).some(due);
     for (const thread of ordered.slice(0, THREADS_PER_LOOK)) {
-      const before = tally.later;
-      tally.later = false;
-      yield* weigh(context, thread, tally);
-      if (!tally.later) {
-        const key = keyOf(thread.repo, thread.number);
-        read.set(key, thread.activeAt ?? 0);
-        for (const seen of lateNoted.get(key) ?? []) seenNow.add(seen);
+      const key = keyOf(thread.repo, thread.number);
+      const tally = yield* weigh(context, thread, read.get(key)?.pages);
+      if (tally.later) {
+        later = true;
+        read.set(key, { pages: tally.pages });
+        continue;
       }
-      tally.later ||= before;
+      read.set(key, { at: thread.activeAt ?? 0, pages: tally.pages });
+      for (const seen of lateNoted.get(key) ?? []) seenNow.add(seen);
     }
-    const later =
-      tally.later || ordered.slice(THREADS_PER_LOOK).some(due) || eventsResult.incomplete;
     // A 304 has no replacement window, and a failed read only part of one: both keep what was
     // remembered. A full read forgets events that fell off its pages.
     if (eventsResult.late !== undefined) {
@@ -2602,11 +2631,7 @@ export const make = Effect.gen(function* () {
     const context = yield* lookContext(orgId, now, account, row);
     const entry = context.watched.get(repo.toLowerCase());
     if (entry === undefined) return;
-    yield* weigh(
-      context,
-      { repo: entry.repo, number, reviewRequested: false },
-      { later: false, held: new Set() },
-    );
+    yield* weigh(context, { repo: entry.repo, number, reviewRequested: false });
   });
 
   return AvalonGitHubWatch.of({

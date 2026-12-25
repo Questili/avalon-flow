@@ -1405,6 +1405,97 @@ describe("AvalonGitHubWatch", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect.each(["issue", "pull", "rate limit"] as const)(
+    "a thread read failure (%s) keeps all three cursors until the call is picked up",
+    (failure) => {
+      const { github, layer } = setup();
+      return Effect.gen(function* () {
+        yield* start(github, { triage: false });
+        const before = yield* watchRow(orgId);
+        github.tick(MINUTE);
+        const number = github.openItem({
+          repo: REPO,
+          pull: failure === "pull",
+          author: "teammate-a",
+          association: "MEMBER",
+          title: "Retry this thread",
+        });
+        github.comment({
+          repo: REPO,
+          number,
+          author: github.world.user,
+          association: "OWNER",
+          body: "/avalon check this",
+        });
+        if (failure === "rate limit") github.world.limit = { reads: 0, retryAfter: 60 };
+        else github.world.failing = [`repos/${REPO}/${failure}s/${number}`];
+        yield* look(github);
+        const held = yield* watchRow(orgId);
+        assert.strictEqual(held?.sinceAt, before?.sinceAt);
+        assert.strictEqual(held?.notificationsModified, before?.notificationsModified);
+        assert.strictEqual(held?.eventsEtag, before?.eventsEtag);
+        assert.deepStrictEqual(yield* events, []);
+
+        delete github.world.limit;
+        github.world.failing = [];
+        yield* look(github, 6);
+        const recovered = yield* watchRow(orgId);
+        assert.isAbove(recovered!.sinceAt, before!.sinceAt);
+        assert.notStrictEqual(recovered?.notificationsModified, before?.notificationsModified);
+        assert.notStrictEqual(recovered?.eventsEtag, before?.eventsEtag);
+        assert.isTrue(
+          (yield* events).some((wake) => wake.kind === "call" && wake.number === number),
+        );
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect.each([
+    [404, "issues"],
+    [410, "issues"],
+    [403, "issues"],
+    [200, "pulls"],
+    [422, "comments"],
+  ] as const)("an unreadable thread (%s on %s) lets the watch move on", ([status, resource]) => {
+    let endpoint = "";
+    const { github, layer } = setup({
+      beforeCall: (path) =>
+        Effect.sync(() => {
+          // The outage fixture returns an error body even for status 200.
+          github.world.down = path.split("?")[0] === endpoint ? status : null;
+        }),
+    });
+    return Effect.gen(function* () {
+      yield* start(github, { triage: false });
+      const before = yield* watchRow(orgId);
+      const number = github.openItem({
+        repo: REPO,
+        pull: resource === "pulls",
+        author: "teammate-a",
+        association: "MEMBER",
+        title: "Unreadable thread",
+      });
+      github.comment({
+        repo: REPO,
+        number,
+        author: github.world.user,
+        association: "OWNER",
+        body: "/avalon check this",
+      });
+      endpoint =
+        resource === "comments"
+          ? `repos/${REPO}/issues/${number}/comments`
+          : `repos/${REPO}/${resource}/${number}`;
+      yield* look(github);
+      assert.include(github.world.calls, `GET ${endpoint}`);
+      const after = yield* watchRow(orgId);
+      assert.isAbove(after!.sinceAt, before!.sinceAt);
+      assert.notStrictEqual(after?.notificationsModified, before?.notificationsModified);
+      assert.notStrictEqual(after?.eventsEtag, before?.eventsEtag);
+      assert.deepStrictEqual(yield* events, []);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("a look that reads only some threads keeps its cursors for the rest", () => {
     const { github, layer } = setup();
     return Effect.gen(function* () {
@@ -3992,6 +4083,28 @@ describe("REST 512 KB output cap handling", () => {
       }).pipe(Effect.provide(layer));
     },
   );
+
+  it.effect("a capped read holds the cursor and resumes with the call after comment 100", () => {
+    const { github, layer } = setup();
+    return Effect.gen(function* () {
+      yield* start(github, { triage: false });
+      const author = { repo: REPO, author: "teammate-a", association: "MEMBER" };
+      const number = github.openItem({ ...author, pull: false, title: "Busy issue" });
+      for (let index = 1; index < 100; index++) {
+        github.comment({ ...author, number, body: "reply" });
+      }
+      github.comment({ ...author, number, body: "/avalon at the cap" });
+      github.comment({ ...author, number, body: "/avalon after the cap" });
+      yield* look(github);
+      assert.strictEqual((yield* watchRow(orgId))!.sinceAt, T0);
+      assert.lengthOf(yield* events, 1);
+      yield* look(github, 6);
+      assert.isAbove((yield* watchRow(orgId))!.sinceAt, T0);
+      const calls = yield* events;
+      assert.lengthOf(calls, 2);
+      assert.isTrue(calls.some((wake) => wake.text.includes("after the cap")));
+    }).pipe(Effect.provide(layer));
+  });
 
   it.effect(
     "readThread holds since_at via tally.later when comment page 2 fails transiently so a later poll catches /avalon",
