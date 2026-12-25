@@ -160,6 +160,8 @@ export const AvalonEngineDoable = Schema.Struct({
   holds: Schema.optional(Schema.Array(Name)),
   /** Where a move leaves the record. */
   to: Schema.optional(Name),
+  /** It leaves the record where it is and empties something on it, such as the project it is in. */
+  empties: Schema.optional(Schema.Boolean),
   /** The kind a move also adds one of, when this person may open it. */
   makes: Schema.optional(Name),
   /**

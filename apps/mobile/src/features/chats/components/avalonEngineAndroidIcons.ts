@@ -13,6 +13,7 @@ import IconCut from "@tabler/icons-react-native/IconCut";
 import IconGift from "@tabler/icons-react-native/IconGift";
 import IconHeart from "@tabler/icons-react-native/IconHeart";
 import IconHistory from "@tabler/icons-react-native/IconHistory";
+import IconHourglass from "@tabler/icons-react-native/IconHourglass";
 import IconKey from "@tabler/icons-react-native/IconKey";
 import IconLayoutKanban from "@tabler/icons-react-native/IconLayoutKanban";
 import IconLeaf from "@tabler/icons-react-native/IconLeaf";
@@ -63,4 +64,5 @@ export const ENGINE_ANDROID_ICONS = {
   "plus.forwardslash.minus": IconPlusMinus,
   "clock.arrow.circlepath": IconHistory,
   printer: IconPrinter,
+  hourglass: IconHourglass,
 };

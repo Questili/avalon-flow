@@ -50,31 +50,34 @@ export function Notice(props: {
   ) : null;
   const line = (
     <View className="flex-row items-start gap-3">
-      {props.icon ? (
-        <View className="pt-0.5">
-          <SymbolView
-            name={props.icon}
-            size={16}
-            tintColorClassName={
-              danger || props.iconTone === "danger"
-                ? "accent-danger-foreground"
-                : "accent-icon-muted"
-            }
-          />
-        </View>
-      ) : null}
-      <AppText
-        selectable
-        textRole="footnote"
-        accessibilityLiveRegion="polite"
-        className={cn(
-          "min-w-0 flex-1",
-          danger ? "text-danger-foreground" : "text-foreground",
-          !props.floating && "font-t3-medium",
-        )}
-      >
-        {props.message}
-      </AppText>
+      {/* A button is taller than one line of words, which then stand beside its middle. */}
+      <View className="min-w-0 flex-1 flex-row items-start gap-3 self-center">
+        {props.icon ? (
+          <View className="pt-0.5">
+            <SymbolView
+              name={props.icon}
+              size={16}
+              tintColorClassName={
+                danger || props.iconTone === "danger"
+                  ? "accent-danger-foreground"
+                  : "accent-icon-muted"
+              }
+            />
+          </View>
+        ) : null}
+        <AppText
+          selectable
+          textRole="footnote"
+          accessibilityLiveRegion="polite"
+          className={cn(
+            "min-w-0 flex-1",
+            danger ? "text-danger-foreground" : "text-foreground",
+            !props.floating && "font-t3-medium",
+          )}
+        >
+          {props.message}
+        </AppText>
+      </View>
       {stackAction ? null : action}
       {props.onDismiss ? (
         <Pressable

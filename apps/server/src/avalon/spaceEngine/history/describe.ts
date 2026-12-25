@@ -13,15 +13,8 @@ import {
 import type { C, CKind, T } from "../lang.ts";
 import { WITH_NUMBER } from "../serials.ts";
 import { rightsOf } from "../service/rights.ts";
-import {
-  isLong,
-  PRIVATE,
-  stageLabels,
-  titleFields,
-  titleOf,
-  typeIn,
-  UNNAMED_FILE,
-} from "../service/shapes.ts";
+import { isLong, PRIVATE, stageLabels, titleOf, typeIn, UNNAMED_FILE } from "../service/shapes.ts";
+import { titleFields } from "../service/titleFields.ts";
 import { kindWords, labelOf, partLabel, optionLabel, readable } from "../service/words.ts";
 import type { Change, Cmd, Raw, RawRow, Who } from "../types.ts";
 
