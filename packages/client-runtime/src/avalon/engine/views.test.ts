@@ -1,4 +1,9 @@
-import type { AvalonEngineListBlock, AvalonEngineRow } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  AvalonOrgId,
+  type AvalonEngineListBlock,
+  type AvalonEngineRow,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonAcceptedShows } from "./accepted.ts";
@@ -11,8 +16,19 @@ import {
   avalonViewNarrowed,
   avalonViewQuery,
 } from "./lists.ts";
-import { avalonListRead } from "./views.ts";
+import { avalonListRead, avalonViewChoiceKey } from "./views.ts";
 import { avalonRangeRead, avalonRangeText, avalonRangeUnread, avalonViewLook } from "./viewLook.ts";
+
+it("keeps the same viewer's layout on one host out of another host's list", () => {
+  const choice = (host: string) =>
+    avalonViewChoiceKey(
+      { environmentId: EnvironmentId.make(host), orgId: AvalonOrgId.make("org") },
+      "viewer",
+      { space: "tasks", screen: "open" },
+      "rows",
+    );
+  expect(choice("one")).not.toBe(choice("two"));
+});
 
 const makeBlock = (over: Partial<AvalonEngineListBlock> = {}): AvalonEngineListBlock => ({
   _tag: "list",

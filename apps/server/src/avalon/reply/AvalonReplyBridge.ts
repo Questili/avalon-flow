@@ -11,6 +11,7 @@ import {
   AVALON_REPLY_FAILURE_KIND,
   AvalonAgentMessageBody,
   AvalonChatId,
+  AvalonEventId,
   AvalonChatError,
   RunId,
   AvalonEvent,
@@ -44,6 +45,7 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import { scheduledWake } from "../pulse/briefPage.ts";
+import { nothingElseToTell } from "../pulse/quietMorning.ts";
 import * as Duration from "effect/Duration";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -473,6 +475,7 @@ type Segment = {
   readonly id: TurnItemId;
   ordinal: number;
   text: string;
+  finalAnswer: boolean;
   complete: boolean;
   outcome: Outcome | null;
 };
@@ -493,6 +496,7 @@ type Wake = {
   // A message steered into a notice wake-up makes it owe a reply in the same chat.
   lane: Lane;
   readonly startedByPerson: boolean;
+  readonly quietMorning?: boolean;
   readonly startingVoice: Lane["voice"];
   droppedReasons?: Set<"reply.quiet" | "reply.skipped">;
   readonly lock: Semaphore.Semaphore;
@@ -599,6 +603,8 @@ export class AvalonReplyBridge extends Context.Service<
       readonly attachments?: boolean;
       /** A quiet bills read Avalon queued: its files came by mail or earlier, not in this turn. */
       readonly bills?: boolean;
+      /** A morning check-in with nothing to tell. A turn resumed after a restart owes its page. */
+      readonly quietMorning?: boolean;
     }) => Effect.Effect<void>;
     /**
      * After the wake-up's run ends: posts what the live stream did not, then, when the lane
@@ -672,9 +678,9 @@ export class AvalonReplyBridge extends Context.Service<
 >()("t3/avalon/reply/AvalonReplyBridge") {}
 
 type AnswerItem = Extract<OrchestrationV2TurnItem, { type: "assistant_message" }>;
-/** The model's own words. Its reasoning never reaches a chat, even shown as an update. */
+// Commentary, like reasoning, can drive presence but must never become the last-note fallback.
 const isAnswer = (item: OrchestrationV2TurnItem) =>
-  item.type === "assistant_message" && !isClaudeThinkingItem(item);
+  item.type === "assistant_message" && item.phase !== "commentary" && !isClaudeThinkingItem(item);
 const encodeReplyIds = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(AvalonMessageId)));
 const withoutNul = (text: string) => text.replaceAll("\u0000", "");
 const textOf = (item: AnswerItem, projection?: Pick<OrchestrationV2ThreadProjection, "messages">) =>
@@ -1096,10 +1102,31 @@ const make = Effect.gen(function* () {
       Effect.map((rows) => rows.map((row) => ({ id: row.id, title: row.title ?? "" }))),
       Effect.orElseSucceed(() => []),
     );
+  // A morning check-in the runner found nothing in, with nothing found since and no card left by the
+  // turn: its one line needs no page (`QUIET_CHECK_IN_RULE`).
+  const quietMorning = Effect.fn("AvalonReplyBridge.quietMorning")(function* (wake: Wake) {
+    if (wake.quietMorning !== true) return false;
+    const brief = yield* briefIn(wake, ["checkin-morning"]);
+    return (
+      brief !== undefined &&
+      (yield* waitingOn(wake)).length === 0 &&
+      (yield* nothingElseToTell({
+        orgId: wake.orgId,
+        eventId: AvalonEventId.make(brief.eventId),
+        chatId: wake.lane.chatId,
+        now: yield* Clock.currentTimeMillis,
+      }).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
+    );
+  });
+  const quietLine = (wake: Wake, text: string) =>
+    text.trim().length > LINE_MAX || text.trim().includes("\n")
+      ? Effect.succeed(false)
+      : quietMorning(wake).pipe(Effect.orElseSucceed(() => false));
   const notePageMiss = Effect.fn("AvalonReplyBridge.notePageMiss")(
     function* (wake: Wake) {
       if (!(yield* scheduledWake(wake.orgId, wake.wakeupId, wake.lane))) return;
       if (!wake.replied || (yield* postedPage(wake))) return;
+      if (yield* quietMorning(wake)) return;
       yield* Effect.logWarning("Avalon scheduled turn posted no page", {
         orgId: wake.orgId,
         wakeupId: wake.wakeupId,
@@ -1936,7 +1963,7 @@ const make = Effect.gen(function* () {
                 };
               }
               // A schedule's text with no page goes back to the agent once (`SEND_REFUSALS`); one
-              // with files is already made.
+              // with files is already made, and a quiet morning's line needs none.
               if (
                 wake.pageAsked === undefined &&
                 wake.pageFailed === undefined &&
@@ -1947,7 +1974,8 @@ const make = Effect.gen(function* () {
                   Effect.orElseSucceed(() => false),
                 )) &&
                 (yield* pendingPages(wake)).length === 0 &&
-                !(yield* postedPage(wake))
+                !(yield* postedPage(wake)) &&
+                !(yield* quietLine(wake, input.text))
               ) {
                 wake.pageAsked = {
                   text: input.text,
@@ -2029,7 +2057,7 @@ const make = Effect.gen(function* () {
     next: SegmentNext | null,
   ) {
     if (segment.outcome !== null || !segment.complete) return;
-    const decision = classifySegment(segment.text, next, wake.startedByPerson);
+    const decision = classifySegment(segment.text, next, wake.startedByPerson, segment.finalAnswer);
     if (decision === null) return;
     switch (decision) {
       case "post":
@@ -2072,17 +2100,21 @@ const make = Effect.gen(function* () {
     return next;
   };
 
-  const segmentFor = (wake: Wake, id: TurnItemId, ordinal: number) => {
+  const segmentFor = (wake: Wake, { id, ordinal, phase }: AnswerItem) => {
     let segment = wake.segments.get(id);
     if (segment === undefined) {
       segment = {
         id,
         ordinal,
         text: "",
+        finalAnswer: phase === "final_answer",
         complete: false,
         outcome: null,
       };
       wake.segments.set(id, segment);
+    } else if (phase === "final_answer" && !segment.finalAnswer) {
+      segment.finalAnswer = true;
+      if (segment.outcome === "note") segment.outcome = null;
     }
     return segment;
   };
@@ -2195,7 +2227,7 @@ const make = Effect.gen(function* () {
     )
       delete wake.earlyTool;
     if (item.type === "assistant_message" && isAnswer(item)) {
-      const segment = segmentFor(wake, item.id, item.ordinal);
+      const segment = segmentFor(wake, item);
       for (const earlier of pendingBefore(wake, item.ordinal))
         yield* decide(wake, earlier, nextAfter(wake, earlier.ordinal));
       if (segment.outcome !== null) return;
@@ -2392,6 +2424,11 @@ const make = Effect.gen(function* () {
       if (item.runId === null) continue;
       if (item.type === "error" && item.status === "failed") failures.set(item.runId, item.failure);
       if (isAnswer(item)) lastAnswers.set(item.runId, item.id);
+      else if (item.type === "assistant_message") {
+        // The completed item can supply a phase missing from the live stream.
+        const segment = wake.segments.get(item.id);
+        if (segment !== undefined) segment.outcome = "dropped";
+      }
     }
     for (const [index, item] of items.entries()) {
       reopen(wake, item);
@@ -2402,7 +2439,7 @@ const make = Effect.gen(function* () {
         item.streaming
       )
         continue;
-      const segment = segmentFor(wake, item.id, item.ordinal);
+      const segment = segmentFor(wake, item);
       if (segment.outcome !== null && segment.outcome !== "held") continue;
       segment.text = textOf(item, projection);
       segment.complete = true;
@@ -2483,7 +2520,14 @@ const make = Effect.gen(function* () {
       )
         return [];
       const text = textOf(item, projection);
-      return classifySegment(text, answerNext(items, index), true) === "post" ? [text] : [];
+      return classifySegment(
+        text,
+        answerNext(items, index),
+        true,
+        item.phase === "final_answer",
+      ) === "post"
+        ? [text]
+        : [];
     });
     return held.length > 0 && (yield* replyText(wake, held.join("\n\n"))) !== "";
   });

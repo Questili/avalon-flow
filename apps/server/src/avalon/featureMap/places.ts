@@ -991,7 +991,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "On web Settings is a modal over the open page (`?settings=<section>`), from the gear at the bottom left of the sidebar, or on Chats in a narrow window. Everyone has You; the owner level adds Company; the owner on Avalon Flow's computer adds This computer. A section someone can't open shows their profile. The phone keeps the day's rows (you, notifications, appearance, briefs, and for the owner level Team, Agents, Company details and Stop all agents) and one line naming what is set up on the computer.",
+    "note": "On web Settings is a modal over the open page (`?settings=<section>`), from the gear at the bottom left of the sidebar, or on Chats in a narrow window. Its menu is flat, one entry per page and no tabs: You (Profile, Notifications, Appearance), Company (Company details, Team, Connections), Agents (Agents, Standing rules, Memory) and System (Avalon Flow's computer, Help & guides). A teammate sees You, Connections, Help & guides and the pages an owner handed them. The owner's own session also lists This computer: AI accounts, Sharing & access, Maintenance, About and Usage. Search settings, at the top of the menu, finds any setting the person can open and goes to it. A page someone can't open says so and names the person who runs the company. The phone keeps the day's rows (you, notifications, appearance, briefs, and for the owner level Team, Agents, Company details and Stop all agents) and one line naming what is set up on the computer.",
     "form": false
   },
   {
@@ -1250,6 +1250,7 @@ export const AVALON_PLACES = [
     ],
     "web": [
       "settings",
+      "section:Notifications",
       "section:Your check-ins",
       "dialog:Morning check-in"
     ],
@@ -1265,7 +1266,7 @@ export const AVALON_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Under You, for the person the briefs are sent to (today the owner): the morning brief's days and time, and the afternoon check-in's and evening summary's time and on or off. These are the seeded check-ins, the same rows the chat moves and Scheduled lists. The morning brief comes on a quiet day too, always as a page; the evening summary only on a day with something to sum up. On Monday one page carries Avalon Flow's own figures, the first of the morning and weekly briefs.",
+    "note": "Under You, for the person the briefs are sent to (today the owner): the morning brief's days and time, and the afternoon check-in's and evening summary's time and on or off. These are the seeded check-ins, the same rows the chat moves and Scheduled lists. The morning brief comes on a quiet day too, as one line; the evening summary only on a day with something to sum up. On Monday one page carries Avalon Flow's own figures, the first of the morning and weekly briefs.",
     "form": true
   },
   {
@@ -1345,6 +1346,7 @@ export const AVALON_PLACES = [
     ],
     "web": [
       "settings",
+      "section:Connections",
       "section:Your own connections",
       "dialog:Add a connection of your own"
     ],
@@ -1367,6 +1369,7 @@ export const AVALON_PLACES = [
     "name": "Replace the key of your own connection",
     "web": [
       "settings",
+      "section:Connections",
       "section:Your own connections",
       "dialog:Replace key"
     ],
@@ -1631,6 +1634,7 @@ export const AVALON_PLACES = [
     "web": [
       "settings",
       "section:Team",
+      "section:Messaging permissions",
       "section:Who can message"
     ],
     "phone": [
@@ -2084,17 +2088,20 @@ export const AVALON_PLACES = [
   },
   {
     "id": "appearance",
-    "name": "Theme and text size on the phone",
-    "web": [],
+    "name": "Theme, and text size on the phone",
+    "web": [
+      "settings",
+      "section:Appearance"
+    ],
     "phone": [
       "SettingsAvalon",
       "AvalonAppearance"
     ],
     "roles": {
-      "owner": "phone",
-      "co_owner": "phone",
-      "lead": "phone",
-      "member": "phone"
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
     },
     "note": "T3's own Theme, Text and (on Android) Navigation sections, without its coding ones. On web Settings' Appearance is light, dark or the device's own.",
     "form": false

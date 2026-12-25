@@ -23,6 +23,9 @@ export const AVALON_OWN_CONNECTIONS_COPY = {
     "Its key is deleted and your agents stop using it. Anything waiting on your Confirm from it closes unsent.",
   ),
   loadFailed: msg("Couldn't load your connections"),
+  addFailed: msg("Couldn't add this connection."),
+  replaceKeyFailed: msg("Couldn't replace the key."),
+  removeFailed: msg("Couldn't remove this connection."),
   teammatesTitle: msg("Teammates' connections"),
   teammatesDetail: msg(
     "Services each person connected as their own. Only their agents use one, in their own chat. You can remove one; you never see or use its key.",

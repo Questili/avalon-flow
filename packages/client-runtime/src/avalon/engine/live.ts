@@ -66,7 +66,10 @@ type Read<A> = Atom.Atom<AsyncResult.AsyncResult<A, unknown>>;
  * coalesces bursts into one tick, and never polls. News of a change made here isn't gathered: whoever
  * made it is waiting to see it.
  */
-const liveStream = (ask: Omit<AvalonEngineLiveSubscribeInput, "after">) =>
+const liveStream = (
+  environmentId: EnvironmentId,
+  ask: Omit<AvalonEngineLiveSubscribeInput, "after">,
+) =>
   Stream.suspend(() => {
     let state: LiveState = { cursor: undefined, moves: 0, definitions: 0 };
     return resubscribeWhenAvalonReturns(
@@ -93,7 +96,9 @@ const liveStream = (ask: Omit<AvalonEngineLiveSubscribeInput, "after">) =>
           (): Array<AvalonEngineLiveEvent> => [],
           (events) => {
             const last = events.at(-1);
-            const own = last?._tag === "changed" && avalonIsOwn(ask.orgId, last.records);
+            const own =
+              last?._tag === "changed" &&
+              avalonIsOwn({ environmentId, orgId: ask.orgId }, last.records);
             return !own && events.length < GATHER_MOST;
           },
           (events, event: AvalonEngineLiveEvent) => [...events, event],
@@ -139,7 +144,8 @@ export function makeAvalonEngineLivePages<R, ER, E>(
     label: "avalon:engine:live",
     sensitiveInput: true,
     idleTtlMs: 0,
-    subscribe: ({ viewer: _viewer, ...ask }: LiveTarget) => liveStream(ask),
+    subscribe: ({ viewer: _viewer, ...ask }: LiveTarget, environmentId) =>
+      liveStream(environmentId, ask),
   });
 
   const movesAtom = Atom.family((key: string) => {

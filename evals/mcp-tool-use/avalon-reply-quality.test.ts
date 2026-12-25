@@ -90,6 +90,14 @@ describe("a page as its reader sees it", () => {
     assert.equal(shown('<svg><rect style="display:none"/><text>Sales</text></svg>'), "Sales");
   });
 
+  it("closes an open paragraph at the block that ends it", () => {
+    const shown = (html: string) => pageText(html).text;
+    for (const block of ["div", "ul", "table", "h2", "main", "details", "address", "fieldset"])
+      assert.equal(shown(`<p hidden>Secret<${block}>Seen</${block}>`), "Seen", block);
+    assert.equal(shown("<p hidden>Secret<hr>Seen"), "Seen");
+    assert.equal(shown("<p hidden>Secret <b>too</b> <span>and this</span></p>Seen"), "Seen");
+  });
+
   it("follows the page's own stylesheet, as it stands before a tap", () => {
     const sheet = `<style>/* tabs */ .panel{display:none} .panel.on{display:block}
       .tabs > .more , #late{visibility:hidden} #t:checked ~ .panel{display:block}

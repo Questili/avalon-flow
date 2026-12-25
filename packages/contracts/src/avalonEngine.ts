@@ -501,7 +501,14 @@ export const AvalonEngineActResult = Schema.Union([
   Schema.TaggedStruct("done", {
     seq: NonNegativeInt,
     wrote: Schema.Array(
-      Schema.Struct({ id: RecordId, kind: Name, rev: NonNegativeInt, as: Schema.optional(Name) }),
+      Schema.Struct({
+        id: RecordId,
+        kind: Name,
+        rev: NonNegativeInt,
+        as: Schema.optional(Name),
+        /** Just added, and this person can't take it back: no app offers Undo for it. */
+        final: Schema.optional(Schema.Literal(true)),
+      }),
     ),
     /** Said of one sent with `undoes`, when some stayed on records this person can't open. */
     stayed: Schema.optional(Words),

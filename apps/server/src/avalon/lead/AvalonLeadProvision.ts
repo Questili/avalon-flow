@@ -268,7 +268,7 @@ const defaultModel = Effect.fn("AvalonLeadProvision.defaultModel")(function* (or
   if (first === undefined)
     return yield* refuse(
       "no_models",
-      "Choose a model for this agent. If none is offered, sign in to an AI account in Settings → Team & agents → AI accounts.",
+      "Choose a model for this agent. If none is offered, sign in to an AI account in Settings → AI accounts.",
     );
   return first.model;
 });

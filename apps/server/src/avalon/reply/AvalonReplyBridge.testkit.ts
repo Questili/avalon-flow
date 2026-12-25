@@ -273,7 +273,11 @@ export const setup = Effect.fn("test.setup")(function* (input: {
   readonly onNotice?: () => void;
   readonly leadName?: string;
   /** What the turn was given, as the runner says it on begin. */
-  readonly opening?: { readonly attachments?: boolean; readonly bills?: boolean };
+  readonly opening?: {
+    readonly attachments?: boolean;
+    readonly bills?: boolean;
+    readonly quietMorning?: boolean;
+  };
   /** Wakes on this event instead, given the org and the lead's direct chat. */
   readonly event?: (context: {
     readonly owner: PersonIdentity;

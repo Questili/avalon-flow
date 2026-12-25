@@ -12,8 +12,6 @@ export type AvalonDevice = "browser" | "phone";
 
 /** Sentences both clients say about the device they run on and the server it is paired with. */
 export const AVALON_DEVICE_COPY = {
-  leaveTeam: "Leave this team",
-  leaveTeamTitle: "Leave this team?",
   pairAgain: "Pair it again with the server that runs Avalon Flow.",
   cantAct: (device: AvalonDevice, act: "answer" | "confirm") =>
     `This ${device} can't ${act} here. Pair it again with the server that runs Avalon Flow.`,

@@ -51,7 +51,7 @@ import { ownerZone } from "../../work/recordRows.ts";
 import type { Cmd, Shown, SpaceStore } from "../types.ts";
 import { withReadSession } from "../store/readSession.ts";
 import { onScreen } from "../store/readTurns.ts";
-import { SOME_STAY, toldOf } from "./told.ts";
+import { addedTo, SOME_STAY, toldOf } from "./told.ts";
 import { peopleNames } from "../store/titles.ts";
 import { beaten } from "../history/beaten.ts";
 import { overtaken } from "../history/overtaken.ts";
@@ -427,7 +427,10 @@ const make = Effect.gen(function* () {
         return {
           _tag: "done",
           seq: outcome.seq,
-          wrote: toldOf(outcome.wrote),
+          wrote:
+            commands.length === 1 && commands[0]?.do === "add"
+              ? yield* addedTo(one, outcome.wrote)
+              : toldOf(outcome.wrote),
           ...(stays ? { stayed: SOME_STAY } : {}),
         };
       if ("ask" in outcome)

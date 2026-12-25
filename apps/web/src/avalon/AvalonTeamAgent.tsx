@@ -69,7 +69,11 @@ export function AvalonTalkToSection(props: {
     avalonTeamAgentDetail(Option.getOrNull(AsyncResult.value(reach)), teamAgent) !==
     AVALON_TEAM_AGENT_COPY.detail;
   return (
-    <AvalonSettingsSection title={AVALON_TEAM_PAGE.talkTo} problem={save.problem}>
+    <AvalonSettingsSection
+      title={AVALON_TEAM_PAGE.talkTo}
+      searchId="avalon-talk-to"
+      problem={save.problem}
+    >
       {maySetTeamAgent ? (
         <AvalonSettingsRow
           title={AVALON_TEAM_AGENT_COPY.label}

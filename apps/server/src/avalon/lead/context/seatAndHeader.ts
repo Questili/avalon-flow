@@ -318,6 +318,7 @@ export const seatAndHeaderProviders: ReadonlyArray<LeadContextProvider> = [
                                 ? "The owner"
                                 : "The person who asked",
                           scheduled: toldToPostPage(ctx.input.lane, ctx.input.events),
+                          quietMorning: ctx.input.quietMorning === true,
                           mustSend:
                             ctx.briefDue ||
                             ctx.input.events.some(

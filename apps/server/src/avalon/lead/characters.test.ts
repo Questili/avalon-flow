@@ -127,7 +127,7 @@ it("the owner's part of an old character doc is his lines that no default Avalon
   const growthNow = avalonPartFor("growth", "Growth", pounds) ?? "";
   const financeNow = avalonPartFor("finance", "Finance", dollars) ?? "";
   const reworded = growthNow.replace(
-    "Keep quick answers tight;",
+    "One to three lines, under 60 words unless they ask for more;",
     "Three lines at most, and never on a Sunday.",
   );
   const rows: ReadonlyArray<{

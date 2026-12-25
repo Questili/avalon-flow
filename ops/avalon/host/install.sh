@@ -157,13 +157,13 @@ if [ "$dry" = yes ]; then
     echo 'Next steps (in order):'
     echo '  1. Configure nightly backups in ~/.config/avalon/backup.env as avalon before giving the owner access.'
     echo "  2. Create the first pairing link (as avalon): ~/.local/share/mise/shims/node ~/avalon-current/apps/server/dist/bin.mjs auth pairing create --base-url ${public%/} --ttl 30m --base-dir ~/.t3"
-    echo '  3. Owner signs in under Settings → Team & agents → AI accounts.'
+    echo '  3. Owner signs in under Settings → AI accounts.'
   else
     echo 'Next steps (in order):'
     echo '  1. Set a public HTTPS address (as root): sudo /root/avalon-ops/ops/avalon/host/public-address.sh <dns-name>'
     echo '  2. Configure nightly backups in ~/.config/avalon/backup.env as avalon before giving the owner access.'
     echo '  3. Create the first pairing link (as avalon): ~/.local/share/mise/shims/node ~/avalon-current/apps/server/dist/bin.mjs auth pairing create --base-url https://<dns-name> --ttl 30m --base-dir ~/.t3'
-    echo '  4. Owner signs in under Settings → Team & agents → AI accounts.'
+    echo '  4. Owner signs in under Settings → AI accounts.'
   fi
   exit 0
 fi

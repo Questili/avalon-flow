@@ -27,7 +27,7 @@ export const AVALON_COMPANY = {
   title: "Company details",
   summary: "Legal name, tax ids and bank details",
   private:
-    "Private. Only owners see these. Agents read them only when asked for something that needs them, like an invoice.",
+    "Private. Only owners, and teammates they trust with company details, see these. Agents read them only when asked for something that needs them, like an invoice.",
   loadFailed: "Couldn't load your company details",
   edit: "Edit",
   save: "Save",
@@ -68,6 +68,7 @@ export const AVALON_COMPANY = {
     leaves: msg(
       "It's not a full backup. Keys, sign-ins and the company's bank details stay out, and so do archived Spaces and chats, private memory and the Trash.",
     ),
+    closing: msg("To close the company, ask whoever runs the computer your Avalon Flow is on."),
     action: "Download",
     preparing: "Preparing…",
     started: "Your download has started.",
@@ -77,7 +78,7 @@ export const AVALON_COMPANY = {
 
 /** Web Settings → Company details, said to whoever runs the company. */
 export const AVALON_COMPANY_SETTINGS = {
-  purpose: "Only owners see this.",
+  purpose: "Only owners, and teammates they trust with company details, see this.",
   company: "Company",
   companyDetail: "Agents read these only for work that needs them, like an invoice.",
   bank: "Bank account",
