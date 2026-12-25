@@ -37,9 +37,6 @@ export const AVALON_ENGINE_MANAGE_COPY = {
     msg`“${{ name }}” stops for good. To stop it for now, switch it off instead.`,
   hasntRunYet: msg("Hasn't run yet"),
   giveEveryoneNeeds: (role: string) => msg`Give everyone what ${{ role }} needs?`,
-  giveEveryoneRole: (role: string) => msg`Give everyone the role ${{ role }}?`,
-  everyoneRoleIn: (space: string) =>
-    msg`Everyone on the team now, and whoever joins later. Agents and guests don't get it. In ${{ space }}, this role:`,
   takeFromEveryoneDetail: msg(
     "Only those given it by name keep it. The others stop seeing what only it showed them at once. What they added stays.",
   ),
@@ -54,13 +51,18 @@ export const AVALON_ENGINE_MANAGE_COPY = {
   noRolesInside: msg(
     "Only owners can open it, and none of the Spaces inside it has a role to give.",
   ),
-  nobodyHasThisYet: msg("Nobody has this yet."),
   letThemSeeIt: msg("Let them see it"),
   joinersGetIt: msg("Whoever joins the team gets this too. Agents and guests don't."),
   addTeammate: msg("Add teammate"),
   allOwners: msg("Everyone here is an owner."),
-  giveToEveryone: msg("Give to everyone"),
-  giveToSomeone: msg("Give to someone"),
+  letSomeoneIn: msg("Let someone in"),
+  letEveryoneIn: msg("Let everyone in"),
+  letThemOpen: (name: string, space: string) => msg`Let ${{ name }} open ${{ space }}?`,
+  letEveryoneOpen: (space: string) => msg`Let everyone open ${{ space }}?`,
+  /** To someone who can open it already. */
+  letThemDoMore: (name: string, space: string) => msg`Let ${{ name }} do more in ${{ space }}?`,
+  letIn: msg({ context: "button, lets the picked person open a Space" })`Let in`,
+  as: msg({ context: "over the roles to choose from, for whoever is let in" })`As`,
   oneSpaceAtATime: msg("One Space at a time"),
   pauseDetail: msg(
     "People can still read it. Nothing in it can be changed, by a person or an agent, until an owner turns it back on.",

@@ -9,7 +9,7 @@ import { useGT, useMessages } from "gt-react";
 import type { ReactNode } from "react";
 
 import { Toggle } from "../../components/ui/toggle";
-import { EngineRoleLines } from "./EngineRoleSays";
+import { EngineRoleSays } from "./EngineRoleSays";
 
 /**
  * What a role would leave someone unable to see, and the role of another Space that fixes it, given
@@ -65,7 +65,9 @@ export function EngineRoleNeeds(props: {
           </>
         )}
         {action}
-        {picked === undefined ? null : <EngineRoleLines lines={picked.says} />}
+        {picked === undefined ? null : (
+          <EngineRoleSays role={{ ...picked, in: [{ ...need, says: picked.says }] }} />
+        )}
       </div>
     );
   });

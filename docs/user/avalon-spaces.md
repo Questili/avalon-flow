@@ -269,8 +269,9 @@ Some records follow others, such as a visit its project, and stay hidden from an
 those. If a role would show someone nothing for that reason, you are told before you give it, and
 **Give both** adds the role that opens the rest.
 
-To change it later, open **⋯ → People**, read what the role lets people see and do, and
-choose **Give to everyone**, **Give to someone** or **×** beside a name. **Everyone** is the whole
+To change it later, open **⋯ → People** and choose **Let someone in**, **Let everyone in** or **×**
+beside a name. The role a teammate ordinarily gets is chosen already, with one line on what it gives;
+pick another, or open **Details** for all of it. **Everyone** is the whole
 team, and whoever joins later. Agents and guests are never part of it. In a Space that holds others,
 a role given there is given in each of them that has it.
 
