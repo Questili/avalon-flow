@@ -16,6 +16,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
@@ -51,7 +52,7 @@ import {
   zoya,
 } from "../../questions/AvalonAsks.testkit.ts";
 import { AvalonAsks } from "../../questions/AvalonAsks.ts";
-import { PreparedJson, subjectClosed } from "../../connections/Sending.ts";
+import { PreparedJson, printedChanged, subjectClosed } from "../../connections/Sending.ts";
 import { sha256Hex } from "../../shortHash.ts";
 import {
   CompanyAsOf,
@@ -1311,6 +1312,92 @@ describe("SpacePrints", () => {
       ]);
       const old = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId }));
       assert.isNotNull(old.closedAt);
+    }).pipe(Effect.provide(makeFullLayer())),
+  );
+
+  it.effect("replaces a waiting mail whose balance a payment changed, and never sends it", () =>
+    Effect.gen(function* () {
+      const { invoiceId } = yield* seedCompany();
+      const prints = yield* SpacePrints.SpacePrints;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const sql = yield* SqlClient.SqlClient;
+      const invoice = { orgId, space: "invoices", record: invoiceId };
+      const owner = yield* store.who(orgId, { id: rhea.personId, owner: true });
+      const rev = Effect.map(store.record(orgId, owner, invoiceId), (row) => row!.rev);
+      const mailOn = (widgetId: string) =>
+        sql<{ payload: string }>`SELECT payload_json AS payload FROM avalon_connection_asks
+          WHERE widget_id = ${widgetId}`.pipe(Effect.map(([row]) => decodePrepared(row!.payload)));
+      const pay = (amount: number) =>
+        act(rhea, [
+          {
+            do: "add",
+            kind: "payments",
+            with: {
+              invoice: invoiceId,
+              how: "money received",
+              amount,
+              paid_on: "2026-11-28",
+            },
+          },
+        ]);
+      yield* act(rhea, [
+        { do: "move", id: invoiceId, by: "issue", with: { issued: "2026-11-27" } },
+      ]);
+
+      const first = yield* prints.mail([rhea], invoice);
+      const firstMail = yield* mailOn(first.widgetId);
+      assert.strictEqual(lastSheet!.data.totals.at(-1)?.value, "₹1,18,000.00");
+      assert.strictEqual((yield* prints.mail([rhea], invoice)).widgetId, first.widgetId);
+      assert.isNull(yield* printedChanged(orgId, firstMail, rhea.personId));
+
+      const before = yield* rev;
+      yield* pay(1800000);
+      assert.strictEqual(yield* rev, before);
+      assert.include(
+        yield* printedChanged(orgId, firstMail, rhea.personId),
+        "is out of date: its record changed since this card was made, so nothing was sent.",
+      );
+      assert.deepStrictEqual(yield* prints.next([rhea], invoice), {
+        to: "billing@kaveri.example",
+      });
+      drawn = pdfSaying("part paid");
+      const second = yield* prints.mail([rhea], invoice);
+      assert.notStrictEqual(second.widgetId, first.widgetId);
+      assert.strictEqual(lastSheet!.data.totals.at(-1)?.value, "₹1,00,000.00");
+      const secondMail = yield* mailOn(second.widgetId);
+      if (secondMail._tag !== "email") throw new Error("expected email");
+      assert.strictEqual(secondMail.attachments[0]!.sha256, sha256Hex(drawn));
+      assert.isNull(yield* printedChanged(orgId, secondMail, rhea.personId));
+      assert.deepStrictEqual(
+        yield* sql`SELECT widget_id AS id, state FROM avalon_connection_asks ORDER BY rowid`,
+        [
+          { id: first.widgetId, state: "stale" },
+          { id: second.widgetId, state: "open" },
+        ],
+      );
+
+      // A card from before pages kept what they said is still held to the invoice's revision alone.
+      yield* sql`UPDATE avalon_connection_asks
+        SET payload_json = json_remove(payload_json, '$.attachments[0].printed')`;
+      yield* pay(500000);
+      assert.strictEqual((yield* prints.mail([rhea], invoice)).widgetId, second.widgetId);
+      assert.isNull(yield* printedChanged(orgId, yield* mailOn(second.widgetId), rhea.personId));
+      yield* act(rhea, [{ do: "move", id: invoiceId, by: "rename", with: { what: "Cartons" } }]);
+      assert.notStrictEqual((yield* prints.mail([rhea], invoice)).widgetId, second.widgetId);
+    }).pipe(Effect.provide(makeFullLayer())),
+  );
+
+  it.effect("keeps a waiting mail the next day, though its page says when it was printed", () =>
+    Effect.gen(function* () {
+      const { projectId } = yield* seedCompany();
+      const prints = yield* SpacePrints.SpacePrints;
+      const project = { orgId, space: "projects", record: projectId };
+      const first = yield* prints.mail([rhea], project);
+      const { printedOn } = lastSheet!.data;
+      yield* TestClock.adjust("1 day");
+      assert.strictEqual((yield* prints.mail([rhea], project)).widgetId, first.widgetId);
+      yield* prints.print([rhea], project);
+      assert.notStrictEqual(lastSheet!.data.printedOn, printedOn);
     }).pipe(Effect.provide(makeFullLayer())),
   );
 
