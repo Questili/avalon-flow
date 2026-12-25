@@ -92,7 +92,8 @@ export function AvalonFirstAgentRow(props: {
   const m = useMessages();
   const { target, first } = props;
   const canSignIn = useEnvironmentScope(target.environmentId, AuthProvidersManageScope);
-  if (first._tag === "making") return null;
+  if (first._tag === "making") return <AvalonLoadingLine />;
+  if (first._tag === "account" && !canSignIn) return null;
   return (
     <section
       aria-label={AVALON_CHIEF_OF_STAFF.name}
@@ -103,19 +104,17 @@ export function AvalonFirstAgentRow(props: {
     >
       <BotIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       <p className="min-w-0 flex-1 basis-48 text-sm text-pretty text-foreground">
-        {first._tag === "failed"
-          ? first.problem
-          : m(canSignIn ? AVALON_CONNECT_AI.detail : avalonLeadNoModel(false).detail)}
+        {first._tag === "failed" ? first.problem : m(AVALON_CONNECT_AI.detail)}
       </p>
       {first._tag === "failed" ? (
         <Button size="sm" variant="outline" onClick={first.retry}>
           {m(AVALON_RETRY)}
         </Button>
-      ) : canSignIn ? (
+      ) : (
         <Button size="sm" onClick={() => appAtomRegistry.set(avalonAiAccountsAtom, target)}>
           {m(AVALON_CONNECT_AI.action)}
         </Button>
-      ) : null}
+      )}
     </section>
   );
 }

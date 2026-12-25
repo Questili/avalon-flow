@@ -287,7 +287,7 @@ function AvalonCompanyLanding(props: AvalonWorkTarget) {
                 {first === null ? null : <AvalonFirstAgentRow target={props} first={first} />}
                 <AvalonTeammateFirstStep {...props} />
               </div>
-              {first !== null && owner ? (
+              {first !== null && first._tag !== "making" && owner ? (
                 // Still setting up: with nothing waiting, Home goes on offering the other Spaces.
                 <section
                   aria-label={m(AVALON_READY_MADE_COPY.newSpace)}
