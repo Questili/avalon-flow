@@ -9232,7 +9232,6 @@
   "e8f0f56ceed9d089": "Open an archived space to restore it.",
   "b570fbc3fc37d892": "Replace a space on your bar",
   "aef4b7646a5b1382": "Choose which space to replace",
-  "3bc7ffbe21482c69": ["Your bar holds up to ", ["count"], " spaces. Pick one to swap for ", ["space"], "."],
   "28610d4ed04dbde3": "Such as 2,350",
   "3e191a9b21b60fa8": ["Currency: ", ["_gt_1"], ". Change"],
   "c482c77e0c64f704": "Clear this layout",
@@ -9369,5 +9368,6 @@
   "e9805b94b2db57b3": "Replace",
   "847bd548b72e5de1": ["Newer ready-made ", ["name"]],
   "9365670c29b6106a": "What you changed stays.",
-  "6125cd4f03e53f94": "Review"
+  "6125cd4f03e53f94": "Review",
+  "3f203436e2bc34d7": "All of them in one tab"
 }

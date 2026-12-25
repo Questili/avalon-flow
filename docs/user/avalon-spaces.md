@@ -125,7 +125,9 @@ Space, and an owner can change it: open **⋯** on the Space, then **Settings** 
 a phone).
 
 Until you choose, the bottom bar starts with the two Spaces that have the most waiting on you, then
-those that hold the most of your own open work. Your own choice always wins: pin Spaces from **All Spaces** on a phone, or arrange the sidebar on the web.
+those that hold the most of your own open work. Your own choice always wins: pin up to three from
+**All Spaces** on a phone, or arrange the sidebar on the web. One of the three can be **Spaces**, a tab
+that lists them all.
 
 ## Keep Spaces together
 
