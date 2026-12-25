@@ -610,16 +610,17 @@ export function avalonVisualPageDocument(
 
 /** What a page or a picture may hold: sealed, Avalon's libraries, the theme and the brand. */
 const AVALON_VISUAL_PAGE_BASE = [
-  "It runs sealed, with no network: put the data in the page. No fetch, CDN script, or remote image, font or stylesheet (the owner is told which host it wanted); CSS goes in a <style> element, and <link>, <iframe>, <object> and <embed> are taken out. The only outside scripts are these tags, exactly as written:",
-  `${avalonVisualLibraryTag(AVALON_VISUAL_LIBRARIES[0])} (any chart), then avalon.echarts("#c", option) on an element with a fixed pixel height: it applies the theme and resizes, so leave text, axis and background colours unset.`,
+  "It runs sealed, with no network: put the data in the page. No fetch, CDN script, or remote image, font or stylesheet (the owner is told the host); CSS goes in <style>; <link>, <iframe>, <object> and <embed> are removed. The only outside scripts, exactly as written:",
+  `${avalonVisualLibraryTag(AVALON_VISUAL_LIBRARIES[0])} (any chart), then avalon.echarts("#c", option) on an element with a fixed pixel height; leave text, axis and background colours unset.`,
   `${avalonVisualLibraryTag(AVALON_VISUAL_LIBRARIES[1])} (diagrams from text), then <pre class="mermaid">flowchart LR; Visit-->Paid</pre><script>avalon.mermaid()</script>.`,
   `${avalonVisualLibraryTag(AVALON_VISUAL_LIBRARIES[2])} (custom SVG, map shapes from GeoJSON in the page).`,
   "Use theme variables, not fixed colours: text in --foreground or --muted-foreground; fills --background, --muted, --card; --border, --primary, --accent, --destructive, --success, --warning, --chart-1 to --chart-6, --radius, --font-sans, --space-1 to --space-6; in script avalon.colors() is the chart colours and avalon.dark() the theme.",
-  `The brand is --brand-primary, --brand-secondary, --brand-font and <img src="${AVALON_BRAND_LOGO}">, each falling back to the theme. A file sent in this chat shows by its id: <img src="${AVALON_VISUAL_FILE_SCHEME}ATTACHMENT_ID">; an image of your own is a data: URL.`,
+  `The brand is --brand-primary, --brand-secondary, --brand-font and <img src="${AVALON_BRAND_LOGO}">. A file sent in this chat shows by its id: <img src="${AVALON_VISUAL_FILE_SCHEME}ATTACHMENT_ID">; an image of your own is a data: URL.`,
 ].join("\n");
 
 /** The agent-facing account of a page in the chat: the base, then the chat frame. */
 export const AVALON_VISUAL_PAGE_GUIDE = [
   AVALON_VISUAL_PAGE_BASE,
-  "Phone first: about 300px wide (680px on a desktop), in a card that already shows the title. Give html and body no background, border, title heading or side padding; use fluid widths, put a wide table in its own overflow-x:auto box, and let content set the height (no vh or height:100%). Keep it still: no looping animation. A link opens only on the reader's tap and confirm; avalon.save(fileName, data, mimeType) from their tap saves CSV, text, JSON, PDF, PNG or SVG.",
+  "Make one when told to, else if layout beats two lines. Figures, tables or cards first, short labels, no prose. Every required fact once; then aim for 120 visible words, 5 sections.",
+  "Phone first: about 300px wide (680px on desktop), in a card that shows the title. Give html and body no background, border, title heading or side padding; fluid widths, a wide table in its own overflow-x:auto box, height from content (no vh or height:100%). No looping animation. Links open on tap and confirm; avalon.save(fileName, data, mimeType) on tap saves CSV, text, JSON, PDF, PNG or SVG.",
 ].join("\n");
