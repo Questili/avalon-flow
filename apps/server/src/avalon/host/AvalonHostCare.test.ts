@@ -53,7 +53,7 @@ const owner: Provision.LeadCreator = {
 };
 
 describe("AvalonHostCare", () => {
-  it.effect("points signin trouble actions to Settings → Team & agents → AI accounts", () =>
+  it.effect("points signin trouble actions to Settings → AI accounts", () =>
     Effect.gen(function* () {
       const lead = (yield* Provision.create({
         creator: owner,
@@ -74,10 +74,7 @@ describe("AvalonHostCare", () => {
       const agentsRow = rows.find((row) => row.area === "agents");
       assert.isDefined(agentsRow);
       assert.strictEqual(agentsRow.state, "failing");
-      assert.strictEqual(
-        agentsRow.action,
-        "Sign in again in Settings → Team & agents → AI accounts.",
-      );
+      assert.strictEqual(agentsRow.action, "Sign in again in Settings → AI accounts.");
     }).pipe(Effect.provide(testLayer)),
   );
 

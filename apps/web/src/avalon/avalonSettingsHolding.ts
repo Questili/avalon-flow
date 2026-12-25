@@ -2,21 +2,33 @@ import type { AvalonSettingsPage } from "@t3tools/client-runtime/avalon/avalonNa
 
 // A whole page found by name: it opens with no row to land on.
 const AVALON_SETTING_PAGES: Readonly<Record<string, AvalonSettingsPage>> = {
-  "avalon-memory": "memory",
+  "avalon-profile": "profile",
+  "avalon-leave-team": "profile",
+  "avalon-team": "team",
+  "avalon-connections": "connections",
+  "avalon-agents": "agents",
   "avalon-rules": "rules",
+  "avalon-memory": "memory",
   "avalon-host": "host",
+  "avalon-guides": "guides",
 };
 
 // A found Avalon setting that Avalon's Settings keeps on another page than its app address names.
 const AVALON_SETTING_ELSEWHERE: Readonly<Record<string, AvalonSettingsPage>> = {
-  "avalon-agents": "agents",
+  "avalon-agent-model": "agents",
+  "avalon-talk-to": "agents",
+  "avalon-other-agents": "agents",
   "avalon-stop": "agents",
+  "avalon-invite": "team",
   "avalon-who-can-message": "team",
   "thread-notifications": "notifications",
   "avalon-settle-read-chats": "notifications",
   "avalon-my-check-ins": "notifications",
   "avalon-quiet-hours": "notifications",
   "avalon-chat-opens-in": "appearance",
+  "avalon-theme": "appearance",
+  "avalon-backups": "host",
+  "avalon-host-space": "host",
   ...AVALON_SETTING_PAGES,
 };
 

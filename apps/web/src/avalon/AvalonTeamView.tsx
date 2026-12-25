@@ -49,6 +49,7 @@ import type {
   AvalonPersonPlaceSwitches,
   AvalonPersonPlaces,
 } from "@t3tools/contracts";
+import { useLocation } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { PlusIcon } from "lucide-react";
@@ -69,6 +70,7 @@ import { AvalonConfirm } from "./AvalonConfirm";
 import { useAvalonProfiles } from "./avalonPictures";
 import { AVALON_BRIEFS } from "@t3tools/client-runtime/avalon/avalonCheckIns";
 import { avalonClient } from "./avalonClient";
+import { avalonSettingsAtIn } from "./avalonSettingsAddress";
 import { avalonTeamAddRequestAtom } from "./avalonTeamForm";
 import { openAvalonProfile } from "./avalonProfileState";
 import { AvalonPersonReach, AvalonReachList } from "./AvalonReach";
@@ -202,6 +204,12 @@ function AvalonTeamBody(props: AvalonTeamTarget) {
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [invitesOpen, setInvitesOpen] = useState(false);
   const [reachOpen, setReachOpen] = useState(false);
+  // A search for who can message finds every restriction, or that there are none, unfolded. As the
+  // address said on arrival: the landing takes `at` away at the first scroll or click.
+  const sought = useLocation({
+    select: (location) => avalonSettingsAtIn(location.searchStr) === "avalon-who-can-message",
+  });
+  const [reachSought] = useState(sought);
   const [query, setQuery] = useState("");
   const addRequested = useAtomValue(avalonTeamAddRequestAtom);
   const mayRestrict = useAtomValue(avalonClient.reachSet.permissionAtom(environmentId));
@@ -305,6 +313,7 @@ function AvalonTeamBody(props: AvalonTeamTarget) {
         title={
           rows === null ? AVALON_TEAM_PAGE.people : AVALON_TEAM_LIST.heading(grouped.people.length)
         }
+        searchId="avalon-invite"
         {...(alone || rows === null
           ? {}
           : {
@@ -380,7 +389,9 @@ function AvalonTeamBody(props: AvalonTeamTarget) {
           {grouped.invited.map(teammateRow)}
         </AvalonSettingsFold>
       )}
-      {reachLimits !== null ? (
+      {reachSought || reachFailed ? (
+        <AvalonReachList environmentId={environmentId} orgId={orgId} />
+      ) : reachLimits !== null ? (
         <AvalonSettingsFold
           title={gt`Messaging permissions`}
           count={reachLimits.length}
@@ -392,8 +403,6 @@ function AvalonTeamBody(props: AvalonTeamTarget) {
             <AvalonReachList environmentId={environmentId} orgId={orgId} />
           </div>
         </AvalonSettingsFold>
-      ) : reachFailed ? (
-        <AvalonReachList environmentId={environmentId} orgId={orgId} />
       ) : null}
       {inviteDialog}
     </AvalonSettingsPage>

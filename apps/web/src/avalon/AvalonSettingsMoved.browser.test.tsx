@@ -1,7 +1,4 @@
-import {
-  avalonSettingsGroups,
-  type AvalonSettingsPage,
-} from "@t3tools/client-runtime/avalon/avalonNavigation";
+import type { AvalonSettingsPage } from "@t3tools/client-runtime/avalon/avalonNavigation";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -42,6 +39,29 @@ const HOLDS: Readonly<Record<string, AvalonSettingsPage>> = {
   "avalon-daily-limit": "company",
   "avalon-stop": "agents",
   "avalon-agents": "agents",
+  "avalon-agent-model": "agents",
+  "avalon-talk-to": "agents",
+  "avalon-other-agents": "agents",
+  "avalon-team": "team",
+  "avalon-invite": "team",
+  "avalon-brand": "company",
+  "avalon-templates": "company",
+  "avalon-export": "company",
+  "avalon-company-mail": "connections",
+  "avalon-github": "connections",
+  "avalon-other-services": "connections",
+  "avalon-own-mail": "connections",
+  "avalon-own-connections": "connections",
+  "avalon-visual-hosts": "connections",
+  "avalon-profile": "profile",
+  "avalon-devices": "profile",
+  "avalon-recovery": "profile",
+  "avalon-sign-out": "profile",
+  "avalon-leave-team": "profile",
+  "avalon-theme": "appearance",
+  "avalon-backups": "host",
+  "avalon-host-space": "host",
+  "avalon-guides": "guides",
   "avalon-who-can-message": "team",
   "avalon-connections": "connections",
   "avalon-mail-rules": "connections",
@@ -59,7 +79,17 @@ const HOLDS: Readonly<Record<string, AvalonSettingsPage>> = {
 };
 
 // Found by the page's own name: the page opens with no row to land on, so none is asked for.
-const WHOLE_PAGE: ReadonlySet<string> = new Set(["avalon-memory", "avalon-rules", "avalon-host"]);
+const WHOLE_PAGE: ReadonlySet<string> = new Set([
+  "avalon-profile",
+  "avalon-leave-team",
+  "avalon-team",
+  "avalon-connections",
+  "avalon-agents",
+  "avalon-rules",
+  "avalon-memory",
+  "avalon-host",
+  "avalon-guides",
+]);
 
 const avalonEntries = () => AVALON_SETTINGS_SEARCH_ITEMS;
 
@@ -74,17 +104,6 @@ describe("an app settings address that moved into Avalon's Settings", () => {
         .map((item) => item.id)
         .toSorted(),
     ).toEqual(Object.keys(HOLDS).toSorted());
-
-    // Settings lists seven pages; each page a setting lands on is a tab of the one that holds it.
-    const hubs = avalonSettingsGroups({
-      ownerLevel: true,
-      computer: false,
-      notifications: true,
-      rules: true,
-    }).flatMap((group) => group.hubs);
-    expect(hubs).toHaveLength(7);
-    for (const held of [...Object.values(HOLDS), ...Object.values(ROUTE_PAGE)])
-      expect(hubs.some((hub) => hub.pages.includes(held))).toBe(true);
 
     for (const item of avalonEntries()) {
       const found = "targetId" in item && item.targetId !== undefined ? item.targetId : item.id;

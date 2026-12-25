@@ -1847,7 +1847,7 @@ it.effect("creates agents over RPC for owners and current Agents holders", () =>
     assert.include(missing, { reason: "no_models" });
     assert.notInclude(missing.message, "--");
     assert.include(missing.message, "Choose a model");
-    assert.include(missing.message, "Settings → Team & agents → AI accounts");
+    assert.include(missing.message, "Settings → AI accounts");
     const growth = yield* client["avalon.lead.create"](input);
     assert.include(growth, {
       outcome: "created",

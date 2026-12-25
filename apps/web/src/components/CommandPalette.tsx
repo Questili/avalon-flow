@@ -2297,7 +2297,7 @@ function OpenCommandPaletteDialog(props: {
           : allThreadItems,
       threadMessageItems: isLinkedThreadSearch ? [] : threadMessageItems,
       now: searchNow,
-      ...avalon.searchInput(currentView !== null, settingsSearchItems),
+      ...avalon.searchInput(currentView !== null),
     },
     messages,
   );

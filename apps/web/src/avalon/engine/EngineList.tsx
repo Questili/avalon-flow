@@ -116,9 +116,6 @@ export function EngineList(props: {
   const [changing, setChanging] = useState(false);
 
   const livePlace = state.still === true ? undefined : state.place;
-  const columnKey =
-    livePlace === undefined ? "" : avalonColumnKey(host.target, livePlace, state.block.id);
-  const [filling, setFilling] = useState(() => avalonColumnLeft(columnKey));
   const views = useAvalonEngineViews({
     target: host.target,
     viewer: host.me,
@@ -129,6 +126,11 @@ export function EngineList(props: {
     saves: host.saves,
   });
 
+  const columnKey =
+    livePlace === undefined
+      ? null
+      : avalonColumnKey(host.target, livePlace, state.block.id, host.scope ?? host.me, views.query);
+  const [filling, setFilling] = useState(() => avalonColumnLeft(columnKey));
   const read = views.live ? views.block : state.block;
   const board = views.view === "board";
   const { group: asked } = views.query;
@@ -455,10 +457,11 @@ export function EngineList(props: {
   );
 
   const column = block.columns.find((one) => one.name === filling);
-  if (column !== undefined && livePlace !== undefined)
+  if (column !== undefined && livePlace !== undefined && columnKey !== null)
     return (
       <EngineColumn
-        key={column.name}
+        key={JSON.stringify([columnKey, column.name])}
+        draftKey={columnKey}
         host={host}
         place={livePlace}
         block={block}
@@ -467,7 +470,7 @@ export function EngineList(props: {
         seq={state.seq ?? 0}
         context={props.context}
         onClose={() => {
-          avalonColumnForget(columnKey);
+          avalonColumnForget(columnKey, column.name);
           setFilling(undefined);
         }}
       />

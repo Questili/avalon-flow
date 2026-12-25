@@ -1,4 +1,9 @@
-import { STORED_ID } from "@t3tools/contracts";
+import {
+  avalonComposerDraftKey,
+  avalonRecordNoteDraftKey,
+} from "@t3tools/client-runtime/avalon/avalonDraft";
+import { startComposerDraftOperation } from "../../../state/composerDraftOperations";
+import { AvalonOrgId, STORED_ID } from "@t3tools/contracts";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -180,7 +185,24 @@ describe("avalonEndSessions", () => {
   });
 
   it("on an identity switch keeps only the new person's messages, the cache that noticed, and nothing else", async () => {
-    await avalonEndSessions([a], "sign_out", "p-ben");
+    const operation = (environmentId: EnvironmentId) =>
+      startComposerDraftOperation(
+        avalonComposerDraftKey(
+          avalonRecordNoteDraftKey(
+            { environmentId, orgId: AvalonOrgId.make(STORED_ID.defaultOrg) },
+            "p-ana",
+            "tasks:1",
+          ),
+        ),
+      );
+    const outgoing = operation(a);
+    const other = operation(b);
+    const ending = avalonEndSessions([a], "sign_out", "p-ben");
+    expect(outgoing.signal.aborted).toBe(true);
+    expect(other.signal.aborted).toBe(false);
+    outgoing.finish();
+    other.finish();
+    await ending;
     expect(done.toSorted()).toEqual([
       "drafts:env-a",
       "files:",

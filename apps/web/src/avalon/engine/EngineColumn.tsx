@@ -43,6 +43,7 @@ type Box = ReturnType<ReturnType<typeof useAvalonColumn>["boxOf"]>;
 /** One field typed down a list, in the list's own place: a box in every row and one Save. */
 export function EngineColumn(props: {
   readonly host: EngineHost;
+  readonly draftKey: string;
   readonly place: AvalonEngineListPlace;
   readonly block: AvalonEngineListBlock;
   readonly column: AvalonEngineColumn;
@@ -58,6 +59,7 @@ export function EngineColumn(props: {
   const say = useSaid(() => host.saved?.());
   const filling = useAvalonColumn({
     target: host.target,
+    draftKey: props.draftKey,
     place: props.place,
     block,
     column,

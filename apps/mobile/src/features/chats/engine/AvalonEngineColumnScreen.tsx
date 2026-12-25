@@ -5,6 +5,9 @@ import { avalonEngineNow } from "@t3tools/client-runtime/avalon/engine/cells";
 import {
   AVALON_COLUMN_COPY,
   avalonPastedLines,
+  avalonColumnKey,
+  avalonColumnForget,
+  avalonColumnFields,
   makeAvalonEngineColumnHooks,
 } from "@t3tools/client-runtime/avalon/engine/column";
 import type { AvalonViewQuery } from "@t3tools/client-runtime/avalon/engine/lists";
@@ -19,7 +22,7 @@ import type {
   AvalonEngineRow,
 } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react-native";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { type TextInputInstance, View } from "react-native";
 
 import { IconButton } from "../../../components/ui/IconButton";
@@ -75,19 +78,43 @@ export function AvalonEngineColumnScreen({ route }: StaticScreenProps<Params>) {
 function Live(props: { readonly target: AvalonWorkTarget; readonly params: Params }) {
   const { params, target } = props;
   const { space, screen, record } = params;
-  const { refresh, ...state } = useAvalonEnginePage(target, {
+  const { refresh, viewer, ...state } = useAvalonEnginePage(target, {
     space,
     ...(record === undefined ? { screen } : { record }),
   });
+  const draftKey = avalonColumnKey(target, params, params.block, viewer, params.query);
+  const block =
+    state._tag === "ready"
+      ? state.value.blocks.find((one) => one._tag === "list" && one.id === params.block)
+      : undefined;
+  const column =
+    block?._tag === "list"
+      ? avalonColumnFields(block, null).find((one) => one.name === params.field)
+      : undefined;
+  const revoked =
+    state._tag === "refused" ||
+    state._tag === "gone" ||
+    (state._tag === "ready" && column === undefined);
+  const previous = useRef<{ key: string; field: string } | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a host refusal retires the open editor even if the viewer is no longer readable
+  useEffect(() => {
+    if (revoked) {
+      if (previous.current !== null)
+        avalonColumnForget(previous.current.key, previous.current.field);
+      if (draftKey !== null) avalonColumnForget(draftKey, params.field);
+      previous.current = null;
+    } else if (draftKey !== null && state._tag === "ready") {
+      previous.current = { key: draftKey, field: params.field };
+    }
+  }, [draftKey, params.field, previous, revoked, state._tag]);
   if (state._tag !== "ready")
     return <EngineWaiting state={state} title="" onRetry={refresh} record={record !== undefined} />;
-  const block = state.value.blocks.find((one) => one._tag === "list" && one.id === params.block);
-  const column =
-    block?._tag === "list" ? block.columns.find((one) => one.name === params.field) : undefined;
-  return block?._tag !== "list" || column === undefined ? (
+  return draftKey === null || block?._tag !== "list" || column === undefined ? (
     <EngineWaiting state={{ _tag: "gone" }} title="" onRetry={refresh} />
   ) : (
     <Filling
+      key={JSON.stringify([draftKey, column.name])}
+      draftKey={draftKey}
       target={target}
       params={params}
       block={block}
@@ -100,6 +127,7 @@ function Live(props: { readonly target: AvalonWorkTarget; readonly params: Param
 }
 
 function Filling(props: {
+  readonly draftKey: string;
   readonly target: AvalonWorkTarget;
   readonly params: Params;
   readonly block: AvalonEngineListBlock;
@@ -131,6 +159,7 @@ function Filling(props: {
   const finished = useRef(false);
   const filling = useAvalonColumn({
     target,
+    draftKey: props.draftKey,
     place: { space, screen, ...(record === undefined ? {} : { record }) },
     block,
     column,
