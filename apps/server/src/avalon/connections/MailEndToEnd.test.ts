@@ -284,7 +284,11 @@ type Gates = {
   fakeNow?: () => number;
   /** Where a look in Sent holds, before its list request reaches the mailbox. */
   sentRead?: () => Promise<void>;
-  mailResponse?: (request: URL, method: string | undefined, response: Response) => Response;
+  mailResponse?: (
+    request: URL,
+    method: string | undefined,
+    response: Response,
+  ) => Response | Promise<Response>;
   mailRead?: (url: URL) => void | Response | Promise<void | Response>;
   /** Every request to a mailbox, before the mailbox sees it; a Response answers it instead. */
   mailRequest?: (url: URL, method: string) => void | Response;
@@ -15705,5 +15709,303 @@ describe("large files, as each provider takes them", () => {
         ),
       );
     },
+  );
+});
+
+describe("concurrent dispatch, stale authority and crash recovery", () => {
+  const nextWake = Effect.gen(function* () {
+    wakes += 20;
+    yield* wake({ person: owner });
+    yield* (yield* SqlClient.SqlClient)`UPDATE avalon_chats SET last_seq = MAX(last_seq, ${wakes})
+      WHERE org_id = ${orgId} AND chat_id = ${`${lead}-${owner}`}`;
+  });
+  const invoiceMail = {
+    to: ["ravi@lumen.example"],
+    subject: "Invoice INV/26-27/001",
+    body: "Hi Ravi,\n\nThe November invoice is attached.\n\nArjun",
+    attachments: ["invoices:1"],
+  };
+
+  it.effect("concurrent sendAsk dispatches a confirmed mail at most once", () =>
+    setUp((fake, cards, gates) =>
+      Effect.gen(function* () {
+        const connections = yield* AvalonConnections;
+        const sql = yield* SqlClient.SqlClient;
+        yield* connect(fake, "google", ACCOUNTS);
+        const askAndConfirm = (subject: string) =>
+          Effect.gen(function* () {
+            yield* nextWake;
+            yield* callTool(ACCOUNTS, "mail_send", {
+              to: ["ravi@lumen.example"],
+              subject,
+              body: "Confirmed update.",
+            });
+            const card = cards.at(-1)!;
+            const answered = yield* sql.withTransaction(
+              connections.answerAsk({
+                orgId,
+                widgetId: card.widgetId,
+                personId: owner,
+                confirmed: true,
+                via: "tap",
+                now: NOW,
+              }),
+            );
+            if (answered?._tag !== "send") return assert.fail("expected sending");
+            return answered.askId;
+          });
+
+        // 1. A second sendAsk arriving while the first is in-flight at the provider returns sending
+        //    without making a second provider request.
+        const firstAsk = yield* askAndConfirm("Concurrent in-flight");
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        let sendCalls = 0;
+        gates.send = async () => {
+          sendCalls += 1;
+          entered.resolve();
+          await release.promise;
+        };
+        const first = yield* connections.sendAsk(orgId, firstAsk).pipe(Effect.forkChild);
+        yield* Effect.promise(() => entered.promise);
+        const [claimedRow] = yield* sql<{ dispatchedAt: number | null }>`SELECT
+            dispatched_at AS "dispatchedAt"
+          FROM avalon_connection_asks WHERE org_id = ${orgId} AND ask_id = ${firstAsk}`;
+        assert.isNotNull(claimedRow?.dispatchedAt);
+        assert.deepStrictEqual(yield* connections.sendAsk(orgId, firstAsk), {
+          state: "sending",
+          reason: null,
+        });
+        assert.strictEqual(sendCalls, 1);
+        release.resolve();
+        assert.deepStrictEqual(yield* Fiber.join(first), { state: "sent", reason: null });
+        assert.lengthOf(fake.sent(), 1);
+        // A post-completion retry returns the stored sent outcome without re-dispatching.
+        assert.deepStrictEqual(yield* connections.sendAsk(orgId, firstAsk), {
+          state: "sent",
+          reason: null,
+        });
+        assert.strictEqual(sendCalls, 1);
+        assert.lengthOf(fake.sent(), 1);
+        delete gates.send;
+
+        // 2. Two fibers racing sendAsk from the unclaimed sending state execute the send once.
+        const secondAsk = yield* askAndConfirm("Concurrent race");
+        const raced = yield* Effect.all(
+          [connections.sendAsk(orgId, secondAsk), connections.sendAsk(orgId, secondAsk)],
+          { concurrency: "unbounded" },
+        );
+        assert.deepStrictEqual(raced.map((one) => one.state).toSorted(), ["sending", "sent"]);
+        assert.lengthOf(fake.sent(), 2);
+      }),
+    ),
+  );
+
+  it.effect(
+    "stale authority at sendAsk claim rejects revoked mailbox holder and demoted personal-mailbox money sender",
+    () =>
+      setUp((fake, cards) =>
+        Effect.gen(function* () {
+          const connections = yield* AvalonConnections;
+          const sql = yield* SqlClient.SqlClient;
+          fake.addAccount({ provider: "google", address: MEERA, name: "Meera" });
+          const companyId = yield* connect(fake, "google", ACCOUNTS);
+          yield* connectOwn(fake, coOwner, MEERA);
+
+          // 1. Company mailbox handover holder confirms a non-money mail, then loses handover
+          //    before sendAsk claims dispatch: nothing is claimed or sent, no fresh card owed.
+          yield* sql`INSERT INTO avalon_handovers (org_id, person_id, thing, scope, given_by, given_at)
+            VALUES (${orgId}, ${member}, 'mailbox', ${companyId}, ${owner}, 0)`;
+          yield* wake({ person: member, says: "Send Ravi a quick note." });
+          yield* callTool(ACCOUNTS, "mail_send", {
+            to: ["ravi@lumen.example"],
+            subject: "Quick note",
+            body: "See you Thursday.",
+          });
+          const holderCard = cards.at(-1)!;
+          const holderConfirmed = yield* sql.withTransaction(
+            connections.answerAsk({
+              orgId,
+              widgetId: holderCard.widgetId,
+              personId: member,
+              confirmed: true,
+              via: "tap",
+              now: NOW,
+            }),
+          );
+          if (holderConfirmed?._tag !== "send") return assert.fail("expected holder confirm");
+          yield* sql`DELETE FROM avalon_handovers WHERE org_id = ${orgId} AND person_id = ${member}`;
+          const holderOutcome = yield* connections.sendAsk(orgId, holderConfirmed.askId);
+          assert.strictEqual(holderOutcome.state, "failed");
+          assert.isUndefined(holderOutcome.fresh);
+          assert.lengthOf(fake.sent(), 0);
+          const [holderRow] = yield* sql<{
+            state: string;
+            dispatchedAt: number | null;
+            owesCard: number;
+          }>`SELECT state, dispatched_at AS "dispatchedAt", owes_card AS "owesCard"
+            FROM avalon_connection_asks WHERE org_id = ${orgId} AND ask_id = ${holderConfirmed.askId}`;
+          assert.deepStrictEqual(holderRow, { state: "failed", dispatchedAt: null, owesCard: 0 });
+
+          // 2. Co-owner drafts an invoice mail on their own personal mailbox: company owner is
+          //    refused (OWN_CONFIRM_ONLY), co-owner confirms, then is demoted before sendAsk:
+          //    claim refuses with MONEY_CONFIRM without claiming or sending.
+          yield* wake({ person: coOwner, says: "Send invoice INV-26-27-001 from my mailbox." });
+          yield* callTool(MEERA, "mail_send", invoiceMail);
+          const personalCard = cards.at(-1)!;
+          const ownerRefused = yield* sql
+            .withTransaction(
+              connections.answerAsk({
+                orgId,
+                widgetId: personalCard.widgetId,
+                personId: owner,
+                confirmed: true,
+                via: "tap",
+                now: NOW,
+              }),
+            )
+            .pipe(Effect.flip);
+          assert.strictEqual(ownerRefused.message, OWN_CONFIRM_ONLY);
+          const personalConfirmed = yield* sql.withTransaction(
+            connections.answerAsk({
+              orgId,
+              widgetId: personalCard.widgetId,
+              personId: coOwner,
+              confirmed: true,
+              via: "tap",
+              now: NOW,
+            }),
+          );
+          if (personalConfirmed?._tag !== "send") return assert.fail("expected co-owner confirm");
+          yield* sql`UPDATE avalon_people SET access = 'member'
+            WHERE org_id = ${orgId} AND person_id = ${coOwner}`;
+          const demotedOutcome = yield* connections.sendAsk(orgId, personalConfirmed.askId);
+          assert.deepStrictEqual(demotedOutcome, {
+            state: "failed",
+            reason: Connections.MONEY_CONFIRM,
+          });
+          assert.lengthOf(fake.sent(), 0);
+          const [personalRow] = yield* sql<{
+            state: string;
+            dispatchedAt: number | null;
+            owesCard: number;
+          }>`SELECT state, dispatched_at AS "dispatchedAt", owes_card AS "owesCard"
+            FROM avalon_connection_asks WHERE org_id = ${orgId} AND ask_id = ${personalConfirmed.askId}`;
+          assert.deepStrictEqual(personalRow, { state: "failed", dispatchedAt: null, owesCard: 0 });
+        }),
+      ),
+  );
+
+  it.effect(
+    "crash mid-dispatch marks unknown delivery and blocks double-send, while pre-claim crash stays clean",
+    () =>
+      setUp((fake, cards, gates) =>
+        Effect.gen(function* () {
+          const connections = yield* AvalonConnections;
+          const sql = yield* SqlClient.SqlClient;
+          yield* connect(fake, "google", ACCOUNTS);
+
+          // 1. Crash AFTER provider accepted the mail, BEFORE finish() commits in SQLite.
+          yield* nextWake;
+          yield* callTool(ACCOUNTS, "mail_send", {
+            to: ["ravi@lumen.example"],
+            subject: "Crash after accept",
+            body: "Mid-dispatch body.",
+          });
+          const midCard = cards.at(-1)!;
+          const midConfirmed = yield* sql.withTransaction(
+            connections.answerAsk({
+              orgId,
+              widgetId: midCard.widgetId,
+              personId: owner,
+              confirmed: true,
+              via: "tap",
+              now: NOW,
+            }),
+          );
+          if (midConfirmed?._tag !== "send") return assert.fail("expected sending");
+          const accepted = Promise.withResolvers<void>();
+          const releaseResponse = Promise.withResolvers<void>();
+          gates.mailResponse = (url, _method, response) => {
+            if (!url.pathname.endsWith("/messages/send")) return response;
+            accepted.resolve();
+            return releaseResponse.promise.then(() => response);
+          };
+          const inFlight = yield* connections
+            .sendAsk(orgId, midConfirmed.askId)
+            .pipe(Effect.forkChild);
+          yield* Effect.promise(() => accepted.promise);
+          // Provider already accepted the mail while DB still says sending with dispatched_at set.
+          assert.lengthOf(fake.sent(), 1);
+          const [inFlightRow] = yield* sql<{
+            state: string;
+            dispatchedAt: number | null;
+          }>`SELECT state, dispatched_at AS "dispatchedAt"
+            FROM avalon_connection_asks WHERE org_id = ${orgId} AND ask_id = ${midConfirmed.askId}`;
+          assert.strictEqual(inFlightRow?.state, "sending");
+          assert.isNotNull(inFlightRow?.dispatchedAt);
+
+          // Restart recovery runs before finish() commits: marks failed + MAY_HAVE_GONE + fresh card.
+          const restartedAt = NOW + 1_000;
+          const [recovered] = yield* connections.interruptedSends(orgId, restartedAt);
+          if (recovered?.fresh === undefined) return assert.fail("expected fresh card after crash");
+          assert.strictEqual(recovered.state, "failed");
+          assert.include(recovered.reason ?? "", "Avalon Flow restarted while sending this.");
+          // Even if the stale pre-crash fiber completes or a retry runs, state stays failed and no
+          // second provider send happens.
+          delete gates.mailResponse;
+          releaseResponse.resolve();
+          yield* Fiber.join(inFlight);
+          const retried = yield* connections.sendAsk(orgId, midConfirmed.askId);
+          assert.strictEqual(retried.state, "failed");
+          assert.lengthOf(fake.sent(), 1);
+          // The fresh card carries the uncertain-delivery warning and refuses Confirm without tick.
+          const fresh = yield* connections.freshAsk(orgId, recovered.fresh, restartedAt);
+          if (fresh === undefined) return assert.fail("expected freshAsk");
+          assert.strictEqual(fresh.card.send.mayHaveGone?.tryId, midConfirmed.askId);
+          yield* fresh.bind("w-mid-fresh");
+          yield* stored({ ...midCard, widgetId: "w-mid-fresh", send: fresh.card.send });
+          assert.include(yield* tap("w-mid-fresh", owner).pipe(Effect.flip), {
+            reason: "conflict",
+          });
+          assert.lengthOf(fake.sent(), 1);
+
+          // 2. Crash BEFORE dispatched_at is set: marked failed without MAY_HAVE_GONE and never sent.
+          yield* nextWake;
+          yield* callTool(ACCOUNTS, "mail_send", {
+            to: ["ravi@lumen.example"],
+            subject: "Crash before claim",
+            body: "Never left body.",
+          });
+          const preCard = cards.at(-1)!;
+          const preConfirmed = yield* sql.withTransaction(
+            connections.answerAsk({
+              orgId,
+              widgetId: preCard.widgetId,
+              personId: owner,
+              confirmed: true,
+              via: "tap",
+              now: restartedAt + 1_000,
+            }),
+          );
+          if (preConfirmed?._tag !== "send") return assert.fail("expected sending");
+          const secondRestart = restartedAt + 2_000;
+          const [preRecovered] = yield* connections.interruptedSends(orgId, secondRestart);
+          if (preRecovered?.fresh === undefined) return assert.fail("expected fresh card");
+          assert.strictEqual(preRecovered.state, "failed");
+          assert.include(preRecovered.reason ?? "", "restarted before sending this");
+          const [preRow] = yield* sql<{ result: string | null }>`SELECT result_json AS result
+            FROM avalon_connection_asks WHERE org_id = ${orgId} AND ask_id = ${preConfirmed.askId}`;
+          assert.isNull(preRow?.result);
+          assert.strictEqual(
+            (yield* connections.sendAsk(orgId, preConfirmed.askId)).state,
+            "failed",
+          );
+          assert.lengthOf(fake.sent(), 1);
+          const preFresh = yield* connections.freshAsk(orgId, preRecovered.fresh, secondRestart);
+          if (preFresh === undefined) return assert.fail("expected pre-claim freshAsk");
+          assert.isUndefined(preFresh.card.send.mayHaveGone);
+        }),
+      ),
   );
 });

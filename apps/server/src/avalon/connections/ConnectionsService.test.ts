@@ -6362,11 +6362,18 @@ describe("a person's own key connection", () => {
         });
         const sending = yield* connections.sendAsk(orgId, first).pipe(Effect.forkChild);
         yield* Effect.promise(() => arrived.promise);
+        const removingRow = Promise.withResolvers<void>();
+        const tracer = Tracer.make({
+          span: (options) => {
+            if (options.name === "AvalonConnections.removeRow") removingRow.resolve();
+            return new Tracer.NativeSpan(options);
+          },
+        });
         const removing = yield* connections
           .remove(owner, ref)
-          .pipe(Effect.forkChild({ startImmediately: true }));
-        yield* Effect.yieldNow.pipe(Effect.repeat({ times: 100 }));
-        // The call is out: the removal waits for it rather than landing under it.
+          .pipe(Effect.withTracer(tracer), Effect.forkChild);
+        yield* Effect.promise(() => removingRow.promise);
+        // The call is out: the removal waits on the connection fence rather than landing under it.
         assert.isFalse(yield* removed, "removed while the call was out");
         release.resolve();
         yield* Fiber.join(sending);

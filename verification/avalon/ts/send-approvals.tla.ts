@@ -1,14 +1,21 @@
-// Send card lifecycle, inline edits ("Confirm edits"), viewer-scoped draft identity, dismissal,
-// ActionGateway claim/seal, mid-send crash/resume, and Decline lesson append.
+// Send card lifecycle: personal/shared/money authority, inline edits, viewer draft isolation,
+// ActionGateway claim/seal, concurrent dispatch, revocation, crash/resume, and Decline lesson.
 // Sources: ConnectionsService.ts, Sending.ts, ActionGateway.ts, Operations.ts, cardAnswers.ts,
-// avalonChoicePresentation.ts, apps/web/src/avalon/AvalonCards.tsx, AvalonChoiceCard.tsx.
+// cardActions.ts, avalonChoicePresentation.ts, AvalonCards.tsx, AvalonChoiceCard.tsx.
 
-type Viewer = "owner" | "co_owner" | "member" | "removed";
+type Viewer = "owner" | "co_owner" | "mailbox_holder" | "member" | "removed";
+type Mailbox = "shared" | "personal_owner" | "personal_member";
 type Content = "draft" | "edited_a" | "edited_b";
 type AskState = "open" | "sending" | "sent" | "failed" | "declined" | "stale";
 type GatewayState = "held" | "claimed" | "ok" | "refused" | "error";
 type WorkerPhase = "idle" | "claimed" | "calling_provider" | "provider_accepted" | "done";
 type LessonPhase = "idle" | "asking" | "saved";
+
+// Mailbox scope, money sensitivity, and live authority state (ConnectionsService.confirmRefusal L1080)
+let mailbox: Mailbox = "shared";
+let carriesMoney = false;
+let scenarioLocked = false;
+let authorityRevoked = false;
 
 // Server ask & inline card state (avalon_connection_asks + avalon_widgets)
 let askState: AskState = "open";
@@ -19,39 +26,81 @@ let confirmedContent: Content | "none" = "none";
 let confirmedBy: Viewer | "none" = "none";
 let dismissed = false;
 
-// ActionGateway seal & claim state (ActionGateway.ts)
+// ActionGateway seal & claim state (ActionGateway.ts) and money audit record (cardActions.ts)
 let gatewayState: GatewayState = "held";
 let sealedCredGen = 1;
 let currentCredGen = 1;
+let moneyRecorded = false;
 
 // ConnectionsService.sendAsk async dispatch state across DB/HTTP await boundaries
 let dispatched = false;
+let dispatchAuthValid = false;
+let unknownDelivery = false;
 let workerPhase: WorkerPhase = "idle";
 let providerSendCount = 0;
 let providerSentContent: Content | "none" = "none";
 let crashCount = 0;
 
-// Inline card viewer-scoped editing state (avalonChoicePresentation.ts `avalonSendEditHeldKey`,
-// AvalonCards.tsx:973-1042, AvalonChoiceCard.tsx:792-873): held draft is keyed by (env, viewer, widgetId).
+// Inline card viewer-scoped editing state (avalonChoicePresentation.ts:1471 `avalonSendEditHeldKey`,
+// AvalonCards.tsx:1063, AvalonChoiceCard.tsx:838): held draft is keyed by (env, viewer, widgetId).
 let activeViewer: Viewer = "owner";
 let clientSeenRev = 1;
 let clientDraft: Content = "draft";
 let draftHolder: Viewer = "owner";
 
-// Decline optional instruction lesson state (AvalonCards.tsx:985-1012 `instructionsAppendLine`):
+// Decline optional instruction lesson state (AvalonCards.tsx `instructionsAppendLine`):
 // Server appends atomically onto existing instructions without clobbering prior lines.
 let serverHasExistingInstruction = true;
 let serverHasDeclineLesson = false;
 let lessonPhase: LessonPhase = "idle";
 
-const isAuthorized = (viewer: Viewer): boolean => viewer === "owner" || viewer === "co_owner";
+const isOwnerLevel = (viewer: Viewer): boolean =>
+  viewer === "owner" || (viewer === "co_owner" && !authorityRevoked);
+
+const isPresent = (viewer: Viewer): boolean =>
+  viewer !== "removed" && !(viewer === "member" && authorityRevoked);
+
+/** Mirrors ConnectionsService.confirmRefusal: personal vs shared mailbox and carriesMoney rules. */
+const isAuthorized = (viewer: Viewer): boolean => {
+  if (!isPresent(viewer)) return false;
+  if (mailbox === "shared") {
+    if (isOwnerLevel(viewer)) return true;
+    return viewer === "mailbox_holder" && !authorityRevoked && !carriesMoney;
+  }
+  if (mailbox === "personal_owner") return viewer === "owner";
+  return viewer === "member" && !carriesMoney;
+};
 
 /**
- * Active viewer switches (e.g. account/session switch or another authorized viewer opens the card).
- * `avalonSendEditHeldKey(env, viewerPersonId, widgetId)` isolates local drafts per viewer.
+ * Selects the mailbox kind and whether the mail carries a quote/invoice before any card interaction.
+ * On a member's personal mailbox carrying money, `askFor` refuses before storing an open ask.
  */
-export const switchViewer = (next: "owner" | "co_owner") => {
-  if (activeViewer === next) return;
+export const selectScenario = (nextMailbox: Mailbox, nextMoney: boolean) => {
+  if (scenarioLocked || askState !== "open" || cardRevision !== 1 || dismissed) return;
+  if (mailbox === nextMailbox && carriesMoney === nextMoney) return;
+  if (nextMailbox === "personal_owner" && !nextMoney) return;
+  mailbox = nextMailbox;
+  carriesMoney = nextMoney;
+  scenarioLocked = true;
+  if (nextMailbox === "personal_member") {
+    activeViewer = "member";
+    draftHolder = "member";
+    if (nextMoney) {
+      askState = "stale";
+      gatewayState = "refused";
+    }
+  } else {
+    activeViewer = "owner";
+    draftHolder = "owner";
+  }
+};
+
+/**
+ * Active viewer switches while the card is open (e.g. account/session switch or another viewer
+ * opens the card). `avalonSendEditHeldKey(env, viewerPersonId, widgetId)` isolates local drafts.
+ */
+export const switchViewer = (next: "owner" | "co_owner" | "mailbox_holder" | "member") => {
+  if (askState !== "open" || activeViewer === next) return;
   activeViewer = next;
   draftHolder = next;
   clientSeenRev = cardRevision;
@@ -62,6 +111,7 @@ export const switchViewer = (next: "owner" | "co_owner") => {
 export const clientEditInline = (next: "edited_a" | "edited_b") => {
   if (!isAuthorized(activeViewer)) return;
   if (askState !== "open" || dismissed || clientDraft === next) return;
+  scenarioLocked = true;
   clientDraft = next;
   draftHolder = activeViewer;
 };
@@ -76,6 +126,7 @@ export const clientResetInline = () => {
 /** Authorized viewer dismisses an open inline card (`dismiss`); undo reopens while still open. */
 export const toggleDismiss = (viewer: Viewer, nextDismissed: boolean) => {
   if (!isAuthorized(viewer) || askState !== "open" || dismissed === nextDismissed) return;
+  scenarioLocked = true;
   dismissed = nextDismissed;
   if (dismissed) {
     clientDraft = cardContent;
@@ -90,6 +141,7 @@ export const toggleDismiss = (viewer: Viewer, nextDismissed: boolean) => {
 export const saveCardEdit = (viewer: Viewer, next: "edited_a" | "edited_b") => {
   if (!isAuthorized(viewer)) return;
   if (askState !== "open" || cardRevision >= 2 || cardContent === next) return;
+  scenarioLocked = true;
   cardRevision += 1;
   cardContent = next;
   sealedContent = next;
@@ -107,7 +159,7 @@ export const clientSyncCardRevision = () => {
 
 /**
  * Plain Confirm tap without unsaved local edits (`ConnectionsService.answerAsk`,
- * `ActionGateway.confirm`): confirms the card's currently shown/sealed words.
+ * `ActionGateway.confirm`, `cardActions.ts` `recordMoney`): confirms the card's shown words.
  */
 /** @fair */
 export const confirmUnedited = (viewer: Viewer) => {
@@ -115,10 +167,12 @@ export const confirmUnedited = (viewer: Viewer) => {
   if (askState !== "open" || dismissed || gatewayState !== "held") return;
   if (clientDraft !== cardContent || clientSeenRev !== cardRevision) return;
 
+  scenarioLocked = true;
   askState = "sending";
   gatewayState = "claimed";
   confirmedBy = viewer;
   confirmedContent = sealedContent;
+  if (carriesMoney) moneyRecorded = true;
 };
 
 /**
@@ -133,6 +187,7 @@ export const confirmEdited = (viewer: Viewer) => {
   if (clientDraft === cardContent) return;
   if (clientSeenRev !== cardRevision) return;
 
+  scenarioLocked = true;
   cardRevision += 1;
   clientSeenRev = cardRevision;
   cardContent = clientDraft;
@@ -141,6 +196,29 @@ export const confirmEdited = (viewer: Viewer) => {
   gatewayState = "claimed";
   confirmedBy = viewer;
   confirmedContent = clientDraft;
+  if (carriesMoney) moneyRecorded = true;
+};
+
+/**
+ * Authority changes after card creation or Confirm (`AvalonPeople.setAccess`, `removeAccess`,
+ * handover revocation): removing a personal mailbox's member closes open asks (`staleAsksOn`);
+ * demoting a co-owner or revoking a mailbox handover is caught at `sendAsk` claim time.
+ */
+export const revokeAuthority = () => {
+  if (authorityRevoked || mailbox === "personal_owner") return;
+  if (askState === "open") {
+    if (mailbox !== "personal_member") return;
+    authorityRevoked = true;
+    scenarioLocked = true;
+    askState = "stale";
+    gatewayState = "refused";
+    dismissed = false;
+    return;
+  }
+  if (askState === "sending" && !dispatched && confirmedBy !== "owner") {
+    authorityRevoked = true;
+    scenarioLocked = true;
+  }
 };
 
 /**
@@ -150,6 +228,7 @@ export const confirmEdited = (viewer: Viewer) => {
 export const markStaleBeforeConfirm = (viewer: Viewer) => {
   if (!isAuthorized(viewer)) return;
   if (askState !== "open" || gatewayState !== "held") return;
+  scenarioLocked = true;
   askState = "stale";
   gatewayState = "refused";
   dismissed = false;
@@ -157,14 +236,14 @@ export const markStaleBeforeConfirm = (viewer: Viewer) => {
 
 /** OAuth sign-in rotates credential generation (`ActionGateway.ts`, `ConnectionsService.ts`). */
 export const rotateCredential = () => {
-  if (currentCredGen >= 2) return;
+  if (currentCredGen >= 2 || (askState !== "open" && askState !== "sending")) return;
   currentCredGen = 2;
 };
 
 /**
- * ConnectionsService.sendAsk step 1: transactional claim.
- * Checks state==='sending' AND dispatched_at IS NULL, re-verifies auth and credentialGen,
- * then sets dispatched_at before releasing the SQLite transaction.
+ * ConnectionsService.sendAsk step 1: transactional claim (`UPDATE ... WHERE state='sending' AND
+ * dispatched_at IS NULL RETURNING ask_id`). Re-verifies `confirmRefusal` authority and credential
+ * generation before setting `dispatched_at` and releasing the SQLite transaction.
  */
 /** @fair */
 export const sendAskClaim = () => {
@@ -188,7 +267,20 @@ export const sendAskClaim = () => {
     return;
   }
   dispatched = true;
+  dispatchAuthValid = true;
   workerPhase = "claimed";
+};
+
+/**
+ * Concurrent second `sendAsk` / `ActionGateway.confirm` racing an in-flight or settled ask:
+ * SQLite compare-and-swap on `state='sending' AND dispatched_at IS NULL` ensures at most one
+ * worker claims dispatch; the loser observes `dispatched=true` or terminal state and exits.
+ */
+export const concurrentSendAskAttempt = () => {
+  if (askState === "open") return;
+  if (askState !== "sending" || dispatched) return;
+  // An unclaimed sending row could be claimed by this worker instead of the first one.
+  sendAskClaim();
 };
 
 /** ConnectionsService.sendAsk step 2: network egress begins outside tx; re-checks credentialGen. */
@@ -233,14 +325,10 @@ export const providerRejectsMail = () => {
   workerPhase = "done";
 };
 
-/** Concurrent or retried sendAsk / ActionGateway.confirm call: once claimed/terminal, idempotent no-op. */
-export const duplicateConfirmOrRetrySendAsk = () => {
-  if (askState === "open") return;
-};
-
 /**
- * Server crashes mid-send while askState==='sending', and on restart resumeInterruptedSends
- * marks sending -> failed with unknown-delivery warning if dispatched_at IS NOT NULL, and NEVER resends.
+ * Server crashes mid-send while askState==='sending', and on restart `interruptedSends`
+ * marks sending -> failed with `MAY_HAVE_GONE` (`unknownDelivery=true`) iff `dispatched_at IS NOT NULL`,
+ * and NEVER resends.
  */
 export const crashAndResumeMidSend = () => {
   if (askState !== "sending" || crashCount >= 1) return;
@@ -248,6 +336,7 @@ export const crashAndResumeMidSend = () => {
   workerPhase = "done";
   askState = "failed";
   gatewayState = "error";
+  unknownDelivery = dispatched;
 };
 
 /** Authorized viewer declines the card (`ConnectionsService.answerAsk`, `ActionGateway.cancel`). */
@@ -255,6 +344,7 @@ export const crashAndResumeMidSend = () => {
 export const declineCard = (viewer: Viewer, provideLesson: boolean) => {
   if (!isAuthorized(viewer)) return;
   if (askState !== "open" || gatewayState !== "held") return;
+  scenarioLocked = true;
   askState = "declined";
   gatewayState = "refused";
   dismissed = false;
@@ -264,7 +354,7 @@ export const declineCard = (viewer: Viewer, provideLesson: boolean) => {
 };
 
 /**
- * AvalonCards.tsx `saveLesson` (`instructionsAppendLine`, L985-1012):
+ * AvalonCards.tsx `saveLesson` (`instructionsAppendLine`):
  * Server atomically appends the decline lesson line onto existing agent instructions.
  */
 /** @fair */
@@ -274,7 +364,7 @@ export const saveDeclineLesson = () => {
   lessonPhase = "saved";
 };
 
-/** An email is sent at most once across retries, duplicate confirms, and mid-send crashes. */
+/** An email is sent at most once across retries, concurrent sendAsk calls, and mid-send crashes. */
 export const neverDoubleSendOnRetryOrCrash = () => providerSendCount <= 1;
 
 /** When confirmed with inline edits, the provider receives the edited content, never the stale draft. */
@@ -291,17 +381,47 @@ export const declinedCardNeverExecutes = () =>
 export const declineLessonPreservesExistingInstructions = () =>
   serverHasExistingInstruction && (lessonPhase !== "saved" || serverHasDeclineLesson);
 
-/** Only owner or co_owner may ever confirm a send card. */
-export const onlyAuthorizedViewerCanConfirm = () =>
-  confirmedBy === "none" || confirmedBy === "owner" || confirmedBy === "co_owner";
+/**
+ * Only a viewer authorized by `confirmRefusal` for the mailbox and mail kind may confirm:
+ * shared+money requires owner/co_owner; shared+non-money allows mailbox_holder; personal allows
+ * only the mailbox owner (and never a member for money-carrying mail).
+ */
+export const onlyAuthorizedViewerCanConfirm = () => {
+  if (confirmedBy === "none") return true;
+  if (carriesMoney) return confirmedBy === "owner" || confirmedBy === "co_owner";
+  if (mailbox === "shared")
+    return (
+      confirmedBy === "owner" || confirmedBy === "co_owner" || confirmedBy === "mailbox_holder"
+    );
+  if (mailbox === "personal_owner") return confirmedBy === "owner";
+  return confirmedBy === "member";
+};
 
-/** Any delivered mail matches the sealed & confirmed content from an authorized viewer. */
+/** Personal mailboxes are isolated: never confirmed or sent by anyone else (even the company owner). */
+export const personalMailboxIsolated = () =>
+  confirmedBy === "none" ||
+  mailbox === "shared" ||
+  (mailbox === "personal_owner" && confirmedBy === "owner") ||
+  (mailbox === "personal_member" && confirmedBy === "member" && !carriesMoney);
+
+/** Money-carrying mail is only confirmed and recorded by owner-level callers. */
+export const moneyMailRequiresOwnerLevel = () =>
+  !carriesMoney ||
+  (confirmedBy === "none"
+    ? !moneyRecorded
+    : (confirmedBy === "owner" || confirmedBy === "co_owner") && moneyRecorded);
+
+/** Any delivered mail passed claim-time authority verification and matches sealed & confirmed content. */
 export const deliveredMailMatchesSealedConfirm = () =>
   providerSendCount === 0 ||
   (confirmedBy !== "none" &&
-    isAuthorized(confirmedBy) &&
+    dispatchAuthValid &&
     confirmedContent === sealedContent &&
     providerSentContent === confirmedContent);
+
+/** A crash after the provider accepted mail always surfaces unknownDelivery (`MAY_HAVE_GONE`). */
+export const crashAfterProviderAcceptMarksUnknownDelivery = () =>
+  providerSendCount === 0 || askState !== "failed" || unknownDelivery;
 
 /** Viewer-scoped inline edit identity: local draft always belongs to the active viewer, and dismissed cards cannot send. */
 export const viewerSwitchIsolatesInlineDraft = () =>

@@ -184,16 +184,18 @@ const screen = extract((state) => {
     unsafeIframes,
     uiFrame:
       inAvalon &&
-      // The older interactive figure now renders its fallback beside the one HTML visual.
-      [...doc.querySelectorAll('article iframe[title="Studio delivery snapshot"]')].some(
-        (frame) => {
-          const article = frame.closest("article")!;
-          return (
-            article.querySelectorAll("iframe").length !== 1 ||
-            !article.textContent.includes("Estimate weekly reviews at three per designer.")
-          );
-        },
-      ),
+      (doc.querySelector("[data-avalon-ui] iframe, iframe[data-avalon-ui]") !== null ||
+        // The older interactive figure now renders its fallback beside the one HTML visual.
+        [...doc.querySelectorAll('article iframe[title="Studio delivery snapshot"]')].some(
+          (frame) => {
+            const article = frame.closest("article");
+            return (
+              article === null ||
+              article.querySelectorAll("iframe").length !== 1 ||
+              !article.textContent.includes("Estimate weekly reviews at three per designer.")
+            );
+          },
+        )),
     path: url.pathname,
     search: Object.fromEntries(url.searchParams),
     text,
