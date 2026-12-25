@@ -55,10 +55,16 @@ interface Opening {
 /** A Space as its host has it. Another person signing in here starts it afresh. */
 export function LiveEnginePage(props: AvalonWorkTarget & Opening) {
   const { viewer } = useAvalonLiveViewer(avalonHookApp, props);
-  return <ViewerPage key={JSON.stringify([viewer, props.space, props.screen])} {...props} />;
+  return (
+    <ViewerPage
+      key={JSON.stringify([viewer, props.space, props.screen])}
+      {...props}
+      viewer={viewer}
+    />
+  );
 }
 
-function ViewerPage(props: AvalonWorkTarget & Opening) {
+function ViewerPage(props: AvalonWorkTarget & Opening & { readonly viewer: string | null }) {
   const { environmentId, orgId, screen, record, onOpen } = props;
   const target = { environmentId, orgId };
   const { spaces } = useAtomValue(avalonEngineShownAtom(target));
@@ -99,6 +105,7 @@ function ViewerPage(props: AvalonWorkTarget & Opening) {
         };
   const host: EngineHost = {
     target,
+    scope: props.viewer ?? undefined,
     me: names.me ?? "",
     people: [...names.people].map(([id, name]) => ({ id, name })),
     zone: names.zone ?? undefined,

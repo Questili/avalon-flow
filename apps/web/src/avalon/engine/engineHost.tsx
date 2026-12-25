@@ -61,6 +61,11 @@ export interface EngineHost {
   readonly online: boolean;
   /** This person may change things from this device. */
   readonly may: boolean;
+  /**
+   * Which records these are, where the company alone doesn't say: whose, or which draft's samples.
+   * What was just done to one is shown, and followed up, only among the same.
+   */
+  readonly scope?: string | undefined;
   /** Its records are made up, so nothing can be done to them. */
   readonly made?: true;
   readonly ListRead: (props: EngineListReadProps) => ReactNode;

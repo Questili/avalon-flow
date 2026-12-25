@@ -2,6 +2,7 @@ import { avalonUndoLeft } from "@t3tools/client-runtime/avalon/engine/copy";
 import {
   avalonActIdle,
   avalonActLooks,
+  avalonStagesOf,
   type AvalonEngineAnswer,
 } from "@t3tools/client-runtime/avalon/engine/act";
 import {
@@ -19,6 +20,7 @@ import {
 import type { AvalonLanded } from "@t3tools/client-runtime/avalon/engine/tabHooks";
 import type {
   AvalonAttachment,
+  AvalonEngineCell,
   AvalonEngineColumn,
   AvalonEngineCommand,
   AvalonEngineDoable,
@@ -31,16 +33,46 @@ import { useRef, useState } from "react";
 import { randomUUID } from "../../lib/utils";
 import { AvalonSettingsDialog } from "../settings/AvalonSettingsControls";
 import { avalonHoldPlace } from "../avalonFocus";
+import { avalonRowActs } from "../avalonRowMotion";
 import { closeAvalonUndo, toastAvalonDone, toastAvalonUndo } from "../avalonUndoToast";
+import { useEngineAhead, type EngineAhead } from "./engineAhead";
 import { EngineFormDialog, Refusal } from "./EngineFormDialog";
 import type { EngineHost } from "./engineHost";
 import { manyCalls, stepNow } from "./engineManyCalls";
 
 const UNDO_FOR = 10_000;
 
+/** What a save left a record at; none when it wasn't changed. */
+const revOf = (answer: AvalonEngineAnswer, id: string) =>
+  answer._tag === "done" ? answer.wrote.find((one) => one.id === id)?.rev : undefined;
+
+/** Calls `end` once the record is saved or not, with what it was left at: none when nothing was. */
+const ending = async (
+  saving: Promise<AvalonEngineAnswer>,
+  id: string,
+  end: (rev: number | undefined) => void,
+) => {
+  let rev: number | undefined;
+  try {
+    const answer = await saving;
+    rev = revOf(answer, id);
+    return answer;
+  } finally {
+    end(rev);
+  }
+};
+
 interface Asking {
   readonly can: AvalonEngineDoable;
   readonly row: AvalonEngineRow | undefined;
+}
+
+interface SendHow {
+  /** The step it was, when it was one. */
+  readonly ran?: AvalonEngineDoable | undefined;
+  readonly uploads?: ReadonlyArray<AvalonAttachment> | undefined;
+  /** What the page shows from the tap on. Without it the record waits for its answer. */
+  readonly ahead?: EngineAhead | undefined;
 }
 
 /**
@@ -66,8 +98,10 @@ export function useEngineActs(input: {
     readonly answer: AvalonRefusal;
   } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const ahead = useEngineAhead(host);
 
   const { page } = input;
+  const may = host.online && host.may && host.made !== true && !page.space.paused;
   const stageOf = (row: AvalonEngineRow) => {
     const stood =
       (page.about?.row.id === row.id ? page.about.stage : undefined) ??
@@ -88,6 +122,15 @@ export function useEngineActs(input: {
     stepUndo.current = undo;
     if (answer._tag === "done") host.saved?.();
     return answer;
+  };
+  /** Where a step takes a record, to show it there at once. A step that adds others waits for them. */
+  const aheadOf = (can: AvalonEngineDoable, row: AvalonEngineRow): EngineAhead | undefined => {
+    if (can.adds !== undefined || can.makes !== undefined || can.id === "reverse") return undefined;
+    if (can.to === undefined && row.done !== true) return undefined;
+    const list = page.blocks.find((one) => one._tag === "list" && one.kind === row.kind);
+    const stages = avalonStagesOf(page.space, row.kind, list?._tag === "list" ? list : undefined);
+    const done = stages.find((one) => one.id === can.to)?.done === true;
+    return { stage: can.to, ...(done === (row.done === true) ? {} : { done }) };
   };
   /** Says what became of the record, with the way back where there is one. */
   const saved = (
@@ -121,8 +164,9 @@ export function useEngineActs(input: {
           }),
       });
     }
-    const back = async (undo: ReadonlyArray<AvalonEngineCommand>) => {
-      const said = await host.act(undo, undefined, answer.seq);
+    const takeBack = (undo: ReadonlyArray<AvalonEngineCommand>) =>
+      host.act(undo, undefined, answer.seq);
+    const wentBack = (said: AvalonEngineAnswer) => {
       if (said._tag === "done") return avalonUndoLeft(said, m);
       return said._tag === "same" ? null : said.say;
     };
@@ -139,7 +183,7 @@ export function useEngineActs(input: {
         timeout: UNDO_FOR,
         undone: gt`Removed`,
         undo: async () => {
-          const said = await back([{ do: "reverse", id: made.id }]);
+          const said = wentBack(await takeBack([{ do: "reverse", id: made.id }]));
           if (said === null) host.leave?.(made.id);
           return said;
         },
@@ -164,16 +208,28 @@ export function useEngineActs(input: {
     // A record's own page keeps what it holds on its edit form, not in its row.
     const form =
       page.about?.row.id === row.id ? page.about.can.find((one) => one.id === "edit") : undefined;
-    const undo = avalonUndo({
-      command,
-      row,
-      rev: answer.wrote.find((one) => one.id === row.id)?.rev,
-      move,
-      can,
-      fields:
-        form?.asks.map((one) => ({ ...one, start: one.start ?? null })) ??
-        input.columns(row.kind).filter((one) => one.editable),
-    });
+    const fields: ReadonlyArray<
+      Pick<AvalonEngineColumn, "name" | "type"> & { readonly start?: AvalonEngineCell }
+    > =
+      form?.asks.map((one) => ({ ...one, start: one.start ?? null })) ??
+      input.columns(row.kind).filter((one) => one.editable);
+    const undo = avalonUndo({ command, row, rev: revOf(answer, row.id), move, can, fields });
+    const went = move === undefined ? undefined : aheadOf(move, row);
+    const turned = went === undefined ? command.do === "move" : went.done !== undefined;
+    /** The record as it was, in the lane it stood in. */
+    const before: EngineAhead = {
+      stage: stood,
+      ...(turned ? { done: row.done === true } : {}),
+      cells: {
+        ...(command.do === "move" && stood !== undefined ? { stage: stood } : {}),
+        ...Object.fromEntries(
+          Object.keys(command.with ?? {}).map((name) => [
+            name,
+            fields.find((one) => one.name === name)?.start ?? row.cells[name] ?? null,
+          ]),
+        ),
+      },
+    };
     const stage = stageAt(move?.to);
     // The page shows what it holds now, so with no way back there is nothing to say.
     if (undo === null && stage === undefined) return;
@@ -184,58 +240,92 @@ export function useEngineActs(input: {
       undo:
         undo === null
           ? null
-          : () => back(added === undefined ? undo : [...undo, { do: "reverse", id: added.id }]),
+          : async () => {
+              const commands =
+                added === undefined ? undo : [...undo, { do: "reverse" as const, id: added.id }];
+              const settle = avalonRowActs(row.id, { beat: false });
+              const shown = ahead.begin(row.id, before);
+              const refocus = avalonHoldPlace(row.id);
+              const going = inTurn(row.id, () => takeBack(commands));
+              const said = await ending(going, row.id, (rev) => {
+                shown(rev);
+                settle();
+                refocus();
+              });
+              ownSaved(commands, said);
+              return wentBack(said);
+            },
     });
   };
   // A record's saves go one after another. The next may have been made on the page from before the
   // last one landed: what this person just saved is not somebody else's change.
-  const saving = useRef(new Map<string, Promise<unknown>>());
-  const own = useRef(new Map<string, number>());
-  const sinceOwn = (command: AvalonEngineCommand): AvalonEngineCommand => {
-    if ((command.do !== "edit" && command.do !== "move") || command.rev === undefined)
-      return command;
-    let rev = command.rev;
-    for (let next; (next = own.current.get(`${command.id}@${rev}`)) !== undefined;) rev = next;
-    return rev === command.rev ? command : { ...command, rev };
-  };
-  const send = (...what: Parameters<typeof sendNow>): Promise<boolean> => {
-    const { id } = what[1];
-    const before = saving.current.get(id);
-    const sent = before === undefined ? sendNow(...what) : before.then(() => sendNow(...what));
+  const { saving, own } = ahead.saves;
+  const inTurn = <A,>(id: string, run: () => Promise<A>): Promise<A> => {
+    const before = saving.get(id);
+    const sent = before === undefined ? run() : before.then(run);
     const settled = sent.then(
       () => undefined,
       () => undefined,
     );
-    saving.current.set(id, settled);
+    saving.set(id, settled);
     void settled.then(() => {
-      if (saving.current.get(id) === settled) saving.current.delete(id);
+      if (saving.get(id) === settled) saving.delete(id);
     });
     return sent;
+  };
+  const ownSaved = (commands: ReadonlyArray<AvalonEngineCommand>, answer: AvalonEngineAnswer) => {
+    for (const command of commands) {
+      if ((command.do !== "edit" && command.do !== "move") || command.rev === undefined) continue;
+      const rev = revOf(answer, command.id);
+      if (rev !== undefined && rev > command.rev) own.set(`${command.id}@${command.rev}`, rev);
+    }
+  };
+  const sinceOwn = (command: AvalonEngineCommand): AvalonEngineCommand => {
+    if ((command.do !== "edit" && command.do !== "move") || command.rev === undefined)
+      return command;
+    let rev = command.rev;
+    for (let next; (next = own.get(`${command.id}@${rev}`)) !== undefined;) rev = next;
+    return rev === command.rev ? command : { ...command, rev };
+  };
+  const send = (
+    commands: ReadonlyArray<AvalonEngineCommand>,
+    row: AvalonEngineRow,
+    how: SendHow = {},
+  ): Promise<boolean> => {
+    const { id } = row;
+    // One at a time to a record: what its row offers is from before the last one.
+    if (how.ahead !== undefined && ahead.waits(row)) return Promise.resolve(false);
+    // Not shown as done to who may not do it: it is sent, and the answer says why not.
+    const shown = how.ahead === undefined || !may ? undefined : ahead.begin(id, how.ahead);
+    const settle = avalonRowActs(id, { beat: how.ran !== undefined && how.ahead?.done === true });
+    return inTurn(id, async () => {
+      const answer = await ending(sendNow(commands, row, how), id, (rev) => {
+        shown?.(rev);
+        settle();
+      });
+      return answer._tag === "done";
+    });
   };
   const sendNow = async (
     made: ReadonlyArray<AvalonEngineCommand>,
     row: AvalonEngineRow,
-    ran?: AvalonEngineDoable,
-    uploads?: ReadonlyArray<AvalonAttachment>,
+    { ran, uploads, ahead: isShown }: SendHow,
   ) => {
     const commands = made.map(sinceOwn);
     const refocus = avalonHoldPlace(row.id);
-    setBusy(row.id);
+    // What is shown at once needs no waiting look, and leaves the other rows' buttons alone.
+    if (isShown === undefined) setBusy(row.id);
+    // It may change place before it is saved, as a card does, and takes the keyboard along.
+    else refocus();
     const answer = await (ran?.adds === undefined ? host.act : act)(commands, uploads);
-    setBusy(null);
-    if (answer._tag === "done")
-      for (const command of commands) {
-        if ((command.do !== "edit" && command.do !== "move") || command.rev === undefined) continue;
-        const rev = answer.wrote.find((one) => one.id === command.id)?.rev;
-        if (rev !== undefined && rev > command.rev)
-          own.current.set(`${command.id}@${command.rev}`, rev);
-      }
+    if (isShown === undefined) setBusy(null);
+    ownSaved(commands, answer);
     saved(answer, commands, row, ran);
     if (answer._tag === "refused")
       setRefused({ title: row.title, answer: avalonRefusal(answer, undefined, m) });
     if (answer._tag === "unsent") toastAvalonDone("", answer.say);
     refocus();
-    return answer._tag === "done";
+    return answer;
   };
   const ask = (next: Asking) => {
     closeAvalonUndo();
@@ -268,7 +358,9 @@ export function useEngineActs(input: {
     }
     if (row !== undefined && !can.confirm && can.asks.length === 0 && can.id !== "add") {
       const made = avalonFormCommand(can, {}, row);
-      if (made.ok && made.command !== null) return send([made.command], row, can);
+      if (ahead.waits(row)) return false;
+      if (made.ok && made.command !== null)
+        return send([made.command], row, { ran: can, ahead: aheadOf(can, row) });
     }
     ask({ can, row });
     return true;
@@ -302,6 +394,6 @@ export function useEngineActs(input: {
       )}
     </>
   );
-  return { run, send, busy, dialog };
+  return { run, send, busy, may, ahead: ahead.of, dialog };
 }
 export type EngineActs = ReturnType<typeof useEngineActs>;

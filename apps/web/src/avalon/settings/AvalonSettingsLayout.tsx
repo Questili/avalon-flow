@@ -1,4 +1,5 @@
 import { useMessages } from "gt-react";
+import { AvalonWait } from "../AvalonWait";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSettingsSpread";
 import { ChevronDownIcon, ChevronRightIcon, ChevronUpIcon } from "lucide-react";
@@ -211,7 +212,7 @@ export function AvalonSettingsEmpty(props: {
 /** Rows' shape while the first answer comes, so nothing jumps when it does. */
 export function AvalonSettingsLoading(props: { readonly rows?: number }) {
   return (
-    <div aria-busy role="status" aria-label={AVALON_SETTINGS_COPY.loading}>
+    <AvalonWait aria-busy role="status" aria-label={AVALON_SETTINGS_COPY.loading}>
       {Array.from({ length: props.rows ?? 3 }, (_, index) => (
         <div key={index} className="flex min-h-11 items-center gap-3 px-4 py-2">
           <div className="flex flex-1 flex-col gap-1.5">
@@ -220,7 +221,7 @@ export function AvalonSettingsLoading(props: { readonly rows?: number }) {
           </div>
         </div>
       ))}
-    </div>
+    </AvalonWait>
   );
 }
 
