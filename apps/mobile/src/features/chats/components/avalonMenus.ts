@@ -39,7 +39,7 @@ export const AVALON_ACTION_ICONS = {
   save: "checkmark",
   savedView: "star",
   select: "checklist",
-  send: "arrow.up",
+  send: "paperplane",
   sendToChat: "bubble.left",
   share: "square.and.arrow.up",
   sort: "arrow.up.arrow.down",

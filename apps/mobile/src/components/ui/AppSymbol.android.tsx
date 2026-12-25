@@ -136,6 +136,7 @@ import IconRobot from "@tabler/icons-react-native/IconRobot";
 import IconUserExclamation from "@tabler/icons-react-native/IconUserExclamation";
 import IconSearch from "@tabler/icons-react-native/IconSearch";
 import IconShare from "@tabler/icons-react-native/IconShare";
+import IconSend from "@tabler/icons-react-native/IconSend";
 import IconServer from "@tabler/icons-react-native/IconServer";
 import IconSettings from "@tabler/icons-react-native/IconSettings";
 import IconStack2 from "@tabler/icons-react-native/IconStack2";
@@ -284,6 +285,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   magnifyingglass: IconSearch,
   mic: IconMicrophone,
   paintbrush: IconPalette,
+  paperplane: IconSend,
   pencil: IconPencil,
   "pencil.circle": IconPencil,
   "person.crop.circle": IconUserCircle,

@@ -1,4 +1,5 @@
 import { useNavigation } from "@react-navigation/native";
+import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_READY_MADE_COPY } from "@t3tools/client-runtime/avalon/engine/readyMade";
 import { useAvalonCheckOnArrival } from "@t3tools/client-runtime/avalon/engine/adjustForm";
 import {
@@ -151,7 +152,13 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
           ) : null}
         </>
       ) : (
-        <Notice tone="danger" message={problem} />
+        <Notice
+          tone="danger"
+          message={problem}
+          {...(read.problem === null
+            ? {}
+            : { action: { label: m(AVALON_RETRY), onPress: check, pending: busy || !online } })}
+        />
       )}
       <ListSection
         {...(said?.savedBy == null
