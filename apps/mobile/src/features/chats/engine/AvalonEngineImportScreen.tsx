@@ -339,6 +339,7 @@ function Import(props: {
           )}
           {locked === null ? (
             <Choose
+              environmentId={target.environmentId}
               disabled={blocked || !may}
               checking={busy === "checking"}
               onProblem={importing.setProblem}
@@ -378,6 +379,7 @@ function Import(props: {
 
 /** A file from the phone's own picker, or rows copied from a spreadsheet. */
 function Choose(props: {
+  readonly environmentId: AvalonWorkTarget["environmentId"];
   readonly disabled: boolean;
   readonly checking: boolean;
   readonly onChoose: (source: AvalonEngineTransferSource, label: string) => void;
@@ -395,7 +397,7 @@ function Choose(props: {
   const pick = async () => {
     props.onProblem(null);
     setOpening(true);
-    const file = await pickEngineImportFile();
+    const file = await pickEngineImportFile(props.environmentId);
     setOpening(false);
     if (file._tag === "problem") return props.onProblem(file.say);
     if (file._tag === "file") props.onChoose(file.source, file.name);

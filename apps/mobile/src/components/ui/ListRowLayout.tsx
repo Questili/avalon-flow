@@ -45,6 +45,8 @@ export function ListRowLayout({
   const stackDetail = fontScale >= 1.5;
   return (
     <View
+      // Dimming would add and drop this view on Android, moving its children, which crashes a page being closed.
+      collapsable={Platform.OS !== "android"}
       className={cn(
         "min-h-14 flex-row items-center gap-3 px-4 py-3",
         description && "min-h-18",

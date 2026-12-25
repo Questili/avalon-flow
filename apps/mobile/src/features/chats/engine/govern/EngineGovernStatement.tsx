@@ -79,7 +79,7 @@ export function EngineGovernStatement(props: {
   const pick = async () => {
     acts.clear();
     setOpening(true);
-    const chosen = await pickEngineImportFile();
+    const chosen = await pickEngineImportFile(props.target.environmentId);
     setOpening(false);
     if (chosen._tag === "problem") return statement.fail(chosen.say);
     if (chosen._tag !== "file" || chosen.source._tag !== "file") return;

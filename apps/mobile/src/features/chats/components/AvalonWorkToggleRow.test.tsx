@@ -7,6 +7,7 @@ type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 const { phone } = vi.hoisted(() => ({ phone: { grows: false } }));
 
 vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
   Pressable: ({ children }: Props) => <div>{children}</div>,
   View: ({ children }: Props) => <div>{children}</div>,
 }));
