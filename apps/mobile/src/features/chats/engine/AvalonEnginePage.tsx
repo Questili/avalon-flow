@@ -72,7 +72,7 @@ import {
 } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 
 import type { AppBarAction } from "../../../components/ui/AppBar.types";
 import {
@@ -128,7 +128,7 @@ import {
   type EngineItem,
   type EngineMove,
 } from "./enginePage";
-import { engineFindsKind } from "./engineQuery";
+import { engineFindsKind, engineSearchTargets } from "./engineQuery";
 import { engineStageOf, engineStepSays, engineStepWay, type EngineBefore } from "./engineUndo";
 import { useEngineActs, type EngineSend } from "./useEngineActs";
 import { useEngineKept } from "./useEngineKept";
@@ -236,6 +236,7 @@ function Page(
   } | null>(null);
   const [changing, setChanging] = useState(false);
   const [asksFor, setOpened] = useState<string | null>(null);
+  const [pageSearch, setPageSearch] = useState("");
   const [allTotals, setAllTotals] = useState(false);
   const [pinning, setPinning] = useState(false);
   const mayMany = useMayChangeMany(props.target.environmentId);
@@ -270,14 +271,12 @@ function Page(
     ),
   };
   const states = [...lists.values()];
-  // One field narrows every list on the page, as it does on every other page.
-  const typed = states[0]?.query.search ?? "";
+  const singleList =
+    opened !== null ? lists.get(opened) : states.length === 1 ? states[0] : undefined;
+  const typed = singleList !== undefined ? (singleList.query.search ?? "") : pageSearch;
   const hold = () => {
     if (kept.keeps) return;
     for (const state of states) state.hold();
-  };
-  const search = (text: string) => {
-    for (const state of states) state.setQuery({ ...state.query, search: text });
   };
   const fixed = draft !== undefined || page.space.paused;
   const context: AvalonLookContext = {
@@ -346,7 +345,11 @@ function Page(
     {
       picked: tabs.picked,
       searching,
-      narrowed: (id) => Boolean(lists.get(id)?.query.filters?.length),
+      narrowed: (id) => Boolean(lists.get(id)?.narrowed),
+      keep: (id) => {
+        const state = lists.get(id);
+        return state !== undefined && (state.failed !== null || (state.loading && !state.matched));
+      },
       // Choosing goes through the whole list.
       whole: choosing?.list,
       only: opened ?? undefined,
@@ -378,6 +381,35 @@ function Page(
   });
   const { items, look } = kept.shown;
   const stays = kept.keeps ? new Set(newestItems.map((item) => item.id)) : null;
+  const headIds = new Set(items.flatMap((item) => (item.kind === "head" ? [item.list.id] : [])));
+  const visibleListIds = new Set(
+    items.flatMap((item) =>
+      item.kind === "head" || item.kind === "section" ? [item.list.id] : [],
+    ),
+  );
+  const search = (text: string) => {
+    if (singleList !== undefined) {
+      singleList.setQuery({ ...singleList.query, search: text });
+      return;
+    }
+    const previous = pageSearch;
+    setPageSearch(text);
+    const targets = engineSearchTargets({
+      lists: [...lists.entries()].map(([id, state]) => ({
+        id,
+        query: state.query,
+        savedSearch: state.activeView?.spec.search,
+      })),
+      opened,
+      visible: visibleListIds,
+      previous,
+      next: text,
+    });
+    for (const id of targets) {
+      const state = lists.get(id);
+      if (state !== undefined) state.setQuery({ ...state.query, search: text });
+    }
+  };
 
   const onScreen = items
     .flatMap((item) =>
@@ -622,7 +654,10 @@ function Page(
             .map((state) => ({
               id: `export:${state.block.id}`,
               title: state.block.label,
-              onPress: () => onExport(listOf(state)),
+              disabled: !state.matched,
+              onPress: () => {
+                if (state.matched) onExport(listOf(state));
+              },
             })),
           ...(about === null
             ? [
@@ -659,6 +694,11 @@ function Page(
     return names;
   };
 
+  const searches =
+    unused === null &&
+    about === null &&
+    props.place !== null &&
+    page.blocks.some((block) => block._tag === "list");
   // A record's page is about that record: many at once are changed in the Space's own lists.
   const many = !fixed && mayMany && about === null;
   const looks = items.flatMap((item) => {
@@ -677,11 +717,21 @@ function Page(
           currency: props.currency,
           onAsk: (one) => setAsking([list.id, one]),
           onSelect:
-            !many || props.place === null ? undefined : () => choose(list.id, AVALON_MANY_NONE),
+            !many || props.place === null
+              ? undefined
+              : () => {
+                  if (state.matched) choose(list.id, AVALON_MANY_NONE);
+                },
           onFill:
             !many || props.onFill === undefined
               ? undefined
-              : (field) => props.onFill?.({ block: list.id, query: state.query }, field),
+              : (field) => {
+                  if (state.matched) props.onFill?.({ block: list.id, query: state.query }, field);
+                },
+          spaceName: page.space.name,
+          onConfirm: (request) => void Dialog.confirm(request),
+          barSearch: searches ? typed : "",
+          flatGroups: Platform.OS === "android",
           now: new Date(now),
           zone,
           today: clock.isoDay,
@@ -763,11 +813,6 @@ function Page(
       ? [{ title: gt`More`, icon: "ellipsis" as const, items: moreItems }]
       : []),
   ];
-  const searches =
-    unused === null &&
-    about === null &&
-    props.place !== null &&
-    page.blocks.some((block) => block._tag === "list");
   const bar = useEngineSearch(page.space.name, typed, search);
 
   const headButton = (doable: AvalonEngineDoable) => {
@@ -903,7 +948,7 @@ function Page(
         const state = lists.get(item.list.id);
         if (state === undefined) return null;
         if (state.failed !== null)
-          return (
+          return headIds.has(item.list.id) ? null : (
             <Notice
               message={state.failed.problem}
               {...(state.failed.retry
@@ -912,7 +957,7 @@ function Page(
             />
           );
         if (state.loading)
-          return item.list.block.later === true ? (
+          return !state.matched || item.list.block.later === true ? (
             <AvalonSkeletonStatus label={gt`Loading`}>
               <AvalonWorkRowSkeletons />
             </AvalonSkeletonStatus>
@@ -937,7 +982,12 @@ function Page(
                 tone="secondary"
                 label={gt`Clear`}
                 onPress={() => {
-                  search("");
+                  if (
+                    singleList === undefined &&
+                    (state.query.search ?? "") === pageSearch &&
+                    pageSearch !== ""
+                  )
+                    setPageSearch("");
                   state.clearNarrowing();
                 }}
               />
@@ -1054,6 +1104,16 @@ function Page(
   const { answer } = acts;
   const asked = asking === null ? undefined : lists.get(asking[0]);
   const finds = asking?.[1].kind === "filter" ? engineFindsKind(asking[1].column) : null;
+  const pull =
+    props.pull === undefined
+      ? undefined
+      : {
+          ...props.pull,
+          onRefresh: () => {
+            for (const state of lists.values()) state.refresh();
+            props.pull?.onRefresh();
+          },
+        };
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
@@ -1080,7 +1140,7 @@ function Page(
           <AvalonLoaded waited={props.waited === true}>
             <AvalonRowList<EngineItem>
               key={opened ?? "page"}
-              {...(props.pull ?? {})}
+              {...(pull ?? {})}
               contentInsetAdjustmentBehavior="automatic"
               keyboardDismissMode="on-drag"
               keyboardShouldPersistTaps="handled"
@@ -1232,8 +1292,11 @@ function Page(
             chosen={chosen}
             total={choosingIn.block.count}
             bottom={bottomInset + (tab?.bottomClearance ?? 0) + 12}
+            disabled={!choosingIn.matched}
             onChoose={(what) => choose(choosing.list, what)}
-            onChange={() => setChanging(true)}
+            onChange={() => {
+              if (choosingIn.matched) setChanging(true);
+            }}
             onClose={() => setChoosing(null)}
           />
         ) : problem === null ? (
@@ -1272,7 +1335,7 @@ function Page(
           onClose={() => setPinning(false)}
         />
       )}
-      {!changing || choosingIn === undefined ? null : (
+      {!changing || choosingIn === undefined || !choosingIn.matched ? null : (
         <EngineManySheet
           now={now}
           target={props.target}

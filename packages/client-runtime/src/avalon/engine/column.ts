@@ -47,6 +47,17 @@ export const AVALON_COLUMN_COPY = {
     )}`,
   unread: (text: string) => msg`“${{ text }}” isn't one of the choices.`,
   notDay: (text: string) => msg`Write “${{ text }}” as a day, such as 2026-12-24.`,
+  removedFromList: (count: number) =>
+    msg`${plural(
+      { count },
+      {
+        one: part`${{ count }} edited row is no longer in this list and won't be saved.`,
+        other: part`${{ count }} edited rows are no longer in this list and won't be saved.`,
+      },
+    )}`,
+  removedRowDetail: msg("No longer in this list"),
+  discardRemoved: msg("Discard"),
+  cantEdit: msg("You can't edit this row any more."),
 };
 
 /** What of a list can be typed down it by this reader: one plain value on each record. */
@@ -102,8 +113,16 @@ interface Typed {
   readonly value: AvalonDraftValue;
   /** What the record held when typing began, to tell when somebody changed it meanwhile. */
   readonly over: AvalonDraftValue;
+  /** Remembered row title so a vanished dirty row can still be named for discard. */
+  readonly title?: string | undefined;
 }
 type Cells = ReadonlyMap<string, Typed>;
+
+export interface AvalonColumnMissing {
+  readonly id: string;
+  readonly title: string;
+  readonly value: AvalonDraftValue;
+}
 
 /** A list may be reopened on another field without losing the first field's unsaved cells. */
 const kept = new Map<string, Map<string, Cells>>();
@@ -141,17 +160,18 @@ export function avalonColumnKeep(key: string, field: string, cells: Cells) {
   kept.set(key, fields);
 }
 
-/** The newest rows in the order already on screen, so nothing moves under who types. */
-function avalonColumnRows(
+/** The newest rows in the order already on screen, dropping IDs absent from the latest response. */
+export function avalonColumnRows(
   shown: ReadonlyArray<AvalonEngineRow>,
   newest: ReadonlyArray<AvalonEngineRow>,
 ): ReadonlyArray<AvalonEngineRow> {
   const fresh = new Map(newest.map((row) => [row.id, row]));
-  const known = new Set(shown.map((row) => row.id));
-  return [
-    ...shown.map((row) => fresh.get(row.id) ?? row),
-    ...newest.filter((row) => !known.has(row.id)),
-  ];
+  const kept = shown.flatMap((row) => {
+    const live = fresh.get(row.id);
+    return live === undefined ? [] : [live];
+  });
+  const known = new Set(kept.map((row) => row.id));
+  return [...kept, ...newest.filter((row) => !known.has(row.id))];
 }
 
 const without = <V>(held: ReadonlyMap<string, V>, ids: Iterable<string>) => {
@@ -181,44 +201,62 @@ export function makeAvalonEngineColumnHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     const [rows, setRows] = useState<ReadonlyArray<AvalonEngineRow> | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     const [attempt, setAttempt] = useState(0);
+    const fetchAll = async (): Promise<
+      | { readonly ok: true; readonly rows: ReadonlyArray<AvalonEngineRow> }
+      | { readonly ok: false; readonly problem: string }
+    > => {
+      const found: Array<AvalonEngineRow> = [];
+      let cursor: string | undefined;
+      do {
+        const page = await avalonListSend({
+          online: () => app.avalonHostConnected(environmentId),
+          send: () =>
+            runAvalonCommand(app.registry, readPage, {
+              environmentId,
+              input: {
+                orgId,
+                space,
+                screen,
+                ...(record === undefined ? {} : { record }),
+                block,
+                ...(JSON.parse(asked) as ReturnType<typeof avalonViewQuery>),
+                size: PAGE,
+                ...(cursor === undefined ? {} : { cursor }),
+              },
+            }),
+        });
+        if (!page.ok) return { ok: false, problem: page.problem };
+        found.push(...page.value.block.rows);
+        cursor = page.value.block.next;
+      } while (cursor !== undefined && found.length < AVALON_ENGINE_MANY_MAX);
+      return { ok: true, rows: found };
+    };
     // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the whole list from the host, and again when a record in it changes
     useEffect(() => {
       let current = true;
       const read = async () => {
-        const found: Array<AvalonEngineRow> = [];
-        let cursor: string | undefined;
-        do {
-          const page = await avalonListSend({
-            online: () => app.avalonHostConnected(environmentId),
-            send: () =>
-              runAvalonCommand(app.registry, readPage, {
-                environmentId,
-                input: {
-                  orgId,
-                  space,
-                  screen,
-                  ...(record === undefined ? {} : { record }),
-                  block,
-                  ...(JSON.parse(asked) as ReturnType<typeof avalonViewQuery>),
-                  size: PAGE,
-                  ...(cursor === undefined ? {} : { cursor }),
-                },
-              }),
-          });
-          if (!current) return;
-          if (!page.ok) return setProblem(page.problem);
-          found.push(...page.value.block.rows);
-          cursor = page.value.block.next;
-        } while (cursor !== undefined && found.length < AVALON_ENGINE_MANY_MAX);
+        const result = await fetchAll();
+        if (!current) return;
+        if (!result.ok) return setProblem(result.problem);
         setProblem(null);
-        setRows((held) => avalonColumnRows(held ?? [], found));
+        setRows((held) => avalonColumnRows(held ?? [], result.rows));
       };
       void read();
       return () => {
         current = false;
       };
     }, [environmentId, orgId, space, screen, record, block, asked, seq, attempt]);
-    return { rows, problem, retry: () => setAttempt((count) => count + 1) };
+    const revalidate = async () => {
+      const result = await fetchAll();
+      if (!result.ok) {
+        setProblem(result.problem);
+        return result;
+      }
+      setProblem(null);
+      setRows((held) => avalonColumnRows(held ?? [], result.rows));
+      return result;
+    };
+    return { rows, problem, retry: () => setAttempt((count) => count + 1), revalidate };
   }
 
   function useAvalonColumn(input: {
@@ -262,11 +300,33 @@ export function makeAvalonEngineColumnHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       }),
     );
     const rows = read.rows ?? [];
+    const liveIds = new Set(rows.map((row) => row.id));
+    const missing: ReadonlyArray<AvalonColumnMissing> =
+      read.rows === null
+        ? []
+        : [...typed.entries()].flatMap(([id, entry]) =>
+            liveIds.has(id)
+              ? []
+              : [
+                  {
+                    id,
+                    title: entry.title?.trim() || m(AVALON_ENGINE_COPY.untitled),
+                    value: entry.value,
+                  },
+                ],
+          );
+    const activeCount = rows.reduce((n, row) => n + (typed.has(row.id) ? 1 : 0), 0);
     const type = (next: ReadonlyMap<string, Typed>) => {
       if (session() !== opened) return;
       latest.current = next;
       setTyped(next);
       avalonColumnKeep(key, column.name, next);
+    };
+    const dropMissing = (id?: string) => {
+      const ids = id === undefined ? missing.map((one) => one.id) : [id];
+      if (ids.length === 0) return;
+      type(without(latest.current, ids));
+      setRefused((prev) => without(prev, ids));
     };
     const heldBy = (row: AvalonEngineRow) => avalonDraftValue(row.cells[column.name]);
     const may = (row: AvalonEngineRow) => row.can.includes("edit");
@@ -286,11 +346,13 @@ export function makeAvalonEngineColumnHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       };
     };
     const put = (row: AvalonEngineRow, value: AvalonDraftValue) => {
-      const before = latest.current.get(row.id)?.over ?? heldBy(row);
+      const prev = latest.current.get(row.id);
+      const before = prev?.over ?? heldBy(row);
+      const title = row.title.trim() || prev?.title;
       type(
         value === before && value === heldBy(row)
           ? without(latest.current, [row.id])
-          : new Map(latest.current).set(row.id, { value, over: before }),
+          : new Map(latest.current).set(row.id, { value, over: before, title }),
       );
       setSpilled(0);
       if (refused.has(row.id)) setRefused(without(refused, [row.id]));
@@ -312,7 +374,12 @@ export function makeAvalonEngineColumnHooks<R, ER>(app: AvalonHookApp<R, ER>) {
         const said = avalonPastedValue(column, line, m);
         wrong.delete(row.id);
         if ("problem" in said) wrong.set(row.id, said.problem);
-        else next.set(row.id, { value: said.value, over: next.get(row.id)?.over ?? heldBy(row) });
+        else
+          next.set(row.id, {
+            value: said.value,
+            over: next.get(row.id)?.over ?? heldBy(row),
+            title: row.title.trim() || next.get(row.id)?.title,
+          });
       }
       type(next);
       setRefused(wrong);
@@ -321,83 +388,105 @@ export function makeAvalonEngineColumnHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     };
     /** Answers the records whose value stays in its box, with why. */
     const save = async (): Promise<ReadonlyMap<string, string>> => {
-      if (session() !== opened || sending.current || !input.online || typed.size === 0)
+      if (session() !== opened || sending.current || !input.online || activeCount === 0)
         return NOTHING;
-      const wrong = new Map<string, string>();
-      const same: Array<string> = [];
-      const values: Array<{
-        readonly id: string;
-        readonly value: typeof AvalonEngineSentField.Type;
-      }> = [];
-      for (const row of rows) {
-        const mine = typed.get(row.id);
-        if (mine === undefined) continue;
-        const made = avalonCellCommand(row, column, mine.value, {
-          ...context,
-          currency: avalonRowCurrency(row) ?? context.currency,
-        });
-        if (!made.ok) wrong.set(row.id, made.problems[column.name] ?? "");
-        else if (made.command?.do !== "edit") same.push(row.id);
-        else values.push({ id: row.id, value: made.command.with[column.name] ?? null });
-      }
       setProblem(null);
       setSpilled(0);
-      setRefused(wrong);
-      if (same.length > 0) type(without(latest.current, same));
-      if (values.length === 0) {
-        if (latest.current.size === 0) input.onDone();
-        return wrong;
-      }
       sending.current = true;
       setSaving(true);
-      const answer = await send(
-        { _tag: "some", ids: values.map((one) => one.id) },
-        { _tag: "column", field: column.name, values },
-      );
-      sending.current = false;
-      setSaving(false);
-      // A late reply cannot resurrect a discarded draft or overwrite a reopened editor.
-      if (kept.get(key)?.get(column.name) !== latest.current) return wrong;
-      if (!answer.ok) {
-        setProblem(answer.problem);
-        return wrong;
+      try {
+        const fresh = await read.revalidate();
+        const currentDraft = latest.current;
+        if (session() !== opened || kept.get(key)?.get(column.name) !== currentDraft)
+          return NOTHING;
+        if (!fresh.ok) {
+          setProblem(fresh.problem);
+          return NOTHING;
+        }
+        const liveRows = avalonColumnRows(rows, fresh.rows);
+        const wrong = new Map<string, string>();
+        const same: Array<string> = [];
+        const values: Array<{
+          readonly id: string;
+          readonly value: typeof AvalonEngineSentField.Type;
+        }> = [];
+        for (const row of liveRows) {
+          const mine = currentDraft.get(row.id);
+          if (mine === undefined) continue;
+          if (!may(row)) {
+            wrong.set(row.id, m(AVALON_COLUMN_COPY.cantEdit));
+            continue;
+          }
+          const made = avalonCellCommand(row, column, mine.value, {
+            ...context,
+            currency: avalonRowCurrency(row) ?? context.currency,
+          });
+          if (!made.ok) wrong.set(row.id, made.problems[column.name] ?? "");
+          else if (made.command?.do !== "edit") same.push(row.id);
+          else values.push({ id: row.id, value: made.command.with[column.name] ?? null });
+        }
+        setRefused(wrong);
+        if (same.length > 0) type(without(latest.current, same));
+        if (values.length === 0) {
+          if (latest.current.size === 0) input.onDone();
+          return wrong;
+        }
+        const sentDraft = latest.current;
+        const answer = await send(
+          { _tag: "some", ids: values.map((one) => one.id) },
+          { _tag: "column", field: column.name, values },
+        );
+        // A late reply cannot resurrect a discarded draft or overwrite a reopened editor.
+        if (session() !== opened || kept.get(key)?.get(column.name) !== latest.current)
+          return wrong;
+        if (!answer.ok) {
+          setProblem(answer.problem);
+          return wrong;
+        }
+        const stays = new Map(
+          answer.check.stays.flatMap((stay) => stay.records.map((one) => [one.id, stay.say])),
+        );
+        const left = new Map([...wrong, ...stays]);
+        setRefused(left);
+        // What was typed again while it was being saved is still to save.
+        const done = values.filter(
+          (one) => !stays.has(one.id) && latest.current.get(one.id) === sentDraft.get(one.id),
+        );
+        const revs = new Map(liveRows.map((row) => [row.id, row.rev]));
+        setSettled(
+          new Map(
+            done.map((one) => [
+              one.id,
+              { value: sentDraft.get(one.id)!.value, rev: revs.get(one.id) ?? 0 },
+            ]),
+          ),
+        );
+        type(
+          without(
+            latest.current,
+            done.map((one) => one.id),
+          ),
+        );
+        if (answer.saved !== null) input.onSaved(answer.saved);
+        if (latest.current.size === 0) input.onDone();
+        return left;
+      } finally {
+        sending.current = false;
+        setSaving(false);
       }
-      const stays = new Map(
-        answer.check.stays.flatMap((stay) => stay.records.map((one) => [one.id, stay.say])),
-      );
-      const left = new Map([...wrong, ...stays]);
-      setRefused(left);
-      // What was typed again while it was being saved is still to save.
-      const done = values.filter(
-        (one) => !stays.has(one.id) && latest.current.get(one.id) === typed.get(one.id),
-      );
-      const revs = new Map(rows.map((row) => [row.id, row.rev]));
-      setSettled(
-        new Map(
-          done.map((one) => [
-            one.id,
-            { value: typed.get(one.id)!.value, rev: revs.get(one.id) ?? 0 },
-          ]),
-        ),
-      );
-      type(
-        without(
-          latest.current,
-          done.map((one) => one.id),
-        ),
-      );
-      if (answer.saved !== null) input.onSaved(answer.saved);
-      if (latest.current.size === 0) input.onDone();
-      return left;
     };
     return {
       rows: read.rows,
       failed: read.rows === null ? read.problem : null,
+      /** A later refresh failed while prior rows are still on screen. */
+      stale: read.rows !== null ? read.problem : null,
       retry: read.retry,
       boxOf,
       put,
       fill,
-      count: typed.size,
+      count: activeCount,
+      missing,
+      dropMissing,
       refused,
       saving,
       /** What to say over the list: a save that didn't go through, or lines with nowhere to go. */

@@ -97,6 +97,61 @@ interface QueryAnswer {
   readonly many: string;
 }
 
+/**
+ * Strips rows, counts, totals, groups, and paging cursor from a list block when no answer
+ * matching the active query has arrived yet, so rows from a prior query never leak under a
+ * changed filter or search.
+ */
+function avalonEmptyQueryBlock(base: AvalonEngineListBlock): AvalonEngineListBlock {
+  const { total: _total, groups: _groups, next: _next, stopped: _stopped, ...rest } = base;
+  return { ...rest, rows: [], count: 0 };
+}
+
+/**
+ * Resolves the block to display for the active query `fullKey`.
+ * - Same-key refresh retains the last good answer matching `fullKey`.
+ * - Changed-key pending/failed never falls back to a prior query's rows or unqualified `base`.
+ */
+export function avalonViewBlock(input: {
+  readonly base: AvalonEngineListBlock;
+  readonly fullKey: string;
+  readonly needsServerQuery: boolean;
+  readonly plain: boolean;
+  readonly later: boolean;
+  readonly answer: { readonly key: string; readonly block: AvalonEngineListBlock } | null;
+}): {
+  readonly block: AvalonEngineListBlock;
+  readonly newest: AvalonEngineListBlock | null;
+  readonly matched: boolean;
+} {
+  const { base, fullKey, needsServerQuery, plain, later, answer } = input;
+  const answered = answer?.key === fullKey ? answer : null;
+  const baseMatches = plain && !later && base.stopped === undefined;
+  if (!needsServerQuery) {
+    if (!baseMatches) return { block: avalonEmptyQueryBlock(base), newest: null, matched: false };
+    return { block: base, newest: base, matched: true };
+  }
+  const newest = answered?.block ?? (baseMatches ? base : null);
+  if (newest !== null) return { block: newest, newest, matched: true };
+  return { block: avalonEmptyQueryBlock(base), newest: null, matched: false };
+}
+
+export interface AvalonKeptHydration {
+  readonly applyQuery: boolean;
+  readonly applyView: boolean;
+}
+
+/**
+ * Decides whether a late initial metadata reply may apply the server's kept choice without
+ * overwriting newer user edits to the query/filters/search or view mode.
+ */
+export function avalonKeptHydration(edited: {
+  readonly query: boolean;
+  readonly view: boolean;
+}): AvalonKeptHydration {
+  return { applyQuery: !edited.query, applyView: !edited.view };
+}
+
 interface QueryFailure {
   readonly key: string;
   readonly problem: string;
@@ -230,9 +285,15 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     const [failure, setFailure] = useState<QueryFailure | null>(null);
     const [held, setHeld] = useState<HeldRows | null>(null);
     const [saving, setSaving] = useState(false);
+    const savingRef = useRef(false);
     const [saveProblem, setSaveProblem] = useState<string | null>(null);
     const appliedKeptRef = useRef<string | null>(null);
     const keptRef = useRef<string | null>(null);
+    const userEditedRef = useRef<{
+      readonly placeKey: string;
+      readonly query: boolean;
+      readonly view: boolean;
+    } | null>(null);
     // Whoever left and came back sees what is true now, not what stood under their finger then.
     const { active } = useAvalonLiveScope(target);
     if (!active && held !== null) setHeld(null);
@@ -345,26 +406,41 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
         setMetaKey(placeKey);
         if (appliedKeptRef.current !== placeKey) {
           appliedKeptRef.current = placeKey;
+          const edited =
+            userEditedRef.current?.placeKey === placeKey
+              ? userEditedRef.current
+              : {
+                  query: input.start !== undefined && avalonViewNarrowed(input.start),
+                  view: false,
+                };
+          const hydrate = avalonKeptHydration(edited);
           const kept = result.value.kept;
-          keptRef.current = JSON.stringify([placeKey, kept ?? {}]);
+          if (hydrate.applyQuery && hydrate.applyView) {
+            keptRef.current = JSON.stringify([placeKey, kept ?? {}]);
+          }
           if (kept !== undefined) {
-            writeLocalChoice(localKey, kept);
+            if (hydrate.applyQuery && hydrate.applyView) writeLocalChoice(localKey, kept);
             const matched =
               kept.viewId != null
                 ? result.value.saved.find((one) => one.id === kept.viewId)
                 : undefined;
             if (matched !== undefined) {
-              setActiveViewId(matched.id);
-              setAsked({
-                ...(matched.spec.search === undefined ? {} : { search: matched.spec.search }),
-                ...(matched.spec.filters === undefined ? {} : { filters: matched.spec.filters }),
-                ...(matched.spec.sort === undefined ? {} : { sort: matched.spec.sort }),
-                ...(matched.spec.group === undefined ? {} : { group: matched.spec.group }),
-              });
-              setPickedView(kept.view ?? matched.spec.view);
+              if (hydrate.applyQuery) {
+                setActiveViewId(matched.id);
+                setAsked({
+                  ...(matched.spec.search === undefined ? {} : { search: matched.spec.search }),
+                  ...(matched.spec.filters === undefined ? {} : { filters: matched.spec.filters }),
+                  ...(matched.spec.sort === undefined ? {} : { sort: matched.spec.sort }),
+                  ...(matched.spec.group === undefined ? {} : { group: matched.spec.group }),
+                });
+              }
+              if (hydrate.applyView) setPickedView(kept.view ?? matched.spec.view);
             } else {
-              if (kept.view !== undefined) setPickedView(kept.view);
-              if (kept.group !== undefined || (kept.sort !== undefined && kept.sort !== null)) {
+              if (hydrate.applyView && kept.view !== undefined) setPickedView(kept.view);
+              if (
+                hydrate.applyQuery &&
+                (kept.group !== undefined || (kept.sort !== undefined && kept.sort !== null))
+              ) {
                 setAsked((prev) => ({
                   ...prev,
                   ...(kept.group !== undefined ? { group: kept.group } : {}),
@@ -422,7 +498,7 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
             }),
         });
       const runQuery = async () => {
-        const read = JSON.stringify([fullKey, turn]);
+        const read = JSON.stringify([fullKey, turn, attempt]);
         const already = avalonPagesHeld(answerRef.current, { read, pages });
         let acc = already.block;
         let lastViews: ReadonlyArray<AvalonEngineViewMode> = fallbackCaps.views;
@@ -494,7 +570,14 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     ]);
 
     const answered = answer?.key === fullKey ? answer : null;
-    const newest = needsServerQuery ? (answered?.block ?? (plain && !later ? base : null)) : base;
+    const { block, newest, matched } = avalonViewBlock({
+      base,
+      fullKey,
+      needsServerQuery,
+      plain,
+      later,
+      answer,
+    });
     const failed = needsServerQuery
       ? failure?.key === fullKey
         ? failure
@@ -502,7 +585,6 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       : base.stopped === undefined
         ? null
         : { problem: base.stopped, retry: true };
-    const block = newest ?? answer?.block ?? base;
     const settled =
       held !== null && held.key === fullKey && held.saves === saves && newest !== null
         ? avalonHoldList(held.rows, newest)
@@ -515,7 +597,20 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     };
     const dirty = activeView !== null && !sameSpec(activeView.spec, currentSpec);
 
+    const markEdited = (kind: { readonly query?: boolean; readonly view?: boolean }) => {
+      const prev =
+        userEditedRef.current?.placeKey === placeKey
+          ? userEditedRef.current
+          : { placeKey, query: false, view: false };
+      userEditedRef.current = {
+        placeKey,
+        query: prev.query || kind.query === true,
+        view: prev.view || kind.view === true,
+      };
+    };
+
     const setQuery = (next: AvalonViewQuery) => {
+      markEdited({ query: true });
       setAsked(next);
       setPages(1);
       setHeld(null);
@@ -530,6 +625,7 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     };
 
     const setView = (next: AvalonEngineViewMode) => {
+      markEdited({ view: true });
       setPickedView(next);
       setHeld(null);
       persistChoice({
@@ -541,6 +637,7 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     };
 
     const applyView = (view: AvalonEngineSavedView | null) => {
+      markEdited({ query: true, view: true });
       setPages(1);
       setHeld(null);
       setFailure(null);
@@ -572,7 +669,9 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       readonly name: string;
       readonly shared: boolean;
     }): Promise<AvalonEngineSavedView | null> => {
-      if (!live) return null;
+      if (!live || savingRef.current) return null;
+      markEdited({ query: true, view: true });
+      savingRef.current = true;
       setSaving(true);
       setSaveProblem(null);
       const specToSave: AvalonEngineViewSpec = {
@@ -622,12 +721,14 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
         });
         return savedOne;
       } finally {
+        savingRef.current = false;
         setSaving(false);
       }
     };
 
     const deleteView = async (id: string): Promise<boolean> => {
-      if (!live) return false;
+      if (!live || savingRef.current) return false;
+      savingRef.current = true;
       setSaving(true);
       setSaveProblem(null);
       try {
@@ -663,6 +764,7 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
         }
         return true;
       } finally {
+        savingRef.current = false;
         setSaving(false);
       }
     };
@@ -674,6 +776,7 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
 
     return {
       ...settled,
+      matched,
       query: asked,
       setQuery,
       clearNarrowing,
@@ -684,8 +787,14 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
         setFailure(null);
         setAttempt((n) => n + 1);
       },
+      /** Releases held rows and asks the host again when this list runs its own query. */
+      refresh: () => {
+        setHeld(null);
+        setFailure(null);
+        if (needsServerQuery || base.stopped !== undefined) setAttempt((n) => n + 1);
+      },
       more:
-        settled.block.next === undefined
+        !matched || settled.block.next === undefined
           ? null
           : () => {
               setHeld(null);

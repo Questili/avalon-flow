@@ -12,12 +12,22 @@ import type {
   AvalonEngineRow,
   AvalonEngineSearchHit,
 } from "@t3tools/contracts";
+import type { AvalonEngineSavedView } from "@t3tools/contracts";
 import { mSource } from "gt-react-native";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 
+import type { ConfirmDialogRequest } from "../../../components/ui/Dialog.types";
+import type { AvalonBarAct, AvalonBarChoice } from "../components/avalonMenus";
+import { engineListMenu } from "./engineListMenu";
+import type { EngineListState } from "./EngineLists";
 import { engineCharts, enginePageItems } from "./enginePage";
 import { engineAsksOf } from "./enginePage";
-import { engineClearSort, engineFilterChoices, engineSorted } from "./engineQuery";
+import {
+  engineClearSort,
+  engineFilterChoices,
+  engineSearchTargets,
+  engineSorted,
+} from "./engineQuery";
 import { engineBack, engineFormBefore, engineStepSays, engineStepWay } from "./engineUndo";
 
 it("puts every record of every sample page on the phone once, under keys of its own", () => {
@@ -494,4 +504,317 @@ it("says in the form what nothing takes back, and only alerts for a step with no
   expect(engineStepWay({ ...remove, confirm: false })).toBe("now");
   // A step that can be taken back has nothing to warn of.
   expect(says({ label: "Rename" })).toBeNull();
+});
+
+const gtStub = ((strings: TemplateStringsArray, ...values: ReadonlyArray<unknown>) =>
+  strings.reduce((acc, part, index) => {
+    const value = values[index];
+    if (value === undefined) return acc + part;
+    if (typeof value === "object" && value !== null) {
+      return acc + part + Object.values(value).map(String).join("");
+    }
+    return acc + part + String(value);
+  }, "")) as unknown as Parameters<typeof engineListMenu>[0]["gt"];
+
+function flattenMenu(
+  items: ReadonlyArray<AvalonBarAct | AvalonBarChoice>,
+): ReadonlyArray<AvalonBarAct | AvalonBarChoice> {
+  return items.flatMap((item) => ("items" in item ? [item, ...flattenMenu(item.items)] : [item]));
+}
+
+it("requires confirmation before deleting a shared saved view, disables while saving, and keeps unmatched bulk/Fill actions disabled", () => {
+  const sample = AVALON_ENGINE_SAMPLES.taskBoard;
+  const rawBlock = sample.blocks.find((one) => one._tag === "list")!;
+  const block = {
+    ...rawBlock,
+    columns: [
+      ...rawBlock.columns,
+      {
+        name: "estimate",
+        label: "Estimate",
+        type: { _tag: "number" as const },
+        worked: false,
+        editable: true,
+      },
+    ],
+    can: [
+      ...rawBlock.can,
+      { id: "edit", kind: rawBlock.kind, label: "Edit", asks: [], confirm: false },
+    ],
+  };
+  const look = spaceLook(
+    { ...sample, blocks: sample.blocks.map((one) => (one.id === block.id ? block : one)) },
+    {
+      now: Date.parse(`${AVALON_ENGINE_SAMPLE_TODAY}T06:00:00Z`),
+      locale: "en",
+      m: mSource,
+    },
+  );
+  const listLook = look.blocks.find((one) => one._tag === "list")!;
+
+  const sharedView: AvalonEngineSavedView = {
+    id: "v-shared",
+    name: "Team Urgent",
+    shared: true,
+    ownerId: "dev",
+    spec: { search: "urgent" },
+    canEdit: true,
+    updatedAt: 1,
+  };
+  const personalView: AvalonEngineSavedView = {
+    ...sharedView,
+    id: "v-mine",
+    name: "My Focus",
+    shared: false,
+  };
+
+  const makeState = (over: Partial<EngineListState> = {}): EngineListState =>
+    ({
+      block,
+      matched: true,
+      fresh: 0,
+      gone: new Set(),
+      moved: false,
+      query: { search: "urgent" },
+      setQuery: vi.fn(),
+      clearNarrowing: vi.fn(),
+      narrowed: true,
+      loading: false,
+      failed: null,
+      retry: vi.fn(),
+      refresh: vi.fn(),
+      more: null,
+      hold: vi.fn(),
+      showNew: vi.fn(),
+      open: vi.fn(),
+      live: true,
+      views: ["rows"],
+      view: "rows",
+      setView: vi.fn(),
+      boardBy: undefined,
+      calendarOn: undefined,
+      many: "tasks",
+      saved: [sharedView, personalView],
+      canShare: true,
+      activeView: sharedView,
+      dirty: false,
+      applyView: vi.fn(),
+      saveView: vi.fn(async () => null),
+      deleteView: vi.fn(async () => true),
+      saving: false,
+      saveProblem: null,
+      clearSaveProblem: vi.fn(),
+      ...over,
+    }) as EngineListState;
+
+  // 1. Shared saved view deletion asks for confirmation naming the view & Space.
+  const confirms: Array<ConfirmDialogRequest> = [];
+  const sharedState = makeState();
+  const sharedMenu = engineListMenu({
+    list: listLook,
+    state: sharedState,
+    people: new Map(),
+    picked: new Map(),
+    currency: "USD",
+    onAsk: vi.fn(),
+    onSelect: vi.fn(),
+    onFill: vi.fn(),
+    spaceName: "Engineering",
+    onConfirm: (req) => confirms.push(req),
+    barSearch: "",
+    now: new Date(Date.parse(`${AVALON_ENGINE_SAMPLE_TODAY}T06:00:00Z`)),
+    zone: "UTC",
+    today: AVALON_ENGINE_SAMPLE_TODAY,
+    fixed: false,
+    onRecord: false,
+    gt: gtStub,
+    m: mSource,
+  });
+
+  // Secondary list saved-view search surfaces an explicit removable chip when barSearch differs.
+  const searchChip = sharedMenu.chosen.find((c) => c.id === "search");
+  expect(searchChip?.label).toBe("Search: “urgent”");
+  searchChip?.off();
+  expect(sharedState.setQuery).toHaveBeenCalledWith({});
+
+  const removeShared = flattenMenu(sharedMenu.items).find((one) => one.id === "saved:remove");
+  expect(removeShared).toBeDefined();
+  expect("disabled" in removeShared! && removeShared.disabled).toBe(false);
+  if ("onPress" in removeShared!) removeShared.onPress();
+  expect(sharedState.deleteView).not.toHaveBeenCalled();
+  expect(confirms).toHaveLength(1);
+  expect(confirms[0]!.title).toContain("Team Urgent");
+  expect(confirms[0]!.message).toContain("Engineering");
+  expect(confirms[0]!.destructive).toBe(true);
+  confirms[0]!.onConfirm();
+  expect(sharedState.deleteView).toHaveBeenCalledWith("v-shared");
+
+  // 2. While saving/deleting, remove & edit controls are disabled and do not re-trigger.
+  const savingConfirms: Array<ConfirmDialogRequest> = [];
+  const savingState = makeState({ saving: true });
+  const savingMenu = engineListMenu({
+    list: listLook,
+    state: savingState,
+    people: new Map(),
+    picked: new Map(),
+    currency: "USD",
+    onAsk: vi.fn(),
+    onSelect: vi.fn(),
+    onFill: vi.fn(),
+    spaceName: "Engineering",
+    onConfirm: (req) => savingConfirms.push(req),
+    barSearch: "urgent",
+    now: new Date(Date.parse(`${AVALON_ENGINE_SAMPLE_TODAY}T06:00:00Z`)),
+    zone: "UTC",
+    today: AVALON_ENGINE_SAMPLE_TODAY,
+    fixed: false,
+    onRecord: false,
+    gt: gtStub,
+    m: mSource,
+  });
+  // When barSearch matches the list search, no duplicate search chip is emitted.
+  expect(savingMenu.chosen.find((c) => c.id === "search")).toBeUndefined();
+  const removeSaving = flattenMenu(savingMenu.items).find((one) => one.id === "saved:remove");
+  expect("disabled" in removeSaving! && removeSaving.disabled).toBe(true);
+  if ("onPress" in removeSaving!) removeSaving.onPress();
+  expect(savingConfirms).toHaveLength(0);
+  expect(savingState.deleteView).not.toHaveBeenCalled();
+
+  // 3. Personal view deletion stays fast (no confirmation dialog).
+  const personalConfirms: Array<ConfirmDialogRequest> = [];
+  const personalState = makeState({ activeView: personalView });
+  const personalMenu = engineListMenu({
+    list: listLook,
+    state: personalState,
+    people: new Map(),
+    picked: new Map(),
+    currency: "USD",
+    onAsk: vi.fn(),
+    onSelect: vi.fn(),
+    onFill: vi.fn(),
+    spaceName: "Engineering",
+    onConfirm: (req) => personalConfirms.push(req),
+    barSearch: "",
+    now: new Date(Date.parse(`${AVALON_ENGINE_SAMPLE_TODAY}T06:00:00Z`)),
+    zone: "UTC",
+    today: AVALON_ENGINE_SAMPLE_TODAY,
+    fixed: false,
+    onRecord: false,
+    gt: gtStub,
+    m: mSource,
+  });
+  const removePersonal = flattenMenu(personalMenu.items).find((one) => one.id === "saved:remove");
+  if ("onPress" in removePersonal!) removePersonal.onPress();
+  expect(personalConfirms).toHaveLength(0);
+  expect(personalState.deleteView).toHaveBeenCalledWith("v-mine");
+
+  // 4. Unmatched list disables Select several and Fill actions even if invoked.
+  const onSelect = vi.fn();
+  const onFill = vi.fn();
+  const unmatchedState = makeState({
+    matched: false,
+    block: { ...block, rows: [], count: 0 },
+  });
+  const unmatchedMenu = engineListMenu({
+    list: { ...listLook, block: { ...block, rows: [], count: 0 }, rows: [], count: 0 },
+    state: unmatchedState,
+    people: new Map(),
+    picked: new Map(),
+    currency: "USD",
+    onAsk: vi.fn(),
+    onSelect,
+    onFill,
+    spaceName: "Engineering",
+    onConfirm: vi.fn(),
+    barSearch: "",
+    now: new Date(Date.parse(`${AVALON_ENGINE_SAMPLE_TODAY}T06:00:00Z`)),
+    zone: "UTC",
+    today: AVALON_ENGINE_SAMPLE_TODAY,
+    fixed: false,
+    onRecord: false,
+    gt: gtStub,
+    m: mSource,
+  });
+  const flatUnmatched = flattenMenu(unmatchedMenu.items);
+  const selectItem = flatUnmatched.find((one) => one.id === "select:several");
+  expect(selectItem).toBeDefined();
+  expect("disabled" in selectItem! && selectItem.disabled).toBe(true);
+  if ("onPress" in selectItem!) selectItem.onPress();
+  const fillItems = flatUnmatched.filter((one) => one.id.startsWith("fill:"));
+  expect(fillItems.length).toBeGreaterThan(0);
+  for (const item of fillItems) {
+    expect("disabled" in item && item.disabled).toBe(true);
+    if ("onPress" in item) item.onPress();
+  }
+  expect(onSelect).not.toHaveBeenCalled();
+  expect(onFill).not.toHaveBeenCalled();
+});
+
+it("isolates multi-list search so typing never clobbers hidden or secondary saved-view searches, and keeps failed/loading lists visible", () => {
+  // Multi-list tabbed page: list 0 visible, list 1 hidden with saved-view search "urgent".
+  const lists = [
+    { id: "mine", query: {}, savedSearch: undefined },
+    { id: "team", query: { search: "urgent" }, savedSearch: "urgent" },
+  ];
+  expect(
+    engineSearchTargets({
+      lists,
+      opened: null,
+      visible: new Set(["mine"]),
+      previous: "",
+      next: "acme",
+    }),
+  ).toEqual(["mine"]);
+
+  // Clearing bar after switching tabs clears the list that received the bar search, never the saved-view search.
+  expect(
+    engineSearchTargets({
+      lists: [
+        { id: "mine", query: { search: "acme" }, savedSearch: undefined },
+        { id: "team", query: { search: "urgent" }, savedSearch: "urgent" },
+      ],
+      opened: null,
+      visible: new Set(["team"]),
+      previous: "acme",
+      next: "",
+    }),
+  ).toEqual(["mine"]);
+
+  // Stacked multi-list keeps secondary saved-view search intact while searching other visible lists.
+  expect(
+    engineSearchTargets({
+      lists,
+      opened: null,
+      visible: new Set(["mine", "team"]),
+      previous: "",
+      next: "acme",
+    }),
+  ).toEqual(["mine"]);
+
+  // Opening one list targets only that list.
+  expect(
+    engineSearchTargets({
+      lists,
+      opened: "team",
+      visible: new Set(["team"]),
+      previous: "",
+      next: "beta",
+    }),
+  ).toEqual(["team"]);
+
+  // enginePageItems keeps a failed/loading list visible while searching even when count is 0.
+  const sample = AVALON_ENGINE_SAMPLES.taskBoard;
+  const baseList = sample.blocks.find((one) => one._tag === "list")!;
+  const emptyList = { ...baseList, rows: [], count: 0 };
+  const look = spaceLook(
+    { ...sample, blocks: [emptyList] },
+    { now: Date.parse(`${AVALON_ENGINE_SAMPLE_TODAY}T06:00:00Z`), locale: "en", m: mSource },
+  );
+  const items = enginePageItems(
+    look,
+    { day: (day) => day, undated: "No date" },
+    `${AVALON_ENGINE_SAMPLE_TODAY}T11:30`,
+    { searching: true, keep: (id) => id === emptyList.id },
+  );
+  expect(items.map((item) => item.kind)).toContain("head");
 });

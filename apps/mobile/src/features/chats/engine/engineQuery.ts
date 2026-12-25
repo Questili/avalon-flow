@@ -64,6 +64,36 @@ export type EngineFilterChoices =
   | { readonly kind: "days" }
   | null;
 
+export function engineSearchTargets(input: {
+  readonly lists: ReadonlyArray<{
+    readonly id: string;
+    readonly query: AvalonViewQuery;
+    readonly savedSearch: string | undefined;
+  }>;
+  readonly opened: string | null;
+  readonly visible: ReadonlySet<string>;
+  readonly previous: string;
+  readonly next: string;
+}): ReadonlyArray<string> {
+  const { lists, next, opened, previous, visible } = input;
+  if (opened !== null) return lists.some((one) => one.id === opened) ? [opened] : [];
+  if (lists.length <= 1) return lists.map((one) => one.id);
+  const singleVisible = visible.size === 1;
+  const clearing = next.trim() === "";
+  return lists.flatMap((list) => {
+    const current = list.query.search ?? "";
+    const isVisible = visible.has(list.id);
+    if (!isVisible) return clearing && previous !== "" && current === previous ? [list.id] : [];
+    const hasOwnSavedSearch =
+      list.savedSearch !== undefined &&
+      list.savedSearch.trim() !== "" &&
+      current === list.savedSearch &&
+      current !== previous;
+    if (hasOwnSavedSearch && (!singleVisible || clearing)) return [];
+    return [list.id];
+  });
+}
+
 /** The kind of record a column's filter finds by name on the host; null when no one kind says. */
 export const engineFindsKind = ({ type }: AvalonEngineColumn): string | null =>
   type._tag === "link" && type.kind !== "any" ? type.kind : null;

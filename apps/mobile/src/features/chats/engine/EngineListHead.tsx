@@ -118,7 +118,7 @@ export function EngineListHead(props: {
           ))}
         </View>
       )}
-      {state.fresh > 0 ? (
+      {state.matched && state.fresh > 0 ? (
         <Button
           tone="secondary"
           size="compact"

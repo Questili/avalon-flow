@@ -132,6 +132,7 @@ export function EngineList(props: {
       : avalonColumnKey(host.target, livePlace, state.block.id, host.scope ?? host.me, views.query);
   const [filling, setFilling] = useState(() => avalonColumnLeft(columnKey));
   const read = views.live ? views.block : state.block;
+  const matched = views.live ? views.matched : true;
   const board = views.view === "board";
   const { group: asked } = views.query;
   const lanedBy = board
@@ -168,7 +169,7 @@ export function EngineList(props: {
     state.seq ?? 0,
   );
 
-  const picking = chosen !== undefined && livePlace !== undefined;
+  const picking = chosen !== undefined && livePlace !== undefined && matched;
   const picked = avalonManyHeld(ask, chosen);
   const choose = (what: AvalonManyChosen) => setChosen(avalonManyHold(ask, what));
 
@@ -330,7 +331,7 @@ export function EngineList(props: {
   const searches = narrows || (searchesSpace && held > GLANCE.page);
   const total =
     shape === "table" || look.total === null || props.said.has(look.total) ? null : look.total;
-  const coming = block.later === true && failed === null;
+  const coming = (block.later === true || !matched) && failed === null;
   const empty = look.rows.length === 0 && !narrowed && !coming && failed === null;
   // On a record's page an empty list is one line, so the record's own fields stay in sight.
   const quiet = empty && props.about !== undefined && tabs === undefined;
@@ -356,8 +357,9 @@ export function EngineList(props: {
   );
 
   // A record's page is about that record: many at once are changed in the Space's own lists.
-  const many = host.saved !== undefined && !empty && props.about === undefined;
-  const list = livePlace === undefined ? undefined : avalonExportList(livePlace, block, ask);
+  const many = host.saved !== undefined && matched && !empty && props.about === undefined;
+  const list =
+    livePlace === undefined || !matched ? undefined : avalonExportList(livePlace, block, ask);
   const tools = picking ? (
     <EngineManyBar
       chosen={picked}
@@ -548,7 +550,7 @@ export function EngineList(props: {
           ) : null}
         </div>
       ) : coming ? (
-        <SpaceRowSkeletons rows={Math.min(count, 5)} />
+        <SpaceRowSkeletons rows={count > 0 ? Math.min(count, 5) : 3} />
       ) : quiet || (elsewhere.length > 0 && look.rows.length === 0) ? null : found.waiting &&
         look.rows.length === 0 ? (
         <SpaceRowSkeletons rows={2} />

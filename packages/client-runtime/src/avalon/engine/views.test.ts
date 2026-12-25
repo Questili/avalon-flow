@@ -16,7 +16,12 @@ import {
   avalonViewNarrowed,
   avalonViewQuery,
 } from "./lists.ts";
-import { avalonListRead, avalonViewChoiceKey } from "./views.ts";
+import {
+  avalonKeptHydration,
+  avalonListRead,
+  avalonViewBlock,
+  avalonViewChoiceKey,
+} from "./views.ts";
 import { avalonRangeRead, avalonRangeText, avalonRangeUnread, avalonViewLook } from "./viewLook.ts";
 
 it("keeps the same viewer's layout on one host out of another host's list", () => {
@@ -393,5 +398,92 @@ describe("stays", () => {
       ["2026-12-28", ["Zoya"]],
       ["2026-12-29", ["Zoya", "Arjun"]],
     ]);
+  });
+});
+
+describe("query-truthful list blocks & metadata hydration", () => {
+  const row = (id: string, title: string): AvalonEngineRow => ({
+    id,
+    kind: "tasks",
+    rev: 1,
+    title,
+    cells: { stage: "open" },
+    can: ["start"],
+  });
+
+  it("never falls back to prior query rows or base rows when a changed filter/query is pending or fails", () => {
+    const base = makeBlock({
+      rows: [row("tasks:base", "Base task")],
+      count: 1,
+      total: "100",
+      next: "c0",
+    });
+    const redBlock = makeBlock({
+      rows: [row("tasks:red", "Red task")],
+      count: 1,
+      total: "50",
+      next: "c-red",
+    });
+    const redAnswer = { key: "place:red", block: redBlock };
+
+    // Same-key refresh retains the good Red rows.
+    const sameKey = avalonViewBlock({
+      base,
+      fullKey: "place:red",
+      needsServerQuery: true,
+      plain: false,
+      later: false,
+      answer: redAnswer,
+    });
+    expect(sameKey.matched).toBe(true);
+    expect(sameKey.block.rows.map((r) => r.id)).toEqual(["tasks:red"]);
+    expect(sameKey.block.count).toBe(1);
+
+    // Changed key (Red -> Blue) pending or failed must NOT display Red rows or unqualified base rows.
+    const changedKey = avalonViewBlock({
+      base,
+      fullKey: "place:blue",
+      needsServerQuery: true,
+      plain: false,
+      later: false,
+      answer: redAnswer,
+    });
+    expect(changedKey.matched).toBe(false);
+    expect(changedKey.newest).toBeNull();
+    expect(changedKey.block.rows).toEqual([]);
+    expect(changedKey.block.count).toBe(0);
+    expect(changedKey.block.total).toBeUndefined();
+    expect(changedKey.block.next).toBeUndefined();
+
+    // Deferred or stopped base block is also unmatched until a matching server answer arrives.
+    const stopped = avalonViewBlock({
+      base: makeBlock({ stopped: "Timed out", rows: [], count: 0 }),
+      fullKey: "place:{}",
+      needsServerQuery: false,
+      plain: true,
+      later: false,
+      answer: null,
+    });
+    expect(stopped.matched).toBe(false);
+    expect(stopped.block.rows).toEqual([]);
+  });
+
+  it("blocks late initial metadata hydration from clobbering newer user query or view edits", () => {
+    expect(avalonKeptHydration({ query: false, view: false })).toEqual({
+      applyQuery: true,
+      applyView: true,
+    });
+    expect(avalonKeptHydration({ query: true, view: false })).toEqual({
+      applyQuery: false,
+      applyView: true,
+    });
+    expect(avalonKeptHydration({ query: false, view: true })).toEqual({
+      applyQuery: true,
+      applyView: false,
+    });
+    expect(avalonKeptHydration({ query: true, view: true })).toEqual({
+      applyQuery: false,
+      applyView: false,
+    });
   });
 });
