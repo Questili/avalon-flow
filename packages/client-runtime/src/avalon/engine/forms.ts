@@ -1,4 +1,5 @@
 import {
+  AVALON_NO_CURRENCY,
   isCalendarDay,
   parseAvalonMoney,
   type AvalonAttachment,
@@ -50,10 +51,12 @@ export interface AvalonFormContext {
   readonly m?: M | undefined;
 }
 
-const currencyOf = (cell: AvalonEngineCell | undefined) =>
-  cell !== null && typeof cell === "object" && cell._tag === "money"
-    ? cell.amounts[0]?.currency
-    : undefined;
+/** None until the company's country is chosen, which a form may be open through. */
+const currencyOf = (cell: AvalonEngineCell | undefined) => {
+  if (cell === null || typeof cell !== "object" || cell._tag !== "money") return undefined;
+  const currency = cell.amounts[0]?.currency;
+  return currency === AVALON_NO_CURRENCY ? undefined : currency;
+};
 
 /** The currency a record keeps its amounts in, to read a bare amount typed against it. */
 export const avalonRowCurrency = (row: AvalonEngineRow | undefined) =>
@@ -74,6 +77,12 @@ const pickedCurrency = (doable: AvalonEngineDoable, draft: AvalonEngineDraft) =>
   const picked = draft[CURRENCY];
   return asked && typeof picked === "string" && picked !== "" ? picked : undefined;
 };
+/** What this amount is read in: the currency picked on the form, else the one it starts in. */
+export const avalonAmountCurrency = (
+  doable: AvalonEngineDoable,
+  draft: AvalonEngineDraft,
+  field: AvalonEngineFormField | undefined = doable.asks.find((one) => currencyOf(one.start)),
+) => pickedCurrency(doable, draft) ?? currencyOf(field?.start);
 
 /**
  * The people, links and choices picked so far, to ask who couldn't open what is being given to

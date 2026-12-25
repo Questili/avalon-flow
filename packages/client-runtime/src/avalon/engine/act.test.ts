@@ -326,6 +326,21 @@ describe("a form", () => {
     });
   });
 
+  it("reads an amount that started before the country was chosen in the company's own currency", () => {
+    const early = {
+      ...payment,
+      asks: payment.asks.map((one) =>
+        one.name === "amount"
+          ? { ...one, start: { _tag: "money" as const, amounts: [{ minor: 0, currency: "XXX" }] } }
+          : one,
+      ),
+    };
+    const typed = { ...avalonFormStart(early), amount: "500.525" };
+    expect(avalonFormCommand(early, typed, undefined, { currency: "KWD" })).toMatchObject({
+      command: { with: { amount: { minor: 500_525, currency: "KWD" } } },
+    });
+  });
+
   it("sends a new file with the field that names it, and nothing of one taken off again", () => {
     const upload = {
       type: "file",

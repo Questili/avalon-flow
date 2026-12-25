@@ -7,6 +7,7 @@ import {
 import { avalonAmountTexts } from "@t3tools/client-runtime/avalon/engine/cells";
 import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
 import {
+  avalonAmountCurrency,
   avalonFieldSent,
   avalonFormAmount,
   avalonFormCommand,
@@ -15,6 +16,7 @@ import {
   avalonFormSettled,
   avalonFormStart,
   avalonRefusal,
+  avalonRowCurrency,
   type AvalonEngineDraft,
 } from "@t3tools/client-runtime/avalon/engine/forms";
 import { avalonPickNear } from "@t3tools/client-runtime/avalon/engine/picks";
@@ -41,7 +43,6 @@ import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { EngineCountryFirst } from "./EngineCountryFirst";
 import type { EngineAdd } from "./engineAdds";
 import { EngineAnswerBody } from "./EngineSheets";
-import { engineCurrencyOf } from "./enginePage";
 import { engineFormBefore } from "./engineUndo";
 import { engineConfirmed, useEngineActs, type EngineSend } from "./useEngineActs";
 import { useAvalonEngineTold, useAvalonEngineUnseen } from "./useAvalonEngine";
@@ -112,10 +113,11 @@ export function EngineForm(props: EngineFormProps) {
   useEffect(() => {
     reportBusy(busy);
   }, [busy]);
-  const currency = engineCurrencyOf(doable, row, draft["currency"]) ?? props.currency ?? undefined;
+  const known = avalonAmountCurrency(doable, draft) ?? avalonRowCurrency(row);
+  const currency = known ?? props.currency ?? undefined;
   const typing = {
     currency,
-    sure: engineCurrencyOf(doable, row, draft["currency"]) !== undefined,
+    sure: known !== undefined,
     m,
   };
   const seen = row === undefined || acts.over === null ? row : { ...row, rev: acts.over };
