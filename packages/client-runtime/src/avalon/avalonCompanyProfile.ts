@@ -977,6 +977,9 @@ export const AVALON_COUNTRY_ASK = {
 
 /** The same question asked at the first amount somebody types, before there is a currency for it. */
 export const AVALON_COUNTRY_FIRST = {
+  /** Over and under the phone's country row, until it is chosen. */
+  title: msg("Choose your country"),
+  detail: msg("Amounts, tax and dates follow it."),
   question: msg("Where are you based?"),
   others: msg("An owner needs to choose your country before an amount can be saved."),
 };
