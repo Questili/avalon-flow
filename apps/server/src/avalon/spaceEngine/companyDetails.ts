@@ -59,6 +59,7 @@ export type CompanyDetailName =
   | "name"
   | "tax_number"
   | "tax_id_name"
+  | "foreign_tax_id_name"
   | "tax_name"
   | "state_tax_name"
   | "tax_code"
@@ -101,6 +102,7 @@ export const COMPANY_DETAIL_TYPES: Readonly<Record<CompanyDetailName, T>> = {
   name: { t: "text" },
   tax_number: { t: "text" },
   tax_id_name: { t: "text" },
+  foreign_tax_id_name: { t: "text" },
   tax_name: { t: "text" },
   state_tax_name: { t: "text" },
   tax_code: { t: "text" },
@@ -199,6 +201,9 @@ export const companyDetailValue = (
       return details?.home_currency ?? home;
     case "tax_id_name":
       return details?.tax_id_name ?? region?.taxIdLabel ?? null;
+    case "foreign_tax_id_name":
+      // Beside a number only its own companies have. Elsewhere one box takes any number.
+      return region?.byState ? "Tax number abroad" : "Tax number";
     case "tax_name":
       return details?.tax_name ?? region?.tax ?? null;
     case "second_tax_rate":
