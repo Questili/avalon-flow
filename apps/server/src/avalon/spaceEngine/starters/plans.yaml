@@ -19,13 +19,13 @@ kinds:
     title: category
     words: { one: Budget, many: Budgets, add: Set a budget }
     currency: own
-    asks: [category, project, limit, period, month, month_ends]
+    # A project is asked for further down: in sight, the only one there is would be picked unasked.
+    asks: [category, limit, period, month, month_ends]
     fields:
       category:
         {
           words: Category,
           type: choice,
-          need: true,
           start: "'everything'",
           of:
             [
@@ -52,42 +52,44 @@ kinds:
         }
       project: { words: Project, type: link, to: projects }
       limit: { words: Limit, type: money, need: true }
-      # Days given say it runs once. Left blank, it starts afresh with each month.
+      # Days given say it runs once. Left blank, it starts afresh with each month. One made before
+      # this was asked has days and no answer.
       period:
         {
           words: For,
           type: choice,
           of: [each month, each year, chosen days],
-          need: true,
           start: "if(blank(month) and blank(month_ends), 'each month', 'chosen days')",
         }
       month: { words: From, type: date, until: month_ends, applies: { period: [chosen days] } }
       month_ends: { words: To, type: date, applies: { period: [chosen days] } }
     values:
+      covers: "if(blank(category), 'everything', category)"
+      runs: "if(blank(period), 'chosen days', period)"
       counts_from:
         {
           words: Counted from,
-          is: "if(period = 'each month', company.last_month_end + 1, if(period = 'each year', company.year_start, month))",
+          is: "if(runs = 'each month', company.last_month_end + 1, if(runs = 'each year', company.year_start, month))",
         }
-      counts_to: { words: Counted to, is: "if(period = 'chosen days', month_ends, today)" }
-      spent: "sum(money_out.amount on paid_on from this.counts_from to this.counts_to where how = 'company paid' and (this.category = 'everything' or category = this.category) and (blank(this.project) or project = this.project) and currency = this.currency) + sum(expenses.by_partner on bought from this.counts_from to this.counts_to where (this.category = 'everything' or category = this.category) and (blank(this.project) or project = this.project) and currency = this.currency)"
+      counts_to: { words: Counted to, is: "if(runs = 'chosen days', month_ends, today)" }
+      spent: "sum(money_out.amount on paid_on from this.counts_from to this.counts_to where how = 'company paid' and (this.covers = 'everything' or category = this.covers) and (blank(this.project) or project = this.project) and currency = this.currency) + sum(expenses.by_partner on bought from this.counts_from to this.counts_to where (this.covers = 'everything' or category = this.covers) and (blank(this.project) or project = this.project) and currency = this.currency)"
       level: "if(spent > limit, 'over', if(spent >= limit * 0.8, 'nearly used', 'ok'))"
     rules:
       more_than_nothing: { say: "A budget is more than nothing.", is: "limit > 0" }
       has_days:
         {
           say: "Pick its first and last day.",
-          is: "period != 'chosen days' or (not blank(month) and not blank(month_ends))",
+          is: "runs != 'chosen days' or (not blank(month) and not blank(month_ends))",
         }
       right_way_round:
         {
           say: "A budget ends on or after it starts.",
-          is: "period != 'chosen days' or month_ends >= month",
+          is: "runs != 'chosen days' or month_ends >= month",
         }
       only_one:
         {
           say: "There is already a budget for this.",
-          is: "count(budgets where category = this.category and period = this.period and (project = this.project or (blank(project) and blank(this.project))) and (period != 'chosen days' or month = this.month)) <= 1",
+          is: "count(budgets where covers = this.covers and runs = this.runs and (project = this.project or (blank(project) and blank(this.project))) and currency = this.currency and (runs != 'chosen days' or month = this.month)) <= 1",
         }
   goals:
     title: what
@@ -544,6 +546,10 @@ examples:
         }
       - { refuse: { add: budgets, with: { category: groceries, limit: 400 } }, because: only_one }
       - { refuse: { edit: trip, with: { month_ends: null } }, because: has_days }
+      - { edit: trip, with: { category: null, period: null } }
+      - { expect: { trip.spent: 600, trip.counts_from: 2026-12-20, trip.counts_to: 2027-01-05 } }
+      - { edit: trip, with: { category: travel } }
+      - { refuse: { edit: trip, with: { month: null } }, because: has_days }
       - { day: 2027-01-01 }
       - {
           expect:
@@ -559,7 +565,7 @@ examples:
               budgets_over: 0,
             },
         }
-  - say: A 100 stall at the fair, and 50 Meera paid for bunting, count on the budget for events and on the one for everything. Her 30 bus fare counts on travel and on everything. No other category's budget moves.
+  - say: A 100 stall at the fair, and 50 Meera paid for bunting, count on the budget for events and on the one for everything. Her 30 bus fare counts on travel and on everything, also when that one names no category. No other category's budget moves.
     today: 2026-12-22
     me: rhea
     steps:
@@ -638,6 +644,32 @@ examples:
               clothing.spent: 0,
               other.spent: 0,
             },
+        }
+      - { edit: all, with: { category: null } }
+      - { expect: { all.spent: 180 } }
+  - say: The fair has 400 a month of its own beside the 1,000 for everything, whichever is set first, but not two. Dollars have their own limit. One that names no category is the one for everything, and one with days and nothing else said is for those days.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: projects, as: fair, with: { name: Fair } }
+      - { add: projects, as: camp, with: { name: Camp } }
+      - { add: budgets, as: all, with: { limit: 1000 } }
+      - { add: budgets, as: its, with: { project: fair, limit: 400 } }
+      - { refuse: { add: budgets, with: { project: fair, limit: 300 } }, because: only_one }
+      - { refuse: { add: budgets, with: { limit: 300 } }, because: only_one }
+      - { add: budgets, with: { project: camp, category: travel, limit: 200 } }
+      - { add: budgets, as: trips, with: { category: travel, limit: 600 } }
+      - { add: budgets, with: { currency: USD, limit: 300 } }
+      - { edit: all, with: { category: null } }
+      - { refuse: { add: budgets, with: { limit: 300 } }, because: only_one }
+      - { edit: trips, with: { period: null, month: 2026-12-01, month_ends: 2026-12-31 } }
+      - {
+          refuse:
+            {
+              add: budgets,
+              with: { category: travel, limit: 5, month: 2026-12-01, month_ends: 2026-12-09 },
+            },
+          because: only_one,
         }
   - say: You want 10 lakh this quarter and have 130,000. By 22 December you should have about 9 lakh, so the goal is behind. Dollars and September's money are not counted.
     today: 2026-12-22

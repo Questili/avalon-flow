@@ -221,12 +221,13 @@ can stay empty. Under **More details** you can name the project it is for.
 ### A limit on what you spend
 
 In **Plans**, open the arrow beside the main button and choose **Set a budget**. It starts as one limit
-for everything you spend each month. You can pick a category or a project, and choose a year or days of
-your own.
+for everything you spend each month. You can pick a category, and choose a year or days of your own.
+Under **More details** you can name a project: then only what is spent on that project counts.
 
 A budget for each month or year starts again by itself. It counts what the company paid and what a
 partner paid for it, from the first day of that month or year, so setting one halfway still counts
-what you already spent. The year is your financial year.
+what you already spent. The year is your financial year. Each budget is in one currency and counts
+only what was paid in it.
 
 ### What you paid yourself
 

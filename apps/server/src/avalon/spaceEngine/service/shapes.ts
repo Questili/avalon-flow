@@ -389,10 +389,13 @@ const workedThrough = (
   return parts.every((one) => one !== undefined) ? parts.flat() : undefined;
 };
 const WORKED: ReadonlySet<T["t"]> = new Set(["num", "choice", "text", "date"]);
-/** The answers of one field that another waits for: until it has one of them, no form shows that other. */
+/**
+ * The answers of one field that another waits for: until it has one of them, no form shows that other.
+ * A link may be filled in unseen, by the record a form is on or the only one there is.
+ */
 const shownOnlyBy = (kind: CKind, name: string, by: string) => {
   const field = kind.fields[name];
-  return begin(field) === undefined
+  return begin(field) === undefined && field?.ty.t !== "link" && field?.ty.t !== "links"
     ? field?.applies?.find((one) => one.field === by)?.is
     : undefined;
 };
