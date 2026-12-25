@@ -1,7 +1,6 @@
 import { AVALON_DEVICE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
 import { avalonCardFold } from "@t3tools/client-runtime/avalon/avalonFold";
 import { AvalonFoldText } from "../components/AvalonFold";
-import { AvalonFeedReveal } from "../components/avalonFeedReveal";
 import { AVALON_CARD_COPY } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
 import { avalonBodyMarkdown } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import {
@@ -42,19 +41,8 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
-import {
-  Fragment,
-  memo,
-  use,
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-  type ComponentProps,
-  type ComponentRef,
-  type ReactNode,
-} from "react";
-import { AccessibilityInfo, AppState, Pressable, ScrollView, TextInput, View } from "react-native";
+import { Fragment, memo, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { AccessibilityInfo, AppState, Pressable, ScrollView, View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../../components/ui/AppSymbol";
@@ -76,6 +64,7 @@ import { AvalonAddressSentence } from "../components/AvalonSenderAddress";
 import { avalonDocFilePreview } from "../avalonDocFileLook";
 import { avalonHaptics } from "../avalonHaptics";
 import { avalonClient } from "../state/avalonClient";
+import { avalonOneAtATime } from "../state/avalonOneAtATime";
 import {
   avalonAddressPieces,
   avalonChoiceCardActions,
@@ -126,6 +115,7 @@ import {
   visibleAvalonCardStatus,
 } from "@t3tools/client-runtime/avalon/avalonDeferralPresentation";
 import { AvalonCardBar } from "./AvalonCardBar";
+import { AvalonCardField } from "./AvalonCardField";
 import {
   clearAvalonAskFiles,
   AvalonAskFor,
@@ -345,6 +335,7 @@ function SendDetail(props: {
     readonly pick: (id: string) => void;
   } | null;
 }) {
+  const gt = useGT();
   const { send, pickFrom } = props;
   const [choosing, setChoosing] = useState(false);
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
@@ -467,13 +458,19 @@ function SendDetail(props: {
           </>
         );
         return paper === undefined ? (
-          <View key={file.name} className="gap-0.5">
+          <View key={file.name} accessible className="gap-0.5">
             {words}
+            <Text textRole="caption" className="text-foreground-muted">
+              {gt`Preview unavailable`}
+            </Text>
           </View>
         ) : (
           <Pressable
             key={file.name}
             accessibilityRole="button"
+            accessibilityLabel={[gt`Preview ${{ name: file.name }}`, file.detail]
+              .filter(Boolean)
+              .join(", ")}
             onPress={() => setPreview(avalonDocFilePreview(props.environmentId, paper))}
             className="min-h-11 flex-row items-center gap-2 active:opacity-60"
           >
@@ -600,42 +597,6 @@ function SendFold(props: { readonly send: NonNullable<AvalonChoiceCardView["send
   );
 }
 
-/** A labelled field on a mail card, kept above the chat's keyboard while it is typed in and grows. */
-function SendField({
-  label,
-  className,
-  ...input
-}: ComponentProps<typeof TextInput> & { readonly label: string; readonly className: string }) {
-  const reveal = use(AvalonFeedReveal);
-  const box = useRef<ComponentRef<typeof View>>(null);
-  const [typing, setTyping] = useState(false);
-  const show = () => {
-    if (box.current !== null) reveal(box.current);
-  };
-  return (
-    <View ref={box} className={className} onLayout={typing ? show : undefined}>
-      <Text textRole="caption" className="text-foreground-muted">
-        {label}
-      </Text>
-      <TextInput
-        {...input}
-        onFocus={() => {
-          setTyping(true);
-          show();
-        }}
-        onBlur={() => setTyping(false)}
-        className={
-          input.multiline
-            ? "max-h-44 min-h-16 font-sans text-base text-foreground"
-            : "min-h-11 min-w-0 flex-1 font-sans text-base text-foreground"
-        }
-        // iOS sets a single line at the foot of its line height, below the label beside it.
-        style={input.multiline ? undefined : { lineHeight: undefined }}
-      />
-    </View>
-  );
-}
-
 /**
  * A mail card's To, Cc, Subject and Body, editable in place; its files go as drawn. Sending sends
  * the mail as it stands here; the host checks every field and says what it refused.
@@ -652,10 +613,10 @@ function SendEditor(props: {
   const to = gt({ context: "email recipient field" })`To`;
   const subject = gt({ context: "email subject field" })`Subject`;
   const line = (name: "to" | "cc" | "subject", label: string, address: boolean) => (
-    <SendField
+    <AvalonCardField
       label={label}
       className="flex-row items-center gap-2 rounded-xl bg-subtle px-3"
-      accessibilityLabel={label}
+      inputClassName="min-h-11 min-w-0 flex-1 font-sans text-base text-foreground"
       accessibilityHint={address ? addresses : undefined}
       value={draft[name]}
       editable={!busy}
@@ -670,9 +631,10 @@ function SendEditor(props: {
       {line("to", to, true)}
       {line("cc", gt({ context: "email copy-to field" })`Cc`, true)}
       {line("subject", subject, false)}
-      <SendField
+      <AvalonCardField
         label={gt({ context: "email body field" })`Message`}
         className="gap-1 rounded-xl bg-subtle px-3 py-2"
+        inputClassName="max-h-44 min-h-16 font-sans text-base text-foreground"
         accessibilityLabel={gt`Mail message`}
         value={draft.body}
         editable={!busy}
@@ -993,66 +955,72 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
   }, [editorOpen, navigation]);
   const edited = avalonSendEditedLine(choice, props.viewerPersonId);
   const decided = avalonChoiceDecidedLine(choice, props.viewerPersonId);
+  const [once] = useState(avalonOneAtATime);
   /** An ask's submit sends what its fields hold, files uploaded first; its other buttons are options. */
-  const tapAsk = async (
-    view: Extract<AvalonAskView, { kind: "blocks" }>,
-    button: AvalonAskButtonView,
-  ) => {
-    if (button.does !== "submit") {
-      await press(button.id);
-      return;
-    }
-    if (pending !== null) return;
-    const revision = choice.revision;
-    const where = { ask: view.ask, environmentId, orgId: choice.orgId, widgetId: choice.widgetId };
-    setPending(button.id);
-    setLastStatus(null);
-    const files = await uploadAvalonAskFiles(where);
-    if (!files.ok) {
-      setPending(null);
-      setLastStatus({
-        revision,
-        optionId: button.id,
-        notice: { kind: "error", text: files.text },
-        holding: false,
-      });
-      return;
-    }
-    const send = avalonAskSend(
-      appAtomRegistry,
-      heldKey,
-      { ...filled, ...files.filled },
-      {
-        newId: uuidv4,
-        post: async (input) => {
-          const result = await post({ environmentId, input });
-          return AsyncResult.isFailure(result)
-            ? { ok: false, cause: squashAtomCommandFailure(result) }
-            : { ok: true };
+  const tapAsk = (view: Extract<AvalonAskView, { kind: "blocks" }>, button: AvalonAskButtonView) =>
+    once(async () => {
+      if (button.does !== "submit") {
+        await press(button.id);
+        return;
+      }
+      if (pending !== null) return;
+      const revision = choice.revision;
+      const where = {
+        ask: view.ask,
+        environmentId,
+        orgId: choice.orgId,
+        widgetId: choice.widgetId,
+      };
+      setPending(button.id);
+      setLastStatus(null);
+      const files = await uploadAvalonAskFiles(where);
+      if (!files.ok) {
+        setPending(null);
+        setLastStatus({
+          revision,
+          optionId: button.id,
+          notice: { kind: "error", text: files.text },
+          holding: false,
+        });
+        return;
+      }
+      const send = avalonAskSend(
+        appAtomRegistry,
+        heldKey,
+        { ...filled, ...files.filled },
+        {
+          newId: uuidv4,
+          post: async (input) => {
+            const result = await post({ environmentId, input });
+            return AsyncResult.isFailure(result)
+              ? { ok: false, cause: squashAtomCommandFailure(result) }
+              : { ok: true };
+          },
         },
-      },
-    );
-    const { widgetId } = choice;
-    const outcome = await send({ widgetId, revision, view, button }, button.id);
-    setPending(null);
-    if (outcome.status === "ignored") return;
-    setLastStatus(
-      outcome.status === "failed"
-        ? {
-            revision,
-            optionId: button.id,
-            notice: outcome.notice,
-            holding: false,
-            ...(outcome.behind === true ? { behind: true } : {}),
-          }
-        : { revision, optionId: button.id, notice: null, holding: true },
-    );
-    if (outcome.status !== "failed") {
-      clearAvalonAskFiles(where);
-      clearAvalonAsk(appAtomRegistry, heldKey);
-    }
-    props.onTapped?.();
-  };
+      );
+      const { widgetId } = choice;
+      const outcome = await send({ widgetId, revision, view, button }, button.id);
+      // Ignored, the answer is on its way from this ask's other copy (a chat and a sheet can both show
+      // it), so this one lets go of its own wait: nothing else would.
+      setPending(null);
+      if (outcome.status === "ignored") return;
+      setLastStatus(
+        outcome.status === "failed"
+          ? {
+              revision,
+              optionId: button.id,
+              notice: outcome.notice,
+              holding: false,
+              ...(outcome.behind === true ? { behind: true } : {}),
+            }
+          : { revision, optionId: button.id, notice: null, holding: true },
+      );
+      if (outcome.status !== "failed") {
+        clearAvalonAskFiles(where);
+        clearAvalonAsk(appAtomRegistry, heldKey);
+      }
+      props.onTapped?.();
+    });
 
   const fromPicker =
     sendTapOwner === null &&
@@ -1168,7 +1136,11 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
     if (id === wordsOnTap?.button.id) return setWordsOpen(!wordsOpen);
     void tapAsk(blocks, button);
   };
-  const grouped = fromPicker === null && shownEdit === null && choice.draft?.open == null;
+  const grouped =
+    fromPicker === null &&
+    shownEdit === null &&
+    choice.draft?.open == null &&
+    (choice.send?.attachments.length ?? 0) === 0;
   return (
     <>
       <AvalonReviewStatusLine
@@ -1182,7 +1154,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
       >
         <View className="w-full gap-3 rounded-[20px] bg-card-alt p-4">
           <View
-            // Grouped for VoiceOver, except around Change, the editor or a draft's Open: a group hides them.
+            // Grouped for VoiceOver, except around Change, the editor, a file's preview or a draft's Open: a group hides them.
             accessible={grouped}
             accessibilityLabel={avalonChoiceAccessibilityLabel(
               choice,

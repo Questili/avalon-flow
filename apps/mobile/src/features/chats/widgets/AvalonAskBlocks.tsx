@@ -20,9 +20,9 @@ import type {
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { Atom, AsyncResult } from "effect/reactivity";
-import { getMessages, msg } from "gt-react-native";
+import { getMessages, msg, useGT } from "gt-react-native";
 import { use, useRef, type ComponentRef } from "react";
-import { TextInput, View, type KeyboardTypeOptions } from "react-native";
+import { Platform, TextInput, View } from "react-native";
 
 import { ComposerAttachmentStrip } from "../../../components/ComposerAttachmentStrip";
 import { SymbolView } from "../../../components/ui/AppSymbol";
@@ -36,8 +36,9 @@ import {
   uploadComposerAttachmentShared,
 } from "../../../state/composer-attachment-uploads";
 import { useServerConfigs } from "../../../state/entities";
-import { useComposerAttachmentActions } from "../../../state/use-composer-attachment-actions";
 import { AvalonFeedReveal } from "../components/avalonFeedReveal";
+import { avalonAskKeyboard } from "../components/avalonKeyboardTypes";
+import { Menu } from "../components/AvalonMenu";
 import {
   composerDraftsAtom,
   clearComposerDraftContent,
@@ -46,9 +47,10 @@ import {
   scheduleUnusedComposerAttachmentCleanup,
   useComposerDraft,
 } from "../../../state/use-composer-drafts";
-import { ComposerAttachmentButton } from "../../threads/ComposerAttachmentButton";
 import { avalonAttachmentFailure } from "../state/avalonAttachmentFailure";
 import { avalonClient } from "../state/avalonClient";
+import { useAvalonAskFile } from "../state/useAvalonAskFile";
+import { useAvalonCamera } from "../state/useAvalonCamera";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import {
   composerAttachmentUploadKey,
@@ -56,9 +58,19 @@ import {
 } from "../../../lib/composerAttachmentUploadQueue";
 import type { DraftComposerAttachment } from "../../../lib/composerImages";
 
+import { avalonDraftKey } from "../state/avalonDraftKey";
+import { AvalonCardField } from "./AvalonCardField";
+
 /** An answer held while its file is still uploading. */
 export const AVALON_ASK_FILE_UPLOADING = msg("Uploading the file. You can answer once it's done.");
-import { avalonDraftKey } from "../state/avalonDraftKey";
+/**
+ * An answer carries one file (`AvalonAskSubmit`), so more are refused, never dropped. A field from
+ * before it took one, or two fields on one card, can hold them.
+ */
+const ONE_FILE = msg("An answer takes one file. Remove the others, then answer.");
+const FILE_NOT_READY = msg(
+  "The file didn't finish uploading, so your answer wasn't sent. It's still on this card.",
+);
 
 export const AVALON_ASK_PHONE_COPY = {
   ...AVALON_ASK_FOR_COPY,
@@ -250,18 +262,6 @@ function AvalonAskFacts(props: {
 
 const TABULAR = { fontVariant: ["tabular-nums" as const] };
 
-/** The native keyboard for each value's format; a date is typed as the host suggests it. */
-const KEYBOARD: Record<
-  Extract<AvalonAskInputView, { kind: "value" }>["format"],
-  { readonly keyboardType: KeyboardTypeOptions; readonly address?: true }
-> = {
-  text: { keyboardType: "default" },
-  amount: { keyboardType: "decimal-pad" },
-  number: { keyboardType: "number-pad" },
-  date: { keyboardType: "numbers-and-punctuation" },
-  email: { keyboardType: "email-address", address: true },
-};
-
 /** Where an ask's attach input keeps its file until submit uploads it, like a chat's draft. */
 const attachKey = (
   environmentId: EnvironmentId,
@@ -280,6 +280,7 @@ export function AvalonAskInputs(props: {
   readonly orgId: AvalonOrgId;
   readonly widgetId: AvalonWidgetId;
 }) {
+  const gt = useGT();
   const { filled } = props;
   if (props.ask.length === 0) return null;
   return (
@@ -305,38 +306,45 @@ export function AvalonAskInputs(props: {
               disabled={props.disabled}
             />
           );
-        const format = input.kind === "value" ? KEYBOARD[input.format] : null;
+        const format = input.kind === "value" ? avalonAskKeyboard(input, Platform.OS) : null;
+        const dateFormat = format?.yearFirst === true ? gt`Year first (YYYY-MM-DD)` : null;
+        const tooLong =
+          input.kind === "words" ? avalonAskWordsTooLong(filled[input.id] ?? "") : null;
         return (
-          <View key={input.id} className="gap-1 rounded-xl bg-subtle px-3 py-2">
-            <Text textRole="caption" className="text-foreground-muted">
-              {input.label}
-            </Text>
-            <TextInput
-              accessibilityLabel={input.label}
-              value={filled[input.id] ?? (input.kind === "value" ? (input.suggestion ?? "") : "")}
-              editable={!props.disabled}
-              multiline={input.kind === "words"}
-              textAlignVertical={input.kind === "words" ? "top" : undefined}
-              keyboardType={format?.keyboardType ?? "default"}
-              autoCapitalize={format?.address === true ? "none" : "sentences"}
-              autoCorrect={format === null || format.keyboardType === "default"}
-              onChangeText={(value) => props.onFill(input.id, value)}
-              className={
-                input.kind === "words"
-                  ? "min-h-24 font-sans text-base text-foreground"
-                  : "min-h-8 font-sans text-base text-foreground"
-              }
-            />
-            {input.kind === "words" && avalonAskWordsTooLong(filled[input.id] ?? "") !== null ? (
+          <AvalonCardField
+            key={input.id}
+            label={input.label}
+            className="gap-1 rounded-xl bg-subtle px-3 py-2"
+            inputClassName={
+              input.kind === "words"
+                ? "min-h-24 font-sans text-base text-foreground"
+                : "min-h-8 font-sans text-base text-foreground"
+            }
+            accessibilityHint={dateFormat ?? undefined}
+            value={filled[input.id] ?? (input.kind === "value" ? (input.suggestion ?? "") : "")}
+            editable={!props.disabled}
+            multiline={input.kind === "words"}
+            textAlignVertical={input.kind === "words" ? "top" : undefined}
+            keyboardType={format?.keyboardType ?? "default"}
+            autoCapitalize={format?.address === true ? "none" : "sentences"}
+            autoCorrect={format === null || format.keyboardType === "default"}
+            onChangeText={(value) => props.onFill(input.id, value)}
+          >
+            {dateFormat === null ? null : (
+              <Text textRole="caption" className="text-foreground-muted">
+                {dateFormat}
+              </Text>
+            )}
+            {tooLong === null ? null : (
               <Text
                 accessibilityRole="alert"
                 textRole="footnote"
                 className="text-danger-foreground"
               >
-                {avalonAskWordsTooLong(filled[input.id] ?? "")}
+                {tooLong}
               </Text>
-            ) : null}
-          </View>
+            )}
+          </AvalonCardField>
         );
       })}
     </View>
@@ -411,38 +419,67 @@ function AvalonAskAttach(props: {
   readonly environmentId: EnvironmentId;
   readonly disabled: boolean;
 }) {
-  const draft = useComposerDraft(props.draftKey);
+  const gt = useGT();
+  const { attachments } = useComposerDraft(props.draftKey);
   const serverConfig = useServerConfigs().get(props.environmentId) ?? null;
-  const attach = useComposerAttachmentActions({
+  const pick = useAvalonAskFile({
     draftKey: props.draftKey,
     serverConfig,
     locked: props.disabled,
-    inlineReferences: false,
   });
+  const { camera, captureMedia } = useAvalonCamera();
+  const pickLabel = attachments.length === 0 ? gt`Add attachment` : gt`Change file`;
+  const button = (
+    <Button
+      label={pickLabel}
+      accessibilityLabel={`${pickLabel}, ${props.label}`}
+      icon="doc"
+      tone="outline"
+      size="compact"
+      disabled={props.disabled}
+      onPress={() => {}}
+    />
+  );
   return (
-    <View className="gap-1 rounded-xl bg-subtle px-3 py-2">
+    <View className="gap-2 rounded-xl bg-subtle px-3 py-2">
       <Text textRole="caption" className="text-foreground-muted">
         {props.label}
       </Text>
-      <View className="flex-row items-center gap-2">
-        {serverConfig === null ? null : (
-          <ComposerAttachmentButton
-            disabled={props.disabled || draft.attachments.length > 0}
-            supportsFiles
-            onPickMedia={attach.onPickDraftMedia}
-            onPickFiles={attach.onPickDraftFiles}
-          />
-        )}
-        <View className="min-w-0 flex-1">
-          <ComposerAttachmentStrip
-            environmentId={props.environmentId}
-            attachments={draft.attachments}
-            onRemove={(id) => {
-              if (!props.disabled) removeComposerDraftAttachment(props.draftKey, id);
-            }}
-          />
-        </View>
-      </View>
+      {attachments.length === 0 ? null : (
+        <ComposerAttachmentStrip
+          environmentId={props.environmentId}
+          attachments={attachments}
+          onRemove={(id) => {
+            if (!props.disabled) removeComposerDraftAttachment(props.draftKey, id);
+          }}
+        />
+      )}
+      {camera}
+      {serverConfig === null ? null : props.disabled ? (
+        button
+      ) : (
+        <Menu
+          accessible
+          accessibilityRole="button"
+          accessibilityLabel={`${pickLabel}, ${props.label}`}
+          actions={[
+            { id: "camera", title: gt`Take Photo or Video`, image: "camera" },
+            { id: "photos", title: gt`Photo Library`, image: "photo" },
+            { id: "files", title: gt`Choose File`, image: "folder" },
+          ]}
+          onPressAction={({ nativeEvent }) =>
+            void pick(
+              nativeEvent.event === "camera"
+                ? { captureMedia }
+                : nativeEvent.event === "photos"
+                  ? "library"
+                  : "files",
+            )
+          }
+        >
+          <View pointerEvents="none">{button}</View>
+        </Menu>
+      )}
     </View>
   );
 }
@@ -461,11 +498,13 @@ export async function uploadAvalonAskFiles(input: {
   | { readonly ok: false; readonly text: string }
 > {
   const filled: Record<string, string> = {};
+  const held = askDraftKeys(input).flatMap((key) => getComposerDraftSnapshot(key).attachments);
+  if (held.length > 1) return { ok: false, text: (await getMessages())(ONE_FILE) };
   // Checked again where the answer goes, on the drafts as they are now: a file still uploading
   // holds it, whatever the card drew a moment ago.
   const now = avalonAskFiles({
     environmentId: input.environmentId,
-    attachments: askDraftKeys(input).flatMap((key) => getComposerDraftSnapshot(key).attachments),
+    attachments: held,
     states: appAtomRegistry.get(composerAttachmentUploadsAtom),
   });
   if (now === "uploading")
@@ -473,7 +512,7 @@ export async function uploadAvalonAskFiles(input: {
   for (const one of input.ask) {
     if (one.kind !== "attach") continue;
     const key = attachKey(input.environmentId, input.orgId, input.widgetId, one.id);
-    const attachments = getComposerDraftSnapshot(key).attachments.slice(0, 1);
+    const { attachments } = getComposerDraftSnapshot(key);
     if (attachments.length === 0) continue;
     const prepared = await settlePromise(() =>
       Effect.runPromise(
@@ -492,10 +531,12 @@ export async function uploadAvalonAskFiles(input: {
         text: avalonAttachmentFailure(
           squashAtomCommandFailure(prepared),
           attachments.map((attachment) => attachment.type),
+          "on this card",
         ).message,
       };
     const uploaded = prepared.value.status === "ready" ? prepared.value.attachments[0] : undefined;
-    if (uploaded === undefined || "dataUrl" in uploaded) continue;
+    if (uploaded === undefined || "dataUrl" in uploaded)
+      return { ok: false, text: (await getMessages())(FILE_NOT_READY) };
     filled[one.id] = uploaded.id;
   }
   return { ok: true, filled };

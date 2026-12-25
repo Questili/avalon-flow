@@ -4,8 +4,16 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { avalonChoiceCardView } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 import { useGT } from "gt-react-native";
-import { useRef, useState, type ComponentRef } from "react";
-import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
+import {
+  Keyboard,
+  Platform,
+  Pressable,
+  ScrollView,
+  useWindowDimensions,
+  View,
+  type EventSubscription,
+} from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../../components/ui/AppSymbol";
@@ -17,7 +25,10 @@ import { appAtomRegistry } from "../../../state/atom-registry";
 import { avalonClient } from "../state/avalonClient";
 import { AVALON_ASK_PHONE_COPY } from "../widgets/AvalonAskBlocks";
 import { AvalonWidgetView } from "../widgets/AvalonWidgetView";
+import { AvalonFeedReveal } from "./avalonFeedReveal";
+import { avalonLiftAboveKeyboard } from "./avalonKeyboardLift";
 import { AvalonLoadFailed } from "./AvalonLoadFailed";
+import { useAvalonSheetTyping } from "./AvalonSheetTyping";
 import { useAvalonTextGrows } from "./avalonTextGrows";
 import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 
@@ -71,6 +82,25 @@ export function AvalonAskSheet(props: {
       }),
     );
   };
+  const typing = useAvalonSheetTyping();
+  const scroll = useRef<ComponentRef<typeof ScreenScrollView>>(null);
+  const waiting = useRef<EventSubscription | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a sheet closed before the keyboard rises lets go of its native keyboard listener
+  useEffect(() => () => waiting.current?.remove(), []);
+  // The card's fields ask for this in a chat's feed too; here the sheet's own scroll view moves,
+  // not the feed behind it. Android's sheet rises over the keyboard and shows the field itself.
+  const reveal = (field: ComponentRef<typeof View>) => {
+    if (Platform.OS === "android") return;
+    waiting.current?.remove();
+    waiting.current = null;
+    const lift = () => avalonLiftAboveKeyboard(scroll.current, field, 0, true);
+    if (Keyboard.isVisible()) return lift();
+    waiting.current = Keyboard.addListener("keyboardDidShow", () => {
+      waiting.current?.remove();
+      waiting.current = null;
+      lift();
+    });
+  };
   return (
     <Sheet title={AVALON_ASK_PHONE_COPY.sheetTitle} onClose={props.onClose}>
       <View
@@ -80,8 +110,9 @@ export function AvalonAskSheet(props: {
         style={barOverlap === null ? undefined : { paddingTop: barOverlap }}
       >
         <ScreenScrollView
+          ref={scroll}
           contentInsetAdjustmentBehavior={barOverlap === null ? "automatic" : "never"}
-          keyboardShouldPersistTaps="handled"
+          {...typing}
           contentContainerClassName="px-4 pt-2"
           contentContainerStyle={{ paddingBottom: 40 + bottomInset }}
           {...(question === null ? {} : { stickyHeaderIndices: [0] })}
@@ -90,17 +121,19 @@ export function AvalonAskSheet(props: {
             <AvalonPinnedQuestion question={question} onPlaced={measureOverlap} />
           )}
           {card?.kind === "card" ? (
-            <AvalonWidgetView
-              widget={card.ask.widget}
-              environmentId={props.environmentId}
-              viewerPersonId={props.viewerPersonId}
-              direct={card.ask.chatId === props.chatId ? props.direct : undefined}
-              onOpenLink={props.onOpenLink}
-              onTapped={() => {
-                reread();
-                props.onTapped?.();
-              }}
-            />
+            <AvalonFeedReveal value={reveal}>
+              <AvalonWidgetView
+                widget={card.ask.widget}
+                environmentId={props.environmentId}
+                viewerPersonId={props.viewerPersonId}
+                direct={card.ask.chatId === props.chatId ? props.direct : undefined}
+                onOpenLink={props.onOpenLink}
+                onTapped={() => {
+                  reread();
+                  props.onTapped?.();
+                }}
+              />
+            </AvalonFeedReveal>
           ) : card?.kind === "line" ? (
             <Text textRole="footnote" className="px-1 py-4 text-foreground-muted">
               {AVALON_ASK_PHONE_COPY.notYours}
