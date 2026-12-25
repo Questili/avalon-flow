@@ -41,7 +41,7 @@ STATE_LOCK="$HOME/.t3/.avalon-state.lock"
 # Where root's clone has the script for a host from before the rename.
 ADOPT=/root/avalon-ops/ops/avalon/host/adopt-kin-host.sh
 # The last commit whose build can move a company's lists into Spaces.
-LAST_TO_MOVE=c0932b404ffb03749bcc22f701cd047242414da5
+LAST_TO_MOVE=4ab366132c94d6700038e6c1675e168ea997101e
 # What `avalon movein --apply` is given, when this update moves the lists too.
 MOVE=()
 AGENT_TOOLS_DIR="${AVALON_AGENT_TOOLS_DIR:-/var/lib/avalon-agent/tools}"
@@ -1032,7 +1032,7 @@ main() {
   local ran
   ran="$(moves_kept | tail -n1)"
   ran="$(cat "$ran.before/build" 2>/dev/null || true)"
-  if [ "$where" = waiting ] && [ "$PREVIOUS" = "$BUILD" ] && [ -f "$ran/apps/server/dist/bin.mjs" ]; then PREVIOUS="$ran"; fi
+  if [ -n "$spaces" ] && [ "$where" = waiting ] && shows_spaces "$PREVIOUS" && [ -f "$ran/apps/server/dist/bin.mjs" ]; then PREVIOUS="$ran"; fi
 
   if [ "$PREVIOUS" = "$BUILD" ] && [ -f "$BUILD/apps/server/dist/bin.mjs" ] && [ -z "$rehearse" ] && [ "${#MOVE[@]}" -eq 0 ]; then
     # A run cut off after the switch leaves it chosen and perhaps not started.

@@ -1054,7 +1054,12 @@ use "a day in Spaces"
 use "kept"
 run --undo-move
 at back
-ls "$DB".after-move-* | wc -l | tr -d ' '`);
+ls "$DB".after-move-* | wc -l | tr -d ' '
+# Cut off on the way back, a later build chosen: the build kept for the way back is still the old one.
+LATER="$BUILDS/$(printf 'e%.0s' {1..40})"
+cp -R "$NEW" "$LATER" && ln -sfn "$LATER" "$CURRENT"
+run "$SHA" --agreed 0a1b2c3d >/dev/null
+basename "$(cat "$BACKUP_DIR"/before-spaces-*.before/build)"`);
       expect(out, said).toEqual([
         "cut off: old, 149, before the update,moved, before",
         "status 1",
@@ -1066,6 +1071,7 @@ ls "$DB".after-move-* | wc -l | tr -d ' '`);
         "status 0",
         "back: old, 148, before the update,kept, before",
         "1",
+        "old",
       ]);
       expect(said).toContain("the lists had moved already, in a run that was cut off");
       expect(said).toContain(`Finish it with: ${SCRIPT} ${"c".repeat(40)} --agreed 0a1b2c3d`);

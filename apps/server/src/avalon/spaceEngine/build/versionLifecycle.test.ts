@@ -1652,7 +1652,7 @@ const MOVED: ReadonlyArray<{
       agent: { type: "link", to: "contacts" },
     },
     named: ["roles.project_lead.invoices.show", "screens.invoice.top.record"],
-    also: { "uses.contacts": {}, "kinds.invoices.fields.number.pattern": "AMB/{0000}" },
+    also: { "uses.contacts": {} },
   },
   {
     space: "spending",
@@ -1691,7 +1691,8 @@ const movedCompany = (): ReadonlyArray<Source> => {
       },
     });
     assert.isEmpty(problems);
-    return { space, version: 1, body: grown };
+    // The move changed the numbers and left the examples as they were, so theirs are wrong since.
+    return { space, version: 1, body: grown.replace("INV/{company_year}/{000}", "AMB/{0000}") };
   });
 };
 
