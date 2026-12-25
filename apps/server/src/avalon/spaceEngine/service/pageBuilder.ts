@@ -4,6 +4,7 @@ import {
   type AvalonEngineCard,
   type AvalonEngineDoable,
   type AvalonEngineFigure,
+  type AvalonEngineFormField,
   type AvalonEngineListInput,
   type AvalonEnginePageView,
 } from "@t3tools/contracts";
@@ -18,6 +19,7 @@ import { printOptionsOf } from "../prints/words.ts";
 import {
   answering,
   addDoable,
+  asksFor,
   cellOf,
   columnOf,
   factCells,
@@ -38,6 +40,7 @@ import {
 import { presetOf } from "./presets.ts";
 import { stageSaidBy } from "./stageSaid.ts";
 import { figureLabel, kindCountLabel, labelOf, optionLabel, partLabel, readable } from "./words.ts";
+import { formLookup } from "./formStarts.ts";
 import { pickNone } from "./pickNone.ts";
 import {
   type Drawing,
@@ -59,7 +62,6 @@ import {
   shutsParts,
   readLookup,
   type PageInput,
-  onlyChoices,
   openPage,
   pickSpec,
   listSpec,
@@ -80,6 +82,8 @@ type Drawn = {
 
 /** Lists after the first on a page start shorter; each reads on by itself. */
 const NEXT_PAGE = 20;
+/** So many forms a record's page carries for kinds it has none of yet. */
+const MOST_OFFERED = 6;
 const VIEWS = ["rows", "board", "calendar"] as const;
 const RANK = { buttons: 0, waiting: 1, record: 2, figures: 3, bars: 4, list: 5, past: 6 } as const;
 const PERIODS: Readonly<Record<string, (today: string) => { from: string; before: string }>> = {
@@ -275,6 +279,12 @@ const readFigure = Effect.fnUntraced(function* (room: Room, space: string, writt
   return drawn;
 });
 
+const pointsAt = ({ start }: AvalonEngineFormField, id: string) =>
+  start !== null &&
+  typeof start === "object" &&
+  start._tag === "links" &&
+  start.to.some((one) => one.id === id);
+
 /** The record's own actions: what the author put on its page first, then the rest it has. */
 const aboutView = (
   room: Room,
@@ -285,6 +295,8 @@ const aboutView = (
   /** What the page leads with. */
   lead: ReadonlyArray<string>,
   locked: boolean,
+  /** Kinds that could point at it and that no list here shows, as there are none yet. */
+  unlisted: ReadonlyArray<string>,
 ) => {
   const { c, rights } = room;
   const kind = c.kinds[about.kind]!;
@@ -314,6 +326,32 @@ const aboutView = (
     : [...begins, ...own.filter((one) => fits.includes(one.id))].toSorted(
         (a, b) => place(a) - place(b),
       );
+  /**
+   * Its list is left out while empty, and the way to add the first one mustn't go with it. Each is a
+   * whole form on the wire and nearly everything can point at a project, so only what belongs here:
+   * what asks whose it is before anything else, is kept in the same Space, or is used by it.
+   */
+  const home = homeOf(room, about.kind);
+  const asks = (of: string, link: string) => {
+    const { first, inSight } = asksFor(c.kinds[of]!, link);
+    return first || (inSight && home?.kinds.includes(of) === true);
+  };
+  const belongs = (of: string, link: string) =>
+    asks(of, link) ||
+    (home?.uses.includes(of) === true &&
+      !Object.values(kind.fields).some(
+        ({ name, ty }) => ty.t === "link" && ty.to === of && (about.cells[name] ?? null) !== null,
+      ));
+  // Two that read the same couldn't be told apart, so what the page has already stands alone.
+  const labels = new Set([...begins, ...own].map((one) => one.label));
+  const others = unlisted
+    .filter((of) => !paused(room, of) && !begins.some((one) => one.kind === of))
+    .flatMap((of) => addDoable(asking, of, about) ?? [])
+    .filter((one) =>
+      one.asks.some((field) => pointsAt(field, about.id) && belongs(one.kind, field.name)),
+    )
+    .filter(({ label }) => !labels.has(label) && labels.add(label))
+    .slice(0, MOST_OFFERED);
   const facts = factsOf(
     c,
     rights,
@@ -327,7 +365,7 @@ const aboutView = (
     row: rowView(room, about, factCells(facts), can, lookup),
     ...(stage === null ? {} : { stage }),
     ...(saidBy === undefined ? {} : { stageSaidBy: saidBy }),
-    can,
+    can: [...can, ...others],
     ...(Object.keys(facts).length === 0 ? {} : { facts }),
     ...(prints.length === 0 ? {} : { prints }),
   };
@@ -398,12 +436,16 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
       Math.min(...some.map(rankOf)),
     ]),
   );
+  const listed = new Set<string>();
+  const several = new Set<string>();
   for (const spec of [...specs, ...linked]) {
     const read = reads.has(spec) ? reads.get(spec) : yield* readList(room, spec, about);
     // A list the engine added says nothing while it is empty.
     if (read === undefined || (spec.auto === true && read.count === 0 && !read.stopped)) continue;
     // One that took too long may hold records, so the page isn't told as empty.
     seen ||= read.count > 0 || read.stopped;
+    listed.add(spec.kind);
+    if (read.count > 1) several.add(spec.kind);
     const rank = ranks.get(placeOf(spec))!;
     blocks.push({ rank, rows: read.rows, grouped: read.grouped, draw: read.draw });
   }
@@ -539,25 +581,17 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     });
   }
 
-  const found = yield* readLookup(
+  const lookup = yield* formLookup(
     room,
     blocks.flatMap((block) => block.rows),
     blocks.map((block) => block.grouped),
+    [
+      ...[...specs, ...linked].map((spec) => spec.kind),
+      ...buttons.flatMap((button) => (button.startsWith("add ") ? [button.slice(4)] : [])),
+    ],
+    about,
+    several,
   );
-  const { only, titles } = yield* onlyChoices(room, [
-    ...[...specs, ...linked].map((spec) => spec.kind),
-    ...buttons.flatMap((button) => (button.startsWith("add ") ? [button.slice(4)] : [])),
-  ]);
-  // A new record's form names the record its page is about, which no row may point at yet.
-  const lookup = {
-    ...found,
-    only,
-    titles: new Map([
-      ...found.titles,
-      ...titles,
-      ...(about === undefined ? [] : [[about.id, titleOf(room.c, about, found)] as const]),
-    ]),
-  };
   const shownKinds = [
     ...specs.map((spec) => spec.kind),
     ...buttons.filter((button) => button.startsWith("add ")).map((button) => button.slice(4)),
@@ -584,7 +618,18 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     seq: room.company.seq ?? 0,
     ...(about === undefined
       ? {}
-      : { about: aboutView(room, about, buttons, lookup, adds ?? new Map(), leading, locked) }),
+      : {
+          about: aboutView(
+            room,
+            about,
+            buttons,
+            lookup,
+            adds ?? new Map(),
+            leading,
+            locked,
+            [...new Set(linked.map((spec) => spec.kind))].filter((kind) => !listed.has(kind)),
+          ),
+        }),
     blocks: blocks.toSorted((a, b) => a.rank - b.rank).flatMap((block) => block.draw(lookup) ?? []),
     ...(about === undefined && !seen ? { unused: true } : {}),
   };
@@ -604,8 +649,13 @@ export const drawList = Effect.fn("SpacePages.drawList")(function* (
   if (spec === undefined) return;
   const read = yield* readList(room, spec.spec, spec.about, input, false);
   if (read === undefined) return;
-  const drawn = read.draw(yield* readLookup(room, read.rows, [read.grouped]));
-  if (!input.block.startsWith(PICK) || drawn?._tag !== "list") return drawn;
+  const isPick = input.block.startsWith(PICK);
+  const drawn = read.draw(
+    isPick || input.cursor !== undefined
+      ? yield* readLookup(room, read.rows, [read.grouped])
+      : yield* formLookup(room, read.rows, [read.grouped], [spec.spec.kind], spec.about),
+  );
+  if (!isPick || drawn?._tag !== "list") return drawn;
   if (drawn.count > 0 || drawn.can.some((one) => one.id === "add")) return drawn;
   const { kind } = spec.spec;
   const stopped = paused(room, kind) ? homeOf(room, kind)?.name : undefined;
