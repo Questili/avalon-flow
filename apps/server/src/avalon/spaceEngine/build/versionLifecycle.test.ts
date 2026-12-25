@@ -38,6 +38,7 @@ import { LEAVE } from "../fixtures/leave.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import type { CheckAsk, Cmd, Source } from "../types.ts";
+import { readSpaceWaits } from "../waits/query.ts";
 import { planFor, sealPlans } from "../../widgets/cardPlans.ts";
 import { watchesOf } from "../triggers/lost.ts";
 import { ensureTriggerTables } from "../triggers/schema.ts";
@@ -1325,6 +1326,28 @@ it.effect("asking for one Space gives that and what it can't do without; the res
     assert.deepEqual(yield* asleep, ["deals", "tasks"]);
     yield* act("rhea", [{ do: "add", kind: "projects", with: { name: "Signs" } }]);
     assert.isTrue(yield* Effect.isFailure(build.archive(rhea, "projects")));
+
+    // It neither offers a task nor asks for one while Tasks sleeps.
+    const { about } = yield* engine.page(people, {
+      orgId,
+      space: "projects",
+      record: "projects:1",
+    });
+    assert.notInclude(
+      about!.can.map((one) => one.kind),
+      "tasks",
+    );
+    const waiting = readSpaceWaits({
+      orgId,
+      who: { id: "rhea", owner: true, roles: [] },
+      moment: "2100-01-01T00:00",
+      kinds: new Set(["projects"]),
+    });
+    const says = Effect.map(waiting, (all) => all.map((one) => one.say));
+    assert.notInclude(yield* says, "Project has no tasks yet");
+    const tasks = yield* askFor("tasks");
+    yield* tap("tasks", tasks.checkId);
+    assert.include(yield* says, "Project has no tasks yet");
   }).pipe(Effect.provide(layer)),
 );
 
