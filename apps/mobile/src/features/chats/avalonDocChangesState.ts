@@ -28,6 +28,7 @@ export type AvalonDocChangesScreenView =
       readonly title: string;
       readonly retryDiff: boolean;
       readonly retryDoc: boolean;
+      readonly retryBefore: boolean;
     }
   | { readonly kind: "loading" }
   | {
@@ -61,6 +62,7 @@ export function resolveAvalonDocChangesView(input: {
       title: diffState._tag === "failed" ? AVALON_DOCS.changesFailed : AVALON_DOCS.failed.title,
       retryDiff: diffState._tag === "failed",
       retryDoc: docState._tag === "failed",
+      retryBefore: diffState._tag === "ready" && beforeState._tag === "failed",
     };
   }
   if (diffState._tag === "loading" || docState._tag === "loading") return { kind: "loading" };

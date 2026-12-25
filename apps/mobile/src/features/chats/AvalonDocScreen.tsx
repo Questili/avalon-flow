@@ -123,6 +123,7 @@ import { AvalonEmbedView } from "./widgets/AvalonEmbedView";
 import { AvalonSinceLookedLine, useAvalonScreenVisible } from "./components/AvalonSinceLookedLine";
 import {
   AVALON_DOC_EDIT_INITIAL,
+  clampAvalonDocScrollY,
   createAvalonDocEditController,
   exportAvalonDocMarkdown,
   isAvalonDocEditDirty,
@@ -424,6 +425,8 @@ function AvalonDocBody(
   const bar = useContentTopInset();
   const insets = useSafeAreaInsets();
   const offsets = useRef(new Map<string, number>());
+  const viewportHeight = useRef<number | null>(null);
+  const contentHeight = useRef<number | null>(null);
   const arrived = useRef(false);
   const [copied, setCopied] = useState<string | null>(null);
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
@@ -531,9 +534,28 @@ function AvalonDocBody(
       );
     openRecord("AvalonDoc", { environmentId, orgId, doc: made.key });
   };
+  const scrollToSection = (y: number, animated: boolean) => {
+    scroll.current?.scrollTo({
+      y: clampAvalonDocScrollY({
+        targetY: y,
+        topInset: bar,
+        contentHeight: contentHeight.current,
+        viewportHeight: viewportHeight.current,
+      }),
+      animated,
+    });
+  };
+  const tryArrive = () => {
+    if (arrived.current || props.section === null) return;
+    const y = props.section === "top" ? 0 : offsets.current.get(props.section);
+    if (y === undefined || contentHeight.current === null || viewportHeight.current === null)
+      return;
+    arrived.current = true;
+    scrollToSection(y, false);
+  };
   const jump = (id: string) => {
     const y = id === "top" ? 0 : offsets.current.get(id);
-    if (y !== undefined) scroll.current?.scrollTo({ y: y - bar, animated: true });
+    if (y !== undefined) scrollToSection(y, true);
   };
   const act = (section: string | null, text: string, action: string) => {
     if (action === "change" && byHand && section !== null) edit.start(doc, section);
@@ -760,6 +782,14 @@ function AvalonDocBody(
           automaticallyAdjustKeyboardInsets
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 48 }}
+          onLayout={(event) => {
+            viewportHeight.current = event.nativeEvent.layout.height;
+            tryArrive();
+          }}
+          onContentSizeChange={(_width, height) => {
+            contentHeight.current = height;
+            tryArrive();
+          }}
         >
           <View className="gap-2 pb-3">
             {titled ? null : (
@@ -913,10 +943,12 @@ function AvalonDocBody(
                   label: "Undo",
                   pending: restore.busy,
                   onPress: () =>
-                    void restore.run(undo, doc.latest.version).then((restored) => {
-                      if (restored === null) return;
-                      navigation.setParams({ undo: undefined });
-                      props.onRefresh();
+                    edit.guardLeave(() => {
+                      void restore.run(undo, doc.latest.version).then((restored) => {
+                        if (restored === null) return;
+                        navigation.setParams({ undo: undefined });
+                        props.onRefresh();
+                      });
                     }),
                 }}
               />
@@ -927,7 +959,7 @@ function AvalonDocBody(
                   message={AVALON_DOCS.oldVersion(doc.version.version, doc.latest.version)}
                   action={{
                     label: AVALON_DOCS.openLatest,
-                    onPress: () => navigation.setParams({ v: undefined }),
+                    onPress: () => edit.guardLeave(() => navigation.setParams({ v: undefined })),
                   }}
                 />
                 {restore.allowed ? (
@@ -936,10 +968,12 @@ function AvalonDocBody(
                     size="compact"
                     label={restore.busy ? AVALON_DOCS.restoring : AVALON_DOCS.restore}
                     loading={restore.busy}
-                    disabled={restore.busy}
+                    disabled={restore.busy || edit.busy}
                     onPress={() =>
-                      restore.confirm(doc.version.version, doc.latest.version, () =>
-                        navigation.setParams({ v: undefined, undo: String(doc.latest.version) }),
+                      edit.guardLeave(() =>
+                        restore.confirm(doc.version.version, doc.latest.version, () =>
+                          navigation.setParams({ v: undefined, undo: String(doc.latest.version) }),
+                        ),
                       )
                     }
                   />
@@ -982,13 +1016,7 @@ function AvalonDocBody(
                 onLayout={(event) => {
                   offsets.current.set(section.id, event.nativeEvent.layout.y);
                   // Arriving from a link or a search hit, the page opens at its section.
-                  if (section.id === props.section && !arrived.current) {
-                    arrived.current = true;
-                    scroll.current?.scrollTo({
-                      y: event.nativeEvent.layout.y - bar,
-                      animated: false,
-                    });
-                  }
+                  tryArrive();
                 }}
               >
                 {edit.editing?.opened.section === section.id

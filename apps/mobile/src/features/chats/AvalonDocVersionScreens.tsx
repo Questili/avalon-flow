@@ -164,6 +164,7 @@ function AvalonDocChanges(
             onPress={() => {
               if (resolved.retryDiff) appAtomRegistry.refresh(atom);
               if (resolved.retryDoc) doc.refresh();
+              if (resolved.retryBefore) before.refresh();
             }}
           />
         }

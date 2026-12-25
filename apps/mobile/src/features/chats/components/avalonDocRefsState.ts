@@ -36,7 +36,7 @@ export type AvalonDocRefChipModel =
       readonly key: string;
       readonly interactive: false;
       readonly icon: "lock";
-      readonly reason: "private" | "unavailable";
+      readonly reason: "privateDoc" | "privateRecord" | "privateSpace" | "unavailable";
       readonly label: string;
     }
   | {
@@ -47,11 +47,12 @@ export type AvalonDocRefChipModel =
       readonly destination: AvalonDocRefDestination;
     };
 
-/** Null when the reader has no navigable destination (e.g. a private or unavailable record). */
+/** Null when the reader has no navigable destination (any private ref or an unavailable record). */
 export function avalonDocRefDestination(
   ref: AvalonMessageRef,
   at: AvalonDocRefWhere,
 ): AvalonDocRefDestination | null {
+  if (ref.title === AVALON_HIDDEN_REF_TITLE) return null;
   if (ref._tag === "space") {
     // Files is a screen of its own, not a Space.
     if (ref.space === "files") return { screen: "AvalonFiles", params: at };
@@ -94,12 +95,19 @@ export function resolveAvalonDocRefChip(
   const label = avalonDocRefLabel(ref, resolve);
   const destination = avalonDocRefDestination(ref, at);
   if (destination === null) {
+    const reason =
+      ref.title !== AVALON_HIDDEN_REF_TITLE
+        ? "unavailable"
+        : ref._tag === "space"
+          ? "privateSpace"
+          : ref._tag === "doc" || ref.kind === "doc"
+            ? "privateDoc"
+            : "privateRecord";
     return {
       key,
       interactive: false,
       icon: "lock",
-      reason:
-        ref._tag === "record" && ref.title === AVALON_HIDDEN_REF_TITLE ? "private" : "unavailable",
+      reason,
       label,
     };
   }

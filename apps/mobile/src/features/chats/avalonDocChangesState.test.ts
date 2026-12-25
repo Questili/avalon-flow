@@ -98,6 +98,24 @@ describe("resolveAvalonDocChangesView", () => {
       title: AVALON_DOCS.failed.title,
       retryDiff: false,
       retryDoc: true,
+      retryBefore: false,
+    });
+
+    expect(
+      resolveAvalonDocChangesView({
+        to: 2,
+        from: 1,
+        diffState: readyDiff,
+        docState: { _tag: "failed", cause: new Error("doc failed") },
+        beforeState: { _tag: "failed", cause: new Error("before failed") },
+        preferSource: false,
+      }),
+    ).toEqual({
+      kind: "failed",
+      title: AVALON_DOCS.failed.title,
+      retryDiff: false,
+      retryDoc: true,
+      retryBefore: true,
     });
 
     expect(
@@ -106,7 +124,7 @@ describe("resolveAvalonDocChangesView", () => {
         from: 1,
         diffState: { _tag: "failed", cause: new Error("diff failed") },
         docState: { _tag: "failed", cause: new Error("doc failed") },
-        beforeState: { _tag: "loading" },
+        beforeState: { _tag: "failed", cause: new Error("same-version before") },
         preferSource: false,
       }),
     ).toEqual({
@@ -114,6 +132,7 @@ describe("resolveAvalonDocChangesView", () => {
       title: AVALON_DOCS.changesFailed,
       retryDiff: true,
       retryDoc: true,
+      retryBefore: false,
     });
 
     expect(

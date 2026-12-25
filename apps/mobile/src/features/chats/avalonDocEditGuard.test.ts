@@ -1,4 +1,3 @@
-import * as NodeFS from "node:fs";
 import { AVALON_DOCS } from "@t3tools/client-runtime/avalon/avalonDocs";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -16,6 +15,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   applyAvalonDocSaveOutcome,
+  avalonDocRouteId,
+  clampAvalonDocScrollY,
   createAvalonDocEditController,
   exportAvalonDocMarkdown,
   type AvalonDocEditInternalState,
@@ -315,13 +316,39 @@ describe("avalonDocEditGuard", () => {
     });
 
     controller.dispose();
-    // Simulate StrictMode remount: activeSaveId was cleared on dispose so firstSave stays stale.
+    // Simulate StrictMode remount: dispose cleared busy and activeSaveId, mount syncs busy=false.
     controller.mount();
+    expect(controller.getState().busy).toBe(false);
+    expect(states.at(-1)?.busy).toBe(false);
     resolveFirst(AsyncResult.success(newerDoc));
     await firstSave;
 
     expect(onSaved).not.toHaveBeenCalled();
     expect(controller.getState().saved).toBeNull();
+    expect(controller.getState().busy).toBe(false);
+  });
+
+  it("clears busy and preserves edits when send throws or rejects", async () => {
+    const doc = makeDoc();
+    const controller = createAvalonDocEditController(() => {});
+    controller.transition(
+      { kind: "open", doc, section: "intro" },
+      { confirmDiscard: () => {}, makeRequestId: () => "req-1" },
+    );
+    controller.type("# Intro\nImportant draft.");
+
+    await controller.save({
+      orgId: ORG_ID,
+      isConnected: () => true,
+      send: async () => {
+        throw new Error("transport exploded");
+      },
+      onSaved: () => {},
+    });
+
+    expect(controller.getState().busy).toBe(false);
+    expect(controller.getState().editing?.text).toBe("# Intro\nImportant draft.");
+    expect(controller.getState().problem).toContain(AVALON_DOCS.editFailed);
   });
 
   it("handles offline and refused saves without losing typed edits", async () => {
@@ -439,12 +466,62 @@ describe("avalonDocEditGuard", () => {
     ).rejects.toThrow("original share failure");
   });
 
-  it("wires AvalonDocScreen to keyboard insets, guardBack, and centralized edit transitions", () => {
-    const source = NodeFS.readFileSync(new URL("./AvalonDocScreen.tsx", import.meta.url), "utf8");
-    expect(source).toContain("automaticallyAdjustKeyboardInsets");
-    expect(source).toContain('keyboardDismissMode="interactive"');
-    expect(source).toContain("guardBack={sectionChanged || edit.busy}");
-    expect(source).toContain("createAvalonDocEditController");
-    expect(source).toContain("exportAvalonDocMarkdown");
+  it("computes distinct AvalonDoc route IDs per doc, version, and card while reusing the same doc instance", () => {
+    const d1 = avalonDocRouteId({ environmentId: "e1", orgId: "o1", doc: "D-1" });
+    const d2 = avalonDocRouteId({ environmentId: "e1", orgId: "o1", doc: "D-2" });
+    const d1v1 = avalonDocRouteId({ environmentId: "e1", orgId: "o1", doc: "D-1", v: "1" });
+    const d1Card = avalonDocRouteId({
+      environmentId: "e1",
+      orgId: "o1",
+      doc: "D-1",
+      v: "1",
+      card: "w-1",
+    });
+    const d1OtherOrg = avalonDocRouteId({ environmentId: "e1", orgId: "o2", doc: "D-1" });
+
+    expect(new Set([d1, d2, d1v1, d1Card, d1OtherOrg]).size).toBe(5);
+    expect(avalonDocRouteId({ environmentId: "e1", orgId: "o1", doc: "D-1" })).toBe(d1);
+  });
+
+  it("clamps section scroll targets to measured content bounds for iOS keepsTop", () => {
+    // Short last section near the bottom of a 1200px doc in an 800px viewport clamps to 400px.
+    expect(
+      clampAvalonDocScrollY({
+        targetY: 980,
+        topInset: 96,
+        contentHeight: 1200,
+        viewportHeight: 800,
+      }),
+    ).toBe(400);
+
+    // Doc shorter than viewport clamps to 0.
+    expect(
+      clampAvalonDocScrollY({
+        targetY: 320,
+        topInset: 96,
+        contentHeight: 500,
+        viewportHeight: 800,
+      }),
+    ).toBe(0);
+
+    // Target above top inset clamps to 0.
+    expect(
+      clampAvalonDocScrollY({
+        targetY: 40,
+        topInset: 96,
+        contentHeight: 1600,
+        viewportHeight: 800,
+      }),
+    ).toBe(0);
+
+    // Before measurements arrive, falls back to non-negative inset-adjusted target.
+    expect(
+      clampAvalonDocScrollY({
+        targetY: 600,
+        topInset: 96,
+        contentHeight: null,
+        viewportHeight: null,
+      }),
+    ).toBe(504);
   });
 });

@@ -25,13 +25,15 @@ export interface AvalonDocFileShareView {
  */
 export function resolveAvalonDocFileShareView(input: {
   readonly asset: AssetUrlState;
+  readonly reconnecting: boolean;
   readonly retryingUrl: boolean;
   readonly busy: boolean;
   readonly shareProblem: string | null;
 }): AvalonDocFileShareView {
-  const { asset, retryingUrl, busy, shareProblem } = input;
+  const { asset, reconnecting, retryingUrl, busy, shareProblem } = input;
   const ready = asset._tag === "Success";
-  const loadingUrl = asset._tag === "Loading" || retryingUrl;
+  const pendingReconnectOrRefresh = reconnecting || retryingUrl;
+  const loadingUrl = asset._tag === "Loading" || pendingReconnectOrRefresh;
   const loading = busy || loadingUrl;
   const disabled = !ready || loading;
 
@@ -49,14 +51,14 @@ export function resolveAvalonDocFileShareView(input: {
         ready,
         loading,
         disabled,
-        notice: { kind: "urlDisconnected", retryable: true, pending: retryingUrl },
+        notice: { kind: "urlDisconnected", retryable: true, pending: pendingReconnectOrRefresh },
       };
     }
     return {
       ready,
       loading,
       disabled,
-      notice: { kind: "urlFailed", retryable: true, pending: retryingUrl },
+      notice: { kind: "urlFailed", retryable: true, pending: pendingReconnectOrRefresh },
     };
   }
 
@@ -65,9 +67,40 @@ export function resolveAvalonDocFileShareView(input: {
       ready,
       loading,
       disabled,
-      notice: { kind: "shareFailed", message: shareProblem, retryable: true, pending: busy },
+      notice: {
+        kind: "shareFailed",
+        message: shareProblem,
+        retryable: true,
+        pending: busy || reconnecting,
+      },
     };
   }
 
   return { ready, loading, disabled, notice: null };
+}
+
+/**
+ * Refreshes a signed download URL before sharing so an expired URL after suspension never loops on
+ * retry, returning a user-facing error message on failure or null on success.
+ */
+export async function executeAvalonDocFileShare(deps: {
+  readonly refreshUrl: () => Promise<string | null>;
+  readonly downloadAndShare: (url: string) => Promise<void>;
+  readonly formatError: (cause: unknown) => Promise<string>;
+}): Promise<string | null> {
+  let url: string | null = null;
+  try {
+    url = await deps.refreshUrl();
+  } catch (cause) {
+    return deps.formatError(cause);
+  }
+  if (url === null) {
+    return deps.formatError(new Error("Could not authorize the file URL."));
+  }
+  try {
+    await deps.downloadAndShare(url);
+    return null;
+  } catch (cause) {
+    return deps.formatError(cause);
+  }
 }

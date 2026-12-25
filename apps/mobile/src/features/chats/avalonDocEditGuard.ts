@@ -9,6 +9,32 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonDocs";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import type { AvalonDocDetail, AvalonDocEditSectionInput, AvalonOrgId } from "@t3tools/contracts";
+import { AsyncResult } from "effect/reactivity";
+
+export interface AvalonDocRouteIdentity {
+  readonly environmentId: string;
+  readonly orgId: string;
+  readonly doc: string;
+  readonly v?: string | undefined;
+  readonly card?: string | undefined;
+}
+
+/** Stable screen identity per doc/version/card so NAVIGATE pushes another doc instead of overwriting edits. */
+export const avalonDocRouteId = (params: AvalonDocRouteIdentity): string =>
+  `${params.environmentId}:${params.orgId}:${params.doc}:${params.v ?? ""}:${params.card ?? ""}`;
+
+/** Clamps a section scroll target so iOS `scrollToOverflowEnabled` never overscrolls past short last sections. */
+export function clampAvalonDocScrollY(input: {
+  readonly targetY: number;
+  readonly topInset: number;
+  readonly contentHeight: number | null;
+  readonly viewportHeight: number | null;
+}): number {
+  const desired = Math.max(0, input.targetY - input.topInset);
+  if (input.contentHeight === null || input.viewportHeight === null) return desired;
+  const maxOffset = Math.max(0, input.contentHeight - input.viewportHeight);
+  return Math.min(desired, maxOffset);
+}
 
 export interface AvalonDocEditSession {
   readonly opened: AvalonDocEditOpened;
@@ -145,6 +171,7 @@ export function createAvalonDocEditController(
     activeSaveId: null,
     disposed: false,
   };
+  let needsSyncOnMount = false;
 
   const commit = (next: AvalonDocEditInternalState) => {
     internal = next;
@@ -255,7 +282,13 @@ export function createAvalonDocEditController(
         activeSaveId: saveId,
         view: { ...internal.view, busy: true, problem: null },
       });
-      const outcome = avalonDocEditOutcome(await deps.send(input));
+      let result: AtomCommandResult<AvalonDocDetail, unknown>;
+      try {
+        result = await deps.send(input);
+      } catch (cause) {
+        result = AsyncResult.fail(cause);
+      }
+      const outcome = avalonDocEditOutcome(result);
       const applied = applyAvalonDocSaveOutcome(internal, { saveId, editorSeq, outcome });
       if (!applied.applied) return;
       commit(applied.next);
@@ -264,10 +297,21 @@ export function createAvalonDocEditController(
 
     mount: () => {
       internal = { ...internal, disposed: false };
+      if (needsSyncOnMount) {
+        needsSyncOnMount = false;
+        onChange(internal.view);
+      }
     },
 
     dispose: () => {
-      internal = { ...internal, disposed: true, activeSaveId: null };
+      const wasBusy = internal.view.busy;
+      needsSyncOnMount = needsSyncOnMount || wasBusy;
+      internal = {
+        ...internal,
+        disposed: true,
+        activeSaveId: null,
+        view: wasBusy ? { ...internal.view, busy: false } : internal.view,
+      };
     },
   };
 }

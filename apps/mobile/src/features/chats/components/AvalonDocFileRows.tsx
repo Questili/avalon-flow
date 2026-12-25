@@ -15,31 +15,21 @@ import {
 } from "../../../lib/attachmentDownload";
 import { useAssetUrlState, useRefreshAssetUrl } from "../../../state/assets";
 import { avalonDocFilePreview, avalonDocFileResource } from "../avalonDocFileLook";
-import { resolveAvalonDocFileShareView } from "./avalonDocFileRowsState";
+import { useAvalonRetry } from "../state/useAvalonReconnect";
+import { executeAvalonDocFileShare, resolveAvalonDocFileShareView } from "./avalonDocFileRowsState";
 
-async function shareFile(
-  url: string,
-  attachment: { readonly name: string; readonly mimeType: string },
-): Promise<string | null> {
-  try {
-    await downloadAndShareAttachment({ url, attachment, signal: new AbortController().signal });
-    return null;
-  } catch (cause) {
-    return nativeViewerErrorMessage(cause, await getMessages());
-  }
-}
-
-/** Shares a doc's made file through the system sheet, once its download address is known. */
+/** Shares a doc's made file through the system sheet, reauthorizing its URL before download. */
 function useAvalonDocFileShare(environmentId: EnvironmentId, file: AvalonDocFile) {
   const resource = avalonDocFileResource(file);
   const preview = avalonDocFilePreview(environmentId, file);
   const asset = useAssetUrlState(environmentId, resource);
   const refreshUrl = useRefreshAssetUrl(environmentId, resource);
+  const { retry: reconnectAndRun, reconnecting } = useAvalonRetry(environmentId);
   const url = asset._tag === "Success" ? asset.url : null;
   const [retryingUrl, setRetryingUrl] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const retryUrl = async () => {
+  const doRefreshUrl = async () => {
     if (retryingUrl) return;
     setRetryingUrl(true);
     try {
@@ -49,24 +39,48 @@ function useAvalonDocFileShare(environmentId: EnvironmentId, file: AvalonDocFile
     }
     setRetryingUrl(false);
   };
-  const share = async () => {
-    if (url === null || busy) return;
+  const retryUrl = () => {
+    reconnectAndRun(() => {
+      void doRefreshUrl();
+    });
+  };
+  const runShare = async () => {
+    if (busy) return;
     setBusy(true);
     setProblem(null);
-    setProblem(await shareFile(url, { name: file.name, mimeType: file.mimeType }));
+    const error = await executeAvalonDocFileShare({
+      refreshUrl,
+      downloadAndShare: (freshUrl) =>
+        downloadAndShareAttachment({
+          url: freshUrl,
+          attachment: { name: file.name, mimeType: file.mimeType },
+          signal: new AbortController().signal,
+        }),
+      formatError: async (cause) => nativeViewerErrorMessage(cause, await getMessages()),
+    });
+    setProblem(error);
     setBusy(false);
+  };
+  const share = () => {
+    if (url === null || busy) return;
+    void runShare();
+  };
+  const retryShare = () => {
+    reconnectAndRun(() => {
+      void runShare();
+    });
   };
   return {
     preview,
     asset,
-    ready: url !== null,
-    loadingUrl: asset._tag === "Loading" || retryingUrl,
+    reconnecting,
     retryingUrl,
     busy,
     problem,
     dismissProblem: () => setProblem(null),
     retryUrl,
     share,
+    retryShare,
   };
 }
 
@@ -81,6 +95,7 @@ export function AvalonDocFileRows(props: {
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
   const view = resolveAvalonDocFileShareView({
     asset: shared.asset,
+    reconnecting: shared.reconnecting,
     retryingUrl: shared.retryingUrl,
     busy: shared.busy,
     shareProblem: shared.problem,
@@ -109,7 +124,7 @@ export function AvalonDocFileRows(props: {
           label={gt`Share or save`}
           loading={view.loading}
           disabled={view.disabled}
-          onPress={() => void shared.share()}
+          onPress={shared.share}
         />
       </ListSection>
       {view.notice === null || noticeMessage === null ? null : (
@@ -122,8 +137,7 @@ export function AvalonDocFileRows(props: {
                 action: {
                   label: m(AVALON_RETRY),
                   pending: view.notice.pending,
-                  onPress: () =>
-                    void (view.notice?.kind === "shareFailed" ? shared.share() : shared.retryUrl()),
+                  onPress: view.notice.kind === "shareFailed" ? shared.retryShare : shared.retryUrl,
                 },
               }
             : {})}

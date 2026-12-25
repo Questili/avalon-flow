@@ -45,9 +45,13 @@ export function AvalonDocRefs(props: {
         const chip = resolveAvalonDocRefChip(ref, at, m);
         if (!chip.interactive) {
           const unavailableLabel =
-            chip.reason === "private"
-              ? gt`Private record (unavailable)`
-              : gt`${{ label: chip.label }} (unavailable)`;
+            chip.reason === "privateDoc"
+              ? gt`Private document (unavailable)`
+              : chip.reason === "privateSpace"
+                ? gt`Private Space (unavailable)`
+                : chip.reason === "privateRecord"
+                  ? gt`Private record (unavailable)`
+                  : gt`${{ label: chip.label }} (unavailable)`;
           return <Chip key={chip.key} size="small" icon={chip.icon} label={unavailableLabel} />;
         }
         return (

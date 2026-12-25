@@ -6,11 +6,30 @@ import { avalonDocRefDestination, resolveAvalonDocRefChip } from "./avalonDocRef
 const WHERE = { environmentId: EnvironmentId.make("env-1"), orgId: "org-1" };
 
 describe("avalonDocRefsState", () => {
-  it("resolves private and unavailable record refs as non-interactive lock chips", () => {
+  it("resolves all private ref variants and unavailable records as non-interactive lock chips", () => {
     const privateRecord: AvalonMessageRef = {
       _tag: "record",
       key: "R-7",
       kind: "record",
+      title: "a private document",
+    };
+    const privateDocRecord: AvalonMessageRef = {
+      _tag: "record",
+      key: "D-9",
+      kind: "doc",
+      title: "a private document",
+    };
+    const privateDoc: AvalonMessageRef = {
+      _tag: "doc",
+      key: "D-10",
+      version: 1,
+      section: null,
+      title: "a private document",
+      sectionTitle: null,
+    };
+    const privateSpace: AvalonMessageRef = {
+      _tag: "space",
+      space: "finance",
       title: "a private document",
     };
     const unavailableRecord: AvalonMessageRef = {
@@ -25,8 +44,35 @@ describe("avalonDocRefsState", () => {
       key: "record:R-7",
       interactive: false,
       icon: "lock",
-      reason: "private",
+      reason: "privateRecord",
       label: "a private record",
+    });
+
+    expect(avalonDocRefDestination(privateDocRecord, WHERE)).toBeNull();
+    expect(resolveAvalonDocRefChip(privateDocRecord, WHERE)).toEqual({
+      key: "record:D-9",
+      interactive: false,
+      icon: "lock",
+      reason: "privateDoc",
+      label: "a private record",
+    });
+
+    expect(avalonDocRefDestination(privateDoc, WHERE)).toBeNull();
+    expect(resolveAvalonDocRefChip(privateDoc, WHERE)).toEqual({
+      key: "D-10:",
+      interactive: false,
+      icon: "lock",
+      reason: "privateDoc",
+      label: "a private document",
+    });
+
+    expect(avalonDocRefDestination(privateSpace, WHERE)).toBeNull();
+    expect(resolveAvalonDocRefChip(privateSpace, WHERE)).toEqual({
+      key: "space:finance:",
+      interactive: false,
+      icon: "lock",
+      reason: "privateSpace",
+      label: "a private Space",
     });
 
     expect(avalonDocRefDestination(unavailableRecord, WHERE)).toBeNull();

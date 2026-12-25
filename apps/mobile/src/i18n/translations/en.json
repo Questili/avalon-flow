@@ -8867,6 +8867,8 @@
   "aedd83707fef9b9d": "This device isn't allowed to download this file to share it.",
   "bca8632d816d337b": "This file can't be shared while disconnected.",
   "8da10c5b98aa21b0": "Couldn't prepare a share link for this file.",
+  "cdb91a9719cb2396": "Private document (unavailable)",
+  "c69e552dc73229c3": "Private Space (unavailable)",
   "4786ff8428e29384": "Private record (unavailable)",
   "0475363ab0dea4b0": "New",
   "05e763b3dadb3039": [["label"], ": ", ["value"], ". Change"],
