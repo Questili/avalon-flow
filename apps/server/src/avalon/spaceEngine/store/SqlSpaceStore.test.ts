@@ -2511,3 +2511,67 @@ it.effect.each(["memory", "sqlite"])(
       assert.deepEqual(yield* sweep(), []);
     }).pipe(Effect.provide(memory)),
 );
+
+it.effect.each([
+  { backend: "memory" as const, renameChild: false },
+  { backend: "memory" as const, renameChild: true },
+  { backend: "sqlite" as const, renameChild: false },
+  { backend: "sqlite" as const, renameChild: true },
+])(
+  "keeps an existing repeat child when reversing a lookalike hand-typed task ($backend, renameChild=$renameChild)",
+  ({ backend, renameChild }) =>
+    Effect.gen(function* () {
+      const sources = COMPANIES.work!;
+      const store =
+        backend === "memory"
+          ? makeMemoryStore({ sources, today: () => NOW.slice(0, 10) })
+          : yield* newStore;
+      if (backend === "sqlite") yield* published(store, "org", sources);
+      const added = wrote(
+        yield* act(store, "org", "start", [
+          {
+            do: "add",
+            kind: "tasks",
+            as: "first",
+            with: { what: "Rent", due: "2027-01-31", repeat_every: "month" },
+          },
+        ]),
+      );
+      const first = added[0]!.id;
+      const finished = wrote(
+        yield* act(store, "org", "finish-1", [{ do: "move", id: first, by: "finish" }]),
+      );
+      const child = finished.find((one) => one.id !== first)!.id;
+      if (renameChild) {
+        wrote(
+          yield* act(store, "org", "rename-child", [
+            { do: "edit", id: child, with: { what: "February Rent" } },
+          ]),
+        );
+      }
+      const hand = wrote(
+        yield* act(store, "org", "add-hand", [
+          {
+            do: "add",
+            kind: "tasks",
+            with: { what: "Rent", due: "2027-02-28", repeat_every: "month" },
+          },
+        ]),
+      )[0]!.id;
+      wrote(
+        yield* act(store, "org", "reopen-and-reverse-hand", [
+          { do: "move", id: first, by: "reopen" },
+          { do: "reverse", id: hand },
+        ]),
+      );
+      const refired = wrote(
+        yield* act(store, "org", "finish-2", [{ do: "move", id: first, by: "finish" }]),
+      );
+      assert.lengthOf(refired, 1);
+      const rows = (yield* store.list("org", owner, { kind: "tasks" }))!.rows;
+      assert.deepEqual(
+        rows.map((row) => row.id),
+        [first, child],
+      );
+    }).pipe(Effect.provide(memory)),
+);
