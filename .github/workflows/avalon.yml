@@ -3,8 +3,8 @@ name: Avalon
 # Avalon's branch checks (merge survival, migration numbers, instructions version, shared copy,
 # branding, People-change) and the TLA+ models a change can break (its own folder or
 # the runner; TLC reads only the spec). CI's own jobs don't run them; check:changed does, on the
-# author's machine. Nightly, Avalon's wire budget at a real company's size and every model's broken
-# variants.
+# author's machine. Nightly, Avalon's wire budget at a real company's size, every model's broken
+# variants and a hundred made-up companies' random work.
 on:
   pull_request:
     branches:
@@ -447,6 +447,31 @@ jobs:
 
       - name: 25-person company load and wire budget
         run: node apps/server/scripts/avalon-company-scale.ts
+
+  company-walk:
+    name: Avalon random company work
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=t3...
+
+      # Companies nobody has walked before; a failure names its company, so anyone can walk it again.
+      - name: Walk 100 new companies
+        working-directory: apps/server
+        env:
+          RUN: ${{ github.run_number }}
+        run: |
+          AVALON_WALK_FROM=$((RUN * 100)) AVALON_WALK_COMPANIES=100 \
+            vp test run src/avalon/spaceEngine/companyWalk.test.ts
 
   phone-bundle-budget:
     name: Avalon phone bundle size budget

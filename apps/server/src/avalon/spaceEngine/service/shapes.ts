@@ -679,7 +679,7 @@ export const recordDoables = (
   const edits = options.edits.filter(
     (name) =>
       changeable(kind, name) &&
-      rights.fills(kindName, "edit", name) &&
+      rights.fills(kindName, "edit", name, options.row) &&
       answerable(rights, kind.fields[name]!),
   );
   if (edits.length > 0)
