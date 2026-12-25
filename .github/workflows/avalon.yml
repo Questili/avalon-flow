@@ -429,6 +429,24 @@ jobs:
             exit 1
           fi
 
+  service-lookups:
+    name: Avalon services at startup
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=t3...
+
+      # The shipped server, not a test's layers: a service missing there turns its feature off silently.
+      - name: Start the server and check what Avalon looked for
+        run: node scripts/avalon-service-lookups.ts
+
   company-scale:
     name: Avalon 25-person scale budget
     if: github.event_name == 'schedule'
