@@ -209,6 +209,7 @@ const make = Effect.gen(function* () {
     dreamId: string,
     ownerDate: string,
     full: boolean,
+    source: "manual" | "scheduled",
   ) {
     const now = yield* Clock.currentTimeMillis;
     const branch = `dream/${ownerDate}`;
@@ -252,6 +253,7 @@ const make = Effect.gen(function* () {
                 material_until_seqs = ${untilSeqs}, thread_id = NULL, dream_json = NULL,
                 failure = NULL, started_at = ${now}, ended_at = NULL
               WHERE org_id = ${orgId} AND owner_date = ${ownerDate} AND status <> 'running'
+                AND (${source} = 'manual' OR status <> 'succeeded')
               RETURNING dream_id`;
         if (replaced.length === 0) return undefined;
         return {
@@ -887,6 +889,7 @@ const make = Effect.gen(function* () {
     function* (
       orgId: AvalonOrgId,
       options: { readonly full: boolean; readonly ownerDate?: string },
+      source: "manual" | "scheduled" = "manual",
     ) {
       const { timeZone } = yield* settings(orgId);
       const ownerDate =
@@ -897,7 +900,7 @@ const make = Effect.gen(function* () {
       const slot = { dreamId, signal: Deferred.makeUnsafe<void>(), claimed: false, decided: false };
       live.set(orgId, slot);
       return yield* Effect.gen(function* () {
-        const claimed = yield* claim(orgId, dreamId, ownerDate, options.full);
+        const claimed = yield* claim(orgId, dreamId, ownerDate, options.full, source);
         if (claimed === undefined) return { _tag: "busy" } satisfies DreamOutcome;
         slot.claimed = true;
         return yield* attempt(orgId, claimed, slot, ownerDate, options.full, timeZone);
@@ -1002,6 +1005,11 @@ const make = Effect.gen(function* () {
         const [previous] = yield* sql<{ status: string; endedAt: number | null; branch: string }>`
           SELECT status, ended_at AS "endedAt", branch FROM avalon_dream_runs
           WHERE org_id = ${orgId} AND owner_date = ${ownerDate}`;
+        // Landing commits before inbox consumption, so a restart can deliver a finished night.
+        if (previous?.status === "succeeded") {
+          yield* consume(fire.fireId);
+          continue;
+        }
         if (limited && now >= cutoff) {
           yield* Effect.logInfo("Avalon dream skipped: past 08:00 owner time", {
             orgId,
@@ -1025,7 +1033,7 @@ const make = Effect.gen(function* () {
         if (yield* isOrgPaused(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
           continue;
         if (!DREAM_RUNS_ON_A_SPENT_BUDGET && !(yield* budget.admit(orgId, "P4")).allowed) continue;
-        const outcome = yield* run(orgId, { full, ownerDate });
+        const outcome = yield* run(orgId, { full, ownerDate }, "scheduled");
         if (outcome._tag === "busy" || outcome._tag === "failed") continue;
         yield* consume(fire.fireId);
       }

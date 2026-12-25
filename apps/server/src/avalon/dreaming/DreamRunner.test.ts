@@ -1312,6 +1312,39 @@ it.live(
 
 const retryNight = Date.parse("2026-11-10T03:00:00Z");
 
+it.effect("a landed night consumes a replayed fire but still allows a manual rerun", () =>
+  TestClock.setTime(retryNight).pipe(
+    Effect.andThen(
+      fixture(({ turns, charged, behave }) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const runner = yield* DreamRunner.DreamRunner;
+          yield* seedFires([["night", "dream_full", retryNight]]);
+          yield* runner.drain(orgId);
+          const landed = yield* runRow();
+          expect(landed[0]?.status).toBe("succeeded");
+          expect(landed[0]?.dreamJson).toContain("claims/new.md");
+
+          // Restore the inbox as it was between landing the dream and consuming its fire.
+          yield* sql`UPDATE avalon_trigger_inbox SET consumed_at = NULL
+            WHERE org_id = ${orgId} AND fire_id = 'night'`;
+          expect(yield* pending()).toEqual(["night"]);
+          yield* runner.drain(orgId);
+          expect(yield* pending()).toEqual([]);
+          expect(turns).toHaveLength(1);
+          expect(charged).toHaveLength(1);
+          expect(yield* runRow()).toEqual(landed);
+
+          behave("reads");
+          const rerun = yield* runner.run(orgId, { full: true, ownerDate: "2026-11-10" });
+          expect(rerun._tag).toBe("succeeded");
+          expect(turns).toHaveLength(2);
+        }),
+      ),
+    ),
+  ),
+);
+
 it.effect.each([false, true])(
   "drain retries the same failed night after two hours (previous failures: %s)",
   (previousFailures) =>
