@@ -65,7 +65,12 @@ export const variants = [
   {
     name: "no-dispatch-auth-check",
     breaks: "MemberNeverSends",
-    what: "sendAsk skips re-checking confirmRefusal at claim time after authority was revoked",
+    what: "sendAsk skips re-checking confirmRefusal at claim time after non-money authority was revoked",
+  },
+  {
+    name: "no-dispatch-money-auth-check",
+    breaks: "MoneyNeedsOwner",
+    what: "sendAsk skips re-checking live owner-level authority at claim time after a co-owner was demoted on money mail",
   },
   {
     name: "no-claim-guard",

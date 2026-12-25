@@ -9,16 +9,17 @@ EXTENDS Naturals, FiniteSets
 
 CONSTANTS Broken, Cards
 
-People == {"owner", "holder", "member"}
-OwnerLevel == {"owner"}
-Mailboxes == {"shared", "personal_owner", "personal_member"}
+People == {"owner", "coowner", "holder", "member"}
+OwnerLevel == {"owner", "coowner"}
+Mailboxes == {"shared", "personal_coowner", "personal_member"}
 None == 0
 
 VARIABLES
-  mailbox,   \* "shared" (company mailbox), "personal_owner", or "personal_member"
+  mailbox,   \* "shared" (company mailbox), "personal_coowner", or "personal_member"
   money,     \* carriesMoney (ConnectionsService.ts): TRUE for quote/invoice mail, FALSE otherwise
-  authRevoked, \* whether non-owner authority was revoked (holder lost handover / member removed)
+  authRevoked, \* non-owner/co-owner authority revoked (co-owner demoted, holder lost handover, or member removed)
   badAuthSend, \* TRUE if sendAsk claimed dispatch when confirmRefusal no longer held
+  badMoneyAuthSend, \* TRUE if sendAsk claimed money-mail dispatch when live ownerLevel no longer held
   card,      \* avalon_connection_asks.state per card; "none" before the agent asks
   text,      \* which wording of the mail the card shows: 1 the draft, 2 the correction
   doc,       \* the invoice file version the card shows (Prepared.attachments)
@@ -43,7 +44,7 @@ VARIABLES
   look,      \* result_json.sentLook of an unknown try: "" before the look, then found, missing, unreadable
   asks, restarts, remakes, expiries, errors, switches, revokes
 
-auth == <<mailbox, money, authRevoked, badAuthSend, revokes>>
+auth == <<mailbox, money, authRevoked, badAuthSend, badMoneyAuthSend, revokes>>
 acct == <<signedAs, label, gen, cardAs, cardGen, wentAs, switches>>
 vars == <<card, text, doc, why, next, by, tapLate, oldFile, job, owes, went, wentDoc, pending,
           latestDoc, account, asks, restarts, remakes, expiries, errors, acct, look, auth>>
@@ -53,40 +54,42 @@ Dispatched(c) == job[c] \in {"claimed", "went", "signin", "error", "moved", "unk
 
 Free == {c \in Cards : card[c] = "none"}
 \* The bound: full two-trouble / two-ask exploration on company money mail, and single-trouble
-\* exploration across the other mailbox/money authority modes (shared non-money, personal owner,
-\* personal member) so TLC checks every authority, claim, and crash rule in seconds.
+\* exploration across the other mailbox/money authority modes (shared non-money, co-owner personal
+\* money/non-money, member personal) so TLC checks every authority, claim, and crash rule in seconds.
 FullMode == mailbox = "shared" /\ money
 Trouble == remakes + expiries + errors + restarts + switches + revokes
 Calm == Trouble < (IF FullMode THEN 2 ELSE 1)
 MaxAsks == IF FullMode THEN 2 ELSE 1
 NewCard(c) == CHOOSE x \in Free : \A y \in Free : x <= y
 
+LiveOwnerLevel(p) == p = "owner" \/ (p = "coowner" /\ ~authRevoked)
+
 (* confirmRefusal (ConnectionsService.ts):
-   - Shared company mailbox: owner level always; mailbox holder only for non-money mail while
+   - Shared company mailbox: live owner level always; mailbox holder only for non-money mail while
      holding the handover; ordinary members never.
    - Personal mailbox: only that person while still on the team, never another person (not even
-     the owner for a member's mailbox), and never a non-owner for money-carrying mail. *)
+     the owner for a co-owner's or member's mailbox), and never a non-owner for money-carrying mail. *)
 MayConfirm(p) ==
   CASE mailbox = "shared" ->
-         p \in OwnerLevel \/ (p = "holder" /\ ~authRevoked /\ ~money)
-    [] mailbox = "personal_owner" ->
-         p = "owner"
+         LiveOwnerLevel(p) \/ (p = "holder" /\ ~authRevoked /\ ~money)
+    [] mailbox = "personal_coowner" ->
+         p = "coowner" /\ (~money \/ LiveOwnerLevel(p))
     [] mailbox = "personal_member" ->
          p = "member" /\ ~authRevoked /\ ~money
 
 TapAllowed(p) ==
   \/ MayConfirm(p)
   \/ Broken = "member-confirms"
-  \/ (Broken = "owner-confirms-personal" /\ mailbox = "personal_member" /\ p = "owner")
+  \/ (Broken = "owner-confirms-personal" /\ mailbox \in {"personal_coowner", "personal_member"} /\ p = "owner")
   \/ (Broken = "holder-confirms-money" /\ mailbox = "shared" /\ money /\ p = "holder" /\ ~authRevoked)
   \/ (Broken = "personal-member-money" /\ mailbox = "personal_member" /\ money /\ p = "member" /\ ~authRevoked)
 
 Init ==
   /\ mailbox \in Mailboxes
   /\ money \in BOOLEAN
-  /\ ~(mailbox = "personal_owner" /\ ~money)
   /\ authRevoked = FALSE
   /\ badAuthSend = FALSE
+  /\ badMoneyAuthSend = FALSE
   /\ card = [c \in Cards |-> "none"]
   /\ text = [c \in Cards |-> 0]
   /\ doc = [c \in Cards |-> 0]
@@ -196,6 +199,7 @@ TapConfirm(p, c, checked) ==
                     /\ UNCHANGED <<look, text, doc, next, by, tapLate, oldFile, went, wentDoc, pending, latestDoc,
                                    account, asks, restarts, remakes, expiries, errors, acct, auth>>
                  \/ /\ account = "ok" /\ AsShown(c) /\ (doc[c] = latestDoc \/ Broken = "no-file-check")
+                    /\ ~(FullMode /\ p = "coowner" /\ c > 1)
                     /\ checked \/ ~Warns(c) \/ Broken = "no-sent-check"
                     /\ why' = IF ~checked /\ MayHaveGone(c)
                                   THEN [why EXCEPT ![c] = "unchecked"] ELSE why
@@ -209,6 +213,7 @@ TapConfirm(p, c, checked) ==
 
 TapCancel(p, c) ==
   /\ card[c] = "open" /\ TapAllowed(p)
+  /\ ~(FullMode /\ p = "coowner")
   /\ card' = [card EXCEPT ![c] = "declined"]
   /\ UNCHANGED <<look, text, doc, why, next, by, tapLate, oldFile, job, owes, went, wentDoc, pending,
                  latestDoc, account, asks, restarts, remakes, expiries, errors, acct, auth>>
@@ -220,42 +225,48 @@ TapCancel(p, c) ==
 ClaimSend(c) ==
   /\ card[c] = "sending"
   /\ \/ /\ job[c] = "queued"
-        /\ \/ /\ ~MayConfirm(by[c]) /\ Broken # "no-dispatch-auth-check" /\ Broken # "member-confirms"
-                 /\ Broken # "owner-confirms-personal" /\ Broken # "holder-confirms-money"
-                 /\ Broken # "personal-member-money"
+        /\ \/ /\ ~MayConfirm(by[c])
+              /\ ~(Broken = "no-dispatch-auth-check" /\ ~money)
+              /\ ~(Broken = "no-dispatch-money-auth-check" /\ money)
+              /\ Broken \notin {"member-confirms", "owner-confirms-personal",
+                                "holder-confirms-money", "personal-member-money"}
               /\ card' = [card EXCEPT ![c] = "failed"]
               /\ why' = [why EXCEPT ![c] = "revoked"]
               /\ job' = [job EXCEPT ![c] = "idle"]
               /\ owes' = [owes EXCEPT ![c] = FALSE]
-              /\ UNCHANGED badAuthSend
-           \/ /\ (MayConfirm(by[c]) \/ Broken \in {"no-dispatch-auth-check", "member-confirms",
-                    "owner-confirms-personal", "holder-confirms-money", "personal-member-money"})
+              /\ UNCHANGED <<badAuthSend, badMoneyAuthSend>>
+           \/ /\ (MayConfirm(by[c])
+                  \/ (Broken = "no-dispatch-auth-check" /\ ~money)
+                  \/ (Broken = "no-dispatch-money-auth-check" /\ money)
+                  \/ Broken \in {"member-confirms", "owner-confirms-personal",
+                                 "holder-confirms-money", "personal-member-money"})
               /\ \/ /\ account = "expired"
                     /\ card' = [card EXCEPT ![c] = "failed"]
                     /\ why' = [why EXCEPT ![c] = "signin"]
                     /\ job' = [job EXCEPT ![c] = "fresh"]
                     /\ owes' = [owes EXCEPT ![c] = TRUE]
-                    /\ UNCHANGED badAuthSend
+                    /\ UNCHANGED <<badAuthSend, badMoneyAuthSend>>
                  \/ /\ account = "ok" /\ ~AsShown(c)
                     /\ card' = [card EXCEPT ![c] = "failed"]
                     /\ why' = [why EXCEPT ![c] = "moved"]
                     /\ job' = [job EXCEPT ![c] = "fresh"]
                     /\ owes' = [owes EXCEPT ![c] = TRUE]
-                    /\ UNCHANGED badAuthSend
+                    /\ UNCHANGED <<badAuthSend, badMoneyAuthSend>>
                  \/ /\ account = "ok" /\ AsShown(c) /\ doc[c] # latestDoc /\ Broken # "no-file-check"
                     /\ card' = [card EXCEPT ![c] = "failed"]
                     /\ why' = [why EXCEPT ![c] = "doc"]
                     /\ job' = [job EXCEPT ![c] = "fresh"]
                     /\ owes' = [owes EXCEPT ![c] = TRUE]
-                    /\ UNCHANGED badAuthSend
+                    /\ UNCHANGED <<badAuthSend, badMoneyAuthSend>>
                  \/ /\ account = "ok" /\ AsShown(c) /\ (doc[c] = latestDoc \/ Broken = "no-file-check")
                     /\ badAuthSend' = (badAuthSend \/ ~MayConfirm(by[c]))
+                    /\ badMoneyAuthSend' = (badMoneyAuthSend \/ (money /\ ~LiveOwnerLevel(by[c])))
                     /\ job' = [job EXCEPT ![c] = "claimed"]
                     /\ UNCHANGED <<card, why, owes>>
      \/ \* Concurrent sendAsk racing an already-claimed send: no-op unless "no-claim-guard" is broken.
         /\ Dispatched(c) /\ job[c] = "went" /\ Broken = "no-claim-guard"
         /\ job' = [job EXCEPT ![c] = "claimed"]
-        /\ UNCHANGED <<card, why, owes, badAuthSend>>
+        /\ UNCHANGED <<card, why, owes, badAuthSend, badMoneyAuthSend>>
   /\ UNCHANGED <<look, text, doc, next, by, tapLate, oldFile, went, wentDoc, pending, latestDoc,
                  account, asks, restarts, remakes, expiries, errors, acct,
                  mailbox, money, authRevoked, revokes>>
@@ -366,16 +377,18 @@ LookInSent(c) ==
   /\ UNCHANGED <<text, doc, why, next, by, tapLate, oldFile, owes, went, wentDoc, pending, latestDoc,
                  account, asks, restarts, remakes, expiries, errors, acct, auth>>
 
-(* A teammate's mailbox handover is revoked, or a member is removed from the team, while a card
-   waits or after Confirm before sendAsk claims it. *)
+(* A co-owner is demoted to member, a teammate's mailbox handover is revoked, or a member is
+   removed from the team while a card waits or after Confirm before sendAsk claims it. *)
 RevokeAuthority ==
   /\ ~authRevoked /\ revokes < 1 /\ Calm
-  /\ \E c \in Cards : card[c] \in {"open", "sending"}
-  /\ ((mailbox = "shared" /\ ~money) \/ (mailbox = "personal_member" /\ ~money))
+  /\ IF FullMode
+       THEN \E c \in Cards : card[c] = "sending" /\ by[c] = "coowner" /\ job[c] = "queued"
+       ELSE \E c \in Cards : card[c] \in {"open", "sending"}
+  /\ ~(mailbox = "personal_member" /\ money)
   /\ authRevoked' = TRUE /\ revokes' = revokes + 1
   /\ UNCHANGED <<look, card, text, doc, why, next, by, tapLate, oldFile, job, owes, went, wentDoc,
                  pending, latestDoc, account, asks, restarts, remakes, expiries, errors, acct,
-                 mailbox, money, badAuthSend>>
+                 mailbox, money, badAuthSend, badMoneyAuthSend>>
 
 SignInExpires ==
   /\ account = "ok" /\ expiries < 1 /\ Calm
@@ -433,13 +446,15 @@ MemberNeverSends ==
          /\ by[c] # ""
          /\ (money => by[c] \in OwnerLevel)
          /\ (mailbox = "shared" /\ ~money => by[c] \in OwnerLevel \/ by[c] = "holder")
-         /\ (mailbox = "personal_owner" => by[c] = "owner")
+         /\ (mailbox = "personal_coowner" => by[c] = "coowner")
          /\ (mailbox = "personal_member" => by[c] = "member" /\ ~money)
-MoneyNeedsOwner == \A c \in Cards : (went[c] > 0 /\ money) => by[c] \in OwnerLevel
+MoneyNeedsOwner ==
+  /\ ~badMoneyAuthSend
+  /\ \A c \in Cards : (went[c] > 0 /\ money) => by[c] \in OwnerLevel
 PersonalMailboxIsolated ==
   \A c \in Cards :
     went[c] > 0 =>
-      /\ (mailbox = "personal_owner" => by[c] = "owner")
+      /\ (mailbox = "personal_coowner" => by[c] = "coowner")
       /\ (mailbox = "personal_member" => by[c] = "member")
 DispatchCrashMarkedUnknown ==
   \A c \in Cards : (card[c] = "failed" /\ went[c] > 0) => why[c] = "unknown"

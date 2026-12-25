@@ -43,6 +43,7 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Tracer from "effect/Tracer";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
@@ -294,6 +295,8 @@ type Gates = {
   mailRequest?: (url: URL, method: string) => void | Response;
   /** Where a move holds, under its fence, as it keeps the sign-in for the new row. */
   keep?: Effect.Effect<void>;
+  /** Where a test intercepts signInLapsed's secret read during sendAsk's claim transaction. */
+  readSignIn?: Effect.Effect<void>;
 };
 const gatedSecrets = (gates: Gates) =>
   Layer.effect(
@@ -301,6 +304,8 @@ const gatedSecrets = (gates: Gates) =>
     Effect.map(ConnectionSecrets.AvalonConnectionSecrets, (secrets) =>
       ConnectionSecrets.AvalonConnectionSecrets.of({
         ...secrets,
+        getSignIn: (connectionId) =>
+          Effect.andThen(gates.readSignIn ?? Effect.void, secrets.getSignIn(connectionId)),
         setSignIn: (connectionId, secret) =>
           Effect.andThen(gates.keep ?? Effect.void, secrets.setSignIn(connectionId, secret)),
       }),
@@ -15763,31 +15768,66 @@ describe("concurrent dispatch, stale authority and crash recovery", () => {
         let sendCalls = 0;
         gates.send = async () => {
           sendCalls += 1;
-          entered.resolve();
-          await release.promise;
+          if (sendCalls === 1) {
+            entered.resolve();
+            await release.promise;
+          }
         };
         const first = yield* connections.sendAsk(orgId, firstAsk).pipe(Effect.forkChild);
-        yield* Effect.promise(() => entered.promise);
-        const [claimedRow] = yield* sql<{ dispatchedAt: number | null }>`SELECT
-            dispatched_at AS "dispatchedAt"
-          FROM avalon_connection_asks WHERE org_id = ${orgId} AND ask_id = ${firstAsk}`;
-        assert.isNotNull(claimedRow?.dispatchedAt);
-        assert.deepStrictEqual(yield* connections.sendAsk(orgId, firstAsk), {
-          state: "sending",
-          reason: null,
-        });
-        assert.strictEqual(sendCalls, 1);
-        release.resolve();
-        assert.deepStrictEqual(yield* Fiber.join(first), { state: "sent", reason: null });
-        assert.lengthOf(fake.sent(), 1);
-        // A post-completion retry returns the stored sent outcome without re-dispatching.
-        assert.deepStrictEqual(yield* connections.sendAsk(orgId, firstAsk), {
-          state: "sent",
-          reason: null,
-        });
-        assert.strictEqual(sendCalls, 1);
-        assert.lengthOf(fake.sent(), 1);
-        delete gates.send;
+        let second:
+          | Fiber.Fiber<
+              Effect.Success<ReturnType<typeof connections.sendAsk>>,
+              Effect.Error<ReturnType<typeof connections.sendAsk>>
+            >
+          | undefined;
+        yield* Effect.gen(function* () {
+          yield* Effect.promise(() => entered.promise);
+          const [claimedRow] = yield* sql<{ dispatchedAt: number | null }>`SELECT
+              dispatched_at AS "dispatchedAt"
+            FROM avalon_connection_asks WHERE org_id = ${orgId} AND ask_id = ${firstAsk}`;
+          assert.isNotNull(claimedRow?.dispatchedAt);
+          const secondEntered = Promise.withResolvers<void>();
+          const secondTracer = Tracer.make({
+            span: (options) => {
+              if (options.name === "AvalonConnections.sendAsk") secondEntered.resolve();
+              return new Tracer.NativeSpan(options);
+            },
+          });
+          second = yield* connections
+            .sendAsk(orgId, firstAsk)
+            .pipe(Effect.withTracer(secondTracer), Effect.forkChild);
+          yield* Effect.promise(() => secondEntered.promise);
+          // Drain the SQLite queue so the concurrent claim transaction runs while first is held.
+          yield* sql`SELECT 1`;
+          release.resolve();
+          const secondOutcome = yield* Fiber.join(second);
+          const firstOutcome = yield* Fiber.join(first);
+          assert.deepStrictEqual(secondOutcome, { state: "sending", reason: null });
+          assert.deepStrictEqual(firstOutcome, { state: "sent", reason: null });
+          assert.strictEqual(sendCalls, 1);
+          assert.lengthOf(fake.sent(), 1);
+          // A post-completion retry returns the stored sent outcome without re-dispatching.
+          assert.deepStrictEqual(yield* connections.sendAsk(orgId, firstAsk), {
+            state: "sent",
+            reason: null,
+          });
+          assert.strictEqual(sendCalls, 1);
+          assert.lengthOf(fake.sent(), 1);
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              delete gates.send;
+              release.resolve();
+            }).pipe(
+              Effect.andThen(Fiber.join(first).pipe(Effect.ignore)),
+              Effect.andThen(
+                Effect.suspend(() =>
+                  second === undefined ? Effect.void : Fiber.join(second).pipe(Effect.ignore),
+                ),
+              ),
+            ),
+          ),
+        );
 
         // 2. Two fibers racing sendAsk from the unclaimed sending state execute the send once.
         const secondAsk = yield* askAndConfirm("Concurrent race");
@@ -15796,6 +15836,23 @@ describe("concurrent dispatch, stale authority and crash recovery", () => {
           { concurrency: "unbounded" },
         );
         assert.deepStrictEqual(raced.map((one) => one.state).toSorted(), ["sending", "sent"]);
+        assert.lengthOf(fake.sent(), 2);
+
+        // 3. If dispatched_at is claimed between the initial SELECT and the CAS UPDATE ... RETURNING,
+        //    sendAsk observes claimed.length === 0 and returns sending without dispatching.
+        const casAsk = yield* askAndConfirm("CAS claim lost");
+        gates.readSignIn = Effect.suspend(() => {
+          delete gates.readSignIn;
+          return sql`UPDATE avalon_connection_asks SET dispatched_at = ${NOW}
+            WHERE org_id = ${orgId} AND ask_id = ${casAsk} AND dispatched_at IS NULL`.pipe(
+            Effect.asVoid,
+            Effect.orDie,
+          );
+        });
+        const casOutcome = yield* connections
+          .sendAsk(orgId, casAsk)
+          .pipe(Effect.ensuring(Effect.sync(() => void delete gates.readSignIn)));
+        assert.deepStrictEqual(casOutcome, { state: "sending", reason: null });
         assert.lengthOf(fake.sent(), 2);
       }),
     ),
@@ -15934,28 +15991,48 @@ describe("concurrent dispatch, stale authority and crash recovery", () => {
           const inFlight = yield* connections
             .sendAsk(orgId, midConfirmed.askId)
             .pipe(Effect.forkChild);
-          yield* Effect.promise(() => accepted.promise);
-          // Provider already accepted the mail while DB still says sending with dispatched_at set.
-          assert.lengthOf(fake.sent(), 1);
-          const [inFlightRow] = yield* sql<{
-            state: string;
-            dispatchedAt: number | null;
-          }>`SELECT state, dispatched_at AS "dispatchedAt"
-            FROM avalon_connection_asks WHERE org_id = ${orgId} AND ask_id = ${midConfirmed.askId}`;
-          assert.strictEqual(inFlightRow?.state, "sending");
-          assert.isNotNull(inFlightRow?.dispatchedAt);
-
-          // Restart recovery runs before finish() commits: marks failed + MAY_HAVE_GONE + fresh card.
           const restartedAt = NOW + 1_000;
-          const [recovered] = yield* connections.interruptedSends(orgId, restartedAt);
-          if (recovered?.fresh === undefined) return assert.fail("expected fresh card after crash");
-          assert.strictEqual(recovered.state, "failed");
-          assert.include(recovered.reason ?? "", "Avalon Flow restarted while sending this.");
-          // Even if the stale pre-crash fiber completes or a retry runs, state stays failed and no
-          // second provider send happens.
-          delete gates.mailResponse;
-          releaseResponse.resolve();
-          yield* Fiber.join(inFlight);
+          const recovered = yield* Effect.gen(function* () {
+            yield* Effect.promise(() => accepted.promise);
+            // Provider already accepted the mail while DB still says sending with dispatched_at set.
+            assert.lengthOf(fake.sent(), 1);
+            const [inFlightRow] = yield* sql<{
+              state: string;
+              dispatchedAt: number | null;
+            }>`SELECT state, dispatched_at AS "dispatchedAt"
+              FROM avalon_connection_asks WHERE org_id = ${orgId} AND ask_id = ${midConfirmed.askId}`;
+            assert.strictEqual(inFlightRow?.state, "sending");
+            assert.isNotNull(inFlightRow?.dispatchedAt);
+
+            // Restart recovery runs before finish() commits: marks failed + MAY_HAVE_GONE + fresh card.
+            const [found] = yield* connections.interruptedSends(orgId, restartedAt);
+            if (found?.fresh === undefined) return assert.fail("expected fresh card after crash");
+            assert.strictEqual(found.state, "failed");
+            assert.include(found.reason ?? "", "Avalon Flow restarted while sending this.");
+            const [crashedRow] = yield* sql<{
+              result: string | null;
+              owesCard: number;
+            }>`SELECT result_json AS result, owes_card AS "owesCard"
+              FROM avalon_connection_asks WHERE org_id = ${orgId} AND ask_id = ${midConfirmed.askId}`;
+            assert.deepStrictEqual(JSON.parse(crashedRow?.result ?? "null"), {
+              mayHaveGone: true,
+            });
+            assert.strictEqual(crashedRow?.owesCard, 1);
+            // Even if the stale pre-crash fiber completes or a retry runs, state stays failed and no
+            // second provider send happens.
+            delete gates.mailResponse;
+            releaseResponse.resolve();
+            yield* Fiber.join(inFlight);
+            return found;
+          }).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                delete gates.mailResponse;
+                releaseResponse.resolve();
+              }).pipe(Effect.andThen(Fiber.join(inFlight).pipe(Effect.ignore))),
+            ),
+          );
+          if (recovered.fresh === undefined) return assert.fail("expected fresh card after crash");
           const retried = yield* connections.sendAsk(orgId, midConfirmed.askId);
           assert.strictEqual(retried.state, "failed");
           assert.lengthOf(fake.sent(), 1);

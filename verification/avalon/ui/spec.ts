@@ -184,7 +184,26 @@ const screen = extract((state) => {
     unsafeIframes,
     uiFrame:
       inAvalon &&
-      (doc.querySelector("[data-avalon-ui] iframe, iframe[data-avalon-ui]") !== null ||
+      // Native Space blocks never render iframes, and any iframe in a chat article must be a
+      // sealed AvalonVisualFrame (sandbox="allow-scripts", no-referrer, no srcdoc, same-origin /api/assets/).
+      (doc.querySelector("[data-avalon-block] iframe") !== null ||
+        [...doc.querySelectorAll("article iframe")].some((frame) => {
+          if (frame.hasAttribute("srcdoc")) return true;
+          const sandbox = (frame.getAttribute("sandbox") ?? "").trim();
+          const referrerPolicy = (frame.getAttribute("referrerpolicy") ?? "").trim().toLowerCase();
+          if (sandbox !== "allow-scripts" || referrerPolicy !== "no-referrer") return true;
+          const src = (frame.getAttribute("src") ?? "").trim();
+          if (src === "") return true;
+          try {
+            const parsed = new URL(src, state.window.location.href);
+            return (
+              parsed.origin !== state.window.location.origin ||
+              !parsed.pathname.startsWith("/api/assets/")
+            );
+          } catch {
+            return true;
+          }
+        }) ||
         // The older interactive figure now renders its fallback beside the one HTML visual.
         [...doc.querySelectorAll('article iframe[title="Studio delivery snapshot"]')].some(
           (frame) => {

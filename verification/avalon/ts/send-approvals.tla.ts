@@ -1,15 +1,14 @@
 // Send card lifecycle: personal/shared/money authority, inline edits, viewer draft isolation,
-// ActionGateway claim/seal, concurrent dispatch, revocation, crash/resume, and Decline lesson.
+// ActionGateway claim/seal, concurrent dispatch, authority revocation, and mid-send crash/resume.
 // Sources: ConnectionsService.ts, Sending.ts, ActionGateway.ts, Operations.ts, cardAnswers.ts,
-// cardActions.ts, avalonChoicePresentation.ts, AvalonCards.tsx, AvalonChoiceCard.tsx.
+// avalonChoicePresentation.ts, AvalonCards.tsx, AvalonChoiceCard.tsx.
 
 type Viewer = "owner" | "co_owner" | "mailbox_holder" | "member" | "removed";
-type Mailbox = "shared" | "personal_owner" | "personal_member";
+type Mailbox = "shared" | "personal_co_owner" | "personal_member";
 type Content = "draft" | "edited_a" | "edited_b";
 type AskState = "open" | "sending" | "sent" | "failed" | "declined" | "stale";
 type GatewayState = "held" | "claimed" | "ok" | "refused" | "error";
 type WorkerPhase = "idle" | "claimed" | "calling_provider" | "provider_accepted" | "done";
-type LessonPhase = "idle" | "asking" | "saved";
 
 // Mailbox scope, money sensitivity, and live authority state (ConnectionsService.confirmRefusal L1080)
 let mailbox: Mailbox = "shared";
@@ -26,11 +25,10 @@ let confirmedContent: Content | "none" = "none";
 let confirmedBy: Viewer | "none" = "none";
 let dismissed = false;
 
-// ActionGateway seal & claim state (ActionGateway.ts) and money audit record (cardActions.ts)
+// ActionGateway seal & claim state (ActionGateway.ts)
 let gatewayState: GatewayState = "held";
 let sealedCredGen = 1;
 let currentCredGen = 1;
-let moneyRecorded = false;
 
 // ConnectionsService.sendAsk async dispatch state across DB/HTTP await boundaries
 let dispatched = false;
@@ -48,12 +46,6 @@ let clientSeenRev = 1;
 let clientDraft: Content = "draft";
 let draftHolder: Viewer = "owner";
 
-// Decline optional instruction lesson state (AvalonCards.tsx `instructionsAppendLine`):
-// Server appends atomically onto existing instructions without clobbering prior lines.
-let serverHasExistingInstruction = true;
-let serverHasDeclineLesson = false;
-let lessonPhase: LessonPhase = "idle";
-
 const isOwnerLevel = (viewer: Viewer): boolean =>
   viewer === "owner" || (viewer === "co_owner" && !authorityRevoked);
 
@@ -67,7 +59,9 @@ const isAuthorized = (viewer: Viewer): boolean => {
     if (isOwnerLevel(viewer)) return true;
     return viewer === "mailbox_holder" && !authorityRevoked && !carriesMoney;
   }
-  if (mailbox === "personal_owner") return viewer === "owner";
+  if (mailbox === "personal_co_owner") {
+    return viewer === "co_owner" && (!carriesMoney || isOwnerLevel(viewer));
+  }
   return viewer === "member" && !carriesMoney;
 };
 
@@ -78,7 +72,6 @@ const isAuthorized = (viewer: Viewer): boolean => {
 export const selectScenario = (nextMailbox: Mailbox, nextMoney: boolean) => {
   if (scenarioLocked || askState !== "open" || cardRevision !== 1 || dismissed) return;
   if (mailbox === nextMailbox && carriesMoney === nextMoney) return;
-  if (nextMailbox === "personal_owner" && !nextMoney) return;
   mailbox = nextMailbox;
   carriesMoney = nextMoney;
   scenarioLocked = true;
@@ -89,6 +82,9 @@ export const selectScenario = (nextMailbox: Mailbox, nextMoney: boolean) => {
       askState = "stale";
       gatewayState = "refused";
     }
+  } else if (nextMailbox === "personal_co_owner") {
+    activeViewer = "co_owner";
+    draftHolder = "co_owner";
   } else {
     activeViewer = "owner";
     draftHolder = "owner";
@@ -159,7 +155,7 @@ export const clientSyncCardRevision = () => {
 
 /**
  * Plain Confirm tap without unsaved local edits (`ConnectionsService.answerAsk`,
- * `ActionGateway.confirm`, `cardActions.ts` `recordMoney`): confirms the card's shown words.
+ * `ActionGateway.confirm`): confirms the card's currently shown/sealed words.
  */
 /** @fair */
 export const confirmUnedited = (viewer: Viewer) => {
@@ -172,7 +168,6 @@ export const confirmUnedited = (viewer: Viewer) => {
   gatewayState = "claimed";
   confirmedBy = viewer;
   confirmedContent = sealedContent;
-  if (carriesMoney) moneyRecorded = true;
 };
 
 /**
@@ -196,18 +191,18 @@ export const confirmEdited = (viewer: Viewer) => {
   gatewayState = "claimed";
   confirmedBy = viewer;
   confirmedContent = clientDraft;
-  if (carriesMoney) moneyRecorded = true;
 };
 
 /**
  * Authority changes after card creation or Confirm (`AvalonPeople.setAccess`, `removeAccess`,
- * handover revocation): removing a personal mailbox's member closes open asks (`staleAsksOn`);
- * demoting a co-owner or revoking a mailbox handover is caught at `sendAsk` claim time.
+ * handover revocation): removing a personal member or demoting a personal money co-owner closes
+ * open asks (`staleAsksOn`/expiry); demoting a co-owner or revoking a handover after Confirm
+ * is caught at `sendAsk` claim time (including for shared & personal money mail).
  */
 export const revokeAuthority = () => {
-  if (authorityRevoked || mailbox === "personal_owner") return;
+  if (authorityRevoked) return;
   if (askState === "open") {
-    if (mailbox !== "personal_member") return;
+    if (mailbox !== "personal_member" && !(mailbox === "personal_co_owner" && carriesMoney)) return;
     authorityRevoked = true;
     scenarioLocked = true;
     askState = "stale";
@@ -267,7 +262,7 @@ export const sendAskClaim = () => {
     return;
   }
   dispatched = true;
-  dispatchAuthValid = true;
+  dispatchAuthValid = isAuthorized(confirmedBy);
   workerPhase = "claimed";
 };
 
@@ -279,7 +274,6 @@ export const sendAskClaim = () => {
 export const concurrentSendAskAttempt = () => {
   if (askState === "open") return;
   if (askState !== "sending" || dispatched) return;
-  // An unclaimed sending row could be claimed by this worker instead of the first one.
   sendAskClaim();
 };
 
@@ -341,7 +335,7 @@ export const crashAndResumeMidSend = () => {
 
 /** Authorized viewer declines the card (`ConnectionsService.answerAsk`, `ActionGateway.cancel`). */
 /** @fair */
-export const declineCard = (viewer: Viewer, provideLesson: boolean) => {
+export const declineCard = (viewer: Viewer) => {
   if (!isAuthorized(viewer)) return;
   if (askState !== "open" || gatewayState !== "held") return;
   scenarioLocked = true;
@@ -350,18 +344,6 @@ export const declineCard = (viewer: Viewer, provideLesson: boolean) => {
   dismissed = false;
   clientDraft = cardContent;
   draftHolder = activeViewer;
-  lessonPhase = provideLesson ? "asking" : "idle";
-};
-
-/**
- * AvalonCards.tsx `saveLesson` (`instructionsAppendLine`):
- * Server atomically appends the decline lesson line onto existing agent instructions.
- */
-/** @fair */
-export const saveDeclineLesson = () => {
-  if (askState !== "declined" || lessonPhase !== "asking") return;
-  serverHasDeclineLesson = true;
-  lessonPhase = "saved";
 };
 
 /** An email is sent at most once across retries, concurrent sendAsk calls, and mid-send crashes. */
@@ -377,10 +359,6 @@ export const editedMailSendsEditedContentNotStaleDraft = () =>
 export const declinedCardNeverExecutes = () =>
   askState !== "declined" || (!dispatched && providerSendCount === 0);
 
-/** Decline lesson appends atomically; pre-existing instructions are never clobbered. */
-export const declineLessonPreservesExistingInstructions = () =>
-  serverHasExistingInstruction && (lessonPhase !== "saved" || serverHasDeclineLesson);
-
 /**
  * Only a viewer authorized by `confirmRefusal` for the mailbox and mail kind may confirm:
  * shared+money requires owner/co_owner; shared+non-money allows mailbox_holder; personal allows
@@ -393,7 +371,7 @@ export const onlyAuthorizedViewerCanConfirm = () => {
     return (
       confirmedBy === "owner" || confirmedBy === "co_owner" || confirmedBy === "mailbox_holder"
     );
-  if (mailbox === "personal_owner") return confirmedBy === "owner";
+  if (mailbox === "personal_co_owner") return confirmedBy === "co_owner";
   return confirmedBy === "member";
 };
 
@@ -401,17 +379,16 @@ export const onlyAuthorizedViewerCanConfirm = () => {
 export const personalMailboxIsolated = () =>
   confirmedBy === "none" ||
   mailbox === "shared" ||
-  (mailbox === "personal_owner" && confirmedBy === "owner") ||
+  (mailbox === "personal_co_owner" && confirmedBy === "co_owner") ||
   (mailbox === "personal_member" && confirmedBy === "member" && !carriesMoney);
 
-/** Money-carrying mail is only confirmed and recorded by owner-level callers. */
+/** Money-carrying mail is only confirmed and dispatched by live owner-level callers. */
 export const moneyMailRequiresOwnerLevel = () =>
   !carriesMoney ||
-  (confirmedBy === "none"
-    ? !moneyRecorded
-    : (confirmedBy === "owner" || confirmedBy === "co_owner") && moneyRecorded);
+  ((confirmedBy === "none" || confirmedBy === "owner" || confirmedBy === "co_owner") &&
+    (providerSendCount === 0 || dispatchAuthValid));
 
-/** Any delivered mail passed claim-time authority verification and matches sealed & confirmed content. */
+/** Any delivered mail passed live claim-time authority verification and matches sealed & confirmed content. */
 export const deliveredMailMatchesSealedConfirm = () =>
   providerSendCount === 0 ||
   (confirmedBy !== "none" &&
