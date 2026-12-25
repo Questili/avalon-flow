@@ -11,6 +11,7 @@ import {
   AVALON_REPLY_FAILURE_KIND,
   AvalonAgentMessageBody,
   AvalonChatId,
+  AvalonEventId,
   AvalonChatError,
   RunId,
   AvalonEvent,
@@ -44,6 +45,7 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import { scheduledWake } from "../pulse/briefPage.ts";
+import { nothingElseToTell } from "../pulse/quietMorning.ts";
 import * as Duration from "effect/Duration";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -493,6 +495,7 @@ type Wake = {
   // A message steered into a notice wake-up makes it owe a reply in the same chat.
   lane: Lane;
   readonly startedByPerson: boolean;
+  readonly quietMorning?: boolean;
   readonly startingVoice: Lane["voice"];
   droppedReasons?: Set<"reply.quiet" | "reply.skipped">;
   readonly lock: Semaphore.Semaphore;
@@ -599,6 +602,8 @@ export class AvalonReplyBridge extends Context.Service<
       readonly attachments?: boolean;
       /** A quiet bills read Avalon queued: its files came by mail or earlier, not in this turn. */
       readonly bills?: boolean;
+      /** A morning check-in with nothing to tell. A turn resumed after a restart owes its page. */
+      readonly quietMorning?: boolean;
     }) => Effect.Effect<void>;
     /**
      * After the wake-up's run ends: posts what the live stream did not, then, when the lane
@@ -1090,17 +1095,21 @@ const make = Effect.gen(function* () {
       Effect.map((rows) => rows.map((row) => ({ id: row.id, title: row.title ?? "" }))),
       Effect.orElseSucceed(() => []),
     );
-  // A morning check-in given nothing to tell (no fact, left line, outside line or week's figures)
-  // whose turn left no card: its one line needs no page (`QUIET_CHECK_IN_RULE`).
+  // A morning check-in the runner found nothing in, with nothing found since and no card left by the
+  // turn: its one line needs no page (`QUIET_CHECK_IN_RULE`).
   const quietMorning = Effect.fn("AvalonReplyBridge.quietMorning")(function* (wake: Wake) {
+    if (wake.quietMorning !== true) return false;
     const brief = yield* briefIn(wake, ["checkin-morning"]);
-    if (brief === undefined || brief.figures === 1) return false;
-    const given = yield* sql`SELECT 1 FROM avalon_events e WHERE e.org_id = ${wake.orgId}
-      AND e.event_id = ${brief.eventId} AND (json_array_length(e.json, '$.outside') > 0
-        OR json_array_length(e.json, '$.factKeys') > 0
-        OR EXISTS (SELECT 1 FROM avalon_pulse_told t
-          WHERE t.org_id = e.org_id AND t.event_id = e.event_id))`;
-    return given.length === 0 && (yield* waitingOn(wake)).length === 0;
+    return (
+      brief !== undefined &&
+      (yield* waitingOn(wake)).length === 0 &&
+      (yield* nothingElseToTell({
+        orgId: wake.orgId,
+        eventId: AvalonEventId.make(brief.eventId),
+        chatId: wake.lane.chatId,
+        now: yield* Clock.currentTimeMillis,
+      }).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
+    );
   });
   const quietLine = (wake: Wake, text: string) =>
     text.trim().length > LINE_MAX || text.trim().includes("\n")

@@ -88,6 +88,8 @@ interface FixtureOptions {
   readonly at?: number;
   readonly linkReader?: AvalonDeferralGithubReaderShape;
   readonly truncatedRepos?: number;
+  /** GitHub with no review or red check in it, read whole or with a repository missed. */
+  readonly github?: "nothing" | "unread";
   /** Runs inside the GitHub read, after the first lead lookup and before the write transaction. */
   readonly onGithubRead?: Effect.Effect<void, never, SqlClient.SqlClient>;
   /** Delegated tasks' child threads, by id: their latest run's assistant messages, or unreadable. */
@@ -130,16 +132,19 @@ function layerFor(files: ReadonlyArray<readonly [string, string]>, options: Fixt
             (options.onGithubRead ?? Effect.void).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
               Effect.as({
-                reviews: [
-                  {
-                    repo: "acme/app",
-                    number: 7,
-                    title: EVIL_TITLE,
-                    url: "https://github.com/acme/app/pull/7",
-                  },
-                ],
-                ciRed: [{ repo: "acme/app", branch: "main" }],
-                failedRepos: 0,
+                reviews:
+                  options.github === undefined
+                    ? [
+                        {
+                          repo: "acme/app",
+                          number: 7,
+                          title: EVIL_TITLE,
+                          url: "https://github.com/acme/app/pull/7",
+                        },
+                      ]
+                    : [],
+                ciRed: options.github === undefined ? [{ repo: "acme/app", branch: "main" }] : [],
+                failedRepos: options.github === "unread" ? 1 : 0,
                 truncatedRepos: options.truncatedRepos ?? 0,
                 repos: 1,
               }),
@@ -365,7 +370,7 @@ const readMorning = Effect.fn("test.readMorning")(function* (wakeupId?: string) 
   const content = yield* RoutineContent.AvalonRoutineContent;
   const facts = yield* content.morningFacts(orgId, agentId, wakeupId);
   assert.isNotNull(facts);
-  return JSON.parse(facts) as MorningFacts;
+  return { ...(JSON.parse(facts.body) as MorningFacts), quiet: facts.quiet };
 });
 
 it.effect("morning keeps the four-day-old commitment beside the live company mailbox", () =>
@@ -522,6 +527,32 @@ it.effect("a three-paragraph waiting message supplies a single short row to the 
         },
       ]);
     }),
+  ),
+);
+
+it.effect.each([
+  { has: "nothing", quiet: true },
+  { has: "an approval from yesterday", quiet: false },
+  { has: "a mailbox signed out", quiet: false },
+  { has: "a red check", quiet: false },
+  { has: "a repository left unread", quiet: false },
+])("a morning is quiet only when its facts hold nothing to tell ($has)", ({ has, quiet }) =>
+  withFixture(
+    [],
+    Effect.gen(function* () {
+      yield* seedCheckIn;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`DELETE FROM avalon_waiting WHERE org_id = ${orgId}`;
+      if (has === "an approval from yesterday")
+        yield* sql`INSERT INTO avalon_waiting (waiting_id, org_id, person_id, chat_id, reason, created_at)
+          VALUES ('waits-approval', ${orgId}, 'owner', 'owner-chat', 'approval', '2026-11-08T18:40:00Z')`;
+      if (has === "a mailbox signed out")
+        yield* sql`UPDATE avalon_connections SET state = 'needs_sign_in' WHERE connection_id = 'accounts'`;
+      assert.strictEqual((yield* readMorning()).quiet, quiet);
+    }),
+    has === "a red check"
+      ? {}
+      : { github: has === "a repository left unread" ? "unread" : "nothing" },
   ),
 );
 

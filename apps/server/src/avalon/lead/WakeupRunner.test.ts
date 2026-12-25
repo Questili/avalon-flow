@@ -98,6 +98,7 @@ import { sensitiveShown, turnSensitive } from "../work/sensitiveReads.ts";
 import { BILLS_THREAD_PREFIX } from "./billsOnly.ts";
 import { REVIEW_THREAD_PREFIX } from "./outsideReview.ts";
 import * as LeadDelivery from "./LeadDelivery.ts";
+import * as RoutineContent from "./RoutineContent.ts";
 import * as WakeupRunner from "./WakeupRunner.ts";
 import { cappedOutput, AvalonGitHubLogin } from "../connections/GitHubLogin.ts";
 import { emptyWorld, FakeGitHub, runGh } from "../github/fakeGitHub.ts";
@@ -193,6 +194,29 @@ const hostCare = HostCare.layerWithoutRunner.pipe(
   Layer.provide(NodeServices.layer),
   Layer.provideMerge(chatLayers),
 );
+
+/** The reply bridge of a turn whose lane is the owner's chat, recording what a test asks it to. */
+const ownerChatBridge = (
+  lane: {
+    readonly mode: "reply" | "notice";
+    readonly owed: boolean;
+    readonly voice: "text" | "send";
+  },
+  heard: Partial<Pick<AvalonReplyBridge["Service"], "begin" | "failed">>,
+) =>
+  Layer.mock(AvalonReplyBridge)({
+    lane: () =>
+      Effect.succeedSome({
+        chatId: AvalonChatId.make("owner-chat"),
+        leadName: "Lead",
+        ...lane,
+      }),
+    preparing: () => Effect.void,
+    begin: () => Effect.void,
+    complete: () => Effect.void,
+    end: () => Effect.void,
+    ...heard,
+  });
 
 describe("WakeupRunner", () => {
   it.effect.each([
@@ -2140,21 +2164,10 @@ describe("WakeupRunner", () => {
     ({ failureCode, mode, owed, said }) =>
       Effect.gen(function* () {
         const outcomes: Array<string> = [];
-        const bridge = Layer.mock(AvalonReplyBridge)({
-          lane: () =>
-            Effect.succeedSome({
-              chatId: AvalonChatId.make("owner-chat"),
-              mode,
-              owed,
-              voice: "text",
-              leadName: "Lead",
-            }),
-          preparing: () => Effect.void,
-          begin: () => Effect.void,
-          complete: () => Effect.void,
-          end: () => Effect.void,
-          failed: (input) => Effect.sync(() => void outcomes.push(input.outcome)),
-        });
+        const bridge = ownerChatBridge(
+          { mode, owed, voice: "text" },
+          { failed: (input) => Effect.sync(() => void outcomes.push(input.outcome)) },
+        );
         yield* Effect.gen(function* () {
           yield* seed;
           const sql = yield* SqlClient.SqlClient;
@@ -2173,6 +2186,65 @@ describe("WakeupRunner", () => {
               Layer.provide(bridge),
             ),
           ),
+        );
+      }).pipe(provideDeterministicTestRuntime),
+  );
+
+  it.effect.each([
+    { facts: "quiet", waits: false, quiet: true },
+    { facts: "quiet", waits: true, quiet: false },
+    { facts: "full", waits: false, quiet: false },
+  ])(
+    "the prompt and the bridge hear the same word on a quiet morning ($facts, waits $waits)",
+    ({ facts, waits, quiet }) =>
+      Effect.gen(function* () {
+        const prompts: Array<AvalonLeadPromptInput> = [];
+        const begun: Array<boolean | undefined> = [];
+        const bridge = ownerChatBridge(
+          { mode: "notice", owed: false, voice: "send" },
+          { begin: (input) => Effect.sync(() => void begun.push(input.quietMorning)) },
+        );
+        const content = Layer.succeed(RoutineContent.AvalonRoutineContent, {
+          prepare: () => Effect.succeed(null),
+          post: () => Effect.succeed(null),
+          morningFacts: () => Effect.succeed({ body: "{}", quiet: facts === "quiet" }),
+          eveningFacts: () => Effect.succeed(null),
+        });
+        yield* Effect.gen(function* () {
+          yield* seed;
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`INSERT OR IGNORE INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind,
+              person_id, role, joined_at)
+            VALUES ('quiet-owner', ${orgId}, 'owner-chat', 'person', 'owner', 'owner', '2026-11-08T00:00:00.000Z')`;
+          if (waits)
+            yield* sql`INSERT INTO avalon_waiting (waiting_id, org_id, person_id, chat_id, reason, created_at)
+              VALUES ('waits-approval', ${orgId}, 'owner', 'owner-chat', 'approval', '2026-11-08T00:00:00.000Z')`;
+          yield* (yield* AvalonEventQueue.AvalonEventQueue).enqueue(
+            decodeEvent({
+              _tag: "pulse",
+              orgId,
+              agentId,
+              eventId: "morning",
+              receivedAt: "2026-11-08T00:00:00.000Z",
+              dedupeKey: "morning",
+              provenance: { _tag: "system" },
+              factKeys: [],
+              checkIn: {
+                scheduleId: "checkin-morning",
+                title: "Morning check-in",
+                what: "Look.",
+                slot: "2026-11-09",
+              },
+            }),
+          );
+          yield* Fiber.join(yield* run());
+          assert.deepStrictEqual(
+            prompts.map((input) => input.quietMorning === true),
+            [quiet],
+          );
+          assert.deepStrictEqual(begun, [quiet]);
+        }).pipe(
+          Effect.provide(harness({ prompts }).pipe(Layer.provide(Layer.mergeAll(bridge, content)))),
         );
       }).pipe(provideDeterministicTestRuntime),
   );

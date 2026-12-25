@@ -7,7 +7,7 @@ import type {
 } from "@t3tools/contracts";
 
 import { oneLine } from "../text.ts";
-import type { NowState } from "../pulse/nowState.ts";
+import { type NowState, nowSettled } from "../pulse/nowState.ts";
 
 /** The most lines a morning brief or evening summary body may have, widgets aside. */
 export const ROUTINE_MAX_LINES = 12;
@@ -230,6 +230,16 @@ const NOTHING = {
 export const routineEmpty = (facts: MorningRows | EveningRows) =>
   (facts.routine === "morning_brief" ? morningLines({ ...facts, github: [] }) : eveningLines(facts))
     .length === 0;
+
+/**
+ * A morning whose check-in may go without a page: no fact at all, not even a memory past its review
+ * or a connection to look at, and no repository left unread that could hold one.
+ */
+export const morningQuiet = (facts: MorningRows & { readonly now?: NowState }) =>
+  routineEmpty(facts) &&
+  facts.pastReview.length === 0 &&
+  (facts.github === "off" || !facts.github.includes("unread_repos")) &&
+  (facts.now === undefined || nowSettled(facts.now));
 
 /**
  * The routine message: at most `ROUTINE_MAX_LINES` lines of body plus one card. `empty` when no

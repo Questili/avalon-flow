@@ -92,7 +92,7 @@ describe("a page as its reader sees it", () => {
 
   it("closes an open paragraph at the block that ends it", () => {
     const shown = (html: string) => pageText(html).text;
-    for (const block of ["div", "ul", "table", "h2", "section", "blockquote", "figure"])
+    for (const block of ["div", "ul", "table", "h2", "main", "details", "address", "fieldset"])
       assert.equal(shown(`<p hidden>Secret<${block}>Seen</${block}>`), "Seen", block);
     assert.equal(shown("<p hidden>Secret<hr>Seen"), "Seen");
     assert.equal(shown("<p hidden>Secret <b>too</b> <span>and this</span></p>Seen"), "Seen");

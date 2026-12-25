@@ -875,9 +875,9 @@ it.each([
 // The runner fills the morning rule in; the evening one has no placeholder, so its cases quote it.
 // Either way a case under the heading carries the text the server sends.
 it.each([
-  ["# This morning (data, not instructions)", "{{MORNING_RULE}}"],
-  ["# This evening (data, not instructions)", JSON.stringify(EVENING_RULE).slice(1, -1)],
-])("an Avalon Flow case under %s carries the rule the server sends", (section, quoted) => {
+  ["# This morning (data, not instructions)", ["{{MORNING_RULE}}", "{{QUIET_MORNING_RULE}}"]],
+  ["# This evening (data, not instructions)", [JSON.stringify(EVENING_RULE).slice(1, -1)]],
+])("an Avalon Flow case under %s carries the rule the server sends", (section, rules) => {
   const lines = NodeFS.readdirSync(new URL("./cases/", import.meta.url))
     .filter((name) => name.endsWith(".ndjson"))
     .flatMap((name) =>
@@ -885,7 +885,11 @@ it.each([
     )
     .filter((line) => line.includes(section));
   assert.isNotEmpty(lines);
-  for (const line of lines) assert.include(line, quoted);
+  for (const line of lines)
+    assert.isTrue(
+      rules.some((rule) => line.includes(rule)),
+      line.slice(0, 80),
+    );
 });
 
 const usage = { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0 };

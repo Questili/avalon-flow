@@ -142,6 +142,7 @@ import {
 } from "./AvalonStop.ts";
 import { isOrgPaused } from "./orgState.ts";
 import { RoutineHasNowState } from "../pulse/nowState.ts";
+import { nothingElseToTell } from "../pulse/quietMorning.ts";
 import { isEveningCheckIn, isMorningCheckIn } from "../pulse/weekly.ts";
 import { AvalonDeferralGithubReader } from "../triggers/deferralGithub.ts";
 import { dayIn } from "../work/money.ts";
@@ -2828,7 +2829,9 @@ const make = Effect.gen(function* () {
                 if (prepared !== null) routineFacts.set(event.eventId, prepared.body);
               }
             }
-            // The morning check-in carries the retired morning brief's sections as facts.
+            // The morning check-in carries the retired morning brief's sections as facts. Alone in
+            // its turn and with nothing to tell, it is one line without a page.
+            let quietMorning = false;
             if (Option.isSome(routineContent))
               for (const event of events.filter(isMorningCheckIn)) {
                 const facts = yield* routineContent.value
@@ -2840,7 +2843,25 @@ const make = Effect.gen(function* () {
                       }).pipe(Effect.as(null)),
                     ),
                   );
-                if (facts !== null) routineFacts.set(event.eventId, facts);
+                if (facts === null) continue;
+                routineFacts.set(event.eventId, facts.body);
+                quietMorning =
+                  facts.quiet &&
+                  events.length === 1 &&
+                  lane !== undefined &&
+                  (yield* nothingElseToTell({
+                    orgId,
+                    eventId: event.eventId,
+                    chatId: lane.chatId,
+                    now: yield* Clock.currentTimeMillis,
+                  }).pipe(
+                    provideSql,
+                    Effect.catchCause((cause) =>
+                      Effect.logWarning("Avalon quiet morning not checked", { cause }).pipe(
+                        Effect.as(false),
+                      ),
+                    ),
+                  ));
               }
             // The evening check-in carries the retired evening summary's sections as facts. One
             // past its own day in the company's zone, or with nothing to sum up, is not sent, and
@@ -2975,6 +2996,7 @@ const make = Effect.gen(function* () {
               ...(pinned.rulesHead === undefined ? {} : { rulesHead: pinned.rulesHead }),
               budgetContext,
               routineFacts,
+              ...(quietMorning ? { quietMorning: true as const } : {}),
               workFor,
               ...(lane === undefined ? {} : { lane }),
             };
@@ -3744,6 +3766,7 @@ const make = Effect.gen(function* () {
                 startedAt: row.startedAt,
                 attachments: attachments.length > 0,
                 bills: events.length > 0 && billPhotos !== false,
+                quietMorning,
               });
             const commandId = CommandId.make(`${STORED_ID.wakeup}${wakeupId}`);
             const messageId = MessageId.make(AvalonIdentity.wakeupMessageId(wakeupId));

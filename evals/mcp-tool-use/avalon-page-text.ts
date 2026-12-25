@@ -36,7 +36,7 @@ const SAME_LINE = names("button img input label span td th tspan");
 const VOID = names("area base br col embed hr img input link meta source track wbr");
 /** Blocks a paragraph can't hold, so each ends an open one: `<p>one<div>two</div>`. */
 const ENDS_PARAGRAPH =
-  "p div ul ol dl table h1 h2 h3 h4 h5 h6 section article header footer nav aside blockquote pre hr form figure";
+  "p div ul ol dl table h1 h2 h3 h4 h5 h6 section article header footer nav aside blockquote pre hr form figure main details address fieldset";
 /** The open elements each tag closes when it starts, as the second `<p>` in `<p>one<p>two` does. */
 const CLOSED_BY: Readonly<Record<string, ReadonlySet<string>>> = {
   ...Object.fromEntries(ENDS_PARAGRAPH.split(" ").map((tag) => [tag, names("p")])),

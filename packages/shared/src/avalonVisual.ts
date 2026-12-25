@@ -621,6 +621,6 @@ const AVALON_VISUAL_PAGE_BASE = [
 /** The agent-facing account of a page in the chat: the base, then the chat frame. */
 export const AVALON_VISUAL_PAGE_GUIDE = [
   AVALON_VISUAL_PAGE_BASE,
-  "Only when layout beats two lines of text. Figures, tables or cards first, short labels, no prose. Every fact once, in 120 visible words and 5 sections unless asked for every row.",
+  "Make one when told to, else if layout beats two lines. Figures, tables or cards first, short labels, no prose. Every required fact once; then aim for 120 visible words, 5 sections.",
   "Phone first: about 300px wide (680px on desktop), in a card that shows the title. Give html and body no background, border, title heading or side padding; fluid widths, a wide table in its own overflow-x:auto box, height from content (no vh or height:100%). No looping animation. Links open on tap and confirm; avalon.save(fileName, data, mimeType) on tap saves CSV, text, JSON, PDF, PNG or SVG.",
 ].join("\n");
