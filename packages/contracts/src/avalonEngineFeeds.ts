@@ -88,6 +88,8 @@ export const AvalonEngineFeed = Schema.Struct({
   held: NonNegativeInt,
   made: NonNegativeInt,
   updatedAt: NonNegativeInt,
+  /** Read from the reader's own mailbox, for what they paid themselves. Nobody else is given it. */
+  own: Schema.optional(Schema.Literal(true)),
 });
 export type AvalonEngineFeed = typeof AvalonEngineFeed.Type;
 
@@ -123,7 +125,9 @@ export const AvalonEngineFeedTry = Schema.Struct({
 });
 export type AvalonEngineFeedTry = typeof AvalonEngineFeedTry.Type;
 
-const FeedDo = Schema.Literals(["again", "add", "skip"]);
+/** The last four are asked of a person's own mail only, which an app from before them never lists. */
+const FeedDo = Schema.Literals(["again", "add", "skip", "always", "once", "never", "undo"]);
+export type AvalonEngineFeedDo = typeof FeedDo.Type;
 export const AvalonEngineFeedItem = Schema.Struct({
   itemId: Id,
   subject: Schema.String,
@@ -134,20 +138,36 @@ export const AvalonEngineFeedItem = Schema.Struct({
   same: Schema.Array(Schema.Struct({ id: Id, title: Schema.String })),
   /** What an owner can do about it now. A host from before this leaves it out. */
   can: Schema.optional(Schema.Array(FeedDo)),
+  /** Own mail: whom they paid, when it waits for their word on whether that was for the company. */
+  shop: Schema.optional(Schema.String),
+  /** A line of a person's own statement, which each app words in its own way. `subject` says it too. */
+  paid: Schema.optional(
+    Schema.Struct({
+      shop: Schema.String,
+      minor: Schema.Int,
+      currency: Schema.String,
+      day: Schema.String,
+    }),
+  ),
 });
 export type AvalonEngineFeedItem = typeof AvalonEngineFeedItem.Type;
 
-export const AvalonEngineFeedsInput = Schema.Struct({ orgId: AvalonOrgId, space: Name });
+/** The person's own mailbox and what they paid themselves, in place of the company's mailboxes. */
+const Own = Schema.optional(Schema.Literal(true));
+export const AvalonEngineFeedsInput = Schema.Struct({ orgId: AvalonOrgId, space: Name, own: Own });
 export type AvalonEngineFeedsInput = typeof AvalonEngineFeedsInput.Type;
 export const AvalonEngineFeedTryInput = Schema.Struct({
   orgId: AvalonOrgId,
+  /** With `own`, only its sender, subject and currency count: the Space says the rest. */
   plan: AvalonEngineFeedPlan,
+  own: Own,
 });
 export type AvalonEngineFeedTryInput = typeof AvalonEngineFeedTryInput.Type;
 export const AvalonEngineFeedSaveInput = Schema.Struct({
   orgId: AvalonOrgId,
   feedId: Schema.optional(Id),
   plan: AvalonEngineFeedPlan,
+  own: Own,
 });
 export type AvalonEngineFeedSaveInput = typeof AvalonEngineFeedSaveInput.Type;
 export const AvalonEngineFeedTurnInput = Schema.Struct({
@@ -155,6 +175,8 @@ export const AvalonEngineFeedTurnInput = Schema.Struct({
   feedId: Id,
   to: Schema.Literals(["on", "paused", "removed"]),
   mark: Schema.String,
+  /** Own mail, turning on: read what came since the month began too. */
+  month: Schema.optional(Schema.Literal(true)),
 });
 export type AvalonEngineFeedTurnInput = typeof AvalonEngineFeedTurnInput.Type;
 export const AvalonEngineFeedItemsInput = Schema.Struct({
@@ -201,6 +223,118 @@ export const AvalonEngineStatementTable = Schema.Union([
 ]);
 export type AvalonEngineStatementTable = typeof AvalonEngineStatementTable.Type;
 
+const DayOrder = Schema.Literals(["dmy", "mdy", "ymd"]);
+/** A person's own statement, to pick what they paid for the company. Nothing of it is kept. */
+export const AvalonEngineOwnLinesInput = Schema.Struct({
+  orgId: AvalonOrgId,
+  space: Name,
+  data: AvalonEngineStatementTableInput.fields.data,
+  password: AvalonEngineStatementTableInput.fields.password,
+  /** Their answer to `dates`: which part of a day comes first. */
+  dates: Schema.optional(DayOrder),
+  /** Their answer to `currency`. */
+  currency: Schema.optional(AvalonCurrency),
+  /** Their answer to `way`: whether the line they were shown was paid, or came back. */
+  way: Schema.optional(Schema.Literals(["paid", "back"])),
+});
+export type AvalonEngineOwnLinesInput = typeof AvalonEngineOwnLinesInput.Type;
+const Day = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/));
+/** In the currency's smallest unit, below zero for a refund. */
+const Minor = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(-Number.MAX_SAFE_INTEGER),
+  Schema.isLessThanOrEqualTo(Number.MAX_SAFE_INTEGER),
+);
+const OwnPaid = {
+  day: Day,
+  shop: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  minor: Minor,
+  /** The amount before the statement's own currency, where it prints both. */
+  also: Schema.optional(
+    Schema.Struct({ minor: Minor, currency: Schema.String.check(Schema.isMaxLength(8)) }),
+  ),
+};
+export const AvalonEngineOwnLine = Schema.Struct({
+  ...OwnPaid,
+  /** Its place in the statement. */
+  n: NonNegativeInt,
+  /** The line as the statement prints it. */
+  text: Schema.String,
+  /** A record is already there that it looks to be. */
+  counted: Schema.optional(Schema.Literal(true)),
+  /** They took it out before. */
+  out: Schema.optional(Schema.Literal(true)),
+  /** A record may be this one, or a part of it, and only its person can tell. */
+  maybe: Schema.optional(Schema.Literal(true)),
+  /** What that record says, when this person may open it. */
+  near: Schema.optional(Schema.Struct({ minor: Minor, currency: Schema.String, day: Day })),
+  /** It looks like no payment to anyone else, nor a refund of one. */
+  own: Schema.optional(Schema.Literal(true)),
+  /** That record's title, when this person may open it. */
+  like: Schema.optional(Schema.String),
+  /** What they said of this shop before: always the company's, or never. */
+  said: Schema.optional(Schema.Literals(["yes", "no"])),
+});
+export type AvalonEngineOwnLine = typeof AvalonEngineOwnLine.Type;
+const Problem = Schema.TaggedStruct("problem", { say: Schema.String });
+export const AvalonEngineOwnLines = Schema.Union([
+  Schema.TaggedStruct("lines", {
+    lines: Schema.Array(AvalonEngineOwnLine),
+    /** Names every record any of them may be, for `known`. */
+    seen: Schema.Array(Schema.String),
+    currency: Schema.String,
+    /** No model told whom each line paid, so its shops are the bank's own words. */
+    rough: Schema.optional(Schema.Literal(true)),
+    /** How many lines had no clear day or amount, and aren't here. */
+    left: Schema.optional(NonNegativeInt),
+  }),
+  Schema.TaggedStruct("password", { wrong: Schema.Boolean }),
+  /** Its days read in several ways and nothing in it says which: one, as printed and as each. */
+  Schema.TaggedStruct("dates", {
+    text: Schema.String,
+    days: Schema.Array(Schema.Struct({ order: DayOrder, day: Day })),
+  }),
+  /** It doesn't say its currency. `first`: the likeliest of all there are, the company's own first. */
+  Schema.TaggedStruct("currency", { first: Schema.Array(Schema.String) }),
+  /** Nothing proves which way its amounts went: one line, as printed, which was paid or came back. */
+  Schema.TaggedStruct("way", { text: Schema.String }),
+  /** Why it can't be read. No error, as those are written down where others read. */
+  Problem,
+]);
+export type AvalonEngineOwnLines = typeof AvalonEngineOwnLines.Type;
+export const AvalonEngineOwnLinesAddInput = Schema.Struct({
+  orgId: AvalonOrgId,
+  space: Name,
+  /** The same for the same tap, so asking again after a lost answer adds nothing twice. */
+  requestId: Id,
+  currency: AvalonCurrency,
+  lines: Schema.Array(
+    Schema.Struct({
+      ...OwnPaid,
+      /** It was shown as already counted, and picked all the same. */
+      again: Schema.optional(Schema.Literal(true)),
+    }),
+  ).check(Schema.isMinLength(1), Schema.isMaxLength(1_000)),
+  /** The lines they left, kept nowhere: a record that came since may be one of those instead. */
+  rest: Schema.Array(
+    Schema.Struct({ ...OwnPaid, own: Schema.optional(Schema.Literal(true)) }),
+  ).check(Schema.isMaxLength(1_000)),
+  /** Every `seen` so far: they picked with those records in sight, so none of them stops it. */
+  known: Schema.Array(Schema.String.check(Schema.isMaxLength(64))).check(
+    Schema.isMaxLength(10_000),
+  ),
+});
+export type AvalonEngineOwnLinesAddInput = typeof AvalonEngineOwnLinesAddInput.Type;
+export const AvalonEngineOwnLinesAdded = Schema.Union([
+  Schema.TaggedStruct("added", { count: NonNegativeInt }),
+  /** Nothing was added: these, by their place in what was sent, were counted meanwhile. */
+  Schema.TaggedStruct("counted", {
+    lines: Schema.Array(NonNegativeInt),
+    seen: Schema.Array(Schema.String),
+  }),
+  Problem,
+]);
+export type AvalonEngineOwnLinesAdded = typeof AvalonEngineOwnLinesAdded.Type;
+
 const error = Schema.Union([AvalonChatError, EnvironmentAuthorizationError]);
 
 export const AvalonEngineFeedRpcs = [
@@ -210,6 +344,15 @@ export const AvalonEngineFeedRpcs = [
       feeds: Schema.Array(AvalonEngineFeed),
       /** Who wrote to the company's mailboxes lately, to choose from. */
       senders: Schema.Array(Schema.String),
+      /** Asked for `own`: whether they have a mailbox of their own to read. */
+      mailbox: Schema.optional(Schema.Boolean),
+      /**
+       * Asked for `own`: what they picked from statements, null before the first. A host from before
+       * statements leaves it out, and is offered none.
+       */
+      statement: Schema.optional(Schema.NullOr(AvalonEngineFeed)),
+      /** Asked for `own`: why they can add none now. What they set up before stays theirs to remove. */
+      refused: Schema.optional(Schema.String),
     }),
     error,
   }),
@@ -241,6 +384,16 @@ export const AvalonEngineFeedRpcs = [
     success: AvalonEngineFeedItem,
     error,
   }),
+  Rpc.make("avalon.engine.ownLines", {
+    payload: AvalonEngineOwnLinesInput,
+    success: AvalonEngineOwnLines,
+    error,
+  }),
+  Rpc.make("avalon.engine.ownLinesAdd", {
+    payload: AvalonEngineOwnLinesAddInput,
+    success: AvalonEngineOwnLinesAdded,
+    error,
+  }),
   Rpc.make("avalon.engine.statementTable", {
     payload: AvalonEngineStatementTableInput,
     success: AvalonEngineStatementTable,
@@ -255,5 +408,7 @@ export const AVALON_ENGINE_FEED_RPC_SCOPES = {
   "avalon.engine.feedTurn": AuthAvalonChatScope,
   "avalon.engine.feedItems": AuthAvalonChatScope,
   "avalon.engine.feedItem": AuthAvalonChatScope,
+  "avalon.engine.ownLines": AuthAvalonChatScope,
+  "avalon.engine.ownLinesAdd": AuthAvalonChatScope,
   "avalon.engine.statementTable": AuthAvalonChatScope,
 } as const;

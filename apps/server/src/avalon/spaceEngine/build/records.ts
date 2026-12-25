@@ -12,6 +12,7 @@ import { personMiss, personNamed } from "../../people/personNamed.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { parseAmount } from "../../work/money.ts";
 import { DECIMALS, kindOfId } from "../engine.ts";
+import { parseVia } from "../history/describe.ts";
 import type { C, T } from "../lang.ts";
 import { near } from "../parse.ts";
 import { isPausedFor } from "../service/lists.ts";
@@ -230,7 +231,7 @@ export const formatHistory = Effect.fn("SpaceRecords.history")(function* (
       seq: change.seq,
       at: DateTime.formatIso(DateTime.makeUnsafe(change.at)),
       by: people.get(change.by) ?? change.by,
-      via: change.via,
+      via: parseVia(change.via).kind === "own" ? "app" : change.via,
       op: change.op,
       changed,
     };

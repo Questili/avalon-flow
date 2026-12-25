@@ -1,5 +1,6 @@
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
+import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import type { AvalonEngineCard } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
@@ -15,6 +16,7 @@ import type { AvalonWorkTarget } from "../../state/useAvalonWork";
 import { engineIcon } from "../engineIcon";
 import { EngineRulesByChat } from "../EngineRulesByChat";
 import { useEngineAskChief } from "../useEngineBuild";
+import { EngineWaiting } from "../EngineWaiting";
 import { useAvalonEngineSpaces } from "../useAvalonEngine";
 import { EngineArchivedBody } from "./EngineArchived";
 import { EngineGovernAutomations } from "./EngineGovernAutomations";
@@ -23,6 +25,7 @@ import { EngineGovernMailPlan } from "./EngineGovernMailPlan";
 import { GovernPage } from "./EngineGovernParts";
 import { EngineGovernPeople } from "./EngineGovernPeople";
 import { EngineGovernSettings } from "./EngineGovernSettings";
+import { EngineGovernStatement } from "./EngineGovernStatement";
 import { EngineGovernStatus } from "./EngineGovernStatus";
 import { EngineGovernVersions } from "./EngineGovernVersions";
 import { governManageSurface, parseGovernPart, type GovernPart } from "./governState";
@@ -44,8 +47,12 @@ export type AvalonEngineManageParams = {
   readonly part?: GovernPart;
   /** In `settings`: the icons are open already. */
   readonly pickIcon?: boolean;
-  /** In `mail`: the sender whose mail is being set up, or `new`. */
+  /** In `mail`: the sender whose mail is being set up, or `new`. Of their own, also `statement`. */
   readonly feed?: string;
+  /** In `mail`: their own mailbox, for what they paid themselves. Not an owner's alone. */
+  readonly own?: boolean;
+  /** With `own`: how many lines of a statement were just added. */
+  readonly added?: number | undefined;
 };
 
 /** Running a Space: every part of it as a list, or one of them. Owners only. */
@@ -63,6 +70,8 @@ export function AvalonEngineManageScreen({ route }: StaticScreenProps<AvalonEngi
         />
       </AvalonWorkFrame>
     );
+  if (route.params.own === true)
+    return <OwnMail target={target} params={route.params} onNoAccess={() => navigation.goBack()} />;
   return <OwnerGate target={target} params={route.params} onNoAccess={() => navigation.goBack()} />;
 }
 
@@ -84,6 +93,62 @@ function OwnerGate(props: ManageProps & { readonly onNoAccess: () => void }) {
       </AvalonWorkFrame>
     );
   return <Manage {...props} />;
+}
+
+/** What someone paid themselves, from their own mail: for anyone the Space lets add it. */
+function OwnMail({
+  target,
+  params,
+  onNoAccess,
+}: ManageProps & { readonly onNoAccess: () => void }) {
+  const m = useMessages();
+  const { space } = params;
+  const navigation = useNavigation();
+  const spaces = useAvalonEngineSpaces(target);
+  const online = avalonHostLink(useAvalonHostAt(target.environmentId)) === "connected";
+  if (spaces._tag !== "ready")
+    return (
+      <EngineWaiting
+        state={spaces}
+        title={m(AVALON_ENGINE_MAIL_COPY.whatIPaid)}
+        onRetry={spaces.refresh}
+      />
+    );
+  const card = spaces.value.spaces.find((one) => one.space === space);
+  if (card?.ownMail === undefined)
+    return (
+      <AvalonWorkFrame title={m(AVALON_ENGINE_MAIL_COPY.whatIPaid)} onBack={onNoAccess}>
+        <EmptyState
+          variant="plain"
+          title={m(AVALON_SPACE_COPY.gone)}
+          detail={m(AVALON_SPACE_COPY.goneDetail)}
+        />
+      </AvalonWorkFrame>
+    );
+  const shared = { target, space, spaceName: card.name, online, kinds: card.kinds };
+  if (params.feed === "statement") return <EngineGovernStatement {...shared} />;
+  return params.feed === undefined ? (
+    <EngineGovernMail
+      {...shared}
+      own
+      added={params.added}
+      onEdit={(feed) => {
+        navigation.setParams({ added: undefined });
+        navigation.dispatch(
+          StackActions.push("AvalonEngineManage", {
+            ...target,
+            space,
+            name: card.name,
+            part: "mail",
+            own: true,
+            feed,
+          }),
+        );
+      }}
+    />
+  ) : (
+    <EngineGovernMailPlan {...shared} ownMail={card.ownMail} feed={params.feed} />
+  );
 }
 
 function Manage({ target, params }: ManageProps) {

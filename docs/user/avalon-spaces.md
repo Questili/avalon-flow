@@ -200,6 +200,62 @@ An owner runs a Space from its **⋯**, on the web or a phone. On a phone, **Peo
   cleanly waits for you to look, and nothing is recorded that the mail doesn't print. Or ask your Chief of staff ("put my bank's mails in Bank"): it tries them,
   then shows you a card to turn it on.
 
+### What you paid yourself
+
+Paid for something of the company's with your own card? Open **+** on Spending, then **What I paid**.
+Pick what you paid from your card's or bank's statement, or have it read from your mail: connect your
+mailbox there, then add who sends the receipt, or your card's alerts. You can also ask an agent in your
+own chat ("add what I pay to Figma to Spending"), and tap its card.
+
+- **New shops:** you are asked once whether it was for the company. **Yes, always** adds it and every
+  later payment there on its own, **Only this one** asks again next time, and **Never add this shop**
+  leaves it out for good.
+- **What is added:** an expense paid by you and owed back to you, in the currency the mail prints. A
+  refund comes off what you are owed. An owner is asked to pay you back.
+- **Counted once:** a receipt and the card alert for the same amount at the same shop make one expense.
+  If it may be another payment, such as one in another currency, or somebody already added it by hand,
+  it waits for you to look. Say **Same payment** once for a shop's receipt and your card's alert, and
+  the next such pair is settled without asking when the two come within three days of each other and
+  each amount is close to one of the last few. A yes to the shop then holds for both of its names.
+  Another purchase there in those days for about the same amount can be taken for the same payment: the
+  mail list shows what was settled, and **Add it anyway** adds it and asks again next time.
+- **Changed your mind:** **Take out** removes an expense a mail added, and **Never add this shop** beside
+  it leaves that shop out from then on too. **Yes, always** brings the shop back.
+- **This month too:** a new sender is read from now on. Switch on **Also read this month's mail** before
+  you turn it on to take what came since the 1st.
+
+For a statement, choose **Pick from a statement** and give it your card's or your bank's PDF, Excel or CSV
+file, also one with a password. Tick what you paid for the company and add it.
+
+- **Already ticked:** only shops you said **Yes, always** to. What is already there is folded away under
+  **Already added**, shops you never add under their own line, and lines that pay no shop,
+  such as paying off the card, under **Not payments to a shop**. Any of them can still be ticked.
+- **It has to add up:** when the lines don't come to the totals the statement prints, none are shown and
+  it says so. If the file doesn't prove its currency, the order of its days, or which amounts you paid,
+  you are asked once for the whole file. A file with more than one currency, or with lines on more than
+  one sheet, is turned down with what to do. Lines without a clear day or amount are counted for you.
+- **May be already there:** a line says so, with what is there and its amount and day, when it could be
+  part of a split bill, one with a tip, one posted a week later, or the same in another currency. It is
+  never ticked for you.
+- **What the AI sees:** the company's AI reads the words in the lines that can name a shop, to say which
+  shop each one paid. No number is sent, except a digit or two in a shop's name such as 7-Eleven: no
+  amount, day, or phone, card, account or reference number. Email addresses aren't sent either. **People's
+  names are**, such as whom you made a transfer to, and so can a note on it be. It counts towards the
+  day's limit.
+  When no AI answers, you still get every line, with some names as your bank words them.
+- **Nothing else is kept:** not the file, its password or the lines you leave out. **Show what I added**
+  lists what you picked, and takes one out again.
+- **A receipt that comes later:** it is settled with the line when it is for the same amount at the same
+  shop and dated no later than the line. A later one is asked about.
+
+Only mail from the senders you add is read. Others see the expense, never the mail, and nobody else,
+owners included, can add a sender for you, see your senders or answer for you. While the mailbox is
+signed out or paused its mail waits, and it stops if you disconnect the mailbox. **Remove sender** deletes
+what was kept of its mail and what you said of its shops, and so does leaving the company; expenses
+already added stay. What is deleted is still in the server's backups for 14 days. A teammate needs the
+**Team** role in Spending. Without it nothing is read, and after 30 days with no way into the Space the
+senders and what was kept of their mail are deleted. With the role back sooner, turn them on again.
+
 ## Who sees what
 
 - **Owners** see and do everything in every Space.

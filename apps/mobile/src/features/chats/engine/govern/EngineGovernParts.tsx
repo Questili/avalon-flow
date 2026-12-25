@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import type { AvalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
@@ -22,6 +23,8 @@ export function GovernPage(props: {
   readonly title: string;
   /** The Space it is about, where the title doesn't say. */
   readonly spaceName?: string | null;
+  /** It is about their own mail and payments, which nobody else sees. */
+  readonly own?: boolean;
   readonly refresh: () => void;
   readonly children: (onProblem: () => void) => ReactNode;
 }) {
@@ -40,7 +43,9 @@ export function GovernPage(props: {
         <Text textRole="footnote" className="px-2 text-foreground-muted">
           {props.spaceName === null
             ? m(AVALON_ENGINE_MANAGE_COPY.onlyOwnersSeeThis)
-            : m(AVALON_ENGINE_MANAGE_COPY.onlyOwnersSeeSpace(props.spaceName))}
+            : props.own === true
+              ? m(AVALON_ENGINE_MAIL_COPY.onlyYouSeeSpace(props.spaceName))
+              : m(AVALON_ENGINE_MANAGE_COPY.onlyOwnersSeeSpace(props.spaceName))}
         </Text>
       )}
       {props.children(() => setTopTick((count) => count + 1))}

@@ -1,0 +1,42 @@
+import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
+import { useMessages } from "gt-react";
+
+import {
+  Sheet,
+  SheetDescription,
+  SheetHeader,
+  SheetPopup,
+  SheetTitle,
+} from "../../components/ui/sheet";
+import type { EngineManagePartProps } from "./engineHost";
+import { EngineManageMail } from "./EngineManageMail";
+
+/** What someone paid themselves, for anyone the Space lets add it. */
+export function EngineWhatIPaid(
+  props: EngineManagePartProps & {
+    readonly open: boolean;
+    readonly onOpenChange: (open: boolean) => void;
+    readonly onRecord: (record: string) => void;
+  },
+) {
+  const { open, onOpenChange, ...managing } = props;
+  const m = useMessages();
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetPopup side="right" className="max-w-xl">
+        <SheetHeader>
+          <SheetTitle className="me-8 wrap-anywhere">
+            {m(AVALON_ENGINE_MAIL_COPY.whatIPaid)}
+          </SheetTitle>
+          <SheetDescription>{props.space.name}</SheetDescription>
+        </SheetHeader>
+        <div
+          className="flex min-h-0 flex-1 scroll-pb-28 flex-col gap-6 overflow-y-auto px-6 pb-8"
+          data-engine-own-mail
+        >
+          <EngineManageMail {...managing} own />
+        </div>
+      </SheetPopup>
+    </Sheet>
+  );
+}

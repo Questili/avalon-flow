@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import { avalonActIdle, avalonActLabel } from "@t3tools/client-runtime/avalon/engine/act";
@@ -29,7 +30,7 @@ import {
   type AvalonEnginePrintOption,
 } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react";
-import { ArrowLeftIcon, PlusIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, PlusIcon, ReceiptTextIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../../components/WorkspaceBreadcrumb";
@@ -433,6 +434,7 @@ function ReadyPage(props: {
   readonly openId: string | null;
 }) {
   const { page, host } = props;
+  const m = useMessages();
   const { look, acts, draw, context, can, places } = useEngineScreen(
     page,
     host,
@@ -443,7 +445,20 @@ function ReadyPage(props: {
   const adds = [can.main, ...can.more];
   const first = unused?.add ?? null;
   const ordered = adds.filter((one) => first === null || one !== first);
-  const entries = ordered.flatMap((one) =>
+  const [isPaidOpen, setPaidOpen] = useState(false);
+  const { ownMail } = page.space;
+  const paid =
+    ownMail === undefined || host.WhatIPaid === undefined
+      ? []
+      : [
+          {
+            key: "what-i-paid",
+            label: m(AVALON_ENGINE_MAIL_COPY.whatIPaid),
+            icon: ReceiptTextIcon,
+            run: () => setPaidOpen(true),
+          },
+        ];
+  const actions = ordered.flatMap((one) =>
     one === null || host.made === true
       ? []
       : [
@@ -455,6 +470,9 @@ function ReadyPage(props: {
           },
         ],
   );
+  // Another way to add the same, so it stands right under it.
+  const under = actions.findIndex((one) => one.key === `${ownMail}:add`) + 1 || actions.length;
+  const entries = [...actions.slice(0, under), ...paid, ...actions.slice(under)];
   const wide = look.blocks.some((one) => one._tag === "list" && one.view === "board");
   return (
     <>
@@ -532,6 +550,21 @@ function ReadyPage(props: {
         {props.pane}
       </div>
       {acts.dialog}
+      {host.WhatIPaid === undefined || ownMail === undefined ? null : (
+        <host.WhatIPaid
+          target={host.target}
+          space={page.space}
+          zone={host.zone}
+          online={host.online}
+          may={host.may}
+          open={isPaidOpen}
+          onOpenChange={setPaidOpen}
+          onRecord={(id) => {
+            setPaidOpen(false);
+            host.open({ id, kind: ownMail });
+          }}
+        />
+      )}
     </>
   );
 }

@@ -118,7 +118,8 @@ export const mailMeaningRequest = ({ record, fields, mail }: MeaningAsk) => ({
 
 export class MailReaderUnavailable extends Schema.TaggedError<MailReaderUnavailable>()(
   "MailReaderUnavailable",
-  {},
+  /** The host has no model at all, not only none that answered this once. */
+  { isMissing: Schema.optionalKey(Schema.Literal(true)) },
 ) {}
 export type MailReader = (
   ask: MeaningAsk,
@@ -139,14 +140,18 @@ export const makeMailReader = Effect.gen(function* (): Effect.fn.Return<
     return yield* ask(mailMeaningRequest(input)).pipe(
       Effect.catchTags({
         SmallModelUnparsable: () => Effect.succeed({ kind: "unsure" } as const),
-        SmallModelUnavailable: ({ generationDetail }) =>
+        SmallModelUnavailable: ({ generationDetail, isMissing }) =>
           Effect.logWarning("No model could read a Space's mail", {
             detail: generationDetail,
-          }).pipe(Effect.andThen(Effect.fail(new MailReaderUnavailable()))),
+          }).pipe(
+            Effect.andThen(
+              Effect.fail(new MailReaderUnavailable(isMissing === undefined ? {} : { isMissing })),
+            ),
+          ),
       }),
       Effect.timeoutOrElse({
         duration: READ_WITHIN,
-        orElse: () => Effect.fail(new MailReaderUnavailable()),
+        orElse: () => Effect.fail(new MailReaderUnavailable({})),
       }),
     );
   });
@@ -180,6 +185,8 @@ const placesOf = (mail: string, printed: string, figure: "amount" | "day" | unde
 
 /** A day in figures, whichever of its first two comes first. */
 const FIGURES = /(?<![\d./-])\d{1,2}([/.-])\d{1,2}\1(?:\d{4}|\d{2})(?!\d)/u;
+export const figuresIn = (text: string) =>
+  [...text.matchAll(new RegExp(FIGURES, "gu"))].map(([one]) => one);
 /** The order days are written in: one that reads one way tells; "ask" when only figures that don't are there. */
 export const orderIn = (days: ReadonlyArray<string>) => {
   const figures = days.flatMap((one) => FIGURES.exec(one)?.[0] ?? []);

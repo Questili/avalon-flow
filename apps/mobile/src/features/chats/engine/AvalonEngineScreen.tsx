@@ -32,6 +32,7 @@ import {
   useAvalonEngineOwner,
   useEngineChangeWaits,
   useEngineManageMenuItems,
+  useEngineWhatIPaid,
 } from "./govern/useAvalonEngineGovern";
 import { AvalonEngineDraftPage } from "./AvalonEngineDraftPage";
 import { useEngineMayImport } from "./importCalls";
@@ -146,10 +147,9 @@ function LivePage({ target, params }: PageProps) {
   );
   const mayExport = useEngineMayExport(target.environmentId);
   const mayImport = useEngineMayImport(target.environmentId);
-  const manage = useEngineManageMenuItems(
-    target,
-    state._tag === "ready" && record === undefined ? state.value.space : null,
-  );
+  const card = state._tag === "ready" && record === undefined ? state.value.space : null;
+  const manage = useEngineManageMenuItems(target, card);
+  const paid = useEngineWhatIPaid(target, card);
   const openFile = useEngineOpenFile(target);
   if (state._tag !== "ready") {
     if ((state._tag === "gone" || state._tag === "refused") && record === undefined)
@@ -204,6 +204,7 @@ function LivePage({ target, params }: PageProps) {
         place={{ record }}
         send={sendHere}
         manage={manage}
+        paid={paid}
         bar={bar}
         landed={doneHere?.added === undefined ? null : { ...doneHere.added, at: doneHere.at }}
         onPrint={setPrinting}

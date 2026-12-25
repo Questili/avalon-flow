@@ -150,8 +150,10 @@ export interface AvalonEnginePageProps {
   readonly draft?: ReactNode;
   /** Floats over the page: the way back from the last change. */
   readonly over?: ReactNode;
-  /** Owner-only Space management items folded into the bar's overflow menu. */
+  /** Running the Space, for owners: folded into the bar's overflow menu. */
   readonly manage?: ReadonlyArray<AppBarMenuItem>;
+  /** Another way to add what the Space takes from people: right under adding one by hand. */
+  readonly paid?: AppBarMenuItem | null;
 }
 
 /** One person's page of a Space, whatever the Space is for. */
@@ -466,8 +468,15 @@ function Page(
       ? engineActs(look.can).filter((doable) => !isAdd(doable))
       : look.can.more;
   const [add] = adds;
+  const paid = about === null && !fixed && props.paid != null ? [props.paid] : [];
+  const under = adds.findIndex((doable) => doable.kind === page.space.ownMail) + 1 || adds.length;
+  const addItems = [
+    ...adds.slice(0, under).map(menuItem),
+    ...paid,
+    ...adds.slice(under).map(menuItem),
+  ];
   const actions: ReadonlyArray<AppBarAction> =
-    add === undefined || adds.length > 1
+    add === undefined || addItems.length > 1
       ? []
       : [
           {
@@ -619,8 +628,8 @@ function Page(
       ? parts.flat()
       : parts.map((part, at) => ({ id: `part:${at}`, inline: true, items: part }));
   const menus: ReadonlyArray<AppBarMenu> = [
-    ...(adds.length > 1
-      ? [{ title: gt`Add`, icon: "plus" as const, primary: true, items: adds.map(menuItem) }]
+    ...(addItems.length > 1 || (add === undefined && addItems.length > 0)
+      ? [{ title: gt`Add`, icon: "plus" as const, primary: true, items: addItems }]
       : []),
     ...(moreItems.length > 0
       ? [{ title: gt`More`, icon: "ellipsis" as const, items: moreItems }]

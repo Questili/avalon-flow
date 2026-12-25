@@ -147,6 +147,69 @@ their own chat, from their own rights. That card seals each amount with the fiel
 them that field. It goes by the field and never by the figure alone: a figure they may see in one
 place is still hidden where an agent wrote it in a note, since there it may be another record's.
 
+### Mail from a person's own mailbox
+
+What someone paid themselves is read from their own mail (`feeds/ownCharges.ts`). The kind that takes
+bills says where it goes: the shop, the amount, who paid and that it is owed back are its
+`takes.bills` slots, so nothing in the engine or on a screen knows what an expense is.
+
+- **Theirs alone.** The feed belongs to the person whose mailbox it is: only they set it up, turn it
+  on, answer its questions or learn that it exists. To an owner it looks like nothing there. An
+  agent can offer it only in that person's own chat, on a card only their tap takes, and the turn is
+  private to them once their mail was read.
+- **One sender, asked of the mail service.** Company feeds go through the arrivals ledger. A person's
+  mailbox has no ledger, and none is made for this: the service is searched for the chosen address, so
+  no other mail is listed, let alone read.
+- **Their rights.** The Space lets a teammate add only what they could open afterwards, which is what
+  they paid. Losing that right, or the last mailbox, only pauses the feed, as a role is often given
+  back. Leaving the company deletes the feed, its mail's subjects and the shops they answered for, and
+  so do 30 days without a way into the Space, whatever state the feed is in. The records stay.
+- **The record says nothing of how it came.** Its history reads as if the person had added it by hand,
+  to an owner and to an owner's agent, since "through mail" would tell them of the feed. Its words
+  still carry the mark of a stranger's (`OWN_ROAD`, `outside.ts`).
+- **Counting once asks when it can't be sure.** Amounts in two currencies are never converted to
+  compare them. A receipt and its card alert settle by themselves only for the same amount at the same
+  shop, one alert for one receipt; anything else that looks alike waits for the person. Their word that
+  a shop's receipt and a card's alert are one payment is kept for that pair of senders with the last few
+  amounts, so a subscription billed in another currency than the card's isn't asked about each month,
+  nor two plans at one shop. The next is settled when it is the only record it can be, no other mail was
+  settled to it, and both amounts are near a kept one, each in its own currency. The shop's two names
+  then share a yes. Another purchase there within three days and 15% that sends no mail of its own is
+  taken for it: accepted, as the mail list shows it. Adding one after all takes the word back. It is looked
+  for in the transaction that writes, as two mails of one charge can be answered at once. A record the
+  person can't open is not told of, or a mail naming a shop would find out what is there: the charge
+  may then be there twice, which an owner sees.
+- **A statement is looked at, not kept.** Its lines go to the person's screen and back
+  (`feeds/ownStatement.ts`); only what they tick is stored, as records and the note that lets them take
+  one out. So everything that stops it is an answer and not an error, since errors are written down where
+  others read. A statement whose lines don't come to its printed totals shows none.
+- **Each line becomes money owed to a person, so nothing is guessed.** What a file doesn't prove is asked
+  once for all of it, or the file is turned down with what to do. Its days and its currency are never
+  settled by a bank or a country it names, as that can be a holder or a street. A sign alone proves no
+  direction: only a Cr or Dr, or balances it comes to. One amount column is asked about otherwise.
+- **Lines and records are matched as a whole.** A line is posted up to five days after its charge, so a
+  line that takes the nearest record can leave a later one looking new. As many lines as can have a record
+  get one, each record one line, and it is matched again with every line of the statement in the
+  transaction that adds: another device, a mail or a person can have added one meanwhile. What they took
+  out stands for its line too, or that line would take the record of another.
+- **What only its person can tell is said, and not ticked.** A record in dollars may be any rupee line of
+  that shop in those days: with one such line it is that one, with more each says it may be there. The
+  day's rate, where the host has one, says which it likely is. A record no line is may still be a part of
+  one: a split bill, a tip, a posting up to ten days late, or another name in another currency at the
+  day's rate. A mail like that waits. One whose own mail came is whole, so the next coffee there is not
+  asked about.
+- **The model is sent only words that can name a shop** (`feeds/readLines.ts`), and not a line with things
+  cut out of it: every bank writes its numbers in its own way. Nothing with a digit in it goes, in any
+  script, nor what counts by one. People's names do, which the guide says. Without a model the lines still
+  show, in the bank's words, and a shop's standing yes counts only when nothing else is in the line.
+- **Read to the last page, or not at all.** How far a mailbox was read moves on only once a listing
+  reached its last page. A page that fails ends the listing and the next begins at the first page, or
+  what came between would be lost. Asked too often, the mailbox is left alone for ten minutes or as long
+  as it says, and the listing goes on from its page. A company mailbox that was shut for long leaves a
+  gap in the arrivals ledger, and each sender a Space takes is searched for in it
+  (`feeds/collectMail.ts`). The ledger notes sign-in mail and such a search doesn't, so every mail is
+  checked for a code where it is opened, before a word of it is kept or sent to a model.
+
 ## What a Space does by itself
 
 `automations` are part of the definition, so a Space arrives with them working. They are compiled,

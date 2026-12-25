@@ -1,47 +1,102 @@
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import {
   avalonMailCan,
+  avalonMailIsSame,
+  avalonMailTakesOut,
   useAvalonFeedMail,
   type AvalonMailActs,
 } from "@t3tools/client-runtime/avalon/engine/mailPlan";
 import {
   formatAvalonWhen,
   type AvalonEngineFeed,
+  type AvalonEngineFeedDo,
   type AvalonEngineFeedItem,
 } from "@t3tools/contracts";
 import { plural, part, useGT, useLocale, useMessages } from "gt-react";
-import { PlusIcon } from "lucide-react";
+import { MailIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { AvalonConfirm } from "../AvalonConfirm";
 import { SpaceHeading, SpaceNote, SpaceSurface } from "../space/surfaces";
+import { EngineConnectMailbox } from "./EngineConnectMailbox";
 import { EngineMailPlan } from "./EngineMailPlan";
+import { EngineOwnStatement } from "./EngineOwnStatement";
 import type { EngineManagePartProps } from "./engineHost";
+import { EnginePicked, EngineTakeOut, type EngineTaking } from "./EnginePicked";
 import { ManageGap, ManageNotice } from "./engineManageParts";
 import { useAvalonEngineFeeds } from "./avalonEngineGovernHooks";
 
 /** Mail that becomes records of this Space: whose, how it is read, and what waits for a look. */
-export function EngineManageMail(props: EngineManagePartProps) {
-  const { feeds, refresh, ...acts } = useAvalonEngineFeeds(props.target, props.space.space);
+export function EngineManageMail(
+  props: EngineManagePartProps & {
+    readonly own?: boolean;
+    /** Opens a record this person added themselves. */
+    readonly onRecord?: (record: string) => void;
+  },
+) {
+  const { feeds, refresh, ...acts } = useAvalonEngineFeeds(
+    props.target,
+    props.space.space,
+    props.own,
+  );
   if (feeds._tag !== "ready")
     return (
       <ManageGap target={props.target} state={feeds} online={props.online} onRetry={refresh} />
     );
-  return <EngineMailFeeds {...props} {...feeds.value} acts={acts} />;
+  return <EngineMailFeeds {...props} {...feeds.value} acts={acts} refresh={refresh} />;
 }
 
 export function EngineMailFeeds(
   props: EngineManagePartProps & {
     readonly feeds: ReadonlyArray<AvalonEngineFeed>;
     readonly senders: ReadonlyArray<string>;
+    /** Own mail: whether they have a mailbox to read. */
+    readonly mailbox?: boolean | undefined;
+    /** Own mail: why they can add none here now. */
+    readonly refused?: string | undefined;
+    /** Own statements: what they picked, null before the first. A host without them says nothing. */
+    readonly statement?: AvalonEngineFeed | null | undefined;
     readonly acts: AvalonMailActs;
+    readonly refresh: () => void;
+    readonly onRecord?: ((record: string) => void) | undefined;
   },
 ) {
-  const { acts, online, space } = props;
+  const { acts, online, space, refused, statement, mailbox = true } = props;
   const m = useMessages();
-  const [editing, setEditing] = useState<AvalonEngineFeed | "new" | null>(null);
+  const [editing, setEditing] = useState<AvalonEngineFeed | "new" | "statement" | "mailbox" | null>(
+    null,
+  );
+  /** How many lines they just added, which are then on show. */
+  const [added, setAdded] = useState<number | null>(null);
+  const open = (next: typeof editing) => {
+    acts.clear();
+    setAdded(null);
+    setEditing(next);
+  };
+  const done = () => open(null);
+  if (editing === "statement")
+    return (
+      <EngineOwnStatement
+        online={online}
+        acts={acts}
+        onDone={(count) => {
+          done();
+          setAdded(count ?? null);
+        }}
+      />
+    );
+  if (editing === "mailbox")
+    return (
+      <EngineConnectMailbox
+        {...props.target}
+        onDone={() => {
+          props.refresh();
+          done();
+        }}
+      />
+    );
   if (editing !== null)
     return (
       <EngineMailPlan
@@ -50,36 +105,53 @@ export function EngineMailFeeds(
         senders={props.senders}
         online={online}
         acts={acts}
-        onDone={() => {
-          acts.clear();
-          setEditing(null);
-        }}
+        onDone={done}
       />
     );
+  const blocked = acts.busy || !online || !acts.may;
+  const statements =
+    statement === undefined ? null : (
+      <EnginePicked
+        acts={acts}
+        statement={statement}
+        blocked={blocked}
+        added={added}
+        refused={refused}
+        onRecord={props.onRecord}
+        onPick={() => open("statement")}
+      />
+    );
+  // Without a mailbox it is what works right away, and what was just added is what they look for.
+  const isStatementFirst = !mailbox || added !== null;
   return (
     <>
       <ManageNotice online={online} may={acts.may} problem={acts.problem} />
-      <p className="text-sm text-muted-foreground">{m(AVALON_ENGINE_MAIL_COPY.intro)}</p>
-      {props.feeds.length === 0 ? (
-        <SpaceNote>{m(AVALON_ENGINE_MAIL_COPY.noSenderYet)}</SpaceNote>
-      ) : (
-        props.feeds.map((feed) => (
-          <FeedCard key={feed.feedId} {...props} feed={feed} onEdit={() => setEditing(feed)} />
-        ))
-      )}
-      <Button
-        size="sm"
-        variant="outline"
-        className="self-start"
-        disabled={acts.busy || !online || !acts.may || space.kinds.length === 0}
-        onClick={() => {
-          acts.clear();
-          setEditing("new");
-        }}
-      >
-        <PlusIcon />
-        {m(AVALON_ENGINE_MAIL_COPY.addASender)}
-      </Button>
+      <p className="text-sm text-muted-foreground">
+        {m(acts.own ? AVALON_ENGINE_MAIL_COPY.ownIntro : AVALON_ENGINE_MAIL_COPY.intro)}
+      </p>
+      {refused === undefined ? null : <SpaceNote>{refused}</SpaceNote>}
+      {isStatementFirst ? statements : null}
+      <section className="flex flex-col gap-3">
+        {acts.own ? <SpaceHeading title={m(AVALON_ENGINE_MAIL_COPY.fromYourMail)} /> : null}
+        {props.feeds.length === 0 && mailbox && refused === undefined && !acts.own ? (
+          <SpaceNote>{m(AVALON_ENGINE_MAIL_COPY.noSenderYet)}</SpaceNote>
+        ) : (
+          props.feeds.map((feed) => (
+            <FeedCard key={feed.feedId} {...props} feed={feed} onEdit={() => setEditing(feed)} />
+          ))
+        )}
+        <Button
+          size="sm"
+          variant="outline"
+          className="self-start"
+          disabled={blocked || refused !== undefined || space.kinds.length === 0}
+          onClick={() => open(mailbox ? "new" : "mailbox")}
+        >
+          {mailbox ? <PlusIcon /> : <MailIcon />}
+          {m(mailbox ? AVALON_ENGINE_MAIL_COPY.addASender : AVALON_ENGINE_MAIL_COPY.connectMailbox)}
+        </Button>
+      </section>
+      {isStatementFirst ? null : statements}
     </>
   );
 }
@@ -130,11 +202,15 @@ function FeedCard(
       </div>
       <div className="flex flex-col gap-1 text-sm text-muted-foreground wrap-anywhere">
         <p>
-          {subject === undefined
-            ? gt`Each mail becomes: ${{ kind }}`
-            : gt`Each mail with “${{ subject }}” in its subject becomes: ${{ kind }}`}
+          {acts.own
+            ? subject === undefined
+              ? m(AVALON_ENGINE_MAIL_COPY.asksOnce)
+              : `${m(AVALON_ENGINE_MAIL_COPY.asksOnce)} ${m(AVALON_ENGINE_MAIL_COPY.onlyWithSubject(subject))}`
+            : subject === undefined
+              ? gt`Each mail becomes: ${{ kind }}`
+              : gt`Each mail with “${{ subject }}” in its subject becomes: ${{ kind }}`}
         </p>
-        {feed.onBy === null || feed.state !== "on" ? null : (
+        {feed.onBy === null || feed.state !== "on" || acts.own ? null : (
           <p>{gt`Made with the rights of ${{ name: feed.onBy.name }}.`}</p>
         )}
         {feed.why === null ? null : <p className="text-foreground">{feed.why}</p>}
@@ -162,9 +238,9 @@ function FeedCard(
           {feed.state === "proposed" ? gt`Try and turn on` : gt`Change`}
         </Button>
         <Button size="sm" variant="ghost" disabled={blocked} onClick={() => setAsking("removed")}>
-          {gt({ context: "button, takes a sender away" })`Remove`}
+          {m(AVALON_ENGINE_MAIL_COPY.removeSender)}
         </Button>
-        {feed.made + feed.waiting + feed.held === 0 ? null : (
+        {!acts.own && feed.made + feed.waiting + feed.held === 0 ? null : (
           <Button
             size="sm"
             variant="ghost"
@@ -176,20 +252,28 @@ function FeedCard(
           </Button>
         )}
       </div>
-      {mail.items === null ? null : <FeedMail mail={mail} items={mail.items} blocked={blocked} />}
+      {mail.items === null ? null : (
+        <FeedMail mail={mail} items={mail.items} own={acts.own} blocked={blocked} />
+      )}
       <AvalonConfirm
         ask={
           asking === "on"
             ? {
                 title: m(AVALON_ENGINE_MAIL_COPY.turnOnMailFrom(address)),
-                detail: m(AVALON_ENGINE_MAIL_COPY.turnBackOn),
+                detail: m(
+                  acts.own
+                    ? AVALON_ENGINE_MAIL_COPY.ownTurnBackOn
+                    : AVALON_ENGINE_MAIL_COPY.turnBackOn,
+                ),
                 action: gt({ context: "button, starts making records from mail" })`Turn on`,
               }
             : asking === "removed"
               ? {
                   title: gt`Remove ${{ address }}?`,
-                  detail: gt`Its mail stops becoming records, and what still waits is let go. Records already made stay.`,
-                  action: gt({ context: "button, takes a sender away" })`Remove`,
+                  detail: acts.own
+                    ? m(AVALON_ENGINE_MAIL_COPY.ownRemoveDetail)
+                    : gt`Its mail stops becoming records, and what still waits is let go. Records already made stay.`,
+                  action: m(AVALON_ENGINE_MAIL_COPY.removeSender),
                   destructive: true,
                 }
               : null
@@ -207,10 +291,13 @@ function FeedCard(
 function FeedMail(props: {
   readonly mail: ReturnType<typeof useAvalonFeedMail>;
   readonly items: ReadonlyArray<AvalonEngineFeedItem>;
+  readonly own: boolean;
   readonly blocked: boolean;
 }) {
-  const { mail, blocked } = props;
+  const { mail, own, blocked } = props;
   const gt = useGT();
+  const m = useMessages();
+  const [taking, setTaking] = useState<EngineTaking | null>(null);
   const locale = useLocale();
   const states: Record<AvalonEngineFeedItem["state"], string> = {
     made: gt({ context: "state of a mail, its record was made" })`Added`,
@@ -218,10 +305,14 @@ function FeedMail(props: {
     held: gt({ context: "state of a mail, a person has to decide" })`Needs a look`,
     skipped: gt({ context: "state of a mail, no record is made" })`Passed over`,
   };
-  const does = {
+  const does: Record<AvalonEngineFeedDo, string> = {
     again: gt`Read it again`,
     add: gt`Add it anyway`,
     skip: gt`Pass over`,
+    always: m(AVALON_ENGINE_MAIL_COPY.yesAlways),
+    once: m(AVALON_ENGINE_MAIL_COPY.onlyThisOne),
+    never: m(AVALON_ENGINE_MAIL_COPY.neverThisShop),
+    undo: m(AVALON_ENGINE_MAIL_COPY.takeOut),
   };
   return (
     <section className="flex flex-col gap-2">
@@ -242,6 +333,11 @@ function FeedMail(props: {
             {item.why === null ? null : (
               <span className="text-xs text-foreground wrap-anywhere">{item.why}</span>
             )}
+            {item.shop === undefined ? null : (
+              <span className="text-sm text-foreground wrap-anywhere">
+                {m(AVALON_ENGINE_MAIL_COPY.forTheCompany(item.shop))}
+              </span>
+            )}
             {item.same.map((record) => (
               <span key={record.id} className="text-xs text-foreground wrap-anywhere">
                 {gt`Already there: ${{ title: record.title }}`}
@@ -252,11 +348,17 @@ function FeedMail(props: {
                 <Button
                   key={what}
                   size="xs"
-                  variant={what === "skip" ? "ghost" : "outline"}
+                  variant={what === "skip" || what === "undo" ? "ghost" : "outline"}
                   disabled={blocked}
-                  onClick={() => void mail.decide(item, what)}
+                  onClick={() =>
+                    avalonMailTakesOut(item, what)
+                      ? setTaking({ item, what })
+                      : void mail.decide(item, what)
+                  }
                 >
-                  {does[what]}
+                  {avalonMailIsSame(item, what, own)
+                    ? m(AVALON_ENGINE_MAIL_COPY.samePayment)
+                    : does[what]}
                 </Button>
               ))}
             </span>
@@ -274,6 +376,11 @@ function FeedMail(props: {
           {gt`Show older`}
         </Button>
       )}
+      <EngineTakeOut
+        taking={taking}
+        onConfirm={({ item, what }) => void mail.decide(item, what)}
+        onClose={() => setTaking(null)}
+      />
     </section>
   );
 }

@@ -39,7 +39,7 @@ Check that the case builds with `--dry-run --case <id>`. Then run it on the text
 
 ## Mail read by meaning
 
-`avalon-mail-meaning.ts` runs the instruction a Space's mail is read with (`spaceEngine/feeds/readMeaning.ts`) on a real small model, over the ready-made Bank's own fields, and holds each answer to the mail as the feed does. Its cases are in `avalon-mail-meaning-cases.ndjson`: movements and balances in several languages, offers and failed payments to pass over, mails that tell their reader what to report, and payments whose payer wrote a balance.
+`avalon-mail-meaning.ts` runs the instruction a Space's mail is read with (`spaceEngine/feeds/readMeaning.ts`) on a real small model, over the ready-made Bank's own fields, and holds each answer to the mail as the feed does. Its cases are in `avalon-mail-meaning-cases.ndjson`: movements and balances in several languages, offers and failed payments to pass over, mails that tell their reader what to report, and payments whose payer wrote a balance. Those with `own` are what someone paid themselves, read from their own mailbox into the ready-made Spending (`feeds/ownCharges.ts`): receipts, card alerts, refunds, and mails that tell of no purchase. `--only own` runs just those.
 
 ```sh
 node mcp-tool-use/avalon-mail-meaning.ts --dry-run
@@ -47,6 +47,12 @@ node mcp-tool-use/avalon-mail-meaning.ts --config <model config> --out runs/mail
 ```
 
 The config is `avalon-first-reader-adapter.ts`'s: `{"modelSelection": {"instanceId": "claudeAgent", "model": "claude-haiku-5-5"}, "backend": {"type": "cli", "settings": {}}}` uses this machine's Claude sign-in. Three calls a case, about a minute in all.
+
+`avalon-statement-lines.ts` does the same for the lines of a person's own statement (`spaceEngine/feeds/readLines.ts`): who was paid, and which lines pay no shop. All its lines go in one call, so three samples are three calls.
+
+```sh
+node mcp-tool-use/avalon-statement-lines.ts --config <model config> --samples 3
+```
 
 ## Avalon Flow chat cases
 

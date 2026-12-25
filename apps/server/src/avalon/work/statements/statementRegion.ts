@@ -126,11 +126,10 @@ export const likelyCurrencies = (home: string) => [
 const NUMERIC = /^(\d{1,2})[/.-](\d{1,2})[/.-](?:\d{4}|\d{2})(?:$|[\s|,T])/;
 
 /**
- * How a statement orders its numeric dates. The statement decides when it can: a first part
- * above 12 anywhere means day first, a second part above 12 month first. Only when every date
- * fits both does `fallback`, the region's order, decide.
+ * The order these dates prove, or undefined when they prove none, or both: a first part above 12
+ * anywhere means day first, a second part above 12 month first.
  */
-export const dateOrderIn = (dates: Iterable<string>, fallback: DateOrder): DateOrder => {
+export const dateOrderSaid = (dates: Iterable<string>): DateOrder | undefined => {
   let dayFirst = false;
   let monthFirst = false;
   for (const said of dates) {
@@ -139,5 +138,5 @@ export const dateOrderIn = (dates: Iterable<string>, fallback: DateOrder): DateO
     if (Number(found[1]) > 12) dayFirst = true;
     if (Number(found[2]) > 12) monthFirst = true;
   }
-  return dayFirst === monthFirst ? fallback : dayFirst ? "dmy" : "mdy";
+  return dayFirst === monthFirst ? undefined : dayFirst ? "dmy" : "mdy";
 };

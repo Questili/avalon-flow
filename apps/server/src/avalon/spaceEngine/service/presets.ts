@@ -103,14 +103,15 @@ const uses = (c: C): ReadonlyMap<string, Used> => {
 /**
  * What a new record of this kind starts with in a field, when somebody can do without reading it: a
  * set word or choice. An amount, a number, a day, a person or a record always matters, and so does
- * an answer the Space works out one of those from or names in a rule. "No" is only ever the
- * absence of something.
+ * an answer the Space works out one of those from or names in a rule. A "no" that only a rule names
+ * is the absence of something.
  */
 export const presetOf = (c: C, kind: CKind, name: string): string | undefined => {
   const field = kind.fields[name];
   if (field?.start?.op !== "lit" || (field.ty.t !== "choice" && field.ty.t !== "text")) return;
   const preset = String(field.start.v);
-  if (preset === "" || preset === "no") return preset || undefined;
+  if (preset === "") return;
   const used = uses(c).get(keyOf(kind.name, name));
-  return used?.counted || used?.named.has(null) || used?.named.has(preset) ? undefined : preset;
+  if (used?.counted || used?.named.has(null)) return;
+  return preset === "no" || !used?.named.has(preset) ? preset : undefined;
 };

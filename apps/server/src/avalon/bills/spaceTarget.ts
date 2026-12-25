@@ -160,14 +160,18 @@ const targetFromKind = (kind: CKind, company: Company): BillTarget | undefined =
   };
 };
 
+/** The kind that takes this company's bills. The check lets only one do so (`takes.ts`). */
+export const billTargetIn = (company: Company) => {
+  const kind = Object.values(company.c.kinds).find((one) => one.d.takes?.bills !== undefined);
+  return kind && targetFromKind(kind, company);
+};
+
 export const findBillTarget = Effect.fn("AvalonBills.findBillTarget")(function* (
   orgId: AvalonOrgId,
 ) {
   const store = yield* spaceStore();
   const company = yield* store.company(orgId);
-  // The check lets one kind in a company take bills (`takes.ts`).
-  const kind = Object.values(company.c.kinds).find((one) => one.d.takes?.bills !== undefined);
-  const target = kind && targetFromKind(kind, company);
+  const target = billTargetIn(company);
   if (target === undefined) return { _tag: "none" } satisfies BillTargetState;
   if (company.paused.has(target.space))
     return { _tag: "paused", spaceName: target.spaceName } satisfies BillTargetState;
@@ -366,6 +370,37 @@ export const sameInSpace = Effect.fn("AvalonBills.sameInSpace")(function* (
         brief.currency === money.currency &&
         fold(brief.vendor ?? brief.title) === payee,
     );
+});
+
+export type BillNear = BillRecordBrief & {
+  readonly payer: string | null;
+  readonly days: ReadonlyArray<string>;
+};
+/** Bills bought or due in these days, void ones left out, with who paid each and both its days. */
+export const billsNear = Effect.fn("AvalonBills.billsNear")(function* (
+  orgId: AvalonOrgId,
+  who: Who,
+  target: BillTarget,
+  from: string,
+  to: string,
+) {
+  const near = new Map<string, BillNear>();
+  for (const name of [target.dayField, target.dueField]) {
+    if (name === undefined) continue;
+    const rows = yield* everyRow(orgId, who, {
+      kind: target.kind,
+      filters: [{ name, from, before: addDays(to, 1) }],
+    });
+    for (const row of rows) {
+      const brief = toBrief(row, target);
+      const days = [target.dayField, target.dueField].flatMap(
+        (field) => textCell(row, field)?.slice(0, 10) ?? [],
+      );
+      if (!brief.voided)
+        near.set(row.id, { ...brief, days, payer: textCell(row, target.payerField) });
+    }
+  }
+  return [...near.values()];
 });
 
 type Adding = Extract<Cmd, { readonly do: "add" }>;

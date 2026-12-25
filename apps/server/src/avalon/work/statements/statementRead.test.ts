@@ -11,7 +11,7 @@ import * as Fiber from "effect/Fiber";
 import * as Redacted from "effect/Redacted";
 import { vi } from "vite-plus/test";
 
-import { readSheetFile, readStatementFile, TOO_LARGE } from "./statementFiles.ts";
+import { type OwnSaid, readSheetFile, readStatementFile, TOO_LARGE } from "./statementFiles.ts";
 import { pdf, threePageStatement } from "./statementPdf.testkit.ts";
 import { READER_LIMITS, readerEnv, readIsolated, runReader } from "./statementReader.ts";
 import { checkBalances, currencyIn, parseAmount, parseDay, readTable } from "./statementTable.ts";
@@ -265,9 +265,13 @@ describe("statement values", () => {
     assert.strictEqual(parseDay(said, "dmy"), day);
   });
   it("takes an unlabelled statement's currency from the bank it names, else the company's home", () => {
-    assert.deepStrictEqual(currencyIn("HDFC Bank\nIFSC HDFC0000001", "USD"), { currency: "INR" });
+    assert.deepStrictEqual(currencyIn("HDFC Bank\nIFSC HDFC0000001", "USD"), {
+      currency: "INR",
+      isByName: true,
+    });
     assert.deepStrictEqual(currencyIn("Chase\nRouting number 000000000", "INR"), {
       currency: "USD",
+      isByName: true,
     });
     const unlabelled = currencyIn("Lakeview Bank\nDate Narration Amount", "USD");
     assert.strictEqual("currency" in unlabelled && unlabelled.currency, "USD");
@@ -756,6 +760,242 @@ describe("statement files", () => {
       html.statement.rows.map((row) => [row.date, row.description, row.direction, row.amountMinor]),
       [["2026-10-02", "Rent & maintenance", "debit", 2_500_000]],
     );
+  });
+
+  /** Each a person's own: what they said so far, and the rows, the question or the refusal. */
+  const DEBIT_CREDIT = "Date,Description,Debit,Credit\n";
+  const YEN =
+    "93fa95742c93e097652c8f6f8be08be08a7a28897e292c93fc8be08be08a7a28897e290a323032362f31322f30382c834e83822c313236382c0a";
+  const MIXED = /more than one currency/;
+  const euros = { currency: "EUR" };
+  it.each<
+    readonly [name: string, file: string | Uint8Array, said: OwnSaid, expected: string | RegExp]
+  >([
+    // As banks abroad head, part, date and encode them.
+    [
+      "German, by points and commas",
+      "Datum;Beschreibung;Betrag;Saldo\n8. Dez. 2026;WOLKE;-1.045,00;955,00\n9. Dez. 2026;LERCHE;-5,00;950,00",
+      euros,
+      "2026-12-08 WOLKE -104500, 2026-12-09 LERCHE -500",
+    ],
+    [
+      "Latin-1",
+      Buffer.from("Datum;Empf\u00e4nger;Soll\n08.12.26;M\u00fchle;1045,00", "latin1"),
+      euros,
+      "2026-12-08 M\u00fchle -104500",
+    ],
+    [
+      "French",
+      "Date op\u00e9ration;Libell\u00e9;D\u00e9bit(EUROS)\n18/12/2026;NUAGE;1 045,00",
+      euros,
+      "2026-12-18 NUAGE -104500",
+    ],
+    [
+      "Dutch",
+      '"Datum","Naam / Omschrijving","Af Bij","Bedrag (EUR)"\n"20261208","Wolk","Af","1045,00"',
+      {},
+      "2026-12-08 Wolk -104500",
+    ],
+    [
+      "Japanese, in Shift_JIS",
+      Buffer.from(YEN, "hex"),
+      { currency: "JPY" },
+      "2026-12-08 \u30af\u30e2 -1268",
+    ],
+    // A name in the file settles neither its days nor its currency.
+    [
+      "a holder named like a bank",
+      `Currency: GBP\nAccount holder: Chase Miller\n${DEBIT_CREDIT}03/04/2026,NOTELY,15.00,`,
+      {},
+      "asks dates",
+    ],
+    [
+      "a street named like a bank",
+      `12 Chase Road\n${DEBIT_CREDIT}2026-04-03,NOTELY,15.00,`,
+      {},
+      "asks currency",
+    ],
+    ["years of two digits", `${DEBIT_CREDIT}26-12-01,NOTELY,15.00,`, euros, "asks dates"],
+    [
+      "years of two digits, moving days",
+      `${DEBIT_CREDIT}26-12-01,NOTELY,15.00,\n26-12-05,ORBIT,9.00,`,
+      euros,
+      "2026-12-01 NOTELY -1500, 2026-12-05 ORBIT -900",
+    ],
+    // Which way it went: asked unless marks or balances prove it.
+    [
+      "mostly refunds",
+      "Date,Description,Amount\n2026-12-01,NOTELY,50.00\n2026-12-03,PAYMENT,-60.00\n2026-12-04,REFUND,-5.00",
+      euros,
+      "asks NOTELY, 50.00",
+    ],
+    [
+      "a card with minuses",
+      "Credit Card Statement\nDate,Description,Amount\n2026-12-01,NOTELY,-20.00",
+      euros,
+      "asks NOTELY, -20.00",
+    ],
+    [
+      "that card, said to be paid",
+      "Credit Card Statement\nDate,Description,Amount\n2026-12-01,NOTELY,-20.00\n2026-12-02,REFUND,5.00",
+      { ...euros, way: "debit" },
+      "2026-12-01 NOTELY -2000, 2026-12-02 REFUND 500",
+    ],
+    ["pluses", "Date,Description,Amount\n2026-12-01,NOTELY,+20.00", euros, "asks NOTELY, +20.00"],
+    [
+      "a card without totals",
+      "Credit Card Statement\nDate,Description,Amount\n2026-12-01,NOTELY,20.00",
+      euros,
+      "asks NOTELY, 20.00",
+    ],
+    [
+      "minuses that come to what is owed",
+      "Previous Balance: 100.00\nTotal Amount Due: 120.00\nDate,Description,Amount\n2026-12-01,NOTELY,-20.00",
+      euros,
+      "2026-12-01 NOTELY -2000",
+    ],
+    [
+      "marks on the others",
+      "Date,Description,Amount\n2026-12-01,NOTELY,20.00\n2026-12-02,ORBIT,5.00 Cr",
+      euros,
+      "2026-12-01 NOTELY -2000, 2026-12-02 ORBIT 500",
+    ],
+    // Each table goes by its own headings, and each amount by the one that was charged.
+    [
+      "columns swapped lower down",
+      `${DEBIT_CREDIT}2026-12-01,NOTELY,15.00,\nDate,Description,Credit,Fee,Debit\n2026-12-02,ORBIT,,1.00,9.00`,
+      euros,
+      "2026-12-01 NOTELY -1500, 2026-12-02 ORBIT -900",
+    ],
+    [
+      "original and billed",
+      "Date,Description,Original Amount,Billed Amount,Balance\n2026-12-01,NOTELY,-30.00,-35.10,64.90\n2026-12-02,ORBIT,-1.00,-4.90,60.00",
+      euros,
+      "2026-12-01 NOTELY -3510, 2026-12-02 ORBIT -490",
+    ],
+    [
+      "two amounts with nothing to tell them",
+      "Date,Description,Amount A,Amount B\n2026-12-01,NOTELY,30.00,35.10",
+      euros,
+      /more than one column of amounts/,
+    ],
+    [
+      "currencies in a column",
+      "Date,Description,Debit,Credit,Currency\n2026-12-01,NOTELY,15.00,,USD\n2026-12-02,ORBIT,9.00,,EUR",
+      {},
+      MIXED,
+    ],
+    [
+      "currencies beside amounts",
+      `${DEBIT_CREDIT}2026-12-01,NOTELY,USD 15.00,\n2026-12-02,ORBIT,\u20ac9.00,`,
+      {},
+      MIXED,
+    ],
+    [
+      "currencies in a column, months first",
+      "Date,Description,Debit,Currency\n12/05/2026,NOTELY,10.00,USD\n12/17/2026,ORBIT,3200,JPY",
+      {},
+      MIXED,
+    ],
+    // A type says it where the amounts carry no sign.
+    [
+      "refunds in a column of types",
+      "Date,Description,Type,Amount\n2026-12-01,NOTELY,Sale,50.00\n2026-12-02,ORBIT,Refund,20.00",
+      { ...euros, way: "debit" },
+      "2026-12-01 NOTELY -5000, 2026-12-02 ORBIT 2000",
+    ],
+    [
+      "types beside signs",
+      "Date,Description,Type,Amount\n2026-12-01,NOTELY,Sale,50.00\n2026-12-02,ORBIT,Refund,-20.00",
+      { ...euros, way: "debit" },
+      "2026-12-01 NOTELY -5000, 2026-12-02 ORBIT 2000",
+    ],
+    [
+      "a shop called Total, on a day printed once",
+      `${DEBIT_CREDIT}2026-12-01,NOTELY,5.00,\n,TotalEnergies,45.00,\n,TOTAL ACCESS LYON,30.00,\n,Total,80.00,`,
+      euros,
+      "2026-12-01 NOTELY -500, 2026-12-01 TotalEnergies -4500, 2026-12-01 TOTAL ACCESS LYON -3000",
+    ],
+    // A point and three digits.
+    [
+      "thousands, by the others",
+      "Datum;Beschreibung;Soll\n01.12.2026;WOLKE;1.200\n02.12.2026;LERCHE;45,50",
+      euros,
+      "2026-12-01 WOLKE -120000, 2026-12-02 LERCHE -4550",
+    ],
+    [
+      "thousands or not",
+      "Datum;Beschreibung;Soll\n01.12.2026;WOLKE;1.200",
+      euros,
+      /can be read two ways/,
+    ],
+    // No line goes missing without a word.
+    [
+      "a day printed once, and lines with none",
+      `${DEBIT_CREDIT}2026-12-01,NOTELY,15.00,\n,ORBIT,9.00,\n,Subtotal,24.00,\nPending,KUMO,1.00,\n2026-02-31,LARK,2.00,`,
+      euros,
+      "2026-12-01 NOTELY -1500, 2026-12-01 ORBIT -900, left 2",
+    ],
+  ])("a person's own: %s", async (_name, file, own, expected) => {
+    const outcome = await readStatementFile(
+      typeof file === "string" ? text(file) : file,
+      undefined,
+      {
+        home: "INR",
+        own,
+      },
+    );
+    const said =
+      outcome._tag === "read"
+        ? [
+            ...outcome.statement.rows.map(
+              ({ amountMinor, date, description, direction }) =>
+                `${date} ${description} ${direction === "debit" ? "-" : ""}${amountMinor}`,
+            ),
+            ...(outcome.statement.left === undefined ? [] : [`left ${outcome.statement.left}`]),
+          ].join(", ")
+        : outcome._tag === "asks"
+          ? `asks ${outcome.ask.about === "way" ? outcome.ask.text : outcome.ask.about}`
+          : "reason" in outcome
+            ? outcome.reason
+            : outcome._tag;
+    if (typeof expected === "string") assert.strictEqual(said, expected);
+    else assert.match(said, expected);
+  });
+  it("a person's own workbook: one sheet of lines, a Mac's days, and a formula never worked out", async () => {
+    const rows = [
+      ["Date", "Description", "Debit"],
+      [46_357, "NOTELY", 15],
+    ];
+    const own = { currency: "EUR" };
+    const twice = await readStatementFile(xlsxSheets([rows, rows]), undefined, { own });
+    assert.include(JSON.stringify(twice), "more than one sheet");
+    const cell = (ref: string, value: string) => `<c r="${ref}" t="str"><v>${value}</v></c>`;
+    const mac = workbook(
+      `<row r="1">${cell("A1", "Date")}${cell("B1", "Description")}${cell("C1", "Debit")}</row>` +
+        `<row r="2"><c r="A2"><v>44895</v></c>${cell("B2", "NOTELY")}<c r="C2"><v>15</v></c></row>` +
+        `<row r="3"><c r="A3"><f>A2+1</f></c>${cell("B3", "ORBIT")}<c r="C3"><v>9</v></c></row>`,
+      [],
+      {
+        "xl/workbook.xml": `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><workbookPr date1904="1"/><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+      },
+    );
+    const { statement } = await read(mac);
+    assert.strictEqual(statement.rows[0]!.date, "2026-12-01");
+    const theirs = await readStatementFile(mac, undefined, { own });
+    if (theirs._tag !== "read") return assert.fail(JSON.stringify(theirs));
+    assert.lengthOf(theirs.statement.rows, 1);
+    assert.strictEqual(theirs.statement.left, 1);
+  });
+  it("a bank that was paid says nothing of the company statement's own country", async () => {
+    const paid = await readStatementFile(
+      text(`${DEBIT_CREDIT}03/04/2026,TRANSFER TO CHASE,20.00,`),
+      undefined,
+      { home: "GBP" },
+    );
+    if (paid._tag !== "read") return assert.fail(paid._tag);
+    assert.include(paid.statement, { currency: "GBP" });
+    assert.strictEqual(paid.statement.rows[0]!.date, "2026-04-03");
   });
 
   it("reads complete direction markers, not the first letter of a transaction type", async () => {

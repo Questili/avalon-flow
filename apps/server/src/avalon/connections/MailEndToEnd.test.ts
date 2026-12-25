@@ -86,6 +86,8 @@ import * as DocumentText from "../../provider/DocumentText.ts";
 import * as Bills from "../bills/bills.ts";
 import { readSince } from "../bills/billMail/billCatchUp.ts";
 import * as BillSenders from "../bills/billMail/billSenders.ts";
+import { makeGapCollector, makeQuietMailboxes } from "../spaceEngine/feeds/collectMail.ts";
+import { ensureFeedTables } from "../spaceEngine/feeds/schema.ts";
 import { readBillMail } from "../bills/billMail/billMailReads.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
@@ -1894,6 +1896,21 @@ it.effect(
             AND connection_id = ${own}`,
           0,
         );
+        // Asked for one sender in her name it gives that sender's mail, and to anyone else none.
+        const tara = "tara@meera-friends.example";
+        const search = (person?: AvalonPersonId) =>
+          connections.billSearch(orgId, own, tara, 0, undefined, undefined, person);
+        const found = yield* search(member);
+        const named = "messages" in found ? found.messages : [];
+        assert.lengthOf(named, 1);
+        const { messageId } = named[0]!;
+        const opened = yield* connections.billMessage(orgId, own, messageId, member);
+        assert.strictEqual(opened?.subject, "Dinner plans with Tara");
+        for (const other of [undefined, AvalonPersonId.make("rhea")]) {
+          assert.strictEqual((yield* Effect.flip(search(other))).reason, "not_found");
+          const read = connections.billMessage(orgId, own, messageId, other);
+          assert.strictEqual((yield* Effect.flip(read)).reason, "not_found");
+        }
 
         // The turn it wakes is hers alone: private, in her chat, reading her own mailbox.
         yield* wake({ eventId: event.eventId });
@@ -5121,6 +5138,50 @@ describe("Avalon mail end to end, on a fake mailbox", () => {
           }>`SELECT retry_at AS "retryAt", refs_json AS "refsJson" FROM avalon_arrivals
             WHERE class = 'gap'`;
           assert.deepStrictEqual(mailGapCatchUpOf(gap!), { state: "done", bills: 1 });
+
+          // A Space that takes this sender's mail gets it too, once, and none from before it did.
+          const sql = yield* SqlClient.SqlClient;
+          yield* ensureFeedTables();
+          const feed = (id: string, since: number) =>
+            sql`INSERT INTO avalon_engine_feeds (org_id, feed_id, space, address, plan_json, state,
+                since, created_by, created_at, updated_at)
+              VALUES (${orgId}, ${id}, 'bank', ${inkspot}, '{}', 'paused', ${since}, 'rhea', 0, 0)`;
+          yield* feed("before", NOW);
+          yield* feed("after", (yield* Clock.currentTimeMillis) + 1);
+          const connections = yield* AvalonConnections;
+          let asked = 0;
+          const collect = yield* makeGapCollector(
+            {
+              billSearch: (...ask) => {
+                asked += 1;
+                return connections.billSearch(...ask);
+              },
+            },
+            makeQuietMailboxes(),
+          );
+          // Asked too often, the mailbox is left alone for as long as it says, and ten minutes at least.
+          fake.failWith(to, 429);
+          const since = yield* Clock.currentTimeMillis;
+          assert.deepStrictEqual(yield* connections.billSearch(orgId, box, inkspot, since), {
+            _tag: "throttled",
+            waitMs: 30_000,
+          });
+          const slowed = yield* Effect.flip(connections.billMessage(orgId, box, mail.id));
+          assert.match(slowed.message, /\((?:HTTP )?429\)/);
+          for (let tick = 0; tick < 5; tick += 1) {
+            yield* collect(orgId);
+            yield* TestClock.adjust("1 minute");
+          }
+          assert.strictEqual(asked, 1);
+          fake.failWith(to, null);
+          yield* TestClock.adjust("5 minutes");
+          yield* collect(orgId);
+          yield* collect(orgId);
+          assert.deepStrictEqual(
+            yield* sql`SELECT feed_id AS feed, message_ref AS mail, state
+              FROM avalon_engine_feed_items`,
+            [{ feed: "before", mail: mail.id, state: "waiting" }],
+          );
         }),
       ),
     );

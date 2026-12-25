@@ -341,8 +341,8 @@
       "schema": 2225
     },
     "space_manage_ask": {
-      "desc": 236,
-      "schema": 1430
+      "desc": 276,
+      "schema": 1597
     },
     "space_publish_ask": {
       "desc": 111,
@@ -366,12 +366,12 @@
     "reminder": 3183,
     "groupReply": 2774
   },
-  "avalonToolIndexBytes": 7186,
+  "avalonToolIndexBytes": 7222,
   "avalonTurnStartBytes": {
-    "claudeAgent": 25158,
-    "codex": 25020,
-    "acpRegistry": 25409,
-    "antigravity": 25409,
-    "opencode": 24984
+    "claudeAgent": 25196,
+    "codex": 25058,
+    "acpRegistry": 25447,
+    "antigravity": 25447,
+    "opencode": 25022
   }
 }
