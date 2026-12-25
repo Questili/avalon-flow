@@ -75,7 +75,7 @@
   "apps/web/src/avalon/AvalonMemoryView.tsx": 1,
   "apps/web/src/avalon/AvalonMessageRows.tsx": 6,
   "apps/web/src/avalon/AvalonNav.tsx": 1,
-  "apps/web/src/avalon/AvalonNewLeadButton.tsx": 3,
+  "apps/web/src/avalon/AvalonNewLeadButton.tsx": 2,
   "apps/web/src/avalon/AvalonPage.tsx": 3,
   "apps/web/src/avalon/avalonPaletteRows.tsx": 1,
   "apps/web/src/avalon/AvalonPeopleChat.tsx": 1,

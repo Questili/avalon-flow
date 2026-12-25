@@ -3,7 +3,7 @@ import type { AvalonHost } from "@t3tools/client-runtime/avalon/avalonHost";
 import { Atom } from "effect/reactivity";
 import { AVALON_READY_MADE_COPY } from "@t3tools/client-runtime/avalon/engine/readyMade";
 import { AVALON_PEOPLE_CHAT } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
-import { useRouter } from "@tanstack/react-router";
+import { AVALON_TEAM_ADD } from "@t3tools/client-runtime/avalon/avalonTeam";
 import {
   LayersIcon,
   MessageSquareIcon,
@@ -25,8 +25,7 @@ import { avalonPeoplePickAtom, openAvalonPeoplePicker } from "./avalonPeoplePick
 import { useAvalonNewSpace } from "./avalonNavSpaces";
 import { avalonGroupFormAtom } from "./avalonGroupForm";
 import { avalonLeadFormAtom, type AvalonLeadFormTarget } from "./avalonLeadForm";
-import { openAvalonSettings } from "./avalonSettingsAddress";
-import { avalonTeamAddRequestAtom } from "./avalonTeamForm";
+import { useAvalonAddTeammate } from "./useAvalonAddTeammate";
 import { avalonHostTarget, useAvalonHost } from "./useAvalonHost";
 
 /** Where a new lead would go: the Avalon host and the viewer's organization there. */
@@ -97,16 +96,15 @@ function PermittedNewLeadButton(props: {
   const { environmentId, orgId } = props.target;
   const canAddLead = useAtomValue(avalonClient.leadCreate.permissionAtom(environmentId));
   const canAddGroup = useAtomValue(avalonClient.groupCreate.permissionAtom(environmentId));
-  const canAddTeammate = useAtomValue(avalonClient.inviteCreate.permissionAtom(environmentId));
+  const addTeammate = useAvalonAddTeammate(environmentId);
   const openNewSpace = useAvalonNewSpace(props.target);
   const newSpace = props.includeNewSpace ? openNewSpace : null;
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const m = useMessages();
   const gt = useGT();
   // Only a chat, and the button says so.
   const label =
-    canAddGroup || canAddLead || canAddTeammate || newSpace !== null
+    canAddGroup || canAddLead || addTeammate !== null || newSpace !== null
       ? gt({ context: "menu: create something new" })`New`
       : AVALON_PEOPLE_CHAT.newChat;
   return (
@@ -143,17 +141,12 @@ function PermittedNewLeadButton(props: {
             New agent
           </MenuItem>
         ) : null}
-        {canAddTeammate ? (
-          <MenuItem
-            onClick={() => {
-              appAtomRegistry.set(avalonTeamAddRequestAtom, true);
-              openAvalonSettings(router.history, "team");
-            }}
-          >
+        {addTeammate === null ? null : (
+          <MenuItem onClick={addTeammate}>
             <UserPlusIcon />
-            Add teammate
+            {AVALON_TEAM_ADD}
           </MenuItem>
-        ) : null}
+        )}
       </MenuPopup>
     </Menu>
   );
