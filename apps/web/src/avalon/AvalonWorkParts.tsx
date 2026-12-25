@@ -1,4 +1,5 @@
 import { useMessages } from "gt-react";
+import { AvalonWait } from "./AvalonWait";
 import { AVALON_RETRY, avalonFailure } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_WORK_PRIVATE } from "@t3tools/client-runtime/avalon/avalonWork";
 import { LockIcon } from "lucide-react";
@@ -122,7 +123,7 @@ export function AvalonGateFailed(props: { readonly className?: string }) {
 
 export function AvalonWorkRowSkeletons() {
   return (
-    <div className="flex flex-col gap-4 py-2">
+    <AvalonWait className="flex flex-col gap-4 py-2">
       {[0, 1, 2, 3].map((index) => (
         <div key={index} className="flex items-start gap-3 px-2">
           <Skeleton className="size-4" />
@@ -132,6 +133,6 @@ export function AvalonWorkRowSkeletons() {
           </div>
         </div>
       ))}
-    </div>
+    </AvalonWait>
   );
 }

@@ -1,4 +1,5 @@
 import { AVALON_HOST_OFFLINE, AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AvalonWait } from "./AvalonWait";
 import { AVALON_CHAT_COPY } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { useAvalonWaitingCount } from "@t3tools/client-runtime/avalon/react/avalonWaitingHooks";
 import {
@@ -142,7 +143,7 @@ export function AvalonChatList() {
   }
   if (state._tag === "loading") {
     return (
-      <div className="flex flex-col gap-1" role="status" aria-label="Loading chats">
+      <AvalonWait className="flex flex-col gap-1" role="status" aria-label="Loading chats">
         {[0, 1, 2].map((index) => (
           <div key={index} className="flex items-center gap-2.5 px-2 py-2">
             <Skeleton className="size-9" />
@@ -152,7 +153,7 @@ export function AvalonChatList() {
             </div>
           </div>
         ))}
-      </div>
+      </AvalonWait>
     );
   }
   if (state._tag === "error") {

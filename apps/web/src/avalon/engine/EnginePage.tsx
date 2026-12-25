@@ -1,4 +1,5 @@
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
+import { AvalonWait } from "../AvalonWait";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { avalonCalmTotals, avalonStack } from "@t3tools/client-runtime/avalon/engine/stack";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
@@ -190,21 +191,21 @@ function PageGap(props: { readonly state: EnginePageState; readonly pane?: boole
       />
     );
   return props.pane === true ? (
-    <div aria-hidden className="flex flex-col gap-4">
+    <AvalonWait aria-hidden className="flex flex-col gap-4">
       <Skeleton className="h-6 w-2/3" />
       <Skeleton className="h-4 w-1/3" />
       <Skeleton className="h-32 w-full" />
-    </div>
+    </AvalonWait>
   ) : (
     // What any Space's page may be: its numbers, then rows. Its real shape isn't known yet.
     <SpaceCanvas>
-      <div aria-hidden className="flex flex-col gap-8">
+      <AvalonWait aria-hidden className="flex flex-col gap-8">
         <Skeleton className="h-20 w-full" />
         <div className="flex flex-col gap-3">
           <Skeleton className="h-7 w-56" />
           <SpaceRowSkeletons rows={5} />
         </div>
-      </div>
+      </AvalonWait>
     </SpaceCanvas>
   );
 }
