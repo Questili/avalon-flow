@@ -408,6 +408,8 @@ export interface SpaceStore {
       /** The stamp of where its words came from, when that is outside and `via` can't say so. */
       readonly outside?: string;
       readonly commands: ReadonlyArray<Cmd>;
+      /** What the person sent, where `commands` was joined with somebody else's save. */
+      readonly sent?: ReadonlyArray<Cmd>;
       readonly dry?: boolean;
       /** Worked-out values a dry run also says of what it would add. */
       readonly shown?: Shown;

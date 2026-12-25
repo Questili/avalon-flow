@@ -377,6 +377,7 @@ const make = Effect.gen(function* () {
           requestId: input.requestId,
           via,
           commands: now,
+          ...(now === commands ? {} : { sent: commands }),
           ...(newFiles === undefined ? {} : { newFiles }),
         });
       // Asked before, as the records still say what the save they take back added.
