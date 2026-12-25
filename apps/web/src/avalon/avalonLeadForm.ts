@@ -7,11 +7,13 @@ export interface AvalonLeadFormTarget {
   readonly environmentId: EnvironmentId;
   readonly orgId: AvalonOrgId;
   readonly lead: AvalonLeadProfile | null;
-  /** Kept only for the round trip to Providers. */
+  /** Kept only for the round trip to AI accounts. */
   readonly draft?: AvalonLeadDraft & {
     readonly character: string;
     readonly writeForMe: boolean;
   };
+  /** It sent the person to AI accounts, and waits out of sight for them to come back. */
+  readonly signingIn?: boolean;
 }
 
 /** One form at a time, opened from the chat list, a lead's profile or the command palette. */

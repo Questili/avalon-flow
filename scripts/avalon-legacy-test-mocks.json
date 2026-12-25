@@ -61,7 +61,6 @@
     "apps/web/src/avalon/AvalonReadProblem.browser.test.tsx",
     "apps/web/src/avalon/AvalonSafePreview.browser.test.tsx",
     "apps/web/src/avalon/AvalonScheduledPage.browser.test.tsx",
-    "apps/web/src/avalon/AvalonSettingsBackRow.browser.test.tsx",
     "apps/web/src/avalon/AvalonSettingsMoved.browser.test.tsx",
     "apps/web/src/avalon/AvalonUpdatedLine.browser.test.tsx",
     "apps/web/src/avalon/avalonNextCode.browser.test.tsx",

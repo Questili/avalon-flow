@@ -16,6 +16,7 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { cn } from "../../../lib/cn";
 import { useVisibleSecondClock } from "../../threads/use-visible-second-clock";
 import { AvalonAvatar } from "./AvalonAvatar";
+import { AvalonOverlayList } from "./AvalonOverlayList";
 import { avalonLines, useAvalonTextGrows } from "./avalonTextGrows";
 
 /**
@@ -74,44 +75,46 @@ export function AvalonWorkTrail(props: {
         )}
       </Pressable>
       {open ? (
-        <View className="gap-1 border-t border-separator px-3 py-2">
-          {trail.steps.map((step) => {
-            const wakeupId = step.stop === null ? null : wakeupOf(step.agentId);
-            const go = props.openStep(step);
-            const words = (
-              <Text textRole="footnote" numberOfLines={avalonLines(1, grows)} className="min-w-0">
-                <Text className="font-t3-medium text-foreground">{step.name}</Text>
-                <Text className="text-foreground-muted">
-                  {` ${step.text}${step.detail === null ? "" : ` · ${step.detail}`}`}
+        <View className="border-t border-separator">
+          <AvalonOverlayList className="gap-1 px-3 py-2">
+            {trail.steps.map((step) => {
+              const wakeupId = step.stop === null ? null : wakeupOf(step.agentId);
+              const go = props.openStep(step);
+              const words = (
+                <Text textRole="footnote" numberOfLines={avalonLines(1, grows)} className="min-w-0">
+                  <Text className="font-t3-medium text-foreground">{step.name}</Text>
+                  <Text className="text-foreground-muted">
+                    {` ${step.text}${step.detail === null ? "" : ` · ${step.detail}`}`}
+                  </Text>
                 </Text>
-              </Text>
-            );
-            return (
-              <View key={step.key} className="min-h-10 flex-row items-center gap-2">
-                {step.agentId === null ? null : (
-                  <AvalonAvatar avatar={avalonAgentAvatar(step.agentId)} size="mini" />
-                )}
-                {go === null ? (
-                  <View className="min-w-0 flex-1">{words}</View>
-                ) : (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={go}
-                    className="min-h-10 min-w-0 flex-1 justify-center active:opacity-60"
-                  >
-                    {words}
-                  </Pressable>
-                )}
-                {wakeupId === null || props.onStop === null || step.stop === null ? null : (
-                  <AvalonWorkStepStop
-                    state={step.stop}
-                    name={step.name}
-                    onStop={() => props.onStop?.(wakeupId)}
-                  />
-                )}
-              </View>
-            );
-          })}
+              );
+              return (
+                <View key={step.key} className="min-h-10 flex-row items-center gap-2">
+                  {step.agentId === null ? null : (
+                    <AvalonAvatar avatar={avalonAgentAvatar(step.agentId)} size="mini" />
+                  )}
+                  {go === null ? (
+                    <View className="min-w-0 flex-1">{words}</View>
+                  ) : (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={go}
+                      className="min-h-10 min-w-0 flex-1 justify-center active:opacity-60"
+                    >
+                      {words}
+                    </Pressable>
+                  )}
+                  {wakeupId === null || props.onStop === null || step.stop === null ? null : (
+                    <AvalonWorkStepStop
+                      state={step.stop}
+                      name={step.name}
+                      onStop={() => props.onStop?.(wakeupId)}
+                    />
+                  )}
+                </View>
+              );
+            })}
+          </AvalonOverlayList>
         </View>
       ) : null}
     </View>

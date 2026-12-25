@@ -164,6 +164,7 @@ import {
   RevokeConnectDeviceDialog,
 } from "./RevokeConnectDeviceDialog";
 import { avalonSettingHidden } from "~/avalon/avalonNoCode";
+import { environmentIdIn, useAvalonPanelComputer } from "~/avalon/AvalonPanelModal";
 
 // Sessions T3 Connect minted for a device signed in to the linked account.
 const CLOUD_CONNECT_SESSION_SUBJECT = "cloud-connect";
@@ -196,12 +197,12 @@ export function ConnectionsSettings({ view }: { readonly view: "environments" | 
 
 function AccessSettings() {
   const gt = useGT();
+  const avalonComputer = useAvalonPanelComputer();
   // A link that names an environment, such as the MCP wizard's, opens the page on it. The
   // settings layout remounts this page when the link changes.
   const linkedEnvironmentId = useSearch({
     strict: false,
-    select: (search) =>
-      typeof search.machine === "string" ? EnvironmentId.make(search.machine) : null,
+    select: (search) => avalonComputer ?? environmentIdIn(search.machine),
   });
   const [selectedEnvironmentId, setSelectedEnvironmentId] = useState(linkedEnvironmentId);
   const { candidates, environment: accessEnvironment } =

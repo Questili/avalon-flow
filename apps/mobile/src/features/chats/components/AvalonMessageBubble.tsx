@@ -132,6 +132,7 @@ import { AVALON_ASK_PHONE_COPY } from "../widgets/AvalonAskBlocks";
 import { AvalonAskSheet } from "./AvalonAskSheet";
 import { AvalonCardGroup } from "../widgets/AvalonCardGroup";
 import { AvalonSettledRun } from "./AvalonReviewStatusLine";
+import { AvalonHold } from "./AvalonHold";
 import { AvalonAvatar } from "./AvalonAvatar";
 import { avalonLines, useAvalonTextGrows } from "./avalonTextGrows";
 import { AvalonDocRefs } from "./AvalonDocRefs";
@@ -571,6 +572,8 @@ function AvalonMessageBubbleRow(props: {
   // Files alone need no empty bubble under them.
   const hasBubble =
     (!hasCard && attachments.length === 0) || hasBody || suggested || message.editedAt !== null;
+  // Nothing else on the row would take the touch and hold.
+  const filesAlone = attachments.length > 0 && !hasBubble && !hasCard;
   const mine = new Set(props.reactions.flatMap((chip) => (chip.mine ? [chip.emoji] : [])));
   // The sheet's actions, reachable without the long press.
   const sheetActions = [
@@ -843,6 +846,14 @@ function AvalonMessageBubbleRow(props: {
     avalonFigureCard(props.widget) ||
     (message.ui?.length ?? 0) > 0 ||
     (message.embeds?.some((embed) => embed._tag === "chart" || embed._tag === "visual") ?? false);
+  const files =
+    attachments.length === 0 ? null : (
+      <AvalonAttachments
+        attachments={attachments}
+        environmentId={props.environmentId}
+        onPressPreview={props.onPressPreview}
+      />
+    );
   const time = props.time ?? null;
   const authorLine = row.showAuthor && props.direct === false && message.author._tag !== "system";
   const content = (
@@ -892,13 +903,32 @@ function AvalonMessageBubbleRow(props: {
       {props.replyQuote == null ? null : (
         <AvalonReplyQuote quote={props.replyQuote} own={row.own} />
       )}
-      {attachments.length > 0 ? (
-        <AvalonAttachments
-          attachments={attachments}
-          environmentId={props.environmentId}
-          onPressPreview={props.onPressPreview}
-        />
-      ) : null}
+      {files === null || !filesAlone || onOpenActions === null ? (
+        files
+      ) : (
+        <AvalonHold
+          onHold={() => {
+            avalonHaptics.longPress();
+            onOpenActions();
+          }}
+        >
+          {/* The files stay VoiceOver's to open; this stop before them holds the message's menu. */}
+          <View
+            accessible
+            accessibilityRole="button"
+            accessibilityLabel={avalonMessageLabel(row, formatTime(message.createdAt))}
+            accessibilityHint={gt`Opens the message actions`}
+            accessibilityActions={[...actions, { name: "activate" }]}
+            onAccessibilityAction={({ nativeEvent }) =>
+              nativeEvent.actionName === "activate"
+                ? onOpenActions()
+                : onAction(nativeEvent.actionName)
+            }
+            className="absolute inset-x-0 top-0 h-6"
+          />
+          {files}
+        </AvalonHold>
+      )}
       {refs.length === 0 ? null : (
         <AvalonDocRefs
           refs={refs}

@@ -76,7 +76,6 @@ import { handleSettingsSectionKeyDown } from "./settingsSectionNavigation";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { AVALON_SETTINGS_SECTION_ICONS } from "../../avalon/avalonSettingsSearch";
 import { useAvalonSettingsNavGroups } from "../../avalon/useAvalonSettingsNavGroups";
-import { AvalonSettingsBackRow } from "../../avalon/AvalonSettingsBackRow";
 
 const SnapShotIcon = createLucideIcon("snap-shot", [
   [
@@ -462,7 +461,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                     </SidebarMenuItem>
                   </SidebarMenu>
                 )}
-                <AvalonSettingsBackRow rail={!compactSearchOpen} />
                 <div onKeyDown={handleSettingsSectionKeyDown} className="flex flex-col gap-4">
                   {mcpIssues.map(({ environmentId, label, failures }) => {
                     const count = new Set(

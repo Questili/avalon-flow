@@ -14,6 +14,7 @@ import { Pressable, View } from "react-native";
 import { SymbolView, type AppSymbolName } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Menu } from "./AvalonMenu";
+import { AvalonOverlayList } from "./AvalonOverlayList";
 import { AVALON_ACTION_ICONS } from "./avalonMenus";
 import { cn } from "../../../lib/cn";
 
@@ -117,15 +118,17 @@ export function AvalonComposerContextStrip(props: {
               </Pressable>
             )}
           </View>
-          {context.queued.map((row, index) => (
-            <AvalonQueuedRow
-              key={row.id}
-              row={row}
-              index={index}
-              total={context.queued.length}
-              queue={queue}
-            />
-          ))}
+          <AvalonOverlayList>
+            {context.queued.map((row, index) => (
+              <AvalonQueuedRow
+                key={row.id}
+                row={row}
+                index={index}
+                total={context.queued.length}
+                queue={queue}
+              />
+            ))}
+          </AvalonOverlayList>
         </View>
       )}
     </View>

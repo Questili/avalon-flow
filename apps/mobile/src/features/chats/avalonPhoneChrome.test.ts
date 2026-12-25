@@ -3,6 +3,8 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import { describe, expect, it } from "vite-plus/test";
 
+import { avalonOverlayRoom } from "./components/avalonOverlayRoom";
+
 // Guards for what a first-time phone user got stuck on: a hidden add button, Settings on one
 // tab only, rows under Android's gesture bar, and an Open button beside what opens itself.
 const root = NodeURL.fileURLToPath(new URL(".", import.meta.url));
@@ -107,6 +109,27 @@ describe("Avalon phone chrome", () => {
       .filter(({ text }) => !/use(Unadjusted|Avalon)BottomInset\(\)/.test(text))
       .map(({ name }) => name);
     expect(sheets).toEqual([]);
+  });
+
+  it("keeps the box and the bar on a small phone with the keyboard up, however long the queue and steps", () => {
+    // An iPhone SE: its bar and status bar, then a header for each open list, and the box.
+    const [phone, keyboard, bar, heads, box] = [667, 260, 64, 44 + 40, 60];
+    const lists = 2 * avalonOverlayRoom(phone, keyboard);
+    expect(bar + heads + lists + box).toBeLessThan(phone - keyboard);
+    const text = (file: string) => sources.find(({ name }) => name === file)?.text ?? "";
+    for (const [file, rows] of [
+      ["components/AvalonWorkTrail.tsx", "trail.steps.map("],
+      ["components/AvalonComposerContextStrip.tsx", "context.queued.map("],
+    ] as const) {
+      const list = text(file).match(/<AvalonOverlayList[\s\S]*?<\/AvalonOverlayList>/)?.[0];
+      expect(list, file).toContain(rows);
+    }
+    // A reply's changes scroll under a Close that stays put.
+    const receipt = text("components/AvalonTurnReceiptSheet.tsx");
+    const scrolls = receipt.match(/<ScrollView[\s\S]*?<\/ScrollView>/)?.[0];
+    expect(scrolls).toContain("rows.map(");
+    expect(scrolls).not.toContain("onPress={onClose}");
+    expect(receipt).toContain("onPress={onClose}");
   });
 
   it("offers the phone's language in the company's Settings", () => {

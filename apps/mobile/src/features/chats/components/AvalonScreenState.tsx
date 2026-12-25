@@ -450,6 +450,34 @@ export function AvalonMessageMissing(props: { readonly onDismiss: () => void }) 
   return <Notice message={m(AVALON_CHAT_COPY.landMissing)} onDismiss={props.onDismiss} floating />;
 }
 
+/** While a chat reads back to a message it doesn't hold yet: a quoted one, or one from a link. */
+export function AvalonMessageSeeking(props: {
+  readonly state: "reading" | "failed" | "offline";
+  readonly onRetry: () => void;
+  readonly onDismiss: () => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  if (props.state === "reading") return <Notice message={gt`Finding that message…`} floating />;
+  if (props.state === "offline")
+    return (
+      <Notice
+        icon="wifi.slash"
+        message={gt`That message opens once you're back online.`}
+        onDismiss={props.onDismiss}
+        floating
+      />
+    );
+  return (
+    <Notice
+      message={AVALON_CHAT_COPY.earlierFailed}
+      action={{ label: m(AVALON_RETRY), onPress: props.onRetry }}
+      onDismiss={props.onDismiss}
+      floating
+    />
+  );
+}
+
 /** Above the keyboard, keep the full timestamp available without pushing messages out of view. */
 function AvalonOfflineBar(props: {
   readonly message: string;

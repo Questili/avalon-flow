@@ -48,6 +48,7 @@ export function FormShell(props: {
   readonly submit: string;
   readonly saving: boolean;
   readonly canSave: boolean;
+  readonly guardBack?: boolean;
   readonly problem: string | null;
   readonly onSave: () => void;
   readonly children: ReactNode;
@@ -59,6 +60,7 @@ export function FormShell(props: {
       showTop={props.problem}
       title={props.title}
       onClose={() => navigation.goBack()}
+      {...(props.guardBack === undefined ? {} : { guardBack: props.guardBack })}
       confirm={{
         label: props.submit,
         onPress: props.onSave,
