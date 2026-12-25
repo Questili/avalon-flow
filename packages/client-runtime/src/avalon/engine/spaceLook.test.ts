@@ -130,9 +130,10 @@ describe("spaceLook", () => {
     expect(can.more.map((one) => one.kind)).toContain("notes");
     expect(can.more.map((one) => one.kind)).not.toContain("people");
     // Two that ask for each other still leave one to start with.
-    expect(first(add("items", ["shelf", "shelves"]), add("shelves", ["item", "items"]))).toBe(
-      "shelves",
-    );
+    const pair = [add("items", ["shelf", "shelves"]), add("shelves", ["item", "items"])];
+    expect(first(...pair)).toBe("shelves");
+    const both = spaceLook(pageOf(...pair), context).can;
+    expect([both.main, ...both.more].map((one) => one?.kind)).toContain("shelves");
   });
 
   it("says a page holds nothing for its reader yet rather than standing blank", () => {

@@ -1168,9 +1168,9 @@ function needsFirst(
 function startable({ main, more }: AvalonActionsLook): AvalonActionsLook {
   const all = main === null ? more : [main, ...more];
   const adds = all.filter((one) => one.id === "add");
-  const [first = null, ...rest] = all.filter(
-    (one) => one.id !== "add" || needsFirst(one.kind, adds) === one.kind,
-  );
+  // Two that ask for each other are both kept, so there is one to start with.
+  const starts = new Set(adds.map((one) => needsFirst(one.kind, adds)));
+  const [first = null, ...rest] = all.filter((one) => one.id !== "add" || starts.has(one.kind));
   return { main: first, more: rest };
 }
 
