@@ -28,7 +28,12 @@ export function EngineCountryFirst(props: { readonly country: AvalonCountryFirst
   const offer = avalonCountryOffer(typed, avalonDeviceRegion());
   const offered = offer === null ? null : avalonCountryCodeOf(offer.country);
   return (
-    <div role="group" aria-labelledby={`${id}-ask`} className="flex w-full flex-col gap-1.5">
+    <div
+      role="group"
+      aria-labelledby={`${id}-ask`}
+      className="flex w-full flex-col gap-1.5"
+      data-engine-country
+    >
       <label id={`${id}-ask`} htmlFor={id} className="text-xs font-medium text-foreground">
         {m(AVALON_COUNTRY_FIRST.question)}
       </label>
