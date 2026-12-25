@@ -186,6 +186,55 @@ export interface AvalonImportReview {
   readonly requestId: string;
 }
 
+/** Keeps the review visible while a mapping/skip re-check is pending or failed, with `ready` cleared. */
+export function avalonImportStaleReview(
+  review: AvalonImportReview,
+  answers: AvalonImportAnswers,
+): AvalonImportReview {
+  const mapping = answers.mapping ?? review.check.mapping;
+  const adds = new Set(mapping.adds ?? []);
+  return {
+    ...review,
+    answers,
+    check: {
+      ...review.check,
+      ready: false,
+      mapping,
+      columns: review.check.columns.map((column) => ({
+        ...column,
+        target: mapping.columns[column.index] ?? column.target,
+      })),
+      asks: {
+        ...review.check.asks,
+        ...(review.check.asks.newLinks === undefined
+          ? {}
+          : {
+              newLinks: review.check.asks.newLinks.map((one) => ({
+                ...one,
+                adding: adds.has(one.field),
+              })),
+            }),
+      },
+    },
+  };
+}
+
+type PendingRecheck =
+  | {
+      readonly _tag: "sheet";
+      readonly file: ChosenFile;
+      readonly sheet: string;
+      readonly sheets: ReadonlyArray<string>;
+      readonly to: { readonly space: string; readonly kind: string };
+    }
+  | {
+      readonly _tag: "answers";
+      readonly source: AvalonEngineTransferSource;
+      readonly label: string;
+      readonly answers: AvalonImportAnswers;
+      readonly to: { readonly space: string; readonly kind: string };
+    };
+
 /**
  * Bringing a spreadsheet's rows into one kind of record, step by step: checked whole, settled row by
  * row, added all or none, and taken back again.
@@ -210,7 +259,7 @@ export function useAvalonImport(input: {
   const { space, paused } = into;
   /** Whether the kind is only the first there is, so a file may say better where its rows go. */
   const [guessed, setGuessed] = useState(input.kind === undefined && kinds.length > 1);
-  const [review, setReview] = useState<AvalonImportReview | null>(null);
+  const [reviewState, setReviewState] = useState<AvalonImportReview | null>(null);
   const [applied, setApplied] = useState<AvalonEngineTransferApplied | null>(null);
   const [undone, setUndone] = useState<AvalonEngineTransferUndone | null>(null);
   const [busy, setBusy] = useState<"checking" | "importing" | "undoing" | null>(null);
@@ -220,12 +269,18 @@ export function useAvalonImport(input: {
     readonly file: ChosenFile;
     readonly wrong: boolean;
   } | null>(null);
-  const [adds, setAdds] = useState<string | null>(null);
-  const [book, setBook] = useState<{
+  const [addsState, setAddsState] = useState<string | null>(null);
+  const [bookState, setBookState] = useState<{
     readonly file: ChosenFile;
     readonly sheet: string;
     readonly sheets: ReadonlyArray<string>;
   } | null>(null);
+  const [pendingRecheck, setPendingRecheck] = useState<PendingRecheck | null>(null);
+  const pendingRecheckRef = useRef<PendingRecheck | null>(null);
+  const setRecheck = (next: PendingRecheck | null) => {
+    pendingRecheckRef.current = next;
+    setPendingRecheck(next);
+  };
   const sending = useRef(false);
   /**
    * A chosen file the host never heard of. Android's file picker is another app, and a phone that
@@ -253,6 +308,14 @@ export function useAvalonImport(input: {
     label: string,
     answers: AvalonImportAnswers,
     to = { space, kind: picked },
+    sheetCommit?: {
+      readonly adds: string | null;
+      readonly book: {
+        readonly file: ChosenFile;
+        readonly sheet: string;
+        readonly sheets: ReadonlyArray<string>;
+      } | null;
+    },
   ) => {
     const answer = await calls.check({
       orgId,
@@ -263,7 +326,14 @@ export function useAvalonImport(input: {
     if (answer.ok || answer.unanswered !== true) unheard.current = null;
     if (!answer.ok) return answer.problem;
     const { upload, mapping } = answer.value;
-    setReview({
+    // Commit workbook sheet metadata, statement summary, and validated check atomically.
+    if (sheetCommit !== undefined) {
+      setLocked(null);
+      setAddsState(sheetCommit.adds);
+      setBookState(sheetCommit.book);
+    }
+    setRecheck(null);
+    setReviewState({
       check: answer.value,
       // The host keeps the file for now, so it is sent once.
       source:
@@ -295,19 +365,37 @@ export function useAvalonImport(input: {
     if (answer.ok || answer.unanswered !== true) unheard.current = null;
     if (!answer.ok) return answer.problem;
     if (answer.value._tag === "password") {
+      setRecheck(null);
       setLocked({ file, wrong: answer.value.wrong });
       return null;
     }
     setLocked(null);
     const { said, sheet, sheets } = answer.value;
-    setAdds(said ?? null);
-    setBook(sheet === undefined || sheets === undefined ? null : { file, sheet, sheets });
+    const nextBook = sheet === undefined || sheets === undefined ? null : { file, sheet, sheets };
     const name = file.name.slice(-FILE_NAME_MAX);
-    return look({ _tag: "paste", text: answer.value.csv, name }, file.name, NO_ANSWERS, to);
+    const failed = await look(
+      { _tag: "paste", text: answer.value.csv, name },
+      file.name,
+      NO_ANSWERS,
+      to,
+      { adds: said ?? null, book: nextBook },
+    );
+    if (failed !== null && nextBook !== null && nextBook.sheets.length > 1) {
+      setRecheck({
+        _tag: "sheet",
+        file: nextBook.file,
+        sheet: nextBook.sheet,
+        sheets: nextBook.sheets,
+        to,
+      });
+    }
+    return failed;
   };
   const open = async (source: AvalonEngineTransferSource, label: string) => {
-    setAdds(null);
-    setBook(null);
+    setReviewState(null);
+    setRecheck(null);
+    setAddsState(null);
+    setBookState(null);
     let to = { space, kind: picked };
     if (guessed && source._tag === "file") {
       const fit = await calls.fit({ orgId, name: source.name, data: source.data });
@@ -325,7 +413,7 @@ export function useAvalonImport(input: {
   };
   const choose = async (source: AvalonEngineTransferSource, label: string) => {
     unheard.current = { source, label };
-    await once("checking", () => open(source, label));
+    return once("checking", () => open(source, label));
   };
   const chooseAgain = useEffectEvent(() => {
     const file = unheard.current;
@@ -355,6 +443,22 @@ export function useAvalonImport(input: {
     takeFirst();
   }, [waits]);
 
+  const blocked = !online || paused || busy !== null;
+  const stale = pendingRecheck !== null;
+  const recheckFailed = pendingRecheck !== null && busy !== "checking";
+  const review =
+    pendingRecheck?._tag === "sheet"
+      ? null
+      : pendingRecheck?._tag === "answers" && reviewState !== null
+        ? avalonImportStaleReview(reviewState, pendingRecheck.answers)
+        : reviewState;
+  const adds = pendingRecheck?._tag === "sheet" ? null : addsState;
+  const activeBook =
+    pendingRecheck?._tag === "sheet"
+      ? { file: pendingRecheck.file, sheet: pendingRecheck.sheet, sheets: pendingRecheck.sheets }
+      : bookState;
+  const canApply = !blocked && !stale && reviewState !== null && reviewState.check.ready;
+
   return {
     kinds,
     /** The Space the picked kind belongs to. */
@@ -362,11 +466,25 @@ export function useAvalonImport(input: {
     picked,
     pickKind: (kind: string) => {
       setGuessed(false);
-      setPicked(kind);
+      if (kind !== picked) {
+        setPicked(kind);
+        setReviewState(null);
+        setRecheck(null);
+        setBookState(null);
+        setAddsState(null);
+        setLocked(null);
+        setProblem(null);
+      }
     },
     /** What is going on, one thing at a time. */
     busy,
-    blocked: !online || paused || busy !== null,
+    blocked,
+    /** Whether sheet selection or mapping/skip edits have not yet been verified by a fresh check. */
+    stale,
+    /** Whether the latest sheet switch or mapping/skip check failed and needs a retry. */
+    recheckFailed,
+    /** True only when the visible selection and answers have a fresh ready check and nothing blocks submit. */
+    canApply,
     problem,
     setProblem,
     review,
@@ -380,10 +498,39 @@ export function useAvalonImport(input: {
     /** Whether the statement under review adds up to its own balances. */
     adds,
     /** The workbook under review, when it has other sheets to read instead. */
-    book: book === null ? null : { sheet: book.sheet, sheets: book.sheets },
+    book:
+      activeBook === null
+        ? null
+        : { name: activeBook.file.name, sheet: activeBook.sheet, sheets: activeBook.sheets },
     pickSheet: async (sheet: string) => {
-      if (book !== null && sheet !== book.sheet)
-        await once("checking", () => readSheet(book.file, { sheet }));
+      if (activeBook === null) return false;
+      if (sheet === activeBook.sheet && pendingRecheckRef.current === null) return false;
+      const to =
+        pendingRecheckRef.current?._tag === "sheet"
+          ? pendingRecheckRef.current.to
+          : { space, kind: picked };
+      return once("checking", () => {
+        setReviewState(null);
+        setAddsState(null);
+        setRecheck({
+          _tag: "sheet",
+          file: activeBook.file,
+          sheet,
+          sheets: activeBook.sheets,
+          to,
+        });
+        return readSheet(activeBook.file, { sheet }, to);
+      });
+    },
+    /** Re-runs a sheet switch or mapping/skip check that failed. */
+    retryCheck: async () => {
+      const pending = pendingRecheckRef.current;
+      if (pending === null) return false;
+      return once("checking", () =>
+        pending._tag === "sheet"
+          ? readSheet(pending.file, { sheet: pending.sheet }, pending.to)
+          : look(pending.source, pending.label, pending.answers, pending.to),
+      );
     },
     choose,
     /** Checks an import that was lost again, with everything settled about it before. */
@@ -398,8 +545,10 @@ export function useAvalonImport(input: {
         joinRows: joinRows ?? [],
       };
       await once("checking", () => {
-        setAdds(null);
-        setBook(null);
+        setReviewState(null);
+        setRecheck(null);
+        setAddsState(null);
+        setBookState(null);
         const label = "name" in source ? (source.name ?? "") : "";
         return look(source, label, answers, { space: lost.space, kind });
       });
@@ -408,14 +557,32 @@ export function useAvalonImport(input: {
     given: given === undefined ? null : { name: given.name, take: takeGiven },
     /** Settles something, and has the file checked again with it. */
     answer: async (change: Partial<AvalonImportAnswers>) => {
-      if (review !== null)
-        await once("checking", () =>
-          look(review.source, review.label, { ...review.answers, ...change }),
-        );
+      if (reviewState === null) return false;
+      return once("checking", () => {
+        const base =
+          pendingRecheckRef.current?._tag === "answers"
+            ? pendingRecheckRef.current.answers
+            : reviewState.answers;
+        const nextAnswers: AvalonImportAnswers = { ...base, ...change };
+        const to =
+          pendingRecheckRef.current?._tag === "answers"
+            ? pendingRecheckRef.current.to
+            : { space, kind: picked };
+        setRecheck({
+          _tag: "answers",
+          source: reviewState.source,
+          label: reviewState.label,
+          answers: nextAnswers,
+          to,
+        });
+        return look(reviewState.source, reviewState.label, nextAnswers, to);
+      });
     },
     apply: async () => {
-      if (review === null) return false;
-      const { answers, check, requestId, source } = review;
+      if (reviewState === null || pendingRecheckRef.current !== null || !reviewState.check.ready) {
+        return false;
+      }
+      const { answers, check, requestId, source } = reviewState;
       return once("importing", async () => {
         const answer = await calls.apply({
           orgId,
@@ -429,7 +596,10 @@ export function useAvalonImport(input: {
         });
         if (!answer.ok) return answer.problem;
         setApplied(answer.value);
-        setReview(null);
+        setReviewState(null);
+        setBookState(null);
+        setAddsState(null);
+        setRecheck(null);
         setChanges((count) => count + 1);
         return null;
       });
@@ -446,7 +616,10 @@ export function useAvalonImport(input: {
     /** Back to choosing a file, with nothing kept of this one. */
     startOver: () => {
       unheard.current = null;
-      setReview(null);
+      setReviewState(null);
+      setRecheck(null);
+      setBookState(null);
+      setAddsState(null);
       setApplied(null);
       setLocked(null);
       setProblem(null);

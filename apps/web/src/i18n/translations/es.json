@@ -6985,6 +6985,8 @@
   "efa8df35fe0b487c": ["That password didn't open ", ["file"], ". Check it and type it once more."],
   "ee2d24a1e75d788b": [["file"], " opens with a password. It is used once and not kept."],
   "0042f6b0790b3a19": "Choose another file",
+  "e298d5c25bb1922f": "Vuelve a comprobar esta hoja antes de importar.",
+  "902e07c09e9e08f3": "Vuelve a comprobar tus cambios antes de importar.",
   "d80b929fc13ead38": "How to bring rows in",
   "3fd031157b731c54": "Paste rows",
   "ccb41c47630b222f": "Pasted rows",

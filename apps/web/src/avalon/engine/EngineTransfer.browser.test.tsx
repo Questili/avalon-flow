@@ -889,6 +889,167 @@ describe("a Space's import and export", () => {
     ]);
   });
 
+  it("disables Import when switching workbook sheets or changing mappings/skips fails re-check", async () => {
+    await page.viewport(1440, 900);
+    const host = directory();
+    const applies: Array<AvalonEngineTransferApplyInput> = [];
+    let sheetBFails = true;
+    let recheckFails = false;
+    let sheetBChecks = 0;
+    const calls: AvalonImportCalls = {
+      ...host.calls,
+      statement: async ({ sheet }) => {
+        const current = sheet ?? "Sheet A";
+        return {
+          ok: true,
+          value: {
+            _tag: "table",
+            csv:
+              current === "Sheet A"
+                ? "Name,Email\nOrbit Studio,a@o.test"
+                : "Name,Email\nLumen Works,b@l.test\nBad Row,bad-email",
+            rows: current === "Sheet A" ? 1 : 2,
+            said: current === "Sheet A" ? "Sheet A adds up." : "Sheet B adds up.",
+            sheet: current,
+            sheets: ["Sheet A", "Sheet B"],
+          },
+        };
+      },
+      check: async (input) => {
+        const text = input.source._tag === "paste" ? input.source.text : "";
+        const isSheetB = text.includes("Lumen Works");
+        if (isSheetB && sheetBFails) return { ok: false, problem: "Sheet B couldn't be checked." };
+        if (recheckFails) return { ok: false, problem: "Couldn't re-check changes." };
+        if (isSheetB) sheetBChecks += 1;
+        const mapping = input.mapping ?? { columns: ["name", "email"] };
+        const skipped = input.skipRows ?? [];
+        const answer = await host.calls.check({
+          ...input,
+          keepBoth: [1],
+          edits: { "2": { email: "ben@lumen.test" } },
+        });
+        if (!answer.ok) return answer;
+        const needsSkip = isSheetB && sheetBChecks === 1 && skipped.length === 0;
+        return {
+          ok: true,
+          value: {
+            ...answer.value,
+            mapping,
+            columns: [
+              {
+                index: 0,
+                header: "Name",
+                sample: "Orbit Studio",
+                target: mapping.columns[0] ?? "name",
+                guessed: false,
+              },
+              {
+                index: 1,
+                header: "Email",
+                sample: "a@o.test",
+                target: mapping.columns[1] ?? "email",
+                guessed: false,
+              },
+            ],
+            problems: needsSkip
+              ? [
+                  {
+                    row: 2,
+                    rows: [2],
+                    line: 3,
+                    field: "email",
+                    fieldLabel: "Email",
+                    value: "bad-email",
+                    say: "Invalid email.",
+                  },
+                ]
+              : [],
+            problemRows: needsSkip ? [2] : [],
+            ready: !needsSkip,
+            willAdd: skipped.length > 0 ? 1 : 2,
+            skippedCount: skipped.length,
+            fingerprint: isSheetB
+              ? `fp-b-${mapping.columns.join("-")}-skip-${skipped.join(",")}`
+              : "fp-a",
+          },
+        };
+      },
+      apply: async (input) => {
+        applies.push(input);
+        return {
+          ok: true,
+          value: {
+            batch: BATCH,
+            space: input.space,
+            kind: input.kind,
+            kindLabel: "Entries",
+            added: 2,
+            skipped: 0,
+            seq: 13,
+            ids: ["entries:13"],
+            repeat: false,
+          },
+        };
+      },
+    };
+
+    await using screen = await render(
+      <div className="mx-auto max-w-2xl bg-background p-4 text-foreground">
+        <EngineImportPanel target={target} space={space} online calls={calls} />
+      </div>,
+    );
+    await userEvent.upload(
+      screen.getByLabelText("Choose a file"),
+      new File(["xlsx"], "book.xlsx", {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      }),
+    );
+    await expect.element(screen.getByRole("button", { name: "Import 2 records" })).toBeEnabled();
+
+    // Switch to Sheet B where check fails: Import disables and Sheet A's summary clears.
+    await screen.getByLabelText("Sheet").click();
+    await page.getByRole("option", { name: "Sheet B" }).click();
+    await expect.element(screen.getByText("Sheet B couldn't be checked.")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Import" })).toBeDisabled();
+    await expect.element(screen.getByText("Sheet A adds up.")).not.toBeInTheDocument();
+    expect(applies).toHaveLength(0);
+
+    // Retry Sheet B once it succeeds, then skip row 2 to become ready.
+    sheetBFails = false;
+    await screen.getByRole("button", { name: "Try again" }).click();
+    await screen.getByRole("button", { name: "Skip row" }).click();
+    await expect.element(screen.getByRole("button", { name: "Import 1 record" })).toBeEnabled();
+
+    // Changing skip choices ("Bring them back") while re-check fails disables Import until retried.
+    recheckFails = true;
+    await screen.getByRole("button", { name: "Bring them back" }).click();
+    await expect.element(screen.getByText("Couldn't re-check changes.")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Import" })).toBeDisabled();
+
+    recheckFails = false;
+    await screen.getByRole("button", { name: "Try again" }).click();
+    await expect.element(screen.getByRole("button", { name: "Import 2 records" })).toBeEnabled();
+
+    // Change a column mapping while check fails: Import disables until re-checked.
+    recheckFails = true;
+    await screen.getByRole("combobox", { name: "Where Email goes" }).click();
+    await page.getByRole("option", { name: "Leave out" }).click();
+    await expect.element(screen.getByText("Couldn't re-check changes.")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Import" })).toBeDisabled();
+
+    recheckFails = false;
+    await screen.getByRole("button", { name: "Try again" }).click();
+    const ready = screen.getByRole("button", { name: "Import 2 records" });
+    await expect.element(ready).toBeEnabled();
+    await ready.click();
+    expect(applies).toHaveLength(1);
+    expect(applies[0]?.fingerprint).toBe("fp-b-name-skip-skip-");
+    expect(applies[0]?.source).toMatchObject({
+      _tag: "paste",
+      text: "Name,Email\nLumen Works,b@l.test\nBad Row,bad-email",
+    });
+  });
+
   it("checks a file it was opened with at once, and offers it again after a failed read", async () => {
     const { calls, checks } = directory();
     let reads = 0;
