@@ -71,7 +71,7 @@ export const AVALON_ENGINE_COPY = {
   badTime: msg("Pick a day and a time."),
   sameOne: msg("It's the same one"),
   keepBoth: msg("Keep both"),
-  noCurrency: msg("Choose your company's country first, or write the currency, like USD 100."),
+  noCurrency: msg("Choose your country first, or write the currency, like USD 100."),
   wrongCurrency: (currency: string) => msg`Enter this in ${{ currency }}.`,
   add: msg("Add"),
   addNamed: (name: string) => msg`Add “${{ name }}”`,

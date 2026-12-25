@@ -5,7 +5,7 @@ export const AVALON_JOIN_TEAM = msg("Join your team");
 export const AVALON_JOIN_FIELD = msg("Invite link, pairing link or code");
 /** A company runs on a computer, so a phone can only point there. */
 export const AVALON_START_COMPANY = msg(
-  "Starting a company? Do it on a computer: app.avalonflow.app/download",
+  "Setting up Avalon Flow? Do it on a computer: app.avalonflow.app/download",
 );
 
 /** What the owner reads at a dead end in an Avalon-only app, where there are no environments to manage. */
