@@ -16,6 +16,9 @@ import {
   avalonVisualHostUnicode,
   avalonVisualLibraryTag,
   avalonVisualPageDocument,
+  avalonVisualPageRefusal,
+  avalonVisualRepeats,
+  readAvalonVisualPage,
   AVALON_VISUAL_FONT_ROUTE,
   avalonVisualSaveFile,
   readAvalonVisualMessage,
@@ -417,6 +420,54 @@ describe("readAvalonVisualMessage", () => {
     ]) {
       expect(readAvalonVisualMessage(forged)).toBeUndefined();
     }
+  });
+});
+
+describe("avalonVisualPageRefusal", () => {
+  const words = (count: number, from = 0) =>
+    Array.from({ length: count }, (_, at) => `word${from + at}`).join(" ");
+  const card = (at: number) =>
+    `<div class="card"><h3>Client ${at}</h3><b>${at},400</b><p>${words(9, at * 100)}</p></div>`;
+  const cards = (count: number) => Array.from({ length: count }, (_, at) => card(at)).join("");
+  const table = `<table>${Array.from({ length: 80 }, (_, at) => `<tr><td>Invoice ${at}</td><td>${at * 10}</td><td>Orbit Dental</td></tr>`).join("")}</table>`;
+  const fact = "Orbit Dental owes twelve hundred euros and has gone quiet since the third of May";
+
+  it.each([
+    ["a brief of cards and a long table", `<h2>Clients</h2>${cards(12)}<h2>Money</h2>${table}`],
+    ["one figure", "<div><b>7</b><p>tasks done</p></div>"],
+    ["a chart a script draws", '<div id="c" style="height:240px"></div><script>draw()</script>'],
+    ["a diagram", `<pre class="mermaid">flowchart LR; ${words(400)}</pre>`],
+    ["text kept for a tap", `${cards(2)}<details><summary>Why</summary>${words(400)}</details>`],
+    [
+      "a panel its own styles hide",
+      `<style>.more{display:none}</style>${cards(2)}<div class="more"><div>${words(400)}</div></div>`,
+    ],
+    ["a takeaway over its cards", `<p>${words(40)}</p>${cards(4)}`],
+    ["a title and six sections", `<h1>Week</h1>${`<h2>Part</h2>${card(1)}`.repeat(6)}`],
+    ["a tag that a quoted > doesn't end", `<div title="a > ${words(400)}"><b>4</b></div>`],
+  ])("lets a real page by: %s", (_, html) => {
+    expect(avalonVisualPageRefusal(readAvalonVisualPage(html))).toBeUndefined();
+  });
+
+  it.each([
+    ["no text or drawing", "<style>b{color:red}</style><div> &nbsp;</div>", /shows nothing/],
+    ["one paragraph", `<p>${words(40)}</p>`, /only a paragraph/],
+    ["an essay beside a figure", `<b>7</b><p>${words(160)}</p>`, /160 words of running text/],
+    ["an essay in a table", `<table><td>${words(320)}</td></table>`, /320 words of running text/],
+    ["too many cards", cards(30), /words outside its tables/],
+    ["seven sections", `<h2>Part</h2>${card(1)}`.repeat(7), /7 sections/],
+    ["a sentence told twice", `<b>1,200</b><p>${fact}.</p><li>${fact}</li>`, /says this twice/],
+  ])("sends back a page with %s", (_, html, reason) => {
+    expect(avalonVisualPageRefusal(readAvalonVisualPage(html))).toMatch(reason);
+  });
+
+  it("finds a page's sentence said again beside it, and not a short label or other words", () => {
+    const { sentences } = readAvalonVisualPage(
+      `<b>1,200</b><h3>Two reviews wait</h3><p>${fact}</p>`,
+    );
+    expect(avalonVisualRepeats(`Morning. ${fact.toUpperCase()}!`, sentences)).toBe(true);
+    expect(avalonVisualRepeats("Two reviews wait", sentences)).toBe(false);
+    expect(avalonVisualRepeats("Orbit is the one to chase today.", sentences)).toBe(false);
   });
 });
 

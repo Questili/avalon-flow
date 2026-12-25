@@ -174,6 +174,8 @@ export const SEND_REFUSALS = {
     "Nothing was sent: this turn already posted those words in this chat. End the turn, or send only what is new.",
   "page owed":
     "Nothing was sent: a scheduled post needs its page. Call avalon_visual, then send one or two lines of takeaway with avalon_send.",
+  "page repeated":
+    "Nothing was sent: that line is on the page word for word. Send the takeaway in other words, or the same text again to post it as written.",
   "github only":
     "Nothing was sent: this repo's updates stay on GitHub. End with avalon_skip; use level now only to ask the owner something or name a real blocker.",
 } as const;

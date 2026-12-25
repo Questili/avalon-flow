@@ -392,7 +392,7 @@ The bridge checks the provider's phase both live and when the run ends. It exclu
 
 Without an explicit phase, text at the end of the run counts as the reply. Before a tool call, a short line such as “I’ll check the deploy status” usually counts as a status note. The bridge keeps data lists and promises alongside an answer. For example, “I’ll tell you first thing Monday” stays when it follows “The review is still open” in a separate paragraph.
 
-A step lead-in like “Next, I’ll”, the words “now” or “immediately”, or “first” at the end of the sentence signal work in progress. “Let me check again” and “Reading its fields” also count as working notes, even with a blank line or list marker.
+A step lead-in like “Next, I’ll” signals work in progress, and so does a promise to read or check something “now”, “immediately” or “first”. A closing line such as “I’ll leave it there for now” stays with its answer. “Let me check again” and “Reading its fields” also count as working notes, even with a blank line or list marker. A bullet that states a result, such as “Pull request #7 approved” or “Search console up 40%”, is data, though its first word could name a step.
 
 The bridge records status notes in the journal and can use the last one when a reply is owed and no answer arrived. It joins the held text for each request and removes duplicate paragraphs. A message steered in mid-turn gets a reply of its own. Each segment posts once by `clientMessageId` `reply:<turnItemId>`. Presence and drafts are live only.
 

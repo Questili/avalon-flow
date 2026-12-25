@@ -13,6 +13,11 @@ import { sha256Hex } from "../../shortHash.ts";
 import { capText, quoteLine } from "../../text.ts";
 import { UPDATE_REFUSALS } from "../../reply/turnVoice.ts";
 import { AvalonChatError, AvalonWakeupId, STORED_ID } from "@t3tools/contracts";
+import {
+  AVALON_VISUAL_MAX_BYTES,
+  avalonVisualPageRefusal,
+  readAvalonVisualPage,
+} from "@t3tools/shared/avalonVisual";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -54,6 +59,7 @@ import { setAway } from "../awaySet.ts";
 import { updateAgent } from "../agentUpdate.ts";
 import * as OwnMessages from "../../chat/ownMessages.ts";
 import { AvalonPushSender } from "../../push/AvalonPushSender.ts";
+import type { VisualInput } from "../../widgets/visualCard.ts";
 import { AvalonLeadToolkit } from "./tools.ts";
 
 const isAvalonChatError = Schema.is(AvalonChatError);
@@ -196,6 +202,49 @@ const shownLine = (what: "chart" | "page", inReply: boolean) =>
     ? `Made. The ${what} shows under your reply; to show it elsewhere in the reply, copy its figure line there exactly, on a line of its own.`
     : `Posted. The ${what} is in the chat now, as its own message.`;
 
+const drawPage = Effect.fn("AvalonLeadToolkit.visual")(function* (
+  input: VisualInput,
+  sentences: ReadonlySet<string> | undefined,
+) {
+  const lead = yield* resolveLead(yield* McpInvocationContext);
+  const wakeupId = AvalonWakeupId.make(lead.wakeupId);
+  const lane = yield* laneFor({ orgId: lead.orgId, agentId: lead.agentId, wakeupId });
+  if (Option.isNone(lane))
+    return yield* new AvalonChatError({
+      reason: "not_found",
+      message: "Avalon Flow record not found.",
+    });
+  const people = yield* chatPeople(lead.orgId, lane.value.chatId);
+  const { names, ...written } = yield* pageFor(lead.orgId, people, input);
+  const page = {
+    title: written.title,
+    html: written.html,
+    ...(input.height === undefined ? {} : { height: input.height }),
+  };
+  const key = sha256Hex(stableStringify(page));
+  const result = yield* (yield* AvalonLevelGate).visual(
+    { ...lead, wakeupId },
+    {
+      ...page,
+      names,
+      chatId: lane.value.chatId,
+      clientMessageId: `${STORED_ID.visual}${wakeupId}:${key.slice(0, 32)}`,
+      intent: lane.value.mode === "reply" ? "answer" : "evidence",
+    },
+  );
+  const bridge = yield* Effect.serviceOption(AvalonReplyBridge);
+  const thread = (yield* McpInvocationContext).thread;
+  if (sentences !== undefined && Option.isSome(bridge) && thread !== undefined)
+    yield* bridge.value.pageMade(thread.threadId, sentences);
+  return "figure" in result
+    ? { ...result, next: shownLine("page", true) }
+    : {
+        widgetId: result.widgetId,
+        messageId: result.messageId,
+        next: shownLine("page", false),
+      };
+}, pageFailed);
+
 // Avalon's service checks the persisted lead and wake-up, rather than T3 thread-control grants.
 export const handlers = McpToolAccess.toLayer(AvalonLeadToolkit, {
   avalon_leads: McpToolAccess.reads(
@@ -299,43 +348,18 @@ export const handlers = McpToolAccess.toLayer(AvalonLeadToolkit, {
           };
     }, Effect.mapError(failure)),
   ),
-  avalon_visual: McpToolAccess.actsAsCaller(
-    Effect.fn("AvalonLeadToolkit.visual")(function* (input) {
-      const lead = yield* resolveLead(yield* McpInvocationContext);
-      const wakeupId = AvalonWakeupId.make(lead.wakeupId);
-      const lane = yield* laneFor({ orgId: lead.orgId, agentId: lead.agentId, wakeupId });
-      if (Option.isNone(lane))
-        return yield* new AvalonChatError({
-          reason: "not_found",
-          message: "Avalon Flow record not found.",
-        });
-      const people = yield* chatPeople(lead.orgId, lane.value.chatId);
-      const { names, ...written } = yield* pageFor(lead.orgId, people, input);
-      const page = {
-        title: written.title,
-        html: written.html,
-        ...(input.height === undefined ? {} : { height: input.height }),
-      };
-      const key = sha256Hex(stableStringify(page));
-      const result = yield* (yield* AvalonLevelGate).visual(
-        { ...lead, wakeupId },
-        {
-          ...page,
-          names,
-          chatId: lane.value.chatId,
-          clientMessageId: `${STORED_ID.visual}${wakeupId}:${key.slice(0, 32)}`,
-          intent: lane.value.mode === "reply" ? "answer" : "evidence",
-        },
-      );
-      return "figure" in result
-        ? { ...result, next: shownLine("page", true) }
-        : {
-            widgetId: result.widgetId,
-            messageId: result.messageId,
-            next: shownLine("page", false),
-          };
-    }, pageFailed),
-  ),
+  avalon_visual: McpToolAccess.actsAsCaller((input) => {
+    // `visualPage` answers for an empty or oversized page.
+    const text =
+      input.html.trim() === "" || input.html.length > AVALON_VISUAL_MAX_BYTES
+        ? undefined
+        : readAvalonVisualPage(input.html);
+    const refusal = text === undefined ? undefined : avalonVisualPageRefusal(text);
+    // Not `pageFailed`: a page to trim is still owed, so the turn's text can't stand in for it yet.
+    return refusal === undefined
+      ? drawPage(input, text?.sentences)
+      : Effect.fail(new AvalonChatError({ reason: "invalid_state", message: refusal }));
+  }),
   avalon_send: McpToolAccess.actsAsCaller(
     Effect.fn("AvalonLeadToolkit.send")(
       function* (input) {

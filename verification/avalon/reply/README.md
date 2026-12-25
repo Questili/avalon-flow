@@ -57,7 +57,7 @@ What becomes of a message to an agent: the turn that answers it, the reply, the 
 - `apps/server/src/avalon/people/AvalonPeople.ts` (`setAccess`)
 - `apps/server/src/avalon/pulse/nudge.ts` (nudges)
 
-Confirmed on 2026-12-25 against `4e7143e3ba8` with the fixes of `fix/avalon-models-true-again`, by reading these files against every action. Read again at `19305ec7fdb`: a name typed by hand counting as a mention, and a doc's cards refreshing when it is made private, move no reply, line, Stop or delivery step. Read again on 2026-12-25 for a quiet morning's one line, which goes without a page when the runner and the bridge both find nothing to tell: `PageOwed` is a choice beside `LeadSends`, so that send is a path the model already takes.
+Confirmed on 2026-12-25 against `4e7143e3ba8` with the fixes of `fix/avalon-models-true-again`, by reading these files against every action. Read again at `19305ec7fdb`: a name typed by hand counting as a mention, and a doc's cards refreshing when it is made private, move no reply, line, Stop or delivery step. Read again on 2026-12-25 for a quiet morning's one line, which goes without a page when the runner and the bridge both find nothing to tell: `PageOwed` is a choice beside `LeadSends`, so that send is a path the model already takes. Read again on 2026-12-26 for a scheduled takeaway that repeats its page: it goes back once and then posts, the same `PageOwed` step for a second reason.
 
 ## Provider sessions
 

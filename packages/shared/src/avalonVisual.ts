@@ -624,3 +624,229 @@ export const AVALON_VISUAL_PAGE_GUIDE = [
   "Make one when told to, else if layout beats two lines. Figures, tables or cards first, short labels, no prose. Every required fact once; then aim for 120 visible words, 5 sections.",
   "Phone first: about 300px wide (680px on desktop), in a card that shows the title. Give html and body no background, border, title heading or side padding; fluid widths, a wide table in its own overflow-x:auto box, height from content (no vh or height:100%). No looping animation. Links open on tap and confirm; avalon.save(fileName, data, mimeType) on tap saves CSV, text, JSON, PDF, PNG or SVG.",
 ].join("\n");
+
+// What a chat page may show at rest before it goes back to the agent. The guide above aims for 120
+// words in 5 sections; these leave room for a brief of many cards, and a table's rows never count.
+export const AVALON_VISUAL_MAX_WORDS = 300;
+/** Words in blocks of `PROSE_BLOCK` words or more, in a table or out of one. */
+export const AVALON_VISUAL_MAX_PROSE_WORDS = 150;
+export const AVALON_VISUAL_MAX_SECTIONS = 6;
+const PROSE_BLOCK = 20;
+/** A block this long is a sentence to read, not a label. */
+const SENTENCE_BLOCK = 12;
+/** A shorter sentence can be on the page and beside it by chance. */
+const REPEATED_CAPTION = 8;
+
+const nameSet = (list: string): ReadonlySet<string> => new Set(list.split(" "));
+const NEVER_TEXT = nameSet("script style template noscript title textarea xmp noembed noframes");
+const VOID_ELEMENTS = nameSet("area base br col embed hr img input link meta source track wbr");
+/** Tags inside a run of text; a side-by-side one ends the word, and any other ends the block. */
+const JOINS_TEXT = nameSet("a abbr b code em i mark s small strong sub sup time u wbr");
+const SIDE_BY_SIDE = nameSet("button img input label span");
+/** Anything that shows facts as more than a paragraph; a script may draw, so it counts. */
+const DRAWS = nameSet(
+  "audio button canvas details dl figure img input meter ol picture progress script select svg table textarea ul video",
+);
+
+const TAG_NAME = /[a-z][^\s/>]*/y;
+const TAG_ATTRIBUTE = /[\s/]*([^\s/>=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"'][^\s>]*)))?/y;
+/** The tag at a `<`, as a browser reads it: a `>` in a quoted value doesn't end it. */
+function tagAt(source: string, at: number) {
+  const closing = source[at + 1] === "/";
+  TAG_NAME.lastIndex = at + (closing ? 2 : 1);
+  const name = TAG_NAME.exec(source)?.[0];
+  if (name === undefined) return undefined;
+  const attributes = new Map<string, string>();
+  let end = TAG_NAME.lastIndex;
+  const nextAttribute = () => {
+    TAG_ATTRIBUTE.lastIndex = end;
+    return TAG_ATTRIBUTE.exec(source);
+  };
+  // Every match takes at least a character, so the source's length bounds this.
+  for (let attribute = nextAttribute(); attribute !== null; attribute = nextAttribute()) {
+    end += attribute[0].length;
+    const key = attribute[1]!;
+    if (!attributes.has(key))
+      attributes.set(key, attribute[2] ?? attribute[3] ?? attribute[4] ?? "");
+  }
+  const close = source.indexOf(">", end);
+  end = close === -1 ? source.length : close + 1;
+  return { name, closing, attributes, end, selfClosed: source[end - 2] === "/" };
+}
+
+const HIDES = /display\s*:\s*none|visibility\s*:\s*hidden/;
+/**
+ * Class and id names a page's own styles hide, such as a tab's panel. A rule for one screen or state
+ * counts as well: text wrongly left out only lets a longer page by.
+ */
+function hiddenNames(source: string): ReadonlySet<string> {
+  const names = new Set<string>();
+  for (let at = source.indexOf("<style"); at !== -1; at = source.indexOf("<style", at)) {
+    const close = source.indexOf("</style", at);
+    const end = close === -1 ? source.length : close;
+    for (const rule of source.slice(at, end).split("}")) {
+      const body = rule.lastIndexOf("{");
+      if (body === -1 || !HIDES.test(rule.slice(body))) continue;
+      for (const selector of rule.slice(rule.lastIndexOf("{", body - 1) + 1, body).split(",")) {
+        const name = /([.#][\w-]+)(?::not\([^()]*\))?$/.exec(selector.trim())?.[1];
+        if (name !== undefined) names.add(name);
+      }
+    }
+    at = end;
+  }
+  return names;
+}
+
+const wordsOf = (text: string) => text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word));
+/** Sentences as they compare: case, punctuation and entities apart. */
+const sentenceKeys = (text: string) => {
+  const sentences = text.trim().split(/(?<=[.?!])\s+/);
+  return (sentences.length > 1 ? [text.trim(), ...sentences] : sentences).map((sentence) => {
+    const words = wordsOf(sentence).map((word) =>
+      word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""),
+    );
+    return { sentence, key: words.join(" "), words: words.length };
+  });
+};
+
+export interface AvalonVisualPageText {
+  /** Words shown at rest outside tables and drawings. */
+  readonly words: number;
+  readonly proseWords: number;
+  readonly sections: number;
+  readonly empty: boolean;
+  /** Sentences to read and nothing that shows a fact: no figure, card, list, table or drawing. */
+  readonly onlyProse: boolean;
+  /** The first sentence the page says twice. */
+  readonly repeated: string | undefined;
+  /** The page's longer sentences, compared with the words beside it (`avalonVisualRepeats`). */
+  readonly sentences: ReadonlySet<string>;
+}
+
+/**
+ * What a reader sees of a page before touching it, in one pass over the markup. What a tap reveals
+ * is left out, and so is text a script writes, which no reading of the markup can know.
+ */
+export function readAvalonVisualPage(html: string): AvalonVisualPageText {
+  // Only ASCII is lowered, so a position in `source` is the same position in `html`.
+  const source = html.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+  const hidden = hiddenNames(source);
+  const sentences = new Set<string>();
+  const headings = { h1: 0, h2: 0 };
+  let [words, proseWords, elements, sectionDepth, tableDepth, labels, long] = [0, 0, 0, 0, 0, 0, 0];
+  let drawn = false;
+  let repeated: string | undefined;
+  let skip: { readonly name: string; depth: number } | undefined;
+  let block = "";
+  const endBlock = () => {
+    const text = block
+      .replace(/&(?:nbsp|ensp|emsp|thinsp|#160|#xa0);/gi, " ")
+      .replace(/&#?[a-z0-9]{1,31};/gi, "");
+    block = "";
+    const count = wordsOf(text).length;
+    if (count === 0) return;
+    if (count >= SENTENCE_BLOCK) long += 1;
+    else labels += 1;
+    if (count <= 4 && /\d/.test(text)) drawn = true;
+    if (count >= PROSE_BLOCK) proseWords += count;
+    if (tableDepth > 0) return;
+    words += count;
+    for (const one of sentenceKeys(text)) {
+      if (one.words < REPEATED_CAPTION) continue;
+      if (one.words >= SENTENCE_BLOCK && sentences.has(one.key)) repeated ??= one.sentence;
+      sentences.add(one.key);
+    }
+  };
+  for (let at = 0; at < source.length;) {
+    const open = source.indexOf("<", at);
+    if (skip === undefined) block += html.slice(at, open === -1 ? undefined : open);
+    if (open === -1) break;
+    if (source.startsWith("<!--", open)) {
+      const close = source.indexOf("-->", open + 2);
+      at = close === -1 ? source.length : close + 3;
+      continue;
+    }
+    const tag = tagAt(source, open);
+    if (tag === undefined) {
+      const close = /[!?/]/.test(source[open + 1] ?? "") ? source.indexOf(">", open) : open;
+      at = close === -1 ? source.length : close + 1;
+      continue;
+    }
+    at = tag.end;
+    const { name, closing, attributes } = tag;
+    if (!closing && NEVER_TEXT.has(name)) {
+      if (skip === undefined && DRAWS.has(name)) drawn = true;
+      const close = source.indexOf(`</${name}`, at);
+      at = close === -1 ? source.length : close;
+      continue;
+    }
+    if (skip !== undefined) {
+      if (name === skip.name) skip.depth += closing ? -1 : 1;
+      if (skip.depth === 0) skip = undefined;
+      continue;
+    }
+    if (SIDE_BY_SIDE.has(name)) block += " ";
+    else if (!JOINS_TEXT.has(name)) endBlock();
+    if (closing) {
+      if (name === "table") tableDepth = Math.max(0, tableDepth - 1);
+      if (name === "section") sectionDepth = Math.max(0, sectionDepth - 1);
+      continue;
+    }
+    const classes = (attributes.get("class") ?? "").split(/\s+/);
+    const unseen =
+      attributes.has("hidden") ||
+      (name === "dialog" && !attributes.has("open")) ||
+      HIDES.test(attributes.get("style") ?? "") ||
+      hidden.has(`#${attributes.get("id") ?? ""}`) ||
+      classes.some((one) => hidden.has(`.${one}`));
+    const diagram = name === "svg" || name === "select" || classes.includes("mermaid");
+    if (!unseen && (DRAWS.has(name) || diagram)) drawn = true;
+    if (unseen || diagram || (name === "details" && !attributes.has("open"))) {
+      if (!VOID_ELEMENTS.has(name) && !(name === "svg" && tag.selfClosed))
+        skip = { name, depth: 1 };
+      continue;
+    }
+    if (name === "h1" || name === "h2") headings[name] += 1;
+    if (name === "table") tableDepth += 1;
+    if (name === "section" && sectionDepth++ === 0) elements += 1;
+  }
+  endBlock();
+  return {
+    words,
+    proseWords,
+    // One h1 is the page's title. An h3 or lower titles a card, not a section.
+    sections: headings.h1 > 1 ? headings.h1 : headings.h2 > 0 ? headings.h2 : elements,
+    empty: labels + long === 0 && !drawn,
+    onlyProse: long > 0 && !drawn && labels < 3,
+    repeated,
+    sentences,
+  };
+}
+
+/** Why a chat page goes back to the agent that drew it, and what to change; undefined when it may post. */
+export function avalonVisualPageRefusal(page: AvalonVisualPageText): string | undefined {
+  const wall = (count: string) =>
+    `The page has ${count}. Aim for 120 words in all: turn prose into large figures, cards with short labels or a table, each fact once. Long reading belongs in a doc. Then call avalon_visual again.`;
+  if (page.empty)
+    return "The page shows nothing: no words, figure or drawing. Put its facts in the HTML, then call avalon_visual again.";
+  if (page.onlyProse)
+    return "The page is only a paragraph. Show its facts as figures, cards or a table and call avalon_visual again, or say it in your reply with no page.";
+  if (page.proseWords > AVALON_VISUAL_MAX_PROSE_WORDS)
+    return wall(`${page.proseWords} words of running text`);
+  if (page.words > AVALON_VISUAL_MAX_WORDS) return wall(`${page.words} words outside its tables`);
+  if (page.sections > AVALON_VISUAL_MAX_SECTIONS)
+    return `The page has ${page.sections} sections; keep the 5 that matter most. Merge or drop the rest, title a card inside a section with h3, then call avalon_visual again.`;
+  if (page.repeated !== undefined) {
+    const words = page.repeated.split(/\s+/);
+    return `The page says this twice: "${words.slice(0, 12).join(" ").slice(0, 120)}${words.length > 12 ? "…" : ""}". Say each fact once, then call avalon_visual again.`;
+  }
+  return undefined;
+}
+
+/** Whether words beside a page say one of its sentences again, word for word. */
+export const avalonVisualRepeats = (text: string, sentences: ReadonlySet<string>) =>
+  text
+    .split("\n")
+    .some((line) =>
+      sentenceKeys(line).some((one) => one.words >= REPEATED_CAPTION && sentences.has(one.key)),
+    );

@@ -753,7 +753,7 @@ three of each at most, until it is settled.
 
 Check-in times are loose: "around 9:30" means near then, not on the minute. When you give an agent
 a plain time it keeps to it; say "around" or "-ish" for a loose one. The morning brief comes on a
-quiet day too, as one line. The evening summary comes only on a day with something to sum up, and only that
+quiet day too, as one line that arrives without an alert. The evening summary comes only on a day with something to sum up, and only that
 day; another check-in with nothing to report stays quiet.
 
 Under **Your check-ins** in **Settings → Notifications**, choose which days the morning
