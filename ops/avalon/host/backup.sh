@@ -181,7 +181,7 @@ refused_for() (
   cd "$1" 2>/dev/null || { echo "it has no userdata"; exit 0; }
   if [ ! -s statev2.sqlite ] || ! is_avalon "$2"; then echo "it holds no Avalon Flow database"; exit 0; fi
   [ ! -f ../files.txt ] || [ -z "$(LC_ALL=C comm -23 ../files.txt <(list_files ..))" ] ||
-    { echo "some of its files are missing or cut short"; exit 0; }
+    { echo "some of its files are missing or not the size they were"; exit 0; }
   odd="$(find . ! -type f ! -type d -print -quit)" || { echo "its files can't all be read"; exit 0; }
   [ -z "$odd" ] || { echo "it holds a link: $odd"; exit 0; }
   uuid='^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$'

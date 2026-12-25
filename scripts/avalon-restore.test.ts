@@ -216,7 +216,7 @@ echo "stage_leftovers=$(ls -1d "$HOME/.t3"/.restore-stage.* 2>/dev/null | wc -l)
       expect(out, said).toContain("bad_fifo=1");
       expect(out, said).toContain("bad_cut=1");
       expect(said).toContain(
-        "Files missing or cut short: 1, such as userdata/attachments/att-test-1.pdf. Nothing was changed.",
+        "Files missing or not the size they were: 1, such as userdata/attachments/att-test-1.pdf. Nothing was changed.",
       );
       expect(out, said).toContain("live_after=UNTOUCHED_LIVE");
       expect(out, said).toContain("calls_total=0");
@@ -334,6 +334,7 @@ echo "stage_leftovers=$(ls -1d "$HOME/.t3"/.restore-stage.* 2>/dev/null | wc -l)
 
 # 3. Older migration head (290 < 294) succeeds and prints a note, as does an account that had another home
 cp -a "$BACKUP_DIR_PATH" "$HOME/older-avalon"
+rm "$HOME/older-avalon/files.txt" # As in a copy an older backup.sh made.
 sqlite3 "$HOME/older-avalon/userdata/statev2.sqlite" "UPDATE avalon_sql_migrations SET migration_id = 290 WHERE migration_id = 294;
   CREATE TABLE projection_projects (workspace_root TEXT); INSERT INTO projection_projects VALUES ('/home/kin/.t3/userdata/kin/org-1/lead');"
 restore_main "$HOME/older-avalon" --replace-existing
@@ -346,6 +347,7 @@ echo "older_avalon=$?"
       expect(out, said).toContain("stage_leftovers=0");
       expect(out, said).toContain("older_avalon=0");
       expect(stdout).toMatch(/80\/K290.*80\/K294.*migrate forward/);
+      expect(stdout).toContain("this copy has no list of its files");
       expect(stdout).toMatch(/lived in \/home\/kin, .* As root: ln -sT \S+ \/home\/kin\n/);
     },
   );

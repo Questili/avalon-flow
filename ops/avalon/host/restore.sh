@@ -53,7 +53,7 @@ restore_check_whole() {
     (cd "$source_dir" && find userdata -type f -printf '%s %p\n' && { [ ! -f service.env ] || echo service.env; }) | LC_ALL=C sort
   ))" || restore_die "cannot check the files in $source_dir. Nothing was changed."
   [ -z "$gone" ] ||
-    restore_bad_copy "this copy isn't whole. Files missing or cut short: $(wc -l <<<"$gone"), such as $(head -n1 <<<"$gone" | sed 's/^[0-9]* //')."
+    restore_bad_copy "this copy isn't whole. Files missing or not the size they were: $(wc -l <<<"$gone"), such as $(head -n1 <<<"$gone" | sed 's/^[0-9]* //')."
 }
 
 restore_read_uuid() {

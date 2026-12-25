@@ -6,7 +6,7 @@ Every procedure has the same parts: when you need it, the commands, what you sho
 
 ## Before you start
 
-- **An avalon shell.** Most commands run as the `avalon` user on the host. `ssh` to the host, then start [an avalon shell](../../ops/avalon/host/README.md#a-avalon-shell). The scripts (`update.sh`, `health.sh`, `restore.sh`, `restore-drill.sh`) point `systemctl` at avalon's user manager themselves, so `sudo -iu avalon ./t3code/ops/avalon/host/health.sh` works from your own shell. Write `./t3code`, not `~/t3code`: your shell would expand `~` to your own home.
+- **An avalon shell.** Most commands run as the `avalon` user on the host. `ssh` to the host, then start [an avalon shell](../../ops/avalon/host/README.md#an-avalon-shell). The scripts (`update.sh`, `health.sh`, `restore.sh`, `restore-drill.sh`) point `systemctl` at avalon's user manager themselves, so `sudo -iu avalon ./t3code/ops/avalon/host/health.sh` works from your own shell. Write `./t3code`, not `~/t3code`: your shell would expand `~` to your own home.
 - **The host CLI.** In an avalon shell, define this once. The commands below use it:
 
   ```bash
@@ -174,7 +174,7 @@ sudo -iu avalon ./t3code/ops/avalon/host/restore-drill.sh
 
 **You should see** `Backup modified <time>`, then `nightly: integrity and foreign keys OK; migrations ...`, then a table of row totals, backup beside live.
 
-The drill takes the newest database copy, nightly or update. If the second line starts `update:`, the nightly volume was not tested; run it again after the next nightly backup. The drill checks only the database. Once a quarter, restore a whole host onto a spare server as in [section 4](#4-restore-a-host-from-backup) and open the app on it.
+The drill takes the newest database copy, nightly or update. If the second line starts `update:`, the nightly volume was not tested; run it again after the next nightly backup. The drill checks only the database. Once a quarter, restore a whole host onto a spare server as in [section 4](#4-restore-a-host-from-backup) and open the app on it. First block all outgoing traffic from the spare at the provider, once it is installed and has the backup: beside the real host, a running copy sends the company's reminders, notices and scheduled mail a second time. Destroy the spare afterwards.
 
 **If not:** see [Test the newest database backup](../../ops/avalon/host/README.md#test-the-newest-database-backup).
 
@@ -211,7 +211,7 @@ The AI sign-ins live on the host, not on the device, so they keep working.
 
 ### Onto a brand-new server
 
-1. Do only the [install step](#install) on the new server, installing the commit the old host ran (its `commit=` in `fleet-health.sh`). Attach the backup volume, or copy the chosen `avalon-<date>` folder to a private place on it.
+1. Do only the [install step](#install) on the new server, installing the commit the old host ran (its `commit=` the last time you ran `fleet-health.sh`; if you can't tell, the newest checked commit). Leave [Backups](#backups-before-hand-over) for step 3. Then attach the backup volume, or copy or fetch the chosen `avalon-<date>` folder, as [Before you run it](../../ops/avalon/host/restore.md#before-you-run-it) says.
 2. Run [`restore.sh`](../../ops/avalon/host/restore.sh) with `--replace-existing --different-company` (since `install.sh` created an empty company with its own `environment-id`, these flags move it aside into `~/.t3/before-restore-…/previous/` without deleting it; see [restore.md](../../ops/avalon/host/restore.md)):
 
    ```bash
