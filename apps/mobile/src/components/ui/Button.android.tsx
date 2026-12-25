@@ -32,7 +32,7 @@ export function Button(props: ButtonProps) {
         ? colors["--color-primary"]
         : tone === "danger"
           ? colors["--color-danger"]
-          : tone === "text"
+          : tone === "text" || tone === "outline"
             ? "#00000000"
             : colors["--color-secondary"];
   const contentColor =
@@ -61,6 +61,11 @@ export function Button(props: ButtonProps) {
       }}
       style={[
         props.fullWidth ? { width: "100%" } : { alignSelf: "flex-start" },
+        tone === "outline" && {
+          borderWidth: 1,
+          borderColor: colors["--color-secondary-border"],
+          borderRadius: 999,
+        },
         props.disabled && { opacity: 0.5 },
       ]}
     >
