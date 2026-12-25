@@ -677,7 +677,7 @@ function tagAt(source: string, at: number) {
 const HIDES = /display\s*:\s*none|visibility\s*:\s*hidden/;
 /**
  * Class and id names a page's own styles hide, such as a tab's panel. A rule for one screen or state
- * counts as well: text wrongly left out only lets a longer page by.
+ * counts as well: what it hides is left out of every limit, but never makes a page empty or only prose.
  */
 function hiddenNames(source: string): ReadonlySet<string> {
   const names = new Set<string>();
@@ -700,14 +700,24 @@ function hiddenNames(source: string): ReadonlySet<string> {
 const wordsOf = (text: string) => text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word));
 /** Sentences as they compare: case, punctuation and entities apart. */
 const sentenceKeys = (text: string) => {
-  const sentences = text.trim().split(/(?<=[.?!])\s+/);
-  return (sentences.length > 1 ? [text.trim(), ...sentences] : sentences).map((sentence) => {
+  const keyed = (sentence: string) => {
     const words = wordsOf(sentence).map((word) =>
       word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""),
     );
     return { sentence, key: words.join(" "), words: words.length };
-  });
+  };
+  // A mark alone, as in "Paid. ✅", is no sentence: the whole text would then equal its own one.
+  const sentences = text
+    .trim()
+    .split(/(?<=[.?!])\s+/)
+    .map(keyed)
+    .filter((one) => one.words > 0);
+  return sentences.length > 1 ? [keyed(text.trim()), ...sentences] : sentences;
 };
+
+/** Text as a reader sees it, near enough to count: a space for a space entity, nothing for others. */
+const withoutEntities = (text: string) =>
+  text.replace(/&(?:nbsp|ensp|emsp|thinsp|#160|#xa0);/gi, " ").replace(/&#?[a-z0-9]{1,31};/gi, "");
 
 export interface AvalonVisualPageText {
   /** Words shown at rest outside tables and drawings. */
@@ -736,13 +746,38 @@ export function readAvalonVisualPage(html: string): AvalonVisualPageText {
   let [words, proseWords, elements, sectionDepth, tableDepth, labels, long] = [0, 0, 0, 0, 0, 0, 0];
   let drawn = false;
   let repeated: string | undefined;
-  let skip: { readonly name: string; depth: number } | undefined;
+  // `byRule`: only the page's styles hide it, so it may show on another screen or in another state.
+  let skip: { readonly name: string; readonly byRule: boolean; depth: number } | undefined;
+  let mayShow = false;
+  // The block's text, and the parts of it that stand apart: inline elements side by side with no
+  // words between them, such as a figure over its line or a row of chips.
   let block = "";
+  let parts: Array<readonly [start: number, end: number]> = [];
+  let inline: Array<{ name: string; start: number; parts: number; worded: boolean }> = [];
+  let worded = false;
+  const endInline = () => {
+    const ended = inline.pop();
+    if (ended?.worded !== true) return;
+    parts.length = ended.parts;
+    parts.push([ended.start, block.length]);
+  };
+  const addText = (raw: string) => {
+    const text = withoutEntities(raw);
+    block += text;
+    if (!/[\p{L}\p{N}]/u.test(text)) return;
+    const within = inline.at(-1);
+    if (within === undefined) worded = true;
+    else within.worded = true;
+  };
   const endBlock = () => {
-    const text = block
-      .replace(/&(?:nbsp|ensp|emsp|thinsp|#160|#xa0);/gi, " ")
-      .replace(/&#?[a-z0-9]{1,31};/gi, "");
+    while (inline.length > 0) endInline();
+    if (worded) countText(block);
+    else for (const [start, end] of parts) countText(block.slice(start, end));
     block = "";
+    parts = [];
+    worded = false;
+  };
+  const countText = (text: string) => {
     const count = wordsOf(text).length;
     if (count === 0) return;
     if (count >= SENTENCE_BLOCK) long += 1;
@@ -759,7 +794,9 @@ export function readAvalonVisualPage(html: string): AvalonVisualPageText {
   };
   for (let at = 0; at < source.length;) {
     const open = source.indexOf("<", at);
-    if (skip === undefined) block += html.slice(at, open === -1 ? undefined : open);
+    const text = html.slice(at, open === -1 ? undefined : open);
+    if (skip === undefined) addText(text);
+    else if (skip.byRule && /[\p{L}\p{N}]/u.test(withoutEntities(text))) mayShow = true;
     if (open === -1) break;
     if (source.startsWith("<!--", open)) {
       const close = source.indexOf("-->", open + 2);
@@ -781,6 +818,7 @@ export function readAvalonVisualPage(html: string): AvalonVisualPageText {
       continue;
     }
     if (skip !== undefined) {
+      if (skip.byRule && DRAWS.has(name)) mayShow = true;
       if (name === skip.name) skip.depth += closing ? -1 : 1;
       if (skip.depth === 0) skip = undefined;
       continue;
@@ -788,24 +826,33 @@ export function readAvalonVisualPage(html: string): AvalonVisualPageText {
     if (SIDE_BY_SIDE.has(name)) block += " ";
     else if (!JOINS_TEXT.has(name)) endBlock();
     if (closing) {
+      if (inline.at(-1)?.name === name) endInline();
       if (name === "table") tableDepth = Math.max(0, tableDepth - 1);
       if (name === "section") sectionDepth = Math.max(0, sectionDepth - 1);
       continue;
     }
     const classes = (attributes.get("class") ?? "").split(/\s+/);
-    const unseen =
+    const closed =
       attributes.has("hidden") ||
       (name === "dialog" && !attributes.has("open")) ||
-      HIDES.test(attributes.get("style") ?? "") ||
-      hidden.has(`#${attributes.get("id") ?? ""}`) ||
-      classes.some((one) => hidden.has(`.${one}`));
+      HIDES.test(attributes.get("style") ?? "");
+    const byRule =
+      !closed &&
+      (hidden.has(`#${attributes.get("id") ?? ""}`) ||
+        classes.some((one) => hidden.has(`.${one}`)));
+    const unseen = closed || byRule;
     const diagram = name === "svg" || name === "select" || classes.includes("mermaid");
-    if (!unseen && (DRAWS.has(name) || diagram)) drawn = true;
+    if (DRAWS.has(name) || diagram) {
+      if (byRule) mayShow = true;
+      else if (!closed) drawn = true;
+    }
     if (unseen || diagram || (name === "details" && !attributes.has("open"))) {
       if (!VOID_ELEMENTS.has(name) && !(name === "svg" && tag.selfClosed))
-        skip = { name, depth: 1 };
+        skip = { name, byRule, depth: 1 };
       continue;
     }
+    if (!VOID_ELEMENTS.has(name) && (SIDE_BY_SIDE.has(name) || JOINS_TEXT.has(name)))
+      inline.push({ name, start: block.length, parts: parts.length, worded: false });
     if (name === "h1" || name === "h2") headings[name] += 1;
     if (name === "table") tableDepth += 1;
     if (name === "section" && sectionDepth++ === 0) elements += 1;
@@ -816,8 +863,8 @@ export function readAvalonVisualPage(html: string): AvalonVisualPageText {
     proseWords,
     // One h1 is the page's title. An h3 or lower titles a card, not a section.
     sections: headings.h1 > 1 ? headings.h1 : headings.h2 > 0 ? headings.h2 : elements,
-    empty: labels + long === 0 && !drawn,
-    onlyProse: long > 0 && !drawn && labels < 3,
+    empty: labels + long === 0 && !drawn && !mayShow,
+    onlyProse: long > 0 && !drawn && !mayShow && labels < 3,
     repeated,
     sentences,
   };

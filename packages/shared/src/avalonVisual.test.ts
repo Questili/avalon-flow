@@ -432,6 +432,10 @@ describe("avalonVisualPageRefusal", () => {
   const table = `<table>${Array.from({ length: 80 }, (_, at) => `<tr><td>Invoice ${at}</td><td>${at * 10}</td><td>Orbit Dental</td></tr>`).join("")}</table>`;
   const fact = "Orbit Dental owes twelve hundred euros and has gone quiet since the third of May";
 
+  const swap =
+    "<style>.mobile-cards{display:none}@media (max-width:480px){.desktop-table{display:none}.mobile-cards{display:block}}</style>";
+  const swapped = `<div class="desktop-table">${table}</div><div class="mobile-cards">${cards(3)}</div>`;
+
   it.each([
     ["a brief of cards and a long table", `<h2>Clients</h2>${cards(12)}<h2>Money</h2>${table}`],
     ["one figure", "<div><b>7</b><p>tasks done</p></div>"],
@@ -444,6 +448,29 @@ describe("avalonVisualPageRefusal", () => {
     ],
     ["a takeaway over its cards", `<p>${words(40)}</p>${cards(4)}`],
     ["a title and six sections", `<h1>Week</h1>${`<h2>Part</h2>${card(1)}`.repeat(6)}`],
+    ...["✅", "🟢", "...", "\u2014"].map((mark) => [
+      `a sentence with ${mark} after it`,
+      `<b>12</b><p>${fact}. ${mark}</p>`,
+    ]),
+    ["a table swapped for cards on a phone", `${swap}${swapped}`],
+    ["a line over such a swap", `${swap}<p>${fact}</p>${swapped}`],
+    [
+      "panels a class shows",
+      `<style>.panel{display:none}.panel.active{display:block}</style><p>${fact}</p><div class="panel active">${card(1)}</div><div class="panel">${card(2)}</div>`,
+    ],
+    [
+      "a figure and its line in spans",
+      `<div class="hero"><span class="figure">₹47,200</span><span class="sub">${fact}</span></div>`,
+    ],
+    ["a figure and its line in a link", `<a href="#"><b>47,200</b> <span>${fact}</span></a>`],
+    [
+      "a strip of chips",
+      `<div class="kpis">${'<span class="kpi"><b>$47,200</b> Overdue</span>'.repeat(6)}</div>`,
+    ],
+    [
+      "a long strip of chips",
+      `<div>${Array.from({ length: 60 }, (_, at) => `<span>Client${at} is late</span>`).join(" · ")}</div>`,
+    ],
     ["a tag that a quoted > doesn't end", `<div title="a > ${words(400)}"><b>4</b></div>`],
   ])("lets a real page by: %s", (_, html) => {
     expect(avalonVisualPageRefusal(readAvalonVisualPage(html))).toBeUndefined();
@@ -452,6 +479,23 @@ describe("avalonVisualPageRefusal", () => {
   it.each([
     ["no text or drawing", "<style>b{color:red}</style><div> &nbsp;</div>", /shows nothing/],
     ["one paragraph", `<p>${words(40)}</p>`, /only a paragraph/],
+    ["a sentence in one span", `<p><span class="lead">${fact}</span></p>`, /only a paragraph/],
+    [
+      "a sentence with words picked out",
+      `<p>Orbit owes <span class="sum">1,200</span> euros, <b>Harbour</b> owes 300 and both have gone quiet since May</p>`,
+      /only a paragraph/,
+    ],
+    [
+      "nothing in what its styles hide",
+      `${swap}<div class="mobile-cards"> </div>`,
+      /shows nothing/,
+    ],
+    ["only hidden text", `<div hidden>${card(1)}</div>`, /shows nothing/],
+    [
+      "a sentence twice in one paragraph",
+      `<b>12</b><p>${fact}. ${fact}. ✅</p>`,
+      /says this twice/,
+    ],
     ["an essay beside a figure", `<b>7</b><p>${words(160)}</p>`, /160 words of running text/],
     ["an essay in a table", `<table><td>${words(320)}</td></table>`, /320 words of running text/],
     ["too many cards", cards(30), /words outside its tables/],
