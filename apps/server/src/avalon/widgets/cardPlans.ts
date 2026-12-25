@@ -545,8 +545,11 @@ const SpaceOpenPlan = Schema.Struct({
   gives: Schema.Array(
     Schema.Struct({ space: Schema.String, version: Schema.Number, role: Schema.String }),
   ),
-  /** What those roles give, as the card said it. */
+  /** The role an owner chooses here, where it wasn't clear which a teammate gets. */
+  as: Schema.optionalKey(Schema.String),
+  /** What those roles give, as the card said it, and exactly (`grantsMark`): a tap gives only that. */
   says: Schema.String,
+  mark: Schema.String,
 });
 export type SpaceOpenPlan = typeof SpaceOpenPlan.Type;
 

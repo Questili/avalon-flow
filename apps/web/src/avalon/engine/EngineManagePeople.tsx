@@ -6,6 +6,7 @@ import {
   avalonNeedSays,
   avalonPeopleLeft,
   avalonRoleChanges,
+  avalonRoleChosen,
   avalonRoleIsEveryones,
   avalonRoleNeeds,
   avalonRoleOnlyIn,
@@ -48,7 +49,8 @@ type Someone = AvalonEnginePeople["team"][number];
 interface Asking {
   /** What the owner was reading when they tapped: the host refuses if it has moved on. */
   readonly read: AvalonEnginePeople;
-  readonly role: AvalonEngineRole;
+  /** Null until an owner picks one, where none is clearly the one to give. */
+  readonly role: AvalonEngineRole | null;
   /** Null for everyone on the team. */
   readonly who: Someone | null;
   readonly has: boolean;
@@ -84,10 +86,13 @@ export function EngineManagePeople(
     setNeedPicks({});
     setAsking(next);
   };
-  const needs = asking?.has === true ? avalonRoleNeeds(asking.role, asking.who?.id ?? null) : [];
+  const needs =
+    asking?.has === true && asking.role !== null
+      ? avalonRoleNeeds(asking.role, asking.who?.id ?? null)
+      : [];
   const given = avalonNeedChanges(needs, needPicks, asking?.who?.id ?? null);
   const words = ({ read, role, who, has, fix }: Asking) => {
-    if (fix === true)
+    if (role !== null && fix === true)
       return {
         title:
           who === null
@@ -99,7 +104,7 @@ export function EngineManagePeople(
             : gt`They keep ${{ role: role.name }} and get this as well:`,
         action: gt({ context: "button, gives someone a role" })`Give role`,
       };
-    if (has)
+    if (role === null || has)
       return {
         title:
           who === null
@@ -109,7 +114,10 @@ export function EngineManagePeople(
                   ? AVALON_ENGINE_MANAGE_COPY.letThemDoMore(who.name, space.name)
                   : AVALON_ENGINE_MANAGE_COPY.letThemOpen(who.name, space.name),
               ),
-        detail: role.glance ?? gt`In ${{ space: space.name }}, this role:`,
+        detail:
+          role === null
+            ? m(AVALON_ENGINE_MANAGE_COPY.chooseRole)
+            : (role.glance ?? gt`In ${{ space: space.name }}, this role:`),
         action:
           given.length === 0
             ? m(AVALON_ENGINE_MANAGE_COPY.letIn)
@@ -137,10 +145,8 @@ export function EngineManagePeople(
   const read = people.value;
   const blocked = busy || !online || !may;
   const left = avalonPeopleLeft(read);
-  const letIn = (who: Someone | null) => {
-    const [role] = avalonRolesLeft(read, who?.id ?? null);
-    if (role !== undefined) ask({ read, role, who, has: true });
-  };
+  const letIn = (who: Someone | null) =>
+    ask({ read, role: avalonRoleChosen(read, who?.id ?? null), who, has: true });
   return (
     <>
       <ManageNotice online={online} may={may} problem={problem} />
@@ -295,14 +301,14 @@ export function EngineManagePeople(
       <AvalonConfirm
         ask={asking === null ? null : words(asking)}
         onConfirm={() => {
-          if (asking === null) return;
+          if (asking === null || asking.role === null) return;
           const { read: seen, role, who, has, fix } = asking;
           const person = who?.id ?? null;
           const changes = [...(fix === true ? [] : avalonRoleChanges(role, person, has)), ...given];
           void setRoles(seen, changes);
         }}
         onClose={() => setAsking(null)}
-        notReady={asking?.fix === true && given.length === 0}
+        notReady={asking?.role === null || (asking?.fix === true && given.length === 0)}
       >
         {asking?.has !== true ? null : (
           <div className="flex flex-col gap-3 pt-2">
@@ -314,11 +320,13 @@ export function EngineManagePeople(
                   disabled={blocked}
                   onPick={(role) => ask({ ...asking, role })}
                 />
-                <EngineRoleSays
-                  key={asking.role.role}
-                  role={asking.role}
-                  isSaid={asking.role.glance !== undefined}
-                />
+                {asking.role === null ? null : (
+                  <EngineRoleSays
+                    key={asking.role.role}
+                    role={asking.role}
+                    isSaid={asking.role.glance !== undefined}
+                  />
+                )}
                 {asking.who === null ? (
                   <p className="text-pretty text-start text-xs text-muted-foreground">
                     {m(AVALON_ENGINE_MANAGE_COPY.joinersGetIt)}
@@ -340,16 +348,16 @@ export function EngineManagePeople(
   );
 }
 
-/** The roles they could be let in as. With only one there is nothing to choose. */
+/** The roles they could be let in as. With only one, chosen already, there is nothing to choose. */
 function RoleChoice(props: {
   readonly roles: ReadonlyArray<AvalonEngineRole>;
-  readonly picked: AvalonEngineRole;
+  readonly picked: AvalonEngineRole | null;
   readonly disabled: boolean;
   readonly onPick: (role: AvalonEngineRole) => void;
 }) {
   const m = useMessages();
   const label = m(AVALON_ENGINE_MANAGE_COPY.as);
-  if (props.roles.length < 2) return null;
+  if (props.roles.length < 2 && props.picked !== null) return null;
   return (
     <div role="group" aria-label={label} className="flex flex-wrap items-center gap-2">
       <span className="text-sm text-muted-foreground">{label}</span>
@@ -358,7 +366,7 @@ function RoleChoice(props: {
           key={role.role}
           variant="choice"
           size="sm"
-          pressed={role.role === props.picked.role}
+          pressed={role.role === props.picked?.role}
           disabled={props.disabled}
           onPressedChange={() => props.onPick(role)}
         >

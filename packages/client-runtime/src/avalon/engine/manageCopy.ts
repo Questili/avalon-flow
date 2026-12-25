@@ -62,6 +62,7 @@ export const AVALON_ENGINE_MANAGE_COPY = {
   /** To someone who can open it already. */
   letThemDoMore: (name: string, space: string) => msg`Let ${{ name }} do more in ${{ space }}?`,
   letIn: msg({ context: "button, lets the picked person open a Space" })`Let in`,
+  chooseRole: msg("Choose what they can do."),
   as: msg({ context: "over the roles to choose from, for whoever is let in" })`As`,
   oneSpaceAtATime: msg("One Space at a time"),
   pauseDetail: msg(

@@ -645,6 +645,8 @@ export const AvalonEngineRoleNeed = Schema.Struct({
       glance: Schema.optional(Words),
     }),
   ),
+  /** The one of them that gives least; absent when that isn't clear, so a person picks. */
+  usual: Schema.optional(Name),
   /** Who on the team can't open it now, holding this role or not. */
   people: Schema.Array(Schema.String),
   /** Giving this role to everyone would leave some of them without. */
@@ -696,7 +698,7 @@ export const AvalonEnginePeople = Schema.Struct({
   /** They see and do everything, and hold no role. */
   owners: Schema.Array(Someone),
   roles: Schema.Array(AvalonEngineRole),
-  /** The role a teammate ordinarily gets here; absent when it has none, or from older hosts. */
+  /** The role a teammate ordinarily gets here; absent when none clearly is, or from older hosts. */
   usual: Schema.optional(Name),
   /** Everyone else in the company, holding a role here or not. */
   team: Schema.Array(Someone),

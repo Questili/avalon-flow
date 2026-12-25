@@ -7,6 +7,7 @@ import {
   avalonNeedSays,
   avalonPeopleLeft,
   avalonRoleChanges,
+  avalonRoleChosen,
   avalonRoleIsEveryones,
   avalonRoleNeeds,
   avalonRoleOnlyIn,
@@ -66,7 +67,8 @@ interface Picking {
    */
   readonly chosen: {
     readonly who: Someone | null;
-    readonly role: AvalonEngineRole;
+    /** Null until an owner picks one, where none is clearly the one to give. */
+    readonly role: AvalonEngineRole | null;
     readonly fix?: boolean;
   } | null;
   readonly needPicks: AvalonNeedPicks;
@@ -119,17 +121,19 @@ export function EngineGovernPeople(props: {
     setSheetOpen(true);
     setPicking({ read, chosen, needPicks: {} });
   };
-  const usualFor = (seen: AvalonEnginePeople, who: Someone | null): Picking["chosen"] => {
-    const [role] = avalonRolesLeft(seen, who?.id ?? null);
-    return role === undefined ? null : { who, role };
-  };
+  const usualFor = (seen: AvalonEnginePeople, who: Someone | null): Picking["chosen"] => ({
+    who,
+    role: avalonRoleChosen(seen, who?.id ?? null),
+  });
   const chosen = picking?.chosen ?? null;
   const person = chosen?.who?.id ?? null;
-  const needs = chosen === null ? [] : avalonRoleNeeds(chosen.role, person);
+  const role = chosen?.role ?? null;
+  const needs = role === null ? [] : avalonRoleNeeds(role, person);
   const besides = avalonNeedChanges(needs, picking?.needPicks ?? {}, person);
-  const confirmGive = async (seen: AvalonEnginePeople, given: NonNullable<Picking["chosen"]>) => {
+  const confirmGive = async (seen: AvalonEnginePeople) => {
+    if (role === null) return;
     await runChange(seen, [
-      ...(given.fix === true ? [] : avalonRoleChanges(given.role, person, true)),
+      ...(chosen?.fix === true ? [] : avalonRoleChanges(role, person, true)),
       ...besides,
     ]);
     setSheetOpen(false);
@@ -143,8 +147,8 @@ export function EngineGovernPeople(props: {
   };
   const giveTitle = () => {
     if (picking === null || chosen === null) return m(AVALON_ENGINE_MANAGE_COPY.letSomeoneIn);
-    const { who, role, fix } = chosen;
-    if (fix === true)
+    const { who, fix } = chosen;
+    if (role !== null && fix === true)
       return who === null
         ? m(AVALON_ENGINE_MANAGE_COPY.giveEveryoneNeeds(role.name))
         : gt`Give ${{ name: who.name }} what ${{ role: role.name }} needs?`;
@@ -349,28 +353,29 @@ export function EngineGovernPeople(props: {
               <View className="gap-5">
                 {chosen.fix === true ? null : (
                   <ListSection
+                    {...(role === null ? { title: m(AVALON_ENGINE_MANAGE_COPY.chooseRole) } : {})}
                     {...(chosen.who === null
                       ? { footer: m(AVALON_ENGINE_MANAGE_COPY.joinersGetIt) }
                       : {})}
                   >
-                    {choices.length < 2
+                    {choices.length < 2 && role !== null
                       ? null
-                      : choices.map((role) => (
+                      : choices.map((one) => (
                           <ListChoiceRow
-                            key={role.role}
-                            label={role.name}
-                            selected={role.role === chosen.role.role}
+                            key={one.role}
+                            label={one.name}
+                            selected={one.role === role?.role}
                             disabled={blocked}
                             onPress={() =>
                               setPicking({
                                 ...picking,
-                                chosen: { who: chosen.who, role },
+                                chosen: { who: chosen.who, role: one },
                                 needPicks: {},
                               })
                             }
                           />
                         ))}
-                    <EngineRoleSays key={chosen.role.role} role={chosen.role} />
+                    {role === null ? null : <EngineRoleSays key={role.role} role={role} />}
                   </ListSection>
                 )}
                 <EngineRoleNeeds
@@ -387,9 +392,11 @@ export function EngineGovernPeople(props: {
                     fullWidth
                     tone="primary"
                     label={giveLabel()}
-                    disabled={blocked || (chosen.fix === true && besides.length === 0)}
+                    disabled={
+                      blocked || role === null || (chosen.fix === true && besides.length === 0)
+                    }
                     loading={busy}
-                    onPress={() => void confirmGive(picking.read, chosen)}
+                    onPress={() => void confirmGive(picking.read)}
                   />
                 </View>
               </View>

@@ -17,6 +17,7 @@ import {
   avalonAskView,
   avalonAskWidgetView,
   avalonChatDirect,
+  avalonHomeAskBar,
   type AvalonAskCard,
   type AvalonAsksGetResult,
   type AvalonAskView,
@@ -499,4 +500,38 @@ it("an ask's answer sent again keeps its id, and changed words are a new answer"
   clearAvalonAsk(registry, "a");
   expect(registry.get(avalonAskAnswerAtom("a")).filled).toEqual({});
   registry.dispose();
+});
+
+it("answers for access stand on Home only with all they give beside them", () => {
+  const bar = (yes: ReadonlyArray<{ readonly label: string; readonly line?: string }>) => {
+    const buttons = [...yes, { label: "No" }].map((one, at) => ({
+      id: `option-${at + 1}`,
+      does: { action: "space.open" },
+      protected: true,
+      ...one,
+    }));
+    const widget = {
+      type: "choice",
+      closedAt: null,
+      awaiting: [],
+      state: card(
+        { v: 1, show: [], ask: [], buttons },
+        {
+          addressedTo: { kind: "owner_level" },
+          options: buttons.map(({ id, label }, at) => ({
+            optionId: id,
+            label,
+            kind: at < yes.length ? "yes" : "no",
+          })),
+        },
+      ),
+    } as unknown as AvalonWidget;
+    return avalonHomeAskBar(widget, avalonAskWidgetView(widget, rhea)!, rhea.personId);
+  };
+  expect(bar([{ label: "Let them in", line: "Sees all deals, with amounts." }])).toMatchObject({
+    lines: ["Sees all deals, with amounts."],
+  });
+  // Two roles, or one too long for its button: the whole card says it, so that is where it is tapped.
+  expect(bar([{ label: "As Project lead" }, { label: "As Bookkeeper" }])).toBeNull();
+  expect(bar([{ label: "Let them in" }])).toBeNull();
 });

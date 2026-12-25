@@ -17,12 +17,13 @@ import { awakeSources, awakeWith } from "../asleep.ts";
 import { compileSources } from "../company.ts";
 import type { Def } from "../lang.ts";
 import { iconPart } from "../service/icons.ts";
-import { cantAdd, leastFirst, needsOf, usualRole } from "../roleNeeds.ts";
+import { cantAdd, leastFirst, needsOf } from "../roleNeeds.ts";
 import { heldIn, offeredIn, withAlso } from "../roles.ts";
 import type { Company, HeldRole, RolesGiven, Source, SpaceNote, SpaceStore } from "../types.ts";
 import { readBody, type ProblemLine } from "./body.ts";
 import type { Asker, DraftState } from "./build.ts";
 import { goingBackIn, type DraftStore } from "./drafts.ts";
+import { grantsMark, leastOf, usualRole } from "./grants.ts";
 import { roleGlance } from "./roleGlance.ts";
 import { roleSays, roleText } from "./roleWords.ts";
 import { namedHolders, openedBy, peopleSay } from "./peopleWords.ts";
@@ -191,6 +192,11 @@ export const makeSpaceGovern = (deps: Governing) => {
         const kept = company.sources.find((one) => one.space === keeper)!;
         const people = team.filter((one) => lacking(rolesOf(one.id))).map((one) => one.id);
         const keeps = defs.get(keeper)!;
+        const fits = offeredIn(keeps, c).filter((one) => !lacking([heldIn(keeper, one)]));
+        const usual = leastOf(
+          c,
+          fits.map((role) => ({ role, spaces: [keeper] })),
+        );
         return [
           {
             follow: manyOf(c.def, on),
@@ -200,12 +206,8 @@ export const makeSpaceGovern = (deps: Governing) => {
             space: keeper,
             name: keeps.name,
             version: kept.version,
-            roles: leastFirst(
-              c,
-              keeper,
-              on,
-              offeredIn(keeps, c).filter((one) => !lacking([heldIn(keeper, one)])),
-            ).map((one) => ({
+            ...(usual === undefined ? {} : { usual }),
+            roles: leastFirst(c, keeper, on, fits).map((one) => ({
               role: one,
               name: roleWord(one),
               says: [...roleSays(c, keeper, one)],
@@ -262,7 +264,13 @@ export const makeSpaceGovern = (deps: Governing) => {
     });
     const usual = usualRole(
       c,
-      roles.map(({ role, in: all }) => ({ role, spaces: all.map((part) => part.space) })),
+      // One that another brings is nobody's to be let in as, though someone may hold it by itself.
+      roles.flatMap(({ role, in: all }) => {
+        const spaces = all.flatMap((part) =>
+          offeredIn(defs.get(part.space)!, c).includes(role) ? [part.space] : [],
+        );
+        return spaces.length === 0 ? [] : [{ role, spaces }];
+      }),
     );
     const stays = (yield* maySleep(asker.orgId, company, space))
       ? undefined
@@ -300,57 +308,72 @@ export const makeSpaceGovern = (deps: Governing) => {
   });
 
   /**
-   * What would let one teammate into a Space: the role people ordinarily get there, with whatever it
-   * is no use without. Undefined when there is no such Space, or no such teammate.
+   * What would let one teammate into a Space, each way whole: the exact roles, with whatever they are
+   * no use without, and what those give. One way where it is clear what a teammate ordinarily gets,
+   * else one for each role, for an owner to choose from. Undefined when there is no such Space, or no
+   * such teammate.
    */
-  const wayIn = Effect.fn("SpaceGovern.wayIn")(function* (
+  const waysIn = Effect.fn("SpaceGovern.waysIn")(function* (
     orgId: string,
     space: string,
     person: string,
   ) {
-    const live = awakeSources(yield* store.company(orgId)).some((one) => one.space === space);
-    if (!live) return undefined;
+    const company = yield* store.company(orgId);
+    const { c } = company;
+    if (!awakeSources(company).some((one) => one.space === space)) return undefined;
     const read = yield* peopleIn(
       { orgId, personId: person, owner: false },
       yield* together(orgId, { space }),
     );
     const them = read.team.find((one) => one.id === person);
     if (them === undefined) return undefined;
-    const role = read.roles.find((one) => one.role === read.usual);
-    const had = role?.people.find((one) => one.id === person);
-    const isTheirs = (given: AvalonEngineRole["everyone"], part: string) =>
-      given !== undefined && (given.only === undefined || given.only.includes(part));
-    const parts = (role?.in ?? []).filter(
-      (part) => !isTheirs(role?.everyone, part.space) && !isTheirs(had, part.space),
-    );
-    // Only what it shows nothing without: one that just shows less is let in all the same.
-    const needs = (role?.in ?? []).flatMap((part) =>
-      (part.needs ?? []).flatMap((need) => {
-        const [first] = need.roles;
-        return need.none === undefined || first === undefined || !need.people.includes(person)
-          ? []
-          : [
-              {
-                space: need.space,
-                version: need.version,
-                role: first.role,
-                name: need.name,
-                says: first.glance,
-              },
-            ];
-      }),
+    const holds = (role: AvalonEngineRole, part: string) =>
+      [role.everyone, role.people.find((one) => one.id === person)].some(
+        (given) => given !== undefined && (given.only === undefined || given.only.includes(part)),
+      );
+    const offered = read.usual === undefined ? read.roles : [];
+    const usual = read.roles.filter((role) => role.role === read.usual);
+    const ways = [...usual, ...offered].flatMap((role) => {
+      const parts = role.in.filter((part) => !holds(role, part.space));
+      // Only what it shows nothing without: one that just shows less is let in all the same.
+      const needs = role.in
+        .flatMap((part) => part.needs ?? [])
+        .filter((need) => need.none !== undefined && need.people.includes(person))
+        .map((need) => ({ need, fit: need.roles.find((one) => one.role === need.usual) }));
+      // With no clear role to open the rest, nobody could say in one tap what they would get.
+      if (needs.some((one) => one.fit === undefined)) return [];
+      const gives = [
+        ...parts.map((part) => ({ space: part.space, version: part.version, role: role.role })),
+        ...needs.map(({ need, fit }) => ({
+          space: need.space,
+          version: need.version,
+          role: fit!.role,
+        })),
+      ];
+      if (gives.length === 0) return [];
+      return [
+        {
+          name: role.name,
+          gives,
+          says: [
+            role.glance,
+            ...needs.map(({ need, fit }) => `Opens ${need.name} too: ${fit!.glance}`),
+          ].join("\n"),
+          mark: grantsMark(c, gives),
+        },
+      ];
+    });
+    const isOpen = [...usual, ...offered].some((role) =>
+      role.in.every((part) => holds(role, part.space)),
     );
     return {
       spaceName: read.name,
       personName: them.name,
-      gives: [
-        ...parts.map((part) => ({ space: part.space, version: part.version, role: role!.role })),
-        ...needs.map((need) => ({ space: need.space, version: need.version, role: need.role })),
-      ],
-      says: [
-        ...(role?.glance === undefined ? [] : [role.glance]),
-        ...needs.map((need) => `Opens ${need.name} too: ${need.says}`),
-      ].join("\n"),
+      /** Whether it is clear which: then there is one way at most. */
+      isUsual: usual.length > 0,
+      hasRoles: read.roles.length > 0,
+      isOpen,
+      ways: isOpen && offered.length > 0 ? [] : ways,
     };
   });
 
@@ -1127,7 +1150,7 @@ export const makeSpaceGovern = (deps: Governing) => {
 
   return {
     people,
-    wayIn,
+    waysIn,
     personSpaces,
     place,
     setRoles,

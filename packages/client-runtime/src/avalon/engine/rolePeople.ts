@@ -35,8 +35,8 @@ export const avalonRoleCandidates = (people: AvalonEnginePeople, role: AvalonEng
       );
 
 /**
- * The roles someone, or everyone when `person` is null, could still be given here. What a teammate
- * ordinarily gets comes first: it is chosen until an owner picks another.
+ * The roles someone, or everyone when `person` is null, could still be given here, what a teammate
+ * ordinarily gets first.
  */
 export const avalonRolesLeft = (people: AvalonEnginePeople, person: string | null) =>
   people.roles
@@ -46,6 +46,17 @@ export const avalonRolesLeft = (people: AvalonEnginePeople, person: string | nul
         : avalonRoleCandidates(people, role).some((one) => one.id === person),
     )
     .sort((a, b) => Number(b.role === people.usual) - Number(a.role === people.usual));
+/**
+ * The role chosen before an owner picks one: only what a teammate ordinarily gets, or the one there
+ * is. Null where that is held already or isn't clear, since any other may give more than people think.
+ */
+export const avalonRoleChosen = (
+  people: AvalonEnginePeople,
+  person: string | null,
+): AvalonEngineRole | null =>
+  avalonRolesLeft(people, person).find(
+    (role) => role.role === people.usual || people.roles.length === 1,
+  ) ?? null;
 /** Who can still be let in further: whoever has a role left to be given. */
 export const avalonPeopleLeft = (people: AvalonEnginePeople) =>
   people.team.filter((one) => avalonRolesLeft(people, one.id).length > 0);
@@ -93,15 +104,17 @@ export const avalonNeedSays = (need: AvalonEngineRoleNeed, name: string | null, 
   );
 };
 /**
- * The role picked for each of these, by the Space that keeps it. Until someone picks: the first, which
- * opens least, where the role is no use without one, and none where it only shows less.
+ * The role picked for each of these, by the Space that keeps it. Until someone picks: the one that
+ * clearly gives least, where the role is no use without one, and none where it only shows less.
  */
 export type AvalonNeedPicks = Readonly<Record<string, string | null>>;
 export const avalonNeedPick = (need: AvalonEngineRoleNeed, picks: AvalonNeedPicks) => {
   const asked = picks[need.space];
   if (asked === null) return undefined;
   const works = need.none === undefined && need.add === undefined;
-  return need.roles.find((one) => one.role === asked) ?? (works ? undefined : need.roles[0]);
+  const picked = need.roles.find((one) => one.role === asked);
+  if (picked !== undefined || works) return picked;
+  return need.roles.find((one) => one.role === need.usual || need.roles.length === 1);
 };
 export const avalonNeedChanges = (
   needs: ReadonlyArray<AvalonEngineRoleNeed>,

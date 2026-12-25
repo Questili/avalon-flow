@@ -25,6 +25,8 @@ import { SpaceBuildHost } from "./build.ts";
 
 /** The longest a host ask may live (`AvalonAsks.open`); asking again after it is a new card. */
 const ASK_LIFE_MS = 30 * DAY_MS;
+/** Roles an owner can tell apart on one card. With more, they choose on the teammate's own page. */
+const MOST_WAYS = 3;
 const aboutOf = (space: string, personId: string) => `space-open:${space}:${personId}`;
 
 const buildHost = Effect.gen(function* () {
@@ -58,9 +60,12 @@ const isSettled = Effect.fn("SpaceAskToOpen.isSettled")(function* (
   return last?.settled === 1;
 });
 
-export const spaceOpenShown = ({ open }: SpaceOpenPlan) => ({
-  button: open ? "Let them in" : "No",
-  line: "",
+/** What a button's own line holds. Longer, and what it gives would be cut right beside the button. */
+const LINE_MAX = 200;
+const isLine = (says: string) => says.length <= LINE_MAX && !says.includes("\n");
+export const spaceOpenShown = ({ open, as, says }: SpaceOpenPlan) => ({
+  button: !open ? "No" : as === undefined ? "Let them in" : `As ${as}`,
+  line: open && as === undefined && isLine(says) ? says : "",
 });
 
 /**
@@ -75,34 +80,37 @@ export const askToOpen = Effect.fn("SpaceAskToOpen.ask")(
   }) {
     const { orgId, personId, space } = input;
     const build = yield* buildHost;
-    const way = yield* build.wayIn(orgId, space, personId);
-    if (way === undefined || (yield* isSettled(orgId, space, personId))) return;
-    const { spaceName, personName, gives, says } = way;
+    const found = yield* build.waysIn(orgId, space, personId);
+    if (found === undefined || (yield* isSettled(orgId, space, personId))) return;
+    const { spaceName, personName, ways, isUsual, isOpen, hasRoles } = found;
+    if (isOpen && ways.length === 0) return;
     const sql = yield* SqlClient.SqlClient;
     const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
     const question = cutText(`Let ${personName} open ${spaceName}?`, 240);
-    if (lead === undefined || gives.length === 0)
+    if (lead === undefined || ways.length === 0 || ways.length > MOST_WAYS)
       return yield* tellOwners({
         orgId,
         coOwners: true,
         news: {
           id: aboutOf(space, personId),
           title: `${personName} asks to open ${spaceName}`,
-          line: gives.length === 0 ? "It has no role to give them" : "Choose their role",
+          line: hasRoles ? "Choose their role" : "It has no role to give them",
           to: { _tag: "person", personId },
         },
       });
     const now = yield* Clock.currentTimeMillis;
-    const plans = [true, false].map((open): SpaceOpenPlan => ({
-      kind: "space_open",
-      open,
-      space,
-      spaceName,
-      personId,
-      personName,
-      gives,
-      says,
-    }));
+    const about = { kind: "space_open", space, spaceName, personId, personName } as const;
+    const plans: ReadonlyArray<SpaceOpenPlan> = [
+      ...ways.map(({ name, gives, says, mark }) => ({
+        ...about,
+        open: true,
+        gives,
+        says,
+        mark,
+        ...(isUsual ? {} : { as: name }),
+      })),
+      { ...about, open: false, gives: [], says: "", mark: "" },
+    ];
     yield* (yield* AvalonChatService).openHostAsk({
       source: "host",
       orgId,
@@ -113,7 +121,14 @@ export const askToOpen = Effect.fn("SpaceAskToOpen.ask")(
       expiresAt: now + ASK_LIFE_MS,
       render: () => ({
         question,
-        detail: says,
+        // Said once: on the button itself, else whole above the buttons.
+        ...(plans.some((plan) => spaceOpenShown(plan).line !== "")
+          ? {}
+          : {
+              detail: ways
+                .map(({ name, says }) => (isUsual ? says : `As ${name}: ${says}`))
+                .join("\n\n"),
+            }),
         options: plans.map((plan) => ({
           label: spaceOpenShown(plan).button,
           kind: plan.open ? ("yes" as const) : ("no" as const),
@@ -129,31 +144,51 @@ export const askToOpen = Effect.fn("SpaceAskToOpen.ask")(
   settledAs("Asking to open a Space failed", NO_SPACES),
 );
 
-/** Why the card no longer stands. An update that leaves what it says as it was is no reason. */
+const isSame = (one: SpaceOpenPlan["gives"], other: SpaceOpenPlan["gives"]) =>
+  one.length === other.length &&
+  one.every((gives, at) => {
+    const { space, version, role } = other[at]!;
+    return gives.space === space && gives.version === version && gives.role === role;
+  });
+
+/**
+ * Why the card no longer stands: an owner approved these roles of these versions, giving exactly
+ * this. Anything else is a new question, even when its words come out the same.
+ */
 export const spaceOpenGone = Effect.fn("SpaceAskToOpen.gone")(function* (
   orgId: AvalonOrgId,
   plan: SpaceOpenPlan,
 ) {
   if (!plan.open) return undefined;
-  const way = yield* (yield* buildHost).wayIn(orgId, plan.space, plan.personId);
-  if (way === undefined) return `${plan.personName} can't be let into ${plan.spaceName} any more`;
-  if (way.gives.length === 0) return `${plan.personName} can open ${plan.spaceName} already`;
-  return way.says === plan.says ? undefined : `what this gives in ${plan.spaceName} changed`;
+  const now = yield* (yield* buildHost).waysIn(orgId, plan.space, plan.personId);
+  if (now === undefined) return `${plan.personName} can't be let into ${plan.spaceName} any more`;
+  if (now.isOpen && now.ways.length === 0)
+    return `${plan.personName} can open ${plan.spaceName} already`;
+  const stands = now.ways.some(
+    (way) => isSame(way.gives, plan.gives) && way.says === plan.says && way.mark === plan.mark,
+  );
+  return stands ? undefined : `what this gives in ${plan.spaceName} changed since it was asked`;
 });
 
-/** An owner's tap: gives exactly the roles the card spoke of, once, or leaves the Space closed. */
+/**
+ * An owner's tap: gives the sealed roles of the sealed versions, or leaves the Space closed. Read
+ * again here, in the tap's transaction, so nothing that moved after the check is given.
+ */
 export const runSpaceOpen = Effect.fn("SpaceAskToOpen.run")(function* (
   tap: { readonly orgId: AvalonOrgId; readonly personId: AvalonPersonId },
   plan: SpaceOpenPlan,
 ) {
   const { orgId, personId } = tap;
-  const { spaceName, personName } = plan;
+  const { spaceName, personName, gives } = plan;
   if (!plan.open)
     return { title: "Not opened", text: `${spaceName} stays closed to ${personName}.` };
-  const build = yield* buildHost;
-  const way = yield* build.wayIn(orgId, plan.space, plan.personId);
-  const gives = way?.gives ?? [];
-  yield* build.setRoles(
+  const gone = yield* spaceOpenGone(orgId, plan);
+  if (gone !== undefined)
+    return yield* new AvalonChatError({
+      reason: "invalid_state",
+      message: `${cutText(gone.charAt(0).toUpperCase() + gone.slice(1), 300)}, so nothing was given.`,
+    });
+  yield* (yield* buildHost).setRoles(
     { orgId, personId, owner: yield* ownerLevel(orgId, personId) },
     {
       read: gives.map(({ space, version }) => ({ space, version })),

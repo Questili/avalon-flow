@@ -5,7 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { access } from "./access.ts";
 import { roleGlance } from "./build/roleGlance.ts";
-import { usualRole } from "./roleNeeds.ts";
+import { leastOf, usualRole } from "./build/grants.ts";
 import { roleSays } from "./build/roleWords.ts";
 import { check, QUICK } from "./check.ts";
 import { closedNotes } from "./checker/closedNotes.ts";
@@ -966,10 +966,36 @@ describe("a role that brings another", () => {
     expect(line("planner")).toBe(
       "Sees and changes some jobs, with amounts, even some marked “owners only”. Can open them to others.",
     );
-    // The one kept for the team is what a teammate ordinarily gets, else the one that gives least.
+    // The one kept for the team is what a teammate ordinarily gets.
     const all = ["planner", "own_jobs", "team"].map((role) => ({ role, spaces: ["desk"] }));
     expect(usualRole(c, all)).toBe("team");
-    expect(usualRole(c, all.slice(0, 2))).toBe("own_jobs");
+    // Without it each of these gives something the other doesn't, so nobody is given either by default.
+    expect(usualRole(c, all.slice(0, 2))).toBeUndefined();
+  });
+  it("takes a role for the least only when it gives nothing another doesn't, whatever the order", () => {
+    // Alike in kinds, details and steps: only which records they open tells these apart.
+    const roles = (some: Record<string, string>) => {
+      const written = Object.entries(some).map(
+        ([role, see]) => `  ${role}:\n    jobs: { see: "${see}", show: [name, due], do: [edit] }\n`,
+      );
+      const held = withHeldRoles(
+        company(`${DESK.slice(0, DESK.indexOf("roles:"))}roles:\n${written.join("")}`),
+      );
+      return leastOf(
+        held,
+        Object.keys(some).map((role) => ({ role, spaces: ["desk"] })),
+      );
+    };
+    const [open, own, helped] = [
+      "private = 'no'",
+      "private = 'no' and holder = me",
+      "helpers has me",
+    ];
+    expect(roles({ every: open!, own: own! })).toBe("own");
+    expect(roles({ own: own!, every: open! })).toBe("own");
+    expect(roles({ every: open!, own: own!, helped: helped! })).toBeUndefined();
+    expect(roles({ one: own!, same: own! })).toBeUndefined();
+    expect(roles({ every: open! })).toBe("every");
   });
   it("says a long rule in few words, and the whole of it behind the line", () => {
     const all = withHeldRoles(compileSources(starters.map(starter)).c);

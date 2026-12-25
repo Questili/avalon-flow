@@ -275,7 +275,8 @@ those. If a role would show someone nothing for that reason, you are told before
 
 To change it later, open **⋯ → People** and choose **Let someone in**, **Let everyone in** or **×**
 beside a name. The role a teammate ordinarily gets is chosen already, with one line on what it gives;
-pick another, or open **Details** for all of it. **Everyone** is the whole
+pick another, or open **Details** for all of it. Where they have that one, or it isn't clear which gives
+least, nothing is chosen until you do. **Everyone** is the whole
 team, and whoever joins later. Agents and guests are never part of it. In a Space that holds others,
 a role given there is given in each of them that has it.
 
@@ -285,7 +286,8 @@ Bookings") and tap the confirmation card.
 
 A teammate who meets a Space that is closed to them can tap **Ask** there. The owners get it on Home,
 with what it would let them see and do: **Let them in** gives the role a teammate ordinarily gets, and
-a **No** isn't asked over again.
+a **No** isn't asked over again. Where it isn't clear which role that is, the card has a button for each.
+If what a role gives changes before you answer, the old card gives nothing and they can ask again.
 
 Taking a role away works at once, and the records they added stay. Removing someone from the team
 takes their Space roles too.
