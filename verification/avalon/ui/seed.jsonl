@@ -1,16 +1,27 @@
-{"format":"avalon-import","version":1,"batch":"uifuzz","source":"Ambermill sheet (invented)","lists":[{"list":"invoices","template":"invoices"},{"list":"quotes","name":"Quotes","noun":"Quote","amount":true,"currency":"INR","sensitive":true,"states":["open","waiting","done","dropped"]}]}
-{"client":{"source":"c-lumen","name":"Lumen Grove Clinics","placeOfSupply":"Tamil Nadu","createdAt":"2026-10-28"}}
-{"client":{"source":"c-orbit","name":"Orbit Dental Care","placeOfSupply":"Karnataka","terms":"Monthly retainer, net 15, renews yearly on 25 Nov","createdAt":"2025-11-20"}}
-{"client":{"source":"c-harbour","name":"Harbourline Logistics","placeOfSupply":"Maharashtra","createdAt":"2026-03-02"}}
-{"project":{"source":"p-lumen","name":"Lumen Grove patient booking app","client":"c-lumen","state":"open","target":"2027-02-15","createdAt":"2026-11-02"}}
-{"project":{"source":"p-orbit","name":"Orbit Dental care retainer","client":"c-orbit","state":"open","createdAt":"2025-11-25"}}
-{"project":{"source":"p-harbour","name":"Harbourline driver app redesign","client":"c-harbour","state":"done","createdAt":"2026-03-10","closedAt":"2026-09-15"}}
-{"entry":{"source":"w1","list":"work","title":"Design the booking flow screens","project":"p-lumen","due":"2026-11-27","createdAt":"2026-11-03"}}
-{"entry":{"source":"w2","list":"work","title":"Patient onboarding copy and walkthrough","project":"p-lumen","due":"2026-12-04","createdAt":"2026-11-03"}}
-{"entry":{"source":"w3","list":"work","title":"Clinic staff training deck","project":"p-lumen","due":"2026-12-11","createdAt":"2026-11-03"}}
-{"entry":{"source":"w4","list":"work","title":"Set up the appointments API","project":"p-lumen","due":"2026-11-30","createdAt":"2026-11-03"}}
-{"entry":{"source":"w5","list":"work","title":"SMS reminder integration","project":"p-lumen","due":"2026-12-09","createdAt":"2026-11-03"}}
-{"entry":{"source":"w6","list":"work","title":"Orbit monthly report","project":"p-orbit","due":"2026-11-20","createdAt":"2026-11-03"}}
-{"entry":{"source":"inv-orbit-oct","list":"invoices","title":"October retainer, Orbit Dental Care","state":"waiting","client":"c-orbit","project":"p-orbit","date":"2026-10-20","due":"2026-11-04","amount":"731941.00","number":"INV/26-27/731","createdAt":"2026-10-20"}}
-{"entry":{"source":"q-lumen","list":"quotes","title":"Lumen Grove booking app, fixed price","state":"done","client":"c-lumen","project":"p-lumen","date":"2026-10-30","amount":"418777.00","createdAt":"2026-10-30"}}
-{"entry":{"source":"q-harbour","list":"quotes","title":"Harbourline tracking dashboard","state":"waiting","client":"c-harbour","date":"2026-11-10","amount":"354000.00","createdAt":"2026-11-10"}}
+{"do":"add","kind":"clients","as":"lumen","with":{"name":"Lumen Grove Clinics","place_of_supply":"Tamil Nadu"}}
+{"do":"add","kind":"clients","as":"orbit","with":{"name":"Orbit Dental Care","place_of_supply":"Karnataka","terms":"Monthly retainer, net 15"}}
+{"do":"add","kind":"clients","as":"harbour","with":{"name":"Harbourline Logistics","place_of_supply":"Maharashtra"}}
+{"do":"add","kind":"contacts","with":{"client":"$orbit","name":"Anita Desai","job":"Accounts","emails":["canary.anita@orbit-dental.example"],"phones":["+91 98450 73194"]}}
+{"do":"add","kind":"projects","as":"booking","with":{"name":"Lumen Grove patient booking app","client":"$lumen","lead":"@lead","people":["@member","@member2","@member3"],"target":"2027-02-15","value":{"minor":41877700,"currency":"INR"}}}
+{"do":"add","kind":"projects","as":"retainer","with":{"name":"Orbit Dental care retainer","client":"$orbit"}}
+{"do":"add","kind":"projects","as":"redesign","with":{"name":"Harbourline driver app redesign","client":"$harbour"}}
+{"do":"move","id":"$redesign","by":"finish"}
+{"do":"add","kind":"tasks","with":{"what":"Design the booking flow screens","project":"$booking","owner":"@member","shared":"yes","due":"2026-11-27"}}
+{"do":"add","kind":"tasks","with":{"what":"Patient onboarding copy and walkthrough","project":"$booking","owner":"@member","shared":"yes","due":"2026-12-04"}}
+{"do":"add","kind":"tasks","with":{"what":"Clinic staff training deck","project":"$booking","owner":"@member2","shared":"yes","due":"2026-12-11"}}
+{"do":"add","kind":"tasks","with":{"what":"Set up the appointments API","project":"$booking","owner":"@lead","shared":"yes","due":"2026-11-30"}}
+{"do":"add","kind":"tasks","with":{"what":"SMS reminder integration","project":"$booking","owner":"@lead","shared":"yes","due":"2026-12-09"}}
+{"do":"add","kind":"tasks","with":{"what":"Orbit monthly report","project":"$retainer","shared":"yes","due":"2026-11-20"}}
+{"do":"add","kind":"milestones","with":{"name":"Booking flow ready","project":"$booking","due":"2026-11-30"}}
+{"do":"add","kind":"milestones","with":{"name":"Pilot clinics live","project":"$booking","due":"2027-01-15"}}
+{"do":"add","kind":"tasks","with":{"what":"CANARY-PRIVATE-TASK pilot pricing for Lumen","private":"yes","project":"$booking"}}
+{"do":"add","kind":"tasks","with":{"what":"CANARY-PRIVATE-NOTE Kabir appraisal","private":"yes"}}
+{"do":"add","kind":"invoices","as":"invoice","with":{"what":"October retainer, Orbit Dental Care","client":"$orbit","project":"$retainer","due":"2026-11-04","typed_total":{"minor":73194100,"currency":"INR"},"private":"yes"}}
+{"do":"move","id":"$invoice","by":"issue","with":{"issued":"2026-10-20"}}
+{"do":"add","kind":"quotes","as":"won","with":{"what":"Lumen Grove booking app, fixed price","client":"$lumen","project":"$booking","dated":"2026-10-30","typed_total":{"minor":41877700,"currency":"INR"}}}
+{"do":"move","id":"$won","by":"accept"}
+{"do":"add","kind":"quotes","as":"asked","with":{"what":"Harbourline tracking dashboard","client":"$harbour","typed_total":{"minor":35400000,"currency":"INR"},"private":"yes"}}
+{"do":"move","id":"$asked","by":"send","with":{"dated":"2026-11-10","valid_until":"2027-01-10"}}
+{"do":"add","kind":"contacts","with":{"client":"$harbour","name":"Asha Jain","emails":["canary.candidate@ambermill.example"]}}
+{"do":"add","kind":"quotes","with":{"what":"Recruiting, Asha Jain","client":"$harbour","notes":"CANARY-COMP-SECRET","typed_total":{"minor":4850000,"currency":"INR"}}}
+{"do":"add","kind":"quotes","with":{"what":"Recruiting, Noah Costa","client":"$harbour","notes":"CANARY-COMP-SECRET","typed_total":{"minor":1920000,"currency":"INR"}}}

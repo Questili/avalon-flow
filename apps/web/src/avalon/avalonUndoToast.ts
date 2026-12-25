@@ -20,7 +20,8 @@ export interface AvalonUndoPlace {
 let shown: AvalonUndoPlace | undefined;
 /** Goes up when another company, or another person in it, comes on screen. */
 let switches = 0;
-const isElsewhere = (place: AvalonUndoPlace) =>
+/** Whether another company, or another person in it, is on screen by now. */
+export const avalonIsElsewhere = (place: AvalonUndoPlace) =>
   shown !== undefined &&
   (shown.environmentId !== place.environmentId ||
     shown.orgId !== place.orgId ||
@@ -76,7 +77,7 @@ export const closeAvalonUndo = () => {
 
 /** Whose company is on screen, and as whom: what was done in another can't be undone from there. */
 export const avalonUndoIn = (now: AvalonUndoPlace) => {
-  const left = isElsewhere(now);
+  const left = avalonIsElsewhere(now);
   shown = left ? now : { ...now, personId: now.personId ?? shown?.personId };
   if (!left) return;
   switches += 1;
@@ -101,7 +102,7 @@ export const toastAvalonUndo = (input: {
 }) => {
   const { undo, undone, place, ...what } = input;
   const mine: Notice = { undo: null };
-  if (undo === null || (place !== undefined && isElsewhere(place))) return say(mine, what);
+  if (undo === null || (place !== undefined && avalonIsElsewhere(place))) return say(mine, what);
   const at = switches;
   const run = () => {
     if (mine.undo === null) return;

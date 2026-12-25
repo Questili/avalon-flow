@@ -12,6 +12,8 @@ export type SpaceOutline = {
   readonly version: number;
   readonly icon?: AvalonEngineIcon;
   readonly kinds: ReadonlyArray<string>;
+  /** Kinds of other Spaces it says it works with. */
+  readonly uses: ReadonlyArray<string>;
   /** Other Spaces kept in this one's place, in tab order. */
   readonly holds: ReadonlyArray<string>;
   /** Screen names without the Space in front, as the author wrote them. */
@@ -28,6 +30,7 @@ export const outlineOf = (sources: ReadonlyArray<Source>): ReadonlyArray<SpaceOu
       version: source.version,
       ...iconPart(space),
       kinds: Object.keys(space.kinds ?? {}),
+      uses: Object.keys(space.uses ?? {}),
       holds: space.holds ?? [],
       screens: Object.fromEntries(
         Object.entries(space.screens ?? {}).map(([name, screen]) => [name, screen ?? {}]),

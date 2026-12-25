@@ -276,6 +276,7 @@ export function tailLog(instance: Instance, lines = 15): string {
 export async function startServer(
   instance: Instance,
   seedName = readSeed(instance)?.name,
+  onSpawn?: (pid: number) => void,
 ): Promise<InstanceState> {
   NodeFS.mkdirSync(instance.meta, { recursive: true });
   NodeFS.mkdirSync(instance.userdata, { recursive: true });
@@ -329,6 +330,7 @@ export async function startServer(
   NodeFS.closeSync(log);
   child.unref();
   if (child.pid === undefined) throw new VerifyError("Could not launch the development server.");
+  onSpawn?.(child.pid);
   const previous = readState(instance);
   const state: InstanceState = {
     pid: child.pid,

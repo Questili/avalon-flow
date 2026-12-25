@@ -499,6 +499,22 @@ export const makeMemoryStore = (options: {
         return found && rowOf(room, found.at, found.record);
       }),
     list: (org, who, ask, others) => Effect.sync(() => listRows(roomOf(org), who, ask, others)),
+    newest: (org, who, { kind, linked, most }) =>
+      Effect.sync(() => {
+        const room = roomOf(org);
+        const { c } = room.company;
+        if (!isListed(c, kind) || (!who.owner && grantsOf(c, who, kind).length === 0)) return [];
+        const at = eyes(c, room.state, who);
+        const found: Array<RawRow> = [];
+        for (const record of room.state.by[kind]!.toReversed()) {
+          if (found.length === most) break;
+          if (linked && !linksTo(record.f[linked.field] ?? null, linked.to)) continue;
+          if (!opens(at, record)) continue;
+          const row = rowOf(room, at, record);
+          if (linked === undefined || row.cells[linked.field] !== undefined) found.push(row);
+        }
+        return found;
+      }),
     figure: (org, who, ask) =>
       Effect.sync(() => {
         const room = roomOf(org);
@@ -798,6 +814,7 @@ export const makeMemoryStore = (options: {
     ...store,
     record: next(store.record),
     list: next(store.list),
+    newest: next(store.newest),
     figure: next(store.figure),
     titles: next(store.titles),
     act: next(store.act),

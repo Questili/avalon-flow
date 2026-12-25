@@ -1,3 +1,4 @@
+// Sources: work/taskDiscuss.ts, chat/memberAccess.ts, lead/OutsideContent.ts.
 // Main Desk is personal. One optional Breakout joins a single record.
 // Demotion, removal and restoration race an explicit join, never a grant.
 type Role = "owner" | "co_owner" | "member" | "removed";

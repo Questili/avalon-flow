@@ -1410,7 +1410,24 @@ export const AVALON_MY_MAILBOX_COPY = {
     "The company's agents can read everything in it when asked, older mail too, and what goes from it needs an owner's Confirm. Mail that came while it was yours won't be flagged. Cards waiting to send from it close unsent. What you sent from it stays yours.",
   ),
   makeCompanysAction: msg("Make it the company's"),
-  moving: "move this mailbox",
+  signInStartFailed: msg("Couldn't start the sign-in."),
+  signInFinishFailed: msg("Couldn't finish the sign-in."),
+  disconnectFailed: msg("Couldn't disconnect this mailbox."),
+  moveFailed: msg("Couldn't move this mailbox."),
+  /** Whose and which, as far as either is known. */
+  disconnectTheirsTitle: (address: string | null, name: string | null, resolve: M = mSource) =>
+    resolve(
+      name === null
+        ? address === null
+          ? msg("Disconnect this mailbox?")
+          : msg`Disconnect ${{ address }}?`
+        : address === null
+          ? msg`Disconnect ${{ name }}'s mailbox?`
+          : msg`Disconnect ${{ name }}'s mailbox, ${{ address }}?`,
+    ),
+  disconnectTheirsDetail: msg(
+    "Avalon Flow will stop reading and sending mail with this mailbox. Only they can connect it again.",
+  ),
 } as const;
 
 /** Who reads a person's own mailboxes, said under them: the owner's agents also prepare for him. */

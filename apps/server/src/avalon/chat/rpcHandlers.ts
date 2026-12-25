@@ -17,6 +17,7 @@ import * as RpcGroup from "effect/rpc/RpcGroup";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { AssetSigner } from "../../assets/AssetSigner.ts";
 import { avalonViewerSession } from "../media/tokens.ts";
+import { avalonFileLinks } from "./messageLinks.ts";
 import { AvalonServer } from "../AvalonServer.ts";
 import { ownsAgent } from "../people/AvalonAccess.ts";
 import { AvalonBudget } from "../lead/AvalonBudget.ts";
@@ -351,7 +352,9 @@ export const makeAvalonChatHandlers = Effect.fn("makeAvalonChatHandlers")(functi
               .resolve(session)
               .pipe(
                 Effect.map((people) =>
-                  withViewerMediaStream(chat.subscribeChats(people, input, { resumeFrom })),
+                  withViewerMediaStream(chat.subscribeChats(people, input, { resumeFrom })).pipe(
+                    Stream.provideService(avalonFileLinks, input.acceptFileLinks === true),
+                  ),
                 ),
               ),
           ),
@@ -390,7 +393,11 @@ export const makeAvalonChatHandlers = Effect.fn("makeAvalonChatHandlers")(functi
           );
           return Stream.unwrap(
             (previous === undefined ? Effect.void : Deferred.await(previous.closed)).pipe(
-              Effect.as(withViewerMediaStream(chat.subscribe(people, input))),
+              Effect.as(
+                withViewerMediaStream(chat.subscribe(people, input)).pipe(
+                  Stream.provideService(avalonFileLinks, input.acceptFileLinks === true),
+                ),
+              ),
             ),
           ).pipe(Stream.interruptWhen(Deferred.await(current.replaced)));
         }),
@@ -472,7 +479,11 @@ export const makeAvalonChatHandlers = Effect.fn("makeAvalonChatHandlers")(functi
       group((groups, people) => groups.setCompany(people, input)),
     "avalon.chat.history": (input) =>
       viewer.pipe(
-        Effect.flatMap(({ chat, people }) => withViewerMedia(chat.history(people, input))),
+        Effect.flatMap(({ chat, people }) =>
+          withViewerMedia(chat.history(people, input)).pipe(
+            Effect.provideService(avalonFileLinks, input.acceptFileLinks === true),
+          ),
+        ),
         Effect.tapError(logInfra),
         Effect.mapError(mapError),
         Effect.catchDefect(defect),

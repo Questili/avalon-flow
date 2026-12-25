@@ -1,6 +1,6 @@
 import type { Notification, NotificationBehavior } from "expo-notifications";
 
-import { avalonIsSilentPush } from "../chats/notifications/avalonPushPayload";
+import { avalonSuppressLocally } from "../chats/notifications/avalonPushPayload";
 import { extractAgentNotificationDeepLink } from "./notificationPayload";
 
 const SHOW: NotificationBehavior = {
@@ -22,7 +22,7 @@ export function foregroundNotificationBehavior(
   deepLinkOnScreen: string | null,
   avalonSettled = false,
 ): NotificationBehavior {
-  if (avalonSettled || avalonIsSilentPush(notification)) return SUPPRESS;
+  if (avalonSettled || avalonSuppressLocally(notification, deepLinkOnScreen)) return SUPPRESS;
   const target = extractAgentNotificationDeepLink({ notification });
   if (target !== null && target === deepLinkOnScreen) {
     return SUPPRESS;

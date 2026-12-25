@@ -73,6 +73,7 @@ import { AvalonWaitingAsk } from "./components/AvalonWaitingAsk";
 import { AvalonWaitsForRow } from "./components/AvalonWaitsForRow";
 import { AvalonFoldSection } from "./components/AvalonWorkPieces";
 import { useAvalonListPull } from "./components/useAvalonListPull";
+import { EngineDoneToast } from "./engine/EngineDoneToast";
 import { EngineWaitsList } from "./engine/EngineWaitsList";
 import { avalonBell, avalonClient } from "./state/avalonClient";
 import { useAvalonInboxShown, useAvalonOpen } from "./state/useAvalonAttention";
@@ -418,6 +419,17 @@ export function AvalonWaitingScreen() {
                     nowMs={nowMs}
                     onUnfold={home.unfold}
                     onOpen={openSpaceWait}
+                    onForm={({ form, about, currency }) =>
+                      navigation.navigate("AvalonEngineForm", {
+                        environmentId: String(ready.environmentId),
+                        orgId: String(orgId),
+                        space: form.space,
+                        doable: form.doable,
+                        row: null,
+                        ...(about === undefined ? {} : { about }),
+                        ...(currency === undefined ? {} : { currency }),
+                      })
+                    }
                     onOpenBatch={(batch) =>
                       navigation.navigate("AvalonBills", {
                         environmentId: String(ready.environmentId),
@@ -600,6 +612,7 @@ export function AvalonWaitingScreen() {
           </AvalonScreenState>
         </AvalonScrollView>
       </ScreenContent>
+      {openTarget === null ? null : <EngineDoneToast target={openTarget} />}
     </View>
   );
 }

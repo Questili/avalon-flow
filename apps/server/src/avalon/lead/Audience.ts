@@ -300,6 +300,22 @@ const turnReach = Effect.fn("AvalonAudience.turnReach")(function* (turn: Turn) {
   };
 });
 
+/**
+ * Everyone who reads what a turn says or was asked for, at any level: what it is told of may be
+ * named to it only when all of them may open it. Null when stored rows don't settle who that is.
+ */
+export const turnReaders = Effect.fn("AvalonAudience.turnReaders")(function* (turn: Turn) {
+  const behind = yield* peopleBehind(turn);
+  const reach = yield* turnReach(turn);
+  if (behind === undefined || reach === undefined) return null;
+  const people = [...new Set([...behind.readers, ...behind.askers, ...reach.people])].toSorted();
+  // Shared with nobody below the owner level is a stranger's turn: it reads as the team would.
+  return people.length === 0 ||
+    (reach.people.length === 0 && (yield* effectiveAudience(turn)) === "shared")
+    ? null
+    : people;
+});
+
 /** The one person whose act the turn carries out, or null when there is none or more than one. */
 export const turnAsker = Effect.fn("AvalonAudience.turnAsker")(function* (turn: Turn) {
   const askers = [...((yield* peopleBehind(turn))?.askers ?? [])];

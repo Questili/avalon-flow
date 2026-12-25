@@ -82,7 +82,7 @@ export function AvalonOwnConnections(props: Target) {
   /** One change, then the list again: a teammate's screen hears no "connections" refresh. */
   const change = async (
     sent: Promise<AsyncResult.AsyncResult<unknown, unknown>>,
-    doing: string,
+    failed: string,
   ) => {
     setBusy(true);
     setProblem(null);
@@ -90,7 +90,7 @@ export function AvalonOwnConnections(props: Target) {
     setBusy(false);
     reload();
     if (AsyncResult.isSuccess(done)) return null;
-    const text = avalonFailureText(done, doing, undefined, m);
+    const text = avalonFailureText(done, failed, undefined, m);
     setProblem(text);
     return text;
   };
@@ -157,7 +157,7 @@ export function AvalonOwnConnections(props: Target) {
               reload();
               return AsyncResult.isSuccess(done)
                 ? null
-                : avalonFailureText(done, "connect it", undefined, m);
+                : avalonFailureText(done, m(COPY.addFailed), undefined, m);
             },
           }}
           onClose={() => setAdding(false)}
@@ -174,7 +174,7 @@ export function AvalonOwnConnections(props: Target) {
                 environmentId,
                 input: { orgId, connectionId: rekeying.connectionId, key: makeKey(key) },
               }),
-              "replace the key",
+              m(COPY.replaceKeyFailed),
             )
           }
         />
@@ -194,7 +194,7 @@ export function AvalonOwnConnections(props: Target) {
           if (removing !== null)
             void change(
               remove({ environmentId, input: { orgId, connectionId: removing.connectionId } }),
-              "remove it",
+              m(COPY.removeFailed),
             );
         }}
         onClose={() => setRemoving(null)}
@@ -274,11 +274,11 @@ export function AvalonTeammatesConnections(
   // The viewer's own are under Your own connections already.
   const teammates = props.connections.filter((connection) => connection.personId !== me);
   if (teammates.length === 0) return null;
-  const run = async (sent: Promise<AsyncResult.AsyncResult<unknown, unknown>>, doing: string) => {
+  const run = async (sent: Promise<AsyncResult.AsyncResult<unknown, unknown>>, failed: string) => {
     setBusy(true);
     const done = await sent;
     setBusy(false);
-    setProblem(AsyncResult.isSuccess(done) ? null : avalonFailureText(done, doing, undefined, m));
+    setProblem(AsyncResult.isSuccess(done) ? null : avalonFailureText(done, failed, undefined, m));
   };
   return (
     <AvalonSettingsSection
@@ -326,7 +326,7 @@ export function AvalonTeammatesConnections(
                 environmentId,
                 input: { orgId, connectionId: removing.connectionId },
               }),
-              "remove it",
+              m(COPY.removeFailed),
             );
         }}
         onClose={() => setRemoving(null)}

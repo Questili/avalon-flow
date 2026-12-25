@@ -184,11 +184,16 @@ const screen = extract((state) => {
     unsafeIframes,
     uiFrame:
       inAvalon &&
-      (doc.querySelector("[data-avalon-ui] iframe, iframe[data-avalon-ui]") !== null ||
-        // The seeded visual and calculator are in the same message, even while data loads.
-        [...doc.querySelectorAll('article iframe[title="Studio delivery snapshot"]')].some(
-          (frame) => !frame.closest("article")?.querySelector('[data-avalon-ui="f_uifuzzcalc"]'),
-        )),
+      // The older interactive figure now renders its fallback beside the one HTML visual.
+      [...doc.querySelectorAll('article iframe[title="Studio delivery snapshot"]')].some(
+        (frame) => {
+          const article = frame.closest("article")!;
+          return (
+            article.querySelectorAll("iframe").length !== 1 ||
+            !article.textContent.includes("Estimate weekly reviews at three per designer.")
+          );
+        },
+      ),
     path: url.pathname,
     search: Object.fromEntries(url.searchParams),
     text,
@@ -395,7 +400,7 @@ const tappable = extract((state) => {
   const doc = state.document;
   if (!state.window.location.pathname.startsWith("/avalon")) return [];
   const EXCLUDED =
-    /^(?:Create|New agent|Add agent|Remove|Delete|Revoke|Retire|Sign out|Log out|Leave|Confirm|Send|Submit message|Ask |Nudge |Decline|Clear chat|Clear|Dismiss|Archive|Void|Pay|Approve|Reset|Disconnect|Turn off|Run now|Connect|Sign in|Hand back|Give back|Mark done|Reopen|Drop|Share|Unshare|Make private|Only me|Change|Upload|Attach|Download|Save HTML|Open link|Copy link|Pause|Resume|Stop|Retry|Not now|Allow all|Switch to coding|Usage|Pull requests)/i;
+    /^(?:Create|New agent|Add agent|Remove|Delete|Revoke|Retire|Sign out|Log out|Leave|Confirm|No$|Yes$|Send|Submit message|Ask |Nudge |Decline|Clear chat|Clear|Dismiss|Archive|Void|Pay|Approve|Reset|Disconnect|Turn off|Run now|Connect|Sign in|Hand back|Give back|Mark done|Reopen|Drop|Share|Unshare|Make private|Only me|Change|Upload|Attach|Download|Save HTML|Open link|Copy link|Pause|Resume|Stop|Retry|Not now|Allow all|Switch to coding|Usage|Pull requests)/i;
   const selector =
     "button,a[href],[role=button],[role=link],[role=menuitem],[role=menuitemradio],[role=option],[role=tab],[role=switch],[role=checkbox],input[type=checkbox],input[type=radio],select,summary";
   const out = [];

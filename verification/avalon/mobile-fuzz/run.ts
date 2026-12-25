@@ -11,7 +11,7 @@ import * as NodeUtil from "node:util";
 
 import { FORBIDDEN, type Role } from "../ui/roles.ts";
 
-const VALID_ROLES: ReadonlyArray<Role> = ["owner", "coowner", "lead", "member", "member2"];
+const VALID_ROLES: ReadonlyArray<Role> = Object.keys(FORBIDDEN) as Role[];
 
 interface Rect {
   readonly x: number;
@@ -582,7 +582,7 @@ const { values: args, positionals } = NodeUtil.parseArgs({
 
 if (!args["agent-device"]) {
   throw new Error(
-    'usage: run.ts --agent-device "<cmd>" --role <owner|coowner|lead|member|member2> --steps 60 --out <dir>',
+    'usage: run.ts --agent-device "<cmd>" --role <owner|coowner|lead|member|member2|member3> --steps 60 --out <dir>',
   );
 }
 if (!args.out) throw new Error("--out <dir> is required (outside the live user data directory)");
@@ -627,6 +627,7 @@ let lastScreenHash = "";
 let stagnantSteps = 0;
 let stepsCompleted = 0;
 let actionsTaken = 0;
+let successfulActions = 0;
 let stoppedReason: string | null = null;
 
 console.log(
@@ -696,6 +697,7 @@ for (let step = 0; step < steps; step++) {
     }
     actionError = executeAction(bin, baseArgs, action, timeoutMs);
     actionsTaken++;
+    if (actionError === undefined) successfulActions++;
   }
 
   const traceLine: TraceStep = {
@@ -724,13 +726,15 @@ for (let step = 0; step < steps; step++) {
 }
 
 const violationKeys = Object.keys(violationSummary);
-const exitCode = violationKeys.length === 0 ? 0 : 2;
+if (successfulActions === 0) stoppedReason ??= "No action succeeded";
+const exitCode = violationKeys.length > 0 ? 2 : successfulActions === 0 ? 1 : 0;
 const summary = {
   role,
   seed,
   stepsRequested: steps,
   stepsCompleted,
   actions: actionsTaken,
+  successfulActions,
   distinctScreens: distinctScreens.size,
   visitedLabels: [...visitCounts.entries()]
     .toSorted((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
@@ -738,13 +742,13 @@ const summary = {
   expectedBundleId: expectedBundleId ?? null,
   stoppedReason,
   violations: violationSummary,
-  passed: violationKeys.length === 0,
+  passed: exitCode === 0,
   exitCode,
   startedAt,
   finishedAt: new Date().toISOString(),
 };
 NodeFS.writeFileSync(summaryPath, `${JSON.stringify(summary, null, 2)}\n`);
 console.log(
-  `[avalon-mobile-fuzz] ${role}: ${stepsCompleted} steps, ${actionsTaken} actions, ${distinctScreens.size} screens, violated: ${violationKeys.join(", ") || "none"} (exit ${exitCode})`,
+  `[avalon-mobile-fuzz] ${role}: ${stepsCompleted} steps, ${successfulActions}/${actionsTaken} actions succeeded, ${distinctScreens.size} screens, violated: ${violationKeys.join(", ") || "none"} (exit ${exitCode})`,
 );
 process.exit(exitCode);

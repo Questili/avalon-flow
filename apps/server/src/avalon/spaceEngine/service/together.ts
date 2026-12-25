@@ -62,7 +62,7 @@ export const rightsTogether = (
   };
 };
 
-type Reads = Pick<SpaceStore, "record" | "list" | "figure" | "titles" | "history">;
+type Reads = Pick<SpaceStore, "record" | "list" | "newest" | "figure" | "titles" | "history">;
 
 /** The store as `others` and whoever asks may read it together. Writing is left as it was. */
 export const storeTogether = (store: SpaceStore, others: ReadonlyArray<Who>): SpaceStore => {
@@ -102,6 +102,8 @@ export const storeTogether = (store: SpaceStore, others: ReadonlyArray<Who>): Sp
       const rights = yield* rightsIn(org, who);
       return { ...found, rows: found.rows.map((row) => shown(row, rights)) };
     }),
+    // Only a form starts from these, and nobody fills one in together.
+    newest: () => Effect.succeed([]),
     figure: Effect.fnUntraced(function* (org, who, ask) {
       return (yield* rightsIn(org, who)).figure(ask.name)
         ? yield* store.figure(org, who, ask)

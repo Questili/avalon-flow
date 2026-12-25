@@ -1,3 +1,4 @@
+import { msg, type Msg } from "gt-react-native";
 import type {
   AvalonDeferralCardAction,
   AvalonPushCategory,
@@ -10,7 +11,7 @@ export interface AvalonNotificationAction {
    * question, which of the push's `choices` it picks.
    */
   readonly identifier: "review" | AvalonDeferralCardAction | AvalonChoiceAnswer;
-  readonly buttonTitle: string;
+  readonly buttonTitle: string | Msg;
   readonly options: {
     readonly opensAppToForeground: true;
     readonly isAuthenticationRequired?: true;
@@ -28,20 +29,26 @@ const openAfterUnlock = { opensAppToForeground: true, isAuthenticationRequired: 
 /** The buttons each `aps.category` shows. `kin.message` has none: a tap opens the chat. */
 export const AVALON_NOTIFICATION_CATEGORIES = {
   // New hosts never send this category; an old notification’s Review still opens Chats.
-  "kin.approval": [{ identifier: "review", buttonTitle: "Review", options: openAfterUnlock }],
+  "kin.approval": [
+    {
+      identifier: "review",
+      buttonTitle: msg({ context: "verb, opens what is new to look at it first" })`Review`,
+      options: openAfterUnlock,
+    },
+  ],
   // Unlocked first, so the answer goes on this phone's own session, as a tap on the card would.
   "kin.choice": [
-    { identifier: "answer_1", buttonTitle: "Answer 1", options: openAfterUnlock },
-    { identifier: "answer_2", buttonTitle: "Answer 2", options: openAfterUnlock },
+    { identifier: "answer_1", buttonTitle: msg("Answer 1"), options: openAfterUnlock },
+    { identifier: "answer_2", buttonTitle: msg("Answer 2"), options: openAfterUnlock },
   ],
   // The confirm card's only tap is Undo, which the card itself offers.
   "kin.deferral.confirmed": [],
   "kin.deferral.heads_up": [
-    { identifier: "start_now", buttonTitle: "Start now", options: openAfterUnlock },
-    { identifier: "monday", buttonTitle: "Monday", options: openAfterUnlock },
+    { identifier: "start_now", buttonTitle: msg("Start now"), options: openAfterUnlock },
+    { identifier: "monday", buttonTitle: msg("Monday"), options: openAfterUnlock },
     {
       identifier: "cancel",
-      buttonTitle: "Cancel",
+      buttonTitle: msg("Cancel"),
       options: { ...openAfterUnlock, isDestructive: true },
     },
   ],
@@ -53,16 +60,19 @@ export const AVALON_NOTIFICATION_CATEGORIES = {
  * `quiet` one is low importance: listed, with no sound, banner or lit screen.
  */
 export const AVALON_ANDROID_CHANNELS = {
-  "kin.messages": { name: "Messages", description: "Messages and updates in your chats" },
+  "kin.messages": { name: msg("Messages"), description: msg("Messages and updates in your chats") },
   "kin.questions": {
-    name: "Questions and decisions",
-    description: "Questions and decisions waiting on you",
+    name: msg("Questions and decisions"),
+    description: msg("Questions and decisions waiting on you"),
   },
-  "kin.briefs": { name: "Briefs", description: "Morning briefs, check-ins and summaries" },
-  "kin.account": { name: "Devices and security", description: "A new device" },
+  "kin.briefs": {
+    name: msg("Briefs"),
+    description: msg("Morning briefs, check-ins and summaries"),
+  },
+  "kin.account": { name: msg("Devices and security"), description: msg("A new device") },
   "kin.quiet": {
-    name: "Quiet hours",
-    description: "What arrives in your quiet hours, waiting without a sound",
+    name: msg("Quiet hours"),
+    description: msg("What arrives in your quiet hours, waiting without a sound"),
     quiet: true,
   },
 } as const satisfies Record<AvalonPushChannel, { name: string; description: string; quiet?: true }>;

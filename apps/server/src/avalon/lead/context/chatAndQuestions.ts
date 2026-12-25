@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { turnReaders } from "../Audience.ts";
 import * as OwnMessages from "../../chat/ownMessages.ts";
 import { readablePrivately } from "../../connections/privateCarry.ts";
 import { ownerLevelPeople } from "../../people/AvalonAccess.ts";
@@ -52,6 +53,8 @@ export const chatAndQuestionsProviders: ReadonlyArray<LeadContextProvider> = [
               chatId: ctx.input.lane.chatId,
               ownerOnly: ctx.ownerOnly,
               now: ctx.now,
+              agentId: ctx.agentId,
+              wakeupId: ctx.input.wakeupId,
             }).pipe(
               Effect.provideService(SqlClient.SqlClient, ctx.sql),
               Effect.catch(readFailed("Avalon open questions unavailable")),
@@ -65,6 +68,7 @@ export const chatAndQuestionsProviders: ReadonlyArray<LeadContextProvider> = [
               chatId: ctx.lane.chatId,
               now: ctx.now,
               ownerOnly: ctx.ownerOnly,
+              wakeupId: ctx.input.wakeupId,
             }).pipe(
               Effect.provideService(SqlClient.SqlClient, ctx.sql),
               Effect.orElseSucceed(() => []),
@@ -112,6 +116,7 @@ export const chatAndQuestionsProviders: ReadonlyArray<LeadContextProvider> = [
               agentId: ctx.agentId,
               chatId: ctx.input.lane.chatId,
               now: ctx.now,
+              wakeupId: ctx.input.wakeupId,
             }).pipe(
               Effect.provideService(SqlClient.SqlClient, ctx.sql),
               Effect.catch(readFailed("Avalon questions asked for this chat unavailable")),
@@ -124,6 +129,7 @@ export const chatAndQuestionsProviders: ReadonlyArray<LeadContextProvider> = [
                 orgId: ctx.orgId,
                 agentId: ctx.agentId,
                 chatId: ctx.input.lane!.chatId,
+                wakeupId: ctx.input.wakeupId,
               }),
             ).pipe(
               Effect.map((read) => read.flat()),
@@ -196,6 +202,11 @@ export const chatAndQuestionsProviders: ReadonlyArray<LeadContextProvider> = [
           agentId: ctx.agentId,
           chatIds: [laneId, ...others.filter((chatId) => chatId !== laneId)],
           shared: !ctx.ownerOnly,
+          turnReaders: yield* turnReaders({
+            orgId: ctx.orgId,
+            agentId: ctx.agentId,
+            wakeupId: ctx.input.wakeupId,
+          }),
         });
         // As recent history: what a turn private to someone posted stays theirs.
         const shown = yield* readablePrivately(

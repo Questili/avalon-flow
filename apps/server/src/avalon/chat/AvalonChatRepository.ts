@@ -67,7 +67,8 @@ import { CodingAgentCall } from "../work/keyCall.ts";
 import { docSensitiveNow } from "../docs/docRules.ts";
 import { sectionsOf } from "../docs/docBody.ts";
 import { docVersionVisible } from "../docs/access.ts";
-import { encodeNames, linkAccessStamp, nameKeys, nameThreads, withLinks } from "./messageLinks.ts";
+import { linkAccessStamp, nameKeys, nameThreads, withLinks } from "./messageLinks.ts";
+import { asWritten, carryNames, encodeNames, type NamedKey, namesOf } from "./refNames.ts";
 import {
   type OutsideMediaComposer,
   recheckMessageOutsideMedia,
@@ -156,6 +157,8 @@ type InsertMessage = Omit<AvalonMessage, "seq" | "authorRole" | "clientMessageId
   readonly pictureRefs?: ReadonlyArray<PictureDoc> | undefined;
   // Only Avalon itself (worker task cards, a failed send's mail again) posts outside a wake-up.
   readonly serverPosted?: true | "mail_rule";
+  /** What Avalon's own line quotes of an agent's words (`quoting`). */
+  readonly names?: ReadonlyArray<NamedKey> | undefined;
   /** Who wrote a notice's words (`OutsideMediaComposer`), when Avalon posts them for an agent. */
   readonly composedIn?: OutsideMediaComposer | undefined;
   /** Shown in the chat, but never pushed and never counted as unread or on the badge. */
@@ -313,9 +316,10 @@ type ReplyScope = ChatScope & {
   readonly wakeupId: AvalonWakeupId;
 };
 const figureToken = new RegExp(`!?\\[([^\\]\\n]*)\\]\\(${AVALON_FIGURE_SCHEME}([^\\s)]*)\\)`, "g");
-const figureBlock = (figure: typeof StoredFigure.Type) => {
+/** A page that names something is drawn untitled: a body reads the same to everyone it is kept for. */
+const figureBlock = (figure: typeof StoredFigure.Type, naming: ReadonlySet<string>) => {
   const info =
-    figure.embed._tag === "visual"
+    figure.embed._tag === "visual" && !naming.has(figure.embed.attachmentId)
       ? `avalon_visual ${figure.embed.title.replace(/[\s`]+/g, " ").trim()}`
       : figure.embed._tag === "chart"
         ? `avalon_chart ${figure.embed.chart.title.replace(/[\s`]+/g, " ").trim()}`
@@ -998,6 +1002,8 @@ export class AvalonChatRepository extends Context.Service<
       input: Scope &
         AvalonChatHistoryInput & {
           readonly viewerMemberId?: AvalonMemberId;
+          /** Whoever an agent's turn is for, where one reads (`turnReaders`). */
+          readonly turnReaders?: ReadonlyArray<AvalonPersonId> | null | undefined;
           readonly viewerPerson?: {
             readonly personId: AvalonPersonId;
             readonly memberId?: AvalonMemberId | undefined;
@@ -1016,6 +1022,7 @@ export class AvalonChatRepository extends Context.Service<
         readonly latest?: boolean;
         readonly limit: number;
         readonly viewerMemberId?: AvalonMemberId;
+        readonly turnReaders?: ReadonlyArray<AvalonPersonId> | null | undefined;
         /** A shared turn's read: nothing below the chat's history floor (`historyFloor`). */
         readonly fromHistoryFloor?: boolean;
       },
@@ -1163,13 +1170,21 @@ const make = Effect.gen(function* () {
       AND ${sql.literal(ownerLevelSql("os.org_id", "os.person_id"))})`;
   const linked = (...args: Parameters<typeof withLinks>) =>
     withLinks(...args).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+  const jsonOf = (names: ReadonlyArray<NamedKey>) =>
+    names.length === 0 ? null : encodeNames(names);
   // People read an agent's helper threads and entries by their names, never a link or a key.
-  const named_ = (orgId: AvalonOrgId, chatId: AvalonChatId, body: string) =>
-    nameThreads(orgId, chatId, body).pipe(
+  // `earlier` is the names of the message this body makes longer: written again with the rest.
+  const named_ = (
+    orgId: AvalonOrgId,
+    chatId: AvalonChatId,
+    body: string,
+    earlier: ReadonlyArray<NamedKey> = [],
+  ) =>
+    nameThreads(orgId, chatId, asWritten(body, earlier)).pipe(
       Effect.flatMap((worded) => nameKeys(orgId, chatId, worded)),
       Effect.map((named) => ({
         body: named.body,
-        json: named.names.length === 0 ? null : encodeNames(named.names),
+        json: jsonOf([...earlier.filter((one) => one.at === undefined), ...named.names]),
       })),
       Effect.provideService(SqlClient.SqlClient, sql),
     );
@@ -1584,6 +1599,15 @@ const make = Effect.gen(function* () {
         AND kind = 'picture'
       ORDER BY created_at, rowid`,
           );
+    const pageNames = yield* namesOf(
+      input.orgId,
+      figures.flatMap(({ embed }) => (embed._tag === "visual" ? [embed.attachmentId] : [])),
+    ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+    const naming = new Set(
+      [...pageNames].flatMap(([id, names]) =>
+        names.some((one) => one.hidden !== true) ? [id] : [],
+      ),
+    );
     const tail = input.body
       .slice(prior.length)
       .replace(/^([ ]{0,3}(?:`{3,}|~{3,})[ \t]*)(?:avalon|kin)_(?:chart|visual|ui)\b/gm, "$1text");
@@ -1611,7 +1635,7 @@ const make = Effect.gen(function* () {
       const stripped = line.replace(figureToken, (_token, title: string) => title);
       const token = [...line.trim().matchAll(figureToken)][0];
       const figure = token?.[0] === line.trim() ? candidates.get(token?.[2] ?? "") : undefined;
-      const block = figure === undefined ? "" : figureBlock(figure);
+      const block = figure === undefined ? "" : figureBlock(figure, naming);
       const next =
         figure !== undefined &&
         !placed.has(figure.id) &&
@@ -1621,7 +1645,7 @@ const make = Effect.gen(function* () {
     if (input.namedOnly !== true)
       for (const figure of figures)
         if (!placed.has(figure.id))
-          accept(`${body}${body === "" ? "" : "\n\n"}${figureBlock(figure)}`, figure);
+          accept(`${body}${body === "" ? "" : "\n\n"}${figureBlock(figure, naming)}`, figure);
     const ordered = avalonMessageBlocks(body).flatMap((block) => {
       const figure = placed.get(block.content);
       return figure === undefined ? [] : [figure];
@@ -2782,9 +2806,18 @@ const make = Effect.gen(function* () {
                 message: "Avalon Flow wake-up is not running.",
               });
             yield* ownerOnly(input.audience, input);
+            const earlier =
+              (yield* namesOf(input.orgId, [input.messageId]).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              )).get(input.messageId) ?? [];
             if (input.lines !== undefined) {
               yield* sql`UPDATE avalon_messages SET body = ${input.body}
                 WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND message_id = ${input.messageId}`;
+              yield* keepNames(
+                input.orgId,
+                input.messageId,
+                jsonOf(carryNames(message.body, input.body, earlier)),
+              );
               yield* recordMessageOutsideMedia({
                 orgId: input.orgId,
                 messageId: input.messageId,
@@ -2803,7 +2836,12 @@ const make = Effect.gen(function* () {
                 : yield* briefForm({ ...input, kind: message.kind, author: message.author });
             const shaped = briefed(kept, input.body, message.body);
             const placed = yield* placeFigures({ ...input, body: shaped.body, previous: message });
-            const named = yield* named_(input.orgId, input.chatId, placed.body);
+            const named = yield* named_(
+              input.orgId,
+              input.chatId,
+              placed.body,
+              carryNames(message.body, placed.body, earlier),
+            );
             yield* sql`UPDATE avalon_messages SET body = ${named.body}, form = ${shaped.form},
               embeds_json = ${placed.embeds.length === 0 ? null : yield* encodeEmbeds(placed.embeds)}
               WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND message_id = ${input.messageId}`;
@@ -3062,7 +3100,7 @@ const make = Effect.gen(function* () {
             const named =
               author._tag === "agent" && input.kind === "text"
                 ? yield* named_(input.orgId, input.chatId, placed.body)
-                : { body: placed.body, json: null };
+                : { body: placed.body, json: jsonOf(input.names ?? []) };
             const sourceWakeupId =
               author._tag === "system" && input.kind === "system"
                 ? (input.sourceWakeupId ?? null)
@@ -3246,6 +3284,7 @@ const make = Effect.gen(function* () {
                 .map((m) => messageForViewer(m, resolvedViewer.principal));
               const messages = yield* linked(input.orgId, resolvedViewer.principal, shaped, {
                 receipts: input.receipts !== false,
+                turnReaders: input.turnReaders,
               });
               const widgets =
                 messages.length === 0
@@ -3290,6 +3329,7 @@ const make = Effect.gen(function* () {
               (input.latest === true ? messages.toReversed() : messages).map((m) =>
                 messageForViewer(m, viewer?.principal),
               ),
+              { turnReaders: input.turnReaders },
             ),
           ),
         );
@@ -3484,6 +3524,13 @@ const make = Effect.gen(function* () {
           ...unplaced.map((row) => row.id),
         ]).pipe(Effect.provideService(SqlClient.SqlClient, sql));
         const keeps = (id: string, doc = 0) => doc === 1 || held.has(id);
+        // What a page names goes with the page; one kept elsewhere is judged by it still.
+        const drawn = [...attachments, ...unplaced.map((row) => ({ ...row, doc: 0 }))].flatMap(
+          (row) => (keeps(row.id, row.doc) ? [] : [row.id]),
+        );
+        if (drawn.length > 0)
+          yield* sql`DELETE FROM avalon_message_names
+            WHERE org_id = ${input.orgId} AND message_id IN ${idsIn(drawn)}`;
         const taskCards = yield* SqlSchema.findAll({
           Request: Schema.Unknown,
           Result: WidgetRow,

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  avalonSharedBatchMatches,
+  avalonSharedCopies,
+  avalonSharedOffers,
   avalonSharedFileFromSystem,
   avalonSharedFileHold,
   avalonSharedFileLanding,
@@ -122,7 +125,7 @@ describe("avalonSharedFileFromSystem", () => {
 });
 
 describe("avalonSharedPayloadLanding", () => {
-  it("lands the first file Android's Share handed over", () => {
+  it("keeps all Android files in order, without accepting a local path or caption", () => {
     const landing = avalonSharedPayloadLanding([
       { value: "Look at this", shareType: "text" },
       {
@@ -131,8 +134,22 @@ describe("avalonSharedPayloadLanding", () => {
         mimeType: "application/pdf",
         originalName: "quote.pdf",
       },
+      { value: "file:///private/documents/private.pdf", shareType: "file" },
+      {
+        value: "content://camera/43",
+        shareType: "image",
+        originalName: "scan.jpg",
+        mimeType: "image/*",
+      },
     ]);
-    expect(landing).toMatchObject({ file: { name: "quote.pdf", mimeType: "application/pdf" } });
+    expect(landing).toEqual([
+      { uri: "content://media/external/file/42", name: "quote.pdf", mimeType: "application/pdf" },
+      { uri: "content://camera/43", name: "scan.jpg", mimeType: "image/jpeg" },
+    ]);
+    if (landing === null || landing === "notFile") throw new Error("Missing batch");
+    const batch = { id: "a", files: landing };
+    expect(avalonSharedBatchMatches(batch, landing)).toBe(true);
+    expect(avalonSharedBatchMatches(batch, landing.slice(1))).toBe(false);
   });
 
   it.each([
@@ -147,24 +164,69 @@ describe("avalonSharedPayloadLanding", () => {
   });
 });
 
-describe("avalonSharedFileHold", () => {
-  const uri = "file:///private/var/mobile/Containers/Data/Application/A1/Documents/Inbox/scan.pdf";
-  const forgot: Array<string> = [];
-  const forget = (one: string) => forgot.push(one);
+describe("incoming shares", () => {
+  const files = [
+    { uri: "content://camera/42", name: "photo.jpg", mimeType: "image/jpeg" },
+    { uri: "content://files/43", name: "bill.pdf", mimeType: "application/pdf" },
+  ];
+  const batch = { id: "receipt", files };
 
-  it("lets the system's copy go when its screen is left without handing it on", () => {
-    forgot.length = 0;
-    const hold = avalonSharedFileHold(uri, forget);
-    hold.leave();
-    hold.leave();
-    expect(forgot).toEqual([uri]);
+  it("offers only permitted alternatives when no reader can take the whole batch", () => {
+    const access = { post: true, save: true, scan: false };
+    expect(avalonSharedOffers(files, access)).toEqual(["files", "chat"]);
+    expect(avalonSharedOffers(files, { ...access, post: false })).toEqual(["files"]);
+    expect(avalonSharedOffers(files, { ...access, save: false })).toEqual(["chat"]);
+    expect(avalonSharedOffers(files, { ...access, scan: true })).toContain("AvalonBillsAdd");
+    expect(
+      avalonSharedOffers(
+        [...files, { uri: "content://files/44", name: "data.csv", mimeType: "text/csv" }],
+        { ...access, scan: true },
+      ),
+    ).toEqual(["files", "chat"]);
   });
 
-  it("leaves it to the screen it was handed to", () => {
-    forgot.length = 0;
-    const hold = avalonSharedFileHold(uri, forget);
-    hold.handOn();
-    hold.leave();
-    expect(forgot).toEqual([]);
+  it("keeps the originals after a partial copy and a failed destination, then releases them once on successful retry", async () => {
+    const released: string[] = [];
+    const hold = avalonSharedFileHold(batch, (held) => released.push(held.id));
+    const cleaned: string[] = [];
+    const remove = async (draft: string) => {
+      cleaned.push(draft);
+    };
+    await expect(
+      avalonSharedCopies(
+        files,
+        async (file) => {
+          if (file.name === "bill.pdf") throw new Error("unreadable");
+          return file.name;
+        },
+        remove,
+      ),
+    ).rejects.toThrow("unreadable");
+    expect(cleaned).toEqual(["photo.jpg"]);
+    await expect(
+      hold.save(async () => {
+        throw new Error("offline");
+      }),
+    ).rejects.toThrow("offline");
+    expect(await hold.save(async () => false)).toBe(false);
+    expect(released).toEqual([]);
+    expect(await avalonSharedCopies(files, async (file) => file.name, remove)).toEqual([
+      "photo.jpg",
+      "bill.pdf",
+    ]);
+    const saved = Promise.withResolvers<boolean>();
+    const retry = hold.save(() => saved.promise);
+    expect(released).toEqual([]);
+    saved.resolve(true);
+    expect(await retry).toBe(true);
+    hold.discard();
+    expect(released).toEqual(["receipt"]);
+  });
+
+  it("also releases the original on explicit discard", () => {
+    const released: string[] = [];
+    const hold = avalonSharedFileHold(batch, (held) => released.push(held.id));
+    hold.discard();
+    expect(released).toEqual(["receipt"]);
   });
 });

@@ -2,6 +2,7 @@ import * as Notifications from "expo-notifications";
 import * as TaskManager from "expo-task-manager";
 import { Platform } from "react-native";
 
+import { avalonBadges } from "./avalonNativeBadge";
 import {
   avalonClearedChat,
   avalonSettledNotificationIds,
@@ -25,13 +26,21 @@ export function defineAvalonBackgroundClear(): void {
       const withdrawal = avalonWithdrawal(data);
       if (withdrawal !== null) {
         const presented = await Notifications.getPresentedNotificationsAsync();
-        await Promise.all(
-          avalonWithdrawnIds(presented, withdrawal, withdrawal.withdraw).map((identifier) =>
+        await Promise.all([
+          withdrawal.badge === undefined
+            ? undefined
+            : avalonBadges?.apply(
+                withdrawal,
+                {
+                  badge: withdrawal.badge,
+                  badgeVersion: withdrawal.badgeVersion,
+                },
+                { presented },
+              ),
+          ...avalonWithdrawnIds(presented, withdrawal, withdrawal.withdraw).map((identifier) =>
             Notifications.dismissNotificationAsync(identifier),
           ),
-        );
-        if (Platform.OS === "ios" && withdrawal.badge !== undefined)
-          await Notifications.setBadgeCountAsync(withdrawal.badge);
+        ]);
         return Notifications.BackgroundNotificationTaskResult.NewData;
       }
       const cleared = avalonClearedChat(data);
@@ -41,7 +50,7 @@ export function defineAvalonBackgroundClear(): void {
         avalonSettledNotificationIds(
           presented,
           cleared.environmentId,
-          (id) => id === cleared.chatId,
+          (id, orgId) => id === cleared.chatId && orgId === cleared.orgId,
         ).map((identifier) => Notifications.dismissNotificationAsync(identifier)),
       );
       return Notifications.BackgroundNotificationTaskResult.NewData;

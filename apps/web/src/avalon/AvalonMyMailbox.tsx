@@ -19,7 +19,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { MailIcon, PlusIcon } from "lucide-react";
 import { useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Button } from "../components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
@@ -110,7 +110,7 @@ export function AvalonMyMailbox(
     setBusy(false);
     if (!AsyncResult.isSuccess(started)) {
       popup?.close();
-      setProblem(avalonFailureText(started, "start the sign-in", undefined, m));
+      setProblem(avalonFailureText(started, m(COPY.signInStartFailed), undefined, m));
       return;
     }
     if (popup !== null) popup.location.href = started.value.authorizationUrl;
@@ -127,7 +127,7 @@ export function AvalonMyMailbox(
     const done = await remove({ environmentId, input: { orgId, connectionId } });
     setBusy(false);
     if (!AsyncResult.isSuccess(done))
-      setProblem(avalonFailureText(done, "disconnect your mailbox", undefined, m));
+      setProblem(avalonFailureText(done, m(COPY.disconnectFailed), undefined, m));
     // A member's screen hears no "connections" refresh, so it reads its own list again.
     else reload();
   };
@@ -137,7 +137,7 @@ export function AvalonMyMailbox(
     const done = await move({ environmentId, input: { orgId, connectionId, to: "company" } });
     setBusy(false);
     if (!AsyncResult.isSuccess(done))
-      setProblem(avalonFailureText(done, m(COPY.moving), undefined, m));
+      setProblem(avalonFailureText(done, m(COPY.moveFailed), undefined, m));
   };
   return (
     <AvalonSettingsSection
@@ -294,7 +294,7 @@ export function AvalonMyMailbox(
             onFinish={async (response) => {
               const done = await finish({ environmentId, input: { orgId, response } });
               if (!AsyncResult.isSuccess(done))
-                return avalonFailureText(done, "finish the sign-in", undefined, m);
+                return avalonFailureText(done, m(COPY.signInFinishFailed), undefined, m);
               setWaiting(null);
               reload();
               return null;
@@ -327,16 +327,45 @@ export function AvalonPeopleMailboxes(
     ]),
   );
   const remove = useAtomCommand(avalonClient.connectionRemove, { reportFailure: false });
-  const [problem, setProblem] = useState<string | null>(null);
+  const [asking, setAsking] = useState<
+    (Target & { readonly connectionId: AvalonConnectionId }) | null
+  >(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<(Target & { readonly text: string }) | null>(null);
+  const sending = useRef(false);
   const me = useAvalonMe(environmentId, orgId);
   // The viewer's own are under Your mailboxes already.
   const teammates = props.mailboxes.filter((mailbox) => mailbox.personId !== me);
+  const here = (at: Target) => at.environmentId === environmentId && at.orgId === orgId;
+  const disconnecting =
+    asking !== null && here(asking)
+      ? (teammates.find((mailbox) => mailbox.connectionId === asking.connectionId) ?? null)
+      : null;
+  // Its mailbox went or another company is on screen: forgotten, so it never asks again by itself.
+  if (asking !== null && disconnecting === null) setAsking(null);
   if (teammates.length === 0) return null;
+  const disconnect = async (connectionId: AvalonConnectionId) => {
+    // Two presses can land before the closing question is drawn again.
+    if (sending.current) return;
+    sending.current = true;
+    setBusy(true);
+    setProblem(null);
+    const done = await remove({ environmentId, input: { orgId, connectionId } }).finally(() => {
+      sending.current = false;
+      setBusy(false);
+    });
+    if (!AsyncResult.isSuccess(done))
+      setProblem({
+        environmentId,
+        orgId,
+        text: avalonFailureText(done, m(COPY.disconnectFailed), undefined, m),
+      });
+  };
   return (
     <AvalonSettingsSection
       title={m(COPY.teammatesTitle)}
       description={m(COPY.teammatesFooter)}
-      problem={problem}
+      problem={problem !== null && here(problem) ? problem.text : null}
     >
       {teammates.map((mailbox) => {
         const brand = avalonConnectionBrandKind(mailbox.preset);
@@ -364,17 +393,9 @@ export function AvalonPeopleMailboxes(
               <Button
                 size="xs"
                 variant="ghost"
+                disabled={busy}
                 onClick={() =>
-                  void remove({
-                    environmentId,
-                    input: { orgId, connectionId: mailbox.connectionId },
-                  }).then((done) =>
-                    setProblem(
-                      AsyncResult.isSuccess(done)
-                        ? null
-                        : avalonFailureText(done, "disconnect it", undefined, m),
-                    ),
-                  )
+                  setAsking({ environmentId, orgId, connectionId: mailbox.connectionId })
                 }
               >
                 {m(COPY.disconnect)}
@@ -383,6 +404,26 @@ export function AvalonPeopleMailboxes(
           />
         );
       })}
+      <AvalonConfirm
+        ask={
+          disconnecting === null
+            ? null
+            : {
+                title: COPY.disconnectTheirsTitle(
+                  disconnecting.account,
+                  names.get(disconnecting.personId) ?? null,
+                  m,
+                ),
+                detail: m(COPY.disconnectTheirsDetail),
+                action: m(COPY.disconnect),
+                destructive: true,
+              }
+        }
+        onConfirm={() => {
+          if (disconnecting !== null) void disconnect(disconnecting.connectionId);
+        }}
+        onClose={() => setAsking(null)}
+      />
     </AvalonSettingsSection>
   );
 }

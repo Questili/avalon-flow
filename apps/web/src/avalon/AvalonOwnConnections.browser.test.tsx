@@ -9,12 +9,15 @@ const host = vi.hoisted(() => ({
   keys: [] as Array<string>,
   removed: [] as Array<string>,
   removedTheirs: [] as Array<string>,
+  // Every command gets no answer, as with the connection lost.
+  lost: false,
 }));
 
 vi.mock(import("./avalonClient"), async (importOriginal) => {
   const { commandRun } = await import("../../test/commandRun");
   const real = await importOriginal();
   const { AsyncResult, Atom } = await import("effect/reactivity");
+  const Cause = await import("effect/Cause");
   const allowed = Atom.make(true);
   const view = Atom.make(() =>
     AsyncResult.success({
@@ -58,7 +61,9 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
     label,
     permissionAtom: () => allowed,
     run: commandRun(async (_registry: never, { input }: { readonly input: I }) =>
-      AsyncResult.success(run(input)),
+      host.lost
+        ? AsyncResult.failure(Cause.fail(new Error("Connection lost")))
+        : AsyncResult.success(run(input)),
     ),
   });
   return {
@@ -107,6 +112,7 @@ const reset = () => {
   host.keys = [];
   host.removed = [];
   host.removedTheirs = [];
+  host.lost = false;
 };
 
 describe("Your own connections", () => {
@@ -142,6 +148,17 @@ describe("Your own connections", () => {
     await userEvent.type(page.getByLabelText("Key"), "phx_INVENTED_new_key");
     await userEvent.click(page.getByRole("button", { name: "Replace key" }).last());
     expect(host.keys).toEqual(["phx_INVENTED_new_key"]);
+
+    host.lost = true;
+    await userEvent.click(page.getByRole("button", { name: "Remove" }));
+    await userEvent.click(page.getByRole("button", { name: "Remove" }).last());
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent(
+        "Couldn't remove this connection. Check your connection to the server and try again.",
+      );
+    host.lost = false;
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
 
     await userEvent.click(page.getByRole("button", { name: "Remove" }));
     await expect.element(page.getByText("Remove PostHog?")).toBeVisible();

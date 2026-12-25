@@ -173,9 +173,9 @@ export function useEngineActs(input: {
     const added = avalonMadeBy(ran, answer, stood);
     if (added?.alone === true) return host.open(added);
     if (command.do === "add") {
+      const made = answer.wrote.find((one) => one.kind === command.kind);
+      if (made === undefined) return;
       const back = avalonAdded(command, answer);
-      if (back === undefined) return;
-      const { made } = back;
       input.onLanded({ id: made.id, kind: made.kind, seq: answer.seq });
       if (ran?.holds !== undefined) return host.open(made);
       toastAvalonUndo({
@@ -183,7 +183,7 @@ export function useEngineActs(input: {
         timeout: ENGINE_UNDO_FOR,
         place,
         undone: gt`Removed`,
-        undo: async () => (await engineTakeBack(host, back, m)).why,
+        undo: back === undefined ? null : async () => (await engineTakeBack(host, back, m)).why,
       });
       return;
     }

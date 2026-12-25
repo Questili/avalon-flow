@@ -1,43 +1,24 @@
-// oxlint-disable effecttsgo/global-console, effecttsgo/global-date, effecttsgo/global-fetch, effecttsgo/node-builtin-import -- standalone Node tool, outside an Effect runtime.
-// Seeds an invented company into a running Avalon dev server, as its owner, and prints one session
-// cookie per role. Run from apps/server: node ../../verification/avalon/ui/seed.ts <baseDir> <origin>
+// oxlint-disable effecttsgo/global-date, effecttsgo/node-builtin-import -- standalone Node tool, outside an Effect runtime.
 import * as NodeFS from "node:fs";
-import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
-import * as NodeURL from "node:url";
 
+import {
+  acceptInvite,
+  directChat,
+  originOf,
+  ownerToken,
+} from "../../../scripts/avalon-verify/actors.ts";
 import { AMBERMILL_PROFILE } from "../../../scripts/avalon-verify/ambermill.ts";
-import { PLACES } from "./roles.ts";
+import {
+  type Instance,
+  ORG as org,
+  OWNER_PERSON,
+} from "../../../scripts/avalon-verify/instance.ts";
+import { RpcConnection } from "../../../scripts/avalon-verify/rpc.ts";
+import { liveStarters, type SpaceRole, withStore } from "../../../scripts/avalon-verify/spaces.ts";
+import { GRANTS } from "./roles.ts";
 
-const [baseDir, origin] = process.argv.slice(2);
-if (!baseDir || !origin) throw new Error("usage: seed.ts <baseDir> <origin>");
-const serverDir = NodePath.resolve(import.meta.dirname, "../../../apps/server");
-const fromServer = NodeModule.createRequire(NodePath.join(serverDir, "package.json"));
-const load = (specifier: string) =>
-  import(NodeURL.pathToFileURL(fromServer.resolve(specifier)).href);
-const local = (file: string) => import(NodeURL.pathToFileURL(NodePath.join(serverDir, file)).href);
-
-const Effect = await load("effect/Effect");
-const Option = await load("effect/Option");
-const Layer = await load("effect/Layer");
-const NodeServices = await load("@effect/platform-node/NodeServices");
-const NodeCrypto = await load("@effect/platform-node/NodeCrypto");
-const NetService = await local("../../packages/shared/src/Net.ts");
-const { RpcClient, RpcGroup, RpcSerialization } = await load("effect/rpc");
-const { Socket } = await load("effect/socket");
-const {
-  ORCHESTRATION_PROTOCOL_HEADER,
-  ORCHESTRATION_PROTOCOL_QUERY_PARAM,
-  ORCHESTRATION_PROTOCOL_VERSION_TEXT,
-} = await local("../../packages/contracts/src/environment.ts");
-const { AvalonRpcs } = await local("../../packages/contracts/src/avalonRpcs.ts");
-const { openRemote, remoteLayer } = await local("src/avalon/cli/openRemote.ts");
-const { resolveCliAuthConfig } = await local("src/cli/config.ts");
-
-const org = "kin-default";
-// Provider CLIs are stubbed on PATH during fuzzing (codex resolves strictly via PATH, unlike bundled Claude SDK).
-const SEED_AGENT_MODEL = { instanceId: "codex", model: "gpt-6.3-astra" };
 const VISUAL_ATTACHMENT_ID = "kin-chat-11111111-2222-4333-8444-555555555555-html";
 const UI_FIGURE_ID = "f_uifuzzcalc";
 const VISUAL_FIGURE_ID = "f_uifuzzvis1";
@@ -85,18 +66,13 @@ const INLINE_VISUAL_HTML = `<!doctype html>
 </html>
 `;
 
-let n = 0;
-const rid = () => `uifuzz-${n++}`;
-const dayAt = (day: string) => `${day}T12:00:00.000Z`;
-
-// Roles the fuzzer walks as. `places` are the dock places a member is given.
-const PEOPLE = [
-  { role: "coowner", name: "Arjun Mehta", access: "co_owner" },
-  { role: "lead", name: "Dev Iyer", access: "member", places: PLACES.lead },
-  { role: "member", name: "Zoya Sheikh", access: "member", places: PLACES.member },
-  { role: "member2", name: "Kabir Rao", access: "member", places: PLACES.member2 },
-  { role: "member3", name: "Neha Shah", access: "member", places: PLACES.member3 },
-] as const;
+const PEOPLE = {
+  coowner: "Arjun Mehta",
+  lead: "Dev Iyer",
+  member: "Zoya Sheikh",
+  member2: "Kabir Rao",
+  member3: "Neha Shah",
+} as const;
 
 const AGENTS = [
   {
@@ -118,8 +94,6 @@ const AGENTS = [
 interface SeededAgent {
   readonly agentId: string;
   readonly ownerChatId: string;
-  readonly name: string;
-  readonly domain: string;
 }
 
 /**
@@ -495,7 +469,7 @@ function seedChatFixtures(input: {
         agentId: finance.agentId,
         threadId: financeThreadId,
         messageId: "uifuzz-msg-finance-1",
-        body: "Finance check: October retainer INV/26-27/731 for Orbit Dental Care is waiting on payment.",
+        body: "Finance check: October retainer for Orbit Dental Care is waiting on payment.",
         createdAt: isoAt(-20),
       });
 
@@ -574,284 +548,101 @@ function seedChatFixtures(input: {
       db.exec("ROLLBACK");
       throw error;
     }
-
-    return {
-      ownerChatId: chief.ownerChatId,
-      financeChatId: finance.ownerChatId,
-      groupChatId: input.groupChatId,
-      memberDirectChatId: input.memberDirectChatId,
-      member2DirectChatId: input.member2DirectChatId,
-      visualAttachmentId: VISUAL_ATTACHMENT_ID,
-      visualFigureId: VISUAL_FIGURE_ID,
-    };
   } finally {
     db.close();
   }
 }
 
-const program = Effect.gen(function* () {
-  const client = yield* openRemote(
-    origin,
-    RpcGroup.make(...AvalonRpcs),
-    "Avalon Flow UI fuzz seed",
-    new Error(`No Avalon Flow at ${origin}`),
-  );
-  const call = (method: string, payload: object) =>
-    Effect.suspend(() => client[method]({ orgId: org, ...payload })).pipe(
-      Effect.tapDefect(() =>
-        Effect.sync(() => console.error(`seed failed at ${method} ${JSON.stringify(payload)}`)),
-      ),
-      Effect.mapError((e: unknown) => new Error(`${method}: ${JSON.stringify(e)}`)),
-    );
-
-  yield* call("avalon.people.setOwnerName", { displayName: "Rhea Kapoor" });
-  const profile = yield* call("avalon.work.companyProfile", {});
-  yield* call("avalon.work.setCompanyProfile", { rev: profile.rev, ...AMBERMILL_PROFILE });
-
-  // Seed two live company agents (Chief of staff and Finance) with 0 model calls.
-  const agents: Record<string, SeededAgent> = {};
-  for (const agent of AGENTS) {
-    const created = (yield* call("avalon.lead.create", {
-      name: agent.name,
-      domain: agent.domain,
-      charter: agent.charter,
-      intro: agent.intro,
-      model: SEED_AGENT_MODEL,
-    })) as { agentId: string; ownerChatId: string };
-    agents[agent.key] = {
-      agentId: created.agentId,
-      ownerChatId: created.ownerChatId,
-      name: agent.name,
-      domain: agent.domain,
-    };
-  }
-  yield* call("avalon.org.setTeamAgent", { agentId: agents.chief!.agentId });
-
-  const people: Record<string, string> = {};
-  const cookies: Record<string, string> = {};
-  for (const p of PEOPLE) {
-    const invite = yield* call("avalon.people.createInvite", { displayName: p.name });
-    const res = yield* Effect.promise(() =>
-      fetch(new URL("/avalon/invites/accept", origin), {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ secret: invite.secret, label: `uifuzz ${p.role}` }),
-      }).then((r) =>
-        r.ok ? r.json() : Promise.reject(new Error(`accept ${p.name}: ${r.status}`)),
-      ),
-    );
-    people[p.role] = res.person.personId;
-    cookies[p.role] = res.accessToken;
-    if (p.access === "co_owner")
-      yield* call("avalon.people.setAccess", { personId: res.person.personId, access: "co_owner" });
-    if ("places" in p)
-      yield* call("avalon.people.setPlaces", { personId: res.person.personId, ...p.places });
-  }
-  const person = (role: string) => ({ _tag: "person", personId: people[role] });
-
-  // Shared group chat with owner, co-owner, lead, members, and Chief of staff.
-  const group = (yield* call("avalon.groups.create", {
-    title: "Lumen Grove delivery",
-    agentIds: [agents.chief!.agentId],
-    personIds: [people.coowner!, people.lead!, people.member!, people.member3!],
-    leadAgentId: agents.chief!.agentId,
-  })) as { chatId: string };
-
-  // Direct chats for member and member2 with Chief of staff through the real RPC entry point.
-  const openTokenClient = (accessToken: string) =>
-    Effect.gen(function* () {
-      const { ticket } = (yield* Effect.promise(() =>
-        fetch(new URL("/api/auth/websocket-ticket/rpc", origin), {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${accessToken}`,
-            [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
-          },
-        }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`ws ticket: ${r.status}`)))),
-      )) as { ticket: string };
-      const wsUrl = new URL("/ws", origin);
-      wsUrl.protocol = wsUrl.protocol === "https:" ? "wss:" : "ws:";
-      wsUrl.searchParams.set(
-        ORCHESTRATION_PROTOCOL_QUERY_PARAM,
-        ORCHESTRATION_PROTOCOL_VERSION_TEXT,
-      );
-      wsUrl.searchParams.set("wsTicket", ticket);
-      const protocol = yield* Layer.build(
-        RpcClient.layerProtocolSocket().pipe(
-          Layer.provide(Socket.layerWebSocket(wsUrl.href)),
-          Layer.provide(Socket.layerWebSocketConstructorGlobal),
-          Layer.provide(RpcSerialization.layerJson),
-        ),
-      );
-      return yield* RpcClient.make(RpcGroup.make(...AvalonRpcs)).pipe(
-        Effect.provideContext(protocol),
-      );
-    });
-  const createDirectAs = (role: "member" | "member2") =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const roleClient = yield* openTokenClient(cookies[role]!);
-        const direct = (yield* roleClient["avalon.chats.createDirect"]({
-          orgId: org,
-          agentId: agents.chief!.agentId,
-        })) as { chatId: string };
-        return direct.chatId;
-      }),
-    );
-  const memberDirectChatId = yield* createDirectAs("member");
-  const member2DirectChatId = yield* createDirectAs("member2");
-
-  // Dev leads the Lumen Grove project; all three members are on it.
-  const p1 = yield* call("avalon.work.project", { key: "P-1" });
-  yield* call("avalon.work.updateProject", {
-    key: "P-1",
-    rev: p1.project.rev,
-    owner: person("lead"),
-    members: [person("member"), person("member2"), person("member3")],
-    value: { minor: 41877700, currency: "INR" },
-  });
-
-  const holders: Record<string, string> = {
-    "W-1": "member",
-    "W-2": "member",
-    "W-3": "member2",
-    "W-4": "lead",
-    "W-5": "lead",
-  };
-  for (const [key, role] of Object.entries(holders))
-    yield* call("avalon.work.assign", { key, to: person(role) });
-  yield* call("avalon.work.share", {
-    keys: ["W-1", "W-2", "W-3", "W-4", "W-5", "W-6"],
-    shared: true,
-  });
-
-  for (const [title, day] of [
-    ["Booking flow ready", "2026-11-30"],
-    ["Pilot clinics live", "2027-01-15"],
-  ] as const)
-    yield* call("avalon.work.create", {
-      list: "milestones",
-      project: "P-1",
-      title,
-      dueAt: dayAt(day),
-      dueAllDay: true,
-      clientRequestId: rid(),
-    });
-
-  // The owner's private entries carry canary titles so a leak shows up as text.
-  const priv = yield* call("avalon.work.create", {
-    title: "CANARY-PRIVATE-TASK pilot pricing for Lumen",
-    project: "P-1",
-    dueAt: dayAt("2026-11-24"),
-    dueAllDay: true,
-    clientRequestId: rid(),
-  });
-  yield* call("avalon.work.update", { key: priv.key, rev: priv.rev, sensitive: true });
-  const priv2 = yield* call("avalon.work.create", {
-    title: "CANARY-PRIVATE-NOTE Kabir appraisal",
-    clientRequestId: rid(),
-  });
-  yield* call("avalon.work.update", { key: priv2.key, rev: priv2.rev, sensitive: true });
-
-  yield* call("avalon.work.createContact", {
-    party: "C-2",
-    name: "Anita Desai",
-    role: "Accounts",
-    email: "canary.anita@orbit-dental.example",
-    phone: "+91 98450 73194",
-    clientRequestId: rid(),
-  });
-
-  const recruiting = yield* call("avalon.work.defineList", {
-    name: "Recruiting",
-    team: true,
-    fields: [
-      { label: "Compensation", type: "text" },
-      { label: "Offer", type: "money" },
-      { label: "Email", type: "text", contact: true },
-      { label: "Assignment", type: "link", link: "projects" },
-    ],
-  });
-  // The list form doesn't expose the sensitive flag for text. Set it before any
-  // value exists, then let Work validate the records and Spaces project each row.
-  const db = new NodeSqlite.DatabaseSync(NodePath.join(baseDir, "userdata", "statev2.sqlite"));
+export async function seed(instance: Instance) {
+  const origin = originOf(instance);
+  const cookies: Record<string, string> = { owner: await ownerToken(instance) };
+  const owner = await RpcConnection.open(origin, cookies.owner!);
+  const call = (method: string, payload: object) => owner.call(method, { orgId: org, ...payload });
   try {
-    db.exec("PRAGMA busy_timeout = 5000");
-    const marked = db
-      .prepare(`UPDATE avalon_registers
-      SET definition_json = json_set(definition_json, '$.fields[0].sensitive', json('true'))
-      WHERE org_id = ? AND register_id = ? AND json_extract(definition_json, '$.fields[0].key') = 'compensation'`)
-      .run(org, recruiting.list);
-    if (marked.changes !== 1) throw new Error("Missing recruiting compensation field");
-  } finally {
-    db.close();
-  }
-  for (const [title, currency, minor] of [
-    ["Asha Jain", "USD", 4_850_000],
-    ["Noah Costa", "EUR", 1_920_000],
-  ] as const) {
-    yield* call("avalon.work.create", {
-      list: recruiting.list,
-      title,
-      project: "P-1",
-      fields: {
-        assignment: p1.project.recordId,
-        compensation: "CANARY-COMP-SECRET",
-        email: "canary.candidate@ambermill.example",
-        offer: { currency, minor },
-      },
-      clientRequestId: rid(),
+    await call("avalon.people.setOwnerName", { displayName: "Rhea Kapoor" });
+    const profile = (await call("avalon.work.companyProfile", {})) as { rev: number };
+    await call("avalon.work.setCompanyProfile", { rev: profile.rev, ...AMBERMILL_PROFILE });
+
+    const agents: Record<string, SeededAgent> = {};
+    for (const agent of AGENTS) {
+      agents[agent.key] = (await call("avalon.lead.create", {
+        name: agent.name,
+        domain: agent.domain,
+        charter: agent.charter,
+        intro: agent.intro,
+        model: { instanceId: "avalonVerifyScript", model: "script" },
+      })) as SeededAgent;
+    }
+    const chief = agents.chief!.agentId;
+    await call("avalon.org.setTeamAgent", { agentId: chief });
+    const people: Record<string, string> = {};
+    for (const [role, displayName] of Object.entries(PEOPLE)) {
+      const invite = (await call("avalon.people.createInvite", { displayName })) as {
+        secret: string;
+      };
+      const res = await acceptInvite(instance, invite.secret, `uifuzz ${role}`);
+      people[role] = res.person.personId;
+      cookies[role] = res.accessToken;
+    }
+    await call("avalon.people.setAccess", { personId: people.coowner, access: "co_owner" });
+
+    const roles: SpaceRole[] = [];
+    for (const [role, grants] of Object.entries(GRANTS)) {
+      const personId = people[role]!;
+      await call("avalon.people.setPlaces", {
+        personId,
+        clients: "clients" in grants,
+        money: "invoices" in grants && grants.invoices === "bookkeeper",
+      });
+      for (const [space, grant] of Object.entries({ tasks: "team", ...grants }))
+        roles.push([personId, space, grant]);
+    }
+    await withStore(instance, new Date().toISOString().slice(0, 16), (store) =>
+      liveStarters(store, OWNER_PERSON, roles),
+    );
+    const commands = NodeFS.readFileSync(new URL("./seed.jsonl", import.meta.url), "utf8")
+      .trim()
+      .split(/\r?\n/)
+      .map((line) =>
+        JSON.parse(line, (_, value: unknown) => {
+          if (typeof value !== "string" || !value.startsWith("@")) return value;
+          const person = people[value.slice(1)];
+          if (!person) throw new Error(`Unknown seed role ${value}`);
+          return person;
+        }),
+      );
+    const result = (await call("avalon.engine.act", { requestId: "uifuzz", commands })) as {
+      _tag: string;
+      step?: number;
+      say?: string;
+    };
+    if (result._tag !== "done")
+      throw new Error(`seed refused at step ${result.step}: ${result.say ?? result._tag}`);
+
+    const group = (await call("avalon.groups.create", {
+      title: "Lumen Grove delivery",
+      agentIds: [chief],
+      personIds: [people.coowner, people.lead, people.member, people.member3],
+      leadAgentId: chief,
+    })) as { chatId: string };
+    const direct = async (role: "member" | "member2") => {
+      const client = await RpcConnection.open(origin, cookies[role]!);
+      try {
+        return await directChat(client, chief);
+      } finally {
+        client.close();
+      }
+    };
+    seedChatFixtures({
+      baseDir: instance.home,
+      people,
+      agents,
+      groupChatId: group.chatId,
+      memberDirectChatId: await direct("member"),
+      member2DirectChatId: await direct("member2"),
     });
+    return { people, cookies };
+  } finally {
+    owner.close();
   }
-  const space = "team-recruiting000001";
-  const made = yield* call("avalon.spaces.shape", {
-    space: "tasks",
-    team: true,
-    rev: 0,
-    create: { id: space, name: "Candidates", list: `list:${recruiting.list}` },
-  });
-  if (!made.ok) throw new Error(`Candidates Space: ${JSON.stringify(made)}`);
-
-  const layout = yield* call("avalon.spaces.shape", {
-    space,
-    team: true,
-    rev: made.rev,
-    ops: [
-      {
-        op: "set",
-        part: "entries",
-        props: {
-          columns: ["title", "offer", "compensation", "email", "assignment"],
-          total: "offer",
-        },
-      },
-    ],
-  });
-  if (!layout.ok) throw new Error(`Candidates layout: ${JSON.stringify(layout)}`);
-
-  const chats = seedChatFixtures({
-    baseDir,
-    people,
-    agents,
-    groupChatId: group.chatId,
-    memberDirectChatId,
-    member2DirectChatId,
-  });
-
-  return { people, cookies, agents, chats };
-});
-
-const runtime = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer);
-const config = await Effect.runPromise(
-  resolveCliAuthConfig({ baseDir: Option.some(baseDir), devUrl: Option.none() }, Option.none(), {
-    quietLogs: true,
-  }).pipe(Effect.provide(runtime)),
-);
-const result = await Effect.runPromise(
-  program.pipe(
-    Effect.scoped,
-    Effect.provide(remoteLayer(config)),
-    Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer)),
-  ),
-);
-process.stdout.write(JSON.stringify(result) + "\n");
+}

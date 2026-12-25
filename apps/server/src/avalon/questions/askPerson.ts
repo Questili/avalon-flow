@@ -24,6 +24,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { oneLine as flat } from "../text.ts";
 import { storedClientId } from "../chat/AvalonChatRepository.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
+import { cardForReaders, keepCardNames } from "../chat/refNames.ts";
+import { turnWords } from "../chat/turnWords.ts";
 import type { AgentIdentity } from "../chat/AvalonIdentity.ts";
 import {
   aborted,
@@ -752,7 +754,9 @@ const ask = Effect.fn("AvalonQuestions.ask")(function* (
         return yield* refuse(
           canRead
             ? `${repeat.agentName} already asked ${target.name} that: ${
-                outside === undefined ? `“${repeat.question}”` : hiddenQuestionText(outside)
+                outside === undefined
+                  ? `“${(yield* turnWords(turn ?? { orgId }, here.chatId, [repeat.question]))[0]!}”`
+                  : hiddenQuestionText(outside)
               }. It waits on ${target.name}; don't ask it again.`
             : `${target.name} already has an open question on this; don't ask it again.`,
         );
@@ -844,17 +848,26 @@ const ask = Effect.fn("AvalonQuestions.ask")(function* (
             ${widgetId === null ? heldCard : null}, ${draft})
           ON CONFLICT (question_id) DO NOTHING`.pipe(Effect.asVoid);
       const off = (yield* holdFor({ orgId, personId: target.id, chatId: direct.chatId }))?.why;
+      const read = yield* cardForReaders(orgId, [target.id], card);
       yield* askTo(
         lead,
         target.id,
         {
-          ...card,
+          ...read.card,
           untilAnswered: true,
           chatId: direct.chatId,
           clientMessageId: `${STORED_ID.askFor}${questionId}`,
           ...(asker === null ? {} : { requestedBy: { personId: asker, chatId: here.chatId } }),
         },
-        (widget) => store(widget === null ? null : widget.widgetId),
+        (widget) =>
+          Effect.andThen(
+            store(widget === null ? null : widget.widgetId),
+            widget === null
+              ? Effect.void
+              : keepCardNames(orgId, widget.messageId, read.names).pipe(
+                  Effect.provideService(SqlClient.SqlClient, sql),
+                ),
+          ),
       );
       yield* stampEvent(orgId, questionId, cardStamp);
       // Her card that sent the first one up reads sent again.
