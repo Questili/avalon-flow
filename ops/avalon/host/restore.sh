@@ -565,7 +565,7 @@ restore_main() (
     echo "Restore succeeded. Health: OK."
     return 0
   fi
-  fail_summary="$(printf '%s\n' "$health_out" | grep '^FAIL ' | paste -sd '; ' - || true)"
+  fail_summary="$(printf '%s\n' "$health_out" | grep '^FAIL ' | paste -sd '|' - | sed 's/|/; /g' || true)"
   if [ -z "$fail_summary" ] && [ "$answered" -ne 1 ]; then
     fail_summary="server did not answer on $(server_url) within ${ANSWER_TIMEOUT}s"
   elif [ -z "$fail_summary" ]; then
