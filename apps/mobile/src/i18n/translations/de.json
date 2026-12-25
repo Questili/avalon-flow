@@ -10053,5 +10053,11 @@
   "bba7e095c8d9db46": "Liest und sendet aus diesem gemeinsamen Postfach.",
   "1a2a74a70186c67c": "Die Bedingung dieser Regel, Mail von einem Absender, dessen Rechnung schon abgelegt wurde, wird nicht mehr unterstützt. Wähle einen Absender, eine Betreffphrase, eine Datei oder eine Art von Mail als Ersatz.",
   "6bafa6e6621ef858": "Was der Agent tut",
-  "b1104ba59db21fa5": "Wähle einen Filter als Ersatz für die Bedingung, die nicht mehr unterstützt wird."
+  "b1104ba59db21fa5": "Wähle einen Filter als Ersatz für die Bedingung, die nicht mehr unterstützt wird.",
+  "fbf3b7e9e1adb5eb": "Wartende Änderung ersetzen?",
+  "ef7c7204fbe8af89": "Eine andere Änderung an diesem Space ist noch nicht live. Diese tritt an ihre Stelle.",
+  "e9805b94b2db57b3": "Ersetzen",
+  "847bd548b72e5de1": ["Neueres fertiges ", ["name"]],
+  "9365670c29b6106a": "Deine Änderungen bleiben.",
+  "6125cd4f03e53f94": "Ansehen"
 }

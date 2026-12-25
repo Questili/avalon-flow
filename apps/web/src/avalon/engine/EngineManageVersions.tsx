@@ -15,6 +15,7 @@ import { AvalonConfirm } from "../AvalonConfirm";
 import { SpaceHeading, SpaceSurface } from "../space/surfaces";
 import type { AvalonWorkTarget } from "../useAvalonWork";
 import type { EngineManagePartProps } from "./engineHost";
+import { EngineNewerReady } from "./EngineNewerReady";
 import { EngineManageLooks } from "./EngineManageLooks";
 import { intoView, ManageGap, ManageNotice } from "./engineManageParts";
 import { useAvalonEngineVersions } from "./avalonEngineGovernHooks";
@@ -92,6 +93,7 @@ export function EngineManageVersions(props: EngineManagePartProps) {
           </Button>
         </SpaceSurface>
       )}
+      <EngineNewerReady {...props} />
       <EngineManageLooks {...props} />
       <ol className="flex flex-col gap-3">
         {all.map((one) => {

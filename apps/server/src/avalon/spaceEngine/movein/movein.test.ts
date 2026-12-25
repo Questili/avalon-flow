@@ -53,6 +53,7 @@ import { check } from "../check.ts";
 import type { Brought } from "../compare/bringOver.ts";
 import type { Def } from "../lang.ts";
 import type { Raw, Source } from "../types.ts";
+import { starterSources } from "../starters/starters.ts";
 import { columnOf, readCatalog, tableOf } from "../store/catalog.ts";
 import { columnsOf, fieldsOf } from "../store/load.ts";
 import { numberedAt } from "../prints/numberedAt.ts";
@@ -2391,6 +2392,16 @@ describe("Space movein one-time transfer", () => {
         }
         const made = yield* sql<{ body: string }>`SELECT body FROM avalon_engine_versions
           WHERE space IN ('plans', 'vehicles')`;
+        // A later release needs what each ready-made one was before the move made it fit.
+        const began = yield* sql<{ space: string; text: string }>`SELECT v.space,
+            IFNULL(json_extract(c.became, '$.ready.text'), v.body) AS text
+          FROM avalon_engine_versions v JOIN avalon_engine_changes c ON c.org_id = v.org_id
+            AND json_extract(c.became, '$.space') = v.space
+          WHERE c.via = 'movein' AND json_extract(c.became, '$.ready') IS NOT NULL`;
+        assert.sameDeepMembers(
+          began.map((one) => ({ ...one })),
+          starterSources().map(({ space, body }) => ({ space, text: body })),
+        );
         // The owner can't change a Space the checker finds a fault in.
         assert.deepStrictEqual(
           made.flatMap((one) => check(parse(one.body) as Def).found.map((found) => found.why)),

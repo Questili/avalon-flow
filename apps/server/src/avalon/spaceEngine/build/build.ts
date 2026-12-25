@@ -40,6 +40,8 @@ import type {
 import { patchBody, problem, readBody, treeOf, type BodyPatch, type ProblemLine } from "./body.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
 import { itselfBriefly, itselfSays, named, needsOf, whoOpens } from "./can.ts";
+import { withReady } from "./goesBy.ts";
+import { makeSpaceNewer, readySays, type DraftReady } from "./newer.ts";
 import { stoppedBy, type Watch } from "../triggers/lost.ts";
 import { type KeptView, lostViews } from "../views/lostViews.ts";
 import { cardLines, sideOf, type NeedsLook } from "./card.ts";
@@ -59,7 +61,7 @@ import { standsOn } from "./standsOn.ts";
 import { keptBeside, secondKinds } from "./reuse.ts";
 import { together, type Together } from "./together.ts";
 import { defsOf, neededDrafts, withoutSpace } from "./whole.ts";
-import { readyMade, starterSources } from "../starters/starters.ts";
+import { isStarter, readyMade, starterSources } from "../starters/starters.ts";
 import { makeSpaceGovern, type CompanyPerson, type TellOpened } from "./govern.ts";
 import { capital, fieldWord, listed, roleWord } from "./words.ts";
 import { NO_SPACES, settledAs } from "../settled.ts";
@@ -158,6 +160,17 @@ type DraftSave = {
   readonly typed?: ReadonlyArray<string>;
   /** Set only for what a ready-made Space stands on. */
   readonly brought?: true;
+  /** Set only for a draft of a ready-made Space, new or brought up to date. */
+  readonly ready?: DraftReady;
+  /** Only parts of the draft that was there are changed. A whole new text goes by nothing. */
+  readonly patches?: true;
+};
+/** A draft with parts changed goes by the same ready-made text. What was said of bringing it in is over. */
+const readyIn = ({ ready, patches }: DraftSave, was: SpaceDraft | undefined) => {
+  if (ready !== undefined) return { ready };
+  if (!patches || was?.ready === undefined) return {};
+  const { text, part } = was.ready;
+  return { ready: { text, ...(part ? { part } : {}) } };
 };
 type DraftTap = {
   readonly draftId: string;
@@ -180,6 +193,12 @@ export type DraftState = {
   /** What a check of it is about. */
   readonly stands: string;
 } & Pick<Together, "met" | "asleep" | "reworded" | "against">;
+
+/** Whether no agent wrote any of it, so nobody is there to write sharper examples. */
+const isByHand = ({ draft, beside }: DraftState) =>
+  draft.ready?.joined
+    ? beside.every((one) => one.brought)
+    : draft.typed !== undefined && beside.length === 0;
 
 const isSame = (some: ReadonlyArray<Source>, others: ReadonlyArray<Source>) =>
   some.length === others.length &&
@@ -414,6 +433,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         ...(input.adjust === undefined ? {} : { adjust: input.adjust }),
         ...(input.typed === undefined ? {} : { typed: input.typed }),
         ...(input.brought === undefined ? {} : { brought: input.brought }),
+        ...readyIn(input, was),
       };
       if (yield* drafts.save(draft, was)) return yield* stateOf(draft);
       // A check or a tap was written down meanwhile, which this replaces, or somebody's own words.
@@ -495,6 +515,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const state = yield* save(asker, {
       space: input.space,
       body: patched.body,
+      patches: true,
       ...(input.keepBoth === undefined ? {} : { keepBoth: input.keepBoth }),
       // What was changed is what was read here, so nobody's save in between is lost.
       rev: input.rev ?? was?.rev ?? 0,
@@ -639,10 +660,9 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
                     : state.draft.adjust === undefined
                       ? state.against
                       : before.sources,
+                live: company.sources,
                 depth: "full",
-                ...(state.draft.typed === undefined || state.beside.length > 0
-                  ? {}
-                  : { byHand: true }),
+                ...(isByHand(state) ? { byHand: true } : {}),
                 written: [state.draft, ...state.beside]
                   .filter((one) => one.back === undefined)
                   .map((one) => one.space),
@@ -858,7 +878,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           : []),
         ...(yield* peopleOf(state)),
       ],
-      acts: yield* actsAs(state, c),
+      acts: [...(yield* actsAs(state, c)), ...readySays(draft.ready)],
       places: [
         ...placeSays(awakeSources(company), awake),
         ...[draft, ...beside].flatMap((one) => {
@@ -1047,6 +1067,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
   const startReady = Effect.fn("SpaceBuild.startReady")(function* (asker: Asker, space: string) {
     yield* owners(asker);
     const company = yield* store.company(asker.orgId);
+    if (awakeSources(company).some((one) => one.space === space) && isStarter(space))
+      return yield* newer.takeFor(asker, space);
     const all = yield* drafts.all(asker.orgId);
     const was = all.find((one) => one.space === space);
     const found = readyMade(company).find((one) => one.space === space);
@@ -1059,7 +1081,13 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     for (const one of neededDrafts(company.sources, found, starterSources()))
       if (!all.some((had) => had.space === one.space))
         yield* save(asker, { space: one.space, body: one.body, brought: true });
-    const state = yield* save(asker, { space, body: found.body, rev: was?.rev ?? 0 });
+    const isNow = starterSources().some((one) => one.body === found.body);
+    const state = yield* save(asker, {
+      space,
+      body: found.body,
+      rev: was?.rev ?? 0,
+      ...(isNow ? { ready: { text: found.body } } : {}),
+    });
     const [slept] = company.asleep.has(space)
       ? (yield* store.notes(asker.orgId, space)).flatMap(({ note }) =>
           note.did === "asleep" ? [note] : [],
@@ -1143,7 +1171,13 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       checkId: draft.check!.checkId,
       by: asker.personId,
       ...(input.why === undefined ? {} : { why: input.why }),
-      notes,
+      notes: yield* withReady(
+        notes,
+        state.sources,
+        company.sources,
+        draft,
+        yield* store.versions(asker.orgId, draft.space),
+      ),
       holds: state.returning || company.sources.length > 0,
       ...(planned === undefined ? {} : { moving: planned.moving }),
       gives: [...Map.groupBy(asked.gives ?? [], (one) => one.person)].map(
@@ -1180,6 +1214,14 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     return { ...published, ...(asks.length === 0 ? {} : { asks }) };
   });
 
+  const newer = makeSpaceNewer({
+    store,
+    drafts,
+    save,
+    state: stateOf,
+    view,
+    needsExample: moneyNeedsExample,
+  });
   const govern = makeSpaceGovern({
     store,
     drafts,
@@ -1230,9 +1272,20 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     place: (...args: Parameters<typeof govern.place>) => kept(govern.place(...args)),
     setRoles: (...args: Parameters<typeof govern.setRoles>) => kept(govern.setRoles(...args)),
     versions: (...args: Parameters<typeof govern.versions>) => kept(govern.versions(...args)),
+    /** `avalon.engine.newer` */
+    newer: (asker: Asker, space: string) =>
+      kept(
+        Effect.andThen(
+          owners(asker),
+          Effect.map(newer.newer(asker, space), (name) => (name === undefined ? {} : { name })),
+        ),
+      ),
     goBack: (...args: Parameters<typeof govern.goBack>) => kept(govern.goBack(...args)),
     archived: (...args: Parameters<typeof govern.archived>) => kept(govern.archived(...args)),
     archive: (...args: Parameters<typeof govern.archive>) => kept(govern.archive(...args)),
+    /** `avalon.engine.takeNewer` */
+    takeNewer: (...args: Parameters<typeof newer.takeView>) =>
+      kept(Effect.andThen(owners(args[0]), newer.takeView(...args))),
     bringBack: (...args: Parameters<typeof govern.bringBack>) => kept(govern.bringBack(...args)),
     notes: (...args: Parameters<typeof govern.notes>) => kept(govern.notes(...args)),
     /** What a card an agent asks for says, and the owner's tap on it. */

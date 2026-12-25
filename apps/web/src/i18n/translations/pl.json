@@ -15802,5 +15802,11 @@
   "bba7e095c8d9db46": "Czyta i wysyła z tej wspólnej skrzynki.",
   "1a2a74a70186c67c": "Warunek tej reguły, poczta od nadawcy, którego rachunek został już zapisany, nie jest już obsługiwany. Wybierz nadawcę, frazę z tematu, plik lub rodzaj poczty, aby go zastąpić.",
   "6bafa6e6621ef858": "Co robi agent",
-  "b1104ba59db21fa5": "Wybierz filtr, który zastąpi nieobsługiwany już warunek."
+  "b1104ba59db21fa5": "Wybierz filtr, który zastąpi nieobsługiwany już warunek.",
+  "847bd548b72e5de1": ["Nowsza gotowa wersja: ", ["name"]],
+  "9365670c29b6106a": "Twoje zmiany zostają.",
+  "6125cd4f03e53f94": "Sprawdź",
+  "fbf3b7e9e1adb5eb": "Zastąpić oczekującą zmianę?",
+  "ef7c7204fbe8af89": "Inna zmiana w tym Space nie jest jeszcze opublikowana. Ta zajmie jej miejsce.",
+  "e9805b94b2db57b3": "Zastąp"
 }

@@ -9628,5 +9628,11 @@
   "bba7e095c8d9db46": "Läser och skickar från den här delade brevlådan.",
   "1a2a74a70186c67c": "Regelns villkor, e-post från en avsändare vars faktura redan har arkiverats, stöds inte längre. Välj en avsändare, en ämnesfras, en fil eller en typ av e-post som ersättning.",
   "6bafa6e6621ef858": "Vad agenten gör",
-  "b1104ba59db21fa5": "Välj ett filter som ersätter villkoret som inte längre stöds."
+  "b1104ba59db21fa5": "Välj ett filter som ersätter villkoret som inte längre stöds.",
+  "fbf3b7e9e1adb5eb": "Ersätta det som väntar?",
+  "ef7c7204fbe8af89": "En annan ändring av detta Space är inte live än. Den här tar dess plats.",
+  "e9805b94b2db57b3": "Ersätt",
+  "847bd548b72e5de1": ["Nyare färdig ", ["name"]],
+  "9365670c29b6106a": "Det du har ändrat finns kvar.",
+  "6125cd4f03e53f94": "Granska"
 }

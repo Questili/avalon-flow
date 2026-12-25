@@ -300,6 +300,9 @@ function playOne(c: C, ex: Example, story: string, seen?: Seen): string[] {
 /** Everything in the definition's stories that didn't come out as written. */
 export const playExamples = (c: C, def: Def = c.def, seen?: Seen): string[] =>
   storiesOf(def).flatMap(({ ex, called }) => playOne(c, ex, called, seen));
+/** The stories that come out as written. One that doesn't shows nothing about a definition. */
+export const trueStories = (c: C): ReadonlyArray<Example> =>
+  storiesOf(c.def).flatMap(({ ex, called }) => (playOne(c, ex, called).length > 0 ? [] : [ex]));
 /** Which of a Space's own stories, by their place in it, don't come out as written. */
 export const brokenStories = (c: C, space: string): ReadonlyArray<number> =>
   storiesOf(c.def)

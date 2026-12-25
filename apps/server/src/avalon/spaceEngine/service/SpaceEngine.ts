@@ -134,6 +134,13 @@ export class SpaceBuilding extends Context.Service<
       asker: SpaceAsker,
     ) => Answer<{ readonly spaces: ReadonlyArray<AvalonEngineArchived> }>;
     readonly archive: (asker: SpaceAsker, input: OneSpace) => Answer<AvalonEngineArchived>;
+    readonly newer: (asker: SpaceAsker, input: OneSpace) => Answer<{ readonly name?: string }>;
+    readonly takeNewer: (
+      asker: SpaceAsker,
+      input: OneSpace & OverDraft,
+    ) => Answer<
+      { readonly _tag: "draft"; readonly draft: AvalonEngineDraftView } | { readonly _tag: "waits" }
+    >;
     readonly bringBack: (
       asker: SpaceAsker,
       input: OneSpace & OverDraft,

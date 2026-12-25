@@ -9895,5 +9895,11 @@
   "bba7e095c8d9db46": "Lit et envoie depuis cette boîte partagée.",
   "1a2a74a70186c67c": "La condition de cette règle, un e-mail d’un expéditeur dont une facture a déjà été classée, n’est plus prise en charge. Choisissez un expéditeur, une expression dans l’objet, un fichier ou un type d’e-mail pour la remplacer.",
   "6bafa6e6621ef858": "Ce que fait l’agent",
-  "b1104ba59db21fa5": "Choisissez un filtre pour remplacer la condition qui n’est plus prise en charge."
+  "b1104ba59db21fa5": "Choisissez un filtre pour remplacer la condition qui n’est plus prise en charge.",
+  "fbf3b7e9e1adb5eb": "Remplacer ce qui est en attente ?",
+  "ef7c7204fbe8af89": "Une autre modification de ce Space n’est pas encore en ligne. Celle-ci prendra sa place.",
+  "e9805b94b2db57b3": "Remplacer",
+  "847bd548b72e5de1": ["", ["name"], " prêt à l’emploi, plus récent"],
+  "9365670c29b6106a": "Vos modifications sont conservées.",
+  "6125cd4f03e53f94": "Examiner"
 }
