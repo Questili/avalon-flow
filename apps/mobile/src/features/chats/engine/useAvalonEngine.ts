@@ -261,8 +261,8 @@ export function useAvalonEngineSend(target: AvalonWorkTarget, space: string) {
     return said;
   };
   /** Says a record was added, with the way back while it is still just as it was added. */
-  const sayAdded = (made: Omit<AvalonLanded, "at">) =>
-    sayAvalonEngineDone(target, gt`Added`, () => void undo([{ do: "reverse", id: made.id }]), made);
+  const sayAdded = (made: Omit<AvalonLanded, "at">, back: ReadonlyArray<AvalonEngineCommand>) =>
+    sayAvalonEngineDone(target, gt`Added`, () => void undo(back), made);
   const [takeStep] = useState(() =>
     makeAvalonStepSend({
       calls: manyCalls(environmentId),

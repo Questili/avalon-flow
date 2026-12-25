@@ -3,13 +3,14 @@ import {
   avalonActLabel,
   avalonActSays,
 } from "@t3tools/client-runtime/avalon/engine/act";
-import { avalonAmountTexts } from "@t3tools/client-runtime/avalon/engine/cells";
+import { avalonAmountTexts, avalonEngineToday } from "@t3tools/client-runtime/avalon/engine/cells";
 import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
 import {
   avalonFieldSent,
   avalonFormAmount,
   avalonFormCommand,
   avalonFormMark,
+  avalonFormPaid,
   avalonFormParts,
   avalonFormSettled,
   avalonFormStart,
@@ -90,7 +91,7 @@ export function EngineForm(props: EngineFormProps) {
   const begun = { ...avalonFormStart(doable, row), ...typed };
   const country = useAvalonCountryFirst(props.target);
   const [asksCountry] = useState(country !== null);
-  const draft = {
+  const filled = {
     ...begun,
     ...useAvalonEngineTold(props.target, doable, begun, row),
     ...(asksCountry && country === null
@@ -98,6 +99,7 @@ export function EngineForm(props: EngineFormProps) {
       : {}),
     ...typed,
   };
+  const draft = { ...filled, ...avalonFormPaid(doable, filled, avalonEngineToday(context)) };
   const [checked, setChecked] = useState(false);
   /** Files on their way: a save now would leave them behind. */
   const [uploading, setUploading] = useState(0);
@@ -131,6 +133,7 @@ export function EngineForm(props: EngineFormProps) {
     avalonFormStart(doable, row),
     props.about,
     draft,
+    m,
   );
   // A problem is never left behind the fold.
   const open = all || rest.some((field) => problemOf(field.name) !== undefined);

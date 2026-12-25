@@ -141,6 +141,8 @@ export const avalonPickAddForm = (
 export function avalonPickAddNow(add: AvalonPickAdd, typed: string): AvalonEngineCommand | null {
   const { can, title } = add;
   if (typed.trim() === "" || title === null || can.confirm || can.adds !== undefined) return null;
+  // Whether it is paid already is answered where it can be seen.
+  if (can.pays !== undefined) return null;
   if (can.asks.some((field) => field.need && field.name !== title)) return null;
   const form = avalonPickAddForm(add, typed);
   const made = avalonFormCommand(form, avalonFormStart(form, undefined), undefined);

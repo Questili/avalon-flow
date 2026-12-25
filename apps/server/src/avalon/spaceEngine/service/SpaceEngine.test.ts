@@ -861,6 +861,52 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
           },
         ]);
         assert.strictEqual(taxi._tag, "done");
+
+        // What was bought and paid for is saved with its payment, once, and goes with it.
+        const paysOf = Effect.fnUntraced(function* (name: string) {
+          const { blocks } = yield* page(name, "spending");
+          return blocks
+            .flatMap((block) => ("can" in block ? block.can : []))
+            .find((one) => one.id === "add" && one.kind === "expenses")?.pays;
+        });
+        assert.deepEqual(yield* paysOf("rhea"), {
+          day: "bought",
+          payer: "funded_by",
+          unless: ["due"],
+        });
+        assert.isUndefined(yield* paysOf("nita"));
+        const groceries = {
+          do: "add",
+          kind: "expenses",
+          paid: true,
+          with: {
+            what: "Groceries",
+            amount: { minor: 90_000, currency: "INR" },
+            bought: "2026-12-20",
+          },
+        } as const;
+        const bought = yield* act("rhea", [groceries], "groceries");
+        assert.deepEqual(yield* act("rhea", [groceries], "groceries"), bought);
+        if (bought._tag !== "done") throw new Error(JSON.stringify(bought));
+        assert.deepEqual(
+          bought.wrote.map((one) => one.kind),
+          ["expenses", "money_out"],
+        );
+        const rhea = { id: "rhea", owner: true, roles: [] };
+        const [bill, payment] = bought.wrote.map((one) => one.id);
+        const paid = yield* store.record(orgId, rhea, bill!);
+        assert.include(paid?.cells, { paid: 90_000, to_pay: 0, status: "paid" });
+        assert.include((yield* store.record(orgId, rhea, payment!))?.cells, {
+          paid_on: "2026-12-20",
+          how: "company paid",
+        });
+        const refused = yield* act("nita", [groceries]);
+        assert.strictEqual(refused._tag, "refused");
+        const gone = yield* act("rhea", [
+          { do: "reverse", id: payment! },
+          { do: "reverse", id: bill! },
+        ]);
+        assert.strictEqual(gone._tag, "done");
       }).pipe(Effect.provide(layer)),
   );
 });

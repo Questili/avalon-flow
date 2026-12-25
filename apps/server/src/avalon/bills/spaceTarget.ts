@@ -6,14 +6,13 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
 import { addDays } from "../dayText.ts";
 import { AvalonDocFiling } from "../files/docFiling.ts";
-import { companyDetailValue } from "../spaceEngine/companyDetails.ts";
 import type { C, CKind } from "../spaceEngine/lang.ts";
 import { everyRow, systemWho, whoFor } from "../spaceEngine/service/chatRefs.ts";
 import { outlinesFor } from "../spaceEngine/service/compose.ts";
+import { type Paying, payingOf } from "../spaceEngine/service/paying.ts";
+import { paymentFor } from "../spaceEngine/service/payment.ts";
 import { rightsOf } from "../spaceEngine/service/rights.ts";
-import { beginsAs, toldBy } from "../spaceEngine/service/shapes.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
-import { payingFields } from "../spaceEngine/takes.ts";
 import type { Cmd, Company, Outcome, RawRow, Shown, Who } from "../spaceEngine/types.ts";
 import { homeCurrency } from "../work/companyProfile.ts";
 import { timeIn } from "../work/money.ts";
@@ -45,15 +44,7 @@ export type BillTarget = {
   readonly ownerField: string | undefined;
   readonly voidMove: string | undefined;
   readonly voidStage: string | undefined;
-  /** The kind whose records pay a bill, and its fields for which bill, how much and when. */
-  readonly payment:
-    | {
-        readonly kind: string;
-        readonly link: string;
-        readonly amount: string;
-        readonly day: string;
-      }
-    | undefined;
+  readonly payment: Paying | undefined;
 };
 
 export type BillTargetState =
@@ -134,8 +125,6 @@ const targetFromKind = (kind: CKind, company: Company): BillTarget | undefined =
   const voidMove =
     map.void_move !== undefined && map.void_move in moves ? map.void_move : undefined;
   const voidStage = voidMove === undefined ? undefined : moves[voidMove]!.to;
-  const pays = map.payment === undefined ? undefined : company.c.kinds[map.payment];
-  const paying = payingFields(kind, pays);
 
   return {
     space: kind.space,
@@ -156,7 +145,7 @@ const targetFromKind = (kind: CKind, company: Company): BillTarget | undefined =
     ownerField,
     voidMove,
     voidStage,
-    payment: pays && paying && { kind: pays.name, ...paying },
+    payment: payingOf(company.c, kind),
   };
 };
 
@@ -405,10 +394,7 @@ export const billsNear = Effect.fn("AvalonBills.billsNear")(function* (
 
 type Adding = Extract<Cmd, { readonly do: "add" }>;
 
-/**
- * What pays a new bill in full on its own day, filled in as its form would be from what the bill
- * says. Undefined when this person may not add one: whoever may decides then.
- */
+/** What pays a new bill; undefined when this person may not add one: whoever may decides then. */
 const paymentOf = Effect.fn("AvalonBills.paymentOf")(function* <E, R>(
   orgId: AvalonOrgId,
   who: Who,
@@ -421,51 +407,20 @@ const paymentOf = Effect.fn("AvalonBills.paymentOf")(function* <E, R>(
 ) {
   const { payment } = target;
   if (payment === undefined) return undefined;
-  const store = yield* spaceStore();
-  const { c } = yield* store.company(orgId);
-  const rights = rightsOf(c, who);
-  const fills = (name: string) => rights.fills(payment.kind, "add", name);
-  const ours = [payment.link, payment.amount, payment.day];
-  if (!rights.may(payment.kind, "add") || !ours.every(fills)) return undefined;
-  const kind = c.kinds[payment.kind]!;
-  // A field with a `start` gets it as it is saved; only a form fills in what one suggests.
-  const suggested = Object.values(kind.fields).filter(
-    (field) => field.suggest && !field.start && !ours.includes(field.name) && fills(field.name),
-  );
-  const read = suggested.flatMap((field) => toldBy(field) ?? []);
-  const tried = yield* wouldAdd({
-    [target.kind]: read.flatMap(({ link, name }) => (link === payment.link ? name : [])),
-  });
-  // The bill itself is refused, and says why on its own.
-  if (!("ok" in tried)) return undefined;
-  const bill = tried.would?.find((row) => row.kind === target.kind);
   const now = timeIn(yield* Clock.currentTimeMillis, yield* ownerZone(orgId)).slice(0, 16);
-  const today = now.slice(0, 10);
-  const home = yield* homeCurrency(orgId);
-  const details = store.details && (yield* store.details(orgId));
-  const asking = {
-    me: who.id,
-    today,
-    now,
-    company: (name: Parameters<typeof companyDetailValue>[3]) =>
-      companyDetailValue(details, today, home, name),
-  };
-  return {
-    do: "add",
-    kind: payment.kind,
-    with: {
-      ...Object.fromEntries(
-        suggested.flatMap((field) => {
-          const value = beginsAs(asking, field, payment.link, bill);
-          return value === null ? [] : [[field.name, value]];
-        }),
-      ),
-      ...(kind.cur === "@" ? { currency: input.money.currency } : {}),
-      [payment.link]: "$bill",
-      [payment.amount]: input.money,
-      [payment.day]: input.day,
+  return yield* paymentFor(
+    {
+      store: yield* spaceStore(),
+      org: orgId,
+      who,
+      home: yield* homeCurrency(orgId),
+      today: now.slice(0, 10),
+      now,
     },
-  } satisfies Adding;
+    payment,
+    { kind: target.kind, as: "bill", day: input.day, money: input.money },
+    wouldAdd,
+  );
 });
 
 /**

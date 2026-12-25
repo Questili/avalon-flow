@@ -27,6 +27,7 @@ import {
 } from "../lang.ts";
 import type { Raw, RawRow } from "../types.ts";
 import { restsOn } from "../world.ts";
+import { mayPay, payingOf } from "./paying.ts";
 import type { Rights } from "./rights.ts";
 import type { CompanyDetailName, CompanyDetails } from "../companyDetails.ts";
 import { kindWords, labelOf, optionLabel, partLabel } from "./words.ts";
@@ -522,6 +523,23 @@ const heldBy = ({ c, rights }: Asking, kindName: string): ReadonlyArray<string> 
   ];
 };
 
+/** What a form of something bought needs to say whether it is paid already. */
+const paysOn = (
+  { c, rights }: Asking,
+  kind: CKind,
+  fields: ReadonlyArray<CKind["fields"][string]>,
+): AvalonEngineDoable["pays"] => {
+  const by = payingOf(c, kind);
+  const { day, payer } = kind.d.takes?.bills ?? {};
+  const has = (name: string | undefined) => fields.some((field) => field.name === name);
+  if (by === undefined || day === undefined || !mayPay(rights, by) || !has(day)) return undefined;
+  return {
+    day,
+    ...(payer !== undefined && has(payer) ? { payer } : {}),
+    unless: fields.flatMap(({ name, ty }) => (ty.t === "date" && name !== day ? [name] : [])),
+  };
+};
+
 export const addDoable = (
   asking: Asking,
   kindName: string,
@@ -624,6 +642,7 @@ export const addDoable = (
   }
   const label = kindWords(kindName, kind.d as never).add;
   const holds = heldBy(asking, kindName);
+  const pays = paysOn(asking, kind, fields);
   return {
     id: "add",
     kind: kindName,
@@ -631,6 +650,7 @@ export const addDoable = (
     asks,
     confirm: false,
     ...(holds === undefined ? {} : { holds }),
+    ...(pays === undefined ? {} : { pays }),
   };
 };
 

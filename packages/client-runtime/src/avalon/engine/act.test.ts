@@ -16,10 +16,12 @@ import {
   avalonDraftValue,
   avalonFieldSent,
   avalonFormCommand,
+  avalonFormPaid,
   avalonFormParts,
   avalonFormStart,
   avalonFormTells,
   avalonFormTold,
+  type AvalonEngineDraft,
   avalonSameChoices,
   avalonUndo,
 } from "./forms.ts";
@@ -150,6 +152,44 @@ it("starts fields again from the record picked on a new one, and blank while not
   // Never the price of the one picked before.
   expect(avalonFormTold(opened, new Map([["item", undefined]]))).toEqual({ each: "" });
   expect(avalonFormTold(opened, new Map())).toEqual({});
+});
+
+it("answers whether something bought is paid already, and one tap changes it", () => {
+  const field = (name: string, _tag: "date" | "person", start?: string) => ({
+    name,
+    label: name,
+    type: _tag === "date" ? { _tag, time: false } : { _tag, many: false },
+    need: false,
+    ...(start === undefined ? {} : { start }),
+  });
+  const bill = {
+    id: "add",
+    kind: "expenses",
+    label: "New expense",
+    confirm: false,
+    asks: [field("bought", "date", "2026-12-22"), field("due", "date"), field("payer", "person")],
+    pays: { day: "bought", payer: "payer", unless: ["due"] },
+  } as AvalonEngineDoable;
+  const said = (typed: AvalonEngineDraft) => {
+    const filled = { ...avalonFormStart(bill), ...typed };
+    const draft = { ...filled, ...avalonFormPaid(bill, filled, "2026-12-22") };
+    const shown = avalonFormParts(bill, avalonFormStart(bill), undefined, draft).first;
+    const made = avalonFormCommand(bill, draft);
+    const asked = shown[1]?.type._tag === "yesno" ? shown[1].name : null;
+    return { asked, says: asked && draft[asked], paid: made.ok && made.command };
+  };
+  const likely = said({});
+  expect(likely).toMatchObject({ says: true, paid: { paid: true } });
+  expect(said({ [likely.asked!]: false }).paid).not.toHaveProperty("paid");
+  expect(said({ due: "2026-12-30" })).toMatchObject({ says: false });
+  expect(said({ bought: "2026-12-23" })).toMatchObject({ says: false });
+  expect(said({ due: "2026-12-30", [likely.asked!]: true })).toMatchObject({
+    paid: { paid: true },
+  });
+  // Somebody who paid it themselves is owed it back, so it isn't asked.
+  const theirs = said({ payer: [{ id: "nita", text: "Nita" }] });
+  expect(theirs.asked).toBeNull();
+  expect(theirs.paid).not.toHaveProperty("paid");
 });
 
 describe("a tap", () => {
