@@ -85,6 +85,8 @@ export function EngineManyBar(props: {
   /** Everything the list holds as it is narrowed now, on screen or not. */
   readonly total: number;
   readonly bottom: number;
+  /** Disabled while the displayed list does not match the active query. */
+  readonly disabled?: boolean;
   readonly onChoose: (chosen: AvalonManyChosen) => void;
   readonly onChange: () => void;
   readonly onClose: () => void;
@@ -92,6 +94,7 @@ export function EngineManyBar(props: {
   const gt = useGT();
   const m = useMessages();
   const { chosen, total } = props;
+  const disabled = props.disabled === true;
   const count = avalonManyCount(chosen, total);
   const letsGo = avalonManyLetsGo(chosen, total);
   return (
@@ -114,6 +117,7 @@ export function EngineManyBar(props: {
               tone="text"
               size="compact"
               label={m(letsGo ? AVALON_MANY_COPY.selectNone : AVALON_MANY_COPY.selectAll(total))}
+              disabled={disabled || total === 0}
               onPress={() => props.onChoose(letsGo ? AVALON_MANY_NONE : AVALON_MANY_ALL)}
             />
           </View>
@@ -121,7 +125,7 @@ export function EngineManyBar(props: {
             fullWidth
             tone="primary"
             label={m(AVALON_MANY_COPY.change)}
-            disabled={count === 0}
+            disabled={disabled || count === 0}
             onPress={props.onChange}
           />
         </View>

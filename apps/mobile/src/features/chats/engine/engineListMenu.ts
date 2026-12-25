@@ -17,8 +17,8 @@ import { AVALON_MANY_COPY } from "@t3tools/client-runtime/avalon/engine/many";
 import { avalonWorkDueLabel } from "@t3tools/client-runtime/avalon/avalonWork";
 import type { AvalonEngineColumn, AvalonEngineSavedView } from "@t3tools/contracts";
 import type { useGT, useMessages } from "gt-react-native";
-import { Platform } from "react-native";
 
+import type { ConfirmDialogRequest } from "../../../components/ui/Dialog.types";
 import {
   AVALON_ACTION_ICONS,
   type AvalonBarAct,
@@ -32,6 +32,7 @@ import {
   engineFilterOf,
   engineFindsKind,
   engineGrouped,
+  engineSectionSearchChip,
   engineSorted,
   engineToggled,
   engineWithFilter,
@@ -194,10 +195,13 @@ export type EngineListAsk =
 /** The views kept for this list, and keeping how it looks now as one. */
 function savedItems(input: {
   readonly label: string;
+  readonly spaceName: string;
+  readonly flatGroups: boolean;
   readonly state: EngineListState;
   readonly gt: ReturnType<typeof useGT>;
   readonly m: ReturnType<typeof useMessages>;
   readonly onAsk: (ask: EngineListAsk) => void;
+  readonly onConfirm?: ((request: ConfirmDialogRequest) => void) | undefined;
 }): ReadonlyArray<AvalonBarAct> {
   const { gt, m, state } = input;
   const { activeView: active, saved } = state;
@@ -223,11 +227,26 @@ function savedItems(input: {
     title: string,
     items: ReturnType<typeof pick>,
   ): ReadonlyArray<AvalonBarAct> =>
-    Platform.OS === "android"
+    input.flatGroups
       ? items.map((item) => ({ ...item, subtitle: title }))
       : items.length === 0
         ? []
         : [{ id, title, inline: true, items }];
+  const removeView = (view: AvalonEngineSavedView) => {
+    if (state.saving) return;
+    if (!view.shared) {
+      void state.deleteView(view.id);
+      return;
+    }
+    const request: ConfirmDialogRequest = {
+      title: m(AVALON_ENGINE_PAGE_COPY.removeViewTitle(view.name)),
+      message: m(AVALON_ENGINE_PAGE_COPY.removeSharedViewMessage(input.spaceName)),
+      confirmText: m(AVALON_ENGINE_PAGE_COPY.removeViewConfirm),
+      destructive: true,
+      onConfirm: () => void state.deleteView(view.id),
+    };
+    input.onConfirm?.(request);
+  };
   return [
     ...(saved.length === 0
       ? []
@@ -252,6 +271,7 @@ function savedItems(input: {
                 id: "saved:update",
                 title: gt`Save changes to “${{ name: active.name }}”`,
                 icon: AVALON_ACTION_ICONS.save,
+                disabled: state.saving,
                 onPress: () =>
                   void state.saveView({ id: active.id, name: active.name, shared: active.shared }),
               },
@@ -261,6 +281,7 @@ function savedItems(input: {
           id: "saved:new",
           title: m(AVALON_ENGINE_PAGE_COPY.saveCurrentView),
           icon: AVALON_ACTION_ICONS.add,
+          disabled: state.saving,
           onPress: () => input.onAsk({ kind: "view", view: null }),
         },
         ...(active?.canEdit === true
@@ -269,6 +290,7 @@ function savedItems(input: {
                 id: "saved:edit",
                 title: gt`Edit “${{ name: active.name }}”…`,
                 icon: AVALON_ACTION_ICONS.edit,
+                disabled: state.saving,
                 onPress: () => input.onAsk({ kind: "view", view: active }),
               },
               {
@@ -276,7 +298,8 @@ function savedItems(input: {
                 title: gt`Remove “${{ name: active.name }}”`,
                 icon: AVALON_ACTION_ICONS.remove,
                 destructive: true,
-                onPress: () => void state.deleteView(active.id),
+                disabled: state.saving,
+                onPress: () => removeView(active),
               },
             ]
           : []),
@@ -306,6 +329,14 @@ export function engineListMenu(props: {
   readonly onSelect: (() => void) | undefined;
   /** Types one field down the list, a value on each record. */
   readonly onFill: ((field: string) => void) | undefined;
+  /** Name of the Space, used when confirming deletion of a shared saved view. */
+  readonly spaceName?: string | undefined;
+  /** Confirms destructive saved-view deletion (shared views). */
+  readonly onConfirm?: ((request: ConfirmDialogRequest) => void) | undefined;
+  /** Current text shown in the page's search bar; per-list searches that differ surface a chip. */
+  readonly barSearch?: string | undefined;
+  /** True on platforms whose native menus lack inline section headings (Android). */
+  readonly flatGroups?: boolean | undefined;
   readonly now: Date;
   readonly zone: string | null;
   readonly today: string;
@@ -325,10 +356,12 @@ export function engineListMenu(props: {
   const controls = avalonViewControls(block);
   const sortable = controls.sort;
   const changed =
+    Boolean(query.search?.trim()) ||
     Boolean(query.filters?.length) ||
     query.sort !== undefined ||
     query.group !== undefined ||
-    state.saved.length > 0;
+    state.saved.length > 0 ||
+    !state.matched;
   const narrows = !props.fixed && (changed || list.count >= (props.onRecord ? WORTH_NARROWING : 2));
   const names: Record<AvalonListView, string> = {
     rows: gt`List`,
@@ -406,11 +439,15 @@ export function engineListMenu(props: {
   const grouped =
     query.group === null ? null : groups.find((column) => column.name === query.group);
   const { onFill } = props;
+  const unmatched = !state.matched;
   const fills = (onFill === undefined ? [] : avalonColumnFields(block, list.titleColumn)).map(
     (column) => ({
       id: `fill:${column.name}`,
       title: column.label,
-      onPress: () => onFill?.(column.name),
+      disabled: unmatched,
+      onPress: () => {
+        if (!unmatched) onFill?.(column.name);
+      },
     }),
   );
   const [fill, ...others] = fills;
@@ -474,11 +511,20 @@ export function engineListMenu(props: {
             id: "saved",
             title: gt`Saved views`,
             icon: AVALON_ACTION_ICONS.savedView,
-            items: savedItems({ label: list.label, state, gt, m, onAsk: props.onAsk }),
+            items: savedItems({
+              label: list.label,
+              spaceName: props.spaceName ?? list.label,
+              flatGroups: props.flatGroups === true,
+              state,
+              gt,
+              m,
+              onAsk: props.onAsk,
+              onConfirm: props.onConfirm,
+            }),
           },
         ]
       : []),
-    ...(props.onSelect === undefined || list.count === 0
+    ...(props.onSelect === undefined || (list.count === 0 && !unmatched)
       ? []
       : [
           {
@@ -489,7 +535,10 @@ export function engineListMenu(props: {
                 id: "select:several",
                 title: m(AVALON_MANY_COPY.selectSeveral),
                 icon: AVALON_ACTION_ICONS.select,
-                onPress: props.onSelect,
+                disabled: unmatched,
+                onPress: () => {
+                  if (!unmatched) props.onSelect?.();
+                },
               },
               ...fillItems,
             ],
@@ -528,16 +577,32 @@ export function engineListMenu(props: {
         ]),
   ];
   const { activeView } = state;
-  // An unchanged view's name already says what it narrows to.
+  const barText = (props.barSearch ?? "").trim();
+  const listSearch = engineSectionSearchChip(query.search, barText);
+  const searchChip: ReadonlyArray<EngineListChosen> =
+    listSearch !== null
+      ? [
+          {
+            id: "search",
+            label: m(AVALON_ENGINE_PAGE_COPY.searchChip(listSearch)),
+            off: () => {
+              const { search: _search, ...rest } = query;
+              change(barText === "" ? rest : { ...rest, search: barText });
+            },
+          },
+        ]
+      : [];
+  // An unchanged view's name already says what it narrows to, except any search not shown in the bar.
   const chosen =
     activeView === null
-      ? narrowings
+      ? [...searchChip, ...narrowings]
       : [
           {
             id: "saved",
             label: state.dirty ? gt`${{ view: activeView.name }}, changed` : activeView.name,
             off: () => state.applyView(null),
           },
+          ...searchChip,
           ...(state.dirty ? narrowings : []),
         ];
   return { items, chosen };

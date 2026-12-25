@@ -64,6 +64,87 @@ export type EngineFilterChoices =
   | { readonly kind: "days" }
   | null;
 
+/**
+ * Which lists receive a page-bar search edit. Targets every list on the page except one whose own
+ * saved-view search is actively protected, so pending, zero-match, or off-tab lists never stall on
+ * stale search terms.
+ */
+export function engineSearchTargets(input: {
+  readonly lists: ReadonlyArray<{
+    readonly id: string;
+    readonly query: AvalonViewQuery;
+    readonly savedSearch: string | undefined;
+  }>;
+  readonly opened: string | null;
+  readonly previous: string;
+}): ReadonlyArray<string> {
+  const { lists, opened, previous } = input;
+  if (opened !== null) return lists.some((one) => one.id === opened) ? [opened] : [];
+  if (lists.length <= 1) return lists.map((one) => one.id);
+  return lists.flatMap((list) => {
+    const current = list.query.search ?? "";
+    const hasOwnSavedSearch =
+      list.savedSearch !== undefined &&
+      list.savedSearch.trim() !== "" &&
+      current === list.savedSearch &&
+      current !== previous;
+    return hasOwnSavedSearch ? [] : [list.id];
+  });
+}
+
+/**
+ * Synchronizes a newly opened tab with an active page-bar search unless the tab holds its own
+ * saved-view search.
+ */
+export function engineTabSearch(
+  list: {
+    readonly query: AvalonViewQuery;
+    readonly savedSearch: string | undefined;
+  },
+  barSearch: string,
+): AvalonViewQuery | null {
+  if (barSearch.trim() === "") return null;
+  const current = list.query.search ?? "";
+  if (current === barSearch) return null;
+  const hasOwnSavedSearch =
+    list.savedSearch !== undefined &&
+    list.savedSearch.trim() !== "" &&
+    current === list.savedSearch;
+  if (hasOwnSavedSearch) return null;
+  return { ...list.query, search: barSearch };
+}
+
+/**
+ * Returns the list's search term when it differs from the page search bar, so stacked sections and
+ * list headers can surface an explicit removable search chip.
+ */
+export function engineSectionSearchChip(
+  listSearch: string | undefined,
+  barSearch: string,
+): string | null {
+  const term = listSearch?.trim() ?? "";
+  return term !== "" && term !== barSearch.trim() ? term : null;
+}
+
+/**
+ * Computes query updates needed when returning from an opened list to a multi-list page so every
+ * unprotected list matches the active page search bar.
+ */
+export function engineReturnSearch(
+  lists: ReadonlyArray<{
+    readonly id: string;
+    readonly query: AvalonViewQuery;
+    readonly savedSearch: string | undefined;
+  }>,
+  barSearch: string,
+): ReadonlyArray<{ readonly id: string; readonly query: AvalonViewQuery }> {
+  if (barSearch.trim() === "") return [];
+  return lists.flatMap((list) => {
+    const synced = engineTabSearch(list, barSearch);
+    return synced === null ? [] : [{ id: list.id, query: synced }];
+  });
+}
+
 /** The kind of record a column's filter finds by name on the host; null when no one kind says. */
 export const engineFindsKind = ({ type }: AvalonEngineColumn): string | null =>
   type._tag === "link" && type.kind !== "any" ? type.kind : null;

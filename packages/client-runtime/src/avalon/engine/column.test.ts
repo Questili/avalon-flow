@@ -1,4 +1,4 @@
-import { EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
+import { EnvironmentId, AvalonOrgId, type AvalonEngineRow } from "@t3tools/contracts";
 import { expect, it } from "vite-plus/test";
 
 import { avalonSessionEnds } from "../avalonSessionEnd.ts";
@@ -7,6 +7,7 @@ import {
   avalonColumnKeep,
   avalonColumnLeft,
   avalonColumnForget,
+  avalonColumnRows,
 } from "./column.ts";
 
 const target = { environmentId: EnvironmentId.make("host"), orgId: AvalonOrgId.make("org") };
@@ -39,3 +40,27 @@ it.each(["sign_out", "removed"] as const)(
     avalonColumnForget(second, "name");
   },
 );
+
+it("drops vanished rows on column refresh while keeping live order for surviving rows", () => {
+  const row = (id: string, rev = 1): AvalonEngineRow => ({
+    id,
+    kind: "tasks",
+    rev,
+    title: id,
+    cells: { what: id },
+    can: ["edit"],
+  });
+  const gone = row("gone", 1);
+  const stillOld = row("still", 1);
+  const stillUpdated = row("still", 2);
+  const added = row("new", 1);
+
+  const next = avalonColumnRows([gone, stillOld], [stillUpdated, added]);
+  expect(next.map((r) => [r.id, r.rev])).toEqual([
+    ["still", 2],
+    ["new", 1],
+  ]);
+  // Preserves prior screen order for IDs that remain in the latest response.
+  const reordered = avalonColumnRows([stillUpdated, added], [added, stillUpdated]);
+  expect(reordered.map((r) => r.id)).toEqual(["still", "new"]);
+});
