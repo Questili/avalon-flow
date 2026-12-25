@@ -155,9 +155,9 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
         <Notice
           tone="danger"
           message={problem}
-          {...(read.problem === null
+          {...(read.problem === null || !online
             ? {}
-            : { action: { label: m(AVALON_RETRY), onPress: check, pending: busy || !online } })}
+            : { action: { label: m(AVALON_RETRY), onPress: check, pending: busy } })}
         />
       )}
       <ListSection

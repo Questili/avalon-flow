@@ -162,13 +162,13 @@ export function EngineDraftWrong(props: {
   return (
     <Notice
       message={m(AVALON_DRAFT_WRONG)}
-      {...(chief === null
+      {...(chief === null || !props.online
         ? {}
         : {
             action: {
               label: m(AVALON_READY_MADE_COPY.send),
               onPress: () => chief.ask(avalonDraftFixAsk(m, name)),
-              pending: chief.busy || !props.online,
+              pending: chief.busy,
             },
           })}
     />
