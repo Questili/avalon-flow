@@ -25,7 +25,7 @@ Profile**, on the phone under **Advanced** once connected (**Settings → Advanc
 ## 2. Sign in an AI account
 
 Your agents need an AI account before they can work; [Spaces](./avalon-spaces.md) don't. A new company's
-Home lists the ready-made ones: **Add** puts one to use at once. Choose **Connect AI account** when you
+Home asks what you need to keep track of and lists the ready-made ones: **Add** puts one to use at once. Choose **Connect AI account** when you
 want your agents: on the web it stays at the top of Home until there is one, and what needs you shows
 under it. You can also go there yourself under **Settings → Team & agents → AI accounts**.
 

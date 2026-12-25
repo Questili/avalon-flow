@@ -15,8 +15,8 @@ import {
 import { useAvalonBellUnread } from "@t3tools/client-runtime/avalon/react/useAvalonBell";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
-import { Activity, useEffect, useLayoutEffect, useState } from "react";
-import { View } from "react-native";
+import { Activity, use, useEffect, useLayoutEffect, useState } from "react";
+import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBar } from "../../components/ui/AppBar";
@@ -31,6 +31,8 @@ import { environmentCatalog } from "../../connection/catalog";
 import { useHardwareBack } from "../../lib/backHandler";
 import { AVALON_ONLY } from "../../lib/avalonOnly";
 import { getMobileUniwindThemeName } from "../../lib/mobileThemeRuntime";
+import { NativeScrollEdgeEffectsContext } from "../../native/NativeScrollViewMarker";
+import { nativeHeaderScrollEdgeEffects } from "../../native/scrollEdgeEffects";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
@@ -271,6 +273,7 @@ function AvalonHomeTabs(props: {
     }
   }, [leave]);
   const docked = props.tabs.length > 1;
+  const edges = use(NativeScrollEdgeEffectsContext);
   const bottomClearance = docked ? avalonDockClearance(insets.bottom) : 0;
   const [hostOlderDismissed, setHostOlderDismissed] = useState(false);
   const { badges, needs, news } = useAvalonDockBadges(workTarget);
@@ -394,13 +397,15 @@ function AvalonHomeTabs(props: {
       />
       <AvalonComputerAttention value={attention}>
         <AvalonTabContext value={docked ? { bottomClearance, holdDraft } : null}>
-          {nextMounted.map((id) => (
-            <AvalonLiveActive key={`${id}:${nextThemes.fresh[id] ?? 0}`} active={id === tab}>
-              <Activity mode={id === tab ? "visible" : "hidden"}>
-                <View className="flex-1">{renderTab(id)}</View>
-              </Activity>
-            </AvalonLiveActive>
-          ))}
+          <NativeScrollEdgeEffectsContext value={docked ? DOCKED_EDGES : edges}>
+            {nextMounted.map((id) => (
+              <AvalonLiveActive key={`${id}:${nextThemes.fresh[id] ?? 0}`} active={id === tab}>
+                <Activity mode={id === tab ? "visible" : "hidden"}>
+                  <View className="flex-1">{renderTab(id)}</View>
+                </Activity>
+              </AvalonLiveActive>
+            ))}
+          </NativeScrollEdgeEffectsContext>
         </AvalonTabContext>
       </AvalonComputerAttention>
       {props.hostOlder && !hostOlderDismissed ? (
@@ -437,6 +442,12 @@ function AvalonHomeTabs(props: {
 }
 
 const NO_BADGES = {};
+/** The dock floats over the rows, so they fade out under it as they do under the header. */
+const HEADER_EDGES = nativeHeaderScrollEdgeEffects(Platform.OS, Platform.Version);
+const DOCKED_EDGES = {
+  ...HEADER_EDGES,
+  bottom: HEADER_EDGES.top === "soft" ? ("soft" as const) : HEADER_EDGES.bottom,
+};
 /** What Chats counts, and what the bell does. All but Spaces are kept offline per host. */
 function useAvalonDockBadges(target: AvalonWorkTarget | null) {
   const inSpaces = avalonOpenSpaceWaitCount(useAvalonOpen(target));

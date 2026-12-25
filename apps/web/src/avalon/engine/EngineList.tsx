@@ -27,7 +27,11 @@ import {
   type AvalonManyHeld,
 } from "@t3tools/client-runtime/avalon/engine/many";
 import { avalonViewLook } from "@t3tools/client-runtime/avalon/engine/viewLook";
-import { avalonBoardDrop, type AvalonListQuery } from "@t3tools/client-runtime/avalon/engine/lists";
+import {
+  avalonBoardDrop,
+  avalonBoardLane,
+  type AvalonListQuery,
+} from "@t3tools/client-runtime/avalon/engine/lists";
 import { avalonStagesOf } from "@t3tools/client-runtime/avalon/engine/act";
 import type { AvalonEngineCard, AvalonEngineRow, AvalonEngineViewMode } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
@@ -51,6 +55,7 @@ import { EngineFound } from "./EngineFound";
 import { EngineFilterChips, EngineListFilter } from "./EngineListFilter";
 import { SpaceRowSkeletons } from "../space/surfaces";
 import { EngineViewsMenu } from "./EngineViewsBar";
+import { engineBlockAhead, engineLaneCell, engineLaneOf } from "./engineAhead";
 import { engineDrawn, type EngineShape, type useEngineKit } from "./engineDrawn";
 import type { EngineHost, EngineListRead } from "./engineHost";
 import { useAvalonSpaceSearch } from "./engineSearchHooks";
@@ -123,7 +128,15 @@ export function EngineList(props: {
     saves: host.saves,
   });
 
-  const block = views.live ? views.block : state.block;
+  const read = views.live ? views.block : state.block;
+  const board = views.view === "board";
+  const { group: asked } = views.query;
+  const lanedBy = board
+    ? avalonBoardLane(read, asked, views.boardBy)
+    : asked === null || views.view === "calendar"
+      ? undefined
+      : (asked ?? read.by);
+  const block = engineBlockAhead(read, lanedBy, acts.ahead);
   const ask = views.query;
   const narrowed = views.live ? views.narrowed : state.narrowed;
   const loading = views.live ? views.loading : state.loading;
@@ -214,7 +227,7 @@ export function EngineList(props: {
         can={can}
         row={row.row}
         stages={stages}
-        disabled={blocked}
+        disabled={blocked || acts.ahead(row.row) !== null}
         onRun={(one) => void acts.run(one, row.row)}
       />
     );
@@ -243,13 +256,26 @@ export function EngineList(props: {
         await acts.run(drop.doable, row.row);
         return true;
       }
-      return drop._tag === "send" && acts.send([drop.command], row.row);
+      if (drop._tag !== "send" || boardBy === undefined) return false;
+      const lane = look.lanes.find((one) => (one.value ?? "") === to);
+      const by = block.columns.find((one) => one.name === boardBy);
+      const cell = engineLaneCell(by, to === "" ? null : to, lane?.label ?? "");
+      const done = stages.find((one) => one.id === to)?.done === true;
+      const ends = boardBy === "stage" && done !== (row.row.done === true);
+      return acts.send([drop.command], row.row, {
+        ahead: {
+          cells: { [boardBy]: cell },
+          ...(boardBy === "stage" ? { stage: to } : {}),
+          ...(ends ? { done } : {}),
+        },
+      });
     },
     slots: {
-      control: picking ? boxOf : (row) => engineRowTick(row, host, acts),
+      control: picking ? boxOf : (row) => engineRowTick(row, acts),
       end: picking ? () => null : menuOf,
       lane: foldedAfter,
       choosing: picking,
+      saving: (row) => acts.busy === row.id || acts.ahead(row.row) !== null,
     },
     dayNote: isTimed ? (day) => avalonZoneBeside(day, props.context) : undefined,
   });
@@ -260,12 +286,13 @@ export function EngineList(props: {
     shape === "board" && boardBy !== undefined
       ? {
           ...baseDrawn,
+          kit: { ...baseDrawn.kit, mayChange: acts.may },
           groups: baseDrawn.groups.map((grp) => ({
             ...grp,
             rows: grp.rows.map((row) => {
               const rowLook = byId.get(row.key);
               if (rowLook === undefined) return row;
-              const laneVal = boardLaneValue(rowLook, boardBy);
+              const laneVal = engineLaneOf(rowLook.row, boardBy);
               return {
                 ...row,
                 values: { ...row.values, state: laneVal },
@@ -273,6 +300,7 @@ export function EngineList(props: {
                   ...row.can,
                   states: look.lanes.flatMap((lane) =>
                     lane.value !== null &&
+                    acts.ahead(rowLook.row) === null &&
                     avalonBoardDrop(effectiveBlock, boardBy, rowLook, lane.value)._tag !== "no"
                       ? [lane.value]
                       : [],
@@ -546,14 +574,6 @@ export function EngineList(props: {
       ) : shape === "table" ? (
         <ListTable
           {...drawn}
-          rowStart={
-            picking
-              ? (row) => {
-                  const chosenRow = byId.get(row.key);
-                  return chosenRow === undefined ? null : boxOf(chosenRow);
-                }
-              : undefined
-          }
           rowEnd={
             !picking && look.rows.some((row) => row.can.length > 0)
               ? (row) => drawn.slots?.end?.(row)
@@ -641,15 +661,4 @@ function ListEnd(props: {
       </Button>
     </div>
   );
-}
-
-function boardLaneValue(row: AvalonRowLook, by: string): string | null {
-  const raw = row.row.cells[by];
-  if (raw === null || raw === undefined) return null;
-  if (typeof raw === "string") return raw;
-  if (typeof raw === "object") {
-    if (raw._tag === "people") return raw.who[0]?.id ?? null;
-    if (raw._tag === "links") return raw.to[0]?.id ?? null;
-  }
-  return null;
 }

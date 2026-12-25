@@ -42,7 +42,7 @@ import { EngineCountryFirst } from "./EngineCountryFirst";
 import type { EngineAdd } from "./engineAdds";
 import { EngineAnswerBody } from "./EngineSheets";
 import { engineCurrencyOf } from "./enginePage";
-import type { EngineBefore } from "./engineUndo";
+import { engineFormBefore } from "./engineUndo";
 import { engineConfirmed, useEngineActs, type EngineSend } from "./useEngineActs";
 import { useAvalonEngineTold, useAvalonEngineUnseen } from "./useAvalonEngine";
 
@@ -161,23 +161,12 @@ export function EngineForm(props: EngineFormProps) {
       : undefined;
   const label = doable.id === "edit" ? gt`Save` : doable.label;
   const saves = said === undefined ? label : `${label} · ${said}`;
-  const before: EngineBefore | undefined =
-    row === undefined
-      ? undefined
-      : {
-          title: row.title,
-          label: doable.id === "edit" ? gt`Changed` : (props.became ?? doable.label),
-          // A record's own page may send what a change starts from with the fields, not the record.
-          row: {
-            ...row,
-            cells: {
-              ...Object.fromEntries(doable.asks.map((field) => [field.name, field.start ?? null])),
-              ...row.cells,
-            },
-          },
-          stage: props.stage,
-          typeOf: (name) => doable.asks.find((field) => field.name === name)?.type,
-        };
+  const before = engineFormBefore({
+    doable,
+    row,
+    label: doable.id === "edit" ? gt`Changed` : (props.became ?? doable.label),
+    stage: props.stage,
+  });
   const scroll = useRef<ScrollViewInstance>(null);
   /** The sheet's bar lies over the top of the form. */
   const overlap = useBarOverlap();

@@ -28,6 +28,7 @@ import { EngineFiles, engineFileStray } from "./EngineFiles";
 import type { EngineHost } from "./engineHost";
 import type { EngineActs } from "./useEngineActs";
 import { toastAvalonDone } from "../avalonUndoToast";
+import { useAvalonCountryNeeded } from "../useAvalonCompany";
 
 const mapUrl = (query: string) => `https://www.google.com/maps/search/?api=1&query=${query}`;
 
@@ -106,7 +107,7 @@ function EngineRecordFiles(props: {
                   onChange={async (next) => {
                     const made = avalonCellCommand(look.row, column, next, { m });
                     if (!made.ok || made.command === null) return made.ok;
-                    return acts.send([made.command], look.row, undefined, made.uploads);
+                    return acts.send([made.command], look.row, { uploads: made.uploads });
                   }}
                 />
               ) : (
@@ -147,6 +148,7 @@ export function EngineRecordFields(props: {
     some.filter((one) => one.column.type._tag !== "file");
   // Never by what comes and goes, such as the connection or a save: the fields hold what is typed.
   const mayEdit = props.edit !== undefined && host.may;
+  const countryNeeded = useAvalonCountryNeeded(host.target);
   // Only what they could fill in, or read, is worth a tap.
   const folded = plain(look.folded).filter(
     (one) => one.text !== null || (mayEdit && one.column.editable),
@@ -224,7 +226,8 @@ export function EngineRecordFields(props: {
           ...(one.column.type._tag === "link" && !one.column.type.many
             ? { kind: "link" as const }
             : {}),
-          writes: inPlace(one),
+          // Its form asks for the country, without which an amount is in nothing.
+          writes: inPlace(one) && !(countryNeeded && one.column.type._tag === "money"),
         }))}
       />
       <EngineRecordFiles look={look} host={host} acts={acts} mayEdit={mayEdit && host.online} />

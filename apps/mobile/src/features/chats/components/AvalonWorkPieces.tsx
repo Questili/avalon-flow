@@ -35,6 +35,7 @@ import { cn } from "../../../lib/cn";
 import { retryAvalonAccess } from "../state/avalonClient";
 import { useAvalonHost, useAvalonHostAt } from "../state/useAvalonHost";
 import { AvalonLoadFailed } from "./AvalonLoadFailed";
+import { AvalonUnfold } from "./avalonRowMotion";
 
 type Bar = React.ComponentProps<typeof AppBar>;
 
@@ -472,7 +473,7 @@ export function AvalonFoldRow(props: {
           }
         />
       </RowPressable>
-      {open && onOpen === undefined ? props.children : null}
+      <AvalonUnfold open={open && onOpen === undefined}>{props.children}</AvalonUnfold>
     </>
   );
 }

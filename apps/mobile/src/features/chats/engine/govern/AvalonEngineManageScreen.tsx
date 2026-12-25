@@ -280,7 +280,7 @@ function Parts(props: {
   readonly online: boolean;
   readonly paused: boolean | undefined;
   readonly inside: ReadonlyArray<AvalonEngineCard>;
-  readonly refresh: () => void;
+  readonly refresh: () => Promise<unknown>;
   readonly onPart: (part: GovernPart) => void;
   readonly onInside: (space: AvalonEngineCard) => void;
 }) {
@@ -402,11 +402,9 @@ function Status(
     <GovernPage
       title={gt({ context: "tab, whether a Space is on, paused or archived" })`Status`}
       spaceName={props.spaceName}
-      refresh={() => {
-        peopleState.refresh();
-        notesState.refresh();
-        props.archiveState.refresh();
-      }}
+      refresh={() =>
+        Promise.all([peopleState.refresh(), notesState.refresh(), props.archiveState.refresh()])
+      }
     >
       {(onProblem) => (
         <EngineGovernStatus

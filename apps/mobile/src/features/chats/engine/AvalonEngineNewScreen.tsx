@@ -38,7 +38,7 @@ function Gone() {
   );
 }
 
-/** New Space: the ready-made ones not in use, and a box for anything else. */
+/** New Space: a box to say what to keep, and the ready-made ones not in use. */
 export function AvalonEngineNewScreen({ route }: StaticScreenProps<NewParams>) {
   const navigation = useNavigation();
   const m = useMessages();

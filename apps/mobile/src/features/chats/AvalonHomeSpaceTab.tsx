@@ -1,5 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
-import { StackActions, useIsFocused, useNavigation } from "@react-navigation/native";
+import { StackActions, useNavigation } from "@react-navigation/native";
 import { avalonRowCurrency } from "@t3tools/client-runtime/avalon/engine/forms";
 import type { AvalonExportList } from "@t3tools/client-runtime/avalon/engine/transfer";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
@@ -9,25 +8,22 @@ import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
-import { useContentBottomInset } from "../../components/ui/useBarInset";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
-import { useAvalonBottomInset } from "./components/AvalonScrollView";
 import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "./components/AvalonSkeletons";
-import { useAvalonTab } from "./components/AvalonTab";
 import { AvalonTabChips } from "./components/AvalonTabChips";
-import { AvalonUndoToast } from "./components/AvalonUndoToast";
 import { AvalonWorkFrame, AvalonWorkStaleNotice } from "./components/AvalonWorkPieces";
+import { useAvalonWaited } from "./components/avalonRowMotion";
+import { useEngineSearch } from "./engine/useEngineSearch";
 import { useAvalonListPull } from "./components/useAvalonListPull";
 import { EngineNewerOffer } from "./engine/govern/EngineNewerReady";
 import { EngineChange } from "./engine/EngineChange";
+import { EngineDoneToast } from "./engine/EngineDoneToast";
 import { EngineExportSheet, useEngineMayExport } from "./engine/EngineExport";
 import { engineAsksOf, engineFolded } from "./engine/enginePage";
 import { engineStageOf } from "./engine/engineUndo";
 import { useEngineMayImport } from "./engine/importCalls";
 import { AvalonEnginePage } from "./engine/AvalonEnginePage";
 import {
-  dismissAvalonEngineDone,
-  avalonEngineDoneAtom,
   useAvalonEnginePage,
   useAvalonEngineSend,
   useAvalonEngineSpaceOf,
@@ -78,7 +74,6 @@ export function AvalonHomeSpaceTab(props: {
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
-  const tab = useAvalonTab();
   const { target } = props;
   const [asked, setAsked] = useState<EngineAt>({ space: props.opens });
   const { at, name, bar } = useEnginePlace(target, asked, setAsked, props.space);
@@ -91,13 +86,11 @@ export function AvalonHomeSpaceTab(props: {
   });
   const spaceOf = useAvalonEngineSpaceOf(target, space);
   const { zone } = useAvalonWorkZone(target);
-  const { send } = useAvalonEngineSend(target, space);
+  const { send } = useAvalonEngineSend(target);
   const link = avalonHostLink(useAvalonHostAt(target.environmentId));
+  const waited = useAvalonWaited(space, state._tag === "ready");
+  const search = useEngineSearch(name ?? props.title);
   const pull = useAvalonListPull(false, refresh);
-  const focused = useIsFocused();
-  const bottomClearance = tab?.bottomClearance ?? 0;
-  const toastBottom = useAvalonBottomInset() + useContentBottomInset() + bottomClearance + 12;
-  const done = useAtomValue(avalonEngineDoneAtom);
   const openFile = useEngineOpenFile(target);
   const [exporting, setExporting] = useState<{ readonly list: AvalonExportList | null } | null>(
     null,
@@ -130,7 +123,10 @@ export function AvalonHomeSpaceTab(props: {
 
   if (state._tag !== "ready") {
     return (
-      <AvalonWorkFrame title={name ?? props.title}>
+      <AvalonWorkFrame
+        title={name ?? props.title}
+        {...(state._tag === "loading" ? { search } : {})}
+      >
         {bar === null || bar.tabs.length === 0 ? null : (
           <AvalonTabChips label={bar.label} tabs={bar.tabs} />
         )}
@@ -179,21 +175,8 @@ export function AvalonHomeSpaceTab(props: {
         bar={bar}
         manage={manage}
         paid={paid}
-        over={
-          done === null ||
-          !focused ||
-          done.environmentId !== target.environmentId ||
-          done.orgId !== target.orgId ? null : (
-            <AvalonUndoToast
-              over
-              key={done.at}
-              text={done.text}
-              bottom={toastBottom}
-              onUndo={done.back}
-              onDismiss={dismissAvalonEngineDone}
-            />
-          )
-        }
+        over={<EngineDoneToast target={target} />}
+        waited={waited}
         pull={pull}
         stale={state.stale || link === "offline"}
         notice={

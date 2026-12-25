@@ -7,7 +7,10 @@ export const AVALON_READY_MADE_COPY = {
   newSpace: msg("New Space"),
   add: msg("Add"),
   adding: msg({ context: "a ready-made Space is being added" })`Adding`,
-  other: msg("Something else"),
+  /** In the box for a Space of their own: one thing any group might keep. */
+  askExample: msg("For example, equipment and who has it"),
+  /** Between that box and the ready-made ones. */
+  orReady: msg("Or add a ready-made one"),
   send: msg("Ask Chief of staff"),
   open: msg("Open"),
   draft: AVALON_NOT_LIVE_YET,
@@ -32,9 +35,5 @@ export function avalonReadyMade(
   const listedDrafts = drafts.filter(
     (draft) => !offered.some((one) => one.space === draft.draftId),
   );
-  return {
-    drafts: listedDrafts,
-    offered,
-    hasChoices: listedDrafts.length + offered.length > 0,
-  };
+  return { drafts: listedDrafts, offered };
 }

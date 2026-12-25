@@ -1,5 +1,4 @@
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
-import { LegendList } from "@legendapp/list/react-native";
 import {
   avalonActDoes,
   avalonActEnds,
@@ -66,6 +65,7 @@ import { avalonViewLook } from "@t3tools/client-runtime/avalon/engine/viewLook";
 import {
   AVALON_NO_CURRENCY,
   avalonWhenParts,
+  type AvalonEngineCommand,
   type AvalonEngineDoable,
   type AvalonEnginePageView,
   type AvalonEnginePrintOption,
@@ -96,10 +96,10 @@ import { useContentBottomInset } from "../../../components/ui/useBarInset";
 import { useHardwareBack } from "../../../lib/backHandler";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { cn } from "../../../lib/cn";
-import { NativeScrollView } from "../../../native/NativeScrollViewMarker";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { AppBar } from "../components/AvalonAppBar";
+import { AvalonLoaded, AvalonRow, AvalonRowList } from "../components/avalonRowMotion";
 import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "../components/AvalonSkeletons";
 import { AvalonTabChips } from "../components/AvalonTabChips";
 import { AvalonKeyboardRoom } from "../components/AvalonKeyboardRoom";
@@ -132,6 +132,7 @@ import {
 import { engineFindsKind } from "./engineQuery";
 import { engineStageOf, type EngineBefore } from "./engineUndo";
 import { engineConfirmed, useEngineActs, type EngineSend } from "./useEngineActs";
+import { useEngineKept } from "./useEngineKept";
 import { useAvalonHomeCurrency } from "../state/useAvalonMoney";
 import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../state/useAvalonWork";
 import type { EnginePlaceBar } from "./useEnginePlace";
@@ -165,6 +166,8 @@ export interface AvalonEnginePageProps {
     | undefined;
   /** The record just added to it. */
   readonly landed?: AvalonLanded | null;
+  /** It was waited for, so it fades in where its placeholder stood. */
+  readonly waited?: boolean;
   readonly pull?: { readonly refreshing: boolean; readonly onRefresh: () => void };
   /** Over the page: what is old, offline or being reconnected. */
   readonly notice?: ReactNode;
@@ -271,6 +274,7 @@ function Page(
   // One field narrows every list on the page, as it does on every other page.
   const typed = states[0]?.query.search ?? "";
   const hold = () => {
+    if (kept.keeps) return;
     for (const state of states) state.hold();
   };
   const search = (text: string) => {
@@ -318,10 +322,10 @@ function Page(
   const whole = isShort ? plain : read;
   const searching = typed.trim() !== "";
   const calm = avalonCalmTotals(whole, searching);
-  const look = allTotals && !searching ? whole : calm.look;
-  const tabs = useAvalonPageTabs(look, page.seq, props.landed ?? null, stacked);
-  const alone = look.blocks.find((block) => block._tag === "list" && block.id === opened);
-  const can = stacked && alone?._tag === "list" ? avalonTabActs(look.can, alone) : tabs.can;
+  const newestLook = allTotals && !searching ? whole : calm.look;
+  const tabs = useAvalonPageTabs(newestLook, page.seq, props.landed ?? null, stacked);
+  const alone = newestLook.blocks.find((block) => block._tag === "list" && block.id === opened);
+  const can = stacked && alone?._tag === "list" ? avalonTabActs(newestLook.can, alone) : tabs.can;
   // The words typed go through every list of the Space, not only the one that is open.
   const found = useAvalonSpaceSearch(
     draft === undefined && page.about === undefined ? props.target : null,
@@ -332,8 +336,8 @@ function Page(
   const clock = avalonWhenParts(now, zone ?? "UTC");
   const two = (value: number) => String(value).padStart(2, "0");
   const unused = draft === undefined ? avalonUnused(page, context) : null;
-  const items = enginePageItems(
-    look,
+  const newestItems = enginePageItems(
+    newestLook,
     {
       day: (day) => avalonEngineDay(day, context),
       zone: (day) => avalonZoneBeside(day, context),
@@ -361,6 +365,21 @@ function Page(
     },
   );
 
+  const kept = useEngineKept({
+    place: JSON.stringify([
+      opened,
+      tabs.picked,
+      allTotals,
+      choosing?.list,
+      states.map(({ query, view }) => [query, view]),
+    ]),
+    newest: { look: newestLook, items: newestItems },
+    seq: page.seq,
+    lists: states,
+  });
+  const { items, look } = kept.shown;
+  const stays = kept.keeps ? new Set(newestItems.map((item) => item.id)) : null;
+
   const onScreen = items
     .flatMap((item) =>
       item.kind === "head" || (item.kind === "section" && item.list.rows.length === 0)
@@ -383,13 +402,35 @@ function Page(
     label,
     row,
     stage: engineStageOf(row, page.about),
+    can: [
+      ...(page.about?.can ?? []),
+      ...page.blocks.flatMap((block) => (block._tag === "list" ? block.can : [])),
+    ],
     typeOf,
   });
-  /** A move is told by where it left the record: "Agree the plan: Done". */
-  const became = (doable: AvalonEngineDoable) =>
-    page.space.kinds
-      .find((one) => one.kind === doable.kind)
-      ?.stages.find((stage) => stage.id === doable.to)?.label ?? doable.label;
+  /** A move is told by where it left the record: "Done: Agree the plan". */
+  const became = (doable: AvalonEngineDoable, row: AvalonEngineRow) =>
+    doable.to === engineStageOf(row, page.about)
+      ? gt`Saved`
+      : (stagesOf(doable.kind).find((stage) => stage.id === doable.to)?.label ?? doable.label);
+  /** Whether a record is ticked once this is done to it. */
+  const ticks = (doable: AvalonEngineDoable | undefined) =>
+    doable?.to === undefined
+      ? null
+      : stagesOf(doable.kind).find((stage) => stage.id === doable.to)?.done === true;
+  /** Does something to a record: at once in its row, or on the page that is about it. */
+  const save = async (
+    title: string,
+    command: AvalonEngineCommand,
+    was: EngineBefore | undefined,
+    on: boolean | null,
+  ) => {
+    if (was !== undefined && was.row.id !== page.about?.row.id)
+      return acts.runRow(kept, on, title, [command], was);
+    const done = await acts.run(title, [command], was);
+    // Nothing is left on this page once the record it is about has gone.
+    if (done && command.do === "reverse" && was !== undefined) props.onBack?.();
+  };
 
   /** Asks first, with what only the record's own page says: how many it would add, what is still empty. */
   const ask = async (step: AvalonEngineDoable, row: AvalonEngineRow) => {
@@ -426,13 +467,12 @@ function Page(
           .join(" "),
       },
       () =>
-        void acts
-          .run(doable.label, [command], row === null ? undefined : before(row, became(doable)))
-          .then((done) => {
-            // Nothing is left on this page once the record it is about has gone.
-            if (done && command.do === "reverse" && row?.id === page.about?.row.id)
-              props.onBack?.();
-          }),
+        void save(
+          doable.label,
+          command,
+          row === null ? undefined : before(row, became(doable, row)),
+          ticks(doable),
+        ),
     );
   };
   const set = (
@@ -442,19 +482,21 @@ function Page(
     value: string | boolean | null,
     said = gt`Changed`,
   ) =>
-    void acts.run(
+    void save(
       label,
-      [{ do: "edit", id: row.id, rev: row.rev, with: { [name]: value } }],
+      { do: "edit", id: row.id, rev: row.rev, with: { [name]: value } },
       before(row, said),
+      value === true || value === "yes" ? true : value === false || value === "no" ? false : null,
     );
   const pick = (row: AvalonRowLook, move: EngineMove) => {
     if (move.doable !== null) return act(move.doable, row.row);
     if (move.command !== null) {
       const to = row.can.find((one) => `do:${one.id}` === move.id);
-      void acts.run(
+      void save(
         move.label,
-        [move.command],
-        before(row.row, to === undefined ? gt`Changed` : became(to)),
+        move.command,
+        before(row.row, to === undefined ? gt`Changed` : became(to, row.row)),
+        ticks(to),
       );
     }
   };
@@ -487,6 +529,7 @@ function Page(
             onToggle: (row) => choose(choosing.list, avalonManyToggle(chosen, row.id)),
           },
     busy: acts.busy,
+    accepted: kept.of,
     onOpen: (row) => onOpen(row.row),
     onAct: (doable, row) => act(doable, row.row),
     onToggle: fixed
@@ -1039,117 +1082,135 @@ function Page(
       />
       <ScreenContent surface="screen">
         <AvalonKeyboardRoom>
-          <LegendList<EngineItem>
-            key={opened ?? "page"}
-            renderScrollComponent={NativeScrollView}
-            {...(props.pull ?? {})}
-            className="flex-1"
-            contentInsetAdjustmentBehavior="automatic"
-            keyboardDismissMode="on-drag"
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{
-              paddingTop: 12,
-              paddingBottom: tab === null ? 24 + bottomInset : avalonTabFoot(tab.bottomClearance),
-            }}
-            data={unused === null ? items : NOTHING_YET}
-            keyExtractor={(item) => item.id}
-            getItemType={(item) => item.kind}
-            extraData={{ page, busy: acts.busy, tabs: tabs.picked, locale, choosing }}
-            estimatedItemSize={64}
-            onEndReached={() => {
-              if (trailingFoot === undefined || trailingFoot.cut) return;
-              const state = lists.get(trailingFoot.list.id);
-              if (state !== undefined && !state.loading && state.failed === null) state.more?.();
-            }}
-            onEndReachedThreshold={0.5}
-            onScrollBeginDrag={hold}
-            ListEmptyComponent={
-              unused === null ? null : (
-                <View className="items-center gap-2 px-12 py-8">
-                  <Text textRole="title" className="text-center font-t3-bold text-foreground">
-                    {unused.title}
-                  </Text>
-                  {unused.detail === null ? null : (
-                    <Text textRole="body" className="text-center text-foreground-muted">
-                      {unused.detail}
+          <AvalonLoaded waited={props.waited === true}>
+            <AvalonRowList<EngineItem>
+              key={opened ?? "page"}
+              {...(props.pull ?? {})}
+              contentInsetAdjustmentBehavior="automatic"
+              keyboardDismissMode="on-drag"
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{
+                paddingTop: 12,
+                paddingBottom: tab === null ? 24 + bottomInset : avalonTabFoot(tab.bottomClearance),
+              }}
+              data={unused === null ? items : NOTHING_YET}
+              keyExtractor={(item) => item.id}
+              getItemType={(item) => item.kind}
+              extraData={{
+                page,
+                busy: acts.busy,
+                tabs: tabs.picked,
+                locale,
+                choosing,
+                rows: kept.rows,
+                stays,
+              }}
+              estimatedItemSize={64}
+              onEndReached={() => {
+                if (trailingFoot === undefined || trailingFoot.cut) return;
+                const state = lists.get(trailingFoot.list.id);
+                if (state !== undefined && !state.loading && state.failed === null) state.more?.();
+              }}
+              onEndReachedThreshold={0.5}
+              onScrollBeginDrag={hold}
+              ListEmptyComponent={
+                unused === null ? null : (
+                  <View className="items-center gap-2 px-12 py-8">
+                    <Text textRole="title" className="text-center font-t3-bold text-foreground">
+                      {unused.title}
                     </Text>
+                    {unused.detail === null ? null : (
+                      <Text textRole="body" className="text-center text-foreground-muted">
+                        {unused.detail}
+                      </Text>
+                    )}
+                    {unused.add === null || fixed ? null : (
+                      <View className="mt-3">
+                        <Button
+                          tone="primary"
+                          icon="plus"
+                          label={unused.add.label}
+                          onPress={() => act(unused.add!, null)}
+                        />
+                      </View>
+                    )}
+                  </View>
+                )
+              }
+              ListHeaderComponent={
+                <View
+                  className={cn(
+                    "gap-3 px-4",
+                    !stacked && (props.notice ?? draft ?? null) !== null ? "pb-3" : "pb-1",
                   )}
-                  {unused.add === null || fixed ? null : (
-                    <View className="mt-3">
-                      <Button
-                        tone="primary"
-                        icon="plus"
-                        label={unused.add.label}
-                        onPress={() => act(unused.add!, null)}
-                      />
-                    </View>
+                >
+                  {/* A list opened by itself leads back from the bar. */}
+                  {stacked && opened === null && props.bar !== null ? (
+                    <AvalonTabChips label={props.bar.label} tabs={props.bar.tabs} />
+                  ) : null}
+                  {draft}
+                  {opened === null || props.stale === true ? props.notice : null}
+                  {page.about?.unasked === undefined ? null : (
+                    <Notice message={page.about.unasked} />
                   )}
+                  {page.space.paused ? (
+                    <Notice
+                      icon="pause"
+                      message={gt`This Space is paused. You can look, but nothing in it can change until an owner starts it again.`}
+                    />
+                  ) : null}
                 </View>
-              )
-            }
-            ListHeaderComponent={
-              <View
-                className={cn(
-                  "gap-3 px-4",
-                  !stacked && (props.notice ?? draft ?? null) !== null ? "pb-3" : "pb-1",
-                )}
-              >
-                {/* A list opened by itself leads back from the bar. */}
-                {stacked && opened === null && props.bar !== null ? (
-                  <AvalonTabChips label={props.bar.label} tabs={props.bar.tabs} />
-                ) : null}
-                {draft}
-                {opened === null || props.stale === true ? props.notice : null}
-                {page.about?.unasked === undefined ? null : <Notice message={page.about.unasked} />}
-                {page.space.paused ? (
-                  <Notice
-                    icon="pause"
-                    message={gt`This Space is paused. You can look, but nothing in it can change until an owner starts it again.`}
-                  />
-                ) : null}
-              </View>
-            }
-            renderItem={({ item, index }) => (
-              <View
-                className={
-                  index === 0 && (item.kind === "head" || item.kind === "tabs")
-                    ? stacked && opened === null
-                      ? "px-4 pb-2 pt-3"
-                      : "px-4 pb-2"
-                    : item.kind === "add" && item.first
-                      ? "px-4 pt-4"
-                      : SPACING[item.kind]
-                }
-                // Rows stay where they are from the moment a finger reaches for one.
-                {...(item.kind === "row" || item.kind === "board" ? { onTouchStart: hold } : {})}
-              >
-                {draw(item)}
-              </View>
-            )}
-            ListFooterComponent={
-              about === null || !live || opened !== null ? null : (
-                <View className="px-4 pt-6">
-                  <EngineStream
-                    target={props.target}
-                    space={page.space}
-                    now={now}
-                    zone={zone}
-                    stream={stream}
-                    box={
-                      <EngineNoteBox
-                        target={props.target}
-                        record={about.row}
-                        space={page.space}
-                        notes={stream.notes}
-                      />
+              }
+              renderItem={({ item, index }) => (
+                <View
+                  className={
+                    index === 0 && (item.kind === "head" || item.kind === "tabs")
+                      ? stacked && opened === null
+                        ? "px-4 pb-2 pt-3"
+                        : "px-4 pb-2"
+                      : item.kind === "add" && item.first
+                        ? "px-4 pt-4"
+                        : SPACING[item.kind]
+                  }
+                  // Rows stay where they are from the moment a finger reaches for one.
+                  {...(item.kind === "row" || item.kind === "board" ? { onTouchStart: hold } : {})}
+                >
+                  <AvalonRow
+                    id={item.kind === "row" ? item.row.id : item.id}
+                    leaving={
+                      stays?.has(item.id) === false ||
+                      (item.kind === "row" && kept.of(item.row.id) !== undefined)
                     }
-                    onOpen={onOpen}
-                    onGone={() => props.onBack?.()}
-                  />
+                  >
+                    {draw(item)}
+                  </AvalonRow>
                 </View>
-              )
-            }
-          />
+              )}
+              ListFooterComponent={
+                about === null || !live || opened !== null ? null : (
+                  <View className="px-4 pt-6">
+                    <EngineStream
+                      target={props.target}
+                      space={page.space}
+                      now={now}
+                      zone={zone}
+                      stream={stream}
+                      box={
+                        <EngineNoteBox
+                          target={props.target}
+                          record={about.row}
+                          space={page.space}
+                          notes={stream.notes}
+                        />
+                      }
+                      onOpen={onOpen}
+                      onGone={() => props.onBack?.()}
+                    />
+                  </View>
+                )
+              }
+            />
+          </AvalonLoaded>
         </AvalonKeyboardRoom>
         {problem === null ? null : (
           <View

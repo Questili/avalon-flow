@@ -83,7 +83,7 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
   const closed = useAvalonClosedDays(target);
   const { zone } = useAvalonWorkZone(target);
   const now = avalonEngineNow(params.today, useNowMinuteMs(), zone ?? undefined);
-  const { send, sendStep, sayAdded } = useAvalonEngineSend(target, params.space);
+  const { send, sendStep, sayAdded } = useAvalonEngineSend(target);
   const spaceOf = useAvalonEngineSpaceOf(target, params.space);
   const choices = useAvalonEngineChoices(target, params.space);
   const uploads = useAvalonEngineUploads(target);

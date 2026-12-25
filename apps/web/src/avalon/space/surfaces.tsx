@@ -1,4 +1,5 @@
 import { Skeleton } from "../../components/ui/skeleton";
+import { AvalonWait } from "../AvalonWait";
 import { cn } from "../../lib/utils";
 
 /**
@@ -88,7 +89,7 @@ export function SpaceCount(props: { readonly count: number }) {
 export function SpaceRowSkeletons(props: { readonly rows?: number }) {
   const keys = ["a", "b", "c", "d", "e"].slice(0, props.rows ?? 4);
   return (
-    <div
+    <AvalonWait
       className={cn("flex flex-col divide-y rounded-xl", SPACE_RAISED, "divide-border/70")}
       aria-hidden
     >
@@ -101,6 +102,6 @@ export function SpaceRowSkeletons(props: { readonly rows?: number }) {
           </div>
         </div>
       ))}
-    </div>
+    </AvalonWait>
   );
 }

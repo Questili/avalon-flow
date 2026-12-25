@@ -9,6 +9,7 @@ import type {
 } from "@t3tools/contracts";
 
 import { cn } from "../../lib/utils";
+import { avalonRow } from "../avalonRowMotion";
 import type { Kit } from "./kit";
 import { SPACE_HAIRLINE, SPACE_WELL } from "./surfaces";
 import { Amount, PersonValue, choiceTone, ToneDot } from "./values";
@@ -27,6 +28,8 @@ export interface RowSlots {
   readonly under?: (row: AvalonSpaceRow) => React.ReactNode;
   /** What this reader may do to it, after the record. */
   readonly end?: (row: AvalonSpaceRow) => React.ReactNode;
+  /** What was just done to it is still being saved. */
+  readonly saving?: (row: AvalonSpaceRow) => boolean;
   /** Rows are being chosen, so none leads anywhere. */
   readonly choosing?: boolean;
   /** Said at the end of a board lane's header, such as the finished lanes folded into it. */
@@ -131,6 +134,7 @@ export function GroupBand(props: {
 }) {
   return (
     <h3
+      ref={avalonRow}
       className={cn(
         "flex min-h-9 items-center gap-2 border-b px-4 text-xs",
         SPACE_WELL,

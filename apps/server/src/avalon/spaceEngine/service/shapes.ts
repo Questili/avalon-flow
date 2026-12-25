@@ -611,7 +611,8 @@ export const addDoable = (
     return !here && (isTwice || first.waits(field)) ? { ...asked, more: true } : asked;
   });
   if (kind.cur === "@" && asks.some((field) => field.type._tag === "money")) {
-    // Only a required amount guarantees the country question will supply a missing currency.
+    // With none to start from, an amount typed brings the country question, and choosing it settles
+    // this record's too (`settleCurrency`). Without an amount there is nothing to say it of.
     const { home } = asking.lookup;
     const known = home === AVALON_NO_CURRENCY ? [] : [home];
     asks.push({
@@ -621,9 +622,9 @@ export const addDoable = (
         _tag: "choice",
         of: [...new Set([...known, ...OFFERED])].map((id) => ({ id, label: id })),
       },
-      need: true,
+      need: known.length > 0,
       ...(known.length === 0 ? {} : { start: home }),
-      more: known.length > 0 || asks.some((field) => field.type._tag === "money" && field.need),
+      more: true,
     });
   }
   const label = kindWords(kindName, kind.d as never).add;

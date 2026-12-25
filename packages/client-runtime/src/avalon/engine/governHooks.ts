@@ -1,5 +1,5 @@
 import { mSource } from "gt-i18n";
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import type {
   AvalonEngineArchived,
   AvalonEngineFeed,
@@ -21,7 +21,11 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 
 import type { AtomCommandResult } from "../../state/runtime.ts";
-import { makeAvalonLiveHooks, type AvalonHookApp } from "../react/avalonHookApp.ts";
+import {
+  makeAvalonLiveHooks,
+  type AvalonHookApp,
+  useAvalonReread,
+} from "../react/avalonHookApp.ts";
 import { avalonListSend } from "../avalonLists.ts";
 import { runAvalonCommand } from "../avalonRunCommand.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
@@ -143,7 +147,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
             input: { orgId, space, viewer, ...(beside === undefined ? {} : { beside }) },
           });
     const people = avalonWorkReadState(useAtomValue(atom));
-    const refresh = useAtomRefresh(atom);
+    const refresh = useAvalonReread(atom);
     return { people, refresh, ...useSettingRoles(target, refresh) };
   }
 
@@ -181,7 +185,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
         ? waiting
         : client.enginePersonSpaces({ environmentId, input: { orgId, person, viewer } });
     const spaces = avalonWorkReadState(useAtomValue(atom));
-    const refresh = useAtomRefresh(atom);
+    const refresh = useAvalonReread(atom);
     return { spaces, refresh, ...useSettingRoles(target, refresh) };
   }
 
@@ -222,7 +226,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
     const may = useAtomValue(client.engineRestore.permissionAtom(environmentId));
     return {
       versions,
-      refresh: useAtomRefresh(atom),
+      refresh: useAvalonReread(atom),
       may,
       ...sending,
       /** Live at once in place of `over`. Resolves to null when it can't, and `problem` says why. */
@@ -265,7 +269,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
         ? noOffer
         : client.engineNewer({ environmentId, input: { orgId, space, viewer, onPage } });
     const read = avalonWorkReadState(useAtomValue(atom));
-    const refresh = useAtomRefresh(atom);
+    const refresh = useAvalonReread(atom);
     const { run, ...sending } = useSending(environmentId);
     const may = useAtomValue(client.engineTakeNewer.permissionAtom(environmentId));
     const mayDismiss = useAtomValue(client.engineDismissNewer.permissionAtom(environmentId));
@@ -323,7 +327,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
         ? waiting
         : client.engineLooks({ environmentId, input: { orgId, space, viewer } });
     const read = avalonWorkReadState(useAtomValue(atom));
-    const refresh = useAtomRefresh(atom);
+    const refresh = useAvalonReread(atom);
     const { run, ...sending } = useSending(environmentId);
     return {
       pages: read._tag === "ready" ? read.value.pages : [],
@@ -361,7 +365,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
     const next = more === null ? held?.next : more.next;
     return {
       read,
-      refresh: useAtomRefresh(atom),
+      refresh: useAvalonReread(atom),
       notes: held === null ? [] : avalonNotesJoined(held.notes, more?.notes ?? []),
       ...sending,
       more:
@@ -409,7 +413,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
         ? waiting
         : client.engineAutomations({ environmentId, input: { orgId, space, viewer } });
     const automations = avalonWorkReadState(useAtomValue(atom));
-    const refresh = useAtomRefresh(atom);
+    const refresh = useAvalonReread(atom);
     const { run, ...sending } = useSending(environmentId);
     const may = useAtomValue(client.engineAutomationPause.permissionAtom(environmentId));
     return {
@@ -458,7 +462,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
         ? waiting
         : client.engineArchived({ environmentId, input: { orgId, viewer } });
     const archived = avalonWorkReadState(useAtomValue(atom));
-    const refresh = useAtomRefresh(atom);
+    const refresh = useAvalonReread(atom);
     const { run, ...sending } = useSending(environmentId);
     const may = useAtomValue(client.engineArchive.permissionAtom(environmentId));
     return {
@@ -507,7 +511,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
         ? waiting
         : client.engineFeeds({ environmentId, input: { orgId, space, viewer, own } });
     const feeds = avalonWorkReadState(useAtomValue(atom));
-    const refresh = useAtomRefresh(atom);
+    const refresh = useAvalonReread(atom);
     const { run, fail, ...sending } = useSending(environmentId);
     const may = useAtomValue(client.engineFeedTurn.permissionAtom(environmentId));
     const send = { environmentId };

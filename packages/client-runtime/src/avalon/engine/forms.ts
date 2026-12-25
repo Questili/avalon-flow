@@ -558,6 +558,13 @@ export const avalonMadeBy = (
   return made && { id: made.id, kind: made.kind, alone: ran.to === stage };
 };
 
+/** Something in it this person can't open, or an amount in two currencies, can't be sent back. */
+const sendable = (cell: AvalonEngineCell) => {
+  if (cell === null || typeof cell !== "object") return true;
+  if (cell._tag === "links") return cell.to.every((one) => one.id !== null);
+  return cell._tag !== "money" || cell.amounts.length < 2;
+};
+
 /** How a saved move or change is taken back, or null when this person has no way to. */
 export function avalonUndo(input: {
   readonly command: AvalonEngineCommand;
@@ -582,9 +589,12 @@ export function avalonUndo(input: {
     const field = input.fields.find((one) => one.name === name);
     const cell = field?.start === undefined ? row.cells[name] : field.start;
     const read =
-      field === undefined || cell === undefined
+      field === undefined || cell === undefined || !sendable(cell)
         ? null
-        : avalonFieldSent({ name, type: field.type, start: cell }, avalonDraftValue(cell));
+        : avalonFieldSent(
+            { name, type: field.type, signed: true, start: cell },
+            avalonDraftValue(cell),
+          );
     if (read?.ok === true) was[name] = read.value;
     else whole = false;
   }

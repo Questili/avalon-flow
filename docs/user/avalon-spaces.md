@@ -15,7 +15,7 @@ later, such as Projects, and its links appear in the ones you have, like a proje
 
 ## Ask for a Space
 
-For anything else, say what you need to keep track of under **Something else** in **New Space**, and it goes
+Say what you need to keep track of at the top of **New Space**, and it goes
 to your **Chief of staff**. Only an owner or co-owner can ask for or change a Space, in their own direct chat
 with it (never in a group chat):
 

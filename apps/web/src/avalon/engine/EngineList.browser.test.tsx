@@ -1,14 +1,38 @@
+import { RegistryContext } from "@effect/atom-react";
+import { it as effectIt } from "@effect/vitest";
+import { useAvalonAccepted } from "@t3tools/client-runtime/avalon/engine/accepted";
+import { avalonOwnSaved } from "@t3tools/client-runtime/avalon/engine/own";
 import { AVALON_ENGINE_SAMPLES } from "@t3tools/client-runtime/avalon/engine/samples.testkit";
 import type { AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
 import type { AvalonViewQuery } from "@t3tools/client-runtime/avalon/engine/lists";
+import { makeAvalonEngineViewsHooks } from "@t3tools/client-runtime/avalon/engine/views";
 import {
+  AVAILABLE_CONNECTION_STATE,
+  EnvironmentRegistry,
+  EnvironmentSupervisor,
+  PrimaryConnectionTarget,
+  type PreparedConnection,
+  type SupervisorConnectionState,
+} from "@t3tools/client-runtime/connection";
+import {
+  AuthAvalonChatScope,
   AvalonOrgId,
-  type EnvironmentId,
+  EnvironmentId,
+  type AuthSessionState,
   type AvalonEngineCommand,
   type AvalonEngineListBlock,
   type AvalonEnginePageView,
   type AvalonEngineSavedView,
+  type AvalonEngineViewQueryResult,
 } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import { HttpClient, HttpClientResponse } from "effect/http";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import { Atom, AtomRegistry } from "effect/reactivity";
 import { useState } from "react";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -293,4 +317,244 @@ describe("EngineList views", () => {
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect.poll(() => savedCalls).toEqual([{ name: "My focus", shared: false }]);
   });
+
+  effectIt.live(
+    "catches up a filtered list when the page advances after a failed speculative query with no subsequent event, and clears accepted rows on release",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          class QueryFailed extends Schema.TaggedError<QueryFailed>()("QueryFailed", {
+            message: Schema.String,
+          }) {}
+
+          const environmentId = EnvironmentId.make("env-views-catchup");
+          const orgId = AvalonOrgId.make("org-views-catchup");
+          const registry = AtomRegistry.make();
+          yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+
+          const listBlock = AVALON_ENGINE_SAMPLES.taskBoard.blocks.find(
+            (b): b is AvalonEngineListBlock => b._tag === "list",
+          )!;
+          const initialRow = { ...listBlock.rows[0]!, id: "tasks:1", rev: 1 };
+          const updatedRow = { ...initialRow, rev: 2 };
+          const makeBlock = (rows: ReadonlyArray<typeof initialRow>): AvalonEngineListBlock => ({
+            ...listBlock,
+            rows,
+            count: rows.length,
+          });
+          let phase: "initial" | "fail" | "updated" = "initial";
+          let queryCalls = 0;
+          const client = {
+            "avalon.engine.views.list": () =>
+              Effect.succeed({
+                views: ["rows"],
+                boardBy: undefined,
+                calendarOn: undefined,
+                many: "tasks",
+                saved: [],
+                canShare: false,
+              }),
+            "avalon.engine.views.query": (): Effect.Effect<
+              AvalonEngineViewQueryResult,
+              QueryFailed
+            > => {
+              queryCalls += 1;
+              if (phase === "fail") {
+                return Effect.fail(new QueryFailed({ message: "Temporary query error" }));
+              }
+              return Effect.succeed({
+                block: makeBlock(phase === "initial" ? [initialRow] : []),
+                views: ["rows"],
+                boardBy: undefined,
+                calendarOn: undefined,
+                many: "tasks",
+              });
+            },
+          };
+          const target = new PrimaryConnectionTarget({
+            environmentId,
+            label: "Catchup test host",
+            httpBaseUrl: "https://host.example.test",
+            wsBaseUrl: "wss://host.example.test",
+          });
+          const sessionState: AuthSessionState = {
+            authenticated: true,
+            auth: {
+              policy: "remote-reachable",
+              bootstrapMethods: [],
+              sessionMethods: [],
+              sessionCookieName: "test",
+            },
+            scopes: [AuthAvalonChatScope],
+            permissions: [AuthAvalonChatScope],
+          };
+          const connState: SupervisorConnectionState = {
+            ...AVAILABLE_CONNECTION_STATE,
+            desired: true,
+            network: "online",
+            phase: "connected",
+            attempt: 1,
+            generation: 1,
+          };
+          const prepared: PreparedConnection = {
+            environmentId,
+            label: "Catchup test host",
+            target,
+            httpBaseUrl: target.httpBaseUrl,
+            socketUrl: target.wsBaseUrl,
+            httpAuthorization: null,
+          };
+          const stateRef = yield* SubscriptionRef.make<SupervisorConnectionState>(connState);
+          const sessionRef = yield* SubscriptionRef.make(
+            Option.some({
+              client,
+              ready: Effect.void,
+              probe: Effect.void,
+              inboundFrames: Effect.succeed(0),
+              awaitingReply: Effect.succeed(false),
+              closed: Effect.never,
+              initialConfig: Effect.never,
+              subscribeServerConfig: () => Stream.never,
+            }),
+          );
+          const preparedRef = yield* SubscriptionRef.make<Option.Option<PreparedConnection>>(
+            Option.some(prepared),
+          );
+          const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+            target,
+            state: stateRef,
+            session: sessionRef as never,
+            prepared: preparedRef,
+            connect: Effect.void,
+            disconnect: Effect.void,
+            retryNow: Effect.void,
+          });
+          const registryService = {
+            run: <A, E>(
+              _id: EnvironmentId,
+              eff: Effect.Effect<A, E, EnvironmentSupervisor.EnvironmentSupervisor>,
+            ) =>
+              Effect.provideService(eff, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+            followStream: <A, E>(
+              _id: EnvironmentId,
+              stream: Stream.Stream<A, E, EnvironmentSupervisor.EnvironmentSupervisor>,
+            ) =>
+              Stream.provideService(
+                stream,
+                EnvironmentSupervisor.EnvironmentSupervisor,
+                supervisor,
+              ),
+            stateChanges: () => SubscriptionRef.changes(stateRef),
+          } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"];
+          const runtime = Atom.runtime(
+            Layer.mergeAll(
+              Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, registryService),
+              Layer.succeed(
+                HttpClient.HttpClient,
+                HttpClient.make((request) =>
+                  Effect.succeed(
+                    HttpClientResponse.fromWeb(
+                      request,
+                      new Response(JSON.stringify(sessionState), {
+                        status: 200,
+                        headers: { "content-type": "application/json" },
+                      }),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          const liveViewerAtom = Atom.make({ viewer: "dev", atom: Atom.make(null as never) });
+          const { useAvalonEngineViews } = makeAvalonEngineViewsHooks({
+            runtime,
+            registry,
+            avalonClient: { liveViewer: () => liveViewerAtom },
+            avalonHostConnected: () => true,
+            useLiveActive: () => true,
+            newId: () => "req-1",
+          } as never);
+
+          function Harness(props: { readonly base: AvalonEngineListBlock; readonly seq: number }) {
+            const views = useAvalonEngineViews({
+              target: { environmentId, orgId },
+              viewer: "dev",
+              place: { space: "tasks", screen: "home" },
+              base: props.base,
+              seq: props.seq,
+              start: { filters: [{ name: "stage", is: ["open"] }] },
+              saves: 0,
+            });
+            const accepted = useAvalonAccepted(props.seq, [views], true);
+            return (
+              <div>
+                <span data-testid="rows">{views.block.rows.map((r) => r.id).join(",")}</span>
+                <span data-testid="failed">{views.failed === null ? "ok" : "failed"}</span>
+                <span data-testid="accepted">{accepted.rows.size}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    accepted.start("tasks:1", true);
+                    accepted.answered("tasks:1", {
+                      _tag: "done",
+                      seq: 11,
+                      wrote: [{ id: "tasks:1", kind: "tasks", rev: 2 }],
+                    });
+                  }}
+                >
+                  Accept
+                </button>
+                <button type="button" onClick={() => accepted.clear()}>
+                  Clear accepted
+                </button>
+              </div>
+            );
+          }
+
+          yield* Effect.promise(async () => {
+            const base10 = makeBlock([initialRow]);
+            await using screen = await render(
+              <RegistryContext.Provider value={registry}>
+                <Harness base={base10} seq={10} />
+              </RegistryContext.Provider>,
+            );
+            await expect.poll(() => queryCalls).toBeGreaterThan(0);
+            await expect.element(screen.getByTestId("rows")).toHaveTextContent("tasks:1");
+            await expect.element(screen.getByTestId("failed")).toHaveTextContent("ok");
+
+            // Track an accepted row and verify clear() removes it even while list is stale.
+            await screen.getByRole("button", { name: "Accept" }).click();
+            await expect.element(screen.getByTestId("accepted")).toHaveTextContent("1");
+
+            // Own save triggers a speculative query that fails.
+            phase = "fail";
+            const callsBeforeSave = queryCalls;
+            avalonOwnSaved(
+              registry,
+              { environmentId, orgId },
+              { seq: 11, wrote: [{ id: "tasks:1" }] },
+            );
+            await expect.poll(() => queryCalls).toBeGreaterThan(callsBeforeSave);
+            await expect.element(screen.getByTestId("failed")).toHaveTextContent("failed");
+
+            // Page catches up to seq 11 with no subsequent event: filtered query re-runs and recovers.
+            phase = "updated";
+            const callsAfterFail = queryCalls;
+            const base11 = makeBlock([updatedRow]);
+            await screen.rerender(
+              <RegistryContext.Provider value={registry}>
+                <Harness base={base11} seq={11} />
+              </RegistryContext.Provider>,
+            );
+            await expect.poll(() => queryCalls).toBeGreaterThan(callsAfterFail);
+            await expect.element(screen.getByTestId("failed")).toHaveTextContent("ok");
+            await expect.element(screen.getByTestId("rows")).toHaveTextContent("");
+
+            // Explicit clear empties the accepted map immediately.
+            await screen.getByRole("button", { name: "Clear accepted" }).click();
+            await expect.element(screen.getByTestId("accepted")).toHaveTextContent("0");
+          });
+        }),
+      ),
+  );
 });

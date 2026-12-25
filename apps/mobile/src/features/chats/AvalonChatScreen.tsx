@@ -2331,7 +2331,7 @@ function AvalonChatFeed(props: {
           deletedText.personId === props.viewer.personId &&
           feed.composer === "open" ? (
             <AvalonUndoToast
-              key={deletedText.id}
+              id={deletedText.id}
               text={reactorWords(msg("Message deleted"))}
               paused={!focused || !appActive}
               bottom={8}
