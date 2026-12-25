@@ -703,6 +703,35 @@ describe("SpacePrints", () => {
       assert.strictEqual(draftPdf.mail?.to, "billing@kaveri.example");
       assert.isTrue(draftPdf.mail?.canSend);
 
+      // With no address of its own it goes to the client's one person, to the one who gets invoices
+      // when there are more, and to nobody when that isn't said.
+      const { wrote } = yield* act(rhea, [
+        {
+          do: "add",
+          kind: "invoices",
+          as: "bare",
+          with: { client: seeded.clientId, what: "Tape" },
+        },
+      ]);
+      const bare = wrote.find((one) => one.as === "bare")!.id;
+      const goesTo = Effect.map(
+        prints.print([rhea], { orgId, space: "invoices", record: bare }),
+        ({ mail }) => mail?.to,
+      );
+      const person = (name: string, more = {}) => ({
+        do: "add" as const,
+        kind: "contacts",
+        as: name,
+        with: { name, client: seeded.clientId, emails: [`${name}@kaveri.example`], ...more },
+      });
+      assert.isUndefined(yield* goesTo);
+      yield* act(rhea, [person("anu")]);
+      assert.strictEqual(yield* goesTo, "anu@kaveri.example");
+      yield* act(rhea, [person("bala")]);
+      assert.isUndefined(yield* goesTo);
+      yield* act(rhea, [person("chitra", { billing: "yes" })]);
+      assert.strictEqual(yield* goesTo, "chitra@kaveri.example");
+
       // Issue the invoice so it receives its serial number.
       yield* act(rhea, [
         { do: "move", id: seeded.invoiceId, by: "issue", with: { issued: "2026-11-27" } },

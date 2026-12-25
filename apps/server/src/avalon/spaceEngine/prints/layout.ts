@@ -55,6 +55,8 @@ export interface PrintContext {
   readonly variant: AvalonEnginePrintOption;
   readonly lists: ReadonlyArray<PrintListRows>;
   readonly linkedRows: ReadonlyMap<string, RawRow>;
+  /** Who to write to at one of those, when nothing on them says an address. */
+  readonly contact?: RawRow | undefined;
   readonly lookup: Lookup;
   readonly company: {
     /** Null until anyone has said what it is called. */
@@ -482,7 +484,7 @@ const mailToOf = ({ ctx, reads }: Printing): string | undefined => {
     });
   return [
     ...emails(ctx.row, reads),
-    ...[...ctx.linkedRows.values()].flatMap((one) =>
+    ...[...ctx.linkedRows.values(), ...(ctx.contact ? [ctx.contact] : [])].flatMap((one) =>
       emails(one, (name) => ctx.rights.reads(one.kind, name)),
     ),
   ][0];

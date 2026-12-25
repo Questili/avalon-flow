@@ -928,6 +928,20 @@ const refusesNew = (
   );
 };
 
+/** Whether a rule about nothing but a record's own fields and stage holds for this one. */
+export const saysOfItself = (c: C, rule: Node, row: RawRow) => {
+  let isPlain = true;
+  walk(rule, (one) => {
+    isPlain &&= !["via", "value", "agg", "company", "today", "now", "me"].includes(one.op);
+  });
+  if (!isPlain) return false;
+  const one = {
+    ...plainRecord(row.id, row.kind, row.stage ?? ""),
+    f: amountsIn(c.kinds[row.kind]!, row.cells),
+  };
+  return run(cx(c, empty(c, ""), ""), rule, one) === true;
+};
+
 const readsCompany = (one: Node) => one.op === "company" || restsOn(one);
 /** The books' own currency and the company's details aren't on a row, so nothing is guessed from them. */
 const asksCompany = (node: Node) => {
