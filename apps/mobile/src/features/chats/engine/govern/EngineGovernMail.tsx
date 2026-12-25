@@ -154,9 +154,7 @@ function Statements(props: {
   const m = useMessages();
   return (
     <ListSection title={m(AVALON_ENGINE_MAIL_COPY.fromStatements)}>
-      {statement === null || statement.made === 0 ? null : (
-        <Picked {...props} statement={statement} />
-      )}
+      {statement === null ? null : <Picked {...props} statement={statement} />}
       <ListActionRow
         icon="doc.text"
         tone="accent"

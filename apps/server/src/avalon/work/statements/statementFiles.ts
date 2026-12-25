@@ -9,7 +9,7 @@ import { openZip } from "../../files/zipParts.ts";
 import { officeProblem } from "../../gendocs/officeCheck.ts";
 import { inflatedTooFar } from "./pdfStreamLimits.ts";
 import { formatCode, sheetRows, shownNumber } from "./sheetCells.ts";
-import { statementRegion } from "./statementRegion.ts";
+import { type DateOrder, regionNamedIn, statementRegion } from "./statementRegion.ts";
 import {
   type Cell,
   cellBudget,
@@ -210,7 +210,12 @@ export const readStatementFile = async (
   bytes: Uint8Array,
   password?: string,
   /** `home` is the company's home currency, which picks the region an unlabelled file reads in. */
-  options: { readonly precheck?: boolean; readonly home?: string } = {},
+  options: {
+    readonly precheck?: boolean;
+    readonly home?: string;
+    /** How somebody said its days are written. */
+    readonly dateOrder?: DateOrder;
+  } = {},
 ): Promise<FileOutcome> => {
   const home = options.home ?? AVALON_DEFAULT_HOME_CURRENCY;
   if (bytes.byteLength > STATEMENT_CAPS.bytes)
@@ -239,7 +244,11 @@ export const readStatementFile = async (
   const column = columnFacts(lines).currency;
   const said = currencyIn(column === null ? whole : `Currency ${column}`, home);
   if ("refused" in said) return { _tag: "unreadable", reason: said.refused };
-  const reading = { currency: said.currency, dateOrder: statementRegion(whole, home).dateOrder };
+  const reading = {
+    currency: said.currency,
+    dateOrder: options.dateOrder ?? statementRegion(whole, home).dateOrder,
+    isSure: options.dateOrder !== undefined || regionNamedIn(whole) !== undefined,
+  };
   const parsed = readTable(lines, reading);
   const table =
     parsed._tag === "read" && "choose" in said && said.choose !== undefined

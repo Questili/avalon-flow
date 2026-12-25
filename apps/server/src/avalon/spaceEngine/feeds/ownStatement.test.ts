@@ -7,6 +7,7 @@ import type { AvalonEngineOwnLine, AvalonEngineOwnLines } from "@t3tools/contrac
 import * as Effect from "effect/Effect";
 import * as Logger from "effect/Logger";
 import * as Redacted from "effect/Redacted";
+import * as References from "effect/References";
 import * as Tracer from "effect/Tracer";
 
 import * as Asks from "../../questions/AvalonAsks.testkit.ts";
@@ -53,15 +54,12 @@ const linesIn = (read: AvalonEngineOwnLines) => {
   return read;
 };
 const picked = (some: ReadonlyArray<AvalonEngineOwnLine>) =>
-  some.map(({ day, shop, minor, also, counted }) => ({
+  some.map(({ day, shop, minor, also }) => ({
     day,
     shop,
     minor,
     ...(also === undefined ? {} : { also }),
-    ...(counted === undefined ? {} : { again: true as const }),
   }));
-const known = (all: ReadonlyArray<AvalonEngineOwnLine>) =>
-  all.flatMap(({ counted }) => (counted === undefined ? [] : [counted]));
 
 describe("a person's own statement", () => {
   it.effect("adds the lines they pick as theirs, once, and takes one out again", () =>
@@ -75,19 +73,20 @@ describe("a person's own statement", () => {
         ["2026-12-09", "CLOUDLOFT REFUND", -250],
       ]);
       const read = linesIn(yield* feeds.ownLines([zoya], { ...place, data }));
-      // Paying off the card is no payment to anyone, and is said to be left out.
-      assert.strictEqual(read.left, 1);
       assert.include(read.check, "It adds up");
+      // Paying off the card is no payment to anyone, which is said of it, and no model is asked.
       assert.deepStrictEqual(
-        read.lines.map(({ shop, minor }) => [shop, minor]),
+        read.lines.map(({ shop, minor, own }) => [shop, minor, own]),
         [
-          ["FIGMA", 126_850],
-          ["PETAL & STEM", 90_000],
-          ["CLOUDLOFT REFUND", -25_000],
+          ["FIGMA", 126_850, undefined],
+          ["PETAL & STEM", 90_000, undefined],
+          ["PAYMENT RECEIVED THANK YOU", -500_000, true],
+          ["CLOUDLOFT REFUND", -25_000, undefined],
         ],
       );
+      assert.isFalse(seen.prompts.some((one) => /PAYMENT RECEIVED|88213|1268|5000/.test(one)));
       const currency = read.currencies?.[0] ?? read.currency;
-      const [figma, , refund] = read.lines;
+      const [figma, , , refund] = read.lines;
       const add = {
         ...place,
         requestId: "tap-1",
@@ -197,7 +196,7 @@ describe("a person's own statement", () => {
           requestId,
           currency: "INR",
           lines: picked(some),
-          known: known(read.lines),
+          known: read.seen,
         });
       // The second ride is a ride of its own, though the first one's record looks just like it.
       const ride = yield* send("ride", [read.lines[1]!]);
@@ -217,7 +216,7 @@ describe("a person's own statement", () => {
       ]);
       const before = (yield* expenses).length;
       const both = yield* send("late", [read.lines[3]!, read.lines[4]!]);
-      assert.deepStrictEqual(both, { _tag: "counted", lines: [1] });
+      assert.deepInclude(both, { _tag: "counted", lines: [1] });
       assert.lengthOf(yield* expenses, before);
       yield* send("late-2", [read.lines[3]!]);
       assert.lengthOf(yield* expenses, before + 1);
@@ -235,6 +234,156 @@ describe("a person's own statement", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  const rides = (days: ReadonlyArray<number>) =>
+    card(days.map((day) => [`2026-12-${day}`, "ORBIT CABS", 250] as const));
+  const ride = (day: number, vendor = "Orbit Cabs") => ({
+    do: "add" as const,
+    kind: "expenses",
+    with: {
+      what: "Ride",
+      vendor,
+      amount: { minor: 25_000, currency: "INR" },
+      bought: `2026-12-${day}`,
+    },
+  });
+
+  it.effect("gives as many lines a record as can have one, however late each was posted", () =>
+    Effect.gen(function* () {
+      const { feeds, expenses } = yield* setUp;
+      lines.says = named;
+      yield* writeAs(
+        orgId,
+        rhea.personId,
+        [15, 16, 17, 18].map((day) => ride(day)),
+      );
+      const all = linesIn(
+        yield* feeds.ownLines([rhea], { ...place, data: rides([16, 17, 18, 19]) }),
+      );
+      assert.deepStrictEqual(
+        all.lines.map((line) => line.counted),
+        [true, true, true, true],
+      );
+      const later = linesIn(yield* feeds.ownLines([rhea], { ...place, data: rides([22, 23]) }));
+      assert.deepStrictEqual(
+        later.lines.map((line) => line.counted),
+        [true, true],
+      );
+
+      // One was added by hand meanwhile: it stands for one of two such lines, and not for both.
+      const two = linesIn(yield* feeds.ownLines([rhea], { ...place, data: rides([27, 27]) }));
+      yield* writeAs(orgId, rhea.personId, [ride(27)]);
+      const add = (requestId: string, count: number, known: ReadonlyArray<string>) =>
+        feeds.ownLinesAdd([rhea], {
+          ...place,
+          requestId,
+          currency: "INR",
+          lines: picked(two.lines).slice(0, count),
+          known,
+        });
+      const stopped = yield* add("both", 2, two.seen);
+      if (stopped._tag !== "counted") return assert.fail(stopped._tag);
+      assert.lengthOf(stopped.lines, 1);
+      const before = (yield* expenses).length;
+      assert.deepStrictEqual(yield* add("one", 1, [...two.seen, ...stopped.seen]), {
+        _tag: "added",
+        count: 1,
+      });
+      assert.lengthOf(yield* expenses, before + 1);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("adds a line once when two devices add it at the same moment", () =>
+    Effect.gen(function* () {
+      const { feeds, expenses } = yield* setUp;
+      lines.says = named;
+      const read = linesIn(yield* feeds.ownLines([rhea], { ...place, data: rides([12]) }));
+      const add = (requestId: string) =>
+        feeds.ownLinesAdd([rhea], {
+          ...place,
+          requestId,
+          currency: "INR",
+          lines: picked(read.lines),
+          known: read.seen,
+        });
+      const both = yield* Effect.all([add("phone"), add("laptop")], { concurrency: 2 }).pipe(
+        Effect.provideService(References.MaxOpsBeforeYield, 1),
+      );
+      assert.deepStrictEqual(both.map((one) => one._tag).toSorted(), ["added", "counted"]);
+      assert.lengthOf(yield* expenses, 1);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("asks about a mail of a later day than the record a statement made", () =>
+    Effect.gen(function* () {
+      const { feeds, on, mail, later, item, expenses } = yield* setUp;
+      lines.says = named;
+      const receipts = (yield* on(rhea, RECEIPTS)).feedId;
+      const read = linesIn(yield* feeds.ownLines([rhea], { ...place, data: rides([13]) }));
+      yield* feeds.ownLinesAdd([rhea], {
+        ...place,
+        requestId: "ride",
+        currency: "INR",
+        lines: picked(read.lines),
+        known: [],
+      });
+      for (const [subject, day] of [
+        ["Made after it was posted", "2026-12-15"],
+        ["Posted four days on", "2026-12-09"],
+      ] as const)
+        mail("box-rhea", RECEIPTS, subject, `Orbit Cabs. You paid INR 250.00 on ${day}`, {
+          vendor: "Orbit Cabs",
+          amount: "INR 250.00",
+          bought: [day, day],
+          WAY: paid("You paid"),
+        });
+      yield* later();
+      const held = yield* item(rhea, receipts, "Made after it was posted");
+      assert.include(held, { state: "held" }, held.why ?? "");
+      assert.lengthOf(held.same, 1);
+      const same = yield* item(rhea, receipts, "Posted four days on");
+      assert.include(same, { state: "skipped" }, same.why ?? "");
+      assert.lengthOf(yield* expenses, 1);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("asks how the days are written when nothing in the file says it", () =>
+    Effect.gen(function* () {
+      const { feeds } = yield* setUp;
+      lines.says = named;
+      const read = (head: string, dates?: "dmy" | "mdy") =>
+        feeds.ownLines([rhea], {
+          ...place,
+          data: Buffer.from(
+            `Credit Card Statement\nCurrency: USD\n${head}\nDate,Description,Amount\n12/01/2026,NOTELY,20.00\n12/03/2026,ORBIT CABS,9.00\n12/09/2026,NOTELY REFUND,-5.00`,
+          ).toString("base64"),
+          ...(dates === undefined ? {} : { dates }),
+        });
+      assert.deepStrictEqual(yield* read(""), {
+        _tag: "dates",
+        text: "12/01/2026",
+        dmy: "2026-01-12",
+        mdy: "2026-12-01",
+      });
+      assert.lengthOf(seen.prompts, 0);
+      const days = (answer: AvalonEngineOwnLines) => linesIn(answer).lines.map((line) => line.day);
+      const december = ["2026-12-01", "2026-12-03", "2026-12-09"];
+      assert.deepStrictEqual(days(yield* read("", "mdy")), december);
+      assert.deepStrictEqual(days(yield* read("", "dmy")), [
+        "2026-01-12",
+        "2026-03-12",
+        "2026-09-12",
+      ]);
+      // What it prints of itself settles it.
+      for (const head of [
+        "Statement period: 11/15/2026 to 12/14/2026",
+        "Statement date: 12/10/2026",
+        "Closing date 10 December 2026",
+        "Routing number 000000000",
+      ])
+        assert.deepStrictEqual(days(yield* read(head)), december, head);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("opens with a password, reads another currency, and shows no line it can't trust", () =>
     Effect.gen(function* () {
       const { feeds, role } = yield* setUp;
@@ -249,7 +398,7 @@ describe("a person's own statement", () => {
       assert.deepStrictEqual(yield* read(locked), { _tag: "password", wrong: false });
       assert.deepStrictEqual(yield* read(locked, "lake0000"), { _tag: "password", wrong: true });
       const opened = linesIn(yield* read(locked, "lake4821"));
-      assert.strictEqual(opened.lines.length + opened.left, 20);
+      assert.strictEqual(opened.lines.length, 20);
       assert.strictEqual(opened.currency, "INR");
 
       // Both amounts of a foreign purchase, so a receipt in dollars is found by its own.

@@ -49,12 +49,13 @@ export function EngineGovernStatement(props: {
     refresh: _refresh,
     ...acts
   } = useAvalonEngineFeeds(props.target, props.space, true);
+  const locale = engineLocale(useLocale());
   const statement = useAvalonOwnStatement({
     calls: acts,
     newId: avalonHookApp.newId,
-    locale: engineLocale(useLocale()),
+    locale,
   });
-  const { file, locked, read, count } = statement;
+  const { file, locked, days, read, count } = statement;
   const [opening, setOpening] = useState(false);
   const [topTick, setTopTick] = useState(0);
   const blocked = governBlocked({ ...acts, online });
@@ -116,9 +117,32 @@ export function EngineGovernStatement(props: {
           wrong={locked.wrong}
           disabled={blocked}
           checking={acts.busy}
-          onOpen={(password) => void statement.unlock(password).then(said)}
+          onOpen={(password) => void statement.answer({ password }).then(said)}
           onCancel={statement.startOver}
         />
+      ) : days !== null ? (
+        <View className="gap-3">
+          <Text textRole="body" className="px-2 text-foreground">
+            {m(AVALON_ENGINE_MAIL_COPY.whichDay(days.text))}
+          </Text>
+          {(["dmy", "mdy"] as const).map((dates) => (
+            <Button
+              key={dates}
+              fullWidth
+              tone="outline"
+              label={avalonDayName(days[dates], locale)}
+              disabled={blocked}
+              onPress={() => void statement.answer({ dates }).then(said)}
+            />
+          ))}
+          <Button
+            fullWidth
+            tone="secondary"
+            label={m(AVALON_ENGINE_IMPORT_COPY.chooseAnotherFile)}
+            disabled={blocked}
+            onPress={statement.startOver}
+          />
+        </View>
       ) : (
         <View className="gap-3">
           <Text textRole="body" className="px-2 text-foreground">
@@ -166,10 +190,7 @@ function Lines(props: {
         <ListRowLayout
           icon="doc.text"
           label={statement.file?.name ?? ""}
-          description={[
-            read.check,
-            ...(read.left === 0 ? [] : [m(AVALON_ENGINE_MAIL_COPY.notPayments(read.left))]),
-          ].join("\n")}
+          description={read.check}
         />
         {read.currencies === undefined ? null : (
           <AvalonListPickRow
@@ -237,6 +258,14 @@ function Lines(props: {
               {groups.never.map(folded)}
             </AvalonFoldSection>
           )}
+          {groups.own.length === 0 ? null : (
+            <AvalonFoldSection
+              title={m(AVALON_ENGINE_MAIL_COPY.notPayments(groups.own.length))}
+              summary={null}
+            >
+              {groups.own.map(folded)}
+            </AvalonFoldSection>
+          )}
           <View className="gap-2">
             <Button
               fullWidth
@@ -280,7 +309,7 @@ function Line(props: {
           statement.money(line.minor),
           ...(also === undefined ? [] : [statement.money(also.minor, also.currency)]),
           day,
-          ...(line.minor < 0 ? [m(AVALON_ENGINE_MAIL_COPY.refund)] : []),
+          ...(line.minor < 0 && line.own === undefined ? [m(AVALON_ENGINE_MAIL_COPY.refund)] : []),
         ].join(", "),
         ...(line.text === line.shop ? [] : [line.text]),
         ...(like === undefined ? [] : [gt`Already there: ${{ title: like }}`]),

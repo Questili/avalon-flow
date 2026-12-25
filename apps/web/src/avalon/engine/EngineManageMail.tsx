@@ -139,9 +139,7 @@ function Statements(props: {
   return (
     <section className="flex flex-col gap-3" data-engine-own-statements>
       <SpaceHeading title={m(AVALON_ENGINE_MAIL_COPY.fromStatements)} />
-      {statement === null || statement.made === 0 ? null : (
-        <Picked statement={statement} acts={acts} blocked={blocked} />
-      )}
+      {statement === null ? null : <Picked statement={statement} acts={acts} blocked={blocked} />}
       <Button
         size="sm"
         variant="outline"

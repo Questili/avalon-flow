@@ -53,12 +53,14 @@ export const AVALON_ENGINE_MAIL_COPY = {
   /** Picking from a person's own statement. */
   pickFromStatement: msg("Pick from a statement"),
   statementIntro: msg(
-    "Choose a statement and tick what you paid for the company. The file isn't kept, and nobody sees the lines you leave out.",
+    "The company's AI reads the names in its lines, not the amounts. The file isn't kept, and nobody sees what you leave out.",
   ),
   statementKinds: msg("PDF, Excel or CSV, as your bank gives it"),
   readingStatement: msg("Reading the statement…"),
   noPayments: msg("No payments were found in it."),
   noPaymentsDetail: msg("Choose the statement the payments are on."),
+  dropStatement: msg("Drop your statement here, or choose it"),
+  whichDay: (day: string) => msg`Its days read two ways. Which day is “${{ day }}”?`,
   whichCurrency: msg("Which currency is it in?"),
   refund: msg({ context: "a line of a statement, the shop gave money back" })`Refund`,
   addedMeanwhile: msg("Added by now, maybe from another mail"),
@@ -67,8 +69,7 @@ export const AVALON_ENGINE_MAIL_COPY = {
   ),
   alreadyAdded: (count: number) => msg`Already added: ${{ count }}`,
   neverShops: (count: number) => msg`Shops you said never to: ${{ count }}`,
-  notPayments: (count: number) =>
-    msg`Lines left out because they pay no shop, such as money you moved: ${{ count }}`,
+  notPayments: (count: number) => msg`Not payments to a shop: ${{ count }}`,
   showMoreLines: (count: number) => msg`Show ${{ count }} more`,
   addPicked: (count: number, total: string) => msg`Add ${{ count }} (${{ total }})`,
   /** In a bar with little room, beside the total said on the page. */

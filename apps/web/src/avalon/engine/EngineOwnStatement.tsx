@@ -32,11 +32,10 @@ export function EngineOwnStatement(props: {
   readonly onDone: () => void;
 }) {
   const { acts } = props;
-  const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
   const statement = useAvalonOwnStatement({ calls: acts, newId: avalonHookApp.newId, locale });
-  const { file, locked, read } = statement;
+  const { file, locked, days, read } = statement;
   const blocked = acts.busy || !props.online || !acts.may;
   const problem = statement.problem ?? acts.problem;
   return (
@@ -65,16 +64,38 @@ export function EngineOwnStatement(props: {
           wrong={locked.wrong}
           disabled={blocked}
           checking={acts.busy}
-          onOpen={(password) => void statement.unlock(password)}
+          onOpen={(password) => void statement.answer({ password })}
           onCancel={statement.startOver}
         />
+      ) : days !== null ? (
+        <SpaceSurface className="flex flex-col items-start gap-3 p-4">
+          <p className="text-sm text-foreground">
+            {m(AVALON_ENGINE_MAIL_COPY.whichDay(days.text))}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {(["dmy", "mdy"] as const).map((dates) => (
+              <Button
+                key={dates}
+                size="sm"
+                variant="outline"
+                disabled={blocked}
+                onClick={() => void statement.answer({ dates })}
+              >
+                {avalonDayName(days[dates], locale)}
+              </Button>
+            ))}
+            <Button size="sm" variant="ghost" disabled={blocked} onClick={statement.startOver}>
+              {m(AVALON_ENGINE_IMPORT_COPY.chooseAnotherFile)}
+            </Button>
+          </div>
+        </SpaceSurface>
       ) : (
         <>
           <p className="text-sm text-muted-foreground">
             {m(AVALON_ENGINE_MAIL_COPY.statementIntro)}
           </p>
           <EngineFileDrop
-            title={gt`Drop it here, or choose it`}
+            title={m(AVALON_ENGINE_MAIL_COPY.dropStatement)}
             hint={m(AVALON_ENGINE_MAIL_COPY.statementKinds)}
             busy={acts.busy ? m(AVALON_ENGINE_MAIL_COPY.readingStatement) : null}
             disabled={blocked}
@@ -104,11 +125,6 @@ function Lines(props: {
         <div className="flex max-w-full flex-col gap-1">
           <p className="truncate text-sm font-semibold text-foreground">{statement.file?.name}</p>
           <p className="text-xs text-muted-foreground wrap-anywhere">{read.check}</p>
-          {read.left === 0 ? null : (
-            <p className="text-xs text-muted-foreground">
-              {m(AVALON_ENGINE_MAIL_COPY.notPayments(read.left))}
-            </p>
-          )}
         </div>
         <Button size="xs" variant="outline" disabled={blocked} onClick={statement.startOver}>
           {m(AVALON_ENGINE_IMPORT_COPY.chooseAnotherFile)}
@@ -145,6 +161,9 @@ function Lines(props: {
           </Fold>
           <Fold title={m(AVALON_ENGINE_MAIL_COPY.neverShops(groups.never.length))}>
             {groups.never.map(row)}
+          </Fold>
+          <Fold title={m(AVALON_ENGINE_MAIL_COPY.notPayments(groups.own.length))}>
+            {groups.own.map(row)}
           </Fold>
           <div className="sticky bottom-0 -mx-6 flex flex-wrap items-center justify-between gap-3 border-t border-border/60 bg-background px-6 py-3">
             <p className="min-w-0 flex-1 basis-40 text-xs text-muted-foreground">
@@ -220,7 +239,9 @@ function Line(props: {
           <span className="text-xs text-muted-foreground wrap-anywhere">
             {[
               day,
-              ...(line.minor < 0 ? [m(AVALON_ENGINE_MAIL_COPY.refund)] : []),
+              ...(line.minor < 0 && line.own === undefined
+                ? [m(AVALON_ENGINE_MAIL_COPY.refund)]
+                : []),
               ...(line.text === line.shop ? [] : [line.text]),
             ].join(", ")}
           </span>

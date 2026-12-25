@@ -220,6 +220,8 @@ export const AvalonEngineOwnLinesInput = Schema.Struct({
   space: Name,
   data: AvalonEngineStatementTableInput.fields.data,
   password: AvalonEngineStatementTableInput.fields.password,
+  /** Their answer to `dates`: whether the day or the month comes first. */
+  dates: Schema.optional(Schema.Literals(["dmy", "mdy"])),
 });
 export type AvalonEngineOwnLinesInput = typeof AvalonEngineOwnLinesInput.Type;
 const Day = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/));
@@ -243,8 +245,10 @@ export const AvalonEngineOwnLine = Schema.Struct({
   n: NonNegativeInt,
   /** The line as the statement prints it. */
   text: Schema.String,
-  /** Names the record it already looks to be, which `known` sends back. */
-  counted: Schema.optional(Schema.String),
+  /** A record is already there that it looks to be. */
+  counted: Schema.optional(Schema.Literal(true)),
+  /** It looks like no payment to anyone else, nor a refund of one. */
+  own: Schema.optional(Schema.Literal(true)),
   /** That record's title, when this person may open it. */
   like: Schema.optional(Schema.String),
   /** What they said of this shop before: always the company's, or never. */
@@ -255,8 +259,8 @@ const Problem = Schema.TaggedStruct("problem", { say: Schema.String });
 export const AvalonEngineOwnLines = Schema.Union([
   Schema.TaggedStruct("lines", {
     lines: Schema.Array(AvalonEngineOwnLine),
-    /** How many lines are no payment to anyone else, nor a refund of one, and aren't here. */
-    left: NonNegativeInt,
+    /** Names every record any of them may be, for `known`. */
+    seen: Schema.Array(Schema.String),
     currency: Schema.String,
     /** The file doesn't say its currency: the person picks one of these. */
     currencies: Schema.optional(Schema.Array(Schema.String)),
@@ -264,6 +268,8 @@ export const AvalonEngineOwnLines = Schema.Union([
     check: Schema.String,
   }),
   Schema.TaggedStruct("password", { wrong: Schema.Boolean }),
+  /** Its days read two ways and nothing in it says which: one of them, as printed and as either. */
+  Schema.TaggedStruct("dates", { text: Schema.String, dmy: Day, mdy: Day }),
   /** Why it can't be read. No error, as those are written down where others read. */
   Problem,
 ]);
@@ -274,21 +280,23 @@ export const AvalonEngineOwnLinesAddInput = Schema.Struct({
   /** The same for the same tap, so asking again after a lost answer adds nothing twice. */
   requestId: Id,
   currency: AvalonCurrency,
-  lines: Schema.Array(
-    Schema.Struct({
-      ...OwnPaid,
-      /** It was shown as already counted, and picked all the same. */
-      again: Schema.optional(Schema.Literal(true)),
-    }),
-  ).check(Schema.isMinLength(1), Schema.isMaxLength(1_000)),
-  /** `counted` of every line of the statement that had one: those records are spoken for. */
-  known: Schema.Array(Schema.String.check(Schema.isMaxLength(64))).check(Schema.isMaxLength(1_000)),
+  lines: Schema.Array(Schema.Struct(OwnPaid)).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(1_000),
+  ),
+  /** Every `seen` so far: they picked with those records in sight, so none of them stops it. */
+  known: Schema.Array(Schema.String.check(Schema.isMaxLength(64))).check(
+    Schema.isMaxLength(10_000),
+  ),
 });
 export type AvalonEngineOwnLinesAddInput = typeof AvalonEngineOwnLinesAddInput.Type;
 export const AvalonEngineOwnLinesAdded = Schema.Union([
   Schema.TaggedStruct("added", { count: NonNegativeInt }),
   /** Nothing was added: these, by their place in what was sent, were counted meanwhile. */
-  Schema.TaggedStruct("counted", { lines: Schema.Array(NonNegativeInt) }),
+  Schema.TaggedStruct("counted", {
+    lines: Schema.Array(NonNegativeInt),
+    seen: Schema.Array(Schema.String),
+  }),
   Problem,
 ]);
 export type AvalonEngineOwnLinesAdded = typeof AvalonEngineOwnLinesAdded.Type;

@@ -22,9 +22,13 @@ export const runStatementWorker = async () => {
   const home = process.argv.find((arg) => arg.startsWith("--home="))?.slice("--home=".length);
   const sheet = process.argv.find((arg) => arg.startsWith("--sheet="))?.slice("--sheet=".length);
   const read = process.argv.includes("--statement") ? readStatementFile : readSheetFile;
+  const dates = (["dmy", "mdy"] as const).find((order) =>
+    process.argv.includes(`--dates=${order}`),
+  );
   const outcome = await read(new Uint8Array(input.subarray(4 + length)), password, {
     precheck: !process.argv.includes("--no-precheck"),
     ...(home === undefined || !/^[A-Z]{3}$/.test(home) ? {} : { home }),
+    ...(dates === undefined ? {} : { dateOrder: dates }),
     ...(sheet === undefined ? {} : { sheet: decodeURIComponent(sheet) }),
   });
   process.stdout.write(JSON.stringify(outcome));

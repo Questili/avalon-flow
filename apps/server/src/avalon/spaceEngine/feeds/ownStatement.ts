@@ -21,6 +21,7 @@ import { capText } from "../../text.ts";
 import { homeCurrency, textLocale } from "../../work/companyProfile.ts";
 import type { FileOutcome } from "../../work/statements/statementFiles.ts";
 import { readStatementIsolated } from "../../work/statements/statementReader.ts";
+import { parseDay } from "../../work/statements/statementTable.ts";
 import type { SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
 import type { Cmd } from "../types.ts";
 import {
@@ -52,9 +53,6 @@ const AI_FULL = "Today's limit for AI is nearly used up. Try again once there is
 const DAY_FULL = "That is all the statements that can be read for you today. Try again tomorrow.";
 const NO_READER = "No model could read it just now. Try again in a while.";
 const ELSE = "Download it as CSV or Excel and choose that.";
-const IS_STATEMENT = /^lines_/u;
-/** What was picked from a person's statements is kept beside their senders, and read by nothing. */
-export const isStatementFeed = (feedId: string) => IS_STATEMENT.test(feedId);
 
 const asBoolean = (admitted: ReturnType<AvalonBudget["Service"]["admit"]>) =>
   Effect.map(admitted, ({ allowed }) => allowed);
@@ -150,45 +148,52 @@ export const makeOwnStatement = (deps: {
       Buffer.from(input.data, "base64"),
       home,
       input.password,
+      input.dates,
     );
     const problem = problemIn(outcome);
     if (problem !== undefined || outcome._tag !== "read")
       return problem ?? stopped(`This file can't be read. ${ELSE}`);
-    const { check, currency, currencyChoice } = outcome.statement;
+    const { check, currency, currencyChoice, dateChoice } = outcome.statement;
+    if (dateChoice !== undefined)
+      return {
+        _tag: "dates",
+        text: dateChoice,
+        dmy: parseDay(dateChoice, "dmy")!,
+        mdy: parseDay(dateChoice, "mdy")!,
+      } satisfies AvalonEngineOwnLines;
     const rows = outcome.statement.rows.filter((row) => row.amountMinor > 0);
     const texts = rows.map(({ description, direction }) => ({
       text: capText(description, 300),
       way: direction === "debit" ? ("out" as const) : ("in" as const),
     }));
-    if (rows.length > 0) {
+    const calls = callsFor(texts);
+    if (calls > 0) {
       if (!(yield* deps.hasRoom(orgId))) return stopped(AI_FULL);
-      if (!(yield* takeCalls(asker, target, callsFor(texts)))) return stopped(DAY_FULL);
+      if (!(yield* takeCalls(asker, target, calls))) return stopped(DAY_FULL);
     }
-    const who = rows.length === 0 ? [] : yield* deps.readLines(texts);
+    const who = yield* deps.readLines(texts);
     if (who === undefined) return stopped(NO_READER);
-    const theirs = rows.flatMap((row, at) => {
-      if (who[at]!.own) return [];
+    const theirs = rows.map((row, at) => {
       const sign = row.direction === "debit" ? 1 : -1;
-      return [
-        {
-          n: row.index,
-          day: row.date,
-          shop: who[at]!.who,
-          text: texts[at]!.text,
-          minor: sign * row.amountMinor,
-          ...(row.foreign === null
-            ? {}
-            : {
-                also: {
-                  minor: sign * row.foreign.amountMinor,
-                  currency: row.foreign.currency,
-                },
-              }),
-        },
-      ];
+      return {
+        n: row.index,
+        day: row.date,
+        shop: who[at]!.who,
+        text: texts[at]!.text,
+        minor: sign * row.amountMinor,
+        ...(who[at]!.own ? { own: true as const } : {}),
+        ...(row.foreign === null
+          ? {}
+          : {
+              also: {
+                minor: sign * row.foreign.amountMinor,
+                currency: row.foreign.currency,
+              },
+            }),
+      };
     });
     const person = asker.person.personId;
-    const counted = yield* countedLines(
+    const { counted, near } = yield* countedLines(
       orgId,
       target,
       theirs.map((line) => ({ ...line, person, currency })),
@@ -203,14 +208,14 @@ export const makeOwnStatement = (deps: {
         ? {}
         : { currencies: currencyChoice.filter((code) => code !== AVALON_NO_CURRENCY) }),
       check: check.line,
-      left: rows.length - theirs.length,
+      seen: near.map((record) => tokenOf(asker, record)),
       lines: theirs.map((line, at) => {
         const record = counted.get(at);
         const like = record === undefined ? undefined : titles.get(record);
         const says = said.get(shopKey(line.shop));
         return {
           ...line,
-          ...(record === undefined ? {} : { counted: tokenOf(asker, record) }),
+          ...(record === undefined ? {} : { counted: true as const }),
           ...(like === undefined ? {} : { like }),
           ...(says === undefined ? {} : { said: says }),
         };
@@ -231,25 +236,8 @@ export const makeOwnStatement = (deps: {
     const feedId = feedOf(asker, target);
     const sql = yield* SqlClient.SqlClient;
     const idOf = (at: number) => `line_${shortHash([orgId, person, requestId, at].join("\0"), 32)}`;
-    // The answer was lost and the same is asked again.
-    const [had] = yield* sql`SELECT 1 FROM avalon_engine_feed_items WHERE org_id = ${orgId}
-      AND feed_id = ${feedId} AND item_id = ${idOf(0)}`;
-    if (had !== undefined) return { _tag: "added", count: lines.length } as const;
     const other = checkBillCurrency(target, currency, yield* homeCurrency(orgId));
     if (other !== undefined) return stopped(other);
-
-    const known = new Set(input.known);
-    const fresh = lines.flatMap((line, at) => (line.again === true ? [] : [{ ...line, at }]));
-    const counted = yield* countedLines(
-      orgId,
-      target,
-      fresh.map((line) => ({ ...line, person, currency })),
-      openTo(asker),
-      (record) => known.has(tokenOf(asker, record)),
-    );
-    const meanwhile = (places: ReadonlyArray<number>) =>
-      ({ _tag: "counted", lines: places }) satisfies AvalonEngineOwnLinesAdded;
-    if (counted.size > 0) return meanwhile([...counted.keys()].map((at) => fresh[at]!.at));
 
     yield* ensureFeed(asker, target);
     const locale = yield* textLocale(orgId);
@@ -272,9 +260,33 @@ export const makeOwnStatement = (deps: {
       },
     }));
     const now = yield* Clock.currentTimeMillis;
-    // All of them or none, each with the note that lets the person take it out again.
+    const known = new Set(input.known);
+    // All of them or none, each with the note that lets the person take it out again. What is there
+    // is looked at in here: another device can be adding the same lines.
     return yield* sql.withTransaction(
       Effect.gen(function* () {
+        // The answer was lost and the same is asked again.
+        const had = yield* sql<{ state: string }>`SELECT state FROM avalon_engine_feed_items
+          WHERE org_id = ${orgId} AND feed_id = ${feedId}
+            AND item_id IN ${sql.in(lines.map((_, at) => idOf(at)))}`;
+        if (had.some((one) => one.state === "made"))
+          return { _tag: "added", count: had.length } satisfies AvalonEngineOwnLinesAdded;
+        if (had.length > 0)
+          return stopped("These were added and taken out since. Choose the file again.");
+        const { counted, near } = yield* countedLines(
+          orgId,
+          target,
+          lines.map((line) => ({ ...line, person, currency })),
+          openTo(asker),
+          (record) => known.has(tokenOf(asker, record)),
+        );
+        const meanwhile = (places: ReadonlyArray<number>, records: ReadonlyArray<string>) =>
+          ({
+            _tag: "counted",
+            lines: places,
+            seen: records.map((record) => tokenOf(asker, record)),
+          }) satisfies AvalonEngineOwnLinesAdded;
+        if (counted.size > 0) return meanwhile([...counted.keys()], near);
         for (;;) {
           const outcome = yield* asker.store.act(asker.org, asker.who, {
             requestId: `own-lines:${person}:${requestId}`,
@@ -291,10 +303,12 @@ export const makeOwnStatement = (deps: {
           if ("ask" in outcome) {
             const { ask, step } = outcome;
             const had = adds[step];
-            // The Space's own rule finds one like it, which the person has or hasn't looked at.
-            if (had === undefined || lines[step]?.again !== true || had.notSameAs !== undefined)
-              return meanwhile([step]);
-            adds[step] = { ...had, notSameAs: ask };
+            const before = had?.notSameAs ?? [];
+            // The Space's own rule finds one like it, which the person had in sight or hadn't.
+            const isNew = ask.some((record) => !known.has(tokenOf(asker, record)));
+            if (had === undefined || isNew || ask.every((record) => before.includes(record)))
+              return meanwhile([step], ask);
+            adds[step] = { ...had, notSameAs: [...new Set([...before, ...ask])] };
             continue;
           }
           const made = new Map(outcome.wrote.map((one) => [one.as, one.id]));

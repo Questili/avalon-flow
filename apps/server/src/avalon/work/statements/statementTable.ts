@@ -6,11 +6,13 @@ import {
   AVALON_SPOKEN_CURRENCIES,
   avalonMarkedCurrency,
 } from "@t3tools/contracts";
+import { addDays } from "../../dayText.ts";
 import { currencyDigits, formatMoney, isCurrency } from "../money.ts";
 import {
   bankIn,
   type DateOrder,
   dateOrderIn,
+  dateOrderSaid,
   likelyCurrencies,
   regionNamedIn,
 } from "./statementRegion.ts";
@@ -75,10 +77,12 @@ export type Statement = {
   readonly currencyChoice?: ReadonlyArray<string>;
   /** How its numeric dates were read; absent on one read before this was kept, read day first. */
   readonly dateOrder?: DateOrder;
+  /** One of its days, as printed, when they read two ways and nothing in the file says which. */
+  readonly dateChoice?: string;
 };
 export type StatementFacts = Omit<
   Statement,
-  "rows" | "check" | "currency" | "currencyChoice" | "dateOrder" | "balanceStep"
+  "rows" | "check" | "currency" | "currencyChoice" | "dateOrder" | "dateChoice" | "balanceStep"
 >;
 
 const SAFE = BigInt(Number.MAX_SAFE_INTEGER);
@@ -589,7 +593,42 @@ type Draft = {
 export interface StatementReading {
   readonly currency: string;
   readonly dateOrder: DateOrder;
+  /** Somebody said so, or the file names its country. */
+  readonly isSure?: boolean;
 }
+
+const HEAD_DATES = new RegExp(DATE_TEXT, "gi");
+const CLOSED = new RegExp(
+  String.raw`\b(?:statement|closing|billing|generated|as (?:on|of))\b[^\d\n]{0,24}${DATE_TEXT}`,
+  "i",
+);
+/** A statement covers no longer than this before the day it was closed. */
+const COVERS_DAYS = 100;
+/**
+ * The order what stands above the table proves for the days in it: a date there that reads one way,
+ * or the printed period or closing date, which only one reading of the days falls into.
+ */
+const orderFromHead = (head: string, days: ReadonlyArray<string>): DateOrder | undefined => {
+  const said = dateOrderSaid([...head.matchAll(HEAD_DATES)].map((found) => found[0]));
+  if (said !== undefined) return said;
+  const period = PERIOD.exec(head);
+  const closed = period === null ? CLOSED.exec(head) : null;
+  if (period === null && closed === null) return undefined;
+  const fits = (["dmy", "mdy"] as const).filter((order) => {
+    const read = (text: string) => parseDay(text, order);
+    const to = read(period?.[2] ?? closed?.[1] ?? "");
+    if (to === undefined) return false;
+    const from = period === null ? addDays(to, -COVERS_DAYS) : read(period[1]!);
+    return (
+      from !== undefined &&
+      days.every((text) => {
+        const day = read(text);
+        return day === undefined || (day >= from && day <= to);
+      })
+    );
+  });
+  return fits.length === 1 ? fits[0] : undefined;
+};
 
 /** The facts around the table: the account, the bank, the period and the stated balances. */
 export const readFacts = (lines: ReadonlyArray<Line>, reading: StatementReading) => {
@@ -756,13 +795,18 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
   const dateCells = lines
     .slice(header.at + 1)
     .flatMap((line) => placeCells(line, header, digits).get("date")?.slice(0, 1) ?? []);
-  const reading = {
-    currency,
-    dateOrder: dateOrderIn(
-      dateCells.map((cell) => cell.text),
-      given.dateOrder,
-    ),
-  };
+  const days = dateCells.filter((cell) => cell.serial === undefined).map((cell) => cell.text);
+  // Then what is printed above them, and only then where the file or the company is from.
+  const proved =
+    dateOrderSaid(days) ?? orderFromHead(lines.slice(0, header.at).map(lineText).join("\n"), days);
+  const reading = { currency, dateOrder: proved ?? given.dateOrder };
+  const unsaid =
+    proved === undefined && given.isSure !== true
+      ? days.find((text) => {
+          const [dmy, mdy] = [parseDay(text, "dmy"), parseDay(text, "mdy")];
+          return dmy !== undefined && mdy !== undefined && dmy !== mdy;
+        })
+      : undefined;
   const facts = readFacts(lines, reading);
   if (facts.conflictingBalances)
     return {
@@ -925,6 +969,7 @@ export const readTable = (lines: ReadonlyArray<Line>, given: StatementReading): 
       ...facts,
       currency,
       dateOrder: reading.dateOrder,
+      ...(unsaid === undefined ? {} : { dateChoice: unsaid.trim().slice(0, 40) }),
       ...(settled.lastStated !== null ? { balanceStep: settled.reversed ? -1 : 1 } : {}),
       rows,
       check,

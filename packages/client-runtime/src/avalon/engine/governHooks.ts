@@ -25,6 +25,7 @@ import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import { avalonWorkReadState } from "../avalonWorkForms.ts";
 import { avalonNotesJoined, makeAvalonEngineGovernClient } from "./governClient.ts";
 import type { AvalonEngineHears } from "./live.ts";
+import type { AvalonOwnLinesHow } from "./ownStatement.ts";
 import { avalonRolesRead } from "./rolePeople.ts";
 
 type Read<A> = Atom.Atom<AsyncResult.AsyncResult<A, unknown>>;
@@ -408,7 +409,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
         return turned;
       },
       /** A person's own statement as lines to pick from. The host keeps nothing of it. */
-      ownLines: (data: string, password?: string) =>
+      ownLines: (data: string, { password, dates }: AvalonOwnLinesHow) =>
         run(() =>
           runAvalonCommand(app.registry, client.engineOwnLines, {
             ...send,
@@ -417,6 +418,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
               space,
               data,
               ...(password === undefined ? {} : { password: Redacted.make(password) }),
+              ...(dates === undefined ? {} : { dates }),
             },
           }),
         ),

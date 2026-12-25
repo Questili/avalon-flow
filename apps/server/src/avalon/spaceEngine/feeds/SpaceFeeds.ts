@@ -75,6 +75,7 @@ import { type FeedMail, type Found, mailAsTable, readField } from "./readMail.ts
 import { amountCell, amountsPrinted, currencyNamed, isOtherCurrency } from "./amounts.ts";
 import {
   forgetPairs,
+  isStatementFeed,
   NOT_HERE,
   openTo,
   OWN_RECORD,
@@ -93,7 +94,7 @@ import {
   OWN_STAMP,
   withPayer,
 } from "./ownCharges.ts";
-import { isStatementFeed, makeOwnStatement } from "./ownStatement.ts";
+import { makeOwnStatement } from "./ownStatement.ts";
 import { makeLineReader } from "./readLines.ts";
 import {
   DAY_ORDER,
@@ -895,6 +896,16 @@ const make = Effect.gen(function* () {
         : (NOT_HERE as typeof NOT_HERE);
     return no === undefined ? {} : { refused: no.say };
   });
+  /** Only with something in it. What was taken out counts: its shop's answer is changed there. */
+  const withItems = Effect.fn("SpaceFeeds.withItems")(function* (
+    orgId: AvalonOrgId,
+    feed: AvalonEngineFeed | undefined,
+  ) {
+    if (feed === undefined) return null;
+    const some = yield* sql`SELECT 1 FROM avalon_engine_feed_items
+      WHERE org_id = ${orgId} AND feed_id = ${feed.feedId} LIMIT 1`;
+    return some.length > 0 ? feed : null;
+  });
   const list = Effect.fn("SpaceFeeds.list")(
     function* (people: People, input: AvalonEngineFeedsInput) {
       const asker = yield* input.own === true
@@ -910,7 +921,10 @@ const make = Effect.gen(function* () {
           feeds: feeds.filter((feed) => !isStatementFeed(feed.feedId)),
           senders: [],
           mailbox: (yield* ownBoxes(input.orgId, person)).any,
-          statement: feeds.find((feed) => isStatementFeed(feed.feedId)) ?? null,
+          statement: yield* withItems(
+            input.orgId,
+            feeds.find((feed) => isStatementFeed(feed.feedId)),
+          ),
           ...(yield* mayNot(asker, input.space)),
         };
       const senders = yield* sql<{ address: string }>`SELECT a.from_address AS address

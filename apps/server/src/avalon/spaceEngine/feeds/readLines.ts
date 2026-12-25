@@ -25,19 +25,45 @@ const Asked = Schema.Array(
 );
 const encodeAsked = Schema.encodeEffect(Schema.fromJsonString(Asked));
 
+const WHO = 120;
+const plain = (text: string) => text.replace(/\s+/gu, " ").trim();
+
 export type LineText = { readonly text: string; readonly way: "out" | "in" };
 export type LineRead = { readonly who: string; readonly own: boolean };
+
+const PAID_OFF =
+  /\bpayment\b.*\b(?:received|thank)|\bauto ?pay\b|\b(?:cc|credit card|card) (?:bill|payment)\b/iu;
+const INTEREST = /\binterest\b|\bint\.? (?:credit|paid|pd|charged)\b|\bfinance charges?\b/iu;
+const FEE =
+  /\b(?:annual|joining|late|over ?limit|markup|service|maintenance|sms)\b.*\b(?:fee|charge)s?\b/iu;
+/** The line without what was taken out, for want of a name in it. */
+const wholeLine = (text: string) =>
+  capText(plain(bareLine(text).replaceAll("#", " ")) || plain(text), WHO);
+/** What a line says of itself, so that no model is asked: a card paid off, interest, or a fee. */
+const saysItself = (text: string): LineRead | undefined => {
+  const own = PAID_OFF.test(text) || INTEREST.test(text);
+  return own || FEE.test(text) ? { who: wholeLine(text), own } : undefined;
+};
+/**
+ * A line with what no shop's name needs taken out before it leaves: addresses, and card, account,
+ * phone and reference numbers, days and amounts. What stands around the name can still be there.
+ */
+export const bareLine = (text: string) =>
+  plain(text)
+    .replace(/[\p{L}\p{N}._+-]+@[\p{L}\p{N}.-]+/gu, "#")
+    .replace(/\p{N}[\p{N},]*\.\p{N}{2,3}(?!\p{N})/gu, "#")
+    .replace(/\p{N}{1,2}[/.-]\p{N}{1,2}(?:[/.-]\p{N}{2,4})?(?!\p{N})/gu, "#")
+    .replace(/[\p{L}\p{N}•]+/gu, (word) => ((word.match(/\p{N}/gu)?.length ?? 0) >= 4 ? "#" : word))
+    .replace(/#(?:[\s#/:*+-]*#)+/gu, "#");
 
 export const linesRequest = (lines: ReadonlyArray<LineText>) => ({
   instruction: LINES_INSTRUCTION,
   label: "Lines",
-  data: encodeAsked(lines.map(({ text, way }, n) => ({ n, way, text }))),
+  data: encodeAsked(lines.map(({ text, way }, n) => ({ n, way, text: bareLine(text) }))),
   schema: Reply,
   directoryPrefix: "avalon-statement-lines-",
 });
 
-const WHO = 120;
-const plain = (text: string) => text.replace(/\s+/gu, " ").trim();
 /** What the reader said of these lines, each held to its own words. */
 export const linesRead = (
   lines: ReadonlyArray<LineText>,
@@ -46,10 +72,11 @@ export const linesRead = (
   const byLine = new Map(said.map((one) => [one.n, one]));
   return lines.map(({ text }, n) => {
     const one = byLine.get(n);
-    const who = plain(one?.who ?? "").replace(/[\s*/:,-]+$/u, "");
-    const at = who === "" ? -1 : plain(text).toLowerCase().indexOf(who.toLowerCase());
+    const who = plain((one?.who ?? "").split("#", 1)[0]!).replace(/[\s*/:,-]+$/u, "");
+    const sent = bareLine(text);
+    const at = who === "" ? -1 : sent.toLowerCase().indexOf(who.toLowerCase());
     return {
-      who: capText(at < 0 ? plain(text) : plain(text).slice(at, at + who.length), WHO),
+      who: at < 0 ? wholeLine(text) : capText(sent.slice(at, at + who.length), WHO),
       own: one?.own === true,
     };
   });
@@ -59,18 +86,21 @@ const A_CALL = 40;
 const AT_ONCE = 4;
 const WITHIN = "60 seconds";
 /** One shop's lines differ in their numbers alone, and are asked about once. */
-const alike = ({ text, way }: LineText) => `${way} ${plain(text).replace(/\d+/gu, "0")}`;
+const alike = ({ text, way }: LineText) => `${way} ${bareLine(text).replace(/\d+/gu, "0")}`;
+const asked = (lines: ReadonlyArray<LineText>) =>
+  lines.filter((line) => saysItself(line.text) === undefined);
 
 /** How often a model is asked for these lines. */
 export const callsFor = (lines: ReadonlyArray<LineText>) =>
-  Math.ceil(new Set(lines.map(alike)).size / A_CALL);
+  Math.ceil(new Set(asked(lines).map(alike)).size / A_CALL);
 
 /** Undefined when no model could read them now. Why is not kept: it could repeat what they say. */
 export const makeLineReader = Effect.gen(function* () {
   const ask = yield* makeRoutineAsk;
   return Effect.fn("SpaceFeeds.readLines")(function* (lines: ReadonlyArray<LineText>) {
+    if (asked(lines).length === 0) return lines.map((line) => saysItself(line.text)!);
     if (ask === undefined) return undefined;
-    const kinds = [...new Map(lines.map((line) => [alike(line), line])).values()];
+    const kinds = [...new Map(asked(lines).map((line) => [alike(line), line])).values()];
     const parts = Array.from({ length: Math.ceil(kinds.length / A_CALL) }, (_, at) =>
       kinds.slice(at * A_CALL, (at + 1) * A_CALL),
     );
@@ -94,6 +124,8 @@ export const makeLineReader = Effect.gen(function* () {
       for (const [n, line] of part.entries()) known.set(alike(line), said[n]!);
     }
     return lines.map((line): LineRead => {
+      const itself = saysItself(line.text);
+      if (itself !== undefined) return itself;
       const { who, own } = known.get(alike(line))!;
       // Said of a line that differs in its numbers, it is held to this one's words again.
       return linesRead([line], [{ n: 0, who, own }])[0]!;
