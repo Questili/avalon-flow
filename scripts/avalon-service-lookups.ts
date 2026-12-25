@@ -8,7 +8,9 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import * as NodeTimersPromises from "node:timers/promises";
+
+import * as Effect from "effect/Effect";
+import * as Schedule from "effect/Schedule";
 
 /** Missing on purpose, and why. */
 const EXPECTED: Readonly<Record<string, string>> = {
@@ -54,13 +56,20 @@ const answers = () =>
     (response) => response.ok,
     () => false,
   );
-let up = false;
-for (let tries = 0; tries < 120 && !up && server.exitCode === null; tries++) {
-  up = await answers();
-  if (!up) await NodeTimersPromises.setTimeout(500);
-}
-// The loops that start after the server answers look their services up too.
-if (up) await NodeTimersPromises.setTimeout(10_000);
+const up = await Effect.runPromise(
+  Effect.promise(answers).pipe(
+    Effect.flatMap((ok) => (ok ? Effect.void : Effect.fail("not yet"))),
+    Effect.retry({
+      times: 120,
+      schedule: Schedule.spaced("500 millis"),
+      while: () => server.exitCode === null,
+    }),
+    // The loops that start after the server answers look their services up too.
+    Effect.andThen(Effect.sleep("10 seconds")),
+    Effect.as(true),
+    Effect.orElseSucceed(() => false),
+  ),
+);
 server.kill("SIGTERM");
 await ended;
 
