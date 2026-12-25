@@ -14,6 +14,25 @@ const answered = (error: unknown) =>
   "httpStatus" in error &&
   error.httpStatus !== undefined;
 
+/**
+ * An upload that may be sent again, and the file its last attempt stopped on: a file that went
+ * through the second time is never blamed for the one that didn't.
+ */
+export function avalonUploadAttempts<Sent>(
+  attempt: (stopOn: (name: string) => void) => Promise<Sent>,
+) {
+  let stopped: string | null = null;
+  return {
+    send: () => {
+      stopped = null;
+      return attempt((name) => {
+        stopped ??= name;
+      });
+    },
+    stoppedOn: () => stopped,
+  };
+}
+
 /** Why an upload stopped: the connection only when it was that, else the file it stopped on. */
 export function avalonUploadProblem(
   error: unknown,

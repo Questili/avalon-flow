@@ -4,7 +4,7 @@ import { attachmentUploadError } from "@t3tools/client-runtime/state/attachment-
 import { mSource, msg } from "gt-react-native";
 import { expect, it } from "vite-plus/test";
 
-import { avalonUploadProblem } from "./avalonUploadProblem";
+import { avalonUploadAttempts, avalonUploadProblem } from "./avalonUploadProblem";
 
 const offline = "Nothing was uploaded. Check your connection to the server and try again.";
 const refused = msg`Upload failed for '${{ name: "Brief.pdf" }}' (${{ status: "503" }}).`;
@@ -43,4 +43,17 @@ it.each([
   expect(
     avalonUploadProblem(attachmentUploadError(cause), { connected, name: "Brief.pdf" }, mSource),
   ).toBe(said);
+});
+
+it("names the file the last attempt stopped on, not one that then went through", async () => {
+  const stops = [["Brief.pdf", "Plan.pdf"], ["Plan.pdf"], []];
+  const upload = avalonUploadAttempts(async (stopOn) => {
+    for (const name of stops.shift()!) stopOn(name);
+  });
+  await upload.send();
+  expect(upload.stoppedOn()).toBe("Brief.pdf");
+  await upload.send();
+  expect(upload.stoppedOn()).toBe("Plan.pdf");
+  await upload.send();
+  expect(upload.stoppedOn()).toBeNull();
 });

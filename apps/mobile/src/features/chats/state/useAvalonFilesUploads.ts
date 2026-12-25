@@ -68,15 +68,18 @@ export function useAvalonFilesUploads(
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- deletes the phone's copies when the page closes or its company's session ends
   useEffect(() => {
+    // A dock tab shown again runs this anew with its last page ended.
+    if (page.current.signal.aborted) page.current = new AbortController();
     const end = () => {
       page.current.abort();
-      page.current = new AbortController();
       kept.current?.letGo();
       kept.current = null;
       setFailed(null);
     };
     const unsubscribe = avalonSessionEnds.onEnd((ended) => {
-      if (ended.orgId === environmentId) end();
+      if (ended.orgId !== environmentId) return;
+      end();
+      page.current = new AbortController();
     });
     return () => {
       unsubscribe();
@@ -84,8 +87,7 @@ export function useAvalonFilesUploads(
     };
   }, [environmentId]);
 
-  const send = async (picked: Picked) => {
-    const { signal } = page.current;
+  const send = async (picked: Picked, signal: AbortSignal) => {
     setSending(true);
     setFailed(null);
     const outcome = await sendPicked(environmentId, picked, file, m);
@@ -96,7 +98,7 @@ export function useAvalonFilesUploads(
       kept.current = picked;
       setFailed(outcome.text);
     }
-    if (outcome?._tag === "done") onDone(outcome);
+    if (outcome?._tag === "done" && !signal.aborted) onDone(outcome);
   };
 
   return {
@@ -107,13 +109,19 @@ export function useAvalonFilesUploads(
     add: async (folderId: AvalonFileId, from: "file" | "photo"): Promise<string | null> => {
       if (running.current) return null;
       running.current = true;
+      // The page or the session can end while the system's picker is over it.
+      const { signal } = page.current;
       const { drafts, error } = await avalonFilesPick(from);
       if (error === null && drafts.length > 0) {
-        letGo();
-        await send({ folderId, drafts, letGo: avalonFilesHoldDrafts(drafts) });
+        const picked = { folderId, drafts, letGo: avalonFilesHoldDrafts(drafts) };
+        if (signal.aborted) picked.letGo();
+        else {
+          letGo();
+          await send(picked, signal);
+        }
       }
       running.current = false;
-      return error;
+      return signal.aborted ? null : error;
     },
     retry: () => {
       const picked = kept.current;
@@ -121,7 +129,7 @@ export function useAvalonFilesUploads(
       running.current = true;
       // The send owns the copies now, so closing the page can't delete them under it.
       kept.current = null;
-      void send(picked).then(() => {
+      void send(picked, page.current.signal).then(() => {
         running.current = false;
       });
     },

@@ -2,14 +2,12 @@ import {
   AVALON_FILES,
   avalonFileClosed,
   avalonFilesRefusal,
-  type AvalonFilesOutcome,
 } from "@t3tools/client-runtime/avalon/avalonFiles";
 import type { AvalonFileSendOpened } from "@t3tools/client-runtime/avalon/avalonFileSend";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
 import { createAvalonFileLinkReader } from "@t3tools/client-runtime/avalon/avalonFileLink";
 import { makeAvalonFilesClient } from "@t3tools/client-runtime/avalon/avalonFilesClient";
 import { makeAvalonFilesHooks } from "@t3tools/client-runtime/avalon/react/avalonFilesHooks";
-import { avalonSessionEnds } from "@t3tools/client-runtime/avalon/avalonSessionEnd";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type {
   EnvironmentId,
@@ -44,9 +42,14 @@ import { avalonHookApp } from "./avalonHookApp";
 import { avalonDeviceAttachmentSteps } from "./avalonDeviceAttachmentSteps";
 import { avalonLocalAttachment } from "./avalonLocalAttachment";
 import { avalonSendPicked } from "./avalonSendPicked";
-import { avalonUploadProblem } from "./avalonUploadProblem";
+import { avalonUploadAttempts, avalonUploadProblem } from "./avalonUploadProblem";
 import { avalonHostConnected } from "./useAvalonHost";
 
+export {
+  avalonFilesDoneAtom,
+  avalonFilesReportDone,
+  avalonFilesUndoingAtom,
+} from "./avalonFilesDone";
 export { avalonFilesPick } from "./avalonFilesLocal";
 
 /** What this person reads where a file, doc or folder won't open. */
@@ -93,42 +96,6 @@ const avalonFileLink = createAvalonFileLinkReader({
   preparedConnectionAtom: environmentSession.preparedConnectionValueAtom,
 });
 
-/**
- * The last change made from a Files sheet, so the list under it shows its Undo once the sheet
- * closes. `at` tells two equal sentences apart.
- */
-export const avalonFilesDoneAtom = Atom.make<{
-  readonly environmentId: EnvironmentId;
-  readonly orgId: AvalonOrgId;
-  readonly text: string;
-  readonly batchId: string | null;
-  readonly at: number;
-} | null>(null).pipe(Atom.keepAlive);
-
-/** The change whose Undo is on its way, so a folder opened meanwhile doesn't offer it again. */
-export const avalonFilesUndoingAtom = Atom.make<object | null>(null).pipe(Atom.keepAlive);
-
-// The next person on this phone never sees, or takes back, the last one's change.
-avalonSessionEnds.onEnd(({ orgId: environmentId }) => {
-  if (appAtomRegistry.get(avalonFilesDoneAtom)?.environmentId === environmentId)
-    appAtomRegistry.set(avalonFilesDoneAtom, null);
-});
-
-/** Holds a change's text and Undo for the list; null when it was a refusal, which it returns. */
-export function avalonFilesReportDone(
-  target: { readonly environmentId: EnvironmentId; readonly orgId: AvalonOrgId },
-  outcome: AvalonFilesOutcome,
-): string | null {
-  if (outcome._tag !== "done") return outcome.text;
-  appAtomRegistry.set(avalonFilesDoneAtom, {
-    ...target,
-    text: outcome.text,
-    batchId: outcome.batchId,
-    at: Date.now(),
-  });
-  return null;
-}
-
 /** Keeps picked copies on the phone, whatever an upload does with them, until they are let go. */
 export function avalonFilesHoldDrafts(drafts: ReadonlyArray<DraftComposerAttachment>): () => void {
   const files = drafts.filter(isFileBackedComposerAttachment);
@@ -153,23 +120,21 @@ export async function avalonFilesUploadDrafts(
 > {
   // One at a time, so on a failure every earlier upload has settled and can be let go.
   const held: Array<string> = [];
-  let stopped: string | null = null;
-  const prepared = await settlePromise(() =>
-    avalonSendPicked(environmentId, drafts, () =>
-      Effect.runPromise(
-        prepareTurnAttachments({
-          environmentId,
-          attachments: drafts,
-          supportsImageUploads: true,
-          uploadAttachment: (attachment) =>
-            uploadComposerAttachmentShared(environmentId, attachment).pipe(
-              Effect.tap((id) => Effect.sync(() => held.push(id))),
-              Effect.tapError(() => Effect.sync(() => (stopped ??= attachment.name))),
-            ),
-        }),
-      ),
+  const upload = avalonUploadAttempts((stopOn) =>
+    Effect.runPromise(
+      prepareTurnAttachments({
+        environmentId,
+        attachments: drafts,
+        supportsImageUploads: true,
+        uploadAttachment: (attachment) =>
+          uploadComposerAttachmentShared(environmentId, attachment).pipe(
+            Effect.tap((id) => Effect.sync(() => held.push(id))),
+            Effect.tapError(() => Effect.sync(() => stopOn(attachment.name))),
+          ),
+      }),
     ),
   );
+  const prepared = await settlePromise(() => avalonSendPicked(environmentId, drafts, upload.send));
   await Promise.all(
     drafts.flatMap((draft) =>
       "fileUri" in draft && draft.fileUri !== undefined
@@ -186,7 +151,7 @@ export async function avalonFilesUploadDrafts(
     return failed(
       avalonUploadProblem(
         squashAtomCommandFailure(prepared),
-        { connected: avalonHostConnected(environmentId), name: stopped },
+        { connected: avalonHostConnected(environmentId), name: upload.stoppedOn() },
         m,
       ),
     );

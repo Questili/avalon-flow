@@ -7,7 +7,7 @@ import {
 import { avalonSessionEnds } from "@t3tools/client-runtime/avalon/avalonSessionEnd";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { act, useState, type ReactNode } from "react";
+import { act, Activity, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -50,6 +50,9 @@ const { state } = vi.hoisted(() => ({
     undoingHeard: new Set<() => void>(),
     routes: [] as Array<{ readonly name: string; readonly params: Record<string, unknown> }>,
     picks: 0,
+    pickWait: undefined as Promise<void> | undefined,
+    uploadWait: undefined as Promise<void> | undefined,
+    reported: [] as Array<string>,
     drafts: [] as Array<{ readonly name: string }>,
     uploadSays: [] as Array<unknown>,
     uploaded: [] as Array<unknown>,
@@ -196,6 +199,7 @@ vi.mock("./state/useAvalonFiles", async () => {
     },
     avalonFilesPick: async () => {
       state.picks += 1;
+      await state.pickWait;
       return { drafts: state.drafts, error: null };
     },
     avalonFilesHoldDrafts: () => () => void (state.letGo += 1),
@@ -203,9 +207,14 @@ vi.mock("./state/useAvalonFiles", async () => {
     avalonFilesReportDone: (
       _target: unknown,
       outcome: { readonly _tag: string; readonly text: string },
-    ) => (outcome._tag === "done" ? null : outcome.text),
+    ) => {
+      if (outcome._tag !== "done") return outcome.text;
+      state.reported.push(outcome.text);
+      return null;
+    },
     avalonFilesUploadDrafts: async (_environmentId: string, drafts: unknown) => {
       state.uploaded.push(drafts);
+      await state.uploadWait;
       return state.uploadSays.shift() ?? { _tag: "ready", attachments: [{ id: "up-1" }] };
     },
     useAvalonFileItem: () => held(state.item),
@@ -628,6 +637,9 @@ afterEach(async () => {
   state.undoing = null;
   state.routes = [];
   state.picks = 0;
+  state.pickWait = undefined;
+  state.uploadWait = undefined;
+  state.reported = [];
   state.drafts = [];
   state.uploadSays = [];
   state.uploaded = [];
@@ -985,19 +997,60 @@ describe("adding a file on the phone", () => {
     expect([state.picks, state.letGo]).toEqual([1, 1]);
   });
 
+  const leave = async () => unmount?.();
+  const signOut = () =>
+    act(async () => void (await avalonSessionEnds.end(target.environmentId, "sign_out")));
+
   it.each([
     ["closes the notice", (screen: HTMLElement) => click(screen, "Close notice")],
-    ["leaves the folder", async () => unmount?.()],
-    [
-      "signs out",
-      () => act(async () => void (await avalonSessionEnds.end(target.environmentId, "sign_out"))),
-    ],
+    ["leaves the folder", leave],
+    ["signs out", signOut],
   ])("deletes the phone's copies when the person %s instead", async (_name, giveUp) => {
     state.uploadSays = [{ _tag: "failed", text: "Nothing was uploaded." }];
     const screen = await add();
     expect(state.letGo).toBe(0);
     await giveUp(screen);
     expect(state.letGo).toBe(1);
+  });
+
+  it.each([
+    ["leaves the folder", leave],
+    ["signs out", signOut],
+  ])("uploads nothing picked after the person %s behind the picker", async (_name, end) => {
+    const picker = Promise.withResolvers<void>();
+    state.pickWait = picker.promise;
+    state.uploadSays = [{ _tag: "failed", text: "Nothing was uploaded." }];
+    const screen = await add();
+    await end();
+    await act(async () => picker.resolve());
+    expect([state.picks, state.uploaded, state.letGo]).toEqual([1, [], 1]);
+    expect(screen.querySelector("[role=alert]")).toBeNull();
+  });
+
+  it("reports nothing of an upload that lands after its session ended, then adds again", async () => {
+    const sent = Promise.withResolvers<void>();
+    state.uploadWait = sent.promise;
+    const screen = await add();
+    await signOut();
+    await act(async () => sent.resolve());
+    expect([state.uploaded.length, state.reported, state.letGo]).toEqual([1, [], 1]);
+    await click(screen, "Add a file");
+    expect([state.uploaded.length, state.reported.length, state.letGo]).toEqual([2, 1, 2]);
+  });
+
+  it("still adds files once its dock tab was hidden and shown again", async () => {
+    state.list = { folder: company, path: [], items: [] };
+    state.drafts = [{ name: "Brief.pdf" }];
+    const page = (mode: "hidden" | "visible") => (
+      <Activity mode={mode}>
+        <AvalonFilesPage {...target} folderId={"F-1" as never} trash={false} />
+      </Activity>
+    );
+    const screen = await render(page("visible"));
+    await redraw(page("hidden"));
+    await redraw(page("visible"));
+    await click(screen, "Add a file");
+    expect([state.filed.length, state.reported.length, state.letGo]).toEqual([1, 1, 1]);
   });
 });
 
