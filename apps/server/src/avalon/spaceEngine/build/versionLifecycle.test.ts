@@ -1873,7 +1873,15 @@ it.effect.each([
       at(taken.draft.body),
       at(sources.find((one) => one.space === space)!.body),
     ];
-    for (const [name, field] of Object.entries(mine)) assert.deepEqual(now[name], field, name);
+    // A newer one may add to a field's choices, never take one or change the rest.
+    for (const [name, field] of Object.entries(mine)) {
+      const [{ of: choices = [], ...rest }, { of: had = [], ...was }] = [
+        treeOf(now[name]),
+        treeOf(field),
+      ];
+      assert.deepEqual(rest, was, name);
+      assert.includeMembers(choices as string[], had as string[], name);
+    }
     assert.includeMembers(
       Object.keys(now),
       MOVED.flatMap((one) => (one.kind === kind ? Object.keys(one.fields) : [])),
