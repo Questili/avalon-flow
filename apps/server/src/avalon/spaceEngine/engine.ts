@@ -757,6 +757,13 @@ export function draft(
     const x = cx(c, s, who.id);
     for (const { name, node, isStart } of takenAgain(k, changed))
       if (!own.includes(name) && (isStart || was.f[name] != null)) now.f[name] = run(x, node, now);
+    // Days that only said what the terms did follow them. Any others are somebody's own, and stay.
+    for (const { name, start } of Object.values(k.fields)) {
+      if (start?.op !== "days_in" || start.a.op !== "field" || name in vals) continue;
+      if (own.includes(name) || !changed.includes(start.a.name)) continue;
+      if (was.f[name] == null || was.f[name] === run(x, start, was))
+        now.f[name] = run(x, start, now);
+    }
   }
   if (cmd.do !== "reverse")
     for (const name of whoSet(k, Object.keys(now.f))) {

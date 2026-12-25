@@ -158,6 +158,16 @@ export const AvalonEngineDoable = Schema.Struct({
    * next: the kinds those rows need there first.
    */
   holds: Schema.optional(Schema.Array(Name)),
+  /**
+   * On an add of what can be paid already, when this person may record that it is: the day it was
+   * bought, which is when it was paid, and the field for who paid it themselves.
+   */
+  pays: Schema.optional(
+    Schema.Struct({
+      day: Name,
+      payer: Schema.optional(Name),
+    }),
+  ),
   /** Where a move leaves the record. */
   to: Schema.optional(Name),
   /** It leaves the record where it is and empties something on it, such as the project it is in. */
@@ -454,6 +464,8 @@ export const AvalonEngineCommand = Schema.Union([
     as: Schema.optional(Name),
     with: AvalonEngineSentFields,
     notSameAs: Schema.optional(Schema.Array(RecordId)),
+    /** Paid already, in full, on its own day: its payment is saved with it. Only where `pays` is offered. */
+    paid: Schema.optional(Schema.Literal(true)),
   }),
   Schema.Struct({
     do: Schema.Literal("edit"),

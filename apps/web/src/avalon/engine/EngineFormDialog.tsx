@@ -101,7 +101,7 @@ export function EngineFormDialog(props: {
   const settled =
     asksCountry && country === null ? avalonFormSettled(can, start, props.currency) : {};
   const draft = { ...start, ...told, ...settled, ...typed };
-  const parts = avalonFormParts(can, start, props.about, draft);
+  const parts = avalonFormParts(can, start, props.about, draft, m);
   const isBlank = (field: AvalonEngineDoable["asks"][number]) => start[field.name] === "";
   // What still has to be said, else the first thing there is to type over.
   const begin =

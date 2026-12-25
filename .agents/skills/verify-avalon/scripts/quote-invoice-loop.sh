@@ -21,16 +21,16 @@ kv as owner web click --name "Make invoice" --role menuitem >/dev/null || fail "
 made() { record owner invoices "$quote" | jq -er '.blocks[] | select(.id == "linked.invoices.quote") | .rows[0].id'; }
 eventually made || fail "$quote made no invoice"
 invoice="$(made)"
-# Its own menu and the row's: both are called by the client and what it is for.
-named() { [[ "$(kv as owner web snapshot --full | grep -cF "button \"More for Lumen Grove Clinics · $FOR\"")" -ge 2 ]]; }
-eventually named ||
-  fail "$quote's page doesn't list its invoice by name"
+# The draft shares the quote's title, so its row says Draft instead of repeating that title.
+expect_in "$(kv as owner web snapshot --full)" "More for Lumen Grove Clinics · $FOR" "$quote lost its name"
+kv as owner web click --name "Draft Rhea Kapoor ₹1,18,000" --role button >/dev/null ||
+  fail "$quote's page doesn't list its draft invoice"
+eventually on_page owner "record=${invoice/:/%3A}" || fail "$quote's draft didn't open $invoice"
 [[ "$(row "$invoice" .stage)" == draft ]] || fail "$invoice didn't start as a draft"
 refused owner "[{\"do\":\"move\",\"id\":\"$quote\",\"by\":\"make_invoice\"}]" "This was already made." "$quote made a second invoice"
 refused owner "$(paying 100)" "Issue the invoice before recording money on it." "the draft $invoice took a payment"
 
-panel "$invoice"
-expect_in "$(kv as owner web snapshot)" "$FOR" "$invoice doesn't say what it is for"
+expect_in "$(kv as owner web snapshot)" "More for Lumen Grove Clinics · $FOR" "$invoice doesn't say what it is for"
 kv as owner web click --name "Issue" --role button >/dev/null || fail "the draft offers no Issue"
 kv as owner web wait "Issued on" >/dev/null
 kv as owner web click --name "Issue" --role button >/dev/null
@@ -52,8 +52,13 @@ owes_nothing() { [[ "$(owed "$invoice")" == 0 ]]; }
 eventually owes_nothing || fail "paid in full, $number still owes $(owed "$invoice")"
 [[ "$(row "$invoice" .done)" == true ]] || fail "$number isn't done once it is paid"
 kv as owner web open engine/invoices >/dev/null
-kv as owner web click --name "Paid, " --role button >/dev/null
-kv as owner web wait "$number" >/dev/null || fail "Money's Paid list doesn't show $number"
+in_paid() {
+  kv as owner web snapshot --full | awk -v number="$number" '
+    /heading "/ { paid = /heading "Paid / }
+    paid && index($0, number) { found = 1 }
+    END { exit !found }'
+}
+eventually in_paid || fail "Money's Paid list doesn't show $number"
 
 for id in "$quote" "$invoice"; do cant_open zoya invoices "$id"; done
 expect_not_in "$(found_by zoya "$RUN")" "$RUN" "Zoya's search finds the owner's invoice"

@@ -12,9 +12,20 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ["4a36cc0b31d7715a", msg("Your balance can now stay up to date from your bank's emails.")],
     ["a893c65e5c739d83", null],
   ],
-  clients: [["09f7154a6b45dde5", null]],
+  clients: [
+    [
+      "188a5d40846c5ddd",
+      msg(
+        "You can keep people who are neither client nor vendor, such as a school or a donor, under Other.",
+      ),
+    ],
+    ["09f7154a6b45dde5", null],
+  ],
   deals: [["24ff3d4483e3279d", null]],
-  invoices: [["ad01c801dabc485a", null]],
+  invoices: [
+    ["269913234e7a762d", msg("A client's terms, such as net 15, now set when an invoice is due.")],
+    ["ad01c801dabc485a", null],
+  ],
   overview: [["c69c2147ed45d766", null]],
   plans: [
     ["b413a14ce0880091", MORE_CATEGORIES],
@@ -25,8 +36,20 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ["92b2249d3d1f108e", msg("What you filed, reached or stopped watching now has its own list.")],
     ["0dec51f66fa565fc", null],
   ],
-  projects: [["71058b238bd628cb", null]],
+  projects: [
+    [
+      "3afef63e1eb78b03",
+      msg("A project asks for rates, hours and renewal only once you say how it is billed."),
+    ],
+    ["71058b238bd628cb", null],
+  ],
   spending: [
+    [
+      "cb80cb2247fdcc0f",
+      msg(
+        'Marking an expense paid no longer asks how, and "Funded by" is now "Paid personally by".',
+      ),
+    ],
     ["333335b6fd37b643", MORE_CATEGORIES],
     [
       "8c82a4c425311b73",
@@ -34,7 +57,10 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
     ],
     ["1cbf8ba7ee038f02", null],
   ],
-  tasks: [["76791379e84acec4", null]],
+  tasks: [
+    ["830a61d3870bf685", msg("A repository is asked only for an issue.")],
+    ["76791379e84acec4", null],
+  ],
 };
 
 export function avalonStarterNews(updates: ReadonlyArray<Update>, since: string) {

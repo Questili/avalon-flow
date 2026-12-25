@@ -237,18 +237,17 @@ describe("EnginePage", () => {
       sent.push(...commands);
       return { _tag: "done", seq: 419, wrote: [] };
     };
-    {
-      await using screen = await render(<Screen view={view} host={{ act }} />);
-      await screen.getByRole("button", { name: "Add item" }).first().click();
-      const dialog = page.getByRole("dialog", { name: "Add item" });
-      await dialog.getByRole("combobox", { name: "Where from" }).fill("29");
-      await page.getByRole("option", { name: /Karnataka/ }).click();
-      await dialog.getByRole("button", { name: "Add", exact: true }).click();
-      await expect
-        .poll(() => sent)
-        .toEqual([{ do: "add", kind: "items", with: { where: "Karnataka" } }]);
-    }
-    await using screen = await render(<Screen view={view} host={{ act, country: "GB" }} />);
+    await using screen = await render(<Screen view={view} host={{ act }} />);
+    await screen.getByRole("button", { name: "Add item" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "Add item" });
+    await dialog.getByRole("combobox", { name: "Where from" }).fill("29");
+    await page.getByRole("option", { name: /Karnataka/ }).click();
+    await dialog.getByRole("button", { name: "Add", exact: true }).click();
+    await expect
+      .poll(() => sent)
+      .toEqual([{ do: "add", kind: "items", with: { where: "Karnataka" } }]);
+    await expect.element(dialog).not.toBeInTheDocument();
+    await screen.rerender(<Screen view={view} host={{ act, country: "GB" }} />);
     await screen.getByRole("button", { name: "Add item" }).first().click();
     await expect
       .element(page.getByRole("dialog").getByRole("textbox", { name: "Where from" }))

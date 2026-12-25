@@ -95,6 +95,7 @@ const FOLLOWED: Record<Node["op"], true> = {
   workhours: true,
   add_workhours: true,
   state_of: true,
+  days_in: true,
   agg: true,
 };
 

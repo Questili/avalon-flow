@@ -6,6 +6,7 @@ import {
   type AvalonEngineAnswer,
 } from "@t3tools/client-runtime/avalon/engine/act";
 import {
+  avalonAddUndo,
   avalonFormCommand,
   avalonMadeBy,
   avalonRefusal,
@@ -183,7 +184,7 @@ export function useEngineActs(input: {
         timeout: UNDO_FOR,
         undone: gt`Removed`,
         undo: async () => {
-          const said = wentBack(await takeBack([{ do: "reverse", id: made.id }]));
+          const said = wentBack(await takeBack(avalonAddUndo(command, answer)));
           if (said === null) host.leave?.(made.id);
           return said;
         },

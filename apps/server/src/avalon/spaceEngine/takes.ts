@@ -25,6 +25,8 @@ const TAKES: Readonly<Record<string, Intake>> = {
       amount: { is: ["money"], need: true },
       day: { is: ["date"], need: true },
       from: { is: ["text"], need: true },
+      /** The record of who that is: a bill added with either gets the other. */
+      from_link: { is: ["link"] },
       title: { is: ["text"] },
       file: { is: ["file", "files"] },
       tax: { is: ["money"] },

@@ -283,6 +283,7 @@ function formulas(
           () => `days(${next("day")}, ${next("day")})`,
           () => `workdays(${next("day")}, ${next("day")})`,
           () => `workhours(${moment()}, ${moment()})`,
+          () => `days_in(${next("text")})`,
           () => `count(${over((child) => ({ item: child }))})`,
           () => `${one(["min", "max"])}(${over((child) => ({ item: of(child, "num") }))})`,
           () => summed("num"),

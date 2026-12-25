@@ -88,6 +88,7 @@ function blame(x: Cx, n: Node, r: Rec, out: Blame, outer?: Rec): void {
     case "round":
     case "blank":
     case "state_of":
+    case "days_in":
     case "in":
       return blame(x, n.a, r, out, outer);
     default:
