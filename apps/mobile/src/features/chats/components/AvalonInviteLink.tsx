@@ -6,6 +6,7 @@ import {
   AVALON_INVITE_QR_COPY,
   avalonInviteLinkCopy,
   avalonInviteLiveState,
+  avalonInvitePerson,
   avalonInviteSharePayload,
   avalonInviteTargetJoined,
   avalonShareLink,
@@ -14,7 +15,7 @@ import {
   type AvalonTeamList,
   AVALON_TEAM_ADD_COPY,
 } from "@t3tools/client-runtime/avalon/avalonTeam";
-import type { EnvironmentId, AvalonInviteId } from "@t3tools/contracts";
+import type { AvalonInviteId, AvalonOrgId, EnvironmentId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { useMessages } from "gt-react-native";
 import { useState } from "react";
@@ -29,6 +30,7 @@ import { useNowMinuteMs } from "../../../lib/clock";
 import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { environmentSession } from "../../../state/session";
 import { useAvalonPublicUrl } from "../state/avalonChatOnly";
+import { EnginePersonSpaces } from "../engine/govern/EnginePersonSpaces";
 import { AvalonQrCode } from "./AvalonQrCode";
 
 /**
@@ -38,6 +40,7 @@ import { AvalonQrCode } from "./AvalonQrCode";
 export function AvalonInviteLink(props: {
   readonly invite: AvalonMadeInvite;
   readonly environmentId: EnvironmentId;
+  readonly orgId: AvalonOrgId;
   readonly list: AvalonTeamList | null;
   readonly edits: AvalonTeamEdits;
   readonly workspaceName?: string | null | undefined;
@@ -66,12 +69,22 @@ export function AvalonInviteLink(props: {
   const [copied, setCopied] = useState(false);
   const copy = avalonInviteLinkCopy(invite);
   if (liveState === "joined") {
+    const person = avalonInvitePerson(invite, props.list);
     return (
-      <EmptyState
-        variant="plain"
-        title={AVALON_INVITE_QR_COPY.joinedTitle(invite.displayName, m)}
-        detail={AVALON_INVITE_QR_COPY.joinedDetail(invite.displayName, m)}
-      />
+      <>
+        <EmptyState
+          variant="plain"
+          title={AVALON_INVITE_QR_COPY.joinedTitle(invite.displayName, m)}
+          detail={AVALON_INVITE_QR_COPY.joinedDetail(invite.displayName, m)}
+        />
+        {person === undefined ? null : (
+          <EnginePersonSpaces
+            target={{ environmentId: props.environmentId, orgId: props.orgId }}
+            person={person.personId}
+            name={person.displayName}
+          />
+        )}
+      </>
     );
   }
   if (liveState === "expired" || liveState === "used") {

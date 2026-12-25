@@ -73,6 +73,7 @@ import { useAvalonWorkZone } from "./useAvalonWork";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { EngineHeldRow } from "./engine/EngineMany";
+import { EnginePersonSpaces } from "./engine/EnginePersonSpaces";
 import { AvalonSettingsField, AvalonSettingsFormDialog } from "./settings/AvalonSettingsControls";
 import {
   AvalonSettingsLoadFailed,
@@ -345,6 +346,13 @@ export function AvalonProfileBody(props: AvalonProfileTarget) {
           target={{ environmentId, orgId }}
           person={personId}
           name={mine ? null : profile.displayName}
+        />
+      ) : null}
+      {!mine && ownerLevel === true ? (
+        <EnginePersonSpaces
+          target={{ environmentId, orgId }}
+          person={personId}
+          name={profile.displayName}
         />
       ) : null}
       {mine ? (

@@ -65,6 +65,9 @@ link for you. Send it yourself; it works once, for a week, and stops working if 
 device you made it on. They open it in a browser, tap **Join your team** in the phone app, or paste it
 into the desktop app.
 
+When they join, Home tells you. A new teammate opens no Space until you choose one, so tap the notice
+and give them theirs under **Spaces**.
+
 | Who    | Sees                                                                                                                                                           |
 | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Owner  | Everything in the company (except another owner's private chats). Can add teammates, build and publish Spaces, and change settings.                            |

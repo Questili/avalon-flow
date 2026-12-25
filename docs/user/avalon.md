@@ -158,7 +158,8 @@ Choose **New**, then **Add teammate**, and give their name. Avalon Flow makes a 
 doesn't send it for you and won't show it again. When your team's Avalon Flow has a public address,
 the link always uses it. Otherwise make the link from the address your team uses to reach Avalon
 Flow, not from `localhost`, or it won't open on anyone else's device. Choose **More** before making
-the link to set what they can see.
+the link to set what they can see. Once they join, Home tells you: tap it to choose the Spaces they
+can open.
 
 Everyone joins as a **Teammate**. Under **Settings → Team**, open their name to choose
 **Owner** or **Teammate**, turn on **Can see money papers**, restrict who they can message, or

@@ -131,6 +131,7 @@ import { liveScopes } from "../access/liveScopes.ts";
 import { leaverBack, leaverCards, leaverChatOwn } from "./leaver.ts";
 import { pruneTaskChatsForLostAccess } from "../work/taskDiscuss.ts";
 import * as Handovers from "./AvalonHandovers.ts";
+import { tellJoined } from "./joined.ts";
 import { giveRolesBack, rolesKept, takeRoles } from "./rolesBack.ts";
 import { personConnections, revokeMailboxes } from "../connections/ConnectionRows.ts";
 import { AvalonConnections, MAILBOX_GONE } from "../connections/ConnectionsService.ts";
@@ -1003,6 +1004,14 @@ export const make = Effect.gen(function* () {
               });
           }
           if (Option.isSome(groups)) yield* groups.value.joinCompany(member.orgId, personId);
+          // Nobody is kept out because the owners couldn't be told.
+          if (row.person_id === null)
+            yield* tellJoined({ orgId: member.orgId, personId, name: member.displayName }).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.catchCause((cause) =>
+                Effect.logWarning("Avalon Flow couldn't tell the owners who joined", { cause }),
+              ),
+            );
           return {
             orgId: member.orgId,
             person: member,

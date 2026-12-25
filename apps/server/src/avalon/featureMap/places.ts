@@ -1568,7 +1568,7 @@ export const AVALON_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "It asks the name; whether the new person can see money papers starts at the usual and sits behind More, whose line says it. Each Space's roles are given in that Space. The owner or a co-owner can change it there; it is kept with the invite and given when they join. A name that matches someone already on the team or an open invite is a warning, never a block.",
+    "note": "It asks the name; whether the new person can see money papers starts at the usual and sits behind More, whose line says it. Each Space's roles are given in that Space, on the person's profile, or in this window once they have joined; until then the owners' Home says they can open none. The owner or a co-owner can change it there; it is kept with the invite and given when they join. A name that matches someone already on the team or an open invite is a warning, never a block.",
     "form": true
   },
   {

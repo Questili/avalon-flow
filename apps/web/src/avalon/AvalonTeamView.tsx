@@ -266,6 +266,7 @@ function AvalonTeamBody(props: AvalonTeamTarget) {
       <AvalonInviteDialog
         state={dialog}
         environmentId={environmentId}
+        orgId={orgId}
         actions={actions}
         list={list}
         edits={edits}
