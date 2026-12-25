@@ -41,7 +41,7 @@ import { Notice } from "../../../components/ui/Notice";
 import { SheetHeader } from "../../../components/ui/SheetHeader";
 import { useBarOverlap } from "../../../components/ui/useBarInset";
 import type { EngineFileChoices, EngineFileUpload } from "./EngineFileField";
-import { EngineFormField, type EngineChoices } from "./EngineFormFields";
+import { EngineFormField, withEngineChoices, type EngineChoices } from "./EngineFormFields";
 import { useAvalonCountryFirst } from "../state/useAvalonMoney";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { EngineCountryFirst } from "./EngineCountryFirst";
@@ -76,6 +76,10 @@ export interface EngineFormProps {
   readonly choices: EngineChoices;
   readonly files: EngineFileChoices;
   readonly uploadFile: EngineFileUpload;
+  /** Releases staged uploads that were removed or replaced before save. */
+  readonly onReleaseUploads?: ((ids: ReadonlyArray<string>) => void) | undefined;
+  /** True while a one-step nested linked add is in flight, locking parent Save and Add. */
+  readonly adding?: boolean | undefined;
   readonly send: (
     commands: Parameters<EngineSend>[0],
     before: Parameters<EngineSend>[1],
@@ -131,6 +135,7 @@ export function EngineForm(props: EngineFormProps) {
     return said;
   });
   const busy = acts.busy !== null;
+  const locked = busy || props.adding === true;
   const reportBusy = useEffectEvent((next: boolean) => props.onBusy?.(next));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports saving state to the parent screen so Android back cannot pop the sheet mid-request
   useEffect(() => {
@@ -143,7 +148,10 @@ export function EngineForm(props: EngineFormProps) {
     sure: known !== undefined,
     m,
   };
-  const seen = row === undefined || acts.over === null ? row : { ...row, rev: acts.over };
+  const seen =
+    row === undefined || acts.over === null
+      ? row
+      : { ...row, rev: acts.over.rev, cells: { ...row.cells, ...acts.over.cells } };
   const sent = avalonFormCommand(doable, draft, seen, typing);
   const waits = country === null ? null : avalonFormAmount(doable, draft);
   /** Only somebody else can say what the amount is in, and the form says so under it. */
@@ -194,6 +202,7 @@ export function EngineForm(props: EngineFormProps) {
   const before = engineFormBefore({
     doable,
     row,
+    over: acts.over,
     label: doable.id === "edit" ? gt`Changed` : (props.became ?? doable.label),
     stage: props.stage,
   });
@@ -245,7 +254,7 @@ export function EngineForm(props: EngineFormProps) {
     else setShow({ field: null });
   };
   const save = (more = false) => {
-    if (busy || uploading > 0 || stuck) return;
+    if (locked || uploading > 0 || stuck) return;
     again.current = more;
     setChecked(true);
     if (waits !== null) return setShow({ field: waits });
@@ -287,19 +296,20 @@ export function EngineForm(props: EngineFormProps) {
         }
         country={props.country}
         closed={props.closed}
-        disabled={busy}
+        disabled={locked}
         // The first field to type in is the one people came for; picking fields wait for a tap.
         autoFocus={
           leads && index === 0 && (lead === "text" || lead === "number" || lead === "money")
         }
         context={context}
-        choices={(asked, words) =>
-          props.choices(asked, words, avalonPickNear(doable.asks, draft, asked.name))
-        }
+        choices={withEngineChoices(props.choices, (asked, words) =>
+          props.choices(asked, words, avalonPickNear(doable.asks, draft, asked.name)),
+        )}
         files={props.files}
         uploadFile={props.uploadFile}
+        onReleaseUploads={props.onReleaseUploads}
         alone={alone}
-        onUploading={(on) => setUploading((count) => count + (on ? 1 : -1))}
+        onUploading={(on) => setUploading((count) => Math.max(0, count + (on ? 1 : -1)))}
         onAdd={props.onAdd}
         onChange={(value) => {
           setTyped((held) => ({ ...held, [field.name]: value }));
@@ -321,7 +331,7 @@ export function EngineForm(props: EngineFormProps) {
       header={
         <SheetHeader
           title={avalonActLabel(doable, m)}
-          dismissDisabled={busy}
+          dismissDisabled={locked}
           onCancel={props.onClose}
           {...(answer?._tag === "same"
             ? {}
@@ -330,7 +340,7 @@ export function EngineForm(props: EngineFormProps) {
                   label: saves,
                   onPress: () => save(),
                   loading: busy,
-                  disabled: busy || uploading > 0 || stuck,
+                  disabled: locked || uploading > 0 || stuck,
                 },
               })}
         />
@@ -391,7 +401,7 @@ export function EngineForm(props: EngineFormProps) {
             tone="accent"
             label={m(AVALON_ENGINE_COPY.addAnother)}
             icon="plus"
-            disabled={busy || uploading > 0 || stuck}
+            disabled={locked || uploading > 0 || stuck}
             onPress={() => save(true)}
           />
         ) : null}
