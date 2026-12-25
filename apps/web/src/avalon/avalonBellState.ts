@@ -9,7 +9,7 @@ import {
 import type { useNavigate, useRouter } from "@tanstack/react-router";
 
 import { connectionAtomRuntime } from "../connection/runtime";
-import { avalonChatRecordPlace } from "./avalonPlaces";
+import { avalonChatFilePlace, avalonChatRecordPlace } from "./avalonPlaces";
 import { AVALON_ENGINE_PATH } from "./avalonPlaceSearch";
 import { openAvalonProfile } from "./avalonProfileState";
 import { openAvalonSettings } from "./avalonSettingsAddress";
@@ -38,6 +38,8 @@ export function openAvalonBellTarget(
       const place = avalonChatRecordPlace(to);
       return void navigate({ ...place, params: { ...where, ...place.params } });
     }
+    case "file":
+      return void navigate({ ...avalonChatFilePlace(to), params: where });
     case "space":
       return void navigate({ to: AVALON_ENGINE_PATH, params: { ...where, space: to.space } });
     case "person":

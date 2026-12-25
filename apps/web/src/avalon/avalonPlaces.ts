@@ -12,6 +12,12 @@ export function avalonChatRecordPlace({ key, kind, space }: AvalonRecordLink) {
     : ({ to: AVALON_ENGINE_PATH, params: { space }, search: { record: key } } as const);
 }
 
+type AvalonFileLink = Omit<Extract<AvalonMessageLinkTarget, { readonly _tag: "file" }>, "_tag">;
+
+/** Where a file or folder named in a chat opens in Files. */
+export const avalonChatFilePlace = ({ id, folder }: AvalonFileLink) =>
+  ({ to: AVALON_FILES_PATH, search: folder === true ? { folder: id } : { file: id } }) as const;
+
 /** A record id starts with its kind, not necessarily the name of its Space. */
 export function avalonLinkedRecordPlace(
   spaces: ReadonlyArray<Pick<AvalonEngineCard, "space" | "kinds">>,

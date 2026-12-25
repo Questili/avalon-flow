@@ -1083,7 +1083,13 @@ const make = Effect.gen(function* () {
   // The pages this turn made that no reply holds yet.
   const pendingPages = (wake: Wake) =>
     sql<{ id: string; title: string | null }>`SELECT figure_id AS id,
-        json_extract(embed_json, '$.title') AS title FROM avalon_turn_figures
+        -- One that names something goes untitled: words of a reply are the same to all its readers.
+        CASE WHEN EXISTS (SELECT 1 FROM avalon_message_names n, json_each(n.names_json) named
+            WHERE n.org_id = avalon_turn_figures.org_id
+              AND n.message_id = avalon_turn_figures.attachment_id
+              AND json_extract(named.value, '$.hidden') IS NULL)
+          THEN 'Page' ELSE json_extract(embed_json, '$.title') END AS title
+      FROM avalon_turn_figures
       WHERE org_id = ${wake.orgId} AND wakeup_id = ${wake.wakeupId}
         AND chat_id = ${wake.lane.chatId} AND kind = 'visual' AND message_id IS NULL
       ORDER BY created_at, rowid`.pipe(

@@ -59,7 +59,13 @@ import { liveReactions } from "../chat/reactions.ts";
 import { historyFloor, isAgentHandoff, readableBy, visibleToPeople } from "../chat/sharing.ts";
 
 import { githubTriggerText } from "../github/eventPrompt.ts";
-import { effectiveAudience, recordAudience, turnAudience, type TurnAudience } from "./Audience.ts";
+import {
+  effectiveAudience,
+  recordAudience,
+  turnAudience,
+  type TurnAudience,
+  turnReaders,
+} from "./Audience.ts";
 import { docSensitiveNow } from "../docs/docRules.ts";
 import { sectionsOf } from "../docs/docBody.ts";
 import { countryChosenLine } from "../work/companyProfile.ts";
@@ -883,7 +889,10 @@ export class AvalonLeadPrompt extends Context.Service<
               event.subject.undone === true
             ) {
               fromOwner = false;
-              const undone = yield* undoneTurnText(orgId, event.subject.questionId).pipe(
+              const undone = yield* undoneTurnText(orgId, event.subject.questionId, {
+                agentId,
+                wakeupId: input.wakeupId,
+              }).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
                 Effect.catch((cause) =>
                   Effect.logWarning("Avalon open question unreadable", cause).pipe(
@@ -936,7 +945,10 @@ export class AvalonLeadPrompt extends Context.Service<
               event.subject.lapsed === true
             ) {
               fromOwner = false;
-              const lapsed = yield* lapsedTurnText(orgId, event.subject.questionId).pipe(
+              const lapsed = yield* lapsedTurnText(orgId, event.subject.questionId, {
+                agentId,
+                wakeupId: input.wakeupId,
+              }).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
                 Effect.catch((cause) =>
                   Effect.logWarning("Avalon open question unreadable", cause).pipe(
@@ -963,7 +975,10 @@ export class AvalonLeadPrompt extends Context.Service<
               event.subject.answered === true
             ) {
               fromOwner = false;
-              const back = yield* answeredTurnText(orgId, event.subject.questionId).pipe(
+              const back = yield* answeredTurnText(orgId, event.subject.questionId, {
+                agentId,
+                wakeupId: input.wakeupId,
+              }).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
                 Effect.catch((cause) =>
                   Effect.logWarning("Avalon open question unreadable", cause).pipe(
@@ -990,6 +1005,7 @@ export class AvalonLeadPrompt extends Context.Service<
                 chatId: event.chatId,
                 askId: event.subject.askId,
                 ending: event.subject.ending,
+                wakeupId: input.wakeupId,
               }).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
                 Effect.orElseSucceed(() => undefined),
@@ -2014,6 +2030,9 @@ export class AvalonLeadPrompt extends Context.Service<
               limit: RECENT_FETCH,
               viewerMemberId: member.value.memberId,
               ...(!ownerOnly ? { fromHistoryFloor: true as const } : {}),
+              turnReaders: yield* turnReaders({ orgId, agentId, wakeupId: input.wakeupId }).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              ),
             });
             // System rows are Avalon's own bookkeeping; they taught leads to recite it. What came of a
             // request it passed on, or of a question it asked for this chat, is the exception: no

@@ -13,7 +13,6 @@ import {
   AvalonPersonId,
   type AvalonWidget,
   type AvalonWidgetId,
-  STORED_ID,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -28,6 +27,8 @@ import { ownAmounts } from "../spaceEngine/service/ownAmounts.ts";
 import { unreadableBy } from "../work/teamView.ts";
 import { openToAll } from "../docs/homes.ts";
 import { actorCanSeeChat, readableMemberForPerson } from "./memberAccess.ts";
+import { LATER_TEAMMATE } from "./laterTeammate.ts";
+import { cardNamesShut } from "./refNames.ts";
 import { sensitiveDocs } from "./privateDocs.ts";
 import { chatShared, historyFloor, readableBy, readableFrom, taskViewerFloor } from "./sharing.ts";
 
@@ -143,9 +144,6 @@ const withoutRecordId = (text: string, id: string | undefined) =>
     ? text
     : text.replace(new RegExp(`\\b${id.replace(/[^\w:]/g, "\\$&")}\\b`, "gi"), "");
 
-// A teammate with no access of their own: the strictest reader anyone later put on a task can be.
-const LATER_TEAMMATE = AvalonPersonId.make(`${STORED_ID.prefix}later-teammate`);
-
 type CardRead = {
   readonly orgId: AvalonOrgId;
   readonly personId: AvalonPersonId;
@@ -153,6 +151,8 @@ type CardRead = {
   readonly card: ChoiceCard;
   readonly ask: Pick<AskRowMeta, "recipient" | "personId" | "aboutJson"> | undefined;
   readonly plans: ReadonlyArray<CardPlan>;
+  /** The posted card, whose names are judged by what they stand for. */
+  readonly widgetId?: string | undefined;
   /** The record this chat is about: it never hides a card from someone in the chat. */
   readonly onRecord?: string | undefined;
 };
@@ -195,6 +195,11 @@ export const cardHiddenFrom = Effect.fn("AvalonPrivateCards.hiddenFrom")(functio
     if (!(yield* openToAll(input.orgId, [input.personId], recordId)))
       return `${recordId} is something they can't see`;
   }
+  if (
+    input.widgetId !== undefined &&
+    (yield* cardNamesShut(input.orgId, input.personId, input.widgetId, input.onRecord))
+  )
+    return "it names something they can't see";
   const about =
     input.ask === undefined
       ? []
@@ -450,6 +455,12 @@ export const canChatAudienceReadWidget = Effect.fn("AvalonPrivateCards.canChatAu
         return yield* ownerLevel(input.orgId, member.personId);
       }
       const plans = (yield* loadPlansByWidget(input.orgId, [input.widgetId])).get(input.widgetId);
+      // Theirs when it was put to them, and named what they could open then.
+      if (
+        !(yield* ownerLevel(input.orgId, member.personId)) &&
+        (yield* cardNamesShut(input.orgId, member.personId, input.widgetId))
+      )
+        return false;
       if (
         isSpaceCard(plans ?? []) &&
         !(yield* canPersonReadChoiceWidget(input.orgId, member.personId, input.widgetId))
@@ -486,6 +497,7 @@ export const canChatAudienceReadWidget = Effect.fn("AvalonPrivateCards.canChatAu
         personId,
         isOwner: false,
         card,
+        widgetId: input.widgetId,
         ask: input.ask,
         plans,
         onRecord,
@@ -641,6 +653,7 @@ export const canPersonReadChoiceWidget = Effect.fn("AvalonPrivateCards.canPerson
       personId,
       isOwner: false,
       card: parsed.value,
+      widgetId,
       ask,
       plans,
     });
@@ -742,6 +755,7 @@ export const readableChoiceWidgetIds = Effect.fn("AvalonPrivateCards.readableCho
         personId,
         isOwner: false,
         card: parsed.value,
+        widgetId,
         ask: asks.get(widgetId),
         plans: plansByWidget.get(widgetId) ?? [],
       });
@@ -830,6 +844,7 @@ export const cardsForViewer = Effect.fn("AvalonPrivateCards.forViewer")(function
             personId: viewer.personId,
             isOwner,
             card,
+            widgetId,
             ask,
             plans,
           })

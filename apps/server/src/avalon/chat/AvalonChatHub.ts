@@ -25,7 +25,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { streamBehind } from "../streamBehind.ts";
 import { AssetSigner } from "../../assets/AssetSigner.ts";
 import { avalonViewerSession } from "../media/tokens.ts";
-import { type LinkTitles, titlesIn, withLinks } from "./messageLinks.ts";
+import { avalonFileLinks, type LinkTitles, titlesIn, withLinks } from "./messageLinks.ts";
 import { isDismissedSystemLine, messageForViewer } from "./messageView.ts";
 import { isAgentHandoff, memberReads } from "./sharing.ts";
 import { readableMemberForPerson } from "./memberAccess.ts";
@@ -233,6 +233,7 @@ const make = Effect.gen(function* () {
     subscribeForViewer: Effect.fn("AvalonChatHub.subscribeForViewer")(
       function* (identity, only, wants) {
         const viewerSession = yield* avalonViewerSession;
+        const fileLinks = yield* avalonFileLinks;
         const viewerSigner = yield* Effect.serviceOption(AssetSigner);
         const queue = yield* Queue.dropping<AvalonChatHubEvent, AvalonChatError>(
           AVALON_CHAT_HUB_BACKLOG,
@@ -413,10 +414,11 @@ const make = Effect.gen(function* () {
               NodeSqliteClient.readOnly,
               Effect.provideService(SqlClient.SqlClient, sql),
               Effect.provideService(avalonViewerSession, viewerSession),
+              Effect.provideService(avalonFileLinks, fileLinks),
               Option.isSome(viewerSigner)
                 ? Effect.provideService(AssetSigner, viewerSigner.value)
                 : (self) => self,
-              // The words still arrive when the links can't be read; only the links are missing.
+              // The stored words, safe for all here, still arrive when the links can't be read.
               Effect.orElseSucceed(() => unlinked),
             );
           }),

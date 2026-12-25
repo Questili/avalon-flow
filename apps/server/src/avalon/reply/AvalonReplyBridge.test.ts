@@ -1794,6 +1794,7 @@ it.effect.each(["once", "always"] as const)(
 
 it.effect.each([
   { reply: "Noted.", ownOutcome: false, separate: false },
+  { reply: "Filed in F-1999999999.", ownOutcome: false, separate: false },
   { reply: "I wrote the checklist.", ownOutcome: false, separate: true, makesDoc: true },
   {
     reply: "Takeaway: launch moved.\n\n## Schedule\nThe revised draft starts Wednesday.",
@@ -1930,7 +1931,11 @@ it.effect.each([
         ? { title: "Updated", text: "Avalon Flow recorded it." }
         : separate
           ? undefined
-          : { title: "You chose “Wednesday”", text: reply };
+          : {
+              title: "You chose “Wednesday”",
+              // The card says it as a message would.
+              text: reply.replace("F-1999999999", "a file"),
+            };
       assert.deepStrictEqual((card?.state as { outcome?: unknown } | undefined)?.outcome, expected);
     }).pipe(Effect.provide(layer)),
 );

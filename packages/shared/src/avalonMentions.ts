@@ -32,6 +32,70 @@ export const linkableText = (body: string) =>
     .replace(MARKDOWN_LINK, blank)
     .replace(BARE_URL, blank);
 
+/** How a text names a thing by Avalon's own id: a file, a short key, a record, or an id from before Spaces. */
+export type AvalonRefForm = "file" | "key" | "record" | "old";
+export interface AvalonRefToken {
+  readonly at: number;
+  readonly end: number;
+  readonly token: string;
+  readonly form: AvalonRefForm;
+}
+
+// The shapes Avalon makes: a file's ten random digits, and an old id's 24 hex ones. `F-150` and
+// `rec_schedule` are only words.
+const REF =
+  /(?<![\p{L}\p{N}_:@-])(?:(?<file>F-[1-9]\d{9})(?![\p{L}\p{N}_]|-\d|[.:][\p{L}\p{N}])|(?<key>[A-Z][A-Z0-9]{0,7}-[1-9]\d{0,8})(?![\p{L}\p{N}_-]|[.:][\p{L}\p{N}]|\/\d)|(?<old>rec_[0-9a-f]{24})(?![\p{L}\p{N}_])|(?<record>[a-z][a-z0-9_]*:[1-9]\d*)(?![\p{L}\p{N}_]|-\d|:[\p{L}\p{N}]))/gu;
+/** Ids listed with a slash between them, `W-1/W-2`: no path. */
+const LISTED =
+  /(?:F-[1-9]\d{9}|[A-Z][A-Z0-9]{0,7}-[1-9]\d{0,8}|rec_[0-9a-f]{24}|[a-z][a-z0-9_]*:[1-9]\d*)\//gu;
+const ADDRESS =
+  /^(?:[a-z][a-z0-9+.-]*:\/\/|localhost(?::\d+)?[/?#]|\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?[/?#]|(?:\.{1,2}|~|[a-z]:)?[\\/])|[\p{L}\p{N}-]\.\p{L}{2,}(?::\d+)?[/?#]/iu;
+/** Whether what is written up to here, without a space, is a web address or a path. */
+const inAddress = (text: string, at: number, form: AvalonRefForm) => {
+  const run = /[^\s"'“”<>()[\]]*$/u.exec(text.slice(Math.max(0, at - 300), at))![0];
+  if (run === "" || ADDRESS.test(run)) return run !== "";
+  const slashes = run.replace(LISTED, "").match(/[\\/]/g)?.length ?? 0;
+  return slashes >= (form === "key" ? 1 : 2);
+};
+/** What is numbered by a letter with no record to it: `Vitamin D-3`, `Form W-9`, `Gate D-5`. */
+const NUMBERED = String.raw`(?:vitamin|form|gate|block|flat|unit|room|suite|apt|lot|plot|wing|tower|floor|bay|dock|aisle|row|seat|zone|section|grade|level|tier|class|model|type|series)s?\.?`;
+const NUMBERED_BEFORE = new RegExp(String.raw`(?<![\p{L}\p{N}])${NUMBERED}\s+$`, "iu");
+/** `Vitamin D-3` and `Form W-9`, by the words around them. */
+const inProse = (text: string, at: number, end: number) =>
+  NUMBERED_BEFORE.test(text.slice(Math.max(0, at - 20), at)) ||
+  /^\s+forms?(?![\p{L}\p{N}])/iu.test(text.slice(end, end + 10));
+
+/**
+ * Every id or key in a text, in order, outside code, links, addresses and paths: the one finder for
+ * `tasks:12`, `W-3`, `rec_…` and `F-…`. A key's shape alone proves nothing: `COVID-19` is found too.
+ */
+export const avalonRefsIn = (body: string): ReadonlyArray<AvalonRefToken> => {
+  const text = linkableText(body);
+  return [...text.matchAll(REF)].flatMap((match) => {
+    const at = match.index;
+    const end = at + match[0].length;
+    const form = (["file", "key", "old", "record"] as const).find(
+      (one) => match.groups![one] !== undefined,
+    )!;
+    return inAddress(text, at, form) ||
+      (form === "key" && match[0][1] === "-" && inProse(text, at, end))
+      ? []
+      : [{ at, end, token: match[0], form }];
+  });
+};
+
+export const AVALON_LABEL_MAX = 40;
+/** A title as a link reads: one line, cut at a word to `AVALON_LABEL_MAX` characters. */
+export const avalonShortLabel = (title: string) => {
+  const line = title.replace(/\s+/g, " ").trim();
+  if (line.length <= AVALON_LABEL_MAX) return line;
+  const room = line.slice(0, AVALON_LABEL_MAX);
+  const word = room.lastIndexOf(" ");
+  // A first word this long is cut inside, never through a surrogate pair.
+  const cut = word >= AVALON_LABEL_MAX / 2 ? room.slice(0, word) : room.slice(0, -1);
+  return `${cut.replace(/[\s,;:.–—-]+$|[\uD800-\uDBFF]$/u, "")}…`;
+};
+
 /** Where `name`, or as many of its first words as are there, ends from `at`; null without one. */
 const beginsAt = (text: string, at: number, name: string) => {
   let end = at;

@@ -166,6 +166,8 @@ function bellPage(
       return to.space !== undefined
         ? page("engine", to.space, "records", to.key)
         : page(to.kind === "doc" ? "docs" : "records", to.key);
+    case "file":
+      return to.folder === true ? null : page("files", to.id);
     case "settings":
       return null;
   }

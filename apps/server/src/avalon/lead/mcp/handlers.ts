@@ -39,6 +39,7 @@ import { laneFor } from "../../reply/replyLane.ts";
 import { proposeMailRule } from "../../arrivals/proposeMailRule.ts";
 import { AvalonChatService } from "../../chat/AvalonChatServiceKey.ts";
 import { chatPeople, prepareSendFiles } from "../../files/chatFiles.ts";
+import { pageFor } from "../../chat/htmlRefs.ts";
 import { AvalonServer } from "../../AvalonServer.ts";
 import { askQuestion, inAskTurn } from "../../questions/askTool.ts";
 import { AvalonHandoff } from "../Handoff.ts";
@@ -54,19 +55,6 @@ import { updateAgent } from "../agentUpdate.ts";
 import * as OwnMessages from "../../chat/ownMessages.ts";
 import { AvalonPushSender } from "../../push/AvalonPushSender.ts";
 import { AvalonLeadToolkit } from "./tools.ts";
-
-/** A chat turns "(tasks:4)" into a link; a page would print it, so a real record's id is left out. */
-const withoutRecordIds = Effect.fn("AvalonLeadToolkit.withoutRecordIds")(function* (
-  orgId: string,
-  html: string,
-) {
-  const ids = [...new Set(Array.from(html.matchAll(/ \(([a-z_]+:\d+)\)/g), ([, id]) => id!))];
-  if (ids.length === 0) return html;
-  const sql = yield* SqlClient.SqlClient;
-  const known = yield* sql<{ id: string }>`SELECT id FROM avalon_engine_ids
-    WHERE org_id = ${orgId} AND id IN ${sql.in(ids)}`;
-  return known.reduce((text, { id }) => text.replaceAll(` (${id})`, ""), html);
-});
 
 const isAvalonChatError = Schema.is(AvalonChatError);
 const failure = (error: unknown) =>
@@ -321,9 +309,11 @@ export const handlers = McpToolAccess.toLayer(AvalonLeadToolkit, {
           reason: "not_found",
           message: "Avalon Flow record not found.",
         });
+      const people = yield* chatPeople(lead.orgId, lane.value.chatId);
+      const { names, ...written } = yield* pageFor(lead.orgId, people, input);
       const page = {
-        title: input.title,
-        html: yield* withoutRecordIds(lead.orgId, input.html),
+        title: written.title,
+        html: written.html,
         ...(input.height === undefined ? {} : { height: input.height }),
       };
       const key = sha256Hex(stableStringify(page));
@@ -331,6 +321,7 @@ export const handlers = McpToolAccess.toLayer(AvalonLeadToolkit, {
         { ...lead, wakeupId },
         {
           ...page,
+          names,
           chatId: lane.value.chatId,
           clientMessageId: `${STORED_ID.visual}${wakeupId}:${key.slice(0, 32)}`,
           intent: lane.value.mode === "reply" ? "answer" : "evidence",

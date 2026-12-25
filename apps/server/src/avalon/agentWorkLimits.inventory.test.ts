@@ -20,6 +20,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "auth/recoveryHttp.ts": "MAX_BODY_BYTES",
   "blocks/AvalonBlocks.ts": "ATTEMPTS",
   "chat/attachmentTile.ts": "MAX_BYTES",
+  // How much of a question one of Avalon's own lines quotes: a display cut, not agent work.
+  "chat/refNames.ts": "QUOTE_MAX",
   // Ephemeral typing fan-out per chat: a wire throttle, not agent work.
   "chat/typing.ts": "TYPING_CHAT_MAX_PER_SEC",
   "chat/inboxResume.ts": "MAX_CHECKPOINTS MAX_ROWS MAX_CHANGES",
