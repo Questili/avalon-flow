@@ -65,7 +65,7 @@ kinds:
       quiet: "if(result != 'open', 'no', if(days(changed_at, today) >= 14, 'yes', 'no'))"
     rules:
       not_a_vendor:
-        { say: "Deals are with clients and prospects only.", is: "client.type = 'client'" }
+        { say: "Deals are with clients and prospects, not vendors.", is: "client.type = 'client'" }
       client_open:
         {
           say: "This client is closed. Reopen it first.",
@@ -275,8 +275,6 @@ examples:
       - { add: clients, as: orbit, with: { name: Orbit } }
       - { add: clients, as: paper, with: { name: Paper Co, type: vendor } }
       - { refuse: { add: deals, with: { name: Paper, client: paper } }, because: not_a_vendor }
-      - { add: clients, as: school, with: { name: Hill School, type: other } }
-      - { refuse: { add: deals, with: { name: Fair, client: school } }, because: not_a_vendor }
       - { add: deals, as: a, with: { name: Refresh, client: orbit, value: 100 } }
       - { add: deals, as: b, with: { name: Add-on, client: orbit, value: 200 } }
       - { refuse: { move: orbit, by: close }, because: client_open }

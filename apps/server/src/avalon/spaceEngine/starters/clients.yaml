@@ -392,6 +392,8 @@ examples:
           refuse: { add: clients, with: { name: Hill School, type: other, prospect: "yes" } },
           because: vendor_no_prospect,
         }
+      - { add: clients, as: school, with: { name: Hill School, type: other } }
+      - { refuse: { add: deals, with: { name: Fair, client: school } }, because: not_a_vendor }
   - say: Tidewell is a prospect and Orbit a client. A paper supplier, a school and two you no longer work with count as neither.
     today: 2026-12-22
     me: rhea
