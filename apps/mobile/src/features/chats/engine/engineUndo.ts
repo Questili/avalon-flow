@@ -24,6 +24,35 @@ export interface EngineBefore {
   readonly can: ReadonlyArray<AvalonEngineDoable>;
   readonly typeOf: (name: string) => AvalonEngineValueType | undefined;
 }
+/** What a form's record held before saving: only an edit form's fields carry stored values. */
+export function engineFormBefore(input: {
+  readonly doable: AvalonEngineDoable;
+  readonly row: AvalonEngineRow | undefined;
+  readonly label: string;
+  readonly stage: string | undefined;
+}): EngineBefore | undefined {
+  const { doable, row, label, stage } = input;
+  if (row === undefined) return undefined;
+  return {
+    title: row.title,
+    label,
+    // A record's own page may send what a change starts from with the fields, not the record;
+    // a move's fields carry suggested defaults, never stored values.
+    row:
+      doable.id === "edit"
+        ? {
+            ...row,
+            cells: {
+              ...Object.fromEntries(doable.asks.map((field) => [field.name, field.start ?? null])),
+              ...row.cells,
+            },
+          }
+        : row,
+    stage,
+    can: [doable],
+    typeOf: (name) => doable.asks.find((field) => field.name === name)?.type,
+  };
+}
 /** What a step leaves its record called and at, or undefined when it stays where it was. */
 export const avalonStepBecame = (
   step: { readonly to?: string | undefined },

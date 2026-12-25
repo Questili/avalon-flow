@@ -6,6 +6,8 @@ import { avalonPageTabs, spaceLook } from "@t3tools/client-runtime/avalon/engine
 import { avalonShortList } from "@t3tools/client-runtime/avalon/engine/stack";
 import type {
   AvalonEngineColumn,
+  AvalonEngineCommand,
+  AvalonEngineDoable,
   AvalonEnginePageView,
   AvalonEngineRow,
   AvalonEngineSearchHit,
@@ -16,6 +18,7 @@ import { expect, it } from "vite-plus/test";
 import { engineCharts, enginePageItems } from "./enginePage";
 import { engineAsksOf } from "./enginePage";
 import { engineClearSort, engineFilterChoices, engineSorted } from "./engineQuery";
+import { engineBack, engineFormBefore } from "./engineUndo";
 
 it("puts every record of every sample page on the phone once, under keys of its own", () => {
   for (const [name, page] of Object.entries(AVALON_ENGINE_SAMPLES)) {
@@ -295,4 +298,176 @@ it("keeps active filters while sorting, ticks checklist lists, and keeps file fi
   });
 
   expect(engineAsksOf(columns, { cells: {} }).map((one) => one.name)).toContain("proof");
+});
+
+it("never restores suggested move defaults or guessed nulls on undo, while keeping true edit undo", () => {
+  const closedOn = {
+    name: "closed_on",
+    label: "Closed on",
+    type: { _tag: "date" as const, time: false },
+    need: true,
+    start: "2026-12-25",
+  };
+  const lostReason = {
+    name: "lost_reason",
+    label: "Why it was lost",
+    type: { _tag: "text" as const },
+    need: true,
+  };
+  const openDealRow: AvalonEngineRow = {
+    id: "deals:1",
+    kind: "deals",
+    rev: 1,
+    title: "Acme",
+    cells: { name: "Acme", stage: "proposal" },
+    can: ["win", "lose"],
+  };
+  const win: AvalonEngineDoable = {
+    id: "win",
+    kind: "deals",
+    label: "Mark won",
+    asks: [closedOn],
+    confirm: false,
+    to: "won",
+    back: { proposal: "reopen" },
+  };
+  const winBefore = engineFormBefore({
+    doable: win,
+    row: openDealRow,
+    label: "Won",
+    stage: "proposal",
+  });
+  const winCmd: AvalonEngineCommand = {
+    do: "move",
+    id: "deals:1",
+    rev: 1,
+    by: "win",
+    with: { closed_on: "2026-12-25" },
+  };
+  expect(
+    engineBack(winCmd, winBefore!, {
+      _tag: "done",
+      seq: 10,
+      wrote: [{ id: "deals:1", kind: "deals", rev: 2 }],
+    }),
+  ).toEqual([{ do: "move", id: "deals:1", rev: 2, by: "reopen" }]);
+
+  // An omitted move field without a suggested default is never guessed as null either.
+  const lose: AvalonEngineDoable = {
+    id: "lose",
+    kind: "deals",
+    label: "Mark lost",
+    asks: [lostReason, closedOn],
+    confirm: false,
+    to: "lost",
+    back: { proposal: "reopen" },
+  };
+  const loseBefore = engineFormBefore({
+    doable: lose,
+    row: openDealRow,
+    label: "Lost",
+    stage: "proposal",
+  });
+  expect(
+    engineBack(
+      {
+        do: "move",
+        id: "deals:1",
+        rev: 1,
+        by: "lose",
+        with: { lost_reason: "Paused", closed_on: "2026-12-25" },
+      },
+      loseBefore!,
+      { _tag: "done", seq: 11, wrote: [{ id: "deals:1", kind: "deals", rev: 2 }] },
+    ),
+  ).toEqual([{ do: "move", id: "deals:1", rev: 2, by: "reopen" }]);
+
+  // A field truly present in the row IS restored to its stored value, ignoring any move suggestion.
+  const winWithNotes: AvalonEngineDoable = {
+    ...win,
+    asks: [
+      {
+        name: "notes",
+        label: "Notes",
+        type: { _tag: "text" },
+        need: false,
+        start: "Suggested note",
+      },
+      closedOn,
+    ],
+  };
+  const rowWithNotes: AvalonEngineRow = {
+    ...openDealRow,
+    cells: { ...openDealRow.cells, notes: "Stored note" },
+  };
+  const notesBefore = engineFormBefore({
+    doable: winWithNotes,
+    row: rowWithNotes,
+    label: "Won",
+    stage: "proposal",
+  });
+  expect(
+    engineBack(
+      {
+        do: "move",
+        id: "deals:1",
+        rev: 1,
+        by: "win",
+        with: { notes: "New note", closed_on: "2026-12-25" },
+      },
+      notesBefore!,
+      { _tag: "done", seq: 12, wrote: [{ id: "deals:1", kind: "deals", rev: 2 }] },
+    ),
+  ).toEqual([
+    { do: "move", id: "deals:1", rev: 2, by: "reopen" },
+    { do: "edit", id: "deals:1", with: { notes: "Stored note" } },
+  ]);
+
+  // Edit forms carry true stored values (with undefined meaning stored null) and keep edit undo.
+  const edit: AvalonEngineDoable = {
+    id: "edit",
+    kind: "deals",
+    label: "Edit deal",
+    asks: [
+      {
+        name: "notes",
+        label: "Notes",
+        type: { _tag: "text" },
+        need: false,
+        start: "Existing note",
+      },
+      {
+        name: "expected",
+        label: "Expected",
+        type: { _tag: "date", time: false },
+        need: false,
+      },
+    ],
+    confirm: false,
+  };
+  const editBefore = engineFormBefore({
+    doable: edit,
+    row: openDealRow,
+    label: "Changed",
+    stage: "proposal",
+  });
+  expect(
+    engineBack(
+      {
+        do: "edit",
+        id: "deals:1",
+        rev: 1,
+        with: { notes: "Updated", expected: "2027-01-10" },
+      },
+      editBefore!,
+      { _tag: "done", seq: 13, wrote: [{ id: "deals:1", kind: "deals", rev: 2 }] },
+    ),
+  ).toEqual([
+    {
+      do: "edit",
+      id: "deals:1",
+      rev: 2,
+      with: { notes: "Existing note", expected: null },
+    },
+  ]);
 });

@@ -115,17 +115,22 @@ export interface AvalonListRead {
 /**
  * The next read of a list, or the same one while nothing asks for another. The reader's own save asks
  * for its rows beside the page rather than after it, and the page that then arrives with that save
- * doesn't ask again.
+ * doesn't ask again unless the earlier read failed.
  */
 export function avalonListRead(
   last: AvalonListRead,
-  now: Omit<AvalonListRead, "n">,
+  now: Omit<AvalonListRead, "n"> & { readonly failed?: boolean | undefined },
 ): AvalonListRead {
   if (last.base === now.base && last.seq === now.seq && last.own === now.own) return last;
   const ahead = now.own > last.own && now.own > now.seq;
-  const caughtUp = now.seq > last.seq && now.seq <= last.own;
+  const caughtUp = now.failed !== true && now.seq > last.seq && now.seq <= last.own;
   const moved = last.base !== now.base || last.seq !== now.seq;
-  return { ...now, n: ahead || (moved && !caughtUp) ? last.n + 1 : last.n };
+  return {
+    base: now.base,
+    seq: now.seq,
+    own: now.own,
+    n: ahead || (moved && !caughtUp) ? last.n + 1 : last.n,
+  };
 }
 
 interface HeldRows {
@@ -224,11 +229,6 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     // Whoever left and came back sees what is true now, not what stood under their finger then.
     const { active } = useAvalonLiveScope(target);
     if (!active && held !== null) setHeld(null);
-    const ownSeq = useAtomValue(avalonOwnSeqAtom(environmentId, orgId));
-    const [lastRead, setLastRead] = useState<AvalonListRead>({ base, seq, own: ownSeq, n: 0 });
-    const read = avalonListRead(lastRead, { base, seq, own: active ? ownSeq : lastRead.own });
-    if (read !== lastRead) setLastRead(read);
-    const turn = read.n;
 
     const placeKey = live
       ? JSON.stringify([
@@ -264,6 +264,19 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     };
     const queryKey = JSON.stringify(effectiveQuery);
     const fullKey = `${placeKey}:${queryKey}`;
+    const ownSeq = useAtomValue(avalonOwnSeqAtom(environmentId, orgId));
+    const [lastRead, setLastRead] = useState<AvalonListRead>({ base, seq, own: ownSeq, n: 0 });
+    const read = avalonListRead(lastRead, {
+      base,
+      seq,
+      own: active ? ownSeq : lastRead.own,
+      failed: failure?.key === fullKey,
+    });
+    if (read !== lastRead) {
+      setLastRead(read);
+      if (read.n !== lastRead.n && failure?.key === fullKey) setFailure(null);
+    }
+    const turn = read.n;
     const plain = queryKey === "{}";
     const later = base.later === true;
     const needsServerQuery =

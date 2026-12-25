@@ -56,6 +56,7 @@ export function useAvalonAccepted(seq: number, lists: ReadonlyArray<Shown>, keep
           : new Map(all).set(id, { ...one, saved: { seq: answer.seq, rev } });
       });
     },
+    clear: () => setHeld((all) => (all.size === 0 ? all : NONE)),
   };
 }
 const NONE: ReadonlyMap<string, AvalonAccepted> = new Map();

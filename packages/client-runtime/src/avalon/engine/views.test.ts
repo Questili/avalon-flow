@@ -269,6 +269,10 @@ describe("the reader's own save", () => {
     // The page was there first, and had it already.
     const ahead = avalonListRead(start, { base: {}, seq: 11, own: 0 });
     expect(avalonListRead(ahead, { ...ahead, own: 11 }).n).toBe(1);
+    // When the speculative read failed, the page catching up still triggers a read.
+    const failed = avalonListRead(start, { base, seq: 10, own: 11 });
+    expect(failed.n).toBe(1);
+    expect(avalonListRead(failed, { base: {}, seq: 11, own: 11, failed: true }).n).toBe(2);
   });
 
   it("stands for a row until the page and every list have it", () => {

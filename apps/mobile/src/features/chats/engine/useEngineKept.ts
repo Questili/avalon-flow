@@ -1,4 +1,7 @@
-import { useAvalonAccepted } from "@t3tools/client-runtime/avalon/engine/accepted";
+import {
+  type AvalonAccepted,
+  useAvalonAccepted,
+} from "@t3tools/client-runtime/avalon/engine/accepted";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { avalonRowsMove } from "../components/avalonRowMotion";
@@ -9,6 +12,7 @@ import type { EngineListState } from "./EngineLists";
 const BEAT_MS = 300;
 /** A page never stands still longer than this for an answer that doesn't come. */
 const MOST_MS = 6_000;
+const NO_ROWS: ReadonlyMap<string, AvalonAccepted> = new Map();
 
 /**
  * A page while its reader acts on its rows. What it shows stays as it was from the first tap until a
@@ -28,13 +32,21 @@ export function useEngineKept<Shown>(input: {
     readonly beaten: boolean;
   } | null>(null);
   const [taps, setTaps] = useState(0);
-  if (kept !== null && kept.place !== place) setKept(null);
   const keeps = kept !== null && kept.place === place;
-  const { answered, landed, of, rows, start } = useAvalonAccepted(input.seq, input.lists, keeps);
+  const { answered, clear, landed, of, rows, start } = useAvalonAccepted(
+    input.seq,
+    input.lists,
+    keeps,
+  );
+  if (kept !== null && kept.place !== place) {
+    setKept(null);
+    clear();
+  }
   const release = useEffectEvent(() => {
     if (kept === null) return;
     avalonRowsMove();
     for (const list of input.lists) list.showNew();
+    clear();
     setKept(null);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- times the beat after the last tap, and gives up on an answer that doesn't come
@@ -55,8 +67,8 @@ export function useEngineKept<Shown>(input: {
   return {
     shown: keeps ? kept.shown : newest,
     keeps,
-    rows,
-    of,
+    rows: keeps ? rows : NO_ROWS,
+    of: (id: string) => (keeps ? of(id) : undefined),
     start: (id: string, on: boolean | null) => {
       start(id, on);
       setTaps((count) => count + 1);
