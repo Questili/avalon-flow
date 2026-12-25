@@ -187,6 +187,20 @@ function statusOf(tone: "ok" | "quiet" | "attention" | "error", label: string) {
   return tone === "ok" ? null : <AvalonSettingsStatus tone={tone}>{label}</AvalonSettingsStatus>;
 }
 
+/** The company's mail rules as `AvalonMailRulesBlock` reads them; null where it would draw nothing. */
+export function useAvalonCompanyMailRules({ environmentId, orgId }: Target) {
+  const { list, can } = useMailRulePermissions(environmentId);
+  const block = avalonMailRulesRead(
+    list,
+    useAtomValue(
+      can.ready
+        ? avalonClient.mailRules({ environmentId, input: { orgId } })
+        : AVALON_MAIL_RULES_IDLE,
+    ),
+  );
+  return avalonMailRulesShown(block, can) ? block : null;
+}
+
 /**
  * Settings → Connections → Rules, with Pause, Resume and Remove: a mailbox's on its page, every
  * mailbox's as the whole page (grouped, searchable once long), or `mine`, a teammate's own as one

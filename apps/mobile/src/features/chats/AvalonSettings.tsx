@@ -255,7 +255,7 @@ export function AvalonSettings(props: {
               <SettingsRow
                 labelWholeWords
                 icon="paintbrush"
-                label={AVALON_SETTINGS_PAGE_TITLES.appearance}
+                label={gt`Appearance`}
                 onPress={() => navigation.navigate("AvalonAppearance")}
               />
             )}

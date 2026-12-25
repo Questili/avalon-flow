@@ -191,7 +191,7 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
-        title={made === null ? m(AVALON_DEVICES_COPY.title) : AVALON_DEVICES_COPY.link}
+        title={made === null ? m(AVALON_DEVICES_COPY.title) : m(AVALON_DEVICES_COPY.link)}
         guardBack={made === null && (unsavedRecoveryCode || makingRecoveryCode)}
         onBack={() => (made === null ? navigation.goBack() : setMade(null))}
         {...(made === null ? {} : { confirm: { label: "Done", onPress: () => setMade(null) } })}
@@ -225,7 +225,7 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
                 <ListSection {...(owner ? {} : { footer: AVALON_DEVICES_COPY.linkDetail })}>
                   <ListActionRow
                     icon="plus"
-                    label={AVALON_DEVICES_COPY.link}
+                    label={m(AVALON_DEVICES_COPY.link)}
                     loading={linking}
                     disabled={makingRecoveryCode}
                     onPress={requestLink}

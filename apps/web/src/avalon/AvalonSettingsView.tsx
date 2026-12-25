@@ -10,7 +10,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
 import { ArrowLeftIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { AppRouteModalClose } from "../components/AppRouteModal";
 import {
@@ -21,25 +21,28 @@ import {
 import { Button } from "../components/ui/button";
 import { cn } from "../lib/utils";
 import { AvalonConnectServer } from "./AvalonConnectServer";
-import { avalonClient } from "./avalonClient";
 import { AvalonSettingsNotifications } from "./settings/AvalonNotificationsPage";
 import { useAvalonProfiles } from "./avalonPictures";
+import { avalonSettingsPageHolding } from "./avalonSettingsHolding";
 import {
   avalonMovedSettingsSearch,
   avalonSettingsAtIn,
   openAvalonSettings,
   useAvalonSettingLanding,
+  useAvalonSettingsSubpage,
 } from "./avalonSettingsAddress";
 import { AvalonTeamView } from "./AvalonTeamView";
 import { AvalonGateView } from "./AvalonWorkParts";
 import { avalonHostKeptTarget, useAvalonGate, useAvalonHost } from "./useAvalonHost";
 import { useAvalonMe } from "./useAvalonMe";
-import { useAvalonSettingsReach } from "./useAvalonSettingsReach";
+import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
+import { AVALON_SETTINGS_PAGE_GRANT, useAvalonSettingsReach } from "./useAvalonSettingsReach";
 import type { AvalonSettingsRow } from "./useAvalonSettingsRows";
 import { AvalonAgentsPage } from "./settings/AvalonAgentsPage";
 import { AvalonAppearancePage } from "./settings/AvalonAppearancePage";
 import { AvalonCompanyPage } from "./settings/AvalonCompanyPage";
 import { AvalonConnectionsPage } from "./settings/AvalonConnectionsPage";
+import { AvalonDevicesPage } from "./settings/AvalonDevicesPage";
 import { AvalonGuidesPage } from "./settings/AvalonGuidesPage";
 import { AvalonHostPage } from "./settings/AvalonHostPage";
 import { AvalonMemoryPage } from "./settings/AvalonMemoryPage";
@@ -141,24 +144,48 @@ function AvalonSettingsModal(props: {
   const router = useRouter();
   const reach = useAvalonSettingsReach();
   const atIndex = props.section === "";
-  const { page, held } = avalonSettingsAddressed(props.section, reach.groups);
   const at = useLocation({ select: (location) => avalonSettingsAtIn(location.searchStr) });
+  const addressed = avalonSettingsAddressed(props.section, reach.groups);
+  // An older address names the page a setting has since left: it opens where the setting is now.
+  const holding = at === "" ? addressed.page : avalonSettingsPageHolding(addressed.page, at);
+  const moved = holding !== addressed.page && reach.pages.has(holding);
+  const { page, held } = moved ? { page: holding, held: true } : addressed;
   // Each setting a search finds draws its page afresh, so one found from a drill-in inside the same
   // page, or found twice, still opens at its row.
   const [visit, setVisit] = useState({ at, count: 0 });
   if (at !== visit.at) setVisit({ at, count: at === "" ? visit.count : visit.count + 1 });
-  const show = (section: AvalonSettingsPage | "") => openAvalonSettings(router.history, section);
+  const { open } = useAvalonSettingsSubpage();
+  // A list holds only its items, so what is open is added to the trail's own list.
+  const [heading, setHeading] = useState<HTMLElement | null>(null);
+  // A page found by name, until its own name is on screen to take focus.
+  const found = useRef<AvalonSettingsPage | null>(null);
+  const focusFound = () => {
+    if (found.current !== page || atIndex || open !== "" || heading === null) return;
+    found.current = null;
+    heading.focus({ preventScroll: true });
+  };
+  // Narrow, the page is hidden until the address has changed, and nothing hidden takes focus.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focus is the DOM's, moved once the route has committed
+  useEffect(focusFound);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the address keeps the page once the landing takes the setting off it
+  useEffect(() => {
+    if (moved) openAvalonSettings(router.history, page, { at });
+  }, [at, moved, page, router]);
+  const show = (section: AvalonSettingsPage | "") => {
+    found.current = null;
+    openAvalonSettings(router.history, section);
+  };
   const openFound = (row: AvalonSettingsRow) => {
+    found.current = null;
     void row.run();
     if (row.opens === null) return;
-    // With no row to land on, focus goes to the page's name.
-    if (row.opens.target === undefined) heading?.focus({ preventScroll: true });
-    else if (row.opens.target === at) setVisit({ at, count: visit.count + 1 });
+    if (row.opens.target === at) setVisit({ at, count: visit.count + 1 });
+    if (row.opens.target !== undefined || row.opens.open !== undefined) return;
+    found.current = row.opens.page;
+    focusFound();
   };
   const landing = useAvalonSettingLanding();
   const [backSlot, setBackSlot] = useState<HTMLElement | null>(null);
-  // A list holds only its items, so what is open is added to the trail's own list.
-  const [heading, setHeading] = useState<HTMLElement | null>(null);
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   return (
     <div className="relative flex min-h-0 flex-1">
@@ -242,16 +269,6 @@ function AvalonSettingsModal(props: {
   );
 }
 
-// What the host must grant to open each page not everyone holds.
-const PAGE_GRANT = {
-  company: avalonClient.companyRead,
-  team: avalonClient.inviteCreate,
-  agents: avalonClient.leadCreate,
-  rules: avalonClient.memorySaveRules,
-  memory: avalonClient.memorySetVisibility,
-  host: avalonClient.hostStatusRead,
-} as const;
-
 /** A page this person can't open, once the host has said so: who to ask, never another page. */
 function AvalonSettingsKept(props: {
   readonly page: AvalonSettingsPage;
@@ -260,23 +277,34 @@ function AvalonSettingsKept(props: {
   const { environmentId, orgId } = props.target;
   const gt = useGT();
   const m = useMessages();
-  const grant = PAGE_GRANT[props.page as keyof typeof PAGE_GRANT];
+  const grant = AVALON_SETTINGS_PAGE_GRANT[props.page as keyof typeof AVALON_SETTINGS_PAGE_GRANT];
   const gate = useAvalonGate(grant.permissionStateAtom(environmentId), environmentId);
   const me = useAvalonMe(environmentId, orgId);
+  const ownerLevel = useAvalonOwnerLevel(environmentId);
   const people = Option.getOrNull(AsyncResult.value(useAvalonProfiles(environmentId, orgId)));
   const owner = people?.profiles.find((one) => one.personId === people.ownerPersonId);
   const page = m(AVALON_SETTINGS_PAGE_TITLES[props.page]);
+  // Whoever runs the company is short of nothing but what this device was signed in with.
+  const runs = ownerLevel || (owner !== undefined && owner.personId === me);
   return (
     <AvalonGateView
-      gate={gate ?? "loading"}
+      // The menu has already left the page out, so a grant that says otherwise never opens it here.
+      gate={gate ?? "refused"}
       label={page}
-      refused={{
-        title: gt`You don't have access to ${{ page }}`,
-        detail:
-          owner === undefined || owner.personId === me
-            ? gt`Only someone who runs the company can open this.`
-            : gt`${{ owner: owner.displayName }} runs the company. Ask them if you need something here.`,
-      }}
+      refused={
+        runs
+          ? {
+              title: gt`This device can't open ${{ page }}`,
+              detail: gt`Your sign-in here doesn't cover it. Open it on another of your devices.`,
+            }
+          : {
+              title: gt`You don't have access to ${{ page }}`,
+              detail:
+                owner === undefined
+                  ? gt`Only someone who runs the company can open this.`
+                  : gt`${{ owner: owner.displayName }} runs the company. Ask them if you need something here.`,
+            }
+      }
     />
   );
 }
@@ -290,6 +318,8 @@ function AvalonSettingsPageBody(props: {
   switch (props.page) {
     case "profile":
       return <AvalonProfilePage {...target} />;
+    case "devices":
+      return <AvalonDevicesPage {...target} />;
     case "notifications":
       return <AvalonSettingsNotifications {...target} />;
     case "appearance":

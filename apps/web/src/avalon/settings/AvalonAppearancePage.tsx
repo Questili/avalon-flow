@@ -4,6 +4,7 @@ import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { useTheme } from "../../hooks/useTheme";
 import type { ThemePreferenceMode } from "../../themePalette";
 import { AvalonChatOpensSetting } from "./AvalonChatOpensSetting";
+import { AvalonChatsSettleSetting } from "./AvalonChatsSettleSetting";
 import {
   AvalonSettingsPage,
   AvalonSettingsRow,
@@ -22,8 +23,9 @@ const APPEARANCE_MODES: ReadonlyArray<{
 ];
 
 /**
- * Light, dark or the device's own, for this browser (the app's theme library is under This
- * computer); and where details open, for this person everywhere.
+ * Settings → Appearance & chats: light, dark or the device's own, for this browser (the app's theme
+ * library is under This computer); and for this person everywhere, where details open and how long
+ * a read chat stays up.
  */
 export function AvalonAppearancePage(props: AvalonSettingsTarget) {
   const gt = useGT();
@@ -54,6 +56,7 @@ export function AvalonAppearancePage(props: AvalonSettingsTarget) {
         />
       </AvalonSettingsSection>
       <AvalonChatOpensSetting {...props} />
+      <AvalonChatsSettleSetting {...props} />
     </AvalonSettingsPage>
   );
 }

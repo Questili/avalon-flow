@@ -277,7 +277,6 @@ export function AvalonPersonReach(props: {
   readonly personId: AvalonPersonId;
   readonly name: string;
   readonly ownerLevel: boolean;
-  readonly onOpenAgent: () => void;
 }) {
   if (!useMayRestrict(props.environmentId)) return null;
   if (props.ownerLevel)
@@ -339,7 +338,6 @@ function PersonReachBody(props: Parameters<typeof AvalonPersonReach>[0]) {
                       : null
                   }
                   restricted={agent.restricted}
-                  onOpen={props.onOpenAgent}
                   control={
                     agent.restricted
                       ? quietButton(AVALON_REACH_COPY.lift, pair, () => state.lift(pair))
@@ -413,7 +411,6 @@ function AgentRow(props: {
   readonly detail: string | null;
   readonly restricted: boolean;
   readonly control: React.ReactNode;
-  readonly onOpen: () => void;
 }) {
   const navigate = useNavigate();
   const leads = useAtomValue(
@@ -439,7 +436,6 @@ function AgentRow(props: {
         : {
             openLabel: AVALON_REACH_COPY.openAgent(props.name),
             onOpen: () => {
-              props.onOpen();
               appAtomRegistry.set(avalonProfileRequestAtom, lead.ownerChatId);
               void navigate({
                 to: "/avalon/$environmentId/$orgId/$chatId",

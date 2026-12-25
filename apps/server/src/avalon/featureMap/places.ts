@@ -991,7 +991,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "On web Settings is a modal over the open page (`?settings=<section>`), from the gear at the bottom left of the sidebar, or on Chats in a narrow window. Its menu is flat, one entry per page and no tabs: You (Profile, Notifications, Appearance), Company (Company details, Team, Connections), Agents (Agents, Standing rules, Memory) and System (Avalon Flow's computer, Help & guides). A teammate sees You, Connections, Help & guides and the pages an owner handed them. The owner's own session also lists This computer: AI accounts, Sharing & access, Maintenance, About and Usage. Search settings, at the top of the menu, finds any setting the person can open and goes to it. A page someone can't open says so and names the person who runs the company. The phone keeps the day's rows (you, notifications, appearance, briefs, and for the owner level Team, Agents, Company details and Stop all agents) and one line naming what is set up on the computer.",
+    "note": "On web Settings is a modal over the open page (`?settings=<section>`), from the gear at the bottom left of the sidebar, or on Chats in a narrow window. Its menu is flat, one entry per page and no tabs: You (Profile, Devices & sign-in, Notifications, Appearance & chats), Company (Company details, Team, Connections), Agents (Agents, Standing rules, Memory) and System (Avalon Flow's computer, Help & guides). A teammate sees You, Connections, Help & guides and the pages an owner handed them. The owner's own session also lists This computer: AI accounts, Sharing & access, Maintenance, About and Usage. Search settings, at the top of the menu, finds any setting the person can open and goes to it. A teammate, connection or mail rule opened inside a page has an address of its own (`&open=`): Back goes up one level and Close leaves Settings. A page someone can't open says so and names the person who runs the company. The phone keeps the day's rows (you, notifications, appearance, briefs, and for the owner level Team, Agents, Company details and Stop all agents) and one line naming what is set up on the computer.",
     "form": false
   },
   {
@@ -1664,8 +1664,7 @@ export const AVALON_PLACES = [
     ],
     "web": [
       "settings",
-      "section:Profile",
-      "section:Your devices",
+      "section:Devices & sign-in",
       "dialog:Your recovery code"
     ],
     "phone": [
@@ -1698,7 +1697,7 @@ export const AVALON_PLACES = [
     ],
     "web": [
       "settings",
-      "section:Profile",
+      "section:Devices & sign-in",
       "section:Your devices",
       "dialog:Link a device"
     ],
@@ -2088,10 +2087,10 @@ export const AVALON_PLACES = [
   },
   {
     "id": "appearance",
-    "name": "Theme, and text size on the phone",
+    "name": "Theme, how chats open and settle, and text size on the phone",
     "web": [
       "settings",
-      "section:Appearance"
+      "section:Appearance & chats"
     ],
     "phone": [
       "SettingsAvalon",
@@ -2103,7 +2102,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "T3's own Theme, Text and (on Android) Navigation sections, without its coding ones. On web Settings' Appearance is light, dark or the device's own.",
+    "note": "T3's own Theme, Text and (on Android) Navigation sections, without its coding ones. On web Settings' Appearance & chats is light, dark or the device's own, where details open, and when read chats settle.",
     "form": false
   },
   {
@@ -2232,8 +2231,8 @@ export const AVALON_PLACES = [
       "Revoke a coding agent key"
     ],
     "web": [
-      "home",
-      "sheet:Profile",
+      "settings",
+      "section:Devices & sign-in",
       "section:Coding agent keys"
     ],
     "phone": [
@@ -2247,7 +2246,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "A person makes a key for their own coding agent (Claude Code, Codex, Cursor), which acts as them through `/avalon/you/mcp`: it reads what their own screens show them and does what those screens let them do, through the same service methods, and every write is marked as from their coding agent. It finds, adds, changes and moves records in the Spaces the person can open, by their roles there; for owners it also writes and checks a Space draft, which only an owner's tap in the app publishes. It can read chats and posted replies to agent requests, read the full cards waiting on the person, ask an agent and send a marked message in an existing teammate or group chat. Its messages never count as the person's own words or answer a card. When making an Everything key on the web, its person can opt in to card answers. Only then can it confirm, choose or dismiss a card they can answer now, including a payment confirmation. Secret cards, signed approvals, people, access, handovers and keys stay in the app, and so does what waits for a person's tap, posted money included. No direct tool sends money or mail, or manages connections or the host. The key shows once; the address and the setup lines, with the key left to fill, stay on their own section. Settings → Profile on the web and phone shows the same section.",
+    "note": "A person makes a key for their own coding agent (Claude Code, Codex, Cursor), which acts as them through `/avalon/you/mcp`: it reads what their own screens show them and does what those screens let them do, through the same service methods, and every write is marked as from their coding agent. It finds, adds, changes and moves records in the Spaces the person can open, by their roles there; for owners it also writes and checks a Space draft, which only an owner's tap in the app publishes. It can read chats and posted replies to agent requests, read the full cards waiting on the person, ask an agent and send a marked message in an existing teammate or group chat. Its messages never count as the person's own words or answer a card. When making an Everything key on the web, its person can opt in to card answers. Only then can it confirm, choose or dismiss a card they can answer now, including a payment confirmation. Secret cards, signed approvals, people, access, handovers and keys stay in the app, and so does what waits for a person's tap, posted money included. No direct tool sends money or mail, or manages connections or the host. The key shows once; the address and the setup lines, with the key left to fill, stay on their own section. The phone keeps the section on Profile.",
     "form": false
   },
   {

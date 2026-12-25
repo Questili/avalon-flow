@@ -844,12 +844,13 @@ features:
     note: >-
       On web Settings is a modal over the open page (`?settings=<section>`), from the gear at the
       bottom left of the sidebar, or on Chats in a narrow window. Its menu is flat, one entry per page
-      and no tabs: You (Profile, Notifications, Appearance), Company (Company details, Team,
-      Connections), Agents (Agents, Standing rules, Memory) and System (Avalon Flow's computer, Help &
+      and no tabs: You (Profile, Devices & sign-in, Notifications, Appearance & chats), Company
+      (Company details, Team, Connections), Agents (Agents, Standing rules, Memory) and System (Avalon Flow's computer, Help &
       guides). A teammate sees You, Connections, Help & guides and the pages an owner handed them. The
       owner's own session also lists This computer: AI accounts, Sharing & access, Maintenance, About
       and Usage. Search settings, at the top of the menu, finds any setting the person can open and
-      goes to it. A page someone can't open says so and names the person who runs the company. The phone keeps the day's rows (you, notifications, appearance,
+      goes to it. A teammate, connection or mail rule opened inside a page has an address of its own
+      (`&open=`): Back goes up one level and Close leaves Settings. A page someone can't open says so and names the person who runs the company. The phone keeps the day's rows (you, notifications, appearance,
       briefs, and for the owner level Team, Agents, Company details and Stop all agents) and one
       line naming what is set up on the computer.
     proof:
@@ -1433,7 +1434,7 @@ features:
       - Reset password
       - Forgot password
     tab: settings
-    web: [settings, section:Profile, section:Your devices, dialog:Your recovery code]
+    web: [settings, section:Devices & sign-in, dialog:Your recovery code]
     phone: [SettingsAvalon, AvalonThisPhone, AvalonDevices, AvalonJoin, AvalonRecover]
     form: true
     depth_reason: Signing in with a code starts from the sign-in page, before any tab exists.
@@ -1457,7 +1458,7 @@ features:
       - My devices
       - Sign out a device
     tab: settings
-    web: [settings, section:Profile, section:Your devices, dialog:Link a device]
+    web: [settings, section:Devices & sign-in, section:Your devices, dialog:Link a device]
     phone: [SettingsAvalon, AvalonThisPhone, AvalonDevices]
     form: true
     depth_reason: The phone shows the pairing link inside the Your devices page, not in a sheet.
@@ -1690,14 +1691,15 @@ features:
       - apps/mobile/src/features/chats/engine/govern/govern.test.ts
 
   - id: appearance
-    name: Theme, and text size on the phone
+    name: Theme, how chats open and settle, and text size on the phone
     tab: settings
-    web: [settings, section:Appearance]
+    web: [settings, section:Appearance & chats]
     phone: [SettingsAvalon, AvalonAppearance]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
       T3's own Theme, Text and (on Android) Navigation sections, without its coding ones. On web
-      Settings' Appearance is light, dark or the device's own.
+      Settings' Appearance & chats is light, dark or the device's own, where details open, and when
+      read chats settle.
     proof:
       - apps/web/src/avalon/AvalonSettingsOffline.browser.test.tsx
     walk: [phone]
@@ -1793,7 +1795,7 @@ features:
     synonyms:
       [Remove an MCP key, Revoke an MCP key, Remove a coding agent key, Revoke a coding agent key]
     tab: settings
-    web: [home, sheet:Profile, section:Coding agent keys]
+    web: [settings, section:Devices & sign-in, section:Coding agent keys]
     phone: [SettingsAvalon, AvalonProfile, section:Coding agent keys]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     tools:
@@ -1822,7 +1824,7 @@ features:
       people, access, handovers and keys stay in the app, and so does what waits for a person's tap,
       posted money included. No direct tool sends money or mail, or manages connections or the host.
       The key shows once; the address and the setup lines, with the key left to fill, stay on their own section.
-      Settings → Profile on the web and phone shows the same section.
+      The phone keeps the section on Profile.
     proof:
       - packages/client-runtime/src/avalon/avalonTasksKeys.test.ts
       - apps/web/src/avalon/AvalonTasksKeys.browser.test.tsx

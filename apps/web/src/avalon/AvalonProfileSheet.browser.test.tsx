@@ -13,6 +13,7 @@ import { act, render } from "../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { AvalonGroupDialogHost } from "./AvalonGroupDialog";
 import { avalonGroupFormAtom } from "./avalonGroupForm";
+import { avalonClient } from "./avalonClient";
 import { openAvalonProfile } from "./AvalonProfileSheet";
 import { AvalonOwnerNameGate } from "./AvalonOwnerNameGate";
 import { AvalonProfileSheetGate } from "./AvalonProfileSheetGate";
@@ -40,6 +41,12 @@ const state = vi.hoisted(() => ({
   ownerLevel: true,
   /** Optional company quiet hours for testing turning quiet hours off. */
   companyQuiet: undefined as { readonly from: string; readonly to: string } | undefined,
+  /** Rhea's own quiet hours, as the host holds them. */
+  quiet: undefined as { readonly from: string; readonly to: string } | undefined,
+  /** Reads of everyone's profile waiting to be answered; null, each is answered at once. */
+  reads: null as Array<() => void> | null,
+  /** What the next profile save waits for. */
+  saving: null as Promise<void> | null,
 }));
 
 function setup(
@@ -55,6 +62,10 @@ function setup(
   state.answer = answer;
   state.pictured = pictured;
   state.companyQuiet = undefined;
+  state.quiet = undefined;
+  state.reads = null;
+  state.saving = null;
+  appAtomRegistry.refresh(avalonClient.profiles({ environmentId, input: { orgId } }));
 }
 
 const environmentId = EnvironmentId.make("env-1");
@@ -82,31 +93,6 @@ vi.mock("./useAvalonHost", async (importOriginal) => {
   };
 });
 
-vi.mock("./avalonPictures", async () => {
-  const { AsyncResult: R } = await import("effect/reactivity");
-  const contracts = await import("@t3tools/contracts");
-  const profile = (personId: string, displayName: string): AvalonPersonProfile => {
-    const githubLogin = state.logins[personId];
-    return {
-      personId: contracts.AvalonPersonId.make(personId),
-      displayName,
-      handle: personId,
-      pictureId: personId === "rhea" && state.pictured ? "picture-rhea" : null,
-      roleTags: [],
-      skills: "",
-      timeZone: null,
-      workHours: null,
-      ...(githubLogin === undefined ? {} : { githubLogin }),
-    };
-  };
-  const profiles = (): AvalonPeopleProfilesResult => ({
-    profiles: [profile("rhea", state.ownerName), profile("zoya", "Zoya")],
-    ownerPersonId: contracts.AvalonPersonId.make("rhea"),
-    ...(state.companyQuiet === undefined ? {} : { quietHours: state.companyQuiet }),
-  });
-  return { useAvalonProfiles: () => R.success(profiles()) };
-});
-
 vi.mock("./AvalonAvatar", () => ({ AvalonAvatar: () => null, AvalonInitials: () => null }));
 vi.mock("./AvalonAway", () => ({ AvalonAwayRow: () => null }));
 vi.mock("./AvalonTasksKeys", () => ({ AvalonTasksKeysSection: () => null }));
@@ -119,8 +105,41 @@ vi.mock("./useOpenAvalonPeopleChat", () => ({ useOpenAvalonPeopleChat: () => asy
 vi.mock("./avalonClient", async (importOriginal) => {
   const original = await importOriginal<typeof import("./avalonClient")>();
   const { AsyncResult: R, Atom } = await import("effect/reactivity");
+  const { AvalonPersonId } = await import("@t3tools/contracts");
   const allowed = Atom.make(true);
   const denied = Atom.make(false);
+  const profile = (personId: string, displayName: string): AvalonPersonProfile => {
+    const githubLogin = state.logins[personId];
+    return {
+      personId: AvalonPersonId.make(personId),
+      displayName,
+      handle: personId,
+      pictureId: personId === "rhea" && state.pictured ? "picture-rhea" : null,
+      roleTags: [],
+      skills: "",
+      timeZone: null,
+      workHours: null,
+      ...(personId === "rhea" && state.quiet !== undefined ? { quietHours: state.quiet } : {}),
+      ...(githubLogin === undefined ? {} : { githubLogin }),
+    };
+  };
+  const profiles = (): AvalonPeopleProfilesResult => ({
+    profiles: [profile("rhea", state.ownerName), profile("zoya", "Zoya")],
+    ownerPersonId: AvalonPersonId.make("rhea"),
+    ...(state.companyQuiet === undefined ? {} : { quietHours: state.companyQuiet }),
+  });
+  // A read answers with what the host held as it began, and a newer read ends it.
+  const read = Atom.make((get) => {
+    const answer = R.success(profiles());
+    if (state.reads === null) return answer;
+    let ended = false;
+    get.addFinalizer(() => void (ended = true));
+    state.reads.push(() => {
+      if (!ended) get.setSelf(answer);
+    });
+    const shown = get.self<typeof answer>();
+    return shown._tag === "Some" ? R.waiting(shown.value) : R.initial(true);
+  }).pipe(Atom.keepAlive);
   // What New group lists: nobody here but the reader's teammates.
   const leads = Atom.make(() => R.success({ leads: [] }));
   const people = Atom.make(() =>
@@ -136,6 +155,7 @@ vi.mock("./avalonClient", async (importOriginal) => {
     ...original,
     avalonClient: {
       ...original.avalonClient,
+      profiles: () => read,
       leads: () => leads,
       people: () => people,
       github: () => github,
@@ -166,7 +186,9 @@ vi.mock("../state/use-atom-command", async () => {
         if (command.label === "avalon:profile:update") {
           if (state.answer === "failed")
             return AsyncResult.failure(Cause.fail(new Error("socket closed")));
+          await state.saving;
           state.updates.push(value.input);
+          if ("quietHours" in value.input) state.quiet = value.input.quietHours as never;
           return AsyncResult.success({});
         }
         if (command.label !== "avalon:person:set-github-login")
@@ -548,7 +570,7 @@ describe("quiet hours on Notifications rather than your own Profile", () => {
     }
   });
 
-  it("edits your own quiet hours in place on Notifications and saves only quietHours", async () => {
+  it("switches quiet hours on and off at once, and edits their times on their own", async () => {
     setup({}, "failed");
     await using _screen = await render(
       <AppAtomRegistryProvider>
@@ -557,67 +579,123 @@ describe("quiet hours on Notifications rather than your own Profile", () => {
       { router: "/avalon?settings=notifications" },
     );
     expect(document.getElementById("avalon-quiet-hours")).not.toBeNull();
-    await expect.element(page.getByText("Off")).toBeVisible();
-    // Untouched Cancel closes immediately; off hides the times and names "Quiet hours" once.
-    await page.getByRole("button", { name: "Change your quiet hours" }).click();
-    const dialog = page.getByRole("dialog", { name: "Quiet hours" });
-    await expect.element(dialog).toBeVisible();
-    expect(dialog.element().textContent?.match(/Quiet hours/gi)).toHaveLength(1);
-    const toggle = dialog.getByRole("switch", { name: "Quiet hours" });
+    const toggle = page.getByRole("switch", { name: "Quiet hours" });
+    const change = page.getByRole("button", { name: "Change your quiet hours" });
     await expect.element(toggle).not.toBeChecked();
-    await expect.element(dialog.getByLabelText("Quiet from")).not.toBeInTheDocument();
-    await expect.element(dialog.getByLabelText("Quiet until")).not.toBeInTheDocument();
-    await dialog.getByRole("button", { name: "Cancel" }).click();
-    await expect.element(dialog).not.toBeInTheDocument();
+    await expect.element(change).not.toBeInTheDocument();
 
-    // Turning on fills 22:00 to 07:00; toggling off and back on restores edited times;
-    // a failed save shows the error in place and retrying saves only quietHours.
-    await page.getByRole("button", { name: "Change your quiet hours" }).click();
+    // A failed save says so on the row and puts the switch back.
+    await toggle.click();
+    await expect.element(page.getByText(/Couldn't save\./)).toBeVisible();
+    await expect.element(toggle).not.toBeChecked();
+    expect(state.updates).toEqual([]);
+
+    // On saves 22:00 to 07:00 with no form in the way.
+    state.answer = "saved";
     await toggle.click();
     await expect.element(toggle).toBeChecked();
-    const from = dialog.getByLabelText("Quiet from");
+    expect(page.getByRole("dialog").elements()).toHaveLength(0);
+    expect(state.updates.splice(0)).toEqual([
+      { orgId, personId: rhea, quietHours: { from: "22:00", to: "07:00" } },
+    ]);
+
+    await change.click();
+    const dialog = page.getByRole("dialog", { name: "Quiet hours" });
     const until = dialog.getByLabelText("Quiet until");
-    await expect.element(from).toHaveValue("22:00");
-    await expect.element(until).toHaveValue("07:00");
-    await userEvent.fill(from, "23:00");
+    await userEvent.fill(until, "22:00");
+    await expect.element(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
     await userEvent.fill(until, "06:30");
-    await toggle.click();
-    await expect.element(from).not.toBeInTheDocument();
-    await toggle.click();
-    await expect.element(from).toHaveValue("23:00");
-    await expect.element(until).toHaveValue("06:30");
-    await dialog.getByRole("button", { name: "Save" }).click();
-    await expect.element(dialog.getByText(/Couldn't save\./)).toBeVisible();
-    state.answer = "saved";
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect.element(dialog).not.toBeInTheDocument();
+    expect(state.updates.splice(0)).toEqual([
+      { orgId, personId: rhea, quietHours: { from: "22:00", to: "06:30" } },
+    ]);
+
+    // Off is held as equal midnight times; on again brings back the times it had.
+    await toggle.click();
+    await expect.element(toggle).not.toBeChecked();
+    await toggle.click();
+    await expect.element(toggle).toBeChecked();
     expect(state.updates).toEqual([
-      { orgId, personId: rhea, quietHours: { from: "23:00", to: "06:30" } },
+      { orgId, personId: rhea, quietHours: { from: "00:00", to: "00:00" } },
+      { orgId, personId: rhea, quietHours: { from: "22:00", to: "06:30" } },
     ]);
   });
 
-  it("turns active quiet hours off and saves equal midnight times", async () => {
-    setup({}, "saved");
-    state.companyQuiet = { from: "21:00", to: "08:00" };
-    await using _screen = await render(
+  const openQuiet = () =>
+    render(
       <AppAtomRegistryProvider>
         <AvalonQuietHoursSetting environmentId={environmentId} orgId={orgId} />
       </AppAtomRegistryProvider>,
       { router: "/avalon?settings=notifications" },
     );
-    await page.getByRole("button", { name: "Change your quiet hours" }).click();
-    const dialog = page.getByRole("dialog", { name: "Quiet hours" });
-    const toggle = dialog.getByRole("switch", { name: "Quiet hours" });
+
+  it("waits for a save, and an earlier save's late read never puts the switch back", async () => {
+    setup({}, "saved");
+    await using _screen = await openQuiet();
+    const reads: Array<() => void> = (state.reads = []);
+    const toggle = page.getByRole("switch", { name: "Quiet hours" });
+    await toggle.click();
     await expect.element(toggle).toBeChecked();
-    await expect.element(dialog.getByLabelText("Quiet from")).toHaveValue("21:00");
-    await expect.element(dialog.getByLabelText("Quiet until")).toHaveValue("08:00");
+    await expect.element(toggle).toBeEnabled();
+    expect(reads).toHaveLength(1);
+
+    const saved = Promise.withResolvers<void>();
+    state.saving = saved.promise;
     await toggle.click();
     await expect.element(toggle).not.toBeChecked();
-    await expect.element(dialog.getByLabelText("Quiet from")).not.toBeInTheDocument();
+    await expect.element(toggle).toBeDisabled();
+
+    // The first save's read comes in only now, saying quiet hours are on.
+    await act(() => reads[0]!());
+    await expect.element(toggle).not.toBeChecked();
+    await act(() => saved.resolve());
+    await expect.element(toggle).toBeEnabled();
+    await expect.element(toggle).not.toBeChecked();
+    await vi.waitFor(() => expect(reads).toHaveLength(2));
+    await act(() => reads[1]!());
+    await expect.element(toggle).not.toBeChecked();
+
+    // From here what the host says shows again: another device turned them on.
+    state.reads = null;
+    state.quiet = { from: "20:00", to: "06:00" };
+    await act(() =>
+      appAtomRegistry.refresh(avalonClient.profiles({ environmentId, input: { orgId } })),
+    );
+    await expect.element(toggle).toBeChecked();
+  });
+
+  it("opens no times while the switch is saving", async () => {
+    setup({}, "saved");
+    await using _screen = await openQuiet();
+    const saved = Promise.withResolvers<void>();
+    state.saving = saved.promise;
+    await page.getByRole("switch", { name: "Quiet hours" }).click();
+    const change = page.getByRole("button", { name: "Change your quiet hours" });
+    await change.click();
+    expect(page.getByRole("dialog").elements()).toHaveLength(0);
+    await act(() => saved.resolve());
+    await expect.element(page.getByRole("switch", { name: "Quiet hours" })).toBeEnabled();
+    await change.click();
+    await expect.element(page.getByRole("dialog", { name: "Quiet hours" })).toBeVisible();
+  });
+
+  it("takes a failed save of the times away with the form that is cancelled", async () => {
+    setup({}, "failed");
+    state.companyQuiet = { from: "21:00", to: "08:00" };
+    await using _screen = await openQuiet();
+    await act(() =>
+      appAtomRegistry.refresh(avalonClient.profiles({ environmentId, input: { orgId } })),
+    );
+    await page.getByRole("button", { name: "Change your quiet hours" }).click();
+    const dialog = page.getByRole("dialog", { name: "Quiet hours" });
+    await userEvent.fill(dialog.getByLabelText("Quiet until"), "06:30");
     await dialog.getByRole("button", { name: "Save" }).click();
+    await expect.element(dialog.getByText(/Couldn't save\./)).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("button", { name: "Discard" }).click();
     await expect.element(dialog).not.toBeInTheDocument();
-    expect(state.updates).toEqual([
-      { orgId, personId: rhea, quietHours: { from: "00:00", to: "00:00" } },
-    ]);
+    await expect.element(page.getByText(/Couldn't save\./)).not.toBeInTheDocument();
+    await expect.element(page.getByRole("switch", { name: "Quiet hours" })).toBeChecked();
   });
 });

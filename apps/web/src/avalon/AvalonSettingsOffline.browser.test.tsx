@@ -6,27 +6,31 @@ vi.mock("../components/chat/GlobalVoiceInputIndicator", () => ({
   GlobalVoiceInputIndicator: () => null,
 }));
 
-const shown = vi.hoisted(() => ({ host: "env-1", hears: new Set<() => void>(), owner: true }));
+const shown = vi.hoisted(() => ({
+  host: "env-1",
+  hears: new Set<() => void>(),
+  owner: true,
+  rules: true,
+  me: "p-owner",
+}));
 
 // The company's host after its connection dropped: its last answer is still known.
 vi.mock(import("./useAvalonHost"), async (importOriginal) => {
   const { useSyncExternalStore } = await import("react");
-  return {
-    ...(await importOriginal()),
-    useAvalonHost: () =>
-      ({
-        _tag: "host",
-        environmentId: useSyncExternalStore(
-          (changed) => {
-            shown.hears.add(changed);
-            return () => shown.hears.delete(changed);
-          },
-          () => shown.host,
-        ),
-        connected: false,
-        probe: { _tag: "ready", orgs: { me: [{ orgId: "org-1", personId: "p-owner" }] } },
-      }) as never,
-  };
+  const useHost = () =>
+    ({
+      _tag: "host",
+      environmentId: useSyncExternalStore(
+        (changed) => {
+          shown.hears.add(changed);
+          return () => shown.hears.delete(changed);
+        },
+        () => shown.host,
+      ),
+      connected: false,
+      probe: { _tag: "ready", orgs: { orgs: [], me: [{ orgId: "org-1", personId: shown.me }] } },
+    }) as never;
+  return { ...(await importOriginal()), useAvalonHost: useHost, useAvalonHostAt: useHost };
 });
 
 vi.mock("./avalonPlacesAtom", async () => {
@@ -46,14 +50,18 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
     }),
   );
   const allowed = A.make(true);
+  const denied = A.make(false);
   const refused = A.make("refused" as const);
-  const granted = <C extends object>(command: C) => ({ ...command, permissionAtom: () => allowed });
   return {
     ...real,
     avalonClient: {
       ...real.avalonClient,
       profiles: () => people as never,
-      memorySaveRules: granted(real.avalonClient.memorySaveRules),
+      memorySaveRules: {
+        ...real.avalonClient.memorySaveRules,
+        permissionAtom: () => (shown.rules ? allowed : denied),
+        permissionStateAtom: () => refused,
+      },
       inviteCreate: {
         ...real.avalonClient.inviteCreate,
         permissionStateAtom: () => refused,
@@ -70,6 +78,7 @@ vi.mock("./settings/AvalonRulesPage", () => ({
 import { render } from "../../test/render";
 import { SidebarProvider } from "../components/ui/sidebar";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { openAvalonSettings } from "./avalonSettingsAddress";
 import { AvalonSettingsModalHost } from "./settings/AvalonSettingsModalFrame";
 
 describe("Avalon's Settings while its host is offline", () => {
@@ -117,6 +126,47 @@ describe("Settings' menu", () => {
     expect(document.querySelector("[aria-current=page][data-avalon-settings-section]")).toBeNull();
   });
 
+  it("never sends the owner to an owner for a page this sign-in leaves out", async () => {
+    using _usual = {
+      [Symbol.dispose]: () => void Object.assign(shown, { rules: true, me: "p-owner" }),
+    };
+    Object.assign(shown, { rules: false, me: "p-rhea" });
+    await using _screen = await openSettings("/avalon?settings=rules");
+    await expect.element(page.getByText("This device can't open Standing rules")).toBeVisible();
+    expect(page.getByText(/runs the company/).elements()).toHaveLength(0);
+  });
+
+  it("opens a setting an older address names on the page that holds it now", async () => {
+    await using screen = await openSettings("/avalon?settings=notifications&at=avalon-theme");
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(document.getElementById("avalon-theme")),
+    );
+    expect(screen.router!.state.location.searchStr).toBe("?settings=appearance&at=avalon-theme");
+  });
+
+  it("puts focus on the name of a page found by name, from the narrow menu and from a subpage", async () => {
+    await page.viewport(390, 800);
+    await using stack = new AsyncDisposableStack();
+    stack.defer(() => page.viewport(1280, 900));
+    await using screen = await openSettings("/avalon?settings=");
+    const search = page.getByRole("combobox", { name: "Search settings" });
+    const name = page.getByRole("heading", { name: "Standing rules" });
+    await userEvent.fill(search, "standing rules");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(name).toHaveFocus();
+    expect(screen.router!.state.location.searchStr).toBe("?settings=rules");
+
+    await page.viewport(1280, 900);
+    openAvalonSettings(screen.router!.history, "rules", { open: "anything" });
+    await vi.waitFor(() =>
+      expect(screen.router!.state.location.searchStr).toBe("?settings=rules&open=anything"),
+    );
+    await userEvent.fill(search, "standing rules");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(name).toHaveFocus();
+    expect(screen.router!.state.location.searchStr).toBe("?settings=rules");
+  });
+
   it("finds a setting by typing and lands on it from the keyboard", async () => {
     await using screen = await openSettings("/avalon?settings=guides");
     const search = page.getByRole("combobox", { name: "Search settings" });
@@ -139,7 +189,7 @@ describe("Settings' menu", () => {
     expect(screen.router!.state.location.searchStr).toContain("settings=appearance");
     // The menu is back, on the page that was opened.
     await expect
-      .element(page.getByRole("button", { name: "Appearance" }))
+      .element(page.getByRole("button", { name: "Appearance & chats" }))
       .toHaveAttribute("aria-current", "page");
 
     // Found again from the same page, it is marked again.
@@ -148,6 +198,18 @@ describe("Settings' menu", () => {
     await vi.waitFor(() =>
       expect(document.activeElement).toBe(document.getElementById("avalon-theme")),
     );
+  });
+});
+
+describe("Settings' Devices & sign-in", () => {
+  it("holds a person's devices and coding agent keys, which Profile no longer does", async () => {
+    await using _screen = await openSettings("/avalon?settings=devices");
+    await expect.element(page.getByRole("button", { name: "Link a device" })).toBeVisible();
+    await expect.element(page.getByText("Coding agent keys")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Profile" }));
+    await expect.element(page.getByRole("heading", { name: "Profile" })).toBeVisible();
+    await expect.element(page.getByText("Coding agent keys")).not.toBeInTheDocument();
+    expect(document.getElementById("avalon-devices")).toBeNull();
   });
 });
 

@@ -157,7 +157,6 @@ describe("who can message whom", () => {
           personId={AvalonPersonId.make("dev")}
           name="Dev Malhotra"
           ownerLevel={false}
-          onOpenAgent={() => {}}
         />
         <AvalonReachList environmentId={environmentId} orgId={orgId} />
         <AvalonPersonReach
@@ -166,7 +165,6 @@ describe("who can message whom", () => {
           personId={AvalonPersonId.make("meera")}
           name="Meera Iyer"
           ownerLevel
-          onOpenAgent={() => {}}
         />
       </AppAtomRegistryProvider>,
     );
@@ -217,7 +215,6 @@ describe("who can message whom", () => {
           personId={AvalonPersonId.make("dev")}
           name="Dev Malhotra"
           ownerLevel={false}
-          onOpenAgent={() => {}}
         />
       </AppAtomRegistryProvider>,
     );

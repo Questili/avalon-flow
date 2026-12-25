@@ -24,6 +24,20 @@ const notReadAtom = Atom.make(AsyncResult.initial<never, never>()).pipe(
   Atom.withLabel("avalon:settings:not-read"),
 );
 
+/**
+ * What the host must grant to open each page not everyone holds. The menu lists a page and the page
+ * itself opens by this same grant.
+ */
+export const AVALON_SETTINGS_PAGE_GRANT = {
+  company: avalonClient.companyRead,
+  team: avalonClient.inviteCreate,
+  agents: avalonClient.leadCreate,
+  rules: avalonClient.memorySaveRules,
+  // The owner level's alone, which is what the menu asks for it.
+  memory: avalonClient.memorySetVisibility,
+  host: avalonClient.companyRead,
+} as const;
+
 const held = <A>(result: AsyncResult.AsyncResult<A, unknown>) =>
   Option.getOrNull(AsyncResult.value(result));
 
@@ -40,10 +54,11 @@ export function useAvalonSettingsReach(): AvalonSettingsReach & {
   const ownerLevel = useAtomValue(
     environmentId === null ? notHereAtom : avalonOwnerLevelHereAtom(environmentId),
   );
-  const company = useAtomValue(avalonClient.companyRead.permissionAtom(environmentId));
-  const agents = useAtomValue(avalonClient.leadCreate.permissionAtom(environmentId));
-  const rules = useAtomValue(avalonClient.memorySaveRules.permissionAtom(environmentId));
-  const team = useAtomValue(avalonClient.inviteCreate.permissionAtom(environmentId));
+  const grant = AVALON_SETTINGS_PAGE_GRANT;
+  const company = useAtomValue(grant.company.permissionAtom(environmentId));
+  const agents = useAtomValue(grant.agents.permissionAtom(environmentId));
+  const rules = useAtomValue(grant.rules.permissionAtom(environmentId));
+  const team = useAtomValue(grant.team.permissionAtom(environmentId));
   const groups = avalonSettingsGroups({ ownerLevel, company, agents, rules, team });
 
   const zone = useAtomValue(avalonClient.timeZoneSet.permissionAtom(environmentId));
@@ -59,6 +74,7 @@ export function useAvalonSettingsReach(): AvalonSettingsReach & {
   // Anyone lists their own rules; search offers them to whoever holds a mailbox to make one in.
   const mailRules = useAtomValue(avalonClient.mailRuleResume.permissionAtom(environmentId));
   const recovery = useAtomValue(avalonClient.recoveryCodeMake.permissionAtom(environmentId));
+  const checkIns = useAtomValue(avalonClient.briefSave.permissionAtom(environmentId));
   const managesAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const here = usePrimaryEnvironmentId() === environmentId && !hasDesktopWindowChrome;
   const chatOnly = isChatOnlySession();
@@ -79,9 +95,14 @@ export function useAvalonSettingsReach(): AvalonSettingsReach & {
   const computer = held(
     useAtomValue(query === null || !company ? notReadAtom : avalonClient.hostStatus(query)),
   );
-  const briefs = held(useAtomValue(query === null ? notReadAtom : avalonClient.briefs(query)));
+  const briefs = held(
+    useAtomValue(query === null || !checkIns ? notReadAtom : avalonClient.briefs(query)),
+  );
+  // Only who manages Connections may read the company's GitHub.
   const github = held(
-    useAtomValue(query === null || login !== null ? notReadAtom : avalonClient.github(query)),
+    useAtomValue(
+      query === null || !manages || login !== null ? notReadAtom : avalonClient.github(query),
+    ),
   );
 
   return {
