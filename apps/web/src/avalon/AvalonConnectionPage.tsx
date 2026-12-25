@@ -114,9 +114,6 @@ export function AvalonConnectionPage(props: {
   // Recent use lists every call's arguments, owners' included, so the host keeps it to owners.
   const ownerLevel = useAvalonOwnerLevel(environmentId);
   const setModes = useAtomCommand(avalonClient.connectionSetToolModes, { reportFailure: false });
-  const setAudience = useAtomCommand(avalonClient.connectionSetToolAudience, {
-    reportFailure: false,
-  });
   const canSetAudience = useAtomValue(
     avalonClient.connectionSetToolAudience.permissionAtom(environmentId),
   );
@@ -204,13 +201,6 @@ export function AvalonConnectionPage(props: {
     run("tools", `tool:${row.name}`, "change that tool", () =>
       setModes({ environmentId, input: { ...ref, modes: avalonToolMark(row, mode) } }),
     );
-  const markAudience = (row: AvalonToolRow, audience: AvalonConnectionToolAudience) =>
-    run("tools", `audience:${row.name}`, "change who can use that tool", () =>
-      setAudience({
-        environmentId,
-        input: { ...ref, tool: row.name, audience, digest: row.digest },
-      }),
-    );
   const markPermission = (permission: AvalonMailPermission, mode: AvalonConnectionToolMode) => {
     const modes = avalonMailModes(tools, permission, mode);
     if (modes.length === 0) return;
@@ -225,7 +215,11 @@ export function AvalonConnectionPage(props: {
   // A stopped sign-in has its own notice; everything agents do here waits for it.
   const stopped = mail && connection.state === "needs_sign_in" && !connection.paused;
 
-  const shared = rows.find((row) => row.name === sharing) ?? null;
+  const canShare = (row: AvalonToolRow) =>
+    !mail && row.audience !== null && canSetAudience && connection.teammatesAllowed !== false;
+  const shared = rows.find((row) => row.name === sharing && canShare(row)) ?? null;
+  // Closed for good, so it doesn't come back by itself if the permission does.
+  if (sharing !== null && shared === null) setSharing(null);
   const toolRows = rows.map((row) => {
     const rawCopy = mail ? avalonToolCopy(row) : { title: row.title, line: null };
     const copy = mail
@@ -238,8 +232,7 @@ export function AvalonConnectionPage(props: {
     const ownerOnlyLine = ownerOnlyCopy === null ? null : m(ownerOnlyCopy);
     const secondLine = row.change !== null ? m(COPY.changedDetail) : reasonLine;
     const openWebLine = row.openWeb ? m(COPY.openWeb) : null;
-    const showAudience =
-      !mail && row.audience !== null && canSetAudience && connection.teammatesAllowed !== false;
+    const showAudience = canShare(row);
     const hasDetail =
       (description !== null && description !== "") ||
       secondLine !== null ||
@@ -706,30 +699,16 @@ export function AvalonConnectionPage(props: {
         />
       )}
       {shared === null || shared.audience === null ? null : (
-        <AvalonSettingsDialog
-          title={shared.title}
-          problem={save.problem}
+        <ToolAudienceDialog
+          key={shared.name}
+          environmentId={environmentId}
+          connection={ref}
+          row={shared}
+          audience={shared.audience}
+          waiting={save.busy !== null}
+          onSaved={reload}
           onClose={() => setSharing(null)}
-        >
-          <AvalonSettingsSection>
-            <AvalonSettingsRow
-              title={m(COPY.audienceLabel)}
-              stack
-              control={
-                <AvalonSettingsChoice
-                  label={m(COPY.audienceLabel)}
-                  value={shared.audience}
-                  options={AVALON_TOOL_AUDIENCES.map((audience) => ({
-                    value: audience,
-                    label: m(avalonToolAudienceOptionLabel(audience)),
-                  }))}
-                  disabled={save.busy !== null}
-                  onChange={(audience) => void markAudience(shared, audience)}
-                />
-              }
-            />
-          </AvalonSettingsSection>
-        </AvalonSettingsDialog>
+        />
       )}
       {looking === null ? null : (
         <ToolChangeDialog
@@ -888,6 +867,64 @@ function EditDialog(props: {
         )}
       </AvalonSettingsField>
     </AvalonSettingsFormDialog>
+  );
+}
+
+/** Who can use one tool. It saves for itself, so what fails here is said here only. */
+function ToolAudienceDialog(props: {
+  readonly environmentId: EnvironmentId;
+  readonly connection: {
+    readonly orgId: AvalonOrgId;
+    readonly connectionId: AvalonConnection["connectionId"];
+  };
+  readonly row: AvalonToolRow;
+  readonly audience: AvalonConnectionToolAudience;
+  /** The page behind is still saving another change. */
+  readonly waiting: boolean;
+  readonly onSaved: () => void;
+  readonly onClose: () => void;
+}) {
+  const { row } = props;
+  const m = useMessages();
+  const save = useAvalonSettingsSave();
+  const setAudience = useAtomCommand(avalonClient.connectionSetToolAudience, {
+    reportFailure: false,
+  });
+  const mark = async (audience: AvalonConnectionToolAudience) => {
+    await save.run(`audience:${row.name}`, "Couldn't change who can use that tool.", () =>
+      setAudience({
+        environmentId: props.environmentId,
+        input: { ...props.connection, tool: row.name, audience, digest: row.digest },
+      }),
+    );
+    props.onSaved();
+  };
+  return (
+    <AvalonSettingsDialog
+      title={row.title}
+      busy={save.busy !== null}
+      problem={save.problem}
+      onClose={props.onClose}
+    >
+      <AvalonSettingsSection>
+        <AvalonSettingsRow
+          title={m(COPY.audienceLabel)}
+          stack
+          control={
+            <AvalonSettingsChoice
+              label={m(COPY.audienceLabel)}
+              value={props.audience}
+              options={AVALON_TOOL_AUDIENCES.map((audience) => ({
+                value: audience,
+                label: m(avalonToolAudienceOptionLabel(audience)),
+              }))}
+              disabled={props.waiting || save.busy !== null}
+              onChange={(audience) => void mark(audience)}
+            />
+          }
+        />
+      </AvalonSettingsSection>
+    </AvalonSettingsDialog>
   );
 }
 

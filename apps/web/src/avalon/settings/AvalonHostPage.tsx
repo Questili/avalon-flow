@@ -148,8 +148,11 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
       row.control === null || offered.has(row.control) ? [] : [row.control],
     ),
   );
+  // An open trouble says what to do next, so the Agents section never adds its own Try again.
   const inSection = (control: AvalonHostStatusControl) =>
-    !byCard.has(control) && !byStatus.has(control);
+    !byCard.has(control) &&
+    !byStatus.has(control) &&
+    !(control === "retry" && view.failing.length > 0);
   return (
     <AvalonSettingsPage>
       <AvalonHostStatusPart

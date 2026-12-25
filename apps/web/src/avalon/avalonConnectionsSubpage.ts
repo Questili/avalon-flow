@@ -57,6 +57,8 @@ export function avalonConnectionsSubpageAt(address: string): AvalonConnectionsSu
   if (address === "") return null;
   if (address === GITHUB) return { kind: "github" };
   if (address === GITHUB_REPOS) return { kind: "githubRepos", account: null };
+  // An address cut off after its prefix names nothing.
+  if (address === GITHUB_ACCOUNT || address === MINE) return null;
   if (address.startsWith(GITHUB_ACCOUNT))
     return { kind: "githubRepos", account: address.slice(GITHUB_ACCOUNT.length) };
   if (address.startsWith(MINE)) return { kind: "mine", id: address.slice(MINE.length) };
@@ -66,7 +68,7 @@ export function avalonConnectionsSubpageAt(address: string): AvalonConnectionsSu
   const fromAll = parts[0] === AVALON_MAIL_RULES_SUBPAGE;
   const [id, ruleId, removed] = fromAll ? parts.slice(1) : parts;
   if (id === undefined || id === "") return null;
-  return ruleId === undefined
+  return ruleId === undefined || ruleId === ""
     ? { kind: "connection", id }
     : { kind: "rule", id, ruleId, removed: removed === REMOVED, fromAll };
 }

@@ -266,11 +266,12 @@ export function AvalonSettingsLoadFailed(props: {
  */
 export function AvalonSettingsShowAll(props: {
   readonly label: string;
+  readonly disabled?: boolean;
   readonly onShow: () => void;
 }) {
   return (
     <div className="flex min-h-10 items-center px-2 py-1">
-      <Button size="xs" variant="ghost" onClick={props.onShow}>
+      <Button size="xs" variant="ghost" disabled={props.disabled === true} onClick={props.onShow}>
         {props.label}
       </Button>
     </div>

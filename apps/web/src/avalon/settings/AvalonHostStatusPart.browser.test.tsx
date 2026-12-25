@@ -1,4 +1,4 @@
-import { STORED_ID } from "@t3tools/contracts";
+import { AuthSessionState, STORED_ID } from "@t3tools/contracts";
 import type {
   AvalonHostRestartHandledInput,
   AvalonHostStatus,
@@ -6,12 +6,18 @@ import type {
   AvalonHostRestartHandledResult,
   AvalonWidget,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { render } from "../../../test/render";
 import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
+import {
+  __resetServerAuthBootstrapForTests,
+  resolveInitialServerAuthGateState,
+} from "../../environments/primary";
+import { isChatOnlySession } from "../avalonChatOnlySession";
 import { AvalonHostTroubleCard } from "../AvalonHostTroubleCard";
 import { AvalonHostPage } from "./AvalonHostPage";
 import { AvalonHostStatusPart } from "./AvalonHostStatusPart";
@@ -37,6 +43,7 @@ const fine = (area: AvalonHostStatusRow["area"]): AvalonHostStatusRow => ({
     area === "last_restart" ? "Avalon Flow restarted after being offline." : `All good: ${area}.`,
   action: null,
 });
+const encodeSession = Schema.encodeSync(AuthSessionState);
 const EPISODE = "1796540000000";
 const skipped: AvalonHostStatusRow = {
   ...fine("last_restart"),
@@ -379,8 +386,43 @@ describe("AvalonHostPage", () => {
     const lead = page.getByRole("button", { name: button });
     await expect.element(lead).toBeVisible();
     expect(lead.elements()).toHaveLength(1);
+    // The card leads; the Agents section below adds no Try again of its own.
+    const agents = page.getByRole("region", { name: "Agents" });
+    await expect.element(agents).toBeVisible();
+    expect(agents.getByRole("button", { name: "Try again" }).query()).toBeNull();
     await lead.click();
     await vi.waitFor(() => expect(view.router!.state.location.searchStr).toBe(search));
+  });
+
+  it("offers one Try again where this session can't sign the AI account in", async () => {
+    using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json(
+        encodeSession({
+          authenticated: true,
+          auth: {
+            policy: "loopback-browser",
+            bootstrapMethods: ["one-time-token"],
+            sessionMethods: ["browser-session-cookie"],
+            sessionCookieName: "t3_session",
+          },
+          permissions: [`${STORED_ID.prefix}chat`],
+          sessionMethod: "browser-session-cookie",
+        }),
+      ),
+    );
+    __resetServerAuthBootstrapForTests();
+    await resolveInitialServerAuthGateState();
+    expect(isChatOnlySession()).toBe(true);
+    host.status = computer([trouble("signin")]);
+    answer({ rows: [failing("agents")] });
+    await using _screen = await renderPage();
+    const again = page.getByRole("button", { name: "Try again" });
+    await expect.element(again.first()).toBeVisible();
+    expect(page.getByRole("button", { name: "Sign in again" }).query()).toBeNull();
+    expect(again.elements()).toHaveLength(1);
+    const agents = page.getByRole("region", { name: "Agents" });
+    expect(agents.getByRole("button", { name: "Try again" }).query()).toBeNull();
+    __resetServerAuthBootstrapForTests();
   });
 
   it("opens the agent as the chat's sheet from a card in a chat, and keeps Try again in the fold", async () => {

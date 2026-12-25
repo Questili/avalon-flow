@@ -13,6 +13,8 @@ const host = vi.hoisted(() => ({
   allows: [] as Array<Record<string, unknown>>,
   watches: [] as Array<Record<string, unknown>>,
   guards: [] as Array<Record<string, unknown>>,
+  // The repo GitHub refuses to protect, or to change new-issue replies on.
+  failing: null as string | null,
 }));
 
 vi.mock(import("./useAvalonOwnerLevel"), async (importOriginal) => ({
@@ -46,6 +48,14 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
           guard: { branch: "main", state: "open", byAvalon: false },
         },
         { repo: "ambermill/notes", watched: false, fork: false, mentions: false },
+        {
+          repo: "ambermill/shop",
+          watched: true,
+          fork: false,
+          mentions: false,
+          triage: false,
+          guard: { branch: "main", state: "open", byAvalon: false },
+        },
       ],
     }),
   );
@@ -65,10 +75,19 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
       githubRepos: () => repos,
       githubReposSet: command((input) => {
         host.watches.push(input);
+        if (host.failing !== null && input.repo === host.failing)
+          return AsyncResult.failure(
+            Cause.fail(new Refused({ reason: "not_allowed", message: "Replies refused." })),
+          );
         return AsyncResult.success({ repos: [] });
       }),
       githubGuardSet: command((input) => {
         host.guards.push(input);
+        if (host.failing !== null)
+          return AsyncResult.success({
+            changed: [],
+            failed: [{ repo: host.failing, problem: "refused", said: "Protection refused" }],
+          });
         return AsyncResult.success({ changed: ["ambermill/site"], failed: [] });
       }),
       githubStart: command((input) => {
@@ -183,6 +202,33 @@ describe("the repos Avalon watches", () => {
     await userEvent.click(dialog.getByRole("button", { name: "Protect" }));
     await vi.waitFor(() => expect(host.guards).toHaveLength(1));
     expect(host.guards[0]).toMatchObject({ orgId: "org-1", repos: ["ambermill/site"] });
+  });
+
+  it("says what failed on a repo in that repo's dialog only", async () => {
+    setup(null);
+    host.failing = "ambermill/shop";
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <AvalonGitHubReposPage {...target} account={null} />
+      </AppAtomRegistryProvider>,
+    );
+    await userEvent.click(page.getByRole("button", { name: /ambermill\/shop/ }));
+    const shop = page.getByRole("dialog", { name: "ambermill/shop" });
+    await userEvent.click(shop.getByRole("button", { name: "Protect" }));
+    await userEvent.click(shop.getByRole("switch"));
+    await expect.element(shop.getByText(/Protection refused/)).toBeVisible();
+    await expect.element(shop.getByText(/Replies refused/)).toBeVisible();
+    // The list behind the dialog says neither.
+    expect(document.body.textContent.match(/(Protection|Replies) refused/g)).toHaveLength(2);
+
+    await userEvent.click(shop.getByRole("button", { name: "Done" }));
+    await expect.element(shop).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: /ambermill\/site/ }));
+    const site = page.getByRole("dialog", { name: "ambermill/site" });
+    await expect.element(site.getByRole("button", { name: "Protect" })).toBeVisible();
+    expect(site.getByText(/refused/).query()).toBeNull();
+    await expect.element(page.getByText(/refused/)).not.toBeInTheDocument();
+    host.failing = null;
   });
 });
 

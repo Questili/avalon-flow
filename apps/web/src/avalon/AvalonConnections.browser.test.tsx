@@ -125,6 +125,10 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
         permissionAtom: () => manages,
         run: commandRun(async (_registry: unknown, { input }: { readonly input: unknown }) => {
           host.audiences.push(input);
+          if (host.refuse !== null)
+            return AsyncResult.failure(
+              Cause.fail(new Refused({ reason: "not_allowed", message: host.refuse })),
+            );
           return AsyncResult.success(null);
         }),
       },
@@ -416,21 +420,21 @@ describe("a subpage's address opened by a teammate handed Connections", () => {
 });
 
 describe("a service's tools", () => {
+  const tool = (name: string, title: string) => ({
+    name,
+    definition: { title, description: "Finds issues." },
+    mode: "read",
+    suggestedMode: "read",
+    changed: false,
+    removedAt: null,
+    openWorld: false,
+    pinDigest: "digest-1",
+    audience: "teammates",
+  });
+
   it("keeps one choice on a tool's row, and who can use it in the tool's own dialog", async () => {
     setup(null, { connections: [made("Sentry")] });
-    host.tools = [
-      {
-        name: "search",
-        definition: { title: "Search issues", description: "Finds issues." },
-        mode: "read",
-        suggestedMode: "read",
-        changed: false,
-        removedAt: null,
-        openWorld: false,
-        pinDigest: "digest-1",
-        audience: "teammates",
-      },
-    ];
+    host.tools = [tool("search", "Search issues")];
     await using _view = await render(screen(), {
       router: "/avalon?settings=connections&open=conn-1",
     });
@@ -453,6 +457,44 @@ describe("a service's tools", () => {
       ]),
     );
   });
+
+  it("keeps a refused change in that tool's dialog, which closes once teammates lose the service", async () => {
+    const refusal = "Only the owner can open this tool.";
+    setup(refusal, { connections: [made("Sentry")] });
+    host.tools = [tool("search", "Search issues"), tool("close", "Close issue")];
+    await using _view = await render(screen(), {
+      router: "/avalon?settings=connections&open=conn-1",
+    });
+    const dialog = page.getByRole("dialog");
+    const ownerOnly = async () => {
+      await userEvent.click(dialog.getByRole("combobox", { name: "Who can use it" }));
+      await userEvent.click(page.getByRole("option", { name: "Owner level only" }));
+    };
+    await userEvent.click(page.getByRole("button", { name: "Search issues: Who can use it" }));
+    await ownerOnly();
+    await expect.element(dialog.getByText(refusal)).toBeVisible();
+    // The Tools section behind the dialog doesn't say it too.
+    expect(page.getByText(refusal).elements()).toHaveLength(1);
+
+    await userEvent.click(dialog.getByRole("button", { name: "Done" }));
+    await expect.element(dialog).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Close issue: Who can use it" }));
+    await expect.element(dialog.getByRole("combobox", { name: "Who can use it" })).toBeVisible();
+    expect(dialog.getByText(refusal).query()).toBeNull();
+    await expect.element(page.getByText(refusal)).not.toBeInTheDocument();
+
+    host.connections = [{ ...made("Sentry"), teammatesAllowed: false }];
+    await ownerOnly();
+    await expect.element(dialog).not.toBeInTheDocument();
+  });
+});
+
+it.each(["mine/", "github/account/"])("shows the list for the cut-off address %s", async (open) => {
+  setup(null, { connections: [made("Sentry")] });
+  await using _view = await render(screen(), {
+    router: `/avalon?settings=connections&open=${encodeURIComponent(open)}`,
+  });
+  await expect.element(page.getByText("Personal own mail")).toBeVisible();
 });
 
 describe("one page for everyone", () => {

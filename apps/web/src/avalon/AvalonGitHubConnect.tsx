@@ -838,7 +838,11 @@ function AccountRepos(props: {
           ))
         )}
         {on.length === 0 ? null : (
-          <AvalonSettingsShowAll label={PICK.removeAll} onShow={() => run(on, false)} />
+          <AvalonSettingsShowAll
+            label={PICK.removeAll}
+            disabled={busy}
+            onShow={() => run(on, false)}
+          />
         )}
       </AvalonSettingsSection>
     </AvalonSettingsPage>
@@ -962,25 +966,10 @@ function RepoList(props: { readonly environmentId: EnvironmentId; readonly orgId
     set: (input) => set({ environmentId, input }),
     refresh: reload,
   });
-  const guard = useAvalonGitHubGuard({ environmentId, orgId });
   const canChange = useAtomValue(avalonClient.githubReposSet.permissionAtom(environmentId));
-  const [triageBusy, setTriageBusy] = useState<ReadonlySet<string>>(() => new Set());
   const repos = Option.getOrNull(AsyncResult.value(result))?.repos ?? null;
   const settle = (outcome: Awaited<ReturnType<typeof actions.everything>>) =>
     onProblem(outcome.ok ? null : outcome.problem);
-  const runTriage = (repo: AvalonGitHubRepo, on: boolean) => {
-    if (triageBusy.has(repo.repo)) return;
-    onProblem(null);
-    setTriageBusy((prev) => new Set(prev).add(repo.repo));
-    void actions.triage(repo, on).then((outcome) => {
-      setTriageBusy((prev) => {
-        const next = new Set(prev);
-        next.delete(repo.repo);
-        return next;
-      });
-      settle(outcome);
-    });
-  };
   if (repos === null)
     return (
       <AvalonSettingsPage purpose={WATCH.reposHint}>
@@ -1054,57 +1043,91 @@ function RepoList(props: { readonly environmentId: EnvironmentId; readonly orgId
                 ? {}
                 : {
                     openLabel: `${COPY.open}: ${repo.repo}`,
-                    onOpen: () => {
-                      onProblem(null);
-                      setOpened(repo.repo);
-                    },
+                    onOpen: () => setOpened(repo.repo),
                   })}
             />
           );
         })}
       </AvalonSettingsSection>
       {shown === null ? null : (
-        <AvalonSettingsDialog
-          title={shown.repo.repo}
-          problem={problem}
+        <RepoDialog
+          key={shown.repo.repo}
+          environmentId={environmentId}
+          orgId={orgId}
+          {...shown}
+          onTriage={(on) => actions.triage(shown.repo, on)}
           onClose={() => setOpened(null)}
-        >
-          <AvalonSettingsSection>
-            {shown.guardAction === null ? null : (
-              <AvalonSettingsRow
-                title={avalonGitHubGuardLine(shown.repo) ?? GUARD.truth}
-                wrap
-                control={
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={guard.busy}
-                    onClick={() => guard.run([shown.repo.repo], shown.guardAction === "protect")}
-                  >
-                    {shown.guardAction === "protect" ? GUARD.protect : GUARD.remove}
-                  </Button>
-                }
-              />
-            )}
-            {shown.triageAction === null ? null : (
-              <AvalonSettingsRow
-                title={WATCH.startTriage}
-                wrap
-                control={
-                  <Switch
-                    checked={shown.triageAction === "stop"}
-                    disabled={triageBusy.has(shown.repo.repo)}
-                    aria-label={WATCH.startTriage}
-                    onCheckedChange={(on) => runTriage(shown.repo, on)}
-                  />
-                }
-              />
-            )}
-          </AvalonSettingsSection>
-          <GuardOutcome outcome={guard.outcome} />
-        </AvalonSettingsDialog>
+        />
       )}
     </AvalonSettingsPage>
+  );
+}
+
+/** One repo's branch protection and new-issue replies; what fails here is said here only. */
+function RepoDialog(props: {
+  readonly environmentId: EnvironmentId;
+  readonly orgId: AvalonOrgId;
+  readonly repo: AvalonGitHubRepo;
+  readonly guardAction: ReturnType<typeof avalonGitHubGuardAction>;
+  readonly triageAction: ReturnType<typeof avalonGitHubTriageAction>;
+  readonly onTriage: (
+    on: boolean,
+  ) => ReturnType<ReturnType<typeof createAvalonGitHubRepoActions>["triage"]>;
+  readonly onClose: () => void;
+}) {
+  const { environmentId, orgId, repo, guardAction, triageAction } = props;
+  const guard = useAvalonGitHubGuard({ environmentId, orgId });
+  const [triageBusy, setTriageBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const runTriage = async (on: boolean) => {
+    if (triageBusy) return;
+    setProblem(null);
+    setTriageBusy(true);
+    const outcome = await props.onTriage(on);
+    setTriageBusy(false);
+    setProblem(outcome.ok ? null : outcome.problem);
+  };
+  return (
+    <AvalonSettingsDialog
+      title={repo.repo}
+      busy={guard.busy || triageBusy}
+      problem={problem}
+      onClose={props.onClose}
+    >
+      <AvalonSettingsSection>
+        {guardAction === null ? null : (
+          <AvalonSettingsRow
+            title={avalonGitHubGuardLine(repo) ?? GUARD.truth}
+            wrap
+            control={
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={guard.busy}
+                onClick={() => guard.run([repo.repo], guardAction === "protect")}
+              >
+                {guardAction === "protect" ? GUARD.protect : GUARD.remove}
+              </Button>
+            }
+          />
+        )}
+        {triageAction === null ? null : (
+          <AvalonSettingsRow
+            title={WATCH.startTriage}
+            wrap
+            control={
+              <Switch
+                checked={triageAction === "stop"}
+                disabled={triageBusy}
+                aria-label={WATCH.startTriage}
+                onCheckedChange={(on) => void runTriage(on)}
+              />
+            }
+          />
+        )}
+      </AvalonSettingsSection>
+      <GuardOutcome outcome={guard.outcome} />
+    </AvalonSettingsDialog>
   );
 }
 

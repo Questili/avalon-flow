@@ -150,10 +150,11 @@ export function AvalonAgentSettingsPage(props: {
   readonly onBack: () => void;
 }) {
   const { history } = useRouter();
+  const m = useMessages();
   return (
     <AvalonSettingsSubpage
       title={props.name}
-      backTo={AVALON_SETTINGS_PAGE_TITLES.agents}
+      backTo={m(AVALON_SETTINGS_PAGE_TITLES.agents)}
       onBack={props.onBack}
     >
       <AvalonSettingsPage>
@@ -419,7 +420,7 @@ function AgentPageBody(props: {
           />
           {canOpenMemory ? (
             <AvalonSettingsRow
-              title={AVALON_SETTINGS_PAGE_TITLES.memory}
+              title={m(AVALON_SETTINGS_PAGE_TITLES.memory)}
               onOpen={() => props.onOpenSettings("memory", lead.name)}
             />
           ) : null}
@@ -437,7 +438,7 @@ function AgentPageBody(props: {
                   onClick={() => props.onOpenSettings("memory", lead.name)}
                 >
                   <BrainIcon />
-                  {AVALON_SETTINGS_PAGE_TITLES.memory}
+                  {m(AVALON_SETTINGS_PAGE_TITLES.memory)}
                 </Button>
               ) : null}
             </div>
@@ -541,7 +542,7 @@ function AgentPageBody(props: {
                   />
                 ) : null}
                 <AvalonSettingsRow
-                  title={AVALON_SETTINGS_PAGE_TITLES.team}
+                  title={m(AVALON_SETTINGS_PAGE_TITLES.team)}
                   onOpen={() => props.onOpenSettings("team")}
                 />
               </AvalonSettingsSection>
