@@ -5400,4 +5400,139 @@ describe("WakeupRunner", () => {
         provideDeterministicTestRuntime,
       ),
   );
+
+  it.effect(
+    "preserves a reply floor grant for the follow-up wake-up when a new message arrives mid-turn after a 60k batch split",
+    () =>
+      Effect.gen(function* () {
+        const entered = yield* Queue.unbounded<ThreadId>();
+        const holdRunning = yield* Deferred.make<void>();
+        yield* Effect.gen(function* () {
+          yield* seed;
+          const sql = yield* SqlClient.SqlClient;
+          const queue = yield* AvalonEventQueue.AvalonEventQueue;
+          const repo = yield* AvalonChatRepository.AvalonChatRepository;
+          const floor = yield* Floor.AvalonFloor;
+          const ownerChat = AvalonChatId.make("owner-chat");
+          const memberId = "owner-chat-owner";
+          const ownerPerson = AvalonPersonId.make("owner");
+          yield* sql`UPDATE avalon_chats SET kind = 'direct', direct_key = 'owner:lead'
+            WHERE org_id = ${orgId} AND chat_id = ${ownerChat}`;
+          yield* sql`INSERT OR IGNORE INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+            VALUES (${memberId}, ${orgId}, ${ownerChat}, 'person', ${ownerPerson}, 'owner', '2026-11-08T00:00:00.000Z')`;
+          yield* sql`INSERT OR IGNORE INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+            VALUES ('owner-chat-lead', ${orgId}, ${ownerChat}, 'agent', ${agentId}, 'member', '2026-11-08T00:00:00.000Z')`;
+          const chat = Option.getOrThrow(yield* repo.getChat({ orgId, chatId: ownerChat }));
+          const count = 12;
+          for (let i = 0; i < count; i++) {
+            const messageId = AvalonMessageId.make(`split-mid-${i}`);
+            const receivedAt = `2026-11-08T00:${i.toString().padStart(2, "0")}:00.000Z`;
+            yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
+                author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+              VALUES (${messageId}, ${orgId}, ${ownerChat}, ${i + 1}, 'human', ${ownerPerson},
+                ${memberId}, 'owner', 'text', ${`split-msg-${i} ${"z".repeat(7_000)}`}, '[]', 'posted', ${receivedAt})`;
+            const posted = Option.getOrThrow(yield* repo.getMessage({ orgId, messageId }));
+            yield* floor.open(posted, chat);
+            yield* queue.enqueue(
+              decodeEvent({
+                _tag: "chat.message",
+                orgId,
+                agentId,
+                eventId: `split-ev-${i}`,
+                receivedAt,
+                dedupeKey: null,
+                provenance: { _tag: "human", personId: ownerPerson, memberId },
+                chatId: ownerChat,
+                messageId,
+              }),
+            );
+          }
+          yield* sql`UPDATE avalon_chats SET last_seq = ${count} WHERE org_id = ${orgId} AND chat_id = ${ownerChat}`;
+
+          // Start wake-up #1; pause before its reply so a new message opens a fresh floor run mid-turn.
+          const first = yield* run();
+          yield* Queue.take(entered);
+          const midMessageId = AvalonMessageId.make("split-mid-new");
+          const midAt = "2026-11-08T00:20:00.000Z";
+          yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind,
+              author_person_id, author_member_id, author_role, kind, body, mentions_json, status, created_at)
+            VALUES (${midMessageId}, ${orgId}, ${ownerChat}, ${count + 1}, 'human', ${ownerPerson},
+              ${memberId}, 'owner', 'text', 'Quick follow-up while you work', '[]', 'posted', ${midAt})`;
+          yield* sql`UPDATE avalon_chats SET last_seq = ${count + 1} WHERE org_id = ${orgId} AND chat_id = ${ownerChat}`;
+          const midPosted = Option.getOrThrow(
+            yield* repo.getMessage({ orgId, messageId: midMessageId }),
+          );
+          yield* floor.open(midPosted, chat);
+          yield* queue.enqueue(
+            decodeEvent({
+              _tag: "chat.message",
+              orgId,
+              agentId,
+              eventId: "split-ev-new",
+              receivedAt: midAt,
+              dedupeKey: null,
+              provenance: { _tag: "human", personId: ownerPerson, memberId },
+              chatId: ownerChat,
+              messageId: midMessageId,
+            }),
+          );
+
+          // Let wake-up #1 reply (consuming the new run's grant) and finish.
+          yield* Deferred.succeed(holdRunning, undefined);
+          yield* Fiber.join(first);
+          const afterFirst = yield* sql<{
+            eventId: string;
+            state: string;
+            heard: number;
+          }>`SELECT event_id AS "eventId", state, replied_at IS NOT NULL AS heard
+            FROM avalon_events WHERE org_id = ${orgId} ORDER BY received_at`;
+          const queuedAfterFirst = afterFirst.filter((row) => row.state === "queued");
+          const doneAfterFirst = afterFirst.filter((row) => row.state === "done");
+          assert.include(
+            queuedAfterFirst.map((row) => row.eventId),
+            "split-ev-0",
+          );
+          assert.include(
+            queuedAfterFirst.map((row) => row.eventId),
+            "split-ev-new",
+          );
+          for (const row of queuedAfterFirst) assert.strictEqual(row.heard, 0);
+          for (const row of doneAfterFirst) assert.strictEqual(row.heard, 1);
+
+          // Wake-up #2 handles the omitted events + mid-turn message and posts its reply cleanly.
+          yield* Fiber.join(yield* run());
+          const afterSecond = yield* sql<{
+            eventId: string;
+            state: string;
+            heard: number;
+          }>`SELECT event_id AS "eventId", state, replied_at IS NOT NULL AS heard
+            FROM avalon_events WHERE org_id = ${orgId} ORDER BY received_at`;
+          assert.deepStrictEqual(
+            afterSecond.map((row) => ({ state: row.state, heard: row.heard })),
+            Array.from({ length: count + 1 }, () => ({ state: "done", heard: 1 })),
+          );
+          const nonHuman = yield* sql<{ authorKind: string; body: string }>`
+            SELECT author_kind AS "authorKind", body FROM avalon_messages
+            WHERE org_id = ${orgId} AND chat_id = ${ownerChat} AND author_kind <> 'human'
+            ORDER BY seq`;
+          assert.deepStrictEqual(nonHuman, [
+            { authorKind: "agent", body: "Handled." },
+            { authorKind: "agent", body: "Handled." },
+          ]);
+        }).pipe(
+          Effect.provide(
+            harnessWith(
+              {
+                replyText: "Handled.",
+                holdRunning,
+                onTurn: ({ threadId }) => Queue.offer(entered, threadId).pipe(Effect.asVoid),
+              },
+              Layer.mergeAll(AvalonLeadPrompt.layer, ReplyBridge.layer).pipe(
+                Layer.provideMerge(chatLayers),
+              ),
+            ),
+          ),
+        );
+      }).pipe(provideDeterministicTestRuntime),
+  );
 });
