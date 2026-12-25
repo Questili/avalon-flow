@@ -11,8 +11,11 @@ import { AsyncResult } from "effect/reactivity";
 import { avalonHaptics } from "../avalonHaptics";
 import {
   avalonRestoredDraft,
+  avalonRestorePlan,
   avalonSentWords,
   avalonUnsentChange,
+  type AvalonRestorableContext,
+  type AvalonRestorableDraft,
   type AvalonSentWords,
 } from "../state/avalonUnsentText";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from "react";
@@ -50,6 +53,7 @@ import { ComposerActionButton } from "../../../components/ComposerToolbar";
 import { IconButton } from "../../../components/ui/IconButton";
 import { Menu } from "./AvalonMenu";
 import { AVALON_ACTION_ICONS } from "./avalonMenus";
+import { avalonStartDraft } from "@t3tools/client-runtime/avalon/avalonIntro";
 import { AVALON_CHAT_COPY } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { type AvalonStopState } from "@t3tools/client-runtime/avalon/avalonLive";
 import {
@@ -109,7 +113,10 @@ import { avalonDraftKey } from "../state/avalonDraftKey";
 import { useAvalonDraftFilesBesideText } from "../state/useAvalonDraftFilesBesideText";
 import { deliverAvalonOutbox, avalonOutbox } from "../state/avalonOutboxDelivery";
 import { sendAvalonDraft } from "../state/avalonSendDraft";
-import { avalonAttachmentFailure } from "../state/avalonAttachmentFailure";
+import {
+  avalonAttachmentFailure,
+  avalonResolveUploadedAttachments,
+} from "../state/avalonAttachmentFailure";
 import { rememberDraftImage, sentImageHandoff } from "../../../lib/sentImageHandoff";
 import { fitAvalonChatPhotos } from "../avalonChatPhotoFit";
 import { avalonPickPhotosAtom } from "@t3tools/client-runtime/avalon/avalonDraft";
@@ -156,14 +163,28 @@ const AVALON_CHOICE_LABELS = {
   queue: { title: AVALON_WAITING_COPY.wait, subtitle: AVALON_WAITING_COPY.waitDetail },
 };
 
+export type AvalonComposerEditResult =
+  | { readonly _tag: "edited" }
+  | { readonly _tag: "failed" }
+  | { readonly _tag: "conflict"; readonly discarded: AvalonRestorableDraft | null };
+
 /** How the feed writes into the composer; each call leaves the caret after what it wrote. */
 export interface AvalonComposerHandle {
-  /** Replaces the draft and focuses the editor. */
-  readonly fill: (text: string) => void;
-  /** Undo restores the original text without replacing a newer draft. */
-  readonly restore: (body: string) => Promise<void>;
-  /** Moves an unsent message back into the draft; false once it is already going out. */
-  readonly edit: (clientMessageId: string) => Promise<boolean>;
+  /** Inserts a starter prompt without wiping an existing draft, and focuses the editor. */
+  readonly fill: (text: string) => Promise<void>;
+  /** Preserves a failed quick prompt in the draft and surfaces why it didn't send. */
+  readonly failDraft: (body: string, reason: string) => Promise<void>;
+  /** Undo restores the deleted message and its context without smashing an active draft. */
+  readonly restore: (
+    draft: AvalonRestorableDraft,
+    options?: { readonly replace?: boolean },
+  ) => Promise<"restored" | "conflict">;
+  /** Moves an unsent message back into the draft; checks live conflicts before and after discarding. */
+  readonly edit: (
+    clientMessageId: string,
+    context: AvalonRestorableContext,
+    options?: { readonly replace?: boolean },
+  ) => Promise<AvalonComposerEditResult>;
   /** Answers this message with the next send; the bar over the box shows it, with a way out. */
   readonly reply: (target: AvalonReplyTarget) => void;
 }
@@ -255,10 +276,19 @@ export function AvalonComposer({
         sentPrefix.current = null;
         setComposerDraftText(draftKey, text);
       },
+      clear: () => {
+        sentPrefix.current = null;
+        clearComposerDraftContent(draftKey);
+      },
     },
     pendingRefKey: avalonPendingRefKey(props.environmentId, props.chatId),
     mentionable: props.mentionable ?? NO_MENTIONS,
-    files: { count: draft.attachments.length, blockReason: null, refusal: null },
+    files: {
+      count: draft.attachments.length,
+      readCount: () => getComposerDraftSnapshot(draftKey).attachments.length,
+      blockReason: null,
+      refusal: null,
+    },
     waiting: props.waiting,
     stop: props.stop,
     sentAt: props.sentAt,
@@ -268,6 +298,12 @@ export function AvalonComposer({
     setSelection(next);
     shared.mention.setCaret(next.end);
   };
+  // The draft a send or wait was refused for, and why: said until the text or attachments change.
+  const [refused, setRefused] = useState<{
+    readonly text: string;
+    readonly ids: string;
+    readonly why: string;
+  } | null>(null);
   // Text and caret land in one render, so the native editor never keeps a caret at 0.
   const write = (text: string, caret: number) => {
     // Words the app puts in the box are no field's leftover.
@@ -276,22 +312,93 @@ export function AvalonComposer({
     setSelection({ start: caret, end: caret });
     editorRef.current?.focus();
   };
-  const restore = async (body: string) => {
+  const currentDraftState = () => {
+    const snapshot = getComposerDraftSnapshot(draftKey);
+    const held = appAtomRegistry.get(pendingAtom);
+    return {
+      snapshot,
+      state: {
+        text: snapshot.text,
+        attachmentCount: snapshot.attachments.length,
+        replyTo: shared.readReplyTo()?.messageId ?? null,
+        pendingRef: held?.ref ?? null,
+      },
+    };
+  };
+  const applyRestored = (
+    restored: AvalonRestorableDraft,
+    plan: "replace" | "merge",
+    currentText: string,
+  ) => {
+    if (plan === "replace") {
+      clearComposerDraftContent(draftKey);
+      shared.setReplyTo(restored.replyTarget);
+      appAtomRegistry.set(pendingAtom, restored.pendingRef);
+      write(restored.body, restored.body.length);
+      return;
+    }
+    write(avalonRestoredDraft(restored.body, currentText), restored.body.length);
+  };
+  const restore = async (
+    restored: AvalonRestorableDraft,
+    options?: { readonly replace?: boolean },
+  ): Promise<"restored" | "conflict"> => {
     await editorRef.current?.flushPendingInput();
-    write(avalonRestoredDraft(body, getComposerDraftSnapshot(draftKey).text), body.length);
+    const { snapshot, state } = currentDraftState();
+    const plan = avalonRestorePlan(state, {
+      replyTo: restored.replyTarget?.messageId ?? null,
+      pendingRef: restored.pendingRef?.ref ?? null,
+    });
+    if (plan === "conflict" && options?.replace !== true) return "conflict";
+    applyRestored(restored, plan === "conflict" ? "replace" : plan, snapshot.text);
+    return "restored";
   };
   useImperativeHandle(ref, () => ({
     reply: (target) => {
       shared.setReplyTo(target);
       editorRef.current?.focus();
     },
-    fill: (text) => write(text, text.length),
+    fill: async (text) => {
+      await editorRef.current?.flushPendingInput();
+      const next = avalonStartDraft(text, getComposerDraftSnapshot(draftKey).text);
+      write(next, next.length);
+    },
+    failDraft: async (body, reason) => {
+      await editorRef.current?.flushPendingInput();
+      const snapshot = getComposerDraftSnapshot(draftKey);
+      const next = avalonStartDraft(body, snapshot.text);
+      write(next, next.length);
+      setRefused({
+        text: next,
+        ids: snapshot.attachments.map((one) => one.id).join(","),
+        why: reason,
+      });
+    },
     restore,
-    edit: async (clientMessageId) => {
+    edit: async (clientMessageId, context, options) => {
+      await editorRef.current?.flushPendingInput();
+      const { state } = currentDraftState();
+      const initialPlan = avalonRestorePlan(state, {
+        replyTo: context.replyTarget?.messageId ?? null,
+        pendingRef: context.pendingRef?.ref ?? null,
+      });
+      if (initialPlan === "conflict" && options?.replace !== true)
+        return { _tag: "conflict", discarded: null };
       const body = await avalonOutbox.discard(clientMessageId);
-      if (body === null) return false;
-      await restore(body);
-      return true;
+      if (body === null) return { _tag: "failed" };
+      const { snapshot, state: afterDiscard } = currentDraftState();
+      const finalPlan = avalonRestorePlan(afterDiscard, {
+        replyTo: context.replyTarget?.messageId ?? null,
+        pendingRef: context.pendingRef?.ref ?? null,
+      });
+      if (finalPlan === "conflict" && options?.replace !== true)
+        return { _tag: "conflict", discarded: { body, ...context } };
+      applyRestored(
+        { body, ...context },
+        finalPlan === "conflict" ? "replace" : finalPlan,
+        snapshot.text,
+      );
+      return { _tag: "edited" };
     },
   }));
   const gt = useGT();
@@ -338,10 +445,6 @@ export function AvalonComposer({
     useAtomValue(avalonClient.send.permissionAtom(props.environmentId)) && serverConfig !== null;
   const [sending, setSending] = useState(false);
   const sendQueue = useRef<Promise<unknown>>(Promise.resolve());
-  // The text a wait was refused for, and why: said until the box changes.
-  const [refused, setRefused] = useState<{ readonly text: string; readonly why: string } | null>(
-    null,
-  );
   const [previewFile, setPreviewFile] = useState<FilePreviewSource | null>(null);
   const [previewVideo, setPreviewVideo] = useState<VideoPreviewSource | null>(null);
   const attach = useComposerAttachmentActions({
@@ -439,61 +542,89 @@ export function AvalonComposer({
           ? `${uploadBlock}.`
           : hasAttachments && !props.connected
             ? gt`Attachments send once you're connected again.`
-            : refused?.text === draft.text
+            : refused !== null && refused.text === draft.text && refused.ids === attachmentIds
               ? refused.why
               : null;
 
   /** The uploads the host already holds for this draft, as the references a message carries. */
   const uploadedAttachments = async (
-    attachments: ReturnType<typeof getComposerDraftSnapshot>["attachments"],
+    snapshot: ReturnType<typeof getComposerDraftSnapshot>,
   ): Promise<ReadonlyArray<AvalonAttachment> | null> => {
+    const { attachments } = snapshot;
     if (attachments.length === 0) return [];
+    const currentIds = attachments.map((one) => one.id).join(",");
     setSending(true);
-    const fitted = await fitAvalonChatPhotos(attachments);
-    if (fitted._tag === "tooLarge") {
-      setSending(false);
-      setTooLarge({ ids: attachments.map((one) => one.id).join(","), text: fitted.text });
-      return null;
-    }
-    const prepared = await settlePromise(() =>
-      Effect.runPromise(
-        prepareTurnAttachments({
-          environmentId: props.environmentId,
-          attachments: fitted.attachments,
-          supportsImageUploads: true,
-          uploadAttachment: (attachment) =>
-            uploadComposerAttachmentShared(props.environmentId, attachment),
-        }),
-      ),
-    );
-    setSending(false);
-    if (AsyncResult.isFailure(prepared)) {
-      const failure = avalonAttachmentFailure(
-        squashAtomCommandFailure(prepared),
-        attachments.map((attachment) => attachment.type),
+    const run = async (): Promise<ReadonlyArray<AvalonAttachment> | null> => {
+      const fittedResult = await settlePromise(() => fitAvalonChatPhotos(attachments));
+      if (AsyncResult.isFailure(fittedResult)) {
+        const failure = avalonAttachmentFailure(
+          squashAtomCommandFailure(fittedResult),
+          attachments.map((attachment) => attachment.type),
+        );
+        Dialog.alert(failure.title, failure.message);
+        return null;
+      }
+      const fitted = fittedResult.value;
+      if (fitted._tag === "tooLarge") {
+        setTooLarge({ ids: currentIds, text: fitted.text });
+        return null;
+      }
+      const prepared = await settlePromise(() =>
+        Effect.runPromise(
+          prepareTurnAttachments({
+            environmentId: props.environmentId,
+            attachments: fitted.attachments,
+            supportsImageUploads: true,
+            uploadAttachment: (attachment) =>
+              uploadComposerAttachmentShared(props.environmentId, attachment),
+          }),
+        ),
       );
-      Dialog.alert(failure.title, failure.message);
-      return null;
-    }
-    if (prepared.value.status !== "ready") return null;
-    const references = prepared.value.attachments.flatMap(
-      (uploaded, index): Array<AvalonAttachment> => {
-        if ("dataUrl" in uploaded) return [];
-        const { id, name, mimeType, sizeBytes } = uploaded;
-        // The pending bubble looks its picture up by the id it is sent with, not the draft's.
-        const draftId = fitted.attachments[index]?.id;
-        const local = draftId === undefined ? undefined : sentImageHandoff("", 0, draftId);
-        if (local !== undefined) rememberDraftImage(id, local);
-        return [{ type: uploaded.type, id, name, mimeType, sizeBytes }];
-      },
-    );
-    return references.length === fitted.attachments.length ? references : null;
+      if (AsyncResult.isFailure(prepared)) {
+        const failure = avalonAttachmentFailure(
+          squashAtomCommandFailure(prepared),
+          attachments.map((attachment) => attachment.type),
+        );
+        Dialog.alert(failure.title, failure.message);
+        return null;
+      }
+      const resolved = avalonResolveUploadedAttachments(
+        prepared.value,
+        fitted.attachments,
+        (uploadedId, draftId) => {
+          // The pending bubble looks its picture up by the id it is sent with, not the draft's.
+          const local = sentImageHandoff("", 0, draftId);
+          if (local !== undefined) rememberDraftImage(uploadedId, local);
+        },
+      );
+      if (resolved._tag === "unready") {
+        setRefused({
+          text: snapshot.text,
+          ids: currentIds,
+          why: gt`Some attachments aren't ready to send yet. Wait a moment or reattach them, then send again.`,
+        });
+        return null;
+      }
+      if (resolved._tag === "unmatched") {
+        setRefused({
+          text: snapshot.text,
+          ids: currentIds,
+          why: gt`Some attachments couldn't be linked to this message. Remove and reattach them, then send again.`,
+        });
+        return null;
+      }
+      return resolved.attachments;
+    };
+    return run().finally(() => setSending(false));
   };
 
   const send = async (choice: AvalonSendChoice = AVALON_WAITING_DEFAULT) => {
     if (sending || voice.blocksSubmission) return;
+    const reply = shared.readReplyTo();
+    setRefused(null);
     await editorRef.current?.flushPendingInput();
     const snapshot = getComposerDraftSnapshot(draftKey);
+    const currentIds = snapshot.attachments.map((one) => one.id).join(",");
     const body = snapshot.text.trim();
     if (body.length === 0 && snapshot.attachments.length === 0) return;
     if (body.length > AVALON_MESSAGE_MAX_LENGTH) return;
@@ -502,25 +633,30 @@ export function AvalonComposer({
         snapshot.attachments.length,
         appAtomRegistry.get(pendingAtom) !== null,
       );
-      if (onlyText !== null) return setRefused({ text: snapshot.text, why: onlyText });
+      if (onlyText !== null)
+        return setRefused({ text: snapshot.text, ids: currentIds, why: onlyText });
       // The same guard as Send: a second press while this one saves does nothing.
       setSending(true);
-      const added = await props.waiting.add(body).finally(() => setSending(false));
+      const added = await props.waiting.add(body, reply).finally(() => setSending(false));
       // Not saved on this phone: the text stays as typed, and the hint line says so.
       if (added === "notSaved")
-        return setRefused({ text: snapshot.text, why: AVALON_WAITING_COPY.notKept });
+        return setRefused({
+          text: snapshot.text,
+          ids: currentIds,
+          why: AVALON_WAITING_COPY.notKept,
+        });
       if (added === "added") {
-        // Only once it is kept; anything typed meanwhile stays.
+        // Only once it is kept; anything typed or a newer reply selected meanwhile stays.
         const typed = getComposerDraftSnapshot(draftKey).text;
         if (typed === snapshot.text) clearComposerDraftContent(draftKey);
         else if (typed.startsWith(snapshot.text))
           setComposerDraftText(draftKey, typed.slice(snapshot.text.length));
+        shared.clearReplyToIf(reply);
         avalonHaptics.selection();
         return;
       }
     }
     const held = appAtomRegistry.get(pendingAtom);
-    const reply = shared.replyTo;
     // Words alone go at once: the box empties in the tap that sent them, so a second tap finds it
     // empty, nothing typed next is locked out, and each send queues behind the one before.
     const wordsOnly = snapshot.attachments.length === 0;
@@ -529,7 +665,7 @@ export function AvalonComposer({
       sentPrefix.current = avalonSentWords(snapshot.text);
       props.onSending();
     }
-    const attachments = wordsOnly ? [] : await uploadedAttachments(snapshot.attachments);
+    const attachments = wordsOnly ? [] : await uploadedAttachments(snapshot);
     if (attachments === null) return;
     if (!wordsOnly) {
       props.onSending();
@@ -556,18 +692,46 @@ export function AvalonComposer({
     const outcome = await queued.finally(() => {
       if (!wordsOnly) setSending(false);
     });
+    let draftTextAfterFailure = snapshot.text;
     if (outcome !== "sent" && wordsOnly) {
       // Not sent: its words go back in the box, ahead of anything typed since.
       sentPrefix.current = null;
-      const restored = avalonRestoredDraft(snapshot.text, getComposerDraftSnapshot(draftKey).text);
-      setComposerDraftText(draftKey, restored);
+      draftTextAfterFailure = avalonRestoredDraft(
+        snapshot.text,
+        getComposerDraftSnapshot(draftKey).text,
+      );
+      setComposerDraftText(draftKey, draftTextAfterFailure);
     }
     if (outcome === "notSaved")
-      return setRefused({ text: snapshot.text, why: AVALON_COMPOSER_COPY.notSaved });
-    if (outcome === "refused") return;
+      return setRefused({
+        text: draftTextAfterFailure,
+        ids: currentIds,
+        why: AVALON_COMPOSER_COPY.notSaved,
+      });
+    if (outcome === "full")
+      return setRefused({
+        text: draftTextAfterFailure,
+        ids: currentIds,
+        why: AVALON_COMPOSER_COPY.tooMany,
+      });
+    if (outcome === "tooLong")
+      return setRefused({
+        text: draftTextAfterFailure,
+        ids: currentIds,
+        why: AVALON_COMPOSER_COPY.tooLong(
+          lengthFormat.format(body.length),
+          lengthFormat.format(AVALON_MESSAGE_MAX_LENGTH),
+        ),
+      });
+    if (outcome === "failed")
+      return setRefused({
+        text: draftTextAfterFailure,
+        ids: currentIds,
+        why: gt`Couldn't send this message right now. Your draft is still here. Send it again.`,
+      });
     avalonHaptics.selection();
     if (appAtomRegistry.get(pendingAtom) === held) appAtomRegistry.set(pendingAtom, null);
-    if (shared.replyTo === reply) shared.clearReplyTo();
+    shared.clearReplyToIf(reply);
     props.onSend();
     await deliverAvalonOutbox();
   };
@@ -617,7 +781,25 @@ export function AvalonComposer({
         context={shared.context}
         onClearReply={shared.clearReplyTo}
         onClearRef={shared.clearPendingRef}
-        queue={{ ...shared.queue, move: props.onMoveWaiting }}
+        queue={{
+          ...shared.queue,
+          edit: async (id) => {
+            await editorRef.current?.flushPendingInput();
+            const outcome = await shared.queue.editWithOutcome(id);
+            if (outcome !== "conflict") return outcome === "edited";
+            void Dialog.confirm({
+              title: gt`Replace current draft?`,
+              message: gt`Editing this message will replace what's currently in your message box.`,
+              confirmText: gt`Replace`,
+              destructive: true,
+              onConfirm: () => {
+                void shared.queue.editWithOutcome(id, { replace: true });
+              },
+            });
+            return false;
+          },
+          move: props.onMoveWaiting,
+        }}
       />
       <ComposerSurface
         animateLayout={false}

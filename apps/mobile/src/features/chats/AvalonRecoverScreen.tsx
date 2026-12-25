@@ -6,27 +6,34 @@ import {
   type AvalonRecoveryAnswer,
 } from "@t3tools/client-runtime/avalon/avalonRecovery";
 import { fetch as expoFetch } from "expo/fetch";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState, type ComponentRef } from "react";
 import { TextInput, View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import * as Dialog from "../../components/ui/Dialog";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
+import { appAtomRegistry } from "../../state/atom-registry";
 import { pairEnvironment } from "../../state/use-remote-environment-registry";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
 import { leaveSettingsPage } from "../settings/settings-navigation";
+import { useAvalonPreventRemove } from "./avalonFormNavigation";
+import { avalonRecoverAfterPair, avalonRecoverControls } from "./avalonLeaveGuards";
 import { AvalonScrollView } from "./components/AvalonScrollView";
-import { AvalonWorkFieldBox, useAvalonAskBeforeDiscard } from "./components/AvalonWorkPieces";
+import { AvalonWorkFieldBox } from "./components/AvalonWorkPieces";
+import { readAvalonIsHome } from "./state/avalonHome";
+import { avalonHomeTabAtom } from "./state/avalonHomeTab";
 
 /** Signs this phone in with a recovery code; `continueAvalonRecovery` decides where it goes next. */
 export function AvalonRecoverScreen({
   route,
 }: StaticScreenProps<{ readonly code?: string } | undefined>) {
   const m = useMessages();
+  const gt = useGT();
   const navigation = useNavigation();
   const addressField = useRef<ComponentRef<typeof TextInput>>(null);
   const codeField = useRef<ComponentRef<typeof TextInput>>(null);
@@ -36,8 +43,30 @@ export function AvalonRecoverScreen({
   const [problem, setProblem] = useState<string | null>(null);
   const [link, setLink] = useState<Extract<AvalonRecoveryAnswer, { ok: true }> | null>(null);
   const ready = address.trim() !== "" && code.trim() !== "" && !busy;
+  const left = useRef(false);
+  const leave = () => {
+    left.current = true;
+  };
+  const controls = avalonRecoverControls({ redeemed: link !== null, busy });
   // Guard while redeeming and once redeemed: the code is spent on the server and its credential lives only here.
-  const leave = useAvalonAskBeforeDiscard(link !== null || busy);
+  useAvalonPreventRemove(controls.guardLeave, ({ data }) => {
+    if (left.current) return navigation.dispatch(data.action);
+    Dialog.alert(
+      gt`Leave without signing in?`,
+      controls.leaveWarning === "spent"
+        ? gt`Your recovery code has already been used. If you leave now, you'll lose this sign-in and need another way back in.`
+        : gt`Your recovery code is being checked. Leaving now may use it without signing this phone in.`,
+      [
+        { text: gt`Stay`, style: "cancel" },
+        {
+          text: gt`Leave anyway`,
+          style: "destructive",
+          onPress: () => navigation.dispatch(data.action),
+        },
+      ],
+      { cancelable: true },
+    );
+  });
 
   const submit = async () => {
     if (!ready) return;
@@ -69,30 +98,36 @@ export function AvalonRecoverScreen({
     // A null error means the pairing already said why in its own dialog.
     if (!outcome.ok) return setProblem(outcome.error);
     leave();
-    // As the connection form: the new environment shows where it was added from.
-    if (!navigation.canGoBack()) navigation.dispatch(StackActions.replace("Home"));
-    else leaveSettingsPage(navigation, workspaceHasColumns(), "SettingsEnvironments");
+    const afterPair = avalonRecoverAfterPair({
+      isHome: readAvalonIsHome(),
+      canGoBack: navigation.canGoBack(),
+    });
+    if (afterPair === "popToTop") {
+      appAtomRegistry.set(avalonHomeTabAtom, { tab: "chats" });
+      navigation.dispatch(StackActions.popToTop());
+    } else if (afterPair === "replaceHome") {
+      if (readAvalonIsHome()) appAtomRegistry.set(avalonHomeTabAtom, { tab: "chats" });
+      navigation.dispatch(StackActions.replace("Home"));
+    } else {
+      leaveSettingsPage(navigation, workspaceHasColumns(), "SettingsEnvironments");
+    }
   };
 
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
         title={m(AVALON_RECOVERY_COPY.entry)}
+        guardBack={controls.guardLeave}
         onBack={() => navigation.goBack()}
         confirm={
-          link === null
+          controls.showAppBarConfirm
             ? {
                 label: m(AVALON_RECOVERY_COPY.signIn),
                 onPress: () => void submit(),
                 loading: busy,
                 disabled: !ready,
               }
-            : {
-                label: m(AVALON_RECOVERY_COPY.continue),
-                onPress: () => void next(),
-                loading: busy,
-                disabled: busy,
-              }
+            : undefined
         }
       />
       <ScreenContent surface="screen">
@@ -113,16 +148,15 @@ export function AvalonRecoverScreen({
             </Text>
           ) : null}
           {problem === null ? null : <ErrorBanner message={problem} />}
-          {link !== null ? (
-            <View className="flex-row px-2">
-              <Button
-                tone="primary"
-                label={m(AVALON_RECOVERY_COPY.continue)}
-                loading={busy}
-                disabled={busy}
-                onPress={() => void next()}
-              />
-            </View>
+          {controls.showBodyContinue ? (
+            <Button
+              fullWidth
+              tone="primary"
+              label={m(AVALON_RECOVERY_COPY.continue)}
+              loading={busy}
+              disabled={busy}
+              onPress={() => void next()}
+            />
           ) : (
             <ListSection>
               <AvalonWorkFieldBox label={m(AVALON_RECOVERY_COPY.address)} input={addressField}>

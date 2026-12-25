@@ -12,6 +12,19 @@ const host = vi.hoisted(() => ({
   managesAccess: true,
   /** The owner's pairing link the host makes. */
   pairing: null as null | { id: string; credential: string; expiresAt: unknown },
+  /** Recovery code query & permission state for Your devices tests. */
+  canMakeRecovery: false,
+  recoveryQuery: "none" as "none" | "failed",
+  recoveryMade: "AAAA-BBBB-CCCC-DDDD",
+  recoveryRefreshCount: 0,
+  recoveryDeferred: null as null | { resolve: (value: unknown) => void },
+  pairingDeferred: null as null | { resolve: (value: unknown) => void },
+  platformOs: "ios" as "ios" | "android",
+  shareAction: "sharedAction" as "sharedAction" | "dismissedAction",
+  copySucceeds: true,
+  preventEnabled: false,
+  preventHandler: null as ((event: { readonly data: { readonly action: unknown } }) => void) | null,
+  dispatched: [] as Array<unknown>,
   /** Bumped when the host's list changes, so every reader draws it again. */
   version: 0,
   listeners: new Set<() => void>(),
@@ -28,6 +41,11 @@ const host = vi.hoisted(() => ({
 }));
 
 vi.mock("react-native", () => ({
+  Platform: {
+    get OS() {
+      return host.platformOs;
+    },
+  },
   View: ({ children }: Props) => <div>{children}</div>,
   Pressable: ({ children, onPress, accessibilityLabel, disabled }: Props) => (
     <button
@@ -40,14 +58,39 @@ vi.mock("react-native", () => ({
     </button>
   ),
   ActivityIndicator: () => null,
-  Share: { share: async () => {} },
+  Share: {
+    sharedAction: "sharedAction",
+    dismissedAction: "dismissedAction",
+    share: async () => ({ action: host.shareAction }),
+  },
 }));
 vi.mock("@react-navigation/native", () => ({
-  useNavigation: () => ({ goBack: () => {} }),
+  useNavigation: () => ({
+    goBack: () => {
+      const action = { type: "GO_BACK" };
+      if (host.preventEnabled && host.preventHandler !== null) {
+        host.preventHandler({ data: { action } });
+      } else {
+        host.dispatched.push(action);
+      }
+    },
+    dispatch: (action: unknown) => {
+      host.dispatched.push(action);
+    },
+  }),
+  usePreventRemove: (
+    enabled: boolean,
+    handler: (event: { readonly data: { readonly action: unknown } }) => void,
+  ) => {
+    host.preventEnabled = enabled;
+    host.preventHandler = handler;
+  },
 }));
 vi.mock("gt-react-native", async () => {
-  const { mSource } = await vi.importActual<typeof import("gt-react-native")>("gt-react-native");
+  const { mSource, msg } =
+    await vi.importActual<typeof import("gt-react-native")>("gt-react-native");
   return {
+    msg,
     useMessages: () => mSource,
     // Tests precompute each message, so gt is handed its English as `$_tree`.
     useGT: () => (message: { readonly $_tree: string }) => message.$_tree,
@@ -64,28 +107,41 @@ vi.mock("@effect/atom-react", async () => {
     return () => host.listeners.delete(listener);
   };
   const read = (atom: unknown) =>
-    atom === "no-recovery-code"
-      ? false
-      : atom === "connection"
-        ? Option.some({ httpBaseUrl: "http://192.168.1.4:3773" })
-        : atom !== "devices"
-          ? host.allowed
-          : host.devices === "failed"
-            ? AsyncResult.failure(
-                Cause.fail(
-                  new AvalonChatError({
-                    reason: "unavailable",
-                    message: "The host didn't answer.",
-                  }),
-                ),
-              )
-            : AsyncResult.success({ devices: host.devices });
+    atom === "recovery-perm"
+      ? host.canMakeRecovery
+      : atom === "recovery-code"
+        ? host.recoveryQuery === "failed"
+          ? AsyncResult.failure(
+              Cause.fail(
+                new AvalonChatError({
+                  reason: "unavailable",
+                  message: "The host didn't answer.",
+                }),
+              ),
+            )
+          : AsyncResult.success({ code: null })
+        : atom === "connection"
+          ? Option.some({ httpBaseUrl: "http://192.168.1.4:3773" })
+          : atom !== "devices"
+            ? host.allowed
+            : host.devices === "failed"
+              ? AsyncResult.failure(
+                  Cause.fail(
+                    new AvalonChatError({
+                      reason: "unavailable",
+                      message: "The host didn't answer.",
+                    }),
+                  ),
+                )
+              : AsyncResult.success({ devices: host.devices });
   return {
     useAtomValue: (atom: unknown) => {
       useSyncExternalStore(subscribe, () => host.version);
       return read(atom);
     },
-    useAtomRefresh: () => () => {},
+    useAtomRefresh: (atom: unknown) => () => {
+      if (atom === "recovery-code") host.recoveryRefreshCount += 1;
+    },
   };
 });
 vi.mock("./state/avalonClient", () => ({
@@ -93,7 +149,9 @@ vi.mock("./state/avalonClient", () => ({
     devices: () => "devices",
     deviceLetBackIn: { label: "let-back-in", permissionAtom: () => "let-back-in" },
     deviceRemove: { label: "remove" },
-    recoveryCodeMake: { permissionAtom: () => "no-recovery-code" },
+    recoveryCode: () => "recovery-code",
+    recoveryCodeMake: { label: "recovery-make", permissionAtom: () => "recovery-perm" },
+    recoveryCodeRemove: { label: "recovery-remove" },
   },
 }));
 vi.mock("@t3tools/client-runtime/state/runtime", async (importOriginal) => {
@@ -103,7 +161,24 @@ vi.mock("@t3tools/client-runtime/state/runtime", async (importOriginal) => {
   const real = await importOriginal<typeof import("@t3tools/client-runtime/state/runtime")>();
   return {
     runAtomCommand: async (_registry: unknown, command: { label: string }, request: unknown) => {
-      if (command.label === "pair") return AsyncResult.success(host.pairing);
+      if (command.label === "pair") {
+        if (host.pairingDeferred !== null) {
+          const deferred = host.pairingDeferred;
+          return new Promise((resolve) => {
+            deferred.resolve = (value) => resolve(AsyncResult.success(value));
+          });
+        }
+        return AsyncResult.success(host.pairing);
+      }
+      if (command.label === "recovery-make") {
+        if (host.recoveryDeferred !== null) {
+          const deferred = host.recoveryDeferred;
+          return new Promise((resolve) => {
+            deferred.resolve = (value) => resolve(AsyncResult.success(value));
+          });
+        }
+        return AsyncResult.success({ code: host.recoveryMade });
+      }
       if (command.label === "let-back-in") host.letIn.push(request);
       if (host.answer === "refused")
         return AsyncResult.failure(
@@ -126,7 +201,9 @@ vi.mock("./state/avalonChatOnly", () => ({
 }));
 // The minute tick trails the real clock, as it does on a phone between ticks.
 vi.mock("../../lib/clock", () => ({ useNowMinuteMs: () => Date.parse("2026-12-08T09:00:00Z") }));
-vi.mock("../../lib/copyTextWithHaptic", () => ({ tryCopyTextWithHaptic: async () => {} }));
+vi.mock("../../lib/copyTextWithHaptic", () => ({
+  tryCopyTextWithHaptic: async () => host.copySucceeds,
+}));
 vi.mock("../../state/atom-registry", async () => {
   const { AsyncResult } = await import("effect/reactivity");
   return { appAtomRegistry: { get: () => AsyncResult.success({ devices: host.devices }) } };
@@ -142,7 +219,18 @@ vi.mock("../../components/ui/AppBar", () => ({ AppBar: () => null }));
 vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: Props) => <span>{children}</span>,
 }));
-vi.mock("../../components/ui/Button", () => ({ Button: () => null }));
+vi.mock("../../components/ui/Button", () => ({
+  Button: ({ label, onPress, disabled }: Props) => (
+    <button
+      type="button"
+      aria-label={String(label)}
+      disabled={disabled === true}
+      onClick={onPress as () => void}
+    >
+      {String(label)}
+    </button>
+  ),
+}));
 vi.mock("../../components/ui/Dialog", () => ({
   confirm: (request: (typeof host.asked)[number]) => host.asked.push(request),
 }));
@@ -180,7 +268,11 @@ vi.mock("./components/AvalonScrollView", () => ({
   AvalonScrollView: ({ children }: Props) => <div>{children}</div>,
 }));
 vi.mock("./components/AvalonLoadFailed", () => ({
-  AvalonLoadFailedRow: ({ title }: Props) => <p role="status">{String(title)}</p>,
+  AvalonLoadFailedRow: ({ title, onRetry }: Props) => (
+    <button type="button" role="status" onClick={onRetry as () => void}>
+      {String(title)}
+    </button>
+  ),
 }));
 vi.mock("./components/AvalonQrCode", () => ({ AvalonQrCode: () => null }));
 
@@ -222,6 +314,17 @@ beforeEach(() => {
   host.allowed = true;
   host.managesAccess = true;
   host.pairing = null;
+  host.canMakeRecovery = false;
+  host.recoveryQuery = "none";
+  host.recoveryRefreshCount = 0;
+  host.recoveryDeferred = null;
+  host.pairingDeferred = null;
+  host.platformOs = "ios";
+  host.shareAction = "sharedAction";
+  host.copySucceeds = true;
+  host.preventEnabled = false;
+  host.preventHandler = null;
+  host.dispatched.length = 0;
   host.letIn.length = 0;
   host.asked.length = 0;
   host.answer = "lifted";
@@ -381,4 +484,116 @@ it("says the owner's new device is linked once a session it didn't know signs in
     for (const listener of host.listeners) listener();
   });
   expect(container.querySelector("h2")?.textContent).toBe("Rhea's laptop is linked");
+});
+
+it("guards an unsaved recovery code on Done, back navigation, and Link a device, and shows Copied feedback", async () => {
+  const DateTime = await import("effect/DateTime");
+  host.canMakeRecovery = true;
+  host.pairing = {
+    id: "pair-2",
+    credential: "secret-2",
+    expiresAt: DateTime.makeUnsafe(Date.parse("2026-12-08T09:05:30Z")),
+  };
+  const container = await render(screen());
+
+  await act(async () => button(container, "Make a recovery code")?.click());
+  expect(container.textContent).toContain("AAAA-BBBB-CCCC-DDDD");
+  expect(host.preventEnabled).toBe(true);
+
+  // Tapping Done while unsaved asks before discarding the code.
+  await act(async () => button(container, "Done")?.click());
+  expect(host.asked.at(-1)?.title).toBe("Have you saved this code?");
+  expect(container.textContent).toContain("AAAA-BBBB-CCCC-DDDD");
+
+  // Swiping/going back while unsaved also asks before leaving.
+  await act(async () => host.preventHandler?.({ data: { action: { type: "GO_BACK" } } }));
+  expect(host.asked.at(-1)?.title).toBe("Have you saved this code?");
+  expect(host.dispatched).toEqual([]);
+
+  // Tapping Link a device while unsaved asks before replacing the screen.
+  await act(async () => button(container, "Link a device")?.click());
+  expect(host.asked.at(-1)?.title).toBe("Have you saved this code?");
+  expect(container.textContent).toContain("AAAA-BBBB-CCCC-DDDD");
+
+  // Copying shows visible "Copied" feedback and releases the unsaved guard.
+  await act(async () => button(container, "Copy code")?.click());
+  expect(button(container, "Copied")).not.toBeNull();
+  expect(host.preventEnabled).toBe(false);
+
+  // Now Done clears immediately with no extra prompt.
+  const askedBeforeDone = host.asked.length;
+  await act(async () => button(container, "Done")?.click());
+  expect(host.asked.length).toBe(askedBeforeDone);
+  expect(container.textContent).not.toContain("AAAA-BBBB-CCCC-DDDD");
+});
+
+it("shows recovery-code load failure with accurate copy and a Retry action", async () => {
+  host.canMakeRecovery = true;
+  host.recoveryQuery = "failed";
+  const container = await render(screen());
+  const status = container.querySelector<HTMLButtonElement>("[role=status]");
+  expect(status?.textContent).toBe("Couldn't load recovery code");
+  expect(container.textContent).not.toContain("Couldn't make a recovery code");
+  await act(async () => status?.click());
+  expect(host.recoveryRefreshCount).toBe(1);
+});
+
+it("respects platform Share confirmation semantics before releasing the recovery code guard", async () => {
+  host.canMakeRecovery = true;
+  const isAndroid = process.env.T3_MOBILE_TEST_PLATFORM === "android";
+
+  // Dismissed share never releases the guard on either platform.
+  host.shareAction = "dismissedAction";
+  let container = await render(screen());
+  await act(async () => button(container, "Make a recovery code")?.click());
+  await act(async () => button(container, "Share")?.click());
+  expect(host.preventEnabled).toBe(true);
+  await act(async () => button(container, "Done")?.click());
+  expect(host.asked.at(-1)?.title).toBe("Have you saved this code?");
+  await unmount?.();
+  unmount = null;
+
+  // On Android, Share always resolves sharedAction even on cancel, so the guard stays active;
+  // on iOS, a completed Share releases the guard.
+  host.shareAction = "sharedAction";
+  container = await render(screen());
+  await act(async () => button(container, "Make a recovery code")?.click());
+  await act(async () => button(container, "Share")?.click());
+  expect(host.preventEnabled).toBe(isAndroid);
+});
+
+it("prevents racing Link a device and Make a recovery code, and guards Back while a code is being created", async () => {
+  const DateTime = await import("effect/DateTime");
+  host.canMakeRecovery = true;
+  host.recoveryDeferred = { resolve: () => {} };
+  let container = await render(screen());
+
+  // Race 1: recovery code creation in flight disables Link a device and guards Back.
+  await act(async () => button(container, "Make a recovery code")?.click());
+  expect(button(container, "Link a device")?.disabled).toBe(true);
+  expect(host.preventEnabled).toBe(true);
+  await act(async () => host.preventHandler?.({ data: { action: { type: "GO_BACK" } } }));
+  expect(host.asked.at(-1)?.title).toBe("Creating your recovery code");
+  expect(host.dispatched).toEqual([]);
+
+  await act(async () => host.recoveryDeferred?.resolve({ code: "NEW-CODE-9999" }));
+  expect(container.textContent).toContain("NEW-CODE-9999");
+  expect(button(container, "Link a device")?.disabled).toBe(false);
+  await unmount?.();
+  unmount = null;
+
+  // Race 2: Link a device in flight disables Make a recovery code so it cannot fire concurrently.
+  host.recoveryDeferred = null;
+  host.pairingDeferred = { resolve: () => {} };
+  container = await render(screen());
+  await act(async () => button(container, "Link a device")?.click());
+  expect(button(container, "Make a recovery code")?.disabled).toBe(true);
+  await act(async () =>
+    host.pairingDeferred?.resolve({
+      id: "pair-3",
+      credential: "secret-3",
+      expiresAt: DateTime.makeUnsafe(Date.parse("2026-12-08T09:05:30Z")),
+    }),
+  );
+  expect(container.textContent).not.toContain("Make a recovery code");
 });

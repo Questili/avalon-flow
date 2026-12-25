@@ -24,13 +24,20 @@ import { expect, it, vi } from "vite-plus/test";
 type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 type Row = { readonly key: string };
 
-const { drawn, source, stub, box } = vi.hoisted(() => {
+const { drawn, source, stub, box, chatEnv } = vi.hoisted(() => {
   const nothing = () => null;
   const hook = () => ({});
   return {
     /** How often each part of the open chat drew. */
     drawn: { screen: 0, list: 0, messages: 0, draft: 0 },
     source: { chat: null as unknown, inbox: null as unknown, registry: null as unknown },
+    chatEnv: {
+      revoked: [] as Array<string>,
+      accessEnded: [] as Array<string>,
+      shell: "full" as "full" | "chatOnly",
+      hostMode: "ready" as "ready" | "noHost" | "unpaired" | "unauthorized",
+      navigated: [] as Array<string>,
+    },
     box: ({ children }: { readonly children?: ReactNode }) => <div>{children}</div>,
     /** A module whose components draw nothing and whose hooks return nothing, bar the ones named. */
     stub: (named: Record<string, unknown> = {}) =>
@@ -107,10 +114,19 @@ vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: new Proxy({}, { get: (_, key) => Reflect.get(source.registry as object, key) }),
 }));
 vi.mock("./state/useAvalonHost", () => ({
-  avalonHostConnected: () => true,
+  avalonHostConnected: () => chatEnv.hostMode === "ready",
   useAvalonHostAt: (environmentId: string) => {
     // Read once each time the screen itself draws.
     drawn.screen += 1;
+    if (chatEnv.hostMode === "noHost") return { _tag: "none" };
+    if (chatEnv.hostMode === "unpaired") return { _tag: "unpaired", environmentId };
+    if (chatEnv.hostMode === "unauthorized")
+      return {
+        _tag: "host",
+        environmentId,
+        connected: false,
+        probe: { _tag: "unauthorized" },
+      };
     return {
       _tag: "host",
       environmentId,
@@ -126,7 +142,15 @@ vi.mock("./state/useAvalonHost", () => ({
   },
 }));
 vi.mock("@legendapp/list/react-native", () => stub());
-vi.mock("@react-navigation/native", () => stub());
+vi.mock("@react-navigation/native", () =>
+  stub({
+    useNavigation: () => ({
+      goBack: () => {},
+      navigate: (name: string) => chatEnv.navigated.push(name),
+    }),
+  }),
+);
+vi.mock("../../lib/avalonOnly", () => ({ AVALON_ONLY: true }));
 vi.mock("react-native-keyboard-controller", () =>
   stub({ KeyboardEvents: { addListener: () => ({ remove: () => {} }) } }),
 );
@@ -141,16 +165,35 @@ vi.mock("../../components/ui/AppSymbol", () => stub());
 vi.mock("../../components/ui/AppText", () => stub());
 vi.mock("../../components/ui/Menu", () => stub());
 vi.mock("./components/AvalonUndoToast", () => stub());
-vi.mock("../../components/ui/Button", () => stub());
+vi.mock("../../components/ui/Button", () => ({
+  Button: ({ label, onPress }: Props) => (
+    <button type="button" onClick={onPress as () => void}>
+      {String(label)}
+    </button>
+  ),
+}));
 vi.mock("../../components/ui/Chip", () => stub());
 vi.mock("../../components/ui/ControlPill", () => stub());
 vi.mock("../../components/ui/Dialog", () => stub());
-vi.mock("../../components/ui/EmptyState", () => stub());
+vi.mock("../../components/ui/EmptyState", () => ({
+  EmptyState: ({ title, detail, action, actionLabel, onAction }: Props) => (
+    <section data-empty-state="true">
+      <h2>{String(title)}</h2>
+      <p>{String(detail)}</p>
+      {(action as ReactNode) ??
+        (actionLabel && onAction ? (
+          <button type="button" onClick={onAction as () => void}>
+            {String(actionLabel)}
+          </button>
+        ) : null)}
+    </section>
+  ),
+}));
 vi.mock("../../components/ui/ErrorBanner", () => stub());
 vi.mock("../../components/ui/FilePreviewGallery", () => stub());
 vi.mock("../../components/ui/FilePreviewModal", () => stub());
 vi.mock("../../components/ui/LoadingStrip", () => stub());
-vi.mock("../../components/ui/ScreenScrollView", () => stub());
+vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: box }));
 vi.mock("../../components/ui/useBarInset", () => stub());
 vi.mock("../../lib/appState", () => stub());
 vi.mock("../../lib/copyTextWithHaptic", () => stub());
@@ -192,14 +235,59 @@ vi.mock("./components/AvalonMessagePage", () => stub());
 vi.mock("./components/AvalonMessageSheet", () => stub());
 vi.mock("./components/AvalonPausedLine", () => stub());
 vi.mock("./components/AvalonPresenceLine", () => stub());
-vi.mock("./components/AvalonScreenState", () => stub());
+vi.mock("./components/AvalonScreenState", async () => {
+  const { useNavigation } = await import("@react-navigation/native");
+  const { useMessages } = await import("gt-react-native");
+  const { EmptyState } = await import("../../components/ui/EmptyState");
+  const { Button } = await import("../../components/ui/Button");
+  const { avalonSignedOutView } = await import("./components/avalonSignedOutState");
+  return stub({
+    AvalonSignedOutEmptyState: ({
+      reason,
+    }: {
+      readonly reason: Parameters<typeof avalonSignedOutView>[0];
+    }) => {
+      const navigation = useNavigation() as unknown as { navigate: (name: string) => void };
+      const m = useMessages();
+      const view = avalonSignedOutView(reason, m);
+      return (
+        <EmptyState
+          variant="plain"
+          title={view.title}
+          detail={view.detail}
+          action={
+            <div>
+              <Button
+                tone="primary"
+                label={view.primaryLabel}
+                onPress={() => navigation.navigate(view.primaryRoute)}
+              />
+              {view.recoveryLabel !== null && view.recoveryRoute !== null ? (
+                <Button
+                  tone="text"
+                  label={view.recoveryLabel}
+                  onPress={() => navigation.navigate(view.recoveryRoute!)}
+                />
+              ) : null}
+            </div>
+          }
+        />
+      );
+    },
+  });
+});
 vi.mock("./components/AvalonTurnReceiptSheet", () => stub());
 vi.mock("./components/avalonTaskDiscussWords", () => stub());
 vi.mock("./components/avalonTextGrows", () => stub());
 vi.mock("./notifications/AvalonChatPushWatch", () => stub());
 vi.mock("./notifications/installAvalonNotifications", () => stub());
 vi.mock("./state/avalonChatOnly", () =>
-  stub({ useAvalonRevoked: () => [], useAvalonOwnerLevel: () => true }),
+  stub({
+    useAvalonRevoked: () => chatEnv.revoked,
+    useAvalonAccessEnded: () => chatEnv.accessEnded,
+    useAvalonAppShell: () => chatEnv.shell,
+    useAvalonOwnerLevel: () => chatEnv.shell !== "chatOnly",
+  }),
 );
 vi.mock("@t3tools/client-runtime/avalon/react/avalonWaitingHooks", () => ({
   useAvalonWaiting: () => ({ rows: [], stopped: () => {}, offered: false, count: 0 }),
@@ -339,5 +427,106 @@ it("draws a streaming reply in its own row and ignores other chats' inbox news",
   );
   expect(drawn).toEqual({ screen: 0, list: 0, messages: 0, draft: 10 });
 
+  await act(async () => root.unmount());
+});
+
+it("routes signed-out, unauthorized, unpaired, and noHost open chats to AvalonJoin and AvalonRecover", async () => {
+  const registry = source.registry as AtomRegistry.AtomRegistry;
+  const host = document.createElement("div");
+  const root = createRoot(host);
+
+  let renderSeq = 0;
+  const renderOpenChat = async () => {
+    chatEnv.navigated.length = 0;
+    renderSeq += 1;
+    await act(async () =>
+      root.render(
+        <RegistryContext value={registry}>
+          <AvalonChatScreen
+            key={renderSeq}
+            route={{ params: { environmentId: "env-1", orgId: "org-1", chatId: CHAT } }}
+          />
+        </RegistryContext>,
+      ),
+    );
+  };
+  const buttons = () => [...host.querySelectorAll("button")];
+
+  // 1. Owner signed out (revoked)
+  chatEnv.hostMode = "ready";
+  chatEnv.shell = "full";
+  chatEnv.revoked = ["env-1"];
+  chatEnv.accessEnded = [];
+  await renderOpenChat();
+  expect(host.textContent).toContain("This phone was signed out");
+  expect(host.textContent).not.toMatch(/ask the owner/i);
+  await act(async () =>
+    buttons()
+      .find((b) => b.textContent === "Sign in again")
+      ?.click(),
+  );
+  await act(async () =>
+    buttons()
+      .find((b) => b.textContent === "Use a recovery code")
+      ?.click(),
+  );
+  expect(chatEnv.navigated).toEqual(["AvalonJoin", "AvalonRecover"]);
+
+  // 2. Teammate access ended
+  chatEnv.shell = "chatOnly";
+  chatEnv.revoked = ["env-1"];
+  chatEnv.accessEnded = ["env-1"];
+  await renderOpenChat();
+  await act(async () =>
+    buttons()
+      .find((b) => b.textContent === "Use a recovery code")
+      ?.click(),
+  );
+  expect(chatEnv.navigated).toEqual(["AvalonRecover"]);
+
+  // 3. Unauthorized owner (no dead end; resolves copy cleanly and exposes both buttons)
+  chatEnv.shell = "full";
+  chatEnv.revoked = [];
+  chatEnv.accessEnded = [];
+  chatEnv.hostMode = "unauthorized";
+  await renderOpenChat();
+  expect(host.textContent).toContain(
+    "Sign in again with a pairing link, pairing code, or recovery code.",
+  );
+  await act(async () =>
+    buttons()
+      .find((b) => b.textContent === "Sign in again")
+      ?.click(),
+  );
+  await act(async () =>
+    buttons()
+      .find((b) => b.textContent === "Use a recovery code")
+      ?.click(),
+  );
+  expect(chatEnv.navigated).toEqual(["AvalonJoin", "AvalonRecover"]);
+
+  // 4. Unpaired and noHost in Avalon-only mode route to AvalonJoin + AvalonRecover, never SettingsEnvironmentNew
+  for (const mode of ["unpaired", "noHost"] as const) {
+    chatEnv.hostMode = mode;
+    await renderOpenChat();
+    await act(async () =>
+      buttons()
+        .find((b) => b.textContent === "Enter pairing code")
+        ?.click(),
+    );
+    await act(async () =>
+      buttons()
+        .find((b) => b.textContent === "Use a recovery code")
+        ?.click(),
+    );
+    expect(chatEnv.navigated).toEqual(["AvalonJoin", "AvalonRecover"]);
+    expect(chatEnv.navigated).not.toContain("SettingsEnvironmentNew");
+  }
+
+  // Restore defaults
+  chatEnv.hostMode = "ready";
+  chatEnv.shell = "full";
+  chatEnv.revoked = [];
+  chatEnv.accessEnded = [];
   await act(async () => root.unmount());
 });

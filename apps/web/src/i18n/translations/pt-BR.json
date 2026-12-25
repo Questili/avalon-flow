@@ -14497,6 +14497,7 @@
   "0e4f5824fca88dc5": ["Você recebeu um convite para entrar no Avalon Flow como ", ["name"], ". Este link de convite funciona apenas uma vez."],
   "f41f64f2ad472aed": "Runs the company with you: every Space, Files, agents and Settings.",
   "c594fd533538237f": "Chats with anyone in the company unless you restrict it, and opens the Spaces they are in.",
+  "3ab113e9ee1a95d8": "Limpe ou envie seu rascunho atual antes de editar esta mensagem na fila.",
   "f5edee50acc1ce4e": "Dispensar todas as perguntas",
   "f18ddd96e0f3daf2": "Dispensar as perguntas aguardando você?",
   "23d8ce34738b3d70": [["count", "plural", { "one": ["Você tem ", ["count"], " pergunta aberta agora."], "other": ["Você tem ", ["count"], " perguntas abertas agora."] }]],

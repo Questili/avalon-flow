@@ -1,6 +1,20 @@
-import { STORED_ID } from "@t3tools/contracts";
+import { RegistryContext } from "@effect/atom-react";
+import { EnvironmentId, STORED_ID, type AvalonMessageId } from "@t3tools/contracts";
 import type { AvalonOutboxEntry } from "@t3tools/client-runtime/avalon/avalonOutbox";
-import { act, useState, type ReactNode } from "react";
+import {
+  AVALON_WAITING_EMPTY,
+  avalonWaitingRows,
+  type AvalonWaitingItem,
+} from "@t3tools/client-runtime/avalon/avalonWaiting";
+import { createAvalonWaiting } from "@t3tools/client-runtime/avalon/avalonWaitingStore";
+import { createAvalonWaitingWatcher } from "@t3tools/client-runtime/avalon/avalonWaitingWatcher";
+import {
+  makeAvalonComposerHooks,
+  type AvalonReplyTarget,
+} from "@t3tools/client-runtime/avalon/react/useAvalonComposerState";
+import type { AvalonWaitingControls } from "@t3tools/client-runtime/avalon/react/avalonWaitingHooks";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { act, createElement, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -192,12 +206,23 @@ const refused = (extra: Partial<AvalonOutboxEntry> = {}) =>
   }) as unknown as AvalonOutboxEntry;
 
 let unmount: (() => Promise<void>) | null = null;
-afterEach(async () => {
-  await unmount?.();
+const cleanupMounted = async () => {
+  const fn = unmount;
   unmount = null;
-});
+  await fn?.();
+};
+afterEach(cleanupMounted);
 
-async function bubble(entry: AvalonOutboxEntry) {
+async function bubble(
+  entry: AvalonOutboxEntry,
+  extra?: {
+    readonly replyQuote?: {
+      readonly author: string;
+      readonly line: string;
+      readonly onOpen: null;
+    } | null;
+  },
+) {
   const said = { edited: 0, deleted: 0 };
   asked.length = 0;
   announce.mockClear();
@@ -217,6 +242,7 @@ async function bubble(entry: AvalonOutboxEntry) {
         connected={false}
         queueHead
         continues={false}
+        replyQuote={extra?.replyQuote ?? null}
         onEdit={() => (said.edited += 1)}
         onDiscard={() => (said.deleted += 1)}
       />,
@@ -331,17 +357,49 @@ describe("an unsent message on the phone", () => {
     expect(said.deleted).toBe(0);
   });
 
-  it("never edits a waiting one with a doc link, whose link Edit would drop", async () => {
-    const entry = refused({
+  it("edits a waiting or refused one with a single doc link, and restricts multi-ref or unresolvable quotes to Copy and confirmed Delete", async () => {
+    const waitingSingleRef = refused({
       state: "waiting",
       attempted: false,
       error: null,
       refs: [{ docId: "doc-1" }] as never,
     });
-    const { said, tap, find } = await bubble(entry);
-    await tap("Send the proofs to the north desk.");
-    expect(find("Edit")).toBeUndefined();
-    expect(said).toEqual({ edited: 0, deleted: 0 });
+    const single = await bubble(waitingSingleRef);
+    expect(single.find("Edit")).toBeDefined();
+    await single.tap("Send the proofs to the north desk.");
+    expect(single.said).toEqual({ edited: 1, deleted: 0 });
+    await cleanupMounted();
+
+    const multiRef = refused({
+      state: "waiting",
+      attempted: false,
+      error: null,
+      refs: [{ docId: "doc-1" }, { docId: "doc-2" }] as never,
+    });
+    const multi = await bubble(multiRef);
+    expect(multi.find("Edit")).toBeUndefined();
+    expect(multi.find("Copy")).toBeDefined();
+    await cleanupMounted();
+
+    const missingQuote = refused({
+      state: "waiting",
+      attempted: false,
+      error: null,
+      replyTo: "msg-missing" as never,
+    });
+    const unquoted = await bubble(missingQuote);
+    expect(unquoted.find("Edit")).toBeUndefined();
+    expect(unquoted.find("Copy")).toBeDefined();
+    await unquoted.tap("Delete");
+    expect(asked.map((ask) => ask.title)).toEqual(["Delete this message?"]);
+    await cleanupMounted();
+
+    const quoted = await bubble(missingQuote, {
+      replyQuote: { author: "Ada", line: "Original line", onOpen: null },
+    });
+    expect(quoted.find("Edit")).toBeDefined();
+    await quoted.tap("Edit");
+    expect(quoted.said).toEqual({ edited: 1, deleted: 0 });
   });
 
   it("keeps retry and confirmed deletion reachable for a file without a text bubble", async () => {
@@ -665,5 +723,509 @@ describe("an agent's short reply is a bubble, its structured one a page, on the 
     const theirs = await draw("The proofs are ready.", { direct: false, author: person });
     expect(theirs.bubble).not.toBeNull();
     expect((await draw("The proofs are ready.", { direct: false })).bubble).toBe(theirs.bubble);
+  });
+});
+
+describe("composer reply preservation on queued and late sends", () => {
+  const env = EnvironmentId.make("6f1d2c3b-0000-4000-8000-00000000a11e");
+  const replyA: AvalonReplyTarget = {
+    messageId: "msg-a" as AvalonMessageId,
+    author: "Ada",
+    line: "First message",
+  };
+  const replyB: AvalonReplyTarget = {
+    messageId: "msg-b" as AvalonMessageId,
+    author: "Ben",
+    line: "Second message",
+  };
+
+  async function mountComposer(options: {
+    readonly initialText?: string;
+    readonly waiting?: AvalonWaitingControls | null;
+    readonly onSend?: (message: {
+      readonly body: string;
+      readonly replyTo: AvalonMessageId | null;
+    }) => Promise<boolean>;
+  }) {
+    const registry = AtomRegistry.make();
+    const full = Atom.make(false);
+    const { useAvalonComposerState } = makeAvalonComposerHooks({ registry } as never, {
+      fullAtom: () => full,
+    });
+    let draftText = options.initialText ?? "";
+    let latest!: ReturnType<typeof useAvalonComposerState>;
+    function Harness() {
+      latest = useAvalonComposerState({
+        environmentId: env,
+        draft: {
+          text: draftText,
+          read: () => draftText,
+          write: (next) => {
+            draftText = next;
+          },
+        },
+        pendingRefKey: "env:chat-1",
+        mentionable: [],
+        files: { count: 0, blockReason: null, refusal: null },
+        waiting: options.waiting ?? null,
+        stop: null,
+        sentAt: null,
+        onSend: options.onSend ?? (async () => true),
+      });
+      return null;
+    }
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(createElement(RegistryContext, { value: registry }, createElement(Harness)));
+    });
+    unmount = () => act(async () => root.unmount());
+    return {
+      get state() {
+        return latest;
+      },
+      get text() {
+        return draftText;
+      },
+    };
+  }
+
+  it("queueing a reply delivers the quoted target and clears only the accepted reply", async () => {
+    const queued: Array<{ readonly body: string; readonly reply: unknown }> = [];
+    let finishAdd!: (outcome: "added" | "notOffered" | "notSaved") => void;
+    const waiting: AvalonWaitingControls = {
+      offered: true,
+      rows: [],
+      count: null,
+      add: (body, reply) => {
+        queued.push({ body, reply });
+        return new Promise<"added" | "notOffered" | "notSaved">((resolve) => {
+          finishAdd = resolve;
+        });
+      },
+      stopped: () => {},
+      sendNow: async () => {},
+      sendAll: async () => {},
+      remove: async () => {},
+      take: async () => null,
+    };
+    const harness = await mountComposer({ initialText: "Following up", waiting });
+
+    await act(async () => {
+      harness.state.setReplyTo(replyA);
+    });
+    let sendPromise!: Promise<string>;
+    await act(async () => {
+      sendPromise = harness.state.send("wait");
+      await Promise.resolve();
+    });
+    expect(queued).toEqual([{ body: "Following up", reply: replyA }]);
+    await act(async () => {
+      finishAdd("added");
+      expect(await sendPromise).toBe("waiting");
+    });
+    expect(harness.state.replyTo).toBeNull();
+  });
+
+  it("queueing a reply keeps a newly selected reply B if changed while saving", async () => {
+    let finishAdd!: (outcome: "added" | "notOffered" | "notSaved") => void;
+    const waiting: AvalonWaitingControls = {
+      offered: true,
+      rows: [],
+      count: null,
+      add: () =>
+        new Promise<"added" | "notOffered" | "notSaved">((resolve) => {
+          finishAdd = resolve;
+        }),
+      stopped: () => {},
+      sendNow: async () => {},
+      sendAll: async () => {},
+      remove: async () => {},
+      take: async () => null,
+    };
+    const harness = await mountComposer({ initialText: "First queued", waiting });
+
+    await act(async () => {
+      harness.state.setReplyTo(replyA);
+    });
+    let sendPromise!: Promise<string>;
+    await act(async () => {
+      sendPromise = harness.state.send("wait");
+      await Promise.resolve();
+    });
+    await act(async () => {
+      harness.state.setReplyTo(replyB);
+    });
+    await act(async () => {
+      finishAdd("added");
+      expect(await sendPromise).toBe("waiting");
+    });
+    expect(harness.state.replyTo).toBe(replyB);
+  });
+
+  it("late send completion does not clear a newly selected reply B", async () => {
+    let finishSend!: (kept: boolean) => void;
+    const sent: Array<{ readonly body: string; readonly replyTo: AvalonMessageId | null }> = [];
+    const harness = await mountComposer({
+      initialText: "Answering A",
+      onSend: (message) => {
+        sent.push(message);
+        return new Promise<boolean>((resolve) => {
+          finishSend = resolve;
+        });
+      },
+    });
+
+    await act(async () => {
+      harness.state.setReplyTo(replyA);
+    });
+    let sendPromise!: Promise<string>;
+    await act(async () => {
+      sendPromise = harness.state.send("now");
+      await Promise.resolve();
+    });
+    expect(sent).toEqual([{ body: "Answering A", refs: [], replyTo: replyA.messageId }]);
+
+    await act(async () => {
+      harness.state.setReplyTo(replyB);
+    });
+    await act(async () => {
+      finishSend(true);
+      expect(await sendPromise).toBe("sent");
+    });
+    expect(harness.state.replyTo).toBe(replyB);
+
+    await act(async () => {
+      harness.state.clearReplyToIf(replyA);
+    });
+    expect(harness.state.replyTo).toBe(replyB);
+    await act(async () => {
+      harness.state.clearReplyToIf(replyB);
+    });
+    expect(harness.state.replyTo).toBeNull();
+  });
+
+  it("queue edit refuses without removing the item when replying to another message or holding an unrelated draft", async () => {
+    const takenIds: Array<string> = [];
+    const queuedReplyItem = {
+      id: "q-reply-a",
+      body: "Answer for A",
+      createdAt: "2026-12-01T09:00:00.000Z",
+      replyTo: replyA.messageId,
+      replyQuote: { author: replyA.author, line: replyA.line },
+      session: "s-1",
+      held: null,
+      error: null,
+    };
+    const waiting: AvalonWaitingControls = {
+      offered: true,
+      rows: [
+        {
+          id: queuedReplyItem.id,
+          line: queuedReplyItem.body,
+          body: queuedReplyItem.body,
+          replyTo: queuedReplyItem.replyTo,
+          replyQuote: queuedReplyItem.replyQuote,
+          waiting: true,
+          elsewhere: false,
+          status: "Waiting",
+          error: null,
+        },
+      ],
+      count: "1 waiting",
+      add: async () => "added",
+      stopped: () => {},
+      sendNow: async () => {},
+      sendAll: async () => {},
+      remove: async () => {},
+      take: async () => null,
+      takeItem: async (id) => {
+        takenIds.push(id);
+        return id === queuedReplyItem.id ? queuedReplyItem : null;
+      },
+    };
+
+    // Case 1: Active draft replying to B must NOT absorb queued reply to A.
+    const withReplyB = await mountComposer({ initialText: "Draft for B", waiting });
+    await act(async () => {
+      withReplyB.state.setReplyTo(replyB);
+    });
+    expect(withReplyB.state.queue.editPlan(queuedReplyItem.id)).toBe("conflict");
+    let edited!: boolean;
+    await act(async () => {
+      edited = await withReplyB.state.queue.edit(queuedReplyItem.id);
+    });
+    expect(edited).toBe(false);
+    expect(takenIds).toEqual([]);
+    expect(withReplyB.text).toBe("Draft for B");
+    expect(withReplyB.state.replyTo).toBe(replyB);
+    expect(withReplyB.state.notice).toContain("Clear or send your current draft");
+
+    // Explicit replace confirmation takes the queued item and switches to A's reply target.
+    await act(async () => {
+      edited = await withReplyB.state.queue.edit(queuedReplyItem.id, { replace: true });
+    });
+    expect(edited).toBe(true);
+    expect(takenIds).toEqual([queuedReplyItem.id]);
+    expect(withReplyB.text).toBe("Answer for A");
+    expect(withReplyB.state.replyTo).toEqual(replyA);
+    await cleanupMounted();
+
+    // Case 2: Active unrelated plain-text draft must NOT be sent as a reply to A.
+    takenIds.length = 0;
+    const withPlainDraft = await mountComposer({ initialText: "Unrelated draft", waiting });
+    expect(withPlainDraft.state.queue.editPlan(queuedReplyItem.id)).toBe("conflict");
+    await act(async () => {
+      edited = await withPlainDraft.state.queue.edit(queuedReplyItem.id);
+    });
+    expect(edited).toBe(false);
+    expect(takenIds).toEqual([]);
+    expect(withPlainDraft.text).toBe("Unrelated draft");
+    expect(withPlainDraft.state.replyTo).toBeNull();
+    await cleanupMounted();
+
+    // Case 3: Empty composer cleanly restores queued reply A.
+    takenIds.length = 0;
+    const emptyComposer = await mountComposer({ initialText: "", waiting });
+    expect(emptyComposer.state.queue.editPlan(queuedReplyItem.id)).toBe("replace");
+    await act(async () => {
+      edited = await emptyComposer.state.queue.edit(queuedReplyItem.id);
+    });
+    expect(edited).toBe(true);
+    expect(takenIds).toEqual([queuedReplyItem.id]);
+    expect(emptyComposer.text).toBe("Answer for A");
+    expect(emptyComposer.state.replyTo).toEqual(replyA);
+  });
+
+  it("mid-take conflicts preserve held and queued items at their original id and index, and clearing reply clears notice", async () => {
+    const key = { environmentId: env, personId: "p-1", chatId: "chat-1" };
+    const makeRealWaiting = async (options: {
+      readonly offered: boolean;
+      readonly items: ReadonlyArray<AvalonWaitingItem>;
+    }) => {
+      let payload: string | null = null;
+      let gate: Promise<void> | null = null;
+      let releaseGate = () => {};
+      const holdWrites = () => {
+        gate = new Promise<void>((resolve) => {
+          releaseGate = resolve;
+        });
+      };
+      const releaseWrites = () => {
+        gate = null;
+        releaseGate();
+      };
+      const storeRegistry = AtomRegistry.make();
+      const store = createAvalonWaiting({
+        registry: storeRegistry,
+        session: "s-1",
+        makeId: () => "new-id",
+        storage: {
+          load: async () => payload,
+          save: async (next) => {
+            if (gate !== null) await gate;
+            payload = next;
+          },
+        },
+      });
+      const inboxAtom = Atom.make(AsyncResult.initial() as never);
+      const connectedAtom = Atom.make(true);
+      const watcher = createAvalonWaitingWatcher({
+        store,
+        registry: storeRegistry,
+        inbox: () => inboxAtom as never,
+        connected: () => connectedAtom,
+        send: async () => "queued",
+      });
+      store.write(key, { ...AVALON_WAITING_EMPTY, items: options.items });
+      await store.flushWrites();
+      const controls: AvalonWaitingControls = {
+        offered: options.offered,
+        get rows() {
+          return avalonWaitingRows(store.read(key).items, "s-1");
+        },
+        count: null,
+        add: async () => "notOffered",
+        stopped: () => {},
+        sendNow: async () => {},
+        sendAll: async () => {},
+        remove: async () => {},
+        take: (id) => watcher.take(key, id),
+        takeItem: (id, accept) => watcher.takeItem(key, id, accept),
+      };
+      return { store, controls, holdWrites, releaseWrites };
+    };
+
+    // Case 1: Held item with offered: false and a competing reply B selected mid-takeItem.
+    const heldA: AvalonWaitingItem = {
+      id: "held-a",
+      body: "Held reply for A",
+      createdAt: "2026-12-01T09:00:00.000Z",
+      replyTo: replyA.messageId,
+      replyQuote: { author: replyA.author, line: replyA.line },
+      session: "s-1",
+      held: "stopped",
+      error: null,
+    };
+    const heldSecond: AvalonWaitingItem = {
+      id: "held-second",
+      body: "Second held",
+      createdAt: "2026-12-01T09:00:01.000Z",
+      session: "s-1",
+      held: "stopped",
+      error: null,
+    };
+    const heldEnv = await makeRealWaiting({ offered: false, items: [heldA, heldSecond] });
+    const heldHarness = await mountComposer({ initialText: "", waiting: heldEnv.controls });
+    heldEnv.holdWrites();
+    let heldOutcome!: Promise<"edited" | "conflict" | "missing">;
+    await act(async () => {
+      heldOutcome = heldHarness.state.queue.editWithOutcome("held-a");
+      await Promise.resolve();
+    });
+    // User picks reply B while takeItem is awaiting the storage claim.
+    await act(async () => {
+      heldHarness.state.setReplyTo(replyB);
+    });
+    await act(async () => {
+      heldEnv.releaseWrites();
+      expect(await heldOutcome).toBe("conflict");
+    });
+    await heldEnv.store.flushWrites();
+    expect(heldEnv.store.read(key).items).toEqual([heldA, heldSecond]);
+    expect(heldHarness.state.replyTo).toBe(replyB);
+    expect(heldHarness.state.notice).toContain("Clear or send your current draft");
+    // Clearing replyTo immediately clears the reply-only conflict notice.
+    await act(async () => {
+      heldHarness.state.clearReplyTo();
+    });
+    expect(heldHarness.state.notice).toBeNull();
+    await cleanupMounted();
+
+    // Case 2: Active queued item with offered: true where a competing draft arrives mid-takeItem.
+    const queuedA: AvalonWaitingItem = {
+      id: "queued-a",
+      body: "Queued reply for A",
+      createdAt: "2026-12-01T09:00:02.000Z",
+      replyTo: replyA.messageId,
+      replyQuote: { author: replyA.author, line: replyA.line },
+      session: "s-1",
+      held: null,
+      error: null,
+    };
+    const queuedSecond: AvalonWaitingItem = {
+      id: "queued-second",
+      body: "Queued second",
+      createdAt: "2026-12-01T09:00:03.000Z",
+      session: "s-1",
+      held: null,
+      error: null,
+    };
+    const queuedEnv = await makeRealWaiting({ offered: true, items: [queuedA, queuedSecond] });
+    const queuedHarness = await mountComposer({ initialText: "", waiting: queuedEnv.controls });
+    queuedEnv.holdWrites();
+    let queuedOutcome!: Promise<"edited" | "conflict" | "missing">;
+    await act(async () => {
+      queuedOutcome = queuedHarness.state.queue.editWithOutcome("queued-a");
+      await Promise.resolve();
+    });
+    // Competing draft arrives while takeItem is pending.
+    await act(async () => {
+      queuedHarness.state.setText("New competing draft");
+    });
+    await act(async () => {
+      queuedEnv.releaseWrites();
+      expect(await queuedOutcome).toBe("conflict");
+    });
+    await queuedEnv.store.flushWrites();
+    expect(queuedEnv.store.read(key).items).toEqual([queuedA, queuedSecond]);
+    expect(queuedHarness.text).toBe("New competing draft");
+    expect(queuedHarness.state.replyTo).toBeNull();
+
+    // Confirming replace afterwards claims queued-a cleanly and restores its body + reply target.
+    await act(async () => {
+      expect(await queuedHarness.state.queue.editWithOutcome("queued-a", { replace: true })).toBe(
+        "edited",
+      );
+    });
+    expect(queuedEnv.store.read(key).items).toEqual([queuedSecond]);
+    expect(queuedHarness.text).toBe("Queued reply for A");
+    expect(queuedHarness.state.replyTo).toEqual(replyA);
+    await cleanupMounted();
+
+    // Case 3: Typing or changing reply during the second storage write (after accept runs) is never overwritten.
+    let saveCalls = 0;
+    let releaseSettle = () => {};
+    let settleStarted = () => {};
+    const settleWaiting = new Promise<void>((resolve) => {
+      settleStarted = resolve;
+    });
+    const settleGate = new Promise<void>((resolve) => {
+      releaseSettle = resolve;
+    });
+    let payload: string | null = null;
+    const raceRegistry = AtomRegistry.make();
+    const raceStore = createAvalonWaiting({
+      registry: raceRegistry,
+      session: "s-1",
+      makeId: () => "new-id",
+      storage: {
+        load: async () => payload,
+        save: async (next) => {
+          saveCalls += 1;
+          // 1st save = initial write, 2nd save = claim, 3rd save = settle after accept.
+          if (saveCalls === 3) {
+            settleStarted();
+            await settleGate;
+          }
+          payload = next;
+        },
+      },
+    });
+    const raceInbox = Atom.make(AsyncResult.initial() as never);
+    const raceConnected = Atom.make(true);
+    const raceWatcher = createAvalonWaitingWatcher({
+      store: raceStore,
+      registry: raceRegistry,
+      inbox: () => raceInbox as never,
+      connected: () => raceConnected,
+      send: async () => "queued",
+    });
+    raceStore.write(key, { ...AVALON_WAITING_EMPTY, items: [queuedA] });
+    await raceStore.flushWrites();
+    const raceControls: AvalonWaitingControls = {
+      offered: true,
+      get rows() {
+        return avalonWaitingRows(raceStore.read(key).items, "s-1");
+      },
+      count: null,
+      add: async () => "notOffered",
+      stopped: () => {},
+      sendNow: async () => {},
+      sendAll: async () => {},
+      remove: async () => {},
+      take: (id) => raceWatcher.take(key, id),
+      takeItem: (id, accept) => raceWatcher.takeItem(key, id, accept),
+    };
+    const raceHarness = await mountComposer({ initialText: "", waiting: raceControls });
+    let raceOutcome!: Promise<"edited" | "conflict" | "missing">;
+    await act(async () => {
+      raceOutcome = raceHarness.state.queue.editWithOutcome("queued-a");
+      await settleWaiting;
+    });
+    // Composer already received queued-a synchronously inside accept; user now edits text & switches reply before settle finishes.
+    expect(raceHarness.text).toBe("Queued reply for A");
+    expect(raceHarness.state.replyTo).toEqual(replyA);
+    await act(async () => {
+      raceHarness.state.setText("Queued reply for A plus user edit");
+      raceHarness.state.setReplyTo(replyB);
+    });
+    await act(async () => {
+      releaseSettle();
+      expect(await raceOutcome).toBe("edited");
+    });
+    expect(raceHarness.text).toBe("Queued reply for A plus user edit");
+    expect(raceHarness.state.replyTo).toBe(replyB);
   });
 });

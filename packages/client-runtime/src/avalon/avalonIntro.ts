@@ -25,9 +25,15 @@ export const AVALON_CONNECT_AI = {
   action: msg("Connect AI account"),
 };
 
+/** Inserts a starter prompt without discarding words already typed in the composer. */
+export function avalonStartDraft(starter: string, existing: string): string {
+  return existing.trim().length === 0 ? starter : `${existing.trimEnd()}\n\n${starter}`;
+}
+
 /**
  * The intro shows in the owner's direct chat with their lead until the owner has said anything.
- * It stays hidden while older messages are unread from the host: one of them may be the owner's.
+ * It stays hidden while older messages are unread from the host: one of them may be the owner's,
+ * or once the composer already holds a draft.
  */
 export function avalonIntroVisible(input: {
   readonly ownsLead: boolean;
@@ -38,9 +44,11 @@ export function avalonIntroVisible(input: {
   readonly pendingCount: number;
   /** "Load earlier" has more to read, or a reset is reloading the feed. */
   readonly historyIncomplete: boolean;
+  /** The composer already holds words or attachments. */
+  readonly hasDraft?: boolean;
 }): boolean {
   if (!input.ownsLead || input.agentName === null || input.viewerPersonId === null) return false;
-  if (input.pendingCount > 0 || input.historyIncomplete) return false;
+  if (input.pendingCount > 0 || input.historyIncomplete || input.hasDraft === true) return false;
   return !input.messages.some(
     (message) =>
       message.author._tag === "human" && message.author.personId === input.viewerPersonId,
