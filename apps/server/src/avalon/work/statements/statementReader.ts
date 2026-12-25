@@ -15,8 +15,7 @@ import * as Semaphore from "effect/Semaphore";
 
 import { limitedCommand } from "../../gendocs/render.ts";
 import { runCapped } from "../../runCapped.ts";
-import { type FileOutcome, TOO_LARGE } from "./statementFiles.ts";
-import type { DateOrder } from "./statementRegion.ts";
+import { type FileOutcome, type OwnSaid, TOO_LARGE } from "./statementFiles.ts";
 
 /**
  * Reads a statement file in a process of its own. Not a worker thread: the desktop server runs
@@ -77,6 +76,7 @@ const StatementOut = Schema.Struct({
       foreign: Schema.NullOr(
         Schema.Struct({ currency: Schema.String.check(Schema.isMaxLength(8)), amountMinor: Minor }),
       ),
+      payee: Schema.optionalKey(Short),
     }),
   ).check(Schema.isMaxLength(20_000)),
   check: Schema.Struct({
@@ -87,7 +87,6 @@ const StatementOut = Schema.Struct({
     Schema.Array(Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/))).check(Schema.isMaxLength(20)),
   ),
   dateOrder: Schema.optionalKey(Schema.Literals(["dmy", "mdy"])),
-  dateChoice: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
 });
 const Reason = Schema.String.check(Schema.isMaxLength(1_000));
 // 300 pages of a dense statement's text is a few megabytes; a page past this is not a statement's.
@@ -103,7 +102,6 @@ const {
   currency: _currency,
   currencyChoice: _choice,
   dateOrder: _order,
-  dateChoice: _days,
   balanceStep: _step,
   ...factFields
 } = StatementOut.fields;
@@ -124,6 +122,12 @@ const Outcome = Schema.Union([
         rows: Schema.Array(Schema.Array(Schema.String)).check(Schema.isMaxLength(40)),
       }),
     ).check(Schema.isMaxLength(500)),
+  }),
+  Schema.TaggedStruct("asks", {
+    ask: Schema.Union([
+      Schema.Struct({ about: Schema.Literal("currency"), seen: Schema.Array(Short) }),
+      Schema.Struct({ about: Schema.Literals(["dates", "way"]), text: Short }),
+    ]),
   }),
   Schema.TaggedStruct("needs_password", {}),
   Schema.TaggedStruct("wrong_password", {}),
@@ -181,8 +185,8 @@ export const runReader = Effect.fn("AvalonStatements.runReader")(
     password?: Redacted.Redacted<string>,
     limits: ReaderLimits = READER_LIMITS,
     sheet?: string,
-    /** Only ever a statement, with the order somebody said its days are in. */
-    asStatement?: { readonly dates: DateOrder | undefined },
+    /** Only ever a statement: a person's own, with what they said of it. */
+    own?: OwnSaid,
   ) {
     const executable = yield* HostProcess.ExecutablePath;
     const isExecutable = yield* HostProcess.IsExecutable;
@@ -199,8 +203,10 @@ export const runReader = Effect.fn("AvalonStatements.runReader")(
       "__avalon-statement",
       `--home=${home}`,
       ...(sheet === undefined ? [] : [`--sheet=${encodeURIComponent(sheet)}`]),
-      ...(asStatement === undefined ? [] : ["--statement"]),
-      ...(asStatement?.dates === undefined ? [] : [`--dates=${asStatement.dates}`]),
+      ...(own === undefined ? [] : ["--own"]),
+      ...(own?.dates === undefined ? [] : [`--dates=${own.dates}`]),
+      ...(own?.currency === undefined ? [] : [`--currency=${own.currency}`]),
+      ...(own?.plus === undefined ? [] : [`--plus=${own.plus}`]),
       ...(limits.precheck === false ? ["--no-precheck"] : []),
     ];
     const scoped =
@@ -295,16 +301,20 @@ export const readIsolated = (
   password?: Redacted.Redacted<string>,
   limits: ReaderLimits = READER_LIMITS,
   sheet?: string,
-) => Effect.map(runReader(bytes, home, password, limits, sheet), (run) => run.outcome);
+) =>
+  Effect.map(runReader(bytes, home, password, limits, sheet), ({ outcome }) =>
+    // Nobody said it is their own, so nothing is asked of them.
+    outcome._tag === "asks" ? { _tag: "unreadable" as const, reason: DAMAGED } : outcome,
+  );
 
 /** Only ever a statement: a card's list that prints no totals is one too, and says it isn't checked. */
-export const readStatementIsolated = (
+export const readOwnStatement = (
   bytes: Uint8Array,
   home: string,
-  password?: Redacted.Redacted<string>,
-  dates?: DateOrder,
+  password: Redacted.Redacted<string> | undefined,
+  said: OwnSaid,
 ) =>
   Effect.map(
-    runReader(bytes, home, password, READER_LIMITS, undefined, { dates }),
+    runReader(bytes, home, password, READER_LIMITS, undefined, said),
     (run) => run.outcome,
   );

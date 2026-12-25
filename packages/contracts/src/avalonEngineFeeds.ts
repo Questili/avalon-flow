@@ -140,6 +140,15 @@ export const AvalonEngineFeedItem = Schema.Struct({
   can: Schema.optional(Schema.Array(FeedDo)),
   /** Own mail: whom they paid, when it waits for their word on whether that was for the company. */
   shop: Schema.optional(Schema.String),
+  /** A line of a person's own statement, which each app words in its own way. `subject` says it too. */
+  paid: Schema.optional(
+    Schema.Struct({
+      shop: Schema.String,
+      minor: Schema.Int,
+      currency: Schema.String,
+      day: Schema.String,
+    }),
+  ),
 });
 export type AvalonEngineFeedItem = typeof AvalonEngineFeedItem.Type;
 
@@ -222,6 +231,10 @@ export const AvalonEngineOwnLinesInput = Schema.Struct({
   password: AvalonEngineStatementTableInput.fields.password,
   /** Their answer to `dates`: whether the day or the month comes first. */
   dates: Schema.optional(Schema.Literals(["dmy", "mdy"])),
+  /** Their answer to `currency`. */
+  currency: Schema.optional(AvalonCurrency),
+  /** Their answer to `way`: whether an amount without a sign was paid, or came back. */
+  plus: Schema.optional(Schema.Literals(["paid", "back"])),
 });
 export type AvalonEngineOwnLinesInput = typeof AvalonEngineOwnLinesInput.Type;
 const Day = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/));
@@ -249,6 +262,8 @@ export const AvalonEngineOwnLine = Schema.Struct({
   counted: Schema.optional(Schema.Literal(true)),
   /** They took it out before. */
   out: Schema.optional(Schema.Literal(true)),
+  /** A record in another currency may be this one, or one of the lines beside it. */
+  maybe: Schema.optional(Schema.Literal(true)),
   /** It looks like no payment to anyone else, nor a refund of one. */
   own: Schema.optional(Schema.Literal(true)),
   /** That record's title, when this person may open it. */
@@ -264,14 +279,18 @@ export const AvalonEngineOwnLines = Schema.Union([
     /** Names every record any of them may be, for `known`. */
     seen: Schema.Array(Schema.String),
     currency: Schema.String,
-    /** The file doesn't say its currency: the person picks one of these. */
-    currencies: Schema.optional(Schema.Array(Schema.String)),
+    /** No model told whom each line paid, so its shops are the bank's own words. */
+    rough: Schema.optional(Schema.Literal(true)),
     /** Whether it adds up to its own balances, in words. */
     check: Schema.String,
   }),
   Schema.TaggedStruct("password", { wrong: Schema.Boolean }),
   /** Its days read two ways and nothing in it says which: one of them, as printed and as either. */
   Schema.TaggedStruct("dates", { text: Schema.String, dmy: Day, mdy: Day }),
+  /** It doesn't say its currency. `first`: the likeliest of all there are, the company's own first. */
+  Schema.TaggedStruct("currency", { first: Schema.Array(Schema.String) }),
+  /** Its amounts have no sign: one of its lines, as printed, which was paid or came back. */
+  Schema.TaggedStruct("way", { text: Schema.String }),
   /** Why it can't be read. No error, as those are written down where others read. */
   Problem,
 ]);

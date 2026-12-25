@@ -1,12 +1,18 @@
 import { AVALON_ENGINE_IMPORT_COPY } from "@t3tools/client-runtime/avalon/engine/importCopy";
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import {
+  avalonOwnDay,
+  avalonOwnWords,
   useAvalonOwnStatement,
+  type AvalonOwnLinesHow,
   type AvalonOwnStatement,
 } from "@t3tools/client-runtime/avalon/engine/ownStatement";
-import { avalonCurrencyName } from "@t3tools/client-runtime/avalon/avalonCurrency";
-import { avalonDayName, type AvalonEngineOwnLine } from "@t3tools/contracts";
-import { useNavigation } from "@react-navigation/native";
+import {
+  avalonCurrenciesFound,
+  avalonCurrencyChoices,
+} from "@t3tools/client-runtime/avalon/avalonCurrency";
+import type { AvalonEngineOwnLine } from "@t3tools/contracts";
+import { CommonActions, useNavigation } from "@react-navigation/native";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
@@ -18,8 +24,9 @@ import { ListActionRow } from "../../../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../../components/ui/ListSection";
 import { Notice } from "../../../../components/ui/Notice";
+import { useContentBottomInset } from "../../../../components/ui/useBarInset";
 import { avalonHaptics } from "../../avalonHaptics";
-import { AvalonListPickRow } from "../../components/AvalonListPickRow";
+import { AvalonCodePicker } from "../../components/AvalonCountryPicker";
 import { AvalonTickRow } from "../../components/AvalonTickRow";
 import {
   AvalonFoldSection,
@@ -27,6 +34,7 @@ import {
   useAvalonAskBeforeDiscard,
 } from "../../components/AvalonWorkPieces";
 import { avalonHookApp } from "../../state/avalonHookApp";
+import { useAvalonBottomInset } from "../../components/AvalonScrollView";
 import type { AvalonWorkTarget } from "../../state/useAvalonWork";
 import { EngineUnlock } from "../AvalonEngineImportScreen";
 import { pickEngineImportFile } from "../engineImportFile";
@@ -55,11 +63,12 @@ export function EngineGovernStatement(props: {
     newId: avalonHookApp.newId,
     locale,
   });
-  const { file, locked, days, read, count } = statement;
+  const { file, locked, ask, read, count } = statement;
+  const bottomInset = useAvalonBottomInset() + useContentBottomInset();
   const [opening, setOpening] = useState(false);
   const [topTick, setTopTick] = useState(0);
   const blocked = governBlocked({ ...acts, online });
-  useAvalonAskBeforeDiscard(statement.typed);
+  const leave = useAvalonAskBeforeDiscard(statement.typed);
   const said = (ok: boolean) => {
     if (ok) avalonHaptics.success();
     else avalonHaptics.error();
@@ -75,7 +84,18 @@ export function EngineGovernStatement(props: {
     if (chosen._tag !== "file" || chosen.source._tag !== "file") return;
     said(await statement.choose({ name: chosen.name, data: chosen.source.data }));
   };
-  const add = () => void statement.add().then(said);
+  const add = async () => {
+    const added = await statement.add();
+    if (added === null) return said(false);
+    avalonHaptics.success();
+    // What was just added is on show in the list they came from.
+    const { routes, index } = navigation.getState() ?? { routes: [], index: 0 };
+    const under = routes[index - 1];
+    if (under?.name === "AvalonEngineManage")
+      navigation.dispatch({ ...CommonActions.setParams({ added }), source: under.key });
+    leave();
+    navigation.goBack();
+  };
   return (
     <AvalonWorkFrame
       title={m(AVALON_ENGINE_MAIL_COPY.pickFromStatement)}
@@ -86,11 +106,30 @@ export function EngineGovernStatement(props: {
       {...(read === null || read.lines.length === 0
         ? {}
         : {
-            confirm: {
-              label: m(AVALON_ENGINE_MAIL_COPY.addCount(count)),
-              onPress: add,
-              loading: acts.busy,
-              disabled: blocked || !statement.ready,
+            footer: {
+              bottomInset,
+              node: (
+                <View
+                  className="gap-2 border-t border-border-subtle bg-screen px-4 pt-3"
+                  style={{ paddingBottom: bottomInset + 12 }}
+                >
+                  <Button
+                    fullWidth
+                    tone="primary"
+                    label={
+                      count === 0
+                        ? m(AVALON_ENGINE_MAIL_COPY.tickWhatToAdd)
+                        : m(AVALON_ENGINE_MAIL_COPY.addPicked(count, statement.total))
+                    }
+                    loading={acts.busy}
+                    disabled={blocked || !statement.ready}
+                    onPress={() => void add()}
+                  />
+                  <Text textRole="footnote" className="text-center text-foreground-muted">
+                    {m(AVALON_ENGINE_MAIL_COPY.addedAsYours)}
+                  </Text>
+                </View>
+              ),
             },
           })}
     >
@@ -103,14 +142,8 @@ export function EngineGovernStatement(props: {
           statement.fail(null);
         }}
       />
-      {statement.added === null ? null : (
-        <Notice
-          icon="checkmark.circle"
-          message={m(AVALON_ENGINE_MAIL_COPY.pickedAdded(statement.added))}
-        />
-      )}
       {read !== null ? (
-        <Lines statement={statement} read={read} blocked={blocked} onAdd={add} />
+        <Lines statement={statement} read={read} blocked={blocked} />
       ) : locked !== null && file !== null ? (
         <EngineUnlock
           name={file.name}
@@ -120,29 +153,13 @@ export function EngineGovernStatement(props: {
           onOpen={(password) => void statement.answer({ password }).then(said)}
           onCancel={statement.startOver}
         />
-      ) : days !== null ? (
-        <View className="gap-3">
-          <Text textRole="body" className="px-2 text-foreground">
-            {m(AVALON_ENGINE_MAIL_COPY.whichDay(days.text))}
-          </Text>
-          {(["dmy", "mdy"] as const).map((dates) => (
-            <Button
-              key={dates}
-              fullWidth
-              tone="outline"
-              label={avalonDayName(days[dates], locale)}
-              disabled={blocked}
-              onPress={() => void statement.answer({ dates }).then(said)}
-            />
-          ))}
-          <Button
-            fullWidth
-            tone="secondary"
-            label={m(AVALON_ENGINE_IMPORT_COPY.chooseAnotherFile)}
-            disabled={blocked}
-            onPress={statement.startOver}
-          />
-        </View>
+      ) : ask !== null ? (
+        <Question
+          ask={ask}
+          blocked={blocked}
+          onAnswer={(says) => void statement.answer(says).then(said)}
+          onOther={statement.startOver}
+        />
       ) : (
         <View className="gap-3">
           <Text textRole="body" className="px-2 text-foreground">
@@ -170,15 +187,85 @@ export function EngineGovernStatement(props: {
   );
 }
 
+/** What the file leaves open, one thing at a time. */
+function Question(props: {
+  readonly ask: NonNullable<AvalonOwnStatement["ask"]>;
+  readonly blocked: boolean;
+  readonly onAnswer: (says: AvalonOwnLinesHow) => void;
+  readonly onOther: () => void;
+}) {
+  const { ask, blocked, onAnswer } = props;
+  const gt = useGT();
+  const m = useMessages();
+  const locale = engineLocale(useLocale());
+  const COPY = AVALON_ENGINE_MAIL_COPY;
+  const answers: ReadonlyArray<{ readonly label: string; readonly says: AvalonOwnLinesHow }> =
+    ask._tag === "dates"
+      ? (["dmy", "mdy"] as const).map((dates) => ({
+          label: avalonOwnDay(ask[dates], locale),
+          says: { dates },
+        }))
+      : ask._tag === "way"
+        ? [
+            { label: m(COPY.paidIt), says: { plus: "paid" } },
+            { label: m(COPY.gotItBack), says: { plus: "back" } },
+          ]
+        : [];
+  return (
+    <View className="gap-3">
+      <Text textRole="body" className="px-2 text-foreground">
+        {m(
+          ask._tag === "dates"
+            ? COPY.whichDay(ask.text)
+            : ask._tag === "way"
+              ? COPY.whichWay(ask.text)
+              : COPY.whichCurrency,
+        )}
+      </Text>
+      {ask._tag !== "currency" ? null : (
+        <ListSection>
+          <AvalonCodePicker
+            startOpen
+            label={gt`Currency`}
+            detail={gt`Choose`}
+            find={m(COPY.findCurrency)}
+            clear={gt`Clear`}
+            none={m(COPY.noCurrencyFound)}
+            choices={(typed) => avalonCurrenciesFound(avalonCurrencyChoices(ask.first), typed)}
+            chosen={() => false}
+            disabled={blocked}
+            onPick={({ code }) => onAnswer({ currency: code })}
+          />
+        </ListSection>
+      )}
+      {answers.map(({ label, says }) => (
+        <Button
+          key={label}
+          fullWidth
+          tone="outline"
+          label={label}
+          disabled={blocked}
+          onPress={() => onAnswer(says)}
+        />
+      ))}
+      <Button
+        fullWidth
+        tone="secondary"
+        label={m(AVALON_ENGINE_IMPORT_COPY.chooseAnotherFile)}
+        disabled={blocked}
+        onPress={props.onOther}
+      />
+    </View>
+  );
+}
+
 function Lines(props: {
   readonly statement: AvalonOwnStatement;
   readonly read: NonNullable<AvalonOwnStatement["read"]>;
   readonly blocked: boolean;
-  readonly onAdd: () => void;
 }) {
   const { statement, read, blocked } = props;
-  const { groups, more, count, total } = statement;
-  const gt = useGT();
+  const { groups, more } = statement;
   const m = useMessages();
   const row = (line: AvalonEngineOwnLine, at: number) => (
     <Line key={line.n} line={line} statement={statement} blocked={blocked} separated={at > 0} />
@@ -190,25 +277,11 @@ function Lines(props: {
         <ListRowLayout
           icon="doc.text"
           label={statement.file?.name ?? ""}
-          description={read.check}
+          description={[
+            read.check,
+            ...(read.rough === undefined ? [] : [m(AVALON_ENGINE_MAIL_COPY.roughNames)]),
+          ].join("\n")}
         />
-        {read.currencies === undefined ? null : (
-          <AvalonListPickRow
-            labelFirst
-            needs={gt`Choose`}
-            label={m(AVALON_ENGINE_MAIL_COPY.whichCurrency)}
-            shown={statement.currency}
-            current={statement.currency}
-            choices={read.currencies.map((code) => ({
-              value: code,
-              label: avalonCurrencyName(code),
-            }))}
-            disabled={blocked}
-            onPick={(code) => {
-              if (code !== null) statement.setCurrency(code);
-            }}
-          />
-        )}
         <ListActionRow
           tone="accent"
           label={m(AVALON_ENGINE_IMPORT_COPY.chooseAnotherFile)}
@@ -266,22 +339,6 @@ function Lines(props: {
               {groups.own.map(folded)}
             </AvalonFoldSection>
           )}
-          <View className="gap-2">
-            <Button
-              fullWidth
-              tone="primary"
-              label={
-                count === 0
-                  ? m(AVALON_ENGINE_MAIL_COPY.tickWhatToAdd)
-                  : m(AVALON_ENGINE_MAIL_COPY.addPicked(count, total))
-              }
-              disabled={blocked || !statement.ready}
-              onPress={props.onAdd}
-            />
-            <Text textRole="footnote" className="px-2 text-foreground-muted">
-              {m(AVALON_ENGINE_MAIL_COPY.addedAsYours)}
-            </Text>
-          </View>
         </>
       )}
     </>
@@ -297,21 +354,30 @@ function Line(props: {
   const { line, statement } = props;
   const gt = useGT();
   const m = useMessages();
-  const day = avalonDayName(line.day, engineLocale(useLocale()));
+  const day = avalonOwnDay(line.day, engineLocale(useLocale()));
+  const words = avalonOwnWords(line);
   const { also, like } = line;
   const isPicked = statement.isPicked(line);
+  const isRefund = line.minor < 0 && line.own === undefined;
   return (
     <AvalonTickRow
       label={line.shop}
+      amount={statement.money(line.minor)}
+      also={also === undefined ? undefined : statement.money(also.minor, also.currency)}
       description={[
-        [
-          statement.money(line.minor),
-          ...(also === undefined ? [] : [statement.money(also.minor, also.currency)]),
-          day,
-          ...(line.minor < 0 && line.own === undefined ? [m(AVALON_ENGINE_MAIL_COPY.refund)] : []),
-        ].join(", "),
-        ...(line.text === line.shop ? [] : [line.text]),
-        ...(like === undefined ? [] : [gt`Already there: ${{ title: like }}`]),
+        [day, ...(isRefund ? [m(AVALON_ENGINE_MAIL_COPY.refund)] : [])].join(", "),
+        ...(words === null ? [] : [words]),
+        ...(line.maybe !== undefined
+          ? [
+              m(
+                like === undefined
+                  ? AVALON_ENGINE_MAIL_COPY.maybeThere
+                  : AVALON_ENGINE_MAIL_COPY.maybeThisOne(like),
+              ),
+            ]
+          : like === undefined
+            ? []
+            : [gt`Already there: ${{ title: like }}`]),
         ...(line.out === undefined ? [] : [m(AVALON_ENGINE_MAIL_COPY.tookOutBefore)]),
         ...(statement.late.has(line.n) ? [m(AVALON_ENGINE_MAIL_COPY.addedMeanwhile)] : []),
       ].join("\n")}

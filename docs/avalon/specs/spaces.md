@@ -164,16 +164,22 @@ bills says where it goes: the shop, the amount, who paid and that it is owed bac
 - **A statement is looked at, not kept.** Its lines go to the person's screen and back
   (`feeds/ownStatement.ts`); only what they tick is stored, as records and the note that lets them take
   one out. So everything that stops it is an answer and not an error, since errors are written down where
-  others read. A statement whose lines don't come to its printed totals shows none, and one whose days or
-  currency nothing in it settles is asked about, never read the company's way.
+  others read. A statement whose lines don't come to its printed totals shows none. What nothing in it
+  settles is asked, never read the company's way: its days, its currency, and what an amount without a
+  sign is. A bank or a country settles these only where it stands above the table, as below it one is
+  somebody paid.
 - **Lines and records are matched as a whole.** A line is posted up to five days after its charge, so a
   line that takes the nearest record can leave a later one looking new. As many lines as can have a record
   get one, each record one line, and it is matched again with every line of the statement in the
   transaction that adds: another device, a mail or a person can have added one meanwhile. What they took
   out stands for its line too, or that line would take the record of another.
-- **The model is sent no more than names need.** Lines that say what they are, a card paid off, interest
-  or a fee, are not sent; the rest go without addresses, amounts, days and long numbers
-  (`feeds/readLines.ts`).
+- **Another currency is never settled alone.** A record in dollars may be any rupee line of that shop in
+  those days. With one such line it is that one; with more, each says it may be there and none is
+  ticked. The day's rate, where the host has one, says which it likely is, and still ticks nothing.
+- **The model is sent no more than names need.** The page says it reads the names and not the amounts, so
+  addresses, amounts, days and long numbers are cut out first (`feeds/readLines.ts`). Without a model the
+  lines still show, in the bank's words, and a shop's standing yes counts only when nothing else is in
+  the line.
 - **Read to the last page, or not at all.** How far a mailbox was read moves on only once a listing
   reached its last page. A page that fails ends the listing and the next begins at the first page, or
   what came between would be lost. Asked too often, the mailbox is left alone for ten minutes or as long

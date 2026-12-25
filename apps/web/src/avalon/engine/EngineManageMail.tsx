@@ -1,5 +1,6 @@
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import {
+  avalonItemName,
   avalonMailCan,
   avalonMailIsSame,
   avalonMailTakesOut,
@@ -13,13 +14,15 @@ import {
   type AvalonEngineFeedItem,
 } from "@t3tools/contracts";
 import { plural, part, useGT, useLocale, useMessages } from "gt-react";
-import { FileTextIcon, PlusIcon } from "lucide-react";
+import { FileTextIcon, MailIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
+import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { AvalonConfirm } from "../AvalonConfirm";
 import { SpaceHeading, SpaceNote, SpaceSurface } from "../space/surfaces";
+import { EngineConnectMailbox } from "./EngineConnectMailbox";
 import { EngineMailPlan } from "./EngineMailPlan";
 import { EngineOwnStatement } from "./EngineOwnStatement";
 import type { EngineManagePartProps } from "./engineHost";
@@ -37,7 +40,7 @@ export function EngineManageMail(props: EngineManagePartProps & { readonly own?:
     return (
       <ManageGap target={props.target} state={feeds} online={props.online} onRetry={refresh} />
     );
-  return <EngineMailFeeds {...props} {...feeds.value} acts={acts} />;
+  return <EngineMailFeeds {...props} {...feeds.value} acts={acts} refresh={refresh} />;
 }
 
 export function EngineMailFeeds(
@@ -51,17 +54,43 @@ export function EngineMailFeeds(
     /** Own statements: what they picked, null before the first. A host without them says nothing. */
     readonly statement?: AvalonEngineFeed | null | undefined;
     readonly acts: AvalonMailActs;
+    readonly refresh: () => void;
   },
 ) {
   const { acts, online, space, refused, statement, mailbox = true } = props;
   const m = useMessages();
-  const [editing, setEditing] = useState<AvalonEngineFeed | "new" | "statement" | null>(null);
-  const done = () => {
+  const [editing, setEditing] = useState<AvalonEngineFeed | "new" | "statement" | "mailbox" | null>(
+    null,
+  );
+  /** How many lines they just added, which are then on show. */
+  const [added, setAdded] = useState<number | null>(null);
+  const open = (next: typeof editing) => {
     acts.clear();
-    setEditing(null);
+    setAdded(null);
+    setEditing(next);
   };
+  const done = () => open(null);
   if (editing === "statement")
-    return <EngineOwnStatement online={online} acts={acts} onDone={done} />;
+    return (
+      <EngineOwnStatement
+        online={online}
+        acts={acts}
+        onDone={(count) => {
+          done();
+          setAdded(count ?? null);
+        }}
+      />
+    );
+  if (editing === "mailbox")
+    return (
+      <EngineConnectMailbox
+        {...props.target}
+        onDone={() => {
+          props.refresh();
+          done();
+        }}
+      />
+    );
   if (editing !== null)
     return (
       <EngineMailPlan
@@ -73,6 +102,19 @@ export function EngineMailFeeds(
         onDone={done}
       />
     );
+  const blocked = acts.busy || !online || !acts.may;
+  const statements =
+    statement === undefined ? null : (
+      <Statements
+        {...props}
+        statement={statement}
+        blocked={blocked}
+        added={added}
+        onPick={() => open("statement")}
+      />
+    );
+  // Without a mailbox it is what works right away, and what was just added is what they look for.
+  const isStatementFirst = !mailbox || added !== null;
   return (
     <>
       <ManageNotice online={online} may={acts.may} problem={acts.problem} />
@@ -80,47 +122,28 @@ export function EngineMailFeeds(
         {m(acts.own ? AVALON_ENGINE_MAIL_COPY.ownIntro : AVALON_ENGINE_MAIL_COPY.intro)}
       </p>
       {refused === undefined ? null : <SpaceNote>{refused}</SpaceNote>}
-      {props.feeds.length === 0 && refused !== undefined ? null : props.feeds.length === 0 ? (
-        <SpaceNote>
-          {m(
-            mailbox ? AVALON_ENGINE_MAIL_COPY.noSenderYet : AVALON_ENGINE_MAIL_COPY.ownMailboxFirst,
-          )}
-        </SpaceNote>
-      ) : (
-        props.feeds.map((feed) => (
-          <FeedCard key={feed.feedId} {...props} feed={feed} onEdit={() => setEditing(feed)} />
-        ))
-      )}
-      <Button
-        size="sm"
-        variant="outline"
-        className="self-start"
-        disabled={
-          acts.busy ||
-          !online ||
-          !acts.may ||
-          !mailbox ||
-          refused !== undefined ||
-          space.kinds.length === 0
-        }
-        onClick={() => {
-          acts.clear();
-          setEditing("new");
-        }}
-      >
-        <PlusIcon />
-        {m(AVALON_ENGINE_MAIL_COPY.addASender)}
-      </Button>
-      {statement === undefined ? null : (
-        <Statements
-          {...props}
-          statement={statement}
-          onPick={() => {
-            acts.clear();
-            setEditing("statement");
-          }}
-        />
-      )}
+      {isStatementFirst ? statements : null}
+      <section className="flex flex-col gap-3">
+        {acts.own ? <SpaceHeading title={m(AVALON_ENGINE_MAIL_COPY.fromYourMail)} /> : null}
+        {props.feeds.length === 0 && mailbox && refused === undefined && !acts.own ? (
+          <SpaceNote>{m(AVALON_ENGINE_MAIL_COPY.noSenderYet)}</SpaceNote>
+        ) : (
+          props.feeds.map((feed) => (
+            <FeedCard key={feed.feedId} {...props} feed={feed} onEdit={() => setEditing(feed)} />
+          ))
+        )}
+        <Button
+          size="sm"
+          variant="outline"
+          className="self-start"
+          disabled={blocked || refused !== undefined || space.kinds.length === 0}
+          onClick={() => open(mailbox ? "new" : "mailbox")}
+        >
+          {mailbox ? <PlusIcon /> : <MailIcon />}
+          {m(mailbox ? AVALON_ENGINE_MAIL_COPY.addASender : AVALON_ENGINE_MAIL_COPY.connectMailbox)}
+        </Button>
+      </section>
+      {isStatementFirst ? null : statements}
     </>
   );
 }
@@ -129,17 +152,30 @@ export function EngineMailFeeds(
 function Statements(props: {
   readonly statement: AvalonEngineFeed | null;
   readonly acts: AvalonMailActs;
-  readonly online: boolean;
+  readonly blocked: boolean;
+  readonly added: number | null;
   readonly refused?: string | undefined;
   readonly onPick: () => void;
 }) {
-  const { acts, statement } = props;
+  const { acts, added, blocked, statement } = props;
   const m = useMessages();
-  const blocked = acts.busy || !props.online || !acts.may;
   return (
     <section className="flex flex-col gap-3" data-engine-own-statements>
       <SpaceHeading title={m(AVALON_ENGINE_MAIL_COPY.fromStatements)} />
-      {statement === null ? null : <Picked statement={statement} acts={acts} blocked={blocked} />}
+      {added === null ? null : (
+        <Alert variant="success" role="status">
+          <AlertDescription>{m(AVALON_ENGINE_MAIL_COPY.pickedAdded(added))}</AlertDescription>
+        </Alert>
+      )}
+      {statement === null ? null : (
+        <Picked
+          key={added}
+          statement={statement}
+          acts={acts}
+          blocked={blocked}
+          startsOpen={added !== null}
+        />
+      )}
       <Button
         size="sm"
         variant="outline"
@@ -158,17 +194,20 @@ function Picked(props: {
   readonly statement: AvalonEngineFeed;
   readonly acts: AvalonMailActs;
   readonly blocked: boolean;
+  readonly startsOpen: boolean;
 }) {
   const { acts, blocked, statement } = props;
-  const gt = useGT();
   const m = useMessages();
-  const mail = useAvalonFeedMail(statement, acts);
+  const mail = useAvalonFeedMail(statement, acts, props.startsOpen);
   const [asking, setAsking] = useState(false);
   return (
     <SpaceSurface className="flex flex-col gap-3 px-4 py-3.5">
-      <p className="text-sm text-foreground tabular-nums">
-        {m(AVALON_ENGINE_MAIL_COPY.pickedAdded(statement.made))}
-      </p>
+      {/* What was just added is said above it, and two counts would read as one of them wrong. */}
+      {props.startsOpen ? null : (
+        <p className="text-sm text-foreground tabular-nums">
+          {m(AVALON_ENGINE_MAIL_COPY.pickedAdded(statement.made))}
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button
           size="sm"
@@ -184,7 +223,7 @@ function Picked(props: {
           )}
         </Button>
         <Button size="sm" variant="ghost" disabled={blocked} onClick={() => setAsking(true)}>
-          {gt({ context: "button, takes a sender away" })`Remove`}
+          {m(AVALON_ENGINE_MAIL_COPY.forgetPicked)}
         </Button>
       </div>
       {mail.items === null ? null : (
@@ -196,7 +235,7 @@ function Picked(props: {
             ? {
                 title: m(AVALON_ENGINE_MAIL_COPY.forgetPickedAsk),
                 detail: m(AVALON_ENGINE_MAIL_COPY.forgetPickedDetail),
-                action: gt({ context: "button, takes a sender away" })`Remove`,
+                action: m(AVALON_ENGINE_MAIL_COPY.forgetPicked),
                 destructive: true,
               }
             : null
@@ -292,7 +331,7 @@ function FeedCard(
           {feed.state === "proposed" ? gt`Try and turn on` : gt`Change`}
         </Button>
         <Button size="sm" variant="ghost" disabled={blocked} onClick={() => setAsking("removed")}>
-          {gt({ context: "button, takes a sender away" })`Remove`}
+          {m(AVALON_ENGINE_MAIL_COPY.removeSender)}
         </Button>
         {!acts.own && feed.made + feed.waiting + feed.held === 0 ? null : (
           <Button
@@ -327,7 +366,7 @@ function FeedCard(
                   detail: acts.own
                     ? m(AVALON_ENGINE_MAIL_COPY.ownRemoveDetail)
                     : gt`Its mail stops becoming records, and what still waits is let go. Records already made stay.`,
-                  action: gt({ context: "button, takes a sender away" })`Remove`,
+                  action: m(AVALON_ENGINE_MAIL_COPY.removeSender),
                   destructive: true,
                 }
               : null
@@ -370,8 +409,8 @@ function FeedMail(props: {
     skip: gt`Pass over`,
     always: m(AVALON_ENGINE_MAIL_COPY.yesAlways),
     once: m(AVALON_ENGINE_MAIL_COPY.onlyThisOne),
-    never: m(AVALON_ENGINE_MAIL_COPY.noNever),
-    undo: m(AVALON_ENGINE_MAIL_COPY.takeItOut),
+    never: m(AVALON_ENGINE_MAIL_COPY.neverThisShop),
+    undo: m(AVALON_ENGINE_MAIL_COPY.takeOut),
   };
   return (
     <section className="flex flex-col gap-2">
@@ -384,7 +423,8 @@ function FeedMail(props: {
             data-mail-state={item.state}
           >
             <span className="text-sm text-foreground wrap-anywhere">
-              {item.subject || (item.state === "waiting" ? gt`Not read yet` : gt`(no subject)`)}
+              {avalonItemName(item, locale) ||
+                (item.state === "waiting" ? gt`Not read yet` : gt`(no subject)`)}
             </span>
             <span className="text-xs text-muted-foreground">
               {states[item.state]}, {formatAvalonWhen(item.receivedAt, "dateTime", { locale })}
@@ -440,7 +480,11 @@ function FeedMail(props: {
           taking === null
             ? null
             : {
-                title: m(AVALON_ENGINE_MAIL_COPY.takeOutAsk),
+                title: m(
+                  taking.what === "never"
+                    ? AVALON_ENGINE_MAIL_COPY.neverAsk
+                    : AVALON_ENGINE_MAIL_COPY.takeOutAsk,
+                ),
                 detail: m(
                   taking.what === "never"
                     ? AVALON_ENGINE_MAIL_COPY.takeOutNever

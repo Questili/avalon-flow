@@ -442,7 +442,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
         return turned;
       },
       /** A person's own statement as lines to pick from. The host keeps nothing of it. */
-      ownLines: (data: string, { password, dates }: AvalonOwnLinesHow) =>
+      ownLines: (data: string, { password, ...said }: AvalonOwnLinesHow) =>
         run(() =>
           runAvalonCommand(app.registry, client.engineOwnLines, {
             ...send,
@@ -451,7 +451,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
               space,
               data,
               ...(password === undefined ? {} : { password: Redacted.make(password) }),
-              ...(dates === undefined ? {} : { dates }),
+              ...said,
             },
           }),
         ),

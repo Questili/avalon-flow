@@ -19,17 +19,33 @@ export const runStatementWorker = async () => {
   const length = input.readUInt32LE(0);
   const password = length === 0 ? undefined : input.subarray(4, 4 + length).toString("utf8");
   input.fill(0, 4, 4 + length);
-  const home = process.argv.find((arg) => arg.startsWith("--home="))?.slice("--home=".length);
-  const sheet = process.argv.find((arg) => arg.startsWith("--sheet="))?.slice("--sheet=".length);
-  const read = process.argv.includes("--statement") ? readStatementFile : readSheetFile;
-  const dates = (["dmy", "mdy"] as const).find((order) =>
-    process.argv.includes(`--dates=${order}`),
-  );
-  const outcome = await read(new Uint8Array(input.subarray(4 + length)), password, {
-    precheck: !process.argv.includes("--no-precheck"),
-    ...(home === undefined || !/^[A-Z]{3}$/.test(home) ? {} : { home }),
-    ...(dates === undefined ? {} : { dateOrder: dates }),
-    ...(sheet === undefined ? {} : { sheet: decodeURIComponent(sheet) }),
-  });
+  const given = (name: string) =>
+    process.argv.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
+  const code = (name: string) => {
+    const found = given(name);
+    return found !== undefined && /^[A-Z]{3}$/.test(found) ? found : undefined;
+  };
+  const home = code("home");
+  const sheet = given("sheet");
+  const [bytes, base] = [
+    new Uint8Array(input.subarray(4 + length)),
+    {
+      precheck: !process.argv.includes("--no-precheck"),
+      ...(home === undefined ? {} : { home }),
+    },
+  ];
+  const outcome = process.argv.includes("--own")
+    ? await readStatementFile(bytes, password, {
+        ...base,
+        own: {
+          dates: (["dmy", "mdy"] as const).find((order) => order === given("dates")),
+          currency: code("currency"),
+          plus: (["debit", "credit"] as const).find((way) => way === given("plus")),
+        },
+      })
+    : await readSheetFile(bytes, password, {
+        ...base,
+        ...(sheet === undefined ? {} : { sheet: decodeURIComponent(sheet) }),
+      });
   process.stdout.write(JSON.stringify(outcome));
 };

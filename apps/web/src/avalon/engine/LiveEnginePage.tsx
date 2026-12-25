@@ -18,6 +18,7 @@ import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../useAvalonWork"
 import { EngineGonePage } from "./EngineGonePage";
 import { EngineAskPeople } from "./EngineAskPeople";
 import { EngineManageMenu } from "./EngineManage";
+import { EngineWhatIPaid } from "./EngineWhatIPaid";
 import {
   LiveListRead,
   useAvalonEngineAct,
@@ -93,6 +94,7 @@ function ViewerPage(props: AvalonWorkTarget & Opening) {
     saved: () => setSaves((count) => count + 1),
     saves,
     Manage: EngineManageMenu,
+    WhatIPaid: EngineWhatIPaid,
     open: (row, how) => onOpen(row?.id ?? null, how),
     leave: props.onLeave,
     under: props.under,

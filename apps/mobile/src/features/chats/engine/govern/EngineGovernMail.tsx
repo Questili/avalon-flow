@@ -1,5 +1,6 @@
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import {
+  avalonItemName,
   avalonMailCan,
   avalonMailIsSame,
   avalonMailTakesOut,
@@ -14,6 +15,8 @@ import {
   type AvalonEngineFeedItem,
 } from "@t3tools/contracts";
 import { part, plural, useGT, useLocale, useMessages } from "gt-react-native";
+import { useNavigation } from "@react-navigation/native";
+import { useEffect, useEffectEvent } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../../../components/ui/AppText";
@@ -23,6 +26,7 @@ import { EmptyState } from "../../../../components/ui/EmptyState";
 import { ListActionRow } from "../../../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../../components/ui/ListSection";
+import { Notice } from "../../../../components/ui/Notice";
 import { avalonHaptics } from "../../avalonHaptics";
 import type { AvalonWorkTarget } from "../../state/useAvalonWork";
 import { engineLocale } from "../enginePage";
@@ -39,6 +43,8 @@ export function EngineGovernMail(props: {
   readonly online: boolean;
   /** What this person paid themselves, from their own mailbox. */
   readonly own?: boolean;
+  /** How many lines of a statement they just added, which are then on show. */
+  readonly added?: number | undefined;
   /** Opens how one sender's mail is read, or a new sender. */
   readonly onEdit: (feed: string) => void;
 }) {
@@ -46,6 +52,42 @@ export function EngineGovernMail(props: {
   const gt = useGT();
   const m = useMessages();
   const { feeds, refresh, ...acts } = useAvalonEngineFeeds(target, props.space, props.own);
+  const navigation = useNavigation();
+  const blocked = governBlocked({ ...acts, online });
+  const { added } = props;
+  const isWithoutMailbox = feeds._tag === "ready" && feeds.value.mailbox === false;
+  const again = useEffectEvent(refresh);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a mailbox is connected on its own screen, and nothing tells this one when they come back from it
+  useEffect(
+    () => (isWithoutMailbox ? navigation.addListener("focus", () => again()) : undefined),
+    [isWithoutMailbox, navigation],
+  );
+  const statements = (
+    {
+      statement,
+      refused,
+    }: { readonly statement?: AvalonEngineFeed | null; readonly refused?: string },
+    onProblem: () => void,
+  ) =>
+    statement === undefined ? null : (
+      <>
+        {added === undefined ? null : (
+          <Notice icon="checkmark.circle" message={m(AVALON_ENGINE_MAIL_COPY.pickedAdded(added))} />
+        )}
+        <Statements
+          statement={statement}
+          added={added}
+          acts={acts}
+          blocked={blocked}
+          refused={refused !== undefined}
+          onPick={() => {
+            acts.clear();
+            props.onEdit("statement");
+          }}
+          onProblem={onProblem}
+        />
+      </>
+    );
   return (
     <GovernPage
       title={
@@ -71,13 +113,14 @@ export function EngineGovernMail(props: {
             <Text textRole="footnote" className="px-2 text-foreground-muted">
               {m(acts.own ? AVALON_ENGINE_MAIL_COPY.ownIntro : AVALON_ENGINE_MAIL_COPY.intro)}
             </Text>
+            {isWithoutMailbox || added !== undefined ? statements(feeds.value, onProblem) : null}
             {feeds.value.feeds.map((feed) => (
               <Sender
                 key={feed.feedId}
                 feed={feed}
                 kind={kinds.find((one) => one.kind === feed.plan.kind)?.one ?? feed.plan.kind}
                 acts={acts}
-                blocked={governBlocked({ ...acts, online })}
+                blocked={blocked}
                 onEdit={() => {
                   acts.clear();
                   props.onEdit(feed.feedId);
@@ -92,48 +135,32 @@ export function EngineGovernMail(props: {
                 detail={gt`Set this up in a Space that keeps records.`}
               />
             ) : (
-              <ListSection>
+              <ListSection
+                {...(acts.own ? { title: m(AVALON_ENGINE_MAIL_COPY.fromYourMail) } : {})}
+              >
                 {feeds.value.refused !== undefined ? (
                   <ListRowLayout icon="lock" label={feeds.value.refused} />
-                ) : feeds.value.feeds.length > 0 ? null : (
-                  <ListRowLayout
-                    label={m(
-                      feeds.value.mailbox === false
-                        ? AVALON_ENGINE_MAIL_COPY.ownMailboxFirst
-                        : AVALON_ENGINE_MAIL_COPY.noSenderYet,
-                    )}
-                    disabled
-                  />
+                ) : feeds.value.feeds.length > 0 || acts.own ? null : (
+                  <ListRowLayout label={m(AVALON_ENGINE_MAIL_COPY.noSenderYet)} disabled />
                 )}
                 <ListActionRow
-                  icon="plus"
+                  icon={isWithoutMailbox ? "envelope" : "plus"}
                   tone="accent"
-                  label={m(AVALON_ENGINE_MAIL_COPY.addASender)}
-                  disabled={
-                    feeds.value.mailbox === false ||
-                    feeds.value.refused !== undefined ||
-                    governBlocked({ ...acts, online })
-                  }
+                  label={m(
+                    isWithoutMailbox
+                      ? AVALON_ENGINE_MAIL_COPY.connectMailbox
+                      : AVALON_ENGINE_MAIL_COPY.addASender,
+                  )}
+                  disabled={feeds.value.refused !== undefined || blocked}
                   onPress={() => {
                     acts.clear();
-                    props.onEdit("new");
+                    if (isWithoutMailbox) navigation.navigate("AvalonMyMailbox", { ...target });
+                    else props.onEdit("new");
                   }}
                 />
               </ListSection>
             )}
-            {feeds.value.statement === undefined ? null : (
-              <Statements
-                statement={feeds.value.statement}
-                acts={acts}
-                blocked={governBlocked({ ...acts, online })}
-                refused={feeds.value.refused !== undefined}
-                onPick={() => {
-                  acts.clear();
-                  props.onEdit("statement");
-                }}
-                onProblem={onProblem}
-              />
-            )}
+            {isWithoutMailbox || added !== undefined ? null : statements(feeds.value, onProblem)}
           </>
         )
       }
@@ -144,6 +171,7 @@ export function EngineGovernMail(props: {
 /** What they picked from their own statements, and the way to pick more. */
 function Statements(props: {
   readonly statement: AvalonEngineFeed | null;
+  readonly added: number | undefined;
   readonly acts: AvalonMailActs;
   readonly blocked: boolean;
   readonly refused: boolean;
@@ -154,7 +182,14 @@ function Statements(props: {
   const m = useMessages();
   return (
     <ListSection title={m(AVALON_ENGINE_MAIL_COPY.fromStatements)}>
-      {statement === null ? null : <Picked {...props} statement={statement} />}
+      {statement === null ? null : (
+        <Picked
+          key={props.added}
+          {...props}
+          statement={statement}
+          startsOpen={props.added !== undefined}
+        />
+      )}
       <ListActionRow
         icon="doc.text"
         tone="accent"
@@ -170,18 +205,19 @@ function Picked(props: {
   readonly statement: AvalonEngineFeed;
   readonly acts: AvalonMailActs;
   readonly blocked: boolean;
+  readonly startsOpen: boolean;
   readonly onProblem: () => void;
 }) {
   const { acts, blocked, statement } = props;
   const gt = useGT();
   const m = useMessages();
-  const mail = useAvalonFeedMail(statement, acts);
+  const mail = useAvalonFeedMail(statement, acts, props.startsOpen);
   const said = saidBy(props.onProblem);
   const askRemove = () =>
     void Dialog.confirm({
       title: m(AVALON_ENGINE_MAIL_COPY.forgetPickedAsk),
       message: m(AVALON_ENGINE_MAIL_COPY.forgetPickedDetail),
-      confirmText: gt({ context: "button, takes a sender away" })`Remove`,
+      confirmText: m(AVALON_ENGINE_MAIL_COPY.forgetPicked),
       destructive: true,
       onConfirm: () =>
         void acts
@@ -223,7 +259,7 @@ function Picked(props: {
         <ListActionRow
           icon="trash"
           tone="danger"
-          label={gt({ context: "button, takes a sender away" })`Remove`}
+          label={m(AVALON_ENGINE_MAIL_COPY.forgetPicked)}
           disabled={blocked}
           onPress={askRemove}
         />
@@ -293,7 +329,7 @@ function Sender(props: {
       message: acts.own
         ? m(AVALON_ENGINE_MAIL_COPY.ownRemoveDetail)
         : gt`Its mail stops becoming records, and what still waits is let go. Records already made stay.`,
-      confirmText: gt({ context: "button, takes a sender away" })`Remove`,
+      confirmText: m(AVALON_ENGINE_MAIL_COPY.removeSender),
       destructive: true,
       onConfirm: () => turn("removed"),
     });
@@ -371,7 +407,7 @@ function Sender(props: {
       <ListActionRow
         icon="trash"
         tone="danger"
-        label={gt({ context: "button, takes a sender away" })`Remove`}
+        label={m(AVALON_ENGINE_MAIL_COPY.removeSender)}
         disabled={blocked}
         onPress={askRemove}
       />
@@ -405,15 +441,18 @@ function Mail(props: {
     skip: gt`Pass over`,
     always: m(AVALON_ENGINE_MAIL_COPY.yesAlways),
     once: m(AVALON_ENGINE_MAIL_COPY.onlyThisOne),
-    never: m(AVALON_ENGINE_MAIL_COPY.noNever),
-    undo: m(AVALON_ENGINE_MAIL_COPY.takeItOut),
+    never: m(AVALON_ENGINE_MAIL_COPY.neverThisShop),
+    undo: m(AVALON_ENGINE_MAIL_COPY.takeOut),
   };
   const when = formatAvalonWhen(item.receivedAt, "dateTime", {
     locale,
   });
   return (
     <ListRowLayout
-      label={item.subject || (item.state === "waiting" ? gt`Not read yet` : gt`(no subject)`)}
+      label={
+        avalonItemName(item, locale) ||
+        (item.state === "waiting" ? gt`Not read yet` : gt`(no subject)`)
+      }
       description={[
         `${states[item.state]}, ${when}`,
         ...(item.why === null ? [] : [item.why]),
@@ -437,7 +476,11 @@ function Mail(props: {
                 onPress={() =>
                   avalonMailTakesOut(item, what)
                     ? void Dialog.confirm({
-                        title: m(AVALON_ENGINE_MAIL_COPY.takeOutAsk),
+                        title: m(
+                          what === "never"
+                            ? AVALON_ENGINE_MAIL_COPY.neverAsk
+                            : AVALON_ENGINE_MAIL_COPY.takeOutAsk,
+                        ),
                         message: m(
                           what === "never"
                             ? AVALON_ENGINE_MAIL_COPY.takeOutNever

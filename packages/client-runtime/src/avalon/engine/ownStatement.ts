@@ -7,16 +7,15 @@ import {
 } from "@t3tools/contracts";
 import { useRef, useState } from "react";
 
+import { avalonSpaceDay } from "../avalonSpace.ts";
+
 /** A chosen statement. It is held here only while its lines are picked from. */
 export interface AvalonOwnFile {
   readonly name: string;
   readonly data: string;
 }
 export interface AvalonOwnStatementCalls {
-  readonly ownLines: (
-    data: string,
-    how: Pick<AvalonOwnLinesHow, "password" | "dates">,
-  ) => Promise<AvalonEngineOwnLines | null>;
+  readonly ownLines: (data: string, how: AvalonOwnLinesHow) => Promise<AvalonEngineOwnLines | null>;
   readonly ownLinesAdd: (
     input: Omit<AvalonEngineOwnLinesAddInput, "orgId" | "space">,
   ) => Promise<AvalonEngineOwnLinesAdded | null>;
@@ -25,15 +24,26 @@ export interface AvalonOwnStatementCalls {
 export interface AvalonOwnLinesHow {
   readonly password?: string | undefined;
   readonly dates?: "dmy" | "mdy" | undefined;
+  readonly currency?: string | undefined;
+  readonly plus?: "paid" | "back" | undefined;
 }
-type Days = Extract<AvalonEngineOwnLines, { readonly _tag: "dates" }>;
+/** What the file leaves open and only its person can say. */
+type Ask = Extract<AvalonEngineOwnLines, { readonly _tag: "dates" | "currency" | "way" }>;
 type Read = Extract<AvalonEngineOwnLines, { readonly _tag: "lines" }>;
 
 /** How many lines are drawn at once, and how many more a tap shows. */
 const SHOWN = 50;
 /** Every payment there is the company's, by their standing word, and none stands for this one. */
 const startsPicked = (line: AvalonEngineOwnLine) =>
-  line.said === "yes" && line.counted === undefined && !line.own && !line.out;
+  line.said === "yes" && line.counted === undefined && !line.own && !line.out && !line.maybe;
+
+/** A day as the rest of a Space writes it: without the year while it is this one. */
+export const avalonOwnDay = (day: string, locale: string | undefined) =>
+  // oxlint-disable-next-line effecttsgo/global-date -- A pure view helper, outside an Effect runtime.
+  avalonSpaceDay(day, { now: Date.now(), ...(locale === undefined ? {} : { locale }) });
+/** The bank's own words for a line, unless its shop's name already is them. */
+export const avalonOwnWords = ({ text, shop }: AvalonEngineOwnLine) =>
+  text === "" || text.toLowerCase() === shop.toLowerCase() ? null : text;
 
 /** The lines in the order they are shown: the picked first, then the newest. It holds while they pick. */
 const avalonOwnLineGroups = (lines: ReadonlyArray<AvalonEngineOwnLine>) => {
@@ -70,11 +80,10 @@ export function useAvalonOwnStatement(input: {
   const { calls } = input;
   const [file, setFile] = useState<AvalonOwnFile | null>(null);
   const [locked, setLocked] = useState<{ readonly wrong: boolean } | null>(null);
-  const [days, setDays] = useState<Days | null>(null);
-  /** The password that opened it, only until it is read. */
+  const [ask, setAsk] = useState<Ask | null>(null);
+  /** What they said of it so far, its password too, only until it is read. */
   const how = useRef<AvalonOwnLinesHow>({});
   const [read, setRead] = useState<Read | null>(null);
-  const [currency, setCurrency] = useState<string | null>(null);
   const [picks, setPicks] = useState<ReadonlySet<number>>(new Set());
   /** Counted by somebody between the look and the tap. */
   const [late, setLate] = useState<ReadonlySet<number>>(new Set());
@@ -82,7 +91,6 @@ export function useAvalonOwnStatement(input: {
   const [seen, setSeen] = useState<ReadonlyArray<string>>([]);
   const [shown, setShown] = useState(SHOWN);
   const [touched, setTouched] = useState(false);
-  const [added, setAdded] = useState<number | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const sent = useRef<{ readonly what: string; readonly id: string } | null>(null);
 
@@ -91,13 +99,11 @@ export function useAvalonOwnStatement(input: {
     how.current = { ...how.current, ...more };
     const answer = await calls.ownLines(from.data, how.current);
     if (answer === null) return false;
-    setDays(answer._tag === "dates" ? answer : null);
-    if (answer._tag === "dates") {
-      setLocked(null);
-      return true;
-    }
     setLocked(answer._tag === "password" ? { wrong: answer.wrong } : null);
     if (answer._tag === "password") return !answer.wrong;
+    const isAsk = answer._tag === "dates" || answer._tag === "currency" || answer._tag === "way";
+    setAsk(isAsk ? answer : null);
+    if (isAsk) return true;
     if (answer._tag === "problem") {
       setFile(null);
       setProblem(answer.say);
@@ -106,7 +112,6 @@ export function useAvalonOwnStatement(input: {
     how.current = {};
     setRead(answer);
     setSeen(answer.seen);
-    setCurrency(answer.currencies === undefined ? answer.currency : null);
     setPicks(new Set(answer.lines.filter(startsPicked).map((line) => line.n)));
     setLate(new Set());
     setShown(SHOWN);
@@ -118,30 +123,27 @@ export function useAvalonOwnStatement(input: {
     sent.current = null;
     setFile(null);
     setLocked(null);
-    setDays(null);
+    setAsk(null);
     setRead(null);
-    setAdded(null);
     setProblem(null);
   };
   const lines = read?.lines ?? [];
   const picked = lines.filter((line) => picks.has(line.n));
   const groups = avalonOwnLineGroups(lines);
-  const money = (minor: number, code: string | null = currency) =>
-    formatAvalonMoney(minor, code ?? "XXX", {
+  const money = (minor: number, code = read?.currency ?? "XXX") =>
+    formatAvalonMoney(minor, code, {
       cents: "always",
       ...(input.locale === undefined ? {} : { locale: input.locale }),
     });
   return {
     file,
     locked,
-    days,
+    ask,
     read,
     groups,
     open: groups.open.slice(0, shown),
     more: Math.max(0, groups.open.length - shown),
     showMore: () => setShown((was) => was + SHOWN),
-    currency,
-    setCurrency,
     late,
     isPicked: (line: AvalonEngineOwnLine) => picks.has(line.n),
     pick: (line: AvalonEngineOwnLine, on: boolean) => {
@@ -156,10 +158,9 @@ export function useAvalonOwnStatement(input: {
     count: picked.length,
     total: money(picked.reduce((sum, line) => sum + line.minor, 0)),
     money,
-    ready: picked.length > 0 && currency !== null,
+    ready: picked.length > 0,
     /** Leaving now loses what was picked. */
     typed: touched && picked.length > 0,
-    added,
     problem,
     choose: (from: AvalonOwnFile) => {
       startOver();
@@ -170,14 +171,15 @@ export function useAvalonOwnStatement(input: {
     answer: (more: AvalonOwnLinesHow) =>
       file === null ? Promise.resolve(false) : open(file, more),
     startOver,
+    /** How many were added, or null while none are and the page says why. */
     add: async () => {
-      if (currency === null || picked.length === 0) return false;
+      if (read === null || picked.length === 0) return null;
       setProblem(null);
       const wanted = {
-        currency,
+        currency: read.currency,
         lines: picked.map((line) => ({
           ...sentOf(line),
-          ...(line.counted === undefined && !late.has(line.n) ? {} : { again: true as const }),
+          ...(line.counted || line.maybe || late.has(line.n) ? { again: true as const } : {}),
         })),
         rest: lines
           .filter((line) => !picks.has(line.n))
@@ -188,11 +190,10 @@ export function useAvalonOwnStatement(input: {
       // The same picks after a lost answer are the same tap, so nothing is added twice.
       if (sent.current?.what !== what) sent.current = { what, id: input.newId() };
       const answer = await calls.ownLinesAdd({ requestId: sent.current.id, ...wanted });
-      if (answer === null) return false;
+      if (answer === null) return null;
       if (answer._tag === "added") {
         startOver();
-        setAdded(answer.count);
-        return true;
+        return answer.count;
       }
       if (answer._tag === "problem") setProblem(answer.say);
       else {
@@ -201,7 +202,7 @@ export function useAvalonOwnStatement(input: {
         setLate((was) => new Set([...was, ...meanwhile]));
         setPicks((was) => new Set([...was].filter((n) => !meanwhile.has(n))));
       }
-      return false;
+      return null;
     },
   };
 }

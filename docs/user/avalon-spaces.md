@@ -198,14 +198,14 @@ An owner runs a Space from its **⋯**, on the web or a phone. On a phone, **Peo
 
 ### What you paid yourself
 
-Paid for something of the company's with your own card? Open **⋯** on Spending, then **What I paid**,
-and add who sends the receipt, or your card's alerts. Your own mailbox has to be connected first, under
-**Settings → Connections**. Or ask an agent in your own chat ("add what I pay to Figma to Spending"),
-and tap its card.
+Paid for something of the company's with your own card? Open **+** on Spending, then **What I paid**.
+Pick what you paid from your card's or bank's statement, or have it read from your mail: connect your
+mailbox there, then add who sends the receipt, or your card's alerts. You can also ask an agent in your
+own chat ("add what I pay to Figma to Spending"), and tap its card.
 
 - **New shops:** you are asked once whether it was for the company. **Yes, always** adds it and every
-  later payment there on its own, **Only this one** asks again next time, and **No, never** leaves
-  that shop out for good.
+  later payment there on its own, **Only this one** asks again next time, and **Never add this shop**
+  leaves it out for good.
 - **What is added:** an expense paid by you and owed back to you, in the currency the mail prints. A
   refund comes off what you are owed. An owner is asked to pay you back.
 - **Counted once:** a receipt and the card alert for the same amount at the same shop make one expense.
@@ -215,22 +215,26 @@ and tap its card.
   each amount is close to one of the last few. A yes to the shop then holds for both of its names.
   Another purchase there in those days for about the same amount can be taken for the same payment: the
   mail list shows what was settled, and **Add it anyway** adds it and asks again next time.
-- **Changed your mind:** **Take it out** removes an expense a mail added, and **No, never** beside it
-  leaves that shop out from then on. **Yes, always** brings the shop back.
+- **Changed your mind:** **Take out** removes an expense a mail added, and **Never add this shop** beside
+  it leaves that shop out from then on too. **Yes, always** brings the shop back.
 - **This month too:** a new sender is read from now on. Switch on **Also read this month's mail** before
   you turn it on to take what came since the 1st.
 
-No mail for it? Choose **Pick from a statement** there and give it your card's or your bank's statement
-as a PDF, Excel or CSV file, also one with a password. Tick what you paid for the company and add it.
+For a statement, choose **Pick from a statement** and give it your card's or your bank's PDF, Excel or CSV
+file, also one with a password. Tick what you paid for the company and add it.
 
 - **Already ticked:** only shops you said **Yes, always** to. What is already there is folded away under
-  **Already added**, shops you said **No, never** to under their own line, and lines that pay no shop,
+  **Already added**, shops you never add under their own line, and lines that pay no shop,
   such as paying off the card, under **Not payments to a shop**. Any of them can still be ticked.
 - **It has to add up:** when the lines don't come to the totals the statement prints, none are shown and
-  it says so. If the file doesn't say its currency, or its days read two ways, you are asked.
+  it says so. If the file doesn't say its currency, its days read two ways, or it doesn't show which
+  amounts you paid, you are asked.
+- **In another currency:** when something there in another currency may be one of several lines, none of
+  them is ticked and each says **May be already there**. You tick the one that isn't.
 - **What the AI sees:** the company's AI reads the names in the lines, to say which shop each one paid.
   Amounts, days, addresses and card, account and reference numbers are taken out first. Other words
   around a name, such as a note on a transfer, can still be there. It counts towards the day's limit.
+  When no AI answers, you still get every line, with some names as your bank words them.
 - **Nothing else is kept:** not the file, its password or the lines you leave out. **Show what I added**
   lists what you picked, and takes one out again.
 - **A receipt that comes later:** it is settled with the line when it is for the same amount at the same

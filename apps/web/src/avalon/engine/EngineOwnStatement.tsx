@@ -2,25 +2,21 @@ import { AVALON_ENGINE_IMPORT_COPY } from "@t3tools/client-runtime/avalon/engine
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import type { AvalonMailActs } from "@t3tools/client-runtime/avalon/engine/mailPlan";
 import {
+  avalonOwnDay,
+  avalonOwnWords,
   useAvalonOwnStatement,
   type AvalonOwnStatement,
 } from "@t3tools/client-runtime/avalon/engine/ownStatement";
-import { avalonDayName, type AvalonEngineOwnLine } from "@t3tools/contracts";
+import type { AvalonEngineOwnLine } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon } from "lucide-react";
-import { useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "../../components/ui/select";
 import { Spinner } from "../../components/ui/spinner";
+import { AvalonCurrencyCombobox } from "../AvalonCurrencyCombobox";
 import { avalonHookApp } from "../avalonHookApp";
 import { SpaceNote, SpaceSurface } from "../space/surfaces";
 import { EngineFileDrop, EngineUnlock } from "./EngineImport";
@@ -29,19 +25,20 @@ import { EngineFileDrop, EngineUnlock } from "./EngineImport";
 export function EngineOwnStatement(props: {
   readonly online: boolean;
   readonly acts: AvalonMailActs;
-  readonly onDone: () => void;
+  /** Back, with how many were just added. */
+  readonly onDone: (added?: number) => void;
 }) {
   const { acts } = props;
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
   const statement = useAvalonOwnStatement({ calls: acts, newId: avalonHookApp.newId, locale });
-  const { file, locked, days, read } = statement;
+  const { file, locked, ask, read } = statement;
   const blocked = acts.busy || !props.online || !acts.may;
   const problem = statement.problem ?? acts.problem;
   return (
     <div className="flex flex-col gap-5" data-engine-own-statement aria-busy={acts.busy}>
-      <Button size="sm" variant="ghost" className="self-start" onClick={props.onDone}>
+      <Button size="sm" variant="ghost" className="self-start" onClick={() => props.onDone()}>
         <ArrowLeftIcon />
         {gt`Back`}
       </Button>
@@ -50,15 +47,16 @@ export function EngineOwnStatement(props: {
           <AlertDescription className="wrap-anywhere">{problem}</AlertDescription>
         </Alert>
       )}
-      {statement.added === null ? null : (
-        <Alert variant="success" role="status">
-          <AlertDescription>
-            {m(AVALON_ENGINE_MAIL_COPY.pickedAdded(statement.added))}
-          </AlertDescription>
-        </Alert>
-      )}
       {read !== null ? (
-        <Lines statement={statement} read={read} blocked={blocked} />
+        <Lines
+          statement={statement}
+          read={read}
+          blocked={blocked}
+          onAdd={async () => {
+            const added = await statement.add();
+            if (added !== null) props.onDone(added);
+          }}
+        />
       ) : locked !== null && file !== null ? (
         <EngineUnlock
           name={file.name}
@@ -68,28 +66,17 @@ export function EngineOwnStatement(props: {
           onOpen={(password) => void statement.answer({ password })}
           onCancel={statement.startOver}
         />
-      ) : days !== null ? (
-        <SpaceSurface className="flex flex-col items-start gap-3 p-4">
-          <p className="text-sm text-foreground">
-            {m(AVALON_ENGINE_MAIL_COPY.whichDay(days.text))}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {(["dmy", "mdy"] as const).map((dates) => (
-              <Button
-                key={dates}
-                size="sm"
-                variant="outline"
-                disabled={blocked}
-                onClick={() => void statement.answer({ dates })}
-              >
-                {avalonDayName(days[dates], locale)}
-              </Button>
-            ))}
+      ) : ask !== null ? (
+        <Question
+          statement={statement}
+          ask={ask}
+          blocked={blocked}
+          other={
             <Button size="sm" variant="ghost" disabled={blocked} onClick={statement.startOver}>
               {m(AVALON_ENGINE_IMPORT_COPY.chooseAnotherFile)}
             </Button>
-          </div>
-        </SpaceSurface>
+          }
+        />
       ) : (
         <>
           <p className="text-sm text-muted-foreground">
@@ -109,10 +96,76 @@ export function EngineOwnStatement(props: {
   );
 }
 
+/** What the file leaves open, one thing at a time. */
+function Question(props: {
+  readonly statement: AvalonOwnStatement;
+  readonly ask: NonNullable<AvalonOwnStatement["ask"]>;
+  readonly blocked: boolean;
+  readonly other: ReactNode;
+}) {
+  const { ask, blocked, statement } = props;
+  const m = useMessages();
+  const locale = useLocale();
+  const id = useId();
+  const COPY = AVALON_ENGINE_MAIL_COPY;
+  const answers = {
+    dates: () =>
+      ask._tag !== "dates"
+        ? []
+        : (["dmy", "mdy"] as const).map((dates) => ({
+            label: avalonOwnDay(ask[dates], locale),
+            says: { dates },
+          })),
+    way: () => [
+      { label: m(COPY.paidIt), says: { plus: "paid" as const } },
+      { label: m(COPY.gotItBack), says: { plus: "back" as const } },
+    ],
+    currency: () => [],
+  }[ask._tag]();
+  return (
+    <SpaceSurface className="flex flex-col gap-3 p-4" data-engine-own-ask={ask._tag}>
+      <label htmlFor={id} className="text-sm text-foreground wrap-anywhere">
+        {m(
+          ask._tag === "dates"
+            ? COPY.whichDay(ask.text)
+            : ask._tag === "way"
+              ? COPY.whichWay(ask.text)
+              : COPY.whichCurrency,
+        )}
+      </label>
+      {ask._tag !== "currency" ? null : (
+        <AvalonCurrencyCombobox
+          id={id}
+          first={ask.first}
+          placeholder={m(COPY.findCurrency)}
+          none={m(COPY.noCurrencyFound)}
+          disabled={blocked}
+          onPick={(currency) => void statement.answer({ currency })}
+        />
+      )}
+      <div className="flex flex-wrap gap-2">
+        {answers.map(({ label, says }) => (
+          <Button
+            key={label}
+            size="sm"
+            variant="outline"
+            disabled={blocked}
+            onClick={() => void statement.answer(says)}
+          >
+            {label}
+          </Button>
+        ))}
+        {props.other}
+      </div>
+    </SpaceSurface>
+  );
+}
+
 function Lines(props: {
   readonly statement: AvalonOwnStatement;
   readonly read: NonNullable<AvalonOwnStatement["read"]>;
   readonly blocked: boolean;
+  readonly onAdd: () => Promise<void>;
 }) {
   const { statement, read, blocked } = props;
   const { groups, more } = statement;
@@ -126,22 +179,14 @@ function Lines(props: {
         <div className="flex max-w-full flex-col gap-1">
           <p className="truncate text-sm font-semibold text-foreground">{statement.file?.name}</p>
           <p className="text-xs text-muted-foreground wrap-anywhere">{read.check}</p>
+          {read.rough === undefined ? null : (
+            <p className="text-xs text-muted-foreground">{m(AVALON_ENGINE_MAIL_COPY.roughNames)}</p>
+          )}
         </div>
         <Button size="xs" variant="outline" disabled={blocked} onClick={statement.startOver}>
           {m(AVALON_ENGINE_IMPORT_COPY.chooseAnotherFile)}
         </Button>
       </SpaceSurface>
-      {read.currencies === undefined ? null : (
-        <div className="flex flex-col gap-1.5">
-          <label
-            htmlFor="engine-own-statement-currency"
-            className="text-xs font-medium text-muted-foreground"
-          >
-            {m(AVALON_ENGINE_MAIL_COPY.whichCurrency)}
-          </label>
-          <Currency statement={statement} codes={read.currencies} disabled={blocked} />
-        </div>
-      )}
       {statement.late.size === 0 ? null : (
         <Alert variant="warning" role="status">
           <AlertDescription>{m(AVALON_ENGINE_MAIL_COPY.countedMeanwhile)}</AlertDescription>
@@ -173,7 +218,7 @@ function Lines(props: {
             <Button
               size="sm"
               disabled={blocked || !statement.ready}
-              onClick={() => void statement.add()}
+              onClick={() => void props.onAdd()}
             >
               {blocked ? <Spinner /> : null}
               {statement.count === 0
@@ -187,35 +232,6 @@ function Lines(props: {
   );
 }
 
-function Currency(props: {
-  readonly statement: AvalonOwnStatement;
-  readonly codes: ReadonlyArray<string>;
-  readonly disabled: boolean;
-}) {
-  const { statement } = props;
-  const gt = useGT();
-  return (
-    <Select
-      disabled={props.disabled}
-      value={statement.currency ?? ""}
-      onValueChange={(next) => {
-        if (typeof next === "string" && next !== "") statement.setCurrency(next);
-      }}
-    >
-      <SelectTrigger id="engine-own-statement-currency" size="sm" className="w-full sm:w-64">
-        <SelectValue>{statement.currency ?? gt`Pick currency`}</SelectValue>
-      </SelectTrigger>
-      <SelectPopup alignItemWithTrigger={false}>
-        {props.codes.map((code) => (
-          <SelectItem key={code} value={code}>
-            {code}
-          </SelectItem>
-        ))}
-      </SelectPopup>
-    </Select>
-  );
-}
-
 function Line(props: {
   readonly line: AvalonEngineOwnLine;
   readonly statement: AvalonOwnStatement;
@@ -224,7 +240,8 @@ function Line(props: {
   const { line, statement } = props;
   const gt = useGT();
   const m = useMessages();
-  const day = avalonDayName(line.day, useLocale());
+  const day = avalonOwnDay(line.day, useLocale());
+  const words = avalonOwnWords(line);
   const { also, like } = line;
   return (
     <li data-own-line={line.n}>
@@ -243,12 +260,18 @@ function Line(props: {
               ...(line.minor < 0 && line.own === undefined
                 ? [m(AVALON_ENGINE_MAIL_COPY.refund)]
                 : []),
-              ...(line.text === line.shop ? [] : [line.text]),
+              ...(words === null ? [] : [words]),
             ].join(", ")}
           </span>
-          {like === undefined ? null : (
+          {like === undefined && line.maybe === undefined ? null : (
             <span className="text-xs text-foreground wrap-anywhere">
-              {gt`Already there: ${{ title: like }}`}
+              {line.maybe === undefined
+                ? gt`Already there: ${{ title: like ?? "" }}`
+                : m(
+                    like === undefined
+                      ? AVALON_ENGINE_MAIL_COPY.maybeThere
+                      : AVALON_ENGINE_MAIL_COPY.maybeThisOne(like),
+                  )}
             </span>
           )}
           {line.out === undefined ? null : (

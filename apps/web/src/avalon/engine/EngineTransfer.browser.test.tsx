@@ -506,6 +506,7 @@ describe("a Space's import and export", () => {
           feeds={[feed]}
           senders={["alerts@lark.example"]}
           acts={acts}
+          refresh={() => undefined}
         />
       </div>,
     );
@@ -644,22 +645,30 @@ describe("a Space's import and export", () => {
           senders={[]}
           mailbox={mailbox}
           acts={acts}
+          refresh={() => undefined}
         />
       </div>
     );
     await using screen = await render(shown(false, []));
-    await expect.element(screen.getByText(/Connect your own mailbox first/)).toBeVisible();
-    await expect.element(screen.getByRole("button", { name: "Add a sender" })).toBeDisabled();
+    await expect
+      .element(screen.getByRole("button", { name: "Connect your mailbox" }))
+      .toBeEnabled();
+    await expect
+      .element(screen.getByRole("button", { name: "Add a sender" }))
+      .not.toBeInTheDocument();
     await screen.rerender(shown(true, [feed]));
 
     await screen.getByRole("button", { name: "Show its mail" }).click();
     await expect.element(screen.getByText("Did you pay Figma for the company?")).toBeVisible();
     await screen.getByRole("button", { name: "Yes, always" }).click();
-    await expect.element(screen.getByRole("button", { name: "Take it out" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Take out" })).toBeVisible();
     // What takes a record away is asked about first, and an answer can be changed.
-    await screen.getByRole("button", { name: "No, never" }).click();
+    await screen.getByRole("button", { name: "Never add this shop" }).click();
     expect(done).toEqual(["always"]);
-    await page.getByRole("alertdialog").getByRole("button", { name: "No, never" }).click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Never add this shop" })
+      .click();
     await expect.element(screen.getByRole("button", { name: "Yes, always" })).toBeVisible();
     expect(done).toEqual(["always", "never"]);
 
@@ -683,7 +692,7 @@ describe("a Space's import and export", () => {
     await page.viewport(390, 844);
     const line = (n: number, shop: string, minor: number, more = {}) => ({
       n,
-      day: "2026-12-02",
+      day: "2020-12-02",
       shop,
       text: `${shop} 88${n}`,
       minor,
@@ -700,18 +709,38 @@ describe("a Space's import and export", () => {
       tryOut: async () => null,
       save: async () => null,
       turn: async () => null,
-      items: async () => null,
+      items: async () => ({
+        items: [
+          {
+            itemId: "line_1",
+            subject: "Figma, ₹1,268.50, 2 Dec 2020",
+            receivedAt: 0,
+            state: "made",
+            why: null,
+            record: "entries:1",
+            same: [],
+            can: ["undo", "never"],
+            paid: { shop: "Figma", minor: 126_850, currency: "INR", day: "2020-12-02" },
+          },
+        ],
+      }),
       item: async () => null,
       ownLines: async (_data, how) => {
         asked.push(how);
-        const { password, dates } = how;
+        const { password, dates, currency } = how;
         if (password !== "river-9") return { _tag: "password", wrong: password !== undefined };
         if (dates === undefined)
-          return { _tag: "dates", text: "12/02/2026", dmy: "2026-02-12", mdy: "2026-12-02" };
+          return {
+            _tag: "dates",
+            text: "12/02/2020",
+            dmy: "2020-02-12",
+            mdy: "2020-12-02",
+          };
+        if (currency === undefined) return { _tag: "currency", first: ["INR", "USD"] };
         return {
           _tag: "lines",
           currency: "INR",
-          currencies: ["INR", "USD"],
+          rough: true,
           check: "It adds up to its totals.",
           seen: ["ride"],
           lines: [
@@ -719,6 +748,7 @@ describe("a Space's import and export", () => {
             line(2, "Cloudloft", -25_000),
             line(3, "Orbit Cabs", 25_000, { counted: true, like: "Ride" }),
             line(4, "Petal & Stem", 90_000, { said: "no" }),
+            line(0, "Notely", 9_900, { said: "yes", maybe: true, like: "Notes" }),
             line(70, "Autopay", -500_000, { own: true }),
             ...Array.from({ length: 60 }, (_, at) => line(at + 5, `Shop ${at}`, 1_000)),
           ],
@@ -731,7 +761,20 @@ describe("a Space's import and export", () => {
           : { _tag: "added", count: 1 };
       },
     };
-    await using screen = await render(
+    const list: AvalonEngineFeed = {
+      feedId: "lines_1",
+      plan: { space: "directory", kind: "entries", address: "statement", fields: [] },
+      mark: "mark-1",
+      state: "proposed",
+      why: null,
+      onBy: null,
+      waiting: 0,
+      held: 0,
+      made: 1,
+      updatedAt: 0,
+      own: true,
+    };
+    const shown = (statement: AvalonEngineFeed | null) => (
       <div className="flex flex-col gap-6 bg-background p-4 text-foreground">
         <EngineMailFeeds
           target={target}
@@ -742,11 +785,13 @@ describe("a Space's import and export", () => {
           feeds={[]}
           senders={[]}
           mailbox={false}
-          statement={null}
+          statement={statement}
           acts={acts}
+          refresh={() => undefined}
         />
-      </div>,
+      </div>
     );
+    await using screen = await render(shown(null));
     // It needs no mailbox.
     await screen.getByRole("button", { name: "Pick from a statement" }).click();
     await userEvent.upload(
@@ -758,39 +803,48 @@ describe("a Space's import and export", () => {
     await screen.getByLabelText(/That password didn't open november.pdf/).fill("river-9");
     await screen.getByRole("button", { name: "Open it" }).click();
     // Its days read two ways, so they are asked about, with the password still in hand.
-    await screen.getByRole("button", { name: "Dec 2, 2026" }).click();
+    await screen.getByRole("button", { name: "Dec 2, 2020" }).click();
+    // Any currency there is can be found by its name, the company's own first.
+    await screen.getByLabelText("Which currency is it in?").click();
+    await expect.element(page.getByRole("option").first()).toHaveTextContent("Indian Rupee (INR)");
+    await screen.getByLabelText("Which currency is it in?").fill("yen");
+    await page.getByRole("option", { name: "Japanese Yen (JPY)" }).click();
     expect(asked).toEqual([
       {},
       { password: "river-1" },
       { password: "river-9" },
       { password: "river-9", dates: "mdy" },
+      { password: "river-9", dates: "mdy", currency: "JPY" },
     ]);
 
-    // Only the shop they always say yes to is ticked. The amounts wait for their currency.
+    // Only the shop they always say yes to is ticked, and not where it may be there already.
+    await expect.element(screen.getByText("Some names may look rough.")).toBeVisible();
+    await expect.element(screen.getByText("May be already there: Notes")).toBeVisible();
+    await expect.element(screen.getByRole("checkbox", { name: /Notely/ })).not.toBeChecked();
     const figma = screen.getByRole("checkbox", { name: /Figma/ });
     await expect.element(figma).toBeChecked();
-    await expect.element(screen.getByRole("button", { name: /^Add 1/ })).toBeDisabled();
-    await screen.getByLabelText("Which currency is it in?").click();
-    await page.getByRole("option", { name: "INR" }).click();
     await expect.element(screen.getByText("Orbit Cabs", { exact: true })).not.toBeInTheDocument();
     await screen.getByRole("button", { name: "Already added: 1" }).click();
     await expect.element(screen.getByText("Already there: Ride")).toBeVisible();
     await expect.element(screen.getByText("Not payments to a shop: 1")).toBeVisible();
     await expect.element(screen.getByText("Shop 59", { exact: true })).not.toBeInTheDocument();
-    await screen.getByRole("button", { name: "Show 12 more" }).click();
+    await screen.getByRole("button", { name: "Show 13 more" }).click();
     await expect.element(screen.getByText("Shop 59", { exact: true })).toBeVisible();
     await screen.getByRole("checkbox", { name: /Cloudloft/ }).click();
     await screen.getByRole("button", { name: "Add 2 (₹1,018.50)" }).click();
     // One was added by another mail meanwhile: nothing went in, and it is no longer ticked.
     await expect.element(screen.getByText(/Nothing was added yet/)).toBeVisible();
     await screen.getByRole("button", { name: "Add 1 (₹1,268.50)" }).click();
-    await expect.element(screen.getByText("Added: 1")).toBeVisible();
+    // Back where they began, with what was just added on show.
+    await screen.rerender(shown(list));
+    await expect.element(screen.getByRole("status")).toHaveTextContent("Added: 1");
+    await expect.element(screen.getByText("Figma, ₹1,268.50, Dec 2, 2020")).toBeVisible();
     expect(sent.map(({ lines, known }) => [lines.map((one) => one.shop), known])).toEqual([
       [["Figma", "Cloudloft"], ["ride"]],
       [["Figma"], ["ride", "new"]],
     ]);
     // The host sees the lines they left as well: a record that came since may be one of those.
-    expect(sent.map(({ rest }) => rest.length)).toEqual([63, 64]);
+    expect(sent.map(({ rest }) => rest.length)).toEqual([64, 65]);
     expect(sent[0]!.requestId).not.toBe(sent[1]!.requestId);
   });
 

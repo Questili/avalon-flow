@@ -51,6 +51,8 @@ export type AvalonEngineManageParams = {
   readonly feed?: string;
   /** In `mail`: their own mailbox, for what they paid themselves. Not an owner's alone. */
   readonly own?: boolean;
+  /** With `own`: how many lines of a statement were just added. */
+  readonly added?: number | undefined;
 };
 
 /** Running a Space: every part of it as a list, or one of them. Owners only. */
@@ -129,7 +131,9 @@ function OwnMail({
     <EngineGovernMail
       {...shared}
       own
-      onEdit={(feed) =>
+      added={params.added}
+      onEdit={(feed) => {
+        navigation.setParams({ added: undefined });
         navigation.dispatch(
           StackActions.push("AvalonEngineManage", {
             ...target,
@@ -139,8 +143,8 @@ function OwnMail({
             own: true,
             feed,
           }),
-        )
-      }
+        );
+      }}
     />
   ) : (
     <EngineGovernMailPlan {...shared} ownMail={card.ownMail} feed={params.feed} />

@@ -31,7 +31,10 @@ import {
   useAvalonEngineSend,
   useAvalonEngineSpaceOf,
 } from "./engine/useAvalonEngine";
-import { useEngineManageMenuItems } from "./engine/govern/useAvalonEngineGovern";
+import {
+  useEngineManageMenuItems,
+  useEngineWhatIPaid,
+} from "./engine/govern/useAvalonEngineGovern";
 import { useEnginePlace, type EngineAt } from "./engine/useEnginePlace";
 import { useEngineOpenFile } from "./engine/useEngineOpenFile";
 import { useAvalonHostAt } from "./state/useAvalonHost";
@@ -93,10 +96,9 @@ export function AvalonHomeSpaceTab(props: {
   );
   const mayExport = useEngineMayExport(target.environmentId);
   const mayImport = useEngineMayImport(target.environmentId);
-  const manage = useEngineManageMenuItems(
-    target,
-    state._tag === "ready" ? state.value.space : null,
-  );
+  const card = state._tag === "ready" ? state.value.space : null;
+  const manage = useEngineManageMenuItems(target, card);
+  const paid = useEngineWhatIPaid(target, card);
 
   if (state._tag !== "ready") {
     return (
@@ -157,6 +159,7 @@ export function AvalonHomeSpaceTab(props: {
         send={send}
         bar={bar}
         manage={manage}
+        paid={paid}
         over={
           done === null ||
           !focused ||

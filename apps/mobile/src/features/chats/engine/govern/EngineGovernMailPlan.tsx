@@ -156,6 +156,11 @@ function Plan(
       showTop={topTick === 0 ? null : String(topTick)}
     >
       <GovernNotice online={online} may={acts.may} problem={acts.problem} onDismiss={acts.clear} />
+      {mail.own && feed === null ? (
+        <Text textRole="footnote" className="px-2 text-foreground-muted">
+          {m(AVALON_ENGINE_MAIL_COPY.ownSenderIntro)}
+        </Text>
+      ) : null}
       <ListSection title={gt`Which mail`}>
         {feed === null ? (
           <Address mail={mail} senders={props.senders} disabled={acts.busy} />

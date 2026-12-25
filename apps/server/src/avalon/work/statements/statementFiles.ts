@@ -17,14 +17,18 @@ import {
   currencyIn,
   delimitedLines,
   EMPTY_CELL,
+  findHeader,
   htmlLines,
   type Line,
   LINE_CAPS,
   isDated,
   isTooLarge,
+  lineText,
   readFacts,
   readTable,
+  type Direction,
   type Statement,
+  type StatementAsk,
   type StatementFacts,
   TooLarge,
 } from "./statementTable.ts";
@@ -64,6 +68,8 @@ export type FileOutcome =
         readonly rows: ReadonlyArray<ReadonlyArray<string>>;
       }>;
     }
+  /** Only of a person's own statement, which they are there to say more of. */
+  | { readonly _tag: "asks"; readonly ask: StatementAsk }
   | { readonly _tag: "needs_password" }
   | { readonly _tag: "wrong_password" }
   | { readonly _tag: "scanned"; readonly pages: number }
@@ -101,10 +107,18 @@ const formatOf = (bytes: Uint8Array): StatementFormat | undefined => {
   return /<table\b|<html\b/i.test(head) ? "html" : "csv";
 };
 
+/** What a Japanese bank's file says of itself, whatever its columns are. */
+const JAPANESE = /日付|取引|利用|金額|残高|摘要/u;
+/** UTF-8, or what older bank systems still write: Japan's Shift_JIS, else western Europe's. */
 const decodeText = (bytes: Uint8Array) => {
   const utf16 = bytes[0] === 0xff && bytes[1] === 0xfe;
-  const text = new TextDecoder(utf16 ? "utf-16le" : "utf-8").decode(bytes);
-  return text.replace(/^﻿/, "");
+  if (utf16) return new TextDecoder("utf-16le").decode(bytes).replace(/^\uFEFF/, "");
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(/^\uFEFF/, "");
+  } catch {
+    const japanese = new TextDecoder("shift_jis").decode(bytes);
+    return JAPANESE.test(japanese) ? japanese : new TextDecoder("windows-1252").decode(bytes);
+  }
 };
 
 /**
@@ -205,6 +219,14 @@ export const readSheetFile = async (
   }
 };
 
+/** What a person said of their own statement so far. */
+export type OwnSaid = {
+  readonly dates?: DateOrder | undefined;
+  readonly currency?: string | undefined;
+  /** What an amount without a sign is. */
+  readonly plus?: Direction | undefined;
+};
+
 /** Reads a statement file. `password` opens a protected PDF for this read only. */
 export const readStatementFile = async (
   bytes: Uint8Array,
@@ -213,8 +235,8 @@ export const readStatementFile = async (
   options: {
     readonly precheck?: boolean;
     readonly home?: string;
-    /** How somebody said its days are written. */
-    readonly dateOrder?: DateOrder;
+    /** Whose own statement it is stands by, and is asked what it leaves open. */
+    readonly own?: OwnSaid;
   } = {},
 ): Promise<FileOutcome> => {
   const home = options.home ?? AVALON_DEFAULT_HOME_CURRENCY;
@@ -240,20 +262,39 @@ export const readStatementFile = async (
   const lines = pageLines === undefined ? (read as ReadonlyArray<Line>) : pageLines.flat();
   const pages = pageLines?.map(pageText);
   const whole = lines.map((line) => line.map((cell) => cell.text.trim()).join(" ")).join("\n");
+  const { own } = options;
+  const header = findHeader(lines);
+  const [head, heading] =
+    header === undefined
+      ? [whole]
+      : [lines.slice(0, header.at).map(lineText).join("\n"), lineText(lines[header.at]!)];
   // A Currency column every row agrees on outranks the text.
   const column = columnFacts(lines).currency;
-  const said = currencyIn(column === null ? whole : `Currency ${column}`, home);
+  const said =
+    own?.currency !== undefined
+      ? { currency: own.currency }
+      : column === null
+        ? currencyIn(whole, home, undefined, {
+            head,
+            ...(heading === undefined ? {} : { heading }),
+          })
+        : currencyIn(`Currency ${column}`, home);
   if ("refused" in said) return { _tag: "unreadable", reason: said.refused };
+  // Asked before an amount is read: how many decimals it has goes by the currency.
+  if (own !== undefined && header !== undefined && "choose" in said && said.choose !== undefined)
+    return { _tag: "asks", ask: { about: "currency", seen: (said.seen ?? []).slice(0, 20) } };
   const reading = {
     currency: said.currency,
-    dateOrder: options.dateOrder ?? statementRegion(whole, home).dateOrder,
-    isSure: options.dateOrder !== undefined || regionNamedIn(whole) !== undefined,
+    dateOrder: own?.dates ?? statementRegion(head, home).dateOrder,
+    isSure: own?.dates !== undefined || regionNamedIn(head) !== undefined,
+    ...(own === undefined ? {} : { asks: { plus: own.plus } }),
   };
   const parsed = readTable(lines, reading);
   const table =
     parsed._tag === "read" && "choose" in said && said.choose !== undefined
       ? { ...parsed, statement: { ...parsed.statement, currencyChoice: said.choose } }
       : parsed;
+  if (table._tag === "asks") return table;
   if (table._tag === "no_table")
     return pages === undefined || table.hold
       ? { _tag: "unreadable", reason: table.reason }

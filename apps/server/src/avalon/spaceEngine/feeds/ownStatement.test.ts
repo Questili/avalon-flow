@@ -23,6 +23,7 @@ import {
   seen,
   setUp,
 } from "./ownCharges.testkit.ts";
+import { callsFor, linesRequest } from "./readLines.ts";
 
 const { orgId, rhea, meera, zoya } = Asks;
 const place = { orgId, space: "spending" };
@@ -35,6 +36,7 @@ const card = (
   Buffer.from(
     [
       "Credit Card Statement",
+      "Currency: INR",
       "Card No: XXXX XXXX XXXX 1188",
       "Previous Balance: 100.00",
       `Total Amount Due: ${(end ?? rows.reduce((sum, [, , amount]) => sum + amount, 100)).toFixed(2)}`,
@@ -66,7 +68,7 @@ const picked = (
 ) => ({
   lines: some.map((line) => ({
     ...sentOf(line),
-    ...(line.counted === undefined ? {} : { again: true as const }),
+    ...((line.counted ?? line.maybe) ? { again: true as const } : {}),
   })),
   rest: all.filter((line) => !some.includes(line)).map(sentOf),
 });
@@ -88,14 +90,14 @@ describe("a person's own statement", () => {
       assert.deepStrictEqual(
         read.lines.map(({ shop, minor, own }) => [shop, minor, own]),
         [
-          ["FIGMA", 126_850, undefined],
-          ["PETAL & STEM", 90_000, undefined],
-          ["PAYMENT RECEIVED THANK YOU", -500_000, true],
-          ["CLOUDLOFT REFUND", -25_000, undefined],
+          ["Figma", 126_850, undefined],
+          ["Petal & Stem", 90_000, undefined],
+          ["Payment Received Thank You", -500_000, true],
+          ["Cloudloft Refund", -25_000, undefined],
         ],
       );
       assert.isFalse(seen.prompts.some((one) => /PAYMENT RECEIVED|88213|1268|5000/.test(one)));
-      const currency = read.currencies?.[0] ?? read.currency;
+      const { currency } = read;
       const [figma, , , refund] = read.lines;
       const add = {
         ...place,
@@ -125,7 +127,7 @@ describe("a person's own statement", () => {
       assert.deepStrictEqual(senders, []);
       assert.strictEqual(statement?.made, 2);
       const items = yield* itemsOf(zoya, statement!.feedId);
-      const theirs = items.find((one) => one.subject.startsWith("FIGMA"))!;
+      const theirs = items.find((one) => one.paid?.shop === "Figma")!;
       assert.deepStrictEqual(theirs.can, ["undo", "never"]);
       yield* feeds.item([zoya], {
         orgId,
@@ -134,6 +136,8 @@ describe("a person's own statement", () => {
         do: "undo",
       });
       assert.lengthOf(yield* expenses, 1);
+      const left = { _tag: "added", count: 1 } as const;
+      assert.deepStrictEqual(yield* feeds.ownLinesAdd([zoya], add), left);
       for (const other of [rhea, meera]) {
         assert.isNull((yield* feeds.list([other], own)).statement);
         const looked = yield* Effect.flip(
@@ -144,7 +148,10 @@ describe("a person's own statement", () => {
       for (const { name } of yield* sql<{ name: string }>`SELECT name FROM sqlite_master
         WHERE type = 'table' AND name LIKE 'avalon%'`) {
         const rows = JSON.stringify(yield* sql`SELECT * FROM ${sql(name)}`);
-        assert.isFalse(/PETAL|PAYMENT RECEIVED|SAN FRANCISCO|1188/.test(rows), name);
+        assert.isFalse(
+          /PETAL|Petal & Stem|PAYMENT RECEIVED|Payment Received|SAN FRANCISCO|1188/.test(rows),
+          name,
+        );
       }
       // The list can be let go. What was added stays.
       yield* feeds.turn([zoya], {
@@ -154,13 +161,16 @@ describe("a person's own statement", () => {
         mark: statement!.mark,
       });
       assert.isNull((yield* feeds.list([zoya], own)).statement);
+      // Asked once more after that, what is still there is said to be, and the list stays gone.
+      assert.include(yield* feeds.ownLinesAdd([zoya], add), { _tag: "counted" });
+      assert.isNull((yield* feeds.list([zoya], own)).statement);
       assert.lengthOf(yield* expenses, 1);
     }).pipe(Effect.provide(layer)),
   );
 
   it.effect("marks what mails and people already counted, one line for one record", () =>
     Effect.gen(function* () {
-      const { feeds, on, mail, later, choose, item, expenses } = yield* setUp;
+      const { feeds, on, mail, later, choose, item, expenses, sql } = yield* setUp;
       lines.says = named;
       const receipts = (yield* on(rhea, RECEIPTS, "USD")).feedId;
       mail("box-rhea", RECEIPTS, "Receipt", "Figma. Amount paid $15.00", {
@@ -190,16 +200,37 @@ describe("a person's own statement", () => {
         ["2026-12-15", "NOTELY", 99],
       ]);
       const read = linesIn(yield* feeds.ownLines([rhea], { ...place, data }));
-      assert.deepStrictEqual(
-        read.lines.map((line) => [line.shop, line.like, line.said]),
-        [
-          ["ORBIT CABS", "Ride", undefined],
-          ["ORBIT CABS", undefined, undefined],
-          ["FIGMA", "Figma", "yes"],
-          ["FIGMA", undefined, "yes"],
-          ["NOTELY", undefined, undefined],
-        ],
-      );
+      const marked = ({ lines: some }: typeof read) =>
+        some.map(({ shop, like, said, counted, maybe }) => [
+          shop,
+          like,
+          said,
+          counted ? "counted" : maybe && "maybe",
+        ]);
+      const [first, second, , , last] = marked(read);
+      assert.deepStrictEqual(marked(read), [
+        ["Orbit Cabs", "Ride", undefined, "counted"],
+        ["Orbit Cabs", undefined, undefined, undefined],
+        // Fifteen dollars are one of these two, and only their person can say which.
+        ["Figma", "Figma", "yes", "maybe"],
+        ["Figma", "Figma", "yes", "maybe"],
+        ["Notely", undefined, undefined, undefined],
+      ]);
+      // The day's rate can, and the other is still not taken for a payment of its own.
+      for (const [currency, rate] of [
+        ["USD", "1.1"],
+        ["INR", "95"],
+      ])
+        yield* sql`INSERT INTO avalon_reference_rates (source, day, currency, per_eur, fetched_at)
+          VALUES ('ECB', '2026-12-01', ${currency}, ${rate}, 0)`;
+      const rated = linesIn(yield* feeds.ownLines([rhea], { ...place, data }));
+      assert.deepStrictEqual(marked(rated), [
+        first,
+        second,
+        ["Figma", "Figma", "yes", "counted"],
+        ["Figma", "Figma", "yes", "maybe"],
+        last,
+      ]);
       const send = (requestId: string, some: ReadonlyArray<AvalonEngineOwnLine>) =>
         feeds.ownLinesAdd([rhea], {
           ...place,
@@ -336,6 +367,27 @@ describe("a person's own statement", () => {
       const again = yield* add(both[0]._tag === "added" ? "phone" : "laptop");
       assert.strictEqual(again._tag, "problem");
       assert.include((yield* look).lines[0], { out: true, said: "yes" });
+      // With no model to ask, a line of nothing but its name is still that shop's.
+      lines.says = null;
+      const rough = yield* Effect.map(
+        feeds.ownLines([rhea], {
+          ...place,
+          data: card([
+            ["2026-12-20", "POS 4411 ORBIT CABS", 90],
+            ["2026-12-20", "ORBIT CABS WATERLOO", 90],
+          ]),
+        }),
+        linesIn,
+      );
+      assert.isTrue(rough.rough);
+      assert.deepStrictEqual(
+        rough.lines.map((line) => [line.shop, line.said]),
+        [
+          ["POS Orbit Cabs", "yes"],
+          ["Orbit Cabs Waterloo", undefined],
+        ],
+      );
+      lines.says = named;
       mail("box-rhea", RECEIPTS, "Its receipt", "Orbit Cabs. You paid INR 250.00 on 2026-12-11", {
         vendor: "Orbit Cabs",
         amount: "INR 250.00",
@@ -391,7 +443,7 @@ describe("a person's own statement", () => {
         feeds.ownLines([rhea], {
           ...place,
           data: Buffer.from(
-            `Credit Card Statement\nCurrency: USD\n${head}\nDate,Description,Amount\n12/01/2026,NOTELY,20.00\n12/03/2026,ORBIT CABS,9.00\n12/09/2026,NOTELY REFUND,-5.00`,
+            `Credit Card Statement\nCurrency: USD\n${head}\nDate,Description,Amount\n12/01/2026,NOTELY,20.00\n12/03/2026,TRANSFER TO CHASE,9.00\n12/09/2026,NOTELY REFUND,-5.00`,
           ).toString("base64"),
           ...(dates === undefined ? {} : { dates }),
         });
@@ -418,7 +470,63 @@ describe("a person's own statement", () => {
         "Routing number 000000000",
       ])
         assert.deepStrictEqual(days(yield* read(head)), december, head);
+
+      // So are its currency, the company's own first, and what an amount without a sign is.
+      const bare = {
+        ...place,
+        data: Buffer.from(
+          "Date;Description;Amount\n2026-12-01;NOTELY;1500\n2026-12-09;NOTELY REFUND;-500",
+        ).toString("base64"),
+      };
+      assert.deepStrictEqual(yield* feeds.ownLines([rhea], bare), {
+        _tag: "currency",
+        first: ["INR", "USD", "EUR", "GBP"],
+      });
+      const yen = { ...bare, currency: "JPY" };
+      assert.deepStrictEqual(yield* feeds.ownLines([rhea], yen), {
+        _tag: "way",
+        text: "NOTELY, 1500",
+      });
+      const minors = (answer: AvalonEngineOwnLines) =>
+        linesIn(answer).lines.map((one) => one.minor);
+      assert.deepStrictEqual(
+        minors(yield* feeds.ownLines([rhea], { ...yen, plus: "paid" })),
+        [1_500, -500],
+      );
+      assert.deepStrictEqual(
+        minors(yield* feeds.ownLines([rhea], { ...yen, plus: "back" })),
+        [-1_500, 500],
+      );
     }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("sends the AI names and no amounts, days, addresses or long numbers", () =>
+    Effect.gen(function* () {
+      const sent = yield* linesRequest(
+        [
+          "FIGMA INR 450",
+          "Rs.450.00 FIGMA",
+          "FIGMA 45,300円 12月8日",
+          "FIGMA EUR 49,90 AM 08.12.2026",
+          "FIGMA 1.234,56",
+          "FIGMA 1 234,56 €",
+          "FIGMA 12 DEC 26",
+          "FIGMA DEC 12, 2026",
+          "FIGMA 8 décembre 14:32",
+          "FIGMA 2026-12-08 billing@figma.example 4029357733",
+          "FIGMA 450",
+        ].map((text) => ({ text, way: "out" as const, amounts: ["450"] })),
+      ).data;
+      assert.isFalse(/\d|@|dec|déc/i.test(sent.replace(/"n":\d+/g, "")), sent);
+      assert.lengthOf(sent.match(/FIGMA/g) ?? [], 11);
+      // A shop's own number stays, and a purchase worded as a card payment is no card paid off.
+      const kept = [
+        { text: "CARD PAYMENT TO STUDIO 54", way: "out" as const },
+        { text: "SPOTIFY AUTOPAY", way: "out" as const, card: true },
+      ];
+      assert.include(yield* linesRequest(kept).data, "STUDIO 54");
+      assert.strictEqual(callsFor(kept), 1);
+    }),
   );
 
   it.effect("opens with a password, reads another currency, and shows no line it can't trust", () =>
@@ -445,15 +553,19 @@ describe("a person's own statement", () => {
         { minor: 1_500, currency: "USD" },
       );
       const dollars = Buffer.from(
-        "Credit Card Statement\nCurrency: USD\nCard No: XXXX XXXX XXXX 7777\nDate,Description,Amount\n2026-12-01,NOTELY,20.00\n2026-12-03,NOTELY REFUND,-5.00",
+        "Credit Card Statement\nCurrency: USD\nCard No: XXXX XXXX XXXX 7777\nDate,Description,Amount\n2026-12-01,NOTELY,20.00\n2026-12-03,NOTELY REFUND,-5.00\n2026-12-04,,7.00",
       ).toString("base64");
       const usd = linesIn(yield* read(dollars));
       assert.strictEqual(usd.currency, "USD");
       // It prints no totals, which is said.
       assert.include(usd.check, "aren't enough balances");
       assert.deepStrictEqual(
-        usd.lines.map((line) => line.minor),
-        [2_000, -500],
+        usd.lines.map((line) => [line.shop, line.minor]),
+        [
+          ["Notely", 2_000],
+          ["Notely Refund", -500],
+          ["Unnamed payment", 700],
+        ],
       );
 
       const says = Effect.fnUntraced(function* (data: string, who?: Person) {
@@ -475,48 +587,49 @@ describe("a person's own statement", () => {
       assert.include(yield* says(fixture("scanned.pdf")), "is a scan");
       const list = Buffer.from("Name,Email\nZoya,zoya@invented.example").toString("base64");
       yield* says(list);
-      lines.says = null;
-      assert.include(yield* says(dollars), "No model could read it");
       yield* role([]);
       assert.include(yield* says(dollars, zoya), "An owner has to let you add");
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("reads three hundred lines in a few questions, and stops at the day's limit", () =>
-    Effect.gen(function* () {
-      const { feeds, sql } = yield* setUp;
-      lines.says = named;
-      const shops = Array.from(
-        { length: 90 },
-        (_, n) =>
-          `SHOP ${String.fromCharCode(65 + (n % 26))}${String.fromCharCode(65 + Math.floor(n / 26))}`,
-      );
-      const data = card(
-        Array.from({ length: 300 }, (_, n) => [
-          `2026-12-${String((n % 28) + 1).padStart(2, "0")}`,
-          `${shops[n % 90]!} ${1000 + n}`,
-          10 + n,
-        ]),
-      );
-      const read = linesIn(yield* feeds.ownLines([rhea], { ...place, data }));
-      assert.lengthOf(read.lines, 300);
-      assert.strictEqual(read.lines[299]!.shop, shops[299 % 90]);
-      // One shop's lines differ in their numbers alone, and are asked about once.
-      assert.lengthOf(seen.prompts, 3);
-      const all = yield* feeds.ownLinesAdd([rhea], {
-        ...place,
-        requestId: "all",
-        currency: "INR",
-        ...picked(read.lines),
-        known: [],
-      });
-      assert.deepStrictEqual(all, { _tag: "added", count: 300 });
+  it.effect(
+    "reads three hundred lines in a few questions, and in the bank's words past the day's limit",
+    () =>
+      Effect.gen(function* () {
+        const { feeds, sql } = yield* setUp;
+        lines.says = named;
+        const shops = Array.from(
+          { length: 90 },
+          (_, n) =>
+            `SHOP ${String.fromCharCode(65 + (n % 26))}${String.fromCharCode(65 + Math.floor(n / 26))}`,
+        );
+        const data = card(
+          Array.from({ length: 300 }, (_, n) => [
+            `2026-12-${String((n % 28) + 1).padStart(2, "0")}`,
+            `${shops[n % 90]!} ${1000 + n}`,
+            10 + n,
+          ]),
+        );
+        const read = linesIn(yield* feeds.ownLines([rhea], { ...place, data }));
+        assert.lengthOf(read.lines, 300);
+        assert.strictEqual(read.lines[299]!.shop.toUpperCase(), shops[299 % 90]);
+        // One shop's lines differ in their numbers alone, and are asked about once.
+        assert.lengthOf(seen.prompts, 3);
+        const all = yield* feeds.ownLinesAdd([rhea], {
+          ...place,
+          requestId: "all",
+          currency: "INR",
+          ...picked(read.lines),
+          known: [],
+        });
+        assert.deepStrictEqual(all, { _tag: "added", count: 300 });
 
-      yield* sql`UPDATE avalon_engine_feed_reads SET n = 198`;
-      const full = yield* feeds.ownLines([rhea], { ...place, data });
-      assert.strictEqual(full._tag, "problem");
-      assert.lengthOf(seen.prompts, 3);
-    }).pipe(Effect.provide(layer)),
+        yield* sql`UPDATE avalon_engine_feed_reads SET n = 198`;
+        const full = linesIn(yield* feeds.ownLines([rhea], { ...place, data }));
+        assert.isTrue(full.rough);
+        assert.lengthOf(full.lines, 300);
+        assert.lengthOf(seen.prompts, 3);
+      }).pipe(Effect.provide(layer)),
   );
 
   it.effect("writes nothing of it down where others read: no log, no trace, no error", () =>
@@ -572,7 +685,7 @@ describe("a person's own statement", () => {
       });
       assert.isAbove(traced.length, 10);
       for (const said of [failure, ...heard, ...traced])
-        assert.isFalse(/VELVETROPE|7731|4321|432109|4,321|SECRET/.test(said), said.slice(0, 400));
+        assert.isFalse(/VELVETROPE|7731|4321|432109|4,321|SECRET/i.test(said), said.slice(0, 400));
     }).pipe(Effect.provide(layer)),
   );
 

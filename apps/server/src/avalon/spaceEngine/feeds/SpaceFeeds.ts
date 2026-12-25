@@ -23,6 +23,7 @@ import {
   AvalonPersonId,
   avalonDayName,
   formatAvalonMoney,
+  formatAvalonWhen,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -1581,6 +1582,10 @@ const make = Effect.gen(function* () {
       "skip",
     ];
   };
+  const paidOf = ({ feedId }: Feed, { shop, minor, currency, day }: StoredItem) =>
+    !isStatementFeed(feedId) || shop === null || minor === null || currency === null || day === null
+      ? {}
+      : { paid: { shop, minor, currency, day } };
   const answersOf = (orgId: AvalonOrgId, { person }: Feed) =>
     person === null ? Effect.succeed(NO_ANSWERS) : shopsSaid(orgId, person);
   const wireItem = Effect.fn("SpaceFeeds.wireItem")(function* (
@@ -1607,6 +1612,7 @@ const make = Effect.gen(function* () {
       }),
       can: canDo(row, isOwn, isFull, row.shop === null ? undefined : says.get(shopKey(row.shop))),
       ...(row.shop === null || row.state !== "held" || same.length > 0 ? {} : { shop: row.shop }),
+      ...paidOf(feed, row),
     } satisfies AvalonEngineFeedItem;
   });
   const itemRow = Effect.fn("SpaceFeeds.itemRow")(function* (
@@ -1801,7 +1807,10 @@ const make = Effect.gen(function* () {
       return { state: "held", why: "It looks like one you took out. Add it again?", shop };
     if (says === undefined) {
       const money = formatAvalonMoney(charge.minor, charge.currency);
-      const day = avalonDayName(charge.day, yield* textLocale(orgId));
+      const year = formatAvalonWhen(yield* Clock.currentTimeMillis, "year", { zone: "UTC" });
+      const style = charge.day.startsWith(year) ? "date" : "dateYear";
+      const locale = yield* textLocale(orgId);
+      const day = formatAvalonWhen(Date.parse(charge.day), style, { zone: "UTC", locale });
       const title =
         charge.title === undefined || charge.title === shop
           ? ""

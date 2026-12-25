@@ -16,7 +16,10 @@ import {
 import { addDays } from "../../dayText.ts";
 import { DAY_MS } from "../../durations.ts";
 import { outsideSource } from "../../lead/OutsideContent.ts";
+import { homeCurrency } from "../../work/companyProfile.ts";
+import { currencyDigits } from "../../work/money.ts";
 import { fold } from "../../work/nameMatch.ts";
+import { effectiveRates } from "../../work/referenceRates.ts";
 import { systemWho } from "../service/chatRefs.ts";
 import { paidThemselves } from "../service/ownPaid.ts";
 import { rightsOf } from "../service/rights.ts";
@@ -368,13 +371,15 @@ const likeness = (charge: Charge, one: Near) => {
     said.every((each) => each.currency !== one.currency) &&
     Math.sign(minor) === Math.sign(charge.minor);
   const isMine = one.payer !== null;
+  const isNamed = isOneShop(charge.shop, one.vendor ?? one.title);
   return (isSameMoney && (isAlike || isMine)) || (isOtherMoney && isAlike)
     ? {
         id: one.recordId,
         isAlike,
         isMine,
         isSameMoney,
-        isSure: isSameMoney && isOneShop(charge.shop, one.vendor ?? one.title),
+        isNamed,
+        isSure: isSameMoney && isNamed,
       }
     : undefined;
 };
@@ -388,10 +393,83 @@ export const isStatementFeed = (feedId: string) => feedId.startsWith("lines_");
 const daysFrom = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / DAY_MS;
 
 /** `rank`: how unlikely, by the name and money first and then by the days between. */
-type Edge = { readonly id: string; readonly rank: number };
+type Edge = {
+  readonly id: string;
+  readonly rank: number;
+  /** Its amount is in another currency; `isWorth`: about the same by that day's rate, if one is held. */
+  readonly other?: { readonly isWorth: boolean | undefined };
+};
+/** How far apart the ranks of one kind of likeness are from the next; the days fit in between. */
+const KIND = 10;
+/** A card adds its own few percent to the day's rate. */
+const RATE_PERCENT = 10;
+/** Whether two amounts in two currencies are about the same on a day, where the company has rates. */
+const makeWorth = Effect.fn("SpaceFeeds.makeWorth")(function* (orgId: AvalonOrgId) {
+  const home = yield* homeCurrency(orgId);
+  const held = new Map<string, number | undefined>();
+  const inHome = Effect.fn("SpaceFeeds.worthInHome")(function* (
+    { minor, currency }: Pick<Near, "minor" | "currency">,
+    day: string,
+  ) {
+    if (minor === null || currency === null) return undefined;
+    const key = `${currency} ${day}`;
+    if (currency !== home && !held.has(key)) {
+      const [found] = (yield* effectiveRates(orgId, home, [currency], day)).rates;
+      held.set(key, found === undefined ? undefined : Number(found.rate));
+    }
+    const rate = currency === home ? 1 : held.get(key);
+    return rate === undefined ? undefined : (minor / 10 ** currencyDigits(currency)) * rate;
+  });
+  return Effect.fn("SpaceFeeds.isWorth")(function* (
+    one: Money,
+    other: Pick<Near, "minor" | "currency">,
+    day: string,
+  ) {
+    const [a, b] = [yield* inHome(one, day), yield* inHome(other, day)];
+    return a === undefined || b === undefined
+      ? undefined
+      : Math.abs(a - b) * 100 <= Math.max(Math.abs(a), Math.abs(b)) * RATE_PERCENT;
+  });
+});
+/**
+ * Lines that a record in another currency may be, when it could as well be the line beside it: by
+ * its place, with that record. One the day's rate picks out keeps the record, and the rest may be it.
+ */
+const unsureLines = (
+  edges: ReadonlyArray<ReadonlyArray<Edge>>,
+  of: ReadonlyMap<number, string>,
+  /** Likely no payment, so it makes nothing else unsure. */
+  isNone: (at: number) => boolean,
+) => {
+  const by = new Map([...of].map(([at, id]) => [id, at]));
+  const edgeOf = (at: number, id: string) => edges[at]!.find((edge) => edge.id === id)?.other;
+  const unsure = new Map<number, string>();
+  const next: Array<number> = [];
+  for (const at of edges.keys()) {
+    const id = of.get(at);
+    if (id !== undefined && edgeOf(at, id)?.isWorth === false) unsure.set(at, id);
+    if (id === undefined && !isNone(at)) next.push(at);
+  }
+  const seen = new Set(next);
+  for (let at = next.pop(); at !== undefined; at = next.pop())
+    for (const { id, other } of edges[at]!) {
+      const holder = other === undefined ? undefined : by.get(id);
+      if (holder === undefined || holder === at) continue;
+      const held = edgeOf(holder, id);
+      // One of the very same amount has it, though this may be the one of two at that price.
+      const isOther = held === undefined && other?.isWorth === false;
+      if (!of.has(at) && !isOther) unsure.set(at, unsure.get(at) ?? id);
+      if (held === undefined || held.isWorth === true) continue;
+      unsure.set(holder, id);
+      if (!seen.has(holder)) next.push(holder);
+      seen.add(holder);
+    }
+  return unsure;
+};
 /**
  * Gives as many lines a record as can have one, each record to one line: a line that finds its
- * record taken moves the other to another of its own. The likeliest are settled first.
+ * record taken moves the other to another of its own. The likeliest are settled first, and an amount
+ * in another currency moves nothing that fits better: `unsureLines` says of it that it may be there.
  */
 const matchLines = (edges: ReadonlyArray<ReadonlyArray<Edge>>, order: ReadonlyArray<number>) => {
   const of = new Map<number, string>();
@@ -400,8 +478,15 @@ const matchLines = (edges: ReadonlyArray<ReadonlyArray<Edge>>, order: ReadonlyAr
     of.set(at, id);
     by.set(id, at);
   };
-  const place = (at: number, rank: number, tried: Set<string>): boolean => {
-    const mine = edges[at]!.filter((edge) => edge.rank <= rank && !tried.has(edge.id));
+  const place = (at: number, rank: number, tried: Set<string>, isMoved = false): boolean => {
+    const mine = edges[at]!.filter(
+      (edge) =>
+        edge.rank <= rank &&
+        !tried.has(edge.id) &&
+        (isMoved ||
+          edge.other === undefined ||
+          Math.floor(edge.rank / KIND) === Math.floor(rank / KIND)),
+    );
     const free = mine.find((edge) => !by.has(edge.id));
     if (free !== undefined) {
       take(at, free.id);
@@ -410,7 +495,7 @@ const matchLines = (edges: ReadonlyArray<ReadonlyArray<Edge>>, order: ReadonlyAr
     for (const { id } of mine) {
       if (tried.has(id)) continue;
       tried.add(id);
-      if (!place(by.get(id)!, rank, tried)) continue;
+      if (!place(by.get(id)!, rank, tried, true)) continue;
       take(at, id);
       return true;
     }
@@ -424,6 +509,7 @@ const matchLines = (edges: ReadonlyArray<ReadonlyArray<Edge>>, order: ReadonlyAr
 /**
  * Which record each line of a statement already is, by its place, and every record any of them may
  * be. One record is one line only, so two rides of one price are two. `out`: lines they took out.
+ * `maybe`: lines a record in another currency may be, which nobody but its person can tell.
  */
 export const countedLines = Effect.fn("SpaceFeeds.countedLines")(function* (
   orgId: AvalonOrgId,
@@ -447,7 +533,12 @@ export const countedLines = Effect.fn("SpaceFeeds.countedLines")(function* (
   const days = lines.map((line) => line.day).toSorted();
   const [first, last] = [days[0], days.at(-1)];
   if (first === undefined || last === undefined)
-    return { counted: new Map<number, string>(), out: new Set<number>(), near: [] };
+    return {
+      counted: new Map<number, string>(),
+      maybe: new Map<number, string>(),
+      out: new Set<number>(),
+      near: [],
+    };
   const byDay = new Map<string, Array<Near>>();
   const [from, to] = [addDays(first, -POSTED), addDays(last, DAYS)];
   const person = lines[0]!.person;
@@ -472,21 +563,30 @@ export const countedLines = Effect.fn("SpaceFeeds.countedLines")(function* (
     ]);
   for (const one of yield* billsNear(orgId, systemWho(), target, from, to))
     for (const day of new Set(one.days)) byDay.set(day, [...(byDay.get(day) ?? []), one]);
-  const edges = lines.map((line) => {
+  const isWorth = yield* makeWorth(orgId);
+  const edgesOf = Effect.fn("SpaceFeeds.edgesOf")(function* (line: (typeof lines)[number]) {
     const found = new Map<string, Edge>();
     for (let apart = -POSTED; apart <= DAYS; apart += 1)
       for (const one of byDay.get(addDays(line.day, apart)) ?? []) {
         const like = likeness(line, one);
         if (like === undefined || (line.own === true && !like.isAlike)) continue;
-        if (out.has(like.id) && !like.isSure) continue;
-        const kind = out.has(like.id) ? 3 : like.isAlike ? (like.isSameMoney ? 0 : 1) : 2;
+        if (out.has(like.id) && !like.isNamed) continue;
+        const money = like.isSameMoney ? 0 : 1;
+        const kind = out.has(like.id) ? 3 + money : like.isAlike ? money : 2;
         // It is made before it is posted, so a record of a later day is the less likely one.
-        const rank = kind * 10 + (apart > 0 ? apart * 2 : -apart);
+        const near = kind * KIND + (apart > 0 ? apart * 2 : -apart);
+        const other = !like.isSameMoney
+          ? {
+              isWorth: yield* isWorth(line, { minor: one.minor, currency: one.currency }, line.day),
+            }
+          : undefined;
+        const rank = other?.isWorth === false ? kind * KIND + 9 : near;
         if (rank < (found.get(like.id)?.rank ?? Infinity))
-          found.set(like.id, { id: like.id, rank });
+          found.set(like.id, { id: like.id, rank, ...(other === undefined ? {} : { other }) });
       }
     return [...found.values()].toSorted((a, b) => a.rank - b.rank);
   });
+  const edges = yield* Effect.forEach(lines, edgesOf);
   const open = yield* opens([
     ...new Set(edges.flat().flatMap((one) => (out.has(one.id) ? [] : [one.id]))),
   ]);
@@ -498,36 +598,44 @@ export const countedLines = Effect.fn("SpaceFeeds.countedLines")(function* (
     }))
     .toSorted((a, b) => a.turn - b.turn || a.day.localeCompare(b.day))
     .map((one) => one.at);
-  const all = [
-    ...matchLines(
-      edges.map((some, at) =>
-        some.filter(({ id }) =>
-          out.has(id) ? lines[at]!.picked !== true || !isKnown(id) : open.has(id),
-        ),
-      ),
-      order,
+  const shown = edges.map((some, at) =>
+    some.filter(({ id }) =>
+      out.has(id) ? lines[at]!.picked !== true || !isKnown(id) : open.has(id),
     ),
-  ];
+  );
+  const of = matchLines(shown, order);
+  const unsure = unsureLines(shown, of, (at) => lines[at]!.own === true);
+  const maybe = new Map([...unsure].filter(([, id]) => !out.has(id)));
   return {
-    counted: new Map(all.filter(([, id]) => !out.has(id))),
-    out: new Set(all.flatMap(([at, id]) => (out.has(id) ? [at] : []))),
+    counted: new Map([...of].filter(([at, id]) => !out.has(id) && !maybe.has(at))),
+    maybe,
+    out: new Set([...of, ...unsure].flatMap(([at, id]) => (out.has(id) ? [at] : []))),
     near: [...open.keys(), ...out.keys()],
   };
 });
 
-/** Whether another sender, or a statement, told of this very money and they took it out. */
+/**
+ * Whether another sender, or a statement, told of this money and they took it out. In another
+ * currency it may be that one, unless the day's rate says otherwise.
+ */
 export const tookOut = Effect.fn("SpaceFeeds.tookOut")(function* (
   orgId: AvalonOrgId,
-  { person, shop, day, minor, currency, feedId }: Charge & { readonly feedId: string },
+  charge: Charge & { readonly feedId: string },
 ) {
+  const { person, shop, day, minor, currency, feedId } = charge;
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ shop: string }>`SELECT i.shop FROM avalon_engine_feed_items i
-    JOIN avalon_engine_feeds f USING (org_id, feed_id)
+  const rows = yield* sql<Money & { shop: string }>`SELECT i.shop, i.minor, i.currency
+    FROM avalon_engine_feed_items i JOIN avalon_engine_feeds f USING (org_id, feed_id)
     WHERE i.org_id = ${orgId} AND f.person_id = ${person} AND i.feed_id <> ${feedId}
-      AND i.state = 'skipped' AND i.why = ${TAKEN_OUT} AND i.minor = ${minor}
-      AND i.currency = ${currency} AND i.shop IS NOT NULL
+      AND i.state = 'skipped' AND i.why = ${TAKEN_OUT} AND i.shop IS NOT NULL
+      AND ((i.minor = ${minor} AND i.currency = ${currency}) OR i.currency <> ${currency})
       AND i.day BETWEEN ${addDays(day, -DAYS)} AND ${addDays(day, POSTED)}`;
-  return rows.some((row) => isOneShop(shop, row.shop));
+  const isWorth = yield* makeWorth(orgId);
+  for (const row of rows) {
+    if (!isOneShop(shop, row.shop) || Math.sign(row.minor) !== Math.sign(minor)) continue;
+    if (row.currency === currency || (yield* isWorth(charge, row, day)) !== false) return true;
+  }
+  return false;
 });
 
 /**

@@ -1,4 +1,3 @@
-import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { useAtomValue } from "@effect/atom-react";
 import { useRouter } from "@tanstack/react-router";
@@ -64,7 +63,6 @@ export function EngineManageMenu(props: EngineManagePartProps) {
     history.location.state.avalonEngineSettings ? "settings" : "people",
   );
   const [open, setOpen] = useState(() => history.location.state.avalonEngineSettings === true);
-  const [ownMail, setOwnMail] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const show = (next: Part) => {
     setInner(null);
@@ -133,12 +131,6 @@ export function EngineManageMenu(props: EngineManagePartProps) {
               <MenuSeparator />
             </>
           ) : null}
-          {space.ownMail === undefined ? null : (
-            <MenuItem onClick={() => setOwnMail(true)}>
-              <MailIcon />
-              {m(AVALON_ENGINE_MAIL_COPY.whatIPaid)}
-            </MenuItem>
-          )}
           <EngineTransferItems {...props} onOpen={setMoving} />
         </MenuPopup>
       </Menu>
@@ -148,24 +140,6 @@ export function EngineManageMenu(props: EngineManagePartProps) {
         onClose={() => setMoving(null)}
         trigger={trigger}
       />
-      {space.ownMail === undefined ? null : (
-        <Sheet open={ownMail} onOpenChange={setOwnMail}>
-          <SheetPopup side="right" finalFocus={trigger} className="max-w-xl">
-            <SheetHeader>
-              <SheetTitle className="me-8 wrap-anywhere">
-                {m(AVALON_ENGINE_MAIL_COPY.whatIPaid)}
-              </SheetTitle>
-              <SheetDescription>{space.name}</SheetDescription>
-            </SheetHeader>
-            <div
-              className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 pb-8"
-              data-engine-own-mail
-            >
-              <EngineManageMail {...props} own />
-            </div>
-          </SheetPopup>
-        </Sheet>
-      )}
       {owner ? (
         <Sheet open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
           <SheetPopup side="right" finalFocus={trigger} className="max-w-xl">

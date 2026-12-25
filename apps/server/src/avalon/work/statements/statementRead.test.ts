@@ -758,6 +758,72 @@ describe("statement files", () => {
     );
   });
 
+  it("reads exports as banks abroad head, part and date them", async () => {
+    const yen = Buffer.from(
+      "93fa95742c93e097652c8f6f8be08be08a7a28897e292c93fc8be08be08a7a28897e290a323032362f31322f30382c834e8382" +
+        "2c313236382c0a",
+      "hex",
+    );
+    const files: ReadonlyArray<readonly [bytes: Uint8Array, currency: string, row: unknown]> = [
+      [text("Datum;Beschreibung;Betrag\n8. Dez. 2026;WOLKENHAUS;-1.045,00"), "EUR", "WOLKENHAUS"],
+      [
+        Buffer.from("Datum;Empf\u00e4nger;Betrag\n08.12.26;M\u00fchle;-1045,00", "latin1"),
+        "EUR",
+        "Mühle",
+      ],
+      [
+        text("Date op\u00e9ration;Libell\u00e9;Montant(EUROS)\n08/12/2026;NUAGE;-1 045,00"),
+        "EUR",
+        "NUAGE",
+      ],
+      [
+        text("Fecha valor;Fecha;Concepto;Importe\n09/12/2026;08/12/2026;NUBE;-1.045,00"),
+        "EUR",
+        "NUBE",
+      ],
+      [
+        text("Data mov.;Descri\u00e7\u00e3o;D\u00e9bito;Cr\u00e9dito\n08-12-2026;NUVEM;1.045,00;"),
+        "EUR",
+        "NUVEM",
+      ],
+      [
+        text(
+          '"Datum","Naam / Omschrijving","Af Bij","Bedrag (EUR)"\n"20261208","Wolk","Af","1045,00"',
+        ),
+        "EUR",
+        "Wolk",
+      ],
+      [
+        text("日付\t内容\t出金金額(円)\t残高(円)\n2026年12月8日\tクモ\t1,045\t98,732"),
+        "JPY",
+        "クモ",
+      ],
+    ];
+    for (const [bytes, currency, name] of files) {
+      const outcome = await readStatementFile(bytes, undefined, { home: "USD", own: { currency } });
+      if (outcome._tag !== "read") return assert.fail(`${name}: ${JSON.stringify(outcome)}`);
+      assert.deepStrictEqual(
+        outcome.statement.rows.map((row) => [row.date, row.description, row.direction]),
+        [["2026-12-08", name, "debit"]],
+      );
+      assert.strictEqual(
+        outcome.statement.rows[0]!.amountMinor,
+        currency === "JPY" ? 1_045 : 104_500,
+      );
+    }
+    const old = await readStatementFile(yen, undefined, { own: { currency: "JPY" } });
+    assert.include(JSON.stringify(old), "クモ");
+    // A bank that was paid says nothing of the statement's own country.
+    const paid = await readStatementFile(
+      text("Date,Description,Debit,Credit\n03/04/2026,TRANSFER TO CHASE,20.00,"),
+      undefined,
+      { home: "GBP" },
+    );
+    if (paid._tag !== "read") return assert.fail(paid._tag);
+    assert.include(paid.statement, { currency: "GBP" });
+    assert.strictEqual(paid.statement.rows[0]!.date, "2026-04-03");
+  });
+
   it("reads complete direction markers, not the first letter of a transaction type", async () => {
     const header = "Date,Description,Type,Amount";
     const { statement } = await read(

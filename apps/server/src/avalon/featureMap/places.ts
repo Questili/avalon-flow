@@ -2052,7 +2052,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "In the menu of the Space that takes bills, for whoever its rules let add what they paid. Mail from senders they choose, or lines they tick on a statement, which is not kept. Each person sees and runs only their own; an owner isn't told of anyone else's. An agent offers it on a card in that person's own chat.",
+    "note": "Under + in the Space that takes bills, for whoever its rules let add what they paid. Mail from senders they choose, or lines they tick on a statement, which is not kept. Each person sees and runs only their own; an owner isn't told of anyone else's. An agent offers it on a card in that person's own chat.",
     "form": false
   },
   {

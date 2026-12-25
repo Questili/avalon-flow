@@ -122,36 +122,15 @@ function useEnginePlaceItems(
 /** Owner-only Space management items for a live Space's overflow menu; empty for everyone else. */
 export function useEngineManageMenuItems(
   target: AvalonWorkTarget,
-  space: Pick<AvalonEngineCard, "space" | "name" | "ownMail"> | null,
+  space: Pick<AvalonEngineCard, "space" | "name"> | null,
 ): ReadonlyArray<AppBarMenuItem> {
   const navigation = useNavigation();
   const gt = useGT();
-  const m = useMessages();
   const owner = useAvalonEngineOwner(target.environmentId);
   const entries = governMenuEntries(owner, space);
   const places = useEnginePlaceItems(target, space?.space);
   if (space === null) return [];
-  const ownMail: ReadonlyArray<AppBarMenuItem> =
-    space.ownMail === undefined
-      ? []
-      : [
-          {
-            id: "own-mail",
-            title: m(AVALON_ENGINE_MAIL_COPY.whatIPaid),
-            icon: "envelope",
-            onPress: () =>
-              navigation.dispatch(
-                StackActions.push("AvalonEngineManage", {
-                  ...target,
-                  space: space.space,
-                  name: space.name,
-                  part: "mail",
-                  own: true,
-                }),
-              ),
-          },
-        ];
-  if (entries.length === 0) return ownMail;
+  if (entries.length === 0) return [];
   const open = ({ part, kind }: GovernMenuEntry) =>
     navigation.dispatch(
       StackActions.push("AvalonEngineManage", {
@@ -182,6 +161,30 @@ export function useEngineManageMenuItems(
         ...places,
       ],
     },
-    ...ownMail,
   ];
+}
+
+/** What this person paid themselves: another way to add to the Space that takes it. */
+export function useEngineWhatIPaid(
+  target: AvalonWorkTarget,
+  space: Pick<AvalonEngineCard, "space" | "name" | "ownMail"> | null,
+): AppBarMenuItem | null {
+  const navigation = useNavigation();
+  const m = useMessages();
+  if (space?.ownMail === undefined) return null;
+  return {
+    id: "own-mail",
+    title: m(AVALON_ENGINE_MAIL_COPY.whatIPaid),
+    icon: "doc.text",
+    onPress: () =>
+      navigation.dispatch(
+        StackActions.push("AvalonEngineManage", {
+          ...target,
+          space: space.space,
+          name: space.name,
+          part: "mail",
+          own: true,
+        }),
+      ),
+  };
 }

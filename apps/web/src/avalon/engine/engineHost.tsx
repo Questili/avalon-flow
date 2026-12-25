@@ -69,6 +69,13 @@ export interface EngineHost {
   ) => Promise<AvalonEngineAnswer>;
   /** The Space's own menu; a draft has none. */
   readonly Manage?: (props: EngineManagePartProps) => ReactNode;
+  /** What this person paid themselves; a draft has none. */
+  readonly WhatIPaid?: (
+    props: EngineManagePartProps & {
+      readonly open: boolean;
+      readonly onOpenChange: (open: boolean) => void;
+    },
+  ) => ReactNode;
   /** Something was saved beside `act`. Without it nothing can be done to several records at once. */
   readonly saved?: () => void;
   /** How often something was saved from here, so a list shows it at once. */

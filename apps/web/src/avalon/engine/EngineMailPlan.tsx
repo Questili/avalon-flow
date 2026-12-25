@@ -69,6 +69,9 @@ export function EngineMailPlan(props: {
         {gt`All senders`}
       </Button>
 
+      {mail.own && feed === null ? (
+        <p className="text-sm text-muted-foreground">{m(AVALON_ENGINE_MAIL_COPY.ownSenderIntro)}</p>
+      ) : null}
       <SpaceSurface className="flex flex-col gap-4 p-4">
         <SpaceHeading title={gt`Which mail`} />
         <Labelled id={`${id}-address`} label={gt`Sender's address`}>

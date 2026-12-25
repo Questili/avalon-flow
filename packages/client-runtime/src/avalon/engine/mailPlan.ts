@@ -1,5 +1,6 @@
 import {
   avalonFeedMeans,
+  formatAvalonMoney,
   formatAvalonWhen,
   AVALON_CURRENCY_CODES,
   type AvalonEngineFeed,
@@ -13,6 +14,7 @@ import {
 import { useEffect, useEffectEvent, useState } from "react";
 
 import type { makeAvalonEngineGovernHooks } from "./governHooks.ts";
+import { avalonOwnDay } from "./ownStatement.ts";
 
 type Feeds = ReturnType<ReturnType<typeof makeAvalonEngineGovernHooks>["useAvalonEngineFeeds"]>;
 /** Everything an owner does with a Space's mail, apart from reading what is set up. */
@@ -266,17 +268,32 @@ export const avalonMailTakesOut = (
   what: AvalonEngineFeedItemInput["do"],
 ) => what === "undo" || (what === "never" && state === "made");
 
+/** What an item is called: a line of a statement in this reader's own way of writing, a mail as it came. */
+export const avalonItemName = (
+  { paid, subject }: Pick<AvalonEngineFeedItem, "paid" | "subject">,
+  locale: string | undefined,
+) =>
+  paid === undefined
+    ? subject
+    : [
+        paid.shop,
+        formatAvalonMoney(paid.minor, paid.currency, locale === undefined ? {} : { locale }),
+        avalonOwnDay(paid.day, locale),
+      ].join(", ");
+
 /** What each mail of one sender became, newest first: null until it is asked for. */
 export function useAvalonFeedMail(
   feed: AvalonEngineFeed,
   acts: Pick<AvalonMailActs, "items" | "item">,
+  /** Shown at once: something was just added to it. */
+  startsOpen = false,
 ) {
   const { feedId } = feed;
   const [page, setPage] = useState<{
     readonly items: ReadonlyArray<AvalonEngineFeedItem>;
     readonly next: string | undefined;
   } | null>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startsOpen);
   const counts = `${feed.made}:${feed.waiting}:${feed.held}`;
   const again = useEffectEvent(() => acts.items(feedId));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host's counts moved, so an open list is read again
