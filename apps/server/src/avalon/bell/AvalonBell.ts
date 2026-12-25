@@ -86,9 +86,11 @@ const make = Effect.gen(function* () {
       ORDER BY seq DESC`;
     const [newest] = waiting;
     if (newest === undefined) return;
-    yield* sql`UPDATE avalon_bell SET ring = ${newest.seq}
+    const claimed = yield* sql`UPDATE avalon_bell SET ring = ${newest.seq}
       WHERE org_id = ${orgId} AND person_id = ${personId}
-        AND seq IN ${sql.in(waiting.map((one) => one.seq))}`;
+        AND ring IS NULL AND replaced = 0 AND read_at IS NULL
+        AND seq IN ${sql.in(waiting.map((one) => one.seq))} RETURNING seq`;
+    if (claimed.length === 0) return;
     yield* push.notify({ _tag: "bell", orgId, personId, ring: newest.seq });
   });
 
@@ -136,7 +138,9 @@ const make = Effect.gen(function* () {
     }
     const stand: Array<string> = [];
     for (const personId of yield* peopleWith(orgId, false))
-      stand.push(...(yield* unreadBell(orgId, personId)).map((one) => `${one.seq} ${one.line}`));
+      stand.push(
+        ...(yield* unreadBell(orgId, personId)).map((one) => `${one.seq} ${one.title} ${one.line}`),
+      );
     const stands = stand.join("\n");
     looks.set(orgId, { told, changed, at: now, stands });
     if (before === undefined || before.stands === stands) return;
