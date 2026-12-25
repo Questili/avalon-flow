@@ -3,6 +3,7 @@ import { EnvironmentId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 
+import { openAvalonProfile, setAvalonProfileHistory } from "./avalonProfileState";
 import {
   closeAvalonSettings,
   avalonMovedSettingsSearch,
@@ -49,6 +50,29 @@ describe("a subpage of Settings in the address", () => {
     history.back();
     expect(here()).toBe("/avalon/chat?settings=connections");
     history.back();
+    expect(here()).toBe("/avalon/chat");
+  });
+
+  it("lands a search on the subpage alone, so Back leaves no setting to find on the section", () => {
+    const { history, here } = at("/avalon/chat");
+    openAvalonSettings(history, "connections", { open: "mail-rules", at: "avalon-mail-rules" });
+    expect(here()).toBe("/avalon/chat?settings=connections&at=avalon-mail-rules&open=mail-rules");
+    history.back();
+    expect(here()).toBe("/avalon/chat?settings=connections");
+  });
+
+  it("closes past a profile opened over a subpage", () => {
+    const { history, here } = at("/avalon/chat");
+    openAvalonSettings(history, "team", { open: "person:zoya" });
+    using _attached = { [Symbol.dispose]: () => setAvalonProfileHistory(null) };
+    setAvalonProfileHistory(history);
+    openAvalonProfile({
+      environmentId: EnvironmentId.make("env-1"),
+      orgId: AvalonOrgId.make("org-1"),
+      personId: AvalonPersonId.make("zoya"),
+    });
+    expect(here()).toBe("/avalon/chat?settings=team&open=person%3Azoya&profile=zoya");
+    closeAvalonSettings(history);
     expect(here()).toBe("/avalon/chat");
   });
 

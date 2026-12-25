@@ -473,10 +473,7 @@ function AvalonTeammatePage(props: {
             title={AVALON_TEAMMATE_PAGE.profile}
             detail={teammate.roles === "" ? undefined : teammate.roles}
             openLabel={AVALON_TEAMMATE_PAGE.openProfile(teammate.name)}
-            onOpen={() => {
-              props.onClose();
-              openAvalonProfile({ ...target, personId });
-            }}
+            onOpen={() => openAvalonProfile({ ...target, personId })}
           />
           <AvalonTeammateAway {...target} personId={personId} />
           {props.viewer === "owner" || props.viewer === "co_owner" ? (
@@ -529,7 +526,6 @@ function AvalonTeammatePage(props: {
             personId={personId}
             name={teammate.name}
             ownerLevel={agentsLine !== null}
-            onOpenAgent={props.onClose}
           />
         </>
       )}

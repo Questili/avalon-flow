@@ -40,8 +40,6 @@ import {
 } from "./AvalonSettingsLayout";
 import type { AvalonSettingsTarget } from "./avalonSettingsTarget";
 
-const quietKey = (quiet: AvalonPersonQuietHours) => `${quiet.from}-${quiet.to}`;
-
 /**
  * The quiet hours that silence this person's alerts and whose they are. The switch saves at once;
  * while they are on, the row opens their times.
@@ -53,11 +51,14 @@ export function AvalonQuietHoursSetting(props: AvalonSettingsTarget) {
   const [editing, setEditing] = useAvalonFormOpen();
   const saving = useAvalonSettingsSave();
   const update = useAtomCommand(avalonClient.profileUpdate, { reportFailure: false });
-  // What was sent stands in for what was read until the host answers with something newer.
+  // What was sent stands in for what was read until a read that began after its save comes in, so an
+  // earlier save's late answer never puts back an older value.
   const [sent, setSent] = useState<{
     readonly quiet: AvalonPersonQuietHours;
-    readonly over: string;
+    readonly saved: boolean;
   } | null>(null);
+  // A form cancelled after its save failed takes that failure with it.
+  const [dismissed, setDismissed] = useState(false);
   // The host keeps no times while quiet hours are off, so turning them back on brings these back.
   const [last, setLast] = useState<AvalonPersonQuietHours | null>(null);
   const { zone } = useAvalonWorkZone(props);
@@ -77,8 +78,7 @@ export function AvalonQuietHoursSetting(props: AvalonSettingsTarget) {
     companyZone: zone,
     isOwner: held.ownerPersonId === me,
   };
-  const over = quietKey(avalonDraftQuietHours(avalonProfileDraft(read, holding)));
-  if (sent !== null && sent.over !== over) setSent(null);
+  if (sent?.saved === true && result?._tag === "Success" && !result.waiting) setSent(null);
   const profile = sent === null ? read : { ...read, quietHours: sent.quiet };
   const draft = avalonProfileDraft(profile, holding);
   const editable =
@@ -90,17 +90,20 @@ export function AvalonQuietHoursSetting(props: AvalonSettingsTarget) {
       canEdit: read.canEdit,
     });
 
+  const busy = saving.busy !== null;
   const save = async (quietHours: AvalonPersonQuietHours) => {
-    if (saving.busy !== null) return false;
-    setSent({ quiet: quietHours, over });
+    if (busy) return false;
+    setDismissed(false);
+    setSent({ quiet: quietHours, saved: false });
     const ok = await saving.run("quiet", AVALON_PROFILE_COPY.failed, () =>
       update({ environmentId, input: { orgId, personId: me, quietHours } }),
     );
     if (ok) appAtomRegistry.refresh(avalonClient.profiles({ environmentId, input: { orgId } }));
-    else setSent(null);
+    setSent(ok ? { quiet: quietHours, saved: true } : null);
     return ok;
   };
   const turn = (on: boolean) => {
+    if (busy) return;
     if (!on) setLast({ from: draft.quietFrom, to: draft.quietTo });
     const from = on && last !== null ? { ...draft, quietFrom: last.from, quietTo: last.to } : draft;
     void save(avalonDraftQuietHours(avalonSetQuietOn(from, on)));
@@ -109,7 +112,7 @@ export function AvalonQuietHoursSetting(props: AvalonSettingsTarget) {
   return (
     <AvalonSettingsSection
       title={AVALON_QUIET_NOTIFICATIONS.title}
-      problem={editing ? null : saving.problem}
+      problem={editing || dismissed ? null : saving.problem}
     >
       <AvalonSettingsRow
         searchId={searchableSetting("avalon-quiet-hours").id}
@@ -122,6 +125,7 @@ export function AvalonQuietHoursSetting(props: AvalonSettingsTarget) {
                 <Switch
                   aria-label={AVALON_QUIET_NOTIFICATIONS.title}
                   checked={draft.quietOn}
+                  disabled={busy}
                   onCheckedChange={turn}
                 />
               ),
@@ -130,7 +134,9 @@ export function AvalonQuietHoursSetting(props: AvalonSettingsTarget) {
         {...(editable && draft.quietOn
           ? {
               openLabel: AVALON_QUIET_NOTIFICATIONS.change,
-              onOpen: () => setEditing(true),
+              onOpen: () => {
+                if (!busy) setEditing(true);
+              },
             }
           : {})}
       />
@@ -138,10 +144,13 @@ export function AvalonQuietHoursSetting(props: AvalonSettingsTarget) {
         <AvalonQuietTimesDialog
           profile={profile}
           holding={holding}
-          busy={saving.busy !== null}
+          busy={busy}
           problem={saving.problem}
           onSave={save}
-          onClose={() => setEditing(false)}
+          onClose={() => {
+            setDismissed(true);
+            setEditing(false);
+          }}
         />
       ) : null}
     </AvalonSettingsSection>

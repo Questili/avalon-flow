@@ -12,7 +12,15 @@ const host = vi.hoisted(() => ({
   // A server address inside the owner's own network: asked about until Add sends its Allow.
   inside: null as string | null,
   services: null as Array<unknown> | null,
+  // The reader is the owner or a co-owner; otherwise a teammate handed `connections`.
+  ownerLevel: true,
 }));
+
+vi.mock(import("./avalonPlacesAtom"), async (importOriginal) => {
+  const { Atom } = await import("effect/reactivity");
+  const level = Atom.make(() => host.ownerLevel);
+  return { ...(await importOriginal()), avalonOwnerLevelHereAtom: (() => level) as never };
+});
 
 vi.mock(import("./useAvalonHost"), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -76,12 +84,23 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
   const quiet = Atom.make(AsyncResult.initial());
   const rules = Atom.make(() => AsyncResult.success({ rules: host.rules }));
   const granted = Atom.make("granted" as const);
+  const ownerOnly = Atom.make(() => (host.ownerLevel ? "granted" : "refused"));
+  const holdsMailbox = Atom.make(() => host.ownerLevel);
   return {
     ...real,
     avalonClient: {
       ...real.avalonClient,
       mailRules: () => rules,
       mailRulesList: { ...real.avalonClient.mailRulesList, permissionStateAtom: () => granted },
+      mailRuleResume: {
+        ...real.avalonClient.mailRuleResume,
+        permissionAtom: () => holdsMailbox,
+      },
+      billSendersList: {
+        ...real.avalonClient.billSendersList,
+        permissionStateAtom: () => ownerOnly,
+      },
+      billSenders: () => quiet,
       connections: () => list,
       connection: () => quiet,
       connectionCalls: () => quiet,
@@ -169,6 +188,7 @@ function setup(
   seed: {
     readonly connections?: Array<AvalonConnection>;
     readonly rules?: Array<{ readonly connectionId: string }>;
+    readonly ownerLevel?: boolean;
   } = {},
 ) {
   host.connections = seed.connections ?? [];
@@ -177,6 +197,7 @@ function setup(
   host.rules = seed.rules ?? [];
   host.inside = null;
   host.services = null;
+  host.ownerLevel = seed.ownerLevel ?? true;
 }
 
 const screen = () => (
@@ -343,6 +364,26 @@ describe("a settings search for mail rules", () => {
     view.router!.history.replace("/?settings=connections&open=mail-rules");
     await expect.element(page.getByText("Rules under every mailbox")).toBeVisible();
   });
+});
+
+describe("a subpage's address opened by a teammate handed Connections", () => {
+  it.each(["github", "billing-senders", "mail-rules"])(
+    "shows the list for %s, which only the owner level can read here",
+    async (open) => {
+      setup(null, {
+        ownerLevel: false,
+        connections: [mailbox("conn-g", "google", "accounts@ambermill.example")],
+      });
+      await using _view = await render(screen(), {
+        router: `/avalon?settings=connections&open=${open}`,
+      });
+      await expect.element(page.getByRole("region", { name: "Company mail" })).toBeVisible();
+      await expect.element(page.getByText("accounts@ambermill.example")).toBeVisible();
+      expect(page.getByRole("button", { name: /Mail rules|Billing senders/ }).elements()).toEqual(
+        [],
+      );
+    },
+  );
 });
 
 describe("company mail", () => {

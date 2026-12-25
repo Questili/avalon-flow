@@ -30,7 +30,7 @@ declare module "@tanstack/react-router" {
   interface HistoryState {
     /** Settings was opened over this page, so closing it is one step back. */
     avalonSettingsPushed?: boolean;
-    /** How many subpages Settings has opened, one history entry each, over the page it was opened on. */
+    /** How many entries, one per subpage or profile, Settings has opened over the one it was opened on. */
     avalonSettingsSteps?: number;
   }
 }
@@ -98,6 +98,7 @@ const stepsIn = ({ location }: RouterHistory) => location.state.avalonSettingsSt
 function pastAvalonSubpages(history: RouterHistory, act: () => void): void {
   const steps = stepsIn(history);
   if (steps === 0) return act();
+  history.flush();
   // The browser goes back on its own time, so what comes next waits for it to arrive.
   const stop = history.subscribe(() => {
     stop();
@@ -115,7 +116,9 @@ export function openAvalonSettings(
   appAtomRegistry.set(avalonPeoplePickAtom, null);
   appAtomRegistry.set(avalonGroupFormAtom, null);
   appAtomRegistry.set(avalonLeadFormAtom, null);
-  const { open, ...onSection } = spot;
+  const { open } = spot;
+  // The setting is in the subpage, so the section behind it has none to land on.
+  const onSection = open === undefined ? spot : { find: spot.find };
   const { pathname, search, state } = history.location;
   const openSubpage = () => {
     if (open !== undefined) openAvalonSettingsSubpage(history, open, spot.at);
@@ -153,7 +156,10 @@ function openAvalonSettingsSubpage(history: RouterHistory, open: string, at?: st
 
 /** From a subpage up to `parent`, the subpage it was opened from, or "" for the section itself. */
 function closeAvalonSettingsSubpage(history: RouterHistory, parent: string): void {
-  if (stepsIn(history) > 0) return history.back();
+  if (stepsIn(history) > 0) {
+    history.flush();
+    return history.back();
+  }
   // The address itself opened this subpage, so nothing of Settings is behind it.
   const section = avalonSettingsSectionIn(history.location.search);
   history.replace(withSection(hereIn(history), section, { open: parent }), history.location.state);
@@ -195,8 +201,10 @@ export function openAvalonSettingsInstead(
 
 /** Leaves Settings altogether, past every subpage open in it. */
 export function closeAvalonSettings(history: RouterHistory): void {
-  if (history.location.state.avalonSettingsPushed === true)
+  if (history.location.state.avalonSettingsPushed === true) {
+    history.flush();
     return history.go(-(stepsIn(history) + 1));
+  }
   pastAvalonSubpages(history, () =>
     history.replace(withSection(hereIn(history), null), history.location.state),
   );

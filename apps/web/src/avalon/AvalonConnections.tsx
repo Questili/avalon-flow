@@ -25,11 +25,7 @@ import {
   type AvalonConnectionDraft,
   type AvalonConnectionStatus,
 } from "@t3tools/client-runtime/avalon/avalonConnections";
-import {
-  AVALON_MAIL_RULES as RULES,
-  AVALON_MAIL_RULES_IDLE,
-  avalonMailRulesRead,
-} from "@t3tools/client-runtime/avalon/avalonMailRules";
+import { AVALON_MAIL_RULES as RULES } from "@t3tools/client-runtime/avalon/avalonMailRules";
 import { avalonFold } from "@t3tools/client-runtime/avalon/avalonFold";
 import { formatAvalonTime } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSettingsSpread";
@@ -79,7 +75,11 @@ import {
 } from "./avalonConnectionsSubpage";
 import { useAvalonSettingsSubpage } from "./avalonSettingsAddress";
 import { AvalonBillSendersSection } from "./settings/AvalonBillSendersSection";
-import { AvalonMailRulePage, AvalonMailRulesBlock } from "./settings/AvalonMailRules";
+import {
+  AvalonMailRulePage,
+  AvalonMailRulesBlock,
+  useAvalonCompanyMailRules,
+} from "./settings/AvalonMailRules";
 import { AvalonMailRuleNew } from "./settings/AvalonMailRuleNew";
 import {
   AvalonSettingsAnchor,
@@ -95,6 +95,7 @@ import {
 import { AvalonSettingsSubpage } from "./settings/AvalonSettingsSubpage";
 import { avalonHostKeptTarget, useAvalonHost, useAvalonHostAt } from "./useAvalonHost";
 import { useAvalonBillSenders } from "./useAvalonCompany";
+import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 
 type Target = { readonly environmentId: EnvironmentId; readonly orgId: AvalonOrgId };
 type Adding = { readonly title: string; readonly offered: ReadonlyArray<AvalonConnectionService> };
@@ -202,6 +203,8 @@ function ConnectionsBody(
     open?.kind === "connection" || open?.kind === "rule"
       ? (connections.find((connection) => connection.connectionId === open.id) ?? null)
       : null;
+  const ownerLevel = useAvalonOwnerLevel(environmentId);
+  const mailWork = useMailWork(props);
   const back = () => subpage.leave();
   if (opened !== null && open?.kind === "rule") {
     const address = opened.accountLabel ?? opened.label;
@@ -249,14 +252,15 @@ function ConnectionsBody(
       </AvalonSettingsSubpage>
     );
   }
-  if (open?.kind === "github")
+  // A subpage this person may not open, or that no longer is, shows the list instead.
+  if (open?.kind === "github" && ownerLevel)
     return (
       <AvalonSettingsSubpage title={m(COPY.github)} backTo={m(COPY.title)} onBack={back}>
         <AvalonGitHubPage environmentId={environmentId} orgId={orgId} />
       </AvalonSettingsSubpage>
     );
   const ruleMailboxes = avalonRuleMailboxes(accounts);
-  if (open?.kind === "mailRules")
+  if (open?.kind === "mailRules" && mailWork.rules !== null)
     return (
       <AvalonSettingsSubpage title={RULES.allTitle} backTo={m(COPY.title)} onBack={back}>
         <AvalonSettingsPage
@@ -282,7 +286,7 @@ function ConnectionsBody(
         </AvalonSettingsPage>
       </AvalonSettingsSubpage>
     );
-  if (open?.kind === "bills")
+  if (open?.kind === "bills" && mailWork.bills !== null)
     return (
       <AvalonSettingsSubpage title={BILLS.title} backTo={m(COPY.title)} onBack={back}>
         <AvalonSettingsPage>
@@ -422,11 +426,7 @@ function ConnectionsBody(
           <AvalonSettingsShowAll label={mailFold.toggle} onShow={() => setAllMail(!allMail)} />
         )}
       </AvalonSettingsSection>
-      <MailWorkSection
-        environmentId={environmentId}
-        orgId={orgId}
-        onOpen={(kind) => setOpen({ kind })}
-      />
+      <MailWorkSection {...mailWork} onOpen={(kind) => setOpen({ kind })} />
       <AvalonGitHubConnect
         environmentId={environmentId}
         orgId={orgId}
@@ -502,54 +502,56 @@ function ConnectionsBody(
   );
 }
 
-/**
- * Mail rules and billing senders, one row each with what it means and how
- * many wait for an answer. Each shows to whoever its own list shows to, and opens that list.
- */
-function MailWorkSection(
-  props: Target & {
-    readonly onOpen: (kind: "mailRules" | "bills") => void;
-  },
-) {
-  const m = useMessages();
-  const { environmentId, orgId } = props;
-  const rulesPermission = useAtomValue(
-    avalonClient.mailRulesList.permissionStateAtom(environmentId),
-  );
+/** Mail rules and billing senders for whoever each shows to: null where its own list draws nothing. */
+function useMailWork({ environmentId, orgId }: Target) {
   const billPermission = useAtomValue(
     avalonClient.billSendersList.permissionStateAtom(environmentId),
   );
-  const rules = avalonMailRulesRead(
-    rulesPermission,
-    useAtomValue(
-      rulesPermission === "granted"
-        ? avalonClient.mailRules({ environmentId, input: { orgId } })
-        : AVALON_MAIL_RULES_IDLE,
-    ),
-  );
-  const bills = useAvalonBillSenders(props, billPermission === "granted").state;
+  const rules = useAvalonCompanyMailRules({ environmentId, orgId });
+  const bills = useAvalonBillSenders({ environmentId, orgId }, billPermission === "granted").state;
+  return { rules, bills: billPermission === "refused" || bills._tag === "refused" ? null : bills };
+}
+
+/**
+ * Mail rules and billing senders, one row each with what it means and how
+ * many wait for an answer. Each opens its list.
+ */
+function MailWorkSection({
+  rules,
+  bills,
+  onOpen,
+}: ReturnType<typeof useMailWork> & {
+  readonly onOpen: (kind: "mailRules" | "bills") => void;
+}) {
+  const m = useMessages();
   const rows = [
-    {
-      kind: "mailRules" as const,
-      shown: rules._tag !== "absent",
-      title: RULES.allTitle,
-      detail: m(LIST.mailRulesDetail),
-      waiting: avalonWaitingCount(
-        rules._tag === "ready" ? rules.rules : rules._tag === "empty" ? [] : null,
-        (rule) => rule.state === "proposed",
-      ),
-    },
-    {
-      kind: "bills" as const,
-      shown: billPermission !== "refused" && bills._tag !== "refused",
-      title: BILLS.title,
-      detail: m(LIST.billsDetail),
-      waiting: avalonWaitingCount(
-        bills._tag === "ready" ? bills.value.rows : null,
-        (row) => row.state === "waiting",
-      ),
-    },
-  ].filter((row) => row.shown);
+    ...(rules === null
+      ? []
+      : [
+          {
+            kind: "mailRules" as const,
+            title: RULES.allTitle,
+            detail: m(LIST.mailRulesDetail),
+            waiting: avalonWaitingCount(
+              rules._tag === "ready" ? rules.rules : rules._tag === "empty" ? [] : null,
+              (rule) => rule.state === "proposed",
+            ),
+          },
+        ]),
+    ...(bills === null
+      ? []
+      : [
+          {
+            kind: "bills" as const,
+            title: BILLS.title,
+            detail: m(LIST.billsDetail),
+            waiting: avalonWaitingCount(
+              bills._tag === "ready" ? bills.value.rows : null,
+              (row) => row.state === "waiting",
+            ),
+          },
+        ]),
+  ];
   if (rows.length === 0) return null;
   return (
     <AvalonSettingsSection title={m(LIST.mailWork)}>
@@ -566,7 +568,7 @@ function MailWorkSection(
             )
           }
           openLabel={`${m(MAIL.open)}: ${row.title}`}
-          onOpen={() => props.onOpen(row.kind)}
+          onOpen={() => onOpen(row.kind)}
         />
       ))}
     </AvalonSettingsSection>
