@@ -10,7 +10,7 @@ import {
 } from "@t3tools/contracts";
 import { mSource } from "gt-i18n";
 
-import { AVALON_DAY_MS } from "../avalonDays.ts";
+import { AVALON_DAY_MS, avalonNextWeekStart, type AvalonClosedDays } from "../avalonDays.ts";
 import { avalonSpaceAmount, avalonSpaceDay } from "../avalonSpace.ts";
 import { avalonLocalDay } from "../avalonWorkClients.ts";
 import { AVALON_ENGINE_COPY as COPY } from "./copy.ts";
@@ -46,6 +46,34 @@ export function avalonEngineNow(today: string | undefined, now: number, zone?: s
   const moved = now + off(now) * AVALON_DAY_MS;
   // Near midnight an hour gained or lost on the way lands on the day beside it.
   return moved + off(moved) * 3_600_000;
+}
+
+/** The days most often picked, each one tap: today, tomorrow and the day the company's next week starts. */
+export function avalonDayChoices(
+  today: string,
+  closed: AvalonClosedDays,
+  { m = mSource, locale }: Pick<AvalonLookContext, "m" | "locale">,
+): ReadonlyArray<{ readonly label: string; readonly day: string }> {
+  // oxlint-disable-next-line effecttsgo/global-date -- A pure view helper, outside an Effect runtime.
+  const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + AVALON_DAY_MS)
+    .toISOString()
+    .slice(0, 10);
+  const start = avalonNextWeekStart(today, closed);
+  return [
+    { label: m(COPY.today), day: today },
+    { label: m(COPY.tomorrow), day: tomorrow },
+    ...(start === tomorrow
+      ? []
+      : [
+          {
+            label: formatAvalonWhen(Date.parse(`${start}T12:00:00Z`), "weekday", {
+              zone: "UTC",
+              locale,
+            }),
+            day: start,
+          },
+        ]),
+  ];
 }
 
 export const avalonDaysFrom = (from: string, to: string) =>

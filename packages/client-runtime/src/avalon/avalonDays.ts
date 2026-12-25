@@ -47,3 +47,31 @@ export function avalonMonthLabel(month: string, short = false): string {
   const name = MONTHS[Number(month.slice(5, 7)) - 1] ?? month;
   return `${short ? name.slice(0, 3) : name} ${month.slice(0, 4)}`;
 }
+
+/** When a company is closed: weekdays by number, 0 for Sunday, and its holidays. */
+export interface AvalonClosedDays {
+  readonly daysOff?: ReadonlyArray<number> | undefined;
+  readonly holidays?: ReadonlyArray<string> | undefined;
+}
+const dayText = (at: Date) => at.toISOString().slice(0, 10);
+const dayAfter = (day: string, by: number) =>
+  new Date(Date.parse(`${day}T00:00:00Z`) + by * AVALON_DAY_MS);
+/** The first day worked after the next days off: next Monday, or whichever day the company starts on. */
+export function avalonNextWeekStart(
+  today: string,
+  { daysOff, holidays }: AvalonClosedDays,
+): string {
+  const off = daysOff ?? [0, 6];
+  const closed = new Set(holidays);
+  const starts = (at: Date) =>
+    off.length === 0
+      ? at.getUTCDay() === 1
+      : !off.includes(at.getUTCDay()) && off.includes((at.getUTCDay() + 6) % 7);
+  let hasStarted = false;
+  for (let by = 1; by <= 60; by += 1) {
+    const at = dayAfter(today, by);
+    hasStarted ||= starts(at);
+    if (hasStarted && !off.includes(at.getUTCDay()) && !closed.has(dayText(at))) return dayText(at);
+  }
+  return dayText(dayAfter(today, 7));
+}

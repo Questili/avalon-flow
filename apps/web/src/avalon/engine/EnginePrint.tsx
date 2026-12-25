@@ -10,6 +10,7 @@ import {
   avalonPrintMetaLine,
   makeAvalonEnginePrintClient,
 } from "@t3tools/client-runtime/avalon/engine/prints";
+import { makeAvalonEnginePrintHooks } from "@t3tools/client-runtime/avalon/engine/printHooks";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
@@ -32,10 +33,15 @@ import { Spinner } from "../../components/ui/spinner";
 import { AvalonCompanyDetailsDialog } from "../AvalonCompanyProfile";
 import { avalonClient } from "../avalonClient";
 import { avalonHookApp } from "../avalonHookApp";
-import { useAvalonOpenChat } from "../useAvalonOpenChat";
+import { useAvalonOpenChat, useAvalonOpenHome } from "../useAvalonOpenChat";
 import type { AvalonWorkTarget } from "../useAvalonWork";
 
 const printClient = makeAvalonEnginePrintClient(avalonHookApp.runtime);
+const { useAvalonOpenMail, useAvalonSendPage } = makeAvalonEnginePrintHooks(avalonHookApp, {
+  useAvalonOpenChat,
+  useAvalonOpenHome,
+});
+export { useAvalonSendPage };
 
 type PrintState =
   | { readonly _tag: "loading" }
@@ -113,7 +119,7 @@ function PrintDialogBody(props: {
   const mayAdd = useAtomValue(avalonClient.companyProfileSet.permissionAtom(target.environmentId));
   const [mailError, setMailError] = useState<string | null>(null);
   const [shareNote, setShareNote] = useState<string | null>(null);
-  const openChat = useAvalonOpenChat();
+  const openMail = useAvalonOpenMail(target);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads the PDF from the host when this print view mounts, and revokes its blob URL on unmount
   useEffect(() => {
@@ -194,7 +200,7 @@ function PrintDialogBody(props: {
       return;
     }
     onClose();
-    openChat(target.environmentId, target.orgId, answer.value.chatId);
+    openMail(answer.value);
   };
 
   const lacks = state._tag === "ready" ? avalonPrintLacks(state.result, m) : null;

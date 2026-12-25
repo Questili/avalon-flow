@@ -1,3 +1,4 @@
+import type { AvalonClosedDays } from "@t3tools/client-runtime/avalon/avalonDays";
 import { avalonZoneBeside } from "@t3tools/client-runtime/avalon/engine/cells";
 import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
 import {
@@ -52,6 +53,7 @@ export function EngineField(props: {
   readonly currency: string | undefined;
   /** The company's own, which says what places there are to pick. */
   readonly country: string | null | undefined;
+  readonly closed: AvalonClosedDays | undefined;
   /** The company's day, "2026-12-22". */
   readonly today: string;
   /** The company's time zone, named by a time for someone on another clock. */
@@ -206,6 +208,7 @@ export function EngineField(props: {
         <EngineDayField
           control={control}
           today={props.today}
+          closed={props.closed}
           value={day}
           onChange={(next) => set(next, time)}
         />
@@ -221,7 +224,13 @@ export function EngineField(props: {
   } else if (type._tag === "date")
     input = (
       <div className="grid">
-        <EngineDayField control={control} today={props.today} value={text} onChange={onChange} />
+        <EngineDayField
+          control={control}
+          today={props.today}
+          closed={props.closed}
+          value={text}
+          onChange={onChange}
+        />
       </div>
     );
   else if (

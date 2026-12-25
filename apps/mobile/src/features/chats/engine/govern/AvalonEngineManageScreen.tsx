@@ -1,5 +1,6 @@
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
+import { avalonPaidMyself } from "@t3tools/client-runtime/avalon/engine/forms";
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import type { AvalonEngineCard } from "@t3tools/contracts";
@@ -17,7 +18,7 @@ import { engineIcon } from "../engineIcon";
 import { EngineRulesByChat } from "../EngineRulesByChat";
 import { useEngineAskChief } from "../useEngineBuild";
 import { EngineWaiting } from "../EngineWaiting";
-import { useAvalonEngineSpaces } from "../useAvalonEngine";
+import { useAvalonEnginePage, useAvalonEngineSpaces } from "../useAvalonEngine";
 import { EngineArchivedBody } from "./EngineArchived";
 import { EngineGovernAutomations } from "./EngineGovernAutomations";
 import { EngineGovernMail } from "./EngineGovernMail";
@@ -105,6 +106,8 @@ function OwnMail({
   const { space } = params;
   const navigation = useNavigation();
   const spaces = useAvalonEngineSpaces(target);
+  const page = useAvalonEnginePage(target, { space });
+  const mine = page._tag === "ready" ? avalonPaidMyself(page.value, m) : null;
   const online = avalonHostLink(useAvalonHostAt(target.environmentId)) === "connected";
   if (spaces._tag !== "ready")
     return (
@@ -132,6 +135,19 @@ function OwnMail({
       {...shared}
       own
       added={params.added}
+      onAddOne={
+        mine === null || page._tag !== "ready"
+          ? undefined
+          : () =>
+              navigation.navigate("AvalonEngineForm", {
+                ...target,
+                space,
+                doable: mine,
+                row: null,
+                today: page.value.today,
+                says: m(AVALON_ENGINE_MAIL_COPY.owedToYou),
+              })
+      }
       onEdit={(feed) => {
         navigation.setParams({ added: undefined });
         navigation.dispatch(

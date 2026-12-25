@@ -133,6 +133,8 @@ export const AvalonEngineFormField = Schema.Struct({
   type: AvalonEngineValueType,
   need: Schema.Boolean,
   start: Schema.optional(AvalonEngineCell),
+  /** What it starts as instead on something this person paid themselves: who paid, and that it is owed. */
+  own: Schema.optional(AvalonEngineCell),
   signed: Schema.optional(Schema.Boolean),
   /** The form asks for this under More, not at first. */
   more: Schema.optional(Schema.Boolean),
@@ -667,8 +669,15 @@ export const AvalonEngineRoleNeed = Schema.Struct({
   version: NonNegativeInt,
   /** Its roles that would open it, and what each gives there. Empty when it has none to give. */
   roles: Schema.Array(
-    Schema.Struct({ role: Name, name: Words, says: Schema.Array(AvalonEngineRoleLine) }),
+    Schema.Struct({
+      role: Name,
+      name: Words,
+      says: Schema.Array(AvalonEngineRoleLine),
+      glance: Schema.optional(Words),
+    }),
   ),
+  /** The one of them that gives least; absent when that isn't clear, so a person picks. */
+  usual: Schema.optional(Name),
   /** Who on the team can't open it now, holding this role or not. */
   people: Schema.Array(Schema.String),
   /** Giving this role to everyone would leave some of them without. */
@@ -697,6 +706,8 @@ export const AvalonEngineRole = Schema.Struct({
   role: Name,
   name: Words,
   in: Schema.Array(AvalonEngineRolePart),
+  /** All of `says` in one line: "Sees and adds expenses funded by them, with amounts." */
+  glance: Schema.optional(Words),
   /** Everyone on the team who isn't an owner has it, now and whoever joins later. */
   everyone: Schema.optional(Given),
   people: Schema.Array(Schema.Struct({ ...Someone.fields, ...Given.fields })),
@@ -718,6 +729,8 @@ export const AvalonEnginePeople = Schema.Struct({
   /** They see and do everything, and hold no role. */
   owners: Schema.Array(Someone),
   roles: Schema.Array(AvalonEngineRole),
+  /** The role a teammate ordinarily gets here; absent when none clearly is, or from older hosts. */
+  usual: Schema.optional(Name),
   /** Everyone else in the company, holding a role here or not. */
   team: Schema.Array(Someone),
   /** Why it can't be archived now: the Spaces that stand on it. Absent when it can. */
@@ -908,6 +921,11 @@ export const AvalonEngineRpcs = [
     success: AvalonEnginePeople,
     error,
   }),
+  /**
+   * Asks the owners to open a Space to whoever asks. The answer is the same whether or not there is
+   * one, and an owner's No isn't asked over again.
+   */
+  Rpc.make("avalon.engine.askToOpen", { payload: OneSpace, success: Schema.Struct({}), error }),
   Rpc.make("avalon.engine.versions", {
     payload: OneSpace,
     success: Schema.Struct({
@@ -1012,6 +1030,7 @@ export const AVALON_ENGINE_RPC_SCOPES = {
   "avalon.engine.people": AuthAvalonChatScope,
   "avalon.engine.personSpaces": AuthAvalonChatScope,
   "avalon.engine.setRoles": AuthAvalonChatScope,
+  "avalon.engine.askToOpen": AuthAvalonChatScope,
   "avalon.engine.versions": AuthAvalonChatScope,
   "avalon.engine.restore": AuthAvalonChatScope,
   "avalon.engine.notes": AuthAvalonChatScope,

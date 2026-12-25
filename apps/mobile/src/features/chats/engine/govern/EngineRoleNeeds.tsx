@@ -11,7 +11,7 @@ import type { ReactNode } from "react";
 import { ListRowLayout } from "../../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../../components/ui/ListSection";
 import { ListToggleRow } from "../../../../components/ui/ListToggleRow";
-import { EngineRoleLines } from "./EngineRoleSays";
+import { EngineRoleSays } from "./EngineRoleSays";
 
 /**
  * What a role would leave someone unable to see, and the role of another Space that fixes it, given
@@ -54,7 +54,9 @@ export function EngineRoleNeeds(props: {
           />
         ))}
         {action}
-        {picked === undefined ? null : <EngineRoleLines lines={picked.says} />}
+        {picked === undefined ? null : (
+          <EngineRoleSays role={{ ...picked, in: [{ ...need, says: picked.says }] }} />
+        )}
       </ListSection>
     );
   });

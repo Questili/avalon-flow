@@ -1,3 +1,4 @@
+import type { AvalonClosedDays } from "@t3tools/client-runtime/avalon/avalonDays";
 import { avalonEngineTime, avalonZoneBeside } from "@t3tools/client-runtime/avalon/engine/cells";
 import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
 import {
@@ -232,6 +233,7 @@ export function EngineFormField({
   readonly currency: string | undefined;
   /** The company's own, which says what places there are to pick. */
   readonly country: string | null | undefined;
+  readonly closed: AvalonClosedDays;
   readonly disabled: boolean;
   readonly autoFocus: boolean;
   readonly context: AvalonLookContext;
@@ -318,6 +320,7 @@ export function EngineFormField({
               day={day === "" ? null : day}
               zone={context.zone ?? null}
               now={new Date(context.now)}
+              closed={props.closed}
               none={field.need ? null : gt`No date`}
               disabled={disabled}
               onPick={(next) =>

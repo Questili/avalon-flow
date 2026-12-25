@@ -1,4 +1,5 @@
 import { avalonDatesMonth, avalonShiftMonth } from "@t3tools/client-runtime/avalon/avalonDates";
+import type { AvalonClosedDays } from "@t3tools/client-runtime/avalon/avalonDays";
 import {
   AVALON_WORK_NEW_COPY,
   avalonWorkDueChoices,
@@ -33,6 +34,8 @@ export function AvalonDayField(props: {
   readonly none?: string | null;
   readonly hint?: string | null;
   readonly disabled?: boolean;
+  /** When the company is closed, which says what day its next week starts on. */
+  readonly closed?: AvalonClosedDays;
   /** Days offered first, in place of the usual due days. */
   readonly choices?: ReadonlyArray<{ readonly label: string; readonly day: string }>;
   /** The last day that can be picked, `YYYY-MM-DD`. */
@@ -47,7 +50,7 @@ export function AvalonDayField(props: {
     return true;
   });
   const grows = useAvalonTextGrows();
-  const choices = props.choices ?? avalonWorkDueChoices(now, zone);
+  const choices = props.choices ?? avalonWorkDueChoices(now, zone, props.closed);
   const [month, setMonth] = useState((day ?? choices[0]!.day).slice(0, 7));
   const grid = avalonDatesMonth(
     month,

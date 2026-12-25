@@ -52,6 +52,7 @@ import {
 import { askedBuildWords } from "../spaceEngine/build/askedBuild.ts";
 import { filesGiven } from "../spaceEngine/build/agentFiles.ts";
 import { commandsOf } from "../spaceEngine/build/records.ts";
+import { runSpaceOpen, spaceOpenGone, spaceOpenShown } from "../spaceEngine/build/askToOpen.ts";
 import { runWhich, whichWaits } from "../spaceEngine/feeds/which.ts";
 import { outlinesFor } from "../spaceEngine/service/compose.ts";
 import { isOwnChat } from "../spaceEngine/service/ownAmounts.ts";
@@ -72,6 +73,7 @@ import {
   type MailPlan,
   type SpaceActPlan,
   type SpaceBuildPlan,
+  type SpaceOpenPlan,
   type SpaceWhichPlan,
   markStalePlan,
 } from "./cardPlans.ts";
@@ -594,6 +596,34 @@ const spaceWhichEntry = define({
   run: (plan: SpaceWhichPlan, ctx: TapCtx) => runWhich({ ...ctx.tap, owner: ctx.owner }, plan),
 });
 
+const spaceOpenEntry = define({
+  name: "space.open",
+  kind: "space_open",
+  protected: true,
+  tapper: "owner_level",
+  sealedBy: "host",
+  input: HostPlan,
+  shown: spaceOpenShown,
+  prepare: Effect.fn("AvalonActionCatalogue.prepareSpaceOpen")(function* (
+    { plan }: typeof HostPlan.Type,
+    ctx: HostCtx,
+  ) {
+    if (plan.kind !== "space_open") return yield* notTheKind();
+    const gone = yield* spaceOpenGone(ctx.orgId, plan);
+    if (gone !== undefined) return yield* refuse(`${gone}.`);
+    return { plan, ...spaceOpenShown(plan) };
+  }),
+  check: Effect.fn("AvalonActionCatalogue.checkSpaceOpen")(function* (
+    plan: SpaceOpenPlan,
+    ctx: TapCtx,
+  ) {
+    if (!ctx.owner) return yield* notAllowed("Only an owner can open a Space to someone.");
+    const gone = yield* spaceOpenGone(ctx.tap.orgId, plan);
+    if (gone !== undefined) return yield* stale(gone);
+  }),
+  run: (plan: SpaceOpenPlan, ctx: TapCtx) => runSpaceOpen(ctx.tap, plan),
+});
+
 const AVALON_CARD_ENTRIES = [
   billSenderEntry,
   duplicateBillEntry,
@@ -603,6 +633,7 @@ const AVALON_CARD_ENTRIES = [
   serviceReachEntry,
   relayEntry,
   spaceWhichEntry,
+  spaceOpenEntry,
 ] as const;
 
 /** A connection's Confirm card: the tap sends or drops the one proposal its plan names. */

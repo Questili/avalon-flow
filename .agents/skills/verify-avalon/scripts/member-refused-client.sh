@@ -8,7 +8,8 @@ role arjun clients sales false
 kv as arjun web open "engine/clients?record=clients:2" >/dev/null
 kv as arjun web wait "This Space isn't open to you" >/dev/null || fail "Arjun's refusal doesn't say Clients isn't his"
 seen="$(kv as arjun web snapshot --full)"
-expect_in "$seen" "ask an owner for access" "Arjun isn't told who can open it"
+expect_in "$seen" "An owner can open it to you." "Arjun isn't told who can open it"
+expect_in "$seen" 'button "Ask"' "Arjun can't ask for it"
 for wrong in "Couldn't load" "Check your connection" "Try again" "Retry" "Orbit Dental"; do
   expect_not_in "$seen" "$wrong" "the refusal"
 done

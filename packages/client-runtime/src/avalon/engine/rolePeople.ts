@@ -27,13 +27,46 @@ export const avalonRoleIsEveryones = (role: AvalonEngineRole) =>
   role.everyone !== undefined && role.everyone.only === undefined;
 
 /** Who this role could still be given to by name: nobody, once everyone has it. */
-export const avalonRoleCandidates = (people: AvalonEnginePeople, role: AvalonEngineRole) =>
+const avalonRoleCandidates = (people: AvalonEnginePeople, role: AvalonEngineRole) =>
   avalonRoleIsEveryones(role)
     ? []
     : people.team.filter(
         (one) => !role.people.some((had) => had.id === one.id && had.only === undefined),
       );
 
+/**
+ * The roles someone, or everyone when `person` is null, could still be given here, what a teammate
+ * ordinarily gets first.
+ */
+export const avalonRolesLeft = (people: AvalonEnginePeople, person: string | null) =>
+  people.roles
+    .filter((role) =>
+      person === null
+        ? !avalonRoleIsEveryones(role)
+        : avalonRoleCandidates(people, role).some((one) => one.id === person),
+    )
+    .sort((a, b) => Number(b.role === people.usual) - Number(a.role === people.usual));
+/**
+ * The role chosen before an owner picks one: only what a teammate ordinarily gets, or the one there
+ * is. Null where that is held already or isn't clear, since any other may give more than people think.
+ */
+export const avalonRoleChosen = (
+  people: AvalonEnginePeople,
+  person: string | null,
+): AvalonEngineRole | null =>
+  avalonRolesLeft(people, person).find(
+    (role) => role.role === people.usual || people.roles.length === 1,
+  ) ?? null;
+/** Who can still be let in further: whoever has a role left to be given. */
+export const avalonPeopleLeft = (people: AvalonEnginePeople) =>
+  people.team.filter((one) => avalonRolesLeft(people, one.id).length > 0);
+/** Whether they can open it already, by a role of their own or everyone's. */
+export const avalonHasRole = (people: AvalonEnginePeople, person: string | null) =>
+  people.roles.some(
+    (role) =>
+      role.everyone !== undefined ||
+      (person !== null && role.people.some((one) => one.id === person)),
+  );
 /** The Spaces a role is held in when it isn't all of them, by name. */
 export const avalonRoleOnlyIn = (role: AvalonEngineRole, only: ReadonlyArray<string>) =>
   role.in.flatMap((part) => (only.includes(part.space) ? [part.name] : []));
@@ -71,15 +104,17 @@ export const avalonNeedSays = (need: AvalonEngineRoleNeed, name: string | null, 
   );
 };
 /**
- * The role picked for each of these, by the Space that keeps it. Until someone picks: the first, which
- * opens least, where the role is no use without one, and none where it only shows less.
+ * The role picked for each of these, by the Space that keeps it. Until someone picks: the one that
+ * clearly gives least, where the role is no use without one, and none where it only shows less.
  */
 export type AvalonNeedPicks = Readonly<Record<string, string | null>>;
 export const avalonNeedPick = (need: AvalonEngineRoleNeed, picks: AvalonNeedPicks) => {
   const asked = picks[need.space];
   if (asked === null) return undefined;
   const works = need.none === undefined && need.add === undefined;
-  return need.roles.find((one) => one.role === asked) ?? (works ? undefined : need.roles[0]);
+  const picked = need.roles.find((one) => one.role === asked);
+  if (picked !== undefined || works) return picked;
+  return need.roles.find((one) => one.role === need.usual || need.roles.length === 1);
 };
 export const avalonNeedChanges = (
   needs: ReadonlyArray<AvalonEngineRoleNeed>,

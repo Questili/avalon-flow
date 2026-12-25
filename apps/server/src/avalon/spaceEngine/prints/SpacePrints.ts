@@ -9,12 +9,14 @@ import {
   type AvalonEngineLooksInput,
   type AvalonEnginePrintInput,
   type AvalonEnginePrintMailInput,
+  type AvalonEnginePrintNext,
   type AvalonEnginePrintMailResult,
   type AvalonEnginePrintResult,
   type AvalonMailAddress,
   type AvalonOrgId,
   AvalonPersonId,
   type AvalonSendCard,
+  AvalonChoiceCardState,
   AvalonWidgetId,
   AVALON_NO_CURRENCY,
   STORED_ID,
@@ -27,11 +29,13 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { ServerConfig } from "../../../config.ts";
 import type { PersonIdentity } from "../../chat/AvalonIdentity.ts";
 import { AvalonChatService } from "../../chat/AvalonChatServiceKey.ts";
+import { personReads } from "../../chat/sharing.ts";
 import { sendOptions } from "../../connections/ConnectionsService.ts";
 import { mailKey } from "../../connections/mailKey.ts";
 import { MAIL_TOOL, type MailProvider } from "../../connections/MailProvider.ts";
@@ -46,6 +50,7 @@ import {
   type FromChoice,
   type Prepared,
 } from "../../connections/Sending.ts";
+import * as Operations from "../../operations/Operations.ts";
 import { AvalonFiles } from "../../files/AvalonFiles.ts";
 import { logoFile } from "../../gendocs/brand.ts";
 import { AvalonDocRenderer } from "../../gendocs/render.ts";
@@ -66,15 +71,16 @@ import * as SpaceFiles from "../files/SpaceFiles.ts";
 import { factsOfProfile } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
-import { mentioned } from "../service/shapes.ts";
+import { finishes, mentioned, standing } from "../service/shapes.ts";
 import { type SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
 import { numberFields } from "../serials.ts";
 import { settledAs } from "../settled.ts";
 import { CurrentReadSession } from "../store/readSession.ts";
+import type { C } from "../lang.ts";
 import type { ListAnswer, RawRow, Who } from "../types.ts";
 import { guessedLists } from "./guess.ts";
 import { invoiceContactAsk } from "./invoiceContact.ts";
-import { buildPrintDocument, saidLists, type PrintListRows } from "./layout.ts";
+import { buildPrintDocument, mailToOf, saidLists, type PrintListRows } from "./layout.ts";
 import { type PrintLook, styleOf } from "./look.ts";
 import { numberedAt } from "./numberedAt.ts";
 import { PRINT_TEMPLATE } from "./template.ts";
@@ -123,6 +129,8 @@ export class SpacePrints extends Context.Service<
       people: People,
       input: AvalonEnginePrintMailInput,
     ) => Answer<AvalonEnginePrintMailResult>;
+    /** Whether sending this record's page is the next thing, and to whom. Reads only; prints nothing. */
+    readonly next: (people: People, input: AvalonEnginePrintInput) => Answer<AvalonEnginePrintNext>;
     /** The same PDF `print` gives this person, stored to be filed. */
     readonly stored: (people: People, input: AvalonEnginePrintInput) => Answer<StoredPrint>;
     readonly lookPage: (people: People, input: AvalonEnginePrintInput) => Answer<LookPage>;
@@ -139,6 +147,10 @@ export class SpacePrints extends Context.Service<
 >()("t3/avalon/spaceEngine/prints/SpacePrints") {}
 
 const encodePrepared = Schema.encodeEffect(PreparedJson);
+const decodePrepared = Schema.decodeOption(PreparedJson);
+const decodeCard = Schema.decodeUnknownOption(Schema.fromJsonString(AvalonChoiceCardState));
+/** What a mail card made from a printed page says made it: `print:<page>:<ask>`. */
+const MADE_BY_PRINT = "print";
 const decodeSendAs = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Array(
@@ -219,6 +231,35 @@ const make = Effect.gen(function* () {
     });
   });
 
+  /** The records this one links to that this person may open, and who there gets its invoices. */
+  const addressedBy = Effect.fn("SpacePrints.addressedBy")(function* (
+    asker: SpaceAsker,
+    who: Who,
+    c: C,
+    row: RawRow,
+    page: string,
+  ) {
+    const rights = rightsOf(c, who);
+    const kind = c.kinds[row.kind]!;
+    const linkedRows = new Map<string, RawRow>();
+    for (const field of Object.values(kind.fields)) {
+      if (field.ty.t !== "link" || !rights.reads(kind.name, field.name)) continue;
+      const targetId = row.cells[field.name];
+      if (typeof targetId !== "string" || linkedRows.has(targetId)) continue;
+      const target = yield* asker.store.record(asker.org, who, targetId);
+      if (target !== undefined) linkedRows.set(targetId, target);
+    }
+    // The person is chosen first: one with no address leaves To empty, whoever else there has one.
+    const print = printsOf(kind.d, kind.name).get(page);
+    const contact =
+      page === "invoice" ? invoiceContactAsk(c, rights, kind, print, row, linkedRows) : undefined;
+    if (contact === undefined) return { linkedRows, contactAddress: undefined };
+    const contacts = yield* asker.store.list(asker.org, who, contact.ask);
+    const [chosen, another] = contacts?.rows ?? [];
+    const isOne = contacts?.next === undefined && another === undefined;
+    return { linkedRows, contactAddress: isOne ? chosen?.cells[contact.address] : undefined };
+  });
+
   /** The document of one record as this person may read it, with the company as `CompanyAsOf` has it. */
   const documentNow = Effect.fn("SpacePrints.document")(function* (
     asker: SpaceAsker,
@@ -283,27 +324,14 @@ const make = Effect.gen(function* () {
       lists.push({ ...spec, rows, ...(totalValue === undefined ? {} : { totalValue }) });
     }
 
-    // Read openable linked records to show addressee contact details & prefill email when permitted.
-    const linkedRows = new Map<string, RawRow>();
-    for (const field of Object.values(kind.fields)) {
-      if (field.ty.t !== "link" || !rights.reads(kind.name, field.name)) continue;
-      const targetId = row.cells[field.name];
-      if (typeof targetId !== "string" || linkedRows.has(targetId)) continue;
-      const target = yield* asker.store.record(asker.org, who, targetId);
-      if (target !== undefined) {
-        linkedRows.set(targetId, target);
-        allRows.push(target);
-      }
-    }
-
-    // The person is chosen first: one with no address leaves To empty, whoever else there has one.
-    const contact =
-      variant.id === "invoice"
-        ? invoiceContactAsk(company.c, rights, kind, print, row, linkedRows)
-        : undefined;
-    const contacts =
-      contact === undefined ? undefined : yield* asker.store.list(asker.org, who, contact.ask);
-    const [chosen, another] = contacts?.rows ?? [];
+    const { linkedRows, contactAddress } = yield* addressedBy(
+      asker,
+      who,
+      company.c,
+      row,
+      variant.id,
+    );
+    allRows.push(...linkedRows.values());
 
     const { records, people: personIds, files: held } = mentioned(company.c, allRows);
     const titles = yield* asker.store.titles(asker.org, who, [...records]);
@@ -333,10 +361,7 @@ const make = Effect.gen(function* () {
       variant,
       lists,
       linkedRows,
-      contactAddress:
-        contact === undefined || contacts?.next !== undefined || another !== undefined
-          ? undefined
-          : chosen?.cells[contact.address],
+      contactAddress,
       lookup,
       company: {
         name: orgName,
@@ -606,6 +631,131 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** Making a card takes a while, and a second tap in that time has to find the first one's. */
+  const mailing = yield* Semaphore.make(1);
+
+  type Waiting = {
+    readonly askId: string;
+    readonly widgetId: AvalonWidgetId;
+    readonly chatId: AvalonChatId;
+    readonly fileName: string;
+    readonly send: AvalonSendCard;
+    /** The record changed since, so its PDF is no longer the record's. */
+    readonly isOutdated: boolean;
+  };
+  /**
+   * Only mail of `k` that every owner may read and answer: from a company mailbox, asked of the owner
+   * level. One from a person's own mailbox, or asked of one person alone, is as if it never was.
+   */
+  const isOwnersMail = sql`EXISTS (SELECT 1 FROM avalon_connections c
+      WHERE c.org_id = k.org_id AND c.connection_id = k.connection_id AND c.person_id IS NULL)
+    AND EXISTS (SELECT 1 FROM avalon_asks a
+      WHERE a.org_id = k.org_id AND a.widget_id = k.widget_id AND a.recipient = 'owner_level')`;
+  /** Where this person finds a card: its chat, or Home while that chat is another owner's own. */
+  const cardAt = Effect.fn("SpacePrints.cardAt")(function* (
+    { orgId, person }: SpaceAsker,
+    card: { readonly chatId: AvalonChatId; readonly widgetId: AvalonWidgetId },
+  ) {
+    const [read] = yield* sql`SELECT 1 FROM avalon_messages
+      WHERE avalon_messages.org_id = ${orgId} AND avalon_messages.chat_id = ${card.chatId}
+        AND avalon_messages.widget_id = ${card.widgetId} AND ${personReads(sql, person.personId)} LIMIT 1`;
+    return { chatId: card.chatId, ...(read === undefined ? { onHome: true as const } : {}) };
+  });
+  /**
+   * This page of a record on mails that wait to be sent, newest first, each as its card stands now:
+   * a person may have changed whom it goes to.
+   */
+  const waitingMails = Effect.fn("SpacePrints.waitingMails")(function* (
+    orgId: AvalonOrgId,
+    row: RawRow,
+    variant: string,
+  ) {
+    const rows = yield* sql<{
+      askId: string;
+      widgetId: string;
+      chatId: string;
+      madeBy: string;
+      payload: string;
+      state: string;
+    }>`SELECT k.ask_id AS "askId", k.widget_id AS "widgetId", w.chat_id AS "chatId",
+        k.wakeup_id AS "madeBy", k.payload_json AS payload, w.state_json AS state
+      FROM avalon_connection_asks k
+      JOIN avalon_widgets w ON w.org_id = k.org_id AND w.widget_id = k.widget_id
+      WHERE k.org_id = ${orgId} AND k.entry_record_id = ${row.id} AND k.state = 'open'
+        AND k.tool_name = ${MAIL_TOOL.send} AND w.closed_at IS NULL AND ${isOwnersMail}
+      ORDER BY k.proposed_at DESC, k.rowid DESC`;
+    return rows.flatMap((one): ReadonlyArray<Waiting> => {
+      const mail = Option.getOrUndefined(decodePrepared(one.payload));
+      const send = Option.getOrUndefined(decodeCard(one.state))?.send;
+      if (mail?._tag !== "email" || send === undefined) return [];
+      const page = mail.attachments.find((file) => file.entryRecordId === row.id);
+      const [by, printed] = one.madeBy.split(":");
+      // An agent's mail with this record's page is this page too; another page printed here isn't.
+      const isOther =
+        by === MADE_BY_PRINT && one.madeBy.split(":").length > 2 && printed !== variant;
+      if (page === undefined || isOther) return [];
+      return [
+        {
+          askId: one.askId,
+          widgetId: AvalonWidgetId.make(one.widgetId),
+          chatId: AvalonChatId.make(one.chatId),
+          fileName: page.name,
+          send,
+          isOutdated: page.entryRev !== row.rev,
+        },
+      ];
+    });
+  });
+
+  const next: SpacePrints["Service"]["next"] = Effect.fn("SpacePrints.next")(
+    function* (people, input) {
+      const nothing: AvalonEnginePrintNext = {};
+      const asker = yield* engine.asker(people, input.orgId);
+      const { who } = asker;
+      if (!who.owner || Option.isNone(files) || Option.isNone(asks) || Option.isNone(chats))
+        return nothing;
+      if ((yield* activeMailConnections(input.orgId)).length === 0) return nothing;
+      const { c } = yield* asker.store.company(asker.org);
+      const row = yield* asker.store.record(asker.org, who, input.record);
+      const kind = row === undefined ? undefined : c.kinds[row.kind];
+      if (row === undefined || kind === undefined) return nothing;
+      const stage = row.stage ?? "";
+      // Right after its first step: later on, late, or with nothing left to do, it was given out already.
+      if (kind.stages.length > 0 && kind.stages.indexOf(stage) !== 1) return nothing;
+      const stands = standing(c, row, who.id, asker.now ?? asker.today);
+      if (stands.late || (stands.done && !finishes(c, kind, stage))) return nothing;
+      const options = printOptionsOf(kind, rightsOf(c, who));
+      const page =
+        input.variant === undefined ? options[0] : options.find((one) => one.id === input.variant);
+      if (page === undefined) return nothing;
+      // A page that can't say whom it is from is looked at first, where that is said.
+      if ((yield* companyName(input.orgId)) == null) return nothing;
+      const [sent] = yield* sql`SELECT 1 FROM avalon_connection_asks k
+        WHERE k.org_id = ${input.orgId} AND k.entry_record_id = ${row.id}
+          AND k.tool_name = ${MAIL_TOOL.send} AND k.state IN ('sending', 'sent')
+          AND ${isOwnersMail} LIMIT 1`;
+      if (sent !== undefined) return nothing;
+      // One that waits goes to whom its own card says, whatever the record would say now.
+      const waiting = (yield* waitingMails(input.orgId, row, page.id)).find(
+        (one) => !one.isOutdated,
+      );
+      if (waiting !== undefined) {
+        const { to } = waiting.send;
+        const at = yield* cardAt(asker, waiting);
+        return to.length === 0 ? at : { ...at, to: to.join(", ") };
+      }
+      const to = mailToOf({
+        c,
+        row,
+        rights: rightsOf(c, who),
+        ...(yield* addressedBy(asker, who, c, row, page.id)),
+      });
+      return to === undefined ? nothing : { to };
+    },
+    settled,
+    withEnv,
+  );
+
   const mail: SpacePrints["Service"]["mail"] = Effect.fn("SpacePrints.mail")(
     function* (people, input) {
       // Check owner access and basic mail inputs before rendering the PDF so non-owners cannot
@@ -615,14 +765,26 @@ const make = Effect.gen(function* () {
       if (Option.isNone(files) || Option.isNone(asks) || Option.isNone(chats))
         return yield* invalid("Email sending isn't set up on this host.");
 
-      const typed = input.to.map((one) => one.trim()).filter((one) => one !== "");
-      // A record's mistyped address leaves To for its card to ask, and never sends to only some.
-      const to = typed.every((addr) => EMAIL_RE.test(addr)) ? typed : [];
       const cc = (input.cc ?? []).map((one) => one.trim()).filter((one) => one !== "");
-      const subject = input.subject.trim();
       if (cc.some((addr) => !EMAIL_RE.test(addr)))
         return yield* invalid("One of the Cc email addresses isn't valid.");
-      if (subject === "") return yield* invalid("Add a subject line.");
+      if (input.subject?.trim() === "") return yield* invalid("Add a subject line.");
+
+      const before = yield* caller.store.record(caller.org, caller.who, input.record);
+      if (before === undefined) return yield* notTheirs;
+      const { c } = yield* caller.store.company(caller.org);
+      const pages = printOptionsOf(c.kinds[before.kind]!, rightsOf(c, caller.who));
+      const variant = input.variant ?? pages[0]?.id ?? "";
+      const waiting = yield* waitingMails(input.orgId, before, variant);
+      const same = waiting.find((one) => !one.isOutdated);
+      if (same !== undefined)
+        return {
+          ...(yield* cardAt(caller, same)),
+          widgetId: same.widgetId,
+          fileName: same.fileName,
+          service: same.send.service,
+          from: same.send.from,
+        };
 
       const { asker, built, pdf, locale, zone, mailConnections, plain } = yield* renderFor(people, {
         orgId: input.orgId,
@@ -630,6 +792,12 @@ const make = Effect.gen(function* () {
         record: input.record,
         ...(input.variant === undefined ? {} : { variant: input.variant }),
       });
+      const typed = (input.to ?? (built.mail.to === undefined ? [] : [built.mail.to]))
+        .map((one) => one.trim())
+        .filter((one) => one !== "");
+      // A record's mistyped address leaves To for its card to ask, and never sends to only some.
+      const to = typed.every((addr) => EMAIL_RE.test(addr)) ? typed : [];
+      const subject = input.subject?.trim() ?? built.mail.subject;
       // Read again, since keeping the PDF on the record changed it: the card holds to this version.
       const row = yield* asker.store.record(asker.org, asker.who, input.record);
       if (row === undefined) return yield* notTheirs;
@@ -730,7 +898,7 @@ const make = Effect.gen(function* () {
         to,
         cc,
         subject,
-        body: input.body,
+        body: input.body ?? built.mail.body,
         threadId: null,
         inReplyTo: null,
         references: null,
@@ -762,7 +930,7 @@ const make = Effect.gen(function* () {
               pin_digest, payload_json, agent_id, wakeup_id, chat_id, entry_record_id, proposed_at,
               account, sign_in_gen, outside_from, teammate_held, shared_held, asked_by, mail_key)
             VALUES (${input.orgId}, ${askId}, ${conn.connectionId}, ${MAIL_TOOL.send},
-              ${conn.pinDigest}, ${payload}, ${lead.agentId}, ${`print:${askId}`}, ${chatId}, ${row.id},
+              ${conn.pinDigest}, ${payload}, ${lead.agentId}, ${`${MADE_BY_PRINT}:${variant}:${askId}`}, ${chatId}, ${row.id},
               ${now}, ${conn.accountLabel}, ${conn.signInGen}, NULL, 0, 0, NULL,
               ${mailKey(prepared.subject)})`;
           const plans = yield* sendPlans(input.orgId, askId, card.send);
@@ -790,23 +958,45 @@ const make = Effect.gen(function* () {
           if (asked === undefined) return yield* unavailable;
           yield* sql`UPDATE avalon_connection_asks SET widget_id = ${asked.widgetId}
             WHERE org_id = ${input.orgId} AND ask_id = ${askId} AND widget_id IS NULL`;
+          // Those that wait with an older PDF give way to it, so only one can be sent.
+          for (const old of waiting) {
+            const reason = "Replaced by a newer copy.";
+            yield* sql`UPDATE avalon_connection_asks SET state = 'stale', reason = ${reason},
+                decided_at = ${now}
+              WHERE org_id = ${input.orgId} AND ask_id = ${old.askId} AND state = 'open'`;
+            yield* Operations.syncAskOperations(
+              sql,
+              input.orgId,
+              [old.askId],
+              "refused",
+              reason,
+              now,
+            );
+            yield* chats.value.closeReplaced({
+              orgId: input.orgId,
+              widgetId: old.widgetId,
+              outcome: { title: "Replaced", text: "A newer copy of this mail is below." },
+              by: asked.widgetId,
+            });
+          }
           return asked;
         }),
       );
 
       return {
-        chatId: posted.chatId,
+        ...(yield* cardAt(caller, posted)),
         widgetId: posted.widgetId,
         fileName: built.fileName,
         service: provider.mailService,
         from: from?.address ?? conn.accountLabel,
       };
     },
+    mailing.withPermits(1),
     settled,
     withEnv,
   );
 
-  return SpacePrints.of({ print, stored, lookPage, preview, looks, setLook, mail });
+  return SpacePrints.of({ print, stored, lookPage, preview, looks, setLook, mail, next });
 });
 
 export const layer = Layer.effect(SpacePrints, make).pipe(Layer.provide(SpaceFiles.layer));

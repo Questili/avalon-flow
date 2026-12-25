@@ -20,6 +20,7 @@ import {
   avalonFormStart,
   avalonFormTells,
   avalonFormTold,
+  avalonPaidMyself,
   type AvalonEngineDraft,
   avalonSameChoices,
   avalonUndo,
@@ -174,6 +175,38 @@ it("starts fields again from the record picked on a new one, and blank while not
   // Never the price of the one picked before.
   expect(avalonFormTold(opened, new Map([["item", undefined]]))).toEqual({ each: "" });
   expect(avalonFormTold(opened, new Map())).toEqual({});
+});
+
+it("offers What I paid only when the form sets both who paid and what is owed", () => {
+  const page = AVALON_ENGINE_SAMPLES.invoiceList;
+  const list = page.blocks.find((block) => block._tag === "list")!;
+  const mine = (asks: AvalonEngineDoable["asks"]) =>
+    avalonPaidMyself(
+      {
+        space: { ...page.space, ownMail: "expenses" },
+        blocks: [
+          { ...list, can: [{ id: "add", kind: "expenses", label: "Add", confirm: false, asks }] },
+        ],
+      },
+      mSource,
+    );
+  const payer = {
+    name: "payer",
+    label: "Paid by",
+    need: false,
+    type: { _tag: "person", many: false },
+    own: { _tag: "people", who: [{ id: "nita", name: "Nita" }] },
+  } as const;
+  const owed = {
+    name: "back",
+    label: "Pay back",
+    need: false,
+    type: { _tag: "choice", of: [{ id: "owed", label: "Owed" }] },
+    own: "owed",
+  } as const;
+  expect(mine([payer])).toBeNull();
+  expect(mine([owed])).toBeNull();
+  expect(mine([payer, owed])?.asks.map((field) => field.start)).toEqual([payer.own, "owed"]);
 });
 
 it("asks whether something bought is paid already, and takes it as paid only when told", () => {

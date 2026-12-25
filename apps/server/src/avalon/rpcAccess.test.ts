@@ -129,6 +129,8 @@ const MEMBER = [
   // what their folders' audiences don't give them reads as not found (`files/AvalonFiles.test.ts`).
   // A definition's own roles decide what each person reads and does there.
   "avalon.engine.act",
+  // Asks the owners for a Space closed to them; its answer never says whether there is one.
+  "avalon.engine.askToOpen",
   // Theirs is what they paid themselves, from their own mailbox: `SpaceFeeds` refuses them the
   // company's, and everyone anyone else's (`feeds/ownCharges.test.ts`).
   "avalon.engine.feedItem",
@@ -154,6 +156,8 @@ const MEMBER = [
   "avalon.engine.ownLinesAdd",
   "avalon.engine.page",
   "avalon.engine.print",
+  // Sending is an owner's: `SpacePrints.next` answers a teammate with nothing.
+  "avalon.engine.printNext",
   "avalon.engine.quickAdd",
   "avalon.engine.resolveKey",
   "avalon.engine.search",

@@ -17,7 +17,11 @@ import { useNowMinuteMs } from "../../../lib/clock";
 import { useAvalonAskBeforeDiscard } from "../components/AvalonWorkPieces";
 import { useAvalonPreventRemove } from "../avalonFormNavigation";
 import { NO_LINK, targetOf } from "../components/AvalonFormShell";
-import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../state/useAvalonMoney";
+import {
+  useAvalonClosedDays,
+  useAvalonCompanyCountry,
+  useAvalonHomeCurrency,
+} from "../state/useAvalonMoney";
 import { useAvalonWorkZone, type AvalonWorkTarget } from "../state/useAvalonWork";
 import { awaitEngineAdd, settleEngineAdd } from "./engineAdds";
 import { EngineForm } from "./EngineForm";
@@ -37,6 +41,8 @@ type Params = {
   readonly space: string;
   readonly doable: AvalonEngineDoable;
   readonly row: AvalonEngineRow | null;
+  /** Said under what it asks. */
+  readonly says?: string;
   /** The company's day, as the page that opened this was told it. */
   readonly today?: string | undefined;
   /** The record whose page opened this form, so a new part doesn't re-ask its parent link. */
@@ -74,6 +80,7 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
   useHardwareBack(busy, () => true);
   const home = useAvalonHomeCurrency(target);
   const country = useAvalonCompanyCountry(target);
+  const closed = useAvalonClosedDays(target);
   const { zone } = useAvalonWorkZone(target);
   const now = avalonEngineNow(params.today, useNowMinuteMs(), zone ?? undefined);
   const { send, sendStep, sayAdded } = useAvalonEngineSend(target);
@@ -90,11 +97,13 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
       target={target}
       doable={params.doable}
       row={params.row}
+      says={params.says}
       about={params.about}
       stage={params.stage}
       became={params.became}
       currency={params.currency ?? home ?? null}
       country={country}
+      closed={closed}
       context={{ now, zone: zone ?? undefined, locale: engineLocale(locale), m }}
       choices={choices}
       files={avalonEngineFileChoices(target)}

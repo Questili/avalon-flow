@@ -478,14 +478,17 @@ const addressesIn = (held: Raw | undefined): ReadonlyArray<string> =>
     typeof one === "string" && one.trim().includes("@") ? [one.trim()] : [],
   );
 
-const mailToOf = ({ ctx, reads }: Printing): string | undefined => {
+/** Whom mail with a record's page goes to, as this person may read it. */
+export const mailToOf = (
+  ctx: Pick<PrintContext, "c" | "rights" | "row" | "linkedRows" | "contactAddress">,
+): string | undefined => {
   const emails = (row: RawRow, may: (name: string) => boolean) =>
     Object.values(ctx.c.kinds[row.kind]!.fields).flatMap((field) => {
       if (field.d.as !== "email" || !may(field.name)) return [];
       return addressesIn(row.cells[field.name]);
     });
   return [
-    ...emails(ctx.row, reads),
+    ...emails(ctx.row, (name) => ctx.rights.reads(ctx.row.kind, name)),
     ...[...ctx.linkedRows.values()].flatMap((one) =>
       emails(one, (name) => ctx.rights.reads(one.kind, name)),
     ),
@@ -530,7 +533,7 @@ export const buildPrintDocument = (
 
   const { label } = ctx.variant;
   const title = titleOf(ctx.c, ctx.row, ctx.lookup);
-  const to = mailToOf(page);
+  const to = mailToOf(ctx);
   return {
     data,
     lacks: ctx.company.name === null ? lacksOf(ctx.company, carries, data.pay) : undefined,

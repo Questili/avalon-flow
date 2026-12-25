@@ -249,6 +249,7 @@ export function EngineManyDialog(props: {
           problem={form.problems[field.name] ?? null}
           currency={host.currency}
           country={host.country}
+          closed={host.closed}
           today={avalonEngineToday(host)}
           zone={host.zone}
           busy={form.saving}

@@ -66,6 +66,8 @@ const ending = async (
 interface Asking {
   readonly can: AvalonEngineDoable;
   readonly row: AvalonEngineRow | undefined;
+  /** Said under the form's title. */
+  readonly says?: string | undefined;
 }
 
 interface SendHow {
@@ -335,6 +337,7 @@ export function useEngineActs(input: {
   const run = async (
     can: AvalonEngineDoable,
     row: AvalonEngineRow | undefined,
+    says?: string,
   ): Promise<boolean> => {
     if (avalonActLooks(can) && row !== undefined) {
       setBusy(row.id);
@@ -363,7 +366,7 @@ export function useEngineActs(input: {
       if (made.ok && made.command !== null)
         return send([made.command], row, { ran: can, ahead: aheadOf(can, row) });
     }
-    ask({ can, row });
+    ask({ can, row, says });
     return true;
   };
   const dialog = (
@@ -377,6 +380,7 @@ export function useEngineActs(input: {
           idle={asking.row !== undefined && avalonActIdle(asking.can, stageOf(asking.row))}
           space={input.space}
           about={input.about}
+          description={asking.says}
           currency={avalonRowCurrency(asking.row ?? input.about) ?? host.currency}
           onDone={(answer, commands) => saved(answer, commands, asking.row, asking.can)}
           onClose={() => setAsking(null)}
