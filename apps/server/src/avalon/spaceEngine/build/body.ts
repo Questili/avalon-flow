@@ -16,6 +16,7 @@ import type { Def } from "../lang.ts";
 import { rewritten } from "../serials.ts";
 import { shapeProblems } from "../shape.ts";
 import { short, yaml } from "../yaml.ts";
+import { lastRead } from "./lastRead.ts";
 
 export type ProblemLine = typeof AvalonEngineProblemLine.Type;
 export const problem = (
@@ -54,8 +55,19 @@ const starred = (doc: Document, lines: LineCounter): ReadonlyArray<ProblemLine> 
 
 const TOO_DEEP = "This has too many parts inside one another. A Space is only a few levels deep.";
 
-/** What is wrong with a draft's text is always an answer, never a throw: its owner has to open it. */
-export function readBody(space: string, body: string): ReadBody {
+const bodies = lastRead<ReadBody>();
+/**
+ * What is wrong with a draft's text is always an answer, never a throw: its owner has to open it.
+ * Nobody may change what it gives: the next to ask for this text gets the same.
+ */
+export const readBody = (space: string, body: string): ReadBody =>
+  bodies(
+    `${space}\0${body}`,
+    () => readAny(space, body),
+    (one) => one.def !== undefined,
+  );
+
+function readAny(space: string, body: string): ReadBody {
   try {
     return readText(space, body);
   } catch (error) {
