@@ -31,10 +31,13 @@ let wakeupRunning = false;
 let h1: HelperState = "none";
 let h2: HelperState = "none";
 let h1SubagentActive = false;
+let h1TaskIdRecorded = false;
+let inUninterruptibleDelegate = false;
 let endedAt = false;
 let reportedAt = false;
 let noticeCount = 0;
 let spuriousNoticeOnNormalComplete = false;
+let noticeAfterPickup = false;
 
 // Follow-up turn `pickUp` state (helperBatch.ts `pickUp`, Audience.ts `effectiveAudience`/`chatAsker`,
 // turnMailbox.ts `mailboxPerson`, OutsideContent.ts `inheritSession`, privateTurn.ts `markPrivate`).
@@ -62,8 +65,8 @@ export const startBatch = (
   }
   // One batch per wakeup (`SELECT 1 FROM avalon_helper_batches WHERE org_id = ... AND wakeup_id = ...`).
   if (batchCount >= 1) return;
-  // `forAsker: true` is for shared chats where one person asked; `owner_only` has full owner access.
-  if (audience === "owner_only" && askerForBatch !== "none") return;
+  // In an owner_only chat, only owner-level can be `chatAsker`; member_a/member_b are not present.
+  if (audience === "owner_only" && askerForBatch !== "none" && askerForBatch !== "owner") return;
 
   if (callerIsHelper) helperRecursionAllowed = true;
   batchCount += 1;
@@ -75,30 +78,45 @@ export const startBatch = (
   h1 = "starting";
   h2 = askerForBatch === "none" ? "starting" : "none";
   h1SubagentActive = false;
+  h1TaskIdRecorded = false;
+  inUninterruptibleDelegate = false;
   endedAt = false;
   reportedAt = false;
 };
 
 /**
- * `helperBatch.ts` `start`: delegates each helper task and records `task_id` / `child_thread_id`.
- * `crash_before_update` models a process crash after `delegateTask` spawned the child subagent
- * and before `UPDATE avalon_helpers SET task_id = ..., state = 'running'` commits.
+ * `helperBatch.ts` `start` step 1: `Effect.uninterruptible` wraps `delegateTask` + row update.
+ * The child subagent is committed before `UPDATE avalon_helpers SET task_id = ...`; fiber
+ * interruption is deferred until the update completes, while a server crash can still interleave.
  */
 /** @fair */
-export const delegateHelpers = (
-  h1Step: "running" | "failed" | "crash_before_update",
-  h2Step: "running" | "failed",
-) => {
-  if (batchPhase !== "creating") return;
-  if (h1Step === "crash_before_update") {
-    // h1 remains 'starting' with task_id = NULL while its subagent is live on leadRun.
-    h1SubagentActive = true;
-    batchPhase = "crashed";
-    wakeupRunning = false;
-    return;
+export const delegateH1Dispatches = () => {
+  if (batchPhase !== "creating" || inUninterruptibleDelegate) return;
+  h1SubagentActive = true;
+  inUninterruptibleDelegate = true;
+};
+
+/**
+ * `helperBatch.ts` `start` step 2: records `task_id` / `child_thread_id` for h1 (and delegates h2
+ * if present) before exiting `Effect.uninterruptible`.
+ */
+/** @fair */
+export const delegateH1RecordsRow = (h2Step: "running" | "failed") => {
+  if (batchPhase !== "creating" || !inUninterruptibleDelegate) return;
+  h1 = "running";
+  h1TaskIdRecorded = true;
+  inUninterruptibleDelegate = false;
+  if (h2 === "starting") {
+    h2 = h2Step;
   }
-  h1 = h1Step;
-  h1SubagentActive = h1Step === "running";
+  batchPhase = "polling";
+};
+
+/** `helperBatch.ts` `start`: `delegateTask` fails before spawning any child subagent for h1. */
+export const delegateH1FailsToStart = (h2Step: "running" | "failed") => {
+  if (batchPhase !== "creating" || inUninterruptibleDelegate) return;
+  h1 = "failed";
+  h1SubagentActive = false;
   if (h2 === "starting") {
     h2 = h2Step;
   }
@@ -190,20 +208,24 @@ export const stopByUser = () => {
 
 /**
  * `helperBatch.ts` `start` `Effect.onInterrupt`:
- * races with `stopByUser` / `finishNormal` / `sweep`; CAS on `reported_at IS NULL` prevents
- * duplicate unfinished notices.
+ * cannot preempt `Effect.uninterruptible` delegation; cancels tracked tasks (`h1TaskIdRecorded`),
+ * closes the batch, and uses `reported_at` CAS to prevent duplicate unfinished notices.
  */
 export const onInterrupt = () => {
-  if (batchCount === 0) return;
-  if (batchPhase === "crashed") return;
+  if (batchCount === 0 || batchPhase === "crashed") return;
+  // `Effect.uninterruptible` around `delegateTask` + `UPDATE avalon_helpers` defers interruption.
+  if (inUninterruptibleDelegate) return;
   if (isActiveHelper(h1)) h1 = "stopped";
   if (isActiveHelper(h2)) h2 = "stopped";
-  h1SubagentActive = false;
+  if (h1TaskIdRecorded) {
+    h1SubagentActive = false;
+  }
   endedAt = true;
   if (!reportedAt) {
     reportedAt = true;
     noticeCount += 1;
     if (batchPhase === "completed") spuriousNoticeOnNormalComplete = true;
+    if (pickedUp) noticeAfterPickup = true;
   }
   if (batchPhase === "creating" || batchPhase === "polling") {
     batchPhase = "interrupted";
@@ -211,9 +233,10 @@ export const onInterrupt = () => {
   }
 };
 
-/** Server crashes mid-call before `close` commits (`ended_at` and `reported_at` stay NULL). */
+/** Server crashes mid-call (including during uninterruptible delegation) before `close` commits. */
 export const crashServer = () => {
   if (batchPhase !== "creating" && batchPhase !== "polling") return;
+  inUninterruptibleDelegate = false;
   batchPhase = "crashed";
   wakeupRunning = false;
 };
@@ -236,14 +259,15 @@ export const sweepBatch = (h1Recovered: "done" | "failed" | "stopped") => {
     reportedAt = true;
     noticeCount += 1;
     if (batchPhase === "completed") spuriousNoticeOnNormalComplete = true;
+    if (pickedUp) noticeAfterPickup = true;
   }
 };
 
 /**
  * `helperBatch.ts` `pickUp`:
  * reconciles any dead unswept batch in this chat, enforces `ownersOnly`, `forPerson`, and
- * `avalon_private_turns` (`privateTo`) isolation, stamps `reported_at`, and propagates
- * `inheritSession` and `markPrivate` onto the picking-up turn.
+ * `avalon_private_turns` (`privateTo`) isolation, propagates `inheritSession` and `markPrivate`,
+ * and stamps `reported_at` only after authorization and taint propagation succeed.
  */
 export const pickUpBatch = (
   callerAudience: Audience,
@@ -267,13 +291,13 @@ export const pickUpBatch = (
   // Personal mailbox gate: a private batch is only picked up in that person's own direct chat.
   if (privateTo !== "none" && callerMailbox !== privateTo) return;
 
-  // Suppress any delayed `sweepLayer` restart notice once picked up.
-  if (!reportedAt) {
-    reportedAt = true;
-  }
   pickupInheritedOutside = outsideTainted;
   if (privateTo !== "none") {
     pickupMarkedPrivateTo = privateTo;
+  }
+  // Stamp `reported_at` inside the same transaction after auth + taint propagation succeed.
+  if (!reportedAt) {
+    reportedAt = true;
   }
   pickedUp = true;
   pickupAudience = callerAudience;
@@ -300,6 +324,13 @@ export const atMostOneUnfinishedChatNotice = () => noticeCount <= 1;
 export const normalCompletionNeverGetsSpuriousRestartNotice = () =>
   !spuriousNoticeOnNormalComplete && (batchPhase !== "completed" || noticeCount === 0);
 
+/** No restart notice is posted after an authorized `pickUp` has already taken the batch. */
+export const noRestartNoticeAfterAuthorizedPickup = () => !noticeAfterPickup;
+
+/** A refused `pickUp` never stamps `reported_at` to suppress the restart notice. */
+export const refusedPickupNeverSuppressesRestartNotice = () =>
+  batchPhase !== "crashed" || !reportedAt || pickedUp || noticeCount >= 1;
+
 /** An `owner_only` batch can never be picked up by a non-owner/shared turn (even after a join). */
 export const ownerOnlyBatchNeverPickedUpBySharedTurn = () =>
   !pickedUp || batchAudience !== "owner_only" || pickupAudience === "owner_only";
@@ -324,5 +355,7 @@ export const pickupAlwaysPropagatesOutsideTaint = () =>
 export const endedBatchLeavesNoActiveHelpersOrOrphans = () =>
   !endedAt || (!isActiveHelper(h1) && !isActiveHelper(h2) && !h1SubagentActive);
 
-/** @eventually */
-export const eventuallyClosedAndReported = () => batchCount === 0 || (endedAt && reportedAt);
+const closedAndReported = () => endedAt && reportedAt;
+
+/** @leadsTo closedAndReported */
+export const openBatchEventuallyClosesAndReports = () => batchCount === 1 && !closedAndReported();
