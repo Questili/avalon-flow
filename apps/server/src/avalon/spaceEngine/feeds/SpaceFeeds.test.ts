@@ -541,6 +541,39 @@ describe("SpaceFeeds", () => {
       }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("looks at each arrival once, and misses none that came paused or read late", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const feeds = yield* SpaceFeeds.SpaceFeeds;
+      const feed = yield* turnedOn();
+      const { feedId } = feed;
+      yield* arrive("m-1");
+      yield* feeds.tick();
+      assert.lengthOf(yield* moves, 1);
+      // Gone from what the feed took, it would come back if the same arrival were gone over again.
+      yield* sql`DELETE FROM avalon_engine_feed_items`;
+      yield* feeds.tick();
+      assert.lengthOf(yield* itemsOf(feedId), 0);
+
+      yield* feeds.turn(as("rhea"), { orgId, feedId, to: "paused", mark: feed.mark });
+      yield* arrive("m-2", { text: TEXT.replace("PX-77", "PX-78") });
+      yield* arrive("m-3", { text: TEXT.replace("PX-77", "PX-79") });
+      // Parked: noticed now, its sender and time known only once it reads.
+      yield* sql`UPDATE avalon_arrivals SET state = 'parked', from_address = NULL, received_at = NULL
+        WHERE message_id = 'm-3'`;
+      yield* feeds.tick();
+      assert.lengthOf(yield* moves, 1);
+      yield* feeds.turn(as("rhea"), { orgId, feedId, to: "on", mark: feed.mark });
+      yield* feeds.tick();
+      assert.lengthOf(yield* moves, 2);
+      yield* sql`UPDATE avalon_arrivals SET state = 'settled', from_address = ${FROM},
+          received_at = ${NOW + HOUR} WHERE message_id = 'm-3'`;
+      yield* feeds.tick();
+      assert.lengthOf(yield* moves, 3);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("a bank's statement goes through the import, its twin rows and its undo included", () =>
     Effect.gen(function* () {
       yield* seed;

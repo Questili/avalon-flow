@@ -119,30 +119,42 @@ export const makeDocumentReader = Effect.gen(function* () {
   );
 });
 
-export const readContents = Effect.fn("AvalonFiles.readContents")(function* (
-  file: CopyRef & { readonly name: string },
-  offset: number,
+type Named = { readonly name: string; readonly mimeType: string | null };
+/** Which document reader a file needs, or null for plain text and PDF. */
+export const previewKindOf = ({ name, mimeType }: Named) =>
+  officePreviewKind({ name, ...(mimeType === null ? {} : { mimeType }) });
+/** Whether `readWhole` has a way to read words out of this kind of file. */
+export const isSearchableFile = (file: Named) =>
+  previewKindOf(file) !== null || isReadableFileMime(file.mimeType);
+
+/** All the text of a file, however it is stored. */
+export const readWhole = Effect.fn("AvalonFiles.readWhole")(function* (
+  file: CopyRef & Named,
   extract: Effect.Success<typeof makeDocumentReader>,
 ) {
-  const kind = officePreviewKind({
-    name: file.name,
-    ...(file.mimeType === null ? {} : { mimeType: file.mimeType }),
-  });
+  const kind = previewKindOf(file);
   if (isOffice(kind)) {
     if (file.bytes > OFFICE_BYTES)
       return yield* invalid("Choose an Office file of 16 MiB or less.");
   } else if (kind !== null && file.bytes > TEXT_BYTES)
     return yield* invalid("That file is too large to read here.");
   // A renamed text file can have an Office extension but still hold plain UTF-8.
-  const body =
-    kind === null
-      ? yield* readFullBody(file)
-      : yield* extract(kind, yield* load(file)).pipe(
-          Effect.catchTags({
-            AvalonChatError: (error) =>
-              isReadableFileMime(file.mimeType) ? readFullBody(file) : Effect.fail(error),
-          }),
-        );
+  return kind === null
+    ? yield* readFullBody(file)
+    : yield* extract(kind, yield* load(file)).pipe(
+        Effect.catchTags({
+          AvalonChatError: (error) =>
+            isReadableFileMime(file.mimeType) ? readFullBody(file) : Effect.fail(error),
+        }),
+      );
+});
+
+export const readContents = Effect.fn("AvalonFiles.readContents")(function* (
+  file: CopyRef & Named,
+  offset: number,
+  extract: Effect.Success<typeof makeDocumentReader>,
+) {
+  const body = yield* readWhole(file, extract);
   // Offsets count UTF-16 units; do not split a surrogate pair across calls.
   const end = Math.min(body.length, offset + TEXT_CHARS);
   const cut = body.charCodeAt(end - 1);

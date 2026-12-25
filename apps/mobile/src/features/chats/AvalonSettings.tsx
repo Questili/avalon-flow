@@ -46,6 +46,7 @@ import { SettingsSection } from "../settings/components/SettingsSection";
 import { useSettingsPageBack } from "../settings/useSettingsPageBack";
 import { useAvalonTab, avalonTabFoot } from "./components/AvalonTab";
 import { AvalonRulesSettingsRow } from "./AvalonRulesScreen";
+import { avalonConnectionsRoute } from "./avalonGuideRoutes";
 import { avalonClient } from "./state/avalonClient";
 import { useAvalonIsHome } from "./state/avalonHome";
 import { AvalonStopRows } from "./AvalonStopRows";
@@ -239,7 +240,7 @@ export function AvalonSettings(props: {
             icon="cable.connector"
             label={m(AVALON_SETTINGS_PAGE_TITLES.connections)}
             onPress={() =>
-              navigation.navigate("AvalonMyMailbox", {
+              navigation.navigate(avalonConnectionsRoute(ownerLevel), {
                 environmentId: host.environmentId,
                 orgId,
               })

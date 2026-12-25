@@ -274,6 +274,8 @@ export const SearchInput = Schema.Struct({
 });
 const FILES_FOUND = 5;
 const WIDENED = "Nothing has every word, so these have some of them.";
+const FILES_PARTIAL =
+  "Not every file was looked through, so one that says these words may be missing. Search again, or by name with files_list, before saying there is none.";
 export const SearchResult = Schema.Struct({
   /** Said when no doc has every word and the hits share only some. */
   widened: Schema.optional(Schema.String),
@@ -287,6 +289,8 @@ export const SearchResult = Schema.Struct({
       }),
     ),
   ),
+  /** Said when files were left out of the search, so none found isn't none there. */
+  filesPartial: Schema.optional(Schema.String),
   hits: Schema.Array(
     Schema.Struct({
       key: Schema.String,
@@ -1173,8 +1177,8 @@ const runSearch = Effect.fnUntraced(function* (lead: Lead, input: typeof SearchI
     }
   }
   const avalonFiles = yield* Effect.serviceOption(AvalonFiles);
-  const inFiles = Option.isNone(avalonFiles)
-    ? []
+  const { found: inFiles, partial } = Option.isNone(avalonFiles)
+    ? { found: [], partial: false }
     : yield* filesForTurn(lead).pipe(
         Effect.provideService(AvalonFiles, avalonFiles.value),
         Effect.flatMap(({ files, actor }) =>
@@ -1183,7 +1187,7 @@ const runSearch = Effect.fnUntraced(function* (lead: Lead, input: typeof SearchI
         // A turn that may not open Files still finds its docs.
         Effect.catchIf(
           (error) => isChatError(error) && error.reason === "not_allowed",
-          () => Effect.succeed([]),
+          () => Effect.succeed({ found: [], partial: false }),
         ),
       );
   // A name can carry an outsider's words too, so a file is marked here as where it is listed.
@@ -1209,6 +1213,7 @@ const runSearch = Effect.fnUntraced(function* (lead: Lead, input: typeof SearchI
   return {
     ...(widened ? { widened: WIDENED } : {}),
     ...(files.length === 0 ? {} : { files }),
+    ...(partial ? { filesPartial: FILES_PARTIAL } : {}),
     hits: hits.map((hit) => {
       const afterReading = docOutside.get(hit.recordId);
       return {

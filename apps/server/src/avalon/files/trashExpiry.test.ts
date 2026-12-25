@@ -4,6 +4,7 @@ import * as NodePath from "node:path";
 import { assert } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Statement from "effect/sql/Statement";
 import * as TestClock from "effect/testing/TestClock";
 
 import { DAY, failure, filesTest, itemOf, orgId, owner, setup } from "./files.testkit.ts";
@@ -62,4 +63,46 @@ test("a wall jump during uptime does not advance Trash retirement; a backward ju
       "not_found",
     );
     assert.isEmpty((yield* files.list(orgId, owner, { view: "trash" })).items);
+  }));
+
+test("a sweep looks for unused copies only when a change has turned old, and by their hash", () =>
+  Effect.gen(function* () {
+    const { files, roleOf, upload, sql } = yield* setup;
+    yield* upload(owner, yield* roleOf("company"), "Ledger.txt", "draft");
+    const ran: Array<readonly [string, ReadonlyArray<unknown>]> = [];
+    const record: Statement.Transformer = (statement) =>
+      Effect.sync(() => {
+        const [text, params] = statement.compile();
+        if (/FROM avalon_file_copies c/.test(text)) ran.push([text, params]);
+        return statement;
+      });
+    const sweep = files
+      .purgeExpired(orgId)
+      .pipe(Effect.provideService(Statement.CurrentTransformer, record));
+    // The first after a start looks once: it can't know what turned old while the host was off.
+    yield* sweep;
+    assert.lengthOf(ran, 1);
+    const [text, params] = ran[0]!;
+    const plan = (yield* sql.unsafe<{ detail: string }>(`EXPLAIN QUERY PLAN ${text}`, params)).map(
+      (row) => row.detail,
+    );
+    for (const index of [
+      /SEARCH f USING COVERING INDEX avalon_files_sha \(org_id=\? AND sha256=\?\)/,
+      /SEARCH h USING COVERING INDEX avalon_file_changes_before_sha \(org_id=\? AND before_sha=\? AND at>\?\)/,
+      /SEARCH h USING COVERING INDEX avalon_file_changes_after_sha \(org_id=\? AND after_sha=\? AND at>\?\)/,
+    ])
+      assert.isTrue(
+        plan.some((step) => index.test(step)),
+        plan.join(" | "),
+      );
+    for (let pass = 0; pass < 3; pass += 1) {
+      yield* TestClock.adjust("10 minutes");
+      assert.strictEqual(yield* sweep, 0);
+    }
+    assert.lengthOf(ran, 1);
+    yield* TestClock.adjust(30 * DAY);
+    yield* sweep;
+    assert.lengthOf(ran, 2);
+    yield* sweep;
+    assert.lengthOf(ran, 2);
   }));

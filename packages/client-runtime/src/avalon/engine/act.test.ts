@@ -15,6 +15,7 @@ import { avalonActLeads } from "./spaceLook.ts";
 import {
   avalonDraftValue,
   avalonFieldSent,
+  avalonAmountCurrency,
   avalonFormCommand,
   avalonFormParts,
   avalonFormStart,
@@ -324,6 +325,52 @@ describe("a form", () => {
     expect(avalonFormCommand(payment, { ...start, amount: "ten" })).toMatchObject({
       ok: false,
       problems: { amount: "Enter an amount." },
+    });
+  });
+
+  it("reads an amount that started before the country was chosen in the company's own currency", () => {
+    const early = {
+      ...payment,
+      asks: payment.asks.map((one) =>
+        one.name === "amount"
+          ? { ...one, start: { _tag: "money" as const, amounts: [{ minor: 0, currency: "XXX" }] } }
+          : one,
+      ),
+    };
+    const typed = { ...avalonFormStart(early), amount: "500.525" };
+    expect(avalonFormCommand(early, typed, undefined, { currency: "KWD" })).toMatchObject({
+      command: { with: { amount: { minor: 500_525, currency: "KWD" } } },
+    });
+  });
+
+  it("keeps what reached the bank in the company's currency when another is picked", () => {
+    const money = { type: { _tag: "money" as const }, need: false };
+    const add = {
+      ...payment,
+      asks: [
+        { ...money, name: "amount", label: "Amount" },
+        { ...money, name: "arrived", label: "Reached the bank", currency: "KWD" },
+        {
+          name: "currency",
+          label: "Currency",
+          type: { _tag: "choice" as const, of: [{ id: "KWD", label: "KWD" }] },
+          need: true,
+        },
+      ],
+    };
+    const draft = { amount: "100", arrived: "30.600", currency: "USD" };
+    expect(add.asks.map((field) => avalonAmountCurrency(add, draft, field))).toEqual([
+      "USD",
+      "KWD",
+      "USD",
+    ]);
+    expect(avalonFormCommand(add, draft, undefined, { currency: "KWD" })).toMatchObject({
+      command: {
+        with: {
+          amount: { minor: 10_000, currency: "USD" },
+          arrived: { minor: 30_600, currency: "KWD" },
+        },
+      },
     });
   });
 

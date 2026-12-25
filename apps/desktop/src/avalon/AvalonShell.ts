@@ -868,14 +868,18 @@ const make = Effect.gen(function* () {
       callback(
         avalonShellAllowsPermission({
           permission,
-          requestingUrl: details.requestingUrl,
+          mediaTypes: "mediaTypes" in details ? details.mediaTypes : undefined,
+          requestingUrl:
+            ("securityOrigin" in details ? details.securityOrigin : undefined) ??
+            details.requestingUrl,
           hostOrigin: owner.hostOrigin(),
         }),
       ),
     );
-    session.setPermissionCheckHandler((_contents, permission, requestingOrigin) =>
+    session.setPermissionCheckHandler((_contents, permission, requestingOrigin, details) =>
       avalonShellAllowsPermission({
         permission,
+        mediaTypes: details.mediaType === undefined ? undefined : [details.mediaType],
         requestingUrl: requestingOrigin,
         hostOrigin: owner.hostOrigin(),
       }),

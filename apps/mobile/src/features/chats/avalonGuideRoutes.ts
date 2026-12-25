@@ -1,9 +1,10 @@
 import type { AvalonGuideActionTarget } from "@t3tools/client-runtime/avalon/avalonGuides";
 
-/**
- * The company screen a guide or setup step opens; each takes the team's `{ environmentId, orgId }`.
- * Connections is the company's list for the owner level and the person's own mailbox otherwise.
- */
+/** Connections: the company's list for the owner level and the person's own mailbox otherwise. */
+export const avalonConnectionsRoute = (companyConnections: boolean) =>
+  companyConnections ? ("AvalonConnections" as const) : ("AvalonMyMailbox" as const);
+
+/** The company screen a guide or setup step opens; each takes the team's `{ environmentId, orgId }`. */
 export function avalonGuideTeamRoute(target: AvalonGuideActionTarget, companyConnections: boolean) {
   switch (target) {
     case "settings:company":
@@ -15,7 +16,7 @@ export function avalonGuideTeamRoute(target: AvalonGuideActionTarget, companyCon
     case "scheduled":
       return "AvalonScheduled" as const;
     case "settings:connections":
-      return companyConnections ? ("AvalonConnections" as const) : ("AvalonMyMailbox" as const);
+      return avalonConnectionsRoute(companyConnections);
     case "settings:team":
       return "AvalonTeam" as const;
     default:

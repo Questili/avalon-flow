@@ -1,4 +1,4 @@
-import { addJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
+import { addJob, addJobs, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { avalonSecretsTest } from "./layer.testkit.ts";
@@ -429,6 +429,15 @@ it.effect(
         const finance = AvalonAgentId.make("finance");
         const chatId = yield* ctx.addLead(finance, "Finance", "finance");
         yield* publishJobs(orgId, ctx.owner.personId);
+        yield* addJobs(
+          orgId,
+          ctx.owner.personId,
+          Array.from({ length: 200 }, (_, i) => ({
+            what: `Older receipt ${i}`,
+            holder: ctx.owner.personId,
+            due: "1969-12-28",
+          })),
+        );
         const job = yield* addJob(orgId, ctx.owner.personId, {
           what: "Tidewater Freight receipts",
           holder: ctx.owner.personId,
@@ -445,11 +454,14 @@ it.effect(
             slot: "1970-01-01",
           },
         });
-        const fact = (yield* AvalonPulse.read({
+        const { facts } = yield* AvalonPulse.read({
           orgId,
           at: 0,
           viewer: { _tag: "owner" },
-        })).facts.find((one) => one.subject.key === job)!;
+          limit: "all",
+        });
+        const fact = facts[200]!;
+        assert.equal(fact.subject.key, job);
         yield* assertInputOnly(
           ctx,
           chatId,

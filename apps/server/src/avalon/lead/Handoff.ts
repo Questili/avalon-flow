@@ -1814,14 +1814,15 @@ const make = Effect.gen(function* () {
         "From a check-in, pass a fact: its key from pulse_read in fact, and what the other agent should do in request.",
       );
     const now = yield* Clock.currentTimeMillis;
-    const facts = yield* AvalonPulse.read({
+    const { facts } = yield* AvalonPulse.read({
       orgId: ctx.orgId,
       at: now,
       viewer: { _tag: "owner" },
       includeHandled: true,
-      limit: 200,
+      factKeys: new Set([input.fact]),
+      limit: 1,
     }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-    const fact = facts.facts.find((one) => one.key === input.fact);
+    const [fact] = facts;
     if (fact === undefined || fact.aside !== undefined)
       return yield* refuse(
         "That fact isn't open now: pulse_read lists the open ones. Nothing was passed on.",

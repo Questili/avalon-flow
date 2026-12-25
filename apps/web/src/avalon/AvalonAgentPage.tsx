@@ -90,7 +90,7 @@ import { useAvalonWorkDirectory } from "./useAvalonWork";
 import { useNowMinuteMs } from "./useAvalonClock";
 import { Skeleton } from "../components/ui/skeleton";
 
-type AvalonAgentOpenSettings = (section: "connections" | "memory", find?: string) => void;
+type AvalonAgentOpenSettings = (section: "connections" | "memory" | "team", find?: string) => void;
 
 /** Who the viewer is to an agent's page; the host decides again on every read and write. */
 function useAvalonAgentPageCan(environmentId: EnvironmentId) {
@@ -499,14 +499,7 @@ function AgentPageBody(props: {
               />
             )}
             <div className="flex flex-wrap gap-1">
-              <Button
-                size="xs"
-                variant="ghost"
-                render={
-                  <Link to="/avalon/$environmentId/$orgId/team" params={{ environmentId, orgId }} />
-                }
-                onClick={props.onClose}
-              >
+              <Button size="xs" variant="ghost" onClick={() => props.onOpenSettings("team")}>
                 Team
               </Button>
             </div>

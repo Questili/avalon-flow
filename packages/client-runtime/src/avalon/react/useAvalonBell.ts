@@ -1,23 +1,56 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { Atom } from "effect/reactivity";
+import { Atom, type AtomRegistry } from "effect/reactivity";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { avalonAskedNews, type AvalonOpenSpaceWaitsSummary } from "../engine/waits.ts";
 import type { AvalonBellClient } from "../avalonBellClient.ts";
+import type { AvalonClient } from "../avalonClient.ts";
 import { avalonHomeParts } from "../avalonHome.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
+import { avalonReread } from "./avalonHookApp.ts";
 
 const NOTHING_ASKED = Atom.make(null);
 const NOBODY: ReadonlySet<never> = new Set();
+
+/**
+ * What stays marked as new once read: all that was unread while they look, and nothing once they
+ * don't, as what they saw may not be marked read yet. The same set if unmoved.
+ */
+export function avalonFreshNews(
+  held: ReadonlySet<number>,
+  looking: boolean,
+  unread: ReadonlyArray<number>,
+): ReadonlySet<number> {
+  if (!looking) return NOBODY;
+  return unread.every((seq) => held.has(seq)) ? held : new Set([...held, ...unread]);
+}
 
 /** How many this person hasn't read. */
 export const useAvalonBellUnread = (client: AvalonBellClient, target: AvalonScreenTarget | null) =>
   useAtomValue(client.shown(target)).unread;
 
 /**
+ * Reads what waits in Spaces and what this person was told again, for a pull on Home; resolves once
+ * both are there. A host that doesn't stream its open list has no Space waits to read.
+ */
+export async function rereadAvalonHome(
+  registry: AtomRegistry.AtomRegistry,
+  client: Pick<AvalonClient, "openLive" | "openStreamed">,
+  bell: Pick<AvalonBellClient, "listRead" | "page">,
+  { environmentId, orgId }: AvalonScreenTarget,
+): Promise<void> {
+  const at = { environmentId, input: { orgId } };
+  await Promise.all([
+    registry.get(client.openStreamed(at)) === true && avalonReread(registry, client.openLive(at)),
+    registry.get(bell.listRead.permissionAtom(environmentId)) &&
+      avalonReread(registry, bell.page(at)),
+  ]);
+}
+
+/**
  * Home: what waits in Spaces with the newest thing said of each, and the rest of what this person
  * was told, older ones on ask. While they are `looking`, what it shows is marked read; it stays
- * marked `fresh` until they leave the page. A null `target` was told nothing.
+ * marked `fresh` until they stop looking. A null `target` was told nothing.
  */
 export function useAvalonHome(
   client: AvalonBellClient,
@@ -29,7 +62,7 @@ export function useAvalonHome(
   },
 ) {
   const [pages, setPages] = useState(1);
-  const [fresh, setFresh] = useState<ReadonlySet<number>>(NOBODY);
+  const [held, setHeld] = useState<ReadonlySet<number>>(NOBODY);
   const [open, setOpen] = useState<ReadonlySet<string>>(NOBODY);
   const shown = useAtomValue(client.shown(target, pages));
   const retry = useAtomRefresh(
@@ -38,7 +71,8 @@ export function useAvalonHome(
       : client.page({ environmentId: target.environmentId, input: shown.last }),
   );
   const unread = (shown.items ?? []).filter((item) => item.unread).map((item) => item.seq);
-  if (unread.some((seq) => !fresh.has(seq))) setFresh(new Set([...fresh, ...unread]));
+  const fresh = avalonFreshNews(held, input.looking, unread);
+  if (fresh !== held) setHeld(fresh);
   const upTo = unread.length === 0 || !input.looking ? null : (shown.items?.[0]?.seq ?? null);
   const markRead = useEffectEvent(input.read);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the host what this page put before the person, also what comes in while they look
@@ -46,13 +80,13 @@ export function useAvalonHome(
     if (upTo !== null) markRead(upTo);
   }, [upTo]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a phone's tab stays mounted once left, so leaving it is only heard of here
-  useEffect(() => () => setFresh(NOBODY), []);
+  useEffect(() => () => setHeld(NOBODY), []);
   const { asked, told } = avalonAskedNews(input.waits.asked, shown.items ?? []);
   return {
     ...avalonHomeParts(input.waits.items, open, told, input.waits.bySpace),
     asked,
     end: shown.end,
-    isFresh: (seq: number) => fresh.has(seq),
+    isFresh: (seq: number) => fresh.has(seq) || unread.includes(seq),
     /** Shows a fold's rows too. */
     unfold: (key: string) => setOpen(new Set([...open, key])),
     /** Reads the next page, or the one that failed again. */

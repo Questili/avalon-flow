@@ -45,6 +45,7 @@ import { openDeclines, reserveDeclines } from "./declines.ts";
 import * as AvalonPulse from "./AvalonPulse.ts";
 import { leftOpen, reservedByCheckIn, reserveLeft } from "./leftForCheckIn.ts";
 import { markMailLines, matchLines, outsideKey, type OutsideRead } from "./outside.ts";
+import { CHECK_IN_CAP } from "./prompt.ts";
 import { markTold, toldBy, untold } from "./told.ts";
 
 const sha = sha256Hex;
@@ -306,7 +307,7 @@ export const queueCheckIn = Effect.fn("AvalonPulse.checkIn")(function* (input: {
     FROM avalon_agents a
       LEFT JOIN avalon_leads l ON l.org_id = a.org_id AND l.agent_id = a.agent_id
     WHERE a.org_id = ${orgId} AND a.agent_id = ${input.agentId} ORDER BY a.agent_id`;
-  if (agent === undefined) return { _tag: "nothing_new" } as const;
+  if (agent === undefined) return { _tag: "nothing_new", advanceOutsideCursor: false } as const;
 
   const chat =
     input.forPerson === undefined
@@ -330,14 +331,13 @@ export const queueCheckIn = Effect.fn("AvalonPulse.checkIn")(function* (input: {
     ? { _tag: "owner" }
     : { _tag: "people", people: audience.map((one) => one.personId) };
 
-  const read = yield* AvalonPulse.read({
+  const { facts } = yield* AvalonPulse.read({
     orgId,
     at,
     personId: input.forPerson?.personId ?? (chat.shared ? undefined : agent.owner),
     viewer,
-    limit: 200,
+    limit: "all",
   });
-  const facts = read.facts;
   const told = { orgId, personId: input.forPerson?.personId ?? agent.owner, at, zone: company };
   const heldPast =
     day === undefined
@@ -371,7 +371,8 @@ export const queueCheckIn = Effect.fn("AvalonPulse.checkIn")(function* (input: {
       SELECT MAX(received_at) AS at FROM avalon_events
       WHERE org_id = ${orgId} AND tag = 'pulse' AND received_at <= ${at}
         AND event_id != ${eventId} AND json_extract(json, '$.checkIn') IS NOT NULL
-        AND json_extract(json, '$.origin.personId') IS NULL`;
+        AND json_extract(json, '$.origin.personId') IS NULL
+        AND json_extract(json, '$._outsideHeld') IS NULL`;
     for (let start = 0; start < mailKeys.length; start += 500) {
       const done = yield* sql<{ key: string }>`
         SELECT e.dedupe_key AS key FROM avalon_events e JOIN avalon_wakeups w
@@ -402,11 +403,8 @@ export const queueCheckIn = Effect.fn("AvalonPulse.checkIn")(function* (input: {
   const notListed =
     byId.size - sent.length + heldPast.reduce((sum, row) => sum + (row.notListed ?? 0), 0);
   const replacing = heldPast.map(({ eventId }) => eventId);
-  const open =
-    input.manualId !== undefined
-      ? undefined
-      : new Set((yield* untold({ ...told, facts, replacing })).map((fact) => fact.key));
-  const tell = facts.filter((fact) => open === undefined || open.has(fact.key));
+  const news = input.manualId !== undefined ? facts : yield* untold({ ...told, facts, replacing });
+  const tell = news.slice(0, CHECK_IN_CAP);
   const candidates = yield* leftOpen(orgId, told.personId, chat, replacing);
   // What someone already heard is no reason to write again, except in a brief of the whole day.
   const wholeDay =
@@ -449,7 +447,8 @@ export const queueCheckIn = Effect.fn("AvalonPulse.checkIn")(function* (input: {
             todayOnly: !wholeDay,
             chatId: AvalonChatId.make(chat.chatId),
           }));
-        if (!spaceNews && input.sumUp !== true) return { _tag: "nothing_new" } as const;
+        if (!spaceNews && input.sumUp !== true)
+          return { _tag: "nothing_new", advanceOutsideCursor: ownerOnlyChat } as const;
       }
     }
     if (
@@ -555,8 +554,14 @@ export const queueCheckIn = Effect.fn("AvalonPulse.checkIn")(function* (input: {
           AvalonEventQueueRetiredAgent: () => Effect.succeed("no_agent" as const),
         }),
       );
+    // A mixed chat didn't consume the company feed. It must not shorten the next mail lookup
+    // even if everyone in that chat has owner access by then.
+    if (queued === "queued" && !ownerOnlyChat && input.forPerson === undefined)
+      yield* sql`UPDATE avalon_events SET json = json_set(json, '$._outsideHeld', 1)
+        WHERE org_id = ${orgId} AND event_id = ${eventId}`;
     return {
       _tag: queued,
+      advanceOutsideCursor: queued === "queued" && ownerOnlyChat,
       facts: tell.length,
       outside: sent.length,
       notBefore: notBefore ?? at,

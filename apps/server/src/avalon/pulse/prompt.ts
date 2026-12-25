@@ -81,7 +81,7 @@ export const EVENING_RULE =
   " " +
   CHECK_IN_NOW_RULE;
 const SECTION_CAP = 30;
-const CHECK_IN_CAP = 200;
+export const CHECK_IN_CAP = 200;
 
 /**
  * The owner's open pulse facts for a prompt, the ones that woke this turn first.
@@ -103,17 +103,20 @@ export const buildPulseSection = Effect.fn("AvalonLeadPrompt.pulse")(function* (
 }) {
   const tell = input.checkIn;
   const checkIn = tell !== undefined;
-  const read = yield* AvalonPulse.read({
+  const woke = new Set(input.wokeFor);
+  const limit = checkIn ? CHECK_IN_CAP : SECTION_CAP;
+  const all = yield* AvalonPulse.read({
     orgId: input.orgId,
     at: input.now,
     viewer: { _tag: "owner" },
     personId: input.personId,
-    limit: 200,
+    factKeys: tell,
+    limit: woke.size > 0 ? "all" : limit,
   });
-  const all =
-    tell === undefined ? read : { ...read, facts: read.facts.filter((fact) => tell.has(fact.key)) };
-  const woke = new Set(input.wokeFor);
-  const open = new Set(all.facts.map((fact) => fact.key));
+  // A turn woken for some facts reads those, not every open one (`pulse_read` has the rest).
+  const facts =
+    !checkIn && woke.size > 0 ? all.facts.filter((fact) => woke.has(fact.key)) : all.facts;
+  const open = new Set(facts.map((fact) => fact.key));
   const gone = input.wokeFor.filter((key) => !open.has(key));
   const sql = yield* SqlClient.SqlClient;
   const [agent] = yield* sql<{ owner: string }>`SELECT owner_person_id AS owner FROM avalon_agents
@@ -129,15 +132,11 @@ export const buildPulseSection = Effect.fn("AvalonLeadPrompt.pulse")(function* (
         WHERE a.org_id = ${input.orgId} AND a.agent_id = ${input.agentId} AND a.retired_at IS NULL
           AND ${sql.literal(ownerLevelSql("a.org_id", "a.owner_person_id"))}`
       : [];
-  const quiet =
-    (checkIn ? all.facts.length : all.total) === 0 && gone.length === 0 && setAside.length === 0;
+  const quiet = all.total === 0 && gone.length === 0 && setAside.length === 0;
   if (quiet && checkInOwner === undefined) return undefined;
-  // A turn woken for some facts reads those, not every open one (`pulse_read` has the rest).
-  const shown = (
-    !checkIn && woke.size > 0 ? all.facts.filter((fact) => woke.has(fact.key)) : all.facts
-  )
+  const shown = facts
     .toSorted((a, b) => Number(woke.has(b.key)) - Number(woke.has(a.key)))
-    .slice(0, checkIn ? CHECK_IN_CAP : SECTION_CAP);
+    .slice(0, limit);
   const zone = yield* ownerZone(input.orgId);
   const now =
     checkInOwner === undefined
@@ -194,7 +193,7 @@ export const buildPulseSection = Effect.fn("AvalonLeadPrompt.pulse")(function* (
   return {
     ...(now === undefined ? {} : { now }),
     asOf: timeIn(DateTime.toEpochMillis(all.asOf), zone),
-    total: checkIn ? all.facts.length : all.total,
+    total: all.total,
     ...(team.length === 0 ? {} : { teamHours: team }),
     ...(!checkIn && all.total > shown.length
       ? { shown: shown.length, more: "pulse_read has the rest" }

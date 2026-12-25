@@ -422,6 +422,9 @@ const formField = (
     type: valueType(field.ty, kind, name),
     need,
     ...(cell === null ? {} : { start: cell }),
+    ...(field.ty.t === "money" && field.ty.cur === "home" && lookup.home !== AVALON_NO_CURRENCY
+      ? { currency: lookup.home }
+      : {}),
     ...(field.d.signed ? { signed: true } : {}),
     ...appliesOf(kind, rights, kindName, name),
   };

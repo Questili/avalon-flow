@@ -90,8 +90,11 @@ import {
 } from "./names.ts";
 import {
   isReadableFileMime,
+  isSearchableFile,
+  previewKindOf,
   readAllText,
   readContents,
+  readWhole,
   type makeDocumentReader,
 } from "./readContents.ts";
 import { chatFiles } from "../gendocs/brand.ts";
@@ -570,6 +573,8 @@ export function build(
     });
     return path !== null && (yield* matchesStoredFile(path, sha256, held.bytes));
   });
+  /** Up to when each company's changes no longer keep a copy, as of its last whole sweep. */
+  const copiesSweptTo = new Map<AvalonOrgId, number>();
   /** Names a blob just put as the company's restore copy of its content, healing a lost legacy one. */
   const recordCopy = Effect.fn("AvalonFiles.recordCopy")(function* (
     orgId: AvalonOrgId,
@@ -589,6 +594,8 @@ export function build(
         ${content.bytes}, ${now})
       ON CONFLICT (org_id, sha256) DO UPDATE SET attachment_id = excluded.attachment_id,
         bytes = excluded.bytes`;
+    // The change it is kept for may still be refused, and then nothing names it.
+    copiesSweptTo.delete(orgId);
   });
   /**
    * Keeps these bytes as the restore copy of their content, once per company, in the blob store.
@@ -628,36 +635,54 @@ export function build(
    * Copies no file and no change of the last 30 days still names: only time, or emptying Trash.
    * A blob goes with the garbage collection once no row names it; a legacy copy's file goes now.
    */
-  const dropUnusedCopies = Effect.fn("AvalonFiles.dropUnusedCopies")(function* (
-    orgId: AvalonOrgId,
-  ) {
-    const now = yield* Clock.currentTimeMillis;
-    const unused = yield* sql<{ sha256: string; attachmentId: string }>`SELECT c.sha256,
+  const dropUnusedCopies = Effect.fn("AvalonFiles.dropUnusedCopies")(
+    function* (orgId: AvalonOrgId) {
+      const since = (yield* Clock.currentTimeMillis) - TRASH_MS;
+      // Set before looking, so a copy recorded meanwhile still asks for the next sweep.
+      copiesSweptTo.set(orgId, since);
+      const unused = yield* sql<{ sha256: string; attachmentId: string }>`SELECT c.sha256,
         c.attachment_id AS "attachmentId" FROM avalon_file_copies c
       WHERE c.org_id = ${orgId}
         AND NOT EXISTS (SELECT 1 FROM avalon_files f WHERE f.org_id = c.org_id AND f.sha256 = c.sha256)
         AND NOT EXISTS (SELECT 1 FROM avalon_file_changes h WHERE h.org_id = c.org_id
-          AND h.at > ${now - TRASH_MS} AND c.sha256 IN (h.before_sha, h.after_sha))`;
-    // A legacy copy stays recorded until its file is gone, so a failed removal is tried again.
-    for (const copy of unused) {
-      const path = isBlobCopy(copy.attachmentId)
-        ? null
-        : resolveAttachmentPathById({
-            attachmentsDir: roots.attachmentsDir,
-            attachmentId: copy.attachmentId,
-          });
-      const removed =
-        path === null
-          ? true
-          : yield* Effect.promise(() =>
-              NodeFS.promises.rm(path, { force: true }).then(
-                () => true,
-                () => false,
-              ),
-            );
-      if (removed)
-        yield* sql`DELETE FROM avalon_file_copies WHERE org_id = ${orgId} AND sha256 = ${copy.sha256}`;
-    }
+          AND h.before_sha = c.sha256 AND h.at > ${since})
+        AND NOT EXISTS (SELECT 1 FROM avalon_file_changes h WHERE h.org_id = c.org_id
+          AND h.after_sha = c.sha256 AND h.at > ${since})`;
+      // A legacy copy stays recorded until its file is gone, so a failed removal is tried again.
+      for (const copy of unused) {
+        const path = isBlobCopy(copy.attachmentId)
+          ? null
+          : resolveAttachmentPathById({
+              attachmentsDir: roots.attachmentsDir,
+              attachmentId: copy.attachmentId,
+            });
+        const removed =
+          path === null
+            ? true
+            : yield* Effect.promise(() =>
+                NodeFS.promises.rm(path, { force: true }).then(
+                  () => true,
+                  () => false,
+                ),
+              );
+        if (removed)
+          yield* sql`DELETE FROM avalon_file_copies WHERE org_id = ${orgId} AND sha256 = ${copy.sha256}`;
+        else copiesSweptTo.delete(orgId);
+      }
+    },
+    (sweep, orgId) => Effect.onError(sweep, () => Effect.sync(() => copiesSweptTo.delete(orgId))),
+  );
+  /** Whether a copy was recorded, or a change that named one turned 30 days old, since the last sweep. */
+  const copiesMayBeUnused = Effect.fn("AvalonFiles.copiesMayBeUnused")(function* (
+    orgId: AvalonOrgId,
+  ) {
+    const sweptTo = copiesSweptTo.get(orgId);
+    const since = (yield* Clock.currentTimeMillis) - TRASH_MS;
+    // A clock set back leaves the last sweep ahead of now, so nothing would turn old for a while.
+    if (sweptTo === undefined || sweptTo > since) return true;
+    const [aged] = yield* sql`SELECT 1 FROM avalon_file_changes WHERE org_id = ${orgId}
+      AND at > ${sweptTo} AND at <= ${since} LIMIT 1`;
+    return aged !== undefined;
   });
 
   const nextSerial = Effect.fn("AvalonFiles.nextSerial")(function* (orgId: AvalonOrgId) {
@@ -2193,9 +2218,12 @@ export function build(
   const FOLDED_CHARS = 200_000;
   const SEARCHED = 200;
   const SEARCH_MS = 3_000;
+  /** Texts whose last read failed. Tried again each search, once the others have had their turn. */
+  const unreadTexts = new Set<string>();
   /**
    * Live files `actor` may open whose text has every one of these words, newest first. Only their
    * names: whoever reads one does it through `readForAgent`, which says whose text it is.
+   * `partial` when files they may open weren't all read and looked through to the end.
    */
   const searchText = Effect.fn("AvalonFiles.searchText")(function* (
     orgId: AvalonOrgId,
@@ -2203,40 +2231,85 @@ export function build(
     words: ReadonlyArray<string>,
     limit: number,
   ) {
-    if (words.length === 0) return [];
+    if (words.length === 0) return { found: [], partial: false };
     const until = (yield* Clock.currentTimeMillis) + SEARCH_MS;
-    // A doc's own text is searched where docs are.
-    const rows = yield* sql<{ fileId: string; sha256: string; mimeType: string | null }>`SELECT
-        file_id AS "fileId", sha256, mime_type AS "mimeType" FROM avalon_files
-      WHERE org_id = ${orgId} AND kind = 'file' AND trashed_at IS NULL AND sha256 IS NOT NULL
-        AND record_id IS NULL
-      ORDER BY changed_at DESC, serial DESC LIMIT ${SEARCHED}`;
-    const readable = rows.filter((row) => isReadableFileMime(row.mimeType));
-    if (readable.length === 0) return [];
+    const left = Effect.map(Clock.currentTimeMillis, (now) => until - now);
+    let partial = false;
     const viewer = yield* viewerOf(orgId, actor);
-    const shown = yield* visible(
+    // Counted among what they may open, so `partial` never tells of files they can't.
+    const chains = yield* firstVisible(
       orgId,
       viewer,
-      readable.map((row) => row.fileId),
+      Effect.fnUntraced(function* (offset) {
+        if ((yield* left) <= 0) {
+          partial = true;
+          return [];
+        }
+        // A doc's own text is searched where docs are.
+        return yield* sql<{ fileId: string }>`SELECT file_id AS "fileId" FROM avalon_files
+          WHERE org_id = ${orgId} AND kind = 'file' AND trashed_at IS NULL AND sha256 IS NOT NULL
+            AND record_id IS NULL
+          ORDER BY changed_at DESC, serial DESC LIMIT ${PAGE} OFFSET ${offset}`;
+      }),
+      SEARCHED + 1,
+      (chain) => !trashedIn(chain) && isSearchableFile(chain.at(-1)!),
     );
-    const found: Array<{ readonly id: string; readonly name: string }> = [];
-    for (const row of readable) {
-      if (found.length >= limit || (yield* Clock.currentTimeMillis) > until) break;
-      const chain = shown.get(row.fileId);
-      if (chain === undefined || trashedIn(chain)) continue;
-      const key = hostsKeyOf(row.sha256, row.mimeType);
+    if (chains.length > SEARCHED) partial = true;
+    const files = chains.slice(0, SEARCHED).map((chain, at) => {
+      const row = chain.at(-1)!;
+      const kind = previewKindOf(row);
+      const key = kind === null ? hostsKeyOf(row.sha256!, row.mimeType) : `${kind}:${row.sha256}`;
+      const isQuick = foldedTexts.has(key) || key.startsWith("text:");
+      return { row, at, key, turn: unreadTexts.has(key) ? 2 : isQuick ? 0 : 1 };
+    });
+    // A PDF or an Office file can be slow to read, so the quick ones are read first. One newer than
+    // the last of the matches so far is still read, and takes that one's place if it matches.
+    files.sort((a, b) => a.turn - b.turn);
+    const found: Array<{ readonly id: string; readonly name: string; readonly at: number }> = [];
+    for (const { row, at, key } of files) {
+      if (found.length >= limit && at > found.at(-1)!.at) {
+        partial = true;
+        continue;
+      }
+      const ms = yield* left;
+      if (ms <= 0) {
+        partial = true;
+        break;
+      }
       let text = foldedTexts.get(key);
       if (text === undefined) {
-        const copy = yield* verifiedCopyOf(orgId, row.sha256);
-        const read = copy === undefined ? undefined : yield* textOf(copy, row.mimeType);
-        text = (read ?? "").slice(0, FOLDED_CHARS).toLowerCase();
+        // Half of what is left, so one that never finishes doesn't hide every one after it.
+        const read = yield* Effect.gen(function* () {
+          const copy = yield* verifiedCopyOf(orgId, row.sha256);
+          if (copy === undefined) return undefined;
+          return yield* readWhole(
+            { ...copy, name: row.name, mimeType: row.mimeType },
+            extract,
+          ).pipe(Effect.catchTags({ AvalonChatError: () => Effect.undefined }));
+        }).pipe(Effect.timeoutOption(ms / 2), Effect.map(Option.getOrUndefined));
+        if (read === undefined) {
+          partial = true;
+          if (unreadTexts.size >= TEXT_HOSTS_KEPT)
+            unreadTexts.delete(unreadTexts.keys().next().value!);
+          unreadTexts.add(key);
+          continue;
+        }
+        unreadTexts.delete(key);
+        // One character more than is looked through tells that there is more.
+        text = read.slice(0, FOLDED_CHARS + 1).toLowerCase();
         if (foldedTexts.size >= FOLDED_KEPT) foldedTexts.delete(foldedTexts.keys().next().value!);
         foldedTexts.set(key, text);
       }
-      if (words.every((word) => text.includes(word)))
-        found.push({ id: row.fileId, name: chain.at(-1)!.name });
+      if (words.every((word) => text.includes(word))) {
+        found.push({ id: row.fileId, name: row.name, at });
+        found.sort((a, b) => a.at - b.at);
+        if (found.length > limit) {
+          found.pop();
+          partial = true;
+        }
+      } else if (text.length > FOLDED_CHARS) partial = true;
     }
-    return found;
+    return { found: found.map(({ id, name }) => ({ id, name })), partial };
   });
 
   const changed = (
@@ -3355,9 +3428,10 @@ export function build(
                     (trashedSince.get(trashKey(orgId, row.fileId)) ?? started.monotonic) >=
                   TRASH_MIN_RUNNING,
               );
-        const removed = rows.length === 0 ? 0 : yield* purge(orgId, { _tag: "system" }, rows);
-        yield* dropUnusedCopies(orgId);
-        return removed;
+        // Purging drops the unused copies itself.
+        if (rows.length > 0) return yield* purge(orgId, { _tag: "system" }, rows);
+        if (yield* copiesMayBeUnused(orgId)) yield* dropUnusedCopies(orgId);
+        return 0;
       }),
     );
   });

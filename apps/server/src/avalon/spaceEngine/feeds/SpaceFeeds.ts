@@ -1312,6 +1312,10 @@ const make = Effect.gen(function* () {
                   : sql`read_to = ${readFrom}`
               }
             WHERE ${at}`;
+          // A pass may have gone over mail of this moment before this rule was on.
+          if (feed.person === null && feed.since === null)
+            yield* sql`UPDATE avalon_arrivals SET feeds_done = 0 WHERE org_id = ${input.orgId}
+              AND from_address = ${feed.plan.address} AND noticed_at >= ${now}`;
           // What the last plan couldn't read is read again by this one; look-alikes stay a person's call.
           yield* sql`UPDATE avalon_engine_feed_items SET state = 'waiting', why = NULL, next_at = ${now}
             WHERE ${at} AND state = 'held' AND same_json = '[]' AND shop IS NULL`;
@@ -2251,9 +2255,15 @@ const make = Effect.gen(function* () {
     withSql,
   );
 
-  /** New mail from each feed's sender, taken from what the mailboxes brought, paused or not. */
+  /**
+   * New mail from each feed's sender, taken from what the mailboxes brought, paused or not. Each
+   * mail is looked at once: a paused feed holds what came as waiting, for when it is on again.
+   */
   const collect = Effect.fn("SpaceFeeds.collect")(function* (now: number) {
-    yield* sql`INSERT INTO avalon_engine_feed_items (org_id, feed_id, item_id, connection_id,
+    const [fresh] = yield* sql`SELECT 1 FROM avalon_arrivals
+      WHERE feeds_done = 0 AND received_at IS NOT NULL LIMIT 1`;
+    if (fresh === undefined) return;
+    const take = sql`INSERT INTO avalon_engine_feed_items (org_id, feed_id, item_id, connection_id,
         message_ref, received_at, state, why, next_at)
       SELECT f.org_id, f.feed_id, a.arrival_id, a.connection_id, a.message_id, a.received_at,
         CASE WHEN a.class = 'sign_in' THEN 'skipped' ELSE 'waiting' END,
@@ -2262,9 +2272,13 @@ const make = Effect.gen(function* () {
       JOIN avalon_arrivals a ON a.org_id = f.org_id AND a.from_address = f.address
       JOIN avalon_connections c ON c.org_id = a.org_id AND c.connection_id = a.connection_id
       WHERE f.since IS NOT NULL AND f.person_id IS NULL AND f.state <> 'removed'
-        AND a.noticed_at >= f.since
+        AND a.noticed_at >= f.since AND a.feeds_done = 0
         AND a.received_at IS NOT NULL AND c.person_id IS NULL
       ON CONFLICT DO NOTHING`;
+    // Mail that wouldn't read yet has no time and stays unmarked, so it is taken once it reads.
+    const done = sql`UPDATE avalon_arrivals SET feeds_done = 1
+      WHERE feeds_done = 0 AND received_at IS NOT NULL`;
+    yield* sql.withTransaction(Effect.andThen(take, done));
   });
 
   /**

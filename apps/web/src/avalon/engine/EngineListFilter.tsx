@@ -1,8 +1,13 @@
+import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
 import {
   avalonViewControls,
   type AvalonViewQuery,
 } from "@t3tools/client-runtime/avalon/engine/lists";
-import { avalonRangeRead, avalonRangeText } from "@t3tools/client-runtime/avalon/engine/viewLook";
+import {
+  avalonRangeRead,
+  avalonRangeText,
+  avalonRangeUnread,
+} from "@t3tools/client-runtime/avalon/engine/viewLook";
 import {
   formatAvalonWhen,
   AVALON_NO_CURRENCY,
@@ -12,7 +17,7 @@ import {
   type AvalonEngineListBlock,
   type AvalonEngineViewFilter,
 } from "@t3tools/contracts";
-import { useGT, useLocale } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { ArrowDownUpIcon, CheckIcon, LayersIcon, ListFilterIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -63,6 +68,8 @@ export function EngineListFilter(props: {
   const filters = query.filters ?? [];
   const [open, setOpen] = useState(false);
   const [selectedField, setSelectedField] = useState<string | null>(null);
+  /** How often all was cleared: the open editor starts over, with what was typed in it gone. */
+  const [cleared, setCleared] = useState(0);
   const currency = host.currency ?? AVALON_NO_CURRENCY;
 
   const activeField =
@@ -148,7 +155,7 @@ export function EngineListFilter(props: {
               <div className="flex min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
                 {activeField === null ? null : (
                   <FieldFilterEditor
-                    key={activeField.name}
+                    key={`${activeField.name}:${cleared}`}
                     column={activeField}
                     block={block}
                     space={space}
@@ -174,6 +181,7 @@ export function EngineListFilter(props: {
                     onClick={() => {
                       const { filters: _f, ...rest } = query;
                       onChange(rest);
+                      setCleared((n) => n + 1);
                     }}
                   >
                     {gt`Clear all`}
@@ -843,13 +851,19 @@ function RangeFilterEditor(props: {
   readonly onChange: (next: AvalonEngineViewFilter | null) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { column, currency, filter, onChange } = props;
   const isMoney = column.type._tag === "money";
   const unit = isMoney ? currency : null;
   const [minText, setMinText] = useState(() => avalonRangeText(filter?.min, unit));
   const [maxText, setMaxText] = useState(() => avalonRangeText(filter?.max, unit));
 
+  const minUnread = avalonRangeUnread(minText, unit);
+  const maxUnread = avalonRangeUnread(maxText, unit);
+  const unread = minUnread || maxUnread;
+
   const apply = () => {
+    if (unread) return;
     const min = avalonRangeRead(minText, unit);
     const max = avalonRangeRead(maxText, unit);
     if (min === undefined && max === undefined) onChange(null);
@@ -882,6 +896,7 @@ function RangeFilterEditor(props: {
               size="sm"
               inputMode="decimal"
               aria-label={gt`${column.label} at least`}
+              aria-invalid={minUnread || undefined}
               placeholder="0"
               value={minText}
               onChange={(event) => setMinText(event.currentTarget.value)}
@@ -893,19 +908,33 @@ function RangeFilterEditor(props: {
               size="sm"
               inputMode="decimal"
               aria-label={gt`${column.label} at most`}
+              aria-invalid={maxUnread || undefined}
               placeholder=""
               value={maxText}
               onChange={(event) => setMaxText(event.currentTarget.value)}
             />
           </label>
         </div>
+        {unread ? (
+          <p role="alert" className="text-xs text-destructive-foreground">
+            {m(AVALON_ENGINE_COPY.typeANumber)}
+          </p>
+        ) : null}
         <div className="flex justify-end">
-          <Button type="submit" size="xs" variant="outline">
+          <Button type="submit" size="xs" variant="outline" disabled={unread}>
             {gt`Apply`}
           </Button>
         </div>
       </form>
-      <BlankRow filter={filter} name={column.name} onChange={onChange} />
+      <BlankRow
+        filter={filter}
+        name={column.name}
+        onChange={(next) => {
+          setMinText("");
+          setMaxText("");
+          onChange(next);
+        }}
+      />
     </>
   );
 }
@@ -940,7 +969,14 @@ function TextFilterEditor(props: {
           {gt`Apply`}
         </Button>
       </form>
-      <BlankRow filter={filter} name={column.name} onChange={onChange} />
+      <BlankRow
+        filter={filter}
+        name={column.name}
+        onChange={(next) => {
+          setText("");
+          onChange(next);
+        }}
+      />
     </>
   );
 }

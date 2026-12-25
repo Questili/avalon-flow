@@ -484,7 +484,13 @@ export function EngineFileDrop(props: {
     if (file === undefined || disabled) return;
     const tooBig = avalonImportTooBig(file.size);
     if (tooBig !== null) return props.onProblem(tooBig);
-    props.onFile(file.name, avalonImportBase64(new Uint8Array(await file.arrayBuffer())));
+    let bytes: ArrayBuffer;
+    try {
+      bytes = await file.arrayBuffer();
+    } catch {
+      return props.onProblem(m(AVALON_IMPORT_FILE.readFailed));
+    }
+    props.onFile(file.name, avalonImportBase64(new Uint8Array(bytes)));
   };
 
   return (

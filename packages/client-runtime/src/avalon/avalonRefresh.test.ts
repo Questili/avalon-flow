@@ -3,6 +3,7 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonRefreshTriggers } from "./avalonRefresh.ts";
+import { createAvalonSessionEnds } from "./avalonSessionEnd.ts";
 
 const target = {
   environmentId: EnvironmentId.make("env"),
@@ -17,14 +18,16 @@ function setup() {
     AsyncResult.initial(),
   );
   const session = Atom.make(1);
+  const ends = createAvalonSessionEnds();
   const triggers = avalonRefreshTriggers(
     ({ input }) => (input.orgId === target.input.orgId ? revisions : elsewhere),
     () => session,
+    ends,
   );
   const registry = AtomRegistry.make();
   const heard = (revision: AvalonRefreshes) =>
     registry.set(revisions, AsyncResult.success(revision));
-  return { registry, revisions, session, triggers, heard };
+  return { registry, revisions, session, triggers, heard, ends };
 }
 
 describe("avalonRefreshTriggers", () => {
@@ -133,5 +136,48 @@ describe("avalonRefreshTriggers", () => {
     registry.get(pulse);
     expect(asked).toBe(2);
     unmount();
+  });
+
+  it("forgets what an ended session's host said, and only that host's, but keeps it through a lapse", async () => {
+    const { registry, revisions, session, triggers, heard, ends } = setup();
+    const other = { ...target, environmentId: EnvironmentId.make("other") };
+    const memory = triggers("memory")(target);
+    const watched = registry.mount(memory);
+    // A new registry holds no nodes, so it reads only what the triggers themselves keep.
+    const kept = (at: typeof target) => {
+      const fresh = AtomRegistry.make();
+      fresh.set(session, 3);
+      return [fresh.get(triggers("memory")(at)), fresh.get(triggers.serves("pulse")(at))];
+    };
+    for (const at of [target, other]) {
+      registry.get(triggers("memory")(at));
+      registry.get(triggers.serves("pulse")(at));
+    }
+    heard({ memory: 1, boot: "a", streams: ["pulse"] });
+    for (const at of [target, other]) {
+      registry.get(triggers("memory")(at));
+      registry.get(triggers.serves("pulse")(at));
+    }
+    const before = registry.get(memory);
+    await ends.end(target.environmentId, "session_lapsed");
+    expect(kept(target)).toEqual(["0:0", true]);
+
+    await ends.end(target.environmentId, "sign_out");
+    expect(kept(target)).toEqual(["2:0", null]);
+    expect(kept(other)).toEqual(["0:0", true]);
+    // A read still on screen hears the first revision since the end, not the wait for it.
+    registry.set(revisions, AsyncResult.initial(true));
+    expect(registry.get(memory)).toBe(before);
+    heard({ memory: 2, boot: "a" });
+    expect(registry.get(memory)).toBe("0:1");
+    watched();
+    // So does one shown again while the host has yet to answer.
+    await ends.end(target.environmentId, "sign_out");
+    registry.set(revisions, AsyncResult.initial(true));
+    const again = registry.mount(memory);
+    const waiting = registry.get(memory);
+    heard({ memory: 3, boot: "a" });
+    expect(registry.get(memory)).not.toBe(waiting);
+    again();
   });
 });

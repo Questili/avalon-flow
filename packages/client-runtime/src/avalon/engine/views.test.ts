@@ -12,7 +12,7 @@ import {
   avalonViewQuery,
 } from "./lists.ts";
 import { avalonListRead } from "./views.ts";
-import { avalonRangeRead, avalonRangeText, avalonViewLook } from "./viewLook.ts";
+import { avalonRangeRead, avalonRangeText, avalonRangeUnread, avalonViewLook } from "./viewLook.ts";
 
 const makeBlock = (over: Partial<AvalonEngineListBlock> = {}): AvalonEngineListBlock => ({
   _tag: "list",
@@ -253,6 +253,12 @@ describe("lists & views helpers", () => {
     expect(avalonRangeRead("1,50,000", "INR")).toBe(15_000_000);
     expect(avalonRangeRead("1,500", null)).toBe(1500);
     expect(avalonRangeRead("lots", null)).toBeUndefined();
+    expect(["lots", ",", "1,500", " "].map((text) => avalonRangeUnread(text, "INR"))).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
     expect(avalonRangeText(15_000_000, "INR")).toBe("150000");
   });
 });

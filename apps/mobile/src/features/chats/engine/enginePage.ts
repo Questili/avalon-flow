@@ -1,4 +1,3 @@
-import { avalonRowCurrency } from "@t3tools/client-runtime/avalon/engine/forms";
 import { avalonBoardDrop } from "@t3tools/client-runtime/avalon/engine/lists";
 import type {
   AvalonActionsLook,
@@ -503,23 +502,6 @@ export function engineRowMoves(
       });
   }
   return moves;
-}
-
-/**
- * The currency a form's amounts are typed in: the one being picked on the form, else the one the
- * record keeps. Undefined when neither says.
- */
-export function engineCurrencyOf(
-  doable: AvalonEngineDoable,
-  row: AvalonEngineRow | undefined,
-  picked?: unknown,
-): string | undefined {
-  const asked = doable.asks.some((one) => one.name === "currency" && one.type._tag === "choice");
-  if (asked && typeof picked === "string" && picked !== "") return picked;
-  for (const { start } of doable.asks)
-    if (typeof start === "object" && start?._tag === "money" && start.amounts[0] !== undefined)
-      return start.amounts[0].currency;
-  return avalonRowCurrency(row);
 }
 
 /** A change asks for the fields this person may set, each holding what is there now. */
