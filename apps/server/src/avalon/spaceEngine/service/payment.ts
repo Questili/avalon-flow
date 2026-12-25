@@ -2,54 +2,56 @@ import { AVALON_NO_CURRENCY } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import { companyDetailValue, type CompanyDetailName } from "../companyDetails.ts";
-import type { Cmd, Outcome, Shown, SpaceStore, Who } from "../types.ts";
+import type { C } from "../lang.ts";
+import type { Cmd, Outcome, RawRow, Refusal, Shown, SpaceStore, Who } from "../types.ts";
 import { mayPay, type Paying, payingOf } from "./paying.ts";
 import { rightsOf } from "./rights.ts";
 import { beginsAs, toldBy } from "./shapes.ts";
 
-/**
- * What pays a new bill in full on its own day, filled in as its form would be from what the bill
- * says. Undefined when the bill itself is refused, or this person may not add one.
- */
-export const paymentFor = Effect.fn("SpaceEngine.paymentFor")(function* <E, R>(
-  asker: {
-    readonly store: SpaceStore;
-    readonly org: string;
-    readonly who: Who;
-    readonly home?: string | undefined;
-    readonly today: string;
-    readonly now?: string | undefined;
-  },
-  by: Paying,
-  bill: {
-    readonly kind: string;
-    /** Its name in the request, which the payment links to. */
-    readonly as: string;
-    readonly day: string;
-    readonly money: { readonly minor: number; readonly currency: string };
-  },
-  wouldAdd: (shown: Shown) => Effect.Effect<Outcome, E, R>,
-) {
-  const { store, org, who, home = AVALON_NO_CURRENCY, today, now } = asker;
-  const { c } = yield* store.company(org);
+type Asker = {
+  readonly store: SpaceStore;
+  readonly org: string;
+  readonly who: Who;
+  readonly home?: string | undefined;
+  readonly today: string;
+  readonly now?: string | undefined;
+};
+type Money = { readonly minor: number; readonly currency: string };
+type Adding = Extract<Cmd, { readonly do: "add" }>;
+
+/** What a payment's form offers to begin with. A field with a `start` gets it as it is saved. */
+const suggestedOn = (c: C, who: Who, by: Paying) => {
   const rights = rightsOf(c, who);
-  if (!mayPay(rights, by)) return undefined;
-  const ours = [by.link, by.amount, by.day];
-  const kind = c.kinds[by.kind]!;
-  // A field with a `start` gets it as it is saved; only a form fills in what one suggests.
-  const suggested = Object.values(kind.fields).filter(
+  return Object.values(c.kinds[by.kind]!.fields).filter(
     (field) =>
       field.suggest &&
       !field.start &&
-      !ours.includes(field.name) &&
+      ![by.link, by.amount, by.day].includes(field.name) &&
       rights.fills(by.kind, "add", field.name),
   );
-  const read = suggested.flatMap((field) => toldBy(field) ?? []);
-  const tried = yield* wouldAdd({
-    [bill.kind]: read.flatMap(({ link, name }) => (link === by.link ? name : [])),
-  });
-  if (!("ok" in tried)) return undefined;
-  const would = tried.would?.find((row) => row.kind === bill.kind);
+};
+/** What a try of the bill has to say for those to be filled in. */
+const shownFor = (c: C, who: Who, by: Paying, billKind: string): Shown => ({
+  [billKind]: suggestedOn(c, who, by).flatMap((field) => {
+    const told = toldBy(field);
+    return told?.link === by.link ? [told.name] : [];
+  }),
+});
+/** What pays a bill in full on its own day, filled in as its form would be from what the bill says. */
+const payment = Effect.fnUntraced(function* (
+  { store, org, who, home = AVALON_NO_CURRENCY, today, now }: Asker,
+  c: C,
+  by: Paying,
+  bill: {
+    /** Its name in the request, which the payment links to. */
+    readonly as: string;
+    readonly day: string;
+    /** A bare number is in the bill's own currency, where a payment has no other. */
+    readonly money: Money | number;
+    /** The bill as it would be saved. */
+    readonly would: RawRow | undefined;
+  },
+) {
   const details = store.details && (yield* store.details(org));
   const asking = {
     me: who.id,
@@ -62,68 +64,105 @@ export const paymentFor = Effect.fn("SpaceEngine.paymentFor")(function* <E, R>(
     kind: by.kind,
     with: {
       ...Object.fromEntries(
-        suggested.flatMap((field) => {
-          const value = beginsAs(asking, field, by.link, would);
+        suggestedOn(c, who, by).flatMap((field) => {
+          const value = beginsAs(asking, field, by.link, bill.would);
           return value === null ? [] : [[field.name, value]];
         }),
       ),
-      ...(kind.cur === "@" ? { currency: bill.money.currency } : {}),
+      ...(c.kinds[by.kind]!.cur === "@" && typeof bill.money === "object"
+        ? { currency: bill.money.currency }
+        : {}),
       [by.link]: `$${bill.as}`,
       [by.amount]: bill.money,
       [by.day]: bill.day,
     },
-  } satisfies Extract<Cmd, { readonly do: "add" }>;
+  } satisfies Adding;
 });
 
-const isMoney = (value: unknown): value is { readonly minor: number; readonly currency: string } =>
-  typeof value === "object" && value !== null && "minor" in value && "currency" in value;
-type Adding = Extract<Cmd, { readonly do: "add" }>;
+/** What pays a new bill. Undefined when the bill itself is refused, or this person may not add one. */
+export const paymentFor = Effect.fn("SpaceEngine.paymentFor")(function* <E, R>(
+  asker: Asker,
+  by: Paying,
+  bill: {
+    readonly kind: string;
+    readonly as: string;
+    readonly day: string;
+    readonly money: Money;
+  },
+  wouldAdd: (shown: Shown) => Effect.Effect<Outcome, E, R>,
+) {
+  const { c } = yield* asker.store.company(asker.org);
+  if (!mayPay(rightsOf(c, asker.who), by)) return undefined;
+  const tried = yield* wouldAdd(shownFor(c, asker.who, by, bill.kind));
+  if (!("ok" in tried)) return undefined;
+  const would = tried.would?.find((row) => row.kind === bill.kind);
+  return yield* payment(asker, c, by, { ...bill, would });
+});
+
 /** A command as a form sends it, which may say that what it adds is paid already. */
 export type SentCmd = Cmd | (Adding & { readonly paid?: true });
+const isPaid = (one: SentCmd): one is Adding & { readonly paid: true } =>
+  one.do === "add" && "paid" in one && one.paid === true;
+const isMoney = (value: unknown): value is Money =>
+  typeof value === "object" && value !== null && "minor" in value && "currency" in value;
+
 /**
- * What a person sent, with a payment after it for each new bill they said is paid already: all of
- * it is saved, or none. Says why when this person can't record payments.
+ * Saves what a person sent. Something they said is paid already is saved with its payment, or not
+ * at all: it is never left unpaid without a word. It goes by itself, as a form sends it, since a
+ * payment finds its bill by a name, and another command could give that name to something else.
  */
-export const withPayments = Effect.fn("SpaceEngine.withPayments")(function* <E, R>(
-  asker: Parameters<typeof paymentFor>[0],
+export const savedWithPayment = Effect.fn("SpaceEngine.savedWithPayment")(function* <E, R>(
+  asker: Asker,
   sent: ReadonlyArray<SentCmd>,
-  wouldAdd: (commands: ReadonlyArray<Cmd>, shown: Shown) => Effect.Effect<Outcome, E, R>,
+  attempt: (commands: ReadonlyArray<Cmd>, shown?: Shown) => Effect.Effect<Outcome, E, R>,
 ) {
-  const isPaid = (one: SentCmd): one is Adding & { readonly paid: true } =>
-    one.do === "add" && "paid" in one && one.paid === true;
-  if (!sent.some(isPaid)) return { commands: sent };
+  const step = sent.findIndex(isPaid);
+  const one = sent[step];
+  if (one === undefined || !isPaid(one)) return yield* attempt(sent);
+  const no = (say: string): Refusal => ({ no: say, rule: "paid", step });
+  if (sent.length > 1) return no("Add what is already paid on its own.");
   const { c } = yield* asker.store.company(asker.org);
-  const rights = rightsOf(c, asker.who);
-  const commands: Array<Cmd> = [];
-  const payments: Array<Cmd> = [];
-  for (const [step, one] of sent.entries()) {
-    if (!isPaid(one)) {
-      commands.push(one);
-      continue;
-    }
-    const { paid: _paid, ...given } = one;
-    const bill = { ...given, as: one.as ?? `paid_${step}` };
-    commands.push(bill);
-    const kind = c.kinds[one.kind];
-    const by = kind && payingOf(c, kind);
-    if (by === undefined || !mayPay(rights, by))
-      return { say: "You can't record that this is paid.", step };
-    const { amount = "", day = "" } = kind?.d.takes?.bills ?? {};
-    const [money, on] = [one.with[amount], one.with[day]];
-    // With no amount the bill itself is refused, and says so.
-    if (!isMoney(money)) continue;
-    const payment = yield* paymentFor(
-      asker,
-      by,
-      {
-        kind: one.kind,
-        as: bill.as,
-        day: typeof on === "string" ? on.slice(0, 10) : asker.today,
-        money,
-      },
-      (shown) => wouldAdd([bill], shown),
-    );
-    if (payment !== undefined) payments.push(payment);
+  const kind = c.kinds[one.kind];
+  const by = kind && payingOf(c, kind);
+  if (by === undefined || !mayPay(rightsOf(c, asker.who), by))
+    return no("You can't record that this is paid.");
+  const { paid: _paid, ...given } = one;
+  const bill = { ...given, as: "paid_bill" };
+  const tried = yield* attempt([bill], shownFor(c, asker.who, by, one.kind));
+  if (!("ok" in tried)) {
+    // Sent again once it was saved, it may be refused now. The second command names nothing, so
+    // this can only answer what was saved then, and never saves the bill alone.
+    const again = yield* attempt([bill, { do: "reverse", id: "$" }]);
+    return "ok" in again ? again : tried;
   }
-  return { commands: [...commands, ...payments] };
+  const { amount = "", day = "" } = kind?.d.takes?.bills ?? {};
+  const would = tried.would?.find((row) => row.kind === one.kind);
+  const [minor, on, said] = [would?.cells[amount], would?.cells[day], one.with[amount]];
+  const [ofBill, ofPayment] = [kind?.fields[amount]?.ty, c.kinds[by.kind]!.fields[by.amount]?.ty];
+  const currency = isMoney(said)
+    ? said.currency
+    : ofBill?.t !== "money"
+      ? undefined
+      : ofBill.cur === "home"
+        ? asker.home
+        : ofBill.cur === "@"
+          ? (would?.currency ?? undefined)
+          : undefined;
+  const isSameCurrency = ofPayment?.t === "money" && ofPayment.cur === `@${by.link}`;
+  if (typeof minor !== "number" || (currency === undefined && !isSameCurrency))
+    return no("The payment for this couldn't be worked out, so nothing was saved.");
+  const pays = yield* payment(asker, c, by, {
+    as: bill.as,
+    day: typeof on === "string" ? on.slice(0, 10) : asker.today,
+    money: currency === undefined ? minor : { minor, currency },
+    would,
+  });
+  let both = yield* attempt([bill, pays]);
+  // The bill is new, so what pays it is too, whatever it looks like.
+  if ("ask" in both && both.step === 1)
+    both = yield* attempt([bill, { ...pays, notSameAs: both.ask }]);
+  if (!("no" in both) || both.step === 0) return both;
+  // Nobody sent the payment itself, so what stops it is said of the form.
+  const { field: _field, ...rest } = both;
+  return { ...rest, step: 0 };
 });

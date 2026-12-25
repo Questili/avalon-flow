@@ -28,7 +28,7 @@ import { iconPart } from "../service/icons.ts";
 import { makeMemoryStore, TRIED } from "../service/memoryStore.ts";
 import type { Drawing } from "../service/lists.ts";
 import { drawList, drawPage, drawRows } from "../service/pageBuilder.ts";
-import { type SentCmd, withPayments } from "../service/payment.ts";
+import { savedWithPayment, type SentCmd } from "../service/payment.ts";
 import { toldOf } from "../service/told.ts";
 import { SAMPLE_OWNER, SAMPLE_PEOPLE, sampleStory } from "../starters/samples.ts";
 import {
@@ -713,10 +713,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
         ...(shown === undefined ? {} : { dry: true, shown }),
       });
     const sent = input.commands as ReadonlyArray<SentCmd>;
-    const paid = yield* withPayments(drawing, sent, act);
-    if (paid.commands === undefined)
-      return { _tag: "refused" as const, say: paid.say, step: paid.step, fix: [] };
-    const outcome = yield* act(paid.commands);
+    const outcome = yield* savedWithPayment(drawing, sent, act);
     if ("ok" in outcome) {
       sandbox.dirty = true;
       const done: AvalonEngineActResult = {

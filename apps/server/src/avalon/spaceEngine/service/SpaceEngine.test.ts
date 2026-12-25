@@ -1811,3 +1811,74 @@ it.effect("a client's days to pay follow terms that say them, and never days som
     assert.deepEqual([yield* days("theirs"), yield* days("own")], [45, 7]);
   }).pipe(Effect.provide(STORES.database)),
 );
+
+it.effect("something said to be paid is saved with its payment, or not at all", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const owner = { id: "rhea", owner: true, roles: [] };
+    const count = Effect.fnUntraced(function* () {
+      const all = yield* Effect.forEach(["expenses", "money_out", "clients"], (kind) =>
+        store.list(orgId, owner, { kind, size: 1 }),
+      );
+      return all.map((one) => one?.count);
+    });
+    const plain = (fields: Readonly<Record<string, string | number>> = {}) => ({
+      do: "add" as const,
+      kind: "expenses",
+      with: { what: "Lamp", amount: 90_000, bought: "2026-12-20", ...fields },
+    });
+    const bill = (fields?: Readonly<Record<string, string | number>>) => ({
+      ...plain(fields),
+      paid: true as const,
+    });
+
+    // An amount as a bare number is in the bill's own currency, whichever that is.
+    for (const fields of [{}, { currency: "USD" }]) {
+      const saved = yield* act("rhea", [bill(fields)], `bare-${Object.keys(fields).length}`);
+      if (saved._tag !== "done") throw new Error(JSON.stringify(saved));
+      const row = yield* store.record(orgId, owner, saved.wrote[0]!.id);
+      assert.include(row?.cells, { paid: 90_000, to_pay: 0, status: "paid" });
+    }
+
+    // Sent again after no answer, it is the one saved then, also once it would be refused.
+    const held = [bill({ looks_after: "dev" })];
+    const once = yield* act("rhea", held, "held");
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE avalon_people SET removed_at = ${`${TODAY}T00:00:00.000Z`} WHERE person_id = 'dev'`;
+    assert.deepEqual(yield* act("rhea", held, "held"), once);
+    assert.strictEqual((yield* act("rhea", held, "anew"))._tag, "refused");
+
+    const before = yield* count();
+    const refused = Effect.fnUntraced(function* (
+      commands: ReadonlyArray<AvalonEngineCommand>,
+      step: number,
+    ) {
+      assert.include(yield* act("rhea", commands), { _tag: "refused", step });
+      assert.deepEqual(yield* count(), before);
+    });
+    const vendor = {
+      do: "add" as const,
+      kind: "clients",
+      as: "v",
+      with: { name: "Croma", type: "vendor" },
+    };
+    // With anything beside it, it could be left unpaid or its payment land on another.
+    yield* refused([vendor, bill({ supplier: "$v" })], 1);
+    yield* refused([bill(), { ...plain(), as: "paid_0" }], 0);
+    yield* refused(
+      [
+        { ...bill(), as: "x" },
+        { ...plain(), as: "x" },
+      ],
+      0,
+    );
+    yield* refused([bill({ amount: 0 })], 0);
+    yield* refused([bill({ supplier: "$v" })], 0);
+    yield* refused([{ ...bill(), kind: "clients", with: { name: "Not a bill" } }], 0);
+    // Several at once save as ever when none of them is said to be paid.
+    const both = yield* act("rhea", [vendor, { ...plain({ supplier: "$v" }), as: "lamp" }]);
+    const lamp = yield* store.record(orgId, owner, idOf(both, "lamp"));
+    assert.include(lamp?.cells, { supplier: idOf(both, "v"), paid: 0, to_pay: 90_000 });
+  }).pipe(Effect.provide(STORES.database)),
+);
