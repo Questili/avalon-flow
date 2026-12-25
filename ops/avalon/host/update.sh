@@ -335,6 +335,9 @@ prune_backups() {
   [ -d "$BACKUP_DIR" ] || return 0
   ls -1 "$BACKUP_DIR" | { grep -E '^statev2-[0-9]{8}T[0-9]{6}Z-[0-9a-f]+\.sqlite$' || true; } | sort -r |
     tail -n +$(($(backups_to_keep) + 1)) | while IFS= read -r name; do rm -f "$BACKUP_DIR/$name"; done
+  # Checking a copy read-only leaves these beside it.
+  local side
+  for side in "$BACKUP_DIR"/statev2-*.sqlite-{shm,wal}; do [ -e "${side%-*}" ] || rm -f "$side"; done
 }
 
 # The mount point and free bytes of the filesystem holding $1, or its nearest existing parent.

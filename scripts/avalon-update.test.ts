@@ -1400,11 +1400,11 @@ now=$(date +%s%3N)
 for status in "" '"ok":true,"lastGoodAt":'$((now - 3600000)) '"ok":true,"lastGoodAt":'$((now - 37 * 3600000)) '"ok":false,"lastGoodAt":'$((now - 3600000)); do
   mkdir -p "$BACKUP_DIR" && rm -f "$BACKUP_DIR"/* "$BACKUP_STATUS"
   [ -z "$status" ] || printf '{"ranAt":%s,%s,"bytes":1,"error":""}\\n' "$now" "$status" >"$BACKUP_STATUS"
-  for n in $(seq -w 1 12); do touch "$BACKUP_DIR/statev2-202601\${n}T000000Z-aaaaaaaaaaaa.sqlite"; done
+  for n in $(seq -w 1 12); do touch "$BACKUP_DIR/statev2-202601\${n}T000000Z-aaaaaaaaaaaa.sqlite"{,-shm,-wal}; done
   prune_backups
-  echo "kept $(ls "$BACKUP_DIR" | wc -l | tr -d ' ')"
+  echo "kept $(ls "$BACKUP_DIR"/*.sqlite | wc -l | tr -d ' ') of $(ls "$BACKUP_DIR" | wc -l | tr -d ' ')"
 done`);
-      expect(out).toEqual(["kept 10", "kept 3", "kept 10", "kept 10"]);
+      expect(out).toEqual(["kept 10 of 30", "kept 3 of 9", "kept 10 of 30", "kept 10 of 30"]);
     },
   );
 
