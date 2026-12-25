@@ -4,6 +4,7 @@ import {
   AVALON_DRAFT_DISCARD,
   AVALON_DRAFT_OWNER,
   avalonDraftChanged,
+  avalonDraftIsWrong,
   useAvalonDraftGone,
   useAvalonDraftMoves,
 } from "@t3tools/client-runtime/avalon/engine/drafts";
@@ -29,7 +30,7 @@ import { useAvalonOwnerLevel } from "../useAvalonOwnerLevel";
 import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../useAvalonWork";
 import { DraftPickerContext } from "./build/draftPickerContext";
 import { DraftRoleBar } from "./build/DraftRoleBar";
-import { useAskDraftFix } from "./build/useAskDraftFix";
+import { EngineDraftWrong } from "./build/EngineDraftWrong";
 import {
   useAvalonEngineDraftStudio,
   useAvalonEngineDraftTryAct,
@@ -135,7 +136,6 @@ export function LiveEngineDraft(
   });
 
   const name = view?.name ?? draftId;
-  const fixes = useAskDraftFix(target, name);
 
   if (!owner || draft._tag === "refused") {
     return (
@@ -263,19 +263,19 @@ export function LiveEngineDraft(
                 viewers={viewers}
                 updatedNotice={updatedNotice}
                 onDismissUpdated={() => setUpdatedNotice(null)}
-                progress={read.progress}
                 checking={read.checking || pulse?.checking === true}
                 busy={publish.busy || read.discarding}
                 online={online}
                 mayPublish={publish.may}
                 problem={publish.problem ?? read.problem}
-                onCheck={handleCheck}
-                {...fixes}
                 onOpenLive={() => props.onLive()}
                 onConnect={() => openAvalonSettings(router.history, "connections")}
                 onPublish={(card, why) => void handlePublish(card, why)}
                 onDiscard={read.mayDiscard ? () => void handleDiscard(view) : null}
               />
+              {avalonDraftIsWrong(view) && !read.checking && pulse?.checking !== true ? (
+                <EngineDraftWrong target={target} name={view.name ?? draftId} online={online} />
+              ) : null}
 
               {showRoleBar ? (
                 <DraftRoleBar

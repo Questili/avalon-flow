@@ -8,7 +8,7 @@ access. **Chats** and **Files** stay built in, and everything else your company 
 
 An owner chooses **New Space** in the **+** menu, on the web or the phone. A new company's Home shows the
 same list. **Add** puts a Space to use at once; tap its name first to see it with an invented company's
-records. Only owners can open it until you share it.
+records. Choose who can open it, or leave it for owners only.
 
 A ready-made Space comes with only what it can't do without: Invoices brings Clients. Add another
 later, such as Projects, and its links appear in the ones you have, like a project on an invoice.
@@ -37,12 +37,8 @@ Spaces** on a phone, in the command palette, or from **Look at it first** on the
 its real screens with made-up records. In changes to a Space you already use you can try things out,
 and nothing you do there is saved.
 
-Before going live, Avalon Flow runs a full check. It can take a few minutes and carries on if you
-leave:
-
-- **Problems found:** each lists the steps that caused it. Choose **Ask to have these fixed** on the
-  web, or ask your Chief of staff in chat.
-- **Didn't finish:** if limits left something untried, it can't go live yet.
+Avalon Flow checks the Space automatically, even if you leave. Your agent gets any problems to fix.
+If it needs a decision from you, it asks in chat.
 
 Once it passes, Avalon Flow writes one card itself—never the agent—in your chat and on the Space.
 

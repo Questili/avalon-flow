@@ -453,6 +453,7 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
 
     const first = yield* call("space_draft", { space: "visits", body: VISITS });
     assert.isFalse(first.json.ok, first.text);
+    assert.include(first.json.next, "ask one plain question");
     assert.deepStrictEqual(first.json.problems.map((one: { place: string }) => one.place).sort(), [
       "figures.hours_spent",
       "kinds.visits.fields.client",
@@ -578,6 +579,10 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     const stops = yield* call("space_check", { space: "visits" });
     assert.strictEqual(stops.json.result, "failed", stops.text);
     assert.include(stops.text, "Say where they go");
+    assert.match(
+      stops.json.next,
+      /space_draft.*space_check.*business decision.*one plain question/,
+    );
     const unasked = yield* call("space_publish_ask", { space: "visits", more: false });
     assert.include(unasked.text, "The last check found problems");
 

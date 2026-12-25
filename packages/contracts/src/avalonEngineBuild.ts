@@ -10,7 +10,6 @@ import {
   AvalonEngineListBlock,
   AvalonEngineListInput,
   AvalonEnginePageView,
-  AvalonEngineProblemLine,
   AvalonEngineRoleLine,
 } from "./avalonEngine.ts";
 import { AvalonCountryCode } from "./avalonFinance.ts";
@@ -28,6 +27,7 @@ export const AvalonEngineStarter = Schema.Struct({
   space: Name,
   name: Words,
   icon: Schema.optional(AvalonEngineIcon),
+  revision: Schema.optional(Words),
   summary: Words,
   kinds: Schema.Array(Words),
   roles: Schema.Array(Words),
@@ -37,14 +37,10 @@ export const AvalonEngineStarter = Schema.Struct({
 });
 export type AvalonEngineStarter = typeof AvalonEngineStarter.Type;
 
-/** What one tap on a ready-made Space came to. Failed, its draft stays with these on it. */
+/** What one tap on a ready-made Space came to. The report stays on the draft. */
 export const AvalonEngineStarterAdded = Schema.Union([
-  Schema.TaggedStruct("added", { space: Name }),
-  Schema.TaggedStruct("failed", {
-    space: Name,
-    name: Words,
-    problems: Schema.Array(AvalonEngineProblemLine),
-  }),
+  Schema.TaggedStruct("added", { space: Name, asks: Schema.optional(Schema.Array(Name)) }),
+  Schema.TaggedStruct("failed", { space: Name }),
 ]);
 export type AvalonEngineStarterAdded = typeof AvalonEngineStarterAdded.Type;
 
@@ -101,6 +97,7 @@ export const AvalonEngineBuildRpcs = [
     payload: Schema.Struct({
       orgId: AvalonOrgId,
       space: Name,
+      revision: Schema.optional(Words),
       screen: Schema.optional(Name),
       record: Schema.optional(RecordId),
       role: Schema.optional(RoleId),
@@ -113,17 +110,9 @@ export const AvalonEngineBuildRpcs = [
     }),
     error,
   }),
-  Rpc.make("avalon.engine.build.starterUse", {
-    payload: Schema.Struct({ orgId: AvalonOrgId, space: Name }),
-    success: Schema.Struct({
-      draftId: Schema.String,
-      created: Schema.Array(Name),
-    }),
-    error,
-  }),
   /** Checks and publishes one nobody has changed, by the tap of the owner who asks. */
   Rpc.make("avalon.engine.build.starterAdd", {
-    payload: Schema.Struct({ orgId: AvalonOrgId, space: Name }),
+    payload: Schema.Struct({ orgId: AvalonOrgId, space: Name, revision: Words }),
     success: AvalonEngineStarterAdded,
     error,
   }),
@@ -180,7 +169,6 @@ export const AvalonEngineBuildRpcs = [
 export const AVALON_ENGINE_BUILD_RPC_SCOPES = {
   "avalon.engine.build.starters": AuthAvalonChatScope,
   "avalon.engine.build.starterPage": AuthAvalonChatScope,
-  "avalon.engine.build.starterUse": AuthAvalonChatScope,
   "avalon.engine.build.starterAdd": AuthAvalonChatScope,
   "avalon.engine.build.studio": AuthAvalonChatScope,
   "avalon.engine.build.tryPage": AuthAvalonChatScope,

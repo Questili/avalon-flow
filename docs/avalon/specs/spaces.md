@@ -528,9 +528,11 @@ back goes straight live only if the engine and every Space beside it are unchang
 checked first and waits for a tap.
 
 **Adding a ready-made Space is the same publish in one tap.** `starterAdd` (`build/buildStudio.ts`) drafts it
-as it ships, runs the same check and publishes that draft, for the owner who tapped and by no tool. It
+as it ships, runs the same check and publishes that draft, for the owner who tapped and by no tool.
+The list, preview and Add name the same shipped revision, including its dependencies. Two simultaneous
+Adds can need each other's text without either tap waking the other Space. It
 refuses one somebody has changed, or one that stands on a draft somebody has changed: those go live
-from their own draft page, where what changed can be read. It gives nobody a role. A failed check
+from their own draft page, where what changed can be read. It asks about access but gives nobody a role. A failed check
 leaves the draft with its report for an agent, and tells the person only that it wasn't added. What a
 ready-made Space shows before that is one invented company (`starters/samples.ts`). Its own examples
 are the checker's cases, and the invented company never reaches the checker.

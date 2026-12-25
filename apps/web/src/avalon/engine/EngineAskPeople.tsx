@@ -63,8 +63,8 @@ export function EngineAskPeople(props: {
   };
   const title =
     names.length === 1
-      ? m(AVALON_ENGINE_MANAGE_COPY.whoShouldHave(names[0]!))
-      : m(AVALON_ENGINE_MANAGE_COPY.whoShouldHaveThese);
+      ? m(AVALON_ENGINE_MANAGE_COPY.whoCanOpen)
+      : m(AVALON_ENGINE_MANAGE_COPY.whoCanOpenThese);
   const note =
     names.length === 1
       ? m(AVALON_ENGINE_MANAGE_COPY.onlyOwnersYet)

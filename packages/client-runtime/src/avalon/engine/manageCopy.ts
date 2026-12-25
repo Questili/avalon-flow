@@ -17,8 +17,8 @@ export const AVALON_ENGINE_MANAGE_COPY = {
   ),
   everyoneGetsBack: (role: string) => msg`Everyone on the team gets ${{ role }} back.`,
   bringBackReplaces: msg("The change that is waiting for it now may be replaced."),
-  whoShouldHave: (name: string) => msg`Who should have ${{ name }}?`,
-  whoShouldHaveThese: msg("Who should have these?"),
+  whoCanOpen: msg("Who can open it?"),
+  whoCanOpenThese: msg("Who can open these?"),
   onlyOwnersYet: msg(
     "Only owners can open it now. Everyone means the whole team, and whoever joins later.",
   ),

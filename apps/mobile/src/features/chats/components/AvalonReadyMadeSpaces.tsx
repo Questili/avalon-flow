@@ -2,7 +2,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { avalonLeadNoModel } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
-import { avalonDraftFixAll } from "@t3tools/client-runtime/avalon/engine/drafts";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import {
   AVALON_READY_MADE_COPY as COPY,
@@ -52,31 +51,18 @@ export function useAddReadyMade(target: AvalonWorkTarget) {
   const navigation = useNavigation();
   const m = useMessages();
   const { add, adding, failed, may } = useAvalonEngineStarterAdd(target);
-  const tellChief = useEngineTellChief(target);
   const online = avalonHostLink(useAvalonHostAt(target.environmentId)) === "connected";
   return {
     adding,
     disabled: adding !== null || !online || !may,
-    add: async (one: Pick<AvalonEngineStarter, "space" | "name">) => {
-      if (!(await add(one))) return avalonHaptics.error();
+    add: async (one: AvalonEngineStarter) => {
+      const asks = await add(one);
+      if (asks === null) return avalonHaptics.error();
       avalonHaptics.success();
       if (navigation.canGoBack()) navigation.dispatch(StackActions.popToTop());
-      navigation.navigate("AvalonEngine", { ...target, space: one.space });
+      navigation.navigate("AvalonEngine", { ...target, space: one.space, asks });
     },
-    problem:
-      failed === null ? null : (
-        <View className="gap-3">
-          <Notice tone="danger" message={m(failed.say ?? COPY.notAdded(failed.name))} />
-          {failed.problems.length === 0 || tellChief === null ? null : (
-            <Button
-              tone="secondary"
-              icon="bubble.left"
-              label={m(COPY.send)}
-              onPress={() => void tellChief(avalonDraftFixAll(m, failed.name, failed.problems))}
-            />
-          )}
-        </View>
-      ),
+    problem: failed === null ? null : <Notice tone="danger" message={m(failed)} />,
   };
 }
 

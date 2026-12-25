@@ -143,8 +143,7 @@ export const noDraft = new AvalonChatError({
   reason: "not_found",
   message: "There is no draft of that Space.",
 });
-const MOVED =
-  "Something changed after the check, so this card is out of date. Check it again to get a new one.";
+const MOVED = "This card is out of date. Open the Space to see what changed.";
 
 const isSaid = Schema.is(AvalonChatError);
 const CUT_OFF = "Avalon Flow restarted before that was done, so nothing changed. Try again.";
@@ -1217,7 +1216,11 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
   };
 
   /** A draft of a ready-made Space. What it stands on comes along, and nobody is told it did. */
-  const startReady = Effect.fn("SpaceBuild.startReady")(function* (asker: Asker, space: string) {
+  const startReady = Effect.fn("SpaceBuild.startReady")(function* (
+    asker: Asker,
+    space: string,
+    adding = false,
+  ) {
     yield* owners(asker);
     const company = yield* store.company(asker.orgId);
     if (awakeSources(company).some((one) => one.space === space) && isStarter(space))
@@ -1239,7 +1242,9 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       space,
       body: found.body,
       rev: was?.rev ?? 0,
-      ...(isNow ? { ready: { text: found.body } } : {}),
+      ...(isNow
+        ? { ready: { text: found.body, ...(adding ? { adding: true as const } : {}) } }
+        : {}),
     });
     const [slept] = company.asleep.has(space)
       ? (yield* store.notes(asker.orgId, space)).flatMap(({ note }) =>
@@ -1310,9 +1315,10 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
   const publish: (
     asker: Asker,
     input: DraftTap,
+    shipped?: { readonly sources: ReadonlyArray<Source>; readonly awake: ReadonlySet<string> },
   ) => Effect.Effect<AvalonEnginePublished, AvalonChatError | SqlError> = Effect.fn(
     "SpaceBuild.publish",
-  )(function* (asker, input) {
+  )(function* (asker, input, shipped) {
     const state = yield* loaded(asker, input.draftId);
     const { draft, company } = state;
     const asked = askedNow(state);
@@ -1323,6 +1329,27 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       return yield* waits(state, input.checkId) ? CHECKING_AGAIN : invalid(MOVED);
     }
     if (asked.checkId !== input.checkId) return yield* invalid(MOVED);
+    // Add consents only to shipped text. A linked draft could have changed and passed its own
+    // check while Add was waiting, so compare the actual sources about to be committed.
+    if (shipped !== undefined) {
+      const adding = new Set([draft.space, ...state.met, ...state.beside.map((one) => one.space)]);
+      if (
+        draft.check?.report.result !== "passed" ||
+        asked.gives?.length ||
+        (state.returning &&
+          (yield* store.kept(asker.orgId)).some(
+            (one) => !one.live && !one.asleep && adding.has(one.space),
+          )) ||
+        state.reworded.length ||
+        state.met.some((space) => !shipped.awake.has(space)) ||
+        state.sources.some(
+          (one) =>
+            adding.has(one.space) &&
+            !shipped.sources.some((ready) => ready.space === one.space && ready.body === one.body),
+        )
+      )
+        return yield* invalid(MOVED);
+    }
     const said = [...asked.card.lines, ...asked.card.itself];
     const planned = yield* plannedFor(asker, state);
     if (planned?.ok === false) return yield* invalid(planned.say);

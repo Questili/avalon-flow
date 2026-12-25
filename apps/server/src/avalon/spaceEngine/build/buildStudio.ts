@@ -18,6 +18,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { sha256Hex } from "../../shortHash.ts";
 import { awakeSources, awakeWith, asMet } from "../asleep.ts";
 import { compileSources } from "../company.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
@@ -179,7 +180,10 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
   const cachedStarters = (() => {
     const sources = starterSources();
     const defs = defsOf(sources);
-    return { sources, defs };
+    // The samples and Add must agree even across a host update, including what comes with it.
+    const bundle = sha256Hex(JSON.stringify(sources));
+    const revisions = new Map(sources.map(({ space }) => [space, sha256Hex(space + bundle)]));
+    return { sources, defs, revisions };
   })();
 
   /** Somebody's own from here on, so it goes live from its draft page and never by one tap. */
@@ -371,6 +375,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
         space: source.space,
         name: def.name,
         ...iconPart(def),
+        revision: cachedStarters.revisions.get(source.space)!,
         summary: STARTER_WORDS[source.space as (typeof STARTERS)[number]],
         kinds: Object.keys(def.kinds ?? {}).map((k) => manyOf(def, k)),
         roles: offeredIn(def).map(roleWord),
@@ -384,10 +389,14 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     return { starters: out };
   });
 
+  const changedStarter = invalid("This Space changed. Open it again before adding it.");
+  const addError = (error: AvalonChatError) =>
+    error.reason === "invalid_state" ? changedStarter : error;
   const starterPage = Effect.fn("SpaceStudio.starterPage")(function* (
     asker: Asker,
     input: {
       readonly space: string;
+      readonly revision?: string | undefined;
       readonly screen?: string | undefined;
       readonly record?: string | undefined;
       readonly role?: string | undefined;
@@ -395,6 +404,11 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     },
   ) {
     yield* owners(asker);
+    if (
+      input.revision !== undefined &&
+      input.revision !== cachedStarters.revisions.get(input.space)
+    )
+      return yield* changedStarter;
     const source = cachedStarters.sources.find((s) => s.space === input.space);
     const def = cachedStarters.defs.get(input.space);
     if (source === undefined || def === undefined) {
@@ -450,75 +464,68 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     return { page, roles };
   });
 
-  const starterUse = Effect.fn("SpaceStudio.starterUse")(function* (
-    asker: Asker,
-    input: { readonly space: string },
-  ) {
-    yield* owners(asker);
-    if (!cachedStarters.defs.has(input.space))
-      return yield* invalid("That ready-made Space isn't available.");
-    const existing = yield* drafts.get(asker.orgId, input.space);
-    const company = yield* store.company(asker.orgId);
-    const isLeft =
-      existing?.brought ||
-      company.sources.some((one) => company.asleep.has(one.space) && one.body === existing?.body);
-    if (existing !== undefined && !isLeft) return { draftId: input.space, created: [] };
-    yield* build.startReady(asker, input.space);
-    yield* notify(asker.orgId, input.space);
-    return { draftId: input.space, created: [input.space] };
-  });
-
   /**
    * An owner's one tap on a ready-made Space nobody has changed: what the draft page does, for them.
    * It is held to the same check and publishes only the draft that passed it. No tool reaches this.
    */
   const addReadyMade = Effect.fn("SpaceStudio.addReadyMade")(function* (
     asker: Asker,
-    input: { readonly space: string },
+    input: { readonly space: string; readonly revision: string },
   ) {
     const { orgId } = asker;
     const { space } = input;
     const name = cachedStarters.defs.get(space)?.name;
     if (name === undefined) return yield* invalid("That ready-made Space isn't available.");
     const company = yield* store.company(orgId);
+    if (input.revision !== cachedStarters.revisions.get(space)) return yield* changedStarter;
+    const shipped = cachedStarters.sources.find((one) => one.space === space)!;
     // Tapped twice, or its answer was lost.
-    if (awakeSources(company).some((one) => one.space === space))
-      return { _tag: "added", space } as const;
+    const live = awakeSources(company).find((one) => one.space === space);
+    if (live !== undefined && live.body !== shipped.body) return yield* changedStarter;
+    if (live !== undefined) return { _tag: "added", space } as const;
     const ready = readyMade(company).find((one) => one.space === space);
     if (ready === undefined)
       return yield* invalid(`${name} can't be added beside the Spaces you have.`);
-    const was = yield* drafts.get(orgId, space);
+    if (ready.body !== shipped.body) return yield* changedStarter;
+    const all = yield* drafts.all(orgId);
+    const was = all.find((one) => one.space === space);
     const isTheirs = was !== undefined && !was.brought && was.body !== ready.body;
     if (isTheirs) return yield* invalid(`Someone has changed ${name}. Open it to publish it.`);
-    if (was === undefined || was.brought || company.asleep.has(space))
-      yield* build.startReady(asker, space);
-    const draft = yield* drafts.get(orgId, space);
-    if (draft === undefined) return yield* noDraft;
-    // What it can't do without goes live by the same tap, so that has to be unchanged too.
-    const all = yield* drafts.all(orgId);
-    const changed = together(company, draft, all, yield* store.kept(orgId)).beside.find(isChanged);
+    // Refuse before writing even a draft: another Add may need this one while it is still asleep.
+    const changed = neededDrafts(company.sources, ready, all).find(isChanged);
     if (changed !== undefined)
       return yield* invalid(
         `${name} needs ${cachedStarters.defs.get(changed.space)?.name ?? capital(changed.space)}, which someone is changing. Publish that first.`,
       );
+    if (was === undefined || was.brought || company.asleep.has(space))
+      yield* build.startReady(asker, space, true);
     const last = yield* Stream.runLast(build.check(asker, space));
     const report =
       Option.isSome(last) && last.value._tag === "finished" ? last.value.report : undefined;
     if (report?.result !== "passed") {
       yield* notify(orgId, space);
-      return { _tag: "failed", space, name, problems: report?.problems ?? [] } as const;
+      return { _tag: "failed", space } as const;
     }
     // Nobody gets a role by this tap, whoever an agent's card had asked for.
-    const asked = yield* build.askToPublish(asker, space, []);
+    const asked = yield* build.askToPublish(asker, space, []).pipe(Effect.mapError(addError));
     if (asked.draft.body !== ready.body)
       return yield* invalid(`Someone has changed ${name}. Open it to publish it.`);
-    yield* build.publish(asker, { draftId: space, checkId: asked.card.checkId });
+    const { asks } = yield* build
+      .publish(
+        asker,
+        { draftId: space, checkId: asked.card.checkId },
+        {
+          sources: cachedStarters.sources,
+          awake: awakeWith(cachedStarters.defs, [space]),
+        },
+      )
+      .pipe(Effect.mapError(addError));
     yield* notify(orgId, space);
-    return { _tag: "added", space } as const;
+    return { _tag: "added", space, ...(asks === undefined ? {} : { asks }) } as const;
   });
   // Another owner's tap can move the company or its draft under any step of this one. The next try
   // finds what that did, down to the Space being live already.
-  const starterAdd = (asker: Asker, input: { readonly space: string }) =>
+  const starterAdd = (asker: Asker, input: Parameters<typeof addReadyMade>[1]) =>
     owners(asker).pipe(
       Effect.andThen(addReadyMade(asker, input)),
       Effect.retry({
@@ -811,9 +818,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     starters: (asker: Asker) => kept(starters(asker)),
     starterPage: (asker: Asker, input: Parameters<typeof starterPage>[1]) =>
       kept(starterPage(asker, input)),
-    starterUse: (asker: Asker, input: Parameters<typeof starterUse>[1]) =>
-      kept(starterUse(asker, input)),
-    starterAdd: (asker: Asker, input: Parameters<typeof starterUse>[1]) =>
+    starterAdd: (asker: Asker, input: Parameters<typeof starterAdd>[1]) =>
       kept(starterAdd(asker, input)),
     studio: (asker: Asker, input: Parameters<typeof studio>[1]) => kept(studio(asker, input)),
     tryPage: (asker: Asker, input: Parameters<typeof tryPage>[1]) => kept(tryPage(asker, input)),

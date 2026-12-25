@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
-import { avalonDraftFixAll } from "@t3tools/client-runtime/avalon/engine/drafts";
+import { useOpenPublished } from "../engineSettingsDraft";
 import {
   AVALON_READY_MADE_COPY as COPY,
   avalonReadyMade,
@@ -12,7 +12,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { useId, type ReactNode } from "react";
 
-import { Alert, AlertAction, AlertDescription } from "../../../components/ui/alert";
+import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
 import { Spinner } from "../../../components/ui/spinner";
 import { Textarea } from "../../../components/ui/textarea";
@@ -52,32 +52,21 @@ function useOpenEngineSpace({ environmentId, orgId }: AvalonWorkTarget) {
 export function useAddReadyMade(target: AvalonWorkTarget, onAdded: () => void) {
   const m = useMessages();
   const { add, adding, failed, may } = useAvalonEngineStarterAdd(target);
-  const tellChief = useAvalonTellChief(target);
-  const open = useOpenEngineSpace(target);
+  const open = useOpenPublished(target);
   const online = avalonHostLink(useAvalonHostAt(target.environmentId)) === "connected";
   return {
     adding,
     disabled: adding !== null || !online || !may,
-    add: async (one: Pick<AvalonEngineStarter, "space" | "name">) => {
-      if (!(await add(one))) return;
+    add: async (one: AvalonEngineStarter) => {
+      const asks = await add(one);
+      if (asks === null) return;
       onAdded();
-      open(one.space);
+      open(one.space, asks);
     },
     problem:
       failed === null ? null : (
         <Alert variant="error">
-          <AlertDescription>{m(failed.say ?? COPY.notAdded(failed.name))}</AlertDescription>
-          {failed.problems.length === 0 || tellChief === null ? null : (
-            <AlertAction>
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() => void tellChief(avalonDraftFixAll(m, failed.name, failed.problems))}
-              >
-                {m(COPY.send)}
-              </Button>
-            </AlertAction>
-          )}
+          <AlertDescription>{m(failed)}</AlertDescription>
         </Alert>
       ),
   };

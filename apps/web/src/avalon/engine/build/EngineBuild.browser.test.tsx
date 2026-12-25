@@ -44,9 +44,7 @@ const BASE_STUDIO: AvalonEngineDraftStudio = {
 };
 
 describe("EngineDraftFrame and DraftRoleBar", () => {
-  it("shows presence, plain-word diff, translated problem places, fix asks and Discard", async () => {
-    const onFixOne = vi.fn();
-    const onFixAll = vi.fn();
+  it("shows presence, plain-word diff, and Discard without exposing the checker", async () => {
     const onDiscard = vi.fn();
     const problems = [
       {
@@ -69,15 +67,11 @@ describe("EngineDraftFrame and DraftRoleBar", () => {
           viewers={BASE_STUDIO.viewers}
           updatedNotice="Meera Iyer changed this. The sample records started again."
           onDismissUpdated={() => undefined}
-          progress={null}
           checking={false}
           busy={false}
           online
           mayPublish
           problem={null}
-          onCheck={() => undefined}
-          onFixOne={onFixOne}
-          onFixAll={onFixAll}
           onOpenLive={() => undefined}
           onConnect={vi.fn()}
           onPublish={() => undefined}
@@ -89,23 +83,9 @@ describe("EngineDraftFrame and DraftRoleBar", () => {
     await expect.element(screen.getByText("Meera Iyer is also looking")).toBeVisible();
     await expect.element(screen.getByText(/Meera Iyer changed this/)).toBeVisible();
     await expect.element(screen.getByText("Added room to Visits.")).toBeVisible();
-    // Place key is translated into plain words, never raw dotted internal keys.
-    await expect.element(screen.getByText("Visits · rules (no overlap)")).toBeVisible();
-    await expect
-      .element(screen.getByText("Two visits can overlap on the same slot."))
-      .toBeVisible();
-    await expect.element(screen.getByText("Add second visit at same time")).toBeVisible();
-
-    // What the check says in the definition's own terms is the agent's to read.
-    await expect.element(screen.getByText("Visits · calculations (is tall)")).toBeVisible();
-    await expect.element(screen.getByText(/found something here/)).toBeVisible();
-    expect(document.body.textContent).not.toMatch(/floor >|expect:/);
-
-    await userEvent.click(screen.getByRole("button", { name: "Ask to fix", exact: true }).first());
-    expect(onFixOne).toHaveBeenCalledWith(problems[0]);
-
-    await userEvent.click(screen.getByRole("button", { name: "Ask to fix all" }));
-    expect(onFixAll).toHaveBeenCalledOnce();
+    expect(screen.container.textContent).not.toMatch(
+      /Check again|Check it|Ask to fix|Two visits can overlap|floor >|expect:|kinds.visits/,
+    );
 
     // Thrown away only once they said so.
     await userEvent.click(screen.getByRole("button", { name: "Discard" }));

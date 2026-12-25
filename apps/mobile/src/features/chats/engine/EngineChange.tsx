@@ -1,4 +1,5 @@
 import { useNavigation } from "@react-navigation/native";
+import { AVALON_READY_MADE_COPY } from "@t3tools/client-runtime/avalon/engine/readyMade";
 import { useAvalonCheckOnArrival } from "@t3tools/client-runtime/avalon/engine/adjustForm";
 import {
   AVALON_ENGINE_CHANGE_COPY,
@@ -6,7 +7,8 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/changeCopy";
 import {
   AVALON_DRAFT_DISCARD,
-  avalonDraftStanding,
+  avalonDraftIsWrong,
+  useAvalonDraftMoves,
 } from "@t3tools/client-runtime/avalon/engine/drafts";
 import type { AvalonEngineCard, AvalonEnginePublishCard } from "@t3tools/contracts";
 import { useMessages } from "gt-react-native";
@@ -18,7 +20,7 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { avalonHaptics } from "../avalonHaptics";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
-import { EngineChangeLines, EngineChecking, EngineProblems, EnginePublish } from "./EngineDraft";
+import { EngineChangeLines, EngineDraftWrong, EnginePublish } from "./EngineDraft";
 import { useAvalonEngineRestore } from "./govern/useAvalonEngineGovern";
 import {
   useAvalonEngineDraft,
@@ -27,6 +29,7 @@ import {
 } from "./useAvalonEngine";
 import {
   useAvalonEngineDraftStudio,
+  useAvalonEngineDraftWatch,
   useAvalonEnginePublish,
   useEngineAskChief,
 } from "./useEngineBuild";
@@ -59,6 +62,8 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
   const m = useMessages();
   const navigation = useNavigation();
   const read = useAvalonEngineDraft(target, space.space);
+  const watch = useAvalonEngineDraftWatch(target, space.space);
+  useAvalonDraftMoves(watch._tag === "ready" ? watch.value : null, read.refresh);
   const view = read.draft._tag === "ready" ? read.draft.value : null;
   const studio = useAvalonEngineDraftStudio(target, {
     draftId: space.space,
@@ -82,7 +87,6 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
   if (view === null || view.over === null || view.live === true) return null;
 
   const { over, rev } = view;
-  const { report, problems } = avalonDraftStanding(view, read.progress);
   const busy = publish.busy || read.discarding;
   const said = studio._tag === "ready" ? studio.value : null;
   const lines = said?.sinceLive ?? [];
@@ -125,22 +129,9 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
   return (
     <View className="gap-5">
       {read.checking ? (
-        <>
-          {lines.length === 0 ? null : (
-            <ListSection title={m(AVALON_ENGINE_CHANGE_COPY.title)}>
-              <EngineChangeLines lines={lines} />
-            </ListSection>
-          )}
-          <EngineChecking progress={read.progress} detail={m(AVALON_ENGINE_CHANGE_COPY.checking)} />
-        </>
-      ) : problems.length > 0 ? (
-        <EngineProblems
-          name={space.name}
-          problems={problems}
-          blocked={busy || !online}
-          chief={chief}
-          onCheck={check}
-        />
+        <ListSection title={m(AVALON_READY_MADE_COPY.adding)}>
+          <EngineChangeLines lines={lines} />
+        </ListSection>
       ) : view.card !== null ? (
         <EnginePublish
           key={view.card.checkId}
@@ -152,27 +143,15 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
           onConnect={() => navigation.navigate("AvalonConnections", { ...target })}
           onPublish={(card, why) => void put(card, why)}
         />
-      ) : (report === undefined || report.result === "passed") && problem === null ? (
-        <ListSection title={m(AVALON_ENGINE_CHANGE_COPY.title)}>
+      ) : problem === null ? (
+        <>
           <EngineChangeLines lines={lines} />
-          <ListActionRow
-            icon="arrow.clockwise"
-            tone="accent"
-            label={m(AVALON_ENGINE_CHANGE_COPY.checkAgain)}
-            disabled={busy || !online}
-            onPress={check}
-          />
-        </ListSection>
+          {avalonDraftIsWrong(view) ? (
+            <EngineDraftWrong name={space.name} chief={chief} online={online} />
+          ) : null}
+        </>
       ) : (
-        <Notice
-          tone="danger"
-          message={problem ?? m(AVALON_ENGINE_CHANGE_COPY.unfinished)}
-          action={{
-            label: m(AVALON_ENGINE_CHANGE_COPY.checkAgain),
-            onPress: check,
-            pending: busy || !online,
-          }}
-        />
+        <Notice tone="danger" message={problem} />
       )}
       <ListSection
         {...(said?.savedBy == null

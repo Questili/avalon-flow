@@ -165,6 +165,7 @@ export class SpaceBuilding extends Context.Service<
     readonly starterPage: (
       asker: SpaceAsker,
       input: OneSpace & {
+        readonly revision?: string | undefined;
         readonly screen?: string | undefined;
         readonly record?: string | undefined;
         readonly role?: string | undefined;
@@ -174,11 +175,10 @@ export class SpaceBuilding extends Context.Service<
       readonly page: AvalonEnginePageView;
       readonly roles: ReadonlyArray<AvalonEngineDraftRole>;
     }>;
-    readonly starterUse: (
+    readonly starterAdd: (
       asker: SpaceAsker,
-      input: OneSpace,
-    ) => Answer<{ readonly draftId: string; readonly created: ReadonlyArray<string> }>;
-    readonly starterAdd: (asker: SpaceAsker, input: OneSpace) => Answer<AvalonEngineStarterAdded>;
+      input: OneSpace & { readonly revision: string },
+    ) => Answer<AvalonEngineStarterAdded>;
     readonly studio: (asker: SpaceAsker, input: Draft) => Answer<AvalonEngineDraftStudio>;
     readonly tryPage: (
       asker: SpaceAsker,

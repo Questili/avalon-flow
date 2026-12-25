@@ -108,7 +108,7 @@ export function useAvalonCheckOnArrival(input: {
   readonly check: () => void;
 }) {
   const { made, draft, online, refresh, check } = input;
-  const did = useRef({ arrived: false, read: false, checked: false });
+  const did = useRef({ arrived: false, read: false, checked: null as number | null });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host's check starts once the draft that was just made arrives here
   useEffect(() => {
     if (made === null || !online) return;
@@ -126,11 +126,12 @@ export function useAvalonCheckOnArrival(input: {
       draft.live === true ||
       draft.problems.length > 0 ||
       // One that passed after whoever started it left has no card yet, and asking again brings it.
-      (draft.report !== undefined && draft.report.result !== "passed") ||
+      draft.report?.result === "failed" ||
       draft.card !== null ||
       draft.checking === true;
-    if (isOld || settled || now.checked) return;
-    now.checked = true;
+    const saved = draft.savedAt ?? 0;
+    if (isOld || settled || now.checked === saved) return;
+    now.checked = saved;
     check();
   }, [made, draft, online, refresh, check]);
 }
