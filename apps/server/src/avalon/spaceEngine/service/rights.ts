@@ -19,8 +19,9 @@ export const rightsOf = (c: C, who: Who) => {
     grant.do.has(
       isPart(kind) ? "edit" : act === "reverse" && !c.kinds[kind]!.d.posted ? "add" : act,
     );
-  /** Not a step that only files it under what nobody meets yet. */
+  /** Not for a kind nobody meets yet, nor a step that only files something under one. */
   const stands = (kind: string, act: string) => {
+    if (!Object.hasOwn(c.kinds, kind)) return false;
     const moves = c.kinds[kind]!.d.moves;
     return moves?.[act] === undefined || Object.hasOwn(moves, act);
   };

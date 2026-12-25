@@ -114,6 +114,15 @@ function withAsleep(
   };
   const isIdle = (n: Node | undefined) => n !== undefined && readsOf(n) === "idle";
 
+  const counts = (n: Node): boolean =>
+    n.op === "agg" ||
+    (n.op === "value" ? counts(c.kinds[n.kind]!.values[n.name]!.node) : inside(n).some(counts));
+  /** Turns on how many there are of what nobody can add yet, as "it has no tasks". */
+  const asksForSleeper = (rule: Node | undefined): boolean =>
+    rule?.op === "and"
+      ? asksForSleeper(rule.a) || asksForSleeper(rule.b)
+      : rule !== undefined && isIdle(rule) && counts(rule);
+
   /** Opens no record for as long as those Spaces sleep, as "its project is mine". */
   const isShut = (see: Node): boolean =>
     see.op === "and"
@@ -181,6 +190,7 @@ function withAsleep(
       d,
       fields: veiled(k.fields, (name) => !hidden(name)),
       values: veiled(k.values, (name) => !hidden(name)),
+      waits: k.waits.filter((wait) => !asksForSleeper(wait.while)),
     };
   };
 
