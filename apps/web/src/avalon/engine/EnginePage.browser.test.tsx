@@ -169,8 +169,10 @@ describe("EnginePage", () => {
     await userEvent.hover(card);
     await expect.poll(() => warmed).toContain("tasks:2");
     warmed.length = 0;
+    screen.container.querySelector<HTMLElement>('[data-avalon-row="tasks:1"]')!.focus();
     card.focus();
-    expect(warmed).toContain("tasks:2");
+    expect(warmed).toEqual([]);
+    await expect.poll(() => warmed).toEqual(["tasks:2"]);
     await userEvent.keyboard("{Enter}");
     expect(opened).toBe("tasks:2");
     await screen.rerender(show({ _tag: "loading", id: opened }));
@@ -182,9 +184,9 @@ describe("EnginePage", () => {
     await page.viewport(390, 844);
     await screen.rerender(show({ _tag: "loading", id: opened }, false));
     expect(pane.getByText(/This is how it was/).element().textContent).toContain(
-      formatAvalonWhen(readAt, "time"),
+      formatAvalonWhen(readAt, "dateTime"),
     );
-    const later = readAt + 3_600_000;
+    const later = makeHost().now;
     const board = AVALON_ENGINE_SAMPLES.taskBoard;
     const row = board.blocks.find((one) => one._tag === "list")!.rows[1]!;
     const full = {

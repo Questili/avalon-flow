@@ -14,7 +14,7 @@ import * as Stream from "effect/Stream";
 
 import { zipStream } from "../../work/zipStream.ts";
 import type { C, CKind } from "../lang.ts";
-import { outlinesFor } from "../service/compose.ts";
+import { exportVersion, outlinesFor } from "../service/compose.ts";
 import { rightsOf, type Rights } from "../service/rights.ts";
 import { cellOf, columnOf, mentioned, typeIn, type Lookup } from "../service/shapes.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
@@ -34,7 +34,7 @@ const tooBig = new AvalonChatError({
 
 const moved = new AvalonChatError({
   reason: "invalid_state",
-  message: "This Space changed while it was read. Export it again.",
+  message: "A Space changed during the export. Export it again.",
 });
 
 /** Adds up what a download holds as it is read, so one too large is refused, never cut short. */
@@ -84,11 +84,12 @@ const headOf = (label: string, currency: string | null) =>
   currency === null ? label : `${label} (${currency})`;
 
 /** Every record of a kind this person can open, a page at a time, in the order of its own list. */
-export const recordPages = (asker: SpaceAsker, definition: number, kindName: string) =>
-  Stream.paginate(undefined as string | undefined, (cursor) =>
+export const recordPages = (asker: SpaceAsker, company: Company, kindName: string) => {
+  const version = exportVersion(company, kindName);
+  return Stream.paginate(undefined as string | undefined, (cursor) =>
     asker.store
       .list(asker.org, asker.who, {
-        definition,
+        exportVersion: version,
         kind: kindName,
         size: PAGE_SIZE,
         ...(cursor === undefined ? {} : { cursor }),
@@ -104,15 +105,17 @@ export const recordPages = (asker: SpaceAsker, definition: number, kindName: str
         ),
       ),
   );
+};
 
 /** A kind's records as CSV: the line of labels, then each page's lines. `ids` puts each record's id first. */
 export const kindCsv = (
   asker: SpaceAsker,
-  { c, definition }: Company,
+  company: Company,
   rights: Rights,
   kindName: string,
   ids = false,
 ): Stream.Stream<{ readonly csv: string; readonly rows: number }, SqlError | AvalonChatError> => {
+  const { c } = company;
   const kind = c.kinds[kindName]!;
   const columns = readableColumns(c, rights, kindName);
   const own = kind.cur === "@";
@@ -121,7 +124,7 @@ export const kindCsv = (
   const head = writeCsv([...(ids ? ["Id"] : []), ...heads, ...(own ? ["Currency"] : [])], []);
   return Stream.make({ csv: head, rows: 0 }).pipe(
     Stream.concat(
-      recordPages(asker, definition, kindName).pipe(
+      recordPages(asker, company, kindName).pipe(
         Stream.mapEffect((rows) =>
           Effect.map(lookupFor(asker, c, rows), (lookup) => ({
             csv: csvLines(
@@ -226,7 +229,9 @@ export const exportTransfer = Effect.fn("SpaceTransfer.export")(function* (
         ...(cursor === undefined ? {} : { cursor }),
       });
       const { columns, rows } = block;
-      // A Space published meanwhile starts the list over, and may have changed its columns.
+      // View cursors cover the entire company. A changed filter can restart on a different row.
+      if ((yield* asker.store.company(asker.org)).definition !== company.definition)
+        return yield* moved;
       if (seen.has(rows[0]?.id ?? "")) return yield* moved;
       for (const row of rows) seen.add(row.id);
       if (parts.length === 0) {

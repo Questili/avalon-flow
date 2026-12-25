@@ -1,3 +1,4 @@
+import { avalonHostWhen } from "@t3tools/client-runtime/avalon/avalonHostCare";
 import { avalonPaidMyself } from "@t3tools/client-runtime/avalon/engine/forms";
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import { AvalonWait } from "../AvalonWait";
@@ -37,7 +38,6 @@ import {
   type AvalonLanded,
 } from "@t3tools/client-runtime/avalon/engine/tabHooks";
 import {
-  formatAvalonWhen,
   type AvalonEngineCard,
   type AvalonEngineDoable,
   type AvalonEnginePageView,
@@ -131,6 +131,9 @@ export function EnginePage(props: {
   const record = preview ?? props.record;
   const home = state._tag === "ready" ? state.page : null;
   const { now, zone } = props.host;
+  // Offline age is relative to the device, not the company day frozen in the page.
+  const readTime = (at: number | null) =>
+    props.host.online || at === null ? null : avalonHostWhen(now)(at);
   const host = { ...props.host, now: avalonEngineNow(home?.today, now, zone) };
   return (
     <div
@@ -158,7 +161,7 @@ export function EnginePage(props: {
             key={`${home.space.space}:${home.screen.id}`}
             {...props}
             page={home}
-            readAt={state._tag === "ready" ? state.readAt : null}
+            readTime={state._tag === "ready" ? readTime(state.readAt) : null}
             host={host}
             openId={record?._tag === "ready" ? (record.page.about?.row.id ?? null) : null}
             pane={
@@ -171,7 +174,7 @@ export function EnginePage(props: {
                     <EngineRecordPage
                       key={record.page.about?.row.id ?? ""}
                       page={record.page}
-                      readAt={record.readAt}
+                      readTime={readTime(record.readAt)}
                       preview={preview !== null}
                       host={{
                         ...host,
@@ -502,7 +505,7 @@ function useEngineScreen(
 
 function ReadyPage(props: {
   readonly page: AvalonEnginePageView;
-  readonly readAt: number | null;
+  readonly readTime: string | null;
   readonly host: EngineHost;
   readonly main: boolean;
   readonly notice?: React.ReactNode;
@@ -627,7 +630,7 @@ function ReadyPage(props: {
           {/* A list opened by itself starts at its top. */}
           <SpaceCanvas key={leave === null ? "page" : "list"} wide={wide}>
             {leave === null ? props.notice : null}
-            <PageNotes host={host} readAt={props.readAt} space={page.space} />
+            <PageNotes host={host} readTime={props.readTime} space={page.space} />
             {leave === null ? null : <BackTo title={look.title} onBack={leave} />}
             {looksFor === null ? null : (
               <EngineStackSearch
@@ -694,13 +697,12 @@ function ReadyPage(props: {
 
 function PageNotes(props: {
   readonly host: EngineHost;
-  readonly readAt: number | null;
+  readonly readTime: string | null;
   readonly space: AvalonEngineCard;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { host, readAt } = props;
-  const time = readAt === null ? null : formatAvalonWhen(readAt, "time");
+  const { host, readTime: time } = props;
   return (
     <>
       {host.online ? null : (
@@ -734,7 +736,7 @@ const focusOnMount = (node: HTMLElement | null) => node?.focus();
 
 /** One record: what it is and where it stands, what to do next, what it says, then what was said and done. */
 function EngineRecordPage(props: {
-  readonly readAt: number | null;
+  readonly readTime: string | null;
   readonly preview: boolean;
   readonly page: AvalonEnginePageView;
   readonly host: EngineHost;
@@ -877,7 +879,7 @@ function EngineRecordPage(props: {
         ) : null}
         {look.head === null ? null : <EngineKey head={look.head} />}
       </div>
-      <PageNotes host={host} readAt={props.readAt} space={page.space} />
+      <PageNotes host={host} readTime={props.readTime} space={page.space} />
       {page.about?.unasked === undefined ? null : (
         <Alert variant="warning">
           <AlertDescription>{page.about.unasked}</AlertDescription>

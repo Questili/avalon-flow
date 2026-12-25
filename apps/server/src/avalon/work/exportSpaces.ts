@@ -1,3 +1,4 @@
+import { AvalonChatError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -11,7 +12,7 @@ import { cellOf, columnOf, typeIn } from "../spaceEngine/service/shapes.ts";
 import { SpaceEngine } from "../spaceEngine/service/SpaceEngine.ts";
 import { formatCellForCsv } from "../spaceEngine/transfer/csv.ts";
 import { kindCsv, labelOfKind, lookupFor, recordPages } from "../spaceEngine/transfer/exportCsv.ts";
-import type { Change, Raw, RawRow } from "../spaceEngine/types.ts";
+import type { Raw, RawRow } from "../spaceEngine/types.ts";
 import { iso } from "./recordRows.ts";
 
 const PAGE = 200;
@@ -25,15 +26,22 @@ export const spacesOf = Effect.fn("AvalonExport.spaces")(function* (viewer: Pers
     const kinds = space.kinds.filter((kind) => rights.opens(kind));
     return kinds.length === 0 ? [] : [{ space, kinds }];
   });
-  return { asker, company, rights, open };
+  return { asker, company, open };
 });
 type Spaces = Effect.Success<ReturnType<typeof spacesOf>>;
 
+/** The ZIP streams one kind at a time. Its columns and rows must use the same live definition. */
+const currentKind = Effect.fnUntraced(function* ({ asker, company: start }: Spaces, kind: string) {
+  const company = yield* asker.store.company(asker.org);
+  const rights = rightsOf(company.c, asker.who);
+  if (company.c.kinds[kind]?.space !== start.c.kinds[kind]!.space || !rights.opens(kind))
+    return yield* new AvalonChatError({ reason: "not_found", message: "You can't open this." });
+  return { company, rights };
+});
+
 /** Each list of each Space as a CSV of its own, every record's id first. */
-export const recordFiles = (
-  { asker, company, rights, open }: Spaces,
-  nameOf: (words: string) => string,
-) => {
+export const recordFiles = (spaces: Spaces, nameOf: (words: string) => string) => {
+  const { asker, company, open } = spaces;
   const used = new Set<string>();
   return Stream.fromIterable(
     open.flatMap(({ space, kinds }) =>
@@ -44,7 +52,8 @@ export const recordFiles = (
         used.add(name.toLowerCase());
         return {
           name: `${name}.csv`,
-          data: kindCsv(asker, company, rights, kind, true).pipe(
+          data: Stream.fromEffect(currentKind(spaces, kind)).pipe(
+            Stream.flatMap(({ company, rights }) => kindCsv(asker, company, rights, kind, true)),
             Stream.map(({ csv }) => `${csv}\r\n`),
           ),
         };
@@ -127,9 +136,13 @@ export const spacesFor = ({ asker, company }: Spaces) =>
   );
 
 /** Every change to every record, oldest first on each: who, when and each field before and after. */
-export const changesFor = ({ asker, company, rights, open }: Spaces) => {
-  const { c } = company;
-  const said = Effect.fnUntraced(function* (row: RawRow, changes: ReadonlyArray<Change>) {
+export const changesFor = (spaces: Spaces) => {
+  const { asker, open } = spaces;
+  const said = Effect.fnUntraced(function* (
+    { company: { c }, rights }: Effect.Success<ReturnType<typeof currentKind>>,
+    row: RawRow,
+  ) {
+    const changes = (yield* asker.store.history(asker.org, asker.who, row.id)) ?? [];
     const kind = c.kinds[row.kind]!;
     const sides = changes.flatMap(({ was, became }) => [
       { ...row, cells: was },
@@ -165,16 +178,17 @@ export const changesFor = ({ asker, company, rights, open }: Spaces) => {
       text: "",
     }));
   });
-  return Stream.fromIterable(open.flatMap(({ kinds }) => kinds)).pipe(
-    Stream.flatMap((kind) => recordPages(asker, company.definition, kind)),
-    Stream.flatMap((rows) => Stream.fromIterable(rows)),
-    Stream.mapEffect((row) =>
-      Effect.flatMap(asker.store.history(asker.org, asker.who, row.id), (changes) =>
-        said(row, changes ?? []),
+  const history = (kind: string) =>
+    Stream.unwrap(
+      Effect.map(currentKind(spaces, kind), (current) =>
+        recordPages(asker, current.company, kind).pipe(
+          Stream.flatMap((rows) => Stream.fromIterable(rows)),
+          Stream.mapEffect((row) => said(current, row)),
+          Stream.flatMap((lines) => Stream.fromIterable(lines)),
+        ),
       ),
-    ),
-    Stream.flatMap((lines) => Stream.fromIterable(lines)),
-  );
+    );
+  return Stream.fromIterable(open.flatMap(({ kinds }) => kinds)).pipe(Stream.flatMap(history));
 };
 
 /** What people and agents wrote under each record, oldest first, and the files they put there. */

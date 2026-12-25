@@ -54,22 +54,16 @@ export function useEnginePrefetch(prefetch: ((record: string) => void) | undefin
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancel the pending hover when leaving the Space
   useEffect(() => () => cancel.current?.(), []);
   if (prefetch === undefined) return {};
-  return {
-    onMouseOver(event: React.MouseEvent) {
-      const row = rowAt(event.target);
-      if (row === rowAt(event.relatedTarget)) return;
-      cancel.current?.();
-      const id = row?.dataset.avalonRow;
-      if (id !== undefined)
-        cancel.current = scheduleAvalonBounded({ delayMs: 120, maxRuns: 1 }, () => prefetch(id));
-    },
-    onMouseOut(event: React.MouseEvent) {
-      if (rowAt(event.target) !== rowAt(event.relatedTarget)) cancel.current?.();
-    },
-    onFocus(event: React.FocusEvent) {
-      cancel.current?.();
-      const id = rowAt(event.target)?.dataset.avalonRow;
-      if (id !== undefined) prefetch(id);
-    },
+  const enter = (event: React.MouseEvent | React.FocusEvent) => {
+    const row = rowAt(event.target);
+    if (row === rowAt(event.relatedTarget)) return;
+    cancel.current?.();
+    const id = row?.dataset.avalonRow;
+    if (id !== undefined)
+      cancel.current = scheduleAvalonBounded({ delayMs: 120, maxRuns: 1 }, () => prefetch(id));
   };
+  const leave = (event: React.MouseEvent | React.FocusEvent) => {
+    if (rowAt(event.target) !== rowAt(event.relatedTarget)) cancel.current?.();
+  };
+  return { onMouseOver: enter, onMouseOut: leave, onFocus: enter, onBlur: leave };
 }
