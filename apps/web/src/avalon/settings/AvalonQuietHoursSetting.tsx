@@ -3,11 +3,13 @@ import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers"
 import {
   AVALON_PROFILE_COPY,
   AVALON_QUIET_NOTIFICATIONS,
+  avalonDraftQuietHours,
   avalonMayEditProfile,
   avalonProfileChanges,
   avalonProfileDraft,
   avalonQuietLine,
   avalonQuietSource,
+  avalonSetQuietOn,
   type AvalonProfileDraft,
   type AvalonProfileHolding,
 } from "@t3tools/client-runtime/avalon/avalonProfiles";
@@ -17,10 +19,12 @@ import type { AvalonPersonProfile } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { useSearchableSetting } from "../../components/settings/settingsSearch";
 import { Input } from "../../components/ui/input";
+import { Label } from "../../components/ui/label";
+import { Switch } from "../../components/ui/switch";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { avalonClient } from "../avalonClient";
@@ -103,6 +107,7 @@ function AvalonQuietHoursDialog(
 ) {
   const gt = useGT();
   const m = useMessages();
+  const switchId = useId();
   const { environmentId, orgId } = props;
   const update = useAtomCommand(avalonClient.profileUpdate, { reportFailure: false });
   const [opened] = useState(() => ({ profile: props.profile, holding: props.holding }));
@@ -119,6 +124,11 @@ function AvalonQuietHoursDialog(
 
   const set = (change: Pick<Partial<AvalonProfileDraft>, "quietFrom" | "quietTo">) => {
     setDraft((current) => ({ ...current, ...change }));
+    setProblem(null);
+  };
+
+  const setQuietOn = (on: boolean) => {
+    setDraft((current) => avalonSetQuietOn(current, on));
     setProblem(null);
   };
 
@@ -154,39 +164,53 @@ function AvalonQuietHoursDialog(
     <AvalonSettingsFormDialog
       title={AVALON_PROFILE_COPY.quietLabel}
       submitLabel={AVALON_PROFILE_COPY.save}
-      openAt="quiet"
       busy={busy}
       problem={problem}
-      typed={avalonFormTyped(initial, draft)}
+      typed={avalonFormTyped(avalonDraftQuietHours(initial), avalonDraftQuietHours(draft))}
       onSubmit={() => void save()}
       onClose={props.onClose}
     >
-      <AvalonSettingsField
-        name="quiet"
-        label={avalonQuietSource(opened.profile, holding, undefined, m, draft)}
-        help={m(AVALON_PROFILE_COPY.quietHint)}
-      >
-        {(ids) => (
-          <div role="group" aria-labelledby={ids.label} className="flex items-center gap-2">
-            <Input
-              id={ids.control}
-              type="time"
-              aria-label={gt`Quiet from`}
-              value={draft.quietFrom}
-              disabled={busy}
-              onChange={(event) => set({ quietFrom: event.target.value })}
-            />
-            <span className="text-sm text-muted-foreground">{gt`to`}</span>
-            <Input
-              type="time"
-              aria-label={gt`Quiet until`}
-              value={draft.quietTo}
-              disabled={busy}
-              onChange={(event) => set({ quietTo: event.target.value })}
-            />
-          </div>
-        )}
-      </AvalonSettingsField>
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-col gap-0.5">
+          <Label htmlFor={switchId}>{m(AVALON_PROFILE_COPY.quietOn)}</Label>
+          <p className="text-pretty text-xs text-muted-foreground">
+            {m(AVALON_PROFILE_COPY.quietHint)}
+          </p>
+        </div>
+        <Switch
+          id={switchId}
+          checked={draft.quietOn}
+          disabled={busy}
+          onCheckedChange={setQuietOn}
+        />
+      </div>
+      {draft.quietOn ? (
+        <AvalonSettingsField
+          name="quiet"
+          label={avalonQuietSource(opened.profile, holding, undefined, m, draft)}
+        >
+          {(ids) => (
+            <div role="group" aria-labelledby={ids.label} className="flex items-center gap-2">
+              <Input
+                id={ids.control}
+                type="time"
+                aria-label={gt`Quiet from`}
+                value={draft.quietFrom}
+                disabled={busy}
+                onChange={(event) => set({ quietFrom: event.target.value })}
+              />
+              <span className="text-sm text-muted-foreground">{gt`to`}</span>
+              <Input
+                type="time"
+                aria-label={gt`Quiet until`}
+                value={draft.quietTo}
+                disabled={busy}
+                onChange={(event) => set({ quietTo: event.target.value })}
+              />
+            </div>
+          )}
+        </AvalonSettingsField>
+      ) : null}
     </AvalonSettingsFormDialog>
   );
 }

@@ -9,6 +9,7 @@ import { avalonFeedViewer } from "@t3tools/client-runtime/avalon/avalonChatFeed"
 import {
   AVALON_DAY_LABELS,
   AVALON_GITHUB_LOGIN,
+  avalonDraftQuietHours,
   avalonGithubLoginInput,
   avalonGithubLoginFailure,
   AVALON_PROFILE_COPY,
@@ -23,6 +24,7 @@ import {
   avalonProfileDraft,
   avalonQuietLine,
   avalonQuietSource,
+  avalonSetQuietOn,
   type AvalonProfileDraft,
   type AvalonProfileHolding,
 } from "@t3tools/client-runtime/avalon/avalonProfiles";
@@ -67,7 +69,11 @@ import { AvalonPageFold } from "./components/AvalonPageFold";
 import { AvalonTasksKeysSection } from "./components/AvalonTasksKeysSection";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonZoneLabel } from "@t3tools/client-runtime/avalon/avalonTimeZone";
-import { AvalonFoldSection, AvalonWorkFieldBox } from "./components/AvalonWorkPieces";
+import {
+  AvalonFoldSection,
+  AvalonWorkFieldBox,
+  AvalonWorkToggleRow,
+} from "./components/AvalonWorkPieces";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 
 export type AvalonProfileParams = {
@@ -622,9 +628,16 @@ function ProfileForm(props: {
   // The picture saves the moment it is chosen; this says so, and lets Save close the sheet.
   const [pictureDone, setPictureDone] = useState<string | null>(null);
   const saved = useRef(false);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
+  const dirty = props.quietOnly
+    ? JSON.stringify(avalonDraftQuietHours(draft)) !==
+      JSON.stringify(avalonDraftQuietHours(initial))
+    : JSON.stringify(draft) !== JSON.stringify(initial);
   const set = (change: Partial<AvalonProfileDraft>) => {
     setDraft((current) => ({ ...current, ...change }));
+    setProblem(null);
+  };
+  const setQuietOn = (on: boolean) => {
+    setDraft((current) => avalonSetQuietOn(current, on));
     setProblem(null);
   };
 
@@ -718,6 +731,7 @@ function ProfileForm(props: {
         placeholder="HH:MM"
         maxLength={5}
         autoCapitalize="none"
+        borderTop
         onChange={(quietFrom) => set({ quietFrom })}
       />
       <Field
@@ -747,10 +761,18 @@ function ProfileForm(props: {
       >
         {error}
         <ListSection
-          title={avalonQuietSource(opened.profile, holding, locale, m, draft)}
+          title={
+            draft.quietOn ? avalonQuietSource(opened.profile, holding, locale, m, draft) : undefined
+          }
           footer={m(AVALON_PROFILE_COPY.quietHint)}
         >
-          {quietFields}
+          <AvalonWorkToggleRow
+            label={m(AVALON_PROFILE_COPY.quietOn)}
+            value={draft.quietOn}
+            disabled={busy !== null}
+            onValueChange={setQuietOn}
+          />
+          {draft.quietOn ? quietFields : null}
         </ListSection>
       </Frame>
     );
