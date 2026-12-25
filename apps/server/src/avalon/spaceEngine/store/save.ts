@@ -149,13 +149,30 @@ export const saveRecords = Effect.fn("SpaceStore.saveRecords")(function* (
     some.flatMap(({ now }) =>
       rids.has(now.id)
         ? []
-        : [[org, catalog.get(now.kind)!.kind, now.id, about.at, about.by] as const],
+        : [
+            [
+              org,
+              catalog.get(now.kind)!.kind,
+              now.id,
+              about.at,
+              about.by,
+              now.repeatOf ?? null,
+            ] as const,
+          ],
     ),
-    (values) => `INSERT INTO avalon_engine_ids (org_id, kind, id, made_at, made_by)
+    (values) => `INSERT INTO avalon_engine_ids (org_id, kind, id, made_at, made_by, repeat_of)
       VALUES ${values} RETURNING id, rid`,
   );
   for (const { id, rid } of made) rids.set(id, rid);
 
+  // Claiming a hand-entered occurrence changes no user fields or revision.
+  yield* overRows(
+    some.flatMap(({ was, now }) =>
+      was && now.repeatOf && !was.repeatOf ? [[rids.get(now.id)!, now.repeatOf]] : [],
+    ),
+    (values) =>
+      `UPDATE avalon_engine_ids SET repeat_of = v.column2 FROM (VALUES ${values}) v WHERE rid = v.column1`,
+  );
   const changed = some.map(({ was, now }): Changed => {
     const same = (name: string) =>
       JSON.stringify(was?.f[name] ?? null) === JSON.stringify(now.f[name] ?? null);

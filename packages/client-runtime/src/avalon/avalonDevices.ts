@@ -25,7 +25,7 @@ export const AVALON_DEVICES_COPY = {
   rowDetail: "Phones and browsers signed in as you",
   footer: "Devices stay signed in while you use them. One left unused for 30 days signs out.",
   empty: "No devices linked yet.",
-  link: "Link a device",
+  link: msg("Link a device"),
   linkDetail: `Makes a one-time link that works for ${AVALON_DEVICE_LINK_TTL_MINUTES} minutes.`,
   replaces: "Making a new one cancels this one.",
   renew: "Make a new link",

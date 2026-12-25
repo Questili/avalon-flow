@@ -239,8 +239,10 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
 export function compileSources(
   sources: ReadonlyArray<Pick<Source, "space" | "body">>,
   inUse = false,
+  published: ReadonlyArray<Pick<Source, "space" | "body">> = [],
 ): {
   c: C;
+  defs: Def[];
   problems: Problem[];
 } {
   const unread: Problem[] = [];
@@ -254,13 +256,26 @@ export function compileSources(
         unread.push(
           new Problem(`${space}: space`, `This says it is "${String(d.space)}".`, [space]),
         );
-      defs.push(d as unknown as Def);
+      const def = d as unknown as Def;
+      // A legacy date alone never scheduled anything. Keep that behaviour while its Space stays live.
+      const kept =
+        inUse || published.some((old) => old.space === space && old.body === source.body);
+      if (
+        kept &&
+        Object.values(def.kinds ?? {}).some((kind) => typeof kind?.repeats === "string")
+      ) {
+        const copy = structuredClone(def);
+        for (const kind of Object.values(copy.kinds))
+          if (typeof kind?.repeats === "string") delete kind.repeats;
+        defs.push(copy);
+      } else defs.push(def);
     } catch (e) {
       unread.push(new Problem(space, (e as Error).message));
     }
   }
   const { c, problems } = compile(defs, inUse);
   return {
+    defs,
     c: unread.length === 0 ? c : { ...c, unruled: true },
     problems: [...unread, ...problems],
   };

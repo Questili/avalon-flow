@@ -15,7 +15,13 @@ export const rules: Record<string, string> = {
     "When an earlier try may have gone, Confirm requires a sent-mail check for that try, unless Avalon Flow looked in that mailbox's Sent and found nothing for it.",
   SentAtMostOnce: "A mail you confirmed goes out at most once.",
   MemberNeverSends:
-    "Only the owner's or a co-owner's Confirm sends; a member's tap, or Avalon Flow's look in Sent, never does.",
+    "Only a caller authorized by confirmRefusal for that mailbox and mail kind (and still authorized at dispatch) sends; an unauthorized tap, revoked authority, or Avalon Flow's look in Sent never does.",
+  MoneyNeedsOwner:
+    "A mail carrying a quote or invoice only ever goes out on an owner-level Confirm, on both shared and personal mailboxes.",
+  PersonalMailboxIsolated:
+    "A personal mailbox only ever sends on its own person's Confirm, never another person's (not even an owner's).",
+  DispatchCrashMarkedUnknown:
+    "A send that may have reached the provider before failing or crashing is always recorded as uncertain delivery, so retries require checking Sent.",
   SentAsShown: "What goes out is exactly the file the card showed when you tapped.",
   OutdatedNeverSends:
     "An invoice re-made after its card was drawn never goes out in its old version.",
@@ -27,7 +33,7 @@ export const rules: Record<string, string> = {
   ConfirmedSettles:
     "After you tap Confirm, the card always ends as Sent or as Failed, never stuck on Sending.",
   FailureComesBack:
-    "When a send fails or the file changed, the mail comes back on a new card, or stands on the agent's newer card.",
+    "When a send fails (other than revoked authority) or the file changed, the mail comes back on a new card, or stands on the agent's newer card.",
 };
 
 export const variants = [
@@ -39,7 +45,42 @@ export const variants = [
   {
     name: "member-confirms",
     breaks: "MemberNeverSends",
-    what: "the owner-level check on a tap is removed",
+    what: "the confirmRefusal authority check on a tap is removed",
+  },
+  {
+    name: "owner-confirms-personal",
+    breaks: "PersonalMailboxIsolated",
+    what: "an owner is allowed to confirm a mail on another person's personal mailbox",
+  },
+  {
+    name: "holder-confirms-money",
+    breaks: "MoneyNeedsOwner",
+    what: "a company mailbox handover holder is allowed to confirm money-carrying mail",
+  },
+  {
+    name: "personal-member-money",
+    breaks: "MoneyNeedsOwner",
+    what: "a member is allowed to confirm money-carrying mail from their own personal mailbox",
+  },
+  {
+    name: "no-dispatch-auth-check",
+    breaks: "MemberNeverSends",
+    what: "sendAsk skips re-checking confirmRefusal at claim time after non-money authority was revoked",
+  },
+  {
+    name: "no-dispatch-money-auth-check",
+    breaks: "MoneyNeedsOwner",
+    what: "sendAsk skips re-checking live owner-level authority at claim time after a co-owner was demoted on money mail",
+  },
+  {
+    name: "no-claim-guard",
+    breaks: "SentAtMostOnce",
+    what: "a concurrent sendAsk ignores dispatched_at and dispatches a second time",
+  },
+  {
+    name: "restart-forgets-dispatch",
+    breaks: "DispatchCrashMarkedUnknown",
+    what: "interruptedSends treats a claimed in-flight send as not dispatched on restart",
   },
   {
     name: "no-answered-check",
@@ -113,7 +154,12 @@ export const variants = [
   },
 ];
 
-const who: Record<string, string> = { owner: "You", coowner: "A co-owner", member: "A member" };
+const who: Record<string, string> = {
+  owner: "You",
+  coowner: "A co-owner",
+  holder: "A mailbox holder",
+  member: "A member",
+};
 
 /** What the newest card for this mail shows: the one the owner looks at. */
 export const state = (vars: Vars) => {
@@ -166,6 +212,21 @@ export const step = (action: string, from: Vars, to: Vars) => {
     }
     case "TapCancel":
       return "You tap Cancel";
+    case "ClaimSend": {
+      const [c] = changed(from, to, "job");
+      const now = c === undefined ? undefined : at(to, "job", c);
+      if (now === "claimed") return "Avalon Flow claims the send for dispatch";
+      const why = c === undefined ? undefined : at(to, "why", c);
+      return why === "revoked"
+        ? "Dispatch sees the confirmer lost authority and fails without sending"
+        : why === "signin"
+          ? "Dispatch sees the mail account's sign-in expired and fails without sending"
+          : why === "moved"
+            ? "Dispatch sees the account was signed in as someone else and fails without sending"
+            : "Dispatch sees the file changed and fails without sending";
+    }
+    case "RevokeAuthority":
+      return "The teammate's mailbox handover or membership is revoked";
     case "ProviderSends": {
       const [c] = changed(from, to, "job");
       const now = c === undefined ? undefined : at(to, "job", c);

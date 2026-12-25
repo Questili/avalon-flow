@@ -49,6 +49,7 @@ import { unseenOf } from "../service/told.ts";
 import { takeBack as takenBack } from "../takeBack.ts";
 import { inTurns } from "../turns.ts";
 import { GOING, fromSql, Query, type After, type Names, type Statement } from "../sql.ts";
+import { RepeatRefused } from "../types.ts";
 import type {
   Change,
   Cmd,
@@ -1126,21 +1127,29 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     yield* Effect.gen(() => loader.round(id));
     const state = yield* loadedState(org, live.c, loader);
     const answer = decide(live.c, state, who, [], undefined, { id, since });
-    if ("no" in answer)
-      yield* Effect.logWarning("The next one of a repeating record was refused", {
-        org,
-        id,
-        rule: answer.rule,
-      });
-    if (!("ok" in answer) || answer.wrote.length === 0) return [];
+    if (!("ok" in answer)) return { id, rule: "no" in answer ? answer.rule : "same" };
+    if (!answer.wrote.length) return [];
     yield* write(org, live, loader, state, answer, who, { via });
-    return answer.wrote.flatMap((rec) => (rec.id === id ? [] : [rec.id]));
-  });
-  const rounds: SpaceStore["rounds"] = (org, who, { ids, ...ask }) =>
-    Effect.map(
-      Effect.forEach(ids, (id) => sql.withTransaction(round(org, who, { ...ask, id }))),
-      (made) => made.flat(),
+    return answer.wrote.flatMap((rec) =>
+      loader.recs.get(rec.id)?.rec.rev === rec.rev ? [] : [rec.id],
     );
+  });
+  const rounds: SpaceStore["rounds"] = Effect.fn("SpaceStore.rounds")(function* (
+    org,
+    who,
+    { ids, ...ask },
+  ) {
+    const saved: string[] = [];
+    let refused;
+    for (const id of ids) {
+      const result = yield* sql.withTransaction(round(org, who, { ...ask, id }));
+      if (Array.isArray(result)) saved.push(...result);
+      else refused ??= result;
+    }
+    // Report after the batch so one bad schedule can't starve the rest or cache a failed sweep as done.
+    if (refused) return yield* new RepeatRefused({ ...refused, saved });
+    return saved;
+  });
 
   const bumped = Effect.fn("SpaceStore.bumped")(function* (org: string) {
     const [row] = yield* sql<{ definition: number }>`INSERT INTO avalon_engine_companies
@@ -1432,7 +1441,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     back?: ReadonlyArray<GoingBack>,
   ) {
     const live = yield* committed(org);
-    const { c } = compileSources(sources);
+    const { c } = compileSources(sources, false, live.sources);
     const going = yield* provide(goingBack(org, live, c, back ?? []));
     if (!moving?.commands.length)
       return { going, found: yield* unfit(org, live, sources, c, going, back) };
@@ -1525,11 +1534,11 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             return no(
               "Your lists haven't moved to Spaces yet, so nothing was published. Finish the move first.",
             );
-          const { c, problems } = compileSources(ask.sources);
-          if (problems.length > 0) return no(problems[0]!.message);
           const versions =
             yield* sql<Source>`SELECT space, version, body FROM avalon_engine_versions
             WHERE org_id = ${org}`;
+          const { c, problems } = compileSources(ask.sources, false, versions);
+          if (problems.length > 0) return no(problems[0]!.message);
           const at = yield* Clock.currentTimeMillis;
           const isKept = (source: Source) =>
             versions.find((one) => one.space === source.space && one.version === source.version);

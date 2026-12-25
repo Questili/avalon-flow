@@ -223,7 +223,7 @@ export function AvalonLeadSheet(props: {
               onClose={() => props.onOpenChange(false)}
               onOpenSettings={(section, find) => {
                 props.onOpenChange(false);
-                openAvalonSettings(router.history, section, find);
+                openAvalonSettings(router.history, section, { find });
               }}
               top={notifications}
               advanced={clearRow}

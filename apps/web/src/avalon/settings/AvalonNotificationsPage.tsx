@@ -24,7 +24,6 @@ import {
   useNotificationPermission,
 } from "../AvalonNotifications";
 import { AvalonBriefsSetting } from "../AvalonBriefs";
-import { AvalonChatsSettleSetting } from "./AvalonChatsSettleSetting";
 import { AvalonQuietHoursSetting } from "./AvalonQuietHoursSetting";
 import { AvalonSettingsChoice } from "./AvalonSettingsControls";
 import {
@@ -44,7 +43,6 @@ export function AvalonSettingsNotifications(props: AvalonSettingsTarget) {
         <MessageAlerts />
         <AvalonBriefsSetting {...props} />
         <AvalonQuietHoursSetting {...props} />
-        <AvalonChatsSettleSetting {...props} />
       </AvalonSettingsPage>
     </SettingsScopeProvider>
   );

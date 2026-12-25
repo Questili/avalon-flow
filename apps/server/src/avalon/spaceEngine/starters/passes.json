@@ -1,13 +1,13 @@
 {
-  "search": "b435ea3ed9df4a64",
+  "search": "f2f92795b6757245",
   "texts": [
     "A refusal can tell adds_contacts one yes or no about records they can't open: contacts.unique, touches.own_contact. It only says a rule doesn't allow it. If they may know which, add `tell: true` beside its `say`",
     "A refusal can tell adds_for_clients one yes or no about fields they aren't shown: tasks.stage, tasks.type, tasks.owner",
     "A refusal can tell adds_for_clients one yes or no about records they can't open: tasks.thirty_steps, clients.nothing_open, projects.same_client, projects.nothing_open, milestones.same_project. It only says a rule doesn't allow it. If they may know which, add `tell: true` beside its `say`",
     "A refusal can tell adds_tasks one yes or no about records they can't open: tasks.thirty_steps, clients.nothing_open, projects.same_client, projects.nothing_open, milestones.same_project. It only says a rule doesn't allow it. If they may know which, add `tell: true` beside its `say`",
     "A refusal can tell bookkeeper one yes or no about records they can't open: money_out.right_way, money_out.open_expense, expenses.pay_fits, expenses.void_keeps_cash. It only says a rule doesn't allow it. If they may know which, add `tell: true` beside its `say`",
-    "A refusal can tell bookkeeper one yes or no about records they can't open: payments.after_issue, payments.advance_once, payments.own_client, payments.refund_fits, invoices.not_overpaid, invoices.void_keeps_cash, invoices.advances_stand, receipts.real_money, money_out.right_way, money_out.open_expense, expenses.pay_fits, expenses.void_keeps_cash. It only says a rule doesn't allow it. If they may know which, add `tell: true` beside its `say`",
-    "A refusal can tell bookkeeper one yes or no about records they can't open: payments.after_issue, payments.advance_once, payments.own_client, payments.refund_fits, invoices.not_overpaid, invoices.void_keeps_cash, invoices.advances_stand, receipts.real_money. It only says a rule doesn't allow it. If they may know which, add `tell: true` beside its `say`",
+    "A refusal can tell bookkeeper one yes or no about records they can't open: payments.advance_fits, payments.after_issue, payments.own_client, payments.refund_fits, invoices.not_overpaid, invoices.void_keeps_cash, invoices.advances_stand, receipts.real_money, money_out.right_way, money_out.open_expense, expenses.pay_fits, expenses.void_keeps_cash. It only says a rule doesn't allow it. If they may know which, add `tell: true` beside its `say`",
+    "A refusal can tell bookkeeper one yes or no about records they can't open: payments.advance_fits, payments.after_issue, payments.own_client, payments.refund_fits, invoices.not_overpaid, invoices.void_keeps_cash, invoices.advances_stand, receipts.real_money. It only says a rule doesn't allow it. If they may know which, add `tell: true` beside its `say`",
     "A refusal can tell client_keeper one yes or no about fields they aren't shown: clients.type, clients.prospect",
     "A refusal can tell client_keeper one yes or no about records they can't open: clients.nothing_open, deals.client_open, deals.not_a_vendor. It only says a rule doesn't allow it. If they may know which, add `tell: true` beside its `say`",
     "A refusal can tell contact_editor one yes or no about records they can't open: contacts.unique, touches.own_contact. It only says a rule doesn't allow it. If they may know which, add `tell: true` beside its `say`",
@@ -19,8 +19,8 @@
     "A refusal can tell goals_keeper one yes or no about fields they aren't shown: goals.target_money",
     "A refusal can tell hides_tasks one yes or no about fields they aren't shown: tasks.stage, tasks.type, tasks.owner",
     "A refusal can tell hides_tasks one yes or no about records they can't open: tasks.thirty_steps, clients.nothing_open, projects.same_client, projects.nothing_open, milestones.same_project. It only says a rule doesn't allow it. If they may know which, add `tell: true` beside its `say`",
-    "A refusal can tell keeps_drafts one yes or no about fields they aren't shown: invoices.repeat_every, invoices.stage, quotes.stage",
-    "A refusal can tell keeps_drafts one yes or no about records they can't open: invoices.not_overpaid, invoices.has_amount, invoices.void_keeps_cash, payments.after_issue, credit_notes.issued_invoice, payments.own_client. It only says a rule doesn't allow it. If they may know which, add `tell: true` beside its `say`",
+    "A refusal can tell keeps_drafts one yes or no about fields they aren't shown: quotes.stage",
+    "A refusal can tell keeps_drafts one yes or no about records they can't open: invoices.not_overpaid, invoices.has_amount, invoices.void_keeps_cash, invoices.advances_stand, payments.after_issue, credit_notes.issued_invoice, payments.own_client. It only says a rule doesn't allow it. If they may know which, add `tell: true` beside its `say`",
     "A refusal can tell moves_tasks one yes or no about fields they aren't shown: tasks.stage, tasks.type, tasks.owner",
     "A refusal can tell moves_tasks one yes or no about records they can't open: tasks.thirty_steps, clients.nothing_open, projects.same_client, projects.nothing_open, milestones.same_project. It only says a rule doesn't allow it. If they may know which, add `tell: true` beside its `say`",
     "A refusal can tell names_clients one yes or no about fields they aren't shown: tasks.stage, tasks.type, tasks.owner",
@@ -37,7 +37,7 @@
     "A refusal can tell takes_tasks_out one yes or no about fields they aren't shown: tasks.type, tasks.owner",
     "A refusal can tell takes_tasks_out one yes or no about records they can't open: tasks.thirty_steps, clients.nothing_open, projects.same_client, projects.nothing_open, milestones.same_project. It only says a rule doesn't allow it. If they may know which, add `tell: true` beside its `say`",
     "A refusal can tell task_worker one yes or no about records they can't open: tasks.thirty_steps, clients.nothing_open, projects.same_client, projects.nothing_open, milestones.same_project. It only says a rule doesn't allow it. If they may know which, add `tell: true` beside its `say`",
-    "A refusal can tell team one yes or no about fields they aren't shown: expenses.repeat_every, expenses.due",
+    "A refusal can tell team one yes or no about fields they aren't shown: expenses.due",
     "A refusal can tell team one yes or no about records they can't open: expenses.pay_fits, expenses.void_keeps_cash, money_out.right_way, money_out.open_expense. It only says a rule doesn't allow it. If they may know which, add `tell: true` beside its `say`",
     "A refusal can tell touch_logger one yes or no about records they can't open: touches.own_contact. It only says a rule doesn't allow it. If they may know which, add `tell: true` beside its `say`",
     "A refusal can tell works_on_projects one yes or no about fields they aren't shown: projects.notice_days, projects.renews, projects.private, projects.lead",
@@ -45,6 +45,7 @@
     "New advances can still be added to clients at \"closed\". If they shouldn't: {\"set\":{\"kinds.advances.only_if\":{\"say\":\"That one is closed.\",\"is\":\"client.stage != 'closed'\"}}}",
     "New contacts can still be added to clients at \"closed\". If they shouldn't: {\"set\":{\"kinds.contacts.only_if\":{\"say\":\"That one is closed.\",\"is\":\"client.stage != 'closed'\"}}}",
     "New milestones can still be added to projects at \"done\" or \"dropped\". If they shouldn't: {\"set\":{\"kinds.milestones.only_if\":{\"say\":\"That one is done or dropped.\",\"is\":\"project.stage not in ('done', 'dropped')\"}}}",
+    "New readings can still be added to numbers at \"dropped\". If they shouldn't: {\"set\":{\"kinds.readings.only_if\":{\"say\":\"That one is dropped.\",\"is\":\"number.stage != 'dropped'\"}}}",
     "New touches can still be added to clients at \"closed\". If they shouldn't: add a test to its `only_if`: \"client.stage != 'closed'\"",
     "Nobody can be given client_keeper (comes with sales) or touch_logger (comes with sales) or contact_editor (comes with sales) or adds_contacts (comes with sales) alone, because `also` brings it. If someone should hold just that, take it out of `also`",
     "Nobody can be given deal_keeper (comes with sales, sales_lead) alone, because `also` brings it. If someone should hold just that, take it out of `also`",
@@ -113,6 +114,7 @@
     "bookkeeper sees invoices__owed, invoices__owed_count, invoices__overdue, invoices__overdue_count, invoices__billed, invoices__received, invoices__reached_bank, invoices__bank_amount_unknown, invoices__tax_withheld, invoices__quotes_waiting, invoices__quotes_waiting_worth, invoices__advances_left, overview__received_in_all, spending__spent, spending__left_bank, spending__counted_on_budgets, spending__to_pay, spending__bills_to_pay, spending__bills_late, spending__due_soon, spending__owed_to_partners counted over only the records they can open",
     "bookkeeper sees invoices__owed, invoices__owed_count, invoices__overdue, invoices__overdue_count, invoices__billed, invoices__received, invoices__reached_bank, invoices__bank_amount_unknown, invoices__tax_withheld, invoices__quotes_waiting, invoices__quotes_waiting_worth, invoices__advances_left, plans__kept, plans__kept_last_7_days, plans__coming_in, spending__spent, spending__left_bank, spending__counted_on_budgets, spending__to_pay, spending__bills_to_pay, spending__bills_late, spending__due_soon, spending__owed_to_partners counted over only the records they can open",
     "bookkeeper sees invoices__owed, invoices__owed_count, invoices__overdue, invoices__overdue_count, invoices__billed, invoices__received, invoices__reached_bank, invoices__bank_amount_unknown, invoices__tax_withheld, invoices__quotes_waiting, invoices__quotes_waiting_worth, invoices__advances_left, spending__spent, spending__left_bank, spending__counted_on_budgets, spending__to_pay, spending__bills_to_pay, spending__bills_late, spending__due_soon, spending__owed_to_partners counted over only the records they can open",
+    "bookkeeper sees the totals over every record of bank__lines_to_explain, bank__statements_waiting",
     "bookkeeper will see advances.client_address, worked out from advances, clients they can't open",
     "bookkeeper will see advances.client_name, worked out from advances, clients they can't open",
     "bookkeeper will see advances.client_tax_label, worked out from advances, clients they can't open",
@@ -253,271 +255,273 @@
   ],
   "passes": [
     {
-      "key": "104630ee21aac1573bcd47b2eab0485c",
-      "of": "c4a74149acf0010798df6d38afc43bdf",
+      "key": "1a34373adedf4b2d8c6bff99b7534039",
+      "of": "b83d2c0660d01282ef83316c90e797ac",
       "whole": false,
-      "states": 19637,
+      "states": 22989,
       "notices": [
-        228, 227, 152, 110, 244, 243, 242, 239, 237, 125, 133, 132, 131, 15, 130, 137, 138, 229
+        230, 229, 44, 113, 109, 152, 246, 245, 244, 241, 239, 127, 135, 134, 133, 15, 132, 139, 140,
+        231
       ],
-      "unchecked": [54, 53]
+      "unchecked": [55, 54]
     },
     {
-      "key": "20eab7924b5755a6b98c76925ba61b88",
-      "of": "e31fae47d54cc52ec213f302f3ad0e2b",
+      "key": "2d42410b64e2a114e5f9183661b57332",
+      "of": "b83d2c0660d01282ef83316c90e797ac",
+      "whole": false,
+      "states": 23105,
+      "notices": [230, 229, 113, 109, 188, 187, 189, 152, 247, 248, 239, 132, 140, 231],
+      "unchecked": [55, 54]
+    },
+    {
+      "key": "2dd3412fcc10dd550f9599543a3c0e38",
+      "of": "09cdb021247854a67aab330da1ecdff7",
+      "whole": false,
+      "states": 15550,
+      "notices": [
+        230, 229, 238, 192, 250, 214, 128, 160, 158, 161, 159, 157, 66, 75, 93, 156, 65, 74, 4, 112,
+        242, 243, 68, 36, 37, 249, 240, 140, 67, 76, 94, 30, 231, 147, 107, 234, 233
+      ],
+      "unchecked": [55, 54]
+    },
+    {
+      "key": "3873ed2f2e141f6e70ca040edd5c7564",
+      "of": "0ea6bfd99a7192577274b02870514abf",
+      "whole": false,
+      "states": 21199,
+      "notices": [
+        230, 229, 238, 65, 74, 4, 113, 112, 192, 250, 214, 128, 160, 158, 161, 159, 157, 66, 75, 93,
+        156, 242, 243, 68, 36, 37, 249, 240, 140, 67, 76, 94, 30, 231, 147, 107, 234, 233
+      ],
+      "unchecked": [55, 54]
+    },
+    {
+      "key": "38e6e10db82d4a2daffd5ba5410df226",
+      "of": "0ea6bfd99a7192577274b02870514abf",
+      "whole": false,
+      "states": 15772,
+      "notices": [113, 112],
+      "unchecked": [55, 54]
+    },
+    {
+      "key": "3d4760a0b691455237662c3311bc07e0",
+      "of": "b83d2c0660d01282ef83316c90e797ac",
       "whole": true,
-      "states": 29469,
+      "states": 35574,
       "notices": [
-        52, 51, 50, 189, 235, 236, 230, 45, 46, 47, 48, 49, 42, 44, 41, 43, 200, 202, 201, 196, 203,
-        199, 198, 197, 195, 194, 193, 192, 191, 209, 206, 207, 205, 204, 208, 59, 103, 62, 225, 28,
-        210, 211, 190, 7, 8, 104, 38, 248, 58, 9, 57, 0, 218, 215, 216, 214, 213, 217, 63, 226, 29,
-        212, 128, 127, 61, 219, 10, 126, 160, 177, 176, 166, 178, 180, 173, 179, 164, 175, 174, 170,
-        169, 172, 171, 163, 165, 168, 167, 162, 161, 181, 182, 158, 156, 159, 157, 155, 70, 79, 56,
-        77, 91, 89, 83, 65, 74, 92, 224, 222, 220, 223, 221, 24, 25, 183, 184, 186, 185, 187, 150,
-        69, 88, 18, 19, 117, 116, 119, 118, 120, 122, 121, 124, 123, 113, 112, 115, 114, 68, 78, 60,
-        55, 76, 90, 87, 64, 73, 5, 108, 244, 240, 241, 243, 242, 239, 67, 36, 37, 245, 246, 247,
-        237, 125, 133, 132, 131, 15, 130, 137, 81, 13, 14, 129, 80, 11, 12, 141, 144, 143, 142, 139,
-        140, 82, 71, 138, 86, 72, 39, 40, 85, 31, 32, 84, 66, 75, 93, 30, 229, 146, 147, 148, 149,
-        99, 145, 95, 3, 106, 233, 234, 102, 35, 232, 136, 98, 22, 23, 105, 94, 1, 2, 135, 97, 20,
-        21, 101, 33, 34, 231, 188, 100, 26, 27, 134, 96, 16, 17
+        229, 53, 52, 51, 191, 237, 238, 232, 46, 47, 48, 49, 50, 42, 45, 41, 44, 43, 119, 118, 121,
+        120, 122, 124, 123, 126, 125, 115, 114, 117, 116, 69, 79, 61, 56, 77, 91, 88, 65, 74, 5,
+        113, 109, 202, 204, 203, 198, 205, 201, 200, 199, 197, 196, 195, 194, 193, 211, 208, 209,
+        207, 206, 210, 60, 104, 63, 227, 28, 212, 213, 192, 7, 8, 105, 38, 250, 59, 9, 58, 0, 220,
+        217, 218, 216, 215, 219, 64, 228, 29, 214, 130, 129, 62, 221, 10, 128, 162, 179, 178, 168,
+        180, 182, 175, 181, 166, 177, 176, 172, 171, 174, 173, 165, 167, 170, 169, 164, 163, 183,
+        184, 160, 158, 161, 159, 157, 71, 80, 57, 78, 92, 90, 84, 66, 75, 93, 226, 224, 222, 225,
+        223, 24, 25, 185, 186, 188, 187, 189, 152, 70, 89, 18, 19, 246, 242, 243, 245, 244, 241, 68,
+        36, 37, 247, 248, 249, 239, 127, 135, 134, 133, 15, 132, 139, 82, 13, 14, 131, 81, 11, 12,
+        143, 146, 145, 144, 141, 142, 83, 72, 140, 87, 73, 39, 40, 86, 31, 32, 85, 67, 76, 94, 30,
+        231, 148, 149, 150, 151, 100, 147, 96, 3, 107, 235, 236, 103, 35, 234, 138, 99, 22, 23, 106,
+        95, 1, 2, 137, 98, 20, 21, 102, 33, 34, 233, 190, 101, 26, 27, 136, 97, 16, 17
       ],
-      "unchecked": [54, 53]
+      "unchecked": [55, 54]
     },
     {
-      "key": "2d6a72b1a9f9fa476481fb1836f58683",
-      "of": "e31fae47d54cc52ec213f302f3ad0e2b",
-      "whole": false,
-      "states": 17641,
-      "notices": [228, 227, 186, 185, 187, 150, 108, 245, 246, 237, 130, 138, 229],
-      "unchecked": [54, 53]
-    },
-    {
-      "key": "37b5c61278bc0e94320b3b11252052ee",
-      "of": "c769dfd49bb54012dcdc417dd233774b",
-      "whole": false,
-      "states": 15562,
-      "notices": [
-        228, 227, 236, 190, 248, 212, 126, 158, 156, 159, 157, 155, 65, 74, 92, 154, 64, 73, 4, 111,
-        240, 241, 67, 36, 37, 247, 238, 138, 66, 75, 93, 30, 229, 145, 106, 232, 231
-      ],
-      "unchecked": [54, 53]
-    },
-    {
-      "key": "37da1895290d6fbc1f0af1e389385b30",
-      "of": "a17f20e82ab98a75c9e22b6ae3d1a63a",
-      "whole": false,
-      "states": 20562,
-      "notices": [
-        228, 227, 236, 190, 248, 212, 126, 158, 156, 159, 157, 155, 65, 74, 92, 154, 64, 73, 4, 111,
-        240, 241, 67, 36, 37, 247, 238, 138, 66, 75, 93, 30, 229, 145, 106, 232, 231
-      ],
-      "unchecked": [54, 53]
-    },
-    {
-      "key": "399b295be906b957584120fd085cf11a",
-      "of": "e31fae47d54cc52ec213f302f3ad0e2b",
-      "whole": false,
-      "states": 19637,
-      "notices": [
-        228, 227, 150, 108, 244, 243, 242, 239, 237, 125, 133, 132, 131, 15, 130, 137, 138, 229
-      ],
-      "unchecked": [54, 53]
-    },
-    {
-      "key": "3bb6382ddf7a3bf7f9b5214e4230a3b5",
-      "of": "1bbc455d056cb58bcf3974dbee039cf8",
+      "key": "3f0facb9bba47fb98555a5a270425914",
+      "of": "09cdb021247854a67aab330da1ecdff7",
       "whole": true,
-      "states": 30288,
+      "states": 25610,
       "notices": [
-        228, 52, 51, 50, 189, 235, 236, 230, 45, 46, 47, 48, 49, 42, 44, 41, 43, 200, 202, 201, 196,
-        203, 199, 198, 197, 195, 194, 193, 192, 191, 209, 206, 207, 205, 204, 208, 59, 103, 62, 225,
-        28, 210, 211, 190, 7, 8, 104, 38, 248, 58, 9, 57, 0, 218, 215, 216, 214, 213, 217, 63, 226,
-        29, 212, 128, 127, 61, 219, 10, 126, 160, 177, 176, 166, 178, 180, 173, 179, 164, 175, 174,
-        170, 169, 172, 171, 163, 165, 168, 167, 162, 161, 181, 182, 158, 156, 159, 157, 155, 70, 79,
-        56, 77, 91, 89, 83, 65, 74, 92, 224, 222, 220, 223, 221, 24, 25, 183, 184, 186, 185, 187,
-        151, 69, 88, 18, 19, 117, 116, 119, 118, 120, 122, 121, 124, 123, 113, 112, 115, 114, 68,
-        78, 60, 55, 76, 90, 87, 64, 73, 5, 109, 240, 241, 67, 36, 37, 245, 246, 247, 238, 81, 13,
-        14, 129, 80, 11, 12, 141, 144, 143, 142, 139, 140, 82, 71, 138, 86, 72, 39, 40, 85, 31, 32,
-        84, 66, 75, 93, 30, 229, 146, 147, 148, 149, 99, 145, 95, 3, 106, 233, 234, 102, 35, 232,
-        136, 98, 22, 23, 105, 94, 1, 2, 135, 97, 20, 21, 101, 33, 34, 231, 188, 100, 26, 27, 134,
-        96, 16, 17
+        230, 229, 53, 52, 51, 191, 237, 238, 232, 46, 47, 48, 49, 50, 42, 45, 41, 43, 202, 204, 203,
+        198, 205, 201, 200, 199, 197, 196, 195, 194, 193, 211, 208, 209, 207, 206, 210, 60, 104, 63,
+        227, 28, 212, 213, 192, 7, 8, 105, 38, 250, 59, 9, 58, 0, 220, 217, 218, 216, 215, 219, 64,
+        228, 29, 214, 130, 129, 62, 221, 10, 128, 162, 179, 178, 168, 180, 182, 175, 181, 166, 177,
+        176, 172, 171, 174, 173, 165, 167, 170, 169, 164, 163, 183, 184, 160, 158, 161, 159, 157,
+        71, 80, 57, 78, 92, 90, 84, 66, 75, 93, 226, 224, 222, 225, 223, 24, 25, 185, 186, 156, 70,
+        89, 18, 19, 119, 118, 121, 120, 122, 124, 123, 126, 125, 115, 114, 117, 116, 69, 79, 61, 56,
+        77, 91, 88, 65, 74, 5, 112, 242, 243, 68, 36, 37, 249, 240, 82, 13, 14, 131, 81, 11, 12,
+        143, 146, 145, 144, 141, 142, 83, 72, 140, 87, 73, 39, 40, 86, 31, 32, 85, 67, 76, 94, 30,
+        231, 148, 149, 150, 151, 100, 147, 96, 3, 107, 235, 236, 103, 35, 234, 138, 99, 22, 23, 106,
+        95, 1, 2, 137, 98, 20, 21, 102, 33, 34, 233, 190, 101, 26, 27, 136, 97, 16, 17
       ],
-      "unchecked": [54, 53]
+      "unchecked": [55, 54]
     },
     {
-      "key": "6e0e5f04f0d3bf5133f3d5b0eb2424f1",
-      "of": "1a261d1af27952b78a4b12be9ff1c6c3",
-      "whole": false,
-      "states": 16068,
-      "notices": [],
-      "unchecked": [54, 53]
-    },
-    {
-      "key": "6e153d60053e4f59289f0b6abe722ad9",
-      "of": "1bbc455d056cb58bcf3974dbee039cf8",
-      "whole": false,
-      "states": 17641,
-      "notices": [228, 227, 186, 185, 187, 151, 109, 245, 246, 238, 138, 229],
-      "unchecked": [54, 53]
-    },
-    {
-      "key": "740d24d03bd88da2cc706afc4862ed03",
-      "of": "c4a74149acf0010798df6d38afc43bdf",
+      "key": "404a43ae4e6f6ed2a35de5f89842891f",
+      "of": "1f1e7327da9548393450b9c37a6fd4e6",
       "whole": true,
-      "states": 29076,
+      "states": 29480,
       "notices": [
-        228, 52, 51, 50, 189, 235, 236, 230, 45, 46, 47, 48, 49, 42, 44, 41, 43, 200, 202, 201, 196,
-        203, 199, 198, 197, 195, 194, 193, 192, 191, 209, 206, 207, 205, 204, 208, 59, 103, 62, 225,
-        28, 210, 211, 190, 7, 8, 104, 38, 248, 58, 9, 57, 0, 218, 215, 216, 214, 213, 217, 63, 226,
-        29, 212, 128, 127, 61, 219, 10, 126, 160, 177, 176, 166, 178, 180, 173, 179, 164, 175, 174,
-        170, 169, 172, 171, 163, 165, 168, 167, 162, 161, 181, 182, 158, 156, 159, 157, 155, 70, 79,
-        56, 77, 91, 89, 83, 65, 74, 92, 224, 222, 220, 223, 221, 24, 25, 183, 184, 152, 69, 88, 18,
-        19, 117, 116, 119, 118, 120, 122, 121, 124, 123, 113, 112, 115, 114, 68, 78, 60, 55, 76, 90,
-        87, 64, 73, 5, 110, 244, 240, 241, 243, 242, 239, 67, 36, 37, 247, 237, 125, 133, 132, 131,
-        15, 130, 137, 81, 13, 14, 129, 80, 11, 12, 141, 144, 143, 142, 139, 140, 82, 71, 138, 86,
-        72, 39, 40, 85, 31, 32, 84, 66, 75, 93, 30, 229, 146, 147, 148, 149, 99, 145, 95, 3, 106,
-        233, 234, 102, 35, 232, 136, 98, 22, 23, 105, 94, 1, 2, 135, 97, 20, 21, 101, 33, 34, 231,
-        188, 100, 26, 27, 134, 96, 16, 17
+        230, 229, 53, 52, 51, 191, 237, 238, 232, 46, 47, 48, 49, 50, 42, 45, 41, 43, 119, 118, 121,
+        120, 122, 124, 123, 126, 125, 115, 114, 117, 116, 69, 79, 61, 56, 77, 91, 88, 65, 74, 5,
+        113, 110, 202, 204, 203, 198, 205, 201, 200, 199, 197, 196, 195, 194, 193, 211, 208, 209,
+        207, 206, 210, 60, 104, 63, 227, 28, 212, 213, 192, 7, 8, 105, 38, 250, 59, 9, 58, 0, 220,
+        217, 218, 216, 215, 219, 64, 228, 29, 214, 130, 129, 62, 221, 10, 128, 162, 179, 178, 168,
+        180, 182, 175, 181, 166, 177, 176, 172, 171, 174, 173, 165, 167, 170, 169, 164, 163, 183,
+        184, 160, 158, 161, 159, 157, 71, 80, 57, 78, 92, 90, 84, 66, 75, 93, 226, 224, 222, 225,
+        223, 24, 25, 185, 186, 188, 187, 189, 153, 70, 89, 18, 19, 242, 243, 68, 36, 37, 247, 248,
+        249, 240, 82, 13, 14, 131, 81, 11, 12, 143, 146, 145, 144, 141, 142, 83, 72, 140, 87, 73,
+        39, 40, 86, 31, 32, 85, 67, 76, 94, 30, 231, 148, 149, 150, 151, 100, 147, 96, 3, 107, 235,
+        236, 103, 35, 234, 138, 99, 22, 23, 106, 95, 1, 2, 137, 98, 20, 21, 102, 33, 34, 233, 190,
+        101, 26, 27, 136, 97, 16, 17
       ],
-      "unchecked": [54, 53]
+      "unchecked": [55, 54]
     },
     {
-      "key": "7b0c609dfc71eff71b98da00fb63652d",
-      "of": "e31fae47d54cc52ec213f302f3ad0e2b",
+      "key": "40831ab87579167f9583a9c49fc72068",
+      "of": "b83d2c0660d01282ef83316c90e797ac",
       "whole": false,
-      "states": 22719,
-      "notices": [228, 227, 186, 185, 187, 150, 108, 245, 246, 237, 130, 138, 229],
-      "unchecked": [54, 53]
+      "states": 17901,
+      "notices": [230, 229, 113, 109, 188, 187, 189, 152, 247, 248, 239, 132, 140, 231],
+      "unchecked": [55, 54]
     },
     {
-      "key": "7c8bab91da8f88b40b8d190c57a15f2d",
-      "of": "c4a74149acf0010798df6d38afc43bdf",
+      "key": "41a508558ac95d87ec406dee5b10f02f",
+      "of": "8024abf817ff238c5756290bec72ff82",
       "whole": false,
-      "states": 21408,
+      "states": 22989,
       "notices": [
-        228, 236, 190, 248, 212, 126, 158, 156, 159, 157, 155, 65, 74, 92, 152, 64, 73, 4, 110, 244,
-        240, 241, 243, 242, 239, 67, 36, 37, 247, 237, 125, 133, 132, 131, 15, 130, 137, 138, 66,
-        75, 93, 30, 229, 145, 106, 232, 231
+        230, 229, 44, 113, 111, 154, 246, 245, 244, 241, 239, 127, 135, 134, 133, 15, 132, 139, 140,
+        231
       ],
-      "unchecked": [54, 53]
+      "unchecked": [55, 54]
     },
     {
-      "key": "837d3ed8a0e5abdc7196863258a66f4e",
-      "of": "1bbc455d056cb58bcf3974dbee039cf8",
+      "key": "5fc63c2e67331a37543aa53e7fa91008",
+      "of": "572849fe70363cd1e079a01e53d0da60",
       "whole": false,
-      "states": 22719,
-      "notices": [228, 227, 186, 185, 187, 151, 109, 245, 246, 238, 138, 229],
-      "unchecked": [54, 53]
-    },
-    {
-      "key": "8f8f84edf62bbeedfe58b55331a62c83",
-      "of": "1a261d1af27952b78a4b12be9ff1c6c3",
-      "whole": false,
-      "states": 19637,
+      "states": 22989,
       "notices": [
-        228, 227, 152, 110, 244, 243, 242, 239, 237, 125, 133, 132, 131, 15, 130, 137, 138, 229
+        230, 229, 44, 154, 111, 246, 245, 244, 241, 239, 127, 135, 134, 133, 15, 132, 139, 140, 231
       ],
-      "unchecked": [54, 53]
+      "unchecked": [55, 54]
     },
     {
-      "key": "926391dfd7480199dc0abf8f8cc34cbc",
-      "of": "1a261d1af27952b78a4b12be9ff1c6c3",
+      "key": "822c8dba7bf5fa1134cca6b68017e647",
+      "of": "572849fe70363cd1e079a01e53d0da60",
       "whole": true,
-      "states": 32444,
+      "states": 29423,
       "notices": [
-        52, 51, 50, 189, 235, 236, 230, 45, 46, 47, 48, 49, 42, 44, 41, 43, 200, 202, 201, 196, 203,
-        199, 198, 197, 195, 194, 193, 192, 191, 209, 206, 207, 205, 204, 208, 59, 103, 62, 225, 28,
-        210, 211, 190, 7, 8, 104, 38, 248, 58, 9, 57, 0, 218, 215, 216, 214, 213, 217, 63, 226, 29,
-        212, 128, 127, 61, 219, 10, 126, 160, 177, 176, 166, 178, 180, 173, 179, 164, 175, 174, 170,
-        169, 172, 171, 163, 165, 168, 167, 162, 161, 181, 182, 158, 156, 159, 157, 155, 70, 79, 56,
-        77, 91, 89, 83, 65, 74, 92, 224, 222, 220, 223, 221, 24, 25, 183, 184, 152, 69, 88, 18, 19,
-        117, 116, 119, 118, 120, 122, 121, 124, 123, 113, 112, 115, 114, 68, 78, 60, 55, 76, 90, 87,
-        64, 73, 5, 110, 244, 240, 241, 243, 242, 239, 67, 36, 37, 247, 237, 125, 133, 132, 131, 15,
-        130, 137, 81, 13, 14, 129, 80, 11, 12, 141, 144, 143, 142, 139, 140, 82, 71, 138, 86, 72,
-        39, 40, 85, 31, 32, 84, 66, 75, 93, 30, 229, 146, 147, 148, 149, 99, 145, 95, 3, 106, 233,
-        234, 102, 35, 232, 136, 98, 22, 23, 105, 94, 1, 2, 135, 97, 20, 21, 101, 33, 34, 231, 188,
-        100, 26, 27, 134, 96, 16, 17
+        230, 229, 53, 52, 51, 191, 237, 238, 232, 46, 47, 48, 49, 50, 42, 45, 41, 44, 43, 202, 204,
+        203, 198, 205, 201, 200, 199, 197, 196, 195, 194, 193, 211, 208, 209, 207, 206, 210, 60,
+        104, 63, 227, 28, 212, 213, 192, 7, 8, 105, 38, 250, 59, 9, 58, 0, 220, 217, 218, 216, 215,
+        219, 64, 228, 29, 214, 130, 129, 62, 221, 10, 128, 162, 179, 178, 168, 180, 182, 175, 181,
+        166, 177, 176, 172, 171, 174, 173, 165, 167, 170, 169, 164, 163, 183, 184, 160, 158, 161,
+        159, 157, 71, 80, 57, 78, 92, 90, 84, 66, 75, 93, 226, 224, 222, 225, 223, 24, 25, 185, 186,
+        154, 70, 89, 18, 19, 119, 118, 121, 120, 122, 124, 123, 126, 125, 115, 114, 117, 116, 69,
+        79, 61, 56, 77, 91, 88, 65, 74, 5, 111, 246, 242, 243, 245, 244, 241, 68, 36, 37, 249, 239,
+        127, 135, 134, 133, 15, 132, 139, 82, 13, 14, 131, 81, 11, 12, 143, 146, 145, 144, 141, 142,
+        83, 72, 140, 87, 73, 39, 40, 86, 31, 32, 85, 67, 76, 94, 30, 231, 148, 149, 150, 151, 100,
+        147, 96, 3, 107, 235, 236, 103, 35, 234, 138, 99, 22, 23, 106, 95, 1, 2, 137, 98, 20, 21,
+        102, 33, 34, 233, 190, 101, 26, 27, 136, 97, 16, 17
       ],
-      "unchecked": [54, 53]
+      "unchecked": [55, 54]
     },
     {
-      "key": "9f6dfb2e89e219d45f878ee1eaed74e9",
-      "of": "a17f20e82ab98a75c9e22b6ae3d1a63a",
-      "whole": true,
-      "states": 28808,
-      "notices": [
-        228, 52, 51, 50, 189, 235, 236, 230, 45, 46, 47, 48, 49, 42, 44, 41, 43, 200, 202, 201, 196,
-        203, 199, 198, 197, 195, 194, 193, 192, 191, 209, 206, 207, 205, 204, 208, 59, 103, 62, 225,
-        28, 210, 211, 190, 7, 8, 104, 38, 248, 58, 9, 57, 0, 218, 215, 216, 214, 213, 217, 63, 226,
-        29, 212, 128, 127, 61, 219, 10, 126, 160, 177, 176, 166, 178, 180, 173, 179, 164, 175, 174,
-        170, 169, 172, 171, 163, 165, 168, 167, 162, 161, 181, 182, 158, 156, 159, 157, 155, 70, 79,
-        56, 77, 91, 89, 83, 65, 74, 92, 224, 222, 220, 223, 221, 24, 25, 183, 184, 154, 69, 88, 18,
-        19, 117, 116, 119, 118, 120, 122, 121, 124, 123, 113, 112, 115, 114, 68, 78, 60, 55, 76, 90,
-        87, 64, 73, 5, 111, 240, 241, 67, 36, 37, 247, 238, 81, 13, 14, 129, 80, 11, 12, 141, 144,
-        143, 142, 139, 140, 82, 71, 138, 86, 72, 39, 40, 85, 31, 32, 84, 66, 75, 93, 30, 229, 146,
-        147, 148, 149, 99, 145, 95, 3, 106, 233, 234, 102, 35, 232, 136, 98, 22, 23, 105, 94, 1, 2,
-        135, 97, 20, 21, 101, 33, 34, 231, 188, 100, 26, 27, 134, 96, 16, 17
-      ],
-      "unchecked": [54, 53]
-    },
-    {
-      "key": "9fedef63d34ee3ececdba5c62742cd6f",
-      "of": "3cebf41c5ff66f9725e60c3aa2592345",
-      "whole": true,
-      "states": 25479,
-      "notices": [
-        52, 51, 50, 189, 235, 230, 45, 46, 47, 48, 49, 42, 44, 41, 43, 200, 202, 201, 196, 203, 199,
-        198, 197, 195, 194, 193, 192, 191, 209, 206, 207, 205, 204, 208, 59, 103, 62, 225, 28, 210,
-        211, 190, 7, 8, 104, 38, 248, 58, 9, 57, 0, 218, 215, 216, 214, 213, 217, 63, 226, 29, 212,
-        128, 127, 61, 219, 10, 126, 160, 177, 176, 166, 178, 180, 173, 179, 164, 175, 174, 170, 169,
-        172, 171, 163, 165, 168, 167, 162, 161, 181, 182, 70, 79, 56, 77, 91, 89, 83, 224, 222, 220,
-        223, 221, 24, 25, 183, 184, 153, 69, 88, 18, 19, 117, 116, 119, 118, 120, 122, 121, 124,
-        123, 113, 112, 115, 114, 68, 78, 60, 55, 76, 90, 87, 6, 107, 81, 13, 14, 129, 80, 11, 12,
-        141, 144, 143, 142, 139, 140, 82, 71, 138, 86, 72, 39, 40, 85, 31, 32, 84, 146, 147, 148,
-        149, 99, 145, 95, 3, 106, 233, 234, 102, 35, 232, 136, 98, 22, 23, 105, 94, 1, 2, 135, 97,
-        20, 21, 101, 33, 34, 231, 188, 100, 26, 27, 134, 96, 16, 17
-      ],
-      "unchecked": [54, 53]
-    },
-    {
-      "key": "aded248ff78a7f9998fa70b436a1b7cd",
-      "of": "1bbc455d056cb58bcf3974dbee039cf8",
+      "key": "82bcea2d18d16ae8ef325b09a73371ed",
+      "of": "1f1e7327da9548393450b9c37a6fd4e6",
       "whole": false,
-      "states": 24655,
-      "notices": [
-        228, 227, 236, 190, 248, 212, 126, 158, 156, 159, 157, 155, 65, 74, 92, 186, 185, 187, 151,
-        64, 73, 4, 109, 240, 241, 67, 36, 37, 245, 246, 247, 238, 138, 66, 75, 93, 30, 229, 145,
-        106, 232, 231
-      ],
-      "unchecked": [54, 53]
+      "states": 23105,
+      "notices": [230, 229, 113, 110, 188, 187, 189, 153, 247, 248, 240, 140, 231],
+      "unchecked": [55, 54]
     },
     {
-      "key": "be9387d73093181e45648403ac40eeb4",
-      "of": "c769dfd49bb54012dcdc417dd233774b",
-      "whole": true,
-      "states": 26149,
-      "notices": [
-        228, 227, 52, 51, 50, 189, 235, 236, 230, 45, 46, 47, 48, 49, 42, 44, 41, 43, 200, 202, 201,
-        196, 203, 199, 198, 197, 195, 194, 193, 192, 191, 209, 206, 207, 205, 204, 208, 59, 103, 62,
-        225, 28, 210, 211, 190, 7, 8, 104, 38, 248, 58, 9, 57, 0, 218, 215, 216, 214, 213, 217, 63,
-        226, 29, 212, 128, 127, 61, 219, 10, 126, 160, 177, 176, 166, 178, 180, 173, 179, 164, 175,
-        174, 170, 169, 172, 171, 163, 165, 168, 167, 162, 161, 181, 182, 158, 156, 159, 157, 155,
-        70, 79, 56, 77, 91, 89, 83, 65, 74, 92, 224, 222, 220, 223, 221, 24, 25, 183, 184, 154, 69,
-        88, 18, 19, 117, 116, 119, 118, 120, 122, 121, 124, 123, 113, 112, 115, 114, 68, 78, 60, 55,
-        76, 90, 87, 64, 73, 5, 111, 240, 241, 67, 36, 37, 247, 238, 81, 13, 14, 129, 80, 11, 12,
-        141, 144, 143, 142, 139, 140, 82, 71, 138, 86, 72, 39, 40, 85, 31, 32, 84, 66, 75, 93, 30,
-        229, 146, 147, 148, 149, 99, 145, 95, 3, 106, 233, 234, 102, 35, 232, 136, 98, 22, 23, 105,
-        94, 1, 2, 135, 97, 20, 21, 101, 33, 34, 231, 188, 100, 26, 27, 134, 96, 16, 17
-      ],
-      "unchecked": [54, 53]
-    },
-    {
-      "key": "e1c52efb059cbd6d9732d59adaabeffa",
-      "of": "a17f20e82ab98a75c9e22b6ae3d1a63a",
+      "key": "958cb9ca0102fc152f9759f1bb213f5b",
+      "of": "1f1e7327da9548393450b9c37a6fd4e6",
       "whole": false,
-      "states": 16068,
-      "notices": [],
-      "unchecked": [54, 53]
+      "states": 24951,
+      "notices": [
+        230, 229, 238, 65, 74, 4, 113, 110, 192, 250, 214, 128, 160, 158, 161, 159, 157, 66, 75, 93,
+        188, 187, 189, 153, 242, 243, 68, 36, 37, 247, 248, 249, 240, 140, 67, 76, 94, 30, 231, 147,
+        107, 234, 233
+      ],
+      "unchecked": [55, 54]
+    },
+    {
+      "key": "a0da0a1f63f6816a064fec3ef07efb76",
+      "of": "8024abf817ff238c5756290bec72ff82",
+      "whole": true,
+      "states": 33915,
+      "notices": [
+        229, 53, 52, 51, 191, 237, 238, 232, 46, 47, 48, 49, 50, 42, 45, 41, 44, 43, 119, 118, 121,
+        120, 122, 124, 123, 126, 125, 115, 114, 117, 116, 69, 79, 61, 56, 77, 91, 88, 65, 74, 5,
+        113, 111, 202, 204, 203, 198, 205, 201, 200, 199, 197, 196, 195, 194, 193, 211, 208, 209,
+        207, 206, 210, 60, 104, 63, 227, 28, 212, 213, 192, 7, 8, 105, 38, 250, 59, 9, 58, 0, 220,
+        217, 218, 216, 215, 219, 64, 228, 29, 214, 130, 129, 62, 221, 10, 128, 162, 179, 178, 168,
+        180, 182, 175, 181, 166, 177, 176, 172, 171, 174, 173, 165, 167, 170, 169, 164, 163, 183,
+        184, 160, 158, 161, 159, 157, 71, 80, 57, 78, 92, 90, 84, 66, 75, 93, 226, 224, 222, 225,
+        223, 24, 25, 185, 186, 154, 70, 89, 18, 19, 246, 242, 243, 245, 244, 241, 68, 36, 37, 249,
+        239, 127, 135, 134, 133, 15, 132, 139, 82, 13, 14, 131, 81, 11, 12, 143, 146, 145, 144, 141,
+        142, 83, 72, 140, 87, 73, 39, 40, 86, 31, 32, 85, 67, 76, 94, 30, 231, 148, 149, 150, 151,
+        100, 147, 96, 3, 107, 235, 236, 103, 35, 234, 138, 99, 22, 23, 106, 95, 1, 2, 137, 98, 20,
+        21, 102, 33, 34, 233, 190, 101, 26, 27, 136, 97, 16, 17
+      ],
+      "unchecked": [55, 54]
+    },
+    {
+      "key": "a21f006e9ad5c22e9481a3bd3e98cc78",
+      "of": "0ea6bfd99a7192577274b02870514abf",
+      "whole": true,
+      "states": 27759,
+      "notices": [
+        230, 229, 53, 52, 51, 191, 237, 238, 232, 46, 47, 48, 49, 50, 42, 45, 41, 43, 119, 118, 121,
+        120, 122, 124, 123, 126, 125, 115, 114, 117, 116, 69, 79, 61, 56, 77, 91, 88, 65, 74, 5,
+        113, 112, 202, 204, 203, 198, 205, 201, 200, 199, 197, 196, 195, 194, 193, 211, 208, 209,
+        207, 206, 210, 60, 104, 63, 227, 28, 212, 213, 192, 7, 8, 105, 38, 250, 59, 9, 58, 0, 220,
+        217, 218, 216, 215, 219, 64, 228, 29, 214, 130, 129, 62, 221, 10, 128, 162, 179, 178, 168,
+        180, 182, 175, 181, 166, 177, 176, 172, 171, 174, 173, 165, 167, 170, 169, 164, 163, 183,
+        184, 160, 158, 161, 159, 157, 71, 80, 57, 78, 92, 90, 84, 66, 75, 93, 226, 224, 222, 225,
+        223, 24, 25, 185, 186, 156, 70, 89, 18, 19, 242, 243, 68, 36, 37, 249, 240, 82, 13, 14, 131,
+        81, 11, 12, 143, 146, 145, 144, 141, 142, 83, 72, 140, 87, 73, 39, 40, 86, 31, 32, 85, 67,
+        76, 94, 30, 231, 148, 149, 150, 151, 100, 147, 96, 3, 107, 235, 236, 103, 35, 234, 138, 99,
+        22, 23, 106, 95, 1, 2, 137, 98, 20, 21, 102, 33, 34, 233, 190, 101, 26, 27, 136, 97, 16, 17
+      ],
+      "unchecked": [55, 54]
+    },
+    {
+      "key": "bba49f2a78679331a084a3e05edfcb7c",
+      "of": "8024abf817ff238c5756290bec72ff82",
+      "whole": false,
+      "states": 15784,
+      "notices": [113, 111],
+      "unchecked": [55, 54]
+    },
+    {
+      "key": "f5e7a3ccca37a6ab3a3b78fcb6ec44ae",
+      "of": "c4e5768d4d65707ea22678612b2d09d2",
+      "whole": true,
+      "states": 26826,
+      "notices": [
+        53, 52, 51, 191, 237, 232, 46, 47, 48, 49, 50, 42, 45, 41, 43, 202, 204, 203, 198, 205, 201,
+        200, 199, 197, 196, 195, 194, 193, 211, 208, 209, 207, 206, 210, 60, 104, 63, 227, 28, 212,
+        213, 192, 7, 8, 105, 38, 250, 59, 9, 58, 0, 220, 217, 218, 216, 215, 219, 64, 228, 29, 214,
+        130, 129, 62, 221, 10, 128, 162, 179, 178, 168, 180, 182, 175, 181, 166, 177, 176, 172, 171,
+        174, 173, 165, 167, 170, 169, 164, 163, 183, 184, 71, 80, 57, 78, 92, 90, 84, 226, 224, 222,
+        225, 223, 24, 25, 185, 186, 155, 70, 89, 18, 19, 119, 118, 121, 120, 122, 124, 123, 126,
+        125, 115, 114, 117, 116, 69, 79, 61, 56, 77, 91, 88, 6, 108, 82, 13, 14, 131, 81, 11, 12,
+        143, 146, 145, 144, 141, 142, 83, 72, 140, 87, 73, 39, 40, 86, 31, 32, 85, 148, 149, 150,
+        151, 100, 147, 96, 3, 107, 235, 236, 103, 35, 234, 138, 99, 22, 23, 106, 95, 1, 2, 137, 98,
+        20, 21, 102, 33, 34, 233, 190, 101, 26, 27, 136, 97, 16, 17
+      ],
+      "unchecked": [55, 54]
+    },
+    {
+      "key": "fa736c08c7a105bc2a19888a403a004e",
+      "of": "1f1e7327da9548393450b9c37a6fd4e6",
+      "whole": false,
+      "states": 17901,
+      "notices": [230, 229, 113, 110, 188, 187, 189, 153, 247, 248, 240, 140, 231],
+      "unchecked": [55, 54]
+    },
+    {
+      "key": "fd5c457329106bec3b0ed7742cc57ba0",
+      "of": "572849fe70363cd1e079a01e53d0da60",
+      "whole": false,
+      "states": 24383,
+      "notices": [
+        230, 229, 238, 44, 192, 250, 214, 128, 160, 158, 161, 159, 157, 66, 75, 93, 154, 65, 74, 4,
+        111, 246, 242, 243, 245, 244, 241, 68, 36, 37, 249, 239, 127, 135, 134, 133, 15, 132, 139,
+        140, 67, 76, 94, 30, 231, 147, 107, 234, 233
+      ],
+      "unchecked": [55, 54]
     }
   ]
 }

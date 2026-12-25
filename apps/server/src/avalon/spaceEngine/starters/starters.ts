@@ -117,7 +117,7 @@ export const readyMade = (
     .filter((one) => !taken.has(one.source.space) && !one.kinds.some((kind) => kept.has(kind)))
     .map((one) => one.source);
   const fits = (some: ReadonlyArray<Source>) =>
-    compileSources([...live, ...some]).problems.length === 0;
+    compileSources([...live, ...some], false, live).problems.length === 0;
   // Most companies' Spaces fit all of ours, and one compile says so.
   if (live.length === 0 || free.length === 0 || fits(free)) return [...sleeping, ...free];
   return [...sleeping, ...free.filter((one) => fits([...neededDrafts(live, one, sources), one]))];

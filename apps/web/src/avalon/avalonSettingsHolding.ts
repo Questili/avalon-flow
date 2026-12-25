@@ -3,7 +3,6 @@ import type { AvalonSettingsPage } from "@t3tools/client-runtime/avalon/avalonNa
 // A whole page found by name: it opens with no row to land on.
 const AVALON_SETTING_PAGES: Readonly<Record<string, AvalonSettingsPage>> = {
   "avalon-profile": "profile",
-  "avalon-leave-team": "profile",
   "avalon-team": "team",
   "avalon-connections": "connections",
   "avalon-agents": "agents",
@@ -22,9 +21,14 @@ const AVALON_SETTING_ELSEWHERE: Readonly<Record<string, AvalonSettingsPage>> = {
   "avalon-invite": "team",
   "avalon-who-can-message": "team",
   "thread-notifications": "notifications",
-  "avalon-settle-read-chats": "notifications",
+  "avalon-settle-read-chats": "appearance",
   "avalon-my-check-ins": "notifications",
   "avalon-quiet-hours": "notifications",
+  "avalon-devices": "devices",
+  "avalon-recovery": "devices",
+  "avalon-coding-agent-keys": "devices",
+  "avalon-sign-out": "devices",
+  "avalon-leave-team": "devices",
   "avalon-chat-opens-in": "appearance",
   "avalon-theme": "appearance",
   "avalon-backups": "host",
@@ -41,3 +45,16 @@ export const avalonSettingsPageHolding = (
 /** The row Settings lands on for the setting `target`: none for a page found by its own name. */
 export const avalonSettingsRowHolding = (target: string): string | undefined =>
   target === "" || Object.hasOwn(AVALON_SETTING_PAGES, target) ? undefined : target;
+
+/** The subpages of Connections that hold every mailbox's rules, and the senders whose bills are read. */
+export const AVALON_MAIL_RULES_SUBPAGE = "mail-rules";
+export const AVALON_BILLS_SUBPAGE = "billing-senders";
+
+const AVALON_SETTING_SUBPAGES: Readonly<Record<string, string>> = {
+  "avalon-mail-rules": AVALON_MAIL_RULES_SUBPAGE,
+  "avalon-bill-senders": AVALON_BILLS_SUBPAGE,
+};
+
+/** The subpage, inside its page, that holds the setting `target`; none for one on the page itself. */
+export const avalonSettingsSubpageHolding = (target: string): string | undefined =>
+  Object.hasOwn(AVALON_SETTING_SUBPAGES, target) ? AVALON_SETTING_SUBPAGES[target] : undefined;

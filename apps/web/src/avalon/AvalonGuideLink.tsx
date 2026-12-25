@@ -17,7 +17,7 @@ export function AvalonGuideLink(props: { readonly context: AvalonGuideContext })
   return (
     <button
       type="button"
-      onClick={() => openAvalonSettings(router.history, "guides", topic)}
+      onClick={() => openAvalonSettings(router.history, "guides", { find: topic })}
       className="inline-flex items-center gap-1.5 rounded-sm text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     >
       <BookOpenIcon aria-hidden className="size-3.5 shrink-0" />

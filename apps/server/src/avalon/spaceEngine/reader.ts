@@ -53,6 +53,8 @@ export type Rec = {
   anchorDay?: number | undefined;
   /** True once this occurrence has spawned its next repeat. */
   repeated?: boolean | undefined;
+  /** The occurrence that made this one, or claimed it when it was entered by hand. */
+  repeatOf?: string;
   undone?: string;
 };
 /** `now` is the moment a write is stamped with; without it, midnight today. */

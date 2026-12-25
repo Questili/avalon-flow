@@ -129,7 +129,12 @@ kinds:
         }
       reimburse_own:
         { on: owners, while: "owed_back != 0 and own_claim = 'yes'", say: "Pay them back" }
-    repeats: due
+    repeats:
+      {
+        on: due,
+        every: repeat_every,
+        when: "stage = 'open' and not blank(repeat_every) and due <= today",
+      }
     takes:
       {
         bills:
@@ -219,7 +224,14 @@ kinds:
       a_year: "if(stage = 'active' and not blank(cycle), round(amount * times_a_year / days_a_week), 0)"
       a_month: "if(stage = 'active' and not blank(cycle), round(amount * times_a_year / (12 * days_a_week)), 0)"
       next_charge: "if(stage = 'active', amount, 0)"
-      renewing: "if(stage = 'active' and not blank(renews) and renews <= today + 30, 'yes', 'no')"
+      renewing: "if(stage = 'active' and not blank(renews) and renews >= today and renews <= today + 30, 'yes', 'no')"
+    repeats:
+      {
+        on: renews,
+        every: cycle,
+        roll: true,
+        when: "stage = 'active' and not blank(cycle) and renews < today",
+      }
     done: "stage = 'cancelled'"
     waits: { on: "if(blank(used_by), added_by, used_by)", by: renews, say: "Subscription renewing" }
 figures:
@@ -267,12 +279,14 @@ roles:
             bought,
             paid_with,
             receipt,
+            repeat_every,
             stage,
             status,
             funded_by,
             payback,
             owed_back,
           ],
+        fixed: [repeat_every],
         in_full: [owed_back, status],
       }
   project_lead:
@@ -845,7 +859,7 @@ examples:
           expect:
             { a.hidden: "yes", b.hidden: "yes", c.hidden: "yes", d.hidden: "no", e.hidden: "no" },
         }
-  - say: A plan that was due yesterday still has to be paid, so it counts with the ones about to renew. One with no day and one you cancelled don't.
+  - say: A plan due yesterday rolls forward to its next charge. One with no day and one you cancelled don't.
     today: 2026-12-22
     me: rhea
     steps:
@@ -855,6 +869,9 @@ examples:
           with: { what: One, amount: 1, cycle: monthly, renews: 2026-12-21 },
         }
       - { add: subscriptions, as: free, with: { what: Two, amount: 2 } }
+      - { add: subscriptions, as: ended, with: { what: Trial, amount: 1, renews: 2026-12-21 } }
+      - { expect: { ended.renewing: "no" } }
+      - { move: ended, by: cancel }
       - {
           add: subscriptions,
           as: gone,
@@ -869,6 +886,7 @@ examples:
       - {
           expect:
             {
+              past.renews: 2027-01-21,
               past.renewing: "yes",
               free.renewing: "no",
               gone.renewing: "no",
@@ -996,3 +1014,29 @@ examples:
       - { expect: { subscriptions_a_month: 300 } }
       - { move: paper, by: cancel }
       - { expect: { to_pay: 0, spent: 2450, subscriptions_a_month: 0, power.status: paid } }
+  - say: A monthly bill comes again on its due date, even if it was paid early. Cancelling a subscription stops the date rolling forward.
+    today: 2027-01-01
+    me: rhea
+    steps:
+      - {
+          add: expenses,
+          as: rent,
+          with: { what: Rent, amount: 1000, due: 2027-01-31, repeat_every: month },
+        }
+      - { add: money_out, with: { expense: rent, amount: 1000, paid_on: 2027-01-01 } }
+      - {
+          add: subscriptions,
+          as: s,
+          with: { what: Hosting, amount: 100, cycle: yearly, renews: 2027-01-31 },
+        }
+      - { expect: { bills_to_pay: 0, s.renewing: "yes" } }
+      - { day: 2027-01-31 }
+      - { expect: { bills_to_pay: 1, to_pay: 1000 } }
+      - { day: 2027-02-01 }
+      - {
+          expect:
+            { bills_to_pay: 1, s.renews: 2028-01-31, s.renewing: "no", subscriptions_a_year: 100 },
+        }
+      - { move: s, by: cancel }
+      - { day: 2028-02-01 }
+      - { expect: { s.renews: 2028-01-31, subscriptions_a_year: 0 } }

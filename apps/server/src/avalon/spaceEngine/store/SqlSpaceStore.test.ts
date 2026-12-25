@@ -25,6 +25,7 @@ import {
   type State,
 } from "../engine.ts";
 import { ANY, type C, type T } from "../lang.ts";
+import { makeMemoryStore } from "../service/memoryStore.ts";
 import type { Ahead, Cmd, Outcome, Raw, RawRow, Source, SpaceStore, Who } from "../types.ts";
 import { compileSources } from "../company.ts";
 import { makeSqlSpaceStore } from "./SqlSpaceStore.ts";
@@ -2133,5 +2134,380 @@ roles:
       const late = yield* store.ahead("org", owner, second);
       now = `${NOW.slice(0, 14)}59`;
       assert.deepInclude(yield* act(owner, second, late), { rule: "only_if" });
+    }).pipe(Effect.provide(memory)),
+);
+
+it.effect("keeps one next bill, invoice and date across sweeps, retries and reopening", () =>
+  Effect.gen(function* () {
+    let today = "2027-01-01";
+    const store = yield* makeSqlSpaceStore({ moment: () => Effect.succeed(`${today}T09:00`) });
+    yield* published(store, "org", [...COMPANIES.work!, source("plans", "starters/plans.yaml")]);
+    const every = { due: "2027-01-31", repeat_every: "month" };
+    const commands: Cmd[] = [
+      { do: "add", kind: "clients", as: "client", with: { name: "Orbit" } },
+      {
+        do: "add",
+        kind: "invoices",
+        as: "bill",
+        with: { client: "$client", what: "Rent", typed_total: 1000, ...every },
+      },
+      { do: "move", id: "$bill", by: "issue", with: { issued: today } },
+      { do: "add", kind: "expenses", with: { what: "Lease", amount: 1000, ...every } },
+      { do: "add", kind: "dates", as: "date", with: { what: "Review", ...every } },
+      { do: "move", id: "$date", by: "file" },
+      {
+        do: "add",
+        kind: "subscriptions",
+        with: { what: "Hosting", cycle: "monthly", renews: every.due, amount: 100 },
+      },
+    ];
+    wrote(yield* act(store, "org", "add", commands));
+    wrote(yield* act(store, "org", "add", commands));
+    wrote(
+      yield* act(store, "org", "again", [
+        { do: "move", id: "dates:1", by: "reopen" },
+        { do: "move", id: "dates:1", by: "file" },
+      ]),
+    );
+    const sweep = () =>
+      store.rounds("org", owner, {
+        ids: ["expenses:1", "subscriptions:1"],
+        via: "repeats",
+        since: NOW,
+      });
+    today = "2027-02-01";
+    assert.deepEqual(yield* sweep(), ["expenses:2", "subscriptions:1"]);
+    assert.deepEqual(yield* sweep(), []);
+    for (const kind of ["invoices", "expenses", "dates"]) {
+      const rows = (yield* store.list("org", owner, { kind, sort: { name: "due" } }))!.rows;
+      assert.deepEqual(
+        rows.map((r) => r.cells.due),
+        ["2027-01-31", "2027-02-28"],
+        kind,
+      );
+    }
+    today = "2027-03-01";
+    assert.deepEqual(yield* sweep(), ["subscriptions:1"]);
+    assert.strictEqual(
+      (yield* store.record("org", owner, "subscriptions:1"))?.cells.renews,
+      "2027-03-31",
+    );
+  }).pipe(Effect.provide(memory)),
+);
+
+it.effect("finishing a task uses the next occurrence already entered by hand", () =>
+  Effect.gen(function* () {
+    const store = yield* newStore;
+    yield* published(store, "org", COMPANIES.work!);
+    wrote(
+      yield* act(
+        store,
+        "org",
+        "two",
+        ["2027-01-31", "2027-02-28"].map((due): Cmd => ({
+          do: "add",
+          kind: "tasks",
+          with: { what: "Pay rent", due, repeat_every: "month" },
+        })),
+      ),
+    );
+    for (const [i, by] of ["finish", "reopen", "finish"].entries()) {
+      const done = yield* store.act("org", owner, {
+        requestId: `finish-${i}`,
+        via: "app",
+        commands: [{ do: "move", id: "tasks:1", by }],
+      });
+      assert.lengthOf(wrote(done), 1);
+    }
+    assert.lengthOf((yield* store.list("org", owner, { kind: "tasks" }))!.rows, 2);
+    // Simulate an older host, which marked the source without storing its id on the successor.
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE avalon_engine_ids SET repeat_of = NULL WHERE org_id = 'org' AND id = 'tasks:2'`;
+    const again = wrote(
+      yield* act(store, "org", "lookalike", [
+        {
+          do: "add",
+          kind: "tasks",
+          as: "another",
+          with: { what: "Pay rent", due: "2027-01-31", repeat_every: "month" },
+        },
+        { do: "move", id: "$another", by: "finish" },
+      ]),
+    );
+    assert.lengthOf(again, 2);
+    assert.strictEqual((yield* store.record("org", owner, again[1]!.id))?.cells.due, "2027-02-28");
+  }).pipe(Effect.provide(memory)),
+);
+
+it.effect("a refused repeat reports its source and rule while the rest of the batch runs", () =>
+  Effect.gen(function* () {
+    const store = yield* newStore;
+    const body = `space: jobs
+name: Jobs
+kinds:
+  jobs:
+    title: title
+    fields:
+      title: { type: text, need: true }
+      due: { type: date, need: true }
+      every: { type: choice, of: [month] }
+    rules:
+      limit: { say: "Only once.", is: "title != 'Once' or count(jobs where title = this.title) <= 1" }
+    repeats: { on: due, every: every, when: "due <= today" }
+`;
+    yield* published(store, "org", [{ space: "jobs", version: 1, body }]);
+    const jobs = wrote(
+      yield* act(
+        store,
+        "org",
+        "jobs",
+        ["Once", "Regular"].map((title): Cmd => ({
+          do: "add",
+          kind: "jobs",
+          with: { title, due: "2026-12-22", every: "month" },
+        })),
+      ),
+    );
+    const sweep = () =>
+      store.rounds("org", owner, { ids: jobs.map((j) => j.id), since: NOW, via: "repeats" });
+    const failed = yield* Effect.flip(sweep());
+    assert.include(failed, { _tag: "RepeatRefused", id: "jobs:1", rule: "limit" });
+    assert.isDefined(yield* store.record("org", owner, "jobs:3"));
+    wrote(
+      yield* act(store, "org", "fix", [{ do: "edit", id: "jobs:1", with: { title: "Allowed" } }]),
+    );
+    assert.deepEqual(yield* sweep(), ["jobs:4"]);
+    assert.deepEqual(yield* sweep(), []);
+  }).pipe(Effect.provide(memory)),
+);
+
+it.effect("an advance covers two invoices without spending the same balance twice", () =>
+  Effect.gen(function* () {
+    const store = yield* newStore;
+    yield* published(store, "org", COMPANIES.work!);
+    const today = NOW.slice(0, 10);
+    wrote(
+      yield* act(store, "org", "open", [
+        { do: "add", kind: "clients", as: "client", with: { name: "Orbit" } },
+        {
+          do: "add",
+          kind: "advances",
+          with: { client: "$client", amount: 100000, paid_on: today },
+        },
+        {
+          do: "add",
+          kind: "invoices",
+          as: "first",
+          with: { client: "$client", what: "Signs", typed_total: 20000 },
+        },
+        { do: "move", id: "$first", by: "issue", with: { issued: today } },
+        {
+          do: "add",
+          kind: "invoices",
+          as: "second",
+          with: { client: "$client", what: "Posters", typed_total: 90000 },
+        },
+        { do: "move", id: "$second", by: "issue", with: { issued: today } },
+      ]),
+    );
+    const pay = (invoice: string, amount: number) =>
+      act(store, "org", `pay-${invoice}-${amount}`, [
+        {
+          do: "add",
+          kind: "payments",
+          with: { invoice, how: "from advance", advance: "advances:1", amount, paid_on: today },
+        },
+      ]);
+    const balance = () => store.record("org", owner, "advances:1");
+    wrote(yield* pay("invoices:1", 20000));
+    assert.strictEqual((yield* balance())?.cells.unused, 80000);
+    assert.include(yield* pay("invoices:2", 80100), { rule: "advance_fits" });
+    wrote(yield* pay("invoices:2", 80000));
+    assert.strictEqual((yield* balance())?.cells.unused, 0);
+    wrote(yield* act(store, "org", "reverse", [{ do: "reverse", id: "payments:2" }]));
+    assert.strictEqual((yield* balance())?.cells.unused, 80000);
+  }).pipe(Effect.provide(memory)),
+);
+
+it.effect.each(["memory", "sqlite"])(
+  "keeps lookalike monthly invoices, bills and tasks separate in %s",
+  (backend) =>
+    Effect.gen(function* () {
+      let today = "2027-01-01";
+      const sources = COMPANIES.work!;
+      const store =
+        backend === "memory"
+          ? makeMemoryStore({ sources, today: () => today })
+          : yield* makeSqlSpaceStore({ moment: () => Effect.succeed(`${today}T09:00`) });
+      if (backend === "sqlite") yield* published(store, "org", sources);
+      const every = { due: "2027-01-31", repeat_every: "month" };
+      const amounts = [100_000, 250_000];
+      wrote(
+        yield* act(store, "org", "start", [
+          { do: "add", kind: "clients", as: "client", with: { name: "Orbit" } },
+          ...amounts.flatMap((amount): Cmd[] => [
+            {
+              do: "add",
+              kind: "invoices",
+              with: { what: "Retainer", client: "$client", typed_total: amount, ...every },
+            },
+            { do: "add", kind: "expenses", with: { what: "Rent", amount, ...every } },
+            { do: "add", kind: "tasks", with: { what: "Pay rent", ...every } },
+          ]),
+        ]),
+      );
+      for (const n of [1, 2]) {
+        const commands: Cmd[] = [
+          { do: "move", id: `invoices:${n}`, by: "issue", with: { issued: today } },
+          { do: "move", id: `tasks:${n}`, by: "finish" },
+        ];
+        for (const request of [1, 2]) {
+          const done = yield* act(store, "org", `finish-${n}`, commands);
+          assert.include(done, { ok: true, repeat: request === 2 });
+        }
+        wrote(
+          yield* act(store, "org", `again-${n}`, [
+            { do: "move", id: `tasks:${n}`, by: "reopen" },
+            { do: "move", id: `tasks:${n}`, by: "finish" },
+          ]),
+        );
+      }
+      today = "2027-02-01";
+      const sweep = () =>
+        store.rounds("org", owner, {
+          ids: ["expenses:1", "expenses:2"],
+          via: "repeats",
+          since: NOW,
+        });
+      const first = yield* sweep();
+      assert.deepEqual(yield* sweep(), []);
+      const next = Effect.fnUntraced(function* (kind: string) {
+        const rows = (yield* store.list("org", owner, { kind }))!.rows;
+        return rows.filter((row) => row.cells.due === "2027-02-28");
+      });
+      assert.deepEqual((yield* next("invoices")).map((r) => r.cells.typed_total).sort(), amounts);
+      assert.deepEqual((yield* next("expenses")).map((r) => r.cells.amount).sort(), amounts);
+      assert.deepEqual(
+        (yield* next("tasks")).map((r) => r.cells.what),
+        ["Pay rent", "Pay rent"],
+      );
+      assert.lengthOf(first, 2);
+    }).pipe(Effect.provide(memory)),
+);
+
+it.effect("a manually entered draft covers one invoice with matching lines, never two", () =>
+  Effect.gen(function* () {
+    const store = yield* newStore;
+    yield* published(store, "org", COMPANIES.work!);
+    const bill = (as: string, due: string, rate: number): Cmd[] => [
+      {
+        do: "add",
+        kind: "invoices",
+        as,
+        with: {
+          what: "Retainer",
+          client: "$client",
+          bill_to_name: "Orbit",
+          repeat_every: "month",
+          due,
+        },
+      },
+      { do: "add", kind: "lines", with: { invoice: `$${as}`, what: "Support", rate } },
+    ];
+    wrote(
+      yield* act(store, "org", "open", [
+        { do: "add", kind: "clients", as: "client", with: { name: "Orbit" } },
+        ...bill("first", "2027-01-31", 100_000),
+        ...bill("second", "2027-01-31", 250_000),
+        ...bill("third", "2027-01-31", 250_000),
+        ...bill("manual", "2027-02-28", 250_000),
+      ]),
+    );
+    const issue = (id: string) =>
+      act(store, "org", id, [{ do: "move", id, by: "issue", with: { issued: "2027-01-01" } }]);
+    assert.lengthOf(wrote(yield* issue("invoices:1")), 3);
+    assert.lengthOf(wrote(yield* issue("invoices:2")), 1);
+    assert.lengthOf(wrote(yield* issue("invoices:3")), 3);
+    const rows = (yield* store.list("org", owner, { kind: "invoices" }))!.rows;
+    assert.deepEqual(
+      rows
+        .filter((r) => r.cells.due === "2027-02-28")
+        .map((r) => r.cells.total)
+        .sort(),
+      [100_000, 250_000, 250_000],
+    );
+  }).pipe(Effect.provide(memory)),
+);
+
+it.effect("a task added with only a milestone counts toward its project and client", () =>
+  Effect.gen(function* () {
+    const store = yield* newStore;
+    yield* published(store, "org", COMPANIES.work!);
+    wrote(
+      yield* act(store, "org", "setup", [
+        { do: "add", kind: "clients", as: "c", with: { name: "Orbit" } },
+        { do: "add", kind: "projects", as: "p", with: { name: "Launch", client: "$c" } },
+        { do: "add", kind: "milestones", with: { name: "Demo", project: "$p", shared: "yes" } },
+      ]),
+    );
+    const add: Cmd = {
+      do: "add",
+      kind: "tasks",
+      with: { what: "Prepare slides", milestone: "milestones:1" },
+    };
+    const dev: Who = {
+      id: "dev",
+      owner: false,
+      roles: ["projects/on_projects", "tasks/adds_tasks", "tasks/opens_tasks"],
+    };
+    assert.isDefined(yield* store.record("org", dev, "milestones:1"));
+    assert.isUndefined(yield* store.record("org", dev, "projects:1"));
+    assert.include(yield* act(store, "org", "hidden", [add], dev), {
+      rule: "not found",
+      field: "project",
+    });
+    wrote(
+      yield* act(store, "org", "invite", [
+        { do: "edit", id: "projects:1", with: { people: ["dev"] } },
+      ]),
+    );
+    wrote(yield* act(store, "org", "task", [add], dev));
+    const task = yield* store.record("org", owner, "tasks:1");
+    assert.include(task?.cells, { project: "projects:1", client: "clients:1" });
+    assert.strictEqual((yield* store.record("org", owner, "projects:1"))?.cells.open_tasks, 1);
+    assert.include(
+      yield* act(store, "org", "finish", [{ do: "move", id: "projects:1", by: "finish" }]),
+      { rule: "nothing_open" },
+    );
+  }).pipe(Effect.provide(memory)),
+);
+
+it.effect.each(["memory", "sqlite"])(
+  "skips repeats in a paused Space until it resumes in %s",
+  (backend) =>
+    Effect.gen(function* () {
+      const sources = COMPANIES.work!;
+      const store =
+        backend === "memory"
+          ? makeMemoryStore({ sources, today: () => NOW.slice(0, 10) })
+          : yield* newStore;
+      if (backend === "sqlite") yield* published(store, "org", sources);
+      wrote(
+        yield* act(store, "org", "bill", [
+          {
+            do: "add",
+            kind: "expenses",
+            with: { what: "Rent", amount: 1000, due: NOW.slice(0, 10), repeat_every: "month" },
+          },
+        ]),
+      );
+      const sweep = () =>
+        store.rounds("org", owner, { ids: ["expenses:1"], via: "repeats", since: NOW });
+      yield* store.pause("org", "spending", true, owner.id);
+      assert.deepEqual(yield* sweep(), []);
+      assert.isUndefined(yield* store.record("org", owner, "expenses:2"));
+      yield* store.pause("org", "spending", false, owner.id);
+      assert.deepEqual(yield* sweep(), ["expenses:2"]);
+      assert.deepEqual(yield* sweep(), []);
     }).pipe(Effect.provide(memory)),
 );

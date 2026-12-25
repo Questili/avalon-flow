@@ -17,6 +17,7 @@ import {
   InfoIcon,
   KeyRoundIcon,
   type LucideIcon,
+  MonitorSmartphoneIcon,
   PaletteIcon,
   PlugIcon,
   ScrollTextIcon,
@@ -41,6 +42,7 @@ import {
 
 export const AVALON_SETTINGS_PAGE_ICONS: Readonly<Record<AvalonSettingsPage, LucideIcon>> = {
   profile: CircleUserIcon,
+  devices: MonitorSmartphoneIcon,
   notifications: BellIcon,
   appearance: PaletteIcon,
   company: Building2Icon,
@@ -96,7 +98,7 @@ export const avalonThisComputerLinks = () =>
 export interface AvalonSettingsRow extends CommandPaletteActionItem {
   /** The page it is on, or the part of the menu that lists the page it names. */
   readonly description: string;
-  readonly opens: { readonly page: AvalonSettingsPage; readonly target: string | undefined } | null;
+  readonly opens: ReturnType<typeof avalonSettingOpens>;
 }
 
 /** Every setting this person can open, for Settings' own search and the command palette alike. */
@@ -124,7 +126,8 @@ export function useAvalonSettingsRows(
         description: m(item.title === page && group !== undefined ? group.title : page),
         icon: <Icon className={ITEM_ICON_CLASS} />,
         opens,
-        run: async () => openAvalonSettings(router.history, opens.page, undefined, opens.target),
+        run: async () =>
+          openAvalonSettings(router.history, opens.page, { at: opens.target, open: opens.open }),
       },
     ];
   });

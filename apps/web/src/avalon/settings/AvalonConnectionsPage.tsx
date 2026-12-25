@@ -3,14 +3,18 @@ import { AVALON_CONNECTIONS_COPY } from "@t3tools/client-runtime/avalon/avalonCo
 import { AVALON_MAIL_RULES } from "@t3tools/client-runtime/avalon/avalonMailRules";
 import type { EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
-import { useState } from "react";
 
 import { AvalonConnectionsSettings } from "../AvalonConnections";
 import { AvalonGuideLink } from "../AvalonGuideLink";
 import { AvalonMailRulePage, AvalonMailRulesBlock } from "./AvalonMailRules";
 import { avalonClient } from "../avalonClient";
+import {
+  avalonConnectionsSubpageAddress,
+  avalonConnectionsSubpageAt,
+} from "../avalonConnectionsSubpage";
 import { AvalonMyMailbox } from "../AvalonMyMailbox";
 import { AvalonOwnConnections } from "../AvalonOwnConnections";
+import { useAvalonSettingsSubpage } from "../avalonSettingsAddress";
 import { avalonHostKeptTarget, useAvalonHost } from "../useAvalonHost";
 import { useAvalonOwnerLevel } from "../useAvalonOwnerLevel";
 import { AvalonSettingsAnchor, AvalonSettingsPage } from "./AvalonSettingsLayout";
@@ -33,20 +37,24 @@ function ConnectionsFor(props: {
   const ownerLevel = useAvalonOwnerLevel(props.environmentId);
   // The owner level, or a teammate handed `connections`, as the host gates `avalon.connections.add`.
   const manages = useAtomValue(avalonClient.connectionAdd.permissionAtom(props.environmentId));
-  const [rule, setRule] = useState<{
-    readonly ruleId: string;
-    readonly removed: boolean;
-    readonly connectionId: string;
-  } | null>(null);
+  const subpage = useAvalonSettingsSubpage();
+  const open = avalonConnectionsSubpageAt(subpage.open);
   if (ownerLevel || manages) return <AvalonConnectionsSettings />;
-  if (rule !== null)
+  // The other subpages are the company's; their rules are on the page itself.
+  if (open?.kind === "rule")
     return (
       <AvalonSettingsSubpage
         title={AVALON_MAIL_RULES.pageTitle}
         backTo={m(AVALON_CONNECTIONS_COPY.title)}
-        onBack={() => setRule(null)}
+        onBack={() => subpage.leave()}
       >
-        <AvalonMailRulePage {...props} {...rule} onGone={() => setRule(null)} />
+        <AvalonMailRulePage
+          {...props}
+          connectionId={open.id}
+          ruleId={open.ruleId}
+          removed={open.removed}
+          onGone={() => subpage.leave()}
+        />
       </AvalonSettingsSubpage>
     );
   return (
@@ -58,7 +66,17 @@ function ConnectionsFor(props: {
         environmentId={props.environmentId}
         orgId={props.orgId}
         mine
-        onOpen={(ruleId, removed, connectionId) => setRule({ ruleId, removed, connectionId })}
+        onOpen={(ruleId, removed, connectionId) =>
+          subpage.enter(
+            avalonConnectionsSubpageAddress({
+              kind: "rule",
+              id: connectionId,
+              ruleId,
+              removed,
+              fromAll: false,
+            }),
+          )
+        }
       />
       <AvalonSettingsAnchor searchId="avalon-own-connections">
         <AvalonOwnConnections environmentId={props.environmentId} orgId={props.orgId} />

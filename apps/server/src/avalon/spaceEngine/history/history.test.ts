@@ -495,6 +495,37 @@ describe("SpaceHistory", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("undoing one of two identical tasks removes only its own next occurrence", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const owner = yield* store.who(orgId, { id: "rhea", owner: true });
+      const rent = { what: "Rent", due: "2027-01-31", repeat_every: "month" };
+      const started = yield* act("rhea", [
+        { do: "add", kind: "tasks", as: "first", with: rent },
+        { do: "add", kind: "tasks", as: "second", with: rent },
+      ]);
+      const first = idOf(started, "first");
+      const second = idOf(started, "second");
+      const both = yield* act("rhea", [
+        { do: "move", id: first, by: "finish" },
+        { do: "move", id: second, by: "finish" },
+      ]);
+      if (both._tag !== "done") throw new Error(JSON.stringify(both));
+      const next = both.wrote.filter(({ id }) => id !== first && id !== second);
+      assert.lengthOf(next, 2);
+      const result = yield* engine.undo(as("rhea"), {
+        orgId,
+        record: first,
+        requestId: nextReq("undo"),
+      });
+      assert.strictEqual(result._tag, "undone");
+      assert.isUndefined(yield* store.record(orgId, owner, next[0]!.id));
+      assert.isDefined(yield* store.record(orgId, owner, next[1]!.id));
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("an Undo of a step says that what it added stays, once they can't open that", () =>
     Effect.gen(function* () {
       yield* seed;

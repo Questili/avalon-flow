@@ -385,18 +385,19 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     moved = new Set<string>();
   // What the examples show working need not be found again: a rule about thirty steps never fits a small world.
   /** Whether what was written shows a repeating kind at work: one that isn't ready for its next when new, and one that is. */
-  const seeRepeats = (s: State, wrote: ReadonlyArray<Rec>) => {
+  const seeRepeats = (s: State, wrote: ReadonlyArray<Rec>, byDayStep = false) => {
     for (const one of wrote) {
       const { when } = c.kinds[one.kind]!.repeat ?? {};
       if (!when) continue;
-      if (one.repeated) used.add(`${one.kind}.repeats`);
+      if (one.repeated || (c.kinds[one.kind]!.repeat?.roll && one.rev > 1 && byDayStep))
+        used.add(`${one.kind}.repeats`);
       if (one.rev === 1 && run(cx(c, s, "owner"), when, one) !== true) used.add(`${one.kind}.new`);
     }
   };
   playExamples(c, c.def, {
     refused: (rule) => bit.add(rule),
     done: (cmds, wrote, s) => {
-      seeRepeats(s, wrote);
+      seeRepeats(s, wrote, cmds.length === 0);
       for (const cmd of cmds) if (cmd.do === "move") used.add(`${kindOfId(cmd.id)}.${cmd.by}`);
       for (const one of wrote) {
         if (one.rev > 1) continue;
@@ -449,7 +450,13 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     if (!byDay) return s;
     const next = rounds(c, s, OWNER, `${TODAY}T00:00`);
     if (next === s) return s;
-    seeRepeats(next, Object.values(next.by).flat());
+    seeRepeats(
+      next,
+      Object.values(next.by)
+        .flat()
+        .filter((r) => find(s, r.id) !== r),
+      true,
+    );
     return sl.kinds.every((kind) => next.by[kind]!.length <= sl.limit[kind]! + 1) ? next : s;
   };
   /** Days that change nothing are passed over, or the search would stop at the first of them. */

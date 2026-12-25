@@ -2,7 +2,6 @@
 import { compileSources } from "../company.ts";
 import type { C, Def } from "../lang.ts";
 import type { CheckReport, Source } from "../types.ts";
-import { yaml } from "../yaml.ts";
 
 type Line = CheckReport["problems"][number];
 export type Read = {
@@ -15,8 +14,9 @@ export type Read = {
 export function readCompany(
   sources: ReadonlyArray<Source>,
   problems: Array<Line>,
+  published: ReadonlyArray<Source> = [],
 ): Read | undefined {
-  const { c, problems: found } = compileSources(sources);
+  const { c, defs, problems: found } = compileSources(sources, false, published);
   const spaces = new Set(sources.map((s) => s.space));
   const place = (at: string): string => {
     const named = at.split(":")[0]!;
@@ -32,5 +32,5 @@ export function readCompany(
   for (const p of found)
     problems.push({ place: place(p.place), say: p.message, fits: [...p.fits].slice(0, 6) });
   if (found.length) return undefined;
-  return { c, defs: sources.map((s) => yaml(s.body) as unknown as Def), place };
+  return { c, defs, place };
 }

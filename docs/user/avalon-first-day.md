@@ -20,7 +20,7 @@ give it you are shown as "Owner". To set it sooner, open your profile or tell yo
 The link works once and only for a short time. If it has expired or was already used, the page shows
 an error instead of opening Avalon Flow. Ask the person who sent it for a new one. To add your other
 devices later, choose **Link a device** under **Your devices**, once for each: on the web in **Settings →
-Profile**, on the phone under **Advanced** once connected (**Settings → Advanced → This phone**).
+Devices & sign-in**, on the phone under **Advanced** once connected (**Settings → Advanced → This phone**).
 
 ## 2. Sign in an AI account
 
@@ -39,7 +39,7 @@ When it worked, the provider shows as signed in. You need no terminal for either
 
 ## 3. Keep a way back in
 
-On the web or in the desktop app, open **Settings → Profile** and choose **Make a recovery code**.
+On the web or in the desktop app, open **Settings → Devices & sign-in** and choose **Make a recovery code**.
 Save it somewhere that isn't this device; you see it only once. If you ever lose every device, choose
 **Use a recovery code** on the sign-in page of your team's address, or under **Join your team** in the
 phone app, and it signs that device in as you. See [If you lose your devices](./avalon.md#if-you-lose-your-devices).

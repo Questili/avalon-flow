@@ -13,7 +13,7 @@ export const avalonOnlyConnectCopy = (gt: GT) =>
         title: gt`Enter pairing code`,
         action: gt`Connect`,
         caption: gt`Workspace pairing QR code`,
-        footer: gt`In Avalon Flow, open Settings → Advanced → Sharing & access to get your workspace address and pairing code.`,
+        footer: gt`In Avalon Flow on your computer, open Settings → Devices & sign-in and choose Link a device. Then scan the QR code, or paste the link under Address.`,
       }
     : null;
 

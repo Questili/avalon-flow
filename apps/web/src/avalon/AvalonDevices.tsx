@@ -203,7 +203,7 @@ export function AvalonMyDevices(props: AvalonDevicesTarget & { readonly owner?: 
                 onClick={() => void makeLink()}
               >
                 <PlusIcon />
-                {AVALON_DEVICES_COPY.link}
+                {m(AVALON_DEVICES_COPY.link)}
               </Button>
             ),
           })}
@@ -309,7 +309,7 @@ function AvalonDeviceRows(
 }
 
 /**
- * The owner's Sign out of this browser, last in Profile, where a teammate has their own. It asks
+ * The owner's Sign out of this browser, last in Devices & sign-in, where a teammate has their own. It asks
  * first, saying whether their other devices stay signed in or, on the last one, how they get back in.
  * The host lets the owner sign a session out only from one that manages access.
  */
@@ -640,7 +640,7 @@ function AvalonLinkDeviceDialog(props: {
     >
       <DialogPopup className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{AVALON_DEVICES_COPY.link}</DialogTitle>
+          <DialogTitle>{m(AVALON_DEVICES_COPY.link)}</DialogTitle>
           <DialogDescription>
             The device signs in as you. Anyone with this link can do the same until it's used, so
             only open it on your own device.
