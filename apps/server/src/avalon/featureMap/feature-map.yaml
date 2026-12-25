@@ -843,9 +843,13 @@ features:
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
       On web Settings is a modal over the open page (`?settings=<section>`), from the gear at the
-      bottom left of the sidebar, or on Chats in a narrow window. Everyone has You; the owner
-      level adds Company; the owner on Avalon Flow's computer adds This computer. A section someone can't
-      open shows their profile. The phone keeps the day's rows (you, notifications, appearance,
+      bottom left of the sidebar, or on Chats in a narrow window. Its menu is flat, one entry per page
+      and no tabs: You (Profile, Notifications, Appearance), Company (Company details, Team,
+      Connections), Agents (Agents, Standing rules, Memory) and System (Avalon Flow's computer, Help &
+      guides). A teammate sees You, Connections, Help & guides and the pages an owner handed them. The
+      owner's own session also lists This computer: AI accounts, Sharing & access, Maintenance, About
+      and Usage. Search settings, at the top of the menu, finds any setting the person can open and
+      goes to it. A page someone can't open says so and names the person who runs the company. The phone keeps the day's rows (you, notifications, appearance,
       briefs, and for the owner level Team, Agents, Company details and Stop all agents) and one
       line naming what is set up on the computer.
     proof:
@@ -1072,7 +1076,7 @@ features:
     name: Your briefs, when the morning brief, afternoon check-in and evening summary come
     synonyms: [Morning brief time, Evening summary time]
     tab: settings
-    web: [settings, section:Your check-ins, dialog:Morning check-in]
+    web: [settings, section:Notifications, section:Your check-ins, dialog:Morning check-in]
     phone: [SettingsAvalon, AvalonScheduled, AvalonScheduledItem, AvalonBriefForm]
     form: true
     roles: { owner: both, co_owner: none, lead: none, member: none }
@@ -1150,7 +1154,13 @@ features:
     name: Add a connection of your own
     synonyms: [Connect a service of your own, Add my own connection]
     tab: settings
-    web: [settings, section:Your own connections, dialog:Add a connection of your own]
+    web:
+      [
+        settings,
+        section:Connections,
+        section:Your own connections,
+        dialog:Add a connection of your own,
+      ]
     phone: [SettingsAvalon, AvalonMyMailbox, AvalonOwnConnectionAdd]
     form: true
     roles: { owner: none, co_owner: none, lead: both, member: both }
@@ -1165,7 +1175,7 @@ features:
   - id: own-key-connection-key
     name: Replace the key of your own connection
     tab: settings
-    web: [settings, section:Your own connections, dialog:Replace key]
+    web: [settings, section:Connections, section:Your own connections, dialog:Replace key]
     phone: [SettingsAvalon, AvalonMyMailbox, AvalonOwnConnectionKey]
     form: true
     roles: { owner: none, co_owner: none, lead: both, member: both }
@@ -1395,7 +1405,7 @@ features:
   - id: who-can-message
     name: Who can message whom, restricted pairs and lifting them
     tab: settings
-    web: [settings, section:Team, section:Who can message]
+    web: [settings, section:Team, section:Messaging permissions, section:Who can message]
     phone: [SettingsAvalon, AvalonTeam]
     roles: { owner: both, co_owner: both, lead: none, member: none }
     note: >-
@@ -1680,14 +1690,16 @@ features:
       - apps/mobile/src/features/chats/engine/govern/govern.test.ts
 
   - id: appearance
-    name: Theme and text size on the phone
+    name: Theme, and text size on the phone
     tab: settings
+    web: [settings, section:Appearance]
     phone: [SettingsAvalon, AvalonAppearance]
-    roles: { owner: phone, co_owner: phone, lead: phone, member: phone }
+    roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
       T3's own Theme, Text and (on Android) Navigation sections, without its coding ones. On web
       Settings' Appearance is light, dark or the device's own.
-    proof: none
+    proof:
+      - apps/web/src/avalon/AvalonSettingsOffline.browser.test.tsx
     walk: [phone]
 
   - id: phone-notifications

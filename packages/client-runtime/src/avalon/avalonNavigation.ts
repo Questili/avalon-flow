@@ -3,7 +3,7 @@
  * gear on Chats) holds for each person.
  */
 
-import { msg } from "gt-i18n";
+import { msg, type Msg } from "gt-i18n";
 
 import { AVALON_RULES_COPY } from "./avalonRules.ts";
 
@@ -39,187 +39,84 @@ export type AvalonSettingsPage =
   | "profile"
   | "notifications"
   | "appearance"
-  | "team"
-  | "agents"
-  | "connections"
-  | "memory"
-  | "rules"
   | "company"
+  | "team"
+  | "connections"
+  | "agents"
+  | "rules"
+  | "memory"
   | "host"
   | "guides";
 
-const AVALON_SETTINGS_PAGES: ReadonlyArray<AvalonSettingsPage> = [
-  "profile",
-  "notifications",
-  "appearance",
-  "team",
-  "agents",
-  "connections",
-  "memory",
-  "rules",
-  "company",
-  "host",
-  "guides",
-];
-
 export const AVALON_SETTINGS_PAGE_TITLES: Readonly<Record<AvalonSettingsPage, string>> = {
-  profile: "Profile",
-  notifications: "Notifications",
-  appearance: "Appearance",
-  team: "Team",
-  agents: "Agents",
-  connections: "Connections",
-  memory: "Memory",
+  profile: msg("Profile"),
+  notifications: msg("Notifications"),
+  appearance: msg("Appearance"),
+  company: msg("Company details"),
+  team: msg("Team"),
+  connections: msg("Connections"),
+  agents: msg("Agents"),
   rules: AVALON_RULES_COPY.title,
-  company: "Company details",
-  host: "Avalon Flow's computer",
+  memory: msg("Memory"),
+  host: msg("Avalon Flow's computer"),
   guides: msg("Help & guides"),
 };
 
-/**
- * The seven pages Settings lists. Each holds one or more of the pages above as its tabs, so every
- * older address (`?settings=memory`) still opens, now as a tab of the page that holds it.
- */
-export type AvalonSettingsHub =
-  | "profile"
-  | "notifications"
-  | "team"
-  | "agents"
-  | "workspace"
-  | "connections"
-  | "activity";
-
-const AVALON_SETTINGS_HUB_PAGES: Readonly<
-  Record<AvalonSettingsHub, ReadonlyArray<AvalonSettingsPage>>
-> = {
-  profile: ["profile", "appearance"],
-  notifications: ["notifications"],
-  team: ["team"],
-  agents: ["agents", "memory"],
-  workspace: ["company", "rules"],
-  connections: ["connections"],
-  activity: ["host"],
-};
-
-const AVALON_SETTINGS_HUB_TITLES: Readonly<Record<AvalonSettingsHub, string>> = {
-  profile: msg("Profile"),
-  notifications: msg("Notifications"),
-  team: msg("Team"),
-  agents: msg("Agents & automation"),
-  workspace: msg("Workspace"),
-  connections: msg("Connections"),
-  activity: msg("Activity & host"),
-};
-
-const AVALON_SETTINGS_HUBS = Object.keys(
-  AVALON_SETTINGS_HUB_PAGES,
-) as ReadonlyArray<AvalonSettingsHub>;
-
-const isAvalonSettingsHub = (raw: string | undefined): raw is AvalonSettingsHub =>
-  AVALON_SETTINGS_HUBS.some((hub) => hub === raw);
-
-export interface AvalonSettingsHubEntry {
-  readonly id: AvalonSettingsHub;
-  /** The hub's name, or its one page's name when this person sees only that one. */
-  readonly title: string;
-  /** Its tabs this person may open, in order; never empty. */
-  readonly pages: ReadonlyArray<AvalonSettingsPage>;
-}
-
-export type AvalonSettingsGroupId = "you" | "company" | "computer";
-
-const AVALON_SETTINGS_GROUP_TITLES: Readonly<Record<AvalonSettingsGroupId, string>> = {
-  you: "You",
-  company: "Company",
-  computer: "This computer",
-};
+export type AvalonSettingsGroupId = "you" | "company" | "agents" | "system";
 
 export interface AvalonSettingsGroup {
   readonly id: AvalonSettingsGroupId;
-  readonly title: string;
-  /** Avalon's own pages. This computer has none: its rows are the app's own settings. */
+  readonly title: string | Msg;
+  /** The pages this person may open, in order; never empty. */
   readonly pages: ReadonlyArray<AvalonSettingsPage>;
-  /** The same pages, as Settings lists them: each hub once, its pages as tabs. */
-  readonly hubs: ReadonlyArray<AvalonSettingsHubEntry>;
 }
 
-function avalonSettingsGroup(
-  id: AvalonSettingsGroupId,
-  shown: ReadonlyArray<AvalonSettingsPage>,
-): AvalonSettingsGroup {
-  const hubs = AVALON_SETTINGS_HUBS.flatMap((hub): ReadonlyArray<AvalonSettingsHubEntry> => {
-    const pages = AVALON_SETTINGS_HUB_PAGES[hub].filter((page) => shown.includes(page));
-    const [only] = pages;
-    if (only === undefined) return [];
-    const title =
-      pages.length === 1 && only !== hub
-        ? AVALON_SETTINGS_PAGE_TITLES[only]
-        : AVALON_SETTINGS_HUB_TITLES[hub];
-    return [{ id: hub, title, pages }];
-  });
-  return {
-    id,
-    title: AVALON_SETTINGS_GROUP_TITLES[id],
-    pages: hubs.flatMap((hub) => hub.pages),
-    hubs,
-  };
-}
+/** Web's Settings menu: one entry per page, so nothing sits behind another page's tabs. */
+const AVALON_SETTINGS_MENU: ReadonlyArray<AvalonSettingsGroup> = [
+  { id: "you", title: msg("You"), pages: ["profile", "notifications", "appearance"] },
+  { id: "company", title: msg("Company"), pages: ["company", "team", "connections"] },
+  { id: "agents", title: msg("Agents"), pages: ["agents", "rules", "memory"] },
+  {
+    id: "system",
+    title: msg({ context: "settings menu group" })`System`,
+    pages: ["host", "guides"],
+  },
+];
 
 /**
- * What Settings holds for this person. Everyone has You and their permitted Company pages. This
- * computer (the app's own settings) shows only where the session can open them. `notifications`
- * says whether this surface has Avalon notifications to set; `rules` whether they may change the
- * standing rules.
+ * What web's Settings menu lists for this person: the owner level's pages, and for a teammate their
+ * own pages with those of what an owner handed them. An entry keeps its name whoever reads it.
  */
 export function avalonSettingsGroups(input: {
   readonly ownerLevel: boolean;
-  readonly computer: boolean;
-  readonly notifications: boolean;
+  /** `companyRead.permissionAtom`: the company's details and its computer. */
   readonly company?: boolean;
+  /** `leadCreate.permissionAtom`. */
   readonly agents?: boolean;
+  /** `memorySaveRules.permissionAtom`. */
   readonly rules?: boolean;
-  /** The owner level, or a teammate handed `people`: `inviteCreate.permissionAtom`. */
+  /** `inviteCreate.permissionAtom`. */
   readonly team?: boolean;
 }): ReadonlyArray<AvalonSettingsGroup> {
-  const you = avalonSettingsGroup("you", [
-    "profile",
-    "appearance",
-    ...(input.notifications ? (["notifications"] as const) : []),
-  ]);
-  // A teammate's Connections holds only their own mailbox.
-  if (!input.ownerLevel)
-    return [
-      you,
-      avalonSettingsGroup("company", [
-        ...(input.team === true ? (["team"] as const) : []),
-        ...(input.company === true ? (["company", "host"] as const) : []),
-        ...(input.agents === true ? (["agents"] as const) : []),
-        ...(input.rules === true ? (["rules"] as const) : []),
-        "connections",
-      ]),
-    ];
-  return [
-    you,
-    avalonSettingsGroup("company", [
-      "team",
-      "agents",
-      ...(input.rules === true ? (["rules"] as const) : []),
-      "memory",
-      "company",
-      "connections",
-      "host",
-    ]),
-    ...(input.computer
-      ? [
-          {
-            id: "computer" as const,
-            title: AVALON_SETTINGS_GROUP_TITLES.computer,
-            pages: [],
-            hubs: [],
-          },
-        ]
-      : []),
-  ];
+  const { ownerLevel } = input;
+  const held: Readonly<Record<AvalonSettingsPage, boolean>> = {
+    profile: true,
+    notifications: true,
+    appearance: true,
+    company: ownerLevel || input.company === true,
+    team: ownerLevel || input.team === true,
+    // A teammate's Connections holds only their own mailbox and services.
+    connections: true,
+    agents: ownerLevel || input.agents === true,
+    rules: input.rules === true,
+    memory: ownerLevel,
+    host: ownerLevel || input.company === true,
+    guides: true,
+  };
+  return AVALON_SETTINGS_MENU.flatMap((group) => {
+    const pages = group.pages.filter((page) => held[page]);
+    return pages.length === 0 ? [] : [{ ...group, pages }];
+  });
 }
 
 /** A row on the phone's Settings, which keeps what is used in the day; web keeps every page. */
@@ -285,8 +182,7 @@ export function avalonPhoneSettingsRows(input: {
   };
 }
 
-// Settings in three groups, on web and phone alike, with rarer controls folded under Advanced.
-// The pages, hubs and rows above keep their addresses; these only say which group lists each.
+// The phone's Settings in three groups; web lists its pages by `avalonSettingsGroups`.
 
 export type AvalonSettingsSection = "account" | "teamAgents" | "workspace";
 
@@ -339,95 +235,7 @@ function avalonSections<Item>(
   });
 }
 
-export type AvalonSettingsMenuId =
-  | "profile"
-  | "team"
-  | "rules"
-  | "workspace"
-  | "connections"
-  | "activity";
-
-export interface AvalonSettingsMenuEntry {
-  readonly id: AvalonSettingsMenuId;
-  readonly section: AvalonSettingsSection;
-  readonly title: string;
-  /** The pages this person may open, in order; never empty, at most 3 tabs. */
-  readonly pages: ReadonlyArray<AvalonSettingsPage>;
-  /** True when only one page is shown and it is not this entry's own namesake. */
-  readonly singleOther: boolean;
-}
-
-const AVALON_SETTINGS_MENU_SPEC: ReadonlyArray<{
-  readonly id: AvalonSettingsMenuId;
-  readonly section: AvalonSettingsSection;
-  readonly title: string;
-  readonly pages: ReadonlyArray<AvalonSettingsPage>;
-}> = [
-  {
-    id: "profile",
-    section: "account",
-    title: msg("Profile"),
-    pages: ["profile", "notifications", "appearance"],
-  },
-  {
-    id: "team",
-    section: "teamAgents",
-    title: msg("Team"),
-    pages: ["team", "agents"],
-  },
-  {
-    id: "rules",
-    section: "teamAgents",
-    title: msg("Memory"),
-    pages: ["memory"],
-  },
-  {
-    id: "workspace",
-    section: "workspace",
-    title: msg("Company"),
-    pages: ["company", "rules"],
-  },
-  {
-    id: "connections",
-    section: "workspace",
-    title: msg("Connections"),
-    pages: ["connections"],
-  },
-  {
-    id: "activity",
-    section: "workspace",
-    title: msg("Activity & host"),
-    pages: ["host"],
-  },
-];
-
-/**
- * Web's Settings menu: four groups, at most six entries, at most three tabs in one. Every page
- * keeps its own address; an entry lists only the pages this person may open, and an entry left
- * with one non-namesake page goes by that page's name.
- */
-export function avalonSettingsMenuEntries(
-  groups: ReadonlyArray<AvalonSettingsGroup>,
-): ReadonlyArray<AvalonSettingsMenuEntry> {
-  const shown = new Set(groups.flatMap((group) => group.pages));
-  return AVALON_SETTINGS_MENU_SPEC.flatMap((entry) => {
-    const pages = entry.pages.filter((page) => shown.has(page));
-    const [only] = pages;
-    if (only === undefined) return [];
-    const singleOther = pages.length === 1 && only !== entry.id;
-    return [
-      {
-        id: entry.id,
-        section: entry.section,
-        pages,
-        singleOther,
-        title: singleOther ? AVALON_SETTINGS_PAGE_TITLES[only] : entry.title,
-      },
-    ];
-  });
-}
-
-/** The phone's Settings rows (`avalonPhoneSettingsRows`) in the same four groups. */
+/** The phone's Settings rows (`avalonPhoneSettingsRows`) in its three groups. */
 export function avalonPhoneSettingsSections(
   rows: ReturnType<typeof avalonPhoneSettingsRows>,
 ): ReadonlyArray<AvalonSettingsSectionEntry<AvalonPhoneSettingsRow>> {
@@ -450,27 +258,38 @@ export const AVALON_SET_UP_ON_COMPUTER = {
 /** The first tap can request permission instead of opening system settings. */
 export const AVALON_NOTIFICATIONS_OPENS = "Allow alerts or change them in your phone’s settings.";
 
-/** A Settings address this person may open, a page or a hub; anything else lands on their profile. */
-export function avalonSettingsPageOf(
+/**
+ * Older Settings addresses and the pages that now hold what each opened, best first: hubs that were
+ * tabs of several pages, and the app's own Settings addresses.
+ */
+const AVALON_SETTINGS_ALIASES: Readonly<Record<string, ReadonlyArray<AvalonSettingsPage>>> = {
+  workspace: ["company", "rules"],
+  activity: ["host"],
+  "check-ins": ["notifications"],
+  "avalon-connections": ["connections"],
+  approvals: ["profile"],
+};
+
+const isAvalonSettingsPage = (raw: string): raw is AvalonSettingsPage =>
+  Object.hasOwn(AVALON_SETTINGS_PAGE_TITLES, raw);
+
+/**
+ * The page a Settings address names and whether this person may open it, so a page kept from them
+ * says so rather than showing another. An address that names no page is their profile.
+ */
+export function avalonSettingsAddressed(
   raw: string | undefined,
   groups: ReadonlyArray<AvalonSettingsGroup>,
-): AvalonSettingsPage {
-  if (raw === "guides") return "guides";
-  // A hub's own address (`workspace`, `activity`) opens its first tab this person may open.
-  if (isAvalonSettingsHub(raw) && !AVALON_SETTINGS_PAGES.some((one) => one === raw)) {
-    const first = groups.flatMap((group) => group.hubs).find((hub) => hub.id === raw)?.pages[0];
-    return first ?? "profile";
-  }
-  const page = AVALON_SETTINGS_PAGES.find((one) => one === raw);
-  return page !== undefined && groups.some((group) => group.pages.includes(page))
-    ? page
-    : "profile";
+): { readonly page: AvalonSettingsPage; readonly held: boolean } {
+  const holds = (page: AvalonSettingsPage) => groups.some((group) => group.pages.includes(page));
+  const named =
+    raw === undefined
+      ? []
+      : isAvalonSettingsPage(raw)
+        ? [raw]
+        : Object.hasOwn(AVALON_SETTINGS_ALIASES, raw)
+          ? AVALON_SETTINGS_ALIASES[raw]!
+          : [];
+  const page = named.find(holds) ?? named[0] ?? "profile";
+  return { page, held: holds(page) };
 }
-
-/** Where an old app Settings address for an Avalon page now lives in Avalon's Settings. */
-export const AVALON_SETTINGS_MOVED: Readonly<Record<string, AvalonSettingsPage>> = {
-  company: "company",
-  "check-ins": "notifications",
-  "avalon-connections": "connections",
-  approvals: "profile",
-};

@@ -8,7 +8,11 @@ import { AvalonDailyLimitSetting } from "../AvalonDailyLimit";
 import { avalonClient } from "../avalonClient";
 import { avalonHostKeptTarget, useAvalonHost } from "../useAvalonHost";
 import type { AvalonWorkTarget } from "../useAvalonWork";
-import { AvalonSettingsPage, AvalonSettingsSection } from "./AvalonSettingsLayout";
+import {
+  AvalonSettingsAnchor,
+  AvalonSettingsPage,
+  AvalonSettingsSection,
+} from "./AvalonSettingsLayout";
 
 /** Settings → Company details: the company on paper, how the agents' day runs, and your data. */
 export function AvalonCompanyPage() {
@@ -17,7 +21,11 @@ export function AvalonCompanyPage() {
     <AvalonSettingsPage purpose={AVALON_COMPANY_SETTINGS.purpose}>
       <AvalonCompanyProfileSettings />
       {target === null ? null : <TimeAndLimits {...target} />}
-      {target === null ? null : <AvalonCompanyExportSection {...target} />}
+      {target === null ? null : (
+        <AvalonSettingsAnchor searchId="avalon-export">
+          <AvalonCompanyExportSection {...target} />
+        </AvalonSettingsAnchor>
+      )}
     </AvalonSettingsPage>
   );
 }

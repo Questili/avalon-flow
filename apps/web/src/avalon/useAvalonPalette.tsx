@@ -8,10 +8,6 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonDocs";
 import { AVALON_GUIDE_COPY } from "@t3tools/client-runtime/avalon/avalonGuides";
 import { AVALON_MEMORY_ENTRY_SUMMARY } from "@t3tools/client-runtime/avalon/avalonMemoryScreen";
-import {
-  AVALON_SETTINGS_PAGE_TITLES,
-  avalonSettingsGroups,
-} from "@t3tools/client-runtime/avalon/avalonNavigation";
 import { AvalonDocSectionId, AvalonRecordKey } from "@t3tools/contracts";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
@@ -46,21 +42,18 @@ import {
 } from "./AvalonNewLeadButton";
 import { useAvalonChatRows, useAvalonCreateRows, useAvalonPlaceRows } from "./avalonPaletteRows";
 import { AVALON_FILES_PATH } from "./avalonPlaceSearch";
-import { avalonOwnerLevelHereAtom } from "./avalonPlacesAtom";
 import { openAvalonSettings } from "./avalonSettingsAddress";
-import { avalonSettingFound } from "./avalonSettingsSearch";
 import { avalonTeamAddRequestAtom } from "./avalonTeamForm";
 import { useAvalonPaletteHits } from "./useAvalonDocs";
 import { useAvalonHost } from "./useAvalonHost";
 import { useAvalonListSwitch } from "./useAvalonListSwitch";
+import { useAvalonSettingsReach } from "./useAvalonSettingsReach";
+import { useAvalonSettingsRows } from "./useAvalonSettingsRows";
 
 type PaletteItem = CommandPaletteActionItem | CommandPaletteSubmenuItem;
 // The palette's own commands Avalon keeps; not its theme editor.
 const LOOKS = new Set(["action:change-theme", "action:change-appearance"]);
 const KEPT_OVER_AVALON = new Set(["action:settings", ...LOOKS]);
-
-// How `useCommandPaletteSettingsItems` names a setting's row: this, then its settings-search id.
-const SETTING_VALUE = "setting:";
 
 /** What Avalon is asked for: nothing for a command filter or a single letter. */
 const avalonPaletteQuery = (query: string) => {
@@ -107,26 +100,7 @@ export function useAvalonPalette(input: {
       ? noAvalonLeadPermissionAtom
       : avalonClient.inviteCreate.permissionAtom(avalonNewLead.environmentId),
   );
-  const ownerLevel = useAtomValue(
-    avalonNewLead === null
-      ? noAvalonLeadPermissionAtom
-      : avalonOwnerLevelHereAtom(avalonNewLead.environmentId),
-  );
-  const company = useAtomValue(
-    avalonClient.companyRead.permissionAtom(avalonNewLead?.environmentId ?? null),
-  );
-  // The pages Settings lists for this person; a found setting on any other isn't offered.
-  const settingsPages = new Set(
-    avalonSettingsGroups({
-      ownerLevel,
-      company,
-      computer: false,
-      notifications: true,
-      agents: canCreateAvalonLead,
-      rules: canEditAvalonRules,
-      team: canManageAvalonTeam,
-    }).flatMap((group) => group.pages),
-  );
+  const settingsRows = useAvalonSettingsRows(useAvalonSettingsReach());
   const avalonAgents = useAvalonPaletteAgents(avalonNewLead, canCreateAvalonLead);
   const avalonChatRows = useAvalonChatRows(
     avalonNewLead?.environmentId ?? null,
@@ -380,28 +354,14 @@ export function useAvalonPalette(input: {
       items.splice(0, items.length, ...kept);
       recentThreads.length = 0;
     },
-    searchInput: (inView: boolean, settingsItems: ReadonlyArray<CommandPaletteActionItem>) =>
+    searchInput: (inView: boolean) =>
       inAvalon
         ? {
             projectSearchItems: [],
-            settingsSearchItems: settingsItems.flatMap((item) => {
-              const found = avalonSettingFound(item.value.slice(SETTING_VALUE.length));
-              if (found === null) return [];
-              if (found.target === "avalon-stop" && !ownerLevel && !company) return [];
-              const page =
-                found.target === "avalon-stop" && !settingsPages.has("agents")
-                  ? "company"
-                  : found.page;
-              if (!settingsPages.has(page)) return [];
-              return [
-                {
-                  ...item,
-                  description: gt`Settings · ${{ section: m(AVALON_SETTINGS_PAGE_TITLES[page]) }}`,
-                  run: async () =>
-                    openAvalonSettings(router.history, page, undefined, found.target),
-                },
-              ];
-            }),
+            settingsSearchItems: settingsRows.map((row) => ({
+              ...row,
+              description: gt`Settings · ${{ section: row.description }}`,
+            })),
             threadSearchItems: [],
             threadMessageItems: [],
             extraGroups: avalonGroups(inView),

@@ -58,7 +58,7 @@ sudo -iu avalon ./t3code/ops/avalon/host/update.sh <commit>   # later releases
 
 - Operator: set up [remote access](#link-the-laptop-and-phone) (`public-address.sh`) and give the first pairing link (`auth pairing create --base-url ... --ttl 30m`) privately to the owner.
 - Operator: configure [push notification keys](#phone-notifications) and a separate encrypted [backup volume](#backups). Start the first backup with `systemctl --user start avalon-backup` as avalon.
-- Owner: sign in under **Settings → Team & agents → AI accounts**. No credentials go into the install command.
+- Owner: sign in under **Settings → AI accounts**. No credentials go into the install command.
 
 Run health again. Exit 0 means all checks passed. It compares the process commit with the current build, checks both migration heads and the installed sandbox version and port, and requires at least 1 GiB free on the database disk. Backup age includes the latest update snapshot, but a local snapshot never excuses a failed, missing or over-36-hour-old nightly backup. Sign-in checks the two installed CLIs, not plan limits or API availability. JSON has one `{ok, detail}` entry per check.
 
@@ -148,7 +148,7 @@ node ~/avalon-current/apps/server/dist/bin.mjs connect link --base-dir ~/.t3 --h
 systemctl --user restart avalon-server
 ```
 
-To create a direct pairing link, open Avalon Flow on the server and go to **Settings → Advanced → Sharing & access → Authorized clients → Create link**. From a shell on the host, `node ~/avalon-current/apps/server/dist/bin.mjs pair` also works as `avalon` when the client can reach the address it prints.
+To create a direct pairing link, open Avalon Flow on the server and go to **Settings → Sharing & access → Authorized clients → Create link**. From a shell on the host, `node ~/avalon-current/apps/server/dist/bin.mjs pair` also works as `avalon` when the client can reach the address it prints.
 
 ## Create the first lead
 

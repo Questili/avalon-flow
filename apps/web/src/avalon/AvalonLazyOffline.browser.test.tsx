@@ -29,7 +29,6 @@ vi.mock(import("./useAvalonHost"), async (importOriginal) => ({
 vi.mock(import("./useAvalonOwnerLevel"), async (importOriginal) => ({
   ...(await importOriginal()),
   useAvalonOwnerLevel: () => true,
-  useAvalonPlaceReach: () => null,
 }));
 
 vi.mock(import("./avalonClient"), async (importOriginal) => {

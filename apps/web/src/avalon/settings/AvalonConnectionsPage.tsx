@@ -13,7 +13,7 @@ import { AvalonMyMailbox } from "../AvalonMyMailbox";
 import { AvalonOwnConnections } from "../AvalonOwnConnections";
 import { avalonHostKeptTarget, useAvalonHost } from "../useAvalonHost";
 import { useAvalonOwnerLevel } from "../useAvalonOwnerLevel";
-import { AvalonSettingsPage } from "./AvalonSettingsLayout";
+import { AvalonSettingsAnchor, AvalonSettingsPage } from "./AvalonSettingsLayout";
 import { AvalonSettingsSubpage } from "./AvalonSettingsSubpage";
 
 /**
@@ -51,14 +51,18 @@ function ConnectionsFor(props: {
     );
   return (
     <AvalonSettingsPage purpose={<AvalonGuideLink context="connections" />}>
-      <AvalonMyMailbox environmentId={props.environmentId} orgId={props.orgId} />
+      <AvalonSettingsAnchor searchId="avalon-own-mail">
+        <AvalonMyMailbox environmentId={props.environmentId} orgId={props.orgId} />
+      </AvalonSettingsAnchor>
       <AvalonMailRulesBlock
         environmentId={props.environmentId}
         orgId={props.orgId}
         mine
         onOpen={(ruleId, removed, connectionId) => setRule({ ruleId, removed, connectionId })}
       />
-      <AvalonOwnConnections environmentId={props.environmentId} orgId={props.orgId} />
+      <AvalonSettingsAnchor searchId="avalon-own-connections">
+        <AvalonOwnConnections environmentId={props.environmentId} orgId={props.orgId} />
+      </AvalonSettingsAnchor>
     </AvalonSettingsPage>
   );
 }
