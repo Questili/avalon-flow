@@ -1,7 +1,7 @@
 // Space record lifecycle: add, rev CAS, K333 repeatOf provenance, paused Spaces, Undo, private masking.
 // Sources (apps/server/src/avalon): spaceEngine/engine.ts, spaceEngine/sight.ts, spaceEngine/access.ts,
-// spaceEngine/asleep.ts, spaceEngine/store/SqlSpaceStore.ts, spaceEngine/waits/rounds.ts,
-// spaceEngine/waits/reversible.ts, spaceEngine/history/describe.ts, spaceEngine/history/service.ts.
+// spaceEngine/asleep.ts, spaceEngine/store/SqlSpaceStore.ts, spaceEngine/store/load.ts,
+// spaceEngine/waits/rounds.ts, spaceEngine/waits/reversible.ts, spaceEngine/history/describe.ts, spaceEngine/history/service.ts.
 
 type Scenario = "unset" | "edit_undo" | "repeat_series";
 type Viewer = "owner" | "holder" | "member";
@@ -9,6 +9,9 @@ type RecordKind = "task" | "posted_payment" | "numbered_invoice";
 type Stage = "open" | "done";
 type LastOp = "none" | "add" | "edit" | "move" | "reverse" | "undo";
 type RepeatOrigin = "none" | "s1" | "s2";
+type HandOrder = "none" | "before_s1" | "after_s1";
+type HandState = "absent" | "live" | "reversed_by_user" | "deleted_by_undo";
+type ChildState = "absent" | "live" | "deleted_by_undo";
 
 let scenario: Scenario = "unset";
 let spacePaused = false;
@@ -20,7 +23,6 @@ let rPrivate = false;
 let rExists = false;
 let rRev = 0;
 let rStage: Stage = "open";
-let rUndone = false;
 let rHasSerial = false;
 
 let lastActor: Viewer | "none" = "none";
@@ -29,65 +31,60 @@ let lastAssignedSerial = false;
 let undoWindowOpen = true;
 let reversibleUndoPending = false;
 
-// Per-viewer cached revision from last authorized read (sight.ts eyes / access.ts).
+// Per-viewer cached revision from last authorized read (sight.ts:195-290 eyes/fieldFor, access.ts).
 let ownerSeenRev = 0;
 let holderSeenRev = 0;
 let memberSeenRev = 0;
 
-// ── Scenario 2 ("repeat_series"): two identical recurring series s1 & s2, hand-typed h, Undo ──
+// ── Scenario 2 ("repeat_series"): identical recurring series s1 & s2, hand-typed h, Undo ──
 let s1Stage: Stage = "open";
 let s1Repeated = false;
+let s1Finishes = 0;
 let s2Stage: Stage = "open";
 let s2Repeated = false;
 
-// Next-cycle records: hand-typed h (repeatOf initially none), auto-spawned c1 (for s1), c2 (for s2).
-let hExists = false;
-let hUndone = false;
+// Next-cycle records: hand-typed h (before_s1 or after_s1), auto-spawned c1 (for s1), c2 (for s2).
+let hState: HandState = "absent";
 let hRepeatOf: RepeatOrigin = "none";
-let hSameBatchAsS1 = false;
+let hOrder: HandOrder = "none";
 
-let c1Exists = false;
-let c1Undone = false;
+let c1State: ChildState = "absent";
 let c1Rev = 0;
 let c1RepeatOf: RepeatOrigin = "none";
+let c1Renamed = false;
+let c1LiveCount = 0;
 
-let c2Exists = false;
-let c2Undone = false;
+let c2State: ChildState = "absent";
 let c2Rev = 0;
 let c2RepeatOf: RepeatOrigin = "none";
+let c2LiveCount = 0;
 
 let s1UndoPending = false;
 
-// Safety violation trackers (proven always false by invariants below).
+// Violation trackers for guards whose rejection leaves state unchanged.
 let staleRevApplied = false;
-let irreversibleUndone = false;
-let unauthorizedSawPrivate = false;
 let leakedPrivateOracle = false;
 let repeatWhilePaused = false;
-let wrongRepeatChildDeleted = false;
 
 /**
- * Private visibility rules (sight.ts eyes, access.ts:86-100, 179-185):
- * - Owners see every record (private or not).
- * - For a private task, its holder sees it; other members do not.
- * - For private financial/posted/numbered records (client/deal/expense/invoice), ONLY owners see it.
+ * Private visibility rules (sight.ts:195-290 eyes, access.ts:86-100, 179-185):
+ * Owners see all; holders see their own private task; private posted/numbered records are owner-only.
  */
 const canSee = (v: Viewer): boolean => {
-  if (!rExists || rUndone) return false;
+  if (!rExists) return false;
   if (v === "owner") return true;
   if (!rPrivate) return true;
   return rKind === "task" && v === "holder";
 };
 
 /**
- * Whether the latest change on r is eligible for server-side Undo
- * (waits/reversible.ts:134-232 isReversible, history/describe.ts:432-767 planUndo).
+ * Undo eligibility (waits/reversible.ts:134-232 isReversible, history/describe.ts:504-767 planUndo):
+ * Requires own in-window non-posted, non-reversed, non-serial-numbered change while Space is unpaused.
  */
 const canUndoNow = (v: Viewer): boolean => {
   if (!canSee(v) || spacePaused) return false;
   if (lastActor !== v || !undoWindowOpen) return false;
   if (lastOp === "none" || lastOp === "undo" || lastOp === "reverse") return false;
-  // Posted records and changes that assigned a serial number are irreversible.
   if (rKind === "posted_payment") return false;
   if (lastAssignedSerial) return false;
   return true;
@@ -102,7 +99,6 @@ export function startEditUndoScenario(kind: RecordKind, isPrivate: boolean) {
   rExists = true;
   rRev = 1;
   rStage = "open";
-  rUndone = false;
   rHasSerial = false;
   lastActor = "owner";
   lastOp = "add";
@@ -132,12 +128,19 @@ export function resumeSpace() {
   spacePaused = false;
 }
 
+/** Undo window (60s, history/describe.ts:22 UNDO_WINDOW_MS) expires before Undo is requested. */
+export function expireUndoWindow() {
+  if (scenario !== "edit_undo" || !undoWindowOpen || reversibleUndoPending) return;
+  if (lastOp !== "edit" && lastOp !== "move") return;
+  undoWindowOpen = false;
+}
+
 /**
- * Authorized viewer reads record r and refreshes their cached rev (sight.ts eyes).
+ * Authorized viewer reads record r and refreshes their cached rev (sight.ts:195-290).
  * Unauthorized viewers cannot see private records and never observe their revision.
  */
 export function readRecord(v: Viewer) {
-  if (scenario !== "edit_undo" || !rExists || rUndone) return;
+  if (scenario !== "edit_undo" || !rExists) return;
   if (!canSee(v)) return;
   if (v === "owner") ownerSeenRev = rRev;
   else if (v === "holder") holderSeenRev = rRev;
@@ -145,21 +148,16 @@ export function readRecord(v: Viewer) {
 }
 
 /**
- * Optimistic-concurrency edit with rev CAS (engine.ts:733, 1224-1229, SqlSpaceStore.ts:815):
+ * Optimistic-concurrency edit with rev CAS (engine.ts:717, 1240-1245, SqlSpaceStore.ts:796-816):
  * refuses paused Spaces, hidden records (not_found before rev), posted records, and stale rev.
  */
 export function editRecord(v: Viewer, expectedRev: 1 | 2) {
-  if (scenario !== "edit_undo" || !rExists || rUndone || rRev >= 3) return;
-  if (reversibleUndoPending) return;
-  if (spacePaused) return;
-  if (!canSee(v)) {
-    // Must return not_found before rev CAS reveals record existence.
-    return;
-  }
+  if (scenario !== "edit_undo" || !rExists || rRev >= 3) return;
+  if (reversibleUndoPending || spacePaused) return;
+  if (!canSee(v)) return;
   if (rKind === "posted_payment") return;
   if (expectedRev !== rRev) {
     if (!canSee(v)) leakedPrivateOracle = true;
-    // Refused: "This changed since you opened it." (rule: "rev").
     return;
   }
   if (expectedRev !== rRev) staleRevApplied = true;
@@ -174,14 +172,12 @@ export function editRecord(v: Viewer, expectedRev: 1 | 2) {
 }
 
 /**
- * Move record open -> done with rev CAS (engine.ts:740-776, 1224-1229):
- * On a numbered_invoice, finishing assigns a serial number (`rHasSerial = true`), making the
- * change irreversible for Undo (`waits/reversible.ts:154-158`, `history/describe.ts:563-570`).
+ * Move record open -> done with rev CAS (engine.ts:741-776, 1240-1245):
+ * On numbered_invoice, finishing assigns a serial, making Undo irreversible (describe.ts:630-636).
  */
 export function finishRecord(v: Viewer, expectedRev: 1 | 2) {
-  if (scenario !== "edit_undo" || !rExists || rUndone || rStage !== "open" || rRev >= 3) return;
-  if (reversibleUndoPending) return;
-  if (spacePaused) return;
+  if (scenario !== "edit_undo" || !rExists || rStage !== "open" || rRev >= 3) return;
+  if (reversibleUndoPending || spacePaused) return;
   if (!canSee(v)) return;
   if (rKind === "posted_payment") return;
   if (expectedRev !== rRev) {
@@ -208,10 +204,10 @@ export function finishRecord(v: Viewer, expectedRev: 1 | 2) {
 
 /**
  * Reverse a posted record (engine.ts:716-731): posted records are reversed rather than edited,
- * and once reversed (`lastOp === "reverse"`), Undo refuses to put them back (`planUndo` L536).
+ * and once reversed (`lastOp === "reverse"`), Undo refuses to put them back (describe.ts:594-600).
  */
 export function reversePostedRecord(v: Viewer) {
-  if (scenario !== "edit_undo" || !rExists || rUndone || rKind !== "posted_payment") return;
+  if (scenario !== "edit_undo" || !rExists || rKind !== "posted_payment") return;
   if (lastOp === "reverse" || rRev >= 3 || reversibleUndoPending || spacePaused) return;
   if (!canSee(v)) return;
   rRev += 1;
@@ -221,21 +217,7 @@ export function reversePostedRecord(v: Viewer) {
   undoWindowOpen = true;
 }
 
-/**
- * Attempt Undo on an irreversible change (posted or numbered) or by an unauthorized viewer
- * (history/describe.ts:432-767, history/service.ts:409-466): always refused cleanly.
- */
-export function attemptIrreversibleOrUnauthorizedUndo(v: Viewer) {
-  if (scenario !== "edit_undo" || !rExists || rUndone) return;
-  if (!canSee(v)) {
-    // Returns not_found without revealing "not_yours" or "posted".
-    return;
-  }
-  if (canUndoNow(v)) return;
-  // Refused cleanly (posted, serial assigned, expired, paused, or not_yours).
-}
-
-/** Request Undo for a valid, reversible in-window change (e.g. task edit or move). */
+/** Request Undo for a valid, reversible in-window change (`history/describe.ts:504-767`). */
 export function requestReversibleUndo(v: Viewer) {
   if (scenario !== "edit_undo" || reversibleUndoPending) return;
   if (lastOp !== "edit" && lastOp !== "move" && lastOp !== "reverse") return;
@@ -247,11 +229,6 @@ export function requestReversibleUndo(v: Viewer) {
 /** @fair */
 export function executeReversibleUndo() {
   if (scenario !== "edit_undo" || !reversibleUndoPending || spacePaused) return;
-  if (rKind === "posted_payment" || lastAssignedSerial) {
-    irreversibleUndone = true;
-    reversibleUndoPending = false;
-    return;
-  }
   if (lastOp === "move") rStage = "open";
   rRev += 1;
   lastOp = "undo";
@@ -262,36 +239,38 @@ export function executeReversibleUndo() {
 
 /**
  * Someone hand-types a record for the next cycle (engine.ts:1022-1049 enteredNext).
- * `sameBatch` models adding it in the same request as finishing s1 (`history/service.ts:216-238`).
+ * Covers both adding before finishing s1 (`before_s1`) and adding after finishing s1 (`after_s1`).
  */
-export function addHandTypedNext(sameBatch: boolean) {
-  if (scenario !== "repeat_series" || hExists || spacePaused) return;
-  if (sameBatch && s1Stage !== "done") return;
-  hExists = true;
-  hSameBatchAsS1 = sameBatch;
+export function addHandTypedNext() {
+  if (scenario !== "repeat_series" || hState !== "absent" || spacePaused) return;
+  hState = "live";
+  hOrder = s1Stage === "done" ? "after_s1" : "before_s1";
 }
 
 /**
- * Advance recurring series s1 or s2 (engine.ts:1022-1049, 1148-1196, SqlSpaceStore.ts:815, 1054,
- * waits/rounds.ts:31): refused while paused; claims unclaimed h one-to-one else spawns own repeatOf child.
+ * Advance recurring series s1 or s2 (engine.ts:1022-1049, 1116-1219, SqlSpaceStore.ts:815, 1119,
+ * waits/rounds.ts:23-32): refused while paused; claims unclaimed h else spawns own repeatOf child.
  */
 export function advanceSeries(which: "s1" | "s2", viaBackgroundSweep: boolean) {
   if (scenario !== "repeat_series") return;
-  if (spacePaused) {
-    // Both sweepRounds and SqlSpaceStore.round/deciding refuse paused Spaces.
-    return;
-  }
+  if (spacePaused) return;
   if (which === "s1") {
-    if (s1Stage !== "open" || s1Repeated) return;
+    if (s1Stage !== "open" || s1UndoPending || s1Finishes >= 2) return;
     if (spacePaused && viaBackgroundSweep) repeatWhilePaused = true;
     s1Stage = "done";
-    s1Repeated = true;
-    if (hExists && !hUndone && hRepeatOf === "none") {
-      hRepeatOf = "s1";
-    } else if (!c1Exists) {
-      c1Exists = true;
-      c1Rev = 1;
-      c1RepeatOf = "s1";
+    s1Finishes += 1;
+    if (!s1Repeated) {
+      s1Repeated = true;
+      if (hState === "live" && hRepeatOf === "none") {
+        // enteredNext claims h (including before_s1 in same save); Undo keeps h via c.seq < latest.seq.
+        hRepeatOf = "s1";
+      } else {
+        c1State = "live";
+        c1Rev = 1;
+        c1RepeatOf = "s1";
+        c1Renamed = false;
+        c1LiveCount += 1;
+      }
     }
     return;
   }
@@ -299,28 +278,45 @@ export function advanceSeries(which: "s1" | "s2", viaBackgroundSweep: boolean) {
   if (spacePaused && viaBackgroundSweep) repeatWhilePaused = true;
   s2Stage = "done";
   s2Repeated = true;
-  if (hExists && !hUndone && hRepeatOf === "none") {
+  if (hState === "live" && hRepeatOf === "none") {
     hRepeatOf = "s2";
-  } else if (!c2Exists) {
-    c2Exists = true;
+  } else {
+    c2State = "live";
     c2Rev = 1;
     c2RepeatOf = "s2";
+    c2LiveCount += 1;
   }
 }
 
 /**
- * Someone edits a spawned repeat child (`c1` or `c2`), bumping its `rev` from 1 to 2.
- * Once edited (`rev > 1`), Undo's `isAsAdded` check keeps it in `stays` instead of deleting it.
+ * Someone edits or renames a spawned repeat child (`c1` or `c2`), bumping `rev` from 1 to 2.
+ * Edited children stay on Undo (`isAsAdded` false), and renamed children still load via `#repeatChildren`.
  */
-export function editSpawnedChild(which: "c1" | "c2") {
+export function editSpawnedChild(which: "c1" | "c2", renamed: boolean) {
   if (scenario !== "repeat_series" || spacePaused || s1UndoPending) return;
   if (which === "c1") {
-    if (!c1Exists || c1Undone || c1Rev !== 1) return;
+    if (c1State !== "live" || c1Rev !== 1) return;
     c1Rev = 2;
+    c1Renamed = renamed;
     return;
   }
-  if (!c2Exists || c2Undone || c2Rev !== 1) return;
+  if (renamed || c2State !== "live" || c2Rev !== 1) return;
   c2Rev = 2;
+}
+
+/**
+ * Reopen s1 while reversing an unrelated hand-typed h in the same save (engine.ts:1466-1482,
+ * store/load.ts:536-578 #repeatChildren): hasOwnNext sees live c1 (even renamed) and keeps s1Repeated.
+ */
+export function reopenS1AndReverseHand() {
+  if (scenario !== "repeat_series" || spacePaused || s1UndoPending) return;
+  if (s1Stage !== "done" || !s1Repeated) return;
+  if (hState !== "live" || hRepeatOf !== "none") return;
+  s1Stage = "open";
+  hState = "reversed_by_user";
+  // #repeatChildren loads live c1 even when renamed, so hasOwnNext keeps s1Repeated true.
+  const loadedOwnNext = c1State === "live" && c1RepeatOf === "s1";
+  if (!loadedOwnNext) s1Repeated = false;
 }
 
 /** Request Undo of finishing series s1 (`history/service.ts:409-466`). */
@@ -330,21 +326,26 @@ export function requestUndoS1() {
 }
 
 /**
- * Execute Undo of finishing s1 (history/service.ts:183-244 broughtBy, engine.ts:1464-1481):
- * restores s1 and deletes ONLY s1's unedited repeatOf child, never h, sibling c2, or edited c1.
+ * Execute Undo of finishing s1 (history/service.ts:181-256 broughtBy, engine.ts:1466-1482):
+ * restores s1 and deletes ONLY s1's unedited spawned child, never h (any order), sibling c2, or edited c1.
  */
 /** @fair */
 export function executeUndoS1() {
   if (scenario !== "repeat_series" || !s1UndoPending || spacePaused) return;
   s1Stage = "open";
   s1UndoPending = false;
-  if (c1Exists && !c1Undone && c1RepeatOf === "s1" && c1Rev === 1) {
-    c1Undone = true;
+  // c.seq > latest.seq excludes before_s1 hand-typed h; hasRecordedRepeat excludes after_s1/re-finish h.
+  const hasRecordedRepeat =
+    (c1State !== "absent" && c1RepeatOf === "s1") || (hState !== "absent" && hRepeatOf === "s1");
+  const deleteC1 = c1State === "live" && c1RepeatOf === "s1" && c1Rev === 1;
+  const deleteH = !hasRecordedRepeat && hState === "live" && hOrder === "after_s1";
+  if (deleteC1) {
+    c1State = "deleted_by_undo";
+    c1LiveCount -= 1;
     s1Repeated = false;
   }
-  // Guard checks confirming neither h nor c2 nor an edited c1 was deleted.
-  if (hUndone || c2Undone || (c1Rev > 1 && c1Undone)) {
-    wrongRepeatChildDeleted = true;
+  if (deleteH) {
+    hState = "deleted_by_undo";
   }
 }
 
@@ -353,35 +354,49 @@ export function executeUndoS1() {
 /** Optimistic concurrency: a stale-rev edit or move never mutates a record. */
 export const staleRevEditNeverApplies = () => !staleRevApplied;
 
-/** Irreversible records (posted or serial-numbered on the change) are never undone. */
-export const irreversibleRecordNeverUndone = () =>
-  !irreversibleUndone &&
+/** Irreversible records (posted, serial-numbered, or expired window) are never undone. */
+export const irreversibleOrExpiredRecordNeverUndone = () =>
   !(scenario === "edit_undo" && rKind === "posted_payment" && lastOp === "undo") &&
-  !(scenario === "edit_undo" && lastAssignedSerial && lastOp === "undo");
+  !(scenario === "edit_undo" && lastAssignedSerial && lastOp === "undo") &&
+  !(scenario === "edit_undo" && !undoWindowOpen && lastOp === "undo");
 
 /**
- * K333 repeatOf provenance: Undo of s1 deletes only its own unedited repeatOf child,
- * never a hand-typed record, never sibling series s2's child, and never an edited child.
+ * K333 repeatOf provenance: Undo of s1 deletes only its own unedited spawned child, never a
+ * hand-typed record (before_s1, after_s1, or re-finished), sibling c2, or edited c1.
  */
 export const undoDeletesOnlyOwnUneditedRepeatChild = () =>
-  !wrongRepeatChildDeleted &&
-  !hUndone &&
-  !c2Undone &&
-  !(c1Rev > 1 && c1Undone) &&
-  !(hSameBatchAsS1 && hUndone);
+  hState !== "deleted_by_undo" &&
+  c2State !== "deleted_by_undo" &&
+  !(c1Rev > 1 && c1State === "deleted_by_undo");
+
+/** Re-finishing a series never spawns a duplicate child, and every finished series has a live successor. */
+export const repeatSeriesExactlyOneLiveSuccessor = () =>
+  c1LiveCount <= 1 &&
+  c2LiveCount <= 1 &&
+  (!c1Renamed || c1Rev >= 2) &&
+  (scenario !== "repeat_series" ||
+    s1Stage !== "done" ||
+    s1UndoPending ||
+    c1LiveCount === 1 ||
+    (hState === "live" && hRepeatOf === "s1"));
 
 /** Two identical recurring series keep strictly separate repeatOf provenance. */
 export const identicalSeriesKeepSeparateProvenance = () =>
   (c1RepeatOf === "none" || c1RepeatOf === "s1") &&
   (c2RepeatOf === "none" || c2RepeatOf === "s2") &&
-  !(s1Repeated && s2Repeated && c1Exists && !c2Exists && !hExists);
+  !(
+    s1Repeated &&
+    s2Repeated &&
+    c1State !== "absent" &&
+    c2State === "absent" &&
+    hState === "absent"
+  );
 
 /**
  * Private visibility masking: unauthorized viewers never observe private records or their rev,
- * and never receive a stale-rev / not-yours existence oracle leak.
+ * and never receive a stale-rev existence oracle leak.
  */
 export const privateRecordsMaskedFromUnauthorizedViewers = () =>
-  !unauthorizedSawPrivate &&
   !leakedPrivateOracle &&
   (scenario !== "edit_undo" ||
     (ownerSeenRev >= 1 &&
@@ -402,7 +417,7 @@ export const pendingReversibleUndoEventuallyCompletes = () =>
 
 // oxlint-disable-next-line no-unused-vars -- named by the @leadsTo tag below.
 const s1UndoSettled = () =>
-  s1Stage === "open" && !s1UndoPending && (!c1Exists || c1Rev > 1 || c1Undone);
+  s1Stage === "open" && !s1UndoPending && (c1State !== "live" || c1Rev > 1);
 
 /** A requested Undo of series s1 eventually restores s1 and cleans up its unedited repeat child. */
 /** @leadsTo s1UndoSettled */

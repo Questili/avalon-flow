@@ -3047,4 +3047,46 @@ describe("what is kept as it was", () => {
       { share_then: 40, earned: 4000 },
     ]);
   });
+
+  it.each([false, true])(
+    "does not clear repeated when reversing a lookalike hand-typed task while own repeatOf child is alive (renameChild=%s)",
+    (renameChild) => {
+      const c = company(`space: chores
+name: Chores
+kinds:
+  tasks:
+    title: what
+    fields:
+      what: { type: text, need: true }
+      due: { type: date, need: true }
+      repeat_every: { type: choice, of: [month] }
+    stages:
+      open: {}
+      done: {}
+    moves:
+      finish: { from: [open], to: done }
+      reopen: { from: [done], to: open }
+    repeats: { on: due, every: repeat_every, when: "stage = 'done'" }
+`);
+      let s = after(c, [
+        add("tasks", { what: "Rent", due: "2027-01-31", repeat_every: "month" }),
+        { do: "move", id: "tasks:1", by: "finish" },
+      ]);
+      if (renameChild) {
+        s = after(c, [{ do: "edit", id: "tasks:2", with: { what: "February Rent" } }], s);
+      }
+      s = after(c, [add("tasks", { what: "Rent", due: "2027-02-28", repeat_every: "month" })], s);
+      s = after(
+        c,
+        [
+          { do: "move", id: "tasks:1", by: "reopen" },
+          { do: "reverse", id: "tasks:3" },
+        ],
+        s,
+      );
+      expect(s.by.tasks!.find((r) => r.id === "tasks:1")?.repeated).toBe(true);
+      s = after(c, [{ do: "move", id: "tasks:1", by: "finish" }], s);
+      expect(s.by.tasks!.filter((r) => !r.undone).map((r) => r.id)).toEqual(["tasks:1", "tasks:2"]);
+    },
+  );
 });

@@ -218,11 +218,19 @@ export const makeSpaceHistory = () => {
           ? yield* sql<{
               id: string;
               repeat_of: string;
-            }>`SELECT id, repeat_of FROM avalon_engine_ids
-            WHERE org_id = ${one.org} AND repeat_of IS NOT NULL
-              AND ${sql.in("id", [...added.keys()])}`
+            }>`SELECT i.id, i.repeat_of FROM avalon_engine_ids i
+            JOIN avalon_engine_changes c ON c.org_id = i.org_id AND c.rid = i.rid AND c.op = 'add'
+            WHERE i.org_id = ${one.org} AND i.repeat_of IS NOT NULL
+              AND c.seq > ${latest.seq}
+              AND ${sql.in("i.id", [...added.keys()])}`
           : [];
       const origin = new Map(sources.map((row) => [row.id, row.repeat_of]));
+      const hasRecordedRepeat =
+        origin.size > 0 ||
+        (repeats &&
+          name === about.kind &&
+          (yield* sql`SELECT 1 FROM avalon_engine_ids
+            WHERE org_id = ${one.org} AND repeat_of = ${about.id} LIMIT 1`).length > 0);
       const isAsAdded = (row: RawRow) => row.rev === added.get(row.id);
       const isMade = (row: RawRow) =>
         links.some(
@@ -230,8 +238,8 @@ export const makeSpaceHistory = () => {
         ) ||
         (name === about.kind &&
           repeats &&
-          // Older hosts kept no source. Once any row in this save carries repeat_of, only an exact match counts.
-          (origin.size > 0
+          // Older hosts kept no source. Once any row in this save or for this record carries repeat_of, only an exact match counts.
+          (hasRecordedRepeat
             ? origin.get(row.id) === about.id
             : isAsAdded(row)
               ? isNext({ f: row.cells as Rec["f"] })

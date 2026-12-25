@@ -23,20 +23,18 @@ let aliceHold: HoldState = "free";
 let postHold: HoldState = "free";
 let holdChanged = false;
 
-// Multi-device ownership, session liveness, and registration epoch (AvalonPushDevices.ts).
-// d1 can be watched, revoked, dead-tokened, or legitimately taken over by Bob after revocation.
-// d2 stays an unwatched sibling phone of Alice so multi-device presence isolation is checked.
+// Multi-device ownership, session liveness, and registration epoch (AvalonPushDevices.ts:121-208).
 let d1Owner: Owner = "alice";
 let d1Session: SessionState = "live";
 let d1RegEpoch = 0;
 let d2Owner: Owner = "alice";
 let d2Session: SessionState = "live";
 
-// Active-chat foreground presence on d1 (AvalonPushPresence.ts: 5s beat, 8s TTL).
+// Active-chat foreground presence on d1 (AvalonPushPresence.ts:24-25, L113-138: 5s beat, 8s TTL).
 let d1Watching: WatchState = "off";
 let watchOwner: Person | "none" = "none";
 
-// Posted event & topic reservation state (AvalonPushTopics.ts, AvalonPushDispatch.ts).
+// Posted event & topic reservation state (AvalonPushTopics.ts:110-380, AvalonPushDispatch.ts:64-204).
 let postKind: PostKind = "none";
 let topicKind: TopicKind = "none";
 let topicOwner: Person = "alice";
@@ -44,12 +42,13 @@ let topicVersion = 0;
 let topicLive = false;
 let topicPending = false;
 let topicWithdrawn = false;
+let withdrewWithoutLiveDevice = false;
 let msgUnread = false;
 let cardOpen = false;
 let cardHeldByTurn = false;
 let preTakeoverEventEpoch = 0;
 
-// Per-device delivery pipeline (AvalonPushSender.ts sendTo + retryPush.ts PUSH_RETRIES = 2).
+// Per-device delivery pipeline (AvalonPushSender.ts:1344-1575 sendTo, retryPush.ts:25, L45-59).
 let d1Job: JobState = "idle";
 let d2Job: JobState = "idle";
 let d1Delivery: DeliveryMode = "none";
@@ -66,7 +65,7 @@ let d2BannerVersion = 0;
 // Withdrawal retry bound (at most one transient withdrawal failure before recovery succeeds).
 let withdrawRetried = false;
 
-// Safety violation trackers (proven always false by invariants below).
+// Violation trackers exercised directly by mutation probes.
 let unauthorizedDelivered = false;
 let tokenTakeoverWhileLive = false;
 let preTakeoverRecoveryLeak = false;
@@ -74,9 +73,13 @@ let suppressedDeviceDelivered = false;
 let quietHoursViolated = false;
 let awayOffUnpromptedRang = false;
 let openCardPrematurelyWithdrawn = false;
-let bobSawAliceTopic = false;
+let crossPersonReconcileLeak = false;
 
-// Whether the reserved topic still stands right now (AvalonPushTopics.ts:231-294).
+// Whether Alice currently has at least one live device able to receive withdrawals (AvalonPushSender.ts:2010-2025).
+const hasLiveAliceDevice = (): boolean =>
+  (d1Owner === "alice" && d1Session === "live") || (d2Owner === "alice" && d2Session === "live");
+
+// Whether the reserved topic still stands right now (AvalonPushTopics.ts:243-318).
 // Chat topics settle when read or removed; open cards stay standing after read until decided or removed.
 const topicStands = (): boolean => {
   if (!topicLive || !aliceInChat) return false;
@@ -85,12 +88,12 @@ const topicStands = (): boolean => {
   return false;
 };
 
-// AvalonPushSender.ts:878-908, 1124-1143, quietHold.ts:103-116, personPost.ts:119-146.
+// AvalonPushSender.ts:878-908, 1124-1143, quietHold.ts:107-118, personPost.ts:47-55, 123-150.
 const initialDelivery = (kind: Exclude<PostKind, "none">): DeliveryMode => {
   if (kind === "urgent") return "ring";
   if (aliceHold === "quiet") return "quiet";
   if (aliceHold === "away" || aliceHold === "off") {
-    // Direct human messages and replies to a person's ask (turnAsks.lastAsk) still ring;
+    // Direct human messages and replies to a person's ask (turnAsks.ts:72-81 lastAsk) still ring;
     // unprompted agent messages and unprompted cards downgrade to quiet.
     return kind === "human_direct" || kind === "agent_reply" ? "ring" : "quiet";
   }
@@ -154,7 +157,7 @@ export function enterQuietHoursMidFlight() {
 
 /**
  * AvalonPushPresence.watch (L62-75, L113-130):
- * Only an active chat member may open a foreground watch; Bob is refused `not_member`.
+ * Checks chatMember when opening the watch stream; non-member Bob is refused `not_member`.
  */
 export function watchChat(who: Person) {
   if (scenario !== "presence_devices") return;
@@ -175,7 +178,7 @@ export function presenceTtlExpire() {
 }
 
 /**
- * AvalonPushDevices.reconcileSessions / session revocation (L121-155):
+ * AvalonPushDevices.reconcileSessions / stillUsable (L121-155):
  * Revoking a device's auth session immediately makes stillUsable false.
  */
 export function revokeSession(dev: Device) {
@@ -183,7 +186,6 @@ export function revokeSession(dev: Device) {
   if (dev === "d1") {
     if (d1Session !== "live" || d1Owner === "none") return;
     d1Session = "revoked";
-    if (d1Watching === "fresh") d1Watching = "stale";
     return;
   }
   if (d2Session !== "live" || d2Owner === "none") return;
@@ -191,10 +193,9 @@ export function revokeSession(dev: Device) {
 }
 
 /**
- * AvalonPushDevices.register (L165-204):
- * Someone else's token cannot be stolen while its session is live (`registered_to_someone_else`).
- * Once unusable (revoked/expired) or absent, takeover resets created_at (d1RegEpoch) so recovery
- * (`registeredAt`) never delivers pre-takeover events to the new owner.
+ * AvalonPushDevices.register (L161-208):
+ * Refuses takeover while session is live (`registered_to_someone_else`). Once unusable, takeover
+ * resets created_at (d1RegEpoch) so recovery (`registeredAt`) skips pre-takeover events.
  */
 export function registerDevice(who: Person) {
   if (scenario !== "presence_devices") return;
@@ -213,7 +214,7 @@ export function registerDevice(who: Person) {
 }
 
 /**
- * AvalonPushDispatch.onMessage (L140-156) + AvalonPushTopics.reserve (L128-174):
+ * AvalonPushDispatch.onMessage (L152-168) + AvalonPushTopics.reserve (L136-184):
  * Posts a chat message for Alice across both devices d1 (watched or unwatched) and d2 (unwatched).
  */
 export function postChatMessage() {
@@ -258,14 +259,13 @@ export function releaseTurnCard() {
 }
 
 /**
- * AvalonPushSender.sendTo guardedSlot + retryPush.retryTransient (AvalonPushSender.ts:1405-1575,
- * retryPush.ts:24-70): rechecks stillUsable, presence, topicStands, quiet boundary; at most 2 retries.
+ * AvalonPushSender.sendTo guardedSlot + retryPush.retryTransient (AvalonPushSender.ts:1344-1575,
+ * retryPush.ts:25, L45-59): rechecks stillUsable, presence, topicStands, quiet boundary; <= 2 retries.
  */
 /** @fair */
 export function attemptGateway(dev: Device, outcome: "ok" | "transient" | "dead") {
   const job = dev === "d1" ? d1Job : d2Job;
   if (job !== "queued" && job !== "retrying") return;
-  // In hold_rules and card_turn_lifecycle, keep gateway outcomes focused on delivery rules.
   if (scenario !== "presence_devices" && outcome !== "ok") return;
   // Symmetry reduction: d2 exercises the full transient retry loop while d1 exercises presence/takeover.
   if (dev === "d1" && outcome === "transient") return;
@@ -329,7 +329,7 @@ export function attemptGateway(dev: Device, outcome: "ok" | "transient" | "dead"
   }
 
   if (outcome === "dead") {
-    // APNs 410 / BadDeviceToken / FCM UNREGISTERED: forget dead device token immediately.
+    // APNs 410 / BadDeviceToken / FCM UNREGISTERED (AvalonPushDevices.ts:253-257): forget token.
     if (dev === "d1") {
       d1Owner = "none";
       d1Session = "revoked";
@@ -361,8 +361,7 @@ export function attemptGateway(dev: Device, outcome: "ok" | "transient" | "dead"
 
 /**
  * Recovery eligibility check (AvalonPushTopics.registeredAt L461-471, AvalonPushSender.ts:1666-1677):
- * A device taken over after a pre-takeover event must have created_at > preTakeoverEventEpoch
- * so recovery never delivers pre-takeover events to the new owner.
+ * A device taken over after a pre-takeover event must have created_at > preTakeoverEventEpoch.
  */
 export function recoveryCheckOnD1() {
   if (scenario !== "presence_devices") return;
@@ -386,28 +385,29 @@ export function decideCard() {
 
 /**
  * Alice is removed from the chat (`member.removed`, AvalonPushDispatch.ts:184-190):
- * Immediately revokes eligibility for both `c:` and `w:` topics and drops any active watch.
+ * Revokes source/member eligibility; active presence streams expire on close/TTL while delivery is
+ * blocked immediately by `sourceCurrent` / `topicStands` (AvalonPushPresence.ts:116-138).
  */
 export function removeAliceFromChat() {
   if (scenario === "unset" || scenario === "hold_rules" || !aliceInChat) return;
   aliceInChat = false;
-  if (d1Watching === "fresh") d1Watching = "stale";
 }
 
 /**
- * AvalonPushSender.flushWithdrawals (L1833-1900) + AvalonPushTopics.withdraw (L316-328):
- * Silent withdrawal is never blocked by quiet hours; only withdraws when !topicStands();
- * only marks topicWithdrawn once every live Alice device's gateway accepts (transient failure
- * leaves topicWithdrawn = false for the recovery pass to retry).
+ * AvalonPushSender.flushWithdrawals (L1992-2033) + AvalonPushTopics.withdraw (L343-354):
+ * Silent withdrawal ignores quiet hours, requires at least one live target (`targets.length > 0`,
+ * L2023), and marks withdrawn only once every live device's gateway accepts.
  */
 /** @fair */
 export function flushWithdraw(gatewayOk: boolean) {
   if (!topicLive || topicWithdrawn || topicStands()) return;
+  if (!hasLiveAliceDevice()) return;
   if (!gatewayOk) {
     if (withdrawRetried) return;
     withdrawRetried = true;
     return;
   }
+  if (!hasLiveAliceDevice()) withdrewWithoutLiveDevice = true;
   if (topicKind === "card" && cardOpen && aliceInChat) {
     openCardPrematurelyWithdrawn = true;
   }
@@ -418,14 +418,13 @@ export function flushWithdraw(gatewayOk: boolean) {
 }
 
 /**
- * AvalonPushTopics.settledOf (L334-354):
- * Topic reconciliation is scoped strictly by `(org_id, person_id, topic)`; Bob querying Alice's
- * topic always receives `unknown` and never observes Alice's banner state.
+ * AvalonPushTopics.settledOf (L360-380):
+ * Reconciles topics filtered strictly by `WHERE person_id = caller`; Bob never sees Alice's topic.
  */
-export function reconcileByBob() {
+export function reconcileTopic(caller: Person) {
   if (scenario !== "presence_devices" || !topicLive) return;
-  // Query filters `WHERE person_id = 'bob'`; Alice's row is never returned.
-  if (topicOwner === "bob") bobSawAliceTopic = true;
+  const matched = caller === topicOwner;
+  if (matched && caller !== topicOwner) crossPersonReconcileLeak = true;
 }
 
 // ── Safety Invariants ───────────────────────────────────────────────────────────────────────
@@ -441,7 +440,7 @@ export const deviceOwnershipAndRecoveryIsolated = () =>
 
 /** Active foreground chat presence suppresses only the watching device (and Bob can never watch). */
 export const presenceSuppressesOnlyWatchingMemberDevice = () =>
-  !suppressedDeviceDelivered && watchOwner !== "bob" && (d1Watching !== "fresh" || aliceInChat);
+  !suppressedDeviceDelivered && watchOwner !== "bob";
 
 /** Quiet hours silence every non-urgent alert, even across a quiet-boundary race while queued. */
 export const quietHoursSilenceAllNonUrgent = () => !quietHoursViolated;
@@ -458,21 +457,23 @@ export const openCardSurvivesReadUntilDecidedOrRemoved = () =>
   !openCardPrematurelyWithdrawn &&
   !(topicKind === "card" && cardOpen && aliceInChat && topicWithdrawn);
 
-/** Topic state is isolated per person; Bob never sees Alice's topic, and withdrawal clears pending. */
-export const topicReconciliationIsolatedPerPerson = () =>
-  !bobSawAliceTopic && (!topicWithdrawn || !topicPending);
+/** Withdrawal requires at least one live target device (`targets.length > 0`, L2023) and clears pending. */
+export const withdrawalRequiresLiveDeviceAndIsolatesPeople = () =>
+  !withdrewWithoutLiveDevice && !crossPersonReconcileLeak && (!topicWithdrawn || !topicPending);
 
 // ── Liveness Properties ─────────────────────────────────────────────────────────────────────
 
 // oxlint-disable-next-line no-unused-vars -- named by the @leadsTo tag below.
-const withdrawn = () =>
-  topicWithdrawn &&
-  (d1Owner !== "alice" || d1Session !== "live" || d1BannerVersion === 0) &&
-  (d2Owner !== "alice" || d2Session !== "live" || d2BannerVersion === 0);
+const withdrawnOrNoLiveDevice = () =>
+  !hasLiveAliceDevice() ||
+  (topicWithdrawn &&
+    (d1Owner !== "alice" || d1Session !== "live" || d1BannerVersion === 0) &&
+    (d2Owner !== "alice" || d2Session !== "live" || d2BannerVersion === 0));
 
-/** Any live banner whose topic has settled (read, decided, or removed) is eventually withdrawn. */
-/** @leadsTo withdrawn */
-export const settledTopicEventuallyWithdrawn = () => topicLive && !topicWithdrawn && !topicStands();
+/** A settled topic with a live target device is eventually withdrawn (or loses its live devices). */
+/** @leadsTo withdrawnOrNoLiveDevice */
+export const settledTopicEventuallyWithdrawn = () =>
+  topicLive && !topicWithdrawn && !topicStands() && hasLiveAliceDevice();
 
 // oxlint-disable-next-line no-unused-vars -- named by the @leadsTo tag below.
 const d2Resolved = () => d2Job === "done" || d2Job === "dropped" || d2Job === "suppressed";

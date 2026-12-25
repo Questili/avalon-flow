@@ -547,6 +547,8 @@ export class Loader {
       }
       yield* this.#formula(again, when, k.name);
       if (!again.size || k.repeat?.roll) continue;
+      const repeated = new Set([...again].filter((id) => this.recs.get(id)?.rec.repeated === true));
+      if (repeated.size) yield* this.#repeatChildren(k.name, repeated);
       const scheduled = new Set(
         [...again].filter((id) => [...this.#holds(id, every)].some((v) => v !== BLANK)),
       );
@@ -562,6 +564,17 @@ export class Loader {
         yield* this.#partsAgain(id, k.name, judge);
       }
     }
+  }
+  /** Live or undone children recorded via repeat_of, even when renamed so #alike skips them. */
+  *#repeatChildren(kind: string, ids: Ids): Reads<void> {
+    const wanted = [...ids].filter((id) => !this.#fresh.has(id));
+    if (wanted.length === 0 || this.#whole.has(kind)) return;
+    const table = this.#table(kind);
+    yield* this.#fetch(
+      kind,
+      "t.rid IN (SELECT rid FROM avalon_engine_ids WHERE org_id = ? AND kind = ? AND repeat_of IN (SELECT value FROM json_each(?)))",
+      [this.org, table.kind, JSON.stringify(wanted)],
+    );
   }
   /** A manually entered next occurrence must have the same parts as the source. */
   *#repeatParts(ids: Ids, kind: string): Reads<void> {
