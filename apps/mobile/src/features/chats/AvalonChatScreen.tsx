@@ -116,6 +116,7 @@ import { AppText } from "../../components/ui/AppText";
 import { useAvalonReplyRetry } from "@t3tools/client-runtime/avalon/react/avalonReplyRetryHooks";
 import { MOBILE_TYPOGRAPHY } from "../../lib/typography";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { AvalonUnderSheet } from "./components/AvalonSheetTyping";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import { useResolveClassNames } from "uniwind";
@@ -2468,7 +2469,9 @@ const AVALON_FOOT_BACKDROP =
 function AvalonFeedScrollView(props: ComponentPropsWithRef<typeof Animated.ScrollView>) {
   return (
     <NativeScrollViewMarker style={{ flex: 1 }}>
-      <Animated.ScrollView {...props} />
+      <AvalonUnderSheet>
+        {(touches) => <Animated.ScrollView {...props} {...touches} />}
+      </AvalonUnderSheet>
     </NativeScrollViewMarker>
   );
 }

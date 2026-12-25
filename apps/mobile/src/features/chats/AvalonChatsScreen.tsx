@@ -41,6 +41,7 @@ import { AVALON_ONLY } from "../../lib/avalonOnly";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
+import { AvalonUnderSheet } from "./components/AvalonSheetTyping";
 import { AvalonMemoryEntry } from "./AvalonMemoryScreen";
 import { AvalonTeammateFirstStep } from "./AvalonTeammateFirstStep";
 import { AvalonNoSpaces, AvalonSpaceAskSender } from "./components/AvalonReadyMadeSpaces";
@@ -384,6 +385,12 @@ function AvalonJoinedName(props: {
         });
       }}
     />
+  );
+}
+
+function ChatsScrollView(props: ScrollViewProps) {
+  return (
+    <AvalonUnderSheet>{(touches) => <NativeScrollView {...props} {...touches} />}</AvalonUnderSheet>
   );
 }
 
@@ -792,7 +799,7 @@ function AvalonChatsFoldedList(props: {
   return (
     <AvalonChatSwipeGroupContext value={swipes}>
       <LegendList
-        renderScrollComponent={NativeScrollView}
+        renderScrollComponent={ChatsScrollView}
         {...props.pull}
         onScrollBeginDrag={swipes.closeOpen}
         className="flex-1"

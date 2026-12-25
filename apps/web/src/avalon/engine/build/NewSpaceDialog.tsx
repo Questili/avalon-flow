@@ -31,7 +31,7 @@ export function NewSpaceDialog() {
   const at = useAtomValue(avalonNewSpaceAtom);
   if (at === null) return null;
   // Keyed by the company: one being described never moves to another.
-  return <NewSpace key={at.environmentId} target={at} look={at.look ?? null} />;
+  return <NewSpace key={`${at.environmentId}:${at.orgId}`} target={at} look={at.look ?? null} />;
 }
 
 function NewSpace(props: { readonly target: AvalonWorkTarget; readonly look: string | null }) {
