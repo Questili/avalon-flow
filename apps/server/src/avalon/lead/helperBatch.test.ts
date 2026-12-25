@@ -1,10 +1,14 @@
 import { assert, it } from "@effect/vitest";
 import {
+  AvalonWakeupId,
   EnvironmentId,
   NodeId,
+  ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RunId,
   ThreadId,
+  type OrchestrationV2Subagent,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -13,9 +17,13 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as TestClock from "effect/testing/TestClock";
 
+import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
+import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import { AvalonPresence } from "../reply/AvalonPresence.ts";
 import { AvalonReplyBridge } from "../reply/AvalonReplyBridge.ts";
 import {
+  agentId,
+  at,
   base,
   itemEvent,
   layer as bridgeLayer,
@@ -23,7 +31,7 @@ import {
   threadId,
   tool,
 } from "../reply/AvalonReplyBridge.testkit.ts";
-import { start } from "./helperBatch.ts";
+import { start, sweep } from "./helperBatch.ts";
 import { type HelperScript, journeyTasks, offlineCatalog } from "./turn/journeys.testkit.ts";
 
 const layer = offlineCatalog.pipe(Layer.provideMerge(bridgeLayer));
@@ -197,4 +205,321 @@ it.effect("releases the batch label when the helper call is interrupted", () =>
     yield* TestClock.adjust("1 second");
     assert.strictEqual(line()?.state, "thinking");
   }).pipe(Effect.provide(layer)),
+);
+
+const leadScope: McpInvocationScope = {
+  environmentId: EnvironmentId.make("environment"),
+  requestNamespace: "lead",
+  issuedAt: 0,
+  capabilities: new Set(),
+  client: undefined,
+  thread: {
+    threadId,
+    providerSessionId: "lead",
+    providerInstanceId: ProviderInstanceId.make("test"),
+  },
+};
+
+const subagentRecord = (input: {
+  readonly id: string;
+  readonly runId: RunId;
+  readonly childThreadId: string;
+  readonly title: string;
+  readonly status: OrchestrationV2Subagent["status"];
+  readonly result: string | null;
+}): OrchestrationV2Subagent => ({
+  id: NodeId.make(input.id),
+  threadId,
+  runId: input.runId,
+  parentNodeId: NodeId.make("node:root"),
+  origin: "app_owned",
+  createdBy: "agent",
+  driver: ProviderDriverKind.make("test"),
+  providerInstanceId: ProviderInstanceId.make("test"),
+  providerThreadId: null,
+  childThreadId: ThreadId.make(input.childThreadId),
+  nativeTaskRef: null,
+  prompt: input.title,
+  title: input.title,
+  model: null,
+  status: input.status,
+  result: input.result,
+  startedAt: at,
+  completedAt:
+    input.status === "completed" ||
+    input.status === "failed" ||
+    input.status === "cancelled" ||
+    input.status === "interrupted"
+      ? at
+      : null,
+  updatedAt: at,
+});
+
+const threadsForSweep = (
+  subagents: ReadonlyArray<OrchestrationV2Subagent>,
+  activeChildren: ReadonlyMap<ThreadId, RunId>,
+  interrupted: Array<{ readonly threadId: ThreadId; readonly runId?: RunId }>,
+) =>
+  Layer.succeed(ThreadManagement.ThreadManagementService, {
+    getThreadRecords: (id: ThreadId) =>
+      Effect.succeed({
+        subagents: id === threadId ? subagents : [],
+        runs: activeChildren.has(id)
+          ? [{ id: activeChildren.get(id)!, threadId: id, status: "running" as const }]
+          : [],
+      }),
+    getThreadShell: (id: ThreadId) =>
+      Effect.succeed(
+        activeChildren.has(id) ? { id, projectId: ProjectId.make("project:test") } : null,
+      ),
+    interruptThread: (input: { readonly threadId: ThreadId; readonly runId?: RunId }) =>
+      Effect.sync(() => {
+        interrupted.push({
+          threadId: input.threadId,
+          ...(input.runId === undefined ? {} : { runId: input.runId }),
+        });
+        return { type: "no_active_run" as const };
+      }),
+  } as never);
+
+it.effect(
+  "sweep reconciles starting rows, preserves failed/cancelled results, and posts notice once",
+  () =>
+    Effect.gen(function* () {
+      const { services, owner, chatId, wakeupId, sql, runId } = yield* setup({
+        ask: "Check the records.",
+      });
+      yield* sql`INSERT INTO avalon_helper_batches (org_id, wakeup_id, agent_id, chat_id,
+          started_at, deadline_at)
+        VALUES (${owner.orgId}, ${wakeupId}, ${agentId}, ${chatId}, 0, 1200000)`;
+      yield* sql`INSERT INTO avalon_helpers (org_id, wakeup_id, ordinal, title, brief, task_id,
+          child_thread_id, state)
+        VALUES (${owner.orgId}, ${wakeupId}, 1, 'Mail 2025', 'Read 2025', NULL, NULL, 'starting'),
+          (${owner.orgId}, ${wakeupId}, 2, 'Mail 2026', 'Read 2026', NULL, NULL, 'starting'),
+          (${owner.orgId}, ${wakeupId}, 3, 'Archive', 'Read archive', 'node:h3', 'task:h3', 'running'),
+          (${owner.orgId}, ${wakeupId}, 4, 'Files', 'Read files', 'node:h4', 'task:h4', 'running')`;
+      yield* sql`UPDATE avalon_wakeups SET status = 'interrupted' WHERE wakeup_id = ${wakeupId}`;
+
+      const orphanChild = ThreadId.make("task:orphan-2");
+      const orphanRun = RunId.make("run:orphan-2");
+      const interrupted: Array<{ readonly threadId: ThreadId; readonly runId?: RunId }> = [];
+      const threads = threadsForSweep(
+        [
+          subagentRecord({
+            id: "node:h1",
+            runId,
+            childThreadId: "task:h1",
+            title: "Mail 2025",
+            status: "completed",
+            result: "Bank asked for Q4 accounts.",
+          }),
+          subagentRecord({
+            id: "node:h2",
+            runId,
+            childThreadId: orphanChild,
+            title: "Mail 2026",
+            status: "running",
+            result: null,
+          }),
+          subagentRecord({
+            id: "node:h3",
+            runId,
+            childThreadId: "task:h3",
+            title: "Archive",
+            status: "failed",
+            result: "Provider timed out.",
+          }),
+          subagentRecord({
+            id: "node:h4",
+            runId,
+            childThreadId: "task:h4",
+            title: "Files",
+            status: "cancelled",
+            result: "Partial file notes.",
+          }),
+        ],
+        new Map([[orphanChild, orphanRun]]),
+        interrupted,
+      );
+      const env = Layer.merge(Layer.succeedContext(services), threads);
+
+      yield* sweep().pipe(Effect.provide(env));
+      yield* sweep().pipe(Effect.provide(env));
+
+      assert.deepStrictEqual(interrupted, [{ threadId: orphanChild, runId: orphanRun }]);
+      const rows = yield* sql<{
+        ordinal: number;
+        taskId: string | null;
+        childThreadId: string | null;
+        state: string;
+        findings: string | null;
+      }>`SELECT ordinal, task_id AS "taskId", child_thread_id AS "childThreadId", state, findings
+        FROM avalon_helpers WHERE org_id = ${owner.orgId} AND wakeup_id = ${wakeupId}
+        ORDER BY ordinal`;
+      assert.deepStrictEqual(rows, [
+        {
+          ordinal: 1,
+          taskId: "node:h1",
+          childThreadId: "task:h1",
+          state: "done",
+          findings: "Bank asked for Q4 accounts.",
+        },
+        {
+          ordinal: 2,
+          taskId: "node:h2",
+          childThreadId: orphanChild,
+          state: "stopped",
+          findings: null,
+        },
+        {
+          ordinal: 3,
+          taskId: "node:h3",
+          childThreadId: "task:h3",
+          state: "failed",
+          findings: "Provider timed out.",
+        },
+        {
+          ordinal: 4,
+          taskId: "node:h4",
+          childThreadId: "task:h4",
+          state: "stopped",
+          findings: "Partial file notes.",
+        },
+      ]);
+      const notices = yield* sql<{ body: string }>`SELECT body FROM avalon_messages
+        WHERE org_id = ${owner.orgId} AND chat_id = ${chatId} AND message_id = ${`helpers:${wakeupId}`}`;
+      assert.deepStrictEqual(
+        notices.map((row) => row.body),
+        [
+          "The helpers stopped when Avalon Flow restarted. Covered: Mail 2025. Not covered: Mail 2026, Archive, Files. What they found is saved; ask me to pick it up.",
+        ],
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "pickUp reconciles an unswept crashed batch and suppresses a later redundant restart notice",
+  () =>
+    Effect.gen(function* () {
+      const {
+        services,
+        owner,
+        chatId,
+        wakeupId: nextWakeupId,
+        sql,
+      } = yield* setup({
+        ask: "Pick up what the helpers found.",
+      });
+      const deadWakeupId = AvalonWakeupId.make("wakeup:crashed-batch");
+      const deadRunId = RunId.make("run:crashed-batch");
+      const childRunning = ThreadId.make("task:still-running");
+      const childRun = RunId.make("run:still-running");
+      yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, model, started_at,
+          ended_at, status, event_ids, thread_id, run_id, audience)
+        VALUES (${deadWakeupId}, ${owner.orgId}, ${agentId}, 'test', 0, 10, 'interrupted', '[]',
+          ${threadId}, ${deadRunId}, 'owner_only')`;
+      yield* sql`INSERT INTO avalon_helper_batches (org_id, wakeup_id, agent_id, chat_id,
+          started_at, deadline_at)
+        VALUES (${owner.orgId}, ${deadWakeupId}, ${agentId}, ${chatId}, 1, 1200000)`;
+      yield* sql`INSERT INTO avalon_helpers (org_id, wakeup_id, ordinal, title, brief, task_id,
+          child_thread_id, state, findings)
+        VALUES (${owner.orgId}, ${deadWakeupId}, 1, 'Mail 2025', 'Read 2025', 'node:done-1',
+            'task:done-1', 'running', NULL),
+          (${owner.orgId}, ${deadWakeupId}, 2, 'Mail 2026', 'Read 2026', 'node:run-2',
+            ${childRunning}, 'running', NULL)`;
+
+      const interrupted: Array<{ readonly threadId: ThreadId; readonly runId?: RunId }> = [];
+      const threads = threadsForSweep(
+        [
+          subagentRecord({
+            id: "node:done-1",
+            runId: deadRunId,
+            childThreadId: "task:done-1",
+            title: "Mail 2025",
+            status: "completed",
+            result: "Invoice INV-9 is due Friday.",
+          }),
+          subagentRecord({
+            id: "node:run-2",
+            runId: deadRunId,
+            childThreadId: childRunning,
+            title: "Mail 2026",
+            status: "running",
+            result: null,
+          }),
+        ],
+        new Map([[childRunning, childRun]]),
+        interrupted,
+      );
+      const env = Layer.merge(Layer.succeedContext(services), threads);
+
+      const picked = yield* start(leadScope, {}).pipe(Effect.provide(env));
+      assert.notStrictEqual(nextWakeupId, deadWakeupId);
+      assert.deepStrictEqual(interrupted, [{ threadId: childRunning, runId: childRun }]);
+      assert.include(picked.helpers[0]?.findings, "Invoice INV-9 is due Friday.");
+      assert.strictEqual(picked.helpers[0]?.state, "done");
+      assert.strictEqual(picked.helpers[1]?.state, "stopped");
+      assert.deepStrictEqual(picked.notCovered, ["Mail 2026"]);
+
+      // A delayed sweepLayer run after pickup must not post a stale restart notice.
+      yield* sweep().pipe(Effect.provide(env));
+      const notices = yield* sql<{ body: string }>`SELECT body FROM avalon_messages
+        WHERE org_id = ${owner.orgId} AND chat_id = ${chatId}
+          AND message_id = ${`helpers:${deadWakeupId}`}`;
+      assert.deepStrictEqual(notices, []);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "normal completion leaves no spurious sweep notice and sweep isolates a missing-chat batch",
+  () =>
+    Effect.gen(function* () {
+      const { bridge, services, owner, chatId, wakeupId, sql } = yield* setup({
+        ask: "Check the records.",
+      });
+      const tasks = journeyTasks(sql);
+      tasks.helpers.script = {
+        ends: () => ({ status: "completed", summary: "All records reconciled." }),
+      };
+      const done = yield* start(leadScope, {
+        minutes: 5,
+        helpers: [{ title: "Mail", brief: "Read mail" }],
+      }).pipe(
+        Effect.provideService(AvalonReplyBridge, bridge),
+        Effect.provide(Layer.merge(tasks.layer, Layer.succeedContext(services))),
+      );
+      assert.deepStrictEqual(done.notCovered, []);
+      yield* sql`UPDATE avalon_wakeups SET status = 'completed' WHERE wakeup_id = ${wakeupId}`;
+
+      // Earlier batch pointing at a deleted chat plus a second valid crashed batch.
+      const missingChatWake = AvalonWakeupId.make("wakeup:deleted-chat");
+      const validCrashedWake = AvalonWakeupId.make("wakeup:valid-crashed");
+      yield* sql`INSERT INTO avalon_helper_batches (org_id, wakeup_id, agent_id, chat_id,
+          started_at, deadline_at)
+        VALUES (${owner.orgId}, ${missingChatWake}, ${agentId}, 'deleted-chat', 1, 1200000),
+          (${owner.orgId}, ${validCrashedWake}, ${agentId}, ${chatId}, 2, 1200000)`;
+      yield* sql`INSERT INTO avalon_helpers (org_id, wakeup_id, ordinal, title, brief, state)
+        VALUES (${owner.orgId}, ${missingChatWake}, 1, 'Ghost', 'Ghost', 'running'),
+          (${owner.orgId}, ${validCrashedWake}, 1, 'Bank', 'Read bank', 'running')`;
+
+      yield* sweep().pipe(Effect.provide(Layer.succeedContext(services)));
+
+      const notices = yield* sql<{ messageId: string }>`SELECT message_id AS "messageId"
+        FROM avalon_messages WHERE org_id = ${owner.orgId} AND message_id LIKE 'helpers:%'
+        ORDER BY message_id`;
+      assert.deepStrictEqual(
+        notices.map((row) => row.messageId),
+        [`helpers:${validCrashedWake}`],
+      );
+      const closed = yield* sql<{ wakeupId: string; reported: number }>`SELECT
+          wakeup_id AS "wakeupId", reported_at IS NOT NULL AS reported
+        FROM avalon_helper_batches WHERE org_id = ${owner.orgId}
+          AND wakeup_id IN (${wakeupId}, ${missingChatWake}, ${validCrashedWake})
+        ORDER BY wakeup_id`;
+      assert.deepStrictEqual(closed, [
+        { wakeupId, reported: 1 },
+        { wakeupId: missingChatWake, reported: 1 },
+        { wakeupId: validCrashedWake, reported: 1 },
+      ]);
+    }).pipe(Effect.provide(layer)),
 );
