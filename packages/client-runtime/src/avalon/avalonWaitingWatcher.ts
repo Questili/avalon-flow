@@ -261,17 +261,27 @@ export function createAvalonWaitingWatcher(options: {
 
   /**
    * Takes a message out for Edit or Remove: the same claim a send takes comes first, so nothing on
-   * screen changes until it is won. Lost, or not recorded: nothing happens here.
+   * screen changes until it is won. When `accept` returns false after winning the claim, the claim
+   * is released in place without removing, reordering, or altering the item.
    */
-  const takeOut = (key: AvalonWaitingChatKey, id: string) =>
+  const takeOut = (
+    key: AvalonWaitingChatKey,
+    id: string,
+    accept?: (item: AvalonWaitingItem) => boolean,
+  ) =>
     store.line(async () => {
       const item = store.read(key).items.find((one) => one.id === id);
       if (item === undefined || item.elsewhere === true) return null;
       if ((await store.claim(key, id)) !== "won") return null;
+      const current = store.read(key).items.find((one) => one.id === id) ?? item;
+      if (accept !== undefined && !accept(current)) {
+        await store.settle(key, current, false);
+        return null;
+      }
       const now = store.read(key);
       store.write(key, { ...now, items: now.items.filter((one) => one.id !== id) });
-      await store.settle(key, item, true);
-      return item;
+      await store.settle(key, current, true);
+      return current;
     });
 
   /** Replaces a chat's state with what `change` makes of it when its turn on the line comes. */
@@ -425,8 +435,15 @@ export function createAvalonWaitingWatcher(options: {
       }),
     /** Edit: the message's text for the composer once it is this window's, else null. */
     take: async (key: AvalonWaitingChatKey, id: string) => (await takeOut(key, id))?.body ?? null,
-    /** Edit: the full waiting item (body and any quoted reply) once it is this window's, else null. */
-    takeItem: (key: AvalonWaitingChatKey, id: string) => takeOut(key, id),
+    /**
+     * Edit: atomically claims and checks `accept` before removing the item; if `accept` returns
+     * false, unclaims in place without losing position, id, held status, or reply metadata.
+     */
+    takeItem: (
+      key: AvalonWaitingChatKey,
+      id: string,
+      accept?: (item: AvalonWaitingItem) => boolean,
+    ) => takeOut(key, id, accept),
     /** Remove: true once this window had it and it is gone. */
     remove: async (key: AvalonWaitingChatKey, id: string) => (await takeOut(key, id)) !== null,
     /** Puts one waiting message at `to` in the queue (0 goes next). */

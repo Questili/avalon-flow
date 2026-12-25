@@ -2,11 +2,18 @@ import { RegistryContext } from "@effect/atom-react";
 import { EnvironmentId, STORED_ID, type AvalonMessageId } from "@t3tools/contracts";
 import type { AvalonOutboxEntry } from "@t3tools/client-runtime/avalon/avalonOutbox";
 import {
+  AVALON_WAITING_EMPTY,
+  avalonWaitingRows,
+  type AvalonWaitingItem,
+} from "@t3tools/client-runtime/avalon/avalonWaiting";
+import { createAvalonWaiting } from "@t3tools/client-runtime/avalon/avalonWaitingStore";
+import { createAvalonWaitingWatcher } from "@t3tools/client-runtime/avalon/avalonWaitingWatcher";
+import {
   makeAvalonComposerHooks,
   type AvalonReplyTarget,
 } from "@t3tools/client-runtime/avalon/react/useAvalonComposerState";
 import type { AvalonWaitingControls } from "@t3tools/client-runtime/avalon/react/avalonWaitingHooks";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { act, createElement, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -989,5 +996,161 @@ describe("composer reply preservation on queued and late sends", () => {
     expect(takenIds).toEqual([queuedReplyItem.id]);
     expect(emptyComposer.text).toBe("Answer for A");
     expect(emptyComposer.state.replyTo).toEqual(replyA);
+  });
+
+  it("mid-take conflicts preserve held and queued items at their original id and index, and clearing reply clears notice", async () => {
+    const key = { environmentId: env, personId: "p-1", chatId: "chat-1" };
+    const makeRealWaiting = async (options: {
+      readonly offered: boolean;
+      readonly items: ReadonlyArray<AvalonWaitingItem>;
+    }) => {
+      let payload: string | null = null;
+      let gate: Promise<void> | null = null;
+      let releaseGate = () => {};
+      const holdWrites = () => {
+        gate = new Promise<void>((resolve) => {
+          releaseGate = resolve;
+        });
+      };
+      const releaseWrites = () => {
+        gate = null;
+        releaseGate();
+      };
+      const storeRegistry = AtomRegistry.make();
+      const store = createAvalonWaiting({
+        registry: storeRegistry,
+        session: "s-1",
+        makeId: () => "new-id",
+        storage: {
+          load: async () => payload,
+          save: async (next) => {
+            if (gate !== null) await gate;
+            payload = next;
+          },
+        },
+      });
+      const inboxAtom = Atom.make(AsyncResult.initial() as never);
+      const connectedAtom = Atom.make(true);
+      const watcher = createAvalonWaitingWatcher({
+        store,
+        registry: storeRegistry,
+        inbox: () => inboxAtom as never,
+        connected: () => connectedAtom,
+        send: async () => "queued",
+      });
+      store.write(key, { ...AVALON_WAITING_EMPTY, items: options.items });
+      await store.flushWrites();
+      const controls: AvalonWaitingControls = {
+        offered: options.offered,
+        get rows() {
+          return avalonWaitingRows(store.read(key).items, "s-1");
+        },
+        count: null,
+        add: async () => "notOffered",
+        stopped: () => {},
+        sendNow: async () => {},
+        sendAll: async () => {},
+        remove: async () => {},
+        take: (id) => watcher.take(key, id),
+        takeItem: (id, accept) => watcher.takeItem(key, id, accept),
+      };
+      return { store, controls, holdWrites, releaseWrites };
+    };
+
+    // Case 1: Held item with offered: false and a competing reply B selected mid-takeItem.
+    const heldA: AvalonWaitingItem = {
+      id: "held-a",
+      body: "Held reply for A",
+      createdAt: "2026-12-01T09:00:00.000Z",
+      replyTo: replyA.messageId,
+      replyQuote: { author: replyA.author, line: replyA.line },
+      session: "s-1",
+      held: "stopped",
+      error: null,
+    };
+    const heldSecond: AvalonWaitingItem = {
+      id: "held-second",
+      body: "Second held",
+      createdAt: "2026-12-01T09:00:01.000Z",
+      session: "s-1",
+      held: "stopped",
+      error: null,
+    };
+    const heldEnv = await makeRealWaiting({ offered: false, items: [heldA, heldSecond] });
+    const heldHarness = await mountComposer({ initialText: "", waiting: heldEnv.controls });
+    heldEnv.holdWrites();
+    let heldOutcome!: Promise<"edited" | "conflict" | "missing">;
+    await act(async () => {
+      heldOutcome = heldHarness.state.queue.editWithOutcome("held-a");
+      await Promise.resolve();
+    });
+    // User picks reply B while takeItem is awaiting the storage claim.
+    await act(async () => {
+      heldHarness.state.setReplyTo(replyB);
+    });
+    await act(async () => {
+      heldEnv.releaseWrites();
+      expect(await heldOutcome).toBe("conflict");
+    });
+    await heldEnv.store.flushWrites();
+    expect(heldEnv.store.read(key).items).toEqual([heldA, heldSecond]);
+    expect(heldHarness.state.replyTo).toBe(replyB);
+    expect(heldHarness.state.notice).toContain("Clear or send your current draft");
+    // Clearing replyTo immediately clears the reply-only conflict notice.
+    await act(async () => {
+      heldHarness.state.clearReplyTo();
+    });
+    expect(heldHarness.state.notice).toBeNull();
+    await cleanupMounted();
+
+    // Case 2: Active queued item with offered: true where a competing draft arrives mid-takeItem.
+    const queuedA: AvalonWaitingItem = {
+      id: "queued-a",
+      body: "Queued reply for A",
+      createdAt: "2026-12-01T09:00:02.000Z",
+      replyTo: replyA.messageId,
+      replyQuote: { author: replyA.author, line: replyA.line },
+      session: "s-1",
+      held: null,
+      error: null,
+    };
+    const queuedSecond: AvalonWaitingItem = {
+      id: "queued-second",
+      body: "Queued second",
+      createdAt: "2026-12-01T09:00:03.000Z",
+      session: "s-1",
+      held: null,
+      error: null,
+    };
+    const queuedEnv = await makeRealWaiting({ offered: true, items: [queuedA, queuedSecond] });
+    const queuedHarness = await mountComposer({ initialText: "", waiting: queuedEnv.controls });
+    queuedEnv.holdWrites();
+    let queuedOutcome!: Promise<"edited" | "conflict" | "missing">;
+    await act(async () => {
+      queuedOutcome = queuedHarness.state.queue.editWithOutcome("queued-a");
+      await Promise.resolve();
+    });
+    // Competing draft arrives while takeItem is pending.
+    await act(async () => {
+      queuedHarness.state.setText("New competing draft");
+    });
+    await act(async () => {
+      queuedEnv.releaseWrites();
+      expect(await queuedOutcome).toBe("conflict");
+    });
+    await queuedEnv.store.flushWrites();
+    expect(queuedEnv.store.read(key).items).toEqual([queuedA, queuedSecond]);
+    expect(queuedHarness.text).toBe("New competing draft");
+    expect(queuedHarness.state.replyTo).toBeNull();
+
+    // Confirming replace afterwards claims queued-a cleanly and restores its body + reply target.
+    await act(async () => {
+      expect(await queuedHarness.state.queue.editWithOutcome("queued-a", { replace: true })).toBe(
+        "edited",
+      );
+    });
+    expect(queuedEnv.store.read(key).items).toEqual([queuedSecond]);
+    expect(queuedHarness.text).toBe("Queued reply for A");
+    expect(queuedHarness.state.replyTo).toEqual(replyA);
   });
 });

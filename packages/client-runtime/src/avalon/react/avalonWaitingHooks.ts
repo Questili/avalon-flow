@@ -49,8 +49,16 @@ export interface AvalonWaitingControls {
   readonly remove: (id: string) => Promise<void>;
   /** Takes the message out for the composer to edit; null if another window has it or it is gone. */
   readonly take: (id: string) => Promise<string | null>;
-  /** Takes the full item (body and any quoted reply) for Edit; null if unavailable. */
-  readonly takeItem?: (id: string) => Promise<AvalonWaitingItem | null>;
+  /**
+   * Atomically claims and validates the full item (body and any quoted reply) before removing it.
+   * When `accept` returns false, the item stays untouched at its original position and held state.
+   */
+  readonly takeItem?: (
+    id: string,
+    accept?: (item: AvalonWaitingItem) => boolean,
+  ) => Promise<AvalonWaitingItem | null>;
+  /** Fallback restore hook for custom waiting controls whose `takeItem` ignores `accept`. */
+  readonly restoreItem?: (item: AvalonWaitingItem) => Promise<boolean>;
 }
 
 /**
@@ -145,7 +153,7 @@ export function useAvalonWaiting(
       if (key !== null) await watcher.remove(key, id);
     },
     take: async (id) => (key === null ? null : watcher.take(key, id)),
-    takeItem: async (id) => (key === null ? null : watcher.takeItem(key, id)),
+    takeItem: async (id, accept) => (key === null ? null : watcher.takeItem(key, id, accept)),
   };
 }
 

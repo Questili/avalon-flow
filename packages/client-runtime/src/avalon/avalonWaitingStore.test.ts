@@ -1053,4 +1053,63 @@ describe("nothing crosses Leave", () => {
     });
     stop();
   });
+
+  it("takeItem releases its claim in place when accept rejects a held or queued item mid-take", async () => {
+    const disk = memory();
+    const registry = AtomRegistry.make();
+    const inbox = Atom.make(AsyncResult.initial() as never);
+    const connected = Atom.make(true);
+    const store = createAvalonWaiting({
+      registry,
+      storage: disk,
+      session: "s-1",
+      makeId: () => "q-unused",
+    });
+    const watcher = createAvalonWaitingWatcher({
+      store,
+      registry,
+      inbox: () => inbox as never,
+      connected: () => connected,
+      send: async () => "queued",
+      now: () => 20_000,
+    });
+    const stop = watcher.start();
+    const heldFirst = {
+      id: "held-1",
+      body: "Held reply",
+      createdAt: "2026-12-01T09:00:10.000Z",
+      replyTo: "m-quoted" as never,
+      replyQuote: { author: "Ada", line: "Original prompt" },
+      session: "s-1",
+      held: "stopped" as const,
+      error: null,
+    };
+    const heldSecond = {
+      id: "held-2",
+      body: "Second held",
+      createdAt: "2026-12-01T09:00:11.000Z",
+      session: "s-1",
+      held: "stopped" as const,
+      error: null,
+    };
+    store.write(ada, { ...AVALON_WAITING_EMPTY, items: [heldFirst, heldSecond] });
+    await store.flushWrites();
+
+    // Reject after claim -> item stays at index 0 with original id, held status, and quote, unclaimed on disk.
+    expect(await watcher.takeItem(ada, "held-1", () => false)).toBeNull();
+    await store.flushWrites();
+    expect(store.read(ada).items).toEqual([heldFirst, heldSecond]);
+    const persisted = JSON.parse(disk.raw()!) as {
+      records: ReadonlyArray<{ id: string; held: string | null; claimedBy?: string }>;
+    };
+    expect(persisted.records.map((r) => [r.id, r.held, r.claimedBy])).toEqual([
+      ["held-1", "stopped", undefined],
+      ["held-2", "stopped", undefined],
+    ]);
+
+    // A later accepted takeItem succeeds cleanly because the rejected claim was released.
+    expect(await watcher.takeItem(ada, "held-1", () => true)).toEqual(heldFirst);
+    expect(store.read(ada).items).toEqual([heldSecond]);
+    stop();
+  });
 });

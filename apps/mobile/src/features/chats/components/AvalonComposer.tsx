@@ -785,15 +785,15 @@ export function AvalonComposer({
           ...shared.queue,
           edit: async (id) => {
             await editorRef.current?.flushPendingInput();
-            const plan = shared.queue.editPlan(id);
-            if (plan !== "conflict") return shared.queue.edit(id);
+            const outcome = await shared.queue.editWithOutcome(id);
+            if (outcome !== "conflict") return outcome === "edited";
             void Dialog.confirm({
               title: gt`Replace current draft?`,
               message: gt`Editing this message will replace what's currently in your message box.`,
               confirmText: gt`Replace`,
               destructive: true,
               onConfirm: () => {
-                void shared.queue.edit(id, { replace: true });
+                void shared.queue.editWithOutcome(id, { replace: true });
               },
             });
             return false;
