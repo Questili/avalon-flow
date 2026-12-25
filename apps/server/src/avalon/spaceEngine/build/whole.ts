@@ -2,6 +2,7 @@ import { compileSources } from "../company.ts";
 import type { C, Def, Problem } from "../lang.ts";
 import type { Source } from "../types.ts";
 import { problem, readBody, treeOf, type ProblemLine, type ReadBody } from "./body.ts";
+import { lastRead } from "./lastRead.ts";
 import { newlyRetired } from "./retired.ts";
 
 /** A company with one Space drafted into it, and all that is wrong with that at once. */
@@ -36,6 +37,11 @@ export const defsOf = (sources: ReadonlyArray<Source>): ReadonlyMap<string, Def>
     }),
   );
 
+const drafted = lastRead<Source>();
+/** The same source each time a draft is the same, as a live Space's is, so what was read of it holds. */
+const sourceOf = (space: string, version: number, body: string) =>
+  drafted(`${space}\0${version}\0${body}`, () => ({ space, version, body }));
+
 /** `last` holds the newest version ever published of each Space, so an archived one counts on. */
 const withDraft = (
   live: ReadonlyArray<Source>,
@@ -44,7 +50,7 @@ const withDraft = (
 ): ReadonlyArray<Source> => {
   const { space, body } = draft;
   const was = last.get(space) ?? live.find((source) => source.space === space)?.version ?? 0;
-  return [...live.filter((source) => source.space !== space), { space, version: was + 1, body }];
+  return [...live.filter((source) => source.space !== space), sourceOf(space, was + 1, body)];
 };
 
 /** What stays when a Space and everything that stands on it are taken out. */
