@@ -6,6 +6,7 @@ import type { M } from "gt-react-native";
 import {
   AVALON_ONLY_NO_HOST,
   AVALON_ONLY_UNAUTHORIZED,
+  AVALON_ONLY_UNPAIRED,
   AVALON_ONLY_UNREACHABLE,
   AVALON_SIGNED_OUT,
   AVALON_TEAMMATE_NO_HOST,
@@ -28,6 +29,7 @@ export interface AvalonSignedOutView {
 export type AvalonSignedOutReason =
   | { readonly kind: "ownerSignedOut" }
   | { readonly kind: "teammateEnded" }
+  | { readonly kind: "unpaired"; readonly avalonOnly: boolean }
   | { readonly kind: "unauthorized"; readonly teammate: boolean; readonly avalonOnly: boolean }
   | {
       readonly kind: "noHost";
@@ -62,6 +64,24 @@ export function avalonSignedOutView(reason: AvalonSignedOutReason, m: M): Avalon
         primaryLabel: m(ACCESS_ENDED.action),
         primaryRoute: "AvalonJoin",
         ...recovery,
+      };
+    case "unpaired":
+      if (reason.avalonOnly) {
+        return {
+          title: AVALON_ONLY_UNPAIRED.title,
+          detail: AVALON_ONLY_UNPAIRED.detail,
+          primaryLabel: m(AVALON_ONLY_UNPAIRED.actionLabel),
+          primaryRoute: "AvalonJoin",
+          ...recovery,
+        };
+      }
+      return {
+        title: m(AVALON_DEAD_END.unpaired.title),
+        detail: m(AVALON_DEAD_END.unpaired.detail),
+        primaryLabel: m(AVALON_DEAD_END.unpaired.action ?? AVALON_SIGNED_OUT.action),
+        primaryRoute: "SettingsEnvironments",
+        recoveryLabel: null,
+        recoveryRoute: null,
       };
     case "unauthorized":
       if (reason.teammate) {

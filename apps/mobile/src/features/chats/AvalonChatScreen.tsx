@@ -13,7 +13,6 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonChatScreen";
 import { AVALON_PEOPLE_CHAT } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
 import { avalonAwayLine } from "@t3tools/client-runtime/avalon/avalonAway";
-import { avalonAccessEndedCopy } from "@t3tools/client-runtime/avalon/avalonJoin";
 import {
   useAvalonAccessEnded,
   useAvalonAppShell,
@@ -22,12 +21,6 @@ import {
 } from "./state/avalonChatOnly";
 import { environmentSession } from "../../state/session";
 import { AVALON_ONLY } from "../../lib/avalonOnly";
-import {
-  AVALON_ONLY_NO_HOST,
-  AVALON_ONLY_UNAUTHORIZED,
-  AVALON_ONLY_UNPAIRED,
-  AVALON_SIGNED_OUT,
-} from "./avalonOnlyCopy";
 import { avalonListRoute } from "./state/avalonHome";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -145,6 +138,7 @@ import {
   avalonDeadEnd,
   AvalonMessageMissing,
   AvalonOfflineState,
+  AvalonSignedOutEmptyState,
   AvalonStaleNoticeView,
   AvalonStandInLine,
   useAvalonStandIn,
@@ -947,7 +941,6 @@ function AvalonChatPage(props: {
   );
 }
 
-const ACCESS_ENDED = avalonAccessEndedCopy("phone");
 // A loaded chat whose session ended: the state view says so before it reads this.
 const ENDED_CHAT = { _tag: "loading" } as const;
 const NO_CHATS: ReadonlyArray<string> = [];
@@ -983,16 +976,11 @@ function AvalonChatStateView(props: {
   const body = (() => {
     // The host ended this phone's session: say so, not "offline" with a Reconnect that can't help.
     if (environmentId !== null && ended.includes(environmentId)) {
-      const copy = teammateEnded.includes(environmentId) ? ACCESS_ENDED : AVALON_SIGNED_OUT;
       return (
-        <EmptyState
-          variant="plain"
-          title={endedWords(copy.title)}
-          detail={endedWords(copy.detail)}
-          actionLabel={endedWords(copy.action)}
-          onAction={() =>
-            navigation.navigate(copy === ACCESS_ENDED ? "AvalonJoin" : "SettingsEnvironmentNew")
-          }
+        <AvalonSignedOutEmptyState
+          reason={{
+            kind: teammateEnded.includes(environmentId) ? "teammateEnded" : "ownerSignedOut",
+          }}
         />
       );
     }
@@ -1005,50 +993,21 @@ function AvalonChatStateView(props: {
         );
       case "noHost":
         return (
-          <EmptyState
-            variant="plain"
-            {...(AVALON_ONLY
-              ? {
-                  ...AVALON_ONLY_NO_HOST,
-                  onAction: () => navigation.navigate("SettingsEnvironmentNew"),
-                }
-              : {
-                  ...avalonDeadEnd("noHost", endedWords),
-                  onAction: () => navigation.navigate("SettingsEnvironments"),
-                })}
+          <AvalonSignedOutEmptyState
+            reason={{
+              kind: "noHost",
+              teammate,
+              avalonOnly: AVALON_ONLY,
+              unreachable: false,
+            }}
           />
         );
       case "unpaired":
-        return (
-          <EmptyState
-            variant="plain"
-            {...(AVALON_ONLY
-              ? {
-                  ...AVALON_ONLY_UNPAIRED,
-                  onAction: () => navigation.navigate("SettingsEnvironmentNew"),
-                }
-              : {
-                  // Never paired and removed look the same here: no record of that server.
-                  ...avalonDeadEnd("unpaired", endedWords),
-                  onAction: () => navigation.navigate("SettingsEnvironments"),
-                })}
-          />
-        );
+        return <AvalonSignedOutEmptyState reason={{ kind: "unpaired", avalonOnly: AVALON_ONLY }} />;
       case "unauthorized":
-        return teammate ? (
-          <EmptyState
-            variant="plain"
-            title={endedWords(ACCESS_ENDED.title)}
-            detail={endedWords(ACCESS_ENDED.detail)}
-            actionLabel={endedWords(ACCESS_ENDED.action)}
-            onAction={() => navigation.navigate("AvalonJoin")}
-          />
-        ) : (
-          <EmptyState
-            variant="plain"
-            {...(AVALON_ONLY
-              ? AVALON_ONLY_UNAUTHORIZED
-              : avalonDeadEnd("unauthorized", endedWords))}
+        return (
+          <AvalonSignedOutEmptyState
+            reason={{ kind: "unauthorized", teammate, avalonOnly: AVALON_ONLY }}
           />
         );
       case "noIdentity":

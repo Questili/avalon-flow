@@ -7,6 +7,7 @@ describe("avalonSignedOutView", () => {
   const signedOutStates: ReadonlyArray<AvalonSignedOutReason> = [
     { kind: "ownerSignedOut" },
     { kind: "teammateEnded" },
+    { kind: "unpaired", avalonOnly: true },
     { kind: "unauthorized", teammate: false, avalonOnly: true },
     { kind: "unauthorized", teammate: false, avalonOnly: false },
     { kind: "unauthorized", teammate: true, avalonOnly: true },
@@ -38,12 +39,14 @@ describe("avalonSignedOutView", () => {
     }
   });
 
-  it("keeps coding-app non-Avalon-only noHost routed to SettingsEnvironments", () => {
-    const view = avalonSignedOutView(
+  it("keeps coding-app non-Avalon-only noHost and unpaired routed to SettingsEnvironments", () => {
+    for (const reason of [
       { kind: "noHost", teammate: false, avalonOnly: false, unreachable: false },
-      m,
-    );
-    expect(view.primaryRoute).toBe("SettingsEnvironments");
-    expect(view.recoveryRoute).toBeNull();
+      { kind: "unpaired", avalonOnly: false },
+    ] as const) {
+      const view = avalonSignedOutView(reason, m);
+      expect(view.primaryRoute).toBe("SettingsEnvironments");
+      expect(view.recoveryRoute).toBeNull();
+    }
   });
 });

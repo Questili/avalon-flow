@@ -19,8 +19,8 @@ import {
 import type { AvalonInviteId, AvalonOrgId, EnvironmentId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
-import { Share, View } from "react-native";
+import { useEffect, useEffectEvent, useState } from "react";
+import { Platform, Share, View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
@@ -32,7 +32,7 @@ import { useNowMinuteMs } from "../../../lib/clock";
 import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { environmentSession } from "../../../state/session";
 import { useAvalonPreventRemove } from "../avalonFormNavigation";
-import { avalonInviteLinkUnsaved } from "../avalonLeaveGuards";
+import { avalonInviteLinkUnsaved, avalonShareConfirmsSave } from "../avalonLeaveGuards";
 import { useAvalonPublicUrl } from "../state/avalonChatOnly";
 import { EnginePersonSpaces } from "../engine/govern/EnginePersonSpaces";
 import { AvalonQrCode } from "./AvalonQrCode";
@@ -49,8 +49,8 @@ export function AvalonInviteLink(props: {
   readonly edits: AvalonTeamEdits;
   readonly workspaceName?: string | null | undefined;
   readonly inviterName?: string | null | undefined;
-  /** Called once the one-time invite link has been copied or shared. */
-  readonly onSaved?: () => void;
+  /** Reports whether an active unsaved invite link still requires a leave guard. */
+  readonly onUnsavedChange?: (unsaved: boolean) => void;
 }) {
   const { invite } = props;
   const navigation = useNavigation();
@@ -82,6 +82,12 @@ export function AvalonInviteLink(props: {
     copied,
     shared,
   });
+  const reportUnsaved = useEffectEvent((next: boolean) => props.onUnsavedChange?.(next));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps parent AppBar swipe-back guard aligned when the invite joins, expires, or disconnects
+  useEffect(() => {
+    reportUnsaved(unsaved);
+    return () => reportUnsaved(false);
+  }, [unsaved]);
   useAvalonPreventRemove(unsaved, ({ data }) => {
     Dialog.alert(
       gt`Leave without sharing this link?`,
@@ -200,9 +206,14 @@ export function AvalonInviteLink(props: {
               message: sharePayload.message,
             })
               .then((outcome) => {
-                if (outcome?.action !== Share.dismissedAction) {
+                if (
+                  avalonShareConfirmsSave({
+                    platformOs: Platform.OS,
+                    action: outcome?.action,
+                    dismissedAction: Share.dismissedAction,
+                  })
+                ) {
                   setShared(true);
-                  props.onSaved?.();
                 }
               })
               .catch(() => undefined)
@@ -214,10 +225,7 @@ export function AvalonInviteLink(props: {
           label={copied ? "Copied" : "Copy link"}
           onPress={() =>
             void tryCopyTextWithHaptic(link, { target: "invite link" }).then((ok) => {
-              if (ok) {
-                setCopied(true);
-                props.onSaved?.();
-              }
+              if (ok) setCopied(true);
             })
           }
         />

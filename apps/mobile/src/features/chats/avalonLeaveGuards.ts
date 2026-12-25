@@ -35,3 +35,16 @@ export function avalonInviteLinkUnsaved(input: {
 }) {
   return input.liveState === "waiting" && input.hasConnection && !input.copied && !input.shared;
 }
+
+/**
+ * Whether a completed `Share.share` result confirms the user shared a one-time secret.
+ * On Android, React Native always resolves with `sharedAction` even when dismissed, so only Copy
+ * releases the unsaved-secret guard on Android.
+ */
+export function avalonShareConfirmsSave(input: {
+  readonly platformOs: string;
+  readonly action: string | undefined;
+  readonly dismissedAction: string;
+}) {
+  return input.platformOs !== "android" && input.action !== input.dismissedAction;
+}

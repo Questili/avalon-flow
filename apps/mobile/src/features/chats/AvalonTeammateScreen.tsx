@@ -145,11 +145,11 @@ function AvalonTeammateBody(props: AvalonTeamTarget & { readonly rowKey: string 
   const m = useMessages();
   // Held here and nowhere else; closing the sheet drops it.
   const [made, setMade] = useState<AvalonMadeInvite | null>(null);
-  const [inviteSaved, setInviteSaved] = useState(false);
+  const [inviteUnsaved, setInviteUnsaved] = useState(false);
   const back = () => navigation.goBack();
   if (made !== null) {
     return (
-      <Frame title="Invite link" onBack={back} guardBack={!inviteSaved}>
+      <Frame title="Invite link" onBack={back} guardBack={inviteUnsaved}>
         <AvalonInviteLink
           key={made.inviteId}
           invite={made}
@@ -159,7 +159,7 @@ function AvalonTeammateBody(props: AvalonTeamTarget & { readonly rowKey: string 
           edits={team.edits}
           workspaceName={team.workspaceName}
           inviterName={team.inviterName}
-          onSaved={() => setInviteSaved(true)}
+          onUnsavedChange={setInviteUnsaved}
         />
       </Frame>
     );
@@ -197,7 +197,7 @@ function AvalonTeammateBody(props: AvalonTeamTarget & { readonly rowKey: string 
         viewer={team.viewer}
         problem={team.edits.problem}
         onMade={(invite) => {
-          setInviteSaved(false);
+          setInviteUnsaved(true);
           setMade(invite);
         }}
         onClose={back}

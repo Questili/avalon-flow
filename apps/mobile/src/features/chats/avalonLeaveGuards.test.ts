@@ -4,6 +4,7 @@ import {
   avalonInviteLinkUnsaved,
   avalonRecoverAfterPair,
   avalonRecoverControls,
+  avalonShareConfirmsSave,
 } from "./avalonLeaveGuards";
 
 describe("avalonRecoverControls", () => {
@@ -78,6 +79,32 @@ describe("avalonInviteLinkUnsaved", () => {
         hasConnection: false,
         copied: false,
         shared: false,
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("avalonShareConfirmsSave", () => {
+  it("never treats Android Share as confirmed save, and confirms non-dismissed iOS Share", () => {
+    expect(
+      avalonShareConfirmsSave({
+        platformOs: "android",
+        action: "sharedAction",
+        dismissedAction: "dismissedAction",
+      }),
+    ).toBe(false);
+    expect(
+      avalonShareConfirmsSave({
+        platformOs: "ios",
+        action: "sharedAction",
+        dismissedAction: "dismissedAction",
+      }),
+    ).toBe(true);
+    expect(
+      avalonShareConfirmsSave({
+        platformOs: "ios",
+        action: "dismissedAction",
+        dismissedAction: "dismissedAction",
       }),
     ).toBe(false);
   });

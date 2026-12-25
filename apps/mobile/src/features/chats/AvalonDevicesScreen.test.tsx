@@ -17,6 +17,10 @@ const host = vi.hoisted(() => ({
   recoveryQuery: "none" as "none" | "failed",
   recoveryMade: "AAAA-BBBB-CCCC-DDDD",
   recoveryRefreshCount: 0,
+  recoveryDeferred: null as null | { resolve: (value: unknown) => void },
+  pairingDeferred: null as null | { resolve: (value: unknown) => void },
+  platformOs: "ios" as "ios" | "android",
+  shareAction: "sharedAction" as "sharedAction" | "dismissedAction",
   copySucceeds: true,
   preventEnabled: false,
   preventHandler: null as ((event: { readonly data: { readonly action: unknown } }) => void) | null,
@@ -37,6 +41,11 @@ const host = vi.hoisted(() => ({
 }));
 
 vi.mock("react-native", () => ({
+  Platform: {
+    get OS() {
+      return host.platformOs;
+    },
+  },
   View: ({ children }: Props) => <div>{children}</div>,
   Pressable: ({ children, onPress, accessibilityLabel, disabled }: Props) => (
     <button
@@ -49,7 +58,11 @@ vi.mock("react-native", () => ({
     </button>
   ),
   ActivityIndicator: () => null,
-  Share: { share: async () => {} },
+  Share: {
+    sharedAction: "sharedAction",
+    dismissedAction: "dismissedAction",
+    share: async () => ({ action: host.shareAction }),
+  },
 }));
 vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({
@@ -148,9 +161,24 @@ vi.mock("@t3tools/client-runtime/state/runtime", async (importOriginal) => {
   const real = await importOriginal<typeof import("@t3tools/client-runtime/state/runtime")>();
   return {
     runAtomCommand: async (_registry: unknown, command: { label: string }, request: unknown) => {
-      if (command.label === "pair") return AsyncResult.success(host.pairing);
-      if (command.label === "recovery-make")
+      if (command.label === "pair") {
+        if (host.pairingDeferred !== null) {
+          const deferred = host.pairingDeferred;
+          return new Promise((resolve) => {
+            deferred.resolve = (value) => resolve(AsyncResult.success(value));
+          });
+        }
+        return AsyncResult.success(host.pairing);
+      }
+      if (command.label === "recovery-make") {
+        if (host.recoveryDeferred !== null) {
+          const deferred = host.recoveryDeferred;
+          return new Promise((resolve) => {
+            deferred.resolve = (value) => resolve(AsyncResult.success(value));
+          });
+        }
         return AsyncResult.success({ code: host.recoveryMade });
+      }
       if (command.label === "let-back-in") host.letIn.push(request);
       if (host.answer === "refused")
         return AsyncResult.failure(
@@ -289,6 +317,10 @@ beforeEach(() => {
   host.canMakeRecovery = false;
   host.recoveryQuery = "none";
   host.recoveryRefreshCount = 0;
+  host.recoveryDeferred = null;
+  host.pairingDeferred = null;
+  host.platformOs = "ios";
+  host.shareAction = "sharedAction";
   host.copySucceeds = true;
   host.preventEnabled = false;
   host.preventHandler = null;
@@ -504,4 +536,64 @@ it("shows recovery-code load failure with accurate copy and a Retry action", asy
   expect(container.textContent).not.toContain("Couldn't make a recovery code");
   await act(async () => status?.click());
   expect(host.recoveryRefreshCount).toBe(1);
+});
+
+it("respects platform Share confirmation semantics before releasing the recovery code guard", async () => {
+  host.canMakeRecovery = true;
+  const isAndroid = process.env.T3_MOBILE_TEST_PLATFORM === "android";
+
+  // Dismissed share never releases the guard on either platform.
+  host.shareAction = "dismissedAction";
+  let container = await render(screen());
+  await act(async () => button(container, "Make a recovery code")?.click());
+  await act(async () => button(container, "Share")?.click());
+  expect(host.preventEnabled).toBe(true);
+  await act(async () => button(container, "Done")?.click());
+  expect(host.asked.at(-1)?.title).toBe("Have you saved this code?");
+  await unmount?.();
+  unmount = null;
+
+  // On Android, Share always resolves sharedAction even on cancel, so the guard stays active;
+  // on iOS, a completed Share releases the guard.
+  host.shareAction = "sharedAction";
+  container = await render(screen());
+  await act(async () => button(container, "Make a recovery code")?.click());
+  await act(async () => button(container, "Share")?.click());
+  expect(host.preventEnabled).toBe(isAndroid);
+});
+
+it("prevents racing Link a device and Make a recovery code, and guards Back while a code is being created", async () => {
+  const DateTime = await import("effect/DateTime");
+  host.canMakeRecovery = true;
+  host.recoveryDeferred = { resolve: () => {} };
+  let container = await render(screen());
+
+  // Race 1: recovery code creation in flight disables Link a device and guards Back.
+  await act(async () => button(container, "Make a recovery code")?.click());
+  expect(button(container, "Link a device")?.disabled).toBe(true);
+  expect(host.preventEnabled).toBe(true);
+  await act(async () => host.preventHandler?.({ data: { action: { type: "GO_BACK" } } }));
+  expect(host.asked.at(-1)?.title).toBe("Creating your recovery code");
+  expect(host.dispatched).toEqual([]);
+
+  await act(async () => host.recoveryDeferred?.resolve({ code: "NEW-CODE-9999" }));
+  expect(container.textContent).toContain("NEW-CODE-9999");
+  expect(button(container, "Link a device")?.disabled).toBe(false);
+  await unmount?.();
+  unmount = null;
+
+  // Race 2: Link a device in flight disables Make a recovery code so it cannot fire concurrently.
+  host.recoveryDeferred = null;
+  host.pairingDeferred = { resolve: () => {} };
+  container = await render(screen());
+  await act(async () => button(container, "Link a device")?.click());
+  expect(button(container, "Make a recovery code")?.disabled).toBe(true);
+  await act(async () =>
+    host.pairingDeferred?.resolve({
+      id: "pair-3",
+      credential: "secret-3",
+      expiresAt: DateTime.makeUnsafe(Date.parse("2026-12-08T09:05:30Z")),
+    }),
+  );
+  expect(container.textContent).not.toContain("Make a recovery code");
 });

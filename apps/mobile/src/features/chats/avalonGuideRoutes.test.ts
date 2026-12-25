@@ -2,7 +2,11 @@ import * as NodeFS from "node:fs";
 import * as NodeURL from "node:url";
 import { describe, expect, it } from "vite-plus/test";
 
-import { avalonConnectionsRoute, avalonGuideTeamRoute } from "./avalonGuideRoutes";
+import {
+  avalonCanReplaceConnectionKey,
+  avalonConnectionsRoute,
+  avalonGuideTeamRoute,
+} from "./avalonGuideRoutes";
 
 const read = (file: string) =>
   NodeFS.readFileSync(NodeURL.fileURLToPath(new URL(file, import.meta.url)), "utf8");
@@ -33,6 +37,18 @@ describe("avalonGuideTeamRoute", () => {
     expect(guidesSource).toMatch(/avalonClient\.connectionAdd\.permissionAtom/);
     expect(guidesSource).toMatch(
       /avalonGuideTeamRoute\(actionTarget, ownerLevel \|\| managesConnections\)/,
+    );
+  });
+
+  it("gates Replace key on connections.setKey permission for key-authenticated connections", () => {
+    expect(avalonCanReplaceConnectionKey({ auth: "key", canSetKey: true })).toBe(true);
+    expect(avalonCanReplaceConnectionKey({ auth: "key", canSetKey: false })).toBe(false);
+    expect(avalonCanReplaceConnectionKey({ auth: "oauth", canSetKey: true })).toBe(false);
+
+    const connectionScreenSource = read("./connections/AvalonConnectionScreen.tsx");
+    expect(connectionScreenSource).toMatch(/avalonClient\.connectionSetKey\.permissionAtom/);
+    expect(connectionScreenSource).toMatch(
+      /avalonCanReplaceConnectionKey\(\{ auth: connection\.auth, canSetKey \}\)/,
     );
   });
 });

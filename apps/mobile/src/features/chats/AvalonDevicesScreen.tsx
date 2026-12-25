@@ -123,6 +123,7 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
   // Held here and nowhere else; leaving the page drops it.
   const [made, setMade] = useState<AvalonDeviceLinkMade | null>(null);
   const [unsavedRecoveryCode, setUnsavedRecoveryCode] = useState(false);
+  const [makingRecoveryCode, setMakingRecoveryCode] = useState(false);
   const [linking, setLinking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const target =
@@ -131,7 +132,7 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
       : { environmentId, orgId, personId };
 
   const link = async () => {
-    if (target === null || linking) return;
+    if (target === null || linking || makingRecoveryCode) return;
     setLinking(true);
     setProblem(null);
     if (owner) {
@@ -176,6 +177,7 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
   };
 
   const requestLink = () => {
+    if (linking || makingRecoveryCode) return;
     if (!unsavedRecoveryCode) return void link();
     Dialog.confirm({
       title: m(AVALON_RECOVERY_UNSAVED_COPY.title),
@@ -190,7 +192,7 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
         title={made === null ? m(AVALON_DEVICES_COPY.title) : AVALON_DEVICES_COPY.link}
-        guardBack={made === null && unsavedRecoveryCode}
+        guardBack={made === null && (unsavedRecoveryCode || makingRecoveryCode)}
         onBack={() => (made === null ? navigation.goBack() : setMade(null))}
         {...(made === null ? {} : { confirm: { label: "Done", onPress: () => setMade(null) } })}
       />
@@ -225,6 +227,7 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
                     icon="plus"
                     label={AVALON_DEVICES_COPY.link}
                     loading={linking}
+                    disabled={makingRecoveryCode}
                     onPress={requestLink}
                   />
                 </ListSection>
@@ -233,6 +236,8 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
               <AvalonRecoveryCodeSection
                 environmentId={target.environmentId}
                 orgId={target.orgId}
+                linkingDevice={linking}
+                onBusyChange={setMakingRecoveryCode}
                 onUnsavedChange={setUnsavedRecoveryCode}
               />
             </>

@@ -63,7 +63,7 @@ export function avalonDeadEnd(tag: keyof typeof AVALON_DEAD_END, m: M) {
 
 export type AvalonReadyState = Extract<AvalonInboxScreenState, { readonly _tag: "ready" }>;
 
-function AvalonSignedOutEmptyState(props: { readonly reason: AvalonSignedOutReason }) {
+export function AvalonSignedOutEmptyState(props: { readonly reason: AvalonSignedOutReason }) {
   const navigation = useNavigation();
   const m = useMessages();
   const view = avalonSignedOutView(props.reason, m);

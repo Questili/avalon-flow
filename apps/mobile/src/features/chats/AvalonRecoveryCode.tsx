@@ -11,7 +11,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { Share, View } from "react-native";
+import { Platform, Share, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -23,6 +23,7 @@ import { useNowMinuteMs } from "../../lib/clock";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAvalonPreventRemove } from "./avalonFormNavigation";
+import { avalonShareConfirmsSave } from "./avalonLeaveGuards";
 import { AvalonLoadFailedRow } from "./components/AvalonLoadFailed";
 import { avalonClient } from "./state/avalonClient";
 
@@ -30,11 +31,17 @@ export const AVALON_RECOVERY_UNSAVED_COPY = {
   title: msg("Have you saved this code?"),
   detail: msg("You won't be able to see it again once you leave."),
   leave: msg("Leave anyway"),
+  makingTitle: msg("Creating your recovery code"),
+  makingDetail: msg("Leaving now may replace your old code without showing the new one."),
 } as const;
 
 interface Target {
   readonly environmentId: EnvironmentId;
   readonly orgId: AvalonOrgId;
+  /** True while Your devices is creating a device link, so the two actions never race. */
+  readonly linkingDevice?: boolean;
+  /** Reports whether a new recovery code request is in flight. */
+  readonly onBusyChange?: (busy: boolean) => void;
   /** Reports whether an unsaved one-time recovery code is currently shown. */
   readonly onUnsavedChange?: (unsaved: boolean) => void;
 }
@@ -58,11 +65,13 @@ function AvalonRecoveryCodeRows(props: Target) {
   const held = Option.getOrNull(AsyncResult.value(result));
   const now = new Date(useNowMinuteMs());
   const [busy, setBusy] = useState(false);
+  const [making, setMaking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [made, setMade] = useState<AvalonRecoveryCodeMade | null>(null);
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
   const unsaved = made !== null && !saved;
+  const linkingDevice = props.linkingDevice === true;
   const input = { environmentId: props.environmentId, input: { orgId: props.orgId } };
   const options = { reportFailure: false, reportDefect: true } as const;
 
@@ -76,11 +85,23 @@ function AvalonRecoveryCodeRows(props: Target) {
     });
   };
 
-  useAvalonPreventRemove(unsaved, ({ data }) => {
-    confirmLeaveUnsaved(() => {
+  useAvalonPreventRemove(unsaved || making, ({ data }) => {
+    const leaveNow = () => {
       props.onUnsavedChange?.(false);
+      props.onBusyChange?.(false);
       navigation.dispatch(data.action);
-    });
+    };
+    if (making && !unsaved) {
+      Dialog.confirm({
+        title: m(AVALON_RECOVERY_UNSAVED_COPY.makingTitle),
+        message: m(AVALON_RECOVERY_UNSAVED_COPY.makingDetail),
+        confirmText: m(AVALON_RECOVERY_UNSAVED_COPY.leave),
+        destructive: true,
+        onConfirm: leaveNow,
+      });
+      return;
+    }
+    confirmLeaveUnsaved(leaveNow);
   });
 
   const markSaved = () => {
@@ -96,7 +117,10 @@ function AvalonRecoveryCodeRows(props: Target) {
   };
 
   const make = async () => {
+    if (busy || linkingDevice) return;
     setBusy(true);
+    setMaking(true);
+    props.onBusyChange?.(true);
     setProblem(null);
     const answer = await runAtomCommand(
       appAtomRegistry,
@@ -105,6 +129,8 @@ function AvalonRecoveryCodeRows(props: Target) {
       options,
     );
     setBusy(false);
+    setMaking(false);
+    props.onBusyChange?.(false);
     if (AsyncResult.isSuccess(answer)) {
       setMade(answer.value);
       setCopied(false);
@@ -180,7 +206,15 @@ function AvalonRecoveryCodeRows(props: Target) {
             onPress={() =>
               void Share.share({ message: made.code })
                 .then((outcome) => {
-                  if (outcome?.action !== Share.dismissedAction) markSaved();
+                  if (
+                    avalonShareConfirmsSave({
+                      platformOs: Platform.OS,
+                      action: outcome?.action,
+                      dismissedAction: Share.dismissedAction,
+                    })
+                  ) {
+                    markSaved();
+                  }
                 })
                 .catch(() => undefined)
             }
@@ -219,6 +253,7 @@ function AvalonRecoveryCodeRows(props: Target) {
             icon="plus"
             label={m(code === null ? AVALON_RECOVERY_COPY.make : AVALON_RECOVERY_COPY.remake)}
             loading={busy}
+            disabled={busy || linkingDevice}
             onPress={() =>
               code !== null && code.usedAt === null
                 ? Dialog.confirm({
@@ -235,6 +270,7 @@ function AvalonRecoveryCodeRows(props: Target) {
               icon="trash"
               tone="danger"
               label={m(AVALON_RECOVERY_COPY.remove)}
+              disabled={busy || linkingDevice}
               onPress={() =>
                 Dialog.confirm({
                   title: m(AVALON_RECOVERY_COPY.removeTitle),
