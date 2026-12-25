@@ -28,6 +28,7 @@ export const AVALON_FILE_SEND = {
   loadingChats: msg("Loading chats…"),
   loadFailed: msg("Couldn't load your chats"),
   gone: msg("This file can't be sent to a chat."),
+  failed: msg("Couldn't put the file in that chat."),
   full: msg(
     "That chat's message already holds as many files as it can. Send or remove some first.",
   ),

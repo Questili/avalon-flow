@@ -14747,6 +14747,7 @@
   "7fdf6e8823fd9cb5": "Inga chattar du kan skicka till.",
   "ec282657072eb710": "Läser in chattar…",
   "f4c20184f4cb2163": "Den här filen kan inte skickas till en chatt.",
+  "e9ebfcf8e3b44ce0": "Det gick inte att lägga filen i den chatten.",
   "4618fa75cdf93ed2": [["name"], " är större än ", ["max"], ", det mesta en chatt tar emot, så den lades inte till."],
   "25a250c20671c614": ["Bara ägare kan öppna den här filen. Om du skickar den får personerna i ", ["chat"], " en kopia."],
   "3c57ec7a9206f2a4": "Personerna i chatten du väljer får en kopia. Den väntar i meddelanderutan tills du trycker på Skicka.",

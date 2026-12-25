@@ -14,7 +14,7 @@ import { useRef, useState } from "react";
 import {
   createAvalonBillBatchesList,
   avalonBillCardKeep,
-  avalonBillReader,
+  avalonBillReaderState,
   avalonBillsKeptAll,
   type AvalonBillBatchCardView,
   type AvalonBillRowView,
@@ -248,13 +248,16 @@ export function makeAvalonBillsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Ava
     const { environmentId, orgId } = target;
     const keepEntered = useAtomCommand(avalonClient.billsKeepEntered, { reportFailure: false });
     const [requestId] = useState(newId);
+    const sending = useRef(false);
     const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
     return {
       busy,
       problem,
       save: async (sha256: AvalonBillSha256, entered: AvalonBillRead) => {
-        if (busy) return false;
+        // A second tap before the first draws busy would save, and close the form, twice.
+        if (sending.current) return false;
+        sending.current = true;
         setBusy(true);
         setProblem(null);
         const outcome = await avalonListSend({
@@ -265,6 +268,7 @@ export function makeAvalonBillsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Ava
               input: { orgId, sha256, clientRequestId: requestId, entered },
             }),
         });
+        sending.current = false;
         setBusy(false);
         if (!outcome.ok) {
           setProblem(outcome.problem);
@@ -331,30 +335,26 @@ export function makeAvalonBillsHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Ava
 
   const noLeads: ReturnType<typeof avalonClient.leads> = Atom.make(AsyncResult.initial());
 
-  /**
-   * The agent bills are added with, once the company's agents are read; null with none. No
-   * company (`null`) reads nothing.
-   */
+  /** The agent bills are added with, or why there is none to name. No company reads nothing. */
   function useAvalonBillReader(target: AvalonScreenTarget | null) {
-    const result = useAtomValue(
+    const leads =
       target === null
         ? noLeads
         : avalonClient.leads({
             environmentId: target.environmentId,
             input: { orgId: target.orgId },
-          }),
-    );
-    if (!AsyncResult.isSuccess(result)) return undefined;
-    return avalonBillReader(result.value.leads);
+          });
+    const state = avalonBillReaderState(useAtomValue(leads));
+    return { state, refresh: () => registry.refresh(leads) };
   }
 
   /** Who may scan bills: anyone offered Money's Add › Scan bills, with an agent to read them. */
   function useAvalonCanScanBills(target: AvalonScreenTarget | null) {
-    const reader = useAvalonBillReader(target);
+    const { state } = useAvalonBillReader(target);
     const canAdd = useAtomValue(
       avalonClient.billsAdd.permissionAtom(target?.environmentId ?? null),
     );
-    return canAdd && reader != null;
+    return canAdd && state._tag === "ready";
   }
 
   return {

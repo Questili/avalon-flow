@@ -8,6 +8,7 @@ import {
   STORED_ID,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -20,6 +21,7 @@ import {
   avalonBillCardButtons,
   avalonBillCardKeep,
   avalonBillReader,
+  avalonBillReaderState,
   avalonBillFileRefusal,
   avalonBillFixFirstNeed,
   avalonBillFixInput,
@@ -767,6 +769,25 @@ describe("where bills are added", () => {
     expect(avalonBillReader([lead("Books", "finance", "2026-11-01"), sales, chief])).toBe(chief);
     expect(avalonBillReader([sales])).toBe(sales);
     expect(avalonBillReader([])).toBeNull();
+  });
+
+  it("tells a read that failed from one on its way, and keeps the last answer through a failure", () => {
+    const finance = { domain: "finance" };
+    const read = AsyncResult.success({ leads: [finance] });
+    const cause = Cause.fail(new Error("cut off"));
+    expect(avalonBillReaderState(AsyncResult.initial(true))).toEqual({ _tag: "loading" });
+    expect(avalonBillReaderState(AsyncResult.failure(cause))).toEqual({
+      _tag: "failed",
+      cause,
+      retrying: false,
+    });
+    expect(avalonBillReaderState(AsyncResult.success({ leads: [] }))).toEqual({ _tag: "none" });
+    expect(avalonBillReaderState(read)).toEqual({ _tag: "ready", reader: finance });
+    expect(
+      avalonBillReaderState(
+        AsyncResult.failureWithPrevious(cause, { previous: Option.some(read) }),
+      ),
+    ).toEqual({ _tag: "ready", reader: finance });
   });
 });
 

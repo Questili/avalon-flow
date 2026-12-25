@@ -132,8 +132,6 @@ export const AVALON_BILLS = {
   composer: "Bills to add",
   /** Under that chat's composer: a browser opens no file picker after the chat loads. */
   attachLine: "Attach the bills with the paperclip, then send.",
-  /** A company with no live agent: no chat to add bills in. */
-  noReader: "There's no agent to add bills with yet.",
   /** Beside a bill's figures when its currency was not printed and Avalon took the company's. */
   currencyAssumed: (currency: string) => `No currency printed: read as ${currency}`,
   /** The host's own words on the expense a mailed bill becomes. */
@@ -791,6 +789,30 @@ export function avalonBillReader<
     live[0] ??
     null
   );
+}
+
+/** What is known of the agent that reads bills. A read that failed is not one still on its way. */
+export type AvalonBillReaderState<Lead> =
+  | { readonly _tag: "loading" }
+  | { readonly _tag: "failed"; readonly cause: unknown; readonly retrying: boolean }
+  /** The company has no agent to read them. */
+  | { readonly _tag: "none" }
+  | { readonly _tag: "ready"; readonly reader: Lead };
+
+/** The reader the company's agents name; the last answer stands while a later read fails. */
+export function avalonBillReaderState<
+  Lead extends { readonly domain: string; readonly retired?: unknown },
+>(
+  result: AsyncResult.AsyncResult<{ readonly leads: ReadonlyArray<Lead> }, unknown>,
+): AvalonBillReaderState<Lead> {
+  const value = Option.getOrNull(AsyncResult.value(result));
+  if (value !== null) {
+    const reader = avalonBillReader(value.leads);
+    return reader === null ? { _tag: "none" } : { _tag: "ready", reader };
+  }
+  return AsyncResult.isFailure(result)
+    ? { _tag: "failed", cause: result.cause, retrying: result.waiting }
+    : { _tag: "loading" };
 }
 
 // Fix and keep: a bill not read cleanly, finished by the person

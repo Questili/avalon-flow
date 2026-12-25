@@ -52,13 +52,15 @@ export const AvalonWorkAboveKeyboard = createContext<
 /**
  * Closing a form sheet that holds typed, unsaved words asks once, whether by its ✕, a swipe down or
  * Android's Back; an untouched one closes at once. Call the returned `leave` before closing it
- * after a save, so the save itself is never asked about.
+ * after a save, so the save itself is never asked about. While `saving`, nothing closes the form:
+ * what was typed must still be here if the save fails.
  */
-export function useAvalonAskBeforeDiscard(typed: boolean, onDiscard?: () => void) {
+export function useAvalonAskBeforeDiscard(typed: boolean, onDiscard?: () => void, saving = false) {
   const navigation = useNavigation();
   const left = useRef(false);
-  useAvalonPreventRemove(typed, ({ data }) => {
+  useAvalonPreventRemove(typed || saving, ({ data }) => {
     if (left.current) return navigation.dispatch(data.action);
+    if (saving) return;
     Dialog.alert(
       AVALON_FORM_DISCARD.title,
       undefined,

@@ -88,7 +88,11 @@ import { AtomRegistry } from "effect/reactivity";
 import { avalonDraftKey } from "../features/chats/state/avalonDraftKey";
 import { avalonRescueDraft } from "../features/chats/state/avalonRescueDraft";
 import { sendAvalonDraft } from "../features/chats/state/avalonSendDraft";
-import { avalonStageInBox, avalonSharedFileDraft } from "../features/chats/state/avalonStageInBox";
+import {
+  avalonBillsBoxProblem,
+  avalonStageInBox,
+  avalonSharedFileDraft,
+} from "../features/chats/state/avalonStageInBox";
 import { appAtomRegistry } from "./atom-registry";
 import { queuedEditDraftKey } from "./queued-edit-draft-key";
 import { threadOutboxManager } from "./thread-outbox";
@@ -692,6 +696,28 @@ describe("Send to chat puts its copy in the box only when there is room", () => 
     appendComposerDraftAttachments(key, held);
     expect(avalonStageInBox(key, quote, full)).toBe(full);
     expect(getComposerDraftSnapshot(key).attachments).toEqual(held);
+  });
+
+  it("puts nothing in the box once the sheet that sent it has closed", async () => {
+    setup();
+    await waitForComposerDraftsLoaded();
+    const closed = AbortSignal.abort();
+    expect(avalonStageInBox(key, quote, full, closed)).not.toBeNull();
+    expect(getComposerDraftSnapshot(key).attachments).toEqual([]);
+  });
+
+  it("keeps the bills chat closed when its box has no room to pick one", async () => {
+    setup();
+    await waitForComposerDraftsLoaded();
+    const held = Array.from({ length: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }, (_, index) =>
+      pdf(`held-${index}`, `held-${index}.pdf`),
+    );
+    appendComposerDraftAttachments(key, held.slice(1));
+    expect(await avalonBillsBoxProblem(key, undefined, full)).toBeNull();
+    appendComposerDraftAttachments(key, held.slice(0, 1));
+    expect(await avalonBillsBoxProblem(key, undefined, full)).toBe(full);
+    // Shared bills count for themselves: ones already in the box need no more room.
+    expect(await avalonBillsBoxProblem(key, { stage: async () => null }, full)).toBeNull();
   });
 });
 

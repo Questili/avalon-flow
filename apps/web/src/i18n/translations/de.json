@@ -15278,6 +15278,7 @@
   "7fdf6e8823fd9cb5": "Keine Chats, an die du senden kannst.",
   "ec282657072eb710": "Chats werden geladen…",
   "f4c20184f4cb2163": "Diese Datei kann nicht an einen Chat gesendet werden.",
+  "e9ebfcf8e3b44ce0": "Die Datei konnte nicht in diesen Chat gelegt werden.",
   "4618fa75cdf93ed2": [["name"], " ist größer als ", ["max"], ", das Maximum für einen Chat, und wurde daher nicht hinzugefügt."],
   "25a250c20671c614": ["Nur Inhaber können diese Datei öffnen. Wenn du sie sendest, erhalten die Personen in ", ["chat"], " eine Kopie."],
   "3c57ec7a9206f2a4": "Die Personen im gewählten Chat erhalten eine Kopie. Sie wartet im Nachrichtenfeld, bis du auf Senden tippst.",

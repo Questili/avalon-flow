@@ -14464,6 +14464,7 @@
   "7fdf6e8823fd9cb5": "No chats you can send to.",
   "ec282657072eb710": "Loading chats…",
   "f4c20184f4cb2163": "This file can't be sent to a chat.",
+  "e9ebfcf8e3b44ce0": "Couldn't put the file in that chat.",
   "4618fa75cdf93ed2": [["name"], " is larger than ", ["max"], ", the most a chat takes, so it wasn't added."],
   "25a250c20671c614": ["Only owners can open this file. Sending it gives the people in ", ["chat"], " a copy."],
   "3c57ec7a9206f2a4": "People in the chat you pick get a copy. It waits in the message box until you press Send.",

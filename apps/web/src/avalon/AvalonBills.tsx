@@ -160,13 +160,14 @@ function AvalonBillBatches(
 
 /** The empty page's way in: the same chat Money's Add › Scan bills opens, for who may add bills. */
 function ScanBills(props: AvalonWorkTarget) {
-  const reader = useAvalonBillReader(props);
+  const { state } = useAvalonBillReader(props);
   const openBills = useAvalonOpenBillsChat();
-  if (!useAvalonCanScanBills(props) || reader == null) return null;
+  if (!useAvalonCanScanBills(props) || state._tag !== "ready") return null;
+  const { agentId } = state.reader;
   return (
     <Button
       onClick={() =>
-        void openBills(props.environmentId, props.orgId, reader.agentId).then((problem) => {
+        void openBills(props.environmentId, props.orgId, agentId).then((problem) => {
           if (problem !== null) toastManager.add({ type: "error", title: problem });
         })
       }
