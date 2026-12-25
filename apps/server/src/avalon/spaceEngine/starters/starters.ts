@@ -41,7 +41,7 @@ export const BEFORE = [
 /** What each is for, in a line, for someone choosing one. */
 export const STARTER_WORDS: Readonly<Record<(typeof STARTERS)[number], string>> = {
   clients: "Who you work for, the people there, and when you last spoke.",
-  projects: "The work for a client: its milestones, dates and budget.",
+  projects: "A piece of work: its people, milestones, dates and budget.",
   tasks: "Who does what by when, and what waits on someone else.",
   deals: "Work you might win, what it's worth, and the next step.",
   invoices: "Quotes, invoices and payments, and what you are owed.",
@@ -49,6 +49,13 @@ export const STARTER_WORDS: Readonly<Record<(typeof STARTERS)[number], string>> 
   bank: "Your accounts, and statements matched to payments.",
   plans: "Budgets, goals and dates to keep an eye on.",
   overview: "Invoices, Spending and Bank in one place.",
+};
+
+/** What any group may keep, a family or a school as much as a business, is offered first. */
+const FOR_ANYONE: ReadonlyArray<string> = ["tasks", "projects", "plans", "spending"];
+export const asOffered = <T extends { readonly space: string }>(all: ReadonlyArray<T>) => {
+  const place = ({ space }: T) => FOR_ANYONE.indexOf(space) + 1 || FOR_ANYONE.length + 1;
+  return all.toSorted((a, b) => place(a) - place(b));
 };
 
 export const starterWords = (space: string) =>
