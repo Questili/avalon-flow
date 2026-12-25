@@ -116,6 +116,16 @@ export const avalonActLabel = (act: Adding, m: M): string =>
 /** The same as a sentence, for the question before it. */
 export const avalonActSays = ({ adds }: Adding, m: M): string | null =>
   adds?.count === undefined ? null : m(adds.count === 0 ? COPY.addsNone : COPY.adds(adds.what));
+/** What a step that can't be taken back would leave empty for good. */
+export const avalonActEmpty = (
+  { blanks }: Pick<AvalonEngineDoable, "blanks">,
+  m: M,
+): string | null =>
+  blanks?.labels === undefined ? null : m(COPY.stillEmpty(blanks.labels.join(", ")));
+/** Only the record's own page knows all the question before this step has to say. */
+export const avalonActLooks = ({ adds, blanks }: Pick<AvalonEngineDoable, "adds" | "blanks">) =>
+  (adds !== undefined && adds.count === undefined) ||
+  (blanks !== undefined && blanks.labels === undefined);
 /** Taking it would leave everything as it is: it adds nothing and its record stays where it is. */
 export const avalonActIdle = ({ adds, to }: Adding, stage: string | null | undefined): boolean =>
   adds?.count === 0 && to === (stage ?? undefined);

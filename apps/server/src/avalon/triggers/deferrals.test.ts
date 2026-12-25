@@ -495,13 +495,14 @@ it.effect.each([
   [
     false,
     "start",
-    "Tap Monday to move it, or Cancel. I can't start it now: there is no active agent.",
+    "Tap Monday to move it, or Cancel.",
+    "I can't start it now: there is no active agent.",
   ],
-  [true, "ask", "Tap Start now to start it, Monday to move it, or Cancel."],
-  [false, "ask", "Tap Monday to move it, or Cancel."],
+  [true, "ask", "Tap Start now to start it, Monday to move it, or Cancel.", ""],
+  [false, "ask", "Tap Monday to move it, or Cancel.", ""],
 ] as const)(
   "a decision card keeps its legacy text and sends a clock-free note: live=%s mode=%s",
-  ([live, mode, note]) => {
+  ([live, mode, taps, note]) => {
     const scheduled = makeDeferral("def-1", { on_due: mode });
     return Effect.gen(function* () {
       yield* setup();
@@ -511,7 +512,10 @@ it.effect.each([
         yield* sql`UPDATE avalon_agents SET retired_at = 1 WHERE org_id = ${orgId}`;
       }
       yield* tick(dueAt);
-      assert.deepInclude(yield* cardOf("def-1"), { text: `Due at 9:00 am. ${note}`, note });
+      assert.deepInclude(yield* cardOf("def-1"), {
+        text: `Due at 9:00 am. ${taps} ${note}`.trim(),
+        note,
+      });
     }).pipe(Effect.provide(layerFor([scheduled])));
   },
 );
@@ -616,8 +620,7 @@ it.effect(
             const label = JSON.stringify({ startable, why, lateBy });
             assert.strictEqual(copy.text, baseAskText(input), label);
             const late = Deferrals.lateNote(dueAt, input.now, clock);
-            const due = `Due at ${Deferrals.ownerTime(dueAt, input.now, clock)}. `;
-            assert.strictEqual(`${due}${copy.note}${late}`, copy.text, label);
+            assert.isTrue(copy.text.endsWith(`${copy.note}${late}`), label);
             assert.notInclude(copy.note, Deferrals.ownerTime(dueAt, input.now, clock), label);
             if (late === "") assert.notProperty(copy, "lateSince", label);
             else

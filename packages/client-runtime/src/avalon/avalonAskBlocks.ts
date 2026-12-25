@@ -12,6 +12,7 @@ import {
   type AvalonAskRefAsked,
   type AvalonAskSubmit,
   type AvalonChoiceCardState,
+  type AvalonChoiceOption,
   type AvalonMessage,
   type AvalonPersonAccess,
   type AvalonPersonId,
@@ -20,7 +21,14 @@ import {
 } from "@t3tools/contracts";
 import { mSource, msg, type M } from "gt-i18n";
 
-import { avalonChoiceActInput, avalonChoiceCardState } from "./avalonChoicePresentation.ts";
+import { type AvalonCardBar, avalonQuestionBar } from "./avalonCardBar.ts";
+
+import {
+  avalonChoiceActInput,
+  avalonChoiceCardState,
+  avalonChoiceCardView,
+  avalonChoiceDismissible,
+} from "./avalonChoicePresentation.ts";
 
 export type { AvalonAskInPlaceCard, AvalonAsksGetResult } from "./avalonAskRead.ts";
 
@@ -84,6 +92,9 @@ export interface AvalonAskButtonView {
   readonly label: string;
   /** The one primary button; drawn first, the rest stay quiet. */
   readonly main: boolean;
+  /** The card's own type for this answer (`avalonQuestionBar`). */
+  readonly kind: "yes" | "no" | null;
+  readonly refusal: AvalonChoiceOption["refusal"] | null;
   readonly does: "answer" | "submit" | "action";
   /** The host's facts line, drawn above the button so the button is read last. */
   readonly line: string | null;
@@ -319,6 +330,20 @@ export function avalonAskWordsOnTap(
     : null;
 }
 
+/** An ask's buttons as its bar (`avalonQuestionBar`). */
+export const avalonAskBar = (
+  view: Extract<AvalonAskView, { kind: "blocks" }>,
+  dismissible: boolean,
+  resolve: M = mSource,
+): AvalonCardBar => {
+  const words = avalonAskWordsOnTap(view)?.button.id;
+  return avalonQuestionBar(
+    view.buttons.map((one) => ({ ...one, words: one.id === words, disabled: !one.mayTap })),
+    dismissible,
+    resolve,
+  );
+};
+
 /**
  * One card's view for web and phone alike: its blocks when this build draws them, else `legacy`
  * for the question and options. Only the host's words are drawn; the host decides every tap.
@@ -346,16 +371,16 @@ export function avalonAskView(
           ? blocks.buttons.findIndex((button) => button.id === yes)
           : indexOf("answer");
   const ownerLevel = avalonOwnerLevel(viewer.access ?? undefined);
+  const optionOf = (id: string) => state.options.find((option) => option.optionId === id);
   const buttons = blocks.buttons.map((button, index): AvalonAskButtonView => ({
     id: button.id,
     label: button.label,
     main: index === main,
     does: doesOf(button),
     // A card posted before its default buttons carried their line keeps it on the option.
-    line:
-      button.line ??
-      state.options.find((option) => option.optionId === button.id)?.action?.line ??
-      null,
+    line: button.line ?? optionOf(button.id)?.action?.line ?? null,
+    kind: optionOf(button.id)?.kind ?? null,
+    refusal: optionOf(button.id)?.refusal ?? null,
     protected: button.protected === true,
     mayTap: asked.mayTap && (button.protected !== true || ownerLevel),
   }));
@@ -454,6 +479,28 @@ export function avalonAskWidgetView(
         addressedTo: avalonAskAddressee(state, widget),
         closed: widget.closedAt !== null,
       });
+}
+
+/**
+ * An open ask's bar on Home: the answers one tap gives beside the row's own words. Null for one that
+ * is answered on its whole card: a mail to read, or something to fill in.
+ */
+export function avalonHomeAskBar(
+  widget: AvalonWidget,
+  view: AvalonAskView,
+  viewerPersonId: AvalonPersonId | null,
+  resolve: M = mSource,
+): AvalonCardBar | null {
+  const choice = avalonChoiceCardView(widget);
+  if (choice === null || choice.send !== null || view.kind !== "blocks") return null;
+  const words = avalonAskWordsOnTap(view);
+  const buttons = view.buttons.filter((one) => one.id !== words?.button.id);
+  if (buttons.length === 0 || buttons.some((one) => one.does === "submit")) return null;
+  return avalonAskBar(
+    { ...view, ask: [], buttons },
+    avalonChoiceDismissible(choice, "open", viewerPersonId),
+    resolve,
+  );
 }
 
 /** What the person typed or added, by input id: words for `value` and `words`, an id for `attach`. */

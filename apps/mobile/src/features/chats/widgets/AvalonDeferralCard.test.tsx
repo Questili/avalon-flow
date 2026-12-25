@@ -49,19 +49,25 @@ vi.mock("../../../state/use-atom-command", async () => {
           ),
   };
 });
-vi.mock("../../../lib/clock", () => ({ useNowMinuteMs: () => 0 }));
 vi.mock("../../../lib/uuid", () => ({ uuidv4: () => "tap-1" }));
 vi.mock("../../../components/ui/AppText", () => ({
   AppText: ({ children, numberOfLines }: Props) => (
     <p data-lines={numberOfLines === undefined ? "all" : String(numberOfLines)}>{children}</p>
   ),
 }));
+vi.mock("../components/AvalonMoreMenu", () => ({
+  AvalonMoreMenu: ({ actions, onPress }: Props) =>
+    (actions as ReadonlyArray<{ readonly id: string; readonly title: string }>).map((row) => (
+      <div key={row.id} role="menuitem" onClick={() => (onPress as (id: string) => void)(row.id)}>
+        {row.title}
+      </div>
+    )),
+}));
 vi.mock("../../../components/ui/Button", () => ({
   Button: (props: Props) => (
     <button
       type="button"
       data-tone={props.tone as string}
-      data-full={String(props.fullWidth === true)}
       aria-label={props.accessibilityLabel as string}
       onClick={props.onPress as () => void}
     >
@@ -111,7 +117,7 @@ function render(element: ReactNode) {
   };
 }
 
-it("an open reminder shows its whole title, Done as its main tap, Change quiet last", () => {
+it("an open reminder shows its whole title, Done and one snooze, the rest under …", () => {
   using screen = render(
     <AvalonDeferralCard
       deferral={reminder({ status: "due" })}
@@ -123,20 +129,13 @@ it("an open reminder shows its whole title, Done as its main tap, Change quiet l
   );
   expect(title?.dataset.lines).toBe("all");
   const buttons = [...screen.container.querySelectorAll("button")];
-  expect(buttons.map((one) => one.textContent)).toEqual([
-    "Done",
-    "Snooze 10 min",
-    "Snooze 1 hour",
-    expect.stringMatching(/^Tomorrow 9( AM|:00)$/),
-    "Change",
+  expect(buttons.map((one) => [one.textContent, one.dataset.tone])).toEqual([
+    ["Done", "primary"],
+    ["Snooze 1 hour", "outline"],
   ]);
-  expect(buttons.map((one) => one.dataset.tone)).toEqual([
-    "primary",
-    "text",
-    "text",
-    "text",
-    "text",
-  ]);
+  expect(
+    [...screen.container.querySelectorAll('[role="menuitem"]')].map((one) => one.textContent),
+  ).toEqual(["Snooze 10 min", expect.stringMatching(/^Tomorrow 9( AM|:00)$/), "Change"]);
 });
 
 it("a done reminder folds its title at a word, with an ellipsis", () => {
@@ -152,18 +151,6 @@ it("a done reminder folds its title at a word, with an ellipsis", () => {
   expect(folded).toMatch(/ [a-z]+…$/);
   expect(LONG_TITLE.startsWith(folded!.slice(0, -1))).toBe(true);
   expect(LONG_TITLE.charAt(folded!.length - 1)).toBe(" ");
-});
-
-it('each reminder tap takes the whole row, so "Tomorrow 9 AM" never wraps', () => {
-  using screen = render(
-    <AvalonDeferralCard
-      deferral={reminder({ status: "due" })}
-      environmentId={"env-1" as EnvironmentId}
-    />,
-  );
-  const taps = [...screen.container.querySelectorAll("button")];
-  expect(taps).toHaveLength(5);
-  expect(taps.every((one) => one.dataset.full === "true")).toBe(true);
 });
 
 const closedFollowUp = (
@@ -266,7 +253,7 @@ it("triggers confirm haptic on primary deferral action and selection haptic on s
         environmentId={"env-1" as EnvironmentId}
       />,
     );
-    const change = [...screen.container.querySelectorAll("button")].find(
+    const change = [...screen.container.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
       (one) => one.textContent === "Change",
     );
     expect(change).toBeDefined();

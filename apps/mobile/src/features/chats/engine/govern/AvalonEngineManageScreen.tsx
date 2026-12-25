@@ -243,6 +243,8 @@ function Manage({ target, params }: ManageProps) {
         <EngineGovernMail
           {...shared}
           kinds={card.kinds}
+          parts={inside}
+          onPart={(one) => open({ space: one.space, name: one.name, part })}
           onEdit={(feed) => open({ space, name: shared.spaceName, part, feed })}
         />
       ) : (

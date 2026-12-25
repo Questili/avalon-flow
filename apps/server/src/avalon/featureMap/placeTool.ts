@@ -197,7 +197,7 @@ const PlaceResult = Schema.Union([
 
 const NO_PLACE = {
   matches: [],
-  note: "Avalon Flow's map has no place for that. A Confirm card has its own Cancel; a card that asks someone has its own Dismiss. For anything else, say you don't know where it is in Avalon Flow; don't guess a path.",
+  note: "Avalon Flow's map has no place for that. A Confirm card has its own No; a card that asks someone has its own Dismiss. For anything else, say you don't know where it is in Avalon Flow; don't guess a path.",
 } as const;
 const CARD_BUTTON = {
   matches: [],

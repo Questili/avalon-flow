@@ -18,6 +18,7 @@ import { waitsOnCard } from "../scheduled/controls.ts";
 import { scheduledId } from "../scheduled/wait.ts";
 import { shortHash } from "../shortHash.ts";
 import { type AskedPlan, openHeldCards, plansOf, sealPlans } from "./cardPlans.ts";
+import { yesNo } from "./choiceCard.ts";
 
 /** What the agent hears once the card is up: what happened, and what is left to say. */
 export const ON_THEIR_CARD =
@@ -96,7 +97,7 @@ export const holdAsked = Effect.fn("AvalonAskedCard.hold")(function* (
           clientMessageId: `avalon-asked:${lead.wakeupId}:${shortHash(stableStringify([subject, does]), 24)}`,
           question: input.question,
           detail: [...input.lines, CHECK_IT].join("\n\n"),
-          options: [{ label: input.yes.label }, { label: input.no.label }],
+          options: yesNo([input.yes, input.no]),
           actions: [input.yes, input.no],
           untilAnswered: true,
           forChat: true,

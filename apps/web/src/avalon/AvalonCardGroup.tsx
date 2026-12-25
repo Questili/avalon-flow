@@ -68,7 +68,7 @@ const AvalonGroupQuestion = memo(function AvalonGroupQuestion(props: {
   if (choice === null) return null;
   const answered = avalonChoiceAnswered(choice, props.viewerPersonId, null);
   const cardFold = avalonCardFold(answered === null && avalonChoicePhase(choice, nowMs) === "open");
-  const undone = avalonChoiceUndoneLine(choice, props.viewerPersonId, new Date(nowMs));
+  const undone = avalonChoiceUndoneLine(choice, props.viewerPersonId);
   return (
     <>
       {expanded && choice.askedBy !== null ? (

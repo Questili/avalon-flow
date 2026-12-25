@@ -5,7 +5,9 @@ import {
   avalonActEnds,
   avalonStagesOf,
   avalonActIdle,
+  avalonActLooks,
   avalonActLabel,
+  avalonActEmpty,
   avalonActSays,
 } from "@t3tools/client-runtime/avalon/engine/act";
 import {
@@ -31,7 +33,7 @@ import {
   avalonImportKinds,
   type AvalonExportList,
 } from "@t3tools/client-runtime/avalon/engine/transfer";
-import { avalonPrintLabel } from "@t3tools/client-runtime/avalon/engine/prints";
+import { avalonPrintLabel, avalonPrintsPlaced } from "@t3tools/client-runtime/avalon/engine/prints";
 import { AVALON_ENGINE_NOTES_COPY } from "@t3tools/client-runtime/avalon/engine/notes";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
@@ -384,7 +386,7 @@ function Page(
       .find((one) => one.kind === doable.kind)
       ?.stages.find((stage) => stage.id === doable.to)?.label ?? doable.label;
 
-  /** Asks first, with how many it would add, which only the record's own page says. */
+  /** Asks first, with what only the record's own page says: how many it would add, what is still empty. */
   const ask = async (step: AvalonEngineDoable, row: AvalonEngineRow) => {
     const now = await acts.look(row.id, () =>
       stepNow(
@@ -401,8 +403,7 @@ function Page(
   };
   const act = (doable: AvalonEngineDoable, row: AvalonEngineRow | null): void => {
     if (fixed) return;
-    if (doable.adds !== undefined && doable.adds.count === undefined && row !== null)
-      return void ask(doable, row);
+    if (avalonActLooks(doable) && row !== null) return void ask(doable, row);
     if (doable.asks.length > 0 || doable.id === "edit") return onForm(doable, row);
     const made = avalonFormCommand(doable, {}, row ?? undefined);
     if (!made.ok || made.command === null) return;
@@ -413,6 +414,7 @@ function Page(
         title: row?.title ?? doable.label,
         message: [
           avalonActSays(doable, m),
+          avalonActEmpty(doable, m),
           doable.final === true ? gt`You can't undo this yourself.` : null,
         ]
           .filter((one) => one !== null)
@@ -545,12 +547,19 @@ function Page(
       : (about.prints ?? []);
   const kindLabel =
     about === null ? undefined : page.space.kinds.find((one) => one.kind === about.row.kind)?.one;
-  const printItems = printOptions.map((option) => ({
+  const printAct = (option: AvalonEnginePrintOption) => ({
     id: `print:${option.id}`,
     title: avalonPrintLabel(option, printOptions.length === 1, kindLabel, m),
     icon: AVALON_ACTION_ICONS.print,
     onPress: () => props.onPrint?.(option),
-  }));
+  });
+  const placedPrints = avalonPrintsPlaced(
+    printOptions,
+    about === null ? [] : stagesOf(about.row.kind),
+    about?.stage,
+  );
+  const printItems = placedPrints.menu.map(printAct);
+
   const { onExport, place } = props;
   const exportItems: ReadonlyArray<AvalonBarChoice> =
     onExport === undefined || place === null
@@ -728,6 +737,7 @@ function Page(
             title={about === null ? null : look.title}
             head={look.head}
             next={about === null || main === null || fixed ? null : headButton(main)}
+            print={placedPrints.button === null ? null : printAct(placedPrints.button)}
           />
         );
       case "block": {

@@ -164,6 +164,23 @@ export const CompanyAsOf = Context.Reference<number | undefined>(
   { defaultValue: () => undefined },
 );
 
+/**
+ * What a company hadn't said yet by then it says as it does now: a first invoice issued before the
+ * company had a name would otherwise go out from nobody for good. Whether it was registered for tax
+ * is left as it was, as that decided what was charged.
+ */
+const saidSince = <A extends AvalonCompanyProfileData>(
+  then: A,
+  now: AvalonCompanyProfileData,
+): A => ({
+  ...then,
+  ...(then.legalName || then.tradeName
+    ? {}
+    : { legalName: now.legalName, tradeName: now.tradeName }),
+  ...(then.address ? {} : { address: now.address }),
+  ...(then.bank.accountNumber || then.bank.upi ? {} : { bank: now.bank }),
+});
+
 const storedProfile = Effect.fn("AvalonCompanyProfile.stored")(function* (orgId: AvalonOrgId) {
   const sql = yield* SqlClient.SqlClient;
   const asOf = yield* CompanyAsOf;
@@ -188,7 +205,7 @@ const storedProfile = Effect.fn("AvalonCompanyProfile.stored")(function* (orgId:
       rev: 0,
       updatedAt: null,
     };
-  const { countryPending, countryWaiting, countryAsk, printLooks, ...data } = Option.getOrElse(
+  const { countryPending, countryWaiting, countryAsk, printLooks, ...said } = Option.getOrElse(
     decodeProfile(row.json),
     () => ({
       ...EMPTY,
@@ -198,6 +215,8 @@ const storedProfile = Effect.fn("AvalonCompanyProfile.stored")(function* (orgId:
       printLooks: undefined,
     }),
   );
+  const since = past === undefined ? Option.none() : decodeProfile(now?.json ?? "");
+  const data = Option.isNone(since) ? said : saidSince(said, since.value);
   const pending = countryPending === true;
   // One made before companies waited without a currency was stored in rupees nobody chose.
   const unchosen = pending && data.homeCurrency === AVALON_DEFAULT_HOME_CURRENCY;
@@ -931,7 +950,7 @@ export const answerChange = Effect.fn("AvalonCompanyProfile.answerChange")(funct
   if (input.via === "reaction")
     return yield* new AvalonChatError({
       reason: "not_allowed",
-      message: "Tap Confirm or Cancel on the card to answer a company profile change.",
+      message: "Tap Change it or No on the card to answer a company profile change.",
     });
   if (row.done === 1)
     return yield* new AvalonChatError({

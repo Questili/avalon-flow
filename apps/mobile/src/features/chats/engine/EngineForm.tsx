@@ -1,4 +1,8 @@
-import { avalonActLabel, avalonActSays } from "@t3tools/client-runtime/avalon/engine/act";
+import {
+  avalonActEmpty,
+  avalonActLabel,
+  avalonActSays,
+} from "@t3tools/client-runtime/avalon/engine/act";
 import { avalonAmountTexts } from "@t3tools/client-runtime/avalon/engine/cells";
 import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
 import {
@@ -7,6 +11,7 @@ import {
   avalonFormCommand,
   avalonFormMark,
   avalonFormParts,
+  avalonFormSettled,
   avalonFormStart,
   avalonRefusal,
   type AvalonEngineDraft,
@@ -83,7 +88,16 @@ export function EngineForm(props: EngineFormProps) {
   const row = props.row ?? undefined;
   const [typed, setTyped] = useState<AvalonEngineDraft>({});
   const begun = { ...avalonFormStart(doable, row), ...typed };
-  const draft = { ...begun, ...useAvalonEngineTold(props.target, doable, begun, row), ...typed };
+  const country = useAvalonCountryFirst(props.target);
+  const [asksCountry] = useState(country !== null);
+  const draft = {
+    ...begun,
+    ...useAvalonEngineTold(props.target, doable, begun, row),
+    ...(asksCountry && country === null
+      ? avalonFormSettled(doable, begun, props.currency ?? undefined)
+      : {}),
+    ...typed,
+  };
   const [checked, setChecked] = useState(false);
   /** Files on their way: a save now would leave them behind. */
   const [uploading, setUploading] = useState(0);
@@ -102,7 +116,6 @@ export function EngineForm(props: EngineFormProps) {
   };
   const seen = row === undefined || acts.over === null ? row : { ...row, rev: acts.over };
   const sent = avalonFormCommand(doable, draft, seen, typing);
-  const country = useAvalonCountryFirst(props.target);
   const waits = country === null ? null : avalonFormAmount(doable, draft);
   const unseen = useAvalonEngineUnseen(props.target, doable, draft, row?.id);
   const { answer } = acts;
@@ -203,6 +216,7 @@ export function EngineForm(props: EngineFormProps) {
         title: saves,
         message: [
           avalonActSays(doable, m),
+          avalonActEmpty(doable, m),
           doable.final === true ? gt`You can't undo this yourself.` : null,
         ]
           .filter((one) => one !== null)

@@ -24,7 +24,7 @@ import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms"
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { AvalonCompanyProfile } from "@t3tools/contracts";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { useSearchableSetting } from "../components/settings/settingsSearch";
 import { Button } from "../components/ui/button";
@@ -211,6 +211,31 @@ function Profile(
       <AvalonTemplatesSection environmentId={environmentId} orgId={orgId} />
       {editing ? <ProfileDialog {...props} onClose={() => setEditing(false)} /> : null}
     </>
+  );
+}
+
+/** The same form over whatever needs a detail, such as a page about to go out. */
+export function AvalonCompanyDetailsDialog(
+  props: AvalonWorkTarget & {
+    /** `saved` once something was sent, so what stands under it can be read again. */
+    readonly onClose: (saved: boolean) => void;
+  },
+) {
+  const { environmentId, orgId, onClose } = props;
+  const { state, refresh } = useAvalonCompanyProfile(props, true);
+  const saved = useRef(false);
+  if (state._tag !== "ready") return null;
+  return (
+    <ProfileDialog
+      environmentId={environmentId}
+      orgId={orgId}
+      profile={state.value}
+      onRefresh={() => {
+        saved.current = true;
+        refresh();
+      }}
+      onClose={() => onClose(saved.current)}
+    />
   );
 }
 

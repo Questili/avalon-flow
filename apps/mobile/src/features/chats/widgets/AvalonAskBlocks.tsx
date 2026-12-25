@@ -5,7 +5,6 @@ import {
   AVALON_ASK_FOR_COPY,
   AVALON_ASK_WORDS_COPY,
   type AvalonAskAddressee,
-  type AvalonAskButtonView,
   type AvalonAskFilled,
   type AvalonAskInputView,
   type AvalonAskShowView,
@@ -22,7 +21,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { getMessages, msg } from "gt-react-native";
-import { use, useRef, type ComponentRef, type ReactNode } from "react";
+import { use, useRef, type ComponentRef } from "react";
 import { TextInput, View, type KeyboardTypeOptions } from "react-native";
 
 import { ComposerAttachmentStrip } from "../../../components/ComposerAttachmentStrip";
@@ -521,57 +520,6 @@ export function clearAvalonAskFiles(input: {
       ),
     );
   }
-}
-
-/**
- * The card's buttons, stacked full width: the main one first as the primary button, the rest
- * quiet. A button's facts line sits right above it, so the button is the last thing read.
- */
-export function AvalonAskButtons(props: {
-  readonly buttons: ReadonlyArray<AvalonAskButtonView>;
-  readonly pending: string | null;
-  readonly disabled: boolean;
-  readonly onTap: (button: AvalonAskButtonView) => void;
-  /** The button that opens the words box (`avalonAskWordsOnTap`). */
-  readonly opens?: { readonly buttonId: string } | null;
-  /** What follows the buttons in the same stack: the words box, then Dismiss. */
-  readonly children?: ReactNode;
-}) {
-  const opens = props.opens ?? null;
-  return (
-    <View className="gap-2 pt-1">
-      {props.buttons.map((button) => (
-        <View key={button.id} className="gap-1">
-          {button.line === null ? null : (
-            <Text
-              textRole="footnote"
-              className="px-1 text-foreground-muted"
-              importantForAccessibility="no"
-              accessibilityElementsHidden
-            >
-              {button.line}
-            </Text>
-          )}
-          <Button
-            label={button.label}
-            {...(button.line !== null
-              ? { accessibilityHint: button.line }
-              : opens?.buttonId === button.id
-                ? { accessibilityHint: AVALON_ASK_WORDS_COPY.openHint }
-                : {})}
-            tone={button.main ? "primary" : "outline"}
-            size="compact"
-            fullWidth
-            // Words go with the box's own Send, which shows that one write; this button only opens it.
-            loading={props.pending === button.id && opens?.buttonId !== button.id}
-            disabled={props.disabled || props.pending !== null || !button.mayTap}
-            onPress={() => props.onTap(button)}
-          />
-        </View>
-      ))}
-      {props.children}
-    </View>
-  );
 }
 
 /** The "Something else" box, opened under the buttons: the words, then Cancel and Send. */

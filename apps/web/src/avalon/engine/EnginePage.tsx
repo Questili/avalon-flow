@@ -2,6 +2,7 @@ import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/m
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { avalonCalmTotals, avalonStack } from "@t3tools/client-runtime/avalon/engine/stack";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
+import { avalonPrintLabel, avalonPrintsPlaced } from "@t3tools/client-runtime/avalon/engine/prints";
 import {
   avalonActDoes,
   avalonActIdle,
@@ -701,11 +702,14 @@ function EngineRecordPage(props: {
   const kindCard = page.space.kinds.find((one) => one.kind === row?.kind);
   const stages = kindCard?.stages ?? [];
   const prints = host.made === true || !host.online ? [] : (page.about?.prints ?? []);
+  const placed = avalonPrintsPlaced(prints, stages, page.about?.stage);
   const [printing, setPrinting] = useState<AvalonEnginePrintOption | null>(null);
   const [pinning, setPinning] = useState(false);
   const stream = useEngineStream(host, host.made === true ? null : (row?.id ?? null), page.seq);
   const run = (one: AvalonEngineDoable) => void acts.run(one, one.id === "add" ? undefined : row);
   const { main, more } = look.can;
+  const { button: toPrint } = placed;
+  const hasRow = main !== null || toPrint !== null;
   const disabled = !host.online || !host.may || acts.busy !== null || page.space.paused;
   const close = () => closeRecord(host, row?.id ?? null);
   const menu =
@@ -718,7 +722,8 @@ function EngineRecordPage(props: {
         disabled={disabled}
         size="icon-sm"
         onRun={run}
-        prints={prints}
+        prints={placed.menu}
+        solePrint={prints.length === 1}
         stages={stages}
         {...(kindCard === undefined ? {} : { kindLabel: kindCard.one })}
         onPrint={setPrinting}
@@ -766,8 +771,8 @@ function EngineRecordPage(props: {
           <h2 className="min-w-0 flex-1 text-xl font-semibold tracking-tight text-foreground wrap-anywhere">
             {title}
           </h2>
-          {/* With no step to take, the menu sits by the name. */}
-          {main === null ? menu : null}
+          {/* With no button to press, the menu sits by the name. */}
+          {hasRow ? null : menu}
           {/* Where the record covers the page, the page's own header leads back. */}
           {props.main ? null : (
             <span className="@max-[62rem]/space:hidden">
@@ -776,18 +781,26 @@ function EngineRecordPage(props: {
           )}
         </div>
         {look.head === null ? null : <EngineStands head={look.head} stages={stages} />}
-        {main === null ? null : (
+        {hasRow ? (
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              disabled={disabled || avalonActIdle(main, page.about?.stage)}
-              onClick={() => run(main)}
-            >
-              {avalonActLabel(main, m)}
-            </Button>
+            {main === null ? null : (
+              <Button
+                size="sm"
+                disabled={disabled || avalonActIdle(main, page.about?.stage)}
+                onClick={() => run(main)}
+              >
+                {avalonActLabel(main, m)}
+              </Button>
+            )}
+            {toPrint === null ? null : (
+              <Button size="sm" variant="outline" onClick={() => setPrinting(toPrint)}>
+                <ACTION_ICONS.print />
+                {avalonPrintLabel(toPrint, prints.length === 1, kindCard?.one, m)}
+              </Button>
+            )}
             {menu}
           </div>
-        )}
+        ) : null}
         {look.head === null ? null : <EngineKey head={look.head} />}
       </div>
       <PageNotes host={host} readAt={null} space={page.space} />

@@ -23,6 +23,7 @@ export const AVALON_ACTION_ICONS = {
   ask: "square.and.pencil",
   change: "slider.horizontal.3",
   askAgent: "questionmark.bubble",
+  askedBy: "person.crop.circle",
   copy: "doc.on.doc",
   down: "arrow.down",
   everyone: "person.2",
@@ -53,6 +54,7 @@ export const AVALON_ACTION_ICONS = {
   totals: "chart.bar.xaxis",
   unpin: "pin.slash",
   up: "arrow.up",
+  wait: "clock",
 } satisfies Record<AvalonActDoes, AvalonMenuIcon> & Record<string, AvalonMenuIcon>;
 
 /**

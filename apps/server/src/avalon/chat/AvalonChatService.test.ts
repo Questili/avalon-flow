@@ -3891,8 +3891,11 @@ describe("AvalonChatService", () => {
       const wakeupId = AvalonWakeupId.make("waiting-turn");
       const nextWakeupId = AvalonWakeupId.make("next-turn");
       const line = { agentId, wakeupId, label: null, startedAt: timestamp, since: timestamp };
+      const stalledAt = "2026-11-06T00:05:00.000Z" as typeof timestamp;
       const next = Effect.map(Queue.take(updates), (event) =>
-        event._tag === "chat" ? [event.chat.working, event.chat.activeWakeups] : event._tag,
+        event._tag === "chat"
+          ? [event.chat.working, event.chat.stalledSince, event.chat.activeWakeups]
+          : event._tag,
       );
       // A queued message does not own an active wake-up.
       yield* presence.set(person.orgId, chat.chatId, {
@@ -3900,33 +3903,51 @@ describe("AvalonChatService", () => {
         wakeupId: null,
         state: "starting",
       });
-      assert.deepStrictEqual(yield* next, [true, undefined]);
+      assert.deepStrictEqual(yield* next, [true, undefined, undefined]);
       yield* presence.clear(person.orgId, chat.chatId, agentId);
-      assert.deepStrictEqual(yield* next, [false, undefined]);
+      assert.deepStrictEqual(yield* next, [false, undefined, undefined]);
       yield* presence.set(person.orgId, chat.chatId, { ...line, state: "thinking" });
-      assert.deepStrictEqual(yield* next, [true, [{ agentId, wakeupId }]]);
+      assert.deepStrictEqual(yield* next, [true, undefined, [{ agentId, wakeupId }]]);
+      // Moving between non-stalled phases pushes no extra summary update.
+      yield* presence.set(person.orgId, chat.chatId, {
+        ...line,
+        state: "working",
+        label: "Reading memory",
+      });
+      yield* presence.set(person.orgId, chat.chatId, {
+        ...line,
+        state: "stalled",
+        since: stalledAt,
+      });
+      assert.deepStrictEqual(yield* next, [true, stalledAt, [{ agentId, wakeupId }]]);
+      yield* presence.set(person.orgId, chat.chatId, { ...line, state: "thinking" });
+      assert.deepStrictEqual(yield* next, [true, undefined, [{ agentId, wakeupId }]]);
       yield* presence.set(person.orgId, chat.chatId, {
         ...line,
         wakeupId: nextWakeupId,
         state: "thinking",
       });
-      assert.deepStrictEqual(yield* next, [true, [{ agentId, wakeupId: nextWakeupId }]]);
+      assert.deepStrictEqual(yield* next, [true, undefined, [{ agentId, wakeupId: nextWakeupId }]]);
       yield* presence.set(person.orgId, chat.chatId, {
         ...line,
         wakeupId: nextWakeupId,
         state: "paused",
       });
-      assert.deepStrictEqual(yield* next, [false, [{ agentId, wakeupId: nextWakeupId }]]);
+      assert.deepStrictEqual(yield* next, [
+        false,
+        undefined,
+        [{ agentId, wakeupId: nextWakeupId }],
+      ]);
       yield* presence.set(person.orgId, chat.chatId, {
         ...line,
         wakeupId: nextWakeupId,
         state: "deferred",
       });
-      assert.deepStrictEqual(yield* next, [false, undefined]);
+      assert.deepStrictEqual(yield* next, [false, undefined, undefined]);
       yield* presence.set(person.orgId, chat.chatId, { ...line, state: "thinking" });
-      assert.deepStrictEqual(yield* next, [true, [{ agentId, wakeupId }]]);
+      assert.deepStrictEqual(yield* next, [true, undefined, [{ agentId, wakeupId }]]);
       yield* presence.clear(person.orgId, chat.chatId, agentId);
-      assert.deepStrictEqual(yield* next, [false, undefined]);
+      assert.deepStrictEqual(yield* next, [false, undefined, undefined]);
     }).pipe(Effect.provide(presenceLayer)),
   );
   it.effect(

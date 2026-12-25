@@ -543,7 +543,7 @@ account or several (**Connect another mailbox**). Their calendars' events show b
 coming-up dates, to you alone. Any agent reads them, attachments included, when working for that
 person alone: when they ask in their own direct chat with it (or with another agent that passes the
 ask on), and when Avalon Flow prepares something for the person who set up the host. If someone else asks in their direct chat, only you can tap **Allow once** in yours to share the
-result of the search or thread read shown on the card, or **Not now** to decline. Avalon Flow never watches
+result of the search or thread read shown on the card, or **No** to decline. Avalon Flow never watches
 them for the company; only you can have it read a sender for
 [what you paid yourself](./avalon-spaces.md#what-you-paid-yourself). Only they confirm what goes
 from them. An owner can move a company mailbox to their own account without signing in again.
@@ -568,9 +568,9 @@ keeps the card open without sending until the account is signed in again under
 **Settings → Connections** (or **Settings → Connections → Your mailboxes** for a personal mailbox).
 
 The card shows exactly what will be sent, from which account, to whom. One **Send** sends it
-once; **Don't send** drops it. Only an owner can choose. To fix a mail's words yourself,
-change To, Cc, Subject or the message on the card, then **Send with edits** sends it as you left it, with
-no new draft from the agent. **Save** keeps your words on the card without sending, marked as
+once; **No** drops it. Only an owner can choose. To fix a mail's words yourself,
+choose **Edit** under **…**, change To, Cc, Subject or the message on the card, then **Send with edits** sends it as you left it, with
+no new draft from the agent. Under **…**, **Save** keeps your words on the card without sending, marked as
 edited by you, and its **Send** then sends them; leaving the chat or the app with changes saves
 them too. If the card changed meanwhile, your words stay on that device until the page is reloaded
 or the app restarts, and show again on the card for you to check and save. **Discard edits** puts

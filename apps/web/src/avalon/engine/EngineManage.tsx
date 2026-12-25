@@ -35,7 +35,7 @@ import { EngineAdjust } from "./EngineAdjust";
 import type { EngineManagePartProps, EngineTotalsChoice } from "./engineHost";
 import { avalonEngineShownAtom } from "./avalonEngineHooks";
 import { EngineManageAutomations } from "./EngineManageAutomations";
-import { intoView } from "./engineManageParts";
+import { intoView, ManageInside } from "./engineManageParts";
 import { EngineManageMail } from "./EngineManageMail";
 import { EngineManagePeople } from "./EngineManagePeople";
 import { EngineManageStatus } from "./EngineManageStatus";
@@ -66,9 +66,10 @@ export function EngineManageMenu(
   const { space } = props;
   /** The Space inside this one that the sheet moved on to. */
   const [inner, setInner] = useState<string | null>(null);
-  const inside = useAtomValue(avalonEngineShownAtom(props.target)).spaces.filter(
-    (one) => one.inside?.space === space.space,
-  );
+  const shown = useAtomValue(avalonEngineShownAtom(props.target)).spaces;
+  const inside = shown.filter((one) => one.inside?.space === space.space);
+  /** A Space that only gathers others keeps no records, so mail goes to one of those. */
+  const gathers = shown.find((one) => one.space === space.space)?.kinds.length === 0;
   const managed = inside.find((one) => one.space === inner) ?? space;
   const managing = { ...props, space: managed };
   const owner = useAvalonOwnerLevel(props.target.environmentId);
@@ -219,7 +220,10 @@ export function EngineManageMenu(
               ) : part === "automations" ? (
                 <EngineManageAutomations {...managing} />
               ) : part === "mail" ? (
-                <EngineManageMail {...managing} />
+                <>
+                  {managed === space && gathers ? null : <EngineManageMail {...managing} />}
+                  <ManageInside inside={managed === space ? inside : []} onInside={setInner} />
+                </>
               ) : part === "versions" ? (
                 <EngineManageVersions {...managing} />
               ) : (

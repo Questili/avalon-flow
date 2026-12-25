@@ -15,7 +15,6 @@ export interface AvalonReviewStatusLineProps {
   readonly choice: AvalonChoiceCardView;
   readonly viewerPersonId: AvalonPersonId | null;
   readonly now: Date;
-  readonly question: string;
   /** How a card made of blocks ended. */
   readonly ended: string | null;
   readonly undone: string | null;
@@ -30,7 +29,7 @@ export function AvalonReviewStatusLine(props: AvalonReviewStatusLineProps) {
   if (line === null) return props.children;
   const to = props.choice.send?.edit?.to;
   const { status, summary } = avalonReviewStatusSaid(props.choice, line, {
-    question: to ? gt`Email to ${{ to }}` : props.question,
+    about: to ? gt`Email to ${{ to }}` : null,
     ended: props.ended,
     undone: props.undone,
   });

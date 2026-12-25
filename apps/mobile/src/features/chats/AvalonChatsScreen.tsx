@@ -62,10 +62,12 @@ import {
 import { AvalonInboxNotice, AvalonScreenState } from "./components/AvalonScreenState";
 import {
   avalonChatWaitingMessage,
+  formatAvalonStalledReason,
   selectAvalonInboxView,
   type AvalonInboxView,
   type AvalonThreadStatus,
 } from "@t3tools/client-runtime/avalon/avalonInboxModel";
+import { toServerClock } from "@t3tools/client-runtime/clock";
 import {
   avalonPausedAgents,
   type AvalonPausedAgents,
@@ -672,6 +674,7 @@ type AvalonChatsItem =
       readonly row: AvalonChatListRow;
       readonly pinnable: boolean;
       readonly status?: AvalonThreadStatus;
+      readonly stalledReason?: string;
     }
   | { readonly type: "settled"; readonly count: number };
 
@@ -729,7 +732,8 @@ function AvalonChatsFoldedList(props: {
     keptNext !== kept.ids
   )
     setKept({ inView, settleAfterHours: props.settleAfterHours, now: foldNow, ids: keptNext });
-  const groups = avalonChatListGroups(props.rows, props.inbox, nowMs);
+  const statusNowMs = toServerClock(state.environmentId, nowMs);
+  const groups = avalonChatListGroups(props.rows, props.inbox, statusNowMs);
   const sections = avalonChatListSections(fold, props.mainAgentId);
   const saved = useAtomValue(avalonChatsSettledOpenAtom);
   const saveOpen = useAtomSet(setAvalonChatsSettledOpenAtom);
@@ -774,26 +778,29 @@ function AvalonChatsFoldedList(props: {
           },
         }
       : undefined;
-  const chat = (row: AvalonChatListRow, status?: AvalonThreadStatus): AvalonChatsItem => ({
-    type: "chat",
-    row,
-    pinnable: !fold.fixed.has(row.chat.chatId),
-    ...(status === undefined ? {} : { status }),
-  });
+  const chat = (row: AvalonChatListRow): AvalonChatsItem => {
+    const status = groups.statuses.get(row);
+    const stalled = groups.stalledReasons.get(row);
+    const stalledReason =
+      stalled === undefined ? undefined : formatAvalonStalledReason(stalled, statusNowMs, m);
+    return {
+      type: "chat",
+      row,
+      pinnable: !fold.fixed.has(row.chat.chatId),
+      ...(status === undefined ? {} : { status }),
+      ...(stalledReason === undefined ? {} : { stalledReason }),
+    };
+  };
   // Search the same inbox rows, including collapsed conversations, not work records.
   const items: ReadonlyArray<AvalonChatsItem> = filter
-    ? avalonChatListMatches(fold, filter.orgId, filter.words).map((row) =>
-        chat(row, groups.statuses.get(row)),
-      )
+    ? avalonChatListMatches(fold, filter.orgId, filter.words).map(chat)
     : [
-        ...[...sections.mainDesk, ...sections.activeBreakouts, ...sections.teamChats].map((row) =>
-          chat(row, groups.statuses.get(row)),
-        ),
+        ...[...sections.mainDesk, ...sections.activeBreakouts, ...sections.teamChats].map(chat),
         ...(sections.settled.length === 0
           ? []
           : [
               { type: "settled" as const, count: sections.settled.length },
-              ...(open ? sections.settled.map((row) => chat(row, groups.statuses.get(row))) : []),
+              ...(open ? sections.settled.map(chat) : []),
             ]),
       ];
   return (
@@ -869,6 +876,9 @@ function AvalonChatsFoldedList(props: {
                   me={props.directory.me}
                   onPress={() => onOpenChat(item.row.chat.chatId)}
                   {...(item.status === undefined ? {} : { status: item.status })}
+                  {...(item.stalledReason === undefined
+                    ? {}
+                    : { stalledReason: item.stalledReason })}
                   {...(mute === undefined ? {} : { mute })}
                 />
               ) : (
@@ -877,6 +887,9 @@ function AvalonChatsFoldedList(props: {
                   environmentId={state.environmentId}
                   onPress={() => onOpenChat(item.row.chat.chatId)}
                   {...(item.status === undefined ? {} : { status: item.status })}
+                  {...(item.stalledReason === undefined
+                    ? {}
+                    : { stalledReason: item.stalledReason })}
                   {...(pin === undefined ? {} : { pin })}
                   {...(onMarkUnread === undefined ? {} : { onMarkUnread })}
                   {...(mute === undefined ? {} : { mute })}
@@ -979,6 +992,7 @@ function AvalonListChatRow(props: {
   readonly environmentId: EnvironmentId;
   readonly onPress: () => void;
   readonly status?: AvalonThreadStatus;
+  readonly stalledReason?: string;
   readonly pin?: { readonly pinned: boolean; readonly onToggle: () => void };
   readonly onMarkUnread?: () => void;
   readonly mute?: AvalonChatRowMute;
@@ -1004,6 +1018,7 @@ function AvalonListChatRow(props: {
       accessibilityLabel={waiting === null ? label : `${label}, ${waiting}`}
       onPress={props.onPress}
       {...(props.status === undefined ? {} : { status: props.status })}
+      {...(props.stalledReason === undefined ? {} : { stalledReason: props.stalledReason })}
       {...(props.pin === undefined ? {} : { pin: props.pin })}
       {...(props.onMarkUnread === undefined ? {} : { onMarkUnread: props.onMarkUnread })}
       {...(props.mute === undefined ? {} : { mute: props.mute })}
@@ -1018,6 +1033,7 @@ function AvalonCompanyChatRow(props: {
   readonly me: ReadonlySet<string>;
   readonly onPress: () => void;
   readonly status?: AvalonThreadStatus;
+  readonly stalledReason?: string;
   readonly mute?: AvalonChatRowMute;
 }) {
   const members = Option.getOrNull(
@@ -1052,6 +1068,7 @@ function AvalonCompanyChatRow(props: {
         .join(" ")}
       onPress={props.onPress}
       {...(props.status === undefined ? {} : { status: props.status })}
+      {...(props.stalledReason === undefined ? {} : { stalledReason: props.stalledReason })}
       {...(props.mute === undefined ? {} : { mute: props.mute })}
     />
   );

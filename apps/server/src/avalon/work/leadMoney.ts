@@ -305,7 +305,7 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
           clientMessageId: `${STORED_ID.profile}${changeId}`,
           question: "Change the company profile?",
           detail: [...lines, ...read].join("\n"),
-          yes: "Confirm",
+          yes: "Change it",
           no: "Cancel",
           ...(taken === undefined ? {} : { image: taken.shown }),
         },
@@ -341,7 +341,7 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
       ? {}
       : {
           proposed: [...proposed],
-          next: "Nothing has changed yet. Avalon Flow showed this change on a card in this chat; it applies when they tap Confirm. Say so in one line.",
+          next: "Nothing has changed yet. Avalon Flow showed it on a card in this chat; it applies when they tap Change it. Say so in one line.",
         }),
     ...(changed === undefined
       ? {}

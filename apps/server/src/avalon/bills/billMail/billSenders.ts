@@ -28,7 +28,11 @@ const changed = () =>
 
 type Decision = "approved" | "declined" | "removed";
 export const decisionLabel = (state: Exclude<Decision, "removed">) =>
-  state === "approved" ? "Approve" : "Not a billing sender";
+  state === "approved" ? "Read bills" : "Not a billing sender";
+export const decisionLine = (state: Exclude<Decision, "removed">) =>
+  state === "approved"
+    ? "Reads this address's bills from now on"
+    : "Never reads or asks about this address again";
 export const decisionOutcome = (
   state: Exclude<Decision, "removed">,
   address: string,
@@ -66,7 +70,9 @@ export const list = Effect.fn("AvalonBillSenders.list")(function* (
       FROM avalon_bill_senders b
       LEFT JOIN avalon_people p ON p.org_id = b.org_id AND p.person_id = b.decided_by_person_id
       LEFT JOIN avalon_widgets w ON w.org_id = b.org_id AND w.widget_id = b.widget_id
-      WHERE b.org_id = ${orgId} AND b.state <> 'removed' ORDER BY b.address`;
+      WHERE b.org_id = ${orgId} AND b.state <> 'removed'
+        AND (b.state <> 'candidate' OR b.seen_count > 0 OR b.widget_id IS NOT NULL)
+      ORDER BY b.address`;
         return { rows: rows.map((row) => ({ ...row, askedInChat: row.askedInChat === 1 })) };
       }),
     )

@@ -19,6 +19,7 @@ import { holdLine } from "../triggers/quietHold.ts";
 import * as Reach from "./Reach.ts";
 import { cutText } from "../text.ts";
 import { plansOf, type RelayPlan } from "../widgets/cardPlans.ts";
+import { yesNo } from "../widgets/choiceCard.ts";
 
 /** Every message on this card, each as a plan of its own. */
 const eachOf = (plan: RelayPlan): ReadonlyArray<RelayPlan> => {
@@ -215,7 +216,7 @@ const hold = Effect.fn("AvalonRelayCard.hold")(function* (lead: Lead, input: Hel
         does: "answer" as const,
       })),
     },
-    options: shown.map(({ button }) => ({ label: button, kind: undefined })),
+    options: yesNo(shown.map(({ button }) => ({ label: button }))),
     plans: shown.map(({ plan, button, line }) => ({ plan, label: button, line })),
   });
   if (open !== undefined)

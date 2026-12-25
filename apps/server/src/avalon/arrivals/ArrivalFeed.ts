@@ -573,14 +573,10 @@ const runtimeLayer = Layer.effectDiscard(
         }
         for (const key of due.keys()) if (!active.has(key)) due.delete(key);
         for (const company of billWorkDue)
-          yield* Effect.gen(function* () {
-            yield* offer(company, now).pipe(
-              Effect.provideService(AvalonChatService, chat),
-              Effect.catch(() => Effect.logWarning("Avalon couldn't offer billing sender cards")),
-            );
-            yield* drain(company, now);
-          }).pipe(Effect.catchCause(() => Effect.logWarning("Avalon couldn't drain bill mail")));
-        // Last, so the digest has this tick's mail and its reads never delay a bill or a rule.
+          yield* drain(company, now).pipe(
+            Effect.catchCause(() => Effect.logWarning("Avalon couldn't drain bill mail")),
+          );
+        // Last, so the digest has this tick's mail and no model's reads delay a bill or a rule.
         yield* digestHeldMail(digest, now).pipe(
           Effect.provideService(AvalonEventQueue, queue),
           Effect.catch((cause) => Effect.logWarning("Avalon couldn't digest held mail", { cause })),
@@ -589,6 +585,13 @@ const runtimeLayer = Layer.effectDiscard(
           Effect.provideService(AvalonEventQueue, queue),
           Effect.catch((cause) => Effect.logWarning("Avalon couldn't digest own mail", { cause })),
         );
+        for (const company of billWorkDue)
+          yield* offer(company, now).pipe(
+            Effect.provideService(AvalonChatService, chat),
+            Effect.catchCause(() =>
+              Effect.logWarning("Avalon couldn't offer billing sender cards"),
+            ),
+          );
       }).pipe(Effect.catch((cause) => Effect.logWarning("Avalon arrival scan failed", { cause }))),
     );
   }),
