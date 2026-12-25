@@ -291,6 +291,7 @@ const TOOL_LABELS: ReadonlyArray<readonly [RegExp, string | null]> = [
   [/(?:^|__|\.)away_set$/, "Noting when you're away"],
   [/(?:^|__|\.)avalon_hand_off$/, "Passing this on"],
   [/(?:^|__|\.)handover$/, "Preparing an access card"],
+  [/(?:^|__|\.)(?:delegate_task|Agent)$/, "Starting a task"],
   [/(?:^|__|\.)avalon_helpers$/, "Starting helpers"],
   [/(?:^|__|\.)team_(?:open|say)$/, "Talking it over with the team"],
   [/(?:^|__|\.)avalon_take_private$/, "Answering you directly"],
@@ -315,6 +316,8 @@ const TOOL_LABELS: ReadonlyArray<readonly [RegExp, string | null]> = [
   [/(?:^|__|\.)avalon_github_link$/, "Linking GitHub to a record"],
   [/(?:^|__|\.)avalon_github_watch$/, "Checking which repos Avalon Flow watches"],
   [/(?:^|__|\.)avalon_github_\w+$/, "Checking GitHub"],
+  [/(?:^|__|\.)files_(?:list|read)$/, "Reading files"],
+  [/(?:^|__|\.)avalon_chat_search$/, "Searching chat"],
   [/(?:^|__|\.)avalon_chat_read$/, "Reading the chat"],
   [/(?:^|__|\.)avalon_chat_post$/, "Writing"],
   [
