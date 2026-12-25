@@ -9,6 +9,7 @@ import {
   avalonCompanyEmpty,
   avalonCompanyGlance,
   avalonCompanyInput,
+  avalonCompanyNamed,
   avalonDeviceRegion,
 } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
@@ -194,11 +195,11 @@ function Profile(
           {countryProblem === null ? null : <Notice message={countryProblem} tone="danger" />}
         </ListSection>
       ) : null}
-      {waiting || profile.legalName === null ? (
+      {waiting || !avalonCompanyNamed(profile) ? (
         <Text textRole="footnote" className="px-2 text-foreground-muted">
           {[
             waiting ? m(AVALON_COMPANY.countryRequired) : null,
-            profile.legalName === null ? m(AVALON_COMPANY.templateName) : null,
+            avalonCompanyNamed(profile) ? null : m(AVALON_COMPANY.nameNeeded),
           ]
             .filter(Boolean)
             .join("\n")}

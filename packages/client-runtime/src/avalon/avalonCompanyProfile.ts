@@ -15,7 +15,7 @@ import {
   regionWords,
 } from "@t3tools/contracts";
 import { avalonCompanySaid } from "@t3tools/shared/avalonProduct";
-import { msg } from "gt-i18n";
+import { msg, mSource, type M } from "gt-i18n";
 import { avalonRateDay } from "./avalonCurrency.ts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -35,7 +35,12 @@ export const AVALON_COMPANY = {
   saved: "Saved.",
   notSet: "Not set",
   countryRequired: msg("Choose a country before saving a draft with an amount."),
-  templateName: msg("The starter invoice template needs a legal name."),
+  /** The first time, when only what a printed page needs is asked. */
+  firstTitle: msg("Your details"),
+  firstName: msg("Name"),
+  firstAddress: msg("Address"),
+  moreDetails: msg("More details"),
+  nameNeeded: msg("Anything you print needs your name."),
   notRegistered: (tax: string) => `Not registered for ${tax}`,
   timeZone: "Time zone",
   timeZoneUse: "Check-ins, due days and your agents' times follow it.",
@@ -759,6 +764,34 @@ export const avalonCompanyEditSections = (
     ...section,
     fields: section.fields.filter((field) => field.registered !== true),
   }));
+};
+
+const FIRST: ReadonlyArray<AvalonCompanyFieldId> = [
+  "legalName",
+  "address",
+  "country",
+  "accountNumber",
+  "bankCode",
+];
+export const avalonCompanyNamed = (profile: AvalonCompanyProfile) =>
+  profile.legalName !== null || profile.tradeName !== null;
+/**
+ * What is asked before there is a name: who a page is from and how to pay them, and the country
+ * only while nobody has chosen one. Null after that, when the whole form is the one to change.
+ */
+export const avalonCompanyFirstFields = (
+  profile: AvalonCompanyProfile,
+  draft: AvalonCompanyDraft,
+  m: M = mSource,
+): ReadonlyArray<FieldSpec> | null => {
+  if (avalonCompanyNamed(profile)) return null;
+  const fields = avalonCompanyEditSections(profile, draft).flatMap((one) => one.fields);
+  return FIRST.flatMap((id) => {
+    const field = fields.find((one) => one.id === id);
+    if (field === undefined || (id === "country" && profile.country != null)) return [];
+    if (id === "legalName") return [{ ...field, label: m(AVALON_COMPANY.firstName) }];
+    return [id === "address" ? { ...field, label: m(AVALON_COMPANY.firstAddress) } : field];
+  });
 };
 
 /** Nothing has been filled in yet. */
