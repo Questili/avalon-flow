@@ -1058,7 +1058,7 @@ const settleDirections = (
 
 /** Value dates can cross. Use dates to prefer an order, never to override a balance.
  * Keep directions indexed by file position for matching and Undo. */
-export const settleOrder = (rows: ReadonlyArray<Movement>, facts: Balances) => {
+const settleOrder = (rows: ReadonlyArray<Movement>, facts: Balances) => {
   const running = rows.some((row) => row.balanceMinor !== null);
   const first = rows[0]!.date;
   const last = rows.at(-1)!.date;

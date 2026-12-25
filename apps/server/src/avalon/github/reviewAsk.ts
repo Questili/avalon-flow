@@ -23,7 +23,7 @@ import * as Reach from "../lead/Reach.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
 import {
   isOwnerHimself,
-  AVALON_OWN_REFUSAL,
+  OWN_TURN_REVIEW_REFUSAL,
   avalonOwnTurn,
   ownerLevel,
 } from "../people/AvalonAccess.ts";
@@ -711,7 +711,7 @@ export const postReview = Effect.fn("AvalonGitHubReviewAsk.post")(function* (
   const bound = yield* boundReview(lead);
   if (bound === undefined) {
     if (yield* avalonOwnTurn(lead.orgId, lead.agentId, lead.wakeupId))
-      return yield* refuse(AVALON_OWN_REFUSAL.review);
+      return yield* refuse(OWN_TURN_REVIEW_REFUSAL);
     return yield* ownerGitHubReview(lead, input);
   }
   const sql = yield* SqlClient.SqlClient;

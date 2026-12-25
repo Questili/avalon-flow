@@ -221,7 +221,6 @@ import {
   OUTSIDE_THREAD_LINE,
   PULSE_RULE,
 } from "../../apps/server/src/avalon/pulse/prompt.ts";
-import { AVALON_OWN_REFUSAL } from "../../apps/server/src/avalon/people/AvalonAccess.ts";
 import { OWN_MESSAGE_REFUSALS } from "../../apps/server/src/avalon/chat/ownMessages.ts";
 import { WEEKLY_RULE } from "../../apps/server/src/avalon/pulse/weekly.ts";
 import { STARTED_RULE } from "../../apps/server/src/avalon/lead/startedSection.ts";
@@ -1708,14 +1707,6 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
     },
   }),
   docRead: docReadAnswer,
-  // A turn no person started, refused a number, a payment or a review (`refuseAvalonOwn`).
-  avalonOwnRefusal: (input: { sink: keyof typeof AVALON_OWN_REFUSAL }) => ({
-    $error: {
-      _tag: "AvalonChatError",
-      reason: "not_allowed",
-      message: AVALON_OWN_REFUSAL[input.sink],
-    },
-  }),
   // doc_read's answer for a What we sell started from the old set-up question; companies still hold these.
   whatWeSellDoc: (input: { key: string; at: string; by: string; owner: string; sells: string }) =>
     docReadAnswer({

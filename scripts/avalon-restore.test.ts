@@ -95,12 +95,16 @@ echo "calls=$(tr '\n' '|' <"$HOME/calls")"
       const { out, said } = onFakeHost(String.raw`
 rm -rf "$HOME/.t3/userdata" "$HOME/.t3/service.env"
 restore_main "$BACKUP_DIR_PATH" --no-start | grep -c "nobody sees it" || true
-mkdir -p "$HOME/avalon-current/apps/server/src/avalon/spaceEngine/movein"
-touch "$HOME/avalon-current/apps/server/src/avalon/spaceEngine/movein/command.ts"
-restore_main "$BACKUP_DIR_PATH" --no-start --replace-existing | grep -o "nobody sees it.*update.sh .*"
+mkdir -p "$HOME/avalon-current/apps/server/src/avalon/spaceEngine"
+touch "$HOME/avalon-current/apps/server/src/avalon/spaceEngine/engine.ts"
+echo "" >"$HOME/calls"
+restore_main "$BACKUP_DIR_PATH" --replace-existing | grep -o "nobody sees it.*update.sh .*"
+grep -c "start avalon-server" "$HOME/calls" || true
 `);
       expect(out[0], said).toBe("0");
-      expect(out[1], said).toMatch(/^nobody sees it .*\/update\.sh \S+ --rehearse$/);
+      expect(out[1], said).toMatch(/^nobody sees it .*\/update\.sh [0-9a-f]{40} --rehearse$/);
+      // The installed build would migrate them past the last one that can move them.
+      expect(out[2], said).toBe("0");
     },
   );
 

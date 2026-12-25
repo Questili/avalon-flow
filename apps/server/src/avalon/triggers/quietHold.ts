@@ -100,15 +100,6 @@ export const personQuiet = Effect.fn("AvalonQuiet.person")(function* (
   };
 });
 
-/** The day `personId` is back on, on their calendar, while they are away now; else undefined. */
-export const awayBackOn = Effect.fn("AvalonQuiet.awayBackOn")(function* (
-  orgId: AvalonOrgId,
-  personId: AvalonPersonId,
-) {
-  const { own, leave } = yield* personQuietSettings(orgId, personId);
-  return awayAt(leave, own, yield* Clock.currentTimeMillis) ? (leave.away ?? undefined) : undefined;
-});
-
 /**
  * Whether `personId` is currently away, in their quiet hours, or outside their working hours
  * (on their own clock). Used to silence alerts and inform askers; messages always post at once.

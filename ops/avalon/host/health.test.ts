@@ -175,14 +175,14 @@ echo FENCE_VERSION=4 >"$FENCE_MARKER"
     const { out, said } = runHealth(`
 sqlite3 "$DB" "CREATE TABLE avalon_records (title TEXT); INSERT INTO avalon_records VALUES ('Old task');"
 health_main --bootstrap | grep -c "lists"
-mkdir -p "$dir/apps/server/src/avalon/spaceEngine/movein"
-touch "$dir/apps/server/src/avalon/spaceEngine/movein/command.ts"
+mkdir -p "$dir/apps/server/src/avalon/spaceEngine"
+touch "$dir/apps/server/src/avalon/spaceEngine/engine.ts"
 health_main --bootstrap | grep "lists"
 echo "status \${PIPESTATUS[0]}"
 sqlite3 "$DB" "CREATE TABLE avalon_engine_movein (org_id TEXT); INSERT INTO avalon_engine_movein VALUES ('o');"
 health_main --bootstrap | grep -c "lists"`);
     expect(out[0], said).toBe("0");
-    expect(out[1], said).toMatch(/^FAIL lists: .*update\.sh <commit> --rehearse$/);
+    expect(out[1], said).toMatch(/^FAIL lists: .*update\.sh [0-9a-f]{40} --rehearse\. If/);
     expect(out[2]).toBe("status 1");
     expect(out[3]).toBe("0");
   });

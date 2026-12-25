@@ -13,7 +13,7 @@ export type GoesBy = {
 };
 
 /** What a version put live says of the ready-made text it goes by. */
-export const readyNote = (body: string, { text, part }: GoesBy): ReadyNote => ({
+const readyNote = (body: string, { text, part }: GoesBy): ReadyNote => ({
   ...(text === body ? {} : { text }),
   ...(part ? { part } : {}),
 });

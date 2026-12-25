@@ -4,14 +4,10 @@ import {
   isAvalonCurrency,
   AvalonChatError,
   avalonCurrency,
-  type AvalonCurrencyRate,
   type AvalonMoney,
-  type AvalonMoneyAbout,
   parseAvalonMoney,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-
-import { fixedPointRate } from "./rateText.ts";
 
 /**
  * Exact money: integer minor units per ISO currency, parsed, summed and grouped in code with
@@ -66,83 +62,12 @@ export const addUp = (amounts: Iterable<AvalonMoney>, home: string): ReadonlyArr
     });
 };
 
-/**
- * Totals in several currencies as one estimate in `home` at the owner's `rates`, summed exactly
- * and rounded once to a whole unit; currencies with no rate are named in `missing`. Undefined for
- * one currency, or when no currency could be counted. Never fetches or invents a rate. An amount
- * with `charged`, what its bank line took in `home` on its day, counts at that instead.
- */
-export const aboutTotal = (
-  totals: ReadonlyArray<AvalonMoney & { readonly charged?: AvalonMoney }>,
-  home: string,
-  rates: ReadonlyArray<AvalonCurrencyRate>,
-): AvalonMoneyAbout | undefined => {
-  if (new Set(totals.map((one) => one.currency)).size < 2) return undefined;
-  const homeDigits = currencyDigits(home);
-  // Billionths of a home minor unit: a six-place rate on a 3-decimal currency stays whole.
-  const scale = 10n ** 9n;
-  let sum = 0n;
-  let counted = 0;
-  const missing: Array<string> = [];
-  for (const one of totals) {
-    const money = one.charged?.currency === home ? one.charged : one;
-    if (money.currency === home) {
-      sum += BigInt(money.minor) * scale;
-      counted += 1;
-      continue;
-    }
-    const micros = fixedPointRate(
-      rates.find((one) => one.currency === money.currency)?.rate ?? "",
-      6,
-    );
-    if (micros === undefined || micros === 0n) {
-      missing.push(money.currency);
-      continue;
-    }
-    const shift = homeDigits - currencyDigits(money.currency) + 3;
-    sum += BigInt(money.minor) * micros * 10n ** BigInt(shift);
-    counted += 1;
-  }
-  if (counted === 0) return undefined;
-  const unit = scale * 10n ** BigInt(homeDigits);
-  const size = sum < 0n ? -sum : sum;
-  const whole = (size * 2n + unit) / (unit * 2n);
-  const minor = (sum < 0n ? -whole : whole) * 10n ** BigInt(homeDigits);
-  if (minor > BigInt(Number.MAX_SAFE_INTEGER) || minor < -BigInt(Number.MAX_SAFE_INTEGER))
-    return undefined;
-  return { home, total: { minor: Number(minor), currency: home }, missing };
-};
-
 /** The calendar day an instant falls on in `zone`. */
 export const dayIn = (ms: number, zone: string) =>
   DateTime.formatIsoDate(DateTime.makeZonedUnsafe(ms, { timeZone: zone }));
 /** An instant as `zone`'s own clock reads it, with its offset: `2026-12-05T00:16:00.000+14:00`. */
 export const timeIn = (ms: number, zone: string) =>
   DateTime.formatIsoOffset(DateTime.makeZonedUnsafe(ms, { timeZone: zone }));
-
-/** `2026-11` from a day. */
-export const monthOf = (day: string) => day.slice(0, 7);
-/**
- * The financial year a day falls in, the year starting in `startMonth`: from April, 2026-04-01 to
- * 2027-03-31 is `FY2026-27`; from January, 2026 is `FY2026`. Every caller passes its company's.
- */
-export const financialYearOf = (day: string, startMonth = 4) => {
-  const year = Number.parseInt(day.slice(0, 4), 10);
-  const start = Number.parseInt(day.slice(5, 7), 10) >= startMonth ? year : year - 1;
-  return startMonth === 1
-    ? `FY${start}`
-    : `FY${start}-${String((start + 1) % 100).padStart(2, "0")}`;
-};
-/** The first day of the financial year `financialYearOf` named. */
-export const financialYearStart = (year: string, startMonth: number) =>
-  `${year.slice(2, 6)}-${String(startMonth).padStart(2, "0")}-01`;
-/** The month `count` months after `month` (`2026-11`), negative for earlier. */
-export const shiftMonth = (month: string, count: number) => {
-  const index =
-    Number.parseInt(month.slice(0, 4), 10) * 12 + Number.parseInt(month.slice(5, 7), 10) - 1;
-  const next = index + count;
-  return `${Math.floor(next / 12)}-${String((next % 12) + 1).padStart(2, "0")}`;
-};
 
 const CHECK_IT = "Check it, or pass confirmed true if it is right.";
 const EMPTY_LIST_MAJOR = 10_000_000n;
@@ -166,14 +91,5 @@ export const farAbove = (
       : undefined;
   return money.currency === home && size > EMPTY_LIST_MAJOR * 10n ** BigInt(currencyDigits(home))
     ? `${formatMoney(money)} is far above what ${listName} holds so far. ${CHECK_IT}`
-    : undefined;
-};
-
-/** An invoice dated after its own due day, as days in the owner's zone. */
-export const issuedAfterDue = (dateAt: number | null, dueAt: number | null, zone: string) => {
-  if (dateAt === null || dueAt === null) return undefined;
-  const [issued, due] = [dayIn(dateAt, zone), dayIn(dueAt, zone)];
-  return issued > due
-    ? `An invoice issued ${issued} can't fall due ${due}, before it. Check the dates, or pass confirmed true if they are right.`
     : undefined;
 };

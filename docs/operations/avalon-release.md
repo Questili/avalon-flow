@@ -10,6 +10,8 @@ An Avalon Flow release is a commit on `main` that runs on the host. Deploying st
 
 ## The release that moves the lists into Spaces
 
+Only builds up to `LAST_TO_MOVE` in `update.sh` can move the lists. A later one refuses on a host that still has them, and names that commit: deploy it as below first, then the later one.
+
 A build with Spaces doesn't show the old lists, so a plain `update.sh <commit>` refuses while a host still has lists to move. Two runs replace step 3 of that one deploy. On a host that still runs under the name Kin they are the two runs of [`adopt-kin-host.sh`](../../ops/avalon/host/README.md#a-host-from-before-the-rename) as root, which give it today's names in the same stop. Everywhere else, as `avalon`:
 
 1. `update.sh <commit> --rehearse`, at any time. It builds the commit and tries the whole move on a copy, beside the running server. The owner reads the list it prints. What is under "Do these first" is done in the version they use today, and then it is rehearsed again. When it passes, it ends with the next command, with a code that stands for that list, and with how long the server will be away, reckoned from how long the rehearsal took.

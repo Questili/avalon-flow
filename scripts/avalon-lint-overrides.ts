@@ -65,7 +65,6 @@ export const avalonLintOverrides = [
       "**/*.{test,testkit}.ts",
       "apps/server/src/avalon/files/**",
       "apps/server/src/avalon/work/teamView.ts",
-      "apps/server/src/avalon/spaceEngine/movein/old/teamView.ts",
       "apps/server/src/avalon/persistence/migrations/**",
     ],
     rules: { "t3code/avalon-file-reads": "error" },
