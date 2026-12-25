@@ -5,9 +5,11 @@ import {
   AvalonWakeupId,
   type AvalonChatId,
   type AvalonOrgId,
+  type AvalonPersonId,
   STORED_ID,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -149,4 +151,52 @@ const closeEmpty = Effect.fn("AvalonGroups.closeEmpty")(function* (
           );
     }),
   );
+});
+
+/**
+ * Someone let back on the team, whose groups closed only because they, or whoever stayed longer,
+ * left the team: those open again with the agents they had. A group somebody deleted, or left by
+ * hand as its last person, stays closed. Returns the groups opened.
+ */
+export const reopenEmptied = Effect.fn("AvalonGroups.reopenEmptied")(function* (input: {
+  readonly orgId: AvalonOrgId;
+  readonly personId: AvalonPersonId;
+  readonly removedAt: number;
+}) {
+  const { orgId, personId, removedAt } = input;
+  const sql = yield* SqlClient.SqlClient;
+  const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
+  const closed = yield* sql<{ chatId: AvalonChatId; closedAt: string; lastOutAt: number | null }>`
+    SELECT c.chat_id AS "chatId", c.archived_at AS "closedAt",
+      CASE WHEN last.person_id = ${personId} THEN ${removedAt} ELSE p.removed_at END AS "lastOutAt"
+    FROM avalon_chats c
+    JOIN avalon_chat_members mine ON mine.org_id = c.org_id AND mine.chat_id = c.chat_id
+      AND mine.principal_kind = 'person' AND mine.person_id = ${personId}
+      AND mine.left_at = ${iso(removedAt)}
+    JOIN avalon_chat_members last ON last.org_id = c.org_id AND last.chat_id = c.chat_id
+      AND last.principal_kind = 'person' AND last.left_at = c.archived_at
+    JOIN avalon_people p ON p.org_id = last.org_id AND p.person_id = last.person_id
+    WHERE c.org_id = ${orgId} AND c.kind <> 'direct' AND c.task_record_id IS NULL
+      -- Two people, or a record, have one open chat at a time: a newer one stands.
+      AND NOT EXISTS (SELECT 1 FROM avalon_chats newer WHERE newer.org_id = c.org_id
+        AND newer.team_id = c.team_id AND newer.archived_at IS NULL)
+    ORDER BY c.chat_id`;
+  const opened = new Map(
+    closed.flatMap((row) =>
+      row.lastOutAt !== null && iso(row.lastOutAt) === row.closedAt
+        ? [[row.chatId, row.closedAt] as const]
+        : [],
+    ),
+  );
+  for (const [chatId, closedAt] of opened) {
+    yield* sql`UPDATE avalon_chat_members SET left_at = NULL
+      WHERE org_id = ${orgId} AND chat_id = ${chatId} AND principal_kind = 'agent'
+        AND left_at = ${closedAt} AND agent_id IN (SELECT agent_id FROM avalon_agents
+          WHERE org_id = ${orgId} AND retired_at IS NULL)`;
+    yield* sql`UPDATE avalon_chats SET archived_at = NULL,
+        lead_agent_id = (SELECT agent_id FROM avalon_chat_members WHERE org_id = ${orgId}
+          AND chat_id = ${chatId} AND agent_id = lead_agent_id AND left_at IS NULL)
+      WHERE org_id = ${orgId} AND chat_id = ${chatId}`;
+  }
+  return [...opened.keys()];
 });
