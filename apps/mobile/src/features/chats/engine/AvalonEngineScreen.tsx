@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
-import { avalonMadeBy, avalonRowCurrency } from "@t3tools/client-runtime/avalon/engine/forms";
+import { avalonRowCurrency } from "@t3tools/client-runtime/avalon/engine/forms";
 import type { AvalonExportList } from "@t3tools/client-runtime/avalon/engine/transfer";
 import {
   type AvalonEngineDoable,
@@ -10,7 +10,7 @@ import {
   type AvalonEnginePrintOption,
   type AvalonEngineRow,
 } from "@t3tools/contracts";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 
 import { EmptyState } from "../../../components/ui/EmptyState";
@@ -28,7 +28,7 @@ import { EngineExportSheet, useEngineMayExport } from "./EngineExport";
 import { EnginePrintSheet } from "./EnginePrint";
 import { engineAsksOf, engineFolded } from "./enginePage";
 import { engineStageOf } from "./engineUndo";
-import { EngineGoneScreen } from "./govern/EngineArchived";
+import { EngineAskToOpen, EngineGoneScreen } from "./govern/EngineArchived";
 import { EngineAskPeople } from "./govern/EngineAskPeople";
 import {
   useAvalonEngineNewer,
@@ -40,10 +40,12 @@ import {
 import { AvalonEngineDraftPage } from "./AvalonEngineDraftPage";
 import { useEngineMayImport } from "./importCalls";
 import { AvalonEnginePage } from "./AvalonEnginePage";
+import { AvalonLoadFailed } from "../components/AvalonLoadFailed";
+import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "../components/AvalonSkeletons";
+import { useEngineSearch } from "./useEngineSearch";
 import { EngineWaiting } from "./EngineWaiting";
-import { useEnginePlace } from "./useEnginePlace";
-import { avalonStepBecame } from "./engineUndo";
-import type { EngineSend } from "./useEngineActs";
+import { useEnginePlace, type EngineAt } from "./useEnginePlace";
+import { enginePageActions } from "./enginePageActions";
 import { useEngineOpenFile } from "./useEngineOpenFile";
 import {
   avalonEngineDoneAtom,
@@ -56,7 +58,7 @@ type Params = {
   readonly environmentId: string;
   readonly orgId: string;
   readonly space: string;
-  readonly screen?: string;
+  readonly screen?: string | undefined;
   /** The record this page is about. */
   readonly record?: string;
   /** A draft nobody has published: its page over made-up records. */
@@ -89,7 +91,7 @@ export function AvalonEngineScreen({ route }: StaticScreenProps<Params>) {
   // Another of the Space's screens is the same page to Back, but starts afresh.
   const key = JSON.stringify({ ...params, change: undefined });
   return params.draft === undefined ? (
-    <LivePage key={key} target={target} params={params} />
+    <AvalonLivePage key={key} target={target} params={params} />
   ) : (
     <DraftPage key={key} target={target} params={params} draft={params.draft} />
   );
@@ -98,7 +100,7 @@ export function AvalonEngineScreen({ route }: StaticScreenProps<Params>) {
 function DraftPage({ target, params, draft }: PageProps & { readonly draft: string }) {
   // A change to a live Space is read on the Space itself, among its own records.
   if (useEngineChangeWaits(target, draft))
-    return <LivePage target={target} params={{ ...params, space: draft, change: 0 }} />;
+    return <AvalonLivePage target={target} params={{ ...params, space: draft, change: 0 }} />;
   return (
     <AvalonEngineDraftPage
       target={target}
@@ -124,20 +126,90 @@ function formOf(page: AvalonEnginePageView, doable: AvalonEngineDoable, only: st
   };
 }
 
-function LivePage({ target, params }: PageProps) {
+function PinnedWaiting({
+  title,
+  target,
+  space,
+  owner,
+  state,
+  refresh,
+  tabs,
+}: {
+  readonly title: string;
+  readonly target: AvalonWorkTarget;
+  readonly space: string;
+  readonly owner: boolean;
+  readonly state: Exclude<ReturnType<typeof useAvalonEnginePage>, { readonly _tag: "ready" }>;
+  readonly refresh: () => void;
+  readonly tabs: React.ReactNode;
+}) {
+  const search = useEngineSearch(title);
+  const gt = useGT();
+  const m = useMessages();
+  return (
+    <AvalonWorkFrame title={title} {...(state._tag === "loading" ? { search } : {})}>
+      {tabs}
+      {state._tag === "loading" ? (
+        <AvalonSkeletonStatus label={gt`Loading`}>
+          <AvalonWorkRowSkeletons />
+        </AvalonSkeletonStatus>
+      ) : state._tag === "failed" ? (
+        <AvalonLoadFailed
+          title={m(AVALON_SPACE_COPY.loadFailed)}
+          cause={state.cause}
+          onRetry={refresh}
+        />
+      ) : (
+        <EngineAskToOpen target={target} space={space} owner={owner} />
+      )}
+    </AvalonWorkFrame>
+  );
+}
+
+type Change = Pick<Params, "space" | "change" | "asks">;
+
+/** Dock tabs keep navigation state locally; pushed pages keep it in the route. */
+export function AvalonLivePage({
+  target,
+  params,
+  tab,
+}: PageProps & {
+  readonly tab?: {
+    readonly space: string;
+    readonly title: string;
+    readonly onTab: (at: EngineAt) => void;
+  };
+}) {
   const navigation = useNavigation();
   const { record } = params;
-  const { at, name, bar } = useEnginePlace(target, params, (next) =>
-    navigation.setParams({ space: next.space, screen: next.screen } as never),
+  const { at, name, bar } = useEnginePlace(
+    target,
+    params,
+    tab?.onTab ??
+      ((next) => navigation.setParams({ space: next.space, screen: next.screen } as never)),
+    tab?.space,
   );
   const { space, screen } = at;
-  const { refresh, ...state } = useAvalonEnginePage(target, {
+  const [local, setLocal] = useState<Change | null>(null);
+  const { asks, change } = tab === undefined ? params : local?.space === space ? local : {};
+  const setChange = (next: Change) => {
+    if (tab !== undefined) setLocal(next);
+    else
+      navigation.setParams({
+        draft: undefined,
+        change: undefined,
+        asks: undefined,
+        ...next,
+      } as never);
+  };
+  const state = useAvalonEnginePage(target, {
     space,
     ...(screen === undefined ? {} : { screen }),
     ...(record === undefined ? {} : { record }),
     // Under a row of tabs every list shows its first rows at once.
     ...(record !== undefined || bar === null || bar.tabs.length === 0 ? {} : { oneTab: false }),
   });
+  const { refresh } = state;
   const spaceOf = useAvalonEngineSpaceOf(target, space);
   const owner = useAvalonEngineOwner(target.environmentId);
   const changeWaits = useEngineChangeWaits(target, space) && owner;
@@ -159,7 +231,7 @@ function LivePage({ target, params }: PageProps) {
     owner &&
       !changeWaits &&
       record === undefined &&
-      !params.asks?.length &&
+      !asks?.length &&
       state._tag === "ready" &&
       !state.stale &&
       link === "connected"
@@ -170,6 +242,22 @@ function LivePage({ target, params }: PageProps) {
   const paid = useEngineWhatIPaid(target, card);
   const openFile = useEngineOpenFile(target);
   if (state._tag !== "ready") {
+    const tabs =
+      bar === null || record !== undefined || bar.tabs.length === 0 ? null : (
+        <AvalonTabChips label={bar.label} tabs={bar.tabs} />
+      );
+    if (tab !== undefined)
+      return (
+        <PinnedWaiting
+          title={name ?? tab.title}
+          target={target}
+          space={space}
+          owner={owner}
+          state={state}
+          refresh={refresh}
+          tabs={tabs}
+        />
+      );
     if ((state._tag === "gone" || state._tag === "refused") && record === undefined)
       return <EngineGoneScreen target={target} space={space} state={state} onRestored={refresh} />;
     return (
@@ -179,17 +267,11 @@ function LivePage({ target, params }: PageProps) {
         searches={record === undefined}
         record={record !== undefined}
         onRetry={refresh}
-        tabs={
-          bar === null || record !== undefined || bar.tabs.length === 0 ? null : (
-            <AvalonTabChips label={bar.label} tabs={bar.tabs} />
-          )
-        }
+        tabs={tabs}
       />
     );
   }
   const page = state.value;
-  const doneHere =
-    done?.environmentId === target.environmentId && done.orgId === target.orgId ? done : null;
   const open = (row: Pick<AvalonEngineRow, "id" | "kind">) =>
     navigation.dispatch(
       StackActions.push("AvalonEngineRecord", {
@@ -198,40 +280,34 @@ function LivePage({ target, params }: PageProps) {
         record: row.id,
       }),
     );
-  /** A step that only makes a record opens it; any other leaves the reader where they are. */
-  const sendHere: EngineSend = async (commands, before, uploads) => {
-    const [command] = commands;
-    if (command?.do !== "move" || before === undefined) return send(commands, before, uploads);
-    const ran = [
-      ...(page.about?.can ?? []),
-      ...page.blocks.flatMap((block) => (block._tag === "list" ? block.can : [])),
-    ].find((one) => one.kind === before.row.kind && one.id === command.by);
-    if (ran?.adds !== undefined) return sendStep(command, avalonStepBecame(ran, before));
-    const said = await send(commands, before, uploads);
-    const made = avalonMadeBy(ran, said, before.stage);
-    if (made?.alone !== true) return said;
-    open(made);
-    return said;
-  };
+  const actions = enginePageActions({
+    page,
+    target,
+    record,
+    done,
+    send,
+    sendStep,
+    open,
+    mayExport,
+    mayImport,
+    onBack: tab === undefined ? () => navigation.goBack() : undefined,
+    onExport: (list) => setExporting({ list }),
+    onImport: (kind) => navigation.navigate("AvalonEngineImport", { ...target, space, kind }),
+    onColumn: (column) => navigation.navigate("AvalonEngineColumn", column),
+  });
   return (
     <>
       <AvalonEnginePage
+        key={`${page.space.space}:${page.screen.id}`}
         page={page}
         zone={zone}
         target={target}
         place={{ record }}
-        send={sendHere}
+        {...actions}
         manage={manage}
         paid={paid}
         bar={bar}
-        landed={doneHere?.added === undefined ? null : { ...doneHere.added, at: doneHere.at }}
         onPrint={setPrinting}
-        onExport={mayExport ? (list) => setExporting({ list }) : undefined}
-        onImport={
-          mayImport
-            ? (kind) => navigation.navigate("AvalonEngineImport", { ...target, space, kind })
-            : undefined
-        }
         over={<EngineDoneToast target={target} />}
         waited={waited}
         pull={pull}
@@ -239,52 +315,28 @@ function LivePage({ target, params }: PageProps) {
         notice={
           state.stale || link === "offline" ? (
             <AvalonWorkStaleNotice environmentId={target.environmentId} onRetry={refresh} />
-          ) : params.asks?.length ? (
+          ) : asks?.length ? (
             <EngineAskPeople
               target={target}
-              spaces={params.asks}
+              spaces={asks}
               online={link === "connected"}
-              onDone={() => navigation.setParams({ asks: undefined } as never)}
+              onDone={() => setChange({ space })}
             />
           ) : changeWaits && record === undefined ? (
             <EngineChange
               target={target}
               space={page.space}
               online={link === "connected"}
-              open={params.change ?? null}
-              onOpen={(open) =>
-                navigation.setParams({
-                  draft: undefined,
-                  space,
-                  change: open ? 0 : undefined,
-                } as never)
-              }
-              onLive={(asks) =>
-                navigation.setParams({
-                  draft: undefined,
-                  space,
-                  change: undefined,
-                  asks,
-                } as never)
-              }
+              open={change ?? null}
+              key={space}
+              onOpen={(open) => setChange({ space, change: open ? 0 : undefined })}
+              onLive={(people) => setChange({ space, asks: people })}
             />
           ) : update.pending || (update.may && update.dismiss) ? (
             <EngineNewerOffer target={target} online={link === "connected"} update={update} />
           ) : undefined
         }
-        onBack={() => navigation.goBack()}
-        onOpen={open}
         onOpenFile={openFile}
-        onFill={(list, field) =>
-          navigation.navigate("AvalonEngineColumn", {
-            ...target,
-            ...list,
-            field,
-            space: page.space.space,
-            screen: page.screen.id,
-            ...(record === undefined ? {} : { record }),
-          })
-        }
         onForm={(doable, row, only) => {
           const about = page.about?.row;
           // A list's row carries only the columns it shows, so a change starts from the whole record.

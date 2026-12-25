@@ -90,44 +90,111 @@ export function avalonSharedFileLanding(shared: {
   const extension = name.includes(".") ? (name.split(".").pop()?.toLowerCase() ?? "") : "";
   const given = shared.mimeType?.toLowerCase().split(";", 1)[0]?.trim() ?? "";
   const mimeType =
-    given !== "" && given !== "application/octet-stream"
+    given !== "" && given !== "application/octet-stream" && !given.endsWith("/*")
       ? given
       : (TYPE_OF_EXTENSION[extension] ?? "application/octet-stream");
   const file = { uri: shared.uri, name, mimeType };
-  const reads = avalonBillFileRefusal(file) === null ? "AvalonBillsAdd" : null;
-  return { offers: reads === null ? ["files", "chat"] : ["files", "chat", reads], file };
+  return { offers: avalonSharedOffers([file], { save: true, post: true, scan: true }), file };
 }
 
-/**
- * What Android's Share handed over: the first file's landing; `notFile` when only words or a link
- * came, which the app says it doesn't take; null when nothing did.
- */
+export type AvalonSharedBatch = {
+  readonly id: string;
+  readonly files: ReadonlyArray<AvalonSharedFile>;
+};
+
+/** Android can mix a caption, links and files in one SEND_MULTIPLE. */
 export function avalonSharedPayloadLanding(
   payloads: ReadonlyArray<Pick<SharePayload, "value" | "shareType" | "mimeType" | "originalName">>,
-): AvalonSharedFileLanding | "notFile" | null {
-  const payload = payloads.find((one) => one.shareType !== "text" && one.shareType !== "url");
-  if (payload === undefined) return payloads.length === 0 ? null : "notFile";
-  return avalonSharedFileLanding({
-    uri: payload.value,
-    name: payload.originalName,
-    mimeType: payload.mimeType,
+): ReadonlyArray<AvalonSharedFile> | "notFile" | null {
+  if (payloads.length === 0) return null;
+  const files = payloads.flatMap((payload) => {
+    if (
+      payload.shareType === "text" ||
+      payload.shareType === "url" ||
+      !avalonSharedFileFromSystem(payload.value, { os: "android", inboxes: [] })
+    )
+      return [];
+    const landing = avalonSharedFileLanding({
+      uri: payload.value,
+      name: payload.originalName,
+      mimeType: payload.mimeType,
+    });
+    return landing === null ? [] : [landing.file];
   });
+  return files.length === 0 ? "notFile" : files;
 }
 
-/**
- * A shared file a screen holds: leaving without handing it on lets the system's copy go, once.
- * Whoever it is handed to forgets it when done with it.
- */
-export function avalonSharedFileHold(uri: string | null, forget: (uri: string) => unknown) {
-  let settled = uri === null;
+export function avalonSharedOffers(
+  files: ReadonlyArray<AvalonSharedFile>,
+  access: { readonly save: boolean; readonly post: boolean; readonly scan: boolean },
+): ReadonlyArray<AvalonSharedFileOffer> {
+  const offers: AvalonSharedFileOffer[] = [];
+  if (files.length === 0) return offers;
+  if (access.save) offers.push("files");
+  if (access.post) offers.push("chat");
+  if (access.scan && files.every((file) => avalonBillFileRefusal(file) === null))
+    offers.push("AvalonBillsAdd");
+  return offers;
+}
+
+/** Expo has one native slot. An earlier screen must not clear a newer share. */
+export function avalonSharedBatchMatches(
+  batch: AvalonSharedBatch,
+  current: ReturnType<typeof avalonSharedPayloadLanding>,
+): boolean {
+  return (
+    current !== null &&
+    current !== "notFile" &&
+    batch.files.length === current.length &&
+    batch.files.every(({ uri, name, mimeType }, i) => {
+      const file = current[i];
+      return file?.uri === uri && file.name === name && file.mimeType === mimeType;
+    })
+  );
+}
+
+/** Only an accepted destination or explicit discard releases the incoming originals. */
+export function avalonSharedFileHold(
+  batch: AvalonSharedBatch,
+  release: (batch: AvalonSharedBatch) => void,
+) {
+  let settled = false;
+  let saving = false;
+  const finish = () => {
+    if (settled) return;
+    settled = true;
+    release(batch);
+  };
   return {
-    handOn: () => {
-      settled = true;
-    },
-    leave: () => {
-      if (settled || uri === null) return;
-      settled = true;
-      void forget(uri);
+    busy: () => saving,
+    discard: finish,
+    saved: finish,
+    async save(write: () => Promise<boolean>) {
+      if (settled || saving) return false;
+      saving = true;
+      try {
+        if (!(await write())) return false;
+        finish();
+        return true;
+      } finally {
+        saving = false;
+      }
     },
   };
+}
+
+/** Copy in order and roll back only temporary drafts if one file couldn't be read. */
+export async function avalonSharedCopies<File extends AvalonSharedFile, T>(
+  files: ReadonlyArray<File>,
+  copy: (file: File) => Promise<T>,
+  remove: (draft: T) => Promise<void>,
+) {
+  const drafts: T[] = [];
+  try {
+    for (const file of files) drafts.push(await copy(file));
+    return drafts;
+  } catch (error) {
+    await Promise.all(drafts.map(remove));
+    throw error;
+  }
 }

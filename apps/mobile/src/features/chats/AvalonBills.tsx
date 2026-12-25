@@ -10,7 +10,6 @@ import {
   AVALON_BILLS,
   avalonBillBatchItems,
   avalonBillBatchSentence,
-  avalonBillFileRefusal,
   avalonBillAsFile,
   avalonBillFixStart,
   avalonBillIsPdf,
@@ -26,14 +25,7 @@ import {
   type AvalonBillTone,
 } from "@t3tools/client-runtime/avalon/avalonBills";
 import { avalonWorkRefused } from "@t3tools/client-runtime/avalon/avalonWork";
-import { AVALON_CHAT_PHOTO_MAX_EDGE } from "@t3tools/client-runtime/avalon/avalonPhotoFit";
-import {
-  EnvironmentId,
-  AVALON_NO_CURRENCY,
-  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
-  type AvalonFileRef,
-} from "@t3tools/contracts";
-import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
+import { EnvironmentId, AVALON_NO_CURRENCY, type AvalonFileRef } from "@t3tools/contracts";
 import { Image as ExpoImage } from "expo-image";
 import { memo, useEffect, useRef, useState } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
@@ -52,18 +44,21 @@ import { useBarOverlap } from "../../components/ui/useBarInset";
 import { assetImageSource } from "../../lib/assetImageSource";
 import { cn } from "../../lib/cn";
 import { useNowMinuteMs } from "../../lib/clock";
-import {
-  convertPastedImagesToAttachments,
-  createComposerFileAttachment,
-} from "../../lib/composerImages";
 import { useAssetUrl } from "../../state/assets";
 import { AvalonAddressSentence } from "./components/AvalonSenderAddress";
 import { avalonWholeWords } from "./components/avalonTextGrows";
 import { targetOf } from "./components/AvalonFormShell";
 import { AvalonRow, AvalonRowList, avalonRowsMove } from "./components/avalonRowMotion";
 import { AvalonWorkFrame, AvalonWorkLoading } from "./components/AvalonWorkPieces";
-import { forgetAvalonSharedFile, useAvalonSharedFileHold } from "./state/avalonSharedFileCopy";
-import type { AvalonSharedFile } from "./state/avalonSharedFile";
+import { useAvalonSharedFileExit } from "./state/avalonSharedFileCopy";
+import type { AvalonSharedBatch } from "./state/avalonSharedFile";
+import { avalonSharedFileDraft } from "./state/avalonStageInBox";
+import {
+  avalonBillPhotoSteps,
+  avalonDeviceAttachmentSteps,
+} from "./state/avalonDeviceAttachmentSteps";
+import { useAvalonFileSendMaxBytes } from "./components/AvalonSendToChatSheet";
+import { AvalonSharedFileOffers } from "./AvalonSharedFileScreen";
 import { avalonBillFixParamsOf } from "./state/avalonBillsPick";
 import { useAvalonHomeCurrency } from "./state/useAvalonMoney";
 import {
@@ -80,10 +75,7 @@ import { useAvalonBottomInset } from "./components/AvalonScrollView";
 export type AvalonBillsAddParams = {
   readonly environmentId: string;
   readonly orgId: string;
-  /** A file shared into Avalon from another app (`avalonSharedFileInbox`), picked as if picked here. */
-  readonly file?: string;
-  readonly fileName?: string;
-  readonly fileType?: string;
+  readonly batch: AvalonSharedBatch;
 };
 export type AvalonBillsParams = {
   readonly environmentId: string;
@@ -98,8 +90,6 @@ export type AvalonBillsParams = {
  */
 export function AvalonBillsAddScreen({ route }: StaticScreenProps<AvalonBillsAddParams>) {
   const navigation = useNavigation();
-  // Left before the chat could take it (no reader, a lost host): the system's copy goes now.
-  const handOn = useAvalonSharedFileHold(route.params.file ?? null);
   const target = targetOf(route.params);
   if (target === null)
     return (
@@ -107,82 +97,65 @@ export function AvalonBillsAddScreen({ route }: StaticScreenProps<AvalonBillsAdd
         <EmptyState variant="plain" {...AVALON_BILLS.gone} />
       </AvalonWorkFrame>
     );
-  const { file, fileName, fileType } = route.params;
-  const shared =
-    file === undefined
-      ? null
-      : { uri: file, name: fileName ?? "file", mimeType: fileType ?? "application/octet-stream" };
-  return <OpenBillsChat {...target} shared={shared} onTake={handOn} />;
+  return <OpenBillsChat {...target} batch={route.params.batch} />;
 }
 
-/** A shared file as the chat's own picker hands one over; the system's copy goes once Avalon holds its own. */
-async function sharedAttachment(shared: AvalonSharedFile) {
-  try {
-    const refused = avalonBillFileRefusal(shared);
-    if (refused !== null) return { attachment: null, error: refused };
-    if (shared.mimeType.startsWith("image/")) {
-      const { attachments, error } = await convertPastedImagesToAttachments({
-        uris: [shared.uri],
-        maxEdge: AVALON_CHAT_PHOTO_MAX_EDGE,
-      });
-      const [photo] = attachments;
-      return photo === undefined
-        ? { attachment: null, error: error ?? AVALON_BILLS.uploadFailed }
-        : { attachment: { ...photo, name: shared.name }, error: null };
-    }
-    const attachment = await createComposerFileAttachment({
-      uri: shared.uri,
-      name: shared.name,
-      mimeType: shared.mimeType,
-      sizeBytes: null,
-      maxBytes: clampFileAttachmentUploadBytes(PROVIDER_SEND_TURN_MAX_FILE_BYTES),
-    });
-    return { attachment, error: null };
-  } catch (cause) {
-    return {
-      attachment: null,
-      error: cause instanceof Error ? cause.message : AVALON_BILLS.uploadFailed,
-    };
-  } finally {
-    await forgetAvalonSharedFile(shared.uri);
-  }
+function OpenBillsChat(props: AvalonWorkTarget & { readonly batch: AvalonSharedBatch }) {
+  const reader = useAvalonBillReader(props);
+  const canScan = useAvalonCanScanBills(props);
+  // Once alternatives are visible, a reconnect must not pull the person into a different chat.
+  const [selected] = useState(canScan ? reader?.agentId : undefined);
+  const [failed, setFailed] = useState<string | null>(null);
+  if (!canScan || reader == null || selected !== reader.agentId || failed !== null)
+    return (
+      <AvalonSharedFileOffers
+        {...props}
+        problem={failed ?? (reader === null ? AVALON_BILLS.noReader : undefined)}
+      />
+    );
+  return <PrepareBills {...props} reader={reader.agentId} onFailure={setFailed} />;
 }
 
-function OpenBillsChat(
+function PrepareBills(
   props: AvalonWorkTarget & {
-    readonly shared: AvalonSharedFile | null;
-    readonly onTake: () => void;
+    readonly batch: AvalonSharedBatch;
+    readonly reader: NonNullable<ReturnType<typeof useAvalonBillReader>>["agentId"];
+    readonly onFailure: (problem: string) => void;
   },
 ) {
   const navigation = useNavigation();
-  const reader = useAvalonBillReader(props);
+  const m = useMessages();
+  const { environmentId, orgId, batch, reader, onFailure } = props;
+  const maxBytes = useAvalonFileSendMaxBytes(environmentId);
   const openBills = useAvalonOpenBillsChat();
-  const [failed, setFailed] = useState<string | null>(null);
+  const exit = useAvalonSharedFileExit(batch, props);
   const opened = useRef(false);
-  const { environmentId, orgId, shared, onTake } = props;
-  const problem = reader === null ? AVALON_BILLS.noReader : failed;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the file another app shared into Avalon from disk once the agents are known, then leaves for that agent's chat
+  const active = useRef(true);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- open the selected reader's chat once and wait for a durable draft before releasing the share
   useEffect(() => {
-    if (reader == null || opened.current) return;
-    opened.current = true;
-    void (async () => {
-      onTake();
-      const taken = shared === null ? null : await sharedAttachment(shared);
-      if (taken !== null && taken.attachment === null) return setFailed(taken.error);
-      const refused = await openBills(environmentId, orgId, reader.agentId, {
-        replace: true,
-        ...(taken?.attachment == null ? {} : { attachments: [taken.attachment] }),
-      });
-      if (refused !== null) setFailed(refused);
-    })();
-  }, [reader, shared, environmentId, orgId, openBills, onTake]);
+    active.current = true;
+    if (!opened.current) {
+      opened.current = true;
+      void openBills(environmentId, orgId, reader, {
+        stage: (key) =>
+          avalonSharedFileDraft(batch, key, maxBytes, m, avalonDeviceAttachmentSteps, {
+            active: () => active.current && exit.active(),
+            bill: avalonBillPhotoSteps,
+          }),
+        onSaved: exit.saved,
+      })
+        .then((problem) => {
+          if (problem !== null) onFailure(problem);
+        })
+        .catch(() => onFailure(AVALON_BILLS.uploadFailed));
+    }
+    return () => {
+      active.current = false;
+    };
+  }, [environmentId, orgId, reader, openBills, batch, maxBytes, m, exit, onFailure]);
   return (
     <AvalonWorkFrame title={AVALON_BILLS.title} onClose={() => navigation.goBack()}>
-      {problem === null ? (
-        <AvalonWorkLoading label="Opening the chat" />
-      ) : (
-        <Notice message={problem} tone="danger" />
-      )}
+      <AvalonWorkLoading label="Opening the chat" />
     </AvalonWorkFrame>
   );
 }
