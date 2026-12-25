@@ -320,6 +320,8 @@ export const AvalonEngineCard = Schema.Struct({
       stages: Schema.Array(Step),
       /** This person may bring rows of it into this Space. */
       add: Schema.optional(Schema.Boolean),
+      /** Made to be read from mail, such as a bank's alert. */
+      mail: Schema.optional(Schema.Boolean),
     }),
   ),
   paused: Schema.Boolean,
