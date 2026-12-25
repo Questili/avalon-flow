@@ -2917,8 +2917,10 @@ const writeBillToSpace = Effect.fn("AvalonBills.writeBillToSpace")(function* (
     tax = printedMoney(read.tax, money.currency);
     if (tax?.minor === 0) tax = undefined;
   }
-  const [adder] = yield* sql<{ name: string }>`SELECT display_name AS name FROM avalon_people
-    WHERE org_id = ${orgId} AND person_id = ${row.addedBy}`;
+  // oxlint-disable-next-line t3code/avalon-file-reads -- Link only this bill's own Money file. A raw attachment would be adopted again.
+  const [source] = yield* sql<{ name: string | null; filed: string | null }>`SELECT
+    (SELECT display_name FROM avalon_people WHERE org_id = ${orgId} AND person_id = ${row.addedBy}) AS name,
+    (SELECT file_id FROM avalon_files WHERE org_id = ${orgId} AND source_key = ${`bill:${row.sha256}`}) AS filed`;
   const fromMail = row.mailFrom !== null && row.mailAt !== null;
   const vendor = read.vendor ?? "";
   const day = read.date ?? dayIn(yield* Clock.currentTimeMillis, zone);
@@ -2928,7 +2930,7 @@ const writeBillToSpace = Effect.fn("AvalonBills.writeBillToSpace")(function* (
       ? `Entered by ${by.name} from a bill Avalon Flow couldn't read cleanly.`
       : fromMail
         ? `Read by Avalon Flow from a mail from ${row.mailFrom}, received ${formatAvalonWhen(row.mailAt, "date", { zone, locale: yield* textLocale(orgId) })}.${row.mailUnconfirmed === 1 ? " Sender not confirmed by the mail server." : ""}`
-        : `Read by Avalon Flow from a photo ${adder?.name ?? "someone"} added.`;
+        : `Read by Avalon Flow from a photo ${source?.name ?? "someone"} added.`;
   return yield* createBillRecord(orgId, who, target, {
     requestId: how.requestId,
     via: how.via,
@@ -2941,7 +2943,7 @@ const writeBillToSpace = Effect.fn("AvalonBills.writeBillToSpace")(function* (
     money,
     ...(tax === undefined ? {} : { tax }),
     ...(category === undefined ? {} : { category }),
-    attachmentId: row.attachmentId,
+    attachmentId: source?.filed ?? row.attachmentId,
     // A bill that came by mail is still to be paid; a photo or file someone added is of one paid.
     ...(paidBy !== undefined ? { paidBy } : fromMail ? {} : { paid: true }),
     notes,

@@ -35,6 +35,7 @@ import { linksFrom } from "../access/recordLinks.ts";
 import { recordsOpen } from "../docs/homes.ts";
 import { AVALON_OWNER_LEVEL } from "../work/teamView.ts";
 import { adoptFiles } from "../spaceEngine/files/adopt.ts";
+import { FROM_ATTACHMENT } from "../spaceEngine/store/held.ts";
 import { checkName, fileNameOf } from "./names.ts";
 
 /**
@@ -439,7 +440,15 @@ export const withUpkeep = (core: FilesCore) => {
       WHERE f.org_id = ${orgId} AND f.trashed_at IS NULL AND r.state <> 'dropped'
         AND f.serial > ${after}
       ORDER BY f.serial LIMIT 200`;
-  /** Bills and receipts Avalon read, filed once under Money by the month they came in: the owners'. */
+  // A held attachment belongs to Space adoption, even if it hasn't been filed yet.
+  const billSources = sql`('bill:' || b.sha256, ${FROM_ATTACHMENT} || b.attachment_id)`;
+  const unfiledBill = sql`b.state = 'read' AND b.dismissed_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM avalon_engine_files e
+      WHERE e.org_id = b.org_id AND e.file_id = b.attachment_id AND e.held = 1)
+    AND NOT EXISTS (SELECT 1 FROM avalon_files f
+      WHERE f.org_id = b.org_id AND f.source_key IN ${billSources})
+    AND NOT EXISTS (SELECT 1 FROM avalon_file_changes h
+      WHERE h.org_id = b.org_id AND h.source_key IN ${billSources})`;
   const syncBills = Effect.fn("AvalonFiles.syncBills")(function* (orgId: AvalonOrgId) {
     let failed = 0;
     let after: Cursor | undefined;
@@ -455,12 +464,8 @@ export const withUpkeep = (core: FilesCore) => {
       }>`SELECT b.sha256, b.attachment_id AS "attachmentId", b.name, b.mime_type AS "mimeType",
           b.added_at AS "addedAt", b.added_by_person_id AS "addedBy", b.mail_from AS "mailFrom"
         FROM avalon_bill_reads b
-        WHERE b.org_id = ${orgId} AND b.state = 'read' AND b.dismissed_at IS NULL
+        WHERE b.org_id = ${orgId} AND ${unfiledBill}
           AND ${after === undefined ? sql`1 = 1` : sql`(b.added_at, b.sha256) > (${after.at as number}, ${after.id})`}
-          AND NOT EXISTS (SELECT 1 FROM avalon_files f
-            WHERE f.org_id = b.org_id AND f.source_key = 'bill:' || b.sha256)
-          AND NOT EXISTS (SELECT 1 FROM avalon_file_changes h
-            WHERE h.org_id = b.org_id AND h.source_key = 'bill:' || b.sha256)
         ORDER BY b.added_at, b.sha256 LIMIT 200`;
       if (bills.length === 0) return failed;
       after = { at: bills.at(-1)!.addedAt, id: bills.at(-1)!.sha256 };
@@ -480,7 +485,7 @@ export const withUpkeep = (core: FilesCore) => {
               orgId,
               yield* folderFor(orgId, `money.bills:${iso(bill.addedAt).slice(0, 7)}`),
             );
-            yield* addFile(
+            const file = addFile(
               orgId,
               {
                 _tag: "system",
@@ -496,6 +501,15 @@ export const withUpkeep = (core: FilesCore) => {
                 ownersOnly: true,
                 untrusted: bill.mailFrom !== null,
               },
+            );
+            // Keep may have committed while we copied the bytes. Decide and file in one transaction.
+            yield* sql.withTransaction(
+              Effect.gen(function* () {
+                const [pending] = yield* sql`SELECT 1 FROM avalon_bill_reads b
+                  WHERE b.org_id = ${orgId} AND b.sha256 = ${bill.sha256}
+                    AND b.attachment_id = ${bill.attachmentId} AND ${unfiledBill}`;
+                if (pending) yield* file;
+              }),
             );
             return true;
           }),

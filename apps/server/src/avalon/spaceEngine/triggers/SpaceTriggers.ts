@@ -28,7 +28,7 @@ import { tell } from "../../bell/bell.ts";
 import type { PersonIdentity } from "../../chat/AvalonIdentity.ts";
 import { AvalonEventQueue } from "../../lead/AvalonEventQueue.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
-import { ownerLevel } from "../../people/AvalonAccess.ts";
+import { isOwnerLevelSql, ownerLevel } from "../../people/AvalonAccess.ts";
 import { HOUR_MS } from "../../durations.ts";
 import { shortHash } from "../../shortHash.ts";
 import { directChatWith } from "../../triggers/deferralOrigin.ts";
@@ -60,7 +60,7 @@ import {
 import { activePerson, peopleIn, type FireCandidate } from "./readers.ts";
 import { momentOf } from "./moment.ts";
 import { figureKeyOf, figureNumber, isCrossed, kindHasLateWait, periodRange } from "./evaluate.ts";
-import { lastDueDay, readLate, type LateHit } from "./late.ts";
+import { fixedWaits, lastDueDay, lateWindow, type LateHit } from "./late.ts";
 import { agentsHere, givenBy, isLateAgent, lateAgents } from "./lateAgent.ts";
 import { isPersonField, lostSays } from "./lost.ts";
 import { readNeeds } from "./needs.ts";
@@ -351,10 +351,19 @@ const make = Effect.gen(function* () {
     now: string,
   ) {
     const { kind, wait, days } = when;
-    const hits = yield* readLate({ orgId, who, kind, wait, days, now, unfired: trigger.triggerId });
-    if (!isLateAgent(trigger) || hits.length === 0) return hits;
+    const window = yield* lateWindow({
+      orgId,
+      who,
+      kind,
+      wait,
+      days,
+      now,
+      unfired: trigger.triggerId,
+    });
+    if (!isLateAgent(trigger) || window.hits.length === 0) return window;
     const agents = yield* agentsHere(orgId);
-    return hits.filter((hit) => hit.holders.some((holder) => agents.has(holder)));
+    const hits = window.hits.filter((hit) => hit.holders.some((holder) => agents.has(holder)));
+    return { hits, through: now };
   });
 
   /**
@@ -377,7 +386,7 @@ const make = Effect.gen(function* () {
     }
     if (when._tag !== "late") return 0;
     const now = yield* momentOf(orgId);
-    const hits = yield* lateFor(orgId, trigger, when, who, now);
+    const { hits } = yield* lateFor(orgId, trigger, when, who, now);
     for (const hit of hits) yield* oldNews(orgId, triggerId, hit, at);
     return hits.length;
   });
@@ -1122,9 +1131,9 @@ const make = Effect.gen(function* () {
   ) {
     const { orgId, company, trigger, who, now } = run;
     // A date passes at midnight, and nobody needs to hear it then.
-    if (!inTheDay(now.slice(11, 16))) return false;
+    if (!inTheDay(now.slice(11, 16))) return now;
     const zone = yield* ownerZone(orgId);
-    const hits = yield* lateFor(orgId, trigger, when, who, now);
+    const { hits, through } = yield* lateFor(orgId, trigger, when, who, now);
     const candidates: Array<FireCandidate> = [];
     for (const hit of hits) {
       const { recordId, due, holders, wait, fireKey } = hit;
@@ -1163,7 +1172,8 @@ const make = Effect.gen(function* () {
           : trigger.madeBy;
       candidates.push({ fireKey, fact: { ...fact, by }, chain, save: `${by}\0${agentId}` });
     }
-    return yield* fire(run, candidates);
+    if (!(yield* fire(run, candidates))) return false;
+    return fixedWaits(company.c.kinds[when.kind]!, when.wait) ? through : now;
   });
 
   const runFigure = Effect.fn("SpaceTriggers.runFigure")(function* (
@@ -1198,8 +1208,24 @@ const make = Effect.gen(function* () {
     return true;
   });
 
-  // What each trigger last looked at in full: nothing it watches moves without one of these moving.
-  const looked = new Map<string, string>();
+  // Only completed evaluations can rest. Changes invalidate them even within the
+  // same minute, and a fresh service always settles the live definitions first.
+  type Stamp = { orgId: string; definition: number; seq: number; startedAt: number };
+  type Look = Stamp & { from: string; through: string | undefined; late: boolean };
+  const looked = new Map<string, Look>();
+  const currentLook = (triggerId: string, { orgId, definition, seq, startedAt }: Stamp) => {
+    const last = looked.get(triggerId);
+    return last?.orgId === orgId &&
+      last.definition === definition &&
+      last.seq === seq &&
+      last.startedAt === startedAt
+      ? last
+      : undefined;
+  };
+  const covers = (look: Look, now: string) =>
+    look.through === undefined ||
+    (look.late && !inTheDay(now.slice(11, 16))) ||
+    (look.from <= now && now <= look.through);
 
   const runOne = Effect.fn("SpaceTriggers.runOne")(function* (
     orgId: AvalonOrgId,
@@ -1247,8 +1273,10 @@ const make = Effect.gen(function* () {
         }),
       );
     }
-    const at = `${company.definition}:${seq}:${now}`;
-    if (looked.get(triggerId) === at) return;
+    const stamp = { orgId, definition: company.definition, seq, startedAt: trigger.startedAt };
+    const last = currentLook(triggerId, stamp);
+    if (last && covers(last, now)) return;
+    looked.delete(triggerId);
     const run: Run = { orgId, company, spaceName: outline.name, trigger, who, now, seq };
     const finished =
       when._tag === "late"
@@ -1258,7 +1286,13 @@ const make = Effect.gen(function* () {
           : when._tag === "given"
             ? yield* runGiven(run, when)
             : yield* runChanges(run, when);
-    if (finished) looked.set(triggerId, at);
+    if (finished)
+      looked.set(triggerId, {
+        ...stamp,
+        from: now,
+        late: when._tag === "late",
+        through: typeof finished === "string" ? finished : when._tag === "figure" ? now : undefined,
+      });
   });
 
   // One look at a company at a time, so each counts what the one before it sent.
@@ -1305,10 +1339,41 @@ const make = Effect.gen(function* () {
 
   const tickAll = Effect.fn("SpaceTriggers.tickAll")(
     function* () {
-      const orgs = yield* sql<{ orgId: string }>`SELECT org_id AS "orgId" FROM avalon_engine_spaces
-        UNION SELECT org_id FROM avalon_engine_triggers WHERE state = 'active' ORDER BY 1`;
-      for (const { orgId } of orgs) {
-        yield* tickOrg(AvalonOrgId.make(orgId));
+      // A changed definition may introduce the first trigger. Makers and connected
+      // apps can change independently of the Space's change sequence.
+      const rows = yield* sql<
+        Stamp & {
+          triggerId: string | null;
+          ready: number | null;
+        }
+      >`WITH companies AS MATERIALIZED (
+          SELECT c.org_id, c.definition,
+            (SELECT COALESCE(MAX(seq), 0) FROM avalon_engine_changes WHERE org_id = c.org_id) AS seq
+          FROM avalon_engine_companies c
+        )
+        SELECT c.org_id AS "orgId", c.definition, c.seq, t.trigger_id AS "triggerId",
+          COALESCE(t.started_at, 0) AS "startedAt", (t.asleep = 0 AND t.needs_json = '[]'
+            AND p.removed_at IS NULL AND ${sql.literal(isOwnerLevelSql("p"))}) AS ready
+        FROM companies c
+        LEFT JOIN avalon_engine_triggers t ON t.org_id = c.org_id AND t.state = 'active'
+        LEFT JOIN avalon_people p ON p.org_id = t.org_id AND p.person_id = t.made_by
+        ORDER BY c.org_id`;
+      for (const [org, triggers] of Map.groupBy(rows, (row) => row.orgId)) {
+        const orgId = AvalonOrgId.make(org);
+        let now: string | undefined;
+        for (const row of triggers) {
+          if (settledFrom.get(org) === row.definition) {
+            if (row.triggerId === null) continue;
+            const last = row.ready && currentLook(row.triggerId, row);
+            if (last) {
+              if (last.through === undefined) continue;
+              now ??= yield* momentOf(orgId);
+              if (covers(last, now)) continue;
+            }
+          }
+          yield* tickOrg(orgId);
+          break;
+        }
       }
     },
     withSql,

@@ -23,6 +23,7 @@ import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
+import { traceSqlRouting } from "../../../persistence/testkit/SqliteRouting.ts";
 import { ServerConfig } from "../../../config.ts";
 import * as Scheduler from "../../../scheduling/Scheduler.ts";
 import type { AuthenticatedSession } from "../../../auth/EnvironmentAuth.ts";
@@ -265,6 +266,64 @@ const asItRuns = Effect.fnUntraced(function* (queued: { readonly json: string } 
 });
 
 describe("SpaceTriggers", () => {
+  it.effect("skips idle Spaces and wakes on changes and the first minute past a due time", () =>
+    Effect.gen(function* () {
+      yield* seedCompany();
+      const triggers = yield* SpaceTriggers.SpaceTriggers;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO avalon_trigger_settings (org_id, time_zone, morning_brief, evening_summary,
+          dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
+        VALUES (${orgId}, 'UTC', '08:30', '18:00', '02:00', 0, 1, '09:00', '[]')`;
+      const idle = Effect.fnUntraced(function* (expected: number) {
+        const { trace, queries } = traceSqlRouting();
+        yield* TestClock.adjust("1 minute");
+        yield* trace(triggers.tickAll());
+        assert.lengthOf(queries, expected);
+      });
+      yield* triggers.tickAll();
+      yield* idle(1);
+      const tell = (when: Parameters<typeof triggers.create>[1]["when"]) =>
+        triggers.create(as(rhea), {
+          orgId,
+          space: "loans",
+          when,
+          action: { _tag: "tell_person", personId: rhea },
+        });
+      yield* tell({ _tag: "stage", kind: "loans", stage: "out" });
+      yield* triggers.tickAll();
+      yield* idle(1);
+      yield* tell({ _tag: "late", kind: "loans" });
+      const { wrote } = yield* writeLoan(rhea, true, [
+        { do: "add", kind: "loans", with: { item: "Kit", due: "2026-12-30", holder: zoya } },
+      ]);
+      const id = wrote[0]!.id;
+      yield* triggers.tickAll();
+      yield* idle(2);
+      yield* writeLoan(rhea, true, [
+        { do: "move", id, by: "hand_out" },
+        { do: "edit", id, with: { due: DAY_1 + "T10:04" } },
+      ]);
+      yield* triggers.tickAll();
+      assert.lengthOf(yield* toldTo(rhea), 1);
+      yield* idle(2);
+      assert.lengthOf(yield* toldTo(rhea), 1);
+      yield* TestClock.adjust("1 minute");
+      yield* triggers.tickAll();
+      assert.lengthOf(yield* toldTo(rhea), 2);
+      yield* idle(2);
+      yield* writeLoan(rhea, true, [{ do: "edit", id, with: { due: DAY_1 + "T10:07" } }]);
+      yield* triggers.tickAll();
+      yield* TestClock.adjust("2 minutes");
+      const restarted = Context.get(
+        yield* Layer.build(SpaceTriggers.layer),
+        SpaceTriggers.SpaceTriggers,
+      );
+      yield* restarted.tickAll();
+      yield* restarted.tickAll();
+      assert.lengthOf(yield* toldTo(rhea), 3);
+    }).pipe(Effect.provide(baseLayer)),
+  );
+
   it.effect("a count that crossed its line names what it is a count of", () =>
     Effect.gen(function* () {
       yield* seedCompany();
@@ -1274,12 +1333,13 @@ describe("SpaceTriggers", () => {
         const triggers = yield* SpaceTriggers.SpaceTriggers;
         const NEW = "  new: { when: { added: loans }, tell: [me, staff], say: Check the kit. }\n";
         const SOON = "  soon: { when: { due: loans, within: 3 }, tell: holder }\n";
+        yield* triggers.tickAll();
         yield* publishLoans(2, NEW + SOON);
         // Added before the first tick: it counts, since the Space was live already.
         yield* lend("Crane", { due: "2027-01-10", holder: "zoya" });
         yield* lend("Safe", { private: "yes" });
-        yield* triggers.tickOrg(orgId);
-        yield* triggers.tickOrg(orgId);
+        yield* triggers.tickAll();
+        yield* triggers.tickAll();
         assert.deepStrictEqual(yield* bellOf(rhea), [
           "Crane · Equipment Loans · Check the kit. · New loan",
           "Safe · Equipment Loans · Check the kit. · New loan",
@@ -1304,10 +1364,10 @@ describe("SpaceTriggers", () => {
 
         // Three days before, in the day and not at midnight.
         yield* TestClock.setTime(Date.parse("2027-01-07T01:00:00.000Z"));
-        yield* triggers.tickOrg(orgId);
+        yield* triggers.tickAll();
         assert.lengthOf(yield* toldTo(zoya), 1);
         yield* TestClock.setTime(Date.parse("2027-01-07T10:00:00.000Z"));
-        yield* triggers.tickOrg(orgId);
+        yield* triggers.tickAll();
         // One row for the loan, with both things she hasn't read.
         assert.deepStrictEqual(yield* bellOf(zoya), [
           "Crane · Equipment Loans · Check the kit. · New loan · Due 10 Jan",
