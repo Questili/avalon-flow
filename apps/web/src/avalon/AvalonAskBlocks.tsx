@@ -5,7 +5,6 @@ import {
   AVALON_ASK_FOR_COPY,
   AVALON_ASK_WORDS_COPY,
   type AvalonAskAddressee,
-  type AvalonAskButtonView,
   type AvalonAskFilled,
   type AvalonAskInputView,
   type AvalonAskShowView,
@@ -16,7 +15,7 @@ import type { EnvironmentId, AvalonOrgId, AvalonPersonId } from "@t3tools/contra
 import { AsyncResult } from "effect/reactivity";
 import * as Option from "effect/Option";
 import { FileTextIcon, PaperclipIcon } from "lucide-react";
-import { Fragment, type ReactNode, useId, useRef, useState } from "react";
+import { Fragment, useId, useRef, useState } from "react";
 
 import { useAssetUrls } from "../assets/assetUrls";
 import { Button } from "../components/ui/button";
@@ -391,62 +390,6 @@ function AvalonAskAttach(props: {
           </p>
         )}
       </div>
-    </div>
-  );
-}
-
-/**
- * The card's buttons: the main one as the product's primary button and first, the rest quiet.
- * Each one's facts line sits above the buttons, so a button is the last thing read. On a wide
- * screen they sit in one row at the card's end; on a narrow one they stack.
- */
-export function AvalonAskButtons(props: {
-  readonly buttons: ReadonlyArray<AvalonAskButtonView>;
-  readonly pending: string | null;
-  /** Nothing may be tapped right now, such as while a file uploads or the card is being re-read. */
-  readonly disabled: boolean;
-  readonly onTap: (button: AvalonAskButtonView) => void;
-  /** The button that opens the words box (`avalonAskWordsOnTap`), and whether it is open. */
-  readonly opens?: { readonly buttonId: string; readonly open: boolean } | null;
-  /** Dismiss: at the row's start on a wide screen, last when the buttons stack. */
-  readonly dismiss?: ReactNode;
-  /** What follows the buttons: the words box. */
-  readonly children?: ReactNode;
-}) {
-  const prefix = useId();
-  const opens = props.opens ?? null;
-  const lineId = (button: AvalonAskButtonView) => `${prefix}-${button.id}`;
-  return (
-    <div className="flex flex-col gap-1.5 pt-1">
-      {props.buttons.map((button) =>
-        button.line === null ? null : (
-          <p key={button.id} id={lineId(button)} className="px-1 text-xs text-muted-foreground">
-            {button.line}
-          </p>
-        ),
-      )}
-      <div className="flex flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:justify-end">
-        {props.dismiss === undefined || props.dismiss === null ? null : (
-          <div className="order-last flex justify-center sm:order-first sm:mr-auto">
-            {props.dismiss}
-          </div>
-        )}
-        {props.buttons.map((button) => (
-          <Button
-            key={button.id}
-            variant={button.main ? "default" : "outline"}
-            size="sm-multiline"
-            aria-busy={props.pending === button.id}
-            aria-expanded={opens?.buttonId === button.id ? opens.open : undefined}
-            aria-describedby={button.line === null ? undefined : lineId(button)}
-            disabled={props.disabled || props.pending !== null || !button.mayTap}
-            onClick={() => props.onTap(button)}
-          >
-            {button.label}
-          </Button>
-        ))}
-      </div>
-      {props.children}
     </div>
   );
 }

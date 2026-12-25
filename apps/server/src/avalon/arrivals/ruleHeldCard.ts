@@ -19,6 +19,7 @@ import { type CardPlan, type RuleHeldPlan, sealPlans } from "../widgets/cardPlan
 import { ruleMaker, ruleSetter } from "./ruleAccess.ts";
 import { monthlyMailRuleLimit } from "./ruleLimit.ts";
 import { mailRulesMoved } from "./ruleRunStore.ts";
+import { yesNo } from "../widgets/choiceCard.ts";
 
 type HeldRule = {
   readonly orgId: AvalonOrgId;
@@ -88,7 +89,7 @@ const askAvalonCard = Effect.fn("AvalonMailRules.askAvalonCard")(function* (inpu
         clientMessageId: input.clientMessageId,
         question: input.question,
         ...(input.detail === undefined ? {} : { detail: input.detail }),
-        options: choices.map(({ label }) => ({ label })),
+        options: yesNo(choices),
         actions: choices.map(({ label, line }) => ({ label, line })),
         silent: true,
         untilAnswered: true,

@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/global-date -- Fixtures read a thread date against a fixed now.
+import { avalonQuestionBar } from "./avalonCardBar.ts";
 import {
   formatAvalonWhen,
   AvalonChatError,
@@ -48,8 +49,6 @@ import {
   avalonChoiceUndoInput,
   avalonChoiceUndoOffer,
   avalonChoiceClosedLine,
-  avalonChoiceInlineDirty,
-  avalonChoiceInlineView,
   avalonReviewStatusLine,
   avalonReviewStatusSaid,
   type AvalonChoiceCardView,
@@ -629,9 +628,17 @@ describe("choice cards", () => {
         label: "Mark W-4 done",
         action: "Mark W-4 “Ship the API” done",
         kind: null,
+        refusal: null,
         stopsAgent: false,
       },
-      { id: "option-2", label: "Wait", action: null, kind: null, stopsAgent: false },
+      {
+        id: "option-2",
+        label: "Wait",
+        action: null,
+        kind: null,
+        refusal: null,
+        stopsAgent: false,
+      },
     ]);
     expect(acts.detail).toBe("Dev says it is live.");
     expect(open.askedBy).toBeNull();
@@ -719,7 +726,7 @@ describe("choice cards", () => {
         ...choiceState(),
         options: [
           { optionId: "option-1", label: "Save", kind: "yes" },
-          { optionId: "option-2", label: "Cancel" },
+          { optionId: "option-2", label: "Nicht jetzt", kind: "no" },
         ],
       },
     });
@@ -746,10 +753,8 @@ describe("choice cards", () => {
       avalonChoiceDismissible(asks, "expired", rhea),
       avalonChoiceDismissible(asksWithNo, "open", rhea),
       avalonChoiceDismissible(asksWithCancel, "open", rhea),
-      avalonChoiceDismissible(asks, "open", rhea, [{ label: "Not now" }]),
-      avalonChoiceDismissible(asks, "open", rhea, [{ label: "Don't send" }]),
       avalonChoiceDismissible(confirm, "open", rhea),
-    ]).toEqual([true, false, false, false, false, false, false, false]);
+    ]).toEqual([true, false, false, false, false, false]);
     expect(avalonChoiceDismissInput(asks, true, "undo-1")).toEqual({
       widgetId: asks.widgetId,
       revision: asks.revision,
@@ -825,13 +830,8 @@ describe("choice cards", () => {
         },
       },
     });
-    const later = new Date(2026, 10, 10, 18, 0);
-    expect(avalonChoiceUndoneLine(undone, "owner" as never, later)).toBe(
-      `Undone by you at ${formatAvalonWhen(at, "time")}.`,
-    );
-    expect(avalonChoiceUndoneLine(undone, "zoya" as never, new Date(2026, 10, 12))).toBe(
-      `Undone by Rhea Rao on ${formatAvalonWhen(at, "dayTime")}.`,
-    );
+    expect(avalonChoiceUndoneLine(undone, "owner" as never)).toBe("Undone by you.");
+    expect(avalonChoiceUndoneLine(undone, "zoya" as never)).toBe("Undone by Rhea Rao.");
     expect(
       avalonCardView(
         widget({ type: "choice", state: { ...choiceState(), options: [] } }),
@@ -935,7 +935,7 @@ describe("choice cards", () => {
     // Folded, only what came of it is said, to whoever reads it.
     const folded = (view: AvalonChoiceCardView, viewer: string) =>
       avalonReviewStatusSaid(view, avalonReviewStatusLine(view, viewer as never)!, {
-        question: view.question,
+        about: null,
         ended: null,
         undone: null,
       });
@@ -1101,22 +1101,55 @@ describe("choice cards", () => {
       { tone: "dismissed", text: "Dismissed by Rhea Rao" },
       { tone: "lapsed", text: "Replaced by a newer one." },
     ]);
+  });
 
-    const confirm = choice({ state: { ...choiceState(), send: mail } });
-    const inline = avalonChoiceInlineView(confirm);
-    expect([inline.ask.question, inline.ask.heading !== null]).toEqual(["Ship today?", true]);
-    expect([inline.actions.confirm?.label, inline.actions.decline?.label]).toEqual([
-      "Ship it",
-      "Wait",
+  it("lays out a yes/no question by its types alone, in any language, and a choice as written", () => {
+    const yes = { id: "a", label: "Rechnung senden", kind: "yes", line: "Geht an Anita." } as const;
+    const no = { id: "b", label: "Nicht senden", kind: "no" } as const;
+    const never = { id: "c", label: "Never ask again", kind: null, refusal: "lasting" } as const;
+    const said = (...[answers, dismissible]: Parameters<typeof avalonQuestionBar>) => {
+      const bar = avalonQuestionBar(answers, dismissible);
+      return [
+        bar.lines,
+        bar.buttons.map((one) => `${one.id} ${one.label} ${one.tone}`),
+        bar.rows.map((one) => `${one.id} ${one.label} ${one.icon}`),
+      ];
+    };
+    expect(said([yes, no], false)).toEqual([
+      ["Geht an Anita."],
+      ["a Rechnung senden main", "b No plain"],
+      [],
     ]);
-    const words = inline.content.editable!;
-    expect(avalonChoiceInlineDirty(words, { ...words })).toBe(false);
-    expect(avalonChoiceInlineDirty(words, { ...words, subject: "Invoice 0433" })).toBe(true);
-    expect(avalonChoiceInlineView(choice()).content).toEqual({
-      lines: [],
-      text: null,
-      editable: null,
-    });
+    // What lasts is never the plain No, and stays in sight where nothing else refuses.
+    expect(said([yes, never], true).slice(1)).toEqual([
+      ["a Rechnung senden main", "dismiss No plain"],
+      ["c Never ask again drop"],
+    ]);
+    expect(said([yes, never], false).slice(1)).toEqual([
+      ["a Rechnung senden main", "c Never ask again plain"],
+      [],
+    ]);
+    // An agent's own refusal is its answer, so it reads as written; own words sit under "…".
+    expect(
+      said(
+        [
+          yes,
+          { id: "b", label: "Draft without them", kind: "no", refusal: "own_words" },
+          { id: "w", label: "Something else", kind: null, words: true },
+        ],
+        false,
+      ).slice(1),
+    ).toEqual([["a Rechnung senden main", "b Draft without them plain"], ["w Something else ask"]]);
+    // Without types nothing is guessed: "No" and "Cancel" are answers like any other.
+    expect(
+      said(
+        [
+          { id: "a", label: "Monday", kind: null, main: true },
+          { id: "b", label: "Cancel", kind: null },
+        ],
+        true,
+      ).slice(1),
+    ).toEqual([["a Monday main", "b Cancel plain", "dismiss Dismiss quiet"], []]);
   });
 
   it("offers a mail's own words to edit before it goes, and hands them over as typed", () => {
@@ -1981,9 +2014,7 @@ describe("choice cards", () => {
       undone: { personId: "rhea", name: "Rhea Rao", at: "2026-11-08T10:00:00.000Z" },
     });
     expect(avalonChoiceUndoOffer(undone, { ownerLevel: true, canAct: true }, idle)).toBeNull();
-    expect(avalonChoiceUndoneLine(undone, zoya, new Date("2026-11-08T12:00:00.000Z"))).toBe(
-      `Undone by Rhea Rao at ${formatAvalonWhen(new Date("2026-11-08T10:00:00.000Z"), "time")}.`,
-    );
+    expect(avalonChoiceUndoneLine(undone, zoya)).toBe("Undone by Rhea Rao.");
     // A card with no Undo offers none, today's cards too.
     expect(
       avalonChoiceUndoOffer(repaid({ undo: undefined }), { ownerLevel: true, canAct: true }, idle),
@@ -2243,7 +2274,10 @@ describe("reminder and scheduled task cards", () => {
     // A group's own says who asked, to everyone there, and offers no Change; non-asker teammates get no buttons.
     const asked = { askedBy: { personId: "meera", name: "Meera" } };
     const group = avalonReminderCardView(reminder({ status: "due", ...asked }), zone, false)!;
-    expect(group.lines).toEqual(["Due Fri, Nov 13, 9:00 AM.", "Asked by Meera."]);
+    expect([group.lines, group.askedBy]).toEqual([
+      ["Due Fri, Nov 13, 9:00 AM."],
+      "Asked by Meera.",
+    ]);
     expect(group.actions.map((action) => action.id)).not.toContain("change");
     expect(group.actions).toHaveLength(4);
     expect(
@@ -2284,7 +2318,7 @@ describe("reminder and scheduled task cards", () => {
       scheduled({ askedBy: { personId: "meera", name: "Meera", left: true } }),
       zone,
     )!;
-    expect(routine.lines.at(-1)).toBe("Asked by someone who has left.");
+    expect(routine.askedBy).toBe("Asked by someone who has left.");
     // The asker isn't told they asked; anyone else, or a viewer not yet known, is.
     const rhea = { askedBy: { personId: "rhea", name: "Rhea Kapoor" } };
     const forms = [
@@ -2302,11 +2336,11 @@ describe("reminder and scheduled task cards", () => {
       )!;
     for (const card of forms) {
       for (const other of [seenBy(card, "meera"), seenBy(card, null)]) {
-        expect(other.lines.at(-1)).toBe("Asked by Rhea Kapoor.");
+        expect([...other.lines, other.askedBy]).toContain("Asked by Rhea Kapoor.");
         expect(other.accessibilityLabel).toContain("Asked by Rhea Kapoor.");
       }
       const own = seenBy(card, "rhea");
-      expect(own.lines).not.toContain("Asked by Rhea Kapoor.");
+      expect([...own.lines, own.askedBy]).not.toContain("Asked by Rhea Kapoor.");
       expect(own.accessibilityLabel).not.toContain("Asked by");
     }
     const drawn = avalonCardView(
@@ -2340,7 +2374,7 @@ describe("reminder and scheduled task cards", () => {
   it("shows when a scheduled task runs, how the last run went, and its controls", () => {
     const active = avalonScheduledTaskCardView(scheduled({}), zone)!;
     expect(active.lines).toEqual(["Weekdays at 8:00.", "Next run Tue, Nov 10, 8:00 AM."]);
-    expect(active.countdown).toBeNull();
+    expect(active.startsAt).toBeNull();
     expect(active.actions.map((action) => action.id)).toEqual(["pause", "edit"]);
     expect(avalonScheduledTaskCardView(scheduled({}), "UTC")!.lines[0]).toBe(
       "Weekdays at 8:00 (India Standard Time).",
@@ -2354,7 +2388,7 @@ describe("reminder and scheduled task cards", () => {
       zone,
     )!;
     expect(around.lines).toEqual(["Weekdays around 8:00."]);
-    expect(around.countdown).toBeNull();
+    expect(around.startsAt).toBeNull();
 
     const posted = avalonScheduledTaskCardView(
       scheduled({
@@ -2401,7 +2435,7 @@ describe("reminder and scheduled task cards", () => {
         zone,
       )!.lines,
     ).toEqual(["Weekdays at 8:00.", "Paused after 3 failed runs"]);
-    expect(paused.countdown).toBeNull();
+    expect(paused.startsAt).toBeNull();
     expect(paused.actions.map((action) => action.id)).toEqual(["resume", "delete"]);
     const deleted = avalonScheduledTaskCardView(
       scheduled({ status: "deleted", nextRunAt: null }),
@@ -2417,12 +2451,12 @@ describe("reminder and scheduled task cards", () => {
     };
     // The schedule stays; "Next run" and "Paused" give way to the one line that is true.
     const active = held(scheduled({}));
-    expect(active).toMatchObject({ countdown: null, actions: [] });
+    expect(active).toMatchObject({ startsAt: null, actions: [] });
     expect(active?.lines.slice(1)).toEqual(["On hold while Finance is retired."]);
     expect(held(scheduled({ status: "paused", nextRunAt: null }))?.lines.slice(1)).toEqual([
       "On hold while Finance is retired.",
     ]);
-    expect(held(reminder({ status: "due" }))).toMatchObject({ countdown: null, actions: [] });
+    expect(held(reminder({ status: "due" }))).toMatchObject({ startsAt: null, actions: [] });
     // What is already over says so, as before.
     expect(held(scheduled({ status: "deleted", nextRunAt: null }))?.lines).toEqual(["Deleted."]);
   });

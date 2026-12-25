@@ -935,7 +935,6 @@ const AVALON_MAIL_RULE_CARD = {
   eyebrow: "Mail rule",
   turnOn: "Turn on",
   notNow: "Not now",
-  open: (until: string) => `Nothing runs until Turn on is tapped. The card is open until ${until}.`,
   on: (at: string) => `Turned on ${at}.`,
   onBy: (who: string, at: string | null) =>
     at === null ? `Turned on by ${who}.` : `Turned on by ${who} ${at}.`,
@@ -960,11 +959,13 @@ export interface AvalonMailRuleCardView {
   readonly whatLabel: string;
   /** The lead's instruction whole: never shortened, its line breaks kept. */
   readonly what: string;
-  readonly status: string;
+  /** What became of it; null while it is open. */
+  readonly status: string | null;
   /** Empty unless it is open and this viewer may answer it; the host decides in any case. */
   readonly actions: ReadonlyArray<{
     readonly id: AvalonMailRuleCardAction;
     readonly label: string;
+    readonly kind: "yes" | "no";
   }>;
   readonly accessibilityLabel: string;
 }
@@ -1034,7 +1035,7 @@ export function avalonMailRuleCardView(
           : closedAt !== null
             ? copy.closed
             : open
-              ? copy.open(when(card.expiresAt, words))
+              ? null
               : copy.expired;
   const match = {
     ...card.match,
@@ -1070,8 +1071,8 @@ export function avalonMailRuleCardView(
     status,
     actions: answers
       ? [
-          { id: "turn_on", label: copy.turnOn },
-          { id: "not_now", label: copy.notNow },
+          { id: "turn_on", label: copy.turnOn, kind: "yes" },
+          { id: "not_now", label: copy.notNow, kind: "no" },
         ]
       : [],
     accessibilityLabel: avalonSentences([

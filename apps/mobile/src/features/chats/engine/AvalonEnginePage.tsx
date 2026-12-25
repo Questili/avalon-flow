@@ -31,7 +31,7 @@ import {
   avalonImportKinds,
   type AvalonExportList,
 } from "@t3tools/client-runtime/avalon/engine/transfer";
-import { avalonPrintLabel } from "@t3tools/client-runtime/avalon/engine/prints";
+import { avalonPrintLabel, avalonPrintsPlaced } from "@t3tools/client-runtime/avalon/engine/prints";
 import { AVALON_ENGINE_NOTES_COPY } from "@t3tools/client-runtime/avalon/engine/notes";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
@@ -543,12 +543,19 @@ function Page(
       : (about.prints ?? []);
   const kindLabel =
     about === null ? undefined : page.space.kinds.find((one) => one.kind === about.row.kind)?.one;
-  const printItems = printOptions.map((option) => ({
+  const printAct = (option: AvalonEnginePrintOption) => ({
     id: `print:${option.id}`,
     title: avalonPrintLabel(option, printOptions.length === 1, kindLabel, m),
     icon: AVALON_ACTION_ICONS.print,
     onPress: () => props.onPrint?.(option),
-  }));
+  });
+  const placedPrints = avalonPrintsPlaced(
+    printOptions,
+    about === null ? [] : stagesOf(about.row.kind),
+    about?.stage,
+  );
+  const printItems = placedPrints.menu.map(printAct);
+
   const { onExport, place } = props;
   const exportItems: ReadonlyArray<AvalonBarChoice> =
     onExport === undefined || place === null
@@ -726,6 +733,7 @@ function Page(
             title={about === null ? null : look.title}
             head={look.head}
             next={about === null || main === null || fixed ? null : headButton(main)}
+            print={placedPrints.button === null ? null : printAct(placedPrints.button)}
           />
         );
       case "block": {

@@ -303,7 +303,10 @@ it.effect("quiet run cards keep going or let only an asker or owner stop that wa
             clientMessageId: `${STORED_ID.quietRun}${wakeupId}:${ask}`,
             question:
               "Still working on this: no sign of progress for 15 minutes. Keep going or stop?",
-            options: [{ label: "Keep going" }, { label: "Stop" }],
+            options: [
+              { label: "Keep going", kind: "yes" as const },
+              { label: "Stop", kind: "no" as const },
+            ],
             untilAnswered: true,
             forChat: true,
           },
@@ -327,6 +330,11 @@ it.effect("quiet run cards keep going or let only an asker or owner stop that wa
       assert.deepStrictEqual(yield* readStatus(wakeup), [{ status: "running" }]);
 
       const decision = yield* post(wakeup, 2);
+      // A yes or no reaction never runs what a button would.
+      const asked = yield* avalon.widget(decision);
+      yield* avalon.chats.react(owner, { messageId: asked.messageId, emoji: "👎", on: true });
+      assert.strictEqual(card(yield* avalon.widget(decision)).answer, null);
+      assert.deepStrictEqual(yield* readStatus(wakeup), [{ status: "running" }]);
       const denied = yield* avalon
         .tap(zoya, decision, "option-2", "wrong-person")
         .pipe(Effect.flip);

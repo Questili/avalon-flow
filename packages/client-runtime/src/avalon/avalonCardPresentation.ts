@@ -412,7 +412,8 @@ export function avalonReminderCardView(
           ? [`Snoozed until ${formatAvalonDeferralTime(Date.parse(card.snoozedUntil), timeZone)}.`]
           : [`Due ${formatAvalonDeferralTime(Date.parse(card.dueAt), timeZone)}.`];
   const asked = avalonAskedByLine(card.askedBy, viewer);
-  if (asked !== null) lines.push(asked);
+  if (!open && asked !== null) lines.push(asked);
+  const askedBy = open ? asked : null;
   return {
     widgetId: widget.widgetId,
     revision: widget.revision,
@@ -422,9 +423,10 @@ export function avalonReminderCardView(
     title,
     agent: null,
     lines,
-    countdown: null,
+    askedBy,
+    startsAt: null,
     actions: open ? reminderActions(card, ownerLevel, viewer) : [],
-    accessibilityLabel: avalonSentences([`Reminder: ${title}`, ...lines]),
+    accessibilityLabel: avalonSentences([`Reminder: ${title}`, ...lines, askedBy]),
   };
 }
 
@@ -544,8 +546,8 @@ export function avalonScheduledTaskCardView(
         ...((card.overlapSkipped ?? 0) > 1
           ? [`Skipped ${card.overlapSkipped} runs in a row.`]
           : []),
-        ...[avalonAskedByLine(card.askedBy, viewer)].filter((line) => line !== null),
       ];
+  const askedBy = open ? avalonAskedByLine(card.askedBy, viewer) : null;
   const canAct =
     open && (ownerLevel !== false || (viewer !== null && card.askedBy?.personId === viewer));
   return {
@@ -557,14 +559,15 @@ export function avalonScheduledTaskCardView(
     title,
     agent: null,
     lines,
-    countdown: null,
+    askedBy,
+    startsAt: null,
     actions: canAct
       ? // Scheduled has the rest: a run now, and Delete for one that runs.
         card.status === "paused"
         ? [actions.resume, actions.delete]
         : [actions.pause, actions.edit]
       : [],
-    accessibilityLabel: avalonSentences([`Scheduled task: ${title}`, ...lines]),
+    accessibilityLabel: avalonSentences([`Scheduled task: ${title}`, ...lines, askedBy]),
   };
 }
 
@@ -667,7 +670,7 @@ export function avalonCardView(
     deferral: {
       ...deferral,
       lines,
-      countdown: null,
+      startsAt: null,
       actions: [],
       accessibilityLabel: avalonSentences([`${deferral.eyebrow}: ${deferral.title}`, ...lines]),
     },

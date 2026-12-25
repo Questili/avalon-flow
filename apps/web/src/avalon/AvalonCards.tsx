@@ -40,9 +40,9 @@ import {
   avalonChoiceAnswered,
   avalonSettledRepeats,
   avalonChoiceDecidedLine,
-  avalonChoiceInlineView,
-  avalonChoiceInlineDirty,
-  AVALON_CHOICE_INLINE_COPY,
+  avalonChoiceBar,
+  AVALON_SEND_EDIT_ROW,
+  avalonSendEditDirty,
   avalonChoicePhase,
   avalonChoiceUndoneLine,
   avalonChoiceUndoOffer,
@@ -89,6 +89,7 @@ import {
   avalonAskForShown,
   AVALON_ASK_SHARED_COPY,
   avalonAskSharedShown,
+  avalonAskBar,
   avalonAskWordsOnTap,
   avalonAskWidgetView,
   type AvalonAskButtonView,
@@ -100,7 +101,7 @@ import {
   avalonActionFailureNotice,
   avalonCardStatusAfter,
   avalonDeferralActInput,
-  avalonDeferralActionRows,
+  avalonDeferralBar,
   avalonDeferralCountdown,
   visibleAvalonCardStatus,
   type AvalonCardNotice,
@@ -108,6 +109,7 @@ import {
   type AvalonDeferralActionId,
   type AvalonDeferralCardView,
 } from "@t3tools/client-runtime/avalon/avalonDeferralPresentation";
+import { avalonQuestionBar } from "@t3tools/client-runtime/avalon/avalonCardBar";
 import {
   avalonMemoryUndoFailureText,
   type AvalonMemoryChangeItemView,
@@ -133,6 +135,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonMailRules";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
+  AVALON_CHOICE_DISMISS_ACTION,
   AVALON_TASK_STEER_MAX,
   type EnvironmentId,
   type AvalonWidgetId,
@@ -183,13 +186,13 @@ import { useAssetUrlRefresh, useAssetUrls } from "../assets/assetUrls";
 import { AttachmentImage } from "../components/media/AttachmentImage";
 import { environmentCatalog } from "../connection/catalog";
 import {
-  AvalonAskButtons,
   AvalonAskFor,
   AvalonAskInputs,
   AvalonAskShows,
   AvalonAskWordsBox,
   useAvalonAskViewer,
 } from "./AvalonAskBlocks";
+import { AvalonCardBar } from "./AvalonCardBar";
 import { useAvalonOwnerLevelKnown } from "./useAvalonOwnerLevel";
 import { useAvalonBillCardKeep } from "./useAvalonBills";
 import { useOpenPublished } from "./engine/engineSettingsDraft";
@@ -1081,7 +1084,7 @@ function AvalonChoiceCard(props: {
   const updateReview = (changes: Partial<Atom.Type<typeof atom>>) =>
     appAtomRegistry.set(atom, { ...appAtomRegistry.get(atom), ...changes });
   const setEditing = (next: AvalonSendEditing | null) => updateReview({ editing: next });
-  const inline = avalonChoiceInlineView(choice);
+  const yes = choice.options.find((option) => option.kind === "yes");
   const [lastStatus, setLastStatus] = useState<AvalonChoiceCardStatus>(null);
   // The try the person ticked they checked the sent mail for; the press reads it when it posts.
   // It counts only while the card's warning names that try (`avalonSendTicked`).
@@ -1095,7 +1098,7 @@ function AvalonChoiceCard(props: {
 
   const sentLabel =
     sentRevision === choice.revision
-      ? (inline.actions.confirm?.label ?? null)
+      ? (yes?.label ?? null)
       : (sentOption?.label ??
         (status?.holding === true
           ? (blocks?.buttons.find((button) => button.id === lastStatus?.optionId)?.label ?? null)
@@ -1108,11 +1111,8 @@ function AvalonChoiceCard(props: {
     answered === null &&
     pending === null &&
     avalonSendEditOffered(choice, phase, canAct && canEdit);
-  const shownEdit = editable
-    ? (editing ?? avalonSendEditHeld(heldKey) ?? avalonSendEditStart(choice, ack))
-    : null;
-  const dirty = avalonChoiceInlineDirty(inline.content.editable, shownEdit?.draft ?? null);
-  const undone = avalonChoiceUndoneLine(choice, props.viewerPersonId, new Date(nowMs));
+  const shownEdit = editable ? (editing ?? avalonSendEditHeld(heldKey)) : null;
+  const undone = avalonChoiceUndoneLine(choice, props.viewerPersonId);
 
   // The tick answers the press on screen: the editor's for the words typed, else the card's.
   const warnedView = avalonSendEditWarned(choice, shownEdit, new Date(nowMs));
@@ -1128,12 +1128,6 @@ function AvalonChoiceCard(props: {
           avalonSendCheckPending(warnedView, ticked),
         );
   const busy = switching || pending !== null || editBusy !== null;
-  const choose = (id: string) => {
-    if (busy) return;
-    if (id === inline.actions.confirm?.id && dirty) return void sendEdit();
-    void press(id);
-  };
-
   const { tick, press, pickFrom, sendEdit, saveEdit, discardEdit, dismiss, undo } =
     avalonChoiceCardActions({
       choice,
@@ -1252,12 +1246,38 @@ function AvalonChoiceCard(props: {
     props.onTapped?.();
   };
   const dismissible =
-    sendTapOwner === null &&
-    canAct &&
-    avalonChoiceDismissible(choice, phase, props.viewerPersonId, blocks?.buttons);
+    sendTapOwner === null && canAct && avalonChoiceDismissible(choice, phase, props.viewerPersonId);
   const dismissed = avalonChoiceDismissedLine(choice, props.viewerPersonId);
   // An open ask's status sits under its buttons; a settled one's after what became of it.
   const openAsk = blocks !== null && answered === null && phase !== "expired" && canAct;
+  const bar =
+    phase !== "open" ||
+    answered !== null ||
+    sendTapOwner !== null ||
+    !canAct ||
+    status?.behind === true
+      ? null
+      : blocks !== null
+        ? avalonAskBar(blocks, dismissible, m)
+        : avalonChoiceBar(
+            choice,
+            stopOptions,
+            dismissible,
+            { editable, editing: shownEdit, controls, ticked },
+            m,
+          );
+  const pressBar = (id: string) => {
+    if (busy) return;
+    if (id === AVALON_CHOICE_DISMISS_ACTION) return void dismiss();
+    if (id === AVALON_SEND_EDIT_ROW.edit) return setEditing(avalonSendEditStart(choice, ack));
+    if (id === AVALON_SEND_EDIT_ROW.save) return void saveEdit();
+    if (id === AVALON_SEND_EDIT_ROW.discard) return void discardEdit();
+    if (id === yes?.id && avalonSendEditDirty(choice, shownEdit)) return void sendEdit();
+    const button = blocks?.buttons.find((one) => one.id === id);
+    if (blocks === null || button === undefined) return void press(id);
+    if (id === wordsOnTap?.button.id) return setWordsOpen(!wordsOpen);
+    void tapAsk(blocks, button);
+  };
   const undoOffer = avalonChoiceUndoOffer(
     choice,
     { ownerLevel: props.ownerLevel, canAct },
@@ -1315,7 +1335,6 @@ function AvalonChoiceCard(props: {
         choice={choice}
         viewerPersonId={props.viewerPersonId}
         now={new Date(nowMs)}
-        question={question}
         ended={ended?.outcome ?? null}
         undone={undone ?? null}
         undo={undoButton}
@@ -1341,7 +1360,7 @@ function AvalonChoiceCard(props: {
                 viewerPersonId={props.viewerPersonId}
               />
             )}
-            {choice.askedBy === null ? null : (
+            {choice.askedBy === null || bar !== null ? null : (
               <p className="text-xs text-muted-foreground">{choice.askedBy}</p>
             )}
             <p className="font-medium text-foreground">{question}</p>
@@ -1428,20 +1447,20 @@ function AvalonChoiceCard(props: {
             />
           ) : !canAct ? (
             <p className="text-xs text-muted-foreground">{CANT_ACT_TEXT}</p>
-          ) : blocks !== null ? (
+          ) : (
             <>
               <CardNotice notice={status?.notice} />
-              {status?.behind === true ? null : (
+              {bar === null ? null : (
                 <>
                   <AvalonAskInputs
-                    ask={wordsOnTap === null ? blocks.ask : []}
+                    ask={blocks === null || wordsOnTap !== null ? [] : blocks.ask}
                     filled={filled}
-                    disabled={pending !== null || !blocks.mayTap}
+                    disabled={pending !== null || blocks?.mayTap !== true}
                     environmentId={environmentId}
                     onFill={fill}
                     onEnter={() => {
-                      const [first] = blocks.buttons;
-                      if (first !== undefined) void tapAsk(blocks, first);
+                      const [first] = bar.buttons;
+                      if (first !== undefined) pressBar(first.id);
                     }}
                     onAttach={(id, attachmentId) =>
                       setAttached((current) => {
@@ -1460,127 +1479,58 @@ function AvalonChoiceCard(props: {
                       })
                     }
                   />
-                  <AvalonAskButtons
-                    buttons={blocks.buttons}
-                    pending={pending}
-                    disabled={uploading.size > 0}
-                    opens={
-                      wordsOnTap === null
-                        ? null
-                        : { buttonId: wordsOnTap.button.id, open: wordsOpen }
+                  <AvalonCardBar
+                    bar={bar}
+                    pending={
+                      editBusy === "sending"
+                        ? (yes?.id ?? null)
+                        : pending === wordsOnTap?.button.id
+                          ? null
+                          : pending
                     }
-                    onTap={(button) =>
-                      button.id === wordsOnTap?.button.id
-                        ? setWordsOpen((open) => !open)
-                        : void tapAsk(blocks, button)
-                    }
-                    dismiss={
-                      dismissible ? (
-                        <Button
-                          variant="ghost-muted"
-                          size="xs"
-                          aria-label={AVALON_CHOICE_DISMISS_COPY.dismissName}
-                          disabled={pending !== null}
-                          onClick={() => void dismiss()}
-                        >
-                          {AVALON_CHOICE_DISMISS_COPY.dismiss}
-                        </Button>
-                      ) : null
-                    }
+                    disabled={busy || uploading.size > 0}
+                    askedBy={choice.askedBy}
+                    open={wordsOpen ? (wordsOnTap?.button.id ?? null) : null}
+                    onPress={pressBar}
                   >
-                    {wordsOnTap === null || !wordsOpen ? null : (
-                      <AvalonAskWordsBox
-                        label={wordsOnTap.input.label}
-                        value={filled[wordsOnTap.input.id] ?? ""}
-                        sending={pending === wordsOnTap.button.id}
-                        onChange={(value) => fill(wordsOnTap.input.id, value)}
-                        onCancel={() => setWordsOpen(false)}
-                        onSend={() => void tapAsk(blocks, wordsOnTap.button)}
-                      />
+                    {choice.spaceDraft === null || blocks !== null ? null : (
+                      <Button
+                        size="xs"
+                        variant="ghost-muted"
+                        render={
+                          <Link
+                            to="/avalon/$environmentId/$orgId/engine/$space/draft"
+                            params={{
+                              environmentId,
+                              orgId: choice.orgId,
+                              space: choice.spaceDraft,
+                            }}
+                          />
+                        }
+                      >
+                        {m(AVALON_SCREEN_COPY.lookAtItFirst)}
+                      </Button>
                     )}
-                  </AvalonAskButtons>
+                  </AvalonCardBar>
+                  {blocks === null || wordsOnTap === null || !wordsOpen ? null : (
+                    <AvalonAskWordsBox
+                      label={wordsOnTap.input.label}
+                      value={filled[wordsOnTap.input.id] ?? ""}
+                      sending={pending === wordsOnTap.button.id}
+                      onChange={(value) => fill(wordsOnTap.input.id, value)}
+                      onCancel={() => setWordsOpen(false)}
+                      onSend={() => void tapAsk(blocks, wordsOnTap.button)}
+                    />
+                  )}
                 </>
               )}
-              {blocks.status === null ? null : (
+              {blocks?.status == null ? null : (
                 <p className="text-xs text-muted-foreground">{blocks.status}</p>
               )}
-              {status?.behind === true ||
+              {bar === null ||
+              blocks === null ||
               !avalonAskSharedShown(props.direct, blocks.mayTap) ? null : (
                 <p className="text-xs text-muted-foreground">{m(AVALON_ASK_SHARED_COPY)}</p>
-              )}
-            </>
-          ) : (
-            <>
-              <CardNotice notice={status?.notice} />
-              {status?.behind ? null : (
-                <div className="flex flex-wrap items-center gap-2">
-                  {stopOptions.map((option) => {
-                    const confirm = option.id === inline.actions.confirm?.id;
-                    return (
-                      <Button
-                        key={option.id}
-                        variant={confirm ? "default" : "outline"}
-                        size="sm-multiline"
-                        title={option.action ?? undefined}
-                        aria-busy={pending === option.id || (confirm && editBusy === "sending")}
-                        disabled={
-                          busy ||
-                          (confirm && dirty
-                            ? controls?.send.disabled
-                            : avalonSendCheckPending(choice, ticked, option.id))
-                        }
-                        onClick={() => choose(option.id)}
-                      >
-                        {confirm && dirty ? m(AVALON_CHOICE_INLINE_COPY.sendEdits) : option.label}
-                      </Button>
-                    );
-                  })}
-                  {dirty && controls !== null ? (
-                    <>
-                      <Button
-                        variant="ghost-muted"
-                        size="xs"
-                        disabled={busy || controls.save.disabled}
-                        onClick={() => void saveEdit(true)}
-                      >
-                        {controls.save.label}
-                      </Button>
-                      <Button
-                        variant="ghost-muted"
-                        size="xs"
-                        disabled={busy}
-                        onClick={() => void discardEdit()}
-                      >
-                        {controls.discard.label}
-                      </Button>
-                    </>
-                  ) : null}
-                  {choice.spaceDraft === null ? null : (
-                    <Button
-                      size="xs"
-                      variant="ghost-muted"
-                      render={
-                        <Link
-                          to="/avalon/$environmentId/$orgId/engine/$space/draft"
-                          params={{ environmentId, orgId: choice.orgId, space: choice.spaceDraft }}
-                        />
-                      }
-                    >
-                      {m(AVALON_SCREEN_COPY.lookAtItFirst)}
-                    </Button>
-                  )}
-                  {dismissible ? (
-                    <Button
-                      variant="ghost-muted"
-                      size="xs"
-                      aria-label={AVALON_CHOICE_DISMISS_COPY.dismissName}
-                      disabled={busy}
-                      onClick={() => void dismiss()}
-                    >
-                      {AVALON_CHOICE_DISMISS_COPY.dismiss}
-                    </Button>
-                  ) : null}
-                </div>
               )}
             </>
           )}
@@ -1932,11 +1882,7 @@ function AvalonSendDetail(props: {
   const accounts = [...new Set(send.fromChoices.map((one) => one.account))];
   return (
     <div className="flex flex-col gap-2">
-      {props.editor !== null && send.from.length > 0 ? null : send.call === null ? (
-        <p className="text-xs text-muted-foreground">{send.heading}</p>
-      ) : (
-        <AvalonSendCallHead call={send.call} />
-      )}
+      {send.call === null ? null : <AvalonSendCallHead call={send.call} />}
       {send.thread === null ? null : (
         <div className="flex flex-col gap-0.5 rounded-md border border-border px-3 py-2 text-xs">
           <p className="font-medium text-foreground">{send.thread.subject}</p>
@@ -2182,7 +2128,6 @@ function AvalonDeferralCard(props: {
   const [pending, setPending] = useState<AvalonDeferralActionId | null>(null);
   const [lastStatus, setLastStatus] = useState<AvalonCardStatus | null>(null);
   const status = visibleAvalonCardStatus(lastStatus, deferral.revision);
-  const actionRows = avalonDeferralActionRows(deferral.actions);
 
   const press = async (actionId: AvalonDeferralActionId) => {
     if (pending !== null) return;
@@ -2249,43 +2194,21 @@ function AvalonDeferralCard(props: {
           {line}
         </p>
       ))}
-      {deferral.countdown === null ? null : (
-        <AvalonCountdownLine targetMs={deferral.countdown.to} kind={deferral.countdown.kind} />
+      {deferral.startsAt === null ? null : <AvalonCountdownLine startsAt={deferral.startsAt} />}
+      {deferral.askedBy === null || (canAct && deferral.actions.length > 0) ? null : (
+        <p className="text-xs text-muted-foreground">{deferral.askedBy}</p>
       )}
       <CardNotice notice={status?.notice} />
       {deferral.actions.length === 0 ? null : !canAct ? (
         <p className="text-xs text-muted-foreground">{CANT_ACT_TEXT}</p>
       ) : (
-        <div className="grid grid-cols-2 gap-1.5 pt-1 sm:flex sm:flex-wrap">
-          {actionRows.grid.map((action) => (
-            <Button
-              key={action.id}
-              // A due reminder's Done is its one main action, as Confirm is a send card's.
-              variant={action.id === "done" ? "default" : "outline"}
-              size="sm"
-              aria-label={action.accessibilityLabel}
-              aria-busy={pending === action.id}
-              disabled={status?.holding === true || pending !== null}
-              onClick={() => void press(action.id)}
-            >
-              {action.label}
-            </Button>
-          ))}
-          {actionRows.quiet.map((action) => (
-            <div key={action.id} className="col-span-2 flex justify-center sm:contents">
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label={action.accessibilityLabel}
-                aria-busy={pending === action.id}
-                disabled={status?.holding === true || pending !== null}
-                onClick={() => void press(action.id)}
-              >
-                {action.label}
-              </Button>
-            </div>
-          ))}
-        </div>
+        <AvalonCardBar
+          bar={avalonDeferralBar(deferral.actions)}
+          pending={pending}
+          disabled={status?.holding === true}
+          askedBy={deferral.askedBy}
+          onPress={(id) => void press(id as AvalonDeferralActionId)}
+        />
       )}
     </CardFrame>
   );
@@ -2351,25 +2274,17 @@ function AvalonMailRuleCard(props: {
         <p className="text-xs text-muted-foreground">{card.whatLabel}</p>
         <p className="whitespace-pre-wrap break-words text-foreground">{card.what}</p>
       </div>
-      <p className="text-xs text-muted-foreground">{card.status}</p>
+      {card.status === null ? null : <p className="text-xs text-muted-foreground">{card.status}</p>}
       <CardNotice notice={status?.notice} />
       {card.actions.length === 0 ? null : !canAct ? (
         <p className="text-xs text-muted-foreground">{CANT_ACT_TEXT}</p>
       ) : (
-        <div className="flex flex-wrap gap-1.5 pt-1">
-          {card.actions.map((action, index) => (
-            <Button
-              key={action.id}
-              variant={index === 0 ? "default" : "outline"}
-              size="sm"
-              aria-busy={pending === action.id}
-              disabled={status?.holding === true || pending !== null}
-              onClick={() => void press(action.id)}
-            >
-              {action.label}
-            </Button>
-          ))}
-        </div>
+        <AvalonCardBar
+          bar={avalonQuestionBar(card.actions, false, m)}
+          pending={pending}
+          disabled={status?.holding === true}
+          onPress={(id) => void press(id as AvalonMailRuleCardAction)}
+        />
       )}
     </CardFrame>
   );
@@ -2388,14 +2303,11 @@ function AvalonMailRuleCard(props: {
 }
 
 /** Reads the shared minute tick only while a countdown shows; never repaints faster. */
-function AvalonCountdownLine(props: {
-  readonly targetMs: number;
-  readonly kind: Parameters<typeof avalonDeferralCountdown>[2];
-}) {
+function AvalonCountdownLine(props: { readonly startsAt: number }) {
   const nowMs = useNowMinuteMs();
   return (
     <p className="text-xs font-medium text-muted-foreground">
-      {avalonDeferralCountdown(props.targetMs, nowMs, props.kind)}
+      {avalonDeferralCountdown(props.startsAt, nowMs)}
     </p>
   );
 }

@@ -29,6 +29,7 @@ import { holdInstructionsCard } from "./characterCard.ts";
 import type { resolveLead } from "./LeadMemory.ts";
 import { leaveForOwner } from "./leaveNotice.ts";
 import { CHECK_IT, outsideStamp } from "./OutsideContent.ts";
+import { yesNo } from "../widgets/choiceCard.ts";
 
 const { displayName, roleTags, skills, timeZone, workHours, talkStyle } =
   AvalonPeopleUpdateProfileInput.fields;
@@ -129,7 +130,7 @@ export const holdProfileCard = Effect.fn("AvalonPeopleUpdate.holdProfileCard")(f
           whileOpen: `Until you choose, ${subject} stays as it is.`,
           // What `AvalonChoiceCardState.draft` holds; longer words show whole in `detail` alone.
           ...(words.length > 2000 ? {} : { draft: words }),
-          options: actions.map(({ label }) => ({ label })),
+          options: yesNo(actions),
           actions,
           untilAnswered: true,
           forChat: true,

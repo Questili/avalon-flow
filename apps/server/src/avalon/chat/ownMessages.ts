@@ -179,7 +179,7 @@ export const OWN_MESSAGE_REFUSALS = {
   read: (name: string) =>
     `${name} has read that message. Say what changed in a new message instead.`,
   confirm:
-    "That message carries a Confirm card for money or mail, so nothing changed here. The card's own Cancel drops it, or Don't send on a mail.",
+    "That message carries a Confirm card for money or mail, so nothing changed here. The card's own No drops it.",
   moreThanWords: "That message carries more than words. Say what changed in a new message.",
   openQuestion:
     "It asks a question that is still open: withdraw it, or say what changed in a new message.",
