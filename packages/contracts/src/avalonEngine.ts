@@ -121,6 +121,8 @@ export const AvalonEngineColumn = Schema.Struct({
   until: Schema.optional(Name),
   /** An answer that isn't worth saying on a row, such as the stage most of its records are at. */
   quiet: Schema.optional(Name),
+  /** What a new record starts with here, when it changes nothing: a record that still has it doesn't say it. */
+  preset: Schema.optional(Schema.String),
   applies: Applies,
 });
 export type AvalonEngineColumn = typeof AvalonEngineColumn.Type;
@@ -205,6 +207,8 @@ export const AvalonEngineFacts = Schema.Struct({
   level: Schema.optional(Schema.Struct({ left: Name, of: Name })),
   /** When it is waited for. */
   due: Schema.optional(Name),
+  /** The field holding who it waits on. */
+  who: Schema.optional(Name),
   /** What the definition calls a late one, "Overdue", for a list or a page that doesn't show what says so. */
   late: Schema.optional(Words),
 });

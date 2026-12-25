@@ -12,9 +12,11 @@ import {
   type AvalonSpaceList,
   type AvalonSpaceRow,
 } from "@t3tools/contracts";
+import { useGT } from "gt-react";
 import { ArrowUpRightIcon } from "lucide-react";
 import { useState } from "react";
 
+import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import {
   Select,
@@ -73,14 +75,30 @@ function ReadValue(props: {
   readonly row: AvalonSpaceRow;
   readonly field: AvalonSpaceField;
   readonly links: ReadonlyArray<RecordLink>;
+  /** Fills it in where it isn't typed in place. */
+  readonly onForm: (() => void) | undefined;
 }) {
+  const gt = useGT();
   if (props.links.some((one) => one.open !== undefined || one.url !== undefined))
     return <RecordLinks links={props.links} />;
   const shown = (
     <FieldValue kit={props.kit} field={props.field} row={props.row} name={props.field.name} />
   );
   return props.kit.text(props.field, props.row.values[props.field.name]) === null ? (
-    <NoValue label={props.kit.m(AVALON_SPACE_COPY.none)} />
+    props.onForm === undefined ? (
+      <NoValue label={props.kit.m(AVALON_SPACE_COPY.none)} />
+    ) : (
+      <Button
+        size="xs"
+        variant="ghost-muted"
+        className="-ms-2"
+        disabled={props.kit.mayChange === false}
+        aria-label={gt`Add ${{ field: props.field.label }}`}
+        onClick={props.onForm}
+      >
+        {gt`Add`}
+      </Button>
+    )
   ) : (
     shown
   );
@@ -257,6 +275,7 @@ export function RecordProperties(props: {
   readonly row: AvalonSpaceRow;
   readonly fields: readonly AvalonSpaceField[];
   readonly linksOf?: ((name: string) => ReadonlyArray<RecordLink>) | undefined;
+  readonly onForm?: ((name: string) => (() => void) | undefined) | undefined;
 }) {
   const { kit, list, row, fields } = props;
   return (
@@ -293,7 +312,13 @@ export function RecordProperties(props: {
                   )}
                 </>
               ) : (
-                <ReadValue kit={kit} row={row} field={field} links={links} />
+                <ReadValue
+                  kit={kit}
+                  row={row}
+                  field={field}
+                  links={links}
+                  onForm={props.onForm?.(name)}
+                />
               )}
             </dd>
           </div>

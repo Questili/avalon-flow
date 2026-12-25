@@ -10,6 +10,8 @@ import {
   avalonActIdle,
   avalonActLabel,
 } from "@t3tools/client-runtime/avalon/engine/act";
+import { AVALON_ENGINE_NOTES_COPY } from "@t3tools/client-runtime/avalon/engine/notes";
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { avalonPrintLabel } from "@t3tools/client-runtime/avalon/engine/prints";
 import {
   avalonChartProblem,
@@ -20,11 +22,18 @@ import {
   type AvalonEngineRow,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { EllipsisIcon, PinIcon, PrinterIcon } from "lucide-react";
+import { EllipsisIcon, MessageSquareIcon, PinIcon, PrinterIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
 import { Button } from "../../components/ui/button";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../components/ui/menu";
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+} from "../../components/ui/menu";
 import { AvalonChart } from "../AvalonChart";
 import { AVALON_TASK_LEAD_TONE } from "../AvalonTaskRowParts";
 import { FigureStrip, FigureTile } from "../space/FigureTile";
@@ -133,12 +142,12 @@ export function EngineBars(props: {
   );
 }
 
-/** Where a record stands: its step or how much is left, and how late it is. */
-export function EngineHead(props: {
+/** Where a record stands: its step or how much is left, how late it is, and who has it. */
+export function EngineStands(props: {
   readonly head: NonNullable<AvalonPageLook["head"]>;
   readonly stages: ReadonlyArray<{ readonly id: string; readonly label: string }>;
 }) {
-  const { lead, late, key } = props.head;
+  const { holder, late, lead } = props.head;
   const tone =
     lead._tag === "stage"
       ? choiceTone(
@@ -152,7 +161,8 @@ export function EngineHead(props: {
           props.stages[lead.step - 1]?.id,
         )
       : null;
-  const stands = (
+  if (lead._tag === "none" && late === null && holder === null) return null;
+  return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
       {lead._tag !== "stage" ? null : lead.tone === "late" ? (
         <Badge variant="error">{lead.text}</Badge>
@@ -168,29 +178,35 @@ export function EngineHead(props: {
       {late === null ? null : (
         <span className={`text-sm font-medium ${AVALON_TASK_LEAD_TONE.late}`}>{late}</span>
       )}
+      {holder === null ? null : (
+        <span dir="auto" className="min-w-0 text-sm text-muted-foreground wrap-anywhere">
+          {holder}
+        </span>
+      )}
     </div>
   );
+}
+
+/** What someone opens a record to find out, large. */
+export function EngineKey(props: { readonly head: NonNullable<AvalonPageLook["head"]> }) {
+  const { key } = props.head;
+  if (key.length === 0) return null;
   return (
-    <>
-      {lead._tag === "none" && late === null ? null : stands}
-      {key.length === 0 ? null : (
-        <dl className="flex min-w-0 flex-wrap gap-x-8 gap-y-3">
-          {key.map((one) => (
-            <div key={one.name} className="flex min-w-0 flex-col-reverse">
-              <dt className="text-xs text-muted-foreground">{one.label}</dt>
-              <dd
-                className={cn(
-                  "min-w-0 text-xl font-semibold tracking-tight tabular-nums wrap-anywhere",
-                  one.tone === "late" ? AVALON_TASK_LEAD_TONE.late : "text-foreground",
-                )}
-              >
-                {one.role === "amount" ? <Amount text={one.text ?? ""} /> : one.text}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      )}
-    </>
+    <dl className="flex min-w-0 flex-wrap gap-x-8 gap-y-3">
+      {key.map((one) => (
+        <div key={one.name} className="flex min-w-0 flex-col-reverse">
+          <dt className="text-xs text-muted-foreground">{one.label}</dt>
+          <dd
+            className={cn(
+              "min-w-0 text-xl font-semibold tracking-tight tabular-nums wrap-anywhere",
+              one.tone === "late" ? AVALON_TASK_LEAD_TONE.late : "text-foreground",
+            )}
+          >
+            {one.role === "amount" ? <Amount text={one.text ?? ""} /> : one.text}
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -211,12 +227,17 @@ export function EngineMore(props: {
   readonly onPrint?: (option: AvalonEnginePrintOption) => void;
   /** Pins the record to one of the reader's chats, or takes it off. */
   readonly onPin?: (() => void) | undefined;
+  /** Takes it up with an agent in a chat. */
+  readonly onTalk?: (() => void) | undefined;
+  /** Whether its stream shows every change, and the way to and from it. */
+  readonly changes?: { readonly all: boolean; readonly show: (all: boolean) => void } | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { onPin } = props;
+  const { changes, onPin, onTalk } = props;
   const prints = props.prints ?? [];
-  const reads = prints.length > 0 || onPin !== undefined;
+  const reads =
+    prints.length > 0 || onPin !== undefined || onTalk !== undefined || changes !== undefined;
   if (props.can.length === 0 && !reads) return null;
   const ends = (one: AvalonEngineDoable) => avalonActEnds(one, props.lastStage);
   const calm = props.can.filter((one) => !ends(one));
@@ -257,6 +278,17 @@ export function EngineMore(props: {
             <PinIcon />
             {m(AVALON_PINS_COPY.pinToChat)}
           </MenuItem>
+        )}
+        {onTalk === undefined ? null : (
+          <MenuItem onClick={onTalk}>
+            <MessageSquareIcon />
+            {m(AVALON_ENGINE_NOTES_COPY.talk)}
+          </MenuItem>
+        )}
+        {changes === undefined ? null : (
+          <MenuCheckboxItem closeOnClick checked={changes.all} onCheckedChange={changes.show}>
+            {m(AVALON_ENGINE_PAGE_COPY.allChanges)}
+          </MenuCheckboxItem>
         )}
         {grave.length > 0 && (calm.length > 0 || reads) ? <MenuSeparator /> : null}
         {grave.map((one) => (

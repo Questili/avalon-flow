@@ -29,7 +29,7 @@ import { EngineExportPanel } from "./EngineExport";
 import { EngineImportPanel } from "./EngineImport";
 import { EngineImportPlaces } from "./EngineImportFile";
 import { EngineMailFeeds } from "./EngineManageMail";
-import { EngineTransferItems } from "./EngineTransferMenu";
+import { EngineTransferItems, engineImports } from "./EngineTransferMenu";
 
 const target = { environmentId: "env" as EnvironmentId, orgId: AvalonOrgId.make("org") };
 const space: AvalonEngineCard = {
@@ -657,28 +657,35 @@ describe("a Space's import and export", () => {
   });
 
   it("offers Import only to who may add, and neither from a device that can't change things", async () => {
-    function Items(props: { readonly may: boolean; readonly kind?: string }) {
+    function Items(props: { readonly may: boolean; readonly space: typeof space }) {
       const trigger = useRef<HTMLButtonElement>(null);
       return (
         <Menu defaultOpen>
           <MenuTrigger ref={trigger}>Menu</MenuTrigger>
           <MenuPopup>
-            <EngineTransferItems space={space} online {...props} onOpen={() => undefined} />
+            <EngineTransferItems
+              online
+              imports={engineImports(props.space)}
+              exports
+              {...props}
+              onOpen={() => undefined}
+            />
           </MenuPopup>
         </Menu>
       );
     }
     const item = (name: string) => page.getByRole("menuitem", { name });
     {
-      await using _screen = await render(<Items may kind="entries" />);
+      await using _screen = await render(<Items may space={space} />);
       await expect.element(item("Import")).toBeVisible();
     }
     {
-      await using _screen = await render(<Items may kind="people" />);
+      const kinds = space.kinds.map(({ add: _, ...kind }) => kind);
+      await using _screen = await render(<Items may space={{ ...space, kinds }} />);
       await expect.element(item("Export")).toBeVisible();
       expect(item("Import").elements()).toHaveLength(0);
     }
-    await using _screen = await render(<Items may={false} />);
+    await using _screen = await render(<Items may={false} space={space} />);
     await expect.element(item("Export")).toHaveAttribute("aria-disabled", "true");
     await expect.element(item("Import")).toHaveAttribute("aria-disabled", "true");
   });

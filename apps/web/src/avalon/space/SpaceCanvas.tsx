@@ -29,7 +29,7 @@ export function SpaceCanvas(props: {
   );
 }
 
-/** The open record: beside its list on a wide screen, the whole page on a phone or as `main`. */
+/** The open record: beside its list where both have room, else the whole page, as it is as `main`. */
 export function SpacePane(props: {
   readonly label: string;
   readonly main: boolean;
@@ -41,7 +41,7 @@ export function SpacePane(props: {
       className={cn(
         "flex min-h-0 w-full flex-col overflow-y-auto scrollbar-gutter-both",
         !props.main &&
-          "lg:w-[30rem] lg:shrink-0 lg:border-s lg:border-border lg:shadow-lg/5 dark:lg:border-foreground/10",
+          "@min-[62rem]/space:w-[30rem] @min-[62rem]/space:shrink-0 @min-[62rem]/space:border-s @min-[62rem]/space:border-border @min-[62rem]/space:shadow-lg/5 dark:@min-[62rem]/space:border-foreground/10",
         SPACE_FILL,
       )}
     >

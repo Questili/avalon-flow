@@ -8,12 +8,13 @@ import type {
   AvalonPageLook,
   AvalonRecordLook,
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
+import { avalonDetailsCopy } from "@t3tools/client-runtime/avalon/engine/spaceLook";
 import {
   avalonChartProblem,
   type AvalonEngineBlockView,
   type AvalonEngineCell,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Platform, useWindowDimensions, View } from "react-native";
 
@@ -242,60 +243,29 @@ const CHIP_TONES: Partial<Record<AvalonLookTone, "success" | "warning">> = {
   near: "warning",
 };
 
-/** A record's own name in full, where it stands, how late it is, and its next step. */
+/** A record's own name in full, where it stands and who has it, its next step, then what it is opened for. */
 export function EngineHead(props: {
   /** Null when the bar already says it. */
   readonly title: string | null;
   readonly head: AvalonPageLook["head"];
-  /** What to do next, then the one or two other moves. */
   readonly next: EngineNext | null;
-  readonly beside: ReadonlyArray<EngineNext>;
 }) {
-  const { head, next, beside } = props;
+  const { head, next, title } = props;
   const lead = head?.lead ?? null;
   const stage = lead?._tag === "stage" ? lead : null;
   const late = head?.late ?? null;
+  const holder = head?.holder ?? null;
   return (
     <View className="gap-3">
       <View className="gap-2 px-2">
-        {stage === null ? null : (
-          <View className="flex-row flex-wrap">
-            <AvalonStatusChip tone={CHIP_TONES[stage.tone] ?? "secondary"} label={stage.text} />
-          </View>
-        )}
-        {props.title === null ? null : (
+        {title === null ? null : (
           <Text
             textRole="title"
             accessibilityRole="header"
             className="font-t3-semibold text-foreground"
           >
-            {props.title}
+            {title}
           </Text>
-        )}
-        {head === null || head.key.length === 0 ? null : (
-          <View className="flex-row flex-wrap gap-x-6 gap-y-2 pt-1">
-            {head.key.map((one) => (
-              <View
-                key={one.name}
-                accessible
-                accessibilityLabel={`${one.label}, ${one.text ?? ""}`}
-              >
-                <Text
-                  textRole="title"
-                  className={
-                    one.tone === "late"
-                      ? "font-t3-semibold tabular-nums text-danger-foreground"
-                      : "font-t3-semibold tabular-nums text-foreground"
-                  }
-                >
-                  {one.text}
-                </Text>
-                <Text textRole="caption" className="text-foreground-muted">
-                  {one.label}
-                </Text>
-              </View>
-            ))}
-          </View>
         )}
         {stage !== null || head === null || head.text === null ? null : (
           <Text textRole="body" className="font-t3-medium tabular-nums text-foreground">
@@ -310,19 +280,43 @@ export function EngineHead(props: {
             of={lead.dots?.of ?? 100}
           />
         ) : null}
-        {late === null ? null : (
-          <Text textRole="footnote" className="font-t3-medium text-danger-foreground">
-            {late}
-          </Text>
+        {stage === null && late === null && holder === null ? null : (
+          <View className="flex-row flex-wrap items-center gap-x-3 gap-y-1">
+            {stage === null ? null : (
+              <AvalonStatusChip tone={CHIP_TONES[stage.tone] ?? "secondary"} label={stage.text} />
+            )}
+            {late === null ? null : (
+              <Text textRole="footnote" className="font-t3-medium text-danger-foreground">
+                {late}
+              </Text>
+            )}
+            {holder === null ? null : (
+              <Text textRole="footnote" className="text-foreground-muted">
+                {holder}
+              </Text>
+            )}
+          </View>
         )}
       </View>
-      {next === null && beside.length === 0 ? null : (
-        <View className="flex-row flex-wrap gap-2">
-          {next === null ? null : (
-            <HeadButton next={next} tone="primary" alone={beside.length !== 1} />
-          )}
-          {beside.map((one) => (
-            <HeadButton key={one.id} next={one} tone="outline" alone={false} />
+      {next === null ? null : <Button fullWidth tone="primary" {...next} />}
+      {head === null || head.key.length === 0 ? null : (
+        <View className="flex-row flex-wrap gap-x-6 gap-y-2 px-2 pt-1">
+          {head.key.map((one) => (
+            <View key={one.name} accessible accessibilityLabel={`${one.label}, ${one.text ?? ""}`}>
+              <Text
+                textRole="title"
+                className={
+                  one.tone === "late"
+                    ? "font-t3-semibold tabular-nums text-danger-foreground"
+                    : "font-t3-semibold tabular-nums text-foreground"
+                }
+              >
+                {one.text}
+              </Text>
+              <Text textRole="caption" className="text-foreground-muted">
+                {one.label}
+              </Text>
+            </View>
           ))}
         </View>
       )}
@@ -338,26 +332,13 @@ interface EngineNext {
   readonly onPress: () => void;
 }
 
-/** Two to a line at the same width. Large text gives each its own line. */
-function HeadButton(props: {
-  readonly next: EngineNext;
-  readonly tone: "primary" | "outline";
-  readonly alone: boolean;
-}) {
-  const { fontScale } = useWindowDimensions();
-  return (
-    <View className={props.alone || fontScale >= 1.3 ? "w-full" : "min-w-0 grow basis-[48%]"}>
-      <Button fullWidth tone={props.tone} {...props.next} />
-    </View>
-  );
-}
-
 /** A record's fields, each changed where it sits. */
 export function EngineRecord(props: {
   readonly record: AvalonRecordLook;
   readonly acts: EngineFieldActs;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const [all, setAll] = useState(false);
   const { record, acts } = props;
   const readable = (cell: AvalonCellLook) =>
@@ -374,7 +355,7 @@ export function EngineRecord(props: {
         <ListActionRow
           icon={all ? "chevron.up" : "chevron.down"}
           tone="accent"
-          label={all ? gt`Fewer details` : gt`More details`}
+          label={all ? gt`Fewer details` : m(avalonDetailsCopy(record, acts.onEdit !== null))}
           onPress={() => setAll(!all)}
         />
       )}

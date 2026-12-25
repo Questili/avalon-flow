@@ -19,9 +19,6 @@ import { avalonEngineMoment } from "./cells.ts";
 import { avalonUndoLeft } from "./copy.ts";
 import type { AvalonLookContext } from "./lookTypes.ts";
 
-/** Entries shown before folding into "Earlier changes". */
-const AVALON_ENGINE_HISTORY_SHOWN = 3;
-
 export type AvalonEngineUndoOutcome =
   | AvalonEngineUndoResult
   | { readonly _tag: "unsent"; readonly say: string; readonly retry: boolean };
@@ -33,28 +30,6 @@ export function avalonEngineHistoryJoined(
 ): ReadonlyArray<AvalonEngineHistoryEntry> {
   const seen = new Set(newest.map((one) => one.seq));
   return [...newest, ...older.filter((one) => !seen.has(one.seq))].sort((a, b) => b.seq - a.seq);
-}
-
-/**
- * Folds a record's history to the newest three lines until opened, then shows every loaded entry
- * and offers loading earlier pages from the server when more exist.
- */
-export function avalonEngineHistoryFold(
-  entries: ReadonlyArray<AvalonEngineHistoryEntry>,
-  input: { readonly open: boolean; readonly older: number },
-): {
-  readonly entries: ReadonlyArray<AvalonEngineHistoryEntry>;
-  readonly earlier: { readonly count: number; readonly loads: boolean } | null;
-  readonly hide: boolean;
-} {
-  const folded = !input.open && entries.length > AVALON_ENGINE_HISTORY_SHOWN;
-  const hidden = folded ? entries.length - AVALON_ENGINE_HISTORY_SHOWN : 0;
-  const remaining = hidden + Math.max(0, input.older);
-  return {
-    entries: folded ? entries.slice(0, AVALON_ENGINE_HISTORY_SHOWN) : entries,
-    earlier: remaining > 0 ? { count: remaining, loads: hidden === 0 } : null,
-    hide: input.open && entries.length > AVALON_ENGINE_HISTORY_SHOWN,
-  };
 }
 
 /** Plain-word provenance pieces for one history entry. */

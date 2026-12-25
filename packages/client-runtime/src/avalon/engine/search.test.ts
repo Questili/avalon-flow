@@ -60,6 +60,12 @@ describe("avalon engine search helpers", () => {
       },
     ];
 
+    const past = { ...hits[1]!, id: "tasks:9", done: true };
+    expect(avalonEngineSearchGroups([...hits, past]).at(-1)).toEqual({
+      space: null,
+      spaceName: null,
+      hits: [past],
+    });
     const groups = avalonEngineSearchGroups(hits);
     expect(groups.map((g) => g.space)).toEqual(["invoices", "tasks"]);
     expect(groups[0]!.hits.map((h) => h.id)).toEqual(["invoices:1", "invoices:2"]);

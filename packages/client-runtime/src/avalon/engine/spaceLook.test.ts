@@ -5,6 +5,7 @@ import { avalonLandedList } from "./tabHooks.ts";
 import { AVALON_ENGINE_SAMPLE_TODAY, AVALON_ENGINE_SAMPLES } from "./samples.testkit.ts";
 import {
   avalonFigureLook,
+  avalonGlance,
   avalonUnused,
   avalonListLook,
   avalonTabRow,
@@ -87,6 +88,78 @@ describe("spaceLook", () => {
     const row = { ...about.row, done: true };
     const made = { ...page, blocks: [], about: { ...page.about, row, can: [...can, make] } };
     expect(spaceLook(made, context).can.main).toBe(make);
+  });
+
+  it("says who has a record once, keeps to what was filled in, and offers each add once", () => {
+    const { invoiceRecord } = AVALON_ENGINE_SAMPLES;
+    const about = invoiceRecord.about!;
+    const column = (name: string, over = {}) => ({
+      name,
+      label: name,
+      type: { _tag: "text" as const },
+      worked: false,
+      editable: true,
+      ...over,
+    });
+    const person = { _tag: "person" as const, many: false };
+    const cells = {
+      sort: "usual",
+      told: "Yes",
+      fee: { _tag: "money" as const, amounts: [{ minor: 500, currency: "EUR" }] },
+      size: null,
+      keeper: { _tag: "people" as const, who: [{ id: "asha", name: "Asha" }] },
+    };
+    const add = {
+      ...about.can.find((one) => one.id === "add")!,
+      kind: "people",
+      label: "Add person",
+    };
+    const row = { ...about.row, done: false, cells };
+    const list = invoiceRecord.blocks.find((one) => one._tag === "list")!;
+    const page = (can: AvalonEnginePageView["about"] & {}): AvalonEnginePageView => ({
+      ...invoiceRecord,
+      about: can,
+      blocks: [
+        ...["one", "two"].map((id) => ({ ...list, id, kind: "people", can: [add] })),
+        {
+          _tag: "record",
+          id: "record",
+          row,
+          columns: [
+            column("sort", { preset: "usual" }),
+            column("only", { preset: "usual", applies: [{ field: "sort", is: ["other"] }] }),
+            column("told", { preset: "No" }),
+            column("fee", { type: { _tag: "money" } }),
+            column("size"),
+            column("keeper", { type: person }),
+          ],
+        },
+      ],
+    });
+    const mine = { ...about, row, can: [add], facts: { who: "keeper" } };
+    const look = spaceLook(page(mine), context);
+    const [record] = look.blocks;
+    if (record?._tag !== "record") throw new Error("its own fields come first");
+    expect(record.fields.map((one) => one.name)).toEqual(["told", "fee"]);
+    expect(record.folded.map((one) => one.name)).toEqual(["sort", "size", "keeper"]);
+    expect(look.head?.holder).toBe("Asha has it");
+    expect(spaceLook(page(mine), { ...context, me: "asha" }).head?.holder).toBe("You have it");
+    // The main button adds one, so no list and no menu does.
+    const adds = (one: typeof look) => [
+      one.can.main?.label,
+      one.can.more.length,
+      ...one.blocks.flatMap((block) => (block._tag === "list" ? [block.add?.label] : [])),
+    ];
+    expect(adds(look)).toEqual(["Add person", 0, undefined, undefined]);
+    const step = { ...add, id: "send", kind: row.kind, asks: [], label: "Send" };
+    const both = { ...page({ ...mine, can: [step, add] }) };
+    const buttons = [{ _tag: "buttons" as const, id: "do", can: [step] }];
+    expect(adds(spaceLook({ ...both, blocks: [...buttons, ...both.blocks] }, context))).toEqual([
+      "Send",
+      0,
+      "Add person",
+      undefined,
+    ]);
   });
 
   it("leads an unused Space to the record that needs no other first", () => {
@@ -181,6 +254,14 @@ describe("spaceLook", () => {
     expect(rowsOf(whole)?.[0]).not.toContain("Began");
     expect(whole.rows[0]!.lead).toEqual({ _tag: "none" });
     expect(rowsOf(rowWith({ left: 1, sessions: 1 }))?.[0]).not.toContain("1 session");
+  });
+
+  it("starts a grouped list with rows its groups hold", () => {
+    const [board] = listsOf("taskBoard");
+    const rows = [...board!.rows].reverse();
+    const long = { ...board!, view: "rows" as const, rows };
+    const first = avalonGlance(long, 1);
+    expect(first?.rows).toEqual(first?.lanes.flatMap((lane) => lane.rows));
   });
 
   it("finishes a task with its circle and folds the finished stages", () => {

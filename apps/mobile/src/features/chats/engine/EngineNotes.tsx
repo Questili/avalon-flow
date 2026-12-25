@@ -1,16 +1,11 @@
-import { useAtomValue } from "@effect/atom-react";
 import {
   AVALON_ENGINE_NOTES_COPY,
   avalonNoteBodyRuns,
   avalonNoteMentionNames,
   avalonNoteMentionTargets,
   avalonRecordNoteDraftKey,
-  makeAvalonEngineNotesHooks,
 } from "@t3tools/client-runtime/avalon/engine/notes";
-import {
-  avalonAskAgents,
-  type AvalonAskAgent,
-} from "@t3tools/client-runtime/avalon/avalonAskRecord";
+import { type AvalonAskAgent } from "@t3tools/client-runtime/avalon/avalonAskRecord";
 import {
   avalonApplyMention,
   avalonMentionQuery,
@@ -21,7 +16,6 @@ import { avalonMentionUnclear } from "@t3tools/client-runtime/avalon/avalonMenti
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
-  formatAvalonWhen,
   AVALON_ENGINE_NOTE_BODY_MAX,
   type EnvironmentId,
   type AvalonAttachment,
@@ -30,20 +24,17 @@ import {
   type AvalonEngineRow,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { useGT, useLocale, useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
-import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { Chip } from "../../../components/ui/Chip";
-import * as Dialog from "../../../components/ui/Dialog";
-import { FilePreviewModal, type FilePreviewSource } from "../../../components/ui/FilePreviewModal";
-import { ListActionRow } from "../../../components/ui/ListActionRow";
+import { type FilePreviewSource } from "../../../components/ui/FilePreviewModal";
+import { IconButton } from "../../../components/ui/IconButton";
 import { ListRow } from "../../../components/ui/ListRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
@@ -60,19 +51,15 @@ import {
   useComposerDraft,
 } from "../../../state/use-composer-drafts";
 import { AvalonAvatar } from "../components/AvalonAvatar";
-import { AvalonLoadFailed } from "../components/AvalonLoadFailed";
 import { AvalonWorkTextField } from "../components/AvalonWorkPieces";
 import { avalonAttachmentFailure } from "../state/avalonAttachmentFailure";
-import { avalonClient } from "../state/avalonClient";
-import { avalonHookApp } from "../state/avalonHookApp";
 import { useAvalonHostAt } from "../state/useAvalonHost";
 import { useAvalonOpenChat } from "../state/useAvalonOpenChat";
+import type { AvalonRecordStream } from "@t3tools/client-runtime/avalon/engine/stream";
 import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../state/useAvalonWork";
-import { engineLocale } from "./enginePage";
 
-const { useAvalonEngineNotes } = makeAvalonEngineNotesHooks(avalonHookApp);
-
-const previewSourceFor = (
+/** What the previewer opens a comment's file from. */
+export const engineNoteFile = (
   environmentId: EnvironmentId,
   file: AvalonAttachment,
 ): FilePreviewSource => ({
@@ -93,24 +80,18 @@ const previewSourceFor = (
   },
 });
 
-/** Comments with `@mentions`, attached files, and "Talk it through" on any Space record. */
-export function EngineNotes(props: {
+/** The box a comment is written in, with `@mentions` and attached files. */
+export function EngineNoteBox(props: {
   readonly target: AvalonWorkTarget;
   readonly record: AvalonEngineRow;
   readonly space: AvalonEngineCard;
-  readonly zone?: string | null;
+  readonly notes: AvalonRecordStream["notes"];
 }) {
-  const { target, record, space } = props;
+  const { notes, target, record, space } = props;
   const gt = useGT();
   const m = useMessages();
-  const locale = engineLocale(useLocale());
   const online = avalonHostLink(useAvalonHostAt(target.environmentId)) === "connected";
   const { names } = useAvalonWorkDirectory(target, true);
-  const notes = useAvalonEngineNotes(target, record.id);
-  const leadsResult = useAtomValue(
-    avalonClient.leads({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
-  );
-  const agents = avalonAskAgents(Option.getOrNull(AsyncResult.value(leadsResult)));
 
   const draftKey = avalonRecordNoteDraftKey(target.orgId, record.id);
   const draft = useComposerDraft(draftKey);
@@ -126,8 +107,6 @@ export function EngineNotes(props: {
   const [body, setBody] = useState("");
   const [uploading, setUploading] = useState(false);
   const [uploadProblem, setUploadProblem] = useState<string | null>(null);
-  const [preview, setPreview] = useState<FilePreviewSource | null>(null);
-  const [talkOpen, setTalkOpen] = useState(false);
 
   const targets = avalonNoteMentionTargets(notes.mentionable, names.me ?? null);
   const mention = avalonMentionQuery(body, body.length, targets);
@@ -199,87 +178,10 @@ export function EngineNotes(props: {
     }
   };
 
-  const confirmRemove = (note: AvalonEngineRecordNote) => {
-    Dialog.confirm({
-      title: m(AVALON_ENGINE_NOTES_COPY.removeTitle),
-      message: m(AVALON_ENGINE_NOTES_COPY.removeDetail),
-      confirmText: m(AVALON_ENGINE_NOTES_COPY.remove),
-      destructive: true,
-      onConfirm: () => {
-        void notes.remove(note.noteId);
-      },
-    });
-  };
-
-  const canTalk = notes.canTalk && agents.length > 0 && online;
-  const isBare = notes.state._tag === "ready" && notes.notes.length === 0 && !notes.hasEarlier;
-  const heading =
-    notes.count > 0
-      ? `${m(AVALON_ENGINE_NOTES_COPY.heading)} (${notes.count})`
-      : m(AVALON_ENGINE_NOTES_COPY.heading);
   const errorLine = uploadProblem ?? notes.problem;
 
   return (
     <View className="gap-4">
-      {canTalk ? (
-        <ListSection>
-          <ListActionRow
-            icon="bubble.left"
-            tone="accent"
-            label={m(AVALON_ENGINE_NOTES_COPY.talk)}
-            onPress={() => setTalkOpen(true)}
-          />
-        </ListSection>
-      ) : null}
-
-      {isBare ? null : (
-        <ListSection title={heading}>
-          {notes.state._tag === "loading" ? (
-            <View
-              className="items-center py-4"
-              accessible
-              accessibilityRole="progressbar"
-              accessibilityLabel={gt`Loading`}
-            >
-              <AppActivityIndicator />
-            </View>
-          ) : notes.state._tag === "failed" ? (
-            <AvalonLoadFailed
-              title={m(AVALON_ENGINE_NOTES_COPY.loadFailed)}
-              cause={notes.state.cause}
-              onRetry={notes.refresh}
-            />
-          ) : notes.state._tag === "gone" || notes.state._tag === "refused" ? null : (
-            <>
-              {notes.hasEarlier ? (
-                <ListActionRow
-                  tone="accent"
-                  label={m(AVALON_ENGINE_NOTES_COPY.loadEarlier)}
-                  loading={notes.loadingEarlier}
-                  onPress={() => void notes.loadEarlier()}
-                />
-              ) : null}
-              {notes.notes.map((note) => (
-                <PhoneNoteRow
-                  key={note.noteId}
-                  note={note}
-                  locale={locale}
-                  canRemove={
-                    note.canRemove &&
-                    notes.canRemove &&
-                    online &&
-                    !space.paused &&
-                    notes.removingId === null
-                  }
-                  onRemove={() => confirmRemove(note)}
-                  onOpenFile={(file) => setPreview(previewSourceFor(target.environmentId, file))}
-                />
-              ))}
-            </>
-          )}
-        </ListSection>
-      )}
-
       {errorLine === null ? null : <Notice tone="danger" message={errorLine} />}
 
       {space.paused ? (
@@ -373,37 +275,20 @@ export function EngineNotes(props: {
           </View>
         </ListSection>
       ) : null}
-
-      <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />
-
-      {talkOpen ? (
-        <PhoneTalkSheet
-          onClose={() => setTalkOpen(false)}
-          target={target}
-          record={record}
-          space={space}
-          agents={agents}
-          talking={notes.talking}
-          problem={notes.problem}
-          onTalk={notes.talk}
-        />
-      ) : null}
     </View>
   );
 }
 
-function PhoneNoteRow(props: {
+/** One comment, with the way to take it away for who may. */
+export function EngineNoteRow(props: {
   readonly note: AvalonEngineRecordNote;
-  readonly locale: string | undefined;
+  readonly when: string;
   readonly canRemove: boolean;
   readonly onRemove: () => void;
   readonly onOpenFile: (file: AvalonAttachment) => void;
 }) {
-  const { note } = props;
+  const { note, when } = props;
   const m = useMessages();
-  const when = formatAvalonWhen(note.createdAt, "dateTime", {
-    locale: props.locale,
-  });
 
   if (note.removed) {
     return <ListRowLayout label={m(AVALON_ENGINE_NOTES_COPY.removed)} detail={when} disabled />;
@@ -430,10 +315,9 @@ function PhoneNoteRow(props: {
           </Text>
         </View>
         {props.canRemove ? (
-          <Button
-            tone="secondary"
+          <IconButton
             icon="trash"
-            label={m(AVALON_ENGINE_NOTES_COPY.remove)}
+            accessibilityLabel={m(AVALON_ENGINE_NOTES_COPY.remove)}
             onPress={props.onRemove}
           />
         ) : null}
@@ -470,7 +354,8 @@ function PhoneNoteRow(props: {
   );
 }
 
-function PhoneTalkSheet(props: {
+/** Starts a chat about the record with an agent. */
+export function EngineTalkSheet(props: {
   readonly onClose: () => void;
   readonly target: AvalonWorkTarget;
   readonly record: AvalonEngineRow;

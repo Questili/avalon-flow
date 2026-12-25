@@ -15,7 +15,7 @@ sees() {
 }
 private() {
   kv as owner web open "engine/tasks?record=$ID" >/dev/null
-  kv as owner web wait "What happened" >/dev/null || fail "the owner can't open his task"
+  eventually on_page owner "What happened" || fail "the owner can't open his task"
   acted owner "[{\"do\":\"edit\",\"id\":\"$ID\",\"with\":{\"private\":\"$1\"}}]" >/dev/null
 }
 trap 'act owner "[{\"do\":\"edit\",\"id\":\"$ID\",\"with\":{\"private\":\"no\"}}]" >/dev/null' EXIT
@@ -27,6 +27,8 @@ team() {
 project() {
   kv as "$1" web open "engine/projects?record=projects:1" >/dev/null
   kv as "$1" web wait "$(sees "$1")" >/dev/null || fail "$1's project page never listed its tasks"
+  # Its tasks start with a few; with five or less there is nothing more to show.
+  kv as "$1" web click --name "Show all" >/dev/null 2>&1 || true
 }
 everywhere() { # <person> <must or mustn't show it>
   local check=expect_in
@@ -35,6 +37,7 @@ everywhere() { # <person> <must or mustn't show it>
   $check "$(kv as "$1" web snapshot --full)" "$TITLE" "$1's Tasks, while it is $2"
   project "$1"
   $check "$(kv as "$1" web snapshot --full)" "$TITLE" "$1's project page, while it is $2"
+  $check "$(kv as "$1" rpc avalon.engine.history '{"record":"projects:1"}')" "$TITLE" "the project's changes as $1 reads them, while it is $2"
   $check "$(found_by "$1" "Beta release")" "$ID" "$1's search, while it is $2"
   local told
   told="$(kv tool chief space_find '{"kind":"tasks"}' --as-turn-of "$1" --raw)"

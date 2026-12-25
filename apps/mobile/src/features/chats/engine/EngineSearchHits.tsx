@@ -1,13 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
+import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import {
-  AVALON_ENGINE_SEARCH_INITIAL,
-  createAvalonEngineSearch,
   avalonEngineHitLabel,
   avalonEngineHitMeta,
   avalonEngineQuickAddDescription,
   avalonEngineQuickAddMatches,
   avalonEngineSearchGroups,
+  avalonFoundLine,
   makeAvalonEngineSearchClient,
 } from "@t3tools/client-runtime/avalon/engine/search";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
@@ -17,7 +18,7 @@ import type {
   AvalonEngineSearchHit,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 
@@ -27,8 +28,9 @@ import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import { RecordRow } from "../../../components/ui/RecordRow";
 import { avalonHookApp } from "../state/avalonHookApp";
-import { avalonSchedule, type AvalonWorkTarget } from "../state/useAvalonWork";
+import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { engineIcon } from "./engineIcon";
+import { useAvalonEngineSearch } from "./useEngineSearch";
 import { avalonEngineShownAtom } from "./useAvalonEngine";
 
 const { registry, runtime } = avalonHookApp;
@@ -42,55 +44,15 @@ export function EngineSearchHits(props: {
 }) {
   const navigation = useNavigation();
   const gt = useGT();
+  const m = useMessages();
   const { environmentId, orgId } = props.target;
-  const [state, setState] = useState(AVALON_ENGINE_SEARCH_INITIAL);
+  const { state } = useAvalonEngineSearch(props.target, props.text);
   const { spaces } = useAtomValue(avalonEngineShownAtom(props.target));
   const [quickAdd, setQuickAdd] = useState<{
     readonly options: ReadonlyArray<AvalonEngineQuickAddOption>;
     readonly about: AvalonEngineRow | undefined;
   }>({ options: [], about: undefined });
 
-  const [held, setHeld] = useState<{
-    readonly at: string;
-    readonly search: ReturnType<typeof createAvalonEngineSearch>;
-  }>(() => ({
-    at: `${environmentId}:${orgId}`,
-    search: createAvalonEngineSearch({
-      onChange: setState,
-      schedule: avalonSchedule,
-      read: ({ text: asked, limit }) =>
-        runAvalonCommand(registry, client.engineSearch, {
-          environmentId,
-          input: { orgId, text: asked, limit },
-        }),
-    }),
-  }));
-
-  const at = `${environmentId}:${orgId}`;
-  if (held.at !== at) {
-    setHeld({
-      at,
-      search: createAvalonEngineSearch({
-        onChange: setState,
-        schedule: avalonSchedule,
-        read: ({ text: asked, limit }) =>
-          runAvalonCommand(registry, client.engineSearch, {
-            environmentId,
-            input: { orgId, text: asked, limit },
-          }),
-      }),
-    });
-  }
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resumes after StrictMode remount and abandons in-flight search on unmount
-  useEffect(() => {
-    held.search.resume();
-    return held.search.dispose;
-  }, [held.search]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs typed search text to the debounced host query
-  useEffect(() => {
-    held.search.setText(props.text);
-  }, [held.search, props.text]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads addable kinds once for the active company
   useEffect(() => {
     let cancelled = false;
@@ -156,15 +118,17 @@ export function EngineSearchHits(props: {
       )}
       {groups.map((group) => (
         <ListSection
-          key={group.space}
-          title={group.spaceName}
+          key={group.space ?? ""}
+          title={group.spaceName ?? m(AVALON_ENGINE_COPY.done)}
           titleIcon={
-            <SymbolView
-              name={engineIcon(spaces.find((one) => one.space === group.space)?.icon)}
-              size={14}
-              tintColorClassName="accent-icon-muted"
-              type="monochrome"
-            />
+            group.space === null ? undefined : (
+              <SymbolView
+                name={engineIcon(spaces.find((one) => one.space === group.space)?.icon)}
+                size={14}
+                tintColorClassName="accent-icon-muted"
+                type="monochrome"
+              />
+            )
           }
         >
           {group.hits.map((hit, index) => {
@@ -189,9 +153,35 @@ export function EngineSearchHits(props: {
       ))}
       {state.more ? (
         <Text textRole="footnote" className="px-1 text-foreground-muted">
-          {gt`Add a word to narrow Space results.`}
+          {m(AVALON_ENGINE_PAGE_COPY.narrowSearch)}
         </Text>
       ) : null}
     </View>
+  );
+}
+
+/** A record another list of the Space holds, with the stage it stands at. */
+export function EngineFoundRow(props: {
+  readonly hit: AvalonEngineSearchHit;
+  /** The kind of the list it is shown under, which needn't be said. */
+  readonly kind: string;
+  readonly separated: boolean;
+  readonly onOpen: () => void;
+}) {
+  const m = useMessages();
+  const { hit } = props;
+  const line = [hit.stage, avalonFoundLine(hit, props.kind)].filter(Boolean).join(" · ");
+  return (
+    <RecordRow
+      title={hit.title}
+      accessibilityLabel={avalonEngineHitLabel(hit)}
+      separated={props.separated}
+      done={hit.done === true}
+      {...(line === "" ? {} : { line })}
+      {...(hit.late === true && hit.done !== true
+        ? { mark: { text: m(AVALON_ENGINE_COPY.late), tone: "late" as const } }
+        : {})}
+      onPress={props.onOpen}
+    />
   );
 }

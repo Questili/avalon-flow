@@ -32,11 +32,13 @@ export function EngineTabRow(props: {
   readonly count?: number | undefined;
   /** With the Space's own row of tabs right above, which stays the stronger of the two. */
   readonly quiet: boolean;
+  /** A record stands open beside it. */
+  readonly narrow: boolean;
   readonly onPick: (id: string) => void;
 }) {
   const gt = useGT();
   const { count, current, onPick, quiet } = props;
-  const wide = useMediaQuery("md");
+  const wide = useMediaQuery("md") && !props.narrow;
   const rowRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [rowWidth, setRowWidth] = useState(0);

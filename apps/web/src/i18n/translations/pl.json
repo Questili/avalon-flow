@@ -13582,8 +13582,6 @@
   "16001dc86b606203": "Co się stało",
   "c029c724107fc357": "No changes recorded yet.",
   "8e9550ee454a2cd5": ["What it started with (", ["count"], ")"],
-  "780a2ddd9042a80c": ["Earlier changes (", ["_gt_1"], ")"],
-  "1916a950ea8ab754": "Hide earlier",
   "323f00355e0ea757": ["for ", ["_gt_1"]],
   "6a160caf99f38197": ["through ", ["_gt_1"]],
   "7f20f0a6eaa39140": ["Open ", ["_gt_1"]],
@@ -15802,5 +15800,12 @@
   "6125cd4f03e53f94": "Sprawdź",
   "fbf3b7e9e1adb5eb": "Zastąpić oczekującą zmianę?",
   "ef7c7204fbe8af89": "Inna zmiana w tym Space nie jest jeszcze opublikowana. Ta zajmie jej miejsce.",
-  "e9805b94b2db57b3": "Zastąp"
+  "e9805b94b2db57b3": "Zastąp",
+  "cb3ec659867f3230": ["Więcej w: ", ["space"]],
+  "318bf9ff411ecb99": "Wszystkie zmiany",
+  "3f6a780b16b6c599": "Add a word to narrow Space results.",
+  "0380a82457e92a84": "Dodaj szczegóły",
+  "2832ca0f2c01e964": ["Zajmuje się tym ", ["name"]],
+  "cb404cc2a72af30e": "Zajmujesz się tym",
+  "d492822a52e4bc3b": ["Dodaj: ", ["field"]]
 }

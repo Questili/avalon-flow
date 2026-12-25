@@ -5,8 +5,16 @@ import {
   avalonTextsDraft,
 } from "@t3tools/client-runtime/avalon/engine/forms";
 import { avalonMoneyDraft } from "@t3tools/client-runtime/avalon/avalonLists";
-import type { AvalonRecordLook } from "@t3tools/client-runtime/avalon/engine/spaceLook";
-import type { AvalonEngineCell, AvalonSpaceRow, AvalonSpaceValue } from "@t3tools/contracts";
+import {
+  avalonDetailsCopy,
+  type AvalonRecordLook,
+} from "@t3tools/client-runtime/avalon/engine/spaceLook";
+import type {
+  AvalonEngineCell,
+  AvalonEngineDoable,
+  AvalonSpaceRow,
+  AvalonSpaceValue,
+} from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { useId, useState } from "react";
@@ -14,11 +22,9 @@ import { useId, useState } from "react";
 import { Button } from "../../components/ui/button";
 
 import { RecordProperties } from "../space/RecordProperties";
-import { SpaceHeading } from "../space/surfaces";
 import { ENGINE_LIST, engineField, type useEngineKit } from "./engineDrawn";
 import { EngineFileRow } from "./EngineFileRow";
 import { EngineFiles, engineFileStray } from "./EngineFiles";
-import { EngineHistory } from "./EngineHistory";
 import type { EngineHost } from "./engineHost";
 import type { EngineActs } from "./useEngineActs";
 import { toastAvalonDone } from "../avalonUndoToast";
@@ -126,10 +132,8 @@ function EngineRecordFiles(props: {
 /** The record's own fields, read as values and changed where they stand. */
 export function EngineRecordFields(props: {
   readonly look: AvalonRecordLook;
-  /** The page's own place in the changes. */
-  readonly seq: number;
-  /** This person may change this record; which fields, each column says. */
-  readonly edits: boolean;
+  /** How this person changes this record, when they may; which fields, each column says. */
+  readonly edit: AvalonEngineDoable | undefined;
   readonly host: EngineHost;
   readonly kit: ReturnType<typeof useEngineKit>;
   readonly acts: EngineActs;
@@ -141,9 +145,21 @@ export function EngineRecordFields(props: {
   const every = [...look.fields, ...look.folded];
   const plain = (some: ReadonlyArray<Field>) =>
     some.filter((one) => one.column.type._tag !== "file");
-  const shown = plain(all ? every : look.fields);
   // Never by what comes and goes, such as the connection or a save: the fields hold what is typed.
-  const mayEdit = props.edits && host.may;
+  const mayEdit = props.edit !== undefined && host.may;
+  // Only what they could fill in, or read, is worth a tap.
+  const folded = plain(look.folded).filter(
+    (one) => one.text !== null || (mayEdit && one.column.editable),
+  );
+  const shown = plain(all ? [...look.fields, ...folded] : look.fields);
+  const { edit } = props;
+  /** The form of one field that isn't typed in place, such as a link. */
+  const formFor = (name: string) => {
+    const ask = edit?.asks.filter((one) => one.name === name) ?? [];
+    return edit === undefined || ask.length === 0
+      ? undefined
+      : () => void acts.run({ ...edit, asks: ask }, look.row);
+  };
   const kit = props.kit(every.map((one) => [one, look.row.cells[one.name]] as const));
   const linksOf = (name: string) => {
     const cell = look.row.cells[name];
@@ -163,66 +179,67 @@ export function EngineRecordFields(props: {
     ),
     can: { edit: mayEdit, remove: false },
   };
+  if (
+    shown.length === 0 &&
+    folded.length === 0 &&
+    !every.some(({ column }) => column.type._tag === "file")
+  )
+    return null;
   return (
-    <div className="flex flex-col gap-8">
-      <section className="flex flex-col gap-2" data-avalon-block={look.id}>
-        <SpaceHeading title={gt`Details`} />
-        <RecordProperties
-          kit={{
-            ...kit,
-            edit: async (_list, _row, values) => {
-              const [name, next] = Object.entries(values)[0] ?? [];
-              const field = every.find((one) => one.name === name);
-              if (field === undefined) return false;
-              const typed =
-                next !== null && typeof next === "object" && "minor" in next
-                  ? avalonMoneyDraft(next, "")
-                  : String(next ?? "");
-              const draft =
-                field.column.type._tag === "person"
-                  ? typed === ""
-                    ? []
-                    : [{ id: typed, text: typed }]
-                  : typed;
-              const made = avalonCellCommand(look.row, field.column, draft, {
-                currency: avalonRowCurrency(look.row) ?? host.currency,
-                m,
-              });
-              if (!made.ok) {
-                toastAvalonDone("", made.problems[field.name] ?? null);
-                return false;
-              }
-              return made.command === null || acts.send([made.command], look.row);
-            },
-          }}
-          list={ENGINE_LIST}
-          row={row}
-          linksOf={linksOf}
-          fields={shown.map((one) => ({
-            ...engineField(one.column),
-            ...(one.column.type._tag === "link" && !one.column.type.many
-              ? { kind: "link" as const }
-              : {}),
-            writes: inPlace(one),
-          }))}
-        />
-        <EngineRecordFiles look={look} host={host} acts={acts} mayEdit={mayEdit && host.online} />
-        {plain(look.folded).length > 0 ? (
-          <Button
-            size="xs"
-            variant="ghost-muted"
-            className="-ms-2 self-start"
-            aria-expanded={all}
-            onClick={() => setAll(!all)}
-          >
-            {all ? <ChevronUpIcon /> : <ChevronDownIcon />}
-            {all ? gt`Fewer details` : gt`More details`}
-          </Button>
-        ) : null}
-      </section>
-      {host.made === true ? null : (
-        <EngineHistory recordId={look.row.id} seq={props.seq} host={host} />
-      )}
-    </div>
+    <section aria-label={gt`Details`} className="flex flex-col gap-2" data-avalon-block={look.id}>
+      <RecordProperties
+        kit={{
+          ...kit,
+          edit: async (_list, _row, values) => {
+            const [name, next] = Object.entries(values)[0] ?? [];
+            const field = every.find((one) => one.name === name);
+            if (field === undefined) return false;
+            const typed =
+              next !== null && typeof next === "object" && "minor" in next
+                ? avalonMoneyDraft(next, "")
+                : String(next ?? "");
+            const draft =
+              field.column.type._tag === "person"
+                ? typed === ""
+                  ? []
+                  : [{ id: typed, text: typed }]
+                : typed;
+            const made = avalonCellCommand(look.row, field.column, draft, {
+              currency: avalonRowCurrency(look.row) ?? host.currency,
+              m,
+            });
+            if (!made.ok) {
+              toastAvalonDone("", made.problems[field.name] ?? null);
+              return false;
+            }
+            return made.command === null || acts.send([made.command], look.row);
+          },
+        }}
+        list={ENGINE_LIST}
+        row={row}
+        linksOf={linksOf}
+        onForm={edit === undefined || !mayEdit ? undefined : formFor}
+        fields={shown.map((one) => ({
+          ...engineField(one.column),
+          ...(one.column.type._tag === "link" && !one.column.type.many
+            ? { kind: "link" as const }
+            : {}),
+          writes: inPlace(one),
+        }))}
+      />
+      <EngineRecordFiles look={look} host={host} acts={acts} mayEdit={mayEdit && host.online} />
+      {folded.length > 0 ? (
+        <Button
+          size="xs"
+          variant="ghost-muted"
+          className="-ms-2 self-start"
+          aria-expanded={all}
+          onClick={() => setAll(!all)}
+        >
+          {all ? <ChevronUpIcon /> : <ChevronDownIcon />}
+          {all ? gt`Fewer details` : m(avalonDetailsCopy(look, mayEdit))}
+        </Button>
+      ) : null}
+    </section>
   );
 }

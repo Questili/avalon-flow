@@ -34,6 +34,7 @@ import {
   valueType,
   type Lookup,
 } from "./shapes.ts";
+import { presetOf } from "./presets.ts";
 import { stageSaidBy } from "./stageSaid.ts";
 import { figureLabel, kindCountLabel, labelOf, optionLabel, partLabel, readable } from "./words.ts";
 import { pickNone } from "./pickNone.ts";
@@ -510,7 +511,13 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
       draw: (lookup) => ({
         _tag: "record",
         id: `${screen}.record`,
-        columns: names.map((name) => columnOf(room.c, room.rights, about.kind, name)),
+        columns: names.map((name) => {
+          const preset = presetOf(room.c, kind, name);
+          return {
+            ...columnOf(room.c, room.rights, about.kind, name),
+            ...(preset === undefined ? {} : { preset }),
+          };
+        }),
         row: rowView(room, about, names, [], lookup),
         ...(lead.length === 0 ? {} : { lead }),
       }),

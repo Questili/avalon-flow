@@ -9417,7 +9417,6 @@
   "6f1546bc8a9def22": "Personne ne l’utilise encore, et ses fiches sont fictives.",
   "5c63ce0b7fcf7c55": "Les fiches ci-dessous sont fictives. Pour essayer de les modifier, ouvrez ceci sur un ordinateur.",
   "f6e3a3a9fc7544b2": "Only an owner can build Spaces",
-  "16001dc86b606203": "What happened",
   "2f87b7b4e92d1888": "You can't undo this yourself.",
   "e2fdbb585b6bd605": ["Everything in ", ["space"]],
   "3f9d11c226deb3e7": "Export",
@@ -9894,5 +9893,10 @@
   "847bd548b72e5de1": ["", ["name"], " prêt à l’emploi, plus récent"],
   "9365670c29b6106a": "Vos modifications sont conservées.",
   "6125cd4f03e53f94": "Examiner",
-  "3f203436e2bc34d7": "Tous dans un onglet"
+  "3f203436e2bc34d7": "Tous dans un onglet",
+  "0380a82457e92a84": "Ajouter des détails",
+  "2832ca0f2c01e964": ["Entre les mains de ", ["name"]],
+  "cb404cc2a72af30e": "Entre vos mains",
+  "cb3ec659867f3230": ["Plus dans ", ["space"]],
+  "318bf9ff411ecb99": "Toutes les modifications"
 }
