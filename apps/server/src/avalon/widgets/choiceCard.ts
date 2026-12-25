@@ -32,6 +32,7 @@ export const AskInput = Schema.Struct({
     Schema.Struct({
       label: AvalonChoiceOption.fields.label,
       kind: AvalonChoiceOption.fields.kind,
+      refusal: AvalonChoiceOption.fields.refusal,
     }),
   ).check(Schema.isMinLength(2)),
   detail: Schema.optional(AvalonText),
@@ -129,10 +130,15 @@ export const readAs = (label: string) =>
     .trim()
     .toLowerCase();
 
+/** A yes/no card's two options, in the order of its two actions. */
+export const yesNo = ([yes, no]: ReadonlyArray<{ readonly label: string }>) => [
+  { label: yes!.label, kind: "yes" as const },
+  { label: no!.label, kind: "no" as const },
+];
+
 /**
- * An option that runs an action shows the server's button and line and has no yes/no kind, so no
- * reaction can pick it. The lines are in `detail` too, for clients that don't read `action`. An
- * empty line is for a button the question already explains.
+ * An option that runs an action shows the server's button and line. The lines are in `detail` too,
+ * for clients that don't read `action`. An empty line is for a button the question already explains.
  */
 export const choiceCardState = (input: AskInput): AvalonChoiceCardState => {
   const options = input.options.map((option, index) => {
@@ -140,11 +146,8 @@ export const choiceCardState = (input: AskInput): AvalonChoiceCardState => {
     return {
       optionId: `option-${index + 1}`,
       label: action?.label ?? option.label,
-      // A send card's Confirm and Cancel keep theirs: clients find Confirm by it (no reaction
-      // answers an ask).
-      ...(option.kind === undefined || (action !== undefined && input.send === undefined)
-        ? {}
-        : { kind: option.kind }),
+      ...(option.kind === undefined ? {} : { kind: option.kind }),
+      ...(option.refusal === undefined ? {} : { refusal: option.refusal }),
       ...(action === undefined || (action.line === "" && action.stopsAgent !== true)
         ? {}
         : {

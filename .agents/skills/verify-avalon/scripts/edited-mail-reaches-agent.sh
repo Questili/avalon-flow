@@ -7,6 +7,8 @@ WORDS="Edited $RUN: the retainer renews on the 1st."
 kv tool finance avalon_connection_call "{\"connection\":\"hello@ambermill.example\",\"tool\":\"mail_send\",\"arguments\":{\"to\":[\"anita@orbitdental.example\"],\"subject\":\"$SUBJECT\",\"body\":\"Original words $RUN\"},\"reason\":\"owner asked\"}" >/dev/null
 kv as owner web open chat:finance >/dev/null
 kv as owner web wait "$SUBJECT" >/dev/null || fail "no mail card in the owner's chat"
+kv as owner web click --name More --within "$SUBJECT" >/dev/null
+kv as owner web click --name Edit --role menuitem >/dev/null
 kv as owner web type --name "Mail message" "$WORDS" >/dev/null
 kv as owner web click --name "Send with edits" --within "$SUBJECT" >/dev/null
 for _ in $(seq 1 20); do contains "$(kv mail sent --json)" "$WORDS" && break; sleep 0.5; done

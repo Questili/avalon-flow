@@ -106,17 +106,6 @@ export const AvalonCountryCard = memo(function AvalonCountryCard(props: {
               onPress={() => setPicking(true)}
             />
           </View>
-          {offer === null ? null : (
-            <View className="flex-row">
-              <Button
-                label={offer.label}
-                tone="outline"
-                size="compact"
-                disabled={pending !== null}
-                onPress={() => save(avalonCountryCodeOf(offer.country))}
-              />
-            </View>
-          )}
           {problem === null ? null : (
             <Text
               accessibilityRole="alert"
@@ -129,11 +118,11 @@ export const AvalonCountryCard = memo(function AvalonCountryCard(props: {
           )}
           <View className="flex-row flex-wrap gap-2 pt-1">
             <Button
-              label={AVALON_COUNTRY_ASK.save}
+              label={offer?.label ?? AVALON_COUNTRY_ASK.save}
               size="compact"
               loading={pending === "country"}
-              disabled={code === null || pending === "not_now"}
-              onPress={() => save(code)}
+              disabled={(code ?? offer) === null || pending === "not_now"}
+              onPress={() => save(offer === null ? code : avalonCountryCodeOf(offer.country))}
             />
             <Button
               label={AVALON_COUNTRY_ASK.notNow}

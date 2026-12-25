@@ -268,7 +268,7 @@ const notTheKind = () => refuse("That action's details don't fit it.");
 
 const billSenderShown = (plan: BillSenderPlan) => ({
   button: BillSenders.decisionLabel(plan.state),
-  line: `${BillSenders.decisionLabel(plan.state)} · ${plan.address}`,
+  line: BillSenders.decisionLine(plan.state),
 });
 const billSenderWaits = Effect.fn("AvalonActionCatalogue.billSenderWaits")(function* (
   orgId: AvalonOrgId,

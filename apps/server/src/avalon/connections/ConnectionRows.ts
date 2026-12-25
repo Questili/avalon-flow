@@ -37,6 +37,7 @@ import {
 } from "./marking.ts";
 import * as Operations from "../operations/Operations.ts";
 import { serviceIdOf } from "./readyServices.ts";
+import { yesNo } from "../widgets/choiceCard.ts";
 
 export type ConnectionRow = {
   readonly connectionId: AvalonConnectionId;
@@ -608,7 +609,7 @@ export const holdConnectionNoteCard = Effect.fn("AvalonConnectionRows.holdNoteCa
             detail: `${lines}\n\n${CHECK_IT}`,
             whileOpen: `Until you choose, ${input.label}'s note stays as it is.`,
             draft,
-            options: actions.map(({ label }) => ({ label })),
+            options: yesNo(actions),
             actions,
             untilAnswered: true,
             forChat: true,

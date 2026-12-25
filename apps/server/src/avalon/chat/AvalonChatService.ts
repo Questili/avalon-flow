@@ -5962,7 +5962,15 @@ const make = Effect.gen(function* () {
             message: "Answer it on the card.",
           });
         const option = Reactions.reactionOption(card, request.emoji);
-        if (option !== undefined) {
+        // An option that runs an action takes a tap: the reaction stays only a reaction.
+        const sealed =
+          option === undefined
+            ? new Set()
+            : yield* CardPlans.sealedOptions(identity.orgId, widget.widgetId).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+                Effect.mapError(cardTapError),
+              );
+        if (option !== undefined && sealed.size === 0) {
           if (card.answer !== null)
             return yield* new AvalonChatError({
               reason: "widget_changed",

@@ -1,7 +1,17 @@
 import { useAtomValue } from "@effect/atom-react";
+import { avalonAccessAtom } from "@t3tools/client-runtime/avalon/avalonAccess";
+import {
+  AVALON_ASK_SHARED_COPY,
+  avalonAskSharedShown,
+  avalonAskWidgetView,
+  avalonHomeAskBar,
+} from "@t3tools/client-runtime/avalon/avalonAskBlocks";
+import {
+  type AvalonCardBar as AvalonCardBarView,
+  avalonQuestionBar,
+} from "@t3tools/client-runtime/avalon/avalonCardBar";
 import {
   AVALON_CARD_REREAD_COPY,
-  AVALON_CHOICE_DISMISS_COPY,
   avalonChoiceFailureNotice,
 } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 import { createAvalonCardActions } from "@t3tools/client-runtime/avalon/avalonDeferralPresentation";
@@ -15,25 +25,28 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonWaitingAsk";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
-  AVALON_CHOICE_DISMISS_ACTION,
   type EnvironmentId,
   type AvalonAskId,
   type AvalonPersonId,
   type AvalonWaitingItem,
 } from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
+import { useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { View } from "react-native";
 
+import { connectionAtomRuntime } from "../../../connection/runtime";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
-import { Button } from "../../../components/ui/Button";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { uuidv4 } from "../../../lib/uuid";
+import { appAtomRegistry } from "../../../state/atom-registry";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { avalonHaptics } from "../avalonHaptics";
 import { avalonClient } from "../state/avalonClient";
 import { AVALON_ASK_PHONE_COPY } from "../widgets/AvalonAskBlocks";
+import { AvalonCardBar } from "../widgets/AvalonCardBar";
 import { AvalonAskSheet } from "./AvalonAskSheet";
 
 // A choice card follows no links; the sheet's card never asks to open one.
@@ -55,10 +68,7 @@ interface AvalonWaitingAskProps {
   readonly onReread: () => void;
 }
 
-/**
- * One cohesive waiting card for an ask: tapping an ask-by-id card opens its sheet directly with a
- * single affordance; a legacy inline question renders its answer buttons without a duplicate chevron.
- */
+/** An open question on Home: an ask by its id, else the question as before. */
 export function AvalonWaitingAsk(props: AvalonWaitingAskProps) {
   const askId = props.item.askId;
   return askId === undefined ? (
@@ -78,13 +88,26 @@ function AvalonWaitingAskFacts(props: { readonly ask: AvalonWaitingAskView }) {
 }
 
 /**
- * An ask on Home: one cohesive card whose tap reads the card by id and opens it in a
- * sheet, so a protected button is tapped only beside its facts without duplicate open controls.
+ * An ask on Home: its answers to tap here, where one tap gives them (`avalonHomeAskBar`), an action
+ * under its own facts line. A mail is confirmed only in the sheet the row opens, beside its words.
  */
 function AvalonWaitingOneAsk(props: AvalonWaitingAskProps & { readonly askId: AvalonAskId }) {
   const { environmentId, row } = props;
   const [open, setOpen] = useState(false);
   const when = formatAvalonTime(new Date(row.createdAt));
+  const m = useMessages();
+  const read = avalonClient.askCard({ environmentId, input: { askId: props.askId } });
+  const card = Option.getOrNull(AsyncResult.value(useAtomValue(read)));
+  const access = useAtomValue(avalonAccessAtom(connectionAtomRuntime, environmentId));
+  const widget = card?.kind === "card" ? card.ask.widget : null;
+  const view =
+    widget === null
+      ? null
+      : avalonAskWidgetView(widget, { personId: props.viewerPersonId, access });
+  const bar =
+    widget === null || view === null
+      ? null
+      : avalonHomeAskBar(widget, view, props.viewerPersonId, m);
   return (
     <>
       <RowPressable
@@ -135,6 +158,21 @@ function AvalonWaitingOneAsk(props: AvalonWaitingAskProps & { readonly askId: Av
           type="monochrome"
         />
       </RowPressable>
+      {bar === null || widget === null ? null : (
+        <View className="bg-grouped-card pr-4 pb-3 pl-12">
+          {avalonAskSharedShown(props.direct, view?.mayTap === true) ? (
+            <Text textRole="footnote" className="text-foreground-muted">
+              {m(AVALON_ASK_SHARED_COPY)}
+            </Text>
+          ) : null}
+          <AvalonWaitingAnswers
+            {...props}
+            target={widget}
+            bar={bar}
+            onTapped={() => appAtomRegistry.refresh(read)}
+          />
+        </View>
+      )}
       {open ? (
         <AvalonAskSheet
           askId={props.askId}
@@ -159,50 +197,11 @@ function AvalonWaitingOneAsk(props: AvalonWaitingAskProps & { readonly askId: Av
   );
 }
 
-/**
- * An agent's open question on Home: what it will do and when, its answers to tap here,
- * and Dismiss. A tap answers it as the card's own would; the row leaves once the host settles it.
- * A tap the host refuses as settled or changed hides the answers and reads the list again.
- */
+/** An agent's open question on Home: what it will do and when, its answers to tap here, and Dismiss. */
 function AvalonWaitingQuestion(props: AvalonWaitingAskProps) {
-  const { ask, environmentId, row } = props;
+  const { ask, row } = props;
+  const m = useMessages();
   const when = formatAvalonTime(new Date(row.createdAt));
-  const canAct = useAtomValue(avalonClient.widgetAction.permissionAtom(environmentId));
-  const post = useAtomCommand(avalonClient.widgetAction, { reportFailure: false });
-  const actions = useRef<ReturnType<
-    typeof createAvalonCardActions<AvalonWaitingAskView["target"], string>
-  > | null>(null);
-  const [pending, setPending] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  // Held for the row the refused tap saw: the host's next read of it clears this.
-  const [behind, setBehind] = useState<AvalonWaitingItem | null>(null);
-  const rereading = behind === props.item;
-  const press = async (optionId: string) => {
-    if (actions.current === null)
-      actions.current = createAvalonCardActions<AvalonWaitingAskView["target"], string>({
-        newId: uuidv4,
-        toInput: avalonWaitingAskInput,
-        failureNotice: avalonChoiceFailureNotice,
-        post: async (input) => {
-          const result = await post({ environmentId, input });
-          return AsyncResult.isFailure(result)
-            ? { ok: false, cause: squashAtomCommandFailure(result) }
-            : { ok: true };
-        },
-      });
-    const outcome = await actions.current(ask.target, optionId, () => {
-      setPending(optionId);
-      setProblem(null);
-    });
-    if (outcome.status === "ignored") return;
-    if (outcome.status === "failed") {
-      setPending(null);
-      if (outcome.behind === true) {
-        setBehind(props.item);
-        props.onReread();
-      } else setProblem(outcome.notice.text);
-    }
-  };
   return (
     <View className="gap-2.5 bg-grouped-card px-4 py-3">
       <View className="flex-row items-center gap-3">
@@ -241,6 +240,72 @@ function AvalonWaitingQuestion(props: AvalonWaitingAskProps) {
           <AvalonWaitingAskFacts ask={ask} />
         </View>
       </View>
+      <View className="pl-8">
+        <AvalonWaitingAnswers
+          {...props}
+          target={ask.target}
+          bar={avalonQuestionBar(
+            ask.options.map(({ optionId: id, label }) => ({ id, label, kind: null })),
+            true,
+            m,
+          )}
+        />
+      </View>
+    </View>
+  );
+}
+
+/**
+ * The answers to a question on Home. A tap answers it as the card's own would; the row leaves once
+ * the host settles it. One the host refuses as settled or changed hides them and reads the list again.
+ */
+function AvalonWaitingAnswers(
+  props: Pick<AvalonWaitingAskProps, "environmentId" | "item" | "onReread"> & {
+    readonly target: AvalonWaitingAskView["target"];
+    readonly bar: AvalonCardBarView;
+    readonly onTapped?: () => void;
+  },
+) {
+  const { environmentId } = props;
+  const canAct = useAtomValue(avalonClient.widgetAction.permissionAtom(environmentId));
+  const post = useAtomCommand(avalonClient.widgetAction, { reportFailure: false });
+  const actions = useRef<ReturnType<
+    typeof createAvalonCardActions<AvalonWaitingAskView["target"], string>
+  > | null>(null);
+  const [pending, setPending] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  // Held for the row the refused tap saw: the host's next read of it clears this.
+  const [behind, setBehind] = useState<AvalonWaitingItem | null>(null);
+  const rereading = behind === props.item;
+  const press = async (optionId: string) => {
+    if (actions.current === null)
+      actions.current = createAvalonCardActions<AvalonWaitingAskView["target"], string>({
+        newId: uuidv4,
+        toInput: avalonWaitingAskInput,
+        failureNotice: avalonChoiceFailureNotice,
+        post: async (input) => {
+          const result = await post({ environmentId, input });
+          return AsyncResult.isFailure(result)
+            ? { ok: false, cause: squashAtomCommandFailure(result) }
+            : { ok: true };
+        },
+      });
+    const outcome = await actions.current(props.target, optionId, () => {
+      setPending(optionId);
+      setProblem(null);
+    });
+    if (outcome.status === "ignored") return;
+    props.onTapped?.();
+    if (outcome.status === "failed") {
+      setPending(null);
+      if (outcome.behind === true) {
+        setBehind(props.item);
+        props.onReread();
+      } else setProblem(outcome.notice.text);
+    }
+  };
+  return (
+    <>
       {rereading ? (
         <Text
           accessibilityRole="alert"
@@ -250,42 +315,13 @@ function AvalonWaitingQuestion(props: AvalonWaitingAskProps) {
           {AVALON_CARD_REREAD_COPY.checking}
         </Text>
       ) : canAct ? (
-        <View className="flex-row flex-wrap gap-2 pl-8" accessibilityLabel="Answer">
-          {ask.options.map((option) => (
-            <Button
-              key={option.optionId}
-              label={option.label}
-              accessibilityHint={
-                option.isDefault
-                  ? "The default; sends this as your answer"
-                  : "Sends this as your answer"
-              }
-              tone="outline"
-              size="compact"
-              loading={pending === option.optionId}
-              disabled={pending !== null}
-              onPress={() => {
-                avalonHaptics.confirm();
-                void press(option.optionId);
-              }}
-            />
-          ))}
-          <Button
-            label={AVALON_CHOICE_DISMISS_COPY.dismiss}
-            accessibilityLabel={AVALON_CHOICE_DISMISS_COPY.dismissName}
-            tone="text"
-            size="compact"
-            loading={pending === AVALON_CHOICE_DISMISS_ACTION}
-            disabled={pending !== null}
-            onPress={() => void press(AVALON_CHOICE_DISMISS_ACTION)}
-          />
-        </View>
+        <AvalonCardBar bar={props.bar} pending={pending} onPress={(id) => void press(id)} />
       ) : null}
       {problem === null || rereading ? null : (
-        <Text accessibilityRole="alert" textRole="footnote" className="pl-8 text-danger-foreground">
+        <Text accessibilityRole="alert" textRole="footnote" className="text-danger-foreground">
           {problem}
         </Text>
       )}
-    </View>
+    </>
   );
 }

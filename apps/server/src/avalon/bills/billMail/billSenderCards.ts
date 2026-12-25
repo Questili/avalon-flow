@@ -16,7 +16,7 @@ import { dayIn } from "../../work/money.ts";
 import { ownerZone, startOfDay } from "../../work/recordRows.ts";
 import { billReader } from "../billReader.ts";
 import { orgOwner } from "../../work/toolNames.ts";
-import { decisionLabel } from "./billSenders.ts";
+import { decisionLabel, decisionLine } from "./billSenders.ts";
 import { turnThreadSql } from "../../lead/turnThread.ts";
 
 const DAILY_CARDS = 3;
@@ -215,8 +215,7 @@ export const offer = Effect.fn("AvalonBillSenders.offerCards")(function* (
                 ? []
                 : [`This is NOT your approved billing address ${resembling}.`]),
               ...(knownBiller === 1 ? ["Avalon Flow filed a bill from this sender before."] : []),
-              "Approving lets mail from this exact address become suggested expenses, flagging any whose sender the mail server couldn't confirm.",
-              "Approving also reads the mail Avalon Flow held from it in the last 30 days.",
+              "Bills from this exact address, and any Avalon Flow held from it in the last 30 days, become suggested expenses, flagged when the mail server couldn't confirm the sender.",
               "Nothing counts in Money until you keep it.",
             ].join(" ");
             return {
@@ -232,11 +231,15 @@ export const offer = Effect.fn("AvalonBillSenders.offerCards")(function* (
                   does: "answer" as const,
                 })),
               },
-              options: plans.map((plan) => ({ label: decisionLabel(plan.state), kind: undefined })),
+              options: [
+                { label: decisionLabel("approved"), kind: "yes" as const },
+                // It lasts, so No beside it only dismisses this card.
+                { label: decisionLabel("declined"), refusal: "lasting" as const },
+              ],
               plans: plans.map((plan) => ({
                 plan,
                 label: decisionLabel(plan.state),
-                line: `${decisionLabel(plan.state)} · ${address}`,
+                line: decisionLine(plan.state),
               })),
             };
           },

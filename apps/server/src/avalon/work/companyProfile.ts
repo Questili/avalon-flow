@@ -931,7 +931,7 @@ export const answerChange = Effect.fn("AvalonCompanyProfile.answerChange")(funct
   if (input.via === "reaction")
     return yield* new AvalonChatError({
       reason: "not_allowed",
-      message: "Tap Confirm or Cancel on the card to answer a company profile change.",
+      message: "Tap Change it or No on the card to answer a company profile change.",
     });
   if (row.done === 1)
     return yield* new AvalonChatError({

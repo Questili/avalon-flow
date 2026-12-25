@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { avalonQuestionBar } from "@t3tools/client-runtime/avalon/avalonCardBar";
 import { avalonMailRuleReceipt } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
 import { AVALON_DEVICE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
 import {
@@ -20,7 +21,6 @@ import { memo, useRef, useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
-import { Button } from "../../../components/ui/Button";
 import { cn } from "../../../lib/cn";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { uuidv4 } from "../../../lib/uuid";
@@ -29,6 +29,7 @@ import { useAtomCommand } from "../../../state/use-atom-command";
 import { AvalonReceiptLine } from "../components/AvalonReceiptLine";
 import { avalonPhoneBreakable } from "../connections/avalonMailRuleText";
 import { avalonClient } from "../state/avalonClient";
+import { AvalonCardBar } from "./AvalonCardBar";
 
 const NOTICE_CLASSES: Record<AvalonCardNotice["kind"], string> = {
   sent: "text-foreground-muted",
@@ -120,9 +121,11 @@ export const AvalonMailRuleCard = memo(function AvalonMailRuleCard(props: {
         <Text textRole="body" className="text-foreground">
           {card.what}
         </Text>
-        <Text textRole="footnote" className="text-foreground-muted">
-          {card.status}
-        </Text>
+        {card.status === null ? null : (
+          <Text textRole="footnote" className="text-foreground-muted">
+            {card.status}
+          </Text>
+        )}
       </View>
       {notice}
       {card.actions.length === 0 ? null : !canAct ? (
@@ -130,19 +133,12 @@ export const AvalonMailRuleCard = memo(function AvalonMailRuleCard(props: {
           {AVALON_DEVICE_COPY.cantAct("phone", "answer")}
         </Text>
       ) : (
-        <View className="flex-row flex-wrap gap-2 pt-1">
-          {card.actions.map((action, index) => (
-            <Button
-              key={action.id}
-              label={action.label}
-              tone={index === 0 ? "primary" : "outline"}
-              size="compact"
-              loading={pending === action.id}
-              disabled={status?.holding === true || (pending !== null && pending !== action.id)}
-              onPress={() => void press(action.id)}
-            />
-          ))}
-        </View>
+        <AvalonCardBar
+          bar={avalonQuestionBar(card.actions, false, m)}
+          pending={pending}
+          disabled={status?.holding === true}
+          onPress={(id) => void press(id as AvalonMailRuleCardAction)}
+        />
       )}
     </View>
   );

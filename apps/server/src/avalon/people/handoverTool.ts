@@ -167,8 +167,8 @@ const askOwner = Effect.fn("AvalonHandoverTool.ask")(function* (
       question: card.question,
       detail: [card.detail, ...(askerName === undefined ? [] : [`${askerName} asked.`])].join(" "),
       options: [
-        { label: card.label, kind: undefined },
-        { label: "Not now", kind: undefined },
+        { label: card.label, kind: "yes" },
+        { label: "Not now", kind: "no" },
       ],
       plans: [{ plan: card.plan, label: card.label, line: card.line }, undefined],
     }),

@@ -1,3 +1,4 @@
+import { AVALON_CARD_BAR_COPY } from "@t3tools/client-runtime/avalon/avalonCardBar";
 import { AVALON_VISUAL_HOSTS } from "@t3tools/client-runtime/avalon/avalonConnections";
 import { AVALON_CARD_COPY } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
 import { AVALON_OUTSIDE_MEDIA_COPY } from "@t3tools/client-runtime/avalon/avalonOutsideMedia";
@@ -361,12 +362,7 @@ function AvalonVisualBlockedHost(props: {
       </p>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         {problem !== null && !problem.retry ? null : (
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={saving || !settled}
-            onClick={() => void run()}
-          >
+          <Button size="xs" disabled={saving || !settled} onClick={() => void run()}>
             {saving
               ? "Allowing…"
               : problem === null
@@ -374,8 +370,8 @@ function AvalonVisualBlockedHost(props: {
                 : m(AVALON_RETRY)}
           </Button>
         )}
-        <Button size="xs" variant="ghost" disabled={saving} onClick={props.onDismiss}>
-          Not now
+        <Button size="xs" variant="outline" disabled={saving} onClick={props.onDismiss}>
+          {m(AVALON_CARD_BAR_COPY.no)}
         </Button>
         {problem ? (
           <span role="alert" className="text-destructive-foreground">

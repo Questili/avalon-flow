@@ -1,4 +1,5 @@
 import { mSource, msg } from "gt-i18n";
+import type { AvalonCardBar, AvalonCardRow } from "./avalonCardBar.ts";
 import { avalonFailureText } from "./avalonAnswers.ts";
 import {
   AVALON_AGENT_PAUSED_REFUSAL_END,
@@ -58,7 +59,6 @@ export interface AvalonDeferralAction {
   readonly id: AvalonDeferralActionId;
   readonly label: string;
   readonly accessibilityLabel: string;
-  readonly tone: "secondary";
 }
 
 export interface AvalonDeferralCardView {
@@ -72,8 +72,10 @@ export interface AvalonDeferralCardView {
   /** A settled deferral's one muted line, "Cancelled · <title>", drawn instead of its title. */
   readonly summary?: string;
   readonly lines: ReadonlyArray<string>;
-  /** What the countdown runs to; null when nothing is pending. */
-  readonly countdown: { readonly to: number; readonly kind: AvalonCountdownKind } | null;
+  /** Who asked, in a shared chat: under "…" while the card takes taps; settled, one of its lines. */
+  readonly askedBy: string | null;
+  /** When a heads-up card starts the work; null on any other. */
+  readonly startsAt: number | null;
   readonly actions: ReadonlyArray<AvalonDeferralAction>;
   /** The agent a decision card's Start now asks, by name; null when the card doesn't say. */
   readonly agent: string | null;
@@ -93,37 +95,31 @@ export const AVALON_DEFERRAL_ACTIONS: Record<AvalonDeferralActionId, AvalonDefer
     id: "undo",
     label: "Undo",
     accessibilityLabel: "Undo this",
-    tone: "secondary",
   },
   change: {
     id: "change",
     label: "Change",
     accessibilityLabel: "Change this with your agent",
-    tone: "secondary",
   },
   remind: {
     id: "remind",
     label: "Just remind me",
     accessibilityLabel: "Just remind me, don't start it",
-    tone: "secondary",
   },
   start_now: {
     id: "start_now",
     label: "Start now",
     accessibilityLabel: "Start this now",
-    tone: "secondary",
   },
   monday: {
     id: "monday",
     label: "Monday",
     accessibilityLabel: "Move this to Monday at 9:00",
-    tone: "secondary",
   },
   cancel: {
     id: "cancel",
     label: "Cancel",
     accessibilityLabel: "Cancel this",
-    tone: "secondary",
   },
   start_again: {
     id: "start_again",
@@ -134,61 +130,51 @@ export const AVALON_DEFERRAL_ACTIONS: Record<AvalonDeferralActionId, AvalonDefer
     get accessibilityLabel() {
       return mSource(msg("Start this follow-up again"));
     },
-    tone: "secondary",
   },
   done: {
     id: "done",
     label: "Done",
     accessibilityLabel: "Mark this reminder done",
-    tone: "secondary",
   },
   snooze_10m: {
     id: "snooze_10m",
     label: "Snooze 10 min",
     accessibilityLabel: "Snooze this reminder for 10 minutes",
-    tone: "secondary",
   },
   snooze_1h: {
     id: "snooze_1h",
     label: "Snooze 1 hour",
     accessibilityLabel: "Snooze this reminder for an hour",
-    tone: "secondary",
   },
   snooze_tomorrow: {
     id: "snooze_tomorrow",
     label: "Tomorrow 9:00",
     accessibilityLabel: "Snooze this reminder to tomorrow at 9:00",
-    tone: "secondary",
   },
   run_now: {
     id: "run_now",
     label: "Run now",
     accessibilityLabel: "Run this scheduled task now",
-    tone: "secondary",
   },
   pause: {
     id: "pause",
     label: "Pause",
     accessibilityLabel: "Pause this scheduled task",
-    tone: "secondary",
   },
   resume: {
     id: "resume",
     label: "Start",
     accessibilityLabel: "Start this scheduled task",
-    tone: "secondary",
   },
   edit: {
     id: "edit",
     label: "Edit",
     accessibilityLabel: "Edit this scheduled task with your agent",
-    tone: "secondary",
   },
   delete: {
     id: "delete",
     label: "Delete",
     accessibilityLabel: "Delete this scheduled task",
-    tone: "secondary",
   },
 };
 
@@ -249,21 +235,41 @@ export function avalonSnoozeTomorrowAction(): AvalonDeferralAction {
   };
 }
 
-/**
- * A card's taps as a two-column grid, then its quiet ones: on a reminder, Change sits under Done
- * and the three snoozes, so four equal buttons never wrap into a ragged fifth.
- */
-export function avalonDeferralActionRows(actions: ReadonlyArray<AvalonDeferralAction>): {
-  readonly grid: ReadonlyArray<AvalonDeferralAction>;
-  readonly quiet: ReadonlyArray<AvalonDeferralAction>;
-} {
-  const snoozes = actions.some((action) => action.id.startsWith("snooze_"));
-  return snoozes
-    ? {
-        grid: actions.filter((action) => action.id !== "change"),
-        quiet: actions.filter((action) => action.id === "change"),
-      }
-    : { grid: actions, quiet: [] };
+const MAIN: ReadonlySet<string> = new Set(["done", "start_now", "resume"]);
+const IN_SIGHT: ReadonlySet<string> = new Set([
+  ...MAIN,
+  "snooze_1h",
+  "cancel",
+  "undo",
+  "pause",
+  "delete",
+]);
+const ROW_ICONS: Partial<Record<AvalonDeferralActionId, AvalonCardRow["icon"]>> = {
+  change: "change",
+  edit: "edit",
+};
+
+/** A reminder's, follow-up's or schedule's taps: two in sight, and other times and Change under "…". */
+export function avalonDeferralBar(actions: ReadonlyArray<AvalonDeferralAction>): AvalonCardBar {
+  const under = actions.filter((action) => !IN_SIGHT.has(action.id));
+  // One other tap takes no more room than the "…" it would sit under.
+  const rows = actions.length <= 2 ? [] : under;
+  return {
+    lines: [],
+    buttons: actions
+      .filter((action) => !rows.includes(action))
+      .map((action) => ({
+        id: action.id,
+        label: action.label,
+        name: action.accessibilityLabel,
+        tone: MAIN.has(action.id) ? "main" : "plain",
+      })),
+    rows: rows.map((action) => ({
+      id: action.id,
+      label: action.label,
+      icon: ROW_ICONS[action.id] ?? "wait",
+    })),
+  };
 }
 
 const FOLDED_TITLE_CHARS = 80;
@@ -296,18 +302,10 @@ function span(ms: number): string {
   return days === 1 ? "1 day" : `${days} days`;
 }
 
-/** "due" counts down to the due time; "start" to when a heads-up card starts the work. */
-export type AvalonCountdownKind = "due" | "start";
-
 /** The countdown line. `nowMs` comes from the minute tick, so this changes at most once a minute. */
-export function avalonDeferralCountdown(
-  targetMs: number,
-  nowMs: number,
-  kind: AvalonCountdownKind = "due",
-): string {
-  const remaining = targetMs - nowMs;
-  const verb = kind === "due" ? "Due" : "Starting";
-  return remaining <= 0 ? `${verb} now` : `${verb} in ${span(remaining)}`;
+export function avalonDeferralCountdown(startsAt: number, nowMs: number): string {
+  const remaining = startsAt - nowMs;
+  return remaining <= 0 ? "Starting now" : `Starting in ${span(remaining)}`;
 }
 
 // Code writes this card, but its title comes from a memory item, so it is clamped as plain text.
@@ -337,12 +335,13 @@ export function avalonAskedByLine(
   viewer: AvalonPersonId | null = null,
 ): string | null {
   if (askedBy === undefined || askedBy.personId === viewer) return null;
-  return askedBy.left === true
-    ? "Asked by someone who has left."
-    : `Asked by ${clamp(askedBy.name, 80) || "someone"}.`;
+  const name = clamp(askedBy.name, 80);
+  return askedBy.left === true || name === ""
+    ? mSource(msg("Asked by someone who has left."))
+    : mSource(msg`Asked by ${{ name }}.`);
 }
 
-type CardBody = Pick<AvalonDeferralCardView, "phase" | "lines" | "countdown" | "actions">;
+type CardBody = Pick<AvalonDeferralCardView, "phase" | "lines" | "startsAt" | "actions">;
 
 function cardBody(
   card: AvalonDeferralCard,
@@ -370,7 +369,7 @@ function cardBody(
               : then[card.onDue]
           }`,
         ]),
-        countdown: { to: dueMs, kind: "due" },
+        startsAt: null,
         actions,
       };
     case "heads_up": {
@@ -384,7 +383,7 @@ function cardBody(
           graceMs === null
             ? [starting]
             : [`This was due at ${formatAvalonDeferralClock(dueMs, timeZone)}.`, starting],
-        countdown: { to: startMs, kind: "start" },
+        startsAt: startMs,
         actions,
       };
     }
@@ -399,18 +398,16 @@ function cardBody(
                 `${card.lateSince === undefined ? "Due at" : "This was due at"} ${formatAvalonDeferralTime(
                   Date.parse(card.lateSince ?? card.dueAt),
                   timeZone,
-                )}. ${clamp(card.note, 280)}`,
+                )}. ${clamp(card.note, 280)}`.trimEnd(),
               ]
             : text === ""
-              ? [
-                  `Due at ${formatAvalonDeferralTime(dueMs, timeZone)}. Start it, move it to Monday, or cancel it?`,
-                ]
+              ? [`Due at ${formatAvalonDeferralTime(dueMs, timeZone)}.`]
               : [text],
-        countdown: null,
+        startsAt: null,
         actions,
       };
     case "started":
-      return { phase: "started", lines: [], countdown: null, actions: [] };
+      return { phase: "started", lines: [], startsAt: null, actions: [] };
   }
 }
 
@@ -445,7 +442,7 @@ export function avalonDeferralCardView(
       : {
           phase: "closed",
           lines: [],
-          countdown: null,
+          startsAt: null,
           // The host lists Start again only on a card whose run is stopped, not on one that ended,
           // and it is the setter's or the owner level's (the host's `startAgain`); not a teammate's.
           actions:
@@ -466,8 +463,8 @@ export function avalonDeferralCardView(
   const summary =
     closed === "started" ? `${CLOSED_WORD.started} · ${title} · ${how}` : `${how} · ${title}`;
   const asked = avalonAskedByLine(card.askedBy, viewer);
-  const body = asked === null ? shown : { ...shown, lines: [...shown.lines, asked] };
-  const eyebrow = body.phase === "asked" ? "Needs your decision" : kind;
+  const lines = settled && asked !== null ? [...shown.lines, asked] : shown.lines;
+  const eyebrow = shown.phase === "asked" ? "Needs your decision" : kind;
   return {
     widgetId: widget.widgetId,
     revision: widget.revision,
@@ -475,12 +472,15 @@ export function avalonDeferralCardView(
     eyebrow,
     title,
     agent: card.agent ?? null,
-    ...body,
+    ...shown,
+    lines,
+    askedBy: settled ? null : asked,
     ...(settled ? { summary } : {}),
     accessibilityLabel: avalonSentences([
       `${kind}: ${title}`,
       ...(!settled ? [] : closed === "started" ? [CLOSED_WORD.started, how] : [how]),
-      ...body.lines,
+      ...lines,
+      settled ? null : asked,
     ]),
   };
 }
