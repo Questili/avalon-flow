@@ -53,7 +53,7 @@ describe("who can message whom", () => {
     ]);
     expect(open.restricted).toEqual([]);
     expect(AVALON_REACH_COPY.agentBody("Finance", open.restricted.length > 0)).toBe(
-      "Everyone in the company can message Finance.",
+      "Everyone here can message Finance.",
     );
 
     const input = ambermill([{ one: agent(finance), other: person(dev), setBy: rhea, setAt }]);
@@ -64,7 +64,7 @@ describe("who can message whom", () => {
     expect(avalonAgentReach(input, chief).restricted).toEqual([]);
     // Over a Restricted list, the opening line says so.
     expect(AVALON_REACH_COPY.agentBody("Finance", shut.restricted.length > 0)).toBe(
-      "Everyone in the company can message Finance, except the people under Restricted.",
+      "Everyone here can message Finance, except the people under Restricted.",
     );
     // So does the Team page's line for the team agent, only while a pair with it is restricted.
     expect(avalonTeamAgentDetail(input.reach, finance)).toBe(

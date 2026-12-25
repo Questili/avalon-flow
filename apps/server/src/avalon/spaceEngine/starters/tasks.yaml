@@ -36,7 +36,7 @@ kinds:
       promised_to: { words: Promised to, type: person, applies: { type: [promise] } }
       size: { words: Size, type: choice, of: [S, M, L] }
       waiting_on: { words: Waiting on, type: person, agents: true }
-      repo: { words: Repository, type: text }
+      repo: { words: Repository, type: text, applies: { type: [issue] } }
       web_links: { words: Links, type: text, many: true, as: web }
       related: { words: Related tasks, type: link, to: tasks, many: true }
       ends: { words: Ends, type: date, time: true, applies: { type: [meeting] } }

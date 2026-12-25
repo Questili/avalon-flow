@@ -17,7 +17,7 @@ kinds:
     title: name
     words: { one: Project, many: Projects, add: New project }
     currency: own
-    asks: [name, client, lead, target]
+    asks: [name, lead, target, client]
     fields:
       name: { words: Name, type: text, need: true }
       client: { words: Client, type: link, to: clients }
@@ -29,13 +29,20 @@ kinds:
       repos: { words: Repositories, type: text, many: true }
       billing: { words: Billing, type: choice, of: [fixed, hourly, retainer] }
       value: { words: Value, type: money }
-      hours: { words: Billable hours, type: number, unit: hours }
-      hourly_rate: { words: Hourly rate, type: money }
-      hourly_cap: { words: Hourly cap, type: money }
-      agreed_total: { words: Agreed total, type: money }
+      # What only billed work has is asked once Billing says how.
+      hours:
+        {
+          words: Billable hours,
+          type: number,
+          unit: hours,
+          applies: { billing: [hourly, retainer] },
+        }
+      hourly_rate: { words: Hourly rate, type: money, applies: { billing: [hourly, retainer] } }
+      hourly_cap: { words: Hourly cap, type: money, applies: { billing: [hourly] } }
+      agreed_total: { words: Agreed total, type: money, applies: { billing: [fixed] } }
       starts: { words: Starts, type: date }
-      renews: { words: Renews, type: date }
-      notice_days: { words: Notice, type: number, unit: days }
+      renews: { words: Renews, type: date, applies: { billing: [retainer] } }
+      notice_days: { words: Notice, type: number, unit: days, applies: { billing: [retainer] } }
       campaign: { words: Campaign, type: choice, of: ["yes", "no"], start: "'no'" }
       audience: { words: Audience, type: text }
       private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
