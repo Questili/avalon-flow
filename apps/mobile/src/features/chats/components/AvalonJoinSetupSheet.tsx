@@ -28,6 +28,7 @@ import { pickAvalonPicture } from "../state/avalonPicture";
 import { AvalonAvatar } from "./AvalonAvatar";
 import { AvalonScrollView } from "./AvalonScrollView";
 import { AvalonWorkFieldBox } from "./AvalonWorkPieces";
+import { useAvalonSheetTyping } from "./AvalonSheetTyping";
 
 /**
  * First-join setup sheet: a newly joined teammate confirms their name and adds a photo; an owner
@@ -41,6 +42,7 @@ export function AvalonJoinSetupSheet(props: {
 }) {
   const { environmentId, orgId, profile } = props;
   const m = useMessages();
+  const typing = useAvalonSheetTyping();
   const nameField = useRef<ComponentRef<typeof TextInput>>(null);
   const update = useAtomCommand(avalonClient.profileUpdate, { reportFailure: false });
   const [unnamed] = useState(profile.displayName === AVALON_OWNER_NAME_UNSET);
@@ -109,9 +111,8 @@ export function AvalonJoinSetupSheet(props: {
       dismissDisabled={busy !== null}
     >
       <AvalonScrollView
-        automaticallyAdjustKeyboardInsets
+        {...typing}
         contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           paddingHorizontal: 16,
           paddingTop: 12,

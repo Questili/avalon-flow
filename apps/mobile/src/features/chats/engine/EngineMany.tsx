@@ -36,6 +36,7 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { Sheet } from "../../../components/ui/Sheet";
 import { SheetScrollView } from "../../../components/ui/SheetScrollView";
+import { AVALON_SHEET_TYPING } from "../components/AvalonSheetTyping";
 import { avalonHaptics } from "../avalonHaptics";
 import { avalonHookApp } from "../state/avalonHookApp";
 import { useAvalonHostAt } from "../state/useAvalonHost";
@@ -56,12 +57,6 @@ import {
 export const { manyCalls, stepNow, useMayChangeMany } = makeAvalonEngineMany(avalonHookApp);
 
 const SHEET_CONTENT = { paddingHorizontal: 16, paddingTop: 16, gap: 20 } as const;
-/** On iOS a sheet's button loses its first tap to the closing keyboard with "handled". */
-const TYPING = {
-  keyboardShouldPersistTaps: "always",
-  keyboardDismissMode: "on-drag",
-  automaticallyAdjustKeyboardInsets: true,
-} as const;
 
 /** Says what was saved, with the one Undo that takes all of it back. */
 export function useSaid(target: AvalonWorkTarget, after: () => void) {
@@ -236,7 +231,7 @@ export function EngineManySheet(props: {
       dismissDisabled={form.saving}
       onClose={props.onClose}
     >
-      <SheetScrollView contentContainerStyle={SHEET_CONTENT} {...TYPING}>
+      <SheetScrollView contentContainerStyle={SHEET_CONTENT} {...AVALON_SHEET_TYPING}>
         {online ? null : <Notice message={m(AVALON_ENGINE_PAGE_COPY.needsAConnection)} />}
         {options?.ok === false ? <Notice tone="danger" message={options.problem} /> : null}
         {form.problem === null ? null : <Notice tone="danger" message={form.problem} />}
