@@ -1,5 +1,10 @@
 import { useState, type ComponentProps } from "react";
-import { StyleSheet, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import {
+  Platform,
+  StyleSheet,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from "react-native";
 
 import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
@@ -57,9 +62,11 @@ export function AvalonScrollView(
         };
   const typing = rest.automaticallyAdjustKeyboardInsets === true;
   const keepsTop = useKeepsTop(rest.onScroll);
+  const underHeader =
+    typing && Platform.OS === "ios" && rest.contentInsetAdjustmentBehavior === "automatic";
   const scroll = (
     <AvalonUnderSheet>
-      {(touches) => <ScreenScrollView {...page} {...touches} {...(typing ? keepsTop : {})} />}
+      {(touches) => <ScreenScrollView {...page} {...touches} {...(underHeader ? keepsTop : {})} />}
     </AvalonUnderSheet>
   );
   return typing ? <AvalonKeyboardRoom>{scroll}</AvalonKeyboardRoom> : scroll;
