@@ -147,9 +147,9 @@ it("shows one list in full on a page, and starts each of a record's short until 
   const stacked: NonNullable<Parameters<typeof enginePageItems>[3]>["stacked"] = ({ block }) =>
     avalonShortList(block, { ...context, m: mSource });
   const under = shown(page, all, { stacked });
-  expect(kinds(under)).toEqual(["section", "row", "foot", "block"]);
-  expect([count(under, list.id), count(under, other.id)]).toEqual([3, 3]);
-  expect(under.filter((item) => item.kind === "foot" && item.joins)).toHaveLength(2);
+  expect(kinds(under)).toEqual(["section", "row", "block"]);
+  // The second holds the same records, so its name is enough.
+  expect([count(under, list.id), count(under, other.id)]).toEqual([3, 0]);
   const alone = shown(page, all, { stacked, only: other.id });
   expect(kinds(alone)).toEqual(["head", "row", "foot"]);
   expect(count(alone, other.id)).toBe(30);

@@ -98,8 +98,6 @@ export type EngineItem =
       readonly list: AvalonListLook;
       /** It shows only its first rows, with more already here. */
       readonly cut: boolean;
-      /** The last line of the rows' own card. */
-      readonly joins?: true;
     };
 
 type ShortList = ReturnType<typeof avalonShortList>;
@@ -280,20 +278,13 @@ export function enginePageItems(
     if (full._tag !== "list")
       return [{ kind: "block", id: full.id, at: look.blocks.indexOf(full) }];
     if (stacked !== undefined && stack?.short === true && alike.length === 0) {
-      const { list, cut } = stacked(full);
+      const list = stacked(full);
       if (searching && list.count === 0) return [];
       const section: EngineItem = { kind: "section", id: `${list.id}/section`, list };
       if (list.rows.length === 0)
         return [section, { kind: "empty", id: `${list.id}/empty`, list, alone: false, add: null }];
-      const rows = rowItems(list, list.rows, "");
-      const end = rows.at(-1);
-      if (!cut || end?.kind !== "row") return [section, ...rows];
-      return [
-        section,
-        ...rows.slice(0, -1),
-        { ...end, last: false },
-        { kind: "foot", id: `${list.id}/foot`, list, cut, joins: true },
-      ];
+      if (stack.named.has(full.id)) return [section];
+      return [section, ...rowItems(list, list.rows, "")];
     }
     const rows = alike.length > 0 || reader.whole === full.id ? undefined : glance.get(place.id);
     const cut = rows === undefined ? null : avalonGlance(full, rows);

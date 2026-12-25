@@ -339,7 +339,7 @@ function Page(
       stacked: stacked
         ? (list) => {
             const short = avalonShortList(list.block, context, props.landed?.id);
-            return { ...short, list: { ...short.list, from: list.from } };
+            return { ...short, from: list.from };
           }
         : undefined,
       found: {
@@ -915,20 +915,6 @@ function Page(
           </GroupSlice>
         );
       case "foot": {
-        const all = (
-          <ListActionRow
-            tone="accent"
-            label={m(AVALON_SPACE_COPY.showAll)}
-            accessibilityLabel={gt`Show all ${{ list: item.list.label }}`}
-            onPress={() => setOpened(item.list.id)}
-          />
-        );
-        if (item.joins === true)
-          return (
-            <GroupSlice first={false} last>
-              {all}
-            </GroupSlice>
-          );
         const state = lists.get(item.list.id);
         if (state === undefined || (state.more === null && !item.cut)) return null;
         return (
@@ -942,7 +928,14 @@ function Page(
               />
             )}
             {item.cut ? (
-              <ListSection>{all}</ListSection>
+              <ListSection>
+                <ListActionRow
+                  tone="accent"
+                  label={m(AVALON_SPACE_COPY.showAll)}
+                  accessibilityLabel={gt`Show all ${{ list: item.list.label }}`}
+                  onPress={() => setOpened(item.list.id)}
+                />
+              </ListSection>
             ) : state.failed !== null ? null : item === trailingFoot ? (
               // The end of the list asks for more by itself.
               <View className="items-center py-3">
@@ -1074,11 +1067,9 @@ function Page(
                     ? stacked && opened === null
                       ? "px-4 pb-2 pt-3"
                       : "px-4 pb-2"
-                    : item.kind === "foot" && item.joins === true
-                      ? "px-4"
-                      : item.kind === "add" && item.first
-                        ? "px-4 pt-4"
-                        : SPACING[item.kind]
+                    : item.kind === "add" && item.first
+                      ? "px-4 pt-4"
+                      : SPACING[item.kind]
                 }
                 // Rows stay where they are from the moment a finger reaches for one.
                 {...(item.kind === "row" || item.kind === "board" ? { onTouchStart: hold } : {})}

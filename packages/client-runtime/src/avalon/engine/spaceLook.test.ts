@@ -92,11 +92,17 @@ describe("a Space's page at first sight", () => {
   it("stands lists under each other, late first and empty ones left out", () => {
     const plain = mine!.rows.map(({ late: _late, ...row }) => ({ ...row, done: false }));
     const calm: AvalonEngineListBlock = { ...mine!, columns: [], facts: {}, rows: plain };
-    const late = { ...calm, id: "late", rows: [{ ...plain[0]!, late: true }], count: 1 };
+    const late = { ...calm, id: "late", rows: [{ ...plain[0]!, id: "x", late: true }], count: 1 };
     const none = { ...calm, id: "none", rows: [], count: 0 };
     const stack = avalonStack(pageOf([], none, calm, late));
     expect(stack.blocks.map(({ id }) => id)).toEqual(["late", calm.id]);
     expect(stack.short).toBe(true);
+    // "All" would say again what stands above it, so it is a name at the end.
+    const all = { ...calm, id: "all", rows: [...late.rows, ...plain] };
+    const paid = { ...calm, id: "paid", rows: [{ ...plain[0]!, id: "y" }], count: 1 };
+    const told = avalonStack(pageOf([], late, all, paid));
+    expect(told.blocks.map(({ id }) => id)).toEqual(["late", "paid", "all"]);
+    expect([...told.named]).toEqual(["all"]);
     // With nothing anywhere, one line says so, not one for each.
     const empty = avalonStack(pageOf([], none, { ...none, id: "other" }));
     expect(empty.blocks.map(({ id }) => id)).toEqual(["none"]);
@@ -107,14 +113,13 @@ describe("a Space's page at first sight", () => {
     const rows = Array.from({ length: 9 }, (_, at) => ({ ...mine!.rows[0]!, id: `r${at}` }));
     const long = { ...mine!, views: ["board" as const], rows, count: 40 };
     const idsOf = (landed?: string) => {
-      const { list, cut } = avalonShortList(long, context, landed);
-      return [list.view, list.lanes.length, cut, ...list.rows.map(({ id }) => id)];
+      const list = avalonShortList(long, context, landed);
+      return [list.view, list.lanes.length, ...list.rows.map(({ id }) => id)];
     };
-    expect(idsOf()).toEqual(["rows", 0, true, "r0", "r1", "r2"]);
-    expect(idsOf("r7")).toEqual(["rows", 0, true, "r7", "r0", "r1"]);
-    // One more is no longer than the button that would stand for it.
+    expect(idsOf()).toEqual(["rows", 0, "r0", "r1", "r2"]);
+    expect(idsOf("r7")).toEqual(["rows", 0, "r7", "r0", "r1"]);
     const four = avalonShortList({ ...long, rows: rows.slice(0, 4), count: 4 }, context);
-    expect([four.list.rows.length, four.cut]).toEqual([4, false]);
+    expect(four.rows).toHaveLength(4);
   });
 });
 

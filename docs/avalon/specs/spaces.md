@@ -85,7 +85,7 @@ components it already has, so a Space looks like the rest of the app on iPhone, 
 two. A screen's lists are tabs in one row with its charts, and the open one is all there is below. Where
 the Space already has a row, of its own screens or the Spaces it holds, the lists stand under each other
 instead: their first rows each, late ones first, empty ones left out, and a name that opens the whole
-list. Above them stand at most three totals with something to say: what is late, then what no list says,
+list. A list that would repeat a row above it, as "All" does, is only its name, last. Above them stand at most three totals with something to say: what is late, then what no list says,
 such as money. The rest wait in the page's menu (`engine/stack.ts`). Only a record's own page keeps its
 parts apart. A long record or form folds. The less a definition says about layout, the less it can
 get wrong. `instead_of` and other views are still read where a live definition says them, and refused

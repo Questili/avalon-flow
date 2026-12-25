@@ -111,7 +111,7 @@ describe("EnginePage", () => {
       blocks: [
         list,
         { ...list, id: "home.none", label: "Drafts", rows: [], count: 0 },
-        { ...list, id: "home.paid", label: "Paid", rows: rows.slice(0, 2), count: 2 },
+        { ...list, id: "home.paid", label: "Paid", rows: rows.slice(6), count: 2 },
       ],
     };
     await using _screen = await render(
@@ -136,7 +136,7 @@ describe("EnginePage", () => {
     expect(page.getByRole("group", { name: "Lists" }).elements()).toHaveLength(0);
     expect(page.getByRole("button", { name: /^Drafts/ }).elements()).toHaveLength(0);
     expect(page.getByText("Invoice 3").elements()).toHaveLength(0);
-    await page.getByRole("button", { name: "Show all" }).click();
+    await page.getByRole("button", { name: /^Owed to you/ }).click();
     await expect.element(page.getByText("Invoice 7")).toBeVisible();
     expect(page.getByRole("button", { name: /^Paid/ }).elements()).toHaveLength(0);
     await page.getByRole("button", { name: /^Back to/ }).click();

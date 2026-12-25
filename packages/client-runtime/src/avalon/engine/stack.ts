@@ -43,12 +43,19 @@ export function avalonCalmTotals(look: AvalonPageLook): {
 
 const isLate = (list: AvalonListLook) => list.rows.some((row) => row.tone === "late");
 
+/** One row more is worth more than leaving it out. */
+const firstOf = (rows: AvalonListLook["rows"]) =>
+  rows.length <= ROWS + 1 ? rows : rows.slice(0, ROWS);
+
 /**
  * A page under a row of tabs has no second one: its lists stand under each other, those with something
- * late first and empty ones left out. With nothing in any of them, the first says so for all.
+ * late first and empty ones left out. With nothing in any of them, the first says so for all. One that
+ * would start with a row that already stands above it, as "All" does, comes last, by name alone.
  */
 export function avalonStack(look: AvalonPageLook): {
   readonly blocks: ReadonlyArray<AvalonBlockLook>;
+  /** The lists that show no rows of their own. */
+  readonly named: ReadonlySet<string>;
   /** Several share the page, so each list starts with its first rows. */
   readonly short: boolean;
 } {
@@ -62,8 +69,22 @@ export function avalonStack(look: AvalonPageLook): {
   );
   const above = look.blocks.filter((one) => one._tag !== "list" && one._tag !== "bars");
   const charts = look.blocks.filter((one) => one._tag === "bars");
+  const seen = new Set<string>();
+  const named = new Set<string>();
+  const ordered = [...kept.filter(isLate), ...kept.filter((one) => !isLate(one))];
+  for (const { id, rows } of ordered) {
+    const first = firstOf(rows);
+    if (first.some((row) => seen.has(row.id))) named.add(id);
+    else for (const row of first) seen.add(row.id);
+  }
   return {
-    blocks: [...above, ...kept.filter(isLate), ...kept.filter((one) => !isLate(one)), ...charts],
+    blocks: [
+      ...above,
+      ...ordered.filter((one) => !named.has(one.id)),
+      ...charts,
+      ...ordered.filter((one) => named.has(one.id)),
+    ],
+    named,
     short: kept.length + charts.length > 1,
   };
 }
@@ -73,14 +94,12 @@ export function avalonShortList(
   block: AvalonEngineListBlock,
   context: AvalonLookContext,
   landed?: string,
-): { readonly list: AvalonListLook; readonly cut: boolean } {
+): AvalonListLook {
   const whole = avalonListLook(block, context, { view: "rows" });
-  // One row more is no longer than the button that would stand for it.
-  const fits = whole.rows.length <= ROWS + 1;
-  const first = fits ? whole.rows : whole.rows.slice(0, ROWS);
+  const first = firstOf(whole.rows);
   const added = first.some((row) => row.id === landed)
     ? undefined
     : whole.rows.find((row) => row.id === landed);
   const rows = added === undefined ? first : [added, ...first.slice(0, ROWS - 1)];
-  return { list: { ...whole, view: "rows", lanes: [], rows }, cut: rows.length < whole.count };
+  return { ...whole, view: "rows", lanes: [], rows };
 }

@@ -9,7 +9,6 @@ import type { AvalonEnginePageView } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { ChevronRightIcon, SearchIcon } from "lucide-react";
 
-import { Button } from "../../components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../../components/ui/input-group";
 import { AvalonLoadFailed } from "../AvalonWorkParts";
 import { ListRows } from "../space/ListRows";
@@ -36,10 +35,11 @@ export function EngineShortList(props: {
   readonly said: ReadonlySet<string>;
   /** The record just added here. */
   readonly landed: string | undefined;
+  /** Its first rows already stand above, so its name is enough. */
+  readonly named: boolean;
   readonly onShowAll: () => void;
 }) {
   const { acts, host, look, page } = props;
-  const m = useMessages();
   // Its page brings most lists with their rows. One it brought without them is read here.
   const isUnread = look.block.later === true || look.block.stopped !== undefined;
   const views = useAvalonEngineViews({
@@ -55,7 +55,7 @@ export function EngineShortList(props: {
   });
   const block = views.live ? views.block : look.block;
   const failed = views.live ? views.failed : null;
-  const { list, cut } = avalonShortList(block, props.context, props.landed);
+  const list = avalonShortList(block, props.context, props.landed);
   const drawn = engineDrawn({
     look: { ...list, from: look.from },
     shape: "rows",
@@ -96,7 +96,7 @@ export function EngineShortList(props: {
           )}
         </button>
       </h2>
-      {failed !== null ? (
+      {props.named ? null : failed !== null ? (
         <SpaceNote>{failed.problem}</SpaceNote>
       ) : block.later === true ? (
         <SpaceRowSkeletons rows={2} />
@@ -105,13 +105,6 @@ export function EngineShortList(props: {
       ) : (
         <ListRows {...drawn} />
       )}
-      {cut ? (
-        <div className="flex justify-center">
-          <Button size="xs" variant="ghost-muted" onClick={props.onShowAll}>
-            {m(AVALON_SPACE_COPY.showAll)}
-          </Button>
-        </div>
-      ) : null}
     </section>
   );
 }

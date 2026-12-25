@@ -411,6 +411,7 @@ function useEngineScreen(
             acts={acts}
             said={said}
             landed={landed?.id}
+            named={stack.named.has(block.id)}
             onShowAll={() => setOpened(block.id)}
           />
         ) : (
