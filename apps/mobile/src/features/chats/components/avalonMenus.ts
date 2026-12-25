@@ -45,6 +45,7 @@ export const AVALON_ACTION_ICONS = {
   sort: "arrow.up.arrow.down",
   stop: "stop.fill",
   takeOut: "arrow.up.right",
+  totals: "chart.bar.xaxis",
   unpin: "pin.slash",
   up: "arrow.up",
 } satisfies Record<AvalonActDoes, AvalonMenuIcon> & Record<string, AvalonMenuIcon>;

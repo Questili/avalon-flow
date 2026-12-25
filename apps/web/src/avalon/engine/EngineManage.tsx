@@ -1,4 +1,5 @@
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
+import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT, useMessages } from "gt-react";
 import {
@@ -12,7 +13,14 @@ import {
 import { useRef, useState } from "react";
 
 import { Button } from "../../components/ui/button";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../components/ui/menu";
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+} from "../../components/ui/menu";
 import {
   Sheet,
   SheetDescription,
@@ -24,7 +32,7 @@ import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { ACTION_ICONS } from "../avalonActionIcons";
 import { useAvalonOwnerLevel } from "../useAvalonOwnerLevel";
 import { EngineAdjust } from "./EngineAdjust";
-import type { EngineManagePartProps } from "./engineHost";
+import type { EngineManagePartProps, EngineTotalsChoice } from "./engineHost";
 import { avalonEngineShownAtom } from "./avalonEngineHooks";
 import { EngineManageAutomations } from "./EngineManageAutomations";
 import { intoView } from "./engineManageParts";
@@ -49,10 +57,12 @@ export function EngineManageMenu(
   props: EngineManagePartProps & {
     /** No list on the page has a menu of its own to take records out from. */
     readonly exports: boolean;
+    readonly totals?: EngineTotalsChoice | undefined;
   },
 ) {
   const gt = useGT();
   const m = useMessages();
+  const { totals } = props;
   const { space } = props;
   /** The Space inside this one that the sheet moved on to. */
   const [inner, setInner] = useState<string | null>(null);
@@ -81,7 +91,7 @@ export function EngineManageMenu(
     status: gt({ context: "tab, whether a Space is on, paused or archived" })`Status`,
   };
   const imports = engineImports(space);
-  if (!owner && !imports && !props.exports) return null;
+  if (!owner && !imports && !props.exports && totals === undefined) return null;
   return (
     <>
       <Menu>
@@ -99,6 +109,20 @@ export function EngineManageMenu(
           }
         />
         <MenuPopup align="end">
+          {totals === undefined ? null : (
+            <MenuCheckboxItem
+              closeOnClick
+              indicatorPlacement="end"
+              checked={totals.all}
+              onCheckedChange={totals.show}
+            >
+              <span className="flex items-center gap-2">
+                <ACTION_ICONS.totals className="-mx-0.5 text-muted-foreground opacity-80" />
+                {m(AVALON_ENGINE_PAGE_COPY.allTotals)}
+              </span>
+            </MenuCheckboxItem>
+          )}
+          {totals !== undefined && (owner || imports || props.exports) ? <MenuSeparator /> : null}
           {owner ? (
             <>
               <MenuItem onClick={() => show("people")}>

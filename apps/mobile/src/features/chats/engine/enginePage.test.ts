@@ -3,6 +3,7 @@ import {
   AVALON_ENGINE_SAMPLE_TODAY,
 } from "@t3tools/client-runtime/avalon/engine/samples.testkit";
 import { avalonPageTabs, spaceLook } from "@t3tools/client-runtime/avalon/engine/spaceLook";
+import { avalonShortList } from "@t3tools/client-runtime/avalon/engine/stack";
 import type {
   AvalonEngineColumn,
   AvalonEnginePageView,
@@ -140,6 +141,22 @@ it("shows one list in full on a page, and starts each of a record's short until 
   const none = { ...ended, rows: [], count: 0 };
   expect(kinds(shown(page, [none], { searching: true, found }))).toEqual(["found"]);
   expect(kinds(shown(page, [none], { searching: true }))).toEqual(["empty"]);
+
+  // Under the Space's own row of tabs there is no second one: each list starts short, and opens whole.
+  const context = { now: Date.parse(`${AVALON_ENGINE_SAMPLE_TODAY}T06:00:00Z`), locale: "en" };
+  const stacked: NonNullable<Parameters<typeof enginePageItems>[3]>["stacked"] = ({ block }) =>
+    avalonShortList(block, { ...context, m: mSource });
+  const under = shown(page, all, { stacked });
+  expect(kinds(under)).toEqual(["section", "row", "foot", "block"]);
+  expect([count(under, list.id), count(under, other.id)]).toEqual([3, 3]);
+  expect(under.filter((item) => item.kind === "foot" && item.joins)).toHaveLength(2);
+  const alone = shown(page, all, { stacked, only: other.id });
+  expect(kinds(alone)).toEqual(["head", "row", "foot"]);
+  expect(count(alone, other.id)).toBe(30);
+  // A match that a short list leaves out isn't told again as found elsewhere.
+  const both = { stacked, searching: true, found: { ...found, hits: [hit("r9")] } };
+  const { next: _more, ...last } = other;
+  expect(kinds(shown(page, [ended, last], both))).not.toContain("found");
 
   const own = record.blocks.filter((block) => block._tag === "record");
   const parts = shown(record, [...own, list, other]);

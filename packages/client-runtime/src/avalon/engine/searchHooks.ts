@@ -103,6 +103,8 @@ export function makeAvalonEngineSearchHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       hits: answered ? (state.hits ?? NONE) : NONE,
       more: answered && state.more,
       waiting: asked && !answered && state.failed === null,
+      failed: asked && !answered ? state.failed : null,
+      retry,
     };
   }
 

@@ -60,8 +60,9 @@ as it is.
 Live Spaces appear under **Spaces** (or **More spaces**) in the web sidebar and command palette, and
 under **All Spaces → More Spaces** on a phone (the grid at the top of Notifications, behind the bell on Chats).
 
-Each Space shows its figures, charts and lists—as rows, a table on wide screens, a board or a
-calendar. Search, filter, sort, group (on the web) or switch views, and open any record for its
+Each Space shows up to three totals, then its lists and charts. **⋯** → **All totals** shows the rest,
+when there are more. In a Space with parts inside it, each list shows its first rows: open its name to
+see all of it. A whole list can be rows, a table on wide screens, a board or a calendar. Search, filter, sort, group (on the web) or switch views, and open any record for its
 details, linked records and next steps. Drag cards on a web board (or press `Shift` and an arrow
 key); press and hold a row on a phone for quick moves.
 

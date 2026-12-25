@@ -65,7 +65,13 @@ function ViewerPage(props: AvalonWorkTarget & Opening) {
     found === undefined || found.spaces.some((one) => one.space === props.space)
       ? props.space
       : found.opens;
-  const ask = { space, ...(screen === undefined ? {} : { screen }) };
+  const tabs = found === undefined ? [] : avalonPlaceTabs(found, { space, screen });
+  const ask = {
+    space,
+    ...(screen === undefined ? {} : { screen }),
+    // Under a row of tabs every list shows its first rows at once.
+    ...(tabs.length === 0 ? {} : { oneTab: false }),
+  };
   const home = useAvalonEnginePage(target, ask);
   // With no record open this is the page's own read again, so nothing more is asked.
   const opened = useAvalonEnginePage(target, record === null ? ask : { space, record });
@@ -78,7 +84,7 @@ function ViewerPage(props: AvalonWorkTarget & Opening) {
       ? undefined
       : {
           name: found.name,
-          tabs: avalonPlaceTabs(found, { space, screen }),
+          tabs,
           onTab: props.onTab,
         };
   const host: EngineHost = {

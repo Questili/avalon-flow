@@ -1,6 +1,11 @@
-import type { AvalonEnginePageView } from "@t3tools/contracts";
+import type {
+  AvalonEngineFigure,
+  AvalonEngineListBlock,
+  AvalonEnginePageView,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { avalonCalmTotals, avalonShortList, avalonStack } from "./stack.ts";
 import { avalonLandedList } from "./tabHooks.ts";
 import { AVALON_ENGINE_SAMPLE_TODAY, AVALON_ENGINE_SAMPLES } from "./samples.testkit.ts";
 import {
@@ -30,6 +35,88 @@ const rowsOf = (list: AvalonListLook | undefined) =>
       .filter((one) => one !== undefined)
       .join(" | "),
   );
+
+describe("a Space's page at first sight", () => {
+  const sample = AVALON_ENGINE_SAMPLES.invoiceList;
+  const [mine] = sample.blocks.filter((one) => one._tag === "list");
+  const money = (minor: number) => ({
+    _tag: "money" as const,
+    amounts: [{ minor, currency: "INR" }],
+  });
+  const total = (
+    name: string,
+    value: AvalonEngineFigure["value"],
+    more: Partial<AvalonEngineFigure> = {},
+  ): AvalonEngineFigure => ({
+    name,
+    label: name,
+    type: typeof value === "number" ? { _tag: "number" } : { _tag: "money" },
+    value,
+    ...more,
+  });
+  const pageOf = (
+    items: ReadonlyArray<AvalonEngineFigure>,
+    ...rest: AvalonEnginePageView["blocks"]
+  ) => spaceLook({ ...sample, blocks: [{ _tag: "figures", id: "now", items }, ...rest] }, context);
+  const shown = (look: ReturnType<typeof pageOf>) =>
+    look.blocks.flatMap((one) => (one._tag === "figures" ? one.items.map(({ name }) => name) : []));
+
+  it("starts with three totals at most, what is late always among them", () => {
+    const { look, held } = avalonCalmTotals(
+      pageOf(
+        [
+          total("bank", null),
+          total("open", 4),
+          total("owed", money(900)),
+          total("won", 40, { type: { _tag: "number", unit: "%" } }),
+          total("tax", money(0), { period: "This month" }),
+          total("spent", money(700)),
+          total("overdue", money(500), { late: true }),
+        ],
+        mine!,
+      ),
+    );
+    expect(shown(look)).toEqual(["owed", "won", "overdue"]);
+    expect(held).toBe(2);
+  });
+
+  it("has no totals when none says more than a list, and keeps them where there is no list", () => {
+    const counts = [total("open", 4), total("quiet", 0)];
+    const listed = avalonCalmTotals(pageOf(counts, mine!));
+    expect(listed.look.blocks.map((one) => one._tag)).toEqual(["list"]);
+    expect(listed.held).toBe(1);
+    expect(shown(avalonCalmTotals(pageOf(counts)).look)).toEqual(["open"]);
+    expect(shown(pageOf([total("bank", null)], mine!))).toEqual([]);
+  });
+
+  it("stands lists under each other, late first and empty ones left out", () => {
+    const plain = mine!.rows.map(({ late: _late, ...row }) => ({ ...row, done: false }));
+    const calm: AvalonEngineListBlock = { ...mine!, columns: [], facts: {}, rows: plain };
+    const late = { ...calm, id: "late", rows: [{ ...plain[0]!, late: true }], count: 1 };
+    const none = { ...calm, id: "none", rows: [], count: 0 };
+    const stack = avalonStack(pageOf([], none, calm, late));
+    expect(stack.blocks.map(({ id }) => id)).toEqual(["late", calm.id]);
+    expect(stack.short).toBe(true);
+    // With nothing anywhere, one line says so, not one for each.
+    const empty = avalonStack(pageOf([], none, { ...none, id: "other" }));
+    expect(empty.blocks.map(({ id }) => id)).toEqual(["none"]);
+    expect(empty.short).toBe(false);
+  });
+
+  it("starts a list with its first rows, the one just added among them, whatever it opens as", () => {
+    const rows = Array.from({ length: 9 }, (_, at) => ({ ...mine!.rows[0]!, id: `r${at}` }));
+    const long = { ...mine!, views: ["board" as const], rows, count: 40 };
+    const idsOf = (landed?: string) => {
+      const { list, cut } = avalonShortList(long, context, landed);
+      return [list.view, list.lanes.length, cut, ...list.rows.map(({ id }) => id)];
+    };
+    expect(idsOf()).toEqual(["rows", 0, true, "r0", "r1", "r2"]);
+    expect(idsOf("r7")).toEqual(["rows", 0, true, "r7", "r0", "r1"]);
+    // One more is no longer than the button that would stand for it.
+    const four = avalonShortList({ ...long, rows: rows.slice(0, 4), count: 4 }, context);
+    expect([four.list.rows.length, four.cut]).toEqual([4, false]);
+  });
+});
 
 describe("spaceLook", () => {
   it.each([

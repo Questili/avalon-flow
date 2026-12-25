@@ -30,14 +30,12 @@ export function EngineTabRow(props: {
   readonly current: string;
   /** How many the open list holds as it is narrowed now. */
   readonly count?: number | undefined;
-  /** With the Space's own row of tabs right above, which stays the stronger of the two. */
-  readonly quiet: boolean;
   /** A record stands open beside it. */
   readonly narrow: boolean;
   readonly onPick: (id: string) => void;
 }) {
   const gt = useGT();
-  const { count, current, onPick, quiet } = props;
+  const { count, current, onPick } = props;
   const wide = useMediaQuery("md") && !props.narrow;
   const rowRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -83,7 +81,7 @@ export function EngineTabRow(props: {
         className="min-w-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none]"
       >
         <ToggleGroup
-          variant={quiet ? "default" : "segmented"}
+          variant="segmented"
           size="segmented"
           aria-label={gt`Lists`}
           value={[current]}
@@ -93,12 +91,7 @@ export function EngineTabRow(props: {
           }}
         >
           {row.shown.map(live).map((tab) => (
-            <Toggle
-              key={tab.id}
-              value={tab.id}
-              variant={quiet ? "pill" : "segmented"}
-              aria-label={said(tab)}
-            >
+            <Toggle key={tab.id} value={tab.id} variant="segmented" aria-label={said(tab)}>
               {tab.label}
               <Count tab={tab} active={tab.id === current} />
             </Toggle>

@@ -81,9 +81,13 @@ an id alone shows that two tasks share a client.
 `spaceLook` turns a page into roles such as "main button" and "late", and each app maps those to the
 components it already has, so a Space looks like the rest of the app on iPhone, Android and web.
 
-**A page is laid out by the engine, and what it can't mend is refused.** A screen's lists are
-tabs in one row with its charts, and the open one is all there is below; only a record's own page keeps
-its parts apart. A long record or form folds. The less a definition says about layout, the less it can
+**A page is laid out by the engine, and what it can't mend is refused.** It has one row of tabs, never
+two. A screen's lists are tabs in one row with its charts, and the open one is all there is below. Where
+the Space already has a row, of its own screens or the Spaces it holds, the lists stand under each other
+instead: their first rows each, late ones first, empty ones left out, and a name that opens the whole
+list. Above them stand at most three totals with something to say: what is late, then what no list says,
+such as money. The rest wait in the page's menu (`engine/stack.ts`). Only a record's own page keeps its
+parts apart. A long record or form folds. The less a definition says about layout, the less it can
 get wrong. `instead_of` and other views are still read where a live definition says them, and refused
 in a draft (`build/retired.ts`). `checker/ease.ts` then measures the pages as `spaceLook` draws them, so it judges what people get and not how the file
 is written, and no rule in it knows what a record is about.

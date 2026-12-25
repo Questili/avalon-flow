@@ -6,6 +6,8 @@ export const AVALON_ENGINE_PAGE_COPY = {
   countMoreIn: (count: number, space: string) => msg`Show ${{ count }} more in ${{ space }}`,
   alsoIn: (space: string) => msg`More in ${{ space }}`,
   allChanges: msg("All changes"),
+  /** In a Space's menu: the totals its page doesn't start with. */
+  allTotals: msg("All totals"),
   narrowSearch: msg("Add a word to narrow Space results."),
   thisIsLive: msg("This is live"),
   goBackToOf: (version: number, name: string) =>

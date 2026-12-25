@@ -13,6 +13,7 @@ import {
   avalonPageGlance,
   avalonPageTabs,
 } from "@t3tools/client-runtime/avalon/engine/spaceLook";
+import { avalonStack, type avalonShortList } from "@t3tools/client-runtime/avalon/engine/stack";
 import {
   isAvalonCurrency,
   type AvalonChartSpec,
@@ -39,6 +40,8 @@ export type EngineItem =
       /** The lists it shares its place with, itself among them. */
       readonly tabs: AvalonTabsLook | null;
     }
+  /** One of several lists under each other: its name, which opens all of it, over its first rows. */
+  | { readonly kind: "section"; readonly id: string; readonly list: AvalonListLook }
   /** The row of tabs above a chart, which has no list of its own to stand over. */
   | {
       readonly kind: "tabs";
@@ -95,7 +98,11 @@ export type EngineItem =
       readonly list: AvalonListLook;
       /** It shows only its first rows, with more already here. */
       readonly cut: boolean;
+      /** The last line of the rows' own card. */
+      readonly joins?: true;
     };
+
+type ShortList = ReturnType<typeof avalonShortList>;
 
 const DAY = 10;
 /** A gap shorter than this between two entries isn't worth offering. */
@@ -213,6 +220,8 @@ export function enginePageItems(
   words: EngineWords,
   now: string,
   reader: {
+    /** The page stands under a row of tabs, so its lists stand under each other: each one's first rows. */
+    readonly stacked?: ((list: AvalonListLook) => ShortList) | undefined;
     /** The tab picked in each place that several lists share. */
     readonly picked?: Readonly<Record<string, string>>;
     /** Lists with no match step aside, and one line says so when none has any. */
@@ -235,11 +244,12 @@ export function enginePageItems(
   } = {},
 ): ReadonlyArray<EngineItem> {
   const { picked = {}, searching = false } = reader;
-  const { only } = reader;
+  const { only, stacked } = reader;
   const holdsOnly = (place: ReturnType<typeof avalonPageTabs>[number]) =>
     place._tag === "tabs" ? place.lists.some((one) => one.id === only) : place.id === only;
-  const every = avalonPageTabs(look);
-  const alike = only === undefined ? [] : every.filter(holdsOnly);
+  const stack = stacked === undefined ? null : avalonStack(look);
+  const every = stack?.blocks ?? avalonPageTabs(look);
+  const alike = only === undefined ? [] : (stack === null ? every : look.blocks).filter(holdsOnly);
   const places = alike.length > 0 ? alike : every;
   const glance = avalonPageGlance(look, places);
   const record = alike.length === 0 && look.blocks.some((block) => block._tag === "record");
@@ -269,6 +279,22 @@ export function enginePageItems(
         : place;
     if (full._tag !== "list")
       return [{ kind: "block", id: full.id, at: look.blocks.indexOf(full) }];
+    if (stacked !== undefined && stack?.short === true && alike.length === 0) {
+      const { list, cut } = stacked(full);
+      if (searching && list.count === 0) return [];
+      const section: EngineItem = { kind: "section", id: `${list.id}/section`, list };
+      if (list.rows.length === 0)
+        return [section, { kind: "empty", id: `${list.id}/empty`, list, alone: false, add: null }];
+      const rows = rowItems(list, list.rows, "");
+      const end = rows.at(-1);
+      if (!cut || end?.kind !== "row") return [section, ...rows];
+      return [
+        section,
+        ...rows.slice(0, -1),
+        { ...end, last: false },
+        { kind: "foot", id: `${list.id}/foot`, list, cut, joins: true },
+      ];
+    }
     const rows = alike.length > 0 || reader.whole === full.id ? undefined : glance.get(place.id);
     const cut = rows === undefined ? null : avalonGlance(full, rows);
     const block = cut ?? full;
@@ -325,7 +351,16 @@ export function enginePageItems(
     return items;
   });
   const [list] = look.blocks.filter((block) => block._tag === "list");
-  const shown = blocks.flatMap((item) => (item.kind === "head" ? [item.list] : []));
+  // What a short list leaves out is in it all the same.
+  const shown = blocks.flatMap((item) =>
+    item.kind === "head"
+      ? [item.list]
+      : item.kind === "section"
+        ? look.blocks.flatMap((one) =>
+            one._tag === "list" && one.id === item.list.id ? [one] : [],
+          )
+        : [],
+  );
   const inSight = new Set(shown.flatMap((one) => one.rows.map((row) => row.id)));
   // The open list's own matches come whole before what the Space's others hold.
   const beyond =
@@ -338,7 +373,7 @@ export function enginePageItems(
     list !== undefined &&
     beyond.length === 0 &&
     reader.found?.waiting !== true &&
-    !blocks.some((item) => item.kind === "head")
+    !blocks.some((item) => item.kind === "head" || item.kind === "section")
       ? [{ kind: "empty", id: "no-match", list, alone: true, add: null }]
       : [];
   const elsewhere: ReadonlyArray<EngineItem> =

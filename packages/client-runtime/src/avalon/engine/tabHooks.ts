@@ -59,10 +59,12 @@ export function useAvalonPageTabs(
   /** The newest change the page has seen. */
   seq: number,
   landed: AvalonLanded | null,
+  /** Its lists stand under each other, so none shares its place (`avalonStack`). */
+  stacked = false,
 ): AvalonPageTabsState {
   const [picked, setPicked] = useState<Readonly<Record<string, string>>>({});
   const [seen, setSeen] = useState(landed?.at);
-  const places = avalonPageTabs(look).filter((one) => one._tag === "tabs");
+  const places = stacked ? [] : avalonPageTabs(look).filter((one) => one._tag === "tabs");
   const listOf = ({ id, lists, open }: AvalonTabsLook) =>
     lists.find((one) => one.id === picked[id]) ?? lists.find((one) => one.id === open) ?? lists[0]!;
   // One whose read was stopped has no count, so it hasn't grown once it does answer.
