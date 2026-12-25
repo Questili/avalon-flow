@@ -23,7 +23,7 @@ import {
   useAvalonReread,
 } from "../react/avalonHookApp.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
-import { squashAtomCommandFailure } from "../../state/runtime.ts";
+import { executeAtomQuery, squashAtomCommandFailure } from "../../state/runtime.ts";
 import { avalonFailure } from "../avalonAnswers.ts";
 import { avalonListSend } from "../avalonLists.ts";
 import { runAvalonCommand } from "../avalonRunCommand.ts";
@@ -108,7 +108,7 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
   ) {
     const { environmentId, orgId } = target;
     const scope = useAvalonLiveScope(target);
-    const atom: Read<AvalonEnginePageView> =
+    const atom: Read<AvalonEnginePageView & { readonly readAt: number }> =
       scope.viewer === null
         ? scope.atom
         : live.page({ environmentId, input: { ...ask, orgId, viewer: scope.viewer } });
@@ -116,6 +116,19 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     return {
       ...avalonWorkReadState(result),
       refresh: useAvalonReread(atom),
+      prefetchRecord: (record: string) => {
+        if (!scope.active || scope.viewer === null || !app.avalonHostConnected(environmentId))
+          return;
+        // A single read warms the page cache without keeping its live subscription mounted.
+        void executeAtomQuery(
+          app.registry,
+          live.page({
+            environmentId,
+            input: { space: ask.space, record, orgId, viewer: scope.viewer },
+          }),
+          { signal: AbortSignal.timeout(5_000), reportFailure: false },
+        );
+      },
     };
   }
 

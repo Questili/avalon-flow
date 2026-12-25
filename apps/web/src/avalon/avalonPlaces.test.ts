@@ -9,7 +9,11 @@ import {
   avalonOldAddress,
   validateAvalonFilesSearch,
 } from "./avalonPlaceSearch";
-import { avalonChatRecordPlace, withAvalonAgentPage } from "./avalonPlaces";
+import {
+  avalonChatRecordPlace,
+  avalonLinkedRecordPlace,
+  withAvalonAgentPage,
+} from "./avalonPlaces";
 
 // Invented records only.
 const params = { environmentId: "env-1", orgId: "org-1" };
@@ -61,6 +65,27 @@ describe("avalonOldAddress", () => {
 });
 
 describe("a record named in a chat", () => {
+  it("routes cards and Files by the viewer's Space, leaving unknown keys to the host", () => {
+    const spaces = [
+      { space: "sales", kinds: [{ kind: "deals", one: "Deal", many: "Deals", stages: [] }] },
+    ];
+    const direct = {
+      to: "/avalon/$environmentId/$orgId/engine/$space",
+      params: { space: "sales" },
+      search: { record: "deals:3" },
+    };
+    expect(avalonLinkedRecordPlace(spaces, "deals:3")).toEqual(direct);
+    expect(avalonLinkedRecordPlace(spaces, "W-12", "deals:3")).toEqual(direct);
+    expect(avalonLinkedRecordPlace([], "W-12", "deals:3")).toMatchObject({
+      to: "/avalon/$environmentId/$orgId/record/$record",
+      params: { record: "W-12" },
+    });
+    expect(avalonLinkedRecordPlace(spaces, "sales:3")).toMatchObject({
+      to: "/avalon/$environmentId/$orgId/record/$record",
+      params: { record: "sales:3" },
+    });
+  });
+
   it("opens a doc in Files, and any other record in its Space", () => {
     expect(avalonChatRecordPlace({ key: "D-4", kind: "doc" })).toMatchObject({
       to: "/avalon/$environmentId/$orgId/files",

@@ -60,6 +60,7 @@ import { randomly } from "../parity.ts";
 import { eyes, fieldFor, type State } from "../engine.ts";
 import { withAlso, withHeldRoles } from "../roles.ts";
 import { iconOf } from "../service/icons.ts";
+import { ensureNotesSchema, insertNoteRow, markNoteRemoved } from "../notes/store.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
 import { starterSources } from "../starters/starters.ts";
@@ -3095,6 +3096,147 @@ it.effect("a turn that reads what only owners may open keeps what it writes from
     yield* zoyaGets(["crew"]);
     assert.isTrue(yield* reads("p4", { id: job }));
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "space_find pages a record's comments to whoever may all open it, and marks the turn",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* ensureNotesSchema();
+      const sql = yield* SqlClient.SqlClient;
+      const kept = yield* spaceStore();
+      yield* kept.publish(orgId, {
+        sources: [{ space: "gear", version: 1, body: GEAR }],
+        over: 0,
+        checkId: "check",
+        by: rhea,
+      });
+      const done = yield* kept.act(orgId, yield* kept.who(orgId, { id: rhea, owner: true }), {
+        requestId: "s1",
+        via: "app",
+        commands: [
+          { do: "add", kind: "kits", as: "a", with: { name: "Camera A" } },
+          {
+            do: "add",
+            kind: "hires",
+            with: { what: "Body", kit: "$a", holder: zoya, day: "2026-12-24" },
+          },
+          {
+            do: "add",
+            kind: "hires",
+            with: { what: "Lens", kit: "$a", holder: rhea, day: "2026-12-23" },
+          },
+        ],
+      });
+      assert.isTrue("ok" in done, JSON.stringify(done));
+      const [, hers, his] = "ok" in done ? done.wrote.map((one) => one.id) : [];
+      const { on } = yield* jobsOn(
+        makeMemoryStore({ sources: [jobsSource], today: () => "2026-12-22" }),
+      );
+      const find = (args: Record<string, unknown>) =>
+        callOn({ ...on, store: kept }, "space_find", args);
+      const comment = (recordId: string, noteId: string, body: string, name?: string) =>
+        insertNoteRow({
+          orgId,
+          noteId,
+          recordId,
+          authorKind: "person",
+          authorId: zoya,
+          body,
+          mentions: [],
+          files:
+            name === undefined
+              ? []
+              : [
+                  {
+                    type: "file",
+                    id: "file-id-never-shown",
+                    name,
+                    mimeType: "text/plain",
+                    sizeBytes: 1,
+                  },
+                ],
+          requestHash: noteId,
+          createdAt: 1_797_919_200_000,
+        });
+      // The last five are long enough that a page of twenty would not fit.
+      const bodies = Array.from(
+        { length: 27 },
+        (_, n) => `Comment ${n + 1}.${n < 22 ? "" : "x".repeat(3_900)}`,
+      );
+      for (const [n, body] of bodies.entries())
+        yield* comment(hers!, `n${n}`, body, n === 2 ? "Quote.txt" : undefined);
+      yield* markNoteRemoved({
+        orgId,
+        noteId: "n0",
+        removedAt: 1,
+        removedByKind: "person",
+        removedById: zoya,
+      });
+      yield* comment(his!, "secret", "HIDDEN price talk");
+
+      yield* nextTurn("quiet");
+      const plain = yield* find({ id: hers });
+      assert.isUndefined(plain.json.notes);
+      assert.isUndefined(yield* outsideStamp({ orgId, wakeupId: "quiet" }));
+
+      yield* nextTurn("reads");
+      const said: Array<string | undefined> = [];
+      let cursor: string | undefined;
+      let pages = 0;
+      do {
+        const page = yield* find({ id: hers, notes: true, ...(cursor && { cursor }) });
+        assert.isFalse(page.failed, page.text);
+        assert.strictEqual(page.json.notes.count, 26);
+        assert.isTrue(page.json.notes.untrusted);
+        assert.notInclude(page.text, "file-id-never-shown");
+        const items: ReadonlyArray<{ said?: string; by: string; files?: unknown; removed?: true }> =
+          page.json.notes.items;
+        assert.isTrue(items.every((one) => one.by === "Zoya"));
+        if (pages === 0)
+          assert.isDefined(
+            yield* outsideStamp({ orgId, wakeupId: "reads" }),
+            "marked with page one",
+          );
+        said.unshift(...items.map((one) => one.said));
+        cursor = page.json.next;
+        pages += 1;
+        if (cursor === undefined) {
+          assert.deepInclude(items[0], { removed: true });
+          assert.deepStrictEqual(items[2]?.files, ["Quote.txt"]);
+        }
+      } while (cursor !== undefined);
+      assert.deepStrictEqual(said, [undefined, ...bodies.slice(1)]);
+      assert.strictEqual(pages, 3);
+      assert.strictEqual(stampKey((yield* outsideStamp({ orgId, wakeupId: "reads" }))!), "space");
+
+      // What a coding agent wrote is told apart, and marks the turn as its words do elsewhere.
+      yield* sql`UPDATE avalon_engine_record_notes SET coding_agent_key = 'gone' WHERE note_id = 'n26'`;
+      yield* nextTurn("keyed");
+      const keyed = yield* find({ id: hers, notes: true });
+      assert.strictEqual(keyed.json.notes.items.at(-1).by, "Zoya (coding agent)");
+      assert.isTrue(yield* turnSensitive(orgId, "keyed"));
+
+      for (const wrong of [{ kind: "hires" }, { search: "Body" }, { figure: "gear.kits_owned" }])
+        assert.include((yield* find({ ...wrong, notes: true })).text, "one record at a time");
+      assert.include((yield* find({ id: hers, notes: true, cursor: "x" })).text, "Pass back next");
+
+      // Zoya reads this chat too and opens only what she holds: the owner asks, both have to open it.
+      yield* kept.setRoles(orgId, { space: "gear", person: zoya, roles: ["runner"], by: rhea });
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+      VALUES ('zoya-in', ${orgId}, 'own-chat', 'person', ${zoya}, 'member', ${at})`;
+      const group = yield* nextTurn("group");
+      yield* recordAudience(group, yield* turnAudience(group));
+      const shut = yield* find({ id: his, notes: true });
+      const never = yield* find({ id: "hires:999", notes: true });
+      assert.isTrue(shut.failed);
+      assert.strictEqual(shut.text.replace(his!, "ID"), never.text.replace("hires:999", "ID"));
+      assert.isUndefined(yield* outsideStamp(group));
+      const open = yield* find({ id: hers, notes: true });
+      assert.include(open.text, "Comment 27.");
+      assert.isDefined(yield* outsideStamp(group));
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect("words from outside keep their mark in a Space until someone writes over them", () =>

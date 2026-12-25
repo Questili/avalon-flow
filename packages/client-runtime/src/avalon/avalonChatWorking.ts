@@ -1,5 +1,6 @@
 import {
   AvalonTaskCardState,
+  avalonTaskCardActive,
   type AvalonAgentId,
   type AvalonChatId,
   type AvalonChatWorkingResult,
@@ -10,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
+import { AVALON_TASK_STATUS } from "./avalonCardPresentation.ts";
 import { avalonPresenceLine } from "./avalonLive.ts";
 
 /** Where a row in "Working now" leads: the chat's end, a card in it, or another chat. */
@@ -128,7 +130,9 @@ export function avalonChatWorkingItems(input: {
   const created = new Map(input.messages.map((message) => [message.messageId, message.createdAt]));
   const workers = input.widgets.flatMap((widget): ReadonlyArray<AvalonWorkingItem> => {
     if (widget.type !== "task" || widget.closedAt !== null) return [];
-    if (!isTaskState(widget.state) || widget.state.status !== "working") return [];
+    if (!isTaskState(widget.state)) return [];
+    const { status } = widget.state;
+    if (!avalonTaskCardActive(status) && status !== "blocked") return [];
     return [
       {
         key: `worker:${widget.widgetId}`,
@@ -136,8 +140,8 @@ export function avalonChatWorkingItems(input: {
         agentId: null,
         name: AVALON_WORKING_COPY.worker,
         doing: widget.state.title.trim() || null,
-        state: "Working",
-        held: false,
+        state: AVALON_TASK_STATUS[status].label,
+        held: status !== "working",
         since: created.get(widget.messageId) ?? null,
         // Avalon has no stop for a delegated task.
         wakeupId: null,
@@ -145,6 +149,7 @@ export function avalonChatWorkingItems(input: {
       },
     ];
   });
+  workers.sort((a, b) => Number(a.held) - Number(b.held));
   return [...agents, ...handoffs, ...workers];
 }
 

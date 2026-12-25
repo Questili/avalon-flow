@@ -242,6 +242,7 @@ import OpenedDocSight from "./migrations/K328_OpenedDocSight.ts";
 import ColumnsOfVersions from "./migrations/K329_ColumnsOfVersions.ts";
 import BillMailVerdicts from "./migrations/K330_BillMailVerdicts.ts";
 import FilesShaIndex from "./migrations/K331_FilesShaIndex.ts";
+import PushFreshness from "./migrations/K332_PushFreshness.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -587,6 +588,7 @@ const migrations = {
   "329_ColumnsOfVersions": ColumnsOfVersions,
   "330_BillMailVerdicts": BillMailVerdicts,
   "331_FilesShaIndex": FilesShaIndex,
+  "332_PushFreshness": PushFreshness,
 };
 export const avalonMigrationLoader = Migrator.fromRecord(migrations);
 

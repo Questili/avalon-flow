@@ -1,3 +1,4 @@
+import { avalonHostWhen } from "@t3tools/client-runtime/avalon/avalonHostCare";
 import { avalonPaidMyself } from "@t3tools/client-runtime/avalon/engine/forms";
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import { AvalonWait } from "../AvalonWait";
@@ -37,7 +38,6 @@ import {
   type AvalonLanded,
 } from "@t3tools/client-runtime/avalon/engine/tabHooks";
 import {
-  formatAvalonWhen,
   type AvalonEngineCard,
   type AvalonEngineDoable,
   type AvalonEnginePageView,
@@ -76,6 +76,12 @@ import { EngineList, type EngineTabs } from "./EngineList";
 import { EnginePlaceTabs, type EnginePlaceBar } from "./EnginePlace";
 import { EnginePinDialog } from "./EnginePin";
 import { EnginePrintDialog, useAvalonSendPage } from "./EnginePrint";
+import {
+  EngineSeedContext,
+  engineRowPage,
+  useEnginePrefetch,
+  type EngineRowSeed,
+} from "./engineRecordOpening";
 import { EngineRecordFields } from "./EngineRecord";
 import { EngineShortList, EngineStackSearch } from "./EngineStack";
 import { EngineStream, useEngineStream } from "./EngineStream";
@@ -85,7 +91,7 @@ import { useAvalonPageTitle } from "../avalonPageTitle";
 import { toastAvalonDone } from "../avalonUndoToast";
 
 export type EnginePageState =
-  | { readonly _tag: "loading" }
+  | { readonly _tag: "loading"; readonly id?: string | null }
   | { readonly _tag: "failed"; readonly cause: unknown; readonly retry: () => void }
   /** Not there, or not this reader's to see: the same words for both, and the same way to ask. */
   | { readonly _tag: "gone"; readonly detail?: string; readonly ask?: React.ReactNode }
@@ -102,6 +108,7 @@ export type EnginePageState =
 export function EnginePage(props: {
   readonly state: EnginePageState;
   readonly record: EnginePageState | null;
+  readonly prefetchRecord?: (record: string) => void;
   readonly host: EngineHost;
   /** A record opens as the whole page, as this reader's chats do. */
   readonly main: boolean;
@@ -110,14 +117,29 @@ export function EnginePage(props: {
   /** The one place this Space is part of, or its own pages. */
   readonly place?: EnginePlaceBar | undefined;
 }) {
-  const { state, record, place } = props;
+  const { state, place } = props;
+  const [seed, setSeed] = useState<EngineRowSeed & { readonly seq: number }>();
+  const prefetch = useEnginePrefetch(props.host.online ? props.prefetchRecord : undefined);
+  const preview =
+    state._tag === "ready" &&
+    props.record?._tag === "loading" &&
+    seed !== undefined &&
+    seed.seq === state.page.seq &&
+    seed.row.id === props.record.id
+      ? { _tag: "ready" as const, page: engineRowPage(state.page, seed), readAt: state.readAt }
+      : null;
+  const record = preview ?? props.record;
   const home = state._tag === "ready" ? state.page : null;
   const { now, zone } = props.host;
+  // Offline age is relative to the device, not the company day frozen in the page.
+  const readTime = (at: number | null) =>
+    props.host.online || at === null ? null : avalonHostWhen(now)(at);
   const host = { ...props.host, now: avalonEngineNow(home?.today, now, zone) };
   return (
     <div
       className={cn("@container/space flex min-h-0 flex-1 flex-col", SPACE_CANVAS)}
       style={SPACE_VARS}
+      {...prefetch}
       data-engine-page
     >
       {home === null ? (
@@ -134,44 +156,48 @@ export function EnginePage(props: {
           )}
         </>
       ) : (
-        <ReadyPage
-          key={`${home.space.space}:${home.screen.id}`}
-          {...props}
-          page={home}
-          readAt={state._tag === "ready" ? state.readAt : null}
-          host={host}
-          openId={record?._tag === "ready" ? (record.page.about?.row.id ?? null) : null}
-          pane={
-            record === null ? null : (
-              <SpacePane
-                main={props.main}
-                label={record._tag === "ready" ? record.page.screen.title : home.space.name}
-              >
-                {record._tag === "ready" ? (
-                  <EngineRecordPage
-                    key={record.page.about?.row.id ?? ""}
-                    page={record.page}
-                    host={{
-                      ...host,
-                      open: (row, how) =>
-                        host.open(row, row === null ? how : { over: record.page.screen.title }),
-                    }}
-                    main={props.main}
-                  />
-                ) : (
-                  <div className="flex flex-col gap-4 p-5">
-                    {props.main ? null : (
-                      <span className="@max-[62rem]/space:hidden">
-                        <CloseRecord onClose={() => host.open(null, { all: true })} />
-                      </span>
-                    )}
-                    <PageGap state={record} pane />
-                  </div>
-                )}
-              </SpacePane>
-            )
-          }
-        />
+        <EngineSeedContext value={(next) => setSeed({ ...next, seq: home.seq })}>
+          <ReadyPage
+            key={`${home.space.space}:${home.screen.id}`}
+            {...props}
+            page={home}
+            readTime={state._tag === "ready" ? readTime(state.readAt) : null}
+            host={host}
+            openId={record?._tag === "ready" ? (record.page.about?.row.id ?? null) : null}
+            pane={
+              record === null ? null : (
+                <SpacePane
+                  main={props.main}
+                  label={record._tag === "ready" ? record.page.screen.title : home.space.name}
+                >
+                  {record._tag === "ready" ? (
+                    <EngineRecordPage
+                      key={record.page.about?.row.id ?? ""}
+                      page={record.page}
+                      readTime={readTime(record.readAt)}
+                      preview={preview !== null}
+                      host={{
+                        ...host,
+                        open: (row, how) =>
+                          host.open(row, row === null ? how : { over: record.page.screen.title }),
+                      }}
+                      main={props.main}
+                    />
+                  ) : (
+                    <div className="flex flex-col gap-4 p-5">
+                      {props.main ? null : (
+                        <span className="@max-[62rem]/space:hidden">
+                          <CloseRecord onClose={() => host.open(null, { all: true })} />
+                        </span>
+                      )}
+                      <PageGap state={record} pane />
+                    </div>
+                  )}
+                </SpacePane>
+              )
+            }
+          />
+        </EngineSeedContext>
       )}
     </div>
   );
@@ -479,7 +505,7 @@ function useEngineScreen(
 
 function ReadyPage(props: {
   readonly page: AvalonEnginePageView;
-  readonly readAt: number | null;
+  readonly readTime: string | null;
   readonly host: EngineHost;
   readonly main: boolean;
   readonly notice?: React.ReactNode;
@@ -604,7 +630,7 @@ function ReadyPage(props: {
           {/* A list opened by itself starts at its top. */}
           <SpaceCanvas key={leave === null ? "page" : "list"} wide={wide}>
             {leave === null ? props.notice : null}
-            <PageNotes host={host} readAt={props.readAt} space={page.space} />
+            <PageNotes host={host} readTime={props.readTime} space={page.space} />
             {leave === null ? null : <BackTo title={look.title} onBack={leave} />}
             {looksFor === null ? null : (
               <EngineStackSearch
@@ -671,13 +697,12 @@ function ReadyPage(props: {
 
 function PageNotes(props: {
   readonly host: EngineHost;
-  readonly readAt: number | null;
+  readonly readTime: string | null;
   readonly space: AvalonEngineCard;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { host, readAt } = props;
-  const time = readAt === null ? null : formatAvalonWhen(readAt, "time");
+  const { host, readTime: time } = props;
   return (
     <>
       {host.online ? null : (
@@ -711,6 +736,8 @@ const focusOnMount = (node: HTMLElement | null) => node?.focus();
 
 /** One record: what it is and where it stands, what to do next, what it says, then what was said and done. */
 function EngineRecordPage(props: {
+  readonly readTime: string | null;
+  readonly preview: boolean;
   readonly page: AvalonEnginePageView;
   readonly host: EngineHost;
   readonly main: boolean;
@@ -723,11 +750,12 @@ function EngineRecordPage(props: {
   const { title } = look;
   const kindCard = page.space.kinds.find((one) => one.kind === row?.kind);
   const stages = kindCard?.stages ?? [];
-  const prints = host.made === true || !host.online ? [] : (page.about?.prints ?? []);
+  const previewOnly = props.preview || host.made === true;
+  const prints = previewOnly || !host.online ? [] : (page.about?.prints ?? []);
   const placed = avalonPrintsPlaced(prints, stages, page.about?.stage);
   const [printing, setPrinting] = useState<AvalonEnginePrintOption | null>(null);
   const [pinning, setPinning] = useState(false);
-  const stream = useEngineStream(host, host.made === true ? null : (row?.id ?? null), page.seq);
+  const stream = useEngineStream(host, previewOnly ? null : (row?.id ?? null), page.seq);
   const run = (one: AvalonEngineDoable) => void acts.run(one, one.id === "add" ? undefined : row);
   const { main, more } = look.can;
   const sending = useAvalonSendPage(host.target, {
@@ -743,26 +771,25 @@ function EngineRecordPage(props: {
   const isSaving = acts.busy !== null || (row !== undefined && acts.ahead(row) !== null);
   const disabled = !host.online || !host.may || isSaving || page.space.paused;
   const close = () => closeRecord(host, row?.id ?? null);
-  const menu =
-    host.made === true ? null : (
-      <EngineMore
-        title={title}
-        can={more}
-        row={row ?? null}
-        stage={page.about?.stage}
-        disabled={disabled}
-        size="icon-sm"
-        onRun={run}
-        prints={inMenu}
-        solePrint={prints.length === 1}
-        stages={stages}
-        {...(kindCard === undefined ? {} : { kindLabel: kindCard.one })}
-        onPrint={setPrinting}
-        onPin={!host.online || row === undefined ? undefined : () => setPinning(true)}
-        onTalk={stream.talk}
-        changes={stream.changes}
-      />
-    );
+  const menu = previewOnly ? null : (
+    <EngineMore
+      title={title}
+      can={more}
+      row={row ?? null}
+      stage={page.about?.stage}
+      disabled={disabled}
+      size="icon-sm"
+      onRun={run}
+      prints={inMenu}
+      solePrint={prints.length === 1}
+      stages={stages}
+      {...(kindCard === undefined ? {} : { kindLabel: kindCard.one })}
+      onPrint={setPrinting}
+      onPin={!host.online || row === undefined ? undefined : () => setPinning(true)}
+      onTalk={stream.talk}
+      changes={stream.changes}
+    />
+  );
   return (
     <div
       ref={focusOnMount}
@@ -772,6 +799,7 @@ function EngineRecordPage(props: {
         props.main && "mx-auto w-full max-w-3xl",
       )}
       data-engine-record={row?.id}
+      aria-busy={props.preview}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented) return;
         if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
@@ -851,7 +879,7 @@ function EngineRecordPage(props: {
         ) : null}
         {look.head === null ? null : <EngineKey head={look.head} />}
       </div>
-      <PageNotes host={host} readAt={null} space={page.space} />
+      <PageNotes host={host} readTime={props.readTime} space={page.space} />
       {page.about?.unasked === undefined ? null : (
         <Alert variant="warning">
           <AlertDescription>{page.about.unasked}</AlertDescription>
@@ -859,9 +887,14 @@ function EngineRecordPage(props: {
       )}
       {leave === null ? null : <BackTo title={title} onBack={leave} />}
       {places.map((block) => draw(block, true))}
-      {host.made === true || row === undefined || leave !== null ? null : (
+      {previewOnly || row === undefined || leave !== null ? null : (
         <EngineStream host={host} record={row} space={page.space} stream={stream} />
       )}
+      {props.preview ? (
+        <AvalonWait aria-hidden>
+          <Skeleton className="h-32 w-full" />
+        </AvalonWait>
+      ) : null}
       {stream.dialog(page.space, row)}
       {acts.dialog}
       {pinning && row !== undefined ? (

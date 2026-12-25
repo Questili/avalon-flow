@@ -7,6 +7,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
@@ -15,7 +16,9 @@ import type * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 
+import { addRecord, openStudio } from "../../access/studio.testkit.ts";
 import { started } from "../../questions/AvalonAsks.testkit.ts";
+import { SpaceNotes } from "../../spaceEngine/notes/SpaceNotes.ts";
 import { fullSessionRefusal } from "../AgentSession.ts";
 import { AvalonHelpersResult, sweep } from "../helperBatch.ts";
 import { HELPER_SESSION_REFUSAL } from "../helperTurn.ts";
@@ -127,6 +130,35 @@ helperJourney(
       );
       assert.isTrue(Exit.isFailure(after));
       assert.include(String(Cause.squash((after as Exit.Failure<unknown, unknown>).cause)), "401");
+    }),
+);
+
+helperJourney(
+  "a research helper reads a record's comments, and marks the turn that started it",
+  (ctx) =>
+    Effect.gen(function* () {
+      yield* openStudio(ctx.orgId, "team");
+      const recordId = yield* addRecord(ctx.orgId, "clients", { name: "Copper" });
+      yield* Context.get(ctx.services, SpaceNotes).add([ctx.zoya], {
+        orgId: ctx.orgId,
+        recordId,
+        requestId: "comment-1",
+        body: "They pay late; ask for half up front.",
+      });
+      const lead = yield* ctx.agent("Chief of staff", "chief-of-staff");
+      const wakeupId = yield* ctx.ask(lead, "What have we said about Copper?");
+      const child = ThreadId.make("task:helper-comments");
+      yield* startHelper(ctx, lead, wakeupId, child);
+      assert.isUndefined(yield* outsideStamp({ ...lead, wakeupId }));
+      const [read] = yield* ctx.play(
+        child,
+        [{ name: "space_find", arguments: { id: recordId, notes: true } }],
+        { subagent: true },
+      );
+      const answer = JSON.stringify(read?.response?.result);
+      assert.include(answer, "They pay late; ask for half up front.");
+      assert.include(answer, "Zoya");
+      assert.isDefined(yield* outsideStamp({ ...lead, wakeupId }));
     }),
 );
 

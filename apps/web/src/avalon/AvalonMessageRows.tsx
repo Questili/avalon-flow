@@ -121,9 +121,8 @@ const BUBBLE =
 // Dark accent is a 4% hover wash that vanishes on the black canvas, so dark takes the raised tone.
 const OTHER_BUBBLE =
   "min-w-0 max-w-[85%] rounded-2xl bg-accent px-3.5 py-2 text-sm text-foreground dark:bg-card";
-const AGENT_TEXT = "min-w-0 flex-1 py-1 text-sm text-foreground";
 // An agent's progress update: in the column its next bubble's words take, muted, with no fill.
-const UPDATE_LINE = "min-w-0 flex-1 py-1 text-sm text-muted-foreground";
+const UPDATE_LINE = "min-w-0 max-w-[85%] px-3.5 py-1 text-sm text-muted-foreground";
 // One agent's words relayed into another's chat: always on the left, on a quiet bordered surface,
 // never in the viewer's own bubble fill.
 const RELAY_SURFACE =
@@ -484,15 +483,7 @@ export function AvalonMessageRow(props: {
             <div
               role="article"
               aria-label={label}
-              className={
-                update
-                  ? UPDATE_LINE
-                  : row.own
-                    ? BUBBLE
-                    : message.author._tag === "agent" && !deleted
-                      ? AGENT_TEXT
-                      : OTHER_BUBBLE
-              }
+              className={update ? UPDATE_LINE : row.own ? BUBBLE : OTHER_BUBBLE}
             >
               {hasBody ? (
                 <AvalonFoldText text={message.body} fold={AVALON_FOLD_MESSAGE}>
@@ -807,7 +798,7 @@ export function AvalonDraftRow(props: {
             head={null}
           />
         ) : (
-          <div role="article" aria-label={label} className={AGENT_TEXT}>
+          <div role="article" aria-label={label} className={OTHER_BUBBLE}>
             <AvalonBody markdown={text} environmentId={props.environmentId} />
           </div>
         )}

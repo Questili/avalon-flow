@@ -168,15 +168,24 @@ const marksOn = Effect.fn("SpaceOutside.marksOn")(function* (
   return marks;
 });
 
+/** The stamp for what a person's coding agent wrote through this key, named as the key is. */
+export const keyStamp = Effect.fn("SpaceOutside.keyStamp")(function* (
+  orgId: AvalonOrgId,
+  sessionId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [key] = yield* sql<{ label: string }>`SELECT label FROM avalon_tasks_keys
+    WHERE org_id = ${orgId} AND session_id = ${sessionId}`;
+  return codingAgentSource(key?.label.trim() || "Coding agent");
+});
+
 /** The stamp a write takes from the road it came by, as its `via` names it. */
 const roadStamp = Effect.fn("SpaceOutside.roadStamp")(function* (orgId: AvalonOrgId, via: string) {
   const [, road, name] = /^(turn|card|key):([^:]+)/.exec(via) ?? [];
   if (name === undefined) return undefined;
-  if (road !== "key") return yield* outsideStamp({ orgId, wakeupId: name });
-  const sql = yield* SqlClient.SqlClient;
-  const [key] = yield* sql<{ label: string }>`SELECT label FROM avalon_tasks_keys
-    WHERE org_id = ${orgId} AND session_id = ${name}`;
-  return codingAgentSource(key?.label.trim() || "Coding agent");
+  return road === "key"
+    ? yield* keyStamp(orgId, name)
+    : yield* outsideStamp({ orgId, wakeupId: name });
 });
 
 const WORDS = new Set(["text", "texts", "file", "files"]);

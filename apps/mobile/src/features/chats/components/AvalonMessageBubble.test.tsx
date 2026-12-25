@@ -24,9 +24,17 @@ const { asked, alert, nothing, announce, copy, deliver, spoken } = vi.hoisted(()
 vi.mock("react-native", () => ({
   AccessibilityInfo: { announceForAccessibility: announce },
   // A tap is a click; a touch-and-hold is a double click here.
-  Pressable: ({ children, onPress, onLongPress, disabled, accessibilityLabel }: Props) => (
+  Pressable: ({
+    children,
+    onPress,
+    onLongPress,
+    disabled,
+    accessibilityLabel,
+    className,
+  }: Props) => (
     <button
       type="button"
+      className={className as string | undefined}
       aria-label={accessibilityLabel as string | undefined}
       disabled={disabled === true}
       onClick={onPress as (() => void) | undefined}
@@ -42,6 +50,7 @@ vi.mock("react-native", () => ({
     accessible,
     accessibilityElementsHidden,
     importantForAccessibility,
+    className,
     ...said
   }: Props) => {
     if (accessible === true && said.accessibilityActions !== undefined)
@@ -52,6 +61,7 @@ vi.mock("react-native", () => ({
       });
     return (
       <div
+        className={className as string | undefined}
         aria-hidden={
           accessible === true ||
           accessibilityElementsHidden === true ||
@@ -149,7 +159,7 @@ vi.mock("./avalonTextGrows", () => ({ avalonLines: () => 1, useAvalonTextGrows: 
 vi.mock("./AvalonDocRefs", () => ({ AvalonDocRefs: () => <p>doc link</p> }));
 vi.mock("./AvalonMessagePage", () => ({
   AvalonLinkedText: nothing,
-  AvalonMessagePage: nothing,
+  AvalonMessagePage: () => <article />,
   useAvalonInlineImages: () => nothing,
   useAvalonOpenTarget: () => () => {},
 }));
@@ -161,6 +171,7 @@ import type { AvalonMessage } from "@t3tools/contracts";
 import { mSource } from "gt-react-native";
 
 import {
+  AvalonDraftBubble,
   AvalonMessageBubble,
   AvalonPendingBubble,
   AvalonRelayBubble,
@@ -549,5 +560,110 @@ describe("a file an agent passed on with someone's words, on the phone", () => {
     );
     await act(async () => file?.click());
     expect(opened).toEqual([{ id: `${STORED_ID.attachmentDash}notes-md` }]);
+  });
+});
+
+// The owner wants agents' replies in bubbles; a redesign has dropped them before.
+describe("an agent's short reply is a bubble, its structured one a page, on the phone", () => {
+  const PAGE = "# Launch plan\n\nTwo things moved.\n\n## Proofs\n\nReady.";
+  const agent = {
+    _tag: "agent",
+    agentId: "lead",
+    memberId: "member-lead",
+    ownerPersonId: "zoya",
+    threadId: "thread-lead",
+  };
+  const draw = async (
+    body: string,
+    { direct = true, held = false, streaming = false, author = agent as object },
+  ) => {
+    const message = {
+      ...makeAvalonFixtureMessages(1)[0]!,
+      author,
+      kind: "text",
+      status: "posted",
+      body,
+    } as unknown as AvalonMessage;
+    const row = buildAvalonFeedRows([message], {
+      personId: "zoya" as never,
+      agentNames: new Map([["lead" as never, "Tech lead"]]),
+    }).find((one) => one.type === "message");
+    if (row?.type !== "message") throw new Error("no message row");
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    await act(async () =>
+      root.render(
+        streaming ? (
+          <AvalonDraftBubble
+            row={{
+              type: "draft",
+              key: "draft-look",
+              draft: { draftId: "draft-look", agentId: "lead", text: body } as never,
+              continues: false,
+              showAuthor: true,
+              authorLabel: "Tech lead",
+            }}
+            markdownStyle={{} as never}
+            onLinkPress={() => {}}
+            direct={direct}
+          />
+        ) : (
+          <AvalonMessageBubble
+            row={row}
+            markdownStyle={{} as never}
+            ownMarkdownStyle={{} as never}
+            updateMarkdownStyle={{} as never}
+            onLinkPress={() => {}}
+            widget={undefined}
+            environmentId={"env-1" as never}
+            viewerPersonId={"zoya" as never}
+            reactions={[]}
+            onReact={null}
+            onOpenActions={held ? () => {} : null}
+            direct={direct}
+            onPressPreview={() => {}}
+            onOpenReceipt={() => {}}
+          />
+        ),
+      ),
+    );
+    const fill = container.querySelector(".bg-grouped-card");
+    const seen = {
+      // The bubble with whatever caps its width: itself while streaming, its wrapper once posted.
+      bubble: fill === null ? null : `${fill.parentElement?.className} ${fill.className}`,
+      page: container.querySelector("article")?.parentElement?.className ?? null,
+      named: container.textContent?.includes("Tech lead"),
+    };
+    await act(async () => root.unmount());
+    return seen;
+  };
+
+  it.each([
+    ["a direct chat", { direct: true }],
+    ["a group", { direct: false }],
+    ["a direct chat, with a touch and hold", { direct: true, held: true }],
+    ["a group, with a touch and hold", { direct: false, held: true }],
+    ["a direct chat, still streaming", { direct: true, streaming: true }],
+    ["a group, still streaming", { direct: false, streaming: true }],
+  ])("in %s", async (_where, how) => {
+    const short = await draw("The proofs are ready.", how);
+    expect(short.page).toBeNull();
+    expect(short.bubble).toContain("rounded-[20px]");
+    expect(short.bubble).toContain("max-w-[88%]");
+    expect(short.bubble?.split(" ")).not.toContain("w-full");
+    // A direct chat still names nobody over a reply.
+    expect(short.named).toBe(!how.direct);
+
+    const page = await draw(PAGE, how);
+    expect(page.bubble).toBeNull();
+    expect(page.page?.split(" ")).toContain("w-full");
+  });
+
+  it("is the bubble a person's message has", async () => {
+    const person = { _tag: "human", personId: "arjun", memberId: "member-arjun" };
+    const theirs = await draw("The proofs are ready.", { direct: false, author: person });
+    expect(theirs.bubble).not.toBeNull();
+    expect((await draw("The proofs are ready.", { direct: false })).bubble).toBe(theirs.bubble);
   });
 });

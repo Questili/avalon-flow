@@ -1852,7 +1852,14 @@ const MOVED: ReadonlyArray<{
 ];
 /** A company as the move made it before versions wrote down what they go by. */
 const movedCompany = (one: (typeof BEFORE)[number] = "before/bank.1"): ReadonlyArray<Source> => {
-  const began = [one, "before/bank.1", "before/invoices.2", "before/spending.2"] as const;
+  const began = [
+    one,
+    "before/bank.1",
+    "before/invoices.2",
+    "before/overview.1",
+    "before/plans.1",
+    "before/spending.2",
+  ] as const;
   return STARTERS.map((space) => {
     const body = bodyOf(began.find((had) => had.startsWith(`before/${space}.`)) ?? space);
     const moved = MOVED.find((one) => one.space === space);

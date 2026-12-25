@@ -10,6 +10,7 @@ uses:
   invoices: {}
   payments: {}
   advances: {}
+  other_income: {}
   expenses: {}
   money_out: {}
   subscriptions: {}
@@ -101,7 +102,7 @@ kinds:
       reopen: { words: Reopen, from: [reached, dropped], to: open }
     values:
       # Blank for the other sort of goal, whose target is always blank.
-      reached_so_far: "if(counts = 'revenue received', sum(payments.amount on paid_on from starts to due where how = 'money received' and currency = this.currency) + sum(advances.amount on paid_on from starts to due where currency = this.currency) - sum(payments.amount on paid_on from starts to due where how = 'refund' and currency = this.currency), target_money)"
+      reached_so_far: "if(counts = 'revenue received', sum(payments.amount on paid_on from starts to due where how = 'money received' and currency = this.currency) + sum(advances.amount on paid_on from starts to due where currency = this.currency) + sum(other_income.amount on received_on from starts to due where currency = this.currency) - sum(payments.amount on paid_on from starts to due where how = 'refund' and currency = this.currency), target_money)"
       expected: "if(blank(target_money) or today < starts, 0, if(today > due, target_money, round(target_money * (days(starts, today) + 1) / (days(starts, due) + 1))))"
       counted: "if(counts = 'revenue received', target_number, if(counts = 'tasks done', count(tasks on stage_since from starts to due where stage = 'done'), if(counts = 'projects done', count(projects on stage_since from starts to due where stage = 'done'), if(counts = 'new clients', count(clients on added_at from starts to due where stage = 'active' and standing = 'client'), if(blank(so_far), 0, so_far)))))"
       number_expected: "if(blank(target_number) or today < starts, 0, if(today > due, target_number, target_number * (days(starts, today) + 1) / (days(starts, due) + 1)))"
@@ -207,8 +208,8 @@ kinds:
       source: { words: Source, type: text }
     same: [number, at, value]
 figures:
-  kept: "sum(payments.amount on paid_on where how = 'money received') + sum(advances.amount on paid_on) - sum(payments.amount on paid_on where how = 'refund') - sum(money_out.amount on paid_on)"
-  kept_last_7_days: "sum(payments.amount on paid_on from today - 7 to today - 1 where how = 'money received') + sum(advances.amount on paid_on from today - 7 to today - 1) - sum(payments.amount on paid_on from today - 7 to today - 1 where how = 'refund') - sum(money_out.amount on paid_on from today - 7 to today - 1)"
+  kept: "sum(payments.amount on paid_on where how = 'money received') + sum(advances.amount on paid_on) + sum(other_income.amount on received_on) - sum(payments.amount on paid_on where how = 'refund') - sum(money_out.amount on paid_on)"
+  kept_last_7_days: "sum(payments.amount on paid_on from today - 7 to today - 1 where how = 'money received') + sum(advances.amount on paid_on from today - 7 to today - 1) + sum(other_income.amount on received_on from today - 7 to today - 1) - sum(payments.amount on paid_on from today - 7 to today - 1 where how = 'refund') - sum(money_out.amount on paid_on from today - 7 to today - 1)"
   coming_in: "sum(invoices.owed where due_on >= today and due_on <= today + 30)"
   going_out: "sum(expenses.to_pay where pay_on <= today + 30) + sum(expenses.owed_back) + sum(subscriptions.next_charge where renewing = 'yes') + sum(dates.still_due where due <= today + 30)"
   dates_ahead: "count(dates where stage not in ('filed', 'not_applicable') and due <= today + 30)"
@@ -1425,3 +1426,38 @@ examples:
       - { move: visit, by: skip }
       - { move: visit, by: reopen }
       - { expect: { visit.stage: upcoming } }
+  - say: An appeal is after 1,000. A gift of 600 on its last day counts. A gift in dollars and one from before it began don't.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {
+          add: goals,
+          as: appeal,
+          with:
+            {
+              what: Winter appeal,
+              counts: revenue received,
+              target_money: 1000,
+              starts: 2026-12-01,
+              due: 2026-12-22,
+            },
+        }
+      - {
+          add: other_income,
+          with: { what: Gift, amount: 600, received_on: 2026-12-22, sort: gift },
+        }
+      - { add: other_income, with: { what: Early gift, amount: 50, received_on: 2026-11-30 } }
+      - {
+          add: other_income,
+          with: { currency: USD, what: Gift from abroad, amount: 200, received_on: 2026-12-10 },
+        }
+      - { expect: { appeal.reached_so_far: 600, appeal.behind: "yes" } }
+  - say: What was kept in the last 7 days counts income from seven days ago up to yesterday, and not today's.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: other_income, with: { what: Too early, amount: 40, received_on: 2026-12-14 } }
+      - { add: other_income, with: { what: Salary, amount: 1000, received_on: 2026-12-15 } }
+      - { add: other_income, with: { what: Interest, amount: 7, received_on: 2026-12-21 } }
+      - { add: other_income, with: { what: Gift, amount: 300, received_on: 2026-12-22 } }
+      - { expect: { kept_last_7_days: 1007, kept: 1347 } }

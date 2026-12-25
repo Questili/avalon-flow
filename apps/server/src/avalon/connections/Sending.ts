@@ -4,11 +4,12 @@ import * as NodeCrypto from "node:crypto";
 
 import {
   AVALON_NO_ADDRESS_REFUSAL,
-  type AvalonChatError,
+  AvalonChatError,
   AvalonDocFile,
   AvalonFileId,
   type AvalonMailAddress,
   type AvalonOrgId,
+  AvalonPersonId,
   type AvalonSendCard,
   formatAvalonWhen,
 } from "@t3tools/contracts";
@@ -27,8 +28,8 @@ import { readStoredFile } from "../gendocs/brand.ts";
 import { outsideStamp } from "../lead/OutsideContent.ts";
 import { kindOfId } from "../spaceEngine/engine.ts";
 import type { CKind } from "../spaceEngine/lang.ts";
-import { PLAIN_PAGE } from "../spaceEngine/prints/look.ts";
-import { printedAmount, printsBank } from "../spaceEngine/prints/words.ts";
+import { PLAIN_PAGE, PRINT_DOC } from "../spaceEngine/prints/look.ts";
+import { printedAmount, printsBank, printsOf } from "../spaceEngine/prints/words.ts";
 import { outlinesFor } from "../spaceEngine/service/compose.ts";
 import {
   emailsForRecord,
@@ -91,6 +92,8 @@ const Attachment = Schema.Struct({
   bankMissing: Schema.optionalKey(Schema.Literal(true)),
   /** A record's page printed plain, as its own look couldn't be drawn. */
   plain: Schema.optionalKey(Schema.Literal(true)),
+  /** Which of the record's pages it is and the hash of all it said; missing on cards from before. */
+  printed: Schema.optionalKey(Schema.Struct({ page: Schema.String, says: Schema.String })),
   /** A file in Files: its bytes come through Files at the send, never by `attachmentId`. */
   fileId: Schema.optionalKey(Schema.String),
 });
@@ -407,7 +410,10 @@ export const attachmentOf = Effect.fn("AvalonSending.attachment")(function* (
     summary: string | null;
     fileJson: string | null;
     entryId: string | null;
+    origin: string | null;
   }>`SELECT v.version, v.summary, v.file_json AS "fileJson",
+      (SELECT d.origin_key FROM avalon_docs d
+        WHERE d.org_id = v.org_id AND d.record_id = v.record_id) AS origin,
       (SELECT j.entry_record_id FROM avalon_doc_jobs j
         WHERE j.org_id = v.org_id AND j.worker_id = v.worker_id LIMIT 1) AS "entryId"
     FROM avalon_doc_versions v
@@ -464,6 +470,14 @@ export const attachmentOf = Effect.fn("AvalonSending.attachment")(function* (
     }
   }
 
+  // Only a page someone laid out: one nobody did says the day it was made, so tomorrow's differs.
+  // Its hash is a mail's only while `said` in `prints/layout.ts` gives such a page `printedOn: null`.
+  const page = PRINT_DOC.exec(version.origin ?? "")?.[2];
+  const isLaidOut =
+    page !== undefined &&
+    entry !== undefined &&
+    printsOf(entry.cKind.d, entry.kind).get(page) !== undefined;
+
   return {
     key: docId,
     recordId: docId,
@@ -478,6 +492,7 @@ export const attachmentOf = Effect.fn("AvalonSending.attachment")(function* (
     ...(entry === undefined ? {} : { entryRev: entry.row.rev }),
     ...(bankMissing ? { bankMissing: true as const } : {}),
     ...(version.summary === PLAIN_PAGE ? { plain: true as const } : {}),
+    ...(isLaidOut ? { printed: { page, says: file.inputsHash } } : {}),
   } satisfies Attachment;
 });
 
@@ -789,6 +804,56 @@ export const subjectClosed = Effect.fn("AvalonSending.subjectClosed")(function* 
     if (!canLeave || moved.length > 0)
       return `${noun} ${recordTitle(cKind, row)} is ${readable(stage).toLowerCase()} now, so nothing was sent.`;
   }
+  return null;
+});
+
+/**
+ * An attachment as its record's page holds it, or none for a file that is no record's page. One an
+ * agent attached before `printed` takes it from the doc it is a version of, or is held to its
+ * record's revision; a document made from a recipe goes as its card showed it.
+ */
+const asPrinted = Effect.fnUntraced(function* (orgId: AvalonOrgId, one: Attachment) {
+  if (one.entryRecordId === null) return [];
+  // A page sent from its record is a file in Files, also on a card from before `printed`.
+  if (one.printed !== undefined || one.fileId !== undefined) return [one];
+  const sql = yield* SqlClient.SqlClient;
+  const [doc] = yield* sql<{ origin: string | null }>`SELECT origin_key AS origin FROM avalon_docs
+    WHERE org_id = ${orgId} AND record_id = ${one.recordId}`;
+  if (!/^print(?:-for-[^:]+)?:/.test(doc?.origin ?? "")) return [];
+  const now = Option.getOrUndefined(yield* attachmentOf(orgId, one.key).pipe(Effect.option));
+  // Filed again only when the page came to say something else: no page says this.
+  if (now !== undefined && now.version !== one.version)
+    return [{ ...one, printed: { page: "", says: "superseded" } }];
+  if (now?.printed !== undefined) return [{ ...one, printed: now.printed }];
+  return one.entryRev === undefined ? [] : [one];
+});
+
+/**
+ * Why a record's printed page may not go any more, or null: the page would say something else now,
+ * as an invoice's does once a payment on it is recorded, though the invoice itself never changed.
+ */
+export const printedChanged = Effect.fn("AvalonSending.printedChanged")(function* (
+  orgId: AvalonOrgId,
+  prepared: Prepared,
+  confirmer: string | null,
+) {
+  if (prepared._tag !== "email" || confirmer === null) return null;
+  const pages = (yield* Effect.forEach(prepared.attachments, (one) =>
+    asPrinted(orgId, one),
+  )).flat();
+  if (pages.length === 0) return null;
+  // Loaded here: printing a record draws its own send card with this module.
+  const { printsHere } = yield* Effect.promise(() => import("../spaceEngine/prints/recordPdf.ts"));
+  const prints = yield* printsHere;
+  if (Option.isNone(prints))
+    return yield* new AvalonChatError({
+      reason: "unavailable",
+      message: "Avalon Flow couldn't check the attached PDF, so nothing was sent. Try again.",
+    });
+  const people = [{ _tag: "person", orgId, personId: AvalonPersonId.make(confirmer) }] as const;
+  for (const page of pages)
+    if (!(yield* prints.value.isCurrent(people, orgId, page)))
+      return `${page.name} is out of date: its record changed since this card was made, so nothing was sent. Make the mail again to send it as it is now.`;
   return null;
 });
 

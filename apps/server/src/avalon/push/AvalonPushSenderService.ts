@@ -5,7 +5,7 @@ import type {
   AvalonPushPlatform,
   AvalonPushSendingStatus,
   AvalonPushTopic,
-  AvalonPushWithdrawn,
+  AvalonPushReconcileResult,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
@@ -49,13 +49,6 @@ export class AvalonPushSender extends Context.Service<
       orgId: AvalonOrgId,
       personId: AvalonPersonId,
       topics: ReadonlyArray<AvalonPushTopic>,
-    ) => Effect.Effect<
-      {
-        readonly remove: ReadonlyArray<AvalonPushWithdrawn>;
-        readonly unknown: ReadonlyArray<AvalonPushTopic>;
-        readonly badge: number;
-      },
-      AvalonPushError
-    >;
+    ) => Effect.Effect<AvalonPushReconcileResult, AvalonPushError>;
   }
 >()("t3/avalon/push/AvalonPushSenderService/AvalonPushSender") {}

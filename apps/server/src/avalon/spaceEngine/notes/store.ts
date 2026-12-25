@@ -17,6 +17,8 @@ export interface StoredNoteRow {
   readonly removedAt: number | null;
   readonly removedByKind: "person" | "agent" | null;
   readonly removedById: string | null;
+  /** Set when the person's coding agent wrote it through this key. */
+  readonly codingAgentKey: string | null;
 }
 
 const COLUMNS = `note_id AS "noteId", record_id AS "recordId", seq,
@@ -24,7 +26,7 @@ const COLUMNS = `note_id AS "noteId", record_id AS "recordId", seq,
   mentions_json AS "mentionsJson", files_json AS "filesJson",
   request_hash AS "requestHash", created_at AS "createdAt",
   removed_at AS "removedAt", removed_by_kind AS "removedByKind",
-  removed_by_id AS "removedById"`;
+  removed_by_id AS "removedById", coding_agent_key AS "codingAgentKey"`;
 
 const StoredFiles = Schema.fromJsonString(Schema.Array(AvalonAttachment));
 const StoredMentionIds = Schema.fromJsonString(Schema.Array(Schema.String));
@@ -116,6 +118,24 @@ export const listNoteRows = Effect.fn("SpaceNotes.store.list")(function* (
     count: counted?.count ?? 0,
     ...(hasMore && oldest !== undefined ? { next: oldest } : {}),
   };
+});
+
+/** Who wrote or removed comments, by id: people and agents, those who left included. */
+export const noteAuthors = Effect.fn("SpaceNotes.store.authors")(function* (
+  orgId: AvalonOrgId,
+  ids: ReadonlyArray<string>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const unique = [...new Set(ids)];
+  if (unique.length === 0)
+    return new Map<string, { readonly name: string; readonly handle: string | null }>();
+  const rows = yield* sql<{ id: string; name: string; handle: string | null }>`
+    SELECT person_id AS id, display_name AS name, handle FROM avalon_people
+      WHERE org_id = ${orgId} AND ${sql.in("person_id", unique)}
+    UNION ALL
+    SELECT agent_id AS id, display_name AS name, NULL AS handle FROM avalon_agents
+      WHERE org_id = ${orgId} AND ${sql.in("agent_id", unique)}`;
+  return new Map(rows.map((row) => [row.id, { name: row.name, handle: row.handle }]));
 });
 
 export const findNoteById = Effect.fn("SpaceNotes.store.findById")(function* (

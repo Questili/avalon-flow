@@ -21,6 +21,7 @@ import { engineBlockAhead } from "./engineAhead";
 import { engineDrawn, type useEngineKit } from "./engineDrawn";
 import { EngineFound } from "./EngineFound";
 import type { EngineHost } from "./engineHost";
+import { useEngineOpenRow } from "./engineRecordOpening";
 import { useAvalonSpaceSearch } from "./engineSearchHooks";
 import type { EngineActs } from "./useEngineActs";
 
@@ -57,13 +58,14 @@ export function EngineShortList(props: {
   const block = engineBlockAhead(views.live ? views.block : look.block, undefined, acts.ahead);
   const failed = views.live ? views.failed : null;
   const list = avalonShortList(block, props.context, props.landed);
+  const openRow = useEngineOpenRow(host, list);
   const drawn = engineDrawn({
     look: { ...list, from: look.from },
     shape: "rows",
     kit: props.kit,
     group: undefined,
     unfolded: true,
-    opener: (row) => () => host.open(row.row),
+    opener: (row) => () => openRow(row.row),
     move: async () => false,
     slots: {
       control: (row) => engineRowTick(row, acts),

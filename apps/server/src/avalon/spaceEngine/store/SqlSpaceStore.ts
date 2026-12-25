@@ -41,6 +41,7 @@ import type { C } from "../lang.ts";
 import { oursKey } from "../ours.ts";
 import { withKeyRole } from "../keyRole.ts";
 import { withHeldRoles } from "../roles.ts";
+import { exportVersion } from "../service/compose.ts";
 import { rowTogether } from "../service/together.ts";
 import { numbersNext, wouldSave } from "../service/wouldSave.ts";
 import { ownTitle } from "../service/shapes.ts";
@@ -457,6 +458,8 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       org,
       Effect.gen(function* () {
         const live = yield* committed(org);
+        if (ask.exportVersion !== undefined && ask.exportVersion !== exportVersion(live, ask.kind))
+          return undefined;
         if (![who, ...others].every((one) => opens(live, one, ask.kind))) return undefined;
         if (others.length > 0 && (ask.list !== undefined || ask.group !== undefined))
           return undefined;
@@ -469,9 +472,11 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         )
           yield* preparePass(session, live, who, query, ask.kind);
         const size = Math.min(MOST, Math.max(0, Math.trunc(ask.size ?? PAGE)));
-        const { cursor, size: _, ...same } = ask;
-        const asked = fingerprint([same, live.definition]).slice(0, 12);
+        const { cursor, size: _, exportVersion: pinned, ...same } = ask;
+        // An unrelated Space can be published between two pages of a streamed export.
+        const asked = fingerprint([same, pinned ?? live.definition]).slice(0, 12);
         const after = cursor === undefined ? undefined : fromCursor(cursor, asked);
+        if (pinned !== undefined && cursor !== undefined && after === undefined) return undefined;
         const people = ask.search?.trim() ? yield* provide(everyoneNamed(org)) : [];
         const alike = new Map<string, Statement>();
         for (const one of others) {

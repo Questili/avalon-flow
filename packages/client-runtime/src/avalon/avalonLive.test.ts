@@ -551,8 +551,11 @@ describe("avalonWorkTrailText", () => {
       "Thinking…",
     );
     expect(avalonWorkTrailText(presence({ state: "paused", label: "Hold" }), START)).toBe("Hold");
-    expect(
-      avalonWorkTrailText(presence({ state: "stalled", since: iso(0) }), START + 5 * 60_000),
-    ).toBe("No output for 5 min");
+    const label = "1 of 4 helpers done · 1 failed · 1 waiting · 1 running";
+    const now = START + 5 * 60_000;
+    expect(avalonWorkTrailText(presence({ state: "working", label }), now)).toBe(`${label}…`);
+    expect(avalonWorkTrailText(presence({ state: "stalled", since: iso(0), label }), now)).toBe(
+      "No output for 5 min",
+    );
   });
 });

@@ -157,7 +157,6 @@ const OWN_WIDTH_CLASS_NAME = "max-w-[85%]";
 const OTHER_WIDTH_CLASS_NAME = "max-w-[88%]";
 const OWN_BUBBLE_CLASS_NAME = "rounded-[20px] bg-user-bubble px-4 py-2.5";
 const OTHER_BUBBLE_CLASS_NAME = "rounded-[20px] bg-grouped-card px-4 py-2.5";
-const AGENT_TEXT_CLASS_NAME = "w-full py-1";
 // An agent's progress update: in the column its next bubble's words take, with no fill.
 const UPDATE_CLASS_NAME = "px-4 py-1";
 // Words passed between chats: always on the left, on a neutral bordered surface, never a bubble's fill.
@@ -719,7 +718,6 @@ function AvalonMessageBubbleRow(props: {
         )}
       </View>
     ) : null;
-  const agentText = message.author._tag === "agent" && !deleted;
   const folds = hasBody && avalonFoldStart(message.body, AVALON_FOLD_MESSAGE) !== null;
   const bubble =
     hasBubble && page === null ? (
@@ -748,13 +746,7 @@ function AvalonMessageBubbleRow(props: {
         }
         className={cn(
           "gap-1",
-          update
-            ? UPDATE_CLASS_NAME
-            : row.own
-              ? OWN_BUBBLE_CLASS_NAME
-              : agentText
-                ? AGENT_TEXT_CLASS_NAME
-                : OTHER_BUBBLE_CLASS_NAME,
+          update ? UPDATE_CLASS_NAME : row.own ? OWN_BUBBLE_CLASS_NAME : OTHER_BUBBLE_CLASS_NAME,
         )}
       >
         {hasBody ? (
@@ -921,11 +913,7 @@ function AvalonMessageBubbleRow(props: {
         pressablePage
       )}
       {bubble === null ? null : onOpenActions === null && openAsk === undefined ? (
-        <View
-          className={row.own ? OWN_WIDTH_CLASS_NAME : agentText ? "w-full" : OTHER_WIDTH_CLASS_NAME}
-        >
-          {bubble}
-        </View>
+        <View className={row.own ? OWN_WIDTH_CLASS_NAME : OTHER_WIDTH_CLASS_NAME}>{bubble}</View>
       ) : (
         // The bubble inside stays the VoiceOver element; this takes the press and long press.
         <Pressable
@@ -941,7 +929,7 @@ function AvalonMessageBubbleRow(props: {
           }
           className={cn(
             "active:opacity-60",
-            row.own ? OWN_WIDTH_CLASS_NAME : agentText ? "w-full" : OTHER_WIDTH_CLASS_NAME,
+            row.own ? OWN_WIDTH_CLASS_NAME : OTHER_WIDTH_CLASS_NAME,
           )}
         >
           {bubble}
@@ -1108,7 +1096,7 @@ function AvalonDraftBubbleBody(props: {
           avalonPlainText(text),
           "Still writing",
         ])}
-        className={page ? "w-full" : "w-full gap-1 py-1"}
+        className={page ? "w-full" : cn("gap-1", OTHER_WIDTH_CLASS_NAME, OTHER_BUBBLE_CLASS_NAME)}
       >
         {page ? (
           <AvalonMessagePage

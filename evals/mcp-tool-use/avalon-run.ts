@@ -3,7 +3,8 @@ import { ASSUMED_SHAPE, caseProblems, estimate, estimateTable } from "./estimate
 import { avalonCaseProblems } from "./avalon-checks.ts";
 import { avalonSeatOf } from "./avalon-seat.ts";
 import type { AvalonLayout } from "./avalon-session-wire.ts";
-import type { Check } from "./margin.ts";
+import { replyPage } from "./avalon-page-text.ts";
+import { pageLimitChecks, type Check } from "./margin.ts";
 // These runner bindings are only read when its CLI calls the hook.
 import * as Runner from "./run.ts";
 
@@ -25,6 +26,7 @@ export const gradeReply = (
   expect = testCase.expect,
 ) => [
   ...Runner.gradeSample(expect, run, Runner.pastedText(testCase), Runner.worldFilePaths(testCase)),
+  ...pageLimitChecks(expect.limits?.page, replyPage(run)),
   ...rubric,
 ];
 

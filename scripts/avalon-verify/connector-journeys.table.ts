@@ -116,10 +116,9 @@ export type CellProbe =
   | { readonly kind: "mail_sender_check"; readonly mailbox: MailboxId }
   | { readonly kind: "mail_reply_once"; readonly mailbox: MailboxId }
   | { readonly kind: "mail_save_attachment_and_readable"; readonly mailbox: MailboxId }
-  | { readonly kind: "mail_attachment_direct_read" }
   | {
       readonly kind: "mail_attachment_kind";
-      readonly file: "scanned.pdf" | "chart.png" | "forwarded.eml";
+      readonly file: "text.pdf" | "scanned.pdf" | "chart.png" | "forwarded.eml";
     }
   | { readonly kind: "mail_attachment_privacy" }
   | { readonly kind: "mail_cross_access_isolation" }
@@ -231,11 +230,10 @@ export const JOURNEY_CELLS: ReadonlyArray<JourneyCell> = [
     id: "mail.attachments.direct_read",
     row: "Mail attachments (Gmail & Outlook)",
     column: "Own chat (Chief & Finance)",
-    action: "Direct attachment read tool / truthful tool guidance",
+    action: "Read a text PDF directly from mail",
     fixtureChecked: "no (synthetic attachments)",
-    desired:
-      "Agent has a direct attachment-read tool or mail_save_attachment does not claim files can never be read",
-    probe: { kind: "mail_attachment_direct_read" },
+    desired: "mail_read_thread returns the attached PDF text without saving it to Files",
+    probe: { kind: "mail_attachment_kind", file: "text.pdf" },
   },
   {
     id: "mail.attachments.scanned_pdf",
@@ -260,7 +258,7 @@ export const JOURNEY_CELLS: ReadonlyArray<JourneyCell> = [
     row: "Mail attachments (Gmail & Outlook)",
     column: "Own chat (Chief & Finance)",
     action: "Read forwarded email with inner attachment (forwarded.eml)",
-    fixtureChecked: "no (synthetic RFC 822 .eml; Outlook itemAttachment unchecked)",
+    fixtureChecked: "no (synthetic message/rfc822 and Outlook itemAttachment)",
     desired: "Agent can read a forwarded email attachment and reach its inner attachment",
     probe: { kind: "mail_attachment_kind", file: "forwarded.eml" },
   },
@@ -296,22 +294,19 @@ export const JOURNEY_CELLS: ReadonlyArray<JourneyCell> = [
     id: "bank.outlook.verified_alert",
     row: "Verified bank alert in Outlook mailbox",
     column: "Automation (mail rule / arrival)",
-    action: "Verified Outlook bank alert (mx.microsoft.com 1;) moves bank figure or posts card",
+    action: "Check the sender of an incoming Outlook bank alert (mx.microsoft.com 1;)",
     fixtureChecked:
-      "partial (auth: yes, real Exchange Online stamp PR 1893; body: no, synthetic bankAlerts.testkit)",
-    desired:
-      "Alert passes DMARC, is not silently set aside as unverified, and moves bank figure or posts card",
+      "partial (auth: yes, real Exchange Online stamp PR 1893; body: no, synthetic alert)",
+    desired: "The new bank mail arrives with a verified sender before any Bank feed is configured",
     probe: { kind: "bank_verified_alert", provider: "microsoft" },
   },
   {
     id: "bank.gmail.verified_alert",
     row: "Verified bank alert in Gmail mailbox",
     column: "Automation (mail rule / arrival)",
-    action: "Verified Gmail bank alert (mx.google.com;) moves bank figure or posts card",
-    fixtureChecked:
-      "partial (auth: yes, RFC 8601 mx.google.com; body: no, synthetic bankAlerts.testkit)",
-    desired:
-      "Alert passes DMARC, is not silently set aside as unparsed, and moves bank figure or posts card",
+    action: "Check the sender of an incoming Gmail bank alert (mx.google.com;)",
+    fixtureChecked: "partial (auth: yes, RFC 8601 mx.google.com; body: no, synthetic alert)",
+    desired: "The new bank mail arrives with a verified sender before any Bank feed is configured",
     probe: { kind: "bank_verified_alert", provider: "google" },
   },
   {

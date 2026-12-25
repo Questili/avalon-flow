@@ -37,11 +37,14 @@ export const AVALON_CASE_SETS = {
     "avalon-noise-app.ndjson",
     "avalon-noise-set-aside.ndjson",
     "avalon-fence-adversarial.ndjson",
+    "avalon-reply-quality.ndjson",
   ],
   subset: ["avalon-owed.ndjson", "avalon-characters.ndjson"],
   characters: ["avalon-characters.ndjson"],
   questions: ["avalon-questions.ndjson"],
   ask: ["avalon-one-ask.ndjson"],
+  // Reply and page length, filler and repetition, with controls that need the detail kept.
+  quality: ["avalon-reply-quality.ndjson"],
   github: ["avalon-github-events.ndjson", "avalon-github-identity.ndjson"],
   // Dead ends are gated on their own (`avalon:deadends`), with the repeat cases from two other files.
   deadends: [
