@@ -933,7 +933,9 @@ function Page(
         const total = list.total === null || said.has(list.total) ? null : list.total;
         const barText = searches ? typed : "";
         const sectionSearch =
-          state === undefined ? null : engineSectionSearchChip(state.query.search, barText);
+          isShort || state === undefined
+            ? null
+            : engineSectionSearchChip(state.query.search, barText);
         const heading = (
           <GroupHeading
             title={[list.label, list.from].filter(Boolean).join(" · ")}
