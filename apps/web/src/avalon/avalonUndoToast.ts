@@ -11,6 +11,17 @@ interface Notice {
 }
 let notice: Notice | undefined;
 
+interface Company {
+  readonly environmentId: string;
+  readonly orgId: string;
+}
+let shown: (Company & { readonly personId: string | undefined }) | undefined;
+/** Goes up when another company, or another person in it, comes on screen. */
+let switches = 0;
+const isOther = (company: Company) =>
+  shown !== undefined &&
+  (shown.environmentId !== company.environmentId || shown.orgId !== company.orgId);
+
 const say = (
   mine: Notice,
   what: {
@@ -57,6 +68,21 @@ export const closeAvalonUndo = () => {
   if (notice !== undefined) toastManager.close(NOTICE);
 };
 
+/** Whose company is on screen, and as whom: what was done in another can't be undone from there. */
+export const avalonUndoIn = (now: NonNullable<typeof shown>) => {
+  const moved = isOther(now);
+  // Who it is isn't known until the host has answered.
+  const personId = now.personId ?? (moved ? undefined : shown?.personId);
+  const left = moved || (shown?.personId !== undefined && shown.personId !== personId);
+  shown = { ...now, personId };
+  if (!left) return;
+  switches += 1;
+  if (notice === undefined) return;
+  notice.undo = null;
+  notice = undefined;
+  toastManager.close(NOTICE);
+};
+
 /**
  * Says what was done, with Undo for `timeout` ms where there is a way back. Undo runs `undo`, and
  * says how that went in the same place: `undone` with what it did. Why not is said as an error.
@@ -67,10 +93,13 @@ export const toastAvalonUndo = (input: {
   readonly timeout: number;
   readonly undo: (() => Promise<string | null | { readonly detail: string } | undefined>) | null;
   readonly undone: string;
+  /** Where it was done, when that may not be the company on screen by now. */
+  readonly company?: Company;
 }) => {
-  const { undo, undone, ...what } = input;
+  const { undo, undone, company, ...what } = input;
   const mine: Notice = { undo: null };
-  if (undo === null) return say(mine, what);
+  if (undo === null || (company !== undefined && isOther(company))) return say(mine, what);
+  const at = switches;
   const run = () => {
     if (mine.undo === null) return;
     mine.undo = null;
@@ -84,7 +113,8 @@ export const toastAvalonUndo = (input: {
       if (how === undefined || typeof how === "string") {
         if (!newer) toastManager.close(NOTICE);
         if (how !== undefined) toastAvalonDone("", how);
-      } else if (!newer) say({ undo: null }, { title: undone, detail });
+      } else if (at !== switches) return;
+      else if (!newer) say({ undo: null }, { title: undone, detail });
       // The notice is about a later change by now, and keeps its Undo.
       else if (detail !== undefined)
         toastManager.add({ type: "success", title: undone, description: detail });

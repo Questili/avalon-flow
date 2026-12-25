@@ -1,5 +1,13 @@
 import type { AvalonClosedDays } from "@t3tools/client-runtime/avalon/avalonDays";
-import { avalonActLabel } from "@t3tools/client-runtime/avalon/engine/act";
+import { avalonActLabel, type AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
+import {
+  AVALON_ADD_ROUNDS,
+  avalonAddNext,
+  avalonAddTakenBack,
+  avalonAdded,
+  avalonUndoSays,
+  type AvalonAdded,
+} from "@t3tools/client-runtime/avalon/engine/added";
 import { avalonAmountTexts } from "@t3tools/client-runtime/avalon/engine/cells";
 import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
 import {
@@ -68,7 +76,14 @@ export interface EngineFormProps {
   readonly choices: EngineChoices;
   readonly files: EngineFileChoices;
   readonly uploadFile: EngineFileUpload;
-  readonly send: EngineSend;
+  readonly send: (
+    commands: Parameters<EngineSend>[0],
+    before: Parameters<EngineSend>[1],
+    uploads: Parameters<EngineSend>[2],
+    /** The form stays for the next one, over any page that could offer Undo, so it does itself. */
+    stays: boolean,
+  ) => Promise<AvalonEngineAnswer>;
+  readonly takeBack: (added: AvalonAdded) => Promise<AvalonEngineAnswer>;
   readonly onTyped: (typed: boolean) => void;
   readonly onBusy?: (busy: boolean) => void;
   readonly onClose: () => void;
@@ -102,7 +117,19 @@ export function EngineForm(props: EngineFormProps) {
   const [checked, setChecked] = useState(false);
   /** Files on their way: a save now would leave them behind. */
   const [uploading, setUploading] = useState(0);
-  const acts = useEngineActs(props.send);
+  /** Records come one after another: the form stays for the next. */
+  const again = useRef(false);
+  const [rounds, setRounds] = useState(AVALON_ADD_ROUNDS);
+  const last = rounds.added.at(-1);
+  /** What the last Undo couldn't take back. */
+  const [left, setLeft] = useState<string | null>(null);
+  const acts = useEngineActs(async (commands, before, uploads) => {
+    const stays = again.current;
+    const said = await props.send(commands, before, uploads, stays);
+    if (stays && said._tag === "done")
+      setRounds((held) => avalonAddNext(held, avalonAdded(commands[0], said)));
+    return said;
+  });
   const busy = acts.busy !== null;
   const reportBusy = useEffectEvent((next: boolean) => props.onBusy?.(next));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports saving state to the parent screen so Android back cannot pop the sheet mid-request
@@ -191,8 +218,6 @@ export function EngineForm(props: EngineFormProps) {
       }),
     );
   }, [show, overlap]);
-  /** Records come one after another: the form stays for the next. */
-  const again = useRef(false);
   // One that is filled in on its own page opens there next, so another doesn't follow it here.
   const rows =
     doable.id === "add" &&
@@ -202,9 +227,22 @@ export function EngineForm(props: EngineFormProps) {
   const saved = () => {
     if (!again.current) return props.onSaved();
     setTyped({});
+    setLeft(null);
     setChecked(false);
     props.onTyped(false);
     setShow({ field: null });
+  };
+  const undoLast = async (one: AvalonAdded) => {
+    setLeft(null);
+    const gone = await acts.run(gt`Undo`, one.back, undefined, {
+      send: async () => {
+        const said = await props.takeBack(one);
+        if (said._tag === "done") setLeft(avalonUndoSays(said, m));
+        return said;
+      },
+    });
+    if (gone) setRounds((held) => avalonAddTakenBack(held, one));
+    else setShow({ field: null });
   };
   const save = (more = false) => {
     if (busy || uploading > 0 || stuck) return;
@@ -230,7 +268,7 @@ export function EngineForm(props: EngineFormProps) {
   const fields = (asks: ReadonlyArray<AvalonEngineFormField>, leads: boolean) =>
     asks.map((field, index) => (
       <EngineFormField
-        key={field.name}
+        key={`${field.name}:${rounds.round}`}
         boxRef={(node) => {
           if (node === null) boxes.current.delete(field.name);
           else boxes.current.set(field.name, node);
@@ -301,6 +339,14 @@ export function EngineForm(props: EngineFormProps) {
       {acts.problem === null ? null : (
         <Notice tone="danger" message={acts.problem} onDismiss={acts.clear} />
       )}
+      {last === undefined ? null : (
+        <Notice
+          icon="checkmark.circle"
+          message={m(AVALON_ENGINE_COPY.addedSoFar(rounds.added.length))}
+          action={{ label: gt`Undo`, onPress: () => void undoLast(last), pending: busy }}
+        />
+      )}
+      {left === null ? null : <Notice message={left} onDismiss={() => setLeft(null)} />}
       {answer === null || named !== null ? null : (
         <EngineAnswerBody
           answer={

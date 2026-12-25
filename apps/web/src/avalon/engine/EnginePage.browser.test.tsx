@@ -11,10 +11,12 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { render } from "../../../test/render";
+import { act as acting, render } from "../../../test/render";
 import { ToastProvider } from "../../components/ui/toast";
 import type { AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
 import { StillListRead, type EngineHost } from "./engineHost";
+import { AvalonUndoCompany } from "../AvalonUndoCompany";
+import { avalonUndoIn } from "../avalonUndoToast";
 import { EnginePage, type EnginePageState } from "./EnginePage";
 import { EngineQuickAddForm } from "./EngineQuickAddDialog";
 
@@ -313,6 +315,48 @@ describe("EnginePage", () => {
       [{ do: "add", kind: "items", with: { name: "Blue thread" } }, undefined],
       [{ do: "reverse", id: "items:7" }, 420],
     ]);
+  });
+
+  it("offers a quick add's Undo only while its own company and person are on screen", async () => {
+    const sent: Array<string | undefined> = [];
+    const act: EngineHost["act"] = async ([command]) => {
+      sent.push(command?.do);
+      return { _tag: "done", seq: 420, wrote: [{ id: "items:7", kind: "items", rev: 1 }] };
+    };
+    const quickAdd = (key: string) => (
+      <>
+        <AvalonUndoCompany />
+        <QuickAdd key={key} host={{ act }} />
+      </>
+    );
+    await using screen = await render(quickAdd("1"), { router: "/avalon/env/org/files" });
+    const undo = page.getByRole("button", { name: "Undo" });
+    const add = async () => {
+      const dialog = page.getByRole("dialog", { name: "Add item" });
+      await dialog.getByRole("textbox", { name: "Name" }).fill("Blue thread");
+      await dialog.getByRole("button", { name: "Add", exact: true }).click();
+      await expect.element(page.getByText("Added", { exact: true })).toBeVisible();
+    };
+    const go = (path: string) => acting(() => screen.router!.navigate({ to: path }));
+    await add();
+    await go("/avalon/env/org/engine/stock");
+    await expect.element(undo).toBeVisible();
+    await go("/avalon/env/other/engine/stock");
+    await expect.element(undo).not.toBeInTheDocument();
+    // Saved for the first company once the other one is on screen: said, with nothing to press.
+    await screen.rerender(quickAdd("2"));
+    await add();
+    expect(undo.elements()).toEqual([]);
+    await go("/avalon/env/org/files");
+    await screen.rerender(quickAdd("3"));
+    await add();
+    await expect.element(undo).toBeVisible();
+    // The host answers who this is, and then it is somebody else.
+    avalonUndoIn({ environmentId: "env", orgId: "org", personId: "rhea" });
+    await expect.element(undo).toBeVisible();
+    avalonUndoIn({ environmentId: "env", orgId: "org", personId: "zoya" });
+    await expect.element(undo).not.toBeInTheDocument();
+    expect(sent).toEqual(["add", "add", "add"]);
   });
 
   it("picks a state by its code, and takes plain words where no states are known", async () => {

@@ -84,6 +84,7 @@ export const AVALON_ENGINE_COPY = {
   hasIt: (name: string) => msg`${{ name }} has it`,
   youHaveIt: msg("You have it"),
   addAnother: msg("Save and add another"),
+  addedSoFar: (count: number) => msg`Added so far: ${{ count }}`,
   several: msg("Separate them with commas."),
   notNegative: msg("This can't be less than zero."),
   nothingToAdd: msg("Nothing to add"),

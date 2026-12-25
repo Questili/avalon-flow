@@ -5,6 +5,13 @@ import {
   avalonActSays,
   type AvalonEngineAnswer,
 } from "@t3tools/client-runtime/avalon/engine/act";
+import {
+  AVALON_ADD_ROUNDS,
+  avalonAddNext,
+  avalonAddTakenBack,
+  avalonAdded,
+  type AvalonAdded,
+} from "@t3tools/client-runtime/avalon/engine/added";
 import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
 import { AVALON_ENGINE_FILES } from "@t3tools/client-runtime/avalon/engine/files";
 import {
@@ -49,7 +56,7 @@ import { toastAvalonDone } from "../avalonUndoToast";
 import { AvalonSettingsFormDialog } from "../settings/AvalonSettingsControls";
 import { useAvalonCountryFirst } from "../useAvalonCompany";
 import { SPACE_HAIRLINE, SPACE_ROW_STATES, SpaceSurface } from "../space/surfaces";
-import { engineAdded, type EngineAdded } from "./engineAddUndo";
+import { engineTakeBack } from "./engineAddUndo";
 import { EngineCountryFirst } from "./EngineCountryFirst";
 import { engineFileStray, useEngineUploading } from "./EngineFiles";
 import { EngineField } from "./EngineForm";
@@ -127,9 +134,8 @@ export function EngineFormDialog(props: {
   const { regionRef, announce } = useLiveRegion();
   /** Records come one after another: the form stays for the next. */
   const again = useRef(false);
-  const [count, setCount] = useState(0);
-  /** What can still be taken back of those, the last one at the end. */
-  const [added, setAdded] = useState<ReadonlyArray<EngineAdded>>([]);
+  const [rounds, setRounds] = useState(AVALON_ADD_ROUNDS);
+  const last = rounds.added.at(-1);
   // One that is filled in on its own page opens there next, so another doesn't follow it here.
   const rows =
     can.id === "add" &&
@@ -164,14 +170,13 @@ export function EngineFormDialog(props: {
     });
   };
   const first = begin?.name ?? can.asks[0]?.name ?? "";
-  const undoLast = async (last: EngineAdded) => {
+  const undoLast = async (one: AvalonAdded) => {
     setBusy(true);
-    const { gone, why } = await last.takeBack();
+    const { gone, why } = await engineTakeBack(host, one, m);
     setBusy(false);
     if (why !== null) toastAvalonDone("", why);
     if (!gone) return;
-    setAdded((held) => held.filter((one) => one !== last));
-    setCount((held) => held - 1);
+    setRounds((held) => avalonAddTakenBack(held, one));
     announce(gt`Removed`);
     requestAnimationFrame(() => focus(first));
   };
@@ -186,9 +191,7 @@ export function EngineFormDialog(props: {
         return props.onClose();
       }
       // The form says so itself: a toast would lie over its buttons on a phone.
-      setCount((held) => held + 1);
-      const back = engineAdded(host, commands[0], next, m);
-      if (back !== undefined) setAdded((held) => [...held, back]);
+      setRounds((held) => avalonAddNext(held, avalonAdded(commands[0], next)));
       setTyped({});
       setTried(false);
       setAnswer(null);
@@ -216,7 +219,6 @@ export function EngineFormDialog(props: {
     if (made.command === null) return props.onClose();
     void send(same === null ? [made.command] : avalonSameChoices(same, sent, m).both);
   };
-  const last = added.at(-1);
   const open = (to: AvalonEngineRow) => {
     props.onClose();
     host.open(to);
@@ -315,23 +317,20 @@ export function EngineFormDialog(props: {
         )
       }
     >
-      {count === 0 ? null : (
+      {last === undefined ? null : (
         <div className="flex items-center justify-between gap-3">
-          <p
-            role="status"
-            className="text-xs text-muted-foreground"
-          >{gt`Added so far: ${count}`}</p>
-          {last === undefined ? null : (
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost"
-              disabled={busy || !host.online || !host.may}
-              onClick={() => void undoLast(last)}
-            >
-              {gt`Undo`}
-            </Button>
-          )}
+          <p role="status" className="text-xs text-muted-foreground">
+            {m(AVALON_ENGINE_COPY.addedSoFar(rounds.added.length))}
+          </p>
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            disabled={busy || !host.online || !host.may}
+            onClick={() => void undoLast(last)}
+          >
+            {gt`Undo`}
+          </Button>
         </div>
       )}
       {empty === null ? null : (
@@ -343,7 +342,7 @@ export function EngineFormDialog(props: {
       <div ref={body} className="flex flex-col gap-3 empty:hidden">
         {shown.map((field, at) => (
           <EngineField
-            key={field.name}
+            key={`${field.name}:${rounds.round}`}
             {...(country !== null && amount === field.name
               ? { ask: <EngineCountryFirst country={country} /> }
               : {})}

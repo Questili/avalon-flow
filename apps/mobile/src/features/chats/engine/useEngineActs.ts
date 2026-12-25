@@ -65,6 +65,8 @@ export function useEngineActs(send: EngineSend) {
     options?: {
       readonly keepAnswer?: boolean;
       readonly uploads?: ReadonlyArray<AvalonAttachment> | undefined;
+      /** Sent another way than the rest, as an Undo is. */
+      readonly send?: EngineSend;
     },
   ): Promise<boolean> => {
     if (sending.current) return false;
@@ -73,7 +75,7 @@ export function useEngineActs(send: EngineSend) {
     setDoing(title);
     setProblem(null);
     if (options?.keepAnswer !== true) setAnswer(null);
-    const out = await send(commands, before, options?.uploads);
+    const out = await (options?.send ?? send)(commands, before, options?.uploads);
     sending.current = false;
     setBusy(null);
     setDoing(null);

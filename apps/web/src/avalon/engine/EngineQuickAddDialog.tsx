@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { avalonAdded } from "@t3tools/client-runtime/avalon/engine/added";
 import { avalonRowCurrency } from "@t3tools/client-runtime/avalon/engine/forms";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { useNavigate } from "@tanstack/react-router";
@@ -10,7 +11,7 @@ import { useNowMinuteMs } from "../useAvalonClock";
 import { useAvalonHostAt } from "../useAvalonHost";
 import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../useAvalonCompany";
 import { useAvalonWorkDirectory } from "../useAvalonWork";
-import { ENGINE_UNDO_FOR, engineAdded } from "./engineAddUndo";
+import { ENGINE_UNDO_FOR, engineTakeBack } from "./engineAddUndo";
 import { LiveListRead, useAvalonEngineAct, type EngineHost } from "./engineHost";
 import { EngineFormDialog } from "./EngineFormDialog";
 import {
@@ -107,14 +108,15 @@ export function EngineQuickAddForm(props: {
           : option.spaceName
       }
       onDone={(answer, [command]) => {
-        const added = engineAdded(host, command, answer, m);
+        const added = avalonAdded(command, answer);
         if (added === undefined) return toastAvalonDone(gt`Added`, null);
         if (can.holds !== undefined) return host.open(added.made);
         toastAvalonUndo({
           title: gt`Added`,
           timeout: ENGINE_UNDO_FOR,
           undone: gt`Removed`,
-          undo: added.undo,
+          undo: async () => (await engineTakeBack(host, added, m)).why,
+          company: host.target,
         });
       }}
       onClose={props.onClose}

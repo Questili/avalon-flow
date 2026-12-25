@@ -1,3 +1,4 @@
+import { avalonAdded, avalonUndoSays } from "@t3tools/client-runtime/avalon/engine/added";
 import {
   avalonActIdle,
   avalonActLooks,
@@ -34,7 +35,7 @@ import { AvalonSettingsDialog } from "../settings/AvalonSettingsControls";
 import { avalonHoldPlace } from "../avalonFocus";
 import { avalonRowActs } from "../avalonRowMotion";
 import { closeAvalonUndo, toastAvalonDone, toastAvalonUndo } from "../avalonUndoToast";
-import { ENGINE_UNDO_FOR, engineAdded, engineWentBack } from "./engineAddUndo";
+import { ENGINE_UNDO_FOR, engineTakeBack } from "./engineAddUndo";
 import { useEngineAhead, type EngineAhead } from "./engineAhead";
 import { EngineFormDialog, Refusal } from "./EngineFormDialog";
 import type { EngineHost } from "./engineHost";
@@ -170,7 +171,7 @@ export function useEngineActs(input: {
     const added = avalonMadeBy(ran, answer, stood);
     if (added?.alone === true) return host.open(added);
     if (command.do === "add") {
-      const back = engineAdded(host, command, answer, m);
+      const back = avalonAdded(command, answer);
       if (back === undefined) return;
       const { made } = back;
       input.onLanded({ id: made.id, kind: made.kind, seq: answer.seq });
@@ -179,7 +180,7 @@ export function useEngineActs(input: {
         title: gt`Added`,
         timeout: ENGINE_UNDO_FOR,
         undone: gt`Removed`,
-        undo: back.undo,
+        undo: async () => (await engineTakeBack(host, back, m)).why,
       });
       return;
     }
@@ -246,7 +247,7 @@ export function useEngineActs(input: {
                 refocus();
               });
               ownSaved(commands, said);
-              return engineWentBack(said, m);
+              return avalonUndoSays(said, m);
             },
     });
   };
