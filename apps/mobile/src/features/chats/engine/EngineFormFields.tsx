@@ -8,6 +8,8 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonCurrency";
 import {
   avalonCurrencyFirst,
+  avalonIsSwitch,
+  avalonSwitched,
   type AvalonDraftValue,
 } from "@t3tools/client-runtime/avalon/engine/forms";
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
@@ -255,6 +257,15 @@ export function EngineFormField({
   const { label } = field;
   const { mark = null } = props;
   const body = () => {
+    if (avalonIsSwitch(field))
+      return (
+        <ListToggleRow
+          label={label}
+          value={value === avalonSwitched(field, true)}
+          disabled={disabled}
+          onValueChange={(on) => onChange(avalonSwitched(field, on))}
+        />
+      );
     switch (type._tag) {
       case "text": {
         if (type.as === "place" && type.many !== true && avalonPlaces(props.country).length > 0)
@@ -374,15 +385,6 @@ export function EngineFormField({
           />
         );
       }
-      case "yesno":
-        return (
-          <ListToggleRow
-            label={field.label}
-            value={value === true}
-            disabled={disabled}
-            onValueChange={onChange}
-          />
-        );
       case "person":
       case "link":
         return (

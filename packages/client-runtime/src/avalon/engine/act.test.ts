@@ -18,6 +18,7 @@ import {
   avalonFormCommand,
   avalonFormParts,
   avalonFormStart,
+  avalonIsSwitch,
   avalonFormTells,
   avalonFormTold,
   avalonPaidMyself,
@@ -616,5 +617,28 @@ describe("adding what a field points at", () => {
 
   it("offers nothing to someone who may not add one", () => {
     expect(avalonPickAddLabel(avalonPicked({ ...boats, can: [] }), "Heron")).toBeNull();
+  });
+
+  it("switches a yes or no only where it is plain and already answered", () => {
+    const asked = (start: string | undefined, yes = "Yes") =>
+      avalonIsSwitch({
+        name: "private",
+        label: "Owners only",
+        type: {
+          _tag: "choice",
+          of: [
+            { id: "yes", label: yes },
+            { id: "no", label: "No" },
+          ],
+        },
+        need: false,
+        ...(start === undefined ? {} : { start }),
+      });
+    expect([asked("no"), asked("yes"), asked(undefined), asked("no", "With lunch")]).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
   });
 });
