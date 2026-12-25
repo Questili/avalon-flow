@@ -1,6 +1,15 @@
 import { avalonEngineTime, avalonZoneBeside } from "@t3tools/client-runtime/avalon/engine/cells";
 import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
-import type { AvalonDraftValue } from "@t3tools/client-runtime/avalon/engine/forms";
+import {
+  avalonCurrenciesFound,
+  avalonCurrencyChoices,
+  avalonCurrencyName,
+} from "@t3tools/client-runtime/avalon/avalonCurrency";
+import {
+  avalonCurrencyFirst,
+  type AvalonDraftValue,
+} from "@t3tools/client-runtime/avalon/engine/forms";
+import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import type {
   AvalonCellPart,
   AvalonLookContext,
@@ -333,7 +342,22 @@ export function EngineFormField({
             ) : null}
           </>
         );
-      case "choice":
+      case "choice": {
+        const currencies = avalonCurrencyFirst(field);
+        if (currencies !== null)
+          return (
+            <AvalonCodePicker
+              label={label}
+              detail={text === "" ? (mark ?? gt`Choose`) : avalonCurrencyName(text)}
+              find={m(AVALON_ENGINE_MAIL_COPY.findCurrency)}
+              clear={gt`Clear`}
+              none={m(AVALON_ENGINE_MAIL_COPY.noCurrencyFound)}
+              choices={(query) => avalonCurrenciesFound(avalonCurrencyChoices(currencies), query)}
+              chosen={(one) => one.code === text}
+              disabled={disabled}
+              onPick={(one) => onChange(one.code)}
+            />
+          );
         return (
           <AvalonListPickRow
             labelFirst
@@ -346,6 +370,7 @@ export function EngineFormField({
             onPick={(next) => onChange(next ?? "")}
           />
         );
+      }
       case "yesno":
         return (
           <ListToggleRow

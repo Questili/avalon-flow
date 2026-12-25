@@ -96,8 +96,10 @@ export function EngineList(props: {
   readonly alone?: boolean;
   /** Opens it as the one list of the page. */
   readonly onShowAll?: (() => void) | undefined;
+  /** Whether a search is on in it, which the totals above it don't follow. */
+  readonly onSearching?: ((searching: boolean) => void) | undefined;
 }) {
-  const { state, host, acts, tabs } = props;
+  const { state, host, acts, tabs, onSearching } = props;
   const gt = useGT();
   const m = useMessages();
   const [unfolded, setUnfolded] = useState(false);
@@ -134,6 +136,13 @@ export function EngineList(props: {
   const hold = views.live ? views.hold : state.hold;
 
   const typed = ask.search ?? "";
+  const isSearching = typed.trim() !== "";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells its page, as a saved view turns a search on or off too, not only what is typed here
+  useEffect(() => {
+    if (!isSearching) return;
+    onSearching?.(true);
+    return () => onSearching?.(false);
+  }, [isSearching, onSearching]);
   const searchesSpace =
     host.made !== true && props.about === undefined && state.still !== true && views.live;
   const found = useAvalonSpaceSearch(

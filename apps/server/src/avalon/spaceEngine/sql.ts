@@ -18,8 +18,8 @@ import {
   type T,
 } from "./lang.ts";
 import { phoneTyped, ringsIn } from "./search/phones.ts";
-import { matchedWordsForPerson, normalizeSearch } from "./search/rank.ts";
-import { titleFields } from "./service/shapes.ts";
+import { matchedWordsForPerson, normalizeSearch } from "./search/typed.ts";
+import { titleFields } from "./service/titleFields.ts";
 import * as Sight from "./sight.ts";
 import { stateBookOf } from "./textShapes.ts";
 import {

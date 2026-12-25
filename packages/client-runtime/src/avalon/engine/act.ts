@@ -4,6 +4,7 @@ import type {
   AvalonEngineCard,
   AvalonEngineCommand,
   AvalonEngineDoable,
+  AvalonEngineFormField,
   AvalonEngineListBlock,
 } from "@t3tools/contracts";
 
@@ -33,10 +34,24 @@ export type AvalonActDoes =
   | "finish"
   /** To another finished stage, or out for good. */
   | "drop"
+  /** To a finished stage after those two, such as recorded by mistake. */
+  | "void"
+  /** To the first of several stages between the first and the finished ones: work begins. */
+  | "begin"
+  /** To the last of them: what's left is for it to be finished. */
+  | "wait"
+  /** To any other stage. */
   | "on"
+  /** To the first stage, or to one it left by finishing. */
   | "back"
-  /** Stays where it is: asks for something, or changes something by itself. */
+  /** Stays where it is and asks for one thing: an amount, a day, a link or words. */
+  | "amount"
+  | "day"
+  | "move"
+  | "rename"
+  /** Stays where it is: asks for something else, empties something, or changes something by itself. */
   | "ask"
+  | "takeOut"
   | "change";
 
 type Stages = AvalonEngineCard["kinds"][number]["stages"];
@@ -54,9 +69,16 @@ export function avalonStagesOf(
   );
 }
 
+const ASKS_FOR: Partial<Record<AvalonEngineFormField["type"]["_tag"], AvalonActDoes>> = {
+  money: "amount",
+  date: "day",
+  link: "move",
+  text: "rename",
+};
+
 /** Read from the Space's definition, never from its words, which whoever made the Space chose. */
 export function avalonActDoes(
-  act: Pick<AvalonEngineDoable, "id" | "to" | "confirm" | "asks" | "makes" | "adds">,
+  act: Pick<AvalonEngineDoable, "id" | "to" | "confirm" | "asks" | "makes" | "adds" | "empties">,
   stages: Stages,
   stage: string | null | undefined,
 ): AvalonActDoes {
@@ -66,14 +88,22 @@ export function avalonActDoes(
   if (act.to === undefined) return "back";
   if (act.to === stage) {
     if (act.makes !== undefined || act.adds !== undefined) return "add";
-    return act.asks.length > 0 ? "ask" : "change";
+    const [only, ...others] = act.asks.filter((one) => one.need);
+    if (only !== undefined && others.length === 0) return ASKS_FOR[only.type._tag] ?? "ask";
+    if (act.asks.length > 0) return "ask";
+    return act.empties === true ? "takeOut" : "change";
   }
+  const { to } = act;
+  const finished = stages.filter((one) => one.done === true).map(({ id }) => id);
+  if (finished.indexOf(to) > 1) return "void";
   if (avalonActEnds(act, stages.at(-1)?.id)) return "drop";
-  const at = (id: string | null | undefined) => stages.findIndex((one) => one.id === id);
-  const to = at(act.to);
-  if (stages[to]?.done === true)
-    return stages.findIndex((one) => one.done === true) === to ? "finish" : "drop";
-  return to < at(stage) ? "back" : "on";
+  if (finished.includes(to)) return to === finished[0] ? "finish" : "drop";
+  if (to === stages[0]?.id || finished.some((id) => id === stage)) return "back";
+  // By where it leads, so a step keeps its icon wherever its record stands now.
+  const between = stages.slice(1).filter((one) => one.done !== true);
+  const place = (id: string | null | undefined) => stages.findIndex((one) => one.id === id);
+  if (between.length < 2 || finished.length === 0) return place(to) < place(stage) ? "back" : "on";
+  return to === between[0]?.id ? "begin" : to === between.at(-1)?.id ? "wait" : "on";
 }
 
 type Adding = Pick<AvalonEngineDoable, "adds" | "label" | "to">;

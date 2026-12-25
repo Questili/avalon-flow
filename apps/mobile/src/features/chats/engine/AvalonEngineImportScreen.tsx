@@ -260,6 +260,7 @@ function Import(props: {
                   />
                 ))}
             <ListActionRow
+              tone="accent"
               label={m(AVALON_ENGINE_IMPORT_COPY.chooseAnotherFile)}
               disabled={busy !== null}
               onPress={importing.startOver}

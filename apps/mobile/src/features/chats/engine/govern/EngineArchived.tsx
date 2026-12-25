@@ -5,7 +5,7 @@ import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import type { AvalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { formatAvalonWhen, type AvalonEngineArchived } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react-native";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { Button } from "../../../../components/ui/Button";
 import * as Dialog from "../../../../components/ui/Dialog";
@@ -199,6 +199,8 @@ function OwnersGone(props: {
   const { archived, refresh } = archiveState;
   const online = avalonHostLink(useAvalonHostAt(target.environmentId)) === "connected";
   const pull = useAvalonListPull(false, refresh);
+  // Off the archive's list before its page is read again, when nothing else says that it is there.
+  const [restored, setRestored] = useState(false);
 
   const view = governGoneArchiveState({ archived, space, online });
 
@@ -209,7 +211,7 @@ function OwnersGone(props: {
       </AvalonWorkFrame>
     );
 
-  if (view._tag === "loading")
+  if (view._tag === "loading" || (restored && view._tag === "plain"))
     return (
       <AvalonWorkFrame title="" onBack={() => navigation.goBack()}>
         <AvalonSkeletonStatus label={gt`Loading`}>
@@ -246,7 +248,10 @@ function OwnersGone(props: {
         away={view.away}
         online={online}
         archiveState={archiveState}
-        onRestored={props.onRestored}
+        onRestored={() => {
+          setRestored(true);
+          props.onRestored();
+        }}
       />
     </AvalonWorkFrame>
   );
