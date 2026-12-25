@@ -198,29 +198,39 @@ export type SegmentClass = "post" | "note" | "empty" | "dropped";
 const INSPECTION_VERB = /^(?:read|check|look|pull|fetch|search|open|inspect)(ing)?\b/i;
 const INSPECTION_TARGET =
   /^\s+(?:at|for|up|through|into|the|its|this|that|your|our|my|these|those|files?|docs?|fields?|invoices?|payments?|records?|rows?)\b/i;
-const narratesInspection = (sentence: string, listed = false) => {
+const FOLLOW_UP_TIME =
+  /\b(?:again|back|tomorrow|tonight|later|next (?:week|month|year)|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b(?!['’]s)/i;
+const FOLLOW_UP_DATE =
+  /\b(?:on|by|after) (?:the )?(?:\d{1,4}(?:st|nd|rd|th)?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d{1,2})\b/i;
+const inspectionTiming = (sentence: string, listed = false) => {
   const step = sentence.trim().replace(/^(?:now|first|next|ok(?:ay)?|alright)[,:]?\s+/i, "");
   const action = step.replace(
     /^(?:let me|i(?:['’]ll| will| need to|['’]m going to|['’]m| am))\s+/i,
     "",
   );
   const verb = INSPECTION_VERB.exec(action);
-  if (verb === null) return false;
+  if (verb === null) return null;
   const target = action.slice(verb[0].length);
-  if (verb[1] !== undefined) return INSPECTION_TARGET.test(target);
-  return action !== step || (listed && /^\s/.test(target) && !target.includes(":"));
+  if (verb[1] !== undefined) return INSPECTION_TARGET.test(target) ? "now" : null;
+  if (action === step) return listed && /^\s/.test(target) && !target.includes(":") ? "now" : null;
+  // Only the inspection sentence can promise a follow-up. Dates in the answer may describe the data.
+  if (/\b(?:now|immediately)\b/i.test(target)) return "now";
+  return FOLLOW_UP_TIME.test(target) || FOLLOW_UP_DATE.test(target) ? "later" : "now";
 };
 
 const isSubstantive = (text: string) => {
   if (text.length > NOTE_MAX_CHARS || text.includes("```")) return true;
+  const timing = inspectionTiming(sentencesOf(text).at(-1) ?? "");
+  if (timing !== null) return timing === "later";
   const list = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/m.exec(text);
-  if (list === null && !/\n[ \t]*\r?\n/.test(text)) return false;
+  if (list === null) return /\n[ \t]*\r?\n/.test(text);
   // A checklist can name the action in its introduction or in the first step itself.
-  if (narratesInspection(sentencesOf(text).at(-1) ?? "")) return false;
-  if (list === null) return true;
   const intro = text.slice(0, list.index);
   const first = text.slice(list.index + list[0].length).split("\n", 1)[0]!;
-  return !narratesInspection(sentencesOf(intro).at(-1) ?? "") && !narratesInspection(first, true);
+  return (
+    inspectionTiming(sentencesOf(intro).at(-1) ?? "") !== "now" &&
+    inspectionTiming(first, true) !== "now"
+  );
 };
 
 /** Short text before a tool is usually status, except before a person's question card. */

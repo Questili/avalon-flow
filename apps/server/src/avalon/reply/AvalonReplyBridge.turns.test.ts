@@ -247,6 +247,10 @@ it.effect.each([
   { body: "- Rent: 40,000\n- Payroll: 210,000" },
   { body: "- Open invoices: 2\n- Paid invoices: 7" },
   { body: "Rent is paid.\n\nI'll remind you about payroll on Friday." },
+  { body: "The refund hasn't arrived.\n\nI'll check again on Friday." },
+  { body: "The refund hasn't arrived.\n\nI'll look into it tomorrow morning." },
+  { body: "- Rent: paid\n- Payroll: due Friday\n\nI'll check the refund on Monday." },
+  { body: "I will check the refund on January 12." },
   {
     body: "Rent is **paid**\n\nPayroll is scheduled (Friday)\n\nAll set ✅\n\nSee https://example.org/payroll",
   },
@@ -271,6 +275,8 @@ it.effect.each([
   "Now I'll read its fields.",
   "I'm reading its fields.",
   "Checking the invoices now.",
+  "Let me check again now.",
+  "I'll check Friday's invoices.",
 ])("keeps inspection narration out of the reply (%s)", (step) =>
   Effect.gen(function* () {
     const { fake, runId, complete, posted } = yield* setup({ ask: "Which fields are required?" });
