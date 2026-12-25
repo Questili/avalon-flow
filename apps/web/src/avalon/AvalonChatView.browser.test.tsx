@@ -1346,6 +1346,14 @@ describe("marking a chat read", () => {
     expect(host.reads).toEqual([{ seq: 20, covered: false }]);
     await expect.element(page.getByRole("button", { name: "Scroll to end" })).toBeVisible();
     await vi.waitFor(() => expect(distanceFromEnd(node)).toBeGreaterThan(100));
+    // Wait two frames so LegendList's scroll-state listener reports leaving the end (`away = true`).
+    await act(
+      () =>
+        new Promise<void>((resolve) =>
+          // oxlint-disable-next-line t3code/no-frame-waits-in-browser-tests -- LegendList reports leaving the end on its post-scroll animation frame
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
 
     await scrollToBottom(node);
     await vi.waitFor(() =>
@@ -1462,21 +1470,34 @@ describe("marking a chat read", () => {
   it("keeps the reader's place when clicking a quote during an opening scroll instead of snapping back to the bottom", async () => {
     setup(null);
     await page.viewport(1024, 600);
-    await using _view = await openTall("chat-read-quote");
-    const quoteButton = page.getByRole("button", {
-      name: /Replying to Ada: Invented quoted origin: bring the tall ladder\./,
+    const clicked = Promise.withResolvers<void>();
+    const observer = new MutationObserver(() => {
+      const button = document.querySelector<HTMLButtonElement>(
+        'button[aria-label^="Replying to Ada: Invented quoted origin: bring the tall ladder."]',
+      );
+      if (button === null) return;
+      observer.disconnect();
+      button.click();
+      clicked.resolve();
     });
-    await expect.element(quoteButton).toBeInTheDocument();
-    // Click directly during the opening scroll frames so a late opening scroll settlement
-    // cannot pull the feed back to the bottom.
-    await act(() => {
-      (quoteButton.element() as HTMLElement).click();
-    });
-    await expect
-      .element(page.getByText("Invented quoted origin: bring the tall ladder."))
-      .toBeVisible();
-    await vi.waitFor(() => expect(distanceFromEnd(scroller())).toBeGreaterThan(100));
-    await expect.element(page.getByRole("button", { name: "Scroll to end" })).toBeVisible();
+    observer.observe(document.body, { childList: true, subtree: true });
+    try {
+      // Open on the newest message without waiting for its opening scroll to settle; click the
+      // quote on the very first frame it mounts while scrollToIndex is still in flight.
+      const opening = openTall("chat-read-quote", "chat-read-quote-30");
+      await clicked.promise;
+      await using _view = await opening;
+      await vi.waitFor(() => expect(distanceFromEnd(scroller())).toBeGreaterThan(100));
+      await expect
+        .element(
+          page.getByRole("article", { name: /Invented quoted origin: bring the tall ladder\./ }),
+        )
+        .toBeVisible();
+      await expect.element(page.getByRole("button", { name: "Scroll to end" })).toBeVisible();
+      expect(host.reads).toEqual([]);
+    } finally {
+      observer.disconnect();
+    }
   });
 });
 
