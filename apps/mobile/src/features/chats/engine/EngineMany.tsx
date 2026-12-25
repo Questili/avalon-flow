@@ -50,7 +50,7 @@ import {
   useAvalonWorkZone,
   type AvalonWorkTarget,
 } from "../state/useAvalonWork";
-import { EngineFormField } from "./EngineFormFields";
+import { EngineFormField, withEngineChoices } from "./EngineFormFields";
 import { engineLocale } from "./enginePage";
 import {
   avalonEngineFileChoices,
@@ -285,11 +285,11 @@ export function EngineManySheet(props: {
                     m,
                   }}
                   // Adding a record belongs to that record's own form, not to a change to many.
-                  choices={async (asked, text) => {
+                  choices={withEngineChoices(choices, async (asked, text) => {
                     const near = avalonPickNear(way.asks, form.draft, asked.name);
                     const found = await choices(asked, text, near);
                     return found === null ? null : { ...found, add: null };
-                  }}
+                  })}
                   onAdd={() => undefined}
                   files={avalonEngineFileChoices(target)}
                   uploadFile={async () => ({ ok: true, files: [] })}

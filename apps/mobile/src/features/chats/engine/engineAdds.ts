@@ -73,6 +73,7 @@ export interface EngineLinkedAddHost {
     readonly token: string;
   }) => void;
   readonly m?: ReturnType<typeof useMessages> | undefined;
+  readonly getM?: (() => ReturnType<typeof useMessages>) | undefined;
 }
 
 /**
@@ -97,7 +98,8 @@ export function createEngineLinkedAddController(host: EngineLinkedAddHost) {
       if (now !== null) {
         const said = await host.send([now]);
         if (disposed || !host.isMounted() || activeToken !== token) return;
-        const part = said._tag === "done" ? avalonPickAdded(add, said, [now], host.m) : null;
+        const part =
+          said._tag === "done" ? avalonPickAdded(add, said, [now], host.getM?.() ?? host.m) : null;
         if (part !== null) {
           picked(part);
           return;

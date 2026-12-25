@@ -111,6 +111,7 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
     },
   );
   const isFocused = useEffectEvent(() => navigation.isFocused());
+  const readMessages = useEffectEvent(() => m);
   const linkedAddRef = useRef<ReturnType<typeof createEngineLinkedAddController> | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks mounted lifecycle and disposes pending nested linked-add callbacks on unmount
   useEffect(() => {
@@ -125,7 +126,7 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
       },
       send: (commands) => sendLinked(commands),
       pushForm: (next) => pushLinked(next),
-      m,
+      getM: () => readMessages(),
     });
     linkedAddRef.current = controller;
     return () => {
@@ -133,7 +134,7 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
       controller.dispose();
       if (linkedAddRef.current === controller) linkedAddRef.current = null;
     };
-  }, [key, m]);
+  }, [key]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops the parent's retained callback if this nested form is cancelled or dismissed
   useEffect(() => {
     const token = into?.key;
