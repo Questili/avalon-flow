@@ -9,7 +9,7 @@ import { EmptyState } from "../../../components/ui/EmptyState";
 import { AvalonLoadFailed } from "../components/AvalonLoadFailed";
 import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "../components/AvalonSkeletons";
 import { AvalonWorkFrame } from "../components/AvalonWorkPieces";
-import { useEngineSearch } from "./useEngineSearch";
+import { useEngineSearch, type EngineSearchWords } from "./useEngineSearch";
 
 /** The page's own bar over whatever stands in for a page that isn't here. */
 export function EngineWaiting(props: {
@@ -19,19 +19,19 @@ export function EngineWaiting(props: {
   readonly tabs?: ReactNode;
   /** It stands in for one record's page, not a Space's. */
   readonly record?: boolean;
-  /** The page it stands in for can be searched. */
-  readonly searches?: boolean;
+  /** The page it stands in for can be searched: what is typed meanwhile is kept for it here. */
+  readonly words?: EngineSearchWords | undefined;
 }) {
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
-  const { state } = props;
-  const search = useEngineSearch(props.title);
+  const { state, words } = props;
+  const search = useEngineSearch(props.title, words?.value ?? "", (text) => words?.onChange(text));
   return (
     <AvalonWorkFrame
       title={props.title}
       onBack={() => navigation.goBack()}
-      {...(props.searches && state._tag === "loading" ? { search } : {})}
+      {...(words !== undefined && state._tag === "loading" ? { search } : {})}
     >
       {props.tabs}
       {state._tag === "loading" ? (

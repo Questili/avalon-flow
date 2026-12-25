@@ -48,6 +48,7 @@ import {
   engineClearSort,
   engineFilterChoices,
   engineReturnSearch,
+  engineEarlySearch,
   engineSearchTargets,
   engineSectionSearchChip,
   engineSorted,
@@ -806,6 +807,11 @@ it("keeps multi-list search in sync across rapid stacked edits, search changes, 
     "mine",
     "team",
   ]);
+  // Typed while the page loaded: its lists take the words, and a page with nothing to search drops them.
+  const { blocks } = AVALON_ENGINE_SAMPLES.taskBoard;
+  expect(engineEarlySearch({ blocks }, "acme")).toBe("acme");
+  expect(engineEarlySearch({ blocks, unused: true }, "acme")).toBe("");
+  expect(engineEarlySearch({ blocks: [] }, "acme")).toBe("");
   // Switching to a newly opened tab syncs the active bar search unless it owns a saved-view search.
   expect(engineTabSearch({ query: {}, savedSearch: undefined }, "acme")).toEqual({
     search: "acme",

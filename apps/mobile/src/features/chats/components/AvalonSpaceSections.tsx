@@ -5,18 +5,27 @@ import {
 import { AVALON_NOT_LIVE_YET } from "@t3tools/client-runtime/avalon/engine/drafts";
 import { AVALON_NAV_ARCHIVED_LABEL } from "@t3tools/client-runtime/avalon/avalonNavCopy";
 import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
-import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
-import { useGT, useLocale, useMessages } from "gt-react-native";
+import {
+  AVALON_OFFLINE_PAGE,
+  AVALON_READ_COPY,
+} from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
+import { avalonWorkListView } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import { useGT, useLocale, useMessages, type M } from "gt-react-native";
+import { useRef, type Ref } from "react";
 
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { ListRow } from "../../../components/ui/ListRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import { engineIcon } from "../engine/engineIcon";
-import { EngineArchivedSpaces } from "../engine/govern/EngineArchived";
+import { EngineArchivedSpaces, type EngineArchivedRead } from "../engine/govern/EngineArchived";
+import { retryAvalonAccess } from "../state/avalonClient";
+import { useAvalonHostAt } from "../state/useAvalonHost";
 import type { useAvalonPhoneDock } from "../state/useAvalonPhoneDock";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
-import { AvalonLoadFailed } from "./AvalonLoadFailed";
-import { AvalonWorkLoading } from "./AvalonWorkPieces";
+import { AvalonLoadFailed, AvalonLoadFailedRow } from "./AvalonLoadFailed";
+import { AvalonWorkLoading, AvalonWorkStaleNotice } from "./AvalonWorkPieces";
+import { useAvalonListPull } from "./useAvalonListPull";
 
 type Dock = ReturnType<typeof useAvalonPhoneDock>;
 
@@ -32,40 +41,75 @@ export function useAvalonPlaceDescription() {
   };
 }
 
-/** A company's Spaces once they are here; until then that they load, failed, or that there are none. */
-export function AvalonSpacesLoaded(props: {
+/**
+ * Over a company's Spaces, or in their place: that they load, couldn't be read, aren't this
+ * person's to see, may be behind, or that there are none.
+ */
+export function AvalonSpacesStatus(props: {
+  readonly target: AvalonWorkTarget;
   readonly dock: Dock;
   /** Absent for someone who can't make one. */
   readonly onNew: (() => void) | null;
-  readonly children: React.ReactNode;
 }) {
   const { dock, onNew } = props;
+  const { environmentId } = props.target;
   const gt = useGT();
   const m = useMessages();
-  if (dock.loading) return <AvalonWorkLoading label={gt`Loading spaces`} />;
-  if (dock.state._tag === "failed") {
-    return (
-      <AvalonLoadFailed
-        title={m(AVALON_SPACE_COPY.loadFailed)}
-        cause={dock.state.cause}
-        onRetry={dock.refresh}
-      />
-    );
-  }
-  if (dock.places.length > 0 || dock.drafts.length > 0) return props.children;
+  const { gap, stale } = avalonWorkListView(dock.state, {
+    count: dock.places.length + dock.drafts.length,
+    offline: avalonHostLink(useAvalonHostAt(environmentId)) === "offline",
+  });
+  const again = () => {
+    retryAvalonAccess(environmentId);
+    void dock.refresh();
+  };
   return (
-    <EmptyState
-      variant="plain"
-      title={m(AVALON_SCREEN_COPY.noSpacesYetLower)}
-      detail={
-        onNew === null
-          ? gt`An owner can make one for whatever your team works on.`
-          : gt`A Space keeps track of whatever your team works on.`
-      }
-      {...(onNew === null ? {} : { actionLabel: gt`New Space`, onAction: onNew })}
-    />
+    <>
+      {stale ? <AvalonWorkStaleNotice environmentId={environmentId} onRetry={again} /> : null}
+      {gap === null ? null : gap === "loading" ? (
+        <AvalonWorkLoading label={gt`Loading spaces`} />
+      ) : gap === "failed" ? (
+        <AvalonLoadFailed
+          title={gt`Couldn't load your Spaces`}
+          cause={dock.state._tag === "failed" ? dock.state.cause : null}
+          onRetry={again}
+        />
+      ) : gap === "empty" ? (
+        <EmptyState
+          variant="plain"
+          title={m(AVALON_SCREEN_COPY.noSpacesYetLower)}
+          detail={
+            onNew === null
+              ? gt`An owner can make one for whatever your team works on.`
+              : gt`A Space keeps track of whatever your team works on.`
+          }
+          {...(onNew === null ? {} : { actionLabel: gt`New Space`, onAction: onNew })}
+        />
+      ) : (
+        <EmptyState variant="plain" {...GAP_COPY[gap](m)} />
+      )}
+    </>
   );
 }
+
+const GAP_COPY = {
+  offline: (m: M) => ({
+    title: m(AVALON_OFFLINE_PAGE.title),
+    detail: m(AVALON_OFFLINE_PAGE.detail),
+  }),
+  refused: (m: M) => ({
+    title: m(AVALON_READ_COPY.refused),
+    detail: m(AVALON_READ_COPY.refusedHelp),
+  }),
+  device: (m: M) => ({
+    title: m(AVALON_READ_COPY.device),
+    detail: m(AVALON_READ_COPY.refusedHelp),
+  }),
+  gone: (m: M) => ({
+    title: m(AVALON_READ_COPY.gone),
+    detail: m(AVALON_READ_COPY.refusedHelp),
+  }),
+};
 
 /** Drafts, for the owners who see them. */
 export function AvalonSpaceDrafts(props: {
@@ -89,16 +133,34 @@ export function AvalonSpaceDrafts(props: {
   );
 }
 
-export function AvalonSpacesArchived(props: {
+export function AvalonSpacesArchived({
+  target,
+  saysFailed,
+  ref,
+  onOpen,
+}: {
   readonly target: AvalonWorkTarget;
+  /** The live ones are here: when neither could be read, saying it once is enough. */
+  readonly saysFailed: boolean;
+  readonly ref?: Ref<EngineArchivedRead>;
   readonly onOpen: (space: string) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   return (
-    <EngineArchivedSpaces target={props.target}>
-      {(archived) =>
-        archived.length > 0 ? (
+    <EngineArchivedSpaces target={target} ref={ref}>
+      {(archived, failed) =>
+        failed !== null ? (
+          saysFailed ? (
+            <ListSection title={m(AVALON_NAV_ARCHIVED_LABEL)}>
+              <AvalonLoadFailedRow
+                title={gt`Couldn't load the archived Spaces`}
+                cause={failed.cause}
+                onRetry={failed.retry}
+              />
+            </ListSection>
+          ) : null
+        ) : archived.length > 0 ? (
           <ListSection
             title={m(AVALON_NAV_ARCHIVED_LABEL)}
             footer={gt`Open an archived space to restore it.`}
@@ -108,7 +170,7 @@ export function AvalonSpacesArchived(props: {
                 key={space.space}
                 icon={engineIcon(space.icon)}
                 label={space.name}
-                onPress={() => props.onOpen(space.space)}
+                onPress={() => onOpen(space.space)}
               />
             ))}
           </ListSection>
@@ -116,4 +178,13 @@ export function AvalonSpacesArchived(props: {
       }
     </EngineArchivedSpaces>
   );
+}
+
+/** The live Spaces and the archived ones, read again by one pull. */
+export function useAvalonSpacesPull(dock: Dock) {
+  const archived = useRef<EngineArchivedRead>(null);
+  const pull = useAvalonListPull(false, () =>
+    Promise.all([dock.refresh(), archived.current?.refresh()]),
+  );
+  return { archived, pull };
 }

@@ -14,6 +14,12 @@ const VERSION = 1;
 const INDEX_KEY = "index";
 /** The inbox plus the most recently saved chats; older entries are evicted. */
 export const AVALON_CACHE_MAX_ENTRIES = 40;
+/** The company's directory, which finds the host and its people offline. */
+export const AVALON_ORGS_CACHE_KEY = "orgs";
+/** The bar as last drawn from a live answer. */
+export const AVALON_DOCK_CACHE_KEY = "phone-dock-v1";
+/** One small row each that a cold start needs, so chats never evict them. They go with the person. */
+const KEPT_KEYS: ReadonlySet<string> = new Set([AVALON_ORGS_CACHE_KEY, AVALON_DOCK_CACHE_KEY]);
 /** A record past this is not worth the disk; the next live answer replaces it anyway. */
 export const AVALON_CACHE_MAX_PAYLOAD_BYTES = 512 * 1024;
 
@@ -58,6 +64,20 @@ const writeIndex = (
   index: typeof AvalonCacheIndex.Type,
 ) => database.saveCache(environmentId, KIND, INDEX_KEY, VERSION, encodeIndex(index));
 
+const dropEntry = Effect.fnUntraced(function* (
+  database: Database,
+  environmentId: EnvironmentId,
+  key: string,
+) {
+  yield* database.removeCache(environmentId, KIND, rowKey(key));
+  const index = yield* readIndex(database, environmentId);
+  if (Option.isNone(index)) return;
+  yield* writeIndex(database, environmentId, {
+    ...index.value,
+    keys: index.value.keys.filter((held) => held !== key),
+  });
+});
+
 function makeStore(database: Database): NonNullable<typeof EnvironmentQueryStore.Service> {
   return {
     load: (environmentId, key) =>
@@ -66,13 +86,19 @@ function makeStore(database: Database): NonNullable<typeof EnvironmentQueryStore
         .pipe(Effect.catch(() => Effect.succeedNone)),
     save: Effect.fn("AvalonCache.save")(
       function* (environmentId, key, payload) {
-        if (encoder.encode(payload).length > AVALON_CACHE_MAX_PAYLOAD_BYTES) return;
+        if (encoder.encode(payload).length > AVALON_CACHE_MAX_PAYLOAD_BYTES) {
+          // What it replaces is out of date, and would open as current after a restart.
+          yield* dropEntry(database, environmentId, key);
+          return;
+        }
         yield* database.saveCache(environmentId, KIND, rowKey(key), VERSION, payload);
+        if (KEPT_KEYS.has(key)) return;
         const index = Option.getOrElse(
           yield* readIndex(database, environmentId),
           (): typeof AvalonCacheIndex.Type => ({ keys: [] }),
         );
-        const keys = [key, ...index.keys.filter((held) => held !== key)];
+        // An older build listed the kept ones here too.
+        const keys = [key, ...index.keys.filter((held) => held !== key && !KEPT_KEYS.has(held))];
         for (const evicted of keys.slice(AVALON_CACHE_MAX_ENTRIES)) {
           yield* database.removeCache(environmentId, KIND, rowKey(evicted));
         }
@@ -115,15 +141,7 @@ export const removeAvalonCacheEntry = Effect.fn("AvalonCache.remove")(function* 
   key: string,
 ) {
   const database = yield* MobileDatabase;
-  yield* Effect.gen(function* () {
-    yield* database.removeCache(environmentId, KIND, rowKey(key));
-    const index = yield* readIndex(database, environmentId);
-    if (Option.isNone(index)) return;
-    yield* writeIndex(database, environmentId, {
-      ...index.value,
-      keys: index.value.keys.filter((held) => held !== key),
-    });
-  }).pipe(
+  yield* dropEntry(database, environmentId, key).pipe(
     indexLock.withPermit,
     Effect.catch(() => Effect.logWarning("Avalon cache remove failed")),
   );

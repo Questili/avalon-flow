@@ -6,11 +6,11 @@ import { ListSection } from "../../components/ui/ListSection";
 import {
   AvalonSpaceDrafts,
   AvalonSpacesArchived,
-  AvalonSpacesLoaded,
+  AvalonSpacesStatus,
   useAvalonPlaceDescription,
+  useAvalonSpacesPull,
 } from "./components/AvalonSpaceSections";
 import { AvalonWorkFrame } from "./components/AvalonWorkPieces";
-import { useAvalonListPull } from "./components/useAvalonListPull";
 import { engineIcon } from "./engine/engineIcon";
 import { useEngineMayStart } from "./engine/useEngineBuild";
 import { useAvalonPhoneDock } from "./state/useAvalonPhoneDock";
@@ -21,7 +21,7 @@ export function AvalonSpacesTab({ target }: { readonly target: AvalonWorkTarget 
   const navigation = useNavigation();
   const gt = useGT();
   const dock = useAvalonPhoneDock(target);
-  const pull = useAvalonListPull(false, dock.refresh);
+  const { archived, pull } = useAvalonSpacesPull(dock);
   const describe = useAvalonPlaceDescription();
   const mayStart = useEngineMayStart(target);
   const openNew = () => navigation.navigate("AvalonEngineNew", { ...target });
@@ -43,26 +43,30 @@ export function AvalonSpacesTab({ target }: { readonly target: AvalonWorkTarget 
           : []
       }
     >
-      <AvalonSpacesLoaded dock={dock} onNew={mayStart ? openNew : null}>
-        {dock.places.length === 0 ? null : (
-          <ListSection>
-            {dock.places.map((card) => (
-              <ListRow
-                key={card.space}
-                icon={engineIcon(card.icon)}
-                label={card.name}
-                {...describe(card)}
-                onPress={() => open(card.opens)}
-              />
-            ))}
-          </ListSection>
-        )}
-        <AvalonSpaceDrafts
-          dock={dock}
-          onOpen={(draft) => navigation.navigate("AvalonEngineDraft", { ...target, draft })}
-        />
-      </AvalonSpacesLoaded>
-      <AvalonSpacesArchived target={target} onOpen={open} />
+      <AvalonSpacesStatus target={target} dock={dock} onNew={mayStart ? openNew : null} />
+      {dock.places.length === 0 ? null : (
+        <ListSection>
+          {dock.places.map((card) => (
+            <ListRow
+              key={card.space}
+              icon={engineIcon(card.icon)}
+              label={card.name}
+              {...describe(card)}
+              onPress={() => open(card.opens)}
+            />
+          ))}
+        </ListSection>
+      )}
+      <AvalonSpaceDrafts
+        dock={dock}
+        onOpen={(draft) => navigation.navigate("AvalonEngineDraft", { ...target, draft })}
+      />
+      <AvalonSpacesArchived
+        ref={archived}
+        target={target}
+        saysFailed={dock.state._tag === "ready"}
+        onOpen={open}
+      />
     </AvalonWorkFrame>
   );
 }

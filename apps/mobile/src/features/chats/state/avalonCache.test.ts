@@ -8,6 +8,7 @@ import * as Option from "effect/Option";
 
 import { MobileDatabase } from "../../../persistence/mobile-database";
 import {
+  AVALON_CACHE_MAX_ENTRIES,
   AVALON_CACHE_MAX_PAYLOAD_BYTES,
   syncAvalonCacheIdentity,
   withAvalonCache,
@@ -135,6 +136,44 @@ describe("Avalon cache", () => {
         Effect.provideService(MobileDatabase, fakeDatabase(rows)),
       );
       expect(rows.size).toBe(0);
+    }),
+  );
+
+  const save = (rows: Map<string, string>, key: string, payload: string) =>
+    EnvironmentQueryStore.use((store) => store!.save(environmentId, key, payload)).pipe(
+      withAvalonCache,
+      Effect.provideService(MobileDatabase, fakeDatabase(rows)),
+    );
+
+  it.effect("drops the earlier snapshot when its replacement is too big to keep", () =>
+    Effect.gen(function* () {
+      const rows = new Map<string, string>();
+      yield* save(rows, "chat-1", "monday");
+      yield* save(rows, "chat-2", "other");
+      yield* save(rows, "chat-1", "x".repeat(AVALON_CACHE_MAX_PAYLOAD_BYTES + 1));
+      expect(rows.has("kin|v1:chat-1")).toBe(false);
+      expect(rows.get("kin|v1:chat-2")).toBe("other");
+      expect(JSON.parse(rows.get("kin|index") ?? "")).toEqual({ keys: ["chat-2"] });
+      yield* save(rows, "chat-1", "tuesday");
+      expect(rows.get("kin|v1:chat-1")).toBe("tuesday");
+    }),
+  );
+
+  it.effect("evicts chats past the limit, never what a cold start finds the company with", () =>
+    Effect.gen(function* () {
+      // An older build counted these with the chats, oldest first to go.
+      const rows = new Map([
+        ["kin|index", JSON.stringify({ identity: "p1", keys: ["orgs", "phone-dock-v1"] })],
+        ["kin|v1:orgs", "directory"],
+        ["kin|v1:phone-dock-v1", "bar"],
+      ]);
+      for (let at = 0; at < AVALON_CACHE_MAX_ENTRIES + 5; at += 1)
+        yield* save(rows, `chat-${at}`, "feed");
+      expect(rows.get("kin|v1:orgs")).toBe("directory");
+      expect(rows.get("kin|v1:phone-dock-v1")).toBe("bar");
+      expect([...rows.keys()].filter((key) => key.startsWith("kin|v1:chat-"))).toHaveLength(
+        AVALON_CACHE_MAX_ENTRIES,
+      );
     }),
   );
 });

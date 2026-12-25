@@ -11,7 +11,7 @@ import {
   type AvalonEngineRow,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { AvalonTabChips } from "../components/AvalonTabChips";
@@ -42,7 +42,7 @@ import { useEngineMayImport } from "./importCalls";
 import { AvalonEnginePage } from "./AvalonEnginePage";
 import { AvalonLoadFailed } from "../components/AvalonLoadFailed";
 import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "../components/AvalonSkeletons";
-import { useEngineSearch } from "./useEngineSearch";
+import { useEngineSearch, type EngineSearchWords } from "./useEngineSearch";
 import { EngineWaiting } from "./EngineWaiting";
 import { useEnginePlace, type EngineAt } from "./useEnginePlace";
 import { enginePageActions } from "./enginePageActions";
@@ -134,6 +134,7 @@ function PinnedWaiting({
   state,
   refresh,
   tabs,
+  words,
 }: {
   readonly title: string;
   readonly target: AvalonWorkTarget;
@@ -142,8 +143,9 @@ function PinnedWaiting({
   readonly state: Exclude<ReturnType<typeof useAvalonEnginePage>, { readonly _tag: "ready" }>;
   readonly refresh: () => void;
   readonly tabs: React.ReactNode;
+  readonly words: EngineSearchWords;
 }) {
-  const search = useEngineSearch(title);
+  const search = useEngineSearch(title, words.value, words.onChange);
   const gt = useGT();
   const m = useMessages();
   return (
@@ -192,9 +194,17 @@ export function AvalonLivePage({
   const { space, screen } = at;
   const [local, setLocal] = useState<Change | null>(null);
   const { asks, change } = tab === undefined ? params : local?.space === space ? local : {};
+  const onSpace = useRef<string | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a slow publish answers after its reader may have left, and must not bring them back
+  useLayoutEffect(() => {
+    onSpace.current = space;
+    return () => {
+      onSpace.current = null;
+    };
+  }, [space]);
   const setChange = (next: Change) => {
     if (tab !== undefined) setLocal(next);
-    else
+    else if (onSpace.current === next.space)
       navigation.setParams({
         draft: undefined,
         change: undefined,
@@ -210,6 +220,14 @@ export function AvalonLivePage({
     ...(record !== undefined || bar === null || bar.tabs.length === 0 ? {} : { oneTab: false }),
   });
   const { refresh } = state;
+  // Typed before the page was here; it is the page's to search for once it is. Kept by what was
+  // asked for: `at` can settle on another Space while its page loads.
+  const searchAt = `${params.space}:${params.screen ?? ""}`;
+  const [early, setEarly] = useState({ at: searchAt, text: "" });
+  const words: EngineSearchWords = {
+    value: early.at === searchAt ? early.text : "",
+    onChange: (text) => setEarly({ at: searchAt, text }),
+  };
   const spaceOf = useAvalonEngineSpaceOf(target, space);
   const owner = useAvalonEngineOwner(target.environmentId);
   const changeWaits = useEngineChangeWaits(target, space) && owner;
@@ -256,6 +274,7 @@ export function AvalonLivePage({
           state={state}
           refresh={refresh}
           tabs={tabs}
+          words={words}
         />
       );
     if ((state._tag === "gone" || state._tag === "refused") && record === undefined)
@@ -264,7 +283,7 @@ export function AvalonLivePage({
       <EngineWaiting
         state={state}
         title={name ?? ""}
-        searches={record === undefined}
+        words={record === undefined ? words : undefined}
         record={record !== undefined}
         onRetry={refresh}
         tabs={tabs}
@@ -310,6 +329,7 @@ export function AvalonLivePage({
         onPrint={setPrinting}
         over={<EngineDoneToast target={target} />}
         waited={waited}
+        early={words}
         pull={pull}
         stale={state.stale || link === "offline"}
         notice={
