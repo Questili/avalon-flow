@@ -6,7 +6,7 @@ import { ListActionRow } from "../../../../components/ui/ListActionRow";
 import { ListSection } from "../../../../components/ui/ListSection";
 import { avalonHaptics } from "../../avalonHaptics";
 import type { AvalonWorkTarget } from "../../state/useAvalonWork";
-import { GovernNotice } from "./EngineGovernParts";
+import { EngineChangeNotice, GovernNotice } from "./EngineGovernParts";
 import { governBlocked } from "./governState";
 import { useAvalonEngineNewer, useOpenEngineChange } from "./useAvalonEngineGovern";
 
@@ -18,9 +18,22 @@ export function EngineNewerReady(props: {
   readonly onProblem: () => void;
 }) {
   const { target, space, online } = props;
+  const update = useAvalonEngineNewer(target, space);
+  return (
+    <EngineNewerOffer target={target} online={online} update={update} onProblem={props.onProblem} />
+  );
+}
+
+export function EngineNewerOffer(props: {
+  readonly target: AvalonWorkTarget;
+  readonly online: boolean;
+  readonly update: ReturnType<typeof useAvalonEngineNewer>;
+  readonly onProblem?: () => void;
+}) {
+  const { target, online, update } = props;
   const m = useMessages();
-  const { name, may, busy, problem, clear, take } = useAvalonEngineNewer(target, space);
-  const openChange = useOpenEngineChange(target);
+  const { name, space, may, busy, problem, clear, take, lines, dismiss, pending } = update;
+  const openChange = useOpenEngineChange(target, update.onPage);
   const review = async (overDraft: boolean) => {
     const done = await take(overDraft);
     if (done === "waits")
@@ -32,25 +45,40 @@ export function EngineNewerReady(props: {
       });
     if (done === null) {
       avalonHaptics.error();
-      return props.onProblem();
+      return props.onProblem?.();
     }
-    openChange(space, done);
+    if (space !== undefined) openChange(space, done);
   };
+  if (pending) return <EngineChangeNotice review={() => openChange(pending)} />;
   const notice = <GovernNotice online may problem={problem} onDismiss={clear} />;
   if (name === undefined) return notice;
   return (
     <>
       {notice}
-      <ListSection>
-        <ListActionRow
-          label={m(AVALON_ENGINE_MANAGE_COPY.newerReady(name))}
-          description={m(AVALON_ENGINE_MANAGE_COPY.newerDetail)}
-          detail={m(AVALON_ENGINE_MANAGE_COPY.newerReview)}
-          disabled={governBlocked({ online, may, busy })}
-          loading={busy}
-          onPress={() => void review(false)}
+      {update.onPage ? (
+        <EngineChangeNotice
+          message={m(
+            AVALON_ENGINE_MANAGE_COPY.newFor(name, lines.map((line) => m(line)).join(" ")),
+          )}
+          busy={busy}
+          review={() => void review(false)}
+          dismiss={busy ? undefined : dismiss}
         />
-      </ListSection>
+      ) : (
+        <ListSection>
+          <ListActionRow
+            label={m(AVALON_ENGINE_MANAGE_COPY.newerReady(name))}
+            description={[
+              ...lines.map((line) => m(line)),
+              m(AVALON_ENGINE_MANAGE_COPY.newerDetail),
+            ].join(" ")}
+            detail={m(AVALON_ENGINE_MANAGE_COPY.newerReview)}
+            disabled={governBlocked({ online, may, busy })}
+            loading={busy}
+            onPress={() => void review(false)}
+          />
+        </ListSection>
+      )}
     </>
   );
 }

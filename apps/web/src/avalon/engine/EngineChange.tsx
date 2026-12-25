@@ -1,6 +1,7 @@
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
+import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { AVALON_READY_MADE_COPY } from "@t3tools/client-runtime/avalon/engine/readyMade";
 import { useAvalonCheckOnArrival } from "@t3tools/client-runtime/avalon/engine/adjustForm";
 import {
@@ -15,6 +16,7 @@ import {
 import type { AvalonEngineCard, AvalonEnginePublishCard } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { useMessages } from "gt-react";
+import { XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../../components/ui/alert";
@@ -54,17 +56,37 @@ export const useEngineChangeWaits = (target: AvalonWorkTarget, space: string) =>
 
 /** A change to a live Space that waits: one line above its records, and its card once opened. */
 export function EngineChange(props: EngineChangeProps) {
-  const m = useMessages();
   const owner = useAvalonOwnerLevel(props.target.environmentId);
   if (!owner) return null;
   if (props.open !== null) return <EngineChangeCard {...props} made={props.open} />;
+  return <EngineChangeNotice review={() => props.onOpen(true)} />;
+}
+
+export function EngineChangeNotice(props: {
+  readonly review: () => void;
+  readonly message?: string;
+  readonly busy?: boolean;
+  readonly dismiss?: (() => void) | undefined;
+}) {
+  const m = useMessages();
   return (
-    <Alert variant="info" data-engine-change="waits">
-      <AlertTitle>{m(AVALON_ENGINE_CHANGE_COPY.waits)}</AlertTitle>
+    <Alert variant="info" data-engine-change={props.message ? "newer" : "waits"}>
+      <AlertTitle>{props.message ?? m(AVALON_ENGINE_CHANGE_COPY.waits)}</AlertTitle>
       <AlertAction>
-        <Button size="xs" variant="outline" onClick={() => props.onOpen(true)}>
+        <Button size="xs" variant="outline" disabled={props.busy} onClick={props.review}>
           {m(AVALON_ENGINE_CHANGE_COPY.review)}
         </Button>
+        {props.dismiss ? (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={m(AVALON_ENGINE_MANAGE_COPY.dismissNewer)}
+            disabled={props.busy}
+            onClick={props.dismiss}
+          >
+            <XIcon />
+          </Button>
+        ) : null}
       </AlertAction>
     </Alert>
   );

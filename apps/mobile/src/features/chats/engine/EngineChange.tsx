@@ -22,6 +22,7 @@ import { Notice } from "../../../components/ui/Notice";
 import { avalonHaptics } from "../avalonHaptics";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { EngineChangeLines, EngineDraftWrong, EnginePublish } from "./EngineDraft";
+import { EngineChangeNotice } from "./govern/EngineGovernParts";
 import { useAvalonEngineRestore } from "./govern/useAvalonEngineGovern";
 import {
   useAvalonEngineDraft,
@@ -47,15 +48,8 @@ interface EngineChangeProps {
 
 /** A change to a live Space that waits for its owner: one line above its records, then its card. */
 export function EngineChange(props: EngineChangeProps) {
-  const m = useMessages();
   if (props.open !== null) return <EngineChangeCard {...props} made={props.open} />;
-  return (
-    <Notice
-      icon="pencil"
-      message={m(AVALON_ENGINE_CHANGE_COPY.waits)}
-      action={{ label: m(AVALON_ENGINE_CHANGE_COPY.review), onPress: () => props.onOpen(true) }}
-    />
-  );
+  return <EngineChangeNotice review={() => props.onOpen(true)} />;
 }
 
 function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) {

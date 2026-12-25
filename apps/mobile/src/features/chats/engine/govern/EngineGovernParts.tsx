@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_CHANGE_COPY } from "@t3tools/client-runtime/avalon/engine/changeCopy";
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
@@ -17,6 +18,29 @@ import { useAvalonListPull } from "../../components/useAvalonListPull";
 import { retryAvalonAccess } from "../../state/avalonClient";
 import type { AvalonWorkTarget } from "../../state/useAvalonWork";
 import { governGapKind, governQuietNotice } from "./governState";
+
+export function EngineChangeNotice(props: {
+  readonly review: () => void;
+  readonly message?: string;
+  readonly busy?: boolean;
+  readonly dismiss?: (() => void) | undefined;
+}) {
+  const m = useMessages();
+  return (
+    <Notice
+      icon="pencil"
+      message={props.message ?? m(AVALON_ENGINE_CHANGE_COPY.waits)}
+      action={{
+        label: m(AVALON_ENGINE_CHANGE_COPY.review),
+        onPress: props.review,
+        pending: props.busy ?? false,
+      }}
+      {...(props.dismiss
+        ? { onDismiss: props.dismiss, dismissLabel: m(AVALON_ENGINE_MANAGE_COPY.dismissNewer) }
+        : {})}
+    />
+  );
+}
 
 /** One screen of running a Space. `children` gets what brings a problem at its top into view. */
 export function GovernPage(props: {

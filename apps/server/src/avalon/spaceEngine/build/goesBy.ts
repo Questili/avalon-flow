@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { starterSources, textsBefore } from "../starters/starters.ts";
 import type { ReadyNote, Source, SpaceNote, SpaceVersion } from "../types.ts";
@@ -122,4 +123,34 @@ export const withReady = Effect.fn("SpaceNewer.withReady")(function* (
     else if (at < 0) out.push({ did: "published", space, version, said: [], ready });
   }
   return out;
+});
+
+/** Putting an offer away is personal. Advancing the shared ready note would also take it out of Versions. */
+export const sqlOffers = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`CREATE TABLE IF NOT EXISTS avalon_engine_offers_closed (
+    org_id TEXT NOT NULL, person_id TEXT NOT NULL, space TEXT NOT NULL, revision TEXT NOT NULL,
+    PRIMARY KEY (org_id, person_id, space, revision)
+  ) STRICT, WITHOUT ROWID`;
+  return {
+    closed: Effect.fn("SpaceNewer.closed")(function* (
+      org: string,
+      person: string,
+      space: string,
+      revision: string,
+    ) {
+      const rows = yield* sql`SELECT 1 FROM avalon_engine_offers_closed
+        WHERE org_id = ${org} AND person_id = ${person} AND space = ${space} AND revision = ${revision}`;
+      return rows.length > 0;
+    }),
+    close: Effect.fn("SpaceNewer.close")(function* (
+      org: string,
+      person: string,
+      space: string,
+      revision: string,
+    ) {
+      yield* sql`INSERT OR IGNORE INTO avalon_engine_offers_closed (org_id, person_id, space, revision)
+        VALUES (${org}, ${person}, ${space}, ${revision})`;
+    }),
+  };
 });

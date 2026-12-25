@@ -1,18 +1,25 @@
-import { AvalonChatError, type AvalonEngineDraftView } from "@t3tools/contracts";
+import {
+  AvalonChatError,
+  type AvalonEngineDraftView,
+  type AvalonEngineNewer,
+} from "@t3tools/contracts";
+import { avalonStarterUpdates, avalonStarterNews } from "@t3tools/shared/avalonStarterUpdates";
 import * as Effect from "effect/Effect";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { shortHash } from "../../shortHash.ts";
 import { awakeSources } from "../asleep.ts";
 import { changesBetween } from "../checker/changes.ts";
 import { unlockedMoney } from "../checker/unlocked.ts";
 import { compileSources } from "../company.ts";
 import { brokenStories } from "../examples.ts";
 import type { C, Def } from "../lang.ts";
+import { holdersOf, outlinesFor } from "../service/compose.ts";
 import { labelOf } from "../service/words.ts";
 import { isStarter, starterSources } from "../starters/starters.ts";
 import type { Company, Source, SpaceStore, SpaceVersion } from "../types.ts";
 import { treeOf, type ProblemLine } from "./body.ts";
-import type { Asker, DraftState } from "./build.ts";
+import type { Asker, BuildDeps, DraftState } from "./build.ts";
 import type { DraftStore, SpaceDraft } from "./drafts.ts";
 import { type GoesBy, goesByOf, mayHaveBegunAs } from "./goesBy.ts";
 import { type Joined, joinReady, type Part, type Told } from "./newerJoin.ts";
@@ -194,6 +201,7 @@ const invalid = (message: string) => new AvalonChatError({ reason: "invalid_stat
 const WAITS = { _tag: "waits" } as const;
 
 type NewerDeps = {
+  readonly offers: BuildDeps["offers"];
   readonly store: SpaceStore;
   readonly drafts: DraftStore;
   readonly save: (
@@ -279,10 +287,10 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
     };
   });
 
-  /** What a Space with something new for it is called there: it holds while the company stays as it is. */
-  const fits = new WeakMap<ReadonlyArray<Source>, Map<string, string | undefined>>();
+  /** What fits holds while the company stays as it is. Each owner sees their own dismissals. */
+  const fits = new WeakMap<ReadonlyArray<Source>, Map<string, AvalonEngineNewer | undefined>>();
   const knownIn = ({ sources }: Company) => {
-    const known = fits.get(sources) ?? new Map<string, string | undefined>();
+    const known = fits.get(sources) ?? new Map<string, AvalonEngineNewer | undefined>();
     fits.set(sources, known);
     return known;
   };
@@ -340,23 +348,68 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
     }
     return { fit, refused, ours };
   });
-  /**
-   * What the ready-made Space is called when some of it is new here and fits, for its owners' page.
-   * That takes a second or so, once for a company as it is.
-   */
-  const newer = Effect.fn("SpaceNewer.newer")(function* (asker: Asker, space: string) {
-    const company = yield* store.company(asker.orgId);
+  /** The same fit for Versions and the page, independent of which owner is looking. */
+  const newerFor = Effect.fn("SpaceNewer.newerFor")(function* (
+    asker: Asker,
+    company: Company,
+    space: string,
+  ) {
     const live = awakeSources(company).find((one) => one.space === space);
     if (live === undefined || !isStarter(space)) return undefined;
     const known = knownIn(company);
     if (!known.has(space)) {
       const found = yield* joinedOf(yield* store.versions(asker.orgId, space), live);
-      const isNew =
-        found?.joined !== undefined &&
-        (yield* fitOf(asker, company, space, found.joined)).fit.taken.length > 0;
-      known.set(space, isNew ? defsOf([found.ready]).get(space)?.name : undefined);
+      let result: AvalonEngineNewer | undefined;
+      if (
+        found?.joined &&
+        (yield* fitOf(asker, company, space, found.joined)).fit.taken.length > 0
+      ) {
+        const updates = avalonStarterUpdates[space]!;
+        const lines = avalonStarterNews(updates, shortHash(found.goesBy.text, 16));
+        const revision = updates.find(([, line]) => line !== null)?.[0];
+        result = {
+          name: defsOf([found.ready]).get(space)?.name,
+          ...(revision && lines.length ? { offer: { space, revision, lines } } : {}),
+        };
+      }
+      known.set(space, result);
     }
     return known.get(space);
+  });
+
+  const newer = Effect.fn("SpaceNewer.newer")(function* (
+    asker: Asker,
+    space: string,
+    onPage = false,
+  ): Effect.fn.Return<AvalonEngineNewer, SqlError> {
+    const company = yield* store.company(asker.orgId);
+    if (!onPage) return (yield* newerFor(asker, company, space)) ?? {};
+    const outlines = outlinesFor(company);
+    const holders = holdersOf(outlines, company.paused);
+    if (holders.has(space)) return {};
+    const parts = outlines.find((one) => one.space === space)?.holds ?? [];
+    const here = [space, ...parts.filter((part) => holders.get(part)?.space === space)];
+    for (const id of here) {
+      if (!isStarter(id) || !avalonStarterUpdates[id]?.some(([, line]) => line !== null)) continue;
+      const found = yield* newerFor(asker, company, id);
+      if (!found?.offer) continue;
+      const closed = yield* (
+        deps.offers?.closed(asker.orgId, asker.personId, id, found.offer.revision) ??
+        Effect.succeed(false)
+      );
+      if (!closed) return found;
+    }
+    return {};
+  });
+
+  const dismiss = Effect.fn("SpaceNewer.dismiss")(function* (
+    asker: Asker,
+    { space, revision }: { readonly space: string; readonly revision: string },
+  ) {
+    const found = yield* newerFor(asker, yield* store.company(asker.orgId), space);
+    if (found?.offer?.revision !== revision || !deps.offers)
+      return yield* invalid("This update is no longer available.");
+    yield* deps.offers.close(asker.orgId, asker.personId, space, revision);
   });
 
   /**
@@ -448,6 +501,7 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
 
   return {
     newer,
+    dismiss,
     /** For the agent's `ready` on a Space that is live. */
     takeFor: Effect.fn("SpaceNewer.takeFor")(function* (asker: Asker, space: string) {
       const taken = yield* take(asker, { space });

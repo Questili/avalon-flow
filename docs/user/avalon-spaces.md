@@ -301,8 +301,13 @@ what was written while it was hidden from them, you are asked first. Going back 
 so you can always move forward again.
 
 When an update of Avalon Flow makes a ready-made Space better, yours stays as it is until you say so.
-**Versions** then shows **Newer ready-made…** at the top. **Review** shows what is new over
-everything you changed yourself: where both changed the same thing, yours stays, and the card says which.
+Owners see what’s new above the records. For a Space inside another, look on the opening page of the
+Space that holds it, like **Money** for **Bank**. A change waiting for you to publish comes first.
+
+Tap **×** to hide this update for yourself. To find it again, open the Space it’s for and choose
+**⋯ → Versions** (**Manage Space → All settings → Versions** on a phone).
+**Review** shows what is new alongside everything you changed yourself.
+Where both changed the same thing, yours stays, and the card says which.
 What you removed stays removed. **Undo** takes it out again like any change, and it isn't offered a second
 time; it stays under **Versions**. You can also ask your Chief of staff in chat to bring the Space up to date.
 

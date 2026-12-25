@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- knows a text that shipped by its content.
 import * as NodeCrypto from "node:crypto";
 
+import { avalonStarterUpdates, avalonStarterNews } from "@t3tools/shared/avalonStarterUpdates";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -44,6 +45,7 @@ import { bodyOf } from "../starters/bodies.ts";
 import { BEFORE, STARTERS, starterSources, textsBefore } from "../starters/starters.ts";
 import * as Tools from "./tools.ts";
 import { followPublishCards } from "./chatCard.ts";
+import { sqlOffers } from "./goesBy.ts";
 import { sqlDrafts } from "./drafts.ts";
 import { makeJoinedChecks } from "./joinedChecks.ts";
 import { peopleIn } from "./layer.ts";
@@ -267,6 +269,7 @@ const setup = (
       publishing?: Effect.Effect<void>;
     } = {};
     const build = makeSpaceBuild({
+      offers: yield* sqlOffers,
       store: {
         ...store,
         publish: Effect.fnUntraced(function* (org, ask) {
@@ -1485,7 +1488,21 @@ it.effect.each(["bank", "spending"])(
       stories.items = stories.items.filter((_, index) => !untrue.includes(index));
       const mine = doc.toString({ lineWidth: 0 });
       yield* seedLive([...others, { space, version: 2, body: mine }]);
-      assert.isDefined((yield* build.newer(rhea, space)).name);
+      const offered = yield* build.newer(rhea, "overview", true);
+      assert.strictEqual(offered.offer?.space, space);
+      assert.isNotEmpty(offered.offer?.lines);
+      assert.deepEqual(yield* build.newer(rhea, space, true), {});
+      const dev = by("dev", false);
+      assert.strictEqual(
+        (yield* Effect.flip(build.newer(dev, "overview", true))).reason,
+        "not_allowed",
+      );
+      const tap = { space, revision: offered.offer!.revision };
+      assert.strictEqual((yield* Effect.flip(build.dismissNewer(dev, tap))).reason, "not_allowed");
+      yield* build.dismissNewer(rhea, tap);
+      assert.deepEqual(yield* build.newer(rhea, "overview", true), {});
+      assert.deepEqual(yield* build.newer(meera, "overview", true), offered);
+      assert.deepEqual(yield* build.newer(rhea, space), offered);
 
       const taken = yield* build.takeNewer(rhea, { space });
       if (taken._tag !== "draft") throw new Error("another draft is there");
@@ -1743,6 +1760,32 @@ it.effect.each([
     assert.isFalse(card.lines.some((line) => line.includes("can't name")));
   }).pipe(Effect.provide(layer)),
 );
+
+it("every starter change says what people get, or explicitly says nothing changes for them", () => {
+  for (const { space, body } of starterSources()) {
+    const revision = NodeCrypto.createHash("sha256").update(body).digest("hex").slice(0, 16);
+    const updates = avalonStarterUpdates[space];
+    assert.strictEqual(
+      updates?.[0]?.[0],
+      revision,
+      `Prepend ["${revision}", msg("…")] for ${space} in avalonStarterUpdates, or null for no visible change.`,
+    );
+    for (const [, line] of updates!) if (line !== null) assert.isNotEmpty(line.trim());
+  }
+});
+
+it("an owner sees up to three changes since the starter they took, newest first", () => {
+  const updates = [
+    ["5", "five"],
+    ["4", null],
+    ["3", "three"],
+    ["2", "two"],
+    ["1", "one"],
+  ] as const;
+  assert.deepEqual(avalonStarterNews(updates, "0"), ["five", "three", "two"]);
+  assert.deepEqual(avalonStarterNews(updates, "2"), ["five", "three"]);
+  assert.deepEqual(avalonStarterNews(updates, "5"), []);
+});
 
 /** What shipped before versions wrote down the text they go by. Nothing is ever added here. */
 const SHIPPED = {

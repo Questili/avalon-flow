@@ -48,7 +48,7 @@ import type {
 import { patchBody, problem, readBody, treeOf, type BodyPatch, type ProblemLine } from "./body.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
 import { itselfBriefly, itselfSays, named, needsOf, whoOpens } from "./can.ts";
-import { withReady } from "./goesBy.ts";
+import { type sqlOffers, withReady } from "./goesBy.ts";
 import { makeSpaceNewer, readySays, type DraftReady } from "./newer.ts";
 import { stoppedBy, type Watch } from "../triggers/lost.ts";
 import { type KeptView, lostViews } from "../views/lostViews.ts";
@@ -104,6 +104,7 @@ export type BuildDeps = {
   readonly drafts: DraftStore;
   /** What became of a going back that outlasted whoever tapped. */
   readonly goingBacks?: GoingBacks;
+  readonly offers?: Effect.Success<typeof sqlOffers>;
   /** Everyone who is or was in the company. */
   readonly people: (orgId: string) => Effect.Effect<ReadonlyArray<CompanyPerson>, SqlError>;
   /** Who these automations of a Space act as now, by name. */
@@ -1597,6 +1598,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
   });
 
   const newer = makeSpaceNewer({
+    offers: deps.offers,
     store,
     drafts,
     save,
@@ -1675,13 +1677,10 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     /** `avalon.engine.restore` */
     restore: (...args: Parameters<typeof restore>) => kept(restore(...args)),
     /** `avalon.engine.newer` */
-    newer: (asker: Asker, space: string) =>
-      kept(
-        Effect.andThen(
-          owners(asker),
-          Effect.map(newer.newer(asker, space), (name) => (name === undefined ? {} : { name })),
-        ),
-      ),
+    newer: (...args: Parameters<typeof newer.newer>) =>
+      kept(Effect.andThen(owners(args[0]), newer.newer(...args))),
+    dismissNewer: (...args: Parameters<typeof newer.dismiss>) =>
+      kept(Effect.andThen(owners(args[0]), newer.dismiss(...args))),
     /** A draft of an earlier version, for an agent to ask with. */
     goBack: (...args: Parameters<typeof govern.goBack>) => kept(govern.goBack(...args)),
     /** Who would see what was written while they couldn't, once that draft is live. */
