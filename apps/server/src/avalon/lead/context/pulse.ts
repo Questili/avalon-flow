@@ -9,6 +9,7 @@ import {
   EVENING_RULE,
   LEFT_RULE,
   MORNING_RULE,
+  QUIET_MORNING_RULE,
   PULSE_RULE,
   buildPulseSection,
   checkInIndex,
@@ -163,7 +164,12 @@ export const pulseProviders: ReadonlyArray<LeadContextProvider> = [
         if (morning.length === 0) return [];
         return [
           partEntry(ownerPart(promptSectionPlaces.morning, PROMPT_HEADINGS.morning)),
-          partEntry(ownerPart("message", MORNING_RULE)),
+          partEntry(
+            ownerPart(
+              "message",
+              ctx.input.quietMorning === true ? QUIET_MORNING_RULE : MORNING_RULE,
+            ),
+          ),
           ...morning.map((facts) =>
             partEntry(ownerPart("message", quote(QUOTE_LABELS.morning, facts, true))),
           ),

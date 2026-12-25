@@ -31,11 +31,16 @@ where you were. What you see in each depends on your place in the team; see
 
 On a phone, **Settings** puts **This phone** first when disconnected, and folds it under **Advanced** once connected. Settings groups rows into **Account**, **Team & agents** (for owners: Team, Agents, AI accounts and Memory), and **Workspace** (Spaces, Company details, Standing rules, Connections and Avalon Flow's computer), followed by **Help & guides** and **Advanced**.
 
-On the web and desktop, Settings has **Account** (Profile, Notifications and Appearance) for everyone, and for owners
-**Team & agents** (Team, Agents, Memory, and **AI accounts** your agents run on) and
-**Workspace** (Company details, Standing rules, Connections, and Avalon Flow's computer). Every
-member has **Workspace** with Connections (their own mailbox). **Help & guides** (including **Support & diagnostics**) is below those groups for everyone. The person who set up the host also has **Advanced → This
-computer** for **Sharing & access** (what is connected to the
+On the web and desktop, every Settings page is one entry in the menu, and **Search settings** at the top
+finds any setting you can open and takes you to it:
+
+- **You:** Profile, Notifications and Appearance.
+- **Company:** Company details, Team and Connections. Everyone has Connections; a teammate sees only their own.
+- **Agents:** Agents, Standing rules and Memory.
+- **System:** Avalon Flow's computer and Help & guides (including **Support & diagnostics**).
+
+You see only the pages you can open. A link to one you can't open says who to ask. The person who set up the
+host also has **This computer**: the **AI accounts** your agents run on, **Sharing & access** (what is connected to the
 computer, and its pairing links), Maintenance, About, and how much of each provider's usage your agents have spent.
 
 ## Getting started
@@ -47,7 +52,7 @@ Setting up a new company? Start with [Your company's first day](./avalon-first-d
 Someone who runs the company sends you a join link. Open it in a browser or in the Avalon Flow phone app: it
 says whose company it is and who invited you, and **Join** takes it. In the phone app you can also tap **Join
 your team** and paste or scan what you were sent. The same field takes a pairing link or code from **Settings →
-Advanced → Sharing & access → Authorized clients** on a computer you run. In the desktop app, paste the link
+Sharing & access → Authorized clients** on a computer you run. In the desktop app, paste the link
 under **Paste your join link**.
 
 A join link works once and lasts a week. It also stops working if the device that made it signs out or is
@@ -748,7 +753,7 @@ three of each at most, until it is settled.
 
 Check-in times are loose: "around 9:30" means near then, not on the minute. When you give an agent
 a plain time it keeps to it; say "around" or "-ish" for a loose one. The morning brief comes on a
-quiet day too. The evening summary comes only on a day with something to sum up, and only that
+quiet day too, as one line. The evening summary comes only on a day with something to sum up, and only that
 day; another check-in with nothing to report stays quiet.
 
 Under **Your check-ins** in **Settings → Notifications**, choose which days the morning
@@ -781,7 +786,7 @@ own check-ins, covering what they can see, in their own chat on their own time z
 enables discretionary work limits (`AVALON_AGENT_WORK_LIMITS=true`; they are off by default). Once
 agents reach that limit, only your urgent messages run, on the agent's usual model, until midnight.
 
-**Settings → Team & agents → Agents → Stop all agents** (owners; on the phone, under
+**Settings → Agents → Stop all agents** (owners; on the phone, under
 **Settings → Advanced**) stops every agent at once,
 for everyone: work in progress stops, scheduled work due while they are stopped is skipped, and
 nothing anyone confirms goes out. Messages wait up to a day, and every chat with an agent says the

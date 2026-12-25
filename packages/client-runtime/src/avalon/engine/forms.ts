@@ -613,7 +613,7 @@ export const avalonMadeBy = (
   return made && { id: made.id, kind: made.kind, alone: ran.to === stage };
 };
 
-/** Takes back a record just added, and first what was saved to pay it. */
+/** Takes back a record just added, and first what was saved to pay it. Empty where they may not. */
 export const avalonAddUndo = (
   command: AvalonEngineCommand,
   answer: Extract<AvalonEngineActResult, { readonly _tag: "done" }>,
@@ -623,7 +623,8 @@ export const avalonAddUndo = (
   const paid = command.paid
     ? answer.wrote.filter((one) => one.kind !== command.kind && one.rev === made?.rev)
     : [];
-  return [...paid, ...(made ? [made] : [])].map(({ id }) => ({ do: "reverse", id }));
+  const back = [...paid, ...(made ? [made] : [])];
+  return back.some((one) => one.final) ? [] : back.map(({ id }) => ({ do: "reverse", id }));
 };
 
 /** Something in it this person can't open, or an amount in two currencies, can't be sent back. */

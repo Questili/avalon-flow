@@ -31,7 +31,7 @@ import {
   avalonEngineSightSummary,
   makeAvalonEngineLivePages,
 } from "./live.ts";
-import { avalonOwnStarts } from "./own.ts";
+import { avalonOwnSaved, avalonOwnStarts } from "./own.ts";
 import { AVALON_ENGINE_SAMPLES } from "./samples.testkit.ts";
 
 const environmentId = EnvironmentId.make("live-host");
@@ -154,6 +154,18 @@ describe("Space live client (E4, E13, E14)", () => {
           yield* settle;
           expect(host.reads).toBe(1);
 
+          // Even if the same record was edited here on a different host, it waits for the burst.
+          avalonOwnStarts({ environmentId: EnvironmentId.make("other"), orgId }, [
+            { do: "reverse", id: "tasks:1" },
+          ]);
+          avalonOwnSaved(
+            registry,
+            { environmentId: EnvironmentId.make("other"), orgId },
+            {
+              seq: 11,
+              wrote: [{ id: "tasks:2" }],
+            },
+          );
           // A burst of 5 visible changes triggers ONE page refetch.
           host.seq = 15;
           for (let i = 1; i <= 5; i += 1) {
@@ -189,7 +201,7 @@ describe("Space live client (E4, E13, E14)", () => {
           expect(host.reads).toBe(3);
 
           // News of a change made here is read without the wait that gathers everybody else's.
-          avalonOwnStarts(orgId, [{ do: "reverse", id: "tasks:7" }]);
+          avalonOwnStarts({ environmentId, orgId }, [{ do: "reverse", id: "tasks:7" }]);
           yield* push({
             _tag: "changed",
             cursor: "v1.opaque-7",

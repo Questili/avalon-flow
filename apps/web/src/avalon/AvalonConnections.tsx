@@ -1,5 +1,5 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { useGT, useMessages } from "gt-react";
+import { useMessages } from "gt-react";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_BILL_SENDERS as BILLS } from "@t3tools/client-runtime/avalon/avalonBillSenders";
 import {
@@ -47,7 +47,6 @@ import { AsyncResult } from "effect/reactivity";
 import { PlusIcon } from "lucide-react";
 import { useId, useState } from "react";
 
-import { useSearchableSetting } from "../components/settings/settingsSearch";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import {
@@ -61,7 +60,6 @@ import {
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
-import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { useAtomCommand } from "../state/use-atom-command";
 import { avalonConnectionBrandKind } from "@t3tools/client-runtime/avalon/avalonConnectionBrand";
 import { AvalonConnectionIcon } from "./AvalonConnectionIcon";
@@ -80,6 +78,7 @@ import { AvalonBillSendersSection } from "./settings/AvalonBillSendersSection";
 import { AvalonMailRulePage, AvalonMailRulesBlock } from "./settings/AvalonMailRules";
 import { AvalonMailRuleNew } from "./settings/AvalonMailRuleNew";
 import {
+  AvalonSettingsAnchor,
   AvalonSettingsEmpty,
   AvalonSettingsLoadFailed,
   AvalonSettingsLoading,
@@ -117,12 +116,11 @@ type Open =
   /** Back on the list, so a search that landed on one mailbox's rules doesn't open it again. */
   | { readonly kind: "list" };
 type Adding = { readonly title: string; readonly offered: ReadonlyArray<AvalonConnectionService> };
-type ConnectionsTab = "company" | "personal";
 
 const isMailService = (service: AvalonConnectionService) =>
   service.service === "google" || service.service === "microsoft";
 
-/** Settings → Connections: mail and calendar, GitHub, social, pictures, other services, then charts. */
+/** Settings → Connections: the company's mail, GitHub and other services, then the reader's own, then charts. */
 export function AvalonConnectionsSettings() {
   const m = useMessages();
   const target = avalonHostKeptTarget(useAvalonHost());
@@ -174,8 +172,6 @@ function ConnectionsBody(
     readonly staleSince: number | null;
   },
 ) {
-  const gt = useGT();
-  const searchableSetting = useSearchableSetting();
   const { environmentId, orgId, view } = props;
   const stale = props.staleSince !== null;
   const reload = useAtomRefresh(avalonClient.connections({ environmentId, input: { orgId } }));
@@ -193,12 +189,6 @@ function ConnectionsBody(
           ? { kind: "bills" }
           : null,
   );
-  const isCompanySearch =
-    searched === "avalon-mail-rules" ||
-    searched === "avalon-bill-senders" ||
-    searched === "avalon-connections";
-  const [tab, setTab] = useState<ConnectionsTab>("company");
-  const activeTab: ConnectionsTab = isCompanySearch ? "company" : tab;
   const [adding, setAdding] = useState<Adding | null>(null);
   const [allMail, setAllMail] = useState(false);
   const add = useAtomCommand(avalonClient.connectionAdd, { reportFailure: false });
@@ -347,228 +337,200 @@ function ConnectionsBody(
   const firstStopped = stopped[0];
 
   return (
-    <>
-      <div className="sticky top-0 z-10 shrink-0 bg-background">
-        <div className="mx-auto w-full max-w-3xl overflow-x-auto px-4 pt-4 pb-2 sm:px-6">
-          <ToggleGroup
-            aria-label={m(COPY.title)}
-            value={[activeTab]}
-            onValueChange={(value) => {
-              const next = value[0];
-              if (next === "company" || next === "personal") setTab(next);
-            }}
-          >
-            <Toggle value="company">{gt`Company`}</Toggle>
-            <Toggle value="personal">{gt`Personal`}</Toggle>
-          </ToggleGroup>
-        </div>
-      </div>
-      <AvalonSettingsPage purpose={<AvalonGuideLink context="connections" />}>
-        {activeTab === "company" ? (
-          <>
-            {props.staleSince === null ? null : (
-              <Alert>
-                <AlertTitle>
-                  {LIST.stale(formatAvalonTime(new Date(props.staleSince)), m)}
-                </AlertTitle>
-                <AlertDescription>{m(LIST.staleDetail)}</AlertDescription>
-                <AlertAction>
-                  <Button size="sm" variant="outline" onClick={reload}>
-                    {m(AVALON_RETRY)}
-                  </Button>
-                </AlertAction>
-              </Alert>
-            )}
-            {firstStopped === undefined ? null : (
-              <section aria-label={m(LIST.attention)}>
-                <Alert variant="error">
-                  <AlertTitle>
-                    {stopped.length === 1
-                      ? LIST.stopped(firstStopped.accountLabel ?? firstStopped.label, m)
-                      : LIST.stoppedSeveral(stopped.length, m)}
-                  </AlertTitle>
-                  <AlertDescription>
-                    {stopped.length === 1 ? m(LIST.stoppedDetail) : m(LIST.stoppedSeveralDetail)}
-                  </AlertDescription>
-                  {stopped.length === 1 ? (
-                    <AlertAction>
-                      <Button
-                        size="sm"
-                        disabled={stale}
-                        onClick={() =>
-                          setOpen({
-                            kind: "connection",
-                            id: firstStopped.connectionId,
-                            signIn: true,
-                          })
-                        }
-                      >
-                        {m(COPY.signInAgain)}
-                      </Button>
-                    </AlertAction>
-                  ) : null}
-                </Alert>
-              </section>
-            )}
-            <AvalonSettingsSection
-              title={m(LIST.companyMail)}
-              description={accounts.length === 0 ? undefined : m(LIST.companyMailDetail)}
-              searchId={searchableSetting("avalon-connections").id}
-              action={
-                mailServices.length === 0 ? undefined : (
-                  <Menu>
-                    <MenuTrigger render={<Button size="xs" variant="outline" disabled={stale} />}>
-                      <PlusIcon />
-                      {m(LIST.addCompanyMail)}
-                    </MenuTrigger>
-                    <MenuPopup align="end">
-                      {mailServices.map((service) => {
-                        const brand = avalonConnectionBrandKind(service.service);
-                        return (
-                          <MenuItem
-                            key={service.service}
-                            disabled={!service.available}
-                            onClick={() =>
-                              setAdding({
-                                title: MAIL.addTitle(service.label, m),
-                                offered: [service],
-                              })
-                            }
-                          >
-                            {brand === null ? null : <AvalonConnectionIcon service={brand} />}
-                            <span>
-                              {service.available
-                                ? service.label
-                                : `${service.label} · ${m(COPY.soon)}`}
-                            </span>
-                          </MenuItem>
-                        );
-                      })}
-                    </MenuPopup>
-                  </Menu>
-                )
-              }
-            >
-              {view === null ? (
-                props.failed ? (
-                  <AvalonSettingsLoadFailed onRetry={reload}>
-                    {m(MAIL.loadFailed)}
-                  </AvalonSettingsLoadFailed>
-                ) : (
-                  <AvalonSettingsLoading rows={3} />
-                )
-              ) : accounts.length === 0 ? (
-                <AvalonSettingsEmpty>{m(MAIL.empty)}</AvalonSettingsEmpty>
-              ) : (
-                mailFold.rows.map((account) => {
-                  const address = account.accountLabel ?? account.label;
-                  const label =
-                    account.label === address || account.label === avalonConnectionProvider(account)
-                      ? null
-                      : account.label;
-                  const brand = avalonConnectionBrandKind(account.preset);
+    <AvalonSettingsPage purpose={<AvalonGuideLink context="connections" />}>
+      {props.staleSince === null ? null : (
+        <Alert>
+          <AlertTitle>{LIST.stale(formatAvalonTime(new Date(props.staleSince)), m)}</AlertTitle>
+          <AlertDescription>{m(LIST.staleDetail)}</AlertDescription>
+          <AlertAction>
+            <Button size="sm" variant="outline" onClick={reload}>
+              {m(AVALON_RETRY)}
+            </Button>
+          </AlertAction>
+        </Alert>
+      )}
+      {firstStopped === undefined ? null : (
+        <section aria-label={m(LIST.attention)}>
+          <Alert variant="error">
+            <AlertTitle>
+              {stopped.length === 1
+                ? LIST.stopped(firstStopped.accountLabel ?? firstStopped.label, m)
+                : LIST.stoppedSeveral(stopped.length, m)}
+            </AlertTitle>
+            <AlertDescription>
+              {stopped.length === 1 ? m(LIST.stoppedDetail) : m(LIST.stoppedSeveralDetail)}
+            </AlertDescription>
+            {stopped.length === 1 ? (
+              <AlertAction>
+                <Button
+                  size="sm"
+                  disabled={stale}
+                  onClick={() =>
+                    setOpen({
+                      kind: "connection",
+                      id: firstStopped.connectionId,
+                      signIn: true,
+                    })
+                  }
+                >
+                  {m(COPY.signInAgain)}
+                </Button>
+              </AlertAction>
+            ) : null}
+          </Alert>
+        </section>
+      )}
+      <AvalonSettingsSection
+        title={m(LIST.companyMail)}
+        description={accounts.length === 0 ? undefined : m(LIST.companyMailDetail)}
+        searchId="avalon-company-mail"
+        action={
+          mailServices.length === 0 ? undefined : (
+            <Menu>
+              <MenuTrigger render={<Button size="xs" variant="outline" disabled={stale} />}>
+                <PlusIcon />
+                {m(LIST.addCompanyMail)}
+              </MenuTrigger>
+              <MenuPopup align="end">
+                {mailServices.map((service) => {
+                  const brand = avalonConnectionBrandKind(service.service);
                   return (
-                    <AvalonSettingsRow
-                      key={account.connectionId}
-                      leading={
-                        brand === null ? undefined : <AvalonConnectionIcon service={brand} />
-                      }
-                      title={address}
-                      detail={[label, avalonConnectionProvider(account)]
-                        .filter((part) => part !== null)
-                        .join(" · ")}
-                      status={rowStatus(avalonConnectionStatus(account, m))}
-                      openLabel={`${m(MAIL.open)}: ${address}`}
-                      onOpen={() => setOpen({ kind: "connection", id: account.connectionId })}
-                    />
-                  );
-                })
-              )}
-              {view === null || mailFold.toggle === null ? null : (
-                <AvalonSettingsShowAll
-                  label={mailFold.toggle}
-                  onShow={() => setAllMail(!allMail)}
-                />
-              )}
-            </AvalonSettingsSection>
-            <MailWorkSection
-              environmentId={environmentId}
-              orgId={orgId}
-              onOpen={(kind) => setOpen({ kind })}
-            />
-            <AvalonGitHubConnect
-              environmentId={environmentId}
-              orgId={orgId}
-              onOpen={() => setOpen({ kind: "github" })}
-            />
-            {view === null ? null : (
-              <AvalonSettingsSection
-                title={m(MAIL.otherServices)}
-                action={
-                  servicesToAdd.length === 0 ? undefined : (
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      disabled={stale}
+                    <MenuItem
+                      key={service.service}
+                      disabled={!service.available}
                       onClick={() =>
-                        setAdding({ title: m(MAIL.addServiceTitle), offered: servicesToAdd })
+                        setAdding({
+                          title: MAIL.addTitle(service.label, m),
+                          offered: [service],
+                        })
                       }
                     >
-                      <PlusIcon />
-                      {m(MAIL.addService)}
-                    </Button>
-                  )
+                      {brand === null ? null : <AvalonConnectionIcon service={brand} />}
+                      <span>
+                        {service.available ? service.label : `${service.label} · ${m(COPY.soon)}`}
+                      </span>
+                    </MenuItem>
+                  );
+                })}
+              </MenuPopup>
+            </Menu>
+          )
+        }
+      >
+        {view === null ? (
+          props.failed ? (
+            <AvalonSettingsLoadFailed onRetry={reload}>
+              {m(MAIL.loadFailed)}
+            </AvalonSettingsLoadFailed>
+          ) : (
+            <AvalonSettingsLoading rows={3} />
+          )
+        ) : accounts.length === 0 ? (
+          <AvalonSettingsEmpty>{m(MAIL.empty)}</AvalonSettingsEmpty>
+        ) : (
+          mailFold.rows.map((account) => {
+            const address = account.accountLabel ?? account.label;
+            const label =
+              account.label === address || account.label === avalonConnectionProvider(account)
+                ? null
+                : account.label;
+            const brand = avalonConnectionBrandKind(account.preset);
+            return (
+              <AvalonSettingsRow
+                key={account.connectionId}
+                leading={brand === null ? undefined : <AvalonConnectionIcon service={brand} />}
+                title={address}
+                detail={[label, avalonConnectionProvider(account)]
+                  .filter((part) => part !== null)
+                  .join(" · ")}
+                status={rowStatus(avalonConnectionStatus(account, m))}
+                openLabel={`${m(MAIL.open)}: ${address}`}
+                onOpen={() => setOpen({ kind: "connection", id: account.connectionId })}
+              />
+            );
+          })
+        )}
+        {view === null || mailFold.toggle === null ? null : (
+          <AvalonSettingsShowAll label={mailFold.toggle} onShow={() => setAllMail(!allMail)} />
+        )}
+      </AvalonSettingsSection>
+      <MailWorkSection
+        environmentId={environmentId}
+        orgId={orgId}
+        onOpen={(kind) => setOpen({ kind })}
+      />
+      <AvalonGitHubConnect
+        environmentId={environmentId}
+        orgId={orgId}
+        onOpen={() => setOpen({ kind: "github" })}
+      />
+      {view === null ? null : (
+        <AvalonSettingsSection
+          title={m(MAIL.otherServices)}
+          searchId="avalon-other-services"
+          action={
+            servicesToAdd.length === 0 ? undefined : (
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={stale}
+                onClick={() =>
+                  setAdding({ title: m(MAIL.addServiceTitle), offered: servicesToAdd })
                 }
               >
-                {others.length === 0 ? (
-                  <AvalonSettingsEmpty>{m(MAIL.otherServicesEmpty)}</AvalonSettingsEmpty>
-                ) : (
-                  others
-                    .toSorted(
-                      (a, b) =>
-                        avalonConnectionAttentionRank(a) - avalonConnectionAttentionRank(b) ||
-                        a.label.localeCompare(b.label),
-                    )
-                    .map((connection) =>
-                      openRow(connection, connection.label, avalonConnectionProvider(connection)),
-                    )
-                )}
-              </AvalonSettingsSection>
-            )}
-            <AvalonVisualHosts environmentId={environmentId} orgId={orgId} />
-            <AvalonPeopleMailboxes
-              environmentId={environmentId}
-              orgId={orgId}
-              mailboxes={view?.mailboxes ?? []}
-            />
-            <AvalonTeammatesConnections
-              environmentId={environmentId}
-              orgId={orgId}
-              connections={view?.theirs ?? []}
-            />
-          </>
-        ) : (
-          <>
-            <AvalonMyMailbox environmentId={environmentId} orgId={orgId} title={m(LIST.ownMail)} />
-            <AvalonOwnConnections environmentId={environmentId} orgId={orgId} />
-          </>
-        )}
-        {adding !== null && view !== null ? (
-          <AddDialog
-            title={adding.title}
-            offered={adding.offered}
-            services={services}
-            signInAddress={view.signInAddress}
-            actions={actions}
-            onClose={() => setAdding(null)}
-            onAdded={(id) => {
-              setAdding(null);
-              setOpen({ kind: "connection", id });
-            }}
-          />
-        ) : null}
-      </AvalonSettingsPage>
-    </>
+                <PlusIcon />
+                {m(MAIL.addService)}
+              </Button>
+            )
+          }
+        >
+          {others.length === 0 ? (
+            <AvalonSettingsEmpty>{m(MAIL.otherServicesEmpty)}</AvalonSettingsEmpty>
+          ) : (
+            others
+              .toSorted(
+                (a, b) =>
+                  avalonConnectionAttentionRank(a) - avalonConnectionAttentionRank(b) ||
+                  a.label.localeCompare(b.label),
+              )
+              .map((connection) =>
+                openRow(connection, connection.label, avalonConnectionProvider(connection)),
+              )
+          )}
+        </AvalonSettingsSection>
+      )}
+      <AvalonSettingsAnchor searchId="avalon-own-mail">
+        <AvalonMyMailbox environmentId={environmentId} orgId={orgId} title={m(LIST.ownMail)} />
+      </AvalonSettingsAnchor>
+      <AvalonSettingsAnchor searchId="avalon-own-connections">
+        <AvalonOwnConnections environmentId={environmentId} orgId={orgId} />
+      </AvalonSettingsAnchor>
+      <AvalonVisualHosts environmentId={environmentId} orgId={orgId} />
+      <AvalonPeopleMailboxes
+        environmentId={environmentId}
+        orgId={orgId}
+        mailboxes={view?.mailboxes ?? []}
+      />
+      <AvalonTeammatesConnections
+        environmentId={environmentId}
+        orgId={orgId}
+        connections={view?.theirs ?? []}
+      />
+      {adding !== null && view !== null ? (
+        <AddDialog
+          title={adding.title}
+          offered={adding.offered}
+          services={services}
+          signInAddress={view.signInAddress}
+          actions={actions}
+          onClose={() => setAdding(null)}
+          onAdded={(id) => {
+            setAdding(null);
+            setOpen({ kind: "connection", id });
+          }}
+        />
+      ) : null}
+    </AvalonSettingsPage>
   );
 }
 

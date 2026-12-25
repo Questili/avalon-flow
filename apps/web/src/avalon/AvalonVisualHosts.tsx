@@ -6,6 +6,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonConnections";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
+import { useLocation } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
@@ -17,6 +18,7 @@ import { Input } from "../components/ui/input";
 import { Switch } from "../components/ui/switch";
 import { useAtomCommand } from "../state/use-atom-command";
 import { avalonClient } from "./avalonClient";
+import { avalonSettingsAtIn } from "./avalonSettingsAddress";
 import { AvalonSettingsDialog } from "./settings/AvalonSettingsControls";
 import { AvalonSettingsRow, AvalonSettingsSection } from "./settings/AvalonSettingsLayout";
 
@@ -41,7 +43,11 @@ export function AvalonVisualHosts(props: {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [sealProblem, setSealProblem] = useState<string | null>(null);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
+  // Open when a settings search came for what it folds away, as the address said on arrival.
+  const sought = useLocation({
+    select: (location) => avalonSettingsAtIn(location.searchStr) === "avalon-visual-hosts",
+  });
+  const [advancedOpen, setAdvancedOpen] = useState(sought);
   const [open, setOpen] = useState(false);
 
   const setSealed = async (sealed: boolean) => {
@@ -81,7 +87,7 @@ export function AvalonVisualHosts(props: {
   const Chevron = advancedOpen ? ChevronUpIcon : ChevronDownIcon;
   return (
     <>
-      <AvalonSettingsSection problem={sealProblem}>
+      <AvalonSettingsSection searchId="avalon-visual-hosts" problem={sealProblem}>
         <button
           type="button"
           aria-expanded={advancedOpen}

@@ -1,5 +1,10 @@
 import { AVALON_DEVICE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
+import {
+  AVALON_OWNER_DEVICE_COPY,
+  avalonOwnerSignOutCopy,
+} from "@t3tools/client-runtime/avalon/avalonDevices";
 import type { EnvironmentId } from "@t3tools/contracts";
+import { msg, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -23,8 +28,7 @@ import {
 import type { AvalonSettingsTarget } from "./avalonSettingsTarget";
 
 /**
- * Settings → Profile: your profile, and last, Leave on a teammate's browser or Sign out on the
- * owner's.
+ * Settings → Profile: your profile, and last, Sign out of this browser.
  */
 export function AvalonProfilePage(props: AvalonSettingsTarget) {
   const me = useAvalonMe(props.environmentId, props.orgId);
@@ -41,7 +45,7 @@ export function AvalonProfilePage(props: AvalonSettingsTarget) {
       )}
       {/* A teammate's browser is a chat-only session; the desktop app signs out via its own menu. */}
       {!hasDesktopWindowChrome && isChatOnlySession() ? (
-        <AvalonLeaveTeam environmentId={props.environmentId} personId={me} />
+        <AvalonTeammateSignOut environmentId={props.environmentId} personId={me} />
       ) : me !== null && here ? (
         <AvalonOwnerSignOut
           environmentId={props.environmentId}
@@ -55,13 +59,15 @@ export function AvalonProfilePage(props: AvalonSettingsTarget) {
 }
 
 /**
- * The phone's Leave this team: this browser forgets the team. On the web that ends its own
- * session on the host, so a shared computer is left signed out, and shows the access-ended page.
+ * A teammate's sign-out: this browser forgets the team and ends its own session on the host, so a
+ * shared computer is left signed out. They stay on the team; only Team removes someone.
  */
-function AvalonLeaveTeam(props: {
+function AvalonTeammateSignOut(props: {
   readonly environmentId: EnvironmentId;
   readonly personId: string | null;
 }) {
+  const m = useMessages();
+  const copy = avalonOwnerSignOutCopy("browser", m);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -77,11 +83,11 @@ function AvalonLeaveTeam(props: {
     setFailed(true);
   };
   return (
-    <AvalonSettingsSection problem={failed ? AVALON_LEAVE_TEAM.failed : null}>
+    <AvalonSettingsSection problem={failed ? m(AVALON_OWNER_DEVICE_COPY.signOutFailed) : null}>
       <AvalonSettingsRow
-        title={AVALON_LEAVE_TEAM.button}
+        title={copy.button}
         wrap
-        detail={AVALON_LEAVE_TEAM.rowDetail}
+        detail={m(TEAMMATE_SIGN_OUT_ROW)}
         control={
           <Button
             size="sm"
@@ -90,7 +96,7 @@ function AvalonLeaveTeam(props: {
             aria-busy={busy}
             onClick={() => setAsking(true)}
           >
-            {AVALON_LEAVE_TEAM.confirm}
+            {m(AVALON_OWNER_DEVICE_COPY.signOutAction)}
           </Button>
         }
       />
@@ -98,9 +104,9 @@ function AvalonLeaveTeam(props: {
         ask={
           asking
             ? {
-                title: AVALON_LEAVE_TEAM.title,
-                detail: AVALON_LEAVE_TEAM.detail,
-                action: AVALON_LEAVE_TEAM.confirm,
+                title: copy.title,
+                detail: AVALON_DEVICE_COPY.leave("browser"),
+                action: m(AVALON_OWNER_DEVICE_COPY.signOutAction),
                 destructive: true,
               }
             : null
@@ -134,11 +140,4 @@ async function leaveThisBrowser(
   return true;
 }
 
-const AVALON_LEAVE_TEAM = {
-  button: AVALON_DEVICE_COPY.leaveTeam,
-  rowDetail: "This browser forgets the team and signs out.",
-  title: AVALON_DEVICE_COPY.leaveTeamTitle,
-  detail: AVALON_DEVICE_COPY.leave("browser"),
-  confirm: "Leave",
-  failed: "Couldn't sign this browser out. Nothing changed.",
-} as const;
+const TEAMMATE_SIGN_OUT_ROW = msg("You stay on the team. To be removed from it, ask an owner.");

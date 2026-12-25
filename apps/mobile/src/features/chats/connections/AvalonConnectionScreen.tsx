@@ -233,7 +233,7 @@ function ConnectionRecord(props: {
               input: { orgId, connectionId: props.connectionId, to: "mine" },
             }).then((done) => {
               if (AsyncResult.isSuccess(done)) navigation.goBack();
-              else setProblem(avalonFailureText(done, m(MINE.moving), undefined, m));
+              else setProblem(avalonFailureText(done, m(MINE.moveFailed), undefined, m));
             }),
         },
       ],

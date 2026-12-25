@@ -7,6 +7,9 @@ const host = vi.hoisted(() => ({
   started: [] as Array<Record<string, unknown>>,
   finished: [] as Array<Record<string, unknown>>,
   removed: 0,
+  removedTheirs: [] as Array<string>,
+  // Every command gets no answer, as with the connection lost.
+  lost: false,
   // The real sign-in windows a test opened; null keeps the others on the paste path.
   popups: null as null | Array<Window | null>,
 }));
@@ -15,6 +18,7 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
   const { commandRun } = await import("../../test/commandRun");
   const real = await importOriginal();
   const { AsyncResult, Atom } = await import("effect/reactivity");
+  const Cause = await import("effect/Cause");
   const allowed = Atom.make(true);
   const mine = Atom.make(() =>
     AsyncResult.success({
@@ -35,14 +39,20 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
     label,
     permissionAtom: () => allowed,
     run: commandRun(async (_registry: never, { input }: { readonly input: I }) =>
-      AsyncResult.success(run(input)),
+      host.lost
+        ? AsyncResult.failure(Cause.fail(new Error("Connection lost")))
+        : AsyncResult.success(run(input)),
     ),
   });
+  const people = Atom.make(() =>
+    AsyncResult.success({ people: [{ personId: "zoya", displayName: "Zoya" }] }),
+  );
   return {
     ...real,
     avalonClient: {
       ...real.avalonClient,
       myMailbox: () => mine,
+      people: () => people,
       myMailboxSignInStart: command("test:start", (input: Record<string, unknown>) => {
         host.started.push(input);
         return {
@@ -64,6 +74,10 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
         host.mailbox = null;
         return null;
       }),
+      connectionRemove: command("test:removeTheirs", (input: { connectionId: string }) => {
+        host.removedTheirs.push(input.connectionId);
+        return null;
+      }),
     } as never,
   };
 });
@@ -83,13 +97,15 @@ vi.mock(import("./AvalonConnectionSignIn"), async (importOriginal) => {
 import "~/index.css";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
-import { AvalonMyMailbox } from "./AvalonMyMailbox";
+import { AvalonMyMailbox, AvalonPeopleMailboxes } from "./AvalonMyMailbox";
 
 function setup(mailbox: (typeof host)["mailbox"]) {
   host.mailbox = mailbox;
   host.started = [];
   host.finished = [];
   host.removed = 0;
+  host.removedTheirs = [];
+  host.lost = false;
   host.popups = null;
 }
 
@@ -189,5 +205,133 @@ describe("Your mailbox", () => {
     expect(host.started).toEqual([
       { orgId: "org-1", service: "google", returnTo: "web", connectionId: "conn-mine" },
     ]);
+  });
+
+  it("says a whole sentence when the sign-in or the disconnect gets no answer", async () => {
+    setup({ account: "meera@ambermill.example", state: "needs_sign_in" });
+    host.lost = true;
+    await using _screen = await render(screen());
+    await userEvent.click(page.getByRole("button", { name: "Sign in again" }).last());
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent(
+        "Couldn't start the sign-in. Check your connection to the server and try again.",
+      );
+    await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
+    await userEvent.click(
+      page.getByRole("alertdialog").getByRole("button", { name: "Disconnect" }),
+    );
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent(
+        "Couldn't disconnect this mailbox. Check your connection to the server and try again.",
+      );
+  });
+});
+
+const zoya = {
+  personId: "zoya" as never,
+  connectionId: "conn-zoya" as never,
+  account: "zoya@ambermill.example",
+  state: "active" as const,
+};
+const arjun = {
+  ...zoya,
+  personId: "arjun" as never,
+  connectionId: "conn-arjun" as never,
+  account: "arjun@ambermill.example",
+};
+const teammates = (mailboxes: ReadonlyArray<typeof zoya>, orgId = "org-1") => (
+  <AppAtomRegistryProvider>
+    <AvalonPeopleMailboxes
+      environmentId={"env-1" as never}
+      orgId={orgId as never}
+      mailboxes={mailboxes}
+    />
+  </AppAtomRegistryProvider>
+);
+
+describe("Teammates' mailboxes", () => {
+  it("asks before disconnecting, naming whose, and disconnects only on the yes", async () => {
+    setup(null);
+    await using _screen = await render(teammates([zoya]));
+    await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
+    const confirm = page.getByRole("alertdialog");
+    await expect
+      .element(confirm.getByText("Disconnect Zoya's mailbox, zoya@ambermill.example?"))
+      .toBeVisible();
+    expect(host.removedTheirs).toEqual([]);
+    await userEvent.click(confirm.getByRole("button", { name: "Cancel" }));
+    await expect.element(confirm).not.toBeInTheDocument();
+    expect(host.removedTheirs).toEqual([]);
+
+    host.lost = true;
+    await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
+    await userEvent.click(confirm.getByRole("button", { name: "Disconnect" }));
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent(
+        "Couldn't disconnect this mailbox. Check your connection to the server and try again.",
+      );
+
+    host.lost = false;
+    await expect.element(confirm).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
+    await userEvent.click(confirm.getByRole("button", { name: "Disconnect" }));
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+    expect(host.removedTheirs).toEqual(["conn-zoya"]);
+  });
+
+  it("closes the question for good when its mailbox goes or another company comes on screen", async () => {
+    setup(null);
+    await using view = await render(teammates([zoya, arjun]));
+    const confirm = page.getByRole("alertdialog");
+    const ask = async () => {
+      await userEvent.click(page.getByRole("button", { name: "Disconnect" }).first());
+      await expect
+        .element(confirm.getByText("Disconnect Zoya's mailbox", { exact: false }))
+        .toBeVisible();
+    };
+    // Its row goes while another stays, then the last row goes: neither comes back asking.
+    for (const left of [[arjun], []]) {
+      await ask();
+      await view.rerender(teammates(left));
+      await expect.element(confirm).not.toBeInTheDocument();
+      await view.rerender(teammates([zoya, arjun]));
+      await expect.element(page.getByText("zoya@ambermill.example")).toBeVisible();
+      expect(confirm.elements()).toHaveLength(0);
+    }
+    await ask();
+    await view.rerender(teammates([zoya, arjun], "org-2"));
+    await expect.element(confirm).not.toBeInTheDocument();
+    await view.rerender(teammates([zoya, arjun]));
+    expect(confirm.elements()).toHaveLength(0);
+    expect(host.removedTheirs).toEqual([]);
+
+    // One company's failure isn't said over another's list.
+    host.lost = true;
+    await ask();
+    await userEvent.click(confirm.getByRole("button", { name: "Disconnect" }));
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    await view.rerender(teammates([zoya, arjun], "org-2"));
+    await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("disconnects once however fast the yes is pressed twice", async () => {
+    setup(null);
+    await using _screen = await render(teammates([zoya]));
+    const yes = page.getByRole("alertdialog").getByRole("button", { name: "Disconnect" });
+    await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
+    await userEvent.dblClick(yes);
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    expect(host.removedTheirs).toEqual(["conn-zoya"]);
+
+    // Both presses before the screen draws again.
+    await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
+    const button = yes.element() as HTMLButtonElement;
+    button.click();
+    button.click();
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    expect(host.removedTheirs).toEqual(["conn-zoya", "conn-zoya"]);
   });
 });

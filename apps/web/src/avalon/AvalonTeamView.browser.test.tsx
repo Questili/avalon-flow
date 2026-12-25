@@ -94,7 +94,10 @@ vi.mock("./AvalonGithubLogin", () => ({
 // Their Spaces read the engine; its own tests cover them.
 vi.mock("./engine/EngineMany", () => ({ EngineHeldRow: () => null }));
 vi.mock("./engine/EnginePersonSpaces", () => ({ EnginePersonSpaces: () => null }));
-vi.mock("./AvalonReach", () => ({ AvalonPersonReach: () => null, AvalonReachList: () => null }));
+vi.mock("./AvalonReach", () => ({
+  AvalonPersonReach: () => null,
+  AvalonReachList: () => <p>Every restriction</p>,
+}));
 vi.mock("../state/use-atom-command", async () => {
   const { AsyncResult } = await import("effect/reactivity");
   return {
@@ -197,6 +200,17 @@ const renderTeam = () =>
   );
 
 describe("Settings → Team says what it offers", () => {
+  it("shows who can message when a search came for it, with nobody restricted", async () => {
+    setup({ people: { people: [person("rhea", "Rhea Kapoor", "owner")], joined: ["rhea"] } });
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <AvalonTeamView environmentId={environmentId} orgId={orgId} />
+      </AppAtomRegistryProvider>,
+      { router: "/avalon?settings=team&at=avalon-who-can-message" },
+    );
+    await expect.element(page.getByText("Every restriction")).toBeVisible();
+  });
+
   it("gives focus back to Add teammate inside Settings when its dialog closes", async () => {
     setup({
       people: {

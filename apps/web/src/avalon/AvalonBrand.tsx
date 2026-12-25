@@ -342,6 +342,7 @@ export function AvalonBrandSection(
   return (
     <AvalonSettingsSection
       title={AVALON_BRAND.title}
+      searchId="avalon-brand"
       action={
         canEdit ? (
           <Button size="xs" variant="outline" onClick={() => setEditing(true)}>

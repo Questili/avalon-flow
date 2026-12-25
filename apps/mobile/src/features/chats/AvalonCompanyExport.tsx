@@ -37,7 +37,7 @@ export function AvalonCompanyExportSection(props: AvalonWorkTarget) {
   return (
     <ListSection
       title={AVALON_COMPANY.export.title}
-      footer={`${AVALON_COMPANY_SETTINGS.exportDetail} ${m(AVALON_COMPANY.export.leaves)}`}
+      footer={`${AVALON_COMPANY_SETTINGS.exportDetail} ${m(AVALON_COMPANY.export.leaves)}\n\n${m(AVALON_COMPANY.export.closing)}`}
     >
       <ListActionRow
         icon="tray.and.arrow.down"

@@ -119,14 +119,14 @@ echo FENCE_VERSION=4 >"$FENCE_MARKER"
 (health_main --json); echo "status $?"`);
 
     const needsSignIn = JSON.parse(out[0]!);
-    expect(needsSignIn.account.detail, said).toContain("Settings → Team & agents → AI accounts");
+    expect(needsSignIn.account.detail, said).toContain("Settings → AI accounts");
     expect(needsSignIn.account.detail).not.toContain("This computer");
     expect(needsSignIn.account.detail).not.toContain("Agents & automation");
     expect(needsSignIn.readiness, said).toMatchObject({
       ok: true,
       value: "owner_setup_required",
     });
-    expect(needsSignIn.readiness.detail).toContain("Settings → Team & agents → AI accounts");
+    expect(needsSignIn.readiness.detail).toContain("Settings → AI accounts");
     expect(needsSignIn.readiness.detail).not.toContain("This computer");
     expect(out[1]).toBe("status 0");
 
@@ -214,7 +214,7 @@ rm -f "$SERVICE_ENV"
     expect(withoutPublic.readiness, said).toMatchObject({ ok: true, value: "ready_to_pair" });
     expect(unsetDetail).toContain("public-address.sh <dns-name>");
     expect(unsetDetail).toContain("auth pairing create --base-url https://<dns-name> --ttl 30m");
-    expect(unsetDetail).toContain("Settings → Team & agents → AI accounts");
+    expect(unsetDetail).toContain("Settings → AI accounts");
     expect(unsetDetail).toContain("backup.env");
     expect(unsetDetail).not.toContain("bin.mjs pair ");
     expect(unsetDetail.indexOf("public-address.sh")).toBeLessThan(
@@ -224,7 +224,7 @@ rm -f "$SERVICE_ENV"
       unsetDetail.indexOf("auth pairing create"),
     );
     expect(unsetDetail.indexOf("auth pairing create")).toBeLessThan(
-      unsetDetail.indexOf("Settings → Team & agents → AI accounts"),
+      unsetDetail.indexOf("Settings → AI accounts"),
     );
     expect(out[1]).toBe("status 0");
 
@@ -247,7 +247,7 @@ rm -f "$SERVICE_ENV"
     expect(backedUpDetail).toContain(
       "auth pairing create --base-url https://h01.example.org --ttl 30m",
     );
-    expect(backedUpDetail).toContain("Settings → Team & agents → AI accounts");
+    expect(backedUpDetail).toContain("Settings → AI accounts");
     expect(out[5]).toBe("status 0");
 
     const withBackupsNoUrl = JSON.parse(out[6]!);
@@ -280,7 +280,7 @@ rm -f "$SERVICE_ENV"
     expect(dryUnset.stdout).toContain(
       "auth pairing create --base-url https://<dns-name> --ttl 30m",
     );
-    expect(dryUnset.stdout).toContain("Settings → Team & agents → AI accounts");
+    expect(dryUnset.stdout).toContain("Settings → AI accounts");
     expect(dryUnset.stdout.indexOf("public-address.sh")).toBeLessThan(
       dryUnset.stdout.indexOf("backup.env"),
     );
@@ -304,7 +304,7 @@ rm -f "$SERVICE_ENV"
     expect(drySet.stdout).toContain(
       "auth pairing create --base-url https://h01.example.org --ttl 30m",
     );
-    expect(drySet.stdout).toContain("Settings → Team & agents → AI accounts");
+    expect(drySet.stdout).toContain("Settings → AI accounts");
     expect(drySet.stdout.indexOf("backup.env")).toBeLessThan(
       drySet.stdout.indexOf("auth pairing create"),
     );

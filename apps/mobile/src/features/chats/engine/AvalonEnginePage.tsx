@@ -1191,12 +1191,15 @@ function Page(
                       zone={zone}
                       stream={stream}
                       box={
-                        <EngineNoteBox
-                          target={props.target}
-                          record={about.row}
-                          space={page.space}
-                          notes={stream.notes}
-                        />
+                        stream.notes.draftKey === null ? null : (
+                          <EngineNoteBox
+                            key={stream.notes.draftKey}
+                            target={props.target}
+                            noteKey={stream.notes.draftKey}
+                            space={page.space}
+                            notes={stream.notes}
+                          />
+                        )
                       }
                       onOpen={onOpen}
                       onGone={() => props.onBack?.()}

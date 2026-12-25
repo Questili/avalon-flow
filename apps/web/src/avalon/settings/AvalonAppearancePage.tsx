@@ -30,7 +30,7 @@ export function AvalonAppearancePage(props: AvalonSettingsTarget) {
   const { appearanceMode, setAppearanceMode } = useTheme();
   return (
     <AvalonSettingsPage>
-      <AvalonSettingsSection>
+      <AvalonSettingsSection searchId="avalon-theme">
         <AvalonSettingsRow
           title="Theme"
           detail={gt`On this browser only. Your other devices keep their own.`}

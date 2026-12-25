@@ -188,8 +188,7 @@ describe("avalonHostTroubleCardView", () => {
     };
     expect(avalonHostTroubleCardView(trouble(signin), at)).toMatchObject({
       instanceId: "claude",
-      signInElsewhere:
-        "Sign in again from Avalon Flow on a computer: Settings → Team & agents → AI accounts.",
+      signInElsewhere: "Sign in again from Avalon Flow on a computer: Settings → AI accounts.",
       actions: [{ action: "sign_in" }, { action: "retry" }],
     });
     expect(
