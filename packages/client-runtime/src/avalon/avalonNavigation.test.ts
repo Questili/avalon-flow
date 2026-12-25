@@ -6,8 +6,8 @@ import {
   avalonDockBack,
   avalonDockSelection,
   avalonPhoneSettingsRows,
+  avalonSettingsAddressed,
   avalonSettingsGroups,
-  avalonSettingsPageOf,
 } from "./avalonNavigation.ts";
 
 const none = { money: false, clients: false, docs: false };
@@ -23,16 +23,14 @@ const sectionsOff = (...off: ReadonlyArray<string>) => ({
 // The seeded roles: the owner and a co-owner run the company; a lead leads a project, a label
 // that opens no place; a member has Clients switched on.
 const ROLES = {
-  owner: { ownerLevel: true, computer: true, reaches: null },
-  coOwner: { ownerLevel: true, computer: false, reaches: null },
+  owner: { ownerLevel: true, reaches: null },
+  coOwner: { ownerLevel: true, reaches: null },
   lead: {
     ownerLevel: false,
-    computer: false,
     reaches: avalonPlaceReach({ places: none }),
   },
   member: {
     ownerLevel: false,
-    computer: false,
     reaches: avalonPlaceReach({ places: { ...none, clients: true } }),
   },
 } as const;
@@ -88,42 +86,33 @@ describe("avalonDockBack", () => {
 });
 
 describe("avalonSettingsGroups", () => {
-  const groups = (role: keyof typeof ROLES, notifications = false) =>
-    avalonSettingsGroups({ ...ROLES[role], notifications });
+  const menu = (input: Parameters<typeof avalonSettingsGroups>[0]) =>
+    Object.fromEntries(avalonSettingsGroups(input).map((group) => [group.id, group.pages]));
 
-  it("gives everyone You, the owner level Company, and This computer only where it opens", () => {
-    expect(groups("owner").map((group) => group.id)).toEqual(["you", "company", "computer"]);
-    expect(groups("coOwner").map((group) => group.id)).toEqual(["you", "company"]);
-    expect(groups("lead").map((group) => group.id)).toEqual(["you", "company"]);
-    expect(groups("member").map((group) => group.id)).toEqual(["you", "company"]);
-    // A teammate's Company holds Connections, with only their own mailbox there.
-    expect(groups("member")[1]?.pages).toEqual(["connections"]);
-    expect(groups("member")[0]?.pages).toEqual(["profile", "appearance"]);
-    expect(groups("member", true)[0]?.pages).toEqual(["profile", "appearance", "notifications"]);
-    expect(groups("coOwner")[1]?.pages).toEqual([
-      "team",
-      "agents",
-      "memory",
-      "company",
-      "connections",
-      "host",
-    ]);
-    // Avalon's computer is the owner level's: a teammate never reaches it, even by its address.
-    expect(avalonSettingsPageOf("host", groups("member"))).toBe("profile");
-    // The standing rules are the owner's alone, beside Memory; anyone else's address for them
-    // lands on their profile.
-    const owner = avalonSettingsGroups({
-      ...ROLES.owner,
-      notifications: false,
-      rules: true,
+  it("lists every page as its own entry, and for a teammate what is theirs or handed to them", () => {
+    const you = ["profile", "notifications", "appearance"];
+    expect(menu({ ...ROLES.owner, rules: true })).toEqual({
+      you,
+      company: ["company", "team", "connections"],
+      agents: ["agents", "rules", "memory"],
+      system: ["host", "guides"],
     });
-    expect(owner[1]?.pages.slice(3, 5)).toEqual(["company", "rules"]);
-    expect(avalonSettingsPageOf("rules", owner)).toBe("rules");
-    expect(avalonSettingsPageOf("rules", groups("coOwner"))).toBe("profile");
-    expect(avalonSettingsPageOf("rules", groups("member"))).toBe("profile");
-    // Pages from before Spaces open the profile, for the owner too.
-    for (const gone of ["deals", "sections"])
-      expect(avalonSettingsPageOf(gone, owner)).toBe("profile");
+    expect(menu(ROLES.member)).toEqual({
+      you,
+      company: ["connections"],
+      system: ["guides"],
+    });
+    expect(menu({ ...ROLES.member, agents: true, rules: true })).toEqual({
+      you,
+      company: ["connections"],
+      agents: ["agents", "rules"],
+      system: ["guides"],
+    });
+    expect(menu({ ...ROLES.member, company: true, team: true })).toEqual({
+      you,
+      company: ["company", "team", "connections"],
+      system: ["host", "guides"],
+    });
   });
 
   it("keeps the phone's Settings to the day's rows: Company for the owner level, Connections for everyone", () => {
@@ -188,16 +177,33 @@ describe("avalonSettingsGroups", () => {
     ]);
   });
 
-  it("opens a Company address only for the owner level; anything else lands on the profile", () => {
-    expect(avalonSettingsPageOf("connections", groups("coOwner"))).toBe("connections");
-    // A teammate's Connections is theirs too: only their own mailbox is on it.
-    expect(avalonSettingsPageOf("connections", groups("member"))).toBe("connections");
-    expect(avalonSettingsPageOf("company", groups("member"))).toBe("profile");
-    expect(avalonSettingsPageOf("recommendations", groups("owner"))).toBe("profile");
-    expect(avalonSettingsPageOf("team", groups("lead"))).toBe("profile");
-    expect(avalonSettingsPageOf("appearance", groups("member"))).toBe("appearance");
-    expect(avalonSettingsPageOf("approvals", groups("owner"))).toBe("profile");
-    expect(avalonSettingsPageOf("nonsense", groups("owner"))).toBe("profile");
-    expect(avalonSettingsPageOf(undefined, groups("owner"))).toBe("profile");
-  });
+  it.each([
+    // address, whose, the page it names, whether they may open it
+    ["connections", ROLES.member, "connections", true],
+    ["guides", ROLES.member, "guides", true],
+    ["team", ROLES.coOwner, "team", true],
+    ["team", ROLES.member, "team", false],
+    ["host", ROLES.member, "host", false],
+    ["memory", ROLES.member, "memory", false],
+    // The standing rules, never Memory, whose menu entry once went by this name.
+    ["rules", { ...ROLES.owner, rules: true }, "rules", true],
+    ["rules", ROLES.member, "rules", false],
+    // Addresses from when a page was a tab of a hub, and the app's own older ones.
+    ["workspace", ROLES.owner, "company", true],
+    ["workspace", { ...ROLES.member, rules: true }, "rules", true],
+    ["workspace", ROLES.member, "company", false],
+    ["activity", ROLES.owner, "host", true],
+    ["check-ins", ROLES.member, "notifications", true],
+    ["avalon-connections", ROLES.member, "connections", true],
+    ["approvals", ROLES.owner, "profile", true],
+    // Pages that are gone, and none at all.
+    ["deals", ROLES.owner, "profile", true],
+    ["constructor", ROLES.owner, "profile", true],
+    [undefined, ROLES.owner, "profile", true],
+  ] as const)(
+    "the address %s names a page and says who may open it (%#)",
+    (raw, role, page, held) => {
+      expect(avalonSettingsAddressed(raw, avalonSettingsGroups(role))).toEqual({ page, held });
+    },
+  );
 });

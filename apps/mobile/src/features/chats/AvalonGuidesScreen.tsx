@@ -64,6 +64,7 @@ export function AvalonGuidesScreen({ route }: StaticScreenProps<AvalonGuidesPara
       : noSessionAtom,
   );
   const ownerLevel = useAvalonOwnerLevel(environmentId, session);
+  const managesConnections = useAtomValue(avalonClient.connectionAdd.permissionAtom(environmentId));
   const canManageProviders =
     session !== null && sessionGrantsScope(session, AuthProvidersManageScope);
 
@@ -96,7 +97,7 @@ export function AvalonGuidesScreen({ route }: StaticScreenProps<AvalonGuidesPara
         navigation.navigate("SettingsProviderAccounts");
         return;
       default: {
-        const screen = avalonGuideTeamRoute(actionTarget, ownerLevel);
+        const screen = avalonGuideTeamRoute(actionTarget, ownerLevel || managesConnections);
         if (target !== null && screen !== null) navigation.navigate(screen, target);
       }
     }

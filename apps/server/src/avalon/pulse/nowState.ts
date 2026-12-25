@@ -34,6 +34,10 @@ export interface NowState {
   readonly lines: ReadonlyArray<string>;
 }
 
+/** Every line is a connection that works, or one its owner paused: nothing here to tell. */
+export const nowSettled = (now: NowState) =>
+  now.lines.every((line) => /: (?:signed in|paused)$/.test(line));
+
 export const RoutineHasNowState = Context.Reference("t3/avalon/pulse/nowState/RoutineHasNowState", {
   defaultValue: () => false,
 });

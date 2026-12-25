@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { useNavigation } from "@react-navigation/native";
 import {
   AVALON_TEAM_COPY,
   AVALON_INVITE_PHONE_NOTE,
@@ -17,18 +18,21 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonTeam";
 import type { AvalonInviteId, AvalonOrgId, EnvironmentId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { useMessages } from "gt-react-native";
-import { useState } from "react";
-import { Share, View } from "react-native";
+import { useGT, useMessages } from "gt-react-native";
+import { useEffect, useEffectEvent, useState } from "react";
+import { Platform, Share, View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import * as Dialog from "../../../components/ui/Dialog";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { ErrorBanner } from "../../../components/ui/ErrorBanner";
 import { ListSection } from "../../../components/ui/ListSection";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { environmentSession } from "../../../state/session";
+import { useAvalonPreventRemove } from "../avalonFormNavigation";
+import { avalonInviteLinkUnsaved, avalonShareConfirmsSave } from "../avalonLeaveGuards";
 import { useAvalonPublicUrl } from "../state/avalonChatOnly";
 import { EnginePersonSpaces } from "../engine/govern/EnginePersonSpaces";
 import { AvalonQrCode } from "./AvalonQrCode";
@@ -45,8 +49,12 @@ export function AvalonInviteLink(props: {
   readonly edits: AvalonTeamEdits;
   readonly workspaceName?: string | null | undefined;
   readonly inviterName?: string | null | undefined;
+  /** Reports whether an active unsaved invite link still requires a leave guard. */
+  readonly onUnsavedChange?: (unsaved: boolean) => void;
 }) {
   const { invite } = props;
+  const navigation = useNavigation();
+  const gt = useGT();
   const m = useMessages();
   const connection = Option.getOrNull(
     useAtomValue(environmentSession.preparedConnectionValueAtom(props.environmentId)),
@@ -67,6 +75,34 @@ export function AvalonInviteLink(props: {
     nowMs,
   });
   const [copied, setCopied] = useState(false);
+  const [shared, setShared] = useState(false);
+  const unsaved = avalonInviteLinkUnsaved({
+    liveState,
+    hasConnection: connection !== null,
+    copied,
+    shared,
+  });
+  const reportUnsaved = useEffectEvent((next: boolean) => props.onUnsavedChange?.(next));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps parent AppBar swipe-back guard aligned when the invite joins, expires, or disconnects
+  useEffect(() => {
+    reportUnsaved(unsaved);
+    return () => reportUnsaved(false);
+  }, [unsaved]);
+  useAvalonPreventRemove(unsaved, ({ data }) => {
+    Dialog.alert(
+      gt`Leave without sharing this link?`,
+      gt`Avalon Flow won't show this invite link again once you leave.`,
+      [
+        { text: gt`Stay`, style: "cancel" },
+        {
+          text: gt`Leave anyway`,
+          style: "destructive",
+          onPress: () => navigation.dispatch(data.action),
+        },
+      ],
+      { cancelable: true },
+    );
+  });
   const copy = avalonInviteLinkCopy(invite);
   if (liveState === "joined") {
     const person = avalonInvitePerson(invite, props.list);
@@ -168,7 +204,19 @@ export function AvalonInviteLink(props: {
             void Share.share({
               title: sharePayload.title,
               message: sharePayload.message,
-            }).catch(() => undefined)
+            })
+              .then((outcome) => {
+                if (
+                  avalonShareConfirmsSave({
+                    platformOs: Platform.OS,
+                    action: outcome?.action,
+                    dismissedAction: Share.dismissedAction,
+                  })
+                ) {
+                  setShared(true);
+                }
+              })
+              .catch(() => undefined)
           }
         />
         <Button
@@ -176,7 +224,9 @@ export function AvalonInviteLink(props: {
           icon={copied ? "checkmark" : "doc.on.doc"}
           label={copied ? "Copied" : "Copy link"}
           onPress={() =>
-            void tryCopyTextWithHaptic(link, { target: "invite link" }).then(setCopied)
+            void tryCopyTextWithHaptic(link, { target: "invite link" }).then((ok) => {
+              if (ok) setCopied(true);
+            })
           }
         />
       </View>

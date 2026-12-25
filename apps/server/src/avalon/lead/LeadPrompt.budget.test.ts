@@ -237,6 +237,28 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect.each([
+  { scheduleId: "checkin-morning", quiet: true },
+  { scheduleId: "checkin-morning", quiet: false },
+  { scheduleId: "checkin-evening", quiet: false },
+  { scheduleId: "checkin-weekly", quiet: false },
+])("tells only a quiet morning to go without its page ($scheduleId, quiet $quiet)", (row) =>
+  Effect.gen(function* () {
+    const event = yield* checkIn(row.scheduleId);
+    yield* stored(input.wakeupId, [event]);
+    const built = yield* (yield* AvalonLeadPrompt).build({
+      ...input,
+      lane: { chatId, mode: "notice", voice: "send" },
+      events: [event],
+      routineFacts: new Map([[event.eventId, "{}"]]),
+      ...(row.quiet ? { quietMorning: true as const } : {}),
+    });
+    expect(built.includes("make no page")).toBe(row.quiet);
+    expect(built.includes("one page with avalon_visual")).toBe(!row.quiet);
+    if (row.quiet) expect(built).not.toContain("Its page's sections");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("gives a brief's page Avalon Flow's own lines before the agent draws it", () =>
   Effect.gen(function* () {
     const now = Date.parse(timestamp);

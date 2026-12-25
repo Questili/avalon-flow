@@ -1165,6 +1165,71 @@ it.effect.each([
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect.each([
+  { given: "nothing", quiet: true },
+  // The runner's gathered facts held something, or a restart lost its word that they didn't.
+  { given: "gathered facts", quiet: false },
+  { given: "a pulse fact", quiet: false },
+  { given: "an earlier approval", quiet: false },
+  { given: "a Space line", quiet: false },
+  { given: "two lines", quiet: false },
+  { given: "an evening", quiet: false },
+  { given: "the week's figures", quiet: false },
+])("a morning's one line goes without a page only when it had nothing to tell ($given)", (row) =>
+  Effect.gen(function* () {
+    const { bridge, orgId, owner, wakeupId, complete, sql, posted, chats, chatId, identity } =
+      yield* setupSend({
+        sendOnly: "default",
+        opening: { quietMorning: row.given !== "gathered facts" },
+        event: checkInEvent(
+          row.given === "an evening" ? "checkin-evening" : "checkin-morning",
+          row.given === "the week's figures" ? { figures: true } : {},
+        ),
+      });
+    if (row.given === "a pulse fact")
+      yield* sql`INSERT INTO avalon_pulse_told (org_id, person_id, fact_key, event_id, sig, told_at)
+        SELECT org_id, 'owner', 'invoice:INV-7:overdue', event_id, 's', 0 FROM avalon_events
+        WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`;
+    if (row.given === "a Space line") yield* lateInASpace(owner, ["Tripod"]);
+    if (row.given === "an earlier approval") {
+      const { widgetId } = yield* chats.ask(
+        Option.getOrThrow(yield* identity.agentForWakeup({ orgId, wakeupId })),
+        {
+          chatId,
+          clientMessageId: "earlier-card",
+          question: "Send Harbour Foods the reminder?",
+          options: [
+            { label: "Send", kind: "yes" },
+            { label: "Hold", kind: "no" },
+          ],
+        },
+      );
+      yield* sql`UPDATE avalon_messages SET created_at = '1969-12-31T00:00:00.000Z',
+          posting_wakeup_id = 'an-earlier-wake'
+        WHERE message_id = (SELECT message_id FROM avalon_widgets WHERE widget_id = ${widgetId})`;
+      yield* sql`UPDATE avalon_waiting SET reason = 'approval' WHERE widget_id = ${widgetId}`;
+    }
+    const line = "Nothing needs you this morning.";
+    const sent = bridge.send({
+      orgId,
+      wakeupId,
+      text: row.given === "two lines" ? `${line}\nNothing is due.` : line,
+      level: "now",
+    });
+    if (!row.quiet) {
+      assert.strictEqual((yield* Effect.flip(sent)).reason, "page owed");
+      return;
+    }
+    yield* sent;
+    yield* complete;
+    // Drawn under the app's own greeting, as every morning check-in is.
+    assert.deepStrictEqual(
+      (yield* posted).map((post) => post.body),
+      [`## Today\n\n${line}`],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each(["nothing more", "an answer"] as const)(
   "a check-in's kept text posts as when it was sent, and a message after it keeps its own answer (%s)",
   (after) =>
