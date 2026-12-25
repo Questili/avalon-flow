@@ -23,7 +23,17 @@ it("has no way back where any of what was added is there to stay", () => {
   expect(avalonAdded(command, { _tag: "done", seq: 1, wrote: wrote() })?.back).toHaveLength(2);
   const stays = avalonAdded(command, { _tag: "done", seq: 1, wrote: wrote(true) });
   expect(stays).toBeUndefined();
-  expect(avalonAddNext(AVALON_ADD_ROUNDS, stays)).toEqual({ round: 1, added: [] });
+
+  // Counted, and never leaves the Undo of the one before it standing in its place.
+  const first = add("items:1", 401);
+  const last = add("items:3", 403);
+  const two = avalonAddNext(avalonAddNext(AVALON_ADD_ROUNDS, first), stays);
+  expect(two.added).toHaveLength(2);
+  expect(two.added.at(-1)).toBeUndefined();
+  const three = avalonAddNext(two, last);
+  expect(three.added).toHaveLength(3);
+  expect(three.added.at(-1)).toBe(last);
+  expect(avalonAddTakenBack(three, last).added).toEqual([first, undefined]);
 });
 
 it("starts the fields over for the next add only, and takes back the last one first", () => {

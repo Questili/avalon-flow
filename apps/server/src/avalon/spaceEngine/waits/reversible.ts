@@ -145,11 +145,13 @@ export const isReversible = (
     const held = row.cells[name];
     return held === null || (Array.isArray(held) && held.length === 0);
   };
-  const { repeat } = kind;
-  // Finishing one that repeats adds the next, which stays when this one is put back.
-  if (repeat?.every !== undefined && !isBlank(repeat.every) && !isBlank(repeat.on)) return false;
-
   const path = [tick.id, ...back];
+  const { repeat } = kind;
+  const mayHold = (name: string) =>
+    !isBlank(name) || path.some((move) => writtenBy(kind, move).sets.includes(name));
+  // One that repeats, or does once a move fills that in, adds the next, which stays after Undo.
+  if (repeat?.every !== undefined && mayHold(repeat.every) && mayHold(repeat.on)) return false;
+
   const isFilledAt = (move: string) =>
     Object.values(kind.fields).some(
       ({ name, d }) => d.type === "serial" && d.at === move && (row.cells[name] ?? null) === null,

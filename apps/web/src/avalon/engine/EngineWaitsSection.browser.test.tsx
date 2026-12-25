@@ -33,7 +33,7 @@ const task = (id: number, over: Partial<AvalonEngineWaitItem> = {}): AvalonEngin
   next: {
     kind: "tasks",
     label: "Mark done",
-    tap: { move: "finish", done: "Done", back: ["reopen"] },
+    tap: { move: "finish", rev: 6, done: "Done", back: ["reopen"] },
   },
   ...over,
 });
@@ -103,7 +103,9 @@ it("finishes a task from its row once, keeps the keyboard in the list, and Undo 
 
   await userEvent.dblClick(done(1));
   await expect.element(done(1)).toBeDisabled();
-  expect(sent.map((one) => one.commands)).toEqual([[{ do: "move", id: "tasks:1", by: "finish" }]]);
+  expect(sent.map((one) => one.commands)).toEqual([
+    [{ do: "move", id: "tasks:1", by: "finish", rev: 6 }],
+  ]);
   sent[0]!.answer(saved(7, "tasks:1"));
   await expect.element(page.getByText("Done: Task 1")).toBeVisible();
   await expect.element(done(1)).not.toBeInTheDocument();
@@ -187,21 +189,26 @@ it("opens the payment's own form, saves nothing before Add, and can take it back
   });
 });
 
-it("says a payment was added, with no Undo, to whoever may not take one back", async () => {
+it("offers no Undo for a payment they may not take back, nor the one before it instead", async () => {
   const home = await setupPayment();
   await using screen = home.screen;
   await screen.getByRole("button", { name: "Mark paid: Power" }).click();
   const form = page.getByRole("dialog");
-  // Another one after it: the form stays, with nothing to press that would be refused.
-  await form.getByRole("button", { name: "Save and add another" }).click();
+  const undo = page.getByRole("button", { name: "Undo" });
+  const another = form.getByRole("button", { name: "Save and add another" });
+  await another.click();
   await vi.waitFor(() => expect(home.sent).toHaveLength(1));
-  home.sent[0]!.answer(saved(9, "money_out:1", "money_out", { final: true }));
-  await expect.element(form.getByRole("button", { name: "Save and add another" })).toBeEnabled();
-  expect(page.getByRole("button", { name: "Undo" }).elements()).toEqual([]);
+  home.sent[0]!.answer(saved(8, "money_out:1", "money_out"));
+  await expect.element(form.getByText("Added so far: 1")).toBeVisible();
+  await expect.element(undo).toBeVisible();
+  await another.click();
+  await vi.waitFor(() => expect(home.sent).toHaveLength(2));
+  home.sent[1]!.answer(saved(9, "money_out:2", "money_out", { final: true }));
+  await expect.element(undo).not.toBeInTheDocument();
 
   await form.getByRole("button", { name: "Add", exact: true }).click();
-  await vi.waitFor(() => expect(home.sent).toHaveLength(2));
-  home.sent[1]!.answer(saved(10, "money_out:2", "money_out", { final: true }));
+  await vi.waitFor(() => expect(home.sent).toHaveLength(3));
+  home.sent[2]!.answer(saved(10, "money_out:3", "money_out", { final: true }));
   await expect.element(page.getByText("Added", { exact: true })).toBeVisible();
   expect(page.getByRole("button", { name: "Undo" }).elements()).toEqual([]);
 });

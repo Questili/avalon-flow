@@ -16,6 +16,8 @@ export const AvalonEngineWaitNext = Schema.Struct({
   tap: Schema.optional(
     Schema.Struct({
       move: Name,
+      /** The record as it was when this was offered. Changed since, it may no longer go back whole. */
+      rev: NonNegativeInt,
       /** What the record is called once it is made: "Done". */
       done: Words,
       /** The moves that put the record back where it is now, in order. */

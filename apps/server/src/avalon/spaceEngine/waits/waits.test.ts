@@ -39,6 +39,7 @@ import { decide, empty, type Cmd, type Who } from "../engine.ts";
 import { LEAVE } from "../fixtures/leave.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
+import { addedTo } from "../service/told.ts";
 import { starterSources } from "../starters/starters.ts";
 import { planImport } from "../transfer/importPlan.ts";
 import { applyImport } from "../transfer/importSave.ts";
@@ -1448,7 +1449,7 @@ roles:
       const finish = {
         kind: "jobs",
         label: "Mark done",
-        tap: { move: "finish", done: "All done", back: ["reopen"] },
+        tap: { move: "finish", rev: 1, done: "All done", back: ["reopen"] },
       };
       const theirs = {
         "Doctor's": finish,
@@ -1474,6 +1475,17 @@ roles:
       assert.strictEqual(reversed._tag, "refused");
       const [owners] = (yield* takes(rhea, "2026-12-22")).wrote;
       assert.isUndefined(owners?.final);
+      // It is saved by the time that is asked, so when it can't be read there is only no Undo.
+      const store = yield* SpaceRecords.SpaceRecords;
+      const unread = yield* addedTo(
+        {
+          store: { ...store, record: () => Effect.die("unreadable") },
+          org: orgId,
+          who: { id: dev, owner: false, roles: ["doctor_role"] },
+        },
+        [{ id: his!.id, kind: "takings", rev: 1 }],
+      );
+      assert.deepStrictEqual(unread, [{ id: his!.id, kind: "takings", rev: 1, final: true }]);
       yield* actAs(rhea, [{ do: "reverse", id: owners!.id }]);
 
       // Zoya may change hers, so it waits on her, but not finish it: never offered, and refused.
@@ -1494,7 +1506,10 @@ roles:
         dev,
         finish.tap.back.map((by) => ({ do: "move" as const, id, by })),
       );
-      assert.deepStrictEqual(yield* nextOf(dev), theirs);
+      assert.deepStrictEqual(yield* nextOf(dev), {
+        ...theirs,
+        "Doctor's": { ...finish, tap: { ...finish.tap, rev: 3 } },
+      });
     }).pipe(Effect.provide(makeLayer())),
   );
 
@@ -1542,12 +1557,12 @@ roles:
         Task: {
           kind: "tasks",
           label: "Mark done",
-          tap: { move: "finish", done: "Done", back: ["reopen"] },
+          tap: { move: "finish", rev: 1, done: "Done", back: ["reopen"] },
         },
         Launch: {
           kind: "milestones",
           label: "Mark done",
-          tap: { move: "finish", done: "Done", back: ["reopen"] },
+          tap: { move: "finish", rev: 1, done: "Done", back: ["reopen"] },
         },
         // Paying asks how much and when, so it opens its form.
         Power: { kind: "money_out", label: "Mark paid" },
@@ -1559,11 +1574,7 @@ roles:
   /** One kind as its finish and its way back are written, with `held` as what its records may say. */
   const finishing = (
     kind: string,
-    {
-      fields = "",
-      finish = "",
-      reopen = "",
-    }: Partial<Record<"fields" | "finish" | "reopen", string>>,
+    { more = "", finish = "", reopen = "" }: Partial<Record<"more" | "finish" | "reopen", string>>,
   ) => `
   ${kind}:
     title: what
@@ -1574,13 +1585,13 @@ roles:
       due: { type: date }
       note: { type: text }
       ended: { type: date }
-      ${fields}
+      again: { type: choice, of: [week, month] }
     stages: { open: {}, done: {} }
     moves:
       finish: { words: Mark done, from: [open], to: done${finish} }
       reopen: { from: [done], to: open${reopen} }
     done: "stage = 'done'"
-    waits: { on: owner, by: due }`;
+    waits: { on: owner, by: due }${more}`;
 
   it.effect("offers one press only where Undo puts everything back and is sure to be allowed", () =>
     Effect.gen(function* () {
@@ -1594,7 +1605,11 @@ kinds:${finishing("empties", { finish: ", clears: [note]" })}${finishing("stamps
         reopen: `, only_if: { say: It stays done., is: "blank(note)" }`,
       })}${finishing("waited", {
         reopen: `, only_if: { say: Too soon., is: "days(stage_since, today) > 2" }`,
-      })}${finishing("sights", {})}
+      })}${finishing("sights", {})}${finishing("repeats", {
+        finish: `, sets: { again: "'month'" }`,
+        reopen: ", clears: [again]",
+        more: `\n    repeats: { on: due, every: again, when: "stage = 'done'" }`,
+      })}
 roles:
   front_desk:
     empties: { see: all, do: [] }
@@ -1602,7 +1617,7 @@ roles:
     sights: { see: "stage = 'open'", do: [edit, finish, reopen] }
     guards: { see: all, do: [edit, finish, reopen] }
 `);
-      const kinds = ["empties", "stamps", "leaves", "guards", "waited"];
+      const kinds = ["empties", "stamps", "leaves", "guards", "waited", "repeats"];
       const add = (kind: string, what: string, more: Record<string, string> = {}) => ({
         do: "add" as const,
         kind,
@@ -1677,9 +1692,23 @@ roles:
         });
         assert.strictEqual(said._tag, "refused", title);
       }
-      const monthly = yield* actAs(rhea, there("Monthly"));
-      assert.lengthOf(monthly.wrote, 2);
-      assert.lengthOf((yield* actAs(rhea, back("Monthly"))).wrote, 1);
+      // One repeats already, the other only once it is finished: the next one stays either way.
+      for (const title of ["Monthly", "repeats"]) {
+        assert.lengthOf((yield* actAs(rhea, there(title))).wrote, 2, title);
+        assert.lengthOf((yield* actAs(rhea, back(title))).wrote, 1, title);
+      }
+      // Noted by someone else after it was offered: finishing it would lose the note for good.
+      const { empties } = yield* nextOf(rhea);
+      const id = titled.get("empties")!;
+      yield* actAs(rhea, [{ do: "edit", id, with: { note: "Just now" } }]);
+      const { move, rev } = empties!.tap!;
+      const late = yield* engine.act(as(rhea), {
+        orgId,
+        requestId: "late-press",
+        commands: [{ do: "move", id, by: move, rev }],
+      });
+      assert.strictEqual(late._tag, "refused");
+      assert.strictEqual((yield* read(id)).cells?.note, "Just now");
     }).pipe(Effect.provide(makeLayer())),
   );
 });

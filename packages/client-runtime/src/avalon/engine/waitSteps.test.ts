@@ -18,7 +18,7 @@ const wait: AvalonEngineWaitItem = {
   next: {
     kind: "tasks",
     label: "Mark done",
-    tap: { move: "finish", done: "Done", back: ["reopen", "begin"] },
+    tap: { move: "finish", rev: 6, done: "Done", back: ["reopen", "begin"] },
   },
 };
 const saved = (seq: number): AvalonEngineAnswer => ({
@@ -64,7 +64,7 @@ it("sends a second press nowhere, hides what is done, and Undo puts back that sa
   expect(on.held()).toBe("busy");
   expect(await on.press()).toBeNull();
   expect(on.sent.map((one) => one.commands)).toEqual([
-    [{ do: "move", id: "tasks:1", by: "finish" }],
+    [{ do: "move", id: "tasks:1", by: "finish", rev: 6 }],
   ]);
   on.sent[0]!.answer(saved(7));
   const came = await first;
@@ -94,7 +94,7 @@ it("sends a second press nowhere, hides what is done, and Undo puts back that sa
 it("gives the row back when it is refused or no answer came, and when Home never lets it go", async () => {
   const on = setup();
   for (const answer of [
-    { _tag: "refused", say: "It isn't ready.", step: 0, fix: [] },
+    { _tag: "refused", say: "Rhea changed this since you opened it.", step: 0, fix: [] },
     { _tag: "unsent", say: "You're offline.", retry: true },
   ] as const) {
     const pressed = on.press();

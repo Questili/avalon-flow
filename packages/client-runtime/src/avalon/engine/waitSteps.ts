@@ -92,8 +92,8 @@ export function makeAvalonWaitSteps(input: {
         ? { _tag: "open" }
         : { _tag: "form", form, about: read.value.about };
     }
-    const { move, done, back } = next.tap;
-    const answer = await calls.act([{ do: "move", id: recordId, by: move }]);
+    const { move, rev: seen, done, back } = next.tap;
+    const answer = await calls.act([{ do: "move", id: recordId, by: move, rev: seen }]);
     if (answer._tag !== "done") {
       set(key);
       return answer._tag === "same" ? { _tag: "open" } : { _tag: "failed", say: answer.say };

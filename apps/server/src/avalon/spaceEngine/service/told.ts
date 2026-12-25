@@ -43,23 +43,32 @@ export const toldOf = <A extends { readonly unseen?: true | undefined }>(wrote: 
 
 /**
  * The same of one that was added, marking what whoever added it can't take back: a role may record a
- * payment and not reverse one. Any other record is theirs to remove while it is as they added it.
+ * payment and not reverse one. Any other record is theirs to remove while it is as they added it. It is
+ * saved by now, so when this can't be read there is only no Undo.
  */
-export const addedTo = Effect.fn("SpaceEngine.addedTo")(function* (
+export const addedTo = (
   { store, org, who }: { readonly store: SpaceStore; readonly org: string; readonly who: Who },
   wrote: ReadonlyArray<Written>,
-) {
-  const told = toldOf(wrote);
-  const { c } = yield* store.company(org);
-  if (who.owner || !told.some((one) => c.kinds[one.kind]?.d.posted)) return told;
-  const rights = rightsOf(c, who);
-  return yield* Effect.forEach(told, (one) =>
-    c.kinds[one.kind]?.d.posted
-      ? Effect.map(store.record(org, who, one.id), (row) =>
-          row !== undefined && rights.mayWith(row, "reverse")
-            ? one
-            : { ...one, final: true as const },
-        )
-      : Effect.succeed(one),
+) => {
+  const told: ReadonlyArray<Omit<Written, "unseen"> & { readonly final?: true }> = toldOf(wrote);
+  const final = (one: (typeof told)[number]) => ({ ...one, final: true as const });
+  if (who.owner) return Effect.succeed(told);
+  return Effect.gen(function* () {
+    const { c } = yield* store.company(org);
+    const rights = rightsOf(c, who);
+    return yield* Effect.forEach(told, (one) =>
+      c.kinds[one.kind]?.d.posted
+        ? Effect.map(store.record(org, who, one.id), (row) =>
+            row !== undefined && rights.mayWith(row, "reverse") ? one : final(one),
+          )
+        : Effect.succeed(one),
+    );
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Avalon couldn't read whether an add can be taken back", { cause }).pipe(
+        Effect.as(told.map(final)),
+      ),
+    ),
+    Effect.withSpan("SpaceEngine.addedTo"),
   );
-});
+};

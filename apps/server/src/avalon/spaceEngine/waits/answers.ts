@@ -115,7 +115,7 @@ export const nextStep = (
     if (back === undefined || done === undefined) return undefined;
     if (fitting(c, rights, row, [tick], asking).length === 0) return undefined;
     if (!isReversible(asking, kind, row, tick, back)) return undefined;
-    return { kind: kind.name, label: tick.label, tap: { move: tick.id, done, back } };
+    return { kind: kind.name, label: tick.label, tap: { move: tick.id, rev: row.rev, done, back } };
   };
   return {
     reads: [
