@@ -352,14 +352,20 @@ type WaitRow = {
   readonly about: ReadonlyArray<string | null>;
   readonly amount: AvalonSignedMoney | undefined;
 };
-/** The amount a wait is for: the first its own `while` goes by, else what its kind is done by. */
+/**
+ * The amount a wait is for: the one its own `while`, else what its kind is done by, holds to
+ * nothing, as in "to_pay != 0". Of "paid < amount" neither is what is left, so none is said.
+ */
 const amountOf = (kind: CKind, wait: Wait): Node | undefined => {
   for (const rule of [wait.while, kind.done]) {
     let found: Node | undefined;
     if (rule !== undefined)
       walk(rule, (node) => {
-        if (node.op !== "value" && node.op !== "field") return;
-        if (node.ty.t === "money" && node.ty.cur !== "each") found ??= node;
+        if (node.op !== "cmp") return;
+        const isNothing = (one: Node) => one.op === "lit" && one.v === 0;
+        const left = isNothing(node.b) ? node.a : isNothing(node.a) ? node.b : undefined;
+        if (left?.op !== "value" && left?.op !== "field") return;
+        if (left.ty.t === "money" && left.ty.cur !== "each") found ??= left;
       });
     if (found !== undefined) return found;
   }
