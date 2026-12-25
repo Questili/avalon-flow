@@ -87,6 +87,7 @@ describe("a Space's page at first sight", () => {
     expect(listed.held).toBe(1);
     expect(shown(avalonCalmTotals(pageOf(counts)).look)).toEqual(["open"]);
     expect(shown(pageOf([total("bank", null)], mine!))).toEqual([]);
+    expect(shown(pageOf([total("owed", money(0), { partly: true })], mine!))).toEqual(["owed"]);
   });
 
   it("stands lists under each other, late first and empty ones left out", () => {

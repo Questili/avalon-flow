@@ -1,13 +1,31 @@
 import type { EnvironmentId, AvalonAccessMeResult, AvalonOrgId } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 
+import { ConnectionTransientError } from "../connection/model.ts";
 import type * as EnvironmentRegistry from "../connection/registry.ts";
+import { EnvironmentRpcUnavailableError, isLostTransportCause } from "../rpc/client.ts";
 import { avalonTeamAccessAtom } from "./avalonAccess.ts";
 import { environmentConnectionAtom } from "../state/runtime.ts";
 import { avalonViewerReachKey } from "./avalonJoin.ts";
 import type { AvalonScreenTarget } from "./avalonScreenReads.ts";
 import { avalonSessionEnds } from "./avalonSessionEnd.ts";
+import { isAvalonRetryable } from "./avalonStreams.ts";
+
+const isUnreachable = Schema.is(
+  Schema.Union([ConnectionTransientError, EnvironmentRpcUnavailableError]),
+);
+
+/** A drop, or Avalon still starting, says nothing of who the viewer is. Any refusal does. */
+const saysNothing = (cause: Cause.Cause<unknown>) =>
+  isLostTransportCause(cause) ||
+  cause.reasons.every(
+    (reason) =>
+      Cause.isFailReason(reason) &&
+      (isAvalonRetryable(reason.error) || isUnreachable(reason.error)),
+  );
 
 function avalonLiveViewer(
   target: AvalonScreenTarget,
@@ -71,14 +89,18 @@ export function makeAvalonLiveViewer<R, ER>(
     );
     return Atom.make((get) => {
       const result = get(access);
-      if (!AsyncResult.isSuccess(result)) return { viewer: null, atom: unanswered };
+      const me =
+        AsyncResult.isFailure(result) && !saysNothing(result.cause)
+          ? null
+          : Option.getOrNull(AsyncResult.value(result));
+      if (me === null) return { viewer: null, atom: unanswered };
       const viewer = avalonLiveViewer(
         { environmentId, orgId },
-        result.value,
+        me,
         get(session(environmentId)),
         get(registration(environmentId)),
       );
-      return { viewer, me: result.value };
+      return { viewer, me };
     });
   });
   return (target: AvalonScreenTarget) =>
