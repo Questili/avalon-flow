@@ -286,6 +286,19 @@ describe("This computer in Avalon's Settings", () => {
     };
   };
 
+  // Each panel's code is fetched when first opened, which a busy machine can take seconds over.
+  const panelDrawn = (what: string) =>
+    vi.waitFor(
+      () =>
+        expect(
+          document.querySelector(
+            "[data-avalon-panel] [data-settings-page-scroll], [data-avalon-panel] header",
+          ),
+          what,
+        ).not.toBeNull(),
+      { timeout: 10_000 },
+    );
+
   it("opens each of its pages in Settings, with none of the menu a link out", async () => {
     await using screen = await openSettings("/avalon?settings=profile");
     for (const [name, section] of [
@@ -298,13 +311,7 @@ describe("This computer in Avalon's Settings", () => {
       await userEvent.click(page.getByRole("button", { name, exact: true }));
       await vi.waitFor(() => expect(address(screen)).toBe(`/avalon?settings=${section}`));
       await expect.element(heading(name)).toBeVisible();
-      await vi.waitFor(() =>
-        expect(
-          document.querySelector(
-            "[data-avalon-panel] [data-settings-page-scroll], [data-avalon-panel] header",
-          ),
-        ).not.toBeNull(),
-      );
+      await panelDrawn(section);
       // Only the panel scrolls, never the page around it as well.
       const panel = document.querySelector<HTMLElement>("[data-avalon-panel]")!;
       expect(getComputedStyle(panel.parentElement!).overflowY).toBe("hidden");
@@ -430,14 +437,7 @@ describe("This computer in Avalon's Settings", () => {
       "settings=usage&find=%20",
     ]) {
       await using _screen = await openSettings(`/avalon?${address}`);
-      await vi.waitFor(() =>
-        expect(
-          document.querySelector(
-            "[data-avalon-panel] [data-settings-page-scroll], [data-avalon-panel] header",
-          ),
-          address,
-        ).not.toBeNull(),
-      );
+      await panelDrawn(address);
     }
   });
 
