@@ -53,7 +53,6 @@ export const AVALON_PROFILE_COPY = {
   hoursRow: "Hours",
   timeZoneLabel: "Time zone",
   quietLabel: "Quiet hours",
-  quietOn: msg("On"),
   quietHint: msg("Alerts stay silent. Messages still arrive in chat right away."),
   noHours: "Not set",
   noSkills: "Nothing yet",

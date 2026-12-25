@@ -1676,15 +1676,23 @@ features:
     walk: [phone]
 
   - id: phone-notifications
-    name: Manage phone notifications and quiet hours
+    name: Manage notifications, your check-ins and quiet hours
+    synonyms:
+      - Quiet hours
+      - Stop notifications at night
+      - Stop phone notifications at night
+      - Phone buzzing late at night
     tab: settings
+    web: [settings, section:Notifications]
     phone: [SettingsAvalon, AvalonNotifications]
-    roles: { owner: phone, co_owner: phone, lead: phone, member: phone }
+    roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
-      In-app notifications screen on phone combining notification status, OS settings shortcut,
-      and quiet hours.
+      Alerts on this computer or phone, your check-ins, and your quiet hours, which only you set. On
+      the phone, also the way to its own notification settings.
     proof:
       - packages/client-runtime/src/avalon/avalonNavigation.test.ts
+      - packages/client-runtime/src/avalon/avalonProfiles.test.ts
+      - apps/web/src/avalon/AvalonProfileSheet.browser.test.tsx
     walk: [phone]
 
   - id: teammate-profile
@@ -1702,13 +1710,9 @@ features:
     walk: [phone]
 
   - id: profile
-    name: Change your profile, name, time zone, quiet hours, notifications and how to talk to you
+    name: Change your profile, name, time zone, working hours and how to talk to you
     synonyms:
       - Change my name
-      - Quiet hours
-      - Stop notifications at night
-      - Stop phone notifications at night
-      - Phone buzzing late at night
       - Change my time zone
     tab: settings
     web: [settings, section:Profile]
@@ -1716,8 +1720,8 @@ features:
     roles: { owner: both, co_owner: both, lead: both, member: both }
     tools: [away_set]
     note: >-
-      Only the person sets how they like to be spoken to, their quiet hours, and whether Avalon Flow holds
-      non-urgent messages outside their working hours; others see these read-only. The first
+      Only the person sets how they like to be spoken to and whether Avalon Flow holds non-urgent
+      messages outside their working hours; others see these read-only. The first
       and last day they are away, now or ahead, they also set by saying so in their own chat with an
       agent.
     proof:
@@ -1850,9 +1854,9 @@ unlisted:
   "web:team": Old address; opens the Settings modal on Team.
   "web:memory": Old address; opens the Settings modal on Memory.
   "web:settings/company": The app's old address; opens Avalon Flow's Settings → Company details.
-  "web:settings/check-ins": The app's old address; opens Your check-ins on Profile.
+  "web:settings/check-ins": The app's old address; opens Your check-ins on Notifications.
   "web:settings/avalon-connections": The app's old address; opens Avalon Flow's Settings → Connections.
-  "web:settings/avalon-profile": Where app Settings search lands for quiet hours, working hours, away and GitHub username; opens Avalon Flow's Settings → Profile.
+  "web:settings/avalon-profile": Where app Settings search lands for working hours, away and GitHub username; opens Avalon Flow's Settings → Profile.
   "web:?v": Picks the version of the open doc; not a screen.
   "web:?card": The draft card a doc was opened from, so its reader reads that version without opening Files; not a screen.
   "web:?section": Scrolls the open doc to a section; not a screen.

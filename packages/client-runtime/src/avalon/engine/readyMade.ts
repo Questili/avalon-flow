@@ -26,9 +26,13 @@ export function avalonReadyMade(
   drafts: ReadonlyArray<AvalonEngineDraftCard> = [],
 ) {
   const offered = starters.filter((one) => one.status !== "live");
+  // One nobody changed is added from its own row, so its leftover draft isn't listed as well.
+  const listedDrafts = drafts.filter(
+    (draft) => !offered.some((one) => one.space === draft.draftId),
+  );
   return {
-    // One nobody changed is added from its own row, so its leftover draft isn't listed as well.
-    drafts: drafts.filter((draft) => !offered.some((one) => one.space === draft.draftId)),
+    drafts: listedDrafts,
     offered,
+    hasChoices: listedDrafts.length + offered.length > 0,
   };
 }

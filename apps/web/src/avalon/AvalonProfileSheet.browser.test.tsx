@@ -563,7 +563,7 @@ describe("quiet hours on Notifications rather than your own Profile", () => {
     const dialog = page.getByRole("dialog", { name: "Quiet hours" });
     await expect.element(dialog).toBeVisible();
     expect(dialog.element().textContent?.match(/Quiet hours/gi)).toHaveLength(1);
-    const toggle = dialog.getByRole("switch", { name: "On" });
+    const toggle = dialog.getByRole("switch", { name: "Quiet hours" });
     await expect.element(toggle).not.toBeChecked();
     await expect.element(dialog.getByLabelText("Quiet from")).not.toBeInTheDocument();
     await expect.element(dialog.getByLabelText("Quiet until")).not.toBeInTheDocument();
@@ -607,7 +607,7 @@ describe("quiet hours on Notifications rather than your own Profile", () => {
     );
     await page.getByRole("button", { name: "Change your quiet hours" }).click();
     const dialog = page.getByRole("dialog", { name: "Quiet hours" });
-    const toggle = dialog.getByRole("switch", { name: "On" });
+    const toggle = dialog.getByRole("switch", { name: "Quiet hours" });
     await expect.element(toggle).toBeChecked();
     await expect.element(dialog.getByLabelText("Quiet from")).toHaveValue("21:00");
     await expect.element(dialog.getByLabelText("Quiet until")).toHaveValue("08:00");

@@ -23,7 +23,6 @@ import { useId, useState } from "react";
 
 import { useSearchableSetting } from "../../components/settings/settingsSearch";
 import { Input } from "../../components/ui/input";
-import { Label } from "../../components/ui/label";
 import { Switch } from "../../components/ui/switch";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -107,7 +106,7 @@ function AvalonQuietHoursDialog(
 ) {
   const gt = useGT();
   const m = useMessages();
-  const switchId = useId();
+  const hintId = useId();
   const { environmentId, orgId } = props;
   const update = useAtomCommand(avalonClient.profileUpdate, { reportFailure: false });
   const [opened] = useState(() => ({ profile: props.profile, holding: props.holding }));
@@ -170,15 +169,13 @@ function AvalonQuietHoursDialog(
       onSubmit={() => void save()}
       onClose={props.onClose}
     >
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex flex-col gap-0.5">
-          <Label htmlFor={switchId}>{m(AVALON_PROFILE_COPY.quietOn)}</Label>
-          <p className="text-pretty text-xs text-muted-foreground">
-            {m(AVALON_PROFILE_COPY.quietHint)}
-          </p>
-        </div>
+      <div className="flex items-center justify-between gap-4">
+        <p id={hintId} className="text-pretty text-sm text-muted-foreground">
+          {m(AVALON_PROFILE_COPY.quietHint)}
+        </p>
         <Switch
-          id={switchId}
+          aria-label={AVALON_PROFILE_COPY.quietLabel}
+          aria-describedby={hintId}
           checked={draft.quietOn}
           disabled={busy}
           onCheckedChange={setQuietOn}

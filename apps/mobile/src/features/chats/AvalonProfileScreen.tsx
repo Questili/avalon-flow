@@ -767,7 +767,7 @@ function ProfileForm(props: {
           footer={m(AVALON_PROFILE_COPY.quietHint)}
         >
           <AvalonWorkToggleRow
-            label={m(AVALON_PROFILE_COPY.quietOn)}
+            label={AVALON_PROFILE_COPY.quietLabel}
             value={draft.quietOn}
             disabled={busy !== null}
             onValueChange={setQuietOn}
