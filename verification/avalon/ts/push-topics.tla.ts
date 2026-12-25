@@ -26,6 +26,7 @@ let holdChanged = false;
 // Multi-device ownership, session liveness, and registration epoch (AvalonPushDevices.ts:121-208).
 let d1Owner: Owner = "alice";
 let d1Session: SessionState = "live";
+let d1AliceReleased = false;
 let d1RegEpoch = 0;
 let d2Owner: Owner = "alice";
 let d2Session: SessionState = "live";
@@ -42,7 +43,9 @@ let topicVersion = 0;
 let topicLive = false;
 let topicPending = false;
 let topicWithdrawn = false;
-let withdrewWithoutLiveDevice = false;
+let withdrawDeviceCount = 0;
+let lastReconcileCaller: Person | "none" = "none";
+let lastReconcileMatched = false;
 let msgUnread = false;
 let cardOpen = false;
 let cardHeldByTurn = false;
@@ -65,15 +68,13 @@ let d2BannerVersion = 0;
 // Withdrawal retry bound (at most one transient withdrawal failure before recovery succeeds).
 let withdrawRetried = false;
 
-// Violation trackers exercised directly by mutation probes.
+// Violation trackers set on actual gateway/withdrawal executions when guards are mutated.
 let unauthorizedDelivered = false;
-let tokenTakeoverWhileLive = false;
 let preTakeoverRecoveryLeak = false;
 let suppressedDeviceDelivered = false;
 let quietHoursViolated = false;
 let awayOffUnpromptedRang = false;
 let openCardPrematurelyWithdrawn = false;
-let crossPersonReconcileLeak = false;
 
 // Whether Alice currently has at least one live device able to receive withdrawals (AvalonPushSender.ts:2010-2025).
 const hasLiveAliceDevice = (): boolean =>
@@ -185,6 +186,7 @@ export function revokeSession(dev: Device) {
   if (scenario !== "presence_devices") return;
   if (dev === "d1") {
     if (d1Session !== "live" || d1Owner === "none") return;
+    if (d1Owner === "alice") d1AliceReleased = true;
     d1Session = "revoked";
     return;
   }
@@ -201,9 +203,6 @@ export function registerDevice(who: Person) {
   if (scenario !== "presence_devices") return;
   if (d1Owner === who && d1Session === "live") return;
   if (d1Owner !== "none" && d1Owner !== who && d1Session === "live") return;
-  if (d1Owner !== "none" && d1Owner !== who && d1Session === "live") {
-    tokenTakeoverWhileLive = true;
-  }
   const ownershipChanged = d1Owner !== who;
   d1Owner = who;
   d1Session = "live";
@@ -329,8 +328,9 @@ export function attemptGateway(dev: Device, outcome: "ok" | "transient" | "dead"
   }
 
   if (outcome === "dead") {
-    // APNs 410 / BadDeviceToken / FCM UNREGISTERED (AvalonPushDevices.ts:253-257): forget token.
+    // APNs 410 / BadDeviceToken / FCM UNREGISTERED (AvalonPushDevices.ts:258-264): forget token.
     if (dev === "d1") {
+      if (d1Owner === "alice") d1AliceReleased = true;
       d1Owner = "none";
       d1Session = "revoked";
       d1BannerVersion = 0;
@@ -384,7 +384,7 @@ export function decideCard() {
 }
 
 /**
- * Alice is removed from the chat (`member.removed`, AvalonPushDispatch.ts:184-190):
+ * Alice is removed from the chat (`member.removed`, AvalonPushDispatch.ts:190-195):
  * Revokes source/member eligibility; active presence streams expire on close/TTL while delivery is
  * blocked immediately by `sourceCurrent` / `topicStands` (AvalonPushPresence.ts:116-138).
  */
@@ -407,7 +407,10 @@ export function flushWithdraw(gatewayOk: boolean) {
     withdrawRetried = true;
     return;
   }
-  if (!hasLiveAliceDevice()) withdrewWithoutLiveDevice = true;
+  const liveCount =
+    (d1Owner === "alice" && d1Session === "live" ? 1 : 0) +
+    (d2Owner === "alice" && d2Session === "live" ? 1 : 0);
+  withdrawDeviceCount = liveCount;
   if (topicKind === "card" && cardOpen && aliceInChat) {
     openCardPrematurelyWithdrawn = true;
   }
@@ -422,9 +425,9 @@ export function flushWithdraw(gatewayOk: boolean) {
  * Reconciles topics filtered strictly by `WHERE person_id = caller`; Bob never sees Alice's topic.
  */
 export function reconcileTopic(caller: Person) {
-  if (scenario !== "presence_devices" || !topicLive) return;
-  const matched = caller === topicOwner;
-  if (matched && caller !== topicOwner) crossPersonReconcileLeak = true;
+  if (scenario !== "presence_devices" || !topicLive || lastReconcileCaller !== "none") return;
+  lastReconcileCaller = caller;
+  lastReconcileMatched = caller === topicOwner;
 }
 
 // ── Safety Invariants ───────────────────────────────────────────────────────────────────────
@@ -434,9 +437,9 @@ export const noPushToRevokedOrNonMember = () => !unauthorizedDelivered;
 
 /** A live device token can never be hijacked by another person, nor leak pre-takeover recovery. */
 export const deviceOwnershipAndRecoveryIsolated = () =>
-  !tokenTakeoverWhileLive &&
   !preTakeoverRecoveryLeak &&
-  (d1Owner !== "bob" || preTakeoverEventEpoch === 0 || d1RegEpoch > preTakeoverEventEpoch);
+  (d1Owner !== "bob" ||
+    (d1AliceReleased && (preTakeoverEventEpoch === 0 || d1RegEpoch > preTakeoverEventEpoch)));
 
 /** Active foreground chat presence suppresses only the watching device (and Bob can never watch). */
 export const presenceSuppressesOnlyWatchingMemberDevice = () =>
@@ -459,7 +462,8 @@ export const openCardSurvivesReadUntilDecidedOrRemoved = () =>
 
 /** Withdrawal requires at least one live target device (`targets.length > 0`, L2023) and clears pending. */
 export const withdrawalRequiresLiveDeviceAndIsolatesPeople = () =>
-  !withdrewWithoutLiveDevice && !crossPersonReconcileLeak && (!topicWithdrawn || !topicPending);
+  (!topicWithdrawn || (withdrawDeviceCount >= 1 && !topicPending)) &&
+  (!lastReconcileMatched || lastReconcileCaller === topicOwner);
 
 // ── Liveness Properties ─────────────────────────────────────────────────────────────────────
 

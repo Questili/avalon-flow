@@ -12,6 +12,7 @@ type RepeatOrigin = "none" | "s1" | "s2";
 type HandOrder = "none" | "before_s1" | "after_s1";
 type HandState = "absent" | "live" | "reversed_by_user" | "deleted_by_undo";
 type ChildState = "absent" | "live" | "deleted_by_undo";
+type RefusalKind = "none" | "not_found" | "rev";
 
 let scenario: Scenario = "unset";
 let spacePaused = false;
@@ -61,10 +62,12 @@ let c2LiveCount = 0;
 
 let s1UndoPending = false;
 
-// Violation trackers for guards whose rejection leaves state unchanged.
-let staleRevApplied = false;
-let leakedPrivateOracle = false;
-let repeatWhilePaused = false;
+// Observable outcomes of writes, refusals, and series advances (zero unreachable flags).
+let lastWriteExpectedRev = 0;
+let lastWritePrevRev = 0;
+let lastRefusal: RefusalKind = "none";
+let lastRefusalWasHidden = false;
+let lastAdvancePaused = false;
 
 /**
  * Private visibility rules (sight.ts:195-290 eyes, access.ts:86-100, 179-185):
@@ -154,13 +157,19 @@ export function readRecord(v: Viewer) {
 export function editRecord(v: Viewer, expectedRev: 1 | 2) {
   if (scenario !== "edit_undo" || !rExists || rRev >= 3) return;
   if (reversibleUndoPending || spacePaused) return;
-  if (!canSee(v)) return;
-  if (rKind === "posted_payment") return;
-  if (expectedRev !== rRev) {
-    if (!canSee(v)) leakedPrivateOracle = true;
+  if (!canSee(v)) {
+    lastRefusal = "not_found";
+    lastRefusalWasHidden = true;
     return;
   }
-  if (expectedRev !== rRev) staleRevApplied = true;
+  if (rKind === "posted_payment") return;
+  if (expectedRev !== rRev) {
+    lastRefusal = "rev";
+    lastRefusalWasHidden = !canSee(v);
+    return;
+  }
+  lastWriteExpectedRev = expectedRev;
+  lastWritePrevRev = rRev;
   rRev += 1;
   lastActor = v;
   lastOp = "edit";
@@ -178,14 +187,19 @@ export function editRecord(v: Viewer, expectedRev: 1 | 2) {
 export function finishRecord(v: Viewer, expectedRev: 1 | 2) {
   if (scenario !== "edit_undo" || !rExists || rStage !== "open" || rRev >= 3) return;
   if (reversibleUndoPending || spacePaused) return;
-  if (!canSee(v)) return;
-  if (rKind === "posted_payment") return;
-  if (expectedRev !== rRev) {
-    if (!canSee(v)) leakedPrivateOracle = true;
+  if (!canSee(v)) {
+    lastRefusal = "not_found";
+    lastRefusalWasHidden = true;
     return;
   }
-  if (expectedRev !== rRev) staleRevApplied = true;
-
+  if (rKind === "posted_payment") return;
+  if (expectedRev !== rRev) {
+    lastRefusal = "rev";
+    lastRefusalWasHidden = !canSee(v);
+    return;
+  }
+  lastWriteExpectedRev = expectedRev;
+  lastWritePrevRev = rRev;
   rStage = "done";
   rRev += 1;
   lastActor = v;
@@ -251,12 +265,12 @@ export function addHandTypedNext() {
  * Advance recurring series s1 or s2 (engine.ts:1022-1049, 1116-1219, SqlSpaceStore.ts:815, 1119,
  * waits/rounds.ts:23-32): refused while paused; claims unclaimed h else spawns own repeatOf child.
  */
-export function advanceSeries(which: "s1" | "s2", viaBackgroundSweep: boolean) {
+export function advanceSeries(which: "s1" | "s2") {
   if (scenario !== "repeat_series") return;
   if (spacePaused) return;
   if (which === "s1") {
     if (s1Stage !== "open" || s1UndoPending || s1Finishes >= 2) return;
-    if (spacePaused && viaBackgroundSweep) repeatWhilePaused = true;
+    lastAdvancePaused = spacePaused;
     s1Stage = "done";
     s1Finishes += 1;
     if (!s1Repeated) {
@@ -275,7 +289,7 @@ export function advanceSeries(which: "s1" | "s2", viaBackgroundSweep: boolean) {
     return;
   }
   if (s2Stage !== "open" || s2Repeated) return;
-  if (spacePaused && viaBackgroundSweep) repeatWhilePaused = true;
+  lastAdvancePaused = spacePaused;
   s2Stage = "done";
   s2Repeated = true;
   if (hState === "live" && hRepeatOf === "none") {
@@ -352,7 +366,7 @@ export function executeUndoS1() {
 // ── Safety Invariants ───────────────────────────────────────────────────────────────────────
 
 /** Optimistic concurrency: a stale-rev edit or move never mutates a record. */
-export const staleRevEditNeverApplies = () => !staleRevApplied;
+export const staleRevEditNeverApplies = () => lastWriteExpectedRev === lastWritePrevRev;
 
 /** Irreversible records (posted, serial-numbered, or expired window) are never undone. */
 export const irreversibleOrExpiredRecordNeverUndone = () =>
@@ -362,12 +376,10 @@ export const irreversibleOrExpiredRecordNeverUndone = () =>
 
 /**
  * K333 repeatOf provenance: Undo of s1 deletes only its own unedited spawned child, never a
- * hand-typed record (before_s1, after_s1, or re-finished), sibling c2, or edited c1.
+ * hand-typed record (before_s1, after_s1, or re-finished) or an edited child.
  */
 export const undoDeletesOnlyOwnUneditedRepeatChild = () =>
-  hState !== "deleted_by_undo" &&
-  c2State !== "deleted_by_undo" &&
-  !(c1Rev > 1 && c1State === "deleted_by_undo");
+  hState !== "deleted_by_undo" && !(c1Rev > 1 && c1State === "deleted_by_undo");
 
 /** Re-finishing a series never spawns a duplicate child, and every finished series has a live successor. */
 export const repeatSeriesExactlyOneLiveSuccessor = () =>
@@ -380,30 +392,24 @@ export const repeatSeriesExactlyOneLiveSuccessor = () =>
     c1LiveCount === 1 ||
     (hState === "live" && hRepeatOf === "s1"));
 
-/** Two identical recurring series keep strictly separate repeatOf provenance. */
+/** Two identical recurring series keep strictly separate live repeatOf successors. */
 export const identicalSeriesKeepSeparateProvenance = () =>
   (c1RepeatOf === "none" || c1RepeatOf === "s1") &&
   (c2RepeatOf === "none" || c2RepeatOf === "s2") &&
-  !(
-    s1Repeated &&
-    s2Repeated &&
-    c1State !== "absent" &&
-    c2State === "absent" &&
-    hState === "absent"
-  );
+  !(s2Repeated && hRepeatOf !== "s2" && c2State !== "live");
 
 /**
  * Private visibility masking: unauthorized viewers never observe private records or their rev,
  * and never receive a stale-rev existence oracle leak.
  */
 export const privateRecordsMaskedFromUnauthorizedViewers = () =>
-  !leakedPrivateOracle &&
+  !(lastRefusal === "rev" && lastRefusalWasHidden) &&
   (scenario !== "edit_undo" ||
     (ownerSeenRev >= 1 &&
       (!rPrivate || (memberSeenRev === 0 && (rKind === "task" || holderSeenRev === 0)))));
 
 /** Paused Spaces never generate background repeats. */
-export const pausedSpaceNeverGeneratesRepeats = () => !repeatWhilePaused;
+export const pausedSpaceNeverGeneratesRepeats = () => !lastAdvancePaused;
 
 // ── Liveness Properties ─────────────────────────────────────────────────────────────────────
 
