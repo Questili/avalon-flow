@@ -144,6 +144,8 @@ export type RawRow = {
   readonly closed?: ReadonlyArray<number>;
 };
 export type ListAsk = {
+  /** An export cannot restart at the first row when a publish invalidates its cursor. */
+  readonly exportVersion?: string;
   readonly kind: string;
   /** A list on a screen, as "screen.block"; or absent for every record of the kind. */
   readonly list?: string;

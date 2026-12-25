@@ -58,6 +58,7 @@ import { EngineViewsMenu } from "./EngineViewsBar";
 import { engineBlockAhead, engineLaneCell, engineLaneOf } from "./engineAhead";
 import { engineDrawn, type EngineShape, type useEngineKit } from "./engineDrawn";
 import type { EngineHost, EngineListRead } from "./engineHost";
+import { useEngineOpenRow } from "./engineRecordOpening";
 import { useAvalonSpaceSearch } from "./engineSearchHooks";
 import { useAvalonEngineViews } from "./avalonEngineViewsHooks";
 import { EngineManyBar, EngineManyDialog } from "./EngineMany";
@@ -181,6 +182,7 @@ export function EngineList(props: {
     undated: gt`No date`,
   });
 
+  const openRow = useEngineOpenRow(host, look);
   const landed = look.rows.find((row) => row.id === props.landed)?.id;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the page to a record just added, once its row is drawn
   useEffect(() => {
@@ -248,8 +250,7 @@ export function EngineList(props: {
     kit: props.kit,
     group,
     unfolded,
-    opener: (row) => () =>
-      picking ? choose(avalonManyToggle(picked, row.id)) : host.open(row.row),
+    opener: (row) => () => (picking ? choose(avalonManyToggle(picked, row.id)) : openRow(row.row)),
     move: async (row, to) => {
       const drop = avalonBoardDrop(effectiveBlock, boardBy, row, to === "" ? null : to);
       if (drop._tag === "ask") {

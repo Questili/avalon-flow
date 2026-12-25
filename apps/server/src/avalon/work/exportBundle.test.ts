@@ -1034,6 +1034,56 @@ ${body}`;
         }
       }).pipe(Effect.provide(layer)),
   );
+  it.effect("publishing another Space during the ZIP preserves later CSVs and record history", () =>
+    Effect.gen(function* () {
+      yield* org(from, "Invented Studio", owner);
+      yield* publishJobs(from, owner);
+      const store = yield* SpaceRecords.SpaceRecords;
+      const jobs = yield* store.company(from);
+      const sources = [...jobs.sources, { space: "shop", version: 1, body: SHOP }];
+      const live = yield* store.publish(from, {
+        sources,
+        over: jobs.definition,
+        checkId: "shop",
+        by: owner,
+      });
+      if (!live.ok) throw new Error(live.say);
+      const added = yield* store.act(
+        from,
+        { id: owner, owner: true, roles: [] },
+        {
+          requestId: "order",
+          via: "test",
+          commands: [{ do: "add", kind: "orders", with: { what: "Desk lamps" } }],
+        },
+      );
+      if (!("ok" in added)) throw new Error(JSON.stringify(added));
+      const stream = yield* exportZip(from, owner);
+      let published = false;
+      const bytes = yield* stream.pipe(
+        Stream.tap((chunk) =>
+          Effect.gen(function* () {
+            if (published || !Buffer.from(chunk).includes("Spaces/Shop floor/Buyers.csv")) return;
+            const next = yield* store.publish(from, {
+              sources: sources.map((one) => (one.space === "jobs" ? { ...one, version: 2 } : one)),
+              over: live.definition,
+              checkId: "change-jobs",
+              by: owner,
+            });
+            assert.isTrue(next.ok);
+            published = true;
+          }),
+        ),
+        Stream.runCollect,
+      );
+      assert.isTrue(published);
+      const zip = yield* unzip(Buffer.concat(bytes));
+      assert.include(zip.get("Spaces/Shop floor/Orders.csv")!.toString(), "Desk lamps");
+      assert.include(zip.get("record-changes.jsonl")!.toString(), added.wrote[0]!.id);
+      assert.notInclude(zip.get("MISSING.txt")?.toString() ?? "", "could not finish reading");
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("is for owners alone, names what is missing, and holds no secret", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(NOW);

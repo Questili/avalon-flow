@@ -23,7 +23,12 @@ import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { AvalonFilePreviewHost } from "./AvalonFilePreview";
 import { AvalonMarkdown } from "./AvalonMarkdown";
-import { AvalonMessageRow, AvalonRelayRow, AvalonSystemRow } from "./AvalonMessageRows";
+import {
+  AvalonDraftRow,
+  AvalonMessageRow,
+  AvalonRelayRow,
+  AvalonSystemRow,
+} from "./AvalonMessageRows";
 import { outsideRequests } from "./outsideRequests.testkit";
 
 const state = vi.hoisted(() => ({
@@ -684,5 +689,108 @@ describe("a file an agent passed on with someone's words", () => {
       .toBeVisible();
     await screen.getByRole("button", { name: "Preview Call notes.md" }).click();
     await expect.element(page.getByRole("dialog", { name: "Call notes.md" })).toBeVisible();
+  });
+});
+
+// The owner wants agents' replies in bubbles; a redesign has dropped them before.
+describe("an agent's short reply is a bubble, its structured one a page", () => {
+  const agent = {
+    _tag: "agent",
+    agentId: AvalonAgentId.make("lead"),
+    memberId: AvalonMemberId.make("member-lead"),
+    ownerPersonId: zoya,
+    threadId: ThreadId.make("thread-lead"),
+  } as const;
+  const names = new Map([[agent.agentId, "Tech lead"]]);
+  const drawn = (direct: boolean, body: string, streaming = false) => {
+    const message: AvalonMessage = {
+      ...makeAvalonFixtureMessages(1)[0]!,
+      messageId: AvalonMessageId.make("avalon-lead-look"),
+      author: agent,
+      kind: "text",
+      status: "posted",
+      body,
+    };
+    const [row] = buildAvalonFeedRows([message], { personId: zoya, agentNames: names }).filter(
+      (one) => one.type === "message",
+    );
+    if (row?.type !== "message") throw new Error("no message row");
+    const where = { direct, environmentId: EnvironmentId.make("env-1"), orgId: "ambermill" };
+    return render(
+      streaming ? (
+        <AvalonDraftRow
+          {...where}
+          row={{
+            type: "draft",
+            key: "draft-look",
+            draft: {
+              draftId: "draft-look",
+              agentId: agent.agentId,
+              text: body,
+            } as never,
+            continues: false,
+            showAuthor: true,
+            authorLabel: "Tech lead",
+          }}
+        />
+      ) : (
+        <AvalonMessageRow
+          {...where}
+          row={row}
+          head={null}
+          widget={undefined}
+          viewerPersonId={zoya}
+          heldFor={null}
+          reactions={[]}
+          onReact={null}
+          previewKey="look"
+          connected
+        />
+      ),
+    );
+  };
+  const look = () => {
+    const article = page.getByRole("article").element();
+    const { backgroundColor, borderTopLeftRadius } = getComputedStyle(article);
+    const parent = article.parentElement!;
+    const { paddingLeft, paddingRight } = getComputedStyle(parent);
+    const column =
+      parent.clientWidth - Number.parseFloat(paddingLeft) - Number.parseFloat(paddingRight);
+    return {
+      filled: backgroundColor !== "rgba(0, 0, 0, 0)",
+      rounded: Number.parseFloat(borderTopLeftRadius) > 0,
+      share: article.getBoundingClientRect().width / column,
+    };
+  };
+  const SHORT = "The proofs are ready.";
+  const WRAPS = "The proofs are ready and Harbourline has them. ".repeat(6).trim();
+  const PAGE = "# Launch plan\n\nTwo things moved.\n\n## Proofs\n\nReady.\n\n## Print\n\nFriday.";
+
+  it.each([
+    ["a direct chat", true, false],
+    ["a group", false, false],
+    ["a direct chat, still streaming", true, true],
+    ["a group, still streaming", false, true],
+  ] as const)("in %s", async (_where, direct, streaming) => {
+    {
+      await using _short = await drawn(direct, SHORT, streaming);
+      await expect.element(page.getByText(SHORT)).toBeVisible();
+      expect(look()).toMatchObject({ filled: true, rounded: true });
+      expect(look().share).toBeLessThan(0.7);
+      // A direct chat still names nobody over a reply.
+      if (streaming)
+        expect(page.getByText("Tech lead", { exact: true }).elements()).toHaveLength(
+          direct ? 0 : 1,
+        );
+    }
+    {
+      await using _wraps = await drawn(direct, WRAPS, streaming);
+      await expect.element(page.getByRole("article")).toBeVisible();
+      expect(look().share).toBeLessThanOrEqual(0.86);
+    }
+    await using _page = await drawn(direct, PAGE, streaming);
+    await expect.element(page.getByRole("heading", { name: "Proofs" })).toBeVisible();
+    expect(look()).toMatchObject({ filled: false, rounded: false });
+    expect(look().share).toBeGreaterThan(0.95);
   });
 });

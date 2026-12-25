@@ -779,6 +779,41 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("live helper output keeps the batch line and resumes it after a real stall", () =>
+  Effect.gen(function* () {
+    const { bridge, services, orgId, wakeupId, chatId, fake, runId, posted } = yield* setupSend({
+      ask: "Check the records.",
+    });
+    const presence = Context.get(services, AvalonPresence);
+    const line = () => presence.lines(orgId, chatId).find((row) => row.wakeupId === wakeupId);
+    const child = ThreadId.make("research");
+    const label = "0 of 1 helper done · 1 running";
+    yield* bridge.helperProgress({ orgId, wakeupId, children: [child], label });
+    const output = Effect.gen(function* () {
+      yield* Queue.offer(fake.live, {
+        ...itemEvent(text("private", 1, "Private findings", runId)),
+        threadId: child,
+        occurredAt: yield* DateTime.now,
+      });
+    });
+    yield* TestClock.adjust("90 seconds");
+    yield* output;
+    yield* TestClock.adjust("119 seconds");
+    assert.deepInclude(line(), { state: "working", label });
+    yield* TestClock.adjust("1 second");
+    assert.strictEqual(line()?.state, "stalled");
+    yield* output;
+    yield* TestClock.adjust("1 second");
+    assert.deepInclude(line(), { state: "working", label });
+    assert.isEmpty(yield* posted);
+    yield* bridge.helperProgress({ orgId, wakeupId, children: [], label: "1 of 1 helper done" });
+    yield* TestClock.adjust("90 seconds");
+    yield* output;
+    yield* TestClock.adjust("30 seconds");
+    assert.strictEqual(line()?.state, "stalled");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("a progress update retried through the post gate returns the stored message", () =>
   Effect.gen(function* () {
     const { bridge, services, identity, orgId, wakeupId, chatId, sql, posted } = yield* setupSend({

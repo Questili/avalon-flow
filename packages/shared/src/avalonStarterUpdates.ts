@@ -23,11 +23,22 @@ export const avalonStarterUpdates: Readonly<Record<string, ReadonlyArray<Update>
   ],
   deals: [["24ff3d4483e3279d", null]],
   invoices: [
+    [
+      "c693bafa1b9e371e",
+      msg("You can record income nobody was billed for, such as a gift, a grant or a salary."),
+    ],
     ["269913234e7a762d", msg("A client's terms, such as net 15, now set when an invoice is due.")],
     ["ad01c801dabc485a", null],
   ],
-  overview: [["c69c2147ed45d766", null]],
+  overview: [
+    [
+      "44642cb7c9ffa967",
+      msg("What you received now counts other income too, such as a gift, a grant or a salary."),
+    ],
+    ["c69c2147ed45d766", null],
+  ],
   plans: [
+    ["66e38c1929906177", msg("Money goals and what you kept now count other income too.")],
     [
       "7d461c59bfd035f5",
       msg("You can now have someone else look after the dates, as Dates keeper."),

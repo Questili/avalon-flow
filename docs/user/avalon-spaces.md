@@ -200,6 +200,20 @@ An owner runs a Space from its **⋯**, on the web or a phone. On a phone, **Peo
   cleanly waits for you to look, and nothing is recorded that the mail doesn't print. Or ask your Chief of staff ("put my bank's mails in Bank"): it tries them,
   then shows you a card to turn it on.
 
+### Money nobody was billed for
+
+A gift, a grant, a salary or bank interest needs no invoice. In **Money**, open the arrow beside the
+main button and choose **Record income**: say what it was, how much and when it came. Who it is from
+can stay empty. Under **More details** you can name the project it is for.
+
+- **Where it counts:** **Received** in Money, what a project received, money goals, and what you kept in
+  Plans. **Received** in Invoices is only what clients paid. Money paid on an invoice still goes on that
+  invoice, or it is counted twice.
+- **Who sees it:** owners and bookkeepers, and whoever leads the project it is for. An owner can turn
+  on **Owners only** for one, such as a salary, while recording it.
+- **If you already use these Spaces:** update Invoices first, then Money and Plans. Each counts income
+  only once it is updated.
+
 ### What you paid yourself
 
 Paid for something of the company's with your own card? Open **+** on Spending, then **What I paid**.

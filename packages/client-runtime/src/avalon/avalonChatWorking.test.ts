@@ -10,6 +10,7 @@ import type {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { avalonWorkTrail } from "./react/useAvalonChatWorkTrail.ts";
 import { avalonChatWorkingItems, avalonWorkingRereadKey } from "./avalonChatWorking.ts";
 
 const START = Date.parse("2026-11-08T09:00:00.000Z");
@@ -79,12 +80,18 @@ const items = (input: {
   });
 
 describe("avalonChatWorkingItems", () => {
-  it("counts live turns, hand-offs and open working workers, nothing else", () => {
+  it("counts live turns, hand-offs and open workers, nothing else", () => {
     expect(items({})).toEqual([]);
     expect(
       items({
         presence: [presence({ state: "seen" })],
-        widgets: [task("a", "done"), task("b", "working", iso(1)), task("c", "waiting")],
+        widgets: [
+          task("a", "done"),
+          task("b", "working", iso(1)),
+          task("c", "failed"),
+          task("d", "cancelled"),
+          task("e", "blocked", iso(1)),
+        ],
       }),
     ).toEqual([]);
     const all = items({
@@ -111,6 +118,32 @@ describe("avalonChatWorkingItems", () => {
         workingChats: [],
       }).map((item) => item.state),
     ).toEqual(["Waiting to start", "Working"]);
+  });
+
+  it("leads with moving workers and keeps held workers in order without running their timers", () => {
+    const widgets = ["waiting", "working", "needs_decision", "blocked"].map((state) =>
+      task(state, state),
+    );
+    const trail = avalonWorkTrail({
+      presence: [],
+      widgets,
+      messages: widgets.map(
+        (widget, i) => ({ messageId: widget.messageId, createdAt: iso(i * 1000) }) as AvalonMessage,
+      ),
+      handoffs: [],
+      workingChats: [],
+      agentNames,
+      mayStop: () => true,
+      stops: new Map(),
+      now: START + 10_000,
+    });
+    expect(trail.steps.map((step) => [step.text, step.held, step.stop])).toEqual([
+      ["Working…", false, null],
+      ["Waiting", true, null],
+      ["Needs your decision", true, null],
+      ["Blocked", true, null],
+    ]);
+    expect(trail.startedAt).toBe(iso(1_000));
   });
 
   it("marks held turns: paused, waiting for budget, silent, or a hand-off not started", () => {

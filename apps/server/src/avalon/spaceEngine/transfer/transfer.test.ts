@@ -1219,6 +1219,100 @@ describe("SpaceTransfer", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("refuses a list CSV when a published filter restarts on a different first row", () =>
+    Effect.gen(function* () {
+      const { orbit } = yield* seed;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const views = yield* SpaceViews.SpaceViews;
+      const asker = yield* engine.asker(as("rhea"), orgId);
+      const { store } = asker;
+      const { definition } = yield* store.company(orgId);
+      const read: typeof views.query = (one, input) =>
+        views.query(one, { ...input, size: 1 }).pipe(
+          Effect.tap(({ block }) =>
+            Effect.gen(function* () {
+              if (input.cursor !== undefined) return;
+              assert.isDefined(block.next);
+              const name = block.rows[0]!.id === orbit ? "Lumen Grove" : "Orbit Dental";
+              const published = yield* store
+                .publish(orgId, {
+                  sources: sources.map((source) =>
+                    source.space !== "clients"
+                      ? source
+                      : {
+                          ...source,
+                          version: source.version + 1,
+                          body: source.body.replace(
+                            "stage = 'active' and standing = 'client'",
+                            `name = '${name}'`,
+                          ),
+                        },
+                  ),
+                  over: definition,
+                  checkId: "filter",
+                  by: "rhea",
+                })
+                .pipe(Effect.orDie);
+              assert.isTrue(published.ok, JSON.stringify(published));
+            }),
+          ),
+        );
+      const error = yield* Effect.flip(
+        exportTransfer(
+          asker,
+          { orgId, space: "clients", list: { screen: "home", block: "home.all" } },
+          read,
+        ),
+      );
+      assert.include(String(error), "Export it again.");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "a whole-kind CSV continues after an unrelated publish but refuses a changed kind",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const engine = yield* SpaceEngine.SpaceEngine;
+        const views = yield* SpaceViews.SpaceViews;
+        const asker = yield* engine.asker(as("rhea"), orgId);
+        const { store } = asker;
+        const duringPublish = (space: string) =>
+          Effect.gen(function* () {
+            const { definition, sources: current } = yield* store.company(orgId);
+            const list: typeof store.list = (org, who, ask) =>
+              store.list(org, who, { ...ask, size: 1 }).pipe(
+                Effect.tap((page) =>
+                  Effect.gen(function* () {
+                    if (ask.cursor !== undefined) return;
+                    assert.isDefined(page?.next);
+                    const published = yield* store.publish(orgId, {
+                      sources: current.map((one) =>
+                        one.space === space ? { ...one, version: one.version + 1 } : one,
+                      ),
+                      over: definition,
+                      checkId: `republish-${space}`,
+                      by: "rhea",
+                    });
+                    assert.isTrue(published.ok);
+                  }),
+                ),
+              );
+            return yield* exportTransfer(
+              { ...asker, store: { ...store, list } },
+              { orgId, space: "clients", kind: "clients" },
+              views.query,
+            );
+          });
+        const whole = yield* duringPublish("shelf");
+        const rows = whole.files[0]!.csv.split("\r\n").slice(1);
+        assert.lengthOf(rows, 4);
+        assert.strictEqual(new Set(rows).size, 4);
+        const error = yield* Effect.flip(duringPublish("clients"));
+        assert.include(String(error), "A Space changed during the export. Export it again.");
+      }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("a file or a list too large is said so or brought whole, never cut", () =>
     Effect.gen(function* () {
       yield* seed;

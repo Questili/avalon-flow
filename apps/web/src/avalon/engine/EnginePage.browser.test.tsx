@@ -1,6 +1,7 @@
 import { AVALON_ENGINE_SAMPLES } from "@t3tools/client-runtime/avalon/engine/samples.testkit";
 import {
   AvalonOrgId,
+  formatAvalonWhen,
   type EnvironmentId,
   type AvalonEngineCommand,
   type AvalonEngineDoable,
@@ -147,6 +148,63 @@ function slowBoard() {
 }
 
 describe("EnginePage", () => {
+  it("opens the clicked fields immediately, then replaces them and dates the offline record", async () => {
+    await page.viewport(1440, 900);
+    const readAt = Date.parse("2026-12-20T10:10:00Z");
+    const warmed: string[] = [];
+    let opened: string | null = null;
+    const show = (record: EnginePageState | null, online = true) => (
+      <div className="flex h-dvh flex-col bg-background text-foreground">
+        <EnginePage
+          state={{ _tag: "ready", page: AVALON_ENGINE_SAMPLES.taskBoard, readAt }}
+          record={record}
+          prefetchRecord={(id) => warmed.push(id)}
+          host={makeHost({ online, open: (row) => (opened = row?.id ?? null) })}
+          main={false}
+        />
+      </div>
+    );
+    await using screen = await render(show(null));
+    const card = screen.container.querySelector<HTMLElement>('[data-avalon-row="tasks:2"]')!;
+    await userEvent.hover(card);
+    await expect.poll(() => warmed).toContain("tasks:2");
+    warmed.length = 0;
+    screen.container.querySelector<HTMLElement>('[data-avalon-row="tasks:1"]')!.focus();
+    card.focus();
+    expect(warmed).toEqual([]);
+    await expect.poll(() => warmed).toEqual(["tasks:2"]);
+    await userEvent.keyboard("{Enter}");
+    expect(opened).toBe("tasks:2");
+    await screen.rerender(show({ _tag: "loading", id: opened }));
+    const pane = screen.getByRole("complementary");
+    await expect.element(pane.getByRole("heading", { name: "Book the van" })).toBeVisible();
+    await expect.element(pane.getByText("Not started")).toBeVisible();
+    await expect.element(pane.getByText("Diwali stall")).toBeVisible();
+    expect(pane.getByRole("button", { name: /More for/ }).elements()).toHaveLength(0);
+    await page.viewport(390, 844);
+    await screen.rerender(show({ _tag: "loading", id: opened }, false));
+    expect(pane.getByText(/This is how it was/).element().textContent).toContain(
+      formatAvalonWhen(readAt, "dateTime"),
+    );
+    const later = makeHost().now;
+    const board = AVALON_ENGINE_SAMPLES.taskBoard;
+    const row = board.blocks.find((one) => one._tag === "list")!.rows[1]!;
+    const full = {
+      ...board,
+      screen: { id: "task", title: "Book the blue van" },
+      about: { row, can: [] },
+      blocks: [],
+    };
+    await screen.rerender(show({ _tag: "ready", page: full, readAt: later }, false));
+    await expect.element(pane.getByRole("heading", { name: "Book the blue van" })).toBeVisible();
+    expect(pane.getByText("Diwali stall").elements()).toHaveLength(0);
+    expect(pane.getByText(/This is how it was/).element().textContent).toContain(
+      formatAvalonWhen(later, "time"),
+    );
+    await screen.rerender(show({ _tag: "gone" }));
+    expect(pane.getByText("Book the van").elements()).toHaveLength(0);
+  });
+
   it("has one row of tabs in a Space with parts: its lists start short and open whole", async () => {
     const sample = AVALON_ENGINE_SAMPLES.invoiceList;
     const [mine] = sample.blocks.filter((one) => one._tag === "list");
