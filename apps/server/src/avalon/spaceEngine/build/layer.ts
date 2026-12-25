@@ -24,6 +24,7 @@ import { keptViews } from "../views/lostViews.ts";
 import { makeSpaceBuild, SpaceBuildHost, type Asker } from "./build.ts";
 import { makeBuildStudio } from "./buildStudio.ts";
 import { sqlDrafts } from "./drafts.ts";
+import { sqlOffers } from "./goesBy.ts";
 import { sqlGoingBacks } from "./goingBack.ts";
 import type { TellOpened } from "./govern.ts";
 import { makeJoinedChecks } from "./joinedChecks.ts";
@@ -111,6 +112,7 @@ export const layer = Layer.effectContext(
       store,
       drafts,
       goingBacks,
+      offers: yield* sqlOffers,
       check: (ask, orgId) => checkSpaces(ask, { passes: passes(orgId) }),
       engine: ENGINE_ID,
       checks,
@@ -185,7 +187,13 @@ export const layer = Layer.effectContext(
         build.archive(askerOf(asker), input.space),
       ),
       newer: Effect.fn("SpaceBuilding.newer")((asker: SpaceAsker, input: Input<"newer">) =>
-        build.newer(askerOf(asker), input.space),
+        build.newer(askerOf(asker), input.space, input.onPage),
+      ),
+      dismissNewer: Effect.fn("SpaceBuilding.dismissNewer")(
+        (asker: SpaceAsker, input: Input<"dismissNewer">) =>
+          build
+            .dismissNewer(askerOf(asker), input)
+            .pipe(Effect.tap(() => goingBacks.tell(asker.orgId))),
       ),
       takeNewer: Effect.fn("SpaceBuilding.takeNewer")(
         (asker: SpaceAsker, input: Input<"takeNewer">) => build.takeNewer(askerOf(asker), input),

@@ -20,6 +20,7 @@ import { useAvalonListPull } from "../components/useAvalonListPull";
 import { targetOf } from "../components/AvalonFormShell";
 import { useAvalonHostAt } from "../state/useAvalonHost";
 import { useAvalonWorkZone, type AvalonWorkTarget } from "../state/useAvalonWork";
+import { EngineNewerOffer } from "./govern/EngineNewerReady";
 import { EngineChange } from "./EngineChange";
 import { EngineDoneToast } from "./EngineDoneToast";
 import { EngineExportSheet, useEngineMayExport } from "./EngineExport";
@@ -29,6 +30,7 @@ import { engineStageOf } from "./engineUndo";
 import { EngineGoneScreen } from "./govern/EngineArchived";
 import { EngineAskPeople } from "./govern/EngineAskPeople";
 import {
+  useAvalonEngineNewer,
   useAvalonEngineOwner,
   useEngineChangeWaits,
   useEngineManageMenuItems,
@@ -150,6 +152,18 @@ function LivePage({ target, params }: PageProps) {
   const mayExport = useEngineMayExport(target.environmentId);
   const mayImport = useEngineMayImport(target.environmentId);
   const card = state._tag === "ready" && record === undefined ? state.value.space : null;
+  const update = useAvalonEngineNewer(
+    target,
+    owner &&
+      !changeWaits &&
+      record === undefined &&
+      !params.asks?.length &&
+      state._tag === "ready" &&
+      !state.stale &&
+      link === "connected"
+      ? state.value
+      : null,
+  );
   const manage = useEngineManageMenuItems(target, card);
   const paid = useEngineWhatIPaid(target, card);
   const openFile = useEngineOpenFile(target);
@@ -244,6 +258,8 @@ function LivePage({ target, params }: PageProps) {
                 } as never)
               }
             />
+          ) : update.pending || (update.may && update.dismiss) ? (
+            <EngineNewerOffer target={target} online={link === "connected"} update={update} />
           ) : undefined
         }
         onBack={() => navigation.goBack()}

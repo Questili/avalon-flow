@@ -8,6 +8,8 @@ import type {
   AvalonEngineFeedPlan,
   AvalonEngineFeedTurnInput,
   AvalonEngineLooks,
+  AvalonEngineNewer,
+  AvalonEnginePageView,
   AvalonEngineNote,
   AvalonEnginePeople,
   AvalonEngineRoleChange,
@@ -26,12 +28,14 @@ import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import { avalonWorkReadState } from "../avalonWorkForms.ts";
 import { avalonGoBack, type AvalonShownAsk } from "./goBack.ts";
 import { avalonNotesJoined, makeAvalonEngineGovernClient } from "./governClient.ts";
+import type { AvalonEngineShown } from "./hooks.ts";
 import type { AvalonEngineHears } from "./live.ts";
 import { AVALON_ENGINE_MAIL_COPY } from "./mailCopy.ts";
 import type { AvalonOwnLinesHow } from "./ownStatement.ts";
 import { avalonRolesRead } from "./rolePeople.ts";
 
 type Read<A> = Atom.Atom<AsyncResult.AsyncResult<A, unknown>>;
+const noOffer = Atom.make(AsyncResult.initial<AvalonEngineNewer, unknown>());
 interface SpaceVersions {
   readonly name: string;
   readonly versions: ReadonlyArray<AvalonEngineVersion>;
@@ -62,7 +66,10 @@ interface OlderNotes extends NotesPage {
  */
 export function makeAvalonEngineGovernHooks<R, ER>(
   app: AvalonHookApp<R, ER>,
-  engine: AvalonEngineHears & { readonly mayShow: AvalonShownAsk },
+  engine: AvalonEngineHears & {
+    readonly mayShow: AvalonShownAsk;
+    readonly avalonEngineShownAtom: (target: AvalonScreenTarget) => Atom.Atom<AvalonEngineShown>;
+  },
 ) {
   const client = makeAvalonEngineGovernClient(app.runtime, engine);
   const { useAvalonLiveScope } = makeAvalonLiveHooks(app);
@@ -202,30 +209,73 @@ export function makeAvalonEngineGovernHooks<R, ER>(
   }
 
   /**
-   * What the ready-made Space this one began from is called while it has something new, and drafting
-   * that. `take` resolves to the draft's rev, or to "waits" when another draft is there, which
-   * `overDraft` replaces; null when `problem` says why not, and then `name` is asked again.
+   * Versions asks by id. Only a place's first page asks for an offer, and a waiting change in
+   * any of its parts takes priority. Review always opens the Space the offer belongs to.
    */
-  function useAvalonEngineNewer(target: AvalonScreenTarget, space: string) {
+  function useAvalonEngineNewer(
+    target: AvalonScreenTarget,
+    where: string | AvalonEnginePageView | null,
+  ) {
     const { environmentId, orgId } = target;
-    const { viewer, atom: waiting } = useAvalonLiveScope(target);
-    const atom: Read<{ readonly name?: string | undefined }> =
-      viewer === null
-        ? waiting
-        : client.engineNewer({ environmentId, input: { orgId, space, viewer } });
+    const { viewer, active } = useAvalonLiveScope(target);
+    const shown = useAtomValue(engine.avalonEngineShownAtom(target));
+    const onPage = typeof where !== "string";
+    const home =
+      onPage &&
+      active &&
+      where &&
+      !where.space.inside &&
+      !where.about &&
+      where.screen.id === where.space.screens[0]?.id
+        ? where.space.space
+        : undefined;
+    const pending =
+      home === undefined
+        ? undefined
+        : shown.spaces.find(
+            (card) =>
+              card.inside?.space === home &&
+              shown.drafts.some((one) => one.changes && one.draftId === card.space),
+          );
+    const space = onPage ? home : where;
+    const atom: Read<AvalonEngineNewer> =
+      viewer === null || space === undefined || pending !== undefined || (onPage && shown.waiting)
+        ? noOffer
+        : client.engineNewer({ environmentId, input: { orgId, space, viewer, onPage } });
     const read = avalonWorkReadState(useAtomValue(atom));
     const refresh = useAtomRefresh(atom);
     const { run, ...sending } = useSending(environmentId);
     const may = useAtomValue(client.engineTakeNewer.permissionAtom(environmentId));
+    const mayDismiss = useAtomValue(client.engineDismissNewer.permissionAtom(environmentId));
+    const answer = read._tag === "ready" ? read.value : undefined;
+    const offer = answer?.offer;
+    const change = offer?.space ?? space;
     return {
-      name: read._tag === "ready" ? read.value.name : undefined,
+      name: answer?.name,
+      space: change,
+      pending: pending?.space,
+      onPage,
+      lines: offer?.lines ?? [],
       may,
       ...sending,
+      dismiss:
+        !offer || !mayDismiss
+          ? undefined
+          : async () => {
+              await run(() =>
+                runAvalonCommand(app.registry, client.engineDismissNewer, {
+                  environmentId,
+                  input: { orgId, space: offer.space, revision: offer.revision },
+                }),
+              );
+              refresh();
+            },
       take: async (overDraft = false) => {
+        if (change === undefined) return null;
         const done = await run(() =>
           runAvalonCommand(app.registry, client.engineTakeNewer, {
             environmentId,
-            input: { orgId, space, ...(overDraft ? { overDraft } : {}) },
+            input: { orgId, space: change, ...(overDraft ? { overDraft } : {}) },
           }),
         );
         if (done === null) refresh();

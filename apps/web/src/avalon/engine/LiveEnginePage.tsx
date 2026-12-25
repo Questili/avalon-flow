@@ -14,10 +14,13 @@ import { avalonHookApp } from "../avalonHookApp";
 import { useNowMinuteMs } from "../useAvalonClock";
 import { useAvalonHostAt } from "../useAvalonHost";
 import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../useAvalonCompany";
+import { useAvalonOwnerLevel } from "../useAvalonOwnerLevel";
 import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../useAvalonWork";
 import { EngineGonePage } from "./EngineGonePage";
 import { EngineAskPeople } from "./EngineAskPeople";
 import { EngineChange, useEngineChangeWaits } from "./EngineChange";
+import { EngineNewerOffer } from "./EngineNewerReady";
+import { useAvalonEngineNewer } from "./avalonEngineGovernHooks";
 import { EngineManageMenu } from "./EngineManage";
 import { EngineWhatIPaid } from "./EngineWhatIPaid";
 import {
@@ -79,6 +82,13 @@ function ViewerPage(props: AvalonWorkTarget & Opening) {
   const { may, act } = useAvalonEngineAct(target);
   const [saves, setSaves] = useState(0);
   const changeWaits = useEngineChangeWaits(target, space);
+  const owner = useAvalonOwnerLevel(environmentId);
+  const update = useAvalonEngineNewer(
+    target,
+    owner && !changeWaits && record === null && !props.asks.length && home._tag === "ready"
+      ? home.value
+      : null,
+  );
   const place =
     found === undefined
       ? undefined
@@ -157,6 +167,8 @@ function ViewerPage(props: AvalonWorkTarget & Opening) {
             onOpen={props.onChange}
             onAsks={props.onAsks}
           />
+        ) : update.pending || (host.online && update.may && update.dismiss) ? (
+          <EngineNewerOffer target={target} online={host.online} update={update} />
         ) : undefined
       }
     />

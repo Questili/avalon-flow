@@ -33,7 +33,11 @@ export const {
   useAvalonEngineFeeds,
   useAvalonEnginePlace,
   useAvalonEngineAutomations,
-} = makeAvalonEngineGovernHooks(avalonHookApp, { engineDefinitions, mayShow: mayShowAgain });
+} = makeAvalonEngineGovernHooks(avalonHookApp, {
+  engineDefinitions,
+  avalonEngineShownAtom,
+  mayShow: mayShowAgain,
+});
 
 export const { useAvalonEngineAdjust } = makeAvalonEngineAdjustHooks(avalonHookApp, {
   engineDefinitions,
@@ -54,11 +58,14 @@ export const useEngineChangeWaits = (target: AvalonWorkTarget, space: string): b
     (one) => one.changes && one.draftId === space,
   );
 
-/** Goes back to the Space with the change that waits open on it; `made` is the revision just made. */
-export function useOpenEngineChange(target: AvalonWorkTarget) {
+/** From settings, return to the Space. From a dock tab, keep Home underneath it for Back. */
+export function useOpenEngineChange(target: AvalonWorkTarget, onPage = false) {
   const navigation = useNavigation();
-  return (space: string, made = 0) =>
-    navigation.dispatch(StackActions.popTo("AvalonEngine", { ...target, space, change: made }));
+  return (space: string, made = 0) => {
+    const params = { ...target, space, change: made };
+    if (onPage) navigation.navigate("AvalonEngine", params);
+    else navigation.dispatch(StackActions.popTo("AvalonEngine", params));
+  };
 }
 
 /** An owner's "Move into…" and "Take out" for one Space. The page then offers the way back. */

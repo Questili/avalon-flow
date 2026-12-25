@@ -19,6 +19,7 @@ import { AvalonTabChips } from "./components/AvalonTabChips";
 import { AvalonUndoToast } from "./components/AvalonUndoToast";
 import { AvalonWorkFrame, AvalonWorkStaleNotice } from "./components/AvalonWorkPieces";
 import { useAvalonListPull } from "./components/useAvalonListPull";
+import { EngineNewerOffer } from "./engine/govern/EngineNewerReady";
 import { EngineChange } from "./engine/EngineChange";
 import { EngineExportSheet, useEngineMayExport } from "./engine/EngineExport";
 import { engineAsksOf, engineFolded } from "./engine/enginePage";
@@ -34,6 +35,7 @@ import {
 } from "./engine/useAvalonEngine";
 import { EngineAskPeople } from "./engine/govern/EngineAskPeople";
 import {
+  useAvalonEngineNewer,
   useAvalonEngineOwner,
   useEngineChangeWaits,
   useEngineManageMenuItems,
@@ -112,6 +114,17 @@ export function AvalonHomeSpaceTab(props: {
   } | null>(null);
   const changeHere = change?.space === space ? change : null;
   const card = state._tag === "ready" ? state.value.space : null;
+  const update = useAvalonEngineNewer(
+    target,
+    owner &&
+      !waits &&
+      !changeHere?.asks?.length &&
+      state._tag === "ready" &&
+      !state.stale &&
+      link === "connected"
+      ? state.value
+      : null,
+  );
   const manage = useEngineManageMenuItems(target, card);
   const paid = useEngineWhatIPaid(target, card);
 
@@ -212,6 +225,8 @@ export function AvalonHomeSpaceTab(props: {
               open={changeHere?.open === true ? 0 : null}
               onOpen={(open, asks) => setChange({ space, open, asks })}
             />
+          ) : update.pending || (update.may && update.dismiss) ? (
+            <EngineNewerOffer target={target} online={link === "connected"} update={update} />
           ) : undefined
         }
         onOpen={open}

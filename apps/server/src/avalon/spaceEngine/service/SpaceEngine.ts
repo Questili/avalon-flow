@@ -20,6 +20,7 @@ import {
   type AvalonEngineHistoryPage,
   type AvalonEngineListBlock,
   type AvalonEngineListInput,
+  type AvalonEngineNewer,
   type AvalonEngineNote,
   type AvalonEnginePageInput,
   type AvalonEnginePageView,
@@ -145,7 +146,14 @@ export class SpaceBuilding extends Context.Service<
       asker: SpaceAsker,
     ) => Answer<{ readonly spaces: ReadonlyArray<AvalonEngineArchived> }>;
     readonly archive: (asker: SpaceAsker, input: OneSpace) => Answer<AvalonEngineArchived>;
-    readonly newer: (asker: SpaceAsker, input: OneSpace) => Answer<{ readonly name?: string }>;
+    readonly newer: (
+      asker: SpaceAsker,
+      input: OneSpace & { readonly onPage?: boolean | undefined },
+    ) => Answer<AvalonEngineNewer>;
+    readonly dismissNewer: (
+      asker: SpaceAsker,
+      input: OneSpace & { readonly revision: string },
+    ) => Answer<void>;
     readonly takeNewer: (
       asker: SpaceAsker,
       input: OneSpace & OverDraft,

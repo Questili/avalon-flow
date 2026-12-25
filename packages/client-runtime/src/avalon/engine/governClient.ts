@@ -155,7 +155,8 @@ export function makeAvalonEngineGovernClient<R, ER>(
     }),
     engineNewer: createAvalonQueryAtomFamily(runtime, {
       label: "avalon:engine:newer",
-      execute: ({ orgId, space }: AvalonEngineSpaceAsk) => readNewer({ orgId, space }),
+      execute: ({ orgId, space, onPage }: AvalonEngineSpaceAsk & { readonly onPage: boolean }) =>
+        readNewer({ orgId, space, ...(onPage ? { onPage } : {}) }),
       staleTimeMs: FRESH_MS,
       refreshTrigger,
     }),
@@ -226,6 +227,10 @@ export function makeAvalonEngineGovernClient<R, ER>(
     engineArchive: createAvalonRpcCommand(runtime, {
       label: "avalon:engine:archive",
       tag: "avalon.engine.archive",
+    }),
+    engineDismissNewer: createAvalonRpcCommand(runtime, {
+      label: "avalon:engine:dismissNewer",
+      tag: "avalon.engine.dismissNewer",
     }),
     engineTakeNewer: createAvalonRpcCommand(runtime, {
       label: "avalon:engine:takeNewer",

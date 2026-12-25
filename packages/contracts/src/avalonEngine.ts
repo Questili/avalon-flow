@@ -743,6 +743,19 @@ export const AvalonEnginePlaced = Schema.Struct({
 });
 export type AvalonEnginePlaced = typeof AvalonEnginePlaced.Type;
 
+export const AvalonEngineNewer = Schema.Struct({
+  name: Schema.optional(Words),
+  /** Absent on older hosts. A holder's page can offer a change to a Space inside it. */
+  offer: Schema.optional(
+    Schema.Struct({
+      space: Name,
+      revision: Words,
+      lines: Schema.Array(Words),
+    }),
+  ),
+});
+export type AvalonEngineNewer = typeof AvalonEngineNewer.Type;
+
 const error = Schema.Union([AvalonChatError, EnvironmentAuthorizationError]);
 const OneSpace = Schema.Struct({ orgId: AvalonOrgId, space: Name });
 /** There is a draft that was never published, and going back would write over it. */
@@ -906,8 +919,13 @@ export const AvalonEngineRpcs = [
    * Asked by itself, since trying that out takes a moment.
    */
   Rpc.make("avalon.engine.newer", {
-    payload: OneSpace,
-    success: Schema.Struct({ name: Schema.optional(Words) }),
+    payload: Schema.Struct({ ...OneSpace.fields, onPage: Schema.optional(Schema.Boolean) }),
+    success: AvalonEngineNewer,
+    error,
+  }),
+  Rpc.make("avalon.engine.dismissNewer", {
+    payload: Schema.Struct({ ...OneSpace.fields, revision: Words }),
+    success: Schema.Void,
     error,
   }),
   /**
@@ -954,6 +972,7 @@ export const AVALON_ENGINE_RPC_SCOPES = {
   "avalon.engine.archive": AuthAvalonChatScope,
   "avalon.engine.bringBack": AuthAvalonChatScope,
   "avalon.engine.newer": AuthAvalonChatScope,
+  "avalon.engine.dismissNewer": AuthAvalonChatScope,
   "avalon.engine.takeNewer": AuthAvalonChatScope,
   ...AVALON_ENGINE_TRIGGER_RPC_SCOPES,
 } as const;
