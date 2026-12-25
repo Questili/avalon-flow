@@ -18,13 +18,28 @@ import type { AvalonWorkTarget } from "../useAvalonWork";
 import { avalonEngineHooks } from "./avalonEngineHooks";
 
 export const { useAvalonEnginePage, useAvalonEngineAct } = avalonEngineHooks;
-const { useAvalonEngineList } = avalonEngineHooks;
 
 /** One list as this reader narrowed it, and the ways to narrow it further. */
-export type EngineListRead = ReturnType<typeof useAvalonEngineList> & {
+export interface EngineListRead {
+  readonly block: AvalonEngineListBlock;
+  readonly fresh: number;
+  readonly gone: ReadonlySet<string>;
+  readonly moved: boolean;
+  readonly query: AvalonListQuery;
+  readonly setQuery: (next: AvalonListQuery) => void;
+  readonly narrowed: boolean;
+  readonly loading: boolean;
+  readonly failed: { readonly problem: string; readonly retry: boolean } | null;
+  readonly retry: () => void;
+  readonly more: (() => void) | null;
+  readonly hold: () => void;
+  readonly showNew: () => void;
+  /** Where the host keeps it. With this, `EngineList` narrows and reads it further itself. */
+  readonly place?: AvalonEngineListPlace;
+  readonly seq?: number;
   /** Nothing can be asked again, so there is nothing to search or narrow with. */
   readonly still?: true;
-};
+}
 /** What managing a Space needs to know about it. */
 export interface EngineManagePartProps {
   readonly target: AvalonWorkTarget;
@@ -116,36 +131,36 @@ export interface EngineOpening {
   readonly all?: true;
 }
 
-/** A list the host narrows, sorts, groups and pages. */
+const asOnPage = (block: AvalonEngineListBlock): EngineListRead => ({
+  block,
+  fresh: 0,
+  gone: new Set(),
+  moved: false,
+  query: AVALON_LIST_QUERY,
+  setQuery: () => undefined,
+  narrowed: false,
+  loading: false,
+  failed: null,
+  retry: () => undefined,
+  more: null,
+  hold: () => undefined,
+  showNew: () => undefined,
+});
+
+/**
+ * A list the host narrows, sorts, groups and pages. `EngineList` is its only reader
+ * (`useAvalonEngineViews`): a second read here would keep asking for the words it opened with.
+ */
 export function LiveListRead(props: EngineListReadProps) {
-  return props.children(
-    useAvalonEngineList(
-      props.target,
-      props.place,
-      props.block,
-      props.seq,
-      props.start,
-      props.saves,
-    ),
-  );
+  return props.children({
+    ...asOnPage(props.block),
+    place: props.place,
+    seq: props.seq,
+    query: props.start ?? AVALON_LIST_QUERY,
+  });
 }
 
 /** A list as its page has it, where nothing can be asked again: a draft's made-up records. */
 export function StillListRead(props: EngineListReadProps) {
-  return props.children({
-    block: props.block,
-    fresh: 0,
-    gone: new Set(),
-    moved: false,
-    query: AVALON_LIST_QUERY,
-    setQuery: () => undefined,
-    narrowed: false,
-    loading: false,
-    failed: null,
-    retry: () => undefined,
-    more: null,
-    hold: () => undefined,
-    showNew: () => undefined,
-    still: true,
-  });
+  return props.children({ ...asOnPage(props.block), still: true });
 }

@@ -170,10 +170,15 @@ export function avalonRangeRead(text: string, currency: string | null): number |
     const parsed = parseAvalonMoney(typed, currency);
     if (!("error" in parsed)) return parsed.money.minor;
   }
-  const plain = Number(typed.replace(/[\s,]/g, ""));
-  if (!Number.isFinite(plain)) return undefined;
+  const digits = typed.replace(/[\s,]/g, "");
+  const plain = Number(digits);
+  if (digits === "" || !Number.isFinite(plain)) return undefined;
   return currency === null ? plain : Math.round(plain * 10 ** avalonCurrency(currency).decimals);
 }
+
+/** Something was typed that is no number: leaving that end out would show more than was asked for. */
+export const avalonRangeUnread = (text: string, currency: string | null): boolean =>
+  text.trim() !== "" && avalonRangeRead(text, currency) === undefined;
 
 /** One end of a range as it is typed. */
 export const avalonRangeText = (value: number | undefined, currency: string | null): string =>

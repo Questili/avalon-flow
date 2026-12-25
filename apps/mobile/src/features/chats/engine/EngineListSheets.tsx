@@ -1,5 +1,10 @@
+import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
-import { avalonRangeRead, avalonRangeText } from "@t3tools/client-runtime/avalon/engine/viewLook";
+import {
+  avalonRangeRead,
+  avalonRangeText,
+  avalonRangeUnread,
+} from "@t3tools/client-runtime/avalon/engine/viewLook";
 import {
   AVALON_NO_CURRENCY,
   type AvalonEngineColumn,
@@ -138,6 +143,7 @@ export function EngineFilterSheet(props: {
   readonly onClose: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { column, now, state, zone } = props;
   const { name, label, type } = column;
   const held = engineFilterOf(state.query, name);
@@ -149,8 +155,7 @@ export function EngineFilterSheet(props: {
   const [to, setTo] = useState(held?.before === undefined ? null : engineDayAfter(held.before, -1));
   const min = avalonRangeRead(least, currency);
   const max = avalonRangeRead(most, currency);
-  const unread =
-    (least.trim() !== "" && min === undefined) || (most.trim() !== "" && max === undefined);
+  const unread = avalonRangeUnread(least, currency) || avalonRangeUnread(most, currency);
   const crossed =
     (min !== undefined && max !== undefined && min > max) ||
     (from !== null && to !== null && from > to);
@@ -231,7 +236,7 @@ export function EngineFilterSheet(props: {
           )}
         </ListSection>
         {unread ? (
-          <Notice tone="danger" message={gt`Type a number.`} />
+          <Notice tone="danger" message={m(AVALON_ENGINE_COPY.typeANumber)} />
         ) : crossed ? (
           <Notice tone="danger" message={gt`The first is after the second.`} />
         ) : null}

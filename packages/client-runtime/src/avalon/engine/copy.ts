@@ -14,6 +14,7 @@ export const AVALON_ENGINE_COPY = {
   yesterday: msg("Yesterday"),
   late: msg({ context: "a task or record whose day has passed" })`Late`,
   someHidden: msg("Some hidden"),
+  typeANumber: msg("Type a number."),
   done: msg("Finished"),
   notDone: msg("Not finished"),
   justNow: msg("Just now"),

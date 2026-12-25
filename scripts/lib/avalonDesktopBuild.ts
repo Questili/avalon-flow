@@ -15,17 +15,18 @@ export function avalonDesktopMac<
   },
 >(mac: T): T {
   if (!AVALON_DESKTOP_ONLY) return mac;
-  // The join-only shell denies media access and runs no terminal commands.
+  // The join-only shell denies the camera and runs no terminal commands. macOS ends an app that opens
+  // the microphone without saying why.
   const {
     CFBundleDocumentTypes: _webPages,
     NSCameraUsageDescription: _camera,
-    NSMicrophoneUsageDescription: _microphone,
     ...extendInfo
   } = mac.extendInfo;
   return {
     ...mac,
     extendInfo: {
       ...extendInfo,
+      NSMicrophoneUsageDescription: "Avalon Flow uses the microphone when you dictate a message.",
       NSLocalNetworkUsageDescription:
         "Avalon Flow connects to your team’s server on the local network.",
     },
