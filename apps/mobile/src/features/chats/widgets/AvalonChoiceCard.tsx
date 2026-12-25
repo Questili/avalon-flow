@@ -64,6 +64,7 @@ import { AvalonAddressSentence } from "../components/AvalonSenderAddress";
 import { avalonDocFilePreview } from "../avalonDocFileLook";
 import { avalonHaptics } from "../avalonHaptics";
 import { avalonClient } from "../state/avalonClient";
+import { avalonOneAtATime } from "../state/avalonOneAtATime";
 import {
   avalonAddressPieces,
   avalonChoiceCardActions,
@@ -954,66 +955,72 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
   }, [editorOpen, navigation]);
   const edited = avalonSendEditedLine(choice, props.viewerPersonId);
   const decided = avalonChoiceDecidedLine(choice, props.viewerPersonId);
+  const [once] = useState(avalonOneAtATime);
   /** An ask's submit sends what its fields hold, files uploaded first; its other buttons are options. */
-  const tapAsk = async (
-    view: Extract<AvalonAskView, { kind: "blocks" }>,
-    button: AvalonAskButtonView,
-  ) => {
-    if (button.does !== "submit") {
-      await press(button.id);
-      return;
-    }
-    if (pending !== null) return;
-    const revision = choice.revision;
-    const where = { ask: view.ask, environmentId, orgId: choice.orgId, widgetId: choice.widgetId };
-    setPending(button.id);
-    setLastStatus(null);
-    const files = await uploadAvalonAskFiles(where);
-    if (!files.ok) {
-      setPending(null);
-      setLastStatus({
-        revision,
-        optionId: button.id,
-        notice: { kind: "error", text: files.text },
-        holding: false,
-      });
-      return;
-    }
-    const send = avalonAskSend(
-      appAtomRegistry,
-      heldKey,
-      { ...filled, ...files.filled },
-      {
-        newId: uuidv4,
-        post: async (input) => {
-          const result = await post({ environmentId, input });
-          return AsyncResult.isFailure(result)
-            ? { ok: false, cause: squashAtomCommandFailure(result) }
-            : { ok: true };
+  const tapAsk = (view: Extract<AvalonAskView, { kind: "blocks" }>, button: AvalonAskButtonView) =>
+    once(async () => {
+      if (button.does !== "submit") {
+        await press(button.id);
+        return;
+      }
+      if (pending !== null) return;
+      const revision = choice.revision;
+      const where = {
+        ask: view.ask,
+        environmentId,
+        orgId: choice.orgId,
+        widgetId: choice.widgetId,
+      };
+      setPending(button.id);
+      setLastStatus(null);
+      const files = await uploadAvalonAskFiles(where);
+      if (!files.ok) {
+        setPending(null);
+        setLastStatus({
+          revision,
+          optionId: button.id,
+          notice: { kind: "error", text: files.text },
+          holding: false,
+        });
+        return;
+      }
+      const send = avalonAskSend(
+        appAtomRegistry,
+        heldKey,
+        { ...filled, ...files.filled },
+        {
+          newId: uuidv4,
+          post: async (input) => {
+            const result = await post({ environmentId, input });
+            return AsyncResult.isFailure(result)
+              ? { ok: false, cause: squashAtomCommandFailure(result) }
+              : { ok: true };
+          },
         },
-      },
-    );
-    const { widgetId } = choice;
-    const outcome = await send({ widgetId, revision, view, button }, button.id);
-    setPending(null);
-    if (outcome.status === "ignored") return;
-    setLastStatus(
-      outcome.status === "failed"
-        ? {
-            revision,
-            optionId: button.id,
-            notice: outcome.notice,
-            holding: false,
-            ...(outcome.behind === true ? { behind: true } : {}),
-          }
-        : { revision, optionId: button.id, notice: null, holding: true },
-    );
-    if (outcome.status !== "failed") {
-      clearAvalonAskFiles(where);
-      clearAvalonAsk(appAtomRegistry, heldKey);
-    }
-    props.onTapped?.();
-  };
+      );
+      const { widgetId } = choice;
+      const outcome = await send({ widgetId, revision, view, button }, button.id);
+      // Ignored, the answer is on its way from this ask's other copy (a chat and a sheet can both show
+      // it), so this one lets go of its own wait: nothing else would.
+      setPending(null);
+      if (outcome.status === "ignored") return;
+      setLastStatus(
+        outcome.status === "failed"
+          ? {
+              revision,
+              optionId: button.id,
+              notice: outcome.notice,
+              holding: false,
+              ...(outcome.behind === true ? { behind: true } : {}),
+            }
+          : { revision, optionId: button.id, notice: null, holding: true },
+      );
+      if (outcome.status !== "failed") {
+        clearAvalonAskFiles(where);
+        clearAvalonAsk(appAtomRegistry, heldKey);
+      }
+      props.onTapped?.();
+    });
 
   const fromPicker =
     sendTapOwner === null &&

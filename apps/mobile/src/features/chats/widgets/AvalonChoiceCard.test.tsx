@@ -20,6 +20,8 @@ const harness = vi.hoisted(() => ({
   hosts: new Map<string, unknown>(),
   /** What the phone's file picker gives back. */
   files: [] as Array<{ readonly id: string; readonly fileUri: string }>,
+  /** What it says of a picked file it couldn't read. */
+  unread: null as string | null,
   /** Picked copies thrown away again, by file. */
   discarded: [] as Array<string>,
   alerts: [] as Array<string>,
@@ -306,7 +308,7 @@ vi.mock("../../../lib/attachmentUpload", async () => {
   };
 });
 vi.mock("../../../lib/composerImages", () => ({
-  pickComposerFiles: async () => ({ files: harness.files, error: null }),
+  pickComposerFiles: async () => ({ files: harness.files, error: harness.unread }),
   pickComposerMedia: async () => ({ attachments: harness.files, error: null }),
   removePersistedComposerAttachmentFile: async (uri: string) => {
     harness.discarded.push(uri);
@@ -910,7 +912,18 @@ it("an ask's file field takes one file: another pick changes it, and two at once
     expect(held()).toEqual([file("back")]);
     expect(harness.discarded).toEqual(["file:///one", "file:///two"]);
     expect(harness.alerts).toEqual(["This question takes one file. Pick just one."]);
+    // Two picked and one unreadable is still two: the one that could be read doesn't take over.
+    harness.unread = "'big.mov' is too large.";
+    await pick("small");
+    expect(held()).toEqual([file("back")]);
+    expect(harness.discarded.at(-1)).toBe("file:///small");
+    expect(harness.alerts.at(-1)).toBe("This question takes one file. Pick just one.");
+    // One picked and unreadable says what is wrong with it.
+    await pick();
+    expect(held()).toEqual([file("back")]);
+    expect(harness.alerts.at(-1)).toBe("'big.mov' is too large.");
   } finally {
+    harness.unread = null;
     harness.hosts.clear();
     harness.drafts = {};
   }
@@ -953,6 +966,60 @@ it("an answer that can't carry its files is refused with why, and keeps every on
     harness.drafts = {};
     harness.prepared = null;
   }
+});
+
+it("two presses of an answer in one frame send it once, and it stays on its way until the host answers", async () => {
+  using screen = setup();
+  const asked = oneAsk(proof, { addressedTo: { kind: "person", personId: "rhea" } });
+  const cover = composerAttachmentUploadKey(ENV, "cover");
+  harness.drafts = { [proofKey]: { attachments: [picked("cover")] } };
+  harness.uploads = { [cover]: { status: "failed", reason: "It timed out." } };
+  harness.prepared = { status: "ready", attachments: [{ id: "up-1", type: "image" }] };
+  let release: () => void = () => {};
+  harness.hold = new Promise((resolve) => (release = resolve));
+  try {
+    screen.render(card(asked, "rhea"));
+    const send = screen.button("Use this proof");
+    await act(async () => {
+      send.click();
+      // The first press is uploading the failed file again by the time the second lands.
+      harness.uploads = { [cover]: { status: "uploading", progress: 0 } };
+      send.click();
+    });
+    expect(harness.posted).toHaveLength(1);
+    expect(screen.button("Use this proof").dataset.loading).toBe("yes");
+    expect(screen.container.querySelector('[role="alert"]')).toBeNull();
+  } finally {
+    harness.hold = null;
+    await act(async () => release());
+    harness.drafts = {};
+    harness.uploads = {};
+    harness.prepared = null;
+  }
+  expect(harness.posted).toHaveLength(1);
+});
+
+it("an ask shown twice and answered on both at once sends once, and neither copy is left waiting when it fails", async () => {
+  using screen = setup();
+  const asked = oneAsk(proof, { addressedTo: { kind: "person", personId: "rhea" } });
+  let release: () => void = () => {};
+  harness.hold = new Promise((resolve) => (release = resolve));
+  harness.refusals.push("Someone changed this.");
+  screen.render(
+    <>
+      {card(asked, "rhea")}
+      {card(asked, "rhea")}
+    </>,
+  );
+  const sends = () => screen.buttons().filter((one) => one.textContent === "Use this proof");
+  await act(async () => {
+    for (const one of sends()) one.click();
+  });
+  harness.hold = null;
+  await act(async () => release());
+  expect(harness.posted).toHaveLength(1);
+  // The copy whose answer was refused drops its buttons to be read again; the other offers its own.
+  expect(sends().map((one) => one.dataset.loading)).toEqual(["no"]);
 });
 
 it("a mail's file is a named preview button outside the card's group, or says it has no preview", () => {

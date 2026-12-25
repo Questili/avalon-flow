@@ -55,7 +55,8 @@ async function pickAskFile(props: AskFilePicker, from: From, gt: ReturnType<type
             resizeImages,
           }).then((result) => ({ picked: result.attachments, error: result.error }));
     const [file] = picked;
-    if (operation.signal.aborted || picked.length > 1) {
+    // A file beside an error was picked with another that couldn't be read.
+    if (operation.signal.aborted || picked.length > 1 || (file !== undefined && error !== null)) {
       await Promise.all(
         picked.flatMap((one) =>
           one.fileUri ? [removePersistedComposerAttachmentFile(one.fileUri)] : [],

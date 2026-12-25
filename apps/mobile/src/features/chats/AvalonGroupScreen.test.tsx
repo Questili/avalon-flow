@@ -358,8 +358,19 @@ describe("the phone's group details, clearing", () => {
     state.commands = {
       clearPreview: () => new Promise((resolve) => (answer = resolve)),
     };
+    let asked = 0;
+    const { clearPreview } = state.commands;
+    state.commands.clearPreview = (input) => {
+      asked += 1;
+      return clearPreview!(input);
+    };
     await using screen = await open();
-    await screen.press("Clear chat");
+    const clear = screen.button("Clear chat")!;
+    await act(async () => {
+      clear.click();
+      clear.click();
+    });
+    expect(asked).toBe(1);
     expect(screen.button("Delete group")?.disabled).toBe(true);
     expect(screen.button("Rename group")?.disabled).toBe(true);
     await act(async () => answer(AsyncResult.success({ keptFiles: 0 })));

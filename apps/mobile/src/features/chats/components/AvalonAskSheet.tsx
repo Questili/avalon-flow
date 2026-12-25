@@ -4,7 +4,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { avalonChoiceCardView } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 import { useGT } from "gt-react-native";
-import { useRef, useState, type ComponentRef } from "react";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
 import {
   Keyboard,
   Platform,
@@ -85,6 +85,8 @@ export function AvalonAskSheet(props: {
   const typing = useAvalonSheetTyping();
   const scroll = useRef<ComponentRef<typeof ScreenScrollView>>(null);
   const waiting = useRef<EventSubscription | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a sheet closed before the keyboard rises lets go of its native keyboard listener
+  useEffect(() => () => waiting.current?.remove(), []);
   // The card's fields ask for this in a chat's feed too; here the sheet's own scroll view moves,
   // not the feed behind it. Android's sheet rises over the keyboard and shows the field itself.
   const reveal = (field: ComponentRef<typeof View>) => {

@@ -37,7 +37,7 @@ import {
   AVALON_TASK_DISCUSS_COPY,
   avalonTaskChatAddsText,
 } from "@t3tools/client-runtime/avalon/avalonTaskDiscuss";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
@@ -64,6 +64,7 @@ import {
 } from "./components/avalonClearChatWords";
 import { AvalonLoading } from "./components/AvalonScreenState";
 import { avalonClient } from "./state/avalonClient";
+import { avalonOneAtATime } from "./state/avalonOneAtATime";
 import { useAvalonHostAt } from "./state/useAvalonHost";
 import { useAvalonIsOwnerLevel } from "./state/avalonChatOnly";
 import { AvalonWorkToggleRow } from "./components/AvalonWorkPieces";
@@ -237,38 +238,36 @@ function AvalonGroupDetails(props: {
   const [confirming, setConfirming] = useState<AvalonGroupConfirm | null>(null);
   const title = group.chat.title ?? "Group";
   const muted = mutedNow(group, personId);
-  // A second press can come before the busy screen draws.
-  const running = useRef(false);
+  const [once] = useState(avalonOneAtATime);
   const removable = (member: AvalonGroupMemberView) =>
     canChange && member.kind !== "owner" && !member.you && !member.keptIn;
   // The host keeps the task's holder in its chat.
   const mayRemove = (member: AvalonGroupMemberView) => removable(member) && !member.holdsTask;
 
   /** Runs one change, then reads the group again; a refusal shows above the list. */
-  const change = async <A, E>(
+  const change = <A, E>(
     key: string,
     doing: string,
     run: () => Promise<AsyncResult.AsyncResult<A, E>>,
-  ) => {
-    if (busy !== null || running.current) return false;
-    running.current = true;
-    setBusy(key);
-    setProblem(null);
-    const result = await run();
-    running.current = false;
-    setBusy(null);
-    if (AsyncResult.isSuccess(result)) {
-      props.onChanged();
-      return true;
-    }
-    setProblem(
-      avalonGroupProblem(
-        AsyncResult.isFailure(result) ? squashAtomCommandFailure(result) : null,
-        doing,
-      ),
-    );
-    return false;
-  };
+  ) =>
+    once(async () => {
+      if (busy !== null) return false;
+      setBusy(key);
+      setProblem(null);
+      const result = await run();
+      setBusy(null);
+      if (AsyncResult.isSuccess(result)) {
+        props.onChanged();
+        return true;
+      }
+      setProblem(
+        avalonGroupProblem(
+          AsyncResult.isFailure(result) ? squashAtomCommandFailure(result) : null,
+          doing,
+        ),
+      );
+      return false;
+    });
 
   const askRename = () =>
     Dialog.prompt({
@@ -295,44 +294,45 @@ function AvalonGroupDetails(props: {
 
   // The confirm says what a doc keeps, so it opens once the host has said. While it asks, the
   // rows are busy, so Delete can't open first and be replaced by this answer.
-  const askClear = async () => {
-    if (busy !== null) return;
-    setBusy("clear");
-    setProblem(null);
-    const asked = await preview({ environmentId, input: { chatId, preview: true } });
-    setBusy(null);
-    if (!AsyncResult.isSuccess(asked)) {
-      setProblem(
-        avalonGroupProblem(
-          AsyncResult.isFailure(asked) ? squashAtomCommandFailure(asked) : null,
-          "clear this chat",
-        ),
-      );
-      return;
-    }
-    setConfirming({
-      kind: "clear",
-      chatId,
-      title: clearWords.title,
-      message: clearWords.body(asked.value.keptFiles),
-      confirmText: clearWords.action,
-      onConfirm: () => {
-        let kept: number | undefined;
-        void change("clear", "clear this chat", () =>
-          clear({ environmentId, input: { chatId } }).then((result) => {
-            if (AsyncResult.isSuccess(result)) kept = result.value.keptFiles;
-            return result;
-          }),
-        ).then((done) => {
-          if (!done) return;
-          // The chat behind this screen is empty; only files a doc kept need saying.
-          const line = clearWords.kept(kept);
-          if (line !== null) Dialog.alert(clearWords.done, line);
-          navigation.goBack();
-        });
-      },
+  const askClear = () =>
+    once(async () => {
+      if (busy !== null) return;
+      setBusy("clear");
+      setProblem(null);
+      const asked = await preview({ environmentId, input: { chatId, preview: true } });
+      setBusy(null);
+      if (!AsyncResult.isSuccess(asked)) {
+        setProblem(
+          avalonGroupProblem(
+            AsyncResult.isFailure(asked) ? squashAtomCommandFailure(asked) : null,
+            "clear this chat",
+          ),
+        );
+        return;
+      }
+      setConfirming({
+        kind: "clear",
+        chatId,
+        title: clearWords.title,
+        message: clearWords.body(asked.value.keptFiles),
+        confirmText: clearWords.action,
+        onConfirm: () => {
+          let kept: number | undefined;
+          void change("clear", "clear this chat", () =>
+            clear({ environmentId, input: { chatId } }).then((result) => {
+              if (AsyncResult.isSuccess(result)) kept = result.value.keptFiles;
+              return result;
+            }),
+          ).then((done) => {
+            if (!done) return;
+            // The chat behind this screen is empty; only files a doc kept need saying.
+            const line = clearWords.kept(kept);
+            if (line !== null) Dialog.alert(clearWords.done, line);
+            navigation.goBack();
+          });
+        },
+      });
     });
-  };
 
   // A confirmation holds only while its chat is this one and the person may still do it; once
   // either changes it is dropped, so it can't come back stale.

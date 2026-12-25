@@ -302,6 +302,19 @@ it("a field typed in lifts the sheet's own scroll view once the keyboard is up",
   }
 });
 
+it("a sheet closed before the keyboard is up stops listening for it", async () => {
+  phone.result = AsyncResult.success({ kind: "card", ask: { widget: ask } });
+  phone.grows = false;
+  {
+    await using screen = await sheet();
+    document.body.append(screen.host);
+    await act(async () => screen.host.querySelector("input")!.focus());
+    expect(phone.keyboardShown.size).toBe(1);
+    screen.host.remove();
+  }
+  expect(phone.keyboardShown.size).toBe(0);
+});
+
 it("offers View in chat when opened from Home", async () => {
   phone.result = AsyncResult.success({
     kind: "card",

@@ -56,6 +56,7 @@ import { AvalonScrollView, useAvalonBottomInset } from "./components/AvalonScrol
 import { AvalonWorkFieldBox } from "./components/AvalonWorkPieces";
 import { useAvalonPreventRemove } from "./avalonFormNavigation";
 import { avalonClient } from "./state/avalonClient";
+import { avalonOneAtATime } from "./state/avalonOneAtATime";
 import { addToAvalonGroup, avalonGroupAddsProblem } from "./state/avalonGroupAdds";
 import { useAvalonHostAt } from "./state/useAvalonHost";
 import { useAvalonReinvited } from "./state/useAvalonWork";
@@ -150,6 +151,7 @@ function GroupForm(props: {
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const saved = useRef(false);
+  const [once] = useState(avalonOneAtATime);
 
   const group = membersResult === null ? null : Option.getOrNull(AsyncResult.value(membersResult));
   const people = Option.getOrNull(AsyncResult.value(peopleResult));
@@ -212,54 +214,56 @@ function GroupForm(props: {
       held.includes(key) ? held.filter((one) => one !== key) : [...held, key],
     );
 
-  const save = async () => {
-    if (off || picked.length === 0) return;
-    setSaving(true);
-    setProblem(null);
-    if (chatId === null) {
-      const principals = picked.map((choice) => choice.principal);
-      const result = await create({
-        environmentId,
-        input: {
-          orgId,
-          title: name.trim() || autoName,
-          agentIds: principals.flatMap((one) => (one._tag === "agent" ? [one.agentId] : [])),
-          personIds: principals.flatMap((one) => (one._tag === "person" ? [one.personId] : [])),
-        },
-      });
-      setSaving(false);
-      if (!AsyncResult.isSuccess(result)) {
-        setProblem(
-          avalonGroupProblem(
-            AsyncResult.isFailure(result) ? squashAtomCommandFailure(result) : null,
-            "make this group",
-          ),
-        );
+  const save = () =>
+    once(async () => {
+      // Once saved, the form is on its way out.
+      if (off || saved.current || picked.length === 0) return;
+      setSaving(true);
+      setProblem(null);
+      if (chatId === null) {
+        const principals = picked.map((choice) => choice.principal);
+        const result = await create({
+          environmentId,
+          input: {
+            orgId,
+            title: name.trim() || autoName,
+            agentIds: principals.flatMap((one) => (one._tag === "agent" ? [one.agentId] : [])),
+            personIds: principals.flatMap((one) => (one._tag === "person" ? [one.personId] : [])),
+          },
+        });
+        setSaving(false);
+        if (!AsyncResult.isSuccess(result)) {
+          setProblem(
+            avalonGroupProblem(
+              AsyncResult.isFailure(result) ? squashAtomCommandFailure(result) : null,
+              "make this group",
+            ),
+          );
+          return;
+        }
+        saved.current = true;
+        navigation.goBack();
+        navigation.navigate("AvalonChat", { environmentId, orgId, chatId: result.value.chatId });
         return;
       }
-      saved.current = true;
-      navigation.goBack();
-      navigation.navigate("AvalonChat", { environmentId, orgId, chatId: result.value.chatId });
-      return;
-    }
-    const adds = await addToAvalonGroup(picked, ({ principal }) =>
-      add({ environmentId, input: { chatId, principal } }),
-    );
-    if (adds.stopped !== null) {
-      const joined = adds.joined.map((choice) => choice.key);
+      const adds = await addToAvalonGroup(picked, ({ principal }) =>
+        add({ environmentId, input: { chatId, principal } }),
+      );
+      if (adds.stopped !== null) {
+        const joined = adds.joined.map((choice) => choice.key);
+        setSaving(false);
+        // Those already added stay added, so a second try adds only the rest.
+        setAddedKeys((held) => [...held, ...joined]);
+        setPickedKeys((held) => held.filter((key) => !joined.includes(key)));
+        if (membersAtom !== null) appAtomRegistry.refresh(membersAtom);
+        setProblem(avalonGroupAddsProblem(adds, gt, resolve, locale));
+        return;
+      }
       setSaving(false);
-      // Those already added stay added, so a second try adds only the rest.
-      setAddedKeys((held) => [...held, ...joined]);
-      setPickedKeys((held) => held.filter((key) => !joined.includes(key)));
+      saved.current = true;
       if (membersAtom !== null) appAtomRegistry.refresh(membersAtom);
-      setProblem(avalonGroupAddsProblem(adds, gt, resolve, locale));
-      return;
-    }
-    setSaving(false);
-    saved.current = true;
-    if (membersAtom !== null) appAtomRegistry.refresh(membersAtom);
-    navigation.goBack();
-  };
+      navigation.goBack();
+    });
 
   const empty = choices.length === 0 && !loading;
   return (
