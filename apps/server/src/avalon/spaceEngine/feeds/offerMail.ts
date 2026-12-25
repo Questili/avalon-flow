@@ -38,8 +38,9 @@ import { kindWords, labelOf } from "../service/words.ts";
 import { transferFields } from "../transfer/columns.ts";
 import { parseMoneyValue } from "../transfer/csv.ts";
 import type { Company } from "../types.ts";
-import { amountCell, amountsIn } from "./amounts.ts";
-import { offerShown } from "./offerCard.ts";
+import { amountCell, amountsPrinted } from "./amounts.ts";
+import { wordingOf } from "./balanceRule.ts";
+import { feedAnswers, offerShown } from "./offerCard.ts";
 
 /**
  * Finds by itself the mail that would keep a figure in a Space fresh, such as a bank's own of an
@@ -54,6 +55,8 @@ const PEEK = 5;
 const OPENED = 20;
 /** Mails of one sender a model reads for a try, and tries and cards of one company in a day. */
 const READ = 8;
+/** Mails alike in every word before an owner is asked. */
+const ALIKE = 3;
 const TRIES_A_DAY = 3;
 const CARDS_A_DAY = 2;
 
@@ -65,13 +68,14 @@ export type SentMail = {
 /** What the plan made of one mail. */
 export type Tried = {
   readonly mail: SentMail;
-  readonly wording: string | null;
   readonly values: Readonly<Record<string, string>>;
   /** It stops at something; `link` when that is only which record it belongs to. */
   readonly stops: boolean;
   readonly link?: string | undefined;
 };
 
+const wordsIn = (message: MailMessage) =>
+  [message.body?.text ?? message.preview, message.subject] as const;
 const digitsIn = (text: string) => text.match(/\d{3,}/gu) ?? [];
 /** Whether a text prints a number that ends in these digits. */
 const prints = (text: string, digits: string) =>
@@ -216,7 +220,7 @@ export const makeMailOffers = (input: {
     const opened: Array<{ readonly mail: SentMail; readonly message: MailMessage }> = [];
     const isHit = ({ message }: (typeof opened)[number]) => {
       const text = `${message.subject}\n${message.body?.text ?? message.preview}`;
-      return known.digits.some((digits) => prints(text, digits)) && amountsIn(text).length > 0;
+      return known.digits.some((digits) => prints(text, digits)) && amountsPrinted(text) > 0;
     };
     const look = Effect.fnUntraced(function* (mails: ReadonlyArray<SentMail>) {
       const read = yield* Effect.forEach(
@@ -241,14 +245,26 @@ export const makeMailOffers = (input: {
     }
     yield* look(sent.slice(PEEK));
     const hits = opened.filter(isHit);
-    // One with a second amount is likelier to say what is there now, and needs others like it.
-    const paired = hits.filter(
-      ({ message }) =>
-        new Set(
-          amountsIn(message.body?.text ?? message.preview, message.subject).map((a) => a.figure),
-        ).size > 1,
+    // Whoever pays words each mail otherwise, so a subject used for any other words is never asked of.
+    const nameOf = ({ message }: (typeof opened)[number], text = wordsIn(message)[0]) =>
+      wordingOf({ subject: message.subject, text });
+    const bySubject = Map.groupBy(opened, (one) => nameOf(one, ""));
+    const found = [...bySubject.values()].find(
+      (mails) =>
+        mails.length >= ALIKE &&
+        mails.every(
+          (one) =>
+            isHit(one) &&
+            amountsPrinted(...wordsIn(one.message)) === 1 &&
+            nameOf(one) === nameOf(mails[0]!),
+        ),
     );
-    const chosen = [...new Set([...paired.slice(0, READ - 3), ...hits])]
+    if (found === undefined) {
+      yield* note({});
+      return false;
+    }
+    const alike = found.slice(0, ALIKE);
+    const chosen = [...new Set([...alike, ...hits])]
       .slice(0, READ)
       .map(({ mail }) => mail)
       .toSorted((a, b) => b.receivedAt - a.receivedAt);
@@ -272,8 +288,11 @@ export const makeMailOffers = (input: {
     yield* note({ tried: true });
     if (result === undefined) return true;
     const { plan, tried } = result;
-    const best = tried.find(({ values }) => values[lone] !== undefined);
-    if (best === undefined) return true;
+    // Each was read by itself, and all of them have to be about nothing but the balance.
+    const read = tried.filter(({ mail }) => alike.some((one) => one.mail === mail));
+    const best = read.find(({ values }) => values[lone] !== undefined);
+    if (best === undefined || read.length < ALIKE || !read.every(({ values }) => values[lone]))
+      return true;
 
     const zone = yield* ownerZone(orgId);
     // A link that reads has the record's name by now, and one that doesn't the mail's own digits.
@@ -289,11 +308,11 @@ export const makeMailOffers = (input: {
       if (digits === undefined || bank.accountNumber?.endsWith(digits) !== true) return true;
       // One kept without its digits is the one the details name, when it is the only one it can be.
       const slots = link.of.d.takes?.bank_details;
-      const nameOf = (text: unknown) => fold(String(text ?? "")).split(" ")[0]!;
+      const firstOf = (text: unknown) => fold(String(text ?? "")).split(" ")[0]!;
       const [bare, ...others] = known.bare.filter(({ cells }) => {
         if (slots?.type !== undefined && cells[slots.type] !== slots.type_is) return false;
-        const kept = nameOf(slots?.bank === undefined ? "" : cells[slots.bank]);
-        return kept === "" || kept === nameOf(bank.bankName);
+        const kept = firstOf(slots?.bank === undefined ? "" : cells[slots.bank]);
+        return kept === "" || kept === firstOf(bank.bankName);
       });
       const given = accountFrom(link.of, bank, digits, dayIn(chosen.at(-1)!.receivedAt, zone));
       if (slots?.digits === undefined || given === undefined || others.length > 0) return true;
@@ -324,7 +343,8 @@ export const makeMailOffers = (input: {
     const one = kindWords(link.of.name, link.of.d).one;
     const locale = yield* textLocale(orgId);
     const detail = [
-      `${one} ${ends} · ${formatAvalonMoney(money.minor, money.currency)} on ${formatAvalonWhen(day, "date", { zone: "UTC", locale })}`,
+      // Only its owner knows, so the figure is what they say yes to.
+      `Is this right? ${one} ${ends} · ${formatAvalonMoney(money.minor, money.currency)} on ${formatAvalonWhen(day, "date", { zone: "UTC", locale })}`,
       `From ${address}`,
       ...(adds === undefined ? [] : [adds]),
     ].join("\n");
@@ -335,7 +355,7 @@ export const makeMailOffers = (input: {
       account,
       mails: opened.map(({ mail }) => mail),
       seenAt: now,
-      wording: best.wording,
+      wording: nameOf(alike[0]!),
     };
     const plans = [
       { ...offer, on: true },
@@ -461,7 +481,7 @@ export const makeMailOffers = (input: {
           AND (o.state IS NULL OR (o.state = 'looked' AND (o.looked_for <> ${mark}
             OR (o.looked_to < a.received_at AND o.looked_at <= ${now - DAY_MS}))))
           AND NOT EXISTS (SELECT 1 FROM avalon_engine_feeds f WHERE f.org_id = a.org_id
-            AND f.address = a.from_address AND f.person_id IS NULL
+            AND f.address = a.from_address AND f.person_id IS NULL AND ${feedAnswers(sql)}
             AND json_extract(f.plan_json, '$.kind') = ${kind.name})
         GROUP BY a.from_address ORDER BY newest DESC LIMIT ${SENDERS}`;
       let tries = used?.tries ?? 0;

@@ -27,6 +27,10 @@ export const ensureOffers = Effect.fn("SpaceFeeds.ensureOffers")(function* () {
 export const offerShown = ({ on }: Pick<SpaceMailPlan, "on">) =>
   on ? { label: "Turn on", line: "" } : { label: "No", line: "Never asks about this sender again" };
 
+/** A feed answers the card, but for one an owner set up by hand and nobody asked about its balance. */
+export const feedAnswers = (sql: SqlClient.SqlClient) =>
+  sql`(f.state <> 'on' OR f.wordings IS NOT NULL)`;
+
 /** Whether this card still asks something: nobody answered it or set that mail up meanwhile. */
 export const offerWaits = Effect.fn("SpaceFeeds.offerWaits")(function* (
   orgId: AvalonOrgId,
@@ -37,7 +41,7 @@ export const offerWaits = Effect.fn("SpaceFeeds.offerWaits")(function* (
     FROM avalon_engine_mail_offers o WHERE org_id = ${orgId} AND kind = ${plan.kind}
       AND address = ${plan.address} AND state = 'asked'
       AND NOT EXISTS (SELECT 1 FROM avalon_engine_feeds f WHERE f.org_id = o.org_id
-        AND f.address = o.address AND f.person_id IS NULL
+        AND f.address = o.address AND f.person_id IS NULL AND ${feedAnswers(sql)}
         AND json_extract(f.plan_json, '$.kind') = o.kind)`;
   return row;
 });

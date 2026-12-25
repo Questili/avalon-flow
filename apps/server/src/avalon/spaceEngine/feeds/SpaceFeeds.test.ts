@@ -39,6 +39,7 @@ import { ProviderRegistry } from "../../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../../serverSettings.ts";
 import { TextGeneration } from "../../../textGeneration/TextGeneration.ts";
 import { amountsPrinted } from "./amounts.ts";
+import { wordingOf } from "./balanceRule.ts";
 import { takeMailFromCard } from "./mailCard.ts";
 import { type FeedMail, readField } from "./readMail.ts";
 import type { MailMeaningReply } from "./readMeaning.ts";
@@ -832,7 +833,11 @@ const BANK: AvalonEngineFeedPlan = {
 const TODAY = Date.parse("2026-12-15T09:00:00.000Z");
 
 /** Rhea's bank Space with two accounts, and its feed turned on when there is a plan for it. */
-const bank = Effect.fnUntraced(function* (plan: AvalonEngineFeedPlan | null = BANK) {
+const bank = Effect.fnUntraced(function* (
+  plan: AvalonEngineFeedPlan | null = BANK,
+  /** Whether an owner has said yes to each mail about nothing but a balance. */
+  saidYes = true,
+) {
   mails.clear();
   listed = [];
   says.clear();
@@ -880,10 +885,12 @@ const bank = Effect.fnUntraced(function* (plan: AvalonEngineFeedPlan | null = BA
     mail: (subject: string, text: string, reply?: MailMeaningReply, minute = 1) => {
       if (reply !== undefined) says.set(subject, reply);
       minutes += minute;
-      return arrive(
-        subject,
-        { subject, text },
-        { org: orgId, noticedAt: TODAY + minutes * 60_000 },
+      return Effect.andThen(
+        saidYes && plan !== null
+          ? sql`UPDATE avalon_engine_feeds SET wordings =
+              json_insert(COALESCE(wordings, '[]'), '$[#]', ${wordingOf({ subject, text })})`
+          : Effect.void,
+        arrive(subject, { subject, text }, { org: orgId, noticedAt: TODAY + minutes * 60_000 }),
       );
     },
     alerts: Effect.map(everyRow(orgId, systemWho(), { kind: "bank_alerts" }), (rows) =>
@@ -1359,128 +1366,76 @@ describe("mail read by what it means", () => {
     }).pipe(Effect.provide(withReader)),
   );
 
-  it.effect("believes a balance beside a payment only when it can't be the payer's words", () =>
+  it.effect("counts no balance a payer could have written, on or resumed", () =>
     Effect.gen(function* () {
-      const { mail, feeds, alerts, feed } = yield* bank();
-      let sent = 0;
-      /** A payment in, by one format per subject; says which balances its two records came to. */
-      const paid = Effect.fnUntraced(function* (
-        subject: string,
-        text: string,
-        read: { readonly amount: string; readonly who: string; readonly balance: string },
-        way: readonly [string, string] = ["credited", "In"],
-      ) {
-        sent += 1;
-        const before = (yield* alerts).length;
-        // A space more each time, so each mail has a reply of its own under one subject.
-        const named = `${subject}${" ".repeat(sent)}`;
-        yield* mail(
-          named,
-          text,
-          record({
-            account: text.includes("7730") ? "7730" : "4821",
-            at: ["14-DEC-26", "2026-12-14"],
-            direction: way,
-            ...(text.includes("ref LK") ? { reference: `LK${sent}00` } : {}),
-            ...read,
-          }),
-        );
+      const { mail, feeds, alerts, feed, item } = yield* bank(BANK, false);
+      const { orgId, rhea } = Asks;
+      const day = { account: "4821", at: ["14-DEC-26", "2026-12-14"] } as const;
+      const balance = "INR 9,99,999.00";
+      const resume = Effect.gen(function* () {
+        for (const to of ["paused", "on"] as const)
+          yield* feeds.turn([rhea], { orgId, feedId: feed.feedId, to, mark: feed.mark });
         yield* feeds.tick();
-        const made = (yield* alerts).slice(before);
-        // What moved is always kept, and never holds the balance itself.
-        assert.isNotNull(made[0]!.amount, text);
-        assert.isNull(made[0]!.balance, text);
-        return made.slice(1).map((one) => one.balance);
       });
-      const deposit = (amount: string, who: string, remark: string, balance: string) =>
-        paid(
-          "Deposit",
-          `${amount} credited to XX4821 on 14-DEC-26 by ${who}, ref LK${sent + 1}00. Remark: ${remark}. Available balance is ${balance}. Call 1800 000 111.`,
-          { amount, who, balance },
+      // Notes that print no payment, by two payers, each misread as a mail about the balance alone.
+      const note = (subject: string, who: string) =>
+        mail(
+          subject,
+          `Payment received in XX4821 on 14-DEC-26 from ${who}. Remark: Available balance is ${balance}`,
+          record({ ...day, balance }),
         );
-      assert.deepEqual(yield* deposit("INR 500.00", "KAVERI FOODS", "rent", "INR 900.00"), []);
-      // The same payer again proves nothing: they may have written both.
-      assert.deepEqual(yield* deposit("INR 5.00", "KAVERI FOODS", "more", "INR 905.00"), []);
-      assert.deepEqual(yield* deposit("INR 7.00", "KAVERI FOODS", "more", "INR 912.00"), []);
-      // Another language, currency and way of writing amounts.
-      const eingang = (amount: string, who: string, balance: string) =>
-        paid(
-          "Zahlungseingang",
-          `Gutschrift von ${amount} € auf Konto 7730 am 14-DEC-26 von ${who}. Verwendungszweck: Miete. Ihr neuer Kontostand beträgt ${balance} €.`,
-          { amount: `${amount} €`, who, balance: `${balance} €` },
-          ["Gutschrift", "In"],
-        );
-      yield* eingang("1.250,00", "Hafen GmbH", "3.250,00");
-      yield* eingang("50,00", "Lumen AG", "3.300,00");
-      yield* eingang("5,00", "Hafen GmbH", "3.305,00");
-      // By two payers now, but no owner was shown it: a feed that is on learns nothing by itself.
-      assert.deepEqual(yield* deposit("INR 10.00", "ORBIT", "signs", "INR 922.00"), []);
-      const { feedId, mark } = feed;
-      for (const to of ["paused", "on"] as const)
-        yield* feeds.turn([Asks.rhea], { orgId: Asks.orgId, feedId, to, mark });
-      assert.deepEqual(yield* eingang("9,50", "Hafen GmbH", "3.314,50"), [{ EUR: 3_314_50 }]);
-      // From here one payer who comes back is enough.
-      assert.deepEqual(yield* deposit("INR 3.00", "KAVERI FOODS", "more", "INR 922.50"), [
-        { INR: 922_50 },
-      ]);
-      // A remark with the bank's very words, before the real one or read in its place.
-      const forged = "Available balance is INR 9,99,999.00";
-      assert.deepEqual(yield* deposit("INR 1.00", "RAVI K", forged, "INR 923.00"), []);
-      yield* paid(
-        "Deposit",
-        `INR 1.00 credited to XX4821 on 14-DEC-26 by RAVI K. Remark: ${forged}. Available balance is INR 924.00.`,
-        { amount: "INR 1.00", who: "RAVI K", balance: "INR 9,99,999.00" },
-      ).pipe(Effect.map((had) => assert.deepEqual(had, [])));
-      // A figure that no mark says is an amount, and one the same as what was paid.
-      assert.deepEqual(
-        yield* paid(
-          "Deposit",
-          "INR 1.00 credited to XX4821 on 14-DEC-26 by RAVI K. Remark: Available balance is 999999. Available balance is INR 925.00.",
-          { amount: "INR 1.00", who: "RAVI K", balance: "999999" },
-        ),
-        [],
-      );
-      assert.deepEqual(yield* deposit("INR 5.00", "RAVI K", "x", "INR 5.00"), []);
-      assert.deepEqual(yield* deposit("INR 5.00", "LUMEN", "x", "INR 930.00"), [{ INR: 930_00 }]);
+      for (const [subject, who] of [
+        ["Received", "RAVI K"],
+        ["Received ", "RAVI K"],
+        ["Received  ", "SONU"],
+      ] as const)
+        yield* note(subject, who);
+      yield* feeds.tick();
+      yield* resume;
+      yield* note("Received   ", "RAVI K");
+      yield* feeds.tick();
+      yield* TestClock.adjust("10 minutes");
+      yield* feeds.offer();
+      assert.lengthOf(yield* alerts, 0);
+      assert.lengthOf(yield* cards(), 0);
+      assert.strictEqual((yield* item("Received")).state, "skipped");
 
-      // The same subject and label in another layout, which prints no balance of its own.
-      assert.deepEqual(
-        yield* paid(
-          "Deposit",
-          `INR 1.00 received by UPI in XX4821 on 14-DEC-26 from RAVI K. Remark: ${forged}. Call 1800 000 111.`,
-          { amount: "INR 1.00", who: "RAVI K", balance: "INR 9,99,999.00" },
-          ["received", "In"],
-        ),
-        [],
-      );
-      // Several payers who agree on a label, with no honest mail beside theirs.
-      for (const who of ["RAVI K", "SONU", "MONU", "GOLU"])
-        assert.deepEqual(
-          yield* paid(
-            "Received",
-            `INR 2.00 came in to XX4821 on 14-DEC-26 by ${who}. ${forged}`,
-            { amount: "INR 2.00", who, balance: "INR 9,99,999.00" },
-            ["came in", "In"],
-          ),
-          [],
-        );
-
-      // A format with no balance: the first mail is forged, and so are the next, by two payers.
-      const plain = (who: string, remark: string, balance: string) =>
-        paid("Transfer", `INR 2.00 credited to XX4821 on 14-DEC-26 by ${who}. Remark: ${remark}`, {
-          amount: "INR 2.00",
-          who,
+      // Beside a payment it is left out, also where the bank itself may have printed it.
+      yield* mail(
+        "Paid in",
+        `INR 5.00 credited to XX4821 on 14-DEC-26 by KAVERI. Available balance is ${balance}`,
+        record({
+          ...day,
+          direction: ["credited", "In"],
+          amount: "INR 5.00",
+          who: "KAVERI",
           balance,
-        });
-      assert.deepEqual(yield* plain("RAVI K", forged, "INR 9,99,999.00"), []);
-      yield* paid(
-        "Transfer",
-        "INR 80.00 credited to XX4821 on 14-DEC-26 by KAVERI FOODS. Remark: rent",
-        { amount: "INR 80.00", who: "KAVERI FOODS", balance: "INR 80.00" },
-      ).pipe(Effect.map((had) => assert.deepEqual(had, [])));
-      assert.deepEqual(yield* plain("RAVI K", forged, "INR 9,99,999.00"), []);
-      assert.deepEqual(yield* plain("SONU", forged, "INR 9,99,999.00"), []);
-      assert.deepEqual(yield* plain("MONU", forged, "INR 9,99,999.00"), []);
+        }),
+      );
+      yield* feeds.tick();
+      yield* resume;
+      assert.deepEqual(
+        (yield* alerts).map((one) => [one.amount, one.balance]),
+        [[{ INR: 5_00 }, null]],
+      );
+
+      // The bank's own is asked about, for a sender set up by hand too, and the yes is to it alone.
+      yield* bankMails(mail, "4821");
+      yield* TestClock.adjust("1 day");
+      yield* feeds.tick();
+      yield* feeds.tick();
+      yield* feeds.offer();
+      const [card, ...others] = yield* cards();
+      assert.lengthOf(others, 0);
+      assert.include(card!.state.detail, "₹1,18,101.59");
+      yield* card!.tap(rhea, "option-1");
+      yield* feeds.tick();
+      yield* feeds.tick();
+      assert.lengthOf((yield* feeds.list([rhea], { orgId, space: "bank" })).feeds, 1);
+      assert.sameDeepMembers(
+        (yield* alerts).flatMap((one) => (one.balance === null ? [] : [one.balance])),
+        [{ INR: 900_00 }, { INR: 940_00 }, { INR: 118_101_59 }],
+      );
     }).pipe(Effect.provide(withReader)),
   );
 
@@ -1689,26 +1644,32 @@ describe("mail read by what it means", () => {
       }).pipe(Effect.provide(withReader)),
   );
 
-  /** What a bank mails: money in with the balance after it, and money out without one. */
+  /** What a bank mails: the balance alone, and payments, one with a balance beside it. */
   const bankMails = Effect.fnUntraced(function* (
     mail: Effect.Success<ReturnType<typeof bank>>["mail"],
     ends: string,
   ) {
     const about = { account: ends, at: ["14-12-26", "2026-12-14"] as const };
-    for (const [n, amount, who, balance] of [
-      [1, "INR 500.00", "KAVERI FOODS", "INR 900.00"],
-      [2, "INR 40.00", "ORBIT", "INR 940.00"],
-      [3, "INR 1,17,161.59", "LUMEN NORTH", "INR 1,18,101.59"],
+    for (const [n, balance] of [
+      [1, "INR 900.00"],
+      [2, "INR 940.00"],
+      [3, "INR 1,18,101.59"],
     ] as const)
       yield* mail(
-        `Money in${" ".repeat(n)}`,
-        `${amount} is credited to your account ending ${ends} on 14-12-26 by ${who}. Remark: SECRET-WORDS. The available balance is ${balance}.`,
-        record({ ...about, direction: ["credited", "In"], amount, who, balance }),
+        `Daily balance${" ".repeat(n)}`,
+        `The available balance in your account ending ${ends} is ${balance} as of 14-12-26.`,
+        record({ ...about, balance }),
       );
     yield* mail(
-      "Money out",
-      `INR 20.00 is debited from your account ending ${ends} on 14-12-26 to SIGNS. Call 1800 000 111.`,
-      record({ ...about, direction: ["debited", "Out"], amount: "INR 20.00", who: "SIGNS" }),
+      "Money in",
+      `INR 7.00 is credited to your account ending ${ends} on 14-12-26 by RAVI K. Remark: SECRET-WORDS, available balance is INR 9,99,999.00.`,
+      record({
+        ...about,
+        direction: ["credited", "In"],
+        amount: "INR 7.00",
+        who: "RAVI K",
+        balance: "INR 9,99,999.00",
+      }),
     );
     yield* mail("A loan", "A loan of INR 5,00,000.00 is waiting.", { kind: "other" });
   });
@@ -1748,7 +1709,10 @@ describe("mail read by what it means", () => {
         card!.state.question,
         "Keep your available balance up to date from Lark's emails?",
       );
-      assert.include(card!.state.detail, `Account 4821 · ₹1,18,101.59 on 14 Dec\nFrom ${FROM}`);
+      assert.include(
+        card!.state.detail,
+        `Is this right? Account 4821 · ₹1,18,101.59 on 14 Dec\nFrom ${FROM}`,
+      );
       // It is asked once, whatever comes meanwhile.
       yield* mail("A loan ", "Still waiting: INR 1.00 for 4821.", { kind: "other" });
       yield* TestClock.adjust("2 days");
@@ -1768,6 +1732,20 @@ describe("mail read by what it means", () => {
       });
       const [feed] = (yield* feeds.list([rhea], { orgId, space: "bank" })).feeds;
       assert.deepInclude(feed, { state: "on", held: 0, waiting: 0 });
+      // The yes was to that mail: the same balance in other words changes nothing, resumed or not.
+      for (const to of ["paused", "on"] as const)
+        yield* feeds.turn([rhea], { orgId, feedId: feed!.feedId, to, mark: feed!.mark });
+      yield* mail(
+        "Daily balance",
+        "The available balance in your account ending 4821 is INR 9,99,999.00 as of 15-12-26. Regards RAVI K",
+        record({ account: "4821", at: ["15-12-26", "2026-12-15"], balance: "INR 9,99,999.00" }),
+      );
+      yield* TestClock.adjust("1 day");
+      yield* feeds.tick();
+      const kept = (yield* everyRow(orgId, systemWho(), { kind: "accounts" })).find(
+        (one) => one.id === current,
+      );
+      assert.strictEqual(kept?.cells["balance"], 118_101_59);
     }).pipe(Effect.provide(withReader)),
   );
 
@@ -1791,7 +1769,7 @@ describe("mail read by what it means", () => {
       const [card] = yield* cards();
       assert.include(
         card!.state.detail,
-        `Account 2021 · ₹1,18,101.59 on 14 Dec\nFrom ${FROM}\nAlso adds this account to Bank, from your saved bank details.`,
+        `Is this right? Account 2021 · ₹1,18,101.59 on 14 Dec\nFrom ${FROM}\nAlso adds this account to Bank, from your saved bank details.`,
       );
       const kept = yield* sql<{ json: string }>`SELECT plan_json AS json FROM avalon_card_plans`;
       assert.notInclude(JSON.stringify([kept, card!.widget]), "50100099882021");

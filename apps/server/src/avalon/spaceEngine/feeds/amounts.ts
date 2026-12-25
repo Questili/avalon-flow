@@ -6,7 +6,6 @@ import {
 } from "@t3tools/contracts";
 
 import { capText } from "../../text.ts";
-import { fold } from "../../work/nameMatch.ts";
 import { namesNoCurrency, parseMoneyValue } from "../transfer/csv.ts";
 import { type Found, tidy } from "./readMail.ts";
 
@@ -108,33 +107,8 @@ const marked = (mail: string, at: number, to: number): readonly [number, number]
 
 /** After a date a figure such as "10.32" is an hour. */
 const AFTER_A_DATE = /\d{1,4}([./-])\d{1,2}\1\d{1,4},?\s{1,2}$/u;
-/**
- * What an amount comes to, however it is written: "5,000" and "INR 5000.00" are one. Its side and
- * currency are left out, since two figures only have to be told apart.
- */
-export const figureOf = (text: string) => {
-  const [, whole = "", cents = "00"] = /^(.*?)(?:[.,](\d{2}))?$/su.exec(partsOf(text).figure) ?? [];
-  const digits = whole.replace(/\D/gu, "").replace(/^0+(?=\d)/u, "");
-  return digits === "" ? undefined : `${digits}.${cents}`;
-};
-/** The two words before a place in a text, without the currency's mark: "available balance". */
-const leadAt = (text: string, at: number) => {
-  const words = (text.slice(Math.max(0, at - 160), at).match(/[\p{L}\p{M}]+/gu) ?? []).filter(
-    (word) => !isMark(word),
-  );
-  return words.length < 2 ? undefined : fold(words.slice(-2).join(" "));
-};
-/** The two words after it. */
-const tailAt = (text: string, to: number) =>
-  fold((text.slice(to, to + 160).match(/[\p{L}\p{M}]+/gu) ?? []).slice(0, 2).join(" "));
-type Printed = {
-  readonly digits: string;
-  readonly figure: string;
-  readonly lead: string | undefined;
-  readonly tail: string;
-};
 /** Each amount printed in a text, in any language: a figure with a currency's mark or two decimals. */
-const printedIn = (text: string): ReadonlyArray<Printed> =>
+const printedIn = (text: string) =>
   [...text.matchAll(/(?<![\d.,])\d(?:[\d.,'’]*\d)?/gu)].flatMap(({ 0: figure, index }) => {
     const end = index + figure.length;
     const [at, to] = marked(text, index, end);
@@ -146,30 +120,16 @@ const printedIn = (text: string): ReadonlyArray<Printed> =>
       !/^\d{1,4}\.\d{1,2}\.\d{1,4}$/u.test(figure) &&
       !/^\s?%/u.test(text.slice(end)) &&
       !AFTER_A_DATE.test(text.slice(Math.max(0, index - 16), index));
-    return isMarked || isDecimal
-      ? [
-          {
-            digits: figure.replace(/\D/gu, ""),
-            figure: figureOf(figure) ?? figure,
-            lead: leadAt(text, at),
-            tail: tailAt(text, to),
-          },
-        ]
-      : [];
+    return isMarked || isDecimal ? [figure.replace(/\D/gu, "")] : [];
   });
-/** The amounts a mail prints. A subject that only says one of them again adds none. */
-export const amountsIn = (text: string, subject = "") => {
-  const amounts = printedIn(text);
-  return [
-    ...amounts,
-    ...printedIn(subject).filter((one) => !amounts.some(({ digits }) => digits === one.digits)),
-  ];
-};
 /**
  * How many amounts a mail prints. One printed twice in it counts twice, since whoever writes a remark
- * can repeat a figure.
+ * can repeat a figure; a subject that only says one of them again adds none.
  */
-export const amountsPrinted = (text: string, subject = "") => amountsIn(text, subject).length;
+export const amountsPrinted = (text: string, subject = "") => {
+  const amounts = printedIn(text);
+  return amounts.length + printedIn(subject).filter((one) => !amounts.includes(one)).length;
+};
 
 const quoted = (text: string) => `“${capText(tidy(text.replace(/\s+/gu, " ")), 60)}”`;
 

@@ -206,7 +206,7 @@ const LANGUAGES =
   );
 let months: Map<string, Set<number>> | undefined;
 /** What each language calls the months, in full and short. */
-const monthsNamed = (word: string) => {
+export const monthsNamed = (word: string) => {
   if (months === undefined) {
     months = new Map();
     for (const language of LANGUAGES)

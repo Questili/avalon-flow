@@ -4,7 +4,6 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { shortHash } from "../../shortHash.ts";
-import { ensureShapes } from "./balanceRule.ts";
 
 const PlanJson = Schema.fromJsonString(AvalonEngineFeedPlan);
 export const encodePlan = Schema.encodeEffect(PlanJson);
@@ -28,7 +27,7 @@ export type StoredFeed = {
   readonly person: string | null;
   /** Their mailbox was read up to here. */
   readonly readTo: number | null;
-  /** The wordings whose balance counts beside a payment (`balanceRule.ts`). Null until one was shown. */
+  /** The mails, by their words, whose balance an owner said yes to (`balanceRule.ts`). */
   readonly wordings: string | null;
 };
 export type StoredItem = {
@@ -143,7 +142,6 @@ export const ensureFeedTables = Effect.fn("SpaceFeeds.ensureTables")(function* (
     PRIMARY KEY (org_id, feed_id, day),
     FOREIGN KEY (org_id, feed_id) REFERENCES avalon_engine_feeds(org_id, feed_id)
   ) STRICT, WITHOUT ROWID`;
-  yield* ensureShapes();
   yield* sql`CREATE UNIQUE INDEX IF NOT EXISTS avalon_engine_feed_items_mail
     ON avalon_engine_feed_items (org_id, feed_id, mail_key) WHERE mail_key IS NOT NULL`;
   yield* sql`CREATE INDEX IF NOT EXISTS avalon_engine_feed_items_due

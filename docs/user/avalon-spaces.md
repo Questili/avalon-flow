@@ -198,8 +198,7 @@ An owner runs a Space from its **⋯**, on the web or a phone. On a phone, **Peo
   then shows you a card to turn it on.
   You don't have to set this up for your bank's balance: once an account in **Bank** or your saved bank
   details has the last digits its mail prints, owners are asked once whether to keep the balance up to
-  date from it. A balance printed beside a payment counts only after three such mails from at least two
-  payers, since whoever pays can write anything in the remark. Once it is on, only the wording you were shown counts, so a payer can't bring in another. Give your bank details once: an account an
+  date from it. Only a mail about nothing but the balance counts, and only one worded like the one you said yes to. A balance beside a payment never does, since whoever pays can write anything in the remark: the payment is kept without it. Give your bank details once: an account an
   owner adds in **Bank** fills your bank details while they are empty, and a new account starts with
   the ones you saved.
 

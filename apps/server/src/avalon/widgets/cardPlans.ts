@@ -557,8 +557,8 @@ const SpaceMailPlan = Schema.Struct({
     }),
   ),
   seenAt: Schema.Number,
-  /** How the mail whose balance the card shows words it: the only one a yes makes count. */
-  wording: Schema.NullOr(Schema.String),
+  /** The mail whose balance the card shows, by its words: the only one a yes makes count. */
+  wording: Schema.String,
 });
 export type SpaceMailPlan = typeof SpaceMailPlan.Type;
 

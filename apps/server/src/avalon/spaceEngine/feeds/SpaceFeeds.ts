@@ -73,15 +73,8 @@ import {
   makeSenderSearch,
 } from "./collectMail.ts";
 import { type FeedMail, type Found, mailAsTable, readField } from "./readMail.ts";
-import { amountCell, amountsPrinted, currencyNamed, isOtherCurrency } from "./amounts.ts";
-import {
-  isBanksOwn,
-  noteShape,
-  shapeOf,
-  shapesBeside,
-  wordingOf,
-  wordingsShown,
-} from "./balanceRule.ts";
+import { amountCell, currencyNamed, isOtherCurrency } from "./amounts.ts";
+import { isOnlyAmount, wordingOf } from "./balanceRule.ts";
 import {
   forgetPairs,
   isStatementFeed,
@@ -173,6 +166,8 @@ const MAIL_WAITS =
   "No AI model can read its mail right now. The mail waits, and is read once one works.";
 const noModel = ({ person }: Pick<Feed, "person">) =>
   person === null ? `${MAIL_WAITS} Check Settings, Providers.` : MAIL_WAITS;
+const NOT_ASKED =
+  "Its balance counts once an owner says yes to the card that asks about this mail.";
 const NOT_SURE = "Its balance may be a payer's words, and it tells of nothing else.";
 const UNSURE = "The reader couldn't tell what this mail says.";
 type Meant = ReadonlyMap<string, Found>;
@@ -204,8 +199,6 @@ type Weighed = {
   readonly same: ReadonlyArray<string>;
   /** Those a link names alike, when it names more than one. */
   readonly among?: ReadonlyArray<string> | undefined;
-  /** How it words a balance that counts beside its payment. */
-  readonly wording?: string | undefined;
   /** Why nothing in it is sure enough to keep. */
   readonly passes?: string | undefined;
 };
@@ -503,36 +496,6 @@ const make = Effect.gen(function* () {
     const target = isOwn ? ownTargetIn(company) : undefined;
     return target === undefined ? meant : ownMeant(target, mail, meant);
   });
-  /** The field that counts alone, as the Space says it, and what the mail's own is like. */
-  const shapeIn = (
-    { c }: Company,
-    { kind: name }: AvalonEngineFeedPlan,
-    mail: FeedMail,
-    values: Readonly<Record<string, string>>,
-  ) => {
-    const kind = c.kinds[name];
-    const lone = kind?.d.takes?.mail_read?.lone_amount;
-    return kind === undefined || lone === undefined
-      ? undefined
-      : { lone, shape: shapeOf({ kind, lone, mail, values }) };
-  };
-  /** Keeps what a mail of this sender looks like, which its others are then held against. */
-  const note = Effect.fn("SpaceFeeds.note")(function* (
-    orgId: AvalonOrgId,
-    company: Company,
-    plan: AvalonEngineFeedPlan,
-    mail: FeedMail,
-    meant: Meant,
-    receivedAt: number,
-  ) {
-    const said = [
-      ...plan.fields.map(({ field, read }) => [field, readField(mail, read)] as const),
-      ...meant,
-    ].flatMap(([field, one]) => ("value" in one ? [[field, one.value] as const] : []));
-    const its = shapeIn(company, plan, mail, Object.fromEntries(said));
-    if (its === undefined || mail.id === undefined) return;
-    yield* noteShape({ orgId, plan, mail: mail.id }, receivedAt, its.shape);
-  });
   const noneIn = (company: Company, plan: AvalonEngineFeedPlan) =>
     `The reader found no ${oneOf(company.c, plan.kind)} in it.`;
 
@@ -545,8 +508,8 @@ const make = Effect.gen(function* () {
     lenient: boolean,
     /** A record someone, or the app for them, says it belongs to, whatever the mail reads. */
     chosen?: { readonly field: string; readonly id: string },
-    /** The wordings an owner was shown. Left out while they are being shown. */
-    shown?: ReadonlyArray<string>,
+    /** The mails whose balance counts here. Left out by what is about to ask an owner. */
+    counts?: ReadonlyArray<string>,
   ) {
     const problems: Array<AvalonEngineFeedProblem> = [];
     const values: Record<string, string> = {};
@@ -588,34 +551,16 @@ const make = Effect.gen(function* () {
       if (!lenient) problems.push({ field: name, say: found?.say ?? "The mail doesn't say it." });
     }
     const set = plan.fields.flatMap(({ field, read }) => (read._tag === "always" ? [field] : []));
-    const its = lenient ? undefined : shapeIn(company, plan, mail, values);
-    const lone = its !== undefined && values[its.lone] ? its.lone : undefined;
-    /** With nothing else said, a record of what counts alone is made of these. */
-    const bare = all.filter(
-      ({ name, need, hasStart }) =>
-        name === lone || name === chosen?.field || need || hasStart || set.includes(name),
-    );
-    const isAlone = all.every((one) => bare.includes(one) || !values[one.name]);
-    let wording: string | undefined;
-    if (its !== undefined && lone !== undefined && !set.includes(lone)) {
-      const says = wordingOf(its.shape);
-      const isSure = isAlone
-        ? amountsPrinted(mail.text, mail.subject) === 1
-        : mail.id !== undefined &&
-          says !== null &&
-          shown?.includes(says) !== false &&
-          isBanksOwn(
-            its.shape,
-            values[lone]!,
-            yield* shapesBeside(
-              { orgId: asker.orgId, plan, mail: mail.id },
-              Date.parse(`${mail.received}Z`),
-            ),
-          );
-      if (isSure && !isAlone && says !== null) wording = says;
-      if (!isSure) {
+    const lone = c.kinds[plan.kind]?.d.takes?.mail_read?.lone_amount;
+    if (lone !== undefined && !lenient && values[lone] && !set.includes(lone)) {
+      const isAlone =
+        all.every(
+          ({ name, need, hasStart }) =>
+            name === lone || need || hasStart || set.includes(name) || !values[name],
+        ) && isOnlyAmount(mail, values[lone]);
+      if (!isAlone || counts?.includes(wordingOf(mail)) === false) {
         if (!all.some(({ name, kind }) => kind === "money" && name !== lone && values[name]))
-          return { ...NOTHING_READ, passes: NOT_SURE };
+          return { ...NOTHING_READ, passes: isAlone ? NOT_ASKED : NOT_SURE };
         delete values[lone];
         cells.splice(
           cells.findIndex(([field]) => field === lone),
@@ -668,7 +613,6 @@ const make = Effect.gen(function* () {
       commands: [],
       same: [],
       among,
-      wording,
     } satisfies Weighed;
     if (cells.every(([, value]) => value === "")) return nothing;
     for (const { name } of all)
@@ -781,20 +725,10 @@ const make = Effect.gen(function* () {
     );
     if (same.length > 0) return { ...nothing, problems: [], same };
     if (commands.length === 0) return nothing;
-    // What moved and what is there now are two facts: each its own record, as the Space keeps them.
-    const apart = commands.flatMap((command) => {
-      if (command.do !== "add" || lone === undefined || isAlone || !values[lone]) return [command];
-      const { [lone]: balance, ...moved } = command.with;
-      const there = Object.entries(moved).filter(([name]) => bare.some((one) => one.name === name));
-      return [
-        { ...command, with: moved },
-        { ...command, with: { ...Object.fromEntries(there), [lone]: balance } },
-      ];
-    });
     return {
       ...nothing,
       problems: [],
-      commands: apart.map((command) => {
+      commands: commands.map((command) => {
         if (command.do !== "add") return command;
         const { notSameAs: _passed, ...bare } = command;
         const came = Object.keys(bare.with).filter(
@@ -976,7 +910,6 @@ const make = Effect.gen(function* () {
     address: message.fromAddress ?? "",
     received: timeIn(receivedAt, zone).slice(0, 16),
     came: timeIn(receivedAt, zone).slice(0, 23),
-    id: message.messageId ?? `${receivedAt}`,
   });
 
   /** Why this person can't add what they paid here now, for a list they may still look at. */
@@ -1161,6 +1094,8 @@ const make = Effect.gen(function* () {
   ) {
     const { orgId } = asker;
     if (Option.isNone(connections)) return yield* unavailable;
+    const counts =
+      typeof which === "number" ? wordingsOf(yield* feedLike(orgId, plan, person)) : undefined;
     if (plan.meant !== undefined && !(yield* hasRoom(orgId)))
       return yield* invalid(
         "Today's limit for AI is nearly used up. Try again once there is room.",
@@ -1194,7 +1129,7 @@ const make = Effect.gen(function* () {
                   MailReaderUnavailable: () => Effect.succeed("nobody" as const),
                 }),
               );
-        return [{ parts, receivedAt, connectionId, messageId, isMissed, passed, reply }];
+        return [{ parts, connectionId, messageId, isMissed, passed, reply }];
       }),
       { concurrency: 3 },
     )).flat();
@@ -1216,11 +1151,6 @@ const make = Effect.gen(function* () {
           ]),
         ));
     const dated = order === undefined || order === "ask" ? plan : { ...plan, dateFormat: order };
-    for (const { parts, passed, receivedAt, reply } of mailsRead)
-      if (!isOwn && passed === undefined && typeof reply === "object") {
-        const meant = yield* meantBy(asker, company, dated, parts, reply);
-        yield* note(orgId, company, dated, parts, meant, receivedAt);
-      }
     const weighed = Effect.fnUntraced(function* ({
       parts,
       isMissed,
@@ -1244,7 +1174,15 @@ const make = Effect.gen(function* () {
         return says("skipped", `${noneIn(company, plan)} It would be passed over.`);
       if (reply?.kind === "unsure") return says("unsure", `${UNSURE} It would wait for you.`);
       const meant = yield* meantBy(asker, company, dated, parts, reply, isOwn);
-      const read: Weighed = yield* weigh(asker, runs(company, dated, person), parts, meant, false);
+      const read: Weighed = yield* weigh(
+        asker,
+        runs(company, dated, person),
+        parts,
+        meant,
+        false,
+        undefined,
+        counts,
+      );
       if (passed !== undefined) return says(fate, passed, read);
       if (read.passes !== undefined) return says("skipped", read.passes);
       const charge = isOwn ? chargeIn(company, read.commands) : undefined;
@@ -1390,10 +1328,6 @@ const make = Effect.gen(function* () {
       // As if it had been on since the month began, so what came since is read too, once.
       const zone = yield* ownerZone(input.orgId);
       const month = startOfDay(`${timeIn(now, zone).slice(0, 7)}-01`, zone) + OWN_OVERLAP_MS;
-      const wordings =
-        feed.person === null && feed.wordings === null
-          ? yield* wordingsShown({ orgId: input.orgId, plan: feed.plan }, SAMPLES)
-          : [];
       const readFrom =
         input.month === true
           ? sql`MIN(COALESCE(read_to, ${month}), ${month})`
@@ -1408,8 +1342,7 @@ const make = Effect.gen(function* () {
           yield* sql`UPDATE avalon_engine_feeds SET state = 'on', why = NULL,
               on_by = ${asker.person.personId}, updated_at = ${now}, ${
                 feed.person === null
-                  ? sql`since = COALESCE(since, ${now}), wordings = COALESCE(wordings,
-                      ${wordings.length === 0 ? null : encodeSame(wordings)})`
+                  ? sql`since = COALESCE(since, ${now})`
                   : sql`read_to = ${readFrom}`
               }
             WHERE ${at}`;
@@ -1473,8 +1406,8 @@ const make = Effect.gen(function* () {
     return others.length === 0 ? only : alike.find((feed) => feed.plan.subject === plan.subject);
   });
 
-  const wordingsOf = ({ wordings }: Feed) =>
-    Option.getOrElse(decodeSame(wordings ?? "[]"), (): ReadonlyArray<string> => []);
+  const wordingsOf = (feed: Feed | undefined) =>
+    Option.getOrElse(decodeSame(feed?.wordings ?? "[]"), (): ReadonlyArray<string> => []);
 
   const versionOf = ({ sources }: Company, space: string) =>
     sources.find((one) => one.space === space)?.version ?? 0;
@@ -1538,15 +1471,8 @@ const make = Effect.gen(function* () {
       const lines = yield* Effect.forEach(
         looked,
         Effect.fnUntraced(function* (one) {
-          // A balance beside the payment is its own record, and has to be seen to be turned on.
-          const facts = [
-            ...new Set(
-              (yield* Effect.forEach(one.read.commands, (command) => {
-                const add = Option.getOrUndefined(sealWhichAdd(command));
-                return add === undefined ? Effect.succeed([]) : typedFacts(asker, company, add);
-              })).flat(),
-            ),
-          ];
+          const add = Option.getOrUndefined(sealWhichAdd(one.read.commands[0]));
+          const facts = add === undefined ? [] : yield* typedFacts(asker, company, add);
           const became =
             one.fate === "made"
               ? facts.join(", ")
@@ -1671,9 +1597,10 @@ const make = Effect.gen(function* () {
           }
           // The plan is held to the Space as it is now, so a Space changed since still takes it.
           const version = versionOf(yield* asker.store.company(asker.org), plan.space);
-          const { feedId } = yield* take(people, { orgId, version, plan, over: null });
+          const on = yield* feedLike(orgId, plan, null);
+          const { feedId } = on ?? (yield* take(people, { orgId, version, plan, over: null }));
           yield* sql`UPDATE avalon_engine_feeds SET since = MIN(since, ${seenAt}),
-              wordings = ${wording === null ? null : encodeSame([wording])}
+              wordings = ${encodeSame([wording])}
             WHERE org_id = ${orgId} AND feed_id = ${feedId}`;
           const now = yield* Clock.currentTimeMillis;
           for (const { connectionId, messageId, receivedAt } of mails)
@@ -1682,6 +1609,9 @@ const make = Effect.gen(function* () {
               VALUES (${orgId}, ${feedId}, ${arrivalIdOf(orgId, connectionId, messageId)},
                 ${connectionId}, ${messageId}, ${receivedAt}, 'waiting', ${now})
               ON CONFLICT DO NOTHING`;
+          yield* sql`UPDATE avalon_engine_feed_items SET state = 'waiting', why = NULL,
+              next_at = ${now} WHERE org_id = ${orgId} AND feed_id = ${feedId}
+              AND state = 'skipped' AND why = ${NOT_ASKED}`;
         }),
       );
     },
@@ -2089,8 +2019,6 @@ const make = Effect.gen(function* () {
       });
     if (reply?.kind === "unsure") return yield* finish({ state: "held", why: UNSURE });
     const meant = yield* meantBy(asker, company, plan, mail, reply, isOwn);
-    if (!isOwn && unsure === undefined)
-      yield* note(orgId, company, plan, mail, meant, row.receivedAt);
     const weighed: Weighed = yield* weigh(
       asker,
       runs(company, plan, person),
@@ -2692,7 +2620,6 @@ const make = Effect.gen(function* () {
                       (one) => one.connectionId === connectionId && one.messageId === messageId,
                     )!,
                     values: read.values,
-                    wording: read.wording ?? null,
                     stops: fate === "held",
                     link: onlyLink(asker, company, plan, read.problems)?.name,
                   })),
