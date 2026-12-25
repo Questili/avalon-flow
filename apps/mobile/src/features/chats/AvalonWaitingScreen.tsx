@@ -36,7 +36,10 @@ import {
   avalonDismissAllDone,
   avalonDismissAllProblem,
 } from "@t3tools/client-runtime/avalon/avalonWorkHome";
-import { useAvalonHome } from "@t3tools/client-runtime/avalon/react/useAvalonBell";
+import {
+  rereadAvalonHome,
+  useAvalonHome,
+} from "@t3tools/client-runtime/avalon/react/useAvalonBell";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { EnvironmentId, type AvalonLeadsListResult, type AvalonOrgId } from "@t3tools/contracts";
@@ -216,7 +219,13 @@ export function AvalonWaitingScreen() {
             onPress: () => navigation.navigate("AvalonAllSpaces", openTarget),
           },
         ];
-  const pull = useAvalonListPull(false, reread);
+  const pull = useAvalonListPull(false, () =>
+    Promise.all([
+      reread(),
+      openTarget !== null &&
+        rereadAvalonHome(appAtomRegistry, avalonClient, avalonBell, openTarget),
+    ]),
+  );
 
   return (
     <View collapsable={false} className="flex-1 bg-screen">

@@ -16,6 +16,7 @@ import {
   createEnvironmentSubscriptionAtomFamily,
   environmentSessionGenerationAtom,
 } from "../state/runtime.ts";
+import { avalonSessionEnds } from "./avalonSessionEnd.ts";
 import { resubscribeWhenAvalonReturns, retryWhileAvalonUnavailable } from "./avalonStreams.ts";
 
 const AVALON_REFRESHES_LABEL = "avalon:refreshes";
@@ -38,15 +39,17 @@ interface AvalonRefreshMoves {
 /**
  * Takes in a revision. The first one is where things stand, not a change; an unknown one (still
  * connecting, an older host, a topic the viewer can't read) changes nothing. A new run of the host
- * counts from zero again, so a revision heard in it moves whatever it reads.
+ * counts from zero again, so a revision heard in it moves whatever it reads. Moves count on from
+ * `floor`.
  */
 function avalonRefreshMoved(
   held: AvalonRefreshMoves | undefined,
   revision: number | undefined,
   boot: string | undefined,
+  floor: number,
 ): AvalonRefreshMoves | undefined {
   if (revision === undefined) return held;
-  if (held === undefined) return { revision, moves: 0, boot };
+  if (held === undefined) return { revision, moves: floor, boot };
   if (held.boot !== boot) return { revision, moves: held.moves + 1, boot };
   return revision === held.revision ? held : { revision, moves: held.moves + 1, boot };
 }
@@ -65,8 +68,11 @@ type Target = {
 export function avalonRefreshTriggers(
   revisions: (target: Target) => Atom.Atom<AsyncResult.AsyncResult<AvalonRefreshes, unknown>>,
   generation: (environmentId: EnvironmentId) => Atom.Atom<number>,
+  ends: Pick<typeof avalonSessionEnds, "onEnd"> = avalonSessionEnds,
 ) {
   const heard = new Map<string, AvalonRefreshMoves>();
+  /** Where an ended host's moves count on from: past any that a read still held was told of. */
+  const floors = new Map<EnvironmentId, number>();
   /** Hosts that named their run: their reads resume across reconnects. Read only on a new session. */
   const resuming = new Set<EnvironmentId>();
   const parse = (key: string) =>
@@ -79,9 +85,10 @@ export function avalonRefreshTriggers(
         () => null,
       );
       if (held?.boot !== undefined) resuming.add(environmentId);
-      const moved = avalonRefreshMoved(heard.get(key), held?.[topic], held?.boot);
+      const floor = floors.get(environmentId) ?? 0;
+      const moved = avalonRefreshMoved(heard.get(key), held?.[topic], held?.boot, floor);
       if (moved !== undefined) heard.set(key, moved);
-      return moved?.moves ?? 0;
+      return moved?.moves ?? floor;
     }).pipe(Atom.withLabel(`${AVALON_REFRESHES_LABEL}:${topic}:moves:${environmentId}`));
   });
   /** Sessions after the first on a host that can't resume; 0 on one that can. */
@@ -131,6 +138,16 @@ export function avalonRefreshTriggers(
         ? get.self<boolean>().pipe(Option.getOrElse(() => false))
         : held[topic] !== undefined;
     }).pipe(Atom.withLabel(`${AVALON_REFRESHES_LABEL}:has:${topic}:${environmentId}`));
+  });
+  // Not on a lapse, which the same person returns from.
+  ends.onEnd(({ orgId: environmentId }) => {
+    resuming.delete(environmentId);
+    for (const key of said.keys()) if (parse(key)[0] === environmentId) said.delete(key);
+    for (const [key, { moves: count }] of heard) {
+      if (parse(key)[0] !== environmentId) continue;
+      heard.delete(key);
+      floors.set(environmentId, Math.max(floors.get(environmentId) ?? 0, count + 1));
+    }
   });
   const keyOf = (topic: string, target: Target) =>
     JSON.stringify([target.environmentId, target.input.orgId, topic]);

@@ -1,16 +1,19 @@
 import { useMessages } from "gt-react-native";
+import { useEffect, useState } from "react";
 import { Keyboard, View, useWindowDimensions } from "react-native";
-import { useKeyboardState } from "react-native-keyboard-controller";
+import { KeyboardEvents, useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAndroidControlSizing } from "../../../components/ui/useAndroidControlSizing";
 import { androidTabBarSizing } from "../../../lib/androidControlSizing";
+import { subscribeAppActive } from "../../../lib/appState";
 import { themeColorWithAlpha } from "../../../lib/mobileTheme";
 import { androidWorkspaceNavigationColors } from "../../layout/workspace/android-workspace-navigation-colors";
 import { useAppearancePreferences } from "../../settings/appearance/AppearancePreferencesProvider";
 import type { AvalonPhoneDockTab } from "../avalonPhoneDock";
 import type { AvalonDockProps } from "./AvalonDock";
 import { AvalonDockBar } from "./AvalonDockBar";
+import { followAvalonDockKeyboard } from "./avalonDockKeyboard";
 import { avalonDockNativeTitles } from "./avalonDockTitles";
 
 /**
@@ -22,11 +25,17 @@ export function AvalonDock<Tab extends string = AvalonPhoneDockTab>(props: Avalo
   const insets = useSafeAreaInsets();
   // Android can restore the IME inset after a pushed form with only keyboardDidHide.
   const keyboardVisible = useKeyboardState((state) => state.isVisible);
+  const [keyboardSuspect, setKeyboardSuspect] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to app resumes and native keyboard reports
+  useEffect(
+    () => followAvalonDockKeyboard(KeyboardEvents, subscribeAppActive, setKeyboardSuspect),
+    [],
+  );
   const { themeVariables: colors } = useAppearancePreferences();
   const { scale } = useAndroidControlSizing();
   const bar = androidTabBarSizing(scale, useWindowDimensions().fontScale);
   const nav = androidWorkspaceNavigationColors(colors, false, false);
-  if (keyboardVisible) return null;
+  if (keyboardVisible && !keyboardSuspect) return null;
   return (
     <View style={{ backgroundColor: nav.containerColor, paddingBottom: insets.bottom }}>
       <AvalonDockBar
