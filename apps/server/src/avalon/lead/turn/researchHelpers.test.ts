@@ -17,6 +17,8 @@ import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 
 import { addRecord, openStudio } from "../../access/studio.testkit.ts";
+import { AvalonConnectionToolsResult } from "../../connections/ConnectionsService.ts";
+import { addHalfShown } from "../../spaceEngine/tasks.testkit.ts";
 import { started } from "../../questions/AvalonAsks.testkit.ts";
 import { SpaceNotes } from "../../spaceEngine/notes/SpaceNotes.ts";
 import { PAGE_NOT_GIVEN } from "../../sales/text.ts";
@@ -70,6 +72,39 @@ const helperJourney = <E>(
       yield* company().pipe(Effect.flatMap(run), Effect.provide(journeyLayer));
     }),
   );
+
+helperJourney("helpers see why an expired or paused mailbox was not searched", (ctx) =>
+  Effect.gen(function* () {
+    const lead = yield* ctx.agent("Finance", "finance");
+    const wakeupId = yield* ctx.ask(lead, "Search all our mailboxes.");
+    const child = ThreadId.make("task:unavailable-mail");
+    yield* startHelper(ctx, lead, wakeupId, child);
+    const decode = Schema.decodeUnknownEffect(AvalonConnectionToolsResult);
+    for (const [state, reason] of [
+      ["needs_sign_in", "sign-in expired"],
+      ["paused", "Only the owner can resume it"],
+    ] as const) {
+      yield* ctx.sql`UPDATE avalon_connections
+        SET state = ${state === "paused" ? "active" : state}, paused_at = ${state === "paused" ? started : null}
+        WHERE org_id = ${ctx.orgId} AND account_label = ${mailbox}`;
+      const [summary, listing, search] = yield* ctx.play(
+        child,
+        [
+          { name: "avalon_connection_tools", arguments: {} },
+          { name: "avalon_connection_tools", arguments: { connection: mailbox } },
+          mailCall("mail_search", { query: "Bank" }),
+        ],
+        { subagent: true },
+      );
+      const overview = yield* decode(summary?.response?.result?.structuredContent);
+      assert.deepInclude(overview.connections?.[0], { account: mailbox, state, readTools: 0 });
+      const detail = yield* decode(listing?.response?.result?.structuredContent);
+      assert.include(detail.note, reason);
+      assert.isUndefined(detail.quoted);
+      assert.include(JSON.stringify(search?.response?.result), reason);
+    }
+  }),
+);
 
 helperJourney("helper connection counts, listings and schema lookups agree on plain reads", (ctx) =>
   Effect.gen(function* () {
@@ -470,6 +505,58 @@ helperJourney(
     }),
 );
 
+const dispatchGroup = Effect.fnUntraced(function* (ctx: Company, agentId: AvalonAgentId) {
+  const { orgId, zoya, meera } = ctx;
+  const chatId = AvalonChatId.make("dispatch-desk");
+  yield* ctx.repo.createChat({
+    orgId,
+    chatId,
+    kind: "team_group",
+    title: "Dispatch desk",
+    directKey: null,
+    teamId: null,
+    lastMessageAt: null,
+    createdAt: "2026-11-27T12:00:00.000Z",
+    archivedAt: null,
+  });
+  const arjun = { _tag: "person", orgId, personId: AvalonPersonId.make("arjun") } as const;
+  for (const principal of [zoya, arjun, meera, { _tag: "agent", agentId } as const])
+    yield* ctx.repo.addMember({
+      orgId,
+      chatId,
+      memberId: AvalonMemberId.make(
+        principal._tag === "person" ? principal.personId : principal.agentId,
+      ),
+      principal,
+      role: "member",
+      joinedAt: "2026-11-27T12:00:00.000Z",
+      leftAt: null,
+      mutedUntil: null,
+    });
+  return { chatId, arjun };
+});
+
+helperJourney("a group helper's brief lists only Spaces everyone can open", (ctx) =>
+  Effect.gen(function* () {
+    const lead = yield* ctx.agent("Finance", "finance", true);
+    const { chatId } = yield* dispatchGroup(ctx, lead.agentId);
+    yield* openStudio(ctx.orgId, "team");
+    // Zoya and Meera can open Audit, but Arjun cannot.
+    yield* addHalfShown(ctx.orgId, ctx.rhea.personId, ctx.zoya.personId);
+    yield* ctx.ask(lead, "Check the records.", ctx.zoya, chatId);
+    ctx.helperTasks.script = { ends: () => ({ status: "completed", summary: "Checked." }) };
+    yield* ctx.play(lead.threadId, [
+      {
+        name: "avalon_helpers",
+        arguments: { helpers: [{ title: "Records", brief: "Check what is open." }] },
+      },
+    ]);
+    assert.lengthOf(ctx.helperTasks.briefs, 1);
+    assert.include(ctx.helperTasks.briefs[0], '"studio"');
+    assert.notInclude(ctx.helperTasks.briefs[0], '"audit"');
+  }),
+);
+
 helperJourney(
   "in a group, a helper for the asker reads a mailbox only they hold, and one for another asker can't",
   (ctx) =>
@@ -481,37 +568,7 @@ helperJourney(
         SELECT connection_id AS id FROM avalon_connections WHERE account_label = ${mailbox}`;
       yield* sql`INSERT INTO avalon_handovers (org_id, person_id, thing, scope, given_by, given_at)
         VALUES (${orgId}, ${zoya.personId}, 'mailbox', ${row!.id}, ${rhea.personId}, 0)`;
-      const chatId = AvalonChatId.make("dispatch-desk");
-      yield* ctx.repo.createChat({
-        orgId,
-        chatId,
-        kind: "team_group",
-        title: "Dispatch desk",
-        directKey: null,
-        teamId: null,
-        lastMessageAt: null,
-        createdAt: "2026-11-27T12:00:00.000Z",
-        archivedAt: null,
-      });
-      const arjun = { _tag: "person", orgId, personId: AvalonPersonId.make("arjun") } as const;
-      for (const principal of [
-        zoya,
-        arjun,
-        meera,
-        { _tag: "agent", agentId: lead.agentId } as const,
-      ])
-        yield* ctx.repo.addMember({
-          orgId,
-          chatId,
-          memberId: AvalonMemberId.make(
-            principal._tag === "person" ? principal.personId : principal.agentId,
-          ),
-          principal,
-          role: "member",
-          joinedAt: "2026-11-27T12:00:00.000Z",
-          leftAt: null,
-          mutedUntil: null,
-        });
+      const { chatId, arjun } = yield* dispatchGroup(ctx, lead.agentId);
       const mail = ctx.mail.deliver({
         to: mailbox,
         from: "depot@freight.example",

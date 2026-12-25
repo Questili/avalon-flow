@@ -5191,7 +5191,9 @@ const make = Effect.gen(function* () {
       );
       if (helper)
         return {
-          connections: connections.filter((row) => row.readTools > 0),
+          connections: connections.filter(
+            (row) => row.readTools > 0 || row.state === "paused" || row.state === "needs_sign_in",
+          ),
           note: "Call with connection to see its read tools.",
         };
       const elsewhere = yield* ownMailboxesOutOfTurn(turn, rows).pipe(provideSql);
@@ -5238,8 +5240,15 @@ const make = Effect.gen(function* () {
             ? "No connection answers to that name. avalon_connection_tools with no arguments lists them."
             : NOT_FOUND_HERE,
       );
+    const listingBlock = (connection: ConnectionRow) => {
+      if (connection.pausedAt !== null) return { note: paused(connection.label) };
+      if (helper && connection.state === "needs_sign_in")
+        return { note: signedOut(connection.label) };
+      return undefined;
+    };
     let row = found.row;
-    if (row.pausedAt !== null) return { note: paused(row.label) };
+    const blocked = listingBlock(row);
+    if (blocked !== undefined) return blocked;
     const stale =
       row.listedAt === null ||
       (yield* Clock.currentTimeMillis) - row.listedAt >
@@ -5253,6 +5262,8 @@ const make = Effect.gen(function* () {
       const fresh = yield* connectionById(turn.orgId, row.connectionId).pipe(provideSql);
       // The reach's calendar-only mark is never stored: it stays on the fresh row.
       if (fresh !== undefined) row = row.calendarOnly ? { ...fresh, calendarOnly: true } : fresh;
+      const afterRelist = listingBlock(row);
+      if (afterRelist !== undefined) return afterRelist;
     } else {
       yield* judgeUnjudged(turn.orgId, row).pipe(
         Effect.catchCause((cause) =>
