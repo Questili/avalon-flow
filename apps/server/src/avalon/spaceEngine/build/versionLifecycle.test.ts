@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- knows a text that shipped by its content.
 import * as NodeCrypto from "node:crypto";
+import * as NodeUtil from "node:util";
 
 import { avalonStarterUpdates, avalonStarterNews } from "@t3tools/shared/avalonStarterUpdates";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -1495,14 +1496,26 @@ it("a harmless label never excuses a change to money, access, a default or what 
   );
 });
 
+/** Every older text that shipped differs by more than labels, so one that doesn't is known for a test. */
+const onlyLabelsOlder = Effect.acquireRelease(
+  Effect.sync(() => {
+    const space = "deals";
+    const body = nowReady(space).replace("icon: target", "icon: tasks");
+    const known = avalonStarterUpdates[space] as Array<readonly [string, string | null]>;
+    known.push([NodeCrypto.createHash("sha256").update(body).digest("hex").slice(0, 16), null]);
+    return { space, body, known };
+  }),
+  ({ known }) => Effect.sync(() => void known.pop()),
+);
+
 it.effect("only harmless ready-made updates go live once, and Undo survives another start", () =>
   Effect.gen(function* () {
     const { build, seedLive, store } = yield* setup(passCheck);
-    const space = "clients";
+    const { space, body: older } = yield* onlyLabelsOlder;
     yield* seedLive(
       starterSources().map((one) =>
-        [space, "plans", "bank", "spending"].includes(one.space)
-          ? { ...one, body: FIRST(one.space) }
+        [space, "plans", "bank", "spending", "clients"].includes(one.space)
+          ? { ...one, body: one.space === space ? older : FIRST(one.space) }
           : one,
       ),
     );
@@ -1519,7 +1532,7 @@ it.effect("only harmless ready-made updates go live once, and Undo survives anot
     yield* build.dismissNewer(rhea, { space, revision: seen.applied!.revision });
     assert.deepEqual(yield* build.newer(rhea, space, true), {});
     assert.deepEqual(yield* build.newer(meera, space, true), seen);
-    for (const other of ["plans", "bank", "spending"]) {
+    for (const other of ["plans", "bank", "spending", "clients"]) {
       assert.lengthOf(yield* store.versions(orgId, other), 1);
       assert.isDefined((yield* build.newer(rhea, other)).offer);
     }
@@ -1528,7 +1541,7 @@ it.effect("only harmless ready-made updates go live once, and Undo survives anot
     assert.deepEqual(yield* build.newer(meera, space, true), {});
     const undone = yield* store.versions(orgId, space);
     assert.lengthOf(undone, 3);
-    assert.include(undone[0], { body: FIRST(space), backTo: 1 });
+    assert.include(undone[0], { body: older, backTo: 1 });
   }).pipe(Effect.provide(layer)),
 );
 
@@ -1536,16 +1549,16 @@ it.effect(
   "a harmless update waits through a pause, an unfinished check and an unknown release",
   () =>
     Effect.gen(function* () {
-      const space = "clients";
+      const { space, body: older } = yield* onlyLabelsOlder;
       const checks: CheckAsk[] = [];
       const { build, seedLive, store, engine } = yield* setup((ask) => {
         checks.push(ask);
         return Stream.empty;
       });
-      const older = starterSources().map((one) =>
-        one.space === space ? { ...one, body: FIRST(space) } : one,
+      const sources = starterSources().map((one) =>
+        one.space === space ? { ...one, body: older } : one,
       );
-      yield* seedLive(older);
+      yield* seedLive(sources);
       yield* engine.pause(as("rhea"), { orgId, space, paused: true });
       yield* build.updateStarters(rhea);
       assert.isEmpty(checks);
@@ -1554,10 +1567,10 @@ it.effect(
       assert.lengthOf(checks, 1);
       assert.strictEqual(checks[0]?.depth, "full");
       assert.lengthOf(yield* store.versions(orgId, space), 1);
-      const future = nowReady(space).replace("Contact people", "Team members");
+      const future = nowReady(space).replace("name: Deals", "name: Sales");
       const company = yield* store.company(orgId);
       const done = yield* store.publish(orgId, {
-        sources: older.map((one) =>
+        sources: sources.map((one) =>
           one.space === space ? { space, version: 2, body: future } : one,
         ),
         over: company.definition,
@@ -1574,10 +1587,11 @@ it.effect(
 it.effect("a draft arriving during a harmless update keeps the live Space as it was", () =>
   Effect.gen(function* () {
     const { build, seedLive, store, race, drafts } = yield* setup(passCheck);
-    const space = "clients";
-    const body = FIRST(space);
-    yield* seedLive(starterSources().map((one) => (one.space === space ? { ...one, body } : one)));
-    const mine = body.replace("name: Clients", "name: Customers");
+    const { space, body: older } = yield* onlyLabelsOlder;
+    yield* seedLive(
+      starterSources().map((one) => (one.space === space ? { ...one, body: older } : one)),
+    );
+    const mine = older.replace("name: Deals", "name: Sales");
     race.publishing = drafts
       .save({ space, orgId, body: mine, by: "meera", rev: 1, at: 1, keepBoth: [] }, undefined)
       .pipe(Effect.orDie, Effect.asVoid);
@@ -1873,14 +1887,14 @@ it.effect.each([
       at(taken.draft.body),
       at(sources.find((one) => one.space === space)!.body),
     ];
-    // A newer one may add to a field's choices, never take one or change the rest.
+    // A field they left as it shipped takes the newer one; one of their own stays word for word.
+    const [ours, shipped] = [at(nowReady(space)), textsBefore(space).map(at)];
     for (const [name, field] of Object.entries(mine)) {
-      const [{ of: choices = [], ...rest }, { of: had = [], ...was }] = [
-        treeOf(now[name]),
-        treeOf(field),
-      ];
-      assert.deepEqual(rest, was, name);
-      assert.includeMembers(choices as string[], had as string[], name);
+      const isShipped = shipped.some((one) => NodeUtil.isDeepStrictEqual(one[name], field));
+      assert.deepEqual(now[name], isShipped && ours[name] ? ours[name] : field, name);
+      // Even when a shipped field changes, none of the existing choices can disappear.
+      const had = treeOf(field).of;
+      if (Array.isArray(had)) assert.includeMembers(treeOf(now[name]).of as string[], had, name);
     }
     assert.includeMembers(
       Object.keys(now),

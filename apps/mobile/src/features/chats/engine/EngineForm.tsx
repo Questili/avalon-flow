@@ -138,6 +138,7 @@ export function EngineForm(props: EngineFormProps) {
     avalonFormStart(doable, row),
     props.about,
     draft,
+    m,
   );
   // A problem is never left behind the fold.
   const open = all || rest.some((field) => problemOf(field.name) !== undefined);

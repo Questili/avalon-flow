@@ -1,6 +1,6 @@
 import { avalonEngineNow } from "@t3tools/client-runtime/avalon/engine/cells";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { avalonMadeBy } from "@t3tools/client-runtime/avalon/engine/forms";
+import { avalonAddUndo, avalonMadeBy } from "@t3tools/client-runtime/avalon/engine/forms";
 import type { AvalonCellPart } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import {
   avalonPickAdded,
@@ -111,7 +111,7 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
             said._tag === "done" ? said.wrote.find((one) => one.kind === added.kind) : undefined;
           if (params.doable.holds !== undefined) made.current = row;
           else if (row !== undefined && said._tag === "done")
-            sayAdded({ id: row.id, kind: row.kind, seq: said.seq });
+            sayAdded({ id: row.id, kind: row.kind, seq: said.seq }, avalonAddUndo(added, said));
         }
         if (said._tag === "done" && into !== undefined)
           give(avalonPickAdded(into.add, said, commands, m));

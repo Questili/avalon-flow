@@ -19,8 +19,17 @@ kinds:
     fields:
       name: { words: Name, type: text, need: true }
       nickname: { words: Also called, type: text }
-      type: { words: Kind, type: choice, of: [client, vendor], need: true, start: "'client'" }
-      prospect: { words: Prospect, type: choice, of: ["yes", "no"], start: "'no'" }
+      # Other is anyone else worth keeping, such as a school, a donor or a doctor: nobody is told to chase them.
+      type:
+        { words: Kind, type: choice, of: [client, vendor, other], need: true, start: "'client'" }
+      prospect:
+        {
+          words: Prospect,
+          type: choice,
+          of: ["yes", "no"],
+          start: "'no'",
+          applies: { type: [client] },
+        }
       looks_after: { words: Looked after by, type: person, start: "me" }
       source: { words: Came from, type: text }
       tags: { words: Tags, type: text, many: true }
@@ -34,7 +43,7 @@ kinds:
           as: tax_number,
           applies: { company.taxes_by_state: ["yes"] },
         }
-      tax_number: { words: Tax number, type: text }
+      tax_number: { words: company.foreign_tax_id_name, type: text }
       accounts_for_tax:
         { words: Pays the tax themselves, type: choice, of: ["yes", "no"], start: "'no'" }
       place_of_supply:
@@ -58,7 +67,7 @@ kinds:
         say: "There is already a client with this name.",
       }
     values:
-      standing: "if(type = 'vendor', 'vendor', if(prospect = 'yes' and count(deals where stage = 'won') = 0, 'prospect', 'client'))"
+      standing: "if(type != 'client', type, if(prospect = 'yes' and count(deals where stage = 'won') = 0, 'prospect', 'client'))"
       tasks_we_owe: "count(tasks where finished = 'no' and side = 'ours')"
       tasks_they_owe: "count(tasks where finished = 'no' and side = 'theirs')"
       late: "count(tasks where late = 'yes' and side = 'ours')"
@@ -79,10 +88,7 @@ kinds:
           is: "stage = 'active' or tasks_we_owe + tasks_they_owe + open_projects = 0",
         }
       vendor_no_prospect:
-        {
-          say: "Someone you buy from can't be a prospect.",
-          is: "type = 'client' or prospect = 'no'",
-        }
+        { say: "Only a client can be a prospect.", is: "type = 'client' or prospect = 'no'" }
     done: "stage = 'closed'"
     waits:
       quiet:
@@ -248,6 +254,14 @@ screens:
         show: [name, looks_after],
         sort: name,
       }
+    others:
+      {
+        words: Others,
+        list: clients,
+        where: "stage = 'active' and type = 'other'",
+        show: [name, tags, looks_after],
+        sort: name,
+      }
     closed:
       {
         words: Closed,
@@ -374,13 +388,20 @@ examples:
           refuse: { add: clients, with: { name: Paper Co, type: vendor, prospect: "yes" } },
           because: vendor_no_prospect,
         }
-  - say: Tidewell is a prospect and Orbit a client. A paper supplier and two you no longer work with count as neither.
+      - {
+          refuse: { add: clients, with: { name: Hill School, type: other, prospect: "yes" } },
+          because: vendor_no_prospect,
+        }
+      - { add: clients, as: school, with: { name: Hill School, type: other } }
+      - { refuse: { add: deals, with: { name: Fair, client: school } }, because: not_a_vendor }
+  - say: Tidewell is a prospect and Orbit a client. A paper supplier, a school and two you no longer work with count as neither.
     today: 2026-12-22
     me: rhea
     steps:
       - { add: clients, as: tide, with: { name: Tidewell, prospect: "yes" } }
       - { add: clients, as: orbit, with: { name: Orbit Dental } }
       - { add: clients, as: paper, with: { name: Paper Co, type: vendor } }
+      - { add: clients, as: school, with: { name: Hill School, type: other } }
       - { add: clients, as: old, with: { name: Old prospect, prospect: "yes" } }
       - { add: clients, as: past, with: { name: Past client } }
       - { move: old, by: close }
@@ -389,7 +410,15 @@ examples:
           expect:
             { prospects: 1, active_clients: 1, tide.done: false, old.done: true, past.done: true },
         }
-      - { expect: { tide.standing: prospect, orbit.standing: client, paper.standing: vendor } }
+      - {
+          expect:
+            {
+              tide.standing: prospect,
+              orbit.standing: client,
+              paper.standing: vendor,
+              school.standing: other,
+            },
+        }
   - say: You and Orbit each owe the other one late thing. What is finished no longer counts. One of its three projects is still open.
     today: 2026-12-22
     me: rhea

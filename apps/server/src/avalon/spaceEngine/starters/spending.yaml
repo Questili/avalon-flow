@@ -59,8 +59,14 @@ kinds:
           type: choice,
           of: [bank transfer, payment app, card, cash, cheque, other],
         }
-      paid_by: { words: Paid by, type: person }
-      funded_by: { words: Funded by, type: person }
+      # Whose hands our own money went through. Someone's own money is the field below.
+      paid_by:
+        {
+          words: Paid by,
+          type: person,
+          applies: { paid_with: [bank transfer, payment app, card, cash, cheque, other] },
+        }
+      funded_by: { words: Paid personally by, type: person }
       payback: { words: Reimbursement, type: choice, of: [owed, not reimbursable] }
       looks_after: { words: Looked after by, type: person, start: "me" }
       receipt: { words: Receipt, type: file }
@@ -132,6 +138,7 @@ kinds:
             amount: amount,
             day: bought,
             from: vendor,
+            from_link: supplier,
             file: receipt,
             tax: tax,
             category: category,
@@ -148,16 +155,16 @@ kinds:
     title: paid_on
     words: { one: Payment made, many: Payments made, add: Mark paid }
     currency: expense
-    asks: [expense, how, amount, paid_on, left_bank]
+    asks: [expense, amount, paid_on, left_bank]
     fields:
       expense: { words: Expense, type: link, to: expenses, need: true }
-      how:
-        {
-          words: How,
+      how: {
+          words: { one: How, options: { company paid: Paid } },
           type: choice,
           of: [company paid, paid back],
           need: true,
-          suggest: "expense.settled_by",
+          # Who the expense says paid leaves one answer, so nobody is asked.
+          start: "expense.settled_by",
         }
       amount: { words: Amount, type: money, need: true, signed: true, suggest: "expense.to_settle" }
       left_bank: { words: Left the bank, type: money, currency: home, signed: true }

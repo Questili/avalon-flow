@@ -21,7 +21,7 @@ import { phoneTyped, ringsIn } from "./search/phones.ts";
 import { matchedWordsForPerson, normalizeSearch } from "./search/typed.ts";
 import { titleFields } from "./service/titleFields.ts";
 import * as Sight from "./sight.ts";
-import { stateBookOf } from "./textShapes.ts";
+import { AROUND_DAYS, DAYS_SAID, stateBookOf } from "./textShapes.ts";
 import {
   all as allOf,
   ALWAYS,
@@ -178,6 +178,7 @@ const inside = (n: Node): ReadonlyArray<Node> => {
     case "round":
     case "blank":
     case "state_of":
+    case "days_in":
     case "in":
       return [n.a];
     case "if":
@@ -1376,6 +1377,18 @@ export class Query {
           { v: go(n.a) },
           ({ v }) =>
             `(SELECT ${p}.value FROM json_each(${this.bind(JSON.stringify(book.named))}) ${p} WHERE ${p}.key = CASE WHEN ${v} GLOB ${this.bind(book.number)} THEN substr(${v}, 1, 2) WHEN ${v} GLOB '[0-9]*' THEN NULL ELSE ${v} END)`,
+        );
+      }
+      case "days_in": {
+        const p = this.alias();
+        const without = (v: string) =>
+          AROUND_DAYS.reduce((held, one) => `replace(${held}, '${one}', '')`, v);
+        return once({ v: `trim(lower(${go(n.a)}))` }, ({ v }) =>
+          once(
+            { left: without(v!) },
+            ({ left }) =>
+              `(CASE WHEN length(${left}) BETWEEN 1 AND 3 AND ${left} NOT GLOB '*[^0-9]*' AND EXISTS (SELECT 1 FROM json_each(${this.bind(JSON.stringify(DAYS_SAID))}) ${p} WHERE replace(${p}.value, '#', ${left}) = ${v}) THEN CAST(${left} AS INTEGER) END)`,
+          ),
         );
       }
       case "days": {

@@ -58,7 +58,7 @@ export type Node = { ty: T } & (
   | { op: "if"; c: Node; a: Node; b: Node }
   | { op: "round"; a: Node }
   | { op: "blank"; a: Node }
-  | { op: "state_of"; a: Node }
+  | { op: "state_of" | "days_in"; a: Node }
   | {
       op: "days" | "workdays" | "add_workdays" | "workhours" | "add_workhours";
       a: Node;
@@ -641,6 +641,7 @@ const CALLS = {
   workhours: 2,
   add_workhours: 2,
   state_of: 1,
+  days_in: 1,
 } as const;
 export const placesOf = (t: T) => (t.t === "num" || t.t === "money" ? (t.places ?? 0) : 0);
 /** The largest whole number kept at a count of places: past it two decimals can share one double. */
@@ -1389,6 +1390,7 @@ function build(
             "workhours",
             "add_workhours",
             "state_of",
+            "days_in",
             "sum",
             "count",
             "earliest",
@@ -1468,6 +1470,12 @@ function build(
             op: "state_of",
             a: want(a[0], "text", s, "What state_of reads"),
             ty: { t: "text" },
+          };
+        if (r.fn === "days_in")
+          return {
+            op: "days_in",
+            a: want(a[0], "text", s, "What days_in reads"),
+            ty: { t: "num", unit: "days" },
           };
         if (
           (a[0].ty.t !== "money" && a[0].ty.t !== "num") ||
@@ -2881,6 +2889,7 @@ export const inside = (n: Node): Node[] => {
     case "round":
     case "blank":
     case "state_of":
+    case "days_in":
       return [n.a];
     default:
       return [];

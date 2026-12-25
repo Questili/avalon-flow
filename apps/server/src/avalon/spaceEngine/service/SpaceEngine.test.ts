@@ -861,6 +861,83 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
         });
         assert.isTrue(changed.ok);
         assert.deepEqual(yield* paidBy("nita"), [payer, "owed"]);
+
+        // What was bought and paid for is saved with its payment, once, and goes with it.
+        const paysOf = Effect.fnUntraced(function* (name: string) {
+          const { blocks } = yield* page(name, "spending");
+          return blocks
+            .flatMap((block) => ("can" in block ? block.can : []))
+            .find((one) => one.id === "add" && one.kind === "expenses")?.pays;
+        });
+        assert.deepEqual(yield* paysOf("rhea"), {
+          day: "bought",
+          payer: "funded_by",
+        });
+        assert.isUndefined(yield* paysOf("nita"));
+        const groceries = {
+          do: "add",
+          kind: "expenses",
+          paid: true,
+          with: {
+            what: "Groceries",
+            amount: { minor: 90_000, currency: "INR" },
+            bought: "2026-12-20",
+          },
+        } as const;
+        const bought = yield* act("rhea", [groceries], "groceries");
+        assert.deepEqual(yield* act("rhea", [groceries], "groceries"), bought);
+        if (bought._tag !== "done") throw new Error(JSON.stringify(bought));
+        assert.deepEqual(
+          bought.wrote.map((one) => one.kind),
+          ["expenses", "money_out"],
+        );
+        const rhea = { id: "rhea", owner: true, roles: [] };
+        const [bill, payment] = bought.wrote.map((one) => one.id);
+        const paid = yield* store.record(orgId, rhea, bill!);
+        assert.include(paid?.cells, { paid: 90_000, to_pay: 0, status: "paid" });
+        assert.include((yield* store.record(orgId, rhea, payment!))?.cells, {
+          paid_on: "2026-12-20",
+          how: "company paid",
+        });
+        // A supplier's name typed as the vendor links the bill, for whoever can open that supplier.
+        const croma = yield* act("rhea", [
+          { do: "add", kind: "clients", as: "croma", with: { name: "Croma", type: "vendor" } },
+          { do: "add", kind: "clients", with: { name: "School", type: "other" } },
+        ]);
+        const lamp = {
+          do: "add",
+          kind: "expenses",
+          as: "lamp",
+          with: { what: "Lamp", vendor: "Croma", amount: { minor: 50_000, currency: "INR" } },
+        } as const;
+        const linked = idOf(yield* act("rhea", [lamp]), "lamp");
+        assert.strictEqual(
+          (yield* store.record(orgId, rhea, linked))?.cells.supplier,
+          idOf(croma, "croma"),
+        );
+        const unlinked = idOf(
+          yield* act("rhea", [
+            { ...lamp, with: { ...lamp.with, what: "Books", vendor: "School" } },
+          ]),
+          "lamp",
+        );
+        assert.include((yield* store.record(orgId, rhea, unlinked))?.cells, {
+          vendor: "School",
+          supplier: null,
+        });
+        const owed = { bought: TODAY, funded_by: "nita", payback: "owed" };
+        const hers = idOf(
+          yield* act("nita", [{ ...lamp, with: { ...lamp.with, ...owed } }]),
+          "lamp",
+        );
+        assert.isNull((yield* store.record(orgId, rhea, hers))?.cells.supplier);
+        const refused = yield* act("nita", [groceries]);
+        assert.strictEqual(refused._tag, "refused");
+        const gone = yield* act("rhea", [
+          { do: "reverse", id: payment! },
+          { do: "reverse", id: bill! },
+        ]);
+        assert.strictEqual(gone._tag, "done");
       }).pipe(Effect.provide(layer)),
   );
 });
@@ -1711,4 +1788,109 @@ it.effect("a chart whose figure took too long says so, and is not drawn empty", 
       ),
     ),
   ),
+);
+
+it.effect("a client's days to pay follow terms that say them, and never days somebody set", () =>
+  Effect.gen(function* () {
+    const { client } = yield* seed;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const owner = { id: "rhea", owner: true, roles: [] };
+    const daysOf = Effect.fnUntraced(function* () {
+      const row = yield* store.record(orgId, owner, client);
+      return [row?.cells.terms, row?.cells.terms_days];
+    });
+    const say = (terms: string | null) =>
+      act("rhea", [{ do: "edit", id: client, with: { terms } }]);
+    yield* say("Net 15");
+    assert.deepEqual(yield* daysOf(), ["Net 15", 15]);
+    yield* say("Net 30");
+    assert.deepEqual(yield* daysOf(), ["Net 30", 30]);
+    // Terms that no longer say it leave no days behind that would say otherwise.
+    yield* say("Half now, half on delivery");
+    assert.deepEqual(yield* daysOf(), ["Half now, half on delivery", null]);
+    yield* act("rhea", [{ do: "edit", id: client, with: { terms_days: 45 } }]);
+    yield* say("Net 15");
+    assert.deepEqual(yield* daysOf(), ["Net 15", 45]);
+    // An invoice goes by the client's days, and by its own where somebody sets those.
+    const made = yield* act("rhea", [
+      { do: "add", kind: "invoices", as: "theirs", with: { what: "Signs", client } },
+      { do: "add", kind: "invoices", as: "own", with: { what: "Lamps", client, days_to_pay: 7 } },
+    ]);
+    const days = Effect.fnUntraced(function* (name: string) {
+      return (yield* store.record(orgId, owner, idOf(made, name)))?.cells.days_to_pay;
+    });
+    assert.deepEqual([yield* days("theirs"), yield* days("own")], [45, 7]);
+  }).pipe(Effect.provide(STORES.database)),
+);
+
+it.effect("something said to be paid is saved with its payment, or not at all", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const owner = { id: "rhea", owner: true, roles: [] };
+    const count = Effect.fnUntraced(function* () {
+      const all = yield* Effect.forEach(["expenses", "money_out", "clients"], (kind) =>
+        store.list(orgId, owner, { kind, size: 1 }),
+      );
+      return all.map((one) => one?.count);
+    });
+    const plain = (fields: Readonly<Record<string, string | number>> = {}) => ({
+      do: "add" as const,
+      kind: "expenses",
+      with: { what: "Lamp", amount: 90_000, bought: "2026-12-20", ...fields },
+    });
+    const bill = (fields?: Readonly<Record<string, string | number>>) => ({
+      ...plain(fields),
+      paid: true as const,
+    });
+
+    // An amount as a bare number is in the bill's own currency, whichever that is.
+    for (const fields of [{}, { currency: "USD" }]) {
+      const saved = yield* act("rhea", [bill(fields)], `bare-${Object.keys(fields).length}`);
+      if (saved._tag !== "done") throw new Error(JSON.stringify(saved));
+      const row = yield* store.record(orgId, owner, saved.wrote[0]!.id);
+      assert.include(row?.cells, { paid: 90_000, to_pay: 0, status: "paid" });
+    }
+
+    // Sent again after no answer, it is the one saved then, also once it would be refused.
+    const held = [bill({ looks_after: "dev" })];
+    const once = yield* act("rhea", held, "held");
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE avalon_people SET removed_at = ${`${TODAY}T00:00:00.000Z`} WHERE person_id = 'dev'`;
+    assert.deepEqual(yield* act("rhea", held, "held"), once);
+    assert.strictEqual((yield* act("rhea", held, "anew"))._tag, "refused");
+
+    const before = yield* count();
+    const refused = Effect.fnUntraced(function* (
+      commands: ReadonlyArray<AvalonEngineCommand>,
+      step: number,
+    ) {
+      assert.include(yield* act("rhea", commands), { _tag: "refused", step });
+      assert.deepEqual(yield* count(), before);
+    });
+    const vendor = {
+      do: "add" as const,
+      kind: "clients",
+      as: "v",
+      with: { name: "Croma", type: "vendor" },
+    };
+    // With anything beside it, it could be left unpaid or its payment land on another.
+    yield* refused([vendor, bill({ supplier: "$v" })], 1);
+    yield* refused([bill(), { ...plain(), as: "paid_0" }], 0);
+    yield* refused(
+      [
+        { ...bill(), as: "x" },
+        { ...plain(), as: "x" },
+      ],
+      0,
+    );
+    yield* refused([bill({ funded_by: "rhea", payback: "owed" })], 0);
+    yield* refused([bill({ amount: 0 })], 0);
+    yield* refused([bill({ supplier: "$v" })], 0);
+    yield* refused([{ ...bill(), kind: "clients", with: { name: "Not a bill" } }], 0);
+    // Several at once save as ever when none of them is said to be paid.
+    const both = yield* act("rhea", [vendor, { ...plain({ supplier: "$v" }), as: "lamp" }]);
+    const lamp = yield* store.record(orgId, owner, idOf(both, "lamp"));
+    assert.include(lamp?.cells, { supplier: idOf(both, "v"), paid: 0, to_pay: 90_000 });
+  }).pipe(Effect.provide(STORES.database)),
 );
