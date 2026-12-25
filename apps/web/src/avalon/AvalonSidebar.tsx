@@ -49,7 +49,7 @@ export function AvalonSidebar() {
             <h2 className="min-w-0 flex-1 text-xs font-medium text-sidebar-muted-foreground">
               Chats
             </h2>
-            <AvalonNewLeadButton />
+            <AvalonNewLeadButton includeNewSpace={false} />
           </div>
           <AvalonChatList />
         </SidebarGroup>

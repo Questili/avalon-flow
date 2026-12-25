@@ -15,10 +15,13 @@ vi.mock("react-native", () => ({
 vi.mock("expo-image", () => ({
   Image: ({ style }: Props) => <img alt="" data-style={JSON.stringify(style ?? {})} />,
 }));
-vi.mock("@blobatar/react-native", () => ({ Blobatar: () => null }));
+vi.mock("../../settings/appearance/AppearancePreferencesProvider", () => ({
+  useAppearancePreferences: () => ({ themeAppearance: "light" }),
+}));
 vi.mock("./AvalonAgentFace", () => ({
   AvalonAgentFace: () => null,
   AvalonFittedBlobatar: () => null,
+  AvalonStillBlobatar: () => null,
 }));
 vi.mock("../../../components/ui/AppText", () => ({
   AppText: ({ children }: Props) => <span>{children}</span>,
