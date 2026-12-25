@@ -15,7 +15,7 @@ import {
 import type { AvalonEngineCard, AvalonEnginePublishCard } from "@t3tools/contracts";
 import { AVALON_READY_MADE_COPY } from "@t3tools/client-runtime/avalon/engine/readyMade";
 import { useRouter } from "@tanstack/react-router";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { XIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -66,17 +66,19 @@ export function EngineChange(props: EngineChangeProps) {
 
 export function EngineChangeNotice(props: {
   readonly review: () => void;
+  readonly undo?: boolean;
   readonly message?: string;
   readonly busy?: boolean;
   readonly dismiss?: (() => void) | undefined;
 }) {
+  const gt = useGT();
   const m = useMessages();
   return (
     <Alert variant="info" data-engine-change={props.message ? "newer" : "waits"}>
       <AlertTitle>{props.message ?? m(AVALON_ENGINE_CHANGE_COPY.waits)}</AlertTitle>
       <AlertAction>
         <Button size="xs" variant="outline" disabled={props.busy} onClick={props.review}>
-          {m(AVALON_ENGINE_CHANGE_COPY.review)}
+          {props.undo ? gt`Undo` : m(AVALON_ENGINE_CHANGE_COPY.review)}
         </Button>
         {props.dismiss ? (
           <Button

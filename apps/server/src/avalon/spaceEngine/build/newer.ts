@@ -377,7 +377,9 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
     if (live === undefined || !isStarter(space)) return undefined;
     const known = knownIn(company);
     if (!known.has(space)) {
-      const found = yield* joinedOf(yield* store.versions(asker.orgId, space), live);
+      const versions = yield* store.versions(asker.orgId, space);
+      const current = versions.find((one) => one.version === live.version);
+      const found = yield* joinedOf(versions, live);
       let result: AvalonEngineNewer | undefined;
       if (
         found?.joined &&
@@ -391,6 +393,17 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
           ...(revision && lines.length ? { offer: { space, revision, lines } } : {}),
         };
       }
+      if (!result && current?.ready?.automatic && current.stood) {
+        result = {
+          applied: {
+            space,
+            name: defsOf([live]).get(space)?.name ?? space,
+            revision: `automatic:${live.version}`,
+            version: live.version,
+            previous: current.stood.version,
+          },
+        };
+      }
       known.set(space, result);
     }
     return known.get(space);
@@ -402,18 +415,22 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
     onPage = false,
   ): Effect.fn.Return<AvalonEngineNewer, SqlError> {
     const company = yield* store.company(asker.orgId);
-    if (!onPage) return (yield* newerFor(asker, company, space)) ?? {};
+    if (!onPage) {
+      const result = yield* newerFor(asker, company, space);
+      return result?.applied ? {} : (result ?? {});
+    }
     const outlines = outlinesFor(company);
     const holders = holdersOf(outlines, company.paused);
     if (holders.has(space)) return {};
     const parts = outlines.find((one) => one.space === space)?.holds ?? [];
     const here = [space, ...parts.filter((part) => holders.get(part)?.space === space)];
     for (const id of here) {
-      if (!isStarter(id) || !avalonStarterUpdates[id]?.some(([, line]) => line !== null)) continue;
+      if (!isStarter(id)) continue;
       const found = yield* newerFor(asker, company, id);
-      if (!found?.offer) continue;
+      const notice = found?.offer ?? found?.applied;
+      if (!notice || !found) continue;
       const closed = yield* (
-        deps.offers?.closed(asker.orgId, asker.personId, id, found.offer.revision) ??
+        deps.offers?.closed(asker.orgId, asker.personId, id, notice.revision) ??
         Effect.succeed(false)
       );
       if (!closed) return found;
@@ -426,7 +443,7 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
     { space, revision }: { readonly space: string; readonly revision: string },
   ) {
     const found = yield* newerFor(asker, yield* store.company(asker.orgId), space);
-    if (found?.offer?.revision !== revision || !deps.offers)
+    if ((found?.offer ?? found?.applied)?.revision !== revision || !deps.offers)
       return yield* invalid("This update is no longer available.");
     yield* deps.offers.close(asker.orgId, asker.personId, space, revision);
   });

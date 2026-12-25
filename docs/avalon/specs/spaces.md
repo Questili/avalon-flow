@@ -546,8 +546,9 @@ are the checker's cases, and the invented company never reaches the checker.
 
 ### A newer ready-made Space
 
-A release makes the ready-made Spaces better, and a company's own copy stays as it was until an owner
-takes what is new. `build/newerJoin.ts` joins three texts part by part: the ready-made one this Space
+At host start, an unchanged ready-made Space can take a checked update to labels and layout
+automatically. Owners see it on the Space with Undo. Going back keeps that update from returning.
+A custom copy, a pending change or anything that might change how the Space works waits for review. `build/newerJoin.ts` joins three texts part by part: the ready-made one this Space
 goes by, what is live, and the ready-made one now. `build/newer.ts` makes that an ordinary draft.
 
 - **What it goes by is written down at each publish** (`ready` on the note, `build/goesBy.ts`). Version 1

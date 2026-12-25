@@ -2,6 +2,7 @@ import { msg } from "gt-i18n";
 
 /** What the web and the phone say alike here; each renders it with its own `useMessages`. */
 export const AVALON_ENGINE_MANAGE_COPY = {
+  automatic: (name: string) => msg`Updated ${{ name }} automatically`,
   newFor: (name: string, news: string) => msg`New for ${{ name }}: ${{ news }}`,
   dismissNewer: msg("Hide this update until the next version"),
   newerReady: (name: string) => msg`Newer ready-made ${{ name }}`,
