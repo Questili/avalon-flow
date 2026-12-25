@@ -31,6 +31,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { AvalonLoadFailedRow } from "./components/AvalonLoadFailed";
 import { useAvalonAskBeforeDiscard } from "./components/AvalonWorkPieces";
 import { avalonClient } from "./state/avalonClient";
+import { avalonClearInstructionsConfirmRequest } from "./state/avalonFormLatch";
 
 /**
  * The signed-in person's own instructions for one agent, on its page for owners and teammates
@@ -84,15 +85,15 @@ export function AvalonAgentInstructions(props: {
   };
 
   const confirmClear = () => {
-    if (busy) return;
-    Dialog.confirm({
+    const request = avalonClearInstructionsConfirmRequest({
+      busy,
       title: gt`Clear instructions for ${{ name }}?`,
       message: gt`Your saved instructions for ${{ name }} will be removed.`,
       confirmText: AVALON_AGENT_PAGE.clearInstructions,
       cancelText: AVALON_AGENT_PAGE.cancel,
-      destructive: true,
       onConfirm: () => void write(""),
     });
+    if (request !== null) Dialog.confirm(request);
   };
 
   if (loaded === null && AsyncResult.isFailure(result)) {

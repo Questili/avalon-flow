@@ -1,18 +1,46 @@
-import * as NodeFS from "node:fs";
-import * as NodeURL from "node:url";
+import {
+  avalonCompanyDraftEdit,
+  avalonCompanyDraftOf,
+  avalonCompanyInput,
+} from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
 import { avalonPhoneSettingsRows } from "@t3tools/client-runtime/avalon/avalonNavigation";
+import {
+  avalonWorkdaysDraftOf,
+  avalonWorkdaysInput,
+} from "@t3tools/client-runtime/avalon/avalonWorkdays";
+import type { AvalonCompanyProfile, AvalonOrgId } from "@t3tools/contracts";
 import { mSource } from "gt-react-native";
 import { describe, expect, it } from "vite-plus/test";
 
 import { avalonPhoneSettingsGroups } from "./avalonPhoneSettings";
 import {
+  avalonClearInstructionsConfirmRequest,
   avalonConnectionRenameState,
+  avalonMissingEntityState,
   avalonNextLatched,
+  avalonNextLatest,
+  avalonProfileEditReady,
   avalonReadDisplay,
+  avalonSaveBaselineWithRev,
 } from "./state/avalonFormLatch";
 
-const read = (relativePath: string) =>
-  NodeFS.readFileSync(NodeURL.fileURLToPath(new URL(relativePath, import.meta.url)), "utf8");
+const ORG_ID = "org_1" as AvalonOrgId;
+
+function makeCompanyProfile(overrides: Partial<AvalonCompanyProfile> = {}): AvalonCompanyProfile {
+  return {
+    orgId: ORG_ID,
+    rev: 4,
+    legalName: "Acme Widgets",
+    tradeName: "Acme",
+    address: "123 Main St",
+    country: "US",
+    bank: {},
+    daysOff: [0, 6],
+    openHours: { from: "09:00", to: "18:00" },
+    holidays: [{ day: "2026-12-25", name: "Christmas Day" }],
+    ...overrides,
+  } as AvalonCompanyProfile;
+}
 
 describe("Mobile Settings IA alignment (You / Company / Agents / System)", () => {
   it("groups owner rows into Web's four sections in canonical order", () => {
@@ -82,8 +110,8 @@ describe("Mobile Settings IA alignment (You / Company / Agents / System)", () =>
   });
 });
 
-describe("Form draft latch across live refreshes", () => {
-  it("keeps the initial loaded record across background refreshes and transient nulls for the same target", () => {
+describe("Form draft latch and conflict retry with live rev", () => {
+  it("keeps the initial loaded record across background refreshes and transient nulls, resetting only on key change", () => {
     const first = { name: "Finance", rev: 1 };
     const refreshed = { name: "Finance updated", rev: 2 };
     const key = "env-1:org-1:agent-1";
@@ -105,25 +133,131 @@ describe("Form draft latch across live refreshes", () => {
     expect(avalonNextLatched(loaded, otherKey, other)).toEqual({ key: otherKey, value: other });
   });
 
-  it("wires form latches and busy/dirty back guards on Lead, Profile, Company, and Workdays forms", () => {
-    const leadForm = read("./AvalonLeadFormScreen.tsx");
-    expect(leadForm).toContain("useAvalonFormLatch");
-    expect(leadForm).toContain("guardBack={dirty || saving}");
+  it("Company form retry after a rev 4 -> rev 5 conflict sends rev 5 without clobbering concurrent edits or resetting draft", () => {
+    const key = "env-1:org_1";
+    const openedProfile = makeCompanyProfile({
+      rev: 4,
+      legalName: "Acme Widgets",
+      address: "123 Main St",
+    });
+    const latched = avalonNextLatched(null, key, openedProfile);
+    let latest = avalonNextLatest(null, key, openedProfile);
 
-    const profileScreen = read("./AvalonProfileScreen.tsx");
-    expect(profileScreen).toContain("useAvalonFormLatch");
-    expect(profileScreen).toContain("useAvalonPreventRemove(dirty || busy !== null");
-    expect(profileScreen).toContain("guardBack={dirty || busy !== null}");
+    // User types a new legal name while leaving address untouched.
+    const draft = avalonCompanyDraftEdit(
+      avalonCompanyDraftOf(latched!.value),
+      "legalName",
+      "Acme Global LLC",
+    );
 
-    const companyForm = read("./AvalonCompanyForm.tsx");
-    expect(companyForm).toContain("useAvalonFormLatch");
-    expect(companyForm).toContain("companyProfileSet.permissionStateAtom");
-    expect(companyForm).toContain("useAvalonAskBeforeDiscard(dirty, undefined, saving)");
-    expect(companyForm).toContain("guardBack={dirty || saving}");
+    // First attempt conflicts because another device edited address and advanced rev to 5.
+    const refreshedProfile = makeCompanyProfile({
+      rev: 5,
+      legalName: "Acme Widgets",
+      address: "456 Oak Ave",
+    });
+    const latchedAfterConflict = avalonNextLatched(latched, key, refreshedProfile);
+    latest = avalonNextLatest(latest, key, refreshedProfile);
 
-    const workdaysForm = read("./AvalonWorkdays.tsx");
-    expect(workdaysForm).toContain("useAvalonAskBeforeDiscard(dirty, undefined, saving)");
-    expect(workdaysForm).toContain("guardBack={dirty || saving}");
+    // Transient disconnect after conflict refresh keeps latest rev 5 intact too.
+    latest = avalonNextLatest(latest, key, null);
+
+    expect(latchedAfterConflict).toBe(latched);
+    expect(latest?.value.rev).toBe(5);
+
+    const baseline = avalonSaveBaselineWithRev(latchedAfterConflict!.value, latest!.value);
+    const retry = avalonCompanyInput(ORG_ID, baseline, draft);
+    expect(retry.ok).toBe(true);
+    if (retry.ok) {
+      expect(retry.input).toEqual({
+        orgId: ORG_ID,
+        rev: 5,
+        legalName: "Acme Global LLC",
+      });
+      // Untouched field (`address`) is NOT sent, so the concurrent edit to "456 Oak Ave" is preserved.
+      expect(retry.input).not.toHaveProperty("address");
+    }
+    // User's typed draft stays untouched.
+    expect(draft.legalName).toBe("Acme Global LLC");
+  });
+
+  it("Workdays form retry after a rev 4 -> rev 5 conflict sends rev 5 with only the user's edited fields", () => {
+    const key = "env-1:org_1";
+    const openedProfile = makeCompanyProfile({
+      rev: 4,
+      daysOff: [0, 6],
+      holidays: [{ day: "2026-12-25", name: "Christmas Day" }],
+    });
+    const latched = avalonNextLatched(null, key, openedProfile);
+    let latest = avalonNextLatest(null, key, openedProfile);
+
+    const draft = {
+      ...avalonWorkdaysDraftOf(latched!.value),
+      daysOff: [5, 6],
+    };
+
+    // Another device updates holidays and moves rev from 4 to 5.
+    const refreshedProfile = makeCompanyProfile({
+      rev: 5,
+      daysOff: [0, 6],
+      holidays: [
+        { day: "2026-12-25", name: "Christmas Day" },
+        { day: "2027-01-01", name: "New Year's Day" },
+      ],
+    });
+    const latchedAfterConflict = avalonNextLatched(latched, key, refreshedProfile);
+    latest = avalonNextLatest(latest, key, refreshedProfile);
+
+    const baseline = avalonSaveBaselineWithRev(latchedAfterConflict!.value, latest!.value);
+    const retry = avalonWorkdaysInput(ORG_ID, baseline, draft, mSource);
+    expect(retry.ok).toBe(true);
+    if (retry.ok) {
+      expect(retry.input).toEqual({
+        orgId: ORG_ID,
+        rev: 5,
+        daysOff: [5, 6],
+      });
+      expect(retry.input).not.toHaveProperty("holidays");
+    }
+  });
+
+  it("waits for viewerKnown before opening Profile edit so a cold open never latches mine=false", () => {
+    const profile = { personId: "per_1", displayName: "Rhea", canEdit: true };
+    const holding = { isOwner: true };
+
+    // Cold open: profile arrived from cache with canEdit=true before host probe resolved viewer.
+    expect(
+      avalonProfileEditReady({
+        viewerKnown: false,
+        environmentId: "env-1",
+        orgId: "org-1",
+        profile,
+        mayEdit: true,
+        mine: false,
+        quietOnly: false,
+        holding,
+      }),
+    ).toBeNull();
+
+    // Once viewerKnown resolves to true, latches with mine=true so "How to talk to me" is shown.
+    expect(
+      avalonProfileEditReady({
+        viewerKnown: true,
+        environmentId: "env-1",
+        orgId: "org-1",
+        profile,
+        mayEdit: true,
+        mine: true,
+        quietOnly: false,
+        holding,
+      }),
+    ).toEqual({
+      environmentId: "env-1",
+      orgId: "org-1",
+      profile,
+      mine: true,
+      holding,
+    });
   });
 });
 
@@ -203,49 +337,51 @@ describe("Connection Rename load guard", () => {
       }),
     ).toMatchObject({ phase: "ready", dirty: true, canSave: false, guardBack: true });
   });
-
-  it("guards Connection Rename in EditForm and disables edit rows while busy on ConnectionScreen", () => {
-    const formScreens = read("./connections/AvalonConnectionFormScreens.tsx");
-    expect(formScreens).toContain("avalonConnectionRenameState");
-    expect(formScreens).toContain("if (busy || (props.rename && detail === null)");
-    expect(formScreens).toContain('renameState.phase === "failed"');
-    expect(formScreens).toContain('renameState.phase === "offline"');
-
-    const detailScreen = read("./connections/AvalonConnectionScreen.tsx");
-    expect(detailScreen).toContain("AvalonWorkStaleNotice");
-    expect(detailScreen).toContain("AVALON_OFFLINE_PAGE");
-  });
 });
 
 describe("Confirm before clearing agent instructions", () => {
-  it("opens a destructive confirmation naming the agent before clearing and handles load failure", () => {
-    const source = read("./AvalonAgentInstructions.tsx");
-    expect(source).toContain("Dialog.confirm(");
-    expect(source).toContain("destructive: true");
-    expect(source).toContain('onConfirm: () => void write("")');
-    expect(source).toContain("onPress={confirmClear}");
-    expect(source).not.toContain('onPress={() => void write("")}');
-    expect(source).toContain("AvalonLoadFailedRow");
+  it("builds a destructive confirmation naming the agent and only runs onConfirm when confirmed", () => {
+    let cleared = 0;
+    const onConfirm = () => {
+      cleared += 1;
+    };
+
+    // Blocked while already saving/clearing.
+    expect(
+      avalonClearInstructionsConfirmRequest({
+        busy: true,
+        title: "Clear instructions for Finance?",
+        message: "Your saved instructions for Finance will be removed.",
+        confirmText: "Clear",
+        cancelText: "Cancel",
+        onConfirm,
+      }),
+    ).toBeNull();
+
+    // Idle tap produces a destructive confirm request without clearing immediately.
+    const request = avalonClearInstructionsConfirmRequest({
+      busy: false,
+      title: "Clear instructions for Finance?",
+      message: "Your saved instructions for Finance will be removed.",
+      confirmText: "Clear",
+      cancelText: "Cancel",
+      onConfirm,
+    });
+    expect(request).not.toBeNull();
+    expect(request?.destructive).toBe(true);
+    expect(request?.title).toContain("Finance");
+    expect(cleared).toBe(0);
+
+    request?.onConfirm();
+    expect(cleared).toBe(1);
   });
 });
 
-describe("Honest offline, failed, and stale screen states", () => {
-  it("never confuses failed or offline with loading or empty, and keeps cached data with a stale banner", () => {
+describe("Honest offline, failed, stale, and missing-entity states", () => {
+  it("surfaces stale banner on cached Team/Teammate/list data after a failed refresh or offline transition", () => {
+    // Initial load failure vs cached refresh failure (using raw readFailed, never masked by hasData).
     expect(avalonReadDisplay({ hasData: false, failed: true, link: "connected" })).toEqual({
       kind: "failed",
-    });
-    expect(avalonReadDisplay({ hasData: false, failed: true, link: "offline" })).toEqual({
-      kind: "failed",
-    });
-    expect(avalonReadDisplay({ hasData: false, failed: false, link: "offline" })).toEqual({
-      kind: "offline",
-    });
-    expect(avalonReadDisplay({ hasData: false, failed: false, link: "connecting" })).toEqual({
-      kind: "loading",
-    });
-    expect(avalonReadDisplay({ hasData: true, failed: false, link: "connected" })).toEqual({
-      kind: "ready",
-      stale: false,
     });
     expect(avalonReadDisplay({ hasData: true, failed: true, link: "connected" })).toEqual({
       kind: "ready",
@@ -255,30 +391,38 @@ describe("Honest offline, failed, and stale screen states", () => {
       kind: "ready",
       stale: true,
     });
+    expect(avalonReadDisplay({ hasData: true, failed: false, link: "connected" })).toEqual({
+      kind: "ready",
+      stale: false,
+    });
+    expect(avalonReadDisplay({ hasData: false, failed: false, link: "offline" })).toEqual({
+      kind: "offline",
+    });
+    expect(avalonReadDisplay({ hasData: false, failed: false, link: "connecting" })).toEqual({
+      kind: "loading",
+    });
   });
 
-  it("wires honest gate, failed+Retry, offline, and stale banners across Teammate, Connections, Rules, Memory, and Company screens", () => {
-    const teammate = read("./AvalonTeammateScreen.tsx");
-    expect(teammate).toContain("if (team.gate !== null)");
-    expect(teammate).toContain("AvalonLoadFailed");
-    expect(teammate).toContain("AvalonWorkStaleNotice");
-
-    const connections = read("./connections/AvalonConnectionsScreen.tsx");
-    expect(connections).toContain("AvalonLoadFailed");
-    expect(connections).toContain("AVALON_OFFLINE_PAGE");
-    expect(connections).toContain("AvalonWorkStaleNotice");
-
-    const rules = read("./AvalonRulesScreen.tsx");
-    expect(rules).toContain('gate="offline"');
-    expect(rules).toContain("AvalonWorkStaleNotice");
-
-    const memory = read("./AvalonMemoryScreen.tsx");
-    expect(memory).toContain('gate="offline"');
-    expect(memory).toContain("AvalonWorkStaleNotice");
-    expect(memory).toContain("AvalonLoadFailedRow");
-
-    const company = read("./AvalonCompanyScreen.tsx");
-    expect(company).toContain('gate="offline"');
-    expect(company).toContain("AvalonWorkStaleNotice");
+  it("never claims a teammate or profile is gone when offline or when refresh failed with a stale cache", () => {
+    // Cached list lacks the person while offline -> offline, NOT gone.
+    expect(avalonMissingEntityState({ hasList: true, failed: false, link: "offline" })).toBe(
+      "offline",
+    );
+    // Cached list lacks the person after a failed refresh -> failed + Retry, NOT gone.
+    expect(avalonMissingEntityState({ hasList: true, failed: true, link: "connected" })).toBe(
+      "failed",
+    );
+    // No list yet while offline -> offline (never spins forever).
+    expect(avalonMissingEntityState({ hasList: false, failed: false, link: "offline" })).toBe(
+      "offline",
+    );
+    // No list yet while connecting -> loading.
+    expect(avalonMissingEntityState({ hasList: false, failed: false, link: "connecting" })).toBe(
+      "loading",
+    );
+    // Fresh online list loaded and person genuinely absent -> gone.
+    expect(avalonMissingEntityState({ hasList: true, failed: false, link: "connected" })).toBe(
+      "gone",
+    );
   });
 });

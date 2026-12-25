@@ -59,7 +59,11 @@ import { AvalonScrollView } from "./components/AvalonScrollView";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { AvalonAvatar } from "./components/AvalonAvatar";
 import { avalonClient } from "./state/avalonClient";
-import { useAvalonFormLatch } from "./state/avalonFormLatch";
+import {
+  avalonMissingEntityState,
+  avalonProfileEditReady,
+  useAvalonFormLatch,
+} from "./state/avalonFormLatch";
 import { pickAvalonPicture } from "./state/avalonPicture";
 import { useAvalonGate, useAvalonHostAt } from "./state/useAvalonHost";
 import { useAvalonProfiles } from "./state/useAvalonProfiles";
@@ -124,6 +128,7 @@ function useTarget(params: AvalonProfileParams) {
     viewerKnown,
     permissionGate: environmentId === null ? ("refused" as const) : permissionGate,
     loading: held === null && !failed,
+    hasList: held !== null,
     mine: viewer !== null && viewer === personId,
     mayEdit:
       allowed &&
@@ -181,6 +186,7 @@ function Frame(props: {
 
 function Missing(props: {
   readonly loading: boolean;
+  readonly hasList?: boolean;
   readonly failed: boolean;
   readonly offline?: boolean;
   readonly cause?: unknown;
@@ -188,7 +194,12 @@ function Missing(props: {
   readonly sheet?: boolean;
 }) {
   const m = useMessages();
-  if (props.failed && props.onRetry !== undefined) {
+  const state = avalonMissingEntityState({
+    hasList: props.hasList ?? !props.loading,
+    failed: props.failed,
+    link: props.offline === true ? "offline" : "connected",
+  });
+  if (state === "failed" && props.onRetry !== undefined) {
     return (
       <AvalonLoadFailed
         variant={props.sheet ? "sheet" : "plain"}
@@ -198,7 +209,7 @@ function Missing(props: {
       />
     );
   }
-  if (props.loading && props.offline === true) {
+  if (state === "offline") {
     return (
       <EmptyState
         variant="plain"
@@ -207,7 +218,7 @@ function Missing(props: {
       />
     );
   }
-  return props.loading ? (
+  return state === "loading" ? (
     <View className="items-center py-6">
       <AppActivityIndicator />
     </View>
@@ -285,6 +296,7 @@ export function AvalonProfileScreen({ route }: StaticScreenProps<AvalonProfilePa
       <Frame title={title} onBack={back}>
         <Missing
           loading={target.loading}
+          hasList={target.hasList}
           failed={target.failed}
           offline={target.link === "offline"}
           cause={target.result}
@@ -642,14 +654,18 @@ export function AvalonProfileEditScreen({ route }: StaticScreenProps<AvalonProfi
   const { profile, environmentId, orgId } = target;
   const quietOnly = route.params.section === "quietHours";
   const key = `${route.params.environmentId}:${route.params.orgId}:${route.params.personId}:${quietOnly ? "quiet" : "full"}`;
-  const liveReady =
-    profile !== null &&
-    environmentId !== null &&
-    orgId !== null &&
-    target.mayEdit &&
-    (!quietOnly || target.mine)
-      ? { environmentId, orgId, profile, mine: target.mine, holding: target.holding }
-      : null;
+  // Wait for `viewerKnown` before latching so a cold open with cached `profile.canEdit === true`
+  // never latches `mine: false` and hides "How to talk to me".
+  const liveReady = avalonProfileEditReady({
+    viewerKnown: target.viewerKnown,
+    environmentId,
+    orgId,
+    profile,
+    mayEdit: target.mayEdit,
+    mine: target.mine,
+    quietOnly,
+    holding: target.holding,
+  });
   // Once loaded, keep the form mounted across background refreshes and reconnects so typed fields
   // are never unmounted or overwritten.
   const latched = useAvalonFormLatch(key, liveReady);
@@ -661,7 +677,7 @@ export function AvalonProfileEditScreen({ route }: StaticScreenProps<AvalonProfi
         orgId={latched.orgId}
         profile={latched.profile}
         livePictureId={profile?.pictureId ?? latched.profile.pictureId}
-        mine={latched.mine}
+        mine={target.viewerKnown ? target.mine : latched.mine}
         quietOnly={quietOnly}
         holding={latched.holding}
       />
@@ -695,6 +711,7 @@ export function AvalonProfileEditScreen({ route }: StaticScreenProps<AvalonProfi
       ) : (
         <Missing
           loading={target.loading || !target.viewerKnown}
+          hasList={target.hasList && target.viewerKnown}
           failed={target.failed}
           offline={target.link === "offline"}
           sheet
@@ -936,7 +953,11 @@ function ProfileForm(props: {
           onChange={(displayName) => set({ displayName })}
         />
       </ListSection>
-      <AvalonTimeZonePicker value={draft.timeZone} onChange={(timeZone) => set({ timeZone })} />
+      <AvalonTimeZonePicker
+        value={draft.timeZone}
+        disabled={busy !== null}
+        onChange={(timeZone) => set({ timeZone })}
+      />
       <AvalonFoldSection
         title={AVALON_PROFILE_COPY.hoursLabel}
         summary={avalonHoursLine(draft, locale) ?? AVALON_PROFILE_COPY.noHours}

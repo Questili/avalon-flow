@@ -477,12 +477,19 @@ export function AvalonConnectionEditScreen({
       : edit === "note"
         ? m(COPY.noteTitle)
         : m(COPY.replaceKeyTitle);
-  return target === null || connectionId === null ? (
-    <AvalonConnectionsMissing title={title} sheet />
-  ) : edit === "note" ? (
-    <NoteForm target={target} connectionId={connectionId} />
+  if (target === null || connectionId === null) {
+    return <AvalonConnectionsMissing title={title} sheet />;
+  }
+  const formKey = `${target.environmentId}:${target.orgId}:${connectionId}:${edit}`;
+  return edit === "note" ? (
+    <NoteForm key={formKey} target={target} connectionId={connectionId} />
   ) : (
-    <EditForm target={target} connectionId={connectionId} rename={edit === "rename"} />
+    <EditForm
+      key={formKey}
+      target={target}
+      connectionId={connectionId}
+      rename={edit === "rename"}
+    />
   );
 }
 

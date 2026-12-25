@@ -34,13 +34,18 @@ import {
   useAvalonAskBeforeDiscard,
 } from "./components/AvalonWorkPieces";
 import { avalonClient } from "./state/avalonClient";
-import { useAvalonFormLatch } from "./state/avalonFormLatch";
+import {
+  avalonSaveBaselineWithRev,
+  useAvalonFormLatch,
+  useAvalonFormLatest,
+} from "./state/avalonFormLatch";
 import { avalonHostConnected, useAvalonGate, useAvalonHostAt } from "./state/useAvalonHost";
 import { useAvalonCompanyProfile } from "./state/useAvalonMoney";
 import type { AvalonWorkTarget } from "./state/useAvalonWork";
 
 type Editing = AvalonWorkTarget & {
   readonly profile: AvalonCompanyProfile;
+  readonly latestRev: number;
   readonly refresh: () => void;
 };
 
@@ -56,12 +61,11 @@ export function AvalonCompanyEditing(
   const { state, refresh } = useAvalonCompanyProfile(props, gate === null);
   const link = avalonHostLink(useAvalonHostAt(environmentId));
   const key = `${environmentId}:${orgId}`;
-  // Once loaded, keep the form mounted across background refreshes and transient reconnects so
-  // typed company details are never discarded.
-  const latched = useAvalonFormLatch(
-    key,
-    gate === null && state._tag === "ready" ? state.value : null,
-  );
+  const liveProfile = gate === null && state._tag === "ready" ? state.value : null;
+  // Once loaded, keep the form mounted and opened fields latched across refreshes and reconnects,
+  // while advancing `latestRev` so a retry after a conflict sends the server's current revision.
+  const latched = useAvalonFormLatch(key, liveProfile);
+  const latest = useAvalonFormLatest(key, liveProfile);
   const Form = props.form;
   if (latched !== null)
     return (
@@ -70,6 +74,7 @@ export function AvalonCompanyEditing(
         environmentId={environmentId}
         orgId={orgId}
         profile={latched}
+        latestRev={latest?.rev ?? latched.rev}
         refresh={refresh}
       />
     );
@@ -136,7 +141,8 @@ function CompanyForm(props: Editing) {
     setProblem(null);
   };
   const save = async () => {
-    const checked = avalonCompanyInput(orgId, profile, draft);
+    const baseline = avalonSaveBaselineWithRev(profile, { rev: props.latestRev });
+    const checked = avalonCompanyInput(orgId, baseline, draft);
     setProblem(checked.ok ? null : Object.values(checked.problems).join("\n"));
     if (!checked.ok) {
       const { problems } = checked;

@@ -105,7 +105,7 @@ function AvalonTeamBody(target: AvalonTeamTarget) {
   const { list, allowed } = team;
   const display = avalonReadDisplay({
     hasData: list !== null,
-    failed: team.failed,
+    failed: team.readFailed,
     link: team.link,
   });
   const [refreshing, setRefreshing] = useState(false);

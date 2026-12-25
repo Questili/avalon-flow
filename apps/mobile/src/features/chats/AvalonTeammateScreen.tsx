@@ -75,7 +75,7 @@ import { AvalonInviteLink } from "./components/AvalonInviteLink";
 import { EngineHeldSection } from "./engine/EngineMany";
 import { EnginePersonSpaces } from "./engine/govern/EnginePersonSpaces";
 import { avalonClient } from "./state/avalonClient";
-import { avalonReadDisplay } from "./state/avalonFormLatch";
+import { avalonMissingEntityState, avalonReadDisplay } from "./state/avalonFormLatch";
 import { AvalonPersonReachSections } from "./AvalonReachSections";
 import { refreshAvalonTeam, useAvalonTeam, type AvalonTeamTarget } from "./state/useAvalonTeam";
 import { useAvalonProfiles } from "./state/useAvalonProfiles";
@@ -176,7 +176,12 @@ function AvalonTeammateBody(props: AvalonTeamTarget & { readonly rowKey: string 
   }
   const display = avalonReadDisplay({
     hasData: team.list !== null,
-    failed: team.failed,
+    failed: team.readFailed,
+    link: team.link,
+  });
+  const missing = avalonMissingEntityState({
+    hasList: team.list !== null,
+    failed: team.readFailed,
     link: team.link,
   });
   const teammate =
@@ -200,19 +205,19 @@ function AvalonTeammateBody(props: AvalonTeamTarget & { readonly rowKey: string 
   if (team.list === null || teammate === null) {
     return (
       <Frame title="Teammate" onBack={back}>
-        {display.kind === "failed" ? (
+        {missing === "failed" ? (
           <AvalonLoadFailed
             title={AVALON_TEAM_LOAD_FAILED}
             cause={team.failureCause}
             onRetry={team.refresh}
           />
-        ) : display.kind === "offline" ? (
+        ) : missing === "offline" ? (
           <AvalonGateView
             gate="offline"
             refused={AVALON_TEAM_ONLY_OWNER}
             label={AVALON_TEAM_TITLE}
           />
-        ) : display.kind === "loading" ? (
+        ) : missing === "loading" ? (
           <View className="items-center py-12">
             <AppActivityIndicator />
           </View>

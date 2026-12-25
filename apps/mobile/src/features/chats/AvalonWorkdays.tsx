@@ -27,6 +27,7 @@ import { AvalonWorkTextField, useAvalonAskBeforeDiscard } from "./components/Ava
 import { FormMessage, FormShell, NO_LINK, targetOf } from "./components/AvalonFormShell";
 import { AvalonCompanyEditing } from "./AvalonCompanyForm";
 import { avalonClient } from "./state/avalonClient";
+import { avalonSaveBaselineWithRev } from "./state/avalonFormLatch";
 import { avalonHostConnected } from "./state/useAvalonHost";
 import type { AvalonWorkTarget } from "./state/useAvalonWork";
 
@@ -83,6 +84,7 @@ export function AvalonWorkdaysFormScreen({ route }: StaticScreenProps<AvalonWork
 function WorkdaysForm(
   props: AvalonWorkTarget & {
     readonly profile: AvalonCompanyProfile;
+    readonly latestRev: number;
     readonly refresh: () => void;
   },
 ) {
@@ -98,7 +100,8 @@ function WorkdaysForm(
   const dirty = avalonFormTyped(opened, draft);
   const leave = useAvalonAskBeforeDiscard(dirty, undefined, saving);
   const save = async () => {
-    const checked = avalonWorkdaysInput(orgId, profile, draft, m);
+    const baseline = avalonSaveBaselineWithRev(profile, { rev: props.latestRev });
+    const checked = avalonWorkdaysInput(orgId, baseline, draft, m);
     setProblem(checked.ok ? null : checked.problem);
     if (!checked.ok) return;
     const { input } = checked;

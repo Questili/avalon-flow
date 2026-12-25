@@ -137,6 +137,7 @@ export function useAvalonTeam(target: AvalonTeamTarget) {
     link,
     list,
     failed: list === null && anyFailed,
+    readFailed: anyFailed,
     stale: list !== null && (anyFailed || link === "offline"),
     failureCause,
     ownerPersonId: personId,
