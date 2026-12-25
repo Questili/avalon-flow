@@ -8,6 +8,7 @@ import {
 import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
 import { AVALON_ENGINE_FILES } from "@t3tools/client-runtime/avalon/engine/files";
 import {
+  avalonAmountCurrency,
   avalonFormAmount,
   avalonFormCommand,
   avalonFormMark,
@@ -193,14 +194,6 @@ export function EngineFormDialog(props: {
     if (made.command === null) return props.onClose();
     void send(same === null ? [made.command] : avalonSameChoices(same, sent, m).both);
   };
-  const amountCurrency = (field: AvalonEngineDoable["asks"][number]) => {
-    const start = field.start ?? null;
-    if (start !== null && typeof start === "object" && start._tag === "money")
-      return start.amounts[0]?.currency ?? props.currency;
-    return typeof draft.currency === "string" && draft.currency !== ""
-      ? draft.currency
-      : props.currency;
-  };
   const open = (to: AvalonEngineRow) => {
     props.onClose();
     host.open(to);
@@ -319,7 +312,11 @@ export function EngineFormDialog(props: {
             note={field.type._tag === "person" ? unseen(field.name, m) : null}
             mark={markOf(field)}
             // Until the country is chosen nobody knows what the amount is in.
-            currency={country === null ? amountCurrency(field) : undefined}
+            currency={
+              country === null
+                ? (avalonAmountCurrency(can, draft, field) ?? props.currency)
+                : undefined
+            }
             country={host.country}
             closed={host.closed}
             today={avalonEngineToday(host)}
