@@ -97,6 +97,52 @@ function typedRecord() {
 }
 
 describe("EnginePage", () => {
+  it("has one row of tabs in a Space with parts: its lists start short and open whole", async () => {
+    const sample = AVALON_ENGINE_SAMPLES.invoiceList;
+    const [mine] = sample.blocks.filter((one) => one._tag === "list");
+    const rows = Array.from({ length: 8 }, (_, at) => ({
+      ...mine!.rows[0]!,
+      id: `invoices:${at}`,
+      title: `Invoice ${at}`,
+    }));
+    const list = { ...mine!, columns: [], label: "Owed to you", rows, count: 8 };
+    const view: AvalonEnginePageView = {
+      ...sample,
+      blocks: [
+        list,
+        { ...list, id: "home.none", label: "Drafts", rows: [], count: 0 },
+        { ...list, id: "home.paid", label: "Paid", rows: rows.slice(6), count: 2 },
+      ],
+    };
+    await using _screen = await render(
+      <div className="flex h-dvh flex-col bg-background text-foreground">
+        <EnginePage
+          state={ready(view)}
+          record={null}
+          host={makeHost()}
+          main={false}
+          place={{
+            name: "Money",
+            tabs: [
+              { id: "a", space: "money", label: null, current: true },
+              { id: "b", space: "bank", label: "Bank", current: false },
+            ],
+            onTab: () => undefined,
+          }}
+        />
+      </div>,
+    );
+    await expect.element(page.getByRole("button", { name: /^Owed to you/ })).toBeVisible();
+    expect(page.getByRole("group", { name: "Lists" }).elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: /^Drafts/ }).elements()).toHaveLength(0);
+    expect(page.getByText("Invoice 3").elements()).toHaveLength(0);
+    await page.getByRole("button", { name: /^Owed to you/ }).click();
+    await expect.element(page.getByText("Invoice 7")).toBeVisible();
+    expect(page.getByRole("button", { name: /^Paid/ }).elements()).toHaveLength(0);
+    await page.getByRole("button", { name: /^Back to/ }).click();
+    await expect.element(page.getByRole("button", { name: /^Paid/ })).toBeVisible();
+  });
+
   it("says which field is missing, keeps the keyboard there, and sends once it is filled", async () => {
     const sent: AvalonEngineCommand[] = [];
     await using screen = await render(

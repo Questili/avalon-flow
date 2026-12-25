@@ -43,9 +43,15 @@ import type {
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import {
   avalonOneAdd,
+  avalonTabActs,
   avalonUnused,
   spaceLook,
 } from "@t3tools/client-runtime/avalon/engine/spaceLook";
+import {
+  avalonCalmTotals,
+  avalonShortList,
+  avalonStack,
+} from "@t3tools/client-runtime/avalon/engine/stack";
 import {
   useAvalonPageTabs,
   type AvalonLanded,
@@ -154,6 +160,8 @@ export interface AvalonEnginePageProps {
   readonly pull?: { readonly refreshing: boolean; readonly onRefresh: () => void };
   /** Over the page: what is old, offline or being reconnected. */
   readonly notice?: ReactNode;
+  /** `notice` says the page is old or offline, so one list opened by itself says it too. */
+  readonly stale?: boolean;
   /** A draft's page holds made-up records: it can be looked round, and nothing in it is saved. */
   readonly draft?: ReactNode;
   /** Floats over the page: the way back from the last change. */
@@ -217,11 +225,15 @@ function Page(
     readonly held: AvalonManyHeld;
   } | null>(null);
   const [changing, setChanging] = useState(false);
-  const [opened, setOpened] = useState<string | null>(null);
+  const [asksFor, setOpened] = useState<string | null>(null);
+  const [allTotals, setAllTotals] = useState(false);
   const [pinning, setPinning] = useState(false);
   const mayMany = useMayChangeMany(props.target.environmentId);
   const bottomInset = useAvalonBottomInset() + useContentBottomInset();
   const tab = useAvalonTab();
+  const opened = props.page.blocks.some((block) => block.id === asksFor) ? asksFor : null;
+  // Under the Space's own row of tabs, its lists stand under each other.
+  const stacked = props.page.about === undefined && props.bar !== null && props.bar.tabs.length > 0;
   useHardwareBack(opened !== null, () => {
     setOpened(null);
     return true;
@@ -264,8 +276,21 @@ function Page(
     locale: engineLocale(locale),
     m,
   };
+  // A list's first rows are the Space's own order: what its reader narrowed is behind its name.
+  const plain = spaceLook(
+    {
+      ...page,
+      blocks: props.page.blocks.map((block) =>
+        block._tag === "list" && (block.later === true || block.stopped !== undefined)
+          ? (lists.get(block.id)?.block ?? block)
+          : block,
+      ),
+    },
+    context,
+  );
+  const isShort = stacked && opened === null && typed.trim() === "" && avalonStack(plain).short;
   const base = spaceLook(page, context);
-  const look: AvalonPageLook = avalonOneAdd({
+  const read: AvalonPageLook = avalonOneAdd({
     ...base,
     blocks: base.blocks.map((block) => {
       const state = block._tag === "list" ? lists.get(block.id) : undefined;
@@ -282,7 +307,12 @@ function Page(
           ).look;
     }),
   });
-  const tabs = useAvalonPageTabs(look, page.seq, props.landed ?? null);
+  const whole = isShort ? plain : read;
+  const calm = avalonCalmTotals(whole);
+  const look = allTotals ? whole : calm.look;
+  const tabs = useAvalonPageTabs(look, page.seq, props.landed ?? null, stacked);
+  const alone = look.blocks.find((block) => block._tag === "list" && block.id === opened);
+  const can = stacked && alone?._tag === "list" ? avalonTabActs(look.can, alone) : tabs.can;
   // The words typed go through every list of the Space, not only the one that is open.
   const found = useAvalonSpaceSearch(
     draft === undefined && page.about === undefined ? props.target : null,
@@ -308,6 +338,12 @@ function Page(
       // Choosing goes through the whole list.
       whole: choosing?.list,
       only: opened ?? undefined,
+      stacked: stacked
+        ? (list) => {
+            const short = avalonShortList(list.block, context, props.landed?.id);
+            return { ...short, from: list.from };
+          }
+        : undefined,
       found: {
         hits: found.hits,
         heading: m(AVALON_ENGINE_PAGE_COPY.alsoIn(page.space.name)),
@@ -316,7 +352,13 @@ function Page(
     },
   );
 
-  const onScreen = items.flatMap((item) => (item.kind === "head" ? [item.list.id] : [])).join();
+  const onScreen = items
+    .flatMap((item) =>
+      item.kind === "head" || (item.kind === "section" && item.list.rows.length === 0)
+        ? [item.list.id]
+        : [],
+    )
+    .join();
   const openLists = useEffectEvent((ids: string) => {
     for (const id of ids.split(",")) lists.get(id)?.open();
   });
@@ -470,7 +512,7 @@ function Page(
   });
   // A Space's own page adds from its bar, as every other Space does; a record's page leads with its
   // next step under the title.
-  const adds = about === null && !fixed ? engineActs(tabs.can).filter(isAdd) : [];
+  const adds = about === null && !fixed ? engineActs(can).filter(isAdd) : [];
   const more = fixed
     ? []
     : about === null
@@ -631,9 +673,21 @@ function Page(
     ...(grave.length > 0 ? [{ id: "ends", inline: true, items: grave.map(menuItem) }] : []),
   ];
   // A Space's page is mostly looked through, and a record's is mostly acted on.
-  const parts = (about === null ? [lookItems, actItems] : [actItems, lookItems]).filter(
-    (part) => part.length > 0,
-  );
+  const totalItems: ReadonlyArray<AvalonBarAct> =
+    calm.held === 0 || unused !== null
+      ? []
+      : [
+          {
+            id: "totals",
+            title: m(AVALON_ENGINE_PAGE_COPY.allTotals),
+            icon: AVALON_ACTION_ICONS.totals,
+            selected: allTotals,
+            onPress: () => setAllTotals(!allTotals),
+          },
+        ];
+  const parts = (
+    about === null ? [[...totalItems, ...lookItems], actItems] : [actItems, lookItems]
+  ).filter((part) => part.length > 0);
   const moreItems =
     parts.length < 2
       ? parts.flat()
@@ -706,9 +760,7 @@ function Page(
         );
       }
       case "tabs":
-        return (
-          <EngineTabRow tabs={item.tabs} open={item.open} quiet={hasPlaceTabs} onTab={tabs.pick} />
-        );
+        return <EngineTabRow tabs={item.tabs} open={item.open} onTab={tabs.pick} />;
       case "head": {
         const state = lists.get(item.list.id);
         if (state === undefined) return null;
@@ -716,7 +768,6 @@ function Page(
           <EngineListHead
             list={item.list}
             tabs={item.tabs}
-            tabbed={hasPlaceTabs}
             onTab={tabs.pick}
             state={state}
             chosen={menuOf.get(item.list.id)?.chosen ?? []}
@@ -724,6 +775,19 @@ function Page(
             zone={zone}
             said={said}
             fixed={draft !== undefined}
+          />
+        );
+      }
+      case "section": {
+        const { list } = item;
+        const total = list.total === null || said.has(list.total) ? null : list.total;
+        return (
+          <GroupHeading
+            title={[list.label, list.from].filter(Boolean).join(" · ")}
+            detail={[list.count === 0 ? null : String(list.count), total]
+              .filter(Boolean)
+              .join(" · ")}
+            onPress={() => setOpened(list.id)}
           />
         );
       }
@@ -908,7 +972,6 @@ function Page(
     foot?.kind === "foot" && foot.list.view !== "board" && foot.list.view !== "calendar"
       ? foot
       : undefined;
-  const hasPlaceTabs = about === null && props.bar !== null && props.bar.tabs.length > 0;
   const { answer } = acts;
   const asked = asking === null ? undefined : lists.get(asking[0]);
   const finds = asking?.[1].kind === "filter" ? engineFindsKind(asking[1].column) : null;
@@ -924,7 +987,8 @@ function Page(
         }
         actions={actions}
         menus={menus}
-        // One of a record's lists opened alone leads back to all of it.
+        // One list opened alone leads back to all of the page, by the iPhone's own Back too.
+        guardBack={opened !== null}
         {...(opened !== null
           ? { onBack: () => setOpened(null) }
           : props.onBack === undefined
@@ -984,11 +1048,12 @@ function Page(
             }
             ListHeaderComponent={
               <View className="gap-3 px-4 pb-1">
-                {hasPlaceTabs && props.bar !== null ? (
+                {/* A list opened by itself leads back from the bar. */}
+                {stacked && opened === null && props.bar !== null ? (
                   <AvalonTabChips label={props.bar.label} tabs={props.bar.tabs} />
                 ) : null}
                 {draft}
-                {props.notice}
+                {opened === null || props.stale === true ? props.notice : null}
                 {page.about?.unasked === undefined ? null : <Notice message={page.about.unasked} />}
                 {page.space.paused ? (
                   <Notice
@@ -1002,7 +1067,7 @@ function Page(
               <View
                 className={
                   index === 0 && (item.kind === "head" || item.kind === "tabs")
-                    ? hasPlaceTabs
+                    ? stacked && opened === null
                       ? "px-4 pb-2 pt-3"
                       : "px-4 pb-2"
                     : item.kind === "add" && item.first
@@ -1154,6 +1219,7 @@ const SPACING: Record<EngineItem["kind"], string> = {
   headline: "px-4 pt-2",
   block: "px-4 pt-3",
   head: "px-4 pb-2 pt-6",
+  section: "px-4 pt-5",
   group: "px-4 pb-2 pt-3",
   row: "px-4",
   now: "px-4",

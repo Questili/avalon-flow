@@ -24,15 +24,12 @@ import type { EngineListState } from "./EngineLists";
 export function EngineTabRow(props: {
   readonly tabs: AvalonTabsLook;
   readonly open: string;
-  /** With the Space's own row of tabs right above, which stays the stronger of the two. */
-  readonly quiet: boolean;
   readonly onTab: (place: string, list: string) => void;
 }) {
   const gt = useGT();
   const { tabs, open } = props;
   return (
     <AvalonTabChips
-      quiet={props.quiet}
       label={gt`Lists here`}
       tabs={avalonTabRow(tabs, open).all.map(({ id, label, count }) => ({
         id,
@@ -49,8 +46,6 @@ export function EngineListHead(props: {
   readonly list: AvalonListLook;
   /** The other lists in this one's place, each a tap away. */
   readonly tabs: AvalonTabsLook | null;
-  /** Whether the Space's own row of tabs stands above them. */
-  readonly tabbed: boolean;
   readonly onTab: (place: string, list: string) => void;
   readonly state: EngineListState;
   /** What is switched on, each a tap away from off. */
@@ -83,9 +78,7 @@ export function EngineListHead(props: {
   const titled = tabs === null || home !== null || total !== null;
   return (
     <View className="gap-3">
-      {tabs === null ? null : (
-        <EngineTabRow tabs={tabs} open={list.id} quiet={props.tabbed} onTab={props.onTab} />
-      )}
+      {tabs === null ? null : <EngineTabRow tabs={tabs} open={list.id} onTab={props.onTab} />}
       {titled ? <GroupHeading title={title} {...(detail === null ? {} : { detail })} /> : null}
       {list.same.length === 0 ? null : (
         <Text textRole="footnote" className="px-2 text-foreground-muted">

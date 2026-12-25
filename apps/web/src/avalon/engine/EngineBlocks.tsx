@@ -4,6 +4,7 @@ import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import type {
   AvalonFiguresLook,
   AvalonPageLook,
+  AvalonRowLook,
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
 import {
   avalonActDoes,
@@ -38,12 +39,14 @@ import {
 } from "../../components/ui/menu";
 import { ACTION_ICONS } from "../avalonActionIcons";
 import { AvalonChart } from "../AvalonChart";
-import { AVALON_TASK_LEAD_TONE } from "../AvalonTaskRowParts";
+import { AVALON_TASK_LEAD_TONE, AvalonTaskTick } from "../AvalonTaskRowParts";
 import { FigureStrip, FigureTile } from "../space/FigureTile";
 import { SpaceHeading, SpaceNote, SpaceSurface } from "../space/surfaces";
 import { Amount, choiceTone, ToneDot } from "../space/values";
 import { Badge } from "../../components/ui/badge";
 import { Level } from "./engineDrawn";
+import type { EngineHost } from "./engineHost";
+import type { EngineActs } from "./useEngineActs";
 
 /** The page's numbers as one strip; the first three on a phone, where the rest scroll. */
 export function EngineFigures(props: { readonly look: AvalonFiguresLook }) {
@@ -210,6 +213,24 @@ export function EngineKey(props: { readonly head: NonNullable<AvalonPageLook["he
         </div>
       ))}
     </dl>
+  );
+}
+
+/** Finishes or reopens a record from its row, where its list does that with a circle. */
+export function engineRowTick(row: AvalonRowLook, host: EngineHost, acts: EngineActs) {
+  const { lead } = row;
+  if (lead._tag !== "tick") return null;
+  return (
+    <span className="[&>*]:mt-0 [&>*]:pt-0">
+      <AvalonTaskTick
+        state={lead.on ? "done" : "open"}
+        tick={lead.run === null || !host.online || !host.may ? null : lead.on ? "reopen" : "done"}
+        title={row.title || row.row.title}
+        label={lead.run?.label}
+        saving={acts.busy === row.id}
+        onTick={() => lead.run !== null && void acts.run(lead.run, row.row)}
+      />
+    </span>
   );
 }
 

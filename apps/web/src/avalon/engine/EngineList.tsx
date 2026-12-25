@@ -38,7 +38,6 @@ import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../../components/ui/input-group";
-import { AvalonTaskTick } from "../AvalonTaskRowParts";
 import { BlockHeader } from "../space/BlockHeader";
 import { ListBoard } from "../space/ListBoard";
 import { ListCalendar } from "../space/ListCalendar";
@@ -46,7 +45,7 @@ import { ListRows } from "../space/ListRows";
 import { ListTable } from "../space/ListTable";
 import { ViewSwitch } from "../space/ViewSwitch";
 import { Amount } from "../space/values";
-import { EngineMore } from "./EngineBlocks";
+import { EngineMore, engineRowTick } from "./EngineBlocks";
 import { EngineColumn } from "./EngineColumn";
 import { EngineFound } from "./EngineFound";
 import { EngineFilterChips, EngineListFilter } from "./EngineListFilter";
@@ -68,8 +67,6 @@ const GLANCE = { page: 5, record: 8 };
 export interface EngineTabs {
   readonly row: Pick<AvalonTabsLook, "lists" | "charts">;
   readonly current: string;
-  /** Whether the Space's own row of tabs stands above them. */
-  readonly quiet: boolean;
   readonly pick: (id: string, ask: AvalonListQuery) => void;
 }
 
@@ -187,22 +184,6 @@ export function EngineList(props: {
   const lastOpen = look.lanes.findLast((lane) => !lane.folded);
   const blocked = !host.online || !host.may || acts.busy !== null;
 
-  const tickOf = (row: AvalonRowLook) => {
-    const { lead } = row;
-    if (lead._tag !== "tick") return null;
-    return (
-      <span className="[&>*]:mt-0 [&>*]:pt-0">
-        <AvalonTaskTick
-          state={lead.on ? "done" : "open"}
-          tick={lead.run === null || !host.online || !host.may ? null : lead.on ? "reopen" : "done"}
-          title={row.title || row.row.title}
-          label={lead.run?.label}
-          saving={acts.busy === row.id}
-          onTick={() => lead.run !== null && void acts.run(lead.run, row.row)}
-        />
-      </span>
-    );
-  };
   const boxOf = (row: AvalonRowLook) => (
     <Checkbox
       checked={avalonManyHas(picked, row.id)}
@@ -256,7 +237,7 @@ export function EngineList(props: {
       return drop._tag === "send" && acts.send([drop.command], row.row);
     },
     slots: {
-      control: picking ? boxOf : tickOf,
+      control: picking ? boxOf : (row) => engineRowTick(row, host, acts),
       end: picking ? () => null : menuOf,
       lane: foldedAfter,
       choosing: picking,
@@ -474,7 +455,6 @@ export function EngineList(props: {
           <EngineTabRow
             tabs={tabs.row}
             current={tabs.current}
-            quiet={tabs.quiet}
             narrow={props.narrow}
             count={count}
             onPick={(next) =>

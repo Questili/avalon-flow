@@ -132,6 +132,8 @@ function LivePage({ target, params }: PageProps) {
     space,
     ...(screen === undefined ? {} : { screen }),
     ...(record === undefined ? {} : { record }),
+    // Under a row of tabs every list shows its first rows at once.
+    ...(record !== undefined || bar === null || bar.tabs.length === 0 ? {} : { oneTab: false }),
   });
   const spaceOf = useAvalonEngineSpaceOf(target, space);
   const owner = useAvalonEngineOwner(target.environmentId);
@@ -216,6 +218,7 @@ function LivePage({ target, params }: PageProps) {
         }
         over={<EngineDoneToast target={target} />}
         pull={pull}
+        stale={state.stale || link === "offline"}
         notice={
           state.stale || link === "offline" ? (
             <AvalonWorkStaleNotice environmentId={target.environmentId} onRetry={refresh} />

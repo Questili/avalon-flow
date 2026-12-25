@@ -178,13 +178,15 @@ export interface AvalonFigureLook {
   readonly partly: string | null;
   /** It counts something late, and there is some now. */
   readonly late: boolean;
+  /** A bare number, as a count of records is: a list of them says it too. */
+  readonly counts: boolean;
   readonly from: string | null;
   readonly spoken: string;
 }
 export interface AvalonFiguresLook {
   readonly _tag: "figures";
   readonly id: string;
-  /** A phone shows the first three. */
+  /** Those with something to say. `avalonCalmTotals` picks which a Space's page starts with. */
   readonly items: ReadonlyArray<AvalonFigureLook>;
 }
 export interface AvalonBarLook {

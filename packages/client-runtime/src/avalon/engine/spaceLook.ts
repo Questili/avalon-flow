@@ -827,6 +827,7 @@ export function avalonFigureLook(
     partly,
     from: figure.from ?? null,
     late: figure.late === true,
+    counts: figure.type._tag === "number" && figure.type.unit === undefined,
     spoken: [
       figure.from,
       figure.label,
@@ -1400,11 +1401,13 @@ export function spaceLook(page: AvalonEnginePageView, context: AvalonLookContext
   const blocks = page.blocks.flatMap((block): ReadonlyArray<AvalonBlockLook> => {
     switch (block._tag) {
       case "figures": {
-        // A count of nothing says nothing beside one that counts something.
-        const isNone = (one: AvalonEngineFigure) =>
-          one.value === 0 && one.period === undefined && one.partly !== true;
-        // Nor above a list that shows as much. Alone, they are all the page has to say.
-        const isAll = block.items.every(isNone) && !page.blocks.some((one) => one._tag === "list");
+        // A total of nothing says nothing beside one that adds something up.
+        const isNone = ({ value }: AvalonEngineFigure) =>
+          value === null || value === "" || isNothing(value);
+        // Nor above a list or a chart. Alone, they are all the page has to say.
+        const isAll =
+          block.items.every(isNone) &&
+          !page.blocks.some((one) => one._tag === "list" || one._tag === "bars");
         const items = isAll ? block.items : block.items.filter((one) => !isNone(one));
         return items.length === 0
           ? []

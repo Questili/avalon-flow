@@ -2,6 +2,7 @@ import type { AvalonActDoes } from "@t3tools/client-runtime/avalon/engine/act";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
+  ChartColumnIcon,
   CheckIcon,
   CircleArrowRightIcon,
   CircleCheckIcon,
@@ -65,6 +66,7 @@ export const ACTION_ICONS = {
   sendToChat: MessageSquareIcon,
   stop: SquareIcon,
   takeOut: FolderOutputIcon,
+  totals: ChartColumnIcon,
   unpin: PinOffIcon,
   up: ArrowUpIcon,
   wait: ClockIcon,

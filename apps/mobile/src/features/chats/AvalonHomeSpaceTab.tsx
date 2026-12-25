@@ -84,6 +84,8 @@ export function AvalonHomeSpaceTab(props: {
   const { refresh, ...state } = useAvalonEnginePage(target, {
     space,
     ...(screen === undefined ? {} : { screen }),
+    // Under a row of tabs every list shows its first rows at once.
+    ...(bar === null || bar.tabs.length === 0 ? {} : { oneTab: false }),
   });
   const spaceOf = useAvalonEngineSpaceOf(target, space);
   const { zone } = useAvalonWorkZone(target);
@@ -159,6 +161,7 @@ export function AvalonHomeSpaceTab(props: {
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AvalonEnginePage
+        key={`${page.space.space}:${page.screen.id}`}
         page={page}
         zone={zone}
         target={target}
@@ -189,6 +192,7 @@ export function AvalonHomeSpaceTab(props: {
           )
         }
         pull={pull}
+        stale={state.stale || link === "offline"}
         notice={
           state.stale || link === "offline" ? (
             <AvalonWorkStaleNotice environmentId={target.environmentId} onRetry={refresh} />

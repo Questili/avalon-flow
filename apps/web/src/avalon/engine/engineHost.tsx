@@ -33,6 +33,11 @@ export interface EngineManagePartProps {
   /** This person may change things from this device. */
   readonly may: boolean;
 }
+/** Whether a page shows every total it has, and the way to and from that. */
+export interface EngineTotalsChoice {
+  readonly all: boolean;
+  readonly show: (all: boolean) => void;
+}
 export interface EngineListReadProps {
   readonly target: AvalonWorkTarget;
   readonly place: AvalonEngineListPlace;
@@ -68,7 +73,13 @@ export interface EngineHost {
     undoes?: number,
   ) => Promise<AvalonEngineAnswer>;
   /** The Space's own menu; a draft has none. */
-  readonly Manage?: (props: EngineManagePartProps & { readonly exports: boolean }) => ReactNode;
+  readonly Manage?: (
+    props: EngineManagePartProps & {
+      readonly exports: boolean;
+      /** Set when the page has more totals than it starts with. */
+      readonly totals?: EngineTotalsChoice | undefined;
+    },
+  ) => ReactNode;
   /** What this person paid themselves; a draft has none. */
   readonly WhatIPaid?: (
     props: EngineManagePartProps & {

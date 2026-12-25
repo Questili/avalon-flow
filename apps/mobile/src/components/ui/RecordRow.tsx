@@ -1,9 +1,16 @@
 import type { ReactNode } from "react";
-import { Platform, useWindowDimensions, View, type AccessibilityActionInfo } from "react-native";
+import {
+  Platform,
+  Pressable,
+  useWindowDimensions,
+  View,
+  type AccessibilityActionInfo,
+} from "react-native";
 import { useResolveClassNames } from "uniwind";
 
 import { cn } from "../../lib/cn";
 import { AppActivityIndicator } from "./AppActivityIndicator";
+import { SymbolView } from "./AppSymbol";
 import { AppText as Text } from "./AppText";
 import { IconButton } from "./IconButton";
 import { LevelMark, type LevelMarkProps } from "./LevelMark";
@@ -47,7 +54,30 @@ export function GroupHeading(props: {
   readonly title: string;
   readonly detail?: string | undefined;
   readonly accessibilityLabel?: string;
+  /** Opens all of the group, which only its first rows stand for here. */
+  readonly onPress?: (() => void) | undefined;
 }) {
+  if (props.onPress !== undefined)
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={
+          props.accessibilityLabel ?? [props.title, props.detail].filter(Boolean).join(", ")
+        }
+        onPress={props.onPress}
+        className="min-h-11 flex-row items-center gap-3 px-2 active:opacity-60 android:min-h-12 android:px-4"
+      >
+        <Text textRole="body" className="min-w-0 flex-1 font-t3-semibold text-foreground">
+          {props.title}
+        </Text>
+        {props.detail ? (
+          <Text textRole="footnote" className="tabular-nums text-foreground-muted">
+            {props.detail}
+          </Text>
+        ) : null}
+        <SymbolView name="chevron.right" size={13} tintColorClassName="accent-chevron" />
+      </Pressable>
+    );
   return (
     <View
       accessible
