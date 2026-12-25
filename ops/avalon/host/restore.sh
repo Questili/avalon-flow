@@ -362,9 +362,13 @@ restore_main() (
   local t3="$HOME/.t3" userdata="$HOME/.t3/userdata" service_env="$HOME/.t3/service.env"
   RESTORE_USERDATA="$userdata"
 
-  [ ! -L "$source_dir" ] && [ -d "$source_dir" ] || restore_die "backup directory $source_dir does not exist or is a symlink."
-  [ ! -L "$source_dir/userdata" ] && [ -d "$source_dir/userdata" ] ||
-    restore_die "backup directory $source_dir has no userdata folder."
+  local seen
+  for seen in "$source_dir" "$source_dir/userdata"; do
+    [ ! -L "$seen" ] || restore_die "$seen is a symlink; give the folder itself."
+    # A volume from another server can number its users differently, and nobody but root sees into /root.
+    [ -d "$seen" ] && [ -r "$seen" ] && [ -x "$seen" ] ||
+      restore_die "$avalon_user can't open $seen. Check the path and that the volume is mounted. If the folder is there, it isn't $avalon_user's: as root, move it out of /root if it is in there, then run chown -R $avalon_user:$avalon_user on it (on a backup volume, on the whole avalon folder)."
+  done
   restore_check_entries_only_files_and_dirs "$source_dir/userdata" "backup userdata"
   restore_check_whole "$source_dir"
   [ -f "$source_dir/userdata/statev2.sqlite" ] && [ -s "$source_dir/userdata/statev2.sqlite" ] ||
