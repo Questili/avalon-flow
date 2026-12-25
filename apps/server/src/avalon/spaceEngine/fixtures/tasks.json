@@ -125,8 +125,7 @@
       "waits": {
         "on": "owner",
         "by": "due"
-      },
-      "repeats": "due"
+      }
     },
     "steps": {
       "title": "what",

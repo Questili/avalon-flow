@@ -11,6 +11,7 @@ import { print } from "./formula.ts";
 import { blankHint, near, parse, Problem, type Plain } from "./parse.ts";
 import { checkPrints, printsOf, type PrintDef } from "./prints/words.ts";
 import { closesProblems, closingsOf } from "./closes.ts";
+import { isInterval } from "./repeatDate.ts";
 import { isCounted, patternOf } from "./serials.ts";
 import { shapeProblems } from "./shape.ts";
 import { takesProblems } from "./takes.ts";
@@ -463,8 +464,9 @@ export type Apart = {
   tell?: boolean;
   reads: Read[];
 };
-export type RepeatDef = string | { on: string; every: string; when?: string };
+export type RepeatDef = string | { on: string; every: string; when?: string; roll?: boolean };
 export type Repeat = {
+  readonly roll?: boolean | undefined;
   readonly on: string;
   readonly every?: string | undefined;
   readonly when?: Node | undefined;
@@ -2325,11 +2327,16 @@ function build(
           `A title is one name, or two different ones such as [product, branch].`,
         ),
       );
-    if (d.repeats) {
+    if (d.repeats !== undefined) {
       const rep = d.repeats;
       guard(() => {
         const rp = `${at}.repeats`;
         if (typeof rep === "string") {
+          if (!inUse)
+            throw new Problem(
+              rp,
+              "Give `repeats` a date field (`on`) and an interval field (`every`), for example { on: due, every: repeat_every }. Set `when` if the kind has no `done`.",
+            );
           if (ck.fields[rep]?.ty.t !== "date")
             throw new Problem(rp, "`repeats` names the date field that moves on.");
           ck.repeat = { on: rep, reads: [] };
@@ -2339,10 +2346,9 @@ function build(
         if (ck.fields[rep.on]?.ty.t !== "date")
           throw new Problem(`${rp}.on`, "`repeats.on` names the date field that moves on.");
         const ev = ck.fields[rep.every];
-        const VALID_EVERY = new Set(["week", "2 weeks", "month", "quarter", "year"]);
         const okEvery =
           ev &&
-          ((ev.ty.t === "choice" && ev.ty.of.every((v) => VALID_EVERY.has(v))) ||
+          ((ev.ty.t === "choice" && ev.ty.of.every(isInterval)) ||
             (ev.ty.t === "num" && (ev.ty.places ?? 0) === 0));
         if (!okEvery)
           throw new Problem(
@@ -2362,7 +2368,7 @@ function build(
             rp,
             "`repeats` needs `when` (or `done` on the kind) so the app knows when to make the next one.",
           );
-        ck.repeat = { on: rep.on, every: rep.every, when, reads: [] };
+        ck.repeat = { on: rep.on, every: rep.every, when, roll: rep.roll, reads: [] };
       });
     }
     for (const f of Object.values(ck.fields))
@@ -2786,6 +2792,13 @@ function build(
               : []),
           ];
       if (ck.repeat?.when) ck.repeat.reads = reads(c, ck.repeat.when, ck.name);
+      if (ck.repeat?.roll && !ck.repeat.reads.some((read) => read.name === "today"))
+        problems.push(
+          new Problem(
+            `kinds.${ck.name}.repeats`,
+            "Rolling a date forward needs a `when` that uses today.",
+          ),
+        );
       const always = [
         ...ck.rules.map((r) => [r.at, r.reads] as const),
         ["unique", ck.unique?.reads ?? []] as const,

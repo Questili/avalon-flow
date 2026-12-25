@@ -262,7 +262,7 @@ export const makeSpaceNewer = (deps: NewerDeps) => {
     const ours = starterSources().filter(
       (one) => !kept.some((had) => had.space === one.space && (had.live || !had.asleep)),
     );
-    const was = compileSources(company.sources).c;
+    const was = compileSources(company.sources, true).c;
     /** Whose stories don't all come out as told, one Space after another: other work gets a turn between. */
     const broken = Effect.fnUntraced(function* (c: C, space: string) {
       const out: Array<string> = [];

@@ -554,7 +554,9 @@ export function waysOut(now: C, live?: C): WaysOut {
       /** The next one in a row of them. It begins as this one did, and has a way out of its own. */
       function comesAgain(kind: CKind, id: string, v0: number): Reason | undefined {
         const { every, on, when } = kind.repeat ?? {};
-        if (!every || !on || !when) return undefined;
+        if (!every || !on || !when || kind.repeat?.roll) return undefined;
+        const reads = footOf(c, when, kind.name).all;
+        if (!p.writes.slice(v0).some((write) => meets(reads, write.touch))) return undefined;
         const v = p.writes.length;
         if (p.ev(when, id, v) !== true || p.ev(when, id, v0) === true) return undefined;
         const day = p.read(id, on, v);

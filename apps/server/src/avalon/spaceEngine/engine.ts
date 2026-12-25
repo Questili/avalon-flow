@@ -596,6 +596,10 @@ export const isKept = (k: CKind, f: Field): boolean =>
     f.start?.op === "me" ||
     (f.d.who_set !== undefined && isKept(k, k.fields[f.d.who_set]!)));
 
+/** A link copied directly from a linked record, which the person must be able to open. */
+export const linkSource = (f: Field) =>
+  f.ty.t === "link" && f.start?.op === "via" && f.start.x.op === "field" ? f.start.link : undefined;
+
 /**
  * The write a command asks for, before any rule has looked at it. `made` holds what this request added so far, and
  * `kept` what a new one takes over from a saved record: it fitted there, so it isn't asked again. `byMove`: a move makes it.
@@ -673,8 +677,20 @@ export function draft(
     // Whether they may change the parent was asked of the one they named.
     if (parent && !who.owner && vals[parent] == null) return no(fillIn(k, parent), "needs", parent);
     const x = cx(c, s, who.id);
-    for (const f of Object.values(k.fields))
-      if (f.start && !(f.name in now.f)) now.f[f.name] = run(x, f.start, now);
+    // As in Loader.#started, resolve a link before copying from it, whichever field came first.
+    const later: Array<{ name: string; start: Node; link: string }> = [];
+    for (const field of Object.values(k.fields)) {
+      const { name, start } = field;
+      if (!start) continue;
+      const link = linkSource(field);
+      if (link && k.fields[link]?.start && !(link in vals)) later.push({ name, start, link });
+      else if (!(name in now.f)) now.f[name] = run(x, start, now);
+    }
+    for (const { name, start, link } of later) {
+      // An inferred link must pass the same sight check as one they sent.
+      if (fits(k, s, link, now.f[link] ?? null, may)) return no(NONE, "not found", link);
+      if (!(name in now.f)) now.f[name] = run(x, start, now);
+    }
     if (k.repeat?.every && typeof now.f[k.repeat.on] === "string")
       now.anchorDay = dayOfMonth(now.f[k.repeat.on] as string);
     const held = k.part && locked(find(s, now.f[k.part.field]));
@@ -951,7 +967,7 @@ export type Round = { readonly id: string; readonly since: string };
 function repeating(c: C, s0: State, s1: State, written: ReadonlyArray<Rec>): Set<string> {
   const out = new Set<string>();
   for (const { name, repeat } of Object.values(c.kinds)) {
-    if (!repeat?.every || !repeat.when) continue;
+    if (!repeat?.every || !repeat.when || repeat.roll) continue;
     for (const now of written) {
       const was = find(s0, now.id);
       if (now.kind === name) out.add(now.id);
@@ -972,7 +988,7 @@ export const nextDay = (k: CKind, rec: Pick<Rec, "f" | "anchorDay">) => {
     ? nextRepeatDate(day, often, rec.anchorDay ?? dayOfMonth(day))
     : undefined;
 };
-/** Asks of a record whether it is the next of this one: on its day, and otherwise saying the same but for amounts. */
+/** Asks of a record whether it is the next of this one: on its day, with the same details and amounts. */
 export function nextTo(
   k: CKind,
   rec: Pick<Rec, "f" | "anchorDay">,
@@ -984,16 +1000,56 @@ export function nextTo(
     other.f[k.repeat!.on] === next &&
     same.every((f) => !differs(other.f[f], rec.f[f]));
 }
-/** Whether somebody added the next of this one already. */
-const hasNext = (c: C, s: State, rec: Rec): boolean => {
-  const isNext = nextTo(c.kinds[rec.kind]!, rec);
-  return s.by[rec.kind]!.some((other) => !other.undone && isNext(other));
+/** Match the parts that repeat, including quantities and prices. Their order and parent ids can differ. */
+const repeatParts = (c: C, s: State, rec: Rec): string[] =>
+  partsAgain(c, rec.kind).flatMap((part) => {
+    const link = part.part!.field;
+    const fields = nextLike(part).filter((name) => name !== link);
+    return holding(s.by[part.name]!, link, rec.id)
+      .filter((row) => !row.undone)
+      .map((row) =>
+        JSON.stringify([
+          part.name,
+          row.cur,
+          fields.map((name) => row.f[name]),
+          repeatParts(c, s, row),
+        ]),
+      )
+      .sort();
+  });
+
+/** One hand-entered occurrence can stand in for just one source, even across separate saves. */
+const enteredNext = (c: C, s: State, rec: Rec, day: string) => {
+  const k = c.kinds[rec.kind]!;
+  const isNext = nextTo(k, rec);
+  const records = s.by[rec.kind]!;
+  const on = k.repeat!.on;
+  const due = holding(records, on, day);
+  const matches = due.filter(
+    (row) => !row.undone && !row.repeatOf && row.cur === rec.cur && isNext(row),
+  );
+  if (!matches.length) return undefined;
+  const parts = repeatParts(c, s, rec);
+  const sameParts = (row: Rec) => !differs(parts, repeatParts(c, s, row));
+  const candidates = matches.filter(sameParts);
+  if (!candidates.length) return undefined;
+  // Older hosts marked the source but didn't name it on the next one. Reserve one match for each such source.
+  const claimed = new Set(due.map((row) => row.repeatOf));
+  const earlier = holding(records, on, rec.f[on] as string);
+  const reserved = earlier.filter(
+    (row) =>
+      row.repeated &&
+      !row.undone &&
+      !claimed.has(row.id) &&
+      row.cur === rec.cur &&
+      nextTo(k, row)(candidates[0]!) &&
+      sameParts(row),
+  ).length;
+  return candidates[reserved];
 };
 /** What the next one says just as this one does, whoever adds it. */
 export const nextLike = (k: CKind): string[] =>
-  Object.values(k.fields).flatMap((f) =>
-    ["text", "link", "person", "choice"].includes(f.ty.t) && isKept(k, f) ? [f.name] : [],
-  );
+  Object.values(k.fields).flatMap((f) => (f.ty.t !== "date" && isKept(k, f) ? [f.name] : []));
 
 /** Records decided in one stretch. */
 const TURN = 50;
@@ -1082,8 +1138,21 @@ export function* decideInTurns(
             }
           : { no: PLAIN, rule: "hidden" },
       );
-    if (!nextDate) return undefined;
+    if (!nextDate)
+      return refusal(step, { no: "Use a positive repeat interval.", rule: "type", field: every! });
     const marked: Rec = { ...now, repeated: true };
+    const remember = (rec: Rec) => {
+      const had = sent.get(rec.id);
+      sent.set(rec.id, had ? { ...had, rec } : { step, fields: none, rec });
+    };
+    const entered = enteredNext(c, s, now, nextDate);
+    if (entered) {
+      const claimed = { ...entered, repeatOf: now.id };
+      s = put(put(s, marked, false), claimed, false);
+      remember(marked);
+      remember(claimed);
+      return undefined;
+    }
     const nextWith: Record<string, unknown> = { [on]: nextDate };
     if (k.cur === "@") nextWith.currency = marked.cur;
     /** What one of them takes over. A date within one round of the day is about this round, so it moves on with it. */
@@ -1107,7 +1176,7 @@ export function* decideInTurns(
       kind: string,
       given: Record<string, unknown>,
       kept: Record<string, Cell>,
-      more: Pick<Rec, "anchorDay"> = {},
+      more: Pick<Rec, "anchorDay" | "repeatOf"> = {},
     ) => {
       const cmd: Cmd = { do: "add", kind, with: given };
       const rd = draft(c, after, { ...who, owner: true }, cmd, made, kept);
@@ -1124,7 +1193,7 @@ export function* decideInTurns(
           ? { no: PLAIN, rule: "hidden" }
           : no,
       );
-    const spawned = add(k.name, nextWith, keptOf(marked), { anchorDay: anchor });
+    const spawned = add(k.name, nextWith, keptOf(marked), { anchorDay: anchor, repeatOf: now.id });
     if ("no" in spawned) return refusedBy(spawned);
     // Its parts come along as they were when they were still to do, and theirs.
     const along = [{ from: marked, to: spawned }];
@@ -1146,8 +1215,7 @@ export function* decideInTurns(
     if (isLast && run(cx(c, after, who.id), when!, spawned) === true) return undefined;
     s = after;
     if (as) names[as] = spawned.id;
-    const had = sent.get(marked.id);
-    sent.set(marked.id, had ? { ...had, rec: marked } : { step, fields: none, rec: marked });
+    remember(marked);
     for (const { rec, fields } of added) {
       made.add(rec.id);
       autoMade.add(rec.id);
@@ -1401,7 +1469,12 @@ export function* decideInTurns(
     const { rec } = one;
     if (!rec.repeated || rec.undone || made.has(rec.id)) continue;
     const isNext = nextTo(c.kinds[rec.kind]!, rec);
-    if (![...sent.values()].some(({ rec: o }) => o.undone && o.kind === rec.kind && isNext(o)))
+    if (
+      ![...sent.values()].some(
+        ({ rec: o }) =>
+          o.undone && o.kind === rec.kind && (o.repeatOf ? o.repeatOf === rec.id : isNext(o)),
+      )
+    )
       continue;
     const again: Rec = { ...rec, repeated: undefined };
     s = put(s, again, false);
@@ -1410,8 +1483,32 @@ export function* decideInTurns(
   let last = round && find(s, round.id);
   const from = last && round && last.changed > round.since ? last.changed : (round?.since ?? "");
   while (last && !last.undone && !last.repeated) {
-    const { when } = c.kinds[last.kind]!.repeat ?? {};
-    if (!when || run(cx(c, s, who.id), when, last) !== true || hasNext(c, s, last)) break;
+    const repeat = c.kinds[last.kind]!.repeat;
+    if (!repeat?.when || run(cx(c, s, who.id), repeat.when, last) !== true) break;
+    const { when, on, every } = repeat;
+    if (repeat.roll) {
+      const day = last.f[on];
+      const often = last.f[every!];
+      if (
+        typeof day !== "string" ||
+        day >= s.today ||
+        (typeof often !== "string" && typeof often !== "number")
+      )
+        break;
+      const anchorDay = last.anchorDay ?? dayOfMonth(day);
+      const due = nextRepeatDate(day, often, anchorDay, s.today);
+      if (!due || due === TOO_FAR)
+        return refusal(0, { no: "No next date fits this interval.", rule: "type", field: every! });
+      const edit = draft(c, s, who, { do: "edit", id: last.id, with: { [on]: due } });
+      if ("no" in edit) return refusal(0, edit);
+      const rec = { ...edit.now, anchorDay };
+      const before = s;
+      s = put(edit.s1, rec, false);
+      sent.set(last.id, { step: 0, rec, fields: new Set([on]) });
+      const no = shut(0, last, rec, before);
+      if (no) return no;
+      break;
+    }
     // So already when it was last looked at, it may be one of many old ones: only the last of them goes on.
     const then = { ...s, today: from.slice(0, 10), now: from };
     const isOld = run(cx(c, then, who.id), when, last) === true;

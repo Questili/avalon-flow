@@ -654,7 +654,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       const receipt = yield* act("rhea", form.ok && form.command ? [{ ...form.command }] : []);
       assert.strictEqual(receipt._tag, "done", JSON.stringify(receipt));
 
-      // A bank line could be either, so neither is guessed.
+      // Any two links would conflict, even with the third still blank.
       const bank = yield* act("rhea", [
         {
           do: "add",
@@ -703,6 +703,21 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       assert.strictEqual(startOn(onLine, "explanations", "line"), line);
       for (const name of ["money_in", "money_out"])
         assert.isNull(startOn(onLine, "explanations", name), name);
+      const gift = yield* act("rhea", [
+        {
+          do: "add",
+          kind: "other_income",
+          with: {
+            what: "Gift",
+            amount: { minor: 500, currency: "INR" },
+            received_on: "2026-12-02",
+          },
+        },
+      ]);
+      assert.strictEqual(gift._tag, "done");
+      const withIncome = yield* page("rhea", "bank", line);
+      for (const name of ["money_in", "money_out", "income"])
+        assert.isNull(startOn(withIncome, "explanations", name), name);
     }).pipe(Effect.provide(layer)),
   );
 

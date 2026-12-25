@@ -134,11 +134,13 @@ export class Loader {
   ): Reads<ReadonlyArray<string>> {
     const table = this.#table(kind);
     const rows = yield* this.sql.unsafe<Record<string, unknown>>(
-      `SELECT t.rid, t.rev, t.stage, t.cur, t.added_by, t.added_at, t.changed_at, t.stage_since, t.prev_stage, t.anchor_day, t.repeated, t.gone_at, (SELECT id FROM avalon_engine_ids WHERE rid = t.rid) AS id${columnsOf(
+      `SELECT t.rid, t.rev, t.stage, t.cur, t.added_by, t.added_at, t.changed_at, t.stage_since, t.prev_stage, t.anchor_day, t.repeated, t.gone_at, i.id, i.repeat_of${columnsOf(
         table,
       )
         .map((column) => `, ${column}`)
-        .join("")} FROM ${tableOf(table.kind)} t WHERE ${where}`,
+        .join(
+          "",
+        )} FROM ${tableOf(table.kind)} t JOIN avalon_engine_ids i ON i.rid = t.rid WHERE ${where}`,
       values,
     );
     return rows.map((row) => {
@@ -160,6 +162,7 @@ export class Loader {
             ...(row.prev_stage ? { prevStage: String(row.prev_stage) } : {}),
             ...(row.anchor_day != null ? { anchorDay: Number(row.anchor_day) } : {}),
             ...(row.repeated ? { repeated: true } : {}),
+            ...(row.repeat_of ? { repeatOf: String(row.repeat_of) } : {}),
             ...(row.gone_at === null ? {} : { undone: String(row.gone_at) }),
           },
         };
@@ -543,6 +546,14 @@ export class Loader {
         for (const id of yield* this.#back(some, steps, k.name)) again.add(id);
       }
       yield* this.#formula(again, when, k.name);
+      if (!again.size || k.repeat?.roll) continue;
+      const scheduled = new Set(
+        [...again].filter((id) => [...this.#holds(id, every)].some((v) => v !== BLANK)),
+      );
+      if (scheduled.size) {
+        yield* this.#alike(scheduled, k.name, nextLike(k));
+        yield* this.#repeatParts(this.#of(k.name), k.name);
+      }
       for (const id of again) {
         const kept: Values = new Map();
         for (const field of Object.values(k.fields))
@@ -550,6 +561,15 @@ export class Loader {
         yield* this.#added(`${k.name}:rep ${id}`, k.name, kept, judge);
         yield* this.#partsAgain(id, k.name, judge);
       }
+    }
+  }
+  /** A manually entered next occurrence must have the same parts as the source. */
+  *#repeatParts(ids: Ids, kind: string): Reads<void> {
+    if (!ids.size) return;
+    for (const part of partsAgain(this.c, kind)) {
+      const link = part.part!.field;
+      yield* this.#childrenOf(part.name, link, ids);
+      yield* this.#repeatParts(this.#linking(part.name, link, ids), part.name);
     }
   }
   /** Its parts, and theirs, which come along with the next one of it. */
@@ -572,7 +592,6 @@ export class Loader {
     const k = this.c.kinds[kindOf(id)];
     if (!k?.repeat?.every) return;
     yield* this.load([{ do: "edit", id, with: {} }]);
-    yield* this.#alike(new Set([id]), k.name, nextLike(k));
   }
 
   /** What these values of the records the commands write read, so they can be worked out unsaved. */
