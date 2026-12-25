@@ -1,3 +1,4 @@
+import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
 import { AVALON_READY_MADE_COPY } from "@t3tools/client-runtime/avalon/engine/readyMade";
@@ -160,6 +161,13 @@ function EngineChangeCard(props: EngineChangeProps & { readonly made: number }) 
       ) : (
         <Alert variant="warning">
           <AlertDescription>{problem}</AlertDescription>
+          {read.problem === null ? null : (
+            <AlertAction>
+              <Button size="xs" variant="outline" disabled={busy || !online} onClick={check}>
+                {m(AVALON_RETRY)}
+              </Button>
+            </AlertAction>
+          )}
         </Alert>
       )}
       <div className="flex flex-wrap items-center justify-end gap-1.5 px-1">
