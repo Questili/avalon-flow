@@ -52,7 +52,16 @@ import { ownerZone } from "../work/recordRows.ts";
 import { readableBy } from "../chat/sharing.ts";
 import { unreadableBy } from "../work/teamView.ts";
 import { quoting } from "../chat/quoting.ts";
-import { cardForReaders, keepCardNames, LAPSED_FIELD, namesIn } from "../chat/refNames.ts";
+import {
+  cardForReaders,
+  keepCardNames,
+  LAPSED_FIELD,
+  namesIn,
+  plainRefs,
+  QUOTE_MAX,
+  refsForNobody,
+} from "../chat/refNames.ts";
+import { chatPeople } from "../files/chatFiles.ts";
 import { type ToldTurn, turnWords } from "../chat/turnWords.ts";
 import { leadNamer } from "../work/toolNames.ts";
 import {
@@ -859,11 +868,15 @@ export const questionForCard = Effect.fn("AvalonQuestions.questionForCard")(func
 });
 
 /** A question as Avalon quotes it on a card, for the people of its chat. */
-const quotedIn = (orgId: AvalonOrgId, chatId: string, question: string) =>
-  Effect.map(
-    quoting(orgId, chatId, question, (words) => words),
-    (line) => line.body,
-  );
+const quotedIn = Effect.fn("AvalonQuestions.quotedIn")(function* (
+  orgId: AvalonOrgId,
+  chatId: string,
+  question: string,
+) {
+  const people = yield* chatPeople(orgId, AvalonChatId.make(chatId));
+  const [words] = yield* plainRefs(orgId, people, [oneLine(question)]);
+  return cutLine(words!, QUOTE_MAX);
+});
 
 /** The card's first line, the server's own: who asks, and through which agent (`askedBy`). */
 export const askedBy = (askerName: string | null, agentName: string) =>
@@ -895,7 +908,7 @@ const sendBack = Effect.fn("AvalonQuestions.sendBack")(function* (
       ? {
           body: `${who} wants changes first; the new ${DRAFT_WORDS[row.draft.kind]} goes back to ${who} to approve.`,
         }
-      : yield* quoting(orgId, forChatId, row.question, (question) =>
+      : yield* quoting(orgId, row.question, (question) =>
           said === null || how === "words" || row.draft === null
             ? `${who} answered “${question}” in the chat with ${row.agentName}.`
             : `${who} answered “${said}” to “${question}”`,
@@ -1481,7 +1494,6 @@ const withdraw = Effect.fn("AvalonQuestions.withdraw")(function* (
           audience: "chat",
           ...(yield* quoting(
             orgId,
-            row.forChatId,
             row.question,
             (question) => `“${question}” was closed before ${who} answered.`,
           )),
@@ -1789,7 +1801,7 @@ const lapse = Effect.fn("AvalonQuestions.lapse")(function* (
     RETURNING question_id`;
   if (moved.length === 0) return false;
   if (row.messageId !== null) {
-    const question = yield* quotedIn(orgId, row.chatId, row.question);
+    const question = cutLine(yield* refsForNobody(orgId, oneLine(row.question)), QUOTE_MAX);
     if (question !== oneLine(row.question))
       yield* keepCardNames(
         orgId,
@@ -2017,7 +2029,6 @@ const raise = Effect.fn("AvalonQuestions.raise")(function* (
         audience: "chat",
         ...(yield* quoting(
           orgId,
-          row.forChatId,
           row.question,
           (question) =>
             `${who} hasn't answered “${question}” by its day; Avalon Flow asked ${who} once more.`,
@@ -2119,7 +2130,7 @@ const lapseAsked = Effect.fn("AvalonQuestions.lapseAsked")(function* (
       chatId: forChatId,
       messageId: AvalonMessageId.make(`${STORED_ID.askedLapsed}${row.questionId}`),
       audience: "chat",
-      ...(reads ? yield* quoting(orgId, forChatId, row.question, line, 80) : { body: line(null) }),
+      ...(reads ? yield* quoting(orgId, row.question, line, 80) : { body: line(null) }),
     })
     .pipe(
       Effect.catch((cause) =>

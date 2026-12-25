@@ -34,6 +34,7 @@ import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { readCatalog } from "../spaceEngine/store/catalog.ts";
 import type { Who } from "../spaceEngine/types.ts";
 import { capText, oneLine } from "../text.ts";
+import { LATER_TEAMMATE } from "./laterTeammate.ts";
 import { phrasesOf, redact } from "./refPhrases.ts";
 import { AVALON_OWNER_LEVEL, type AvalonViewer, viewerOfPeople } from "../work/teamView.ts";
 
@@ -587,7 +588,27 @@ export const plainRefs = Effect.fn("AvalonRefNames.plainRefs")(function* (
   return texts.map((yield* togetherFor(orgId, people, texts)).write);
 });
 
-/** The same for an agent whose turn these people are behind: ids stay on what they may all open. */
+/**
+ * Words as they are stored: written for nobody, so they name nothing whoever reads them raw. Each
+ * reader's names are written back from the words as the agent wrote them, kept beside.
+ */
+export const refsForNobody = Effect.fn("AvalonRefNames.refsForNobody")(function* (
+  orgId: AvalonOrgId,
+  text: string,
+) {
+  const tokens = avalonRefsIn(text);
+  if (tokens.length === 0) return text;
+  const { named, nouns } = yield* refsFor(orgId, yield* readersOf(orgId, [LATER_TEAMMATE]), tokens);
+  // What even a new teammate may open may be closed to them later.
+  const open = tokens.flatMap(({ token, form }): ReadonlyArray<readonly [string, Noun]> => {
+    if (!named.has(token)) return [];
+    const isDoc = form === "key" && prefixOf(token) === "D";
+    return [[token, form === "file" ? "file" : isDoc ? "doc" : "record"]];
+  });
+  return writeRefs(text, { named: new Map(), nouns: new Map([...nouns, ...open]) }).body;
+});
+
+/** `plainRefs` for an agent whose turn these people are behind: ids stay on what they may all open. */
 export const agentRefs = Effect.fn("AvalonRefNames.agentRefs")(function* (
   orgId: AvalonOrgId,
   people: ReadonlyArray<AvalonPersonId>,

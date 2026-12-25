@@ -2122,12 +2122,11 @@ describe("AvalonChatService", () => {
           placeReplyFigures: true,
           intent: "answer",
         });
-        const line = yield* quoting(
-          orgId,
-          chatId,
-          "Did clients:1 sign before clients:99?",
-          (words) => `Meera answered “${words}” in the chat with Lead.`,
-        );
+        // Whoever answered is named in the same words the question reads in, before it.
+        const answered = (words: string) =>
+          `Did a record sign before a record? Meera answered “${words}” in the chat with Lead.`;
+        const line = yield* quoting(orgId, "Did clients:1 sign before clients:99?", answered);
+        assert.strictEqual(line.body, answered("Did a record sign before a record?"));
         const notice = {
           orgId,
           chatId,
@@ -2166,6 +2165,20 @@ describe("AvalonChatService", () => {
           ),
         );
 
+        // The chat list's last message is another such line.
+        yield* service.notice({
+          ...notice,
+          messageId: AvalonMessageId.make("quoting-last"),
+          ...line,
+        });
+        const listed = (who: typeof person) =>
+          Effect.gen(function* () {
+            const first = Option.getOrThrow(
+              yield* Stream.runHead(service.subscribeChats([who], { acceptPreview: true })),
+            );
+            assert(first._tag === "snapshot");
+            return first.chats.find((one) => one.chatId === chatId)?.lastMessage?.body;
+          });
         const seen = (who: typeof person) =>
           Effect.map(service.history([who], { chatId, beforeSeq: 999, limit: 50 }), (read) => ({
             all: JSON.stringify(read),
@@ -2183,12 +2196,12 @@ describe("AvalonChatService", () => {
         const opens = (who: typeof person) =>
           Effect.forEach(files, ({ id }) => service.attachmentReadable([who], id));
         const named = {
-          notice:
-            "Meera answered “Did Harbourline Hotels sign before a record?” in the chat with Lead.",
+          notice: answered("Did Harbourline Hotels sign before a record?"),
           outcome: "Sent it to Harbourline Hotels.",
           page: ["visual" as const],
         };
         assert.deepInclude(yield* seen(zoya), named);
+        assert.strictEqual(yield* listed(zoya), named.notice);
         assert.deepStrictEqual(yield* opens(zoya), [true, true]);
         assert.isTrue("widgetId" in card);
 
@@ -2201,32 +2214,28 @@ describe("AvalonChatService", () => {
           const read = yield* seen(who);
           assert.notMatch(read.all, /Harbourline|clients:/);
           assert.deepInclude(read, {
-            notice: "Meera answered “Did a record sign before a record?” in the chat with Lead.",
+            notice: line.body,
             outcome: "Sent it to a record.",
             page: ["broken"],
           });
           assert.include(read.all, "This page names something you can't open.");
           assert.deepStrictEqual(yield* opens(who), [false, false]);
+          assert.strictEqual(yield* listed(who), line.body);
         }
         assert.deepInclude(yield* seen(person), named);
         // What every reader of the stored words gets, a push and a chat list among them.
         assert.notMatch(
           JSON.stringify(
             yield* sql`SELECT body FROM avalon_messages
-            WHERE org_id = ${orgId} AND author_kind = 'agent'`,
+              WHERE org_id = ${orgId} AND author_kind IN ('agent', 'system')
+              UNION ALL SELECT json_extract(state_json, '$.outcome.text') FROM avalon_widgets
+              WHERE org_id = ${orgId} AND type = 'choice'`,
           ),
           /Harbourline|clients:/,
         );
         assert.deepStrictEqual(yield* opens(person), [true, true]);
         // The same line said again after that is still the same line.
-        const again = yield* quoting(
-          orgId,
-          chatId,
-          "Did clients:1 sign before clients:99?",
-          (words) => `Meera answered “${words}” in the chat with Lead.`,
-        );
-        assert.notStrictEqual(again.body, line.body);
-        yield* service.notice({ ...notice, ...again });
+        yield* service.notice({ ...notice, ...line });
       }).pipe(Effect.provide(attachmentLayer)),
   );
 

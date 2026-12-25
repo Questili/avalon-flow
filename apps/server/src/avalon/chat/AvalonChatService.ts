@@ -168,9 +168,8 @@ import {
   namesOf,
   namesShut,
   OUTCOME_FIELD,
-  plainRefs,
+  refsForNobody,
 } from "./refNames.ts";
-import { chatPeople } from "../files/chatFiles.ts";
 import {
   attachOutsideMedia,
   decideComposedPage,
@@ -3038,9 +3037,7 @@ const make = Effect.gen(function* () {
       return false;
     const label = state.options.find((option) => option.optionId === state.answer?.optionId)?.label;
     if (label === undefined) return false;
-    const [text] = yield* Effect.flatMap(chatPeople(agent.orgId, input.chatId), (people) =>
-      plainRefs(agent.orgId, people, [input.text]),
-    ).pipe(
+    const text = yield* refsForNobody(agent.orgId, input.text).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.mapError(toPersistenceSqlError("AvalonChatService.setChoiceOutcome")),
     );
@@ -3048,7 +3045,7 @@ const make = Effect.gen(function* () {
       yield* keepCardNames(
         agent.orgId,
         widget.messageId,
-        [{ text: text!, key: input.text, card: true, field: OUTCOME_FIELD }],
+        [{ text, key: input.text, card: true, field: OUTCOME_FIELD }],
         true,
       ).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
@@ -3056,7 +3053,7 @@ const make = Effect.gen(function* () {
       );
     const saved = yield* repo.updateWidget({
       ...widget,
-      state: { ...state, outcome: { title: `You chose “${label}”`, text: text! } },
+      state: { ...state, outcome: { title: `You chose “${label}”`, text } },
       expectedRevision: widget.revision,
       audience: yield* authorAudience(agent),
       updatedAt: yield* now,
